@@ -1,0 +1,294 @@
+import 'package:flutter/widgets.dart' hide Row;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' hide Row;
+import 'package:reev_app/app.dart';
+import 'package:reev_app/router.dart';
+import 'package:reev_app/screens/conversation_screen.dart' show activeComposerBaseProvider;
+import 'package:reev_app/screens/state_session_controller.dart';
+import 'package:reev_app/shell/app_state.dart';
+import 'package:reev_app/shell/services.dart';
+import 'package:reev_session_pane/reev_session_pane.dart' show ApprovalMode, QueuedInputRow;
+import 'package:reev_composer/reev_composer.dart';
+import 'package:reev_design/reev_design.dart';
+import 'package:reev_design/testing.dart';
+import 'package:reev_markdown/reev_markdown.dart';
+import 'package:reev_state/reev_state.dart';
+
+import 'support.dart';
+
+const _md = '''## Summary
+
+The module uses `inline code` and a [link](https://example.com).
+This is **bold text** inside a sentence.
+
+```python
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+```
+
+| Module | Status | Tests |
+| --- | --- | --- |
+| app.py | ok | 12 |
+| util.py | warn | 3 |
+
+Inline math \$E=mc^2\$ and a block:
+
+\$\$\\int_0^1 x^2 dx = \\frac{1}{3}\$\$
+
+- first point
+- second point
+
+> A blockquote.
+''';
+
+List<Row> _rows() => [
+      {'rowId': 1, 'kind': 'turnHeader', 'turnIndex': 1, 'turnId': 't1'},
+      {'rowId': 2, 'kind': 'userInput', 'origin': 'realUser', 'text': 'Analyze the project and show tools please', 'turnId': 't1'},
+      {'rowId': 3, 'kind': 'assistantText', 'text': "I'll inspect the project first.", 'turnId': 't1'},
+      {'rowId': 4, 'kind': 'toolCall', 'toolName': 'Bash', 'status': 'success', 'inputText': 'ls -la && cat README.md', 'turnId': 't1'},
+      {'rowId': 5, 'kind': 'assistantText', 'text': _md, 'turnId': 't1'},
+    ];
+
+void main() {
+  setUpAll(loadReevTestFonts);
+
+  Future<void> mount(WidgetTester t, {String lang = 'en', double w = 390, double h = 844, double scale = 1, List<Map<String, dynamic>> pending = const [], List<Map<String, dynamic>> queue = const [], Map<String, dynamic> rest = const {}, bool hookGate = false}) async {
+    t.view.physicalSize = Size(w * 2, h * 2);
+    t.view.devicePixelRatio = 2;
+    addTearDown(t.view.reset);
+    final tr = FakeTransport();
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        localeProvider.overrideWith((_) => Locale(lang)),
+        themeModeProvider.overrideWith((_) => ReevThemeMode.zaiDark),
+        conversationTransportProvider.overrideWithValue(tr),
+        composerPortProvider.overrideWithValue(FakePort()),
+        activeComposerBaseProvider.overrideWith((_) =>
+            (workspace: const WorkspaceKey('/w'), scope: const ComposerScope('ns', 'host', 'p'))),
+        hookReviewGateProvider.overrideWith((_) => hookGate),
+      ],
+      child: MediaQuery(
+        data: MediaQueryData(size: Size(w, h), textScaler: TextScaler.linear(scale), disableAnimations: true),
+        child: ReevApp(router: buildRouter(initialLocation: Routes.session('s1'))),
+      ),
+    ));
+    for (var i = 0; i < 3; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    final rows = _rows();
+    tr.onFrame!(
+        'sub1',
+        ConversationFrame.snapshot(
+            ConversationSnapshot(
+                seq: 1,
+                rows: RowsWindow(window: rows, totalCount: rows.length, firstRowId: 1),
+                queueItems: queue,
+                rest: {
+                  'revision': 7,
+                  if (pending.isNotEmpty) 'pendingInteractions': pending,
+                  ...rest,
+                }),
+            toSeq: 1));
+    for (var i = 0; i < 6; i++) {
+      await t.pump(const Duration(milliseconds: 150));
+    }
+  }
+
+  testWidgets('queued messages render as cards after the timeline', (t) async {
+    await mount(t, queue: [
+      {'queueItemId': 'q1', 'text': 'also run the tests when done', 'kind': 'prompt', 'dispatch': {'state': 'queued'}},
+      {'queueItemId': 'q2', 'text': 'and summarise the failures', 'kind': 'prompt', 'dispatch': {'state': 'queued'}},
+    ]);
+    expect(find.text('also run the tests when done'), findsOneWidget);
+    expect(find.text('and summarise the failures'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  for (final (lang, name) in [('en', 'ltr'), ('ar', 'rtl')]) {
+    testWidgets('golden queued cards $name', (t) async {
+      await mount(t, lang: lang, queue: [
+        {'queueItemId': 'q1', 'text': 'also run the tests when done', 'kind': 'prompt', 'dispatch': {'state': 'queued'}},
+      ]);
+      await expectLater(find.byType(ReevApp),
+          matchesGoldenFile('goldens/session_queue_dark_${name}_390x844.png'));
+    });
+    testWidgets('golden workspace-hook banner $name', (t) async {
+      await mount(t, lang: lang, hookGate: true, rest: const {
+        'workspaceHookAdmission': {
+          'pendingCount': 3,
+          'bundleDigest': 'dg-1',
+          'workspaceIdentity': 'ws-1',
+        },
+      });
+      expect(find.byKey(const Key('workspace-hook-banner')), findsOneWidget);
+      await expectLater(find.byType(ReevApp),
+          matchesGoldenFile('goldens/session_hook_banner_dark_${name}_390x844.png'));
+    });
+  }
+
+  test('queue commands carry the item id and the snapshot revision', () async {
+    final sent = <(String, String, int?)>[];
+    final c = StateSessionController(
+      sessionId: 's1',
+      loadOlderFn: () async {},
+      stopFn: () async {},
+      queueCommandFn: (type, itemId, rev) async => sent.add((type, itemId, rev)),
+    );
+    c.update(ConversationState(
+      status: ConversationStatus.live,
+      snapshot: ConversationSnapshot(
+          seq: 1,
+          queueItems: [
+            {'queueItemId': 'q1', 'text': 'a'},
+            {'queueItemId': 'q2', 'text': 'b'},
+          ],
+          rest: const {'revision': 7}),
+    ));
+    // Queue items map to card rows after the timeline rows.
+    final rows = c.state.value.rows;
+    expect(rows.whereType<QueuedInputRow>().map((r) => r.id),
+        ['queue:q1', 'queue:q2']);
+    await c.cancelQueued('queue:q1');
+    await c.sendQueued('queue:q2');
+    expect(sent, [
+      ('deleteQueueItem', 'q1', 7),
+      ('sendQueuedNow', 'q2', 7),
+    ]);
+    c.dispose();
+  });
+
+  test('workspace hook admission: banner, review command, local dismiss', () async {
+    final sent = <(String, Map<String, dynamic>)>[];
+    final c = StateSessionController(
+      sessionId: 's1',
+      loadOlderFn: () async {},
+      stopFn: () async {},
+      hookCommandFn: (type, payload) async => sent.add((type, payload)),
+      hookGateEnabled: true,
+    );
+    ConversationState snap(Map<String, dynamic> rest) => ConversationState(
+        status: ConversationStatus.live,
+        snapshot: ConversationSnapshot(seq: 1, rest: rest));
+    // No admission -> no banner.
+    c.update(snap(const {'revision': 1}));
+    expect(c.state.value.hookAdmission, isNull);
+    // pendingCount > 0 -> banner with digest + identity.
+    c.update(snap(const {
+      'revision': 2,
+      'workspaceHookAdmission': {
+        'pendingCount': 3,
+        'bundleDigest': 'dg-1',
+        'workspaceIdentity': 'ws-1',
+      },
+    }));
+    final a = c.state.value.hookAdmission;
+    expect(a?.pendingCount, 3);
+    expect(a?.bundleDigest, 'dg-1');
+    // Review sends requestWorkspaceHookReview with the original payload shape.
+    await c.reviewWorkspaceHooks();
+    expect(sent.single.$1, 'requestWorkspaceHookReview');
+    expect(sent.single.$2, {
+      'sessionId': 's1',
+      'bundleDigest': 'dg-1',
+      'workspaceIdentity': 'ws-1',
+    });
+    // Dismiss hides it for this session + digest...
+    await c.dismissWorkspaceHooks();
+    expect(c.state.value.hookAdmission, isNull);
+    c.update(snap(const {
+      'workspaceHookAdmission': {'pendingCount': 3, 'bundleDigest': 'dg-1'},
+    }));
+    expect(c.state.value.hookAdmission, isNull);
+    // ...but a changed digest re-shows it.
+    c.update(snap(const {
+      'workspaceHookAdmission': {'pendingCount': 1, 'bundleDigest': 'dg-2'},
+    }));
+    expect(c.state.value.hookAdmission?.bundleDigest, 'dg-2');
+    // pendingCount 0 hides it.
+    c.update(snap(const {
+      'workspaceHookAdmission': {'pendingCount': 0, 'bundleDigest': 'dg-2'},
+    }));
+    expect(c.state.value.hookAdmission, isNull);
+    c.dispose();
+  });
+
+  test('setMode: optimistic state + switchCollaborationMode wire id', () async {
+    final sent = <(String, int?)>[];
+    final c = StateSessionController(
+      sessionId: 's1',
+      loadOlderFn: () async {},
+      stopFn: () async {},
+      modeCommandFn: (modeId, rev) async => sent.add((modeId, rev)),
+    );
+    c.update(ConversationState(
+        status: ConversationStatus.live,
+        snapshot: ConversationSnapshot(seq: 1, rest: const {'revision': 7})));
+    expect(c.state.value.mode, ApprovalMode.normal);
+    await c.setMode(ApprovalMode.plan);
+    expect(c.state.value.mode, ApprovalMode.plan);
+    // Server id: normal maps to 'default'; others match the enum name.
+    await c.setMode(ApprovalMode.normal);
+    await c.setMode(ApprovalMode.twop);
+    await c.setMode(ApprovalMode.yolo);
+    expect(sent, [('plan', 7), ('default', 7), ('twop', 7), ('yolo', 7)]);
+    // The optimistic mode survives later snapshot updates.
+    c.update(ConversationState(
+        status: ConversationStatus.live,
+        snapshot: ConversationSnapshot(seq: 2, rest: const {'revision': 8})));
+    expect(c.state.value.mode, ApprovalMode.yolo);
+    c.dispose();
+  });
+
+  testWidgets('real markdown renders table, code, math, link, bold', (t) async {
+    await mount(t);
+    expect(find.byType(MarkdownView), findsWidgets);
+    expect(find.textContaining('bold text', findRichText: true), findsWidgets);
+    expect(find.textContaining('app.py', findRichText: true), findsWidgets);
+    expect(find.textContaining('fib', findRichText: true), findsWidgets);
+    // raw table syntax must not leak as text
+    expect(find.textContaining('| --- |', findRichText: true), findsNothing);
+    expect(find.textContaining('**bold', findRichText: true), findsNothing);
+    expect(t.takeException(), isNull);
+    await expectLater(find.byType(ReevApp), matchesGoldenFile('goldens/session_part4_dark_ltr_390x844.png'));
+  });
+
+  for (final lang in ['ar', 'en']) {
+    for (final (w, h) in [(390.0, 844.0), (412.0, 915.0), (430.0, 932.0)]) {
+      testWidgets('session adapter no overflow $lang ${w}x$h at 2.0x', (t) async {
+        await mount(t, lang: lang, w: w, h: h, scale: 2);
+        expect(t.takeException(), isNull);
+        expect(find.byType(MarkdownView), findsWidgets);
+      });
+    }
+  }
+
+  testWidgets('pending AskUserQuestion replaces the composer', (t) async {
+    await mount(t, pending: [
+      {
+        'interactionId': 'u1',
+        'kind': 'userInput',
+        'createdAt': 1,
+        'payload': {
+          'kind': 'userInput',
+          'toolName': 'AskUserQuestion',
+          'questions': [
+            {
+              'question': 'Which?',
+              'header': 'H',
+              'options': [
+                {'value': 'a', 'label': 'Alpha'}
+              ]
+            }
+          ]
+        },
+      }
+    ]);
+    // The pane's question dock replaces the composer (option tile visible).
+    expect(find.byKey(const Key('question-dock')), findsOneWidget);
+    expect(find.text('Which?'), findsOneWidget);
+    expect(find.text('Alpha'), findsOneWidget);
+    expect(find.text('Ask for follow-up changes'), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+}

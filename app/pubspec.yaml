@@ -1,0 +1,38 @@
+name: reev_app
+description: REEV Flutter app shell (routing, theme, l10n entry point, dock). Feature tracks plug in via lib/screens and lib/shell/slots.dart.
+publish_to: none
+version: 0.1.0
+environment:
+  sdk: ">=3.12.0 <4.0.0"
+  flutter: ">=3.50.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: any
+  cupertino_ui: any
+  material_ui: ^1.12.0
+  flutter_riverpod: ^2.6.1
+  path_provider: any
+  go_router: ^17.0.0
+  reev_design: {path: ../packages/reev_design}
+  reev_file_icons: {path: ../packages/reev_file_icons}
+  reev_markdown: {path: ../packages/reev_markdown}
+  reev_tool_cards: {path: ../packages/reev_tool_cards}
+  reev_session_pane: {path: ../packages/reev_session_pane}
+  reev_state: {path: ../packages/reev_state}
+  reev_l10n: {path: ../packages/reev_l10n}
+  reev_file_explorer: {path: ../packages/reev_file_explorer}
+  reev_composer: {path: ../packages/reev_composer}
+  reev_onboarding: {path: ../packages/reev_onboarding}
+  reev_git: {path: ../packages/reev_git}
+  reev_diff_viewer: {path: ../packages/reev_diff_viewer}
+  reev_settings: {path: ../packages/reev_settings}
+  reev_timeline_rows: {path: ../packages/reev_timeline_rows}
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: any
+flutter:
+  uses-material-design: true

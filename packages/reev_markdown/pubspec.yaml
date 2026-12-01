@@ -1,0 +1,26 @@
+name: reev_markdown
+description: REEV streaming markdown renderer (incremental parser, widgets, code, math, bidi).
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ">=3.12.0 <4.0.0"
+  flutter: ">=3.50.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.12.0
+  markdown: ^7.2.2
+  highlight: ^0.7.0
+  flutter_math_fork: ^0.7.2
+  webview_flutter: ^4.14.1
+  reev_design:
+    path: ../reev_design
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: any
+
+flutter:
+  assets:
+    - assets/mermaid/index.html
+    - assets/mermaid/mermaid.min.js

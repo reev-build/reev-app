@@ -1,0 +1,16 @@
+name: min_app
+description: Minimal consumer proving reev_design fonts resolve WITHOUT the app redeclaring them.
+publish_to: none
+environment:
+  sdk: ">=3.12.0 <4.0.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.12.0
+  reev_design:
+    path: ../..
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true

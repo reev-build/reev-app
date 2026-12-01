@@ -1,0 +1,142 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:reev_design/reev_design.dart';
+
+ReevComposerController _c(String text) {
+  final c = ReevComposerController();
+  c.value = TextEditingValue(
+    text: text,
+    selection: TextSelection.collapsed(offset: text.length),
+  );
+  return c;
+}
+
+void main() {
+  focusRestoreTests();
+  test('triggers: @ and \$ after whitespace, / only at line start', () {
+    expect(_c('hi @fo').activeToken()?.trigger, '@');
+    expect(_c(r'use $sk').activeToken()?.trigger, r'$');
+    expect(_c('/he').activeToken()?.trigger, '/');
+    expect(_c('line\n/he').activeToken()?.trigger, '/');
+    expect(_c('hello /he').activeToken(), isNull);
+    expect(
+      const ReevComposerChip(kind: ReevChipKind.skill, label: 'x').trigger,
+      r'$',
+    );
+    expect(
+      const ReevComposerChip(kind: ReevChipKind.command, label: 'x').trigger,
+      '/',
+    );
+  });
+
+  testWidgets('popup: group headers, disabled skipped, keyboard nav + pick', (
+    t,
+  ) async {
+    final c = ReevComposerController();
+    addTearDown(c.dispose);
+    ReevComposerChip chip(String l) =>
+        ReevComposerChip(kind: ReevChipKind.file, label: l);
+    await t.pumpWidget(
+      MaterialApp(
+        theme: ReevTheme.zaiDark(),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: ReevComposer(
+              controller: c,
+              hint: 'h',
+              sendLabel: 's',
+              stopLabel: 'x',
+              attachLabel: 'a',
+              onSend: () {},
+              suggestionsFor: (trigger, q) => [
+                ReevSuggestion(chip: chip('one'), group: 'Files'),
+                ReevSuggestion(
+                  chip: chip('off'),
+                  group: 'Files',
+                  enabled: false,
+                ),
+                ReevSuggestion(chip: chip('two'), group: 'Plugins'),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.enterText(find.byType(TextField), '@o');
+    await t.pump();
+    expect(find.text('Files'), findsOneWidget);
+    expect(find.text('Plugins'), findsOneWidget);
+    for (final label in ['one', 'off', 'two']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    Semantics sem(String label) => t.widget<Semantics>(
+      find.byWidgetPredicate(
+        (w) => w is Semantics && w.properties.label == label,
+      ),
+    );
+    // Disabled row is exposed as not enabled.
+    expect(sem('off').properties.enabled, isFalse);
+    // Initial selection is the first enabled row.
+    expect(sem('one').properties.selected, isTrue);
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await t.pump();
+    // Disabled row skipped: selection moved from 'one' to 'two'.
+    expect(sem('two').properties.selected, isTrue);
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.pump();
+    // Popup closed; the token was replaced by the picked chip.
+    expect(find.text('Plugins'), findsNothing);
+    expect(c.text, isNot(contains('@o')));
+  });
+}
+
+void focusRestoreTests() {
+  testWidgets('select menu returns focus to the composer field (C4)', (
+    t,
+  ) async {
+    final node = FocusNode();
+    addTearDown(node.dispose);
+    final other = FocusNode();
+    addTearDown(other.dispose);
+    await t.pumpWidget(
+      MaterialApp(
+        theme: ReevTheme.zaiDark(),
+        home: Scaffold(
+          body: Column(
+            children: [
+              TextField(focusNode: node),
+              ReevSelectMenu<int>(
+                semanticLabel: 'Model',
+                selected: 0,
+                onSelected: (_) {},
+                restoreFocusTo: node,
+                options: [
+                  ReevOption(value: 0, label: 'A'),
+                  ReevOption(value: 1, label: 'B'),
+                ],
+              ),
+              TextField(focusNode: other),
+            ],
+          ),
+        ),
+      ),
+    );
+    other.requestFocus();
+    await t.pump();
+    await t.tap(find.byType(ReevSelectMenu<int>));
+    await t.pumpAndSettle();
+    await t.tap(find.text('B').last);
+    await t.pumpAndSettle();
+    expect(node.hasFocus, isTrue);
+    // Dismiss path.
+    other.requestFocus();
+    await t.pump();
+    await t.tap(find.byType(ReevSelectMenu<int>));
+    await t.pumpAndSettle();
+    await t.tapAt(const Offset(2, 2));
+    await t.pumpAndSettle();
+    expect(node.hasFocus, isTrue);
+  });
+}

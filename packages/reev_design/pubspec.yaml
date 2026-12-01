@@ -1,0 +1,44 @@
+name: reev_design
+description: REEV design system. Zai Light/Dark tokens generated from packages/ui/src/styles.css, typography, spacing, RTL-aware primitives.
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ">=3.12.0 <4.0.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.12.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/tokens.resolved.json
+  fonts:
+    # Bundled per font guidance: never rely on Android system fonts.
+    # Noto Sans (variable wght) covers Latin UI; Noto Sans Arabic covers Arabic;
+    # Noto Kufi Arabic for display headings; Noto Sans Mono is registered under
+    # the family name 'monospace' so every `fontFamily: 'monospace'` call site
+    # (tool cards, terminal, code) resolves to the bundled font.
+    - family: Noto Sans
+      fonts:
+        - asset: assets/fonts/NotoSans-Variable.ttf
+    - family: Noto Sans Arabic
+      fonts:
+        - asset: assets/fonts/NotoSansArabic-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/NotoSansArabic-Bold.ttf
+          weight: 700
+    - family: Noto Kufi Arabic
+      fonts:
+        - asset: assets/fonts/NotoKufiArabic-Bold.ttf
+          weight: 700
+    # Arrows (U+2190..21FF), symbols: Noto Sans lacks them (tofu otherwise).
+    - family: Noto Sans Symbols
+      fonts:
+        - asset: assets/fonts/NotoSansSymbols-Regular.ttf
+    - family: monospace
+      fonts:
+        - asset: assets/fonts/NotoSansMono-Variable.ttf

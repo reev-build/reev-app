@@ -1,0 +1,152 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:reev_design/reev_design.dart';
+
+import 'bidi_text.dart';
+import 'model.dart';
+import 'strings.dart';
+
+/// Tailwind `bg-surface/30`: scale the token's own alpha, don't replace it.
+Color fadeColor(Color c, double factor) => c.withValues(alpha: c.a * factor);
+
+enum ViewerContentState { loading, ready, missing, binary, imageUnavailable }
+
+class ViewerContent {
+  const ViewerContent.loading() : state = ViewerContentState.loading, text = '';
+  const ViewerContent.ready(this.text) : state = ViewerContentState.ready;
+  const ViewerContent.missing() : state = ViewerContentState.missing, text = '';
+  const ViewerContent.binary() : state = ViewerContentState.binary, text = '';
+  const ViewerContent.imageUnavailable() : state = ViewerContentState.imageUnavailable, text = '';
+  final ViewerContentState state;
+  final String text;
+}
+
+/// Code viewer entry point: header (file icon, title, path, close) and a
+/// read-only monospace body with a line-number gutter. Code is always LTR
+/// even in RTL locales (the gutter stays on the left like the original).
+/// Rich previews (pdf/office/markdown/diff) are separate tracks; this is the
+/// entry the side pane opens from the tree.
+class CodeViewerEntry extends StatelessWidget {
+  const CodeViewerEntry({
+    super.key,
+    required this.source,
+    required this.content,
+    required this.strings,
+    this.onClose,
+    this.workspacePath,
+    this.imageBuilder,
+  });
+  final ViewerSource source;
+  final ViewerContent content;
+  final ExplorerStrings strings;
+  final VoidCallback? onClose;
+  final String? workspacePath;
+  final WidgetBuilder? imageBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final t = context.typography;
+    final rel = workspacePath == null ? source.path : relativePath(workspacePath!, source.path);
+    final header = Container(
+      height: treeHeader(context),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: fadeColor(colors.surface, 0.3),
+        border: Border(bottom: BorderSide(color: colors.border)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.description_outlined, size: 16, color: colors.foregroundSubtle),
+          const SizedBox(width: 8),
+          Expanded(
+            child: BidiName(
+              rel,
+              isPath: true,
+              style: t.base.copyWith(color: colors.foreground, fontWeight: FontWeight.w500),
+            ),
+          ),
+          if (onClose != null)
+            Tooltip(
+              message: strings.viewerClose,
+              child: InkWell(
+                onTap: onClose,
+                borderRadius: context.shape.lgRadius,
+                child: SizedBox(width: 28, height: 28, child: Icon(Icons.close, size: 14, color: colors.foregroundSubtle)),
+              ),
+            ),
+        ],
+      ),
+    );
+
+    Widget msg(IconData i, String m) => Center(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(i, size: 24, color: colors.foregroundSubtlest),
+            const SizedBox(height: 12),
+            Text(m, textAlign: TextAlign.center, style: t.base.copyWith(color: colors.foregroundSubtle)),
+          ],
+        ),
+      ),
+    );
+
+    final Widget body;
+    switch (content.state) {
+      case ViewerContentState.loading:
+        body = msg(Icons.hourglass_empty, strings.viewerLoading);
+      case ViewerContentState.missing:
+        body = msg(Icons.error_outline, strings.viewerMissing);
+      case ViewerContentState.binary:
+        body = msg(Icons.data_object, strings.viewerBinary);
+      case ViewerContentState.imageUnavailable:
+        body = msg(Icons.image_not_supported_outlined, strings.viewerImageUnavailable);
+      case ViewerContentState.ready:
+        body = source.kind == ViewerKind.image && imageBuilder != null
+            ? Builder(builder: imageBuilder!)
+            : _CodeBody(text: content.text);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [header, Expanded(child: body)],
+    );
+  }
+
+  static double treeHeader(BuildContext context) {
+    final s = MediaQuery.textScalerOf(context).scale(14) * 1.45 + 14;
+    return s > 40 ? s : 40;
+  }
+}
+
+class _CodeBody extends StatelessWidget {
+  const _CodeBody({required this.text});
+  final String text;
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final style = context.typography.monoBase.copyWith(color: colors.foreground, height: 1.5);
+    final lines = text.split('\n');
+    final gutterW = (lines.length.toString().length * 9.0 + 20) * MediaQuery.textScalerOf(context).scale(1);
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: ListView.builder(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        itemCount: lines.length,
+        itemBuilder: (_, i) => Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: gutterW,
+              child: Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: Text('${i + 1}', textAlign: TextAlign.right, style: style.copyWith(color: colors.foregroundSubtlest)),
+              ),
+            ),
+            Expanded(child: Text(lines[i].isEmpty ? ' ' : lines[i], style: style, softWrap: true)),
+          ],
+        ),
+      ),
+    );
+  }
+}

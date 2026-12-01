@@ -1,0 +1,178 @@
+/// Typed, tolerant views over reev_state `Row` maps (named RowMap here: `Row` collides with the Flutter widget) (wire-faithful JSON).
+/// Unknown/missing fields never throw: the protocol keeps evolving and a
+/// malformed decoration must not kill the row.
+typedef RowMap = Map<String, dynamic>;
+
+String? _n(Object? v) => v is String ? v : null;
+String _s(Object? v, [String d = '']) => v is String ? v : d;
+int? _i(Object? v) => v is num ? v.toInt() : null;
+List<dynamic> _l(Object? v) => v is List ? v : const [];
+double? _d(Object? v) => v is num ? v.toDouble() : null;
+
+class RowBase {
+  RowBase(RowMap r)
+      : rowId = _i(r['rowId']) ?? 0,
+        kind = _s(r['kind']),
+        raw = r;
+  final int rowId;
+  final String kind;
+  final RowMap raw;
+}
+
+class TurnHeaderView extends RowBase {
+  TurnHeaderView(super.r)
+      : origin = _s(r['origin']),
+        state = _s(r['state']),
+        activeMs = _d(r['activeMs']);
+  final String origin;
+  final String state;
+  final double? activeMs;
+}
+
+class UserInputView extends RowBase {
+  UserInputView(super.r)
+      : text = _s(r['text']),
+        origin = _s(r['origin'], 'realUser'),
+        guided = r['guided'] == true,
+        epilogueStart = _i(r['epilogueStart']),
+        attachments = [
+          for (final a in _l(r['attachments']))
+            if (a is Map) _s(a['filename'] ?? a['name'] ?? a['displayName'], 'attachment'),
+        ];
+  final String text;
+  final String origin;
+  final bool guided;
+  final int? epilogueStart;
+  final List<String> attachments;
+
+  /// (visible, epilogue). Epilogue is the engine-appended tail; 0 = whole text.
+  (String, String) get split {
+    final at = epilogueStart;
+    if (at == null || at < 0 || at > text.length) return (text, '');
+    return (text.substring(0, at), text.substring(at));
+  }
+}
+
+class AssistantTextView extends RowBase {
+  AssistantTextView(super.r)
+      : text = _s(r['text']),
+        state = _s(r['state'], 'complete'),
+        model = _n(r['model']);
+  final String text;
+  final String state;
+  final String? model;
+  bool get streaming => state == 'streaming';
+}
+
+class ReasoningView extends RowBase {
+  ReasoningView(super.r)
+      : text = _s(r['text']),
+        state = _s(r['state'], 'complete'),
+        durationMs = _d(r['durationMs']);
+  final String text;
+  final String state;
+  final double? durationMs;
+  bool get streaming => state == 'streaming';
+  int? get durationSeconds => durationMs == null ? null : (durationMs! / 1000).ceil().clamp(1, 1 << 30);
+}
+
+class ToolCallView extends RowBase {
+  ToolCallView(super.r)
+      : toolName = _s(r['toolName']),
+        status = _s(r['status'], 'running'),
+        inputText = _s(r['inputText']),
+        errorMessage = (r['error'] is Map) ? _s((r['error'] as Map)['message']) : null,
+        outputText = _outText(r['output']);
+  final String toolName;
+  final String status;
+  final String inputText;
+  final String? errorMessage;
+  final String? outputText;
+  static String? _outText(Object? o) {
+    if (o is String) return o;
+    if (o is Map) {
+      final t = o['text'] ?? o['content'] ?? o['summary'];
+      if (t is String) return t;
+    }
+    return null;
+  }
+}
+
+class ArtifactView extends RowBase {
+  ArtifactView(super.r)
+      : displayName = _s(r['displayName']),
+        artifactType = _s(r['artifactType']),
+        sizeBytes = _i(r['sizeBytes']) ?? 0;
+  final String displayName;
+  final String artifactType;
+  final int sizeBytes;
+}
+
+class SubagentView extends RowBase {
+  SubagentView(super.r)
+      : subagentType = _s(r['subagentType']),
+        status = _s(r['status'], 'running'),
+        summaryText = _s(r['summaryText']);
+  final String subagentType;
+  final String status;
+  final String summaryText;
+}
+
+class HookExecutionView {
+  HookExecutionView(Map e)
+      : displayName = _s(e['displayName']),
+        state = _s(e['state']),
+        outcome = _n(e['outcome']),
+        sourceKind = _s(e['sourceKind']),
+        durationMs = _d(e['durationMs']),
+        blockReason = _n(e['blockReason']);
+  final String displayName;
+  final String state;
+  final String? outcome;
+  final String sourceKind;
+  final double? durationMs;
+  final String? blockReason;
+}
+
+class HookInvocationView extends RowBase {
+  HookInvocationView(super.r)
+      : eventName = _s(r['hookEventName']),
+        hookCount = _i(r['hookCount']) ?? 0,
+        state = _s(r['state'], 'running'),
+        durationMs = _d(r['durationMs']),
+        executions = [
+          for (final e in _l(r['executions']))
+            if (e is Map) HookExecutionView(e),
+        ];
+  final String eventName;
+  final int hookCount;
+  final String state;
+  final double? durationMs;
+  final List<HookExecutionView> executions;
+}
+
+enum MarkerType {
+  compact,
+  forkNotice,
+  forkCreated,
+  modelChange,
+  goalSet,
+  goalVerify,
+  retryNotice,
+  checkpointRestored,
+  unknown,
+}
+
+class TimelineMarkerView extends RowBase {
+  TimelineMarkerView(super.r)
+      : marker = (r['marker'] is Map) ? (r['marker'] as Map).cast<String, dynamic>() : const {},
+        lane = _n(r['lane']);
+  final Map<String, dynamic> marker;
+  final String? lane;
+  MarkerType get type => MarkerType.values.firstWhere(
+        (t) => t.name == marker['type'],
+        orElse: () => MarkerType.unknown,
+      );
+  String? str(String k) => marker[k] is String ? marker[k] as String : null;
+  int? integer(String k) => _i(marker[k]);
+}

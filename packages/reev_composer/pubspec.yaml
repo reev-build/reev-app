@@ -1,0 +1,23 @@
+name: reev_composer
+description: REEV composer integration - ReevComposer wired to reev_state (optimistic send, stop, suggestions, toolbar).
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ">=3.12.0 <4.0.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^2.6.1
+  material_ui: ^1.12.0
+  reev_l10n:
+    path: ../reev_l10n
+  reev_design:
+    path: ../reev_design
+  reev_state:
+    path: ../reev_state
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+flutter:
+  uses-material-design: true

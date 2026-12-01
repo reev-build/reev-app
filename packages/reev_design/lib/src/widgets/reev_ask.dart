@@ -1,0 +1,1059 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../theme/reev_theme.dart';
+import '../tokens/reev_bidi_text.dart';
+import '../tokens/reev_spacing.dart';
+import 'reev_button.dart';
+import 'reev_focus.dart';
+
+/// How risky the requested action is. Drives the accent colour and icon.
+enum ReevApprovalRisk { low, medium, high }
+
+Color _riskColor(BuildContext context, ReevApprovalRisk r) {
+  final c = context.colors;
+  return switch (r) {
+    ReevApprovalRisk.low => c.iconBlue,
+    ReevApprovalRisk.medium => c.warning,
+    ReevApprovalRisk.high => c.destructive,
+  };
+}
+
+IconData _riskIcon(ReevApprovalRisk r) => switch (r) {
+  ReevApprovalRisk.low => Icons.shield_outlined,
+  ReevApprovalRisk.medium => Icons.warning_amber_rounded,
+  ReevApprovalRisk.high => Icons.gpp_maybe_outlined,
+};
+
+/// Permission / approval dock. A raised card with a risk accent rail, an icon
+/// tile, the tool title and a risk badge, an optional command block (always
+/// left-to-right, selectable text), meta chips, and a clear action row:
+/// primary "Allow", secondary "Deny", and an optional low-emphasis "Always
+/// allow". Buttons stack full width when the dock is narrow.
+class ReevApprovalDock extends StatelessWidget {
+  const ReevApprovalDock({
+    super.key,
+    required this.title,
+    required this.riskLabel,
+    required this.allowLabel,
+    required this.denyLabel,
+    this.risk = ReevApprovalRisk.medium,
+    this.description,
+    this.command,
+    this.meta = const [],
+    this.alwaysLabel,
+    this.pendingLabel,
+    this.onAllow,
+    this.onDeny,
+    this.onAlways,
+    this.extraOptions = const [],
+    this.freeTextHint,
+    this.freeTextSendLabel,
+    this.onFreeText,
+  });
+  final String title;
+  final String riskLabel;
+  final String allowLabel;
+  final String denyLabel;
+  final ReevApprovalRisk risk;
+  final String? description;
+  final String? command;
+
+  /// Small facts such as the working directory or the tool name.
+  final List<ReevApprovalMeta> meta;
+  final String? alwaysLabel;
+  final String? pendingLabel;
+  final VoidCallback? onAllow;
+  final VoidCallback? onDeny;
+  final VoidCallback? onAlways;
+
+  /// More choices under the main buttons (Always allow, Full access, ...).
+  final List<ReevApprovalOption> extraOptions;
+
+  /// Free-text slot ("tell the model what to do instead"). Shown when
+  /// [onFreeText] and [freeTextHint] are set.
+  final String? freeTextHint;
+  final String? freeTextSendLabel;
+  final ValueChanged<String>? onFreeText;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.typography;
+    final accent = _riskColor(context, risk);
+    final r = context.shape.x2lRadius;
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      label: '${stripBidiControls(title)}, ${stripBidiControls(riskLabel)}',
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: c.popover,
+          borderRadius: r,
+          border: Border.all(color: c.popoverBorder),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF000000).withValues(alpha: 0.28),
+              blurRadius: 24,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: r,
+          child: Stack(
+            children: [
+              PositionedDirectional(
+                start: 0,
+                top: 0,
+                bottom: 0,
+                width: 3,
+                child: ColoredBox(color: accent),
+              ),
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 12, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: 0.14),
+                            borderRadius: context.shape.mdRadius,
+                          ),
+                          child: Icon(_riskIcon(risk), size: 16, color: accent),
+                        ),
+                        const SizedBox(width: ReevSpacing.s3),
+                        Expanded(
+                          child: BidiText(
+                            title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.base.copyWith(
+                              color: c.popoverForeground,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: ReevSpacing.s2),
+                        _RiskBadge(label: riskLabel, color: accent),
+                      ],
+                    ),
+                    if (description != null) ...[
+                      const SizedBox(height: ReevSpacing.s2),
+                      BidiText(
+                        description!,
+                        style: t.sm.copyWith(color: c.foregroundSubtle),
+                      ),
+                    ],
+                    if (command != null) ...[
+                      const SizedBox(height: ReevSpacing.s3),
+                      _CommandBlock(command: command!),
+                    ],
+                    if (meta.isNotEmpty) ...[
+                      const SizedBox(height: ReevSpacing.s3),
+                      Wrap(
+                        spacing: ReevSpacing.s2,
+                        runSpacing: ReevSpacing.s2,
+                        children: [for (final m in meta) _MetaChip(m)],
+                      ),
+                    ],
+                    const SizedBox(height: ReevSpacing.s3),
+                    _Actions(
+                      allowLabel: allowLabel,
+                      denyLabel: denyLabel,
+                      alwaysLabel: alwaysLabel,
+                      pendingLabel: pendingLabel,
+                      destructive: risk == ReevApprovalRisk.high,
+                      onAllow: onAllow,
+                      onDeny: onDeny,
+                      onAlways: onAlways,
+                    ),
+                    for (final o in extraOptions) ...[
+                      const SizedBox(height: ReevSpacing.s1),
+                      _ExtraOption(o),
+                    ],
+                    if (onFreeText != null && freeTextHint != null) ...[
+                      const SizedBox(height: ReevSpacing.s2),
+                      _FreeText(
+                        hint: freeTextHint!,
+                        sendLabel: freeTextSendLabel ?? '',
+                        onSend: onFreeText!,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class ReevApprovalMeta {
+  const ReevApprovalMeta(this.label, {this.icon});
+  final String label;
+  final IconData? icon;
+}
+
+class _RiskBadge extends StatelessWidget {
+  const _RiskBadge({required this.label, required this.color});
+  final String label;
+  final Color color;
+  @override
+  Widget build(BuildContext context) {
+    final t = context.typography;
+    return Container(
+      padding: const EdgeInsetsDirectional.fromSTEB(8, 2, 8, 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: context.shape.fullRadius,
+      ),
+      child: BidiText(
+        label,
+        maxLines: 1,
+        style: t.xs.copyWith(color: color, fontWeight: FontWeight.w600),
+      ),
+    );
+  }
+}
+
+class _CommandBlock extends StatelessWidget {
+  const _CommandBlock({required this.command});
+  final String command;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.typography;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: c.background,
+        borderRadius: context.shape.lgRadius,
+        border: Border.all(color: c.border),
+      ),
+      // Commands are code: always left-to-right, start-aligned to the UI.
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: r'$ ',
+                  style: t.monoBase.copyWith(color: c.foregroundSubtlest),
+                ),
+                TextSpan(
+                  text: command,
+                  style: t.monoBase.copyWith(color: c.foreground),
+                ),
+              ],
+            ),
+            maxLines: 4,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MetaChip extends StatelessWidget {
+  const _MetaChip(this.m);
+  final ReevApprovalMeta m;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.typography;
+    return Container(
+      padding: const EdgeInsetsDirectional.fromSTEB(8, 4, 10, 4),
+      decoration: BoxDecoration(
+        color: c.tag,
+        borderRadius: context.shape.fullRadius,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (m.icon != null) ...[
+            Icon(m.icon, size: 14, color: c.foregroundSubtle),
+            const SizedBox(width: 4),
+          ],
+          Flexible(
+            child: BidiText(
+              m.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: t.xs.copyWith(color: c.foregroundSubtle),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Actions extends StatelessWidget {
+  const _Actions({
+    required this.allowLabel,
+    required this.denyLabel,
+    required this.destructive,
+    this.alwaysLabel,
+    this.pendingLabel,
+    this.onAllow,
+    this.onDeny,
+    this.onAlways,
+  });
+  final String allowLabel;
+  final String denyLabel;
+  final String? alwaysLabel;
+  final String? pendingLabel;
+  final bool destructive;
+  final VoidCallback? onAllow;
+  final VoidCallback? onDeny;
+  final VoidCallback? onAlways;
+
+  @override
+  Widget build(BuildContext context) {
+    const size = ReevButtonSize.compact;
+    final deny = ReevButton(
+      label: denyLabel,
+      variant: ReevButtonVariant.secondary,
+      size: size,
+      expand: true,
+      onPressed: onDeny,
+    );
+    final always = alwaysLabel == null
+        ? null
+        : ReevButton(
+            label: alwaysLabel!,
+            variant: ReevButtonVariant.ghost,
+            size: size,
+            expand: true,
+            onPressed: onAlways,
+          );
+    final allow = ReevButton(
+      label: pendingLabel ?? allowLabel,
+      variant: ReevButtonVariant.primary,
+      size: size,
+      expand: true,
+      onPressed: pendingLabel == null ? onAllow : null,
+    );
+    // One row: Deny, (Always), Allow. Allow is the only filled button.
+    // Slots are sized from the label widths so every label shows in full when
+    // the row has room: short labels get less, long ones get more.
+    final style = context.typography.caption;
+    final dir = Directionality.of(context);
+    double need(String l) {
+      final tp = TextPainter(
+        text: TextSpan(text: l, style: style),
+        textDirection: dir,
+        maxLines: 1,
+      )..layout();
+      // Button horizontal padding (2 x s3) plus a little slack.
+      return tp.width + 2 * ReevSpacing.s3 + 6;
+    }
+
+    int flexFor(String l) => need(l).ceil();
+    return Row(
+      children: [
+        Expanded(flex: flexFor(denyLabel), child: deny),
+        if (always != null) ...[
+          const SizedBox(width: ReevSpacing.s2),
+          Expanded(flex: flexFor(alwaysLabel!), child: always),
+        ],
+        const SizedBox(width: ReevSpacing.s2),
+        Expanded(flex: flexFor(pendingLabel ?? allowLabel), child: allow),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Ask-user question panel
+// ---------------------------------------------------------------------------
+
+class ReevQuestionOption {
+  const ReevQuestionOption({
+    required this.id,
+    required this.label,
+    this.description,
+    this.recommended = false,
+  });
+  final String id;
+  final String label;
+  final String? description;
+  final bool recommended;
+}
+
+/// One question: single choice, multi choice, optional free-text "Other".
+class ReevQuestionData {
+  const ReevQuestionData({
+    required this.header,
+    required this.question,
+    required this.options,
+    this.multiSelect = false,
+    this.allowOther = true,
+  });
+  final String header;
+  final String question;
+  final List<ReevQuestionOption> options;
+  final bool multiSelect;
+  final bool allowOther;
+}
+
+/// Answer to one question: chosen option ids and optional free text.
+class ReevQuestionAnswer {
+  const ReevQuestionAnswer({this.selected = const {}, this.other = ''});
+  final Set<String> selected;
+  final String other;
+  bool get isEmpty => selected.isEmpty && other.trim().isEmpty;
+}
+
+class ReevQuestionLabels {
+  const ReevQuestionLabels({
+    required this.stepOf,
+    required this.next,
+    required this.back,
+    required this.submit,
+    required this.skip,
+    required this.otherLabel,
+    required this.otherHint,
+    required this.multiHint,
+    required this.recommended,
+  });
+
+  /// Called with (current, total), e.g. "Question 1 of 3".
+  final String Function(int current, int total) stepOf;
+  final String next;
+  final String back;
+  final String submit;
+  final String skip;
+  final String otherLabel;
+  final String otherHint;
+  final String multiHint;
+  final String recommended;
+}
+
+/// Ask-user question screen: segmented progress, step label, question, option
+/// cards (radio or check indicator, title, description, "recommended" tag), an
+/// "Other" card that reveals a free-text field, and a footer with Back, Skip
+/// and Next/Submit. Works for one or many questions.
+class ReevQuestionPanel extends StatefulWidget {
+  const ReevQuestionPanel({
+    super.key,
+    required this.questions,
+    required this.labels,
+    required this.onSubmit,
+    this.onSkip,
+    this.initialIndex = 0,
+    this.initialAnswers,
+  });
+  final List<ReevQuestionData> questions;
+  final ReevQuestionLabels labels;
+  final ValueChanged<List<ReevQuestionAnswer>> onSubmit;
+  final VoidCallback? onSkip;
+  final int initialIndex;
+  final List<ReevQuestionAnswer>? initialAnswers;
+
+  @override
+  State<ReevQuestionPanel> createState() => _ReevQuestionPanelState();
+}
+
+class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
+  late int _i = widget.initialIndex;
+  late final List<Set<String>> _sel = [
+    for (var k = 0; k < widget.questions.length; k++)
+      {...?widget.initialAnswers?[k].selected},
+  ];
+  late final List<TextEditingController> _other = [
+    for (var k = 0; k < widget.questions.length; k++)
+      TextEditingController(text: widget.initialAnswers?[k].other ?? ''),
+  ];
+  late final List<bool> _otherOn = [
+    for (var k = 0; k < widget.questions.length; k++)
+      (widget.initialAnswers?[k].other ?? '').isNotEmpty,
+  ];
+
+  @override
+  void dispose() {
+    for (final c in _other) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  ReevQuestionAnswer _answer(int k) => ReevQuestionAnswer(
+    selected: _sel[k],
+    other: _otherOn[k] ? _other[k].text : '',
+  );
+
+  bool get _canContinue => !_answer(_i).isEmpty;
+  bool get _last => _i == widget.questions.length - 1;
+
+  void _toggle(ReevQuestionOption o) {
+    final q = widget.questions[_i];
+    setState(() {
+      if (q.multiSelect) {
+        _sel[_i].contains(o.id) ? _sel[_i].remove(o.id) : _sel[_i].add(o.id);
+      } else {
+        _sel[_i]
+          ..clear()
+          ..add(o.id);
+        _otherOn[_i] = false;
+      }
+    });
+  }
+
+  void _toggleOther() {
+    final q = widget.questions[_i];
+    setState(() {
+      if (!q.multiSelect) _sel[_i].clear();
+      _otherOn[_i] = !_otherOn[_i] || !q.multiSelect ? true : false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.typography;
+    final l = widget.labels;
+    final q = widget.questions[_i];
+    final total = widget.questions.length;
+    final r = context.shape.x2lRadius;
+    return Semantics(
+      container: true,
+      label: l.stepOf(_i + 1, total),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: c.popover,
+          borderRadius: r,
+          border: Border.all(color: c.popoverBorder),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF000000).withValues(alpha: 0.28),
+              blurRadius: 24,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (total > 1) ...[
+                _Segments(total: total, current: _i),
+                const SizedBox(height: ReevSpacing.s3),
+              ],
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsetsDirectional.fromSTEB(8, 2, 8, 2),
+                    decoration: BoxDecoration(
+                      color: c.interactionAskSurface,
+                      borderRadius: context.shape.fullRadius,
+                    ),
+                    child: BidiText(
+                      q.header,
+                      maxLines: 1,
+                      style: t.xs.copyWith(
+                        color: c.interactionAskForeground,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  if (total > 1)
+                    BidiText(
+                      l.stepOf(_i + 1, total),
+                      style: t.xs.copyWith(color: c.foregroundSubtle),
+                    ),
+                ],
+              ),
+              const SizedBox(height: ReevSpacing.s3),
+              BidiText(
+                q.question,
+                style: t.lg.copyWith(
+                  color: c.popoverForeground,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (q.multiSelect) ...[
+                const SizedBox(height: 2),
+                BidiText(
+                  l.multiHint,
+                  style: t.sm.copyWith(color: c.foregroundSubtle),
+                ),
+              ],
+              const SizedBox(height: ReevSpacing.s3),
+              for (final o in q.options) ...[
+                _OptionCard(
+                  label: o.label,
+                  description: o.description,
+                  tag: o.recommended ? l.recommended : null,
+                  multi: q.multiSelect,
+                  selected: _sel[_i].contains(o.id),
+                  onTap: () => _toggle(o),
+                ),
+                const SizedBox(height: ReevSpacing.s2),
+              ],
+              if (q.allowOther) ...[
+                _OptionCard(
+                  label: l.otherLabel,
+                  multi: q.multiSelect,
+                  selected: _otherOn[_i],
+                  leadingIcon: Icons.edit_outlined,
+                  onTap: _toggleOther,
+                ),
+                AnimatedSize(
+                  duration: context.motion.reduceMotion
+                      ? Duration.zero
+                      : const Duration(milliseconds: 180),
+                  curve: Curves.easeOutCubic,
+                  alignment: AlignmentDirectional.topStart,
+                  child: _otherOn[_i]
+                      ? Padding(
+                          padding: const EdgeInsets.only(top: ReevSpacing.s2),
+                          child: TextField(
+                            controller: _other[_i],
+                            autofocus: true,
+                            minLines: 2,
+                            maxLines: 4,
+                            onChanged: (_) => setState(() {}),
+                            style: t.base.copyWith(color: c.foreground),
+                            decoration: InputDecoration(
+                              hintText: l.otherHint,
+                              hintStyle: t.base.copyWith(
+                                color: c.foregroundSubtlest,
+                              ),
+                              filled: true,
+                              fillColor: c.input,
+                              contentPadding: const EdgeInsetsDirectional.all(
+                                12,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: context.shape.lgRadius,
+                                borderSide: BorderSide(color: c.inputBorder),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: context.shape.lgRadius,
+                                borderSide: BorderSide(color: c.inputBorder),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: context.shape.lgRadius,
+                                borderSide: BorderSide(
+                                  color: c.inputBorderFocused,
+                                  width: 1.5,
+                                ),
+                              ),
+                            ),
+                          ),
+                        )
+                      : const SizedBox(width: double.infinity),
+                ),
+              ],
+              const SizedBox(height: ReevSpacing.s3),
+              Row(
+                children: [
+                  if (_i > 0)
+                    ReevButton(
+                      label: l.back,
+                      variant: ReevButtonVariant.ghost,
+                      icon: const Icon(Icons.arrow_back, size: 18),
+                      onPressed: () => setState(() => _i--),
+                    )
+                  else if (widget.onSkip != null)
+                    ReevButton(
+                      label: l.skip,
+                      variant: ReevButtonVariant.ghost,
+                      onPressed: widget.onSkip,
+                    ),
+                  const Spacer(),
+                  ReevButton(
+                    label: _last ? l.submit : l.next,
+                    variant: ReevButtonVariant.primary,
+                    onPressed: !_canContinue
+                        ? null
+                        : () {
+                            if (_last) {
+                              widget.onSubmit([
+                                for (var k = 0; k < total; k++) _answer(k),
+                              ]);
+                            } else {
+                              setState(() => _i++);
+                            }
+                          },
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Segments extends StatelessWidget {
+  const _Segments({required this.total, required this.current});
+  final int total;
+  final int current;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Row(
+      children: [
+        for (var k = 0; k < total; k++) ...[
+          if (k > 0) const SizedBox(width: 4),
+          Expanded(
+            child: Container(
+              height: 4,
+              decoration: BoxDecoration(
+                color: k <= current ? c.brand : c.border,
+                borderRadius: context.shape.fullRadius,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _OptionCard extends StatelessWidget {
+  const _OptionCard({
+    required this.label,
+    required this.multi,
+    required this.selected,
+    required this.onTap,
+    this.description,
+    this.tag,
+    this.leadingIcon,
+  });
+  final String label;
+  final String? description;
+  final String? tag;
+  final bool multi;
+  final bool selected;
+  final IconData? leadingIcon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.typography;
+    final r = context.shape.xlRadius;
+    final indicator = AnimatedContainer(
+      duration: const Duration(milliseconds: 120),
+      width: 22,
+      height: 22,
+      decoration: BoxDecoration(
+        shape: multi ? BoxShape.rectangle : BoxShape.circle,
+        borderRadius: multi ? BorderRadius.circular(6) : null,
+        color: selected ? c.brand : const Color(0x00000000),
+        border: Border.all(
+          color: selected ? c.brand : c.borderHover,
+          width: 1.5,
+        ),
+      ),
+      child: selected
+          ? Icon(
+              multi ? Icons.check : Icons.circle,
+              size: multi ? 16 : 8,
+              color: c.foregroundInverse,
+            )
+          : null,
+    );
+    return Semantics(
+      button: true,
+      inMutuallyExclusiveGroup: !multi,
+      checked: selected,
+      label: stripBidiControls(label),
+      excludeSemantics: true,
+      onTap: onTap,
+      child: ReevFocusRing(
+        borderRadius: r,
+        child: Material(
+          color: selected ? c.cardSelected : c.card,
+          shape: RoundedRectangleBorder(
+            borderRadius: r,
+            side: BorderSide(
+              color: selected ? c.brand : c.cardBorder,
+              width: selected ? 1.5 : 1,
+            ),
+          ),
+          child: InkWell(
+            borderRadius: r,
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 52),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 14, 10),
+                child: Row(
+                  children: [
+                    if (leadingIcon != null) ...[
+                      Icon(leadingIcon, size: 18, color: c.foregroundSubtle),
+                      const SizedBox(width: ReevSpacing.s3),
+                    ],
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Row(
+                            children: [
+                              Flexible(
+                                child: BidiText(
+                                  label,
+                                  style: t.base.copyWith(
+                                    color: c.foreground,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                              if (tag != null) ...[
+                                const SizedBox(width: ReevSpacing.s2),
+                                Container(
+                                  padding: const EdgeInsetsDirectional.fromSTEB(
+                                    6,
+                                    1,
+                                    6,
+                                    1,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: c.brand.withValues(alpha: 0.16),
+                                    borderRadius: context.shape.fullRadius,
+                                  ),
+                                  child: BidiText(
+                                    tag!,
+                                    style: t.x2s.copyWith(color: c.brand),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          if (description != null) ...[
+                            const SizedBox(height: 2),
+                            BidiText(
+                              description!,
+                              style: t.sm.copyWith(color: c.foregroundSubtle),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: ReevSpacing.s3),
+                    indicator,
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Extra options and free text for the approval dock
+// ---------------------------------------------------------------------------
+
+enum ReevApprovalOptionKind {
+  /// Ordinary choice such as "Always allow".
+  normal,
+
+  /// Broad, risky grant such as "Full access". Drawn as an explicit warning
+  /// tile with a tag. It is never the primary action and never pre-focused.
+  elevated,
+}
+
+class ReevApprovalOption {
+  const ReevApprovalOption({
+    required this.label,
+    this.description,
+    this.tag,
+    this.icon,
+    this.kind = ReevApprovalOptionKind.normal,
+    this.onTap,
+  });
+  final String label;
+  final String? description;
+
+  /// Small marker, e.g. "Not recommended".
+  final String? tag;
+  final IconData? icon;
+  final ReevApprovalOptionKind kind;
+  final VoidCallback? onTap;
+}
+
+class _ExtraOption extends StatelessWidget {
+  const _ExtraOption(this.o);
+  final ReevApprovalOption o;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.typography;
+    final elevated = o.kind == ReevApprovalOptionKind.elevated;
+    final accent = elevated ? c.destructive : c.foregroundSubtle;
+    final r = context.shape.lgRadius;
+    return Semantics(
+      button: true,
+      enabled: o.onTap != null,
+      label: [
+        stripBidiControls(o.label),
+        if (o.tag != null) stripBidiControls(o.tag!),
+      ].join(', '),
+      excludeSemantics: true,
+      onTap: o.onTap,
+      child: ReevFocusRing(
+        borderRadius: r,
+        child: InkWell(
+          borderRadius: r,
+          onTap: o.onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Row(
+              children: [
+                if (o.icon != null) ...[
+                  Icon(o.icon, size: 16, color: accent),
+                  const SizedBox(width: ReevSpacing.s2),
+                ],
+                Expanded(
+                  child: BidiText(
+                    o.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.sm.copyWith(
+                      color: elevated ? c.destructive : c.foregroundSubtle,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                if (o.tag != null) ...[
+                  const SizedBox(width: ReevSpacing.s2),
+                  Container(
+                    padding: const EdgeInsetsDirectional.fromSTEB(6, 1, 6, 1),
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: 0.14),
+                      borderRadius: context.shape.fullRadius,
+                    ),
+                    child: BidiText(
+                      o.tag!,
+                      maxLines: 1,
+                      style: t.x2s.copyWith(
+                        color: accent,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FreeText extends StatefulWidget {
+  const _FreeText({
+    required this.hint,
+    required this.sendLabel,
+    required this.onSend,
+  });
+  final String hint;
+  final String sendLabel;
+  final ValueChanged<String> onSend;
+  @override
+  State<_FreeText> createState() => _FreeTextState();
+}
+
+class _FreeTextState extends State<_FreeText> {
+  final _c = TextEditingController();
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  void _send() {
+    final v = _c.text.trim();
+    if (v.isEmpty) return;
+    widget.onSend(v);
+    _c.clear();
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.typography;
+    final can = _c.text.trim().isNotEmpty;
+    OutlineInputBorder b(Color col, [double w = 1]) => OutlineInputBorder(
+      borderRadius: context.shape.fullRadius,
+      borderSide: BorderSide(color: col, width: w),
+    );
+    return Row(
+      children: [
+        Expanded(
+          child: TextField(
+            controller: _c,
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) => _send(),
+            textInputAction: TextInputAction.send,
+            style: t.sm.copyWith(color: c.foreground),
+            decoration: InputDecoration(
+              hintText: widget.hint,
+              hintStyle: t.sm.copyWith(color: c.foregroundSubtlest),
+              filled: true,
+              fillColor: c.input,
+              isDense: true,
+              contentPadding: const EdgeInsetsDirectional.fromSTEB(
+                14,
+                9,
+                14,
+                9,
+              ),
+              border: b(c.inputBorder),
+              enabledBorder: b(c.inputBorder),
+              focusedBorder: b(c.inputBorderFocused, 1.5),
+            ),
+          ),
+        ),
+        const SizedBox(width: ReevSpacing.s2),
+        Semantics(
+          button: true,
+          enabled: can,
+          label: widget.sendLabel,
+          excludeSemantics: true,
+          onTap: can ? _send : null,
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: IconButton(
+              onPressed: can ? _send : null,
+              style: IconButton.styleFrom(
+                backgroundColor: can ? c.primary : c.secondary,
+                foregroundColor: can
+                    ? c.primaryForeground
+                    : c.foregroundSubtlest,
+              ),
+              icon: const Icon(Icons.arrow_upward, size: 20),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}

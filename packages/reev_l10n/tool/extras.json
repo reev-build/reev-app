@@ -1,0 +1,1874 @@
+{
+ "simple": {
+  "chat.quota.close": {
+   "en": "Close",
+   "ar": "إغلاق"
+  },
+  "chat.row.turn": {
+   "en": "turn",
+   "ar": "دور"
+  },
+  "chat.row.guided": {
+   "en": "Guided",
+   "ar": "موجَّه"
+  },
+  "chat.row.epilogue.show": {
+   "en": "Show details",
+   "ar": "عرض التفاصيل"
+  },
+  "chat.row.epilogue.hide": {
+   "en": "Hide details",
+   "ar": "إخفاء التفاصيل"
+  },
+  "chat.row.origin.backgroundResult": {
+   "en": "Background result",
+   "ar": "نتيجة في الخلفية"
+  },
+  "chat.row.origin.goalContinuation": {
+   "en": "Goal continuation",
+   "ar": "متابعة الهدف"
+  },
+  "chat.row.origin.mailbox": {
+   "en": "Message from another session",
+   "ar": "رسالة من جلسة أخرى"
+  },
+  "chat.row.origin.synthetic": {
+   "en": "System",
+   "ar": "النظام"
+  },
+  "chat.row.origin.workflowLaunch": {
+   "en": "Workflow",
+   "ar": "سير العمل"
+  },
+  "chat.row.state.interrupted": {
+   "en": "Stopped",
+   "ar": "متوقف"
+  },
+  "chat.row.state.failed": {
+   "en": "Failed",
+   "ar": "فشل"
+  },
+  "chat.row.tool.status.inputStreaming": {
+   "en": "Preparing",
+   "ar": "قيد التجهيز"
+  },
+  "chat.row.tool.status.pendingApproval": {
+   "en": "Needs approval",
+   "ar": "بانتظار الموافقة"
+  },
+  "chat.row.tool.status.running": {
+   "en": "Running",
+   "ar": "قيد التشغيل"
+  },
+  "chat.row.tool.status.success": {
+   "en": "Done",
+   "ar": "تم"
+  },
+  "chat.row.tool.status.error": {
+   "en": "Error",
+   "ar": "خطأ"
+  },
+  "chat.row.tool.status.cancelled": {
+   "en": "Cancelled",
+   "ar": "أُلغي"
+  },
+  "chat.row.subagent.running": {
+   "en": "Running",
+   "ar": "قيد التشغيل"
+  },
+  "chat.row.subagent.success": {
+   "en": "Done",
+   "ar": "تم"
+  },
+  "chat.row.subagent.failed": {
+   "en": "Failed",
+   "ar": "فشل"
+  },
+  "chat.row.subagent.cancelled": {
+   "en": "Cancelled",
+   "ar": "أُلغي"
+  },
+  "chat.row.bytes": {
+   "en": "{count} bytes",
+   "ar": "{count} بايت"
+  },
+  "chat.row.pending.title": {
+   "en": "Waiting for your answer",
+   "ar": "بانتظار إجابتك"
+  },
+  "chat.row.status.running": {
+   "en": "Working",
+   "ar": "يعمل"
+  },
+  "chat.row.status.idle": {
+   "en": "Idle",
+   "ar": "خامل"
+  },
+  "explorer.workspaceTitle": {
+   "en": "Workspace",
+   "ar": "مساحة العمل"
+  },
+  "explorer.backToTasks": {
+   "en": "Back to tasks",
+   "ar": "العودة إلى المهام"
+  },
+  "explorer.refresh": {
+   "en": "Refresh file tree",
+   "ar": "تحديث شجرة الملفات"
+  },
+  "explorer.empty": {
+   "en": "This directory is empty.",
+   "ar": "هذا المجلد فارغ."
+  },
+  "explorer.noResults": {
+   "en": "No matching files.",
+   "ar": "لا توجد ملفات مطابقة."
+  },
+  "explorer.searchLabel": {
+   "en": "Search files",
+   "ar": "البحث في الملفات"
+  },
+  "explorer.searchPlaceholder": {
+   "en": "Search files...",
+   "ar": "ابحث في الملفات..."
+  },
+  "explorer.clearSearch": {
+   "en": "Clear file search",
+   "ar": "مسح البحث"
+  },
+  "explorer.showChangedFiles": {
+   "en": "Show changed files only",
+   "ar": "عرض الملفات المتغيرة فقط"
+  },
+  "explorer.showAllFiles": {
+   "en": "Show all files",
+   "ar": "عرض كل الملفات"
+  },
+  "explorer.readFailed": {
+   "en": "Failed to read directory",
+   "ar": "تعذّرت قراءة المجلد"
+  },
+  "explorer.openWith": {
+   "en": "Open with",
+   "ar": "فتح باستخدام"
+  },
+  "explorer.openInBrowser": {
+   "en": "Open in built-in browser",
+   "ar": "فتح في المتصفح المدمج"
+  },
+  "explorer.addToChat": {
+   "en": "Add to chat",
+   "ar": "إضافة إلى المحادثة"
+  },
+  "explorer.open": {
+   "en": "Open",
+   "ar": "فتح"
+  },
+  "explorer.reveal": {
+   "en": "Open in file manager",
+   "ar": "فتح في مدير الملفات"
+  },
+  "explorer.copyAbsolutePath": {
+   "en": "Copy absolute path",
+   "ar": "نسخ المسار الكامل"
+  },
+  "explorer.copyRelativePath": {
+   "en": "Copy relative path",
+   "ar": "نسخ المسار النسبي"
+  },
+  "explorer.copyPath": {
+   "en": "Copy path",
+   "ar": "نسخ المسار"
+  },
+  "explorer.more": {
+   "en": "More",
+   "ar": "المزيد"
+  },
+  "explorer.loading": {
+   "en": "Loading...",
+   "ar": "جارٍ التحميل..."
+  },
+  "explorer.gitIgnored": {
+   "en": "Ignored",
+   "ar": "متجاهَل"
+  },
+  "explorer.gitModified": {
+   "en": "Modified",
+   "ar": "معدَّل"
+  },
+  "explorer.gitAdded": {
+   "en": "Added",
+   "ar": "مضاف"
+  },
+  "explorer.gitDeleted": {
+   "en": "Deleted",
+   "ar": "محذوف"
+  },
+  "explorer.gitRenamed": {
+   "en": "Renamed",
+   "ar": "أُعيدت تسميته"
+  },
+  "explorer.gitUntracked": {
+   "en": "Untracked",
+   "ar": "غير متتبَّع"
+  },
+  "explorer.fileManagerTitle": {
+   "en": "Files",
+   "ar": "الملفات"
+  },
+  "explorer.showNavigation": {
+   "en": "Show file navigation",
+   "ar": "إظهار التنقل بين الملفات"
+  },
+  "explorer.hideNavigation": {
+   "en": "Hide file navigation",
+   "ar": "إخفاء التنقل بين الملفات"
+  },
+  "explorer.fileManagerEmpty": {
+   "en": "Select a file from the navigation",
+   "ar": "اختر ملفًا من قائمة التنقل"
+  },
+  "explorer.resizeNavigation": {
+   "en": "Resize file navigation",
+   "ar": "تغيير حجم قائمة الملفات"
+  },
+  "explorer.dirTitle": {
+   "en": "Choose directory",
+   "ar": "اختيار مجلد"
+  },
+  "explorer.dirPathPlaceholder": {
+   "en": "Enter path",
+   "ar": "أدخل المسار"
+  },
+  "explorer.dirGo": {
+   "en": "Jump",
+   "ar": "انتقال"
+  },
+  "explorer.dirShowHidden": {
+   "en": "Show hidden directories",
+   "ar": "إظهار المجلدات المخفية"
+  },
+  "explorer.dirHideHidden": {
+   "en": "Hide hidden directories",
+   "ar": "إخفاء المجلدات المخفية"
+  },
+  "explorer.dirNoSubdirs": {
+   "en": "No subdirectories",
+   "ar": "لا توجد مجلدات فرعية"
+  },
+  "explorer.dirSelect": {
+   "en": "Open workspace here",
+   "ar": "فتح مساحة العمل هنا"
+  },
+  "explorer.dirOpening": {
+   "en": "Opening…",
+   "ar": "جارٍ الفتح…"
+  },
+  "explorer.cancel": {
+   "en": "Cancel",
+   "ar": "إلغاء"
+  },
+  "explorer.tabClose": {
+   "en": "Close tab",
+   "ar": "إغلاق التبويب"
+  },
+  "explorer.tabCloseOthers": {
+   "en": "Close other tabs",
+   "ar": "إغلاق التبويبات الأخرى"
+  },
+  "explorer.tabCloseAll": {
+   "en": "Close all tabs",
+   "ar": "إغلاق كل التبويبات"
+  },
+  "explorer.tabAdd": {
+   "en": "Add tab",
+   "ar": "إضافة تبويب"
+  },
+  "explorer.tabOverview": {
+   "en": "Search tabs",
+   "ar": "البحث في التبويبات"
+  },
+  "explorer.tabSearch": {
+   "en": "Search tabs...",
+   "ar": "ابحث في التبويبات..."
+  },
+  "explorer.tabsOpen": {
+   "en": "Open tabs",
+   "ar": "التبويبات المفتوحة"
+  },
+  "explorer.tabsRecentlyClosed": {
+   "en": "Recently closed tabs",
+   "ar": "التبويبات المغلقة مؤخرًا"
+  },
+  "explorer.tabNew": {
+   "en": "New tab",
+   "ar": "تبويب جديد"
+  },
+  "explorer.tabReview": {
+   "en": "Review",
+   "ar": "مراجعة"
+  },
+  "explorer.tabCodeViewer": {
+   "en": "Code viewer",
+   "ar": "عارض الشيفرة"
+  },
+  "explorer.tabDiff": {
+   "en": "Diff",
+   "ar": "فرق"
+  },
+  "explorer.viewerClose": {
+   "en": "Close code viewer",
+   "ar": "إغلاق عارض الشيفرة"
+  },
+  "explorer.viewerLoading": {
+   "en": "Loading file...",
+   "ar": "جارٍ تحميل الملف..."
+  },
+  "explorer.viewerMissing": {
+   "en": "The file does not exist, or this environment cannot access that path.",
+   "ar": "الملف غير موجود، أو لا يمكن لهذه البيئة الوصول إلى هذا المسار."
+  },
+  "explorer.viewerBinary": {
+   "en": "This file looks like binary data and cannot be previewed as code yet.",
+   "ar": "يبدو أن هذا الملف بيانات ثنائية ولا يمكن عرضه كشيفرة بعد."
+  },
+  "explorer.viewerImageUnavailable": {
+   "en": "This image preview is currently unavailable.",
+   "ar": "معاينة الصورة غير متاحة حاليًا."
+  },
+  "explorer.viewerEdit": {
+   "en": "Edit file",
+   "ar": "تعديل الملف"
+  },
+  "purchase.dialog.title": {
+   "en": "Upgrade plan",
+   "ar": "ترقية الخطة"
+  },
+  "purchase.loadError.goToWebsite": {
+   "en": "The purchase page could not be loaded in the app. Continue on the website to finish your purchase.",
+   "ar": "تعذّر تحميل صفحة الشراء داخل التطبيق. تابع على الموقع لإتمام عملية الشراء."
+  },
+  "purchase.openWebsite": {
+   "en": "Open website",
+   "ar": "فتح الموقع"
+  },
+  "composer.remove": {
+   "en": "Remove {name}",
+   "ar": "إزالة {name}"
+  },
+  "composer.attachmentFailed": {
+   "en": "{name}, failed",
+   "ar": "{name}، فشل"
+  },
+  "composer.attach": {
+   "en": "Attach",
+   "ar": "إرفاق"
+  },
+  "composer.model": {
+   "en": "Model",
+   "ar": "النموذج"
+  },
+  "composer.heldTitle": {
+   "en": "Queued messages are paused",
+   "ar": "الرسائل في الطابور متوقفة مؤقتًا"
+  },
+  "composer.heldClear": {
+   "en": "Clear queue and send",
+   "ar": "مسح الطابور والإرسال"
+  },
+  "composer.heldKeep": {
+   "en": "Keep queue and send",
+   "ar": "إبقاء الطابور والإرسال"
+  },
+  "composer.sendFailed": {
+   "en": "Could not send. Your text is restored.",
+   "ar": "تعذّر الإرسال. تمت استعادة نصك."
+  },
+  "composer.blocked": {
+   "en": "Not allowed right now.",
+   "ar": "غير مسموح حاليًا."
+  },
+  "git.changeContext.openFile": {
+   "en": "Open file",
+   "ar": "فتح الملف"
+  }
+ },
+ "plural": {
+  "chat.row.status.files": {
+   "one": "{count} file",
+   "other": "{count} files",
+   "ar": {
+    "zero": "لا ملفات",
+    "one": "ملف واحد",
+    "two": "ملفان",
+    "few": "{count} ملفات",
+    "many": "{count} ملفًا",
+    "other": "{count} ملف"
+   }
+  },
+  "git.plural.files": {
+   "one": "{count} file",
+   "other": "{count} files",
+   "ar": {
+    "zero": "لا ملفات",
+    "one": "ملف واحد",
+    "two": "ملفان",
+    "few": "{count} ملفات",
+    "many": "{count} ملفًا",
+    "other": "{count} ملف"
+   }
+  },
+  "git.plural.moreFiles": {
+   "one": " and {count} more file",
+   "other": " and {count} more files",
+   "ar": {
+    "zero": " و{count} ملف آخر",
+    "one": " وملف آخر",
+    "two": " وملفان آخران",
+    "few": " و{count} ملفات أخرى",
+    "many": " و{count} ملفًا آخر",
+    "other": " و{count} ملف آخر"
+   }
+  },
+  "git.plural.omittedLines": {
+   "one": "{count} line omitted",
+   "other": "{count} lines omitted",
+   "ar": {
+    "zero": "تم حذف {count} سطرًا من العرض",
+    "one": "تم حذف سطر واحد من العرض",
+    "two": "تم حذف سطرين من العرض",
+    "few": "تم حذف {count} أسطر من العرض",
+    "many": "تم حذف {count} سطرًا من العرض",
+    "other": "تم حذف {count} سطرًا من العرض"
+   }
+  },
+  "git.plural.unmodifiedLines": {
+   "one": "{count} unmodified line",
+   "other": "{count} unmodified lines",
+   "ar": {
+    "zero": "{count} سطرًا دون تعديل",
+    "one": "سطر واحد دون تعديل",
+    "two": "سطران دون تعديل",
+    "few": "{count} أسطر دون تعديل",
+    "many": "{count} سطرًا دون تعديل",
+    "other": "{count} سطرًا دون تعديل"
+   }
+  },
+  "gitGraph.subtitleCommits": {
+   "one": "{count} commit",
+   "other": "{count} commits",
+   "ar": {
+    "zero": "{count} إيداعًا",
+    "one": "إيداع واحد",
+    "two": "إيداعان",
+    "few": "{count} إيداعات",
+    "many": "{count} إيداعًا",
+    "other": "{count} إيداعًا"
+   }
+  },
+  "gitGraph.subtitleLatestCommits": {
+   "one": "Latest {count} commit",
+   "other": "Latest {count} commits",
+   "ar": {
+    "zero": "أحدث {count} إيداعًا",
+    "one": "أحدث إيداع",
+    "two": "أحدث إيداعين",
+    "few": "أحدث {count} إيداعات",
+    "many": "أحدث {count} إيداعًا",
+    "other": "أحدث {count} إيداعًا"
+   }
+  },
+  "gitGraph.subtitleLanes": {
+   "one": "{count} lane",
+   "other": "{count} lanes",
+   "ar": {
+    "zero": "{count} مسارًا",
+    "one": "مسار واحد",
+    "two": "مساران",
+    "few": "{count} مسارات",
+    "many": "{count} مسارًا",
+    "other": "{count} مسارًا"
+   }
+  }
+ },
+ "plural_inplace": {
+  "settings.mcp.status.toolCount": {
+   "one": "{count} tool",
+   "other": "{count} tools",
+   "ar": {
+    "zero": "لا أدوات",
+    "one": "أداة واحدة",
+    "two": "أداتان",
+    "few": "{count} أدوات",
+    "many": "{count} أداة",
+    "other": "{count} أداة"
+   }
+  },
+  "settings.subagents.toolsCount": {
+   "one": "{count} tool",
+   "other": "{count} tools",
+   "ar": {
+    "zero": "لا أدوات",
+    "one": "أداة واحدة",
+    "two": "أداتان",
+    "few": "{count} أدوات",
+    "many": "{count} أداة",
+    "other": "{count} أداة"
+   }
+  },
+  "chat.toolCall.childCount": {
+   "one": "{count} child tool",
+   "other": "{count} child tools",
+   "ar": {
+    "zero": "لا أدوات فرعية",
+    "one": "أداة فرعية واحدة",
+    "two": "أداتان فرعيتان",
+    "few": "{count} أدوات فرعية",
+    "many": "{count} أداة فرعية",
+    "other": "{count} أداة فرعية"
+   }
+  },
+  "onboarding.sessions.count": {
+   "one": "{count} session",
+   "other": "{count} sessions",
+   "ar": {
+    "zero": "لا جلسات",
+    "one": "جلسة واحدة",
+    "two": "جلستان",
+    "few": "{count} جلسات",
+    "many": "{count} جلسة",
+    "other": "{count} جلسة"
+   }
+  },
+  "onboarding.footer.workspaceSelection": {
+   "one": "{count} workspace selected",
+   "other": "{count} workspaces selected",
+   "ar": {
+    "zero": "لم تُختر مساحات عمل",
+    "one": "مساحة عمل واحدة محددة",
+    "two": "مساحتا عمل محددتان",
+    "few": "{count} مساحات عمل محددة",
+    "many": "{count} مساحة عمل محددة",
+    "other": "{count} مساحة عمل محددة"
+   }
+  },
+  "archives.count": {
+   "one": "{count} session",
+   "other": "{count} sessions",
+   "ar": {
+    "zero": "لا جلسات",
+    "one": "جلسة واحدة",
+    "two": "جلستان",
+    "few": "{count} جلسات",
+    "many": "{count} جلسة",
+    "other": "{count} جلسة"
+   }
+  },
+  "archives.deleteTitle": {
+   "one": "Delete {count} archived session?",
+   "other": "Delete {count} archived sessions?",
+   "ar": {
+    "zero": "حذف {count} جلسة مؤرشفة؟",
+    "one": "حذف جلسة مؤرشفة واحدة؟",
+    "two": "حذف جلستين مؤرشفتين؟",
+    "few": "حذف {count} جلسات مؤرشفة؟",
+    "many": "حذف {count} جلسة مؤرشفة؟",
+    "other": "حذف {count} جلسة مؤرشفة؟"
+   }
+  },
+  "chat.selections.mixedCount": {
+   "one": "{count} selection",
+   "other": "{count} selections",
+   "ar": {
+    "zero": "لا تحديدات",
+    "one": "تحديد واحد",
+    "two": "تحديدان",
+    "few": "{count} تحديدات",
+    "many": "{count} تحديدًا",
+    "other": "{count} تحديدًا"
+   }
+  },
+  "bots.topic.coverage": {
+   "one": "{count} discussion message archived; only the read range is covered.",
+   "other": "{count} discussion messages archived; only the read range is covered.",
+   "ar": {
+    "zero": "تمت أرشفة {count} رسالة نقاش؛ النطاق المقروء فقط مغطّى.",
+    "one": "تمت أرشفة رسالة نقاش واحدة؛ النطاق المقروء فقط مغطّى.",
+    "two": "تمت أرشفة رسالتي نقاش؛ النطاق المقروء فقط مغطّى.",
+    "few": "تمت أرشفة {count} رسائل نقاش؛ النطاق المقروء فقط مغطّى.",
+    "many": "تمت أرشفة {count} رسالة نقاش؛ النطاق المقروء فقط مغطّى.",
+    "other": "تمت أرشفة {count} رسالة نقاش؛ النطاق المقروء فقط مغطّى."
+   }
+  },
+  "bots.topic.gap": {
+   "one": "{count} discussion message archived; some history is not covered.",
+   "other": "{count} discussion messages archived; some history is not covered.",
+   "ar": {
+    "zero": "تمت أرشفة {count} رسالة نقاش؛ بعض السجل غير مغطّى.",
+    "one": "تمت أرشفة رسالة نقاش واحدة؛ بعض السجل غير مغطّى.",
+    "two": "تمت أرشفة رسالتي نقاش؛ بعض السجل غير مغطّى.",
+    "few": "تمت أرشفة {count} رسائل نقاش؛ بعض السجل غير مغطّى.",
+    "many": "تمت أرشفة {count} رسالة نقاش؛ بعض السجل غير مغطّى.",
+    "other": "تمت أرشفة {count} رسالة نقاش؛ بعض السجل غير مغطّى."
+   }
+  },
+  "conversationShare.range.exceeded": {
+   "one": "{count} row over limit",
+   "other": "{count} rows over limit",
+   "ar": {
+    "zero": "لا صفوف فوق الحد",
+    "one": "صف واحد فوق الحد",
+    "two": "صفان فوق الحد",
+    "few": "{count} صفوف فوق الحد",
+    "many": "{count} صفًا فوق الحد",
+    "other": "{count} صفًا فوق الحد"
+   }
+  },
+  "taskList.archivedTaskCount": {
+   "one": "{count} archived task",
+   "other": "{count} archived tasks",
+   "ar": {
+    "zero": "لا مهام مؤرشفة",
+    "one": "مهمة مؤرشفة واحدة",
+    "two": "مهمتان مؤرشفتان",
+    "few": "{count} مهام مؤرشفة",
+    "many": "{count} مهمة مؤرشفة",
+    "other": "{count} مهمة مؤرشفة"
+   }
+  },
+  "taskList.deleteAllArchivedTitle": {
+   "one": "Delete {count} archived task?",
+   "other": "Delete {count} archived tasks?",
+   "ar": {
+    "zero": "حذف {count} مهمة مؤرشفة؟",
+    "one": "حذف مهمة مؤرشفة واحدة؟",
+    "two": "حذف مهمتين مؤرشفتين؟",
+    "few": "حذف {count} مهام مؤرشفة؟",
+    "many": "حذف {count} مهمة مؤرشفة؟",
+    "other": "حذف {count} مهمة مؤرشفة؟"
+   }
+  },
+  "bots.allowedWorkspaces.selectedDescription": {
+   "one": "This bot can use {count} selected project.",
+   "other": "This bot can use {count} selected projects.",
+   "ar": {
+    "zero": "يمكن لهذا البوت استخدام {count} مشروعًا محددًا.",
+    "one": "يمكن لهذا البوت استخدام مشروع واحد محدد.",
+    "two": "يمكن لهذا البوت استخدام مشروعين محددين.",
+    "few": "يمكن لهذا البوت استخدام {count} مشاريع محددة.",
+    "many": "يمكن لهذا البوت استخدام {count} مشروعًا محددًا.",
+    "other": "يمكن لهذا البوت استخدام {count} مشروعًا محددًا."
+   }
+  },
+  "bots.userCount": {
+   "one": "{count} user",
+   "other": "{count} users",
+   "ar": {
+    "zero": "لا مستخدمين",
+    "one": "مستخدم واحد",
+    "two": "مستخدمان",
+    "few": "{count} مستخدمين",
+    "many": "{count} مستخدمًا",
+    "other": "{count} مستخدمًا"
+   }
+  },
+  "workflowDirectory.truncated": {
+   "one": "Showing the {count} most recent run only",
+   "other": "Showing the {count} most recent runs only",
+   "ar": {
+    "zero": "عرض أحدث {count} تشغيلًا فقط",
+    "one": "عرض أحدث تشغيل فقط",
+    "two": "عرض أحدث تشغيلين فقط",
+    "few": "عرض أحدث {count} تشغيلات فقط",
+    "many": "عرض أحدث {count} تشغيلًا فقط",
+    "other": "عرض أحدث {count} تشغيلًا فقط"
+   }
+  },
+  "chat.selections.count": {
+   "one": "{count} conversation selection",
+   "other": "{count} conversation selections",
+   "ar": {
+    "zero": "لا تحديدات من المحادثة",
+    "one": "تحديد واحد من المحادثة",
+    "two": "تحديدان من المحادثة",
+    "few": "{count} تحديدات من المحادثة",
+    "many": "{count} تحديدًا من المحادثة",
+    "other": "{count} تحديدًا من المحادثة"
+   }
+  },
+  "modelTrajectory.summaryCalls": {
+   "one": "{count} call",
+   "other": "{count} calls",
+   "ar": {
+    "zero": "لا استدعاءات",
+    "one": "استدعاء واحد",
+    "two": "استدعاءان",
+    "few": "{count} استدعاءات",
+    "many": "{count} استدعاءً",
+    "other": "{count} استدعاءً"
+   }
+  },
+  "treemapping.detail.directoryFiles": {
+   "one": "{count} file",
+   "other": "{count} files",
+   "ar": {
+    "zero": "لا ملفات",
+    "one": "ملف واحد",
+    "two": "ملفان",
+    "few": "{count} ملفات",
+    "many": "{count} ملفًا",
+    "other": "{count} ملفًا"
+   }
+  },
+  "git.actionMenu.commitDialog.changesValue": {
+   "one": "{count} file",
+   "other": "{count} files",
+   "ar": {
+    "zero": "لا ملفات",
+    "one": "ملف واحد",
+    "two": "ملفان",
+    "few": "{count} ملفات",
+    "many": "{count} ملفًا",
+    "other": "{count} ملفًا"
+   }
+  },
+  "git.branchSwitcher.commitDialog.changesValue": {
+   "one": "{count} file",
+   "other": "{count} files",
+   "ar": {
+    "zero": "لا ملفات",
+    "one": "ملف واحد",
+    "two": "ملفان",
+    "few": "{count} ملفات",
+    "many": "{count} ملفًا",
+    "other": "{count} ملفًا"
+   }
+  },
+  "git.branchSwitcher.currentDirty": {
+   "one": "Uncommitted changes: {count} file",
+   "other": "Uncommitted changes: {count} files",
+   "ar": {
+    "zero": "تغييرات غير مودعة: {count} ملفًا",
+    "one": "تغييرات غير مودعة: ملف واحد",
+    "two": "تغييرات غير مودعة: ملفان",
+    "few": "تغييرات غير مودعة: {count} ملفات",
+    "many": "تغييرات غير مودعة: {count} ملفًا",
+    "other": "تغييرات غير مودعة: {count} ملفًا"
+   }
+  },
+  "resourceManager.storage.filesCount": {
+   "one": "{count} file",
+   "other": "{count} files",
+   "ar": {
+    "zero": "لا ملفات",
+    "one": "ملف واحد",
+    "two": "ملفان",
+    "few": "{count} ملفات",
+    "many": "{count} ملفًا",
+    "other": "{count} ملفًا"
+   }
+  },
+  "chat.toolCall.edit.multipleFiles": {
+   "one": "{count} file",
+   "other": "{count} files",
+   "ar": {
+    "zero": "لا ملفات",
+    "one": "ملف واحد",
+    "two": "ملفان",
+    "few": "{count} ملفات",
+    "many": "{count} ملفًا",
+    "other": "{count} ملفًا"
+   }
+  },
+  "chat.toolCall.workflow.script.result.files": {
+   "one": "{count} file",
+   "other": "{count} files",
+   "ar": {
+    "zero": "لا ملفات",
+    "one": "ملف واحد",
+    "two": "ملفان",
+    "few": "{count} ملفات",
+    "many": "{count} ملفًا",
+    "other": "{count} ملفًا"
+   }
+  },
+  "git.branchSwitcher.error.moreFiles": {
+   "one": " and {count} more file",
+   "other": " and {count} more files",
+   "ar": {
+    "zero": " و{count} ملفًا آخر",
+    "one": " وملف آخر",
+    "two": " وملفان آخران",
+    "few": " و{count} ملفات أخرى",
+    "many": " و{count} ملفًا آخر",
+    "other": " و{count} ملفًا آخر"
+   }
+  },
+  "diff.preview.truncatedLines": {
+   "one": "Diff preview truncated: {count} line omitted to keep UI responsive.",
+   "other": "Diff preview truncated: {count} lines omitted to keep UI responsive.",
+   "ar": {
+    "zero": "اقتُطعت معاينة الفروقات: حُذف {count} سطرًا للحفاظ على سلاسة الواجهة.",
+    "one": "اقتُطعت معاينة الفروقات: حُذف سطر واحد للحفاظ على سلاسة الواجهة.",
+    "two": "اقتُطعت معاينة الفروقات: حُذف سطران للحفاظ على سلاسة الواجهة.",
+    "few": "اقتُطعت معاينة الفروقات: حُذف {count} أسطر للحفاظ على سلاسة الواجهة.",
+    "many": "اقتُطعت معاينة الفروقات: حُذف {count} سطرًا للحفاظ على سلاسة الواجهة.",
+    "other": "اقتُطعت معاينة الفروقات: حُذف {count} سطرًا للحفاظ على سلاسة الواجهة."
+   }
+  },
+  "gitGraph.metric.merges": {
+   "one": "{count} merge",
+   "other": "{count} merges",
+   "ar": {
+    "zero": "لا عمليات دمج",
+    "one": "عملية دمج واحدة",
+    "two": "عمليتا دمج",
+    "few": "{count} عمليات دمج",
+    "many": "{count} عملية دمج",
+    "other": "{count} عملية دمج"
+   }
+  },
+  "gitGraph.metric.refs": {
+   "one": "{count} ref",
+   "other": "{count} refs",
+   "ar": {
+    "zero": "لا مراجع",
+    "one": "مرجع واحد",
+    "two": "مرجعان",
+    "few": "{count} مراجع",
+    "many": "{count} مرجعًا",
+    "other": "{count} مرجعًا"
+   }
+  },
+  "chat.codeCommentCards.expandAll": {
+   "one": "Show {count} comment",
+   "other": "Show {count} comments",
+   "ar": {
+    "zero": "عرض {count} تعليقًا",
+    "one": "عرض تعليق واحد",
+    "two": "عرض تعليقين",
+    "few": "عرض {count} تعليقات",
+    "many": "عرض {count} تعليقًا",
+    "other": "عرض {count} تعليقًا"
+   }
+  },
+  "taskSearch.expandMoreSnippets": {
+   "one": "Show {count} more snippet",
+   "other": "Show {count} more snippets",
+   "ar": {
+    "zero": "عرض {count} مقتطفًا آخر",
+    "one": "عرض مقتطف آخر",
+    "two": "عرض مقتطفين آخرين",
+    "few": "عرض {count} مقتطفات أخرى",
+    "many": "عرض {count} مقتطفًا آخر",
+    "other": "عرض {count} مقتطفًا آخر"
+   }
+  },
+  "taskTimeline.daysAgo": {
+   "one": "{count} day ago",
+   "other": "{count} days ago",
+   "ar": {
+    "zero": "منذ {count} يومًا",
+    "one": "منذ يوم واحد",
+    "two": "منذ يومين",
+    "few": "منذ {count} أيام",
+    "many": "منذ {count} يومًا",
+    "other": "منذ {count} يومًا"
+   }
+  },
+  "settings.migration.candidatesCount": {
+   "one": "{count} candidate",
+   "other": "{count} candidates",
+   "ar": {
+    "zero": "لا مرشحات",
+    "one": "مرشحة واحدة",
+    "two": "مرشحتان",
+    "few": "{count} مرشحات",
+    "many": "{count} مرشحة",
+    "other": "{count} مرشحة"
+   }
+  },
+  "resourceManager.storage.legendMore": {
+   "one": "{count} other category",
+   "other": "{count} other categories",
+   "ar": {
+    "zero": "{count} فئة أخرى",
+    "one": "فئة أخرى واحدة",
+    "two": "فئتان أخريان",
+    "few": "{count} فئات أخرى",
+    "many": "{count} فئة أخرى",
+    "other": "{count} فئة أخرى"
+   }
+  },
+  "resourceManager.storage.errors": {
+   "one": "{count} directory could not be read; totals may be low.",
+   "other": "{count} directories could not be read; totals may be low.",
+   "ar": {
+    "zero": "تعذّرت قراءة {count} دليلًا؛ وقد تكون الإجماليات أقل من الفعلي.",
+    "one": "تعذّرت قراءة دليل واحد؛ وقد تكون الإجماليات أقل من الفعلي.",
+    "two": "تعذّرت قراءة دليلين؛ وقد تكون الإجماليات أقل من الفعلي.",
+    "few": "تعذّرت قراءة {count} أدلة؛ وقد تكون الإجماليات أقل من الفعلي.",
+    "many": "تعذّرت قراءة {count} دليلًا؛ وقد تكون الإجماليات أقل من الفعلي.",
+    "other": "تعذّرت قراءة {count} دليلًا؛ وقد تكون الإجماليات أقل من الفعلي."
+   }
+  },
+  "resourceManager.storage.moreEntries": {
+   "one": "{count} more item",
+   "other": "{count} more items",
+   "ar": {
+    "zero": "{count} عنصرًا آخر",
+    "one": "عنصر واحد آخر",
+    "two": "عنصران آخران",
+    "few": "{count} عناصر أخرى",
+    "many": "{count} عنصرًا آخر",
+    "other": "{count} عنصرًا آخر"
+   }
+  },
+  "resourceManager.storage.cleanPartial": {
+   "one": "Freed {size}; {count} item could not be deleted",
+   "other": "Freed {size}; {count} items could not be deleted",
+   "ar": {
+    "zero": "تم تحرير {size}؛ وتعذّر حذف {count} عنصرًا",
+    "one": "تم تحرير {size}؛ وتعذّر حذف عنصر واحد",
+    "two": "تم تحرير {size}؛ وتعذّر حذف عنصرين",
+    "few": "تم تحرير {size}؛ وتعذّر حذف {count} عناصر",
+    "many": "تم تحرير {size}؛ وتعذّر حذف {count} عنصرًا",
+    "other": "تم تحرير {size}؛ وتعذّر حذف {count} عنصرًا"
+   }
+  },
+  "settings.mcpServers.import.summary": {
+   "one": "Found {count} importable MCP server",
+   "other": "Found {count} importable MCP servers",
+   "ar": {
+    "zero": "عُثر على {count} خادم MCP قابلًا للاستيراد",
+    "one": "عُثر على خادم MCP واحد قابل للاستيراد",
+    "two": "عُثر على خادمي MCP قابلين للاستيراد",
+    "few": "عُثر على {count} خوادم MCP قابلة للاستيراد",
+    "many": "عُثر على {count} خادم MCP قابلًا للاستيراد",
+    "other": "عُثر على {count} خادم MCP قابلًا للاستيراد"
+   }
+  },
+  "settings.mcpServers.import.itemCount": {
+   "one": "{count} MCP server",
+   "other": "{count} MCP servers",
+   "ar": {
+    "zero": "لا خوادم MCP",
+    "one": "خادم MCP واحد",
+    "two": "خادما MCP",
+    "few": "{count} خوادم MCP",
+    "many": "{count} خادم MCP",
+    "other": "{count} خادم MCP"
+   }
+  },
+  "settings.modelProvider.codingPlan.enterprise.seatCountValue": {
+   "one": "{count} seat",
+   "other": "{count} seats",
+   "ar": {
+    "zero": "لا مقاعد",
+    "one": "مقعد واحد",
+    "two": "مقعدان",
+    "few": "{count} مقاعد",
+    "many": "{count} مقعدًا",
+    "other": "{count} مقعدًا"
+   }
+  },
+  "settings.modelProvider.modelsCount": {
+   "one": "{count} model",
+   "other": "{count} models",
+   "ar": {
+    "zero": "لا نماذج",
+    "one": "نموذج واحد",
+    "two": "نموذجان",
+    "few": "{count} نماذج",
+    "many": "{count} نموذجًا",
+    "other": "{count} نموذجًا"
+   }
+  },
+  "codingPlan.quotaReset.openDialog": {
+   "one": "Get {count} reset quota",
+   "other": "Get {count} reset quotas",
+   "ar": {
+    "zero": "احصل على {count} إعادة ضبط للحصة",
+    "one": "احصل على إعادة ضبط واحدة للحصة",
+    "two": "احصل على إعادتي ضبط للحصة",
+    "few": "احصل على {count} إعادات ضبط للحصة",
+    "many": "احصل على {count} إعادة ضبط للحصة",
+    "other": "احصل على {count} إعادة ضبط للحصة"
+   }
+  },
+  "settings.skills.import.summary": {
+   "one": "Found {count} importable skill",
+   "other": "Found {count} importable skills",
+   "ar": {
+    "zero": "عُثر على {count} مهارة قابلة للاستيراد",
+    "one": "عُثر على مهارة واحدة قابلة للاستيراد",
+    "two": "عُثر على مهارتين قابلتين للاستيراد",
+    "few": "عُثر على {count} مهارات قابلة للاستيراد",
+    "many": "عُثر على {count} مهارة قابلة للاستيراد",
+    "other": "عُثر على {count} مهارة قابلة للاستيراد"
+   }
+  },
+  "settings.skills.import.skillCount": {
+   "one": "{count} skill",
+   "other": "{count} skills",
+   "ar": {
+    "zero": "لا مهارات",
+    "one": "مهارة واحدة",
+    "two": "مهارتان",
+    "few": "{count} مهارات",
+    "many": "{count} مهارة",
+    "other": "{count} مهارة"
+   }
+  },
+  "settings.skills.import.itemCount": {
+   "one": "{count} skill",
+   "other": "{count} skills",
+   "ar": {
+    "zero": "لا مهارات",
+    "one": "مهارة واحدة",
+    "two": "مهارتان",
+    "few": "{count} مهارات",
+    "many": "{count} مهارة",
+    "other": "{count} مهارة"
+   }
+  },
+  "settings.plugins.store.sources.pluginCount": {
+   "one": "{count} plugin",
+   "other": "{count} plugins",
+   "ar": {
+    "zero": "لا إضافات",
+    "one": "إضافة واحدة",
+    "two": "إضافتان",
+    "few": "{count} إضافات",
+    "many": "{count} إضافة",
+    "other": "{count} إضافة"
+   }
+  },
+  "settings.plugins.marketplaces.plugins": {
+   "one": "{count} plugin",
+   "other": "{count} plugins",
+   "ar": {
+    "zero": "لا إضافات",
+    "one": "إضافة واحدة",
+    "two": "إضافتان",
+    "few": "{count} إضافات",
+    "many": "{count} إضافة",
+    "other": "{count} إضافة"
+   }
+  },
+  "settings.plugins.marketplace.groupCount": {
+   "one": "{count} plugin",
+   "other": "{count} plugins",
+   "ar": {
+    "zero": "لا إضافات",
+    "one": "إضافة واحدة",
+    "two": "إضافتان",
+    "few": "{count} إضافات",
+    "many": "{count} إضافة",
+    "other": "{count} إضافة"
+   }
+  },
+  "settings.plugins.import.itemCount": {
+   "one": "{count} plugin",
+   "other": "{count} plugins",
+   "ar": {
+    "zero": "لا إضافات",
+    "one": "إضافة واحدة",
+    "two": "إضافتان",
+    "few": "{count} إضافات",
+    "many": "{count} إضافة",
+    "other": "{count} إضافة"
+   }
+  },
+  "settings.plugins.marketplaces.count": {
+   "one": "{count} marketplace",
+   "other": "{count} marketplaces",
+   "ar": {
+    "zero": "لا متاجر",
+    "one": "متجر واحد",
+    "two": "متجران",
+    "few": "{count} متاجر",
+    "many": "{count} متجرًا",
+    "other": "{count} متجرًا"
+   }
+  },
+  "settings.plugins.marketplace.searchResults": {
+   "one": "{count} matching plugin",
+   "other": "{count} matching plugins",
+   "ar": {
+    "zero": "لا إضافات مطابقة",
+    "one": "إضافة مطابقة واحدة",
+    "two": "إضافتان مطابقتان",
+    "few": "{count} إضافات مطابقة",
+    "many": "{count} إضافة مطابقة",
+    "other": "{count} إضافة مطابقة"
+   }
+  },
+  "settings.plugins.detail.items": {
+   "one": "{count} item",
+   "other": "{count} items",
+   "ar": {
+    "zero": "لا عناصر",
+    "one": "عنصر واحد",
+    "two": "عنصران",
+    "few": "{count} عناصر",
+    "many": "{count} عنصرًا",
+    "other": "{count} عنصرًا"
+   }
+  },
+  "settingsSync.unit.itemCount": {
+   "one": "{count} item",
+   "other": "{count} items",
+   "ar": {
+    "zero": "لا عناصر",
+    "one": "عنصر واحد",
+    "two": "عنصران",
+    "few": "{count} عناصر",
+    "many": "{count} عنصرًا",
+    "other": "{count} عنصرًا"
+   }
+  },
+  "chat.toolCall.workflow.run.artifacts.preset.items": {
+   "one": "{count} item",
+   "other": "{count} items",
+   "ar": {
+    "zero": "لا عناصر",
+    "one": "عنصر واحد",
+    "two": "عنصران",
+    "few": "{count} عناصر",
+    "many": "{count} عنصرًا",
+    "other": "{count} عنصرًا"
+   }
+  },
+  "settings.plugins.import.summary": {
+   "one": "Found {count} importable plugin",
+   "other": "Found {count} importable plugins",
+   "ar": {
+    "zero": "عُثر على {count} إضافة قابلة للاستيراد",
+    "one": "عُثر على إضافة واحدة قابلة للاستيراد",
+    "two": "عُثر على إضافتين قابلتين للاستيراد",
+    "few": "عُثر على {count} إضافات قابلة للاستيراد",
+    "many": "عُثر على {count} إضافة قابلة للاستيراد",
+    "other": "عُثر على {count} إضافة قابلة للاستيراد"
+   }
+  },
+  "settings.commands.import.summary": {
+   "one": "Found {count} importable command",
+   "other": "Found {count} importable commands",
+   "ar": {
+    "zero": "عُثر على {count} أمرًا قابلًا للاستيراد",
+    "one": "عُثر على أمر واحد قابل للاستيراد",
+    "two": "عُثر على أمرين قابلين للاستيراد",
+    "few": "عُثر على {count} أوامر قابلة للاستيراد",
+    "many": "عُثر على {count} أمرًا قابلًا للاستيراد",
+    "other": "عُثر على {count} أمرًا قابلًا للاستيراد"
+   }
+  },
+  "settings.commands.import.itemCount": {
+   "one": "{count} command",
+   "other": "{count} commands",
+   "ar": {
+    "zero": "لا أوامر",
+    "one": "أمر واحد",
+    "two": "أمران",
+    "few": "{count} أوامر",
+    "many": "{count} أمرًا",
+    "other": "{count} أمرًا"
+   }
+  },
+  "settingsSync.unit.categoryCount": {
+   "one": "{count} category",
+   "other": "{count} categories",
+   "ar": {
+    "zero": "لا فئات",
+    "one": "فئة واحدة",
+    "two": "فئتان",
+    "few": "{count} فئات",
+    "many": "{count} فئة",
+    "other": "{count} فئة"
+   }
+  },
+  "onboarding.footer.selection": {
+   "one": "{count} item selected",
+   "other": "{count} items selected",
+   "ar": {
+    "zero": "تم تحديد {count} عنصرًا",
+    "one": "تم تحديد عنصر واحد",
+    "two": "تم تحديد عنصرين",
+    "few": "تم تحديد {count} عناصر",
+    "many": "تم تحديد {count} عنصرًا",
+    "other": "تم تحديد {count} عنصرًا"
+   }
+  },
+  "chat.queue.sendConfirm.description": {
+   "one": "You're about to send a message. Clear the {count} previously queued message?",
+   "other": "You're about to send a message. Clear the {count} previously queued messages?",
+   "ar": {
+    "zero": "أنت على وشك إرسال رسالة. هل تريد مسح {count} رسالة موجودة في الطابور سابقًا؟",
+    "one": "أنت على وشك إرسال رسالة. هل تريد مسح الرسالة الموجودة في الطابور سابقًا؟",
+    "two": "أنت على وشك إرسال رسالة. هل تريد مسح الرسالتين الموجودتين في الطابور سابقًا؟",
+    "few": "أنت على وشك إرسال رسالة. هل تريد مسح {count} رسائل موجودة في الطابور سابقًا؟",
+    "many": "أنت على وشك إرسال رسالة. هل تريد مسح {count} رسالة موجودة في الطابور سابقًا؟",
+    "other": "أنت على وشك إرسال رسالة. هل تريد مسح {count} رسالة موجودة في الطابور سابقًا؟"
+   }
+  },
+  "chat.reasoning.durationSeconds": {
+   "one": "{count} second",
+   "other": "{count} seconds",
+   "ar": {
+    "zero": "لا ثوانٍ",
+    "one": "ثانية واحدة",
+    "two": "ثانيتان",
+    "few": "{count} ثوانٍ",
+    "many": "{count} ثانية",
+    "other": "{count} ثانية"
+   }
+  },
+  "chat.toolCall.workflow.graph.card.tasks": {
+   "one": "{count} task",
+   "other": "{count} tasks",
+   "ar": {
+    "zero": "لا مهام",
+    "one": "مهمة واحدة",
+    "two": "مهمتان",
+    "few": "{count} مهام",
+    "many": "{count} مهمة",
+    "other": "{count} مهمة"
+   }
+  },
+  "chat.toolCall.workflow.graph.card.reads": {
+   "one": "{count} read",
+   "other": "{count} reads",
+   "ar": {
+    "zero": "لا قراءات",
+    "one": "قراءة واحدة",
+    "two": "قراءتان",
+    "few": "{count} قراءات",
+    "many": "{count} قراءة",
+    "other": "{count} قراءة"
+   }
+  },
+  "chat.toolCall.workflow.timeline.rounds": {
+   "one": "visited {count} time",
+   "other": "visited {count} times",
+   "ar": {
+    "zero": "تمت زيارته {count} مرة",
+    "one": "تمت زيارته مرة واحدة",
+    "two": "تمت زيارته مرتين",
+    "few": "تمت زيارته {count} مرات",
+    "many": "تمت زيارته {count} مرة",
+    "other": "تمت زيارته {count} مرة"
+   }
+  },
+  "chat.toolCall.workflow.timeline.roster.moreTitle": {
+   "one": "{count} more subagent · list everyone in the run pane",
+   "other": "{count} more subagents · list everyone in the run pane",
+   "ar": {
+    "zero": "{count} وكيلًا فرعيًا آخر · اعرض الجميع في لوحة التشغيل",
+    "one": "وكيل فرعي آخر · اعرض الجميع في لوحة التشغيل",
+    "two": "وكيلان فرعيان آخران · اعرض الجميع في لوحة التشغيل",
+    "few": "{count} وكلاء فرعيين آخرين · اعرض الجميع في لوحة التشغيل",
+    "many": "{count} وكيلًا فرعيًا آخر · اعرض الجميع في لوحة التشغيل",
+    "other": "{count} وكيلًا فرعيًا آخر · اعرض الجميع في لوحة التشغيل"
+   }
+  },
+  "chat.toolCall.workflow.timeline.roster.door.list": {
+   "one": "{count} more subagent · list them here",
+   "other": "{count} more subagents · list them here",
+   "ar": {
+    "zero": "{count} وكيلًا فرعيًا آخر · اعرضهم هنا",
+    "one": "وكيل فرعي آخر · اعرضهم هنا",
+    "two": "وكيلان فرعيان آخران · اعرضهم هنا",
+    "few": "{count} وكلاء فرعيين آخرين · اعرضهم هنا",
+    "many": "{count} وكيلًا فرعيًا آخر · اعرضهم هنا",
+    "other": "{count} وكيلًا فرعيًا آخر · اعرضهم هنا"
+   }
+  },
+  "chat.toolCall.workflow.timeline.roster.door.fold": {
+   "one": "{count} more subagent · fold",
+   "other": "{count} more subagents · fold",
+   "ar": {
+    "zero": "{count} وكيلًا فرعيًا آخر · طيّ",
+    "one": "وكيل فرعي آخر · طيّ",
+    "two": "وكيلان فرعيان آخران · طيّ",
+    "few": "{count} وكلاء فرعيين آخرين · طيّ",
+    "many": "{count} وكيلًا فرعيًا آخر · طيّ",
+    "other": "{count} وكيلًا فرعيًا آخر · طيّ"
+   }
+  },
+  "chat.toolCall.workflow.card.phases": {
+   "one": "{count} phase",
+   "other": "{count} phases",
+   "ar": {
+    "zero": "لا مراحل",
+    "one": "مرحلة واحدة",
+    "two": "مرحلتان",
+    "few": "{count} مراحل",
+    "many": "{count} مرحلة",
+    "other": "{count} مرحلة"
+   }
+  },
+  "chat.toolCall.workflow.hole.phasesAdded": {
+   "one": "{count} phase",
+   "other": "{count} phases",
+   "ar": {
+    "zero": "لا مراحل",
+    "one": "مرحلة واحدة",
+    "two": "مرحلتان",
+    "few": "{count} مراحل",
+    "many": "{count} مرحلة",
+    "other": "{count} مرحلة"
+   }
+  },
+  "chat.toolCall.workflow.card.agents": {
+   "one": "{count} agent",
+   "other": "{count} agents",
+   "ar": {
+    "zero": "لا وكلاء",
+    "one": "وكيل واحد",
+    "two": "وكيلان",
+    "few": "{count} وكلاء",
+    "many": "{count} وكيلًا",
+    "other": "{count} وكيلًا"
+   }
+  },
+  "chat.toolCall.workflow.card.agentsWorking": {
+   "one": "{count} agent working",
+   "other": "{count} agents working",
+   "ar": {
+    "zero": "{count} وكيلًا يعمل",
+    "one": "وكيل واحد يعمل",
+    "two": "وكيلان يعملان",
+    "few": "{count} وكلاء يعملون",
+    "many": "{count} وكيلًا يعمل",
+    "other": "{count} وكيلًا يعمل"
+   }
+  },
+  "chat.toolCall.workflow.card.rounds": {
+   "one": "{count} round",
+   "other": "{count} rounds",
+   "ar": {
+    "zero": "لا جولات",
+    "one": "جولة واحدة",
+    "two": "جولتان",
+    "few": "{count} جولات",
+    "many": "{count} جولة",
+    "other": "{count} جولة"
+   }
+  },
+  "chat.toolCall.workflow.card.artifacts": {
+   "one": "{count} artifact",
+   "other": "{count} artifacts",
+   "ar": {
+    "zero": "لا نواتج",
+    "one": "ناتج واحد",
+    "two": "ناتجان",
+    "few": "{count} نواتج",
+    "many": "{count} ناتجًا",
+    "other": "{count} ناتجًا"
+   }
+  },
+  "chat.toolCall.workflow.digest.questions": {
+   "one": "{count} question",
+   "other": "{count} questions",
+   "ar": {
+    "zero": "لا أسئلة",
+    "one": "سؤال واحد",
+    "two": "سؤالان",
+    "few": "{count} أسئلة",
+    "many": "{count} سؤالًا",
+    "other": "{count} سؤالًا"
+   }
+  },
+  "chat.askQuestion.questionsCount": {
+   "one": "{count} question",
+   "other": "{count} questions",
+   "ar": {
+    "zero": "لا أسئلة",
+    "one": "سؤال واحد",
+    "two": "سؤالان",
+    "few": "{count} أسئلة",
+    "many": "{count} سؤالًا",
+    "other": "{count} سؤالًا"
+   }
+  },
+  "chat.toolCall.workflow.digest.holes": {
+   "one": "{count} hole to fill",
+   "other": "{count} holes to fill",
+   "ar": {
+    "zero": "لا فجوات للملء",
+    "one": "فجوة واحدة للملء",
+    "two": "فجوتان للملء",
+    "few": "{count} فجوات للملء",
+    "many": "{count} فجوة للملء",
+    "other": "{count} فجوة للملء"
+   }
+  },
+  "chat.toolCall.workflow.card.holes": {
+   "one": "{count} hole",
+   "other": "{count} holes",
+   "ar": {
+    "zero": "لا فجوات",
+    "one": "فجوة واحدة",
+    "two": "فجوتان",
+    "few": "{count} فجوات",
+    "many": "{count} فجوة",
+    "other": "{count} فجوة"
+   }
+  },
+  "chat.toolCall.workflow.getRun.runningNodes": {
+   "one": "{count} running node",
+   "other": "{count} running nodes",
+   "ar": {
+    "zero": "لا عقد قيد التشغيل",
+    "one": "عقدة واحدة قيد التشغيل",
+    "two": "عقدتان قيد التشغيل",
+    "few": "{count} عقد قيد التشغيل",
+    "many": "{count} عقدة قيد التشغيل",
+    "other": "{count} عقدة قيد التشغيل"
+   }
+  },
+  "chat.toolCall.workflow.script.listTruncated": {
+   "one": "Only the first {count} step is shown.",
+   "other": "Only the first {count} steps are shown.",
+   "ar": {
+    "zero": "تُعرض أول {count} خطوة فقط.",
+    "one": "تُعرض أول خطوة فقط.",
+    "two": "تُعرض أول خطوتين فقط.",
+    "few": "تُعرض أول {count} خطوات فقط.",
+    "many": "تُعرض أول {count} خطوة فقط.",
+    "other": "تُعرض أول {count} خطوة فقط."
+   }
+  },
+  "chat.toolCall.workflow.script.result.matches": {
+   "one": "{count} match",
+   "other": "{count} matches",
+   "ar": {
+    "zero": "لا تطابقات",
+    "one": "تطابق واحد",
+    "two": "تطابقان",
+    "few": "{count} تطابقات",
+    "many": "{count} تطابقًا",
+    "other": "{count} تطابقًا"
+   }
+  },
+  "chat.toolCall.workflow.script.result.lines": {
+   "one": "{count} line",
+   "other": "{count} lines",
+   "ar": {
+    "zero": "لا أسطر",
+    "one": "سطر واحد",
+    "two": "سطران",
+    "few": "{count} أسطر",
+    "many": "{count} سطرًا",
+    "other": "{count} سطرًا"
+   }
+  },
+  "chat.toolCall.agent.output.hiddenRows": {
+   "one": "{count} earlier row omitted; open split view for full output",
+   "other": "{count} earlier rows omitted; open split view for full output",
+   "ar": {
+    "zero": "حُذف {count} صفًا سابقًا؛ افتح العرض المقسّم للمخرجات الكاملة",
+    "one": "حُذف صف سابق واحد؛ افتح العرض المقسّم للمخرجات الكاملة",
+    "two": "حُذف صفان سابقان؛ افتح العرض المقسّم للمخرجات الكاملة",
+    "few": "حُذف {count} صفوف سابقة؛ افتح العرض المقسّم للمخرجات الكاملة",
+    "many": "حُذف {count} صفًا سابقًا؛ افتح العرض المقسّم للمخرجات الكاملة",
+    "other": "حُذف {count} صفًا سابقًا؛ افتح العرض المقسّم للمخرجات الكاملة"
+   }
+  },
+  "chat.attachments.maxFiles": {
+   "one": "You can attach up to {count} attachment",
+   "other": "You can attach up to {count} attachments",
+   "ar": {
+    "zero": "يمكنك إرفاق {count} مرفقًا كحد أقصى",
+    "one": "يمكنك إرفاق مرفق واحد كحد أقصى",
+    "two": "يمكنك إرفاق مرفقين كحد أقصى",
+    "few": "يمكنك إرفاق {count} مرفقات كحد أقصى",
+    "many": "يمكنك إرفاق {count} مرفقًا كحد أقصى",
+    "other": "يمكنك إرفاق {count} مرفقًا كحد أقصى"
+   }
+  },
+  "feedback.supplement.attachmentLimit": {
+   "one": "You can add up to {count} attachment",
+   "other": "You can add up to {count} attachments",
+   "ar": {
+    "zero": "يمكنك إضافة حتى {count} مرفقًا",
+    "one": "يمكنك إضافة حتى مرفق واحد",
+    "two": "يمكنك إضافة حتى مرفقين",
+    "few": "يمكنك إضافة حتى {count} مرفقات",
+    "many": "يمكنك إضافة حتى {count} مرفقًا",
+    "other": "يمكنك إضافة حتى {count} مرفقًا"
+   }
+  },
+  "feedback.submit.screenshotLimit": {
+   "one": "You can add up to {count} screenshot",
+   "other": "You can add up to {count} screenshots",
+   "ar": {
+    "zero": "يمكنك إضافة حتى {count} لقطة شاشة",
+    "one": "يمكنك إضافة حتى لقطة شاشة واحدة",
+    "two": "يمكنك إضافة حتى لقطتي شاشة",
+    "few": "يمكنك إضافة حتى {count} لقطات شاشة",
+    "many": "يمكنك إضافة حتى {count} لقطة شاشة",
+    "other": "يمكنك إضافة حتى {count} لقطة شاشة"
+   }
+  },
+  "chat.attachments.topicHistory": {
+   "one": "Topic history · {count} message",
+   "other": "Topic history · {count} messages",
+   "ar": {
+    "zero": "سجل الموضوع · {count} رسالة",
+    "one": "سجل الموضوع · رسالة واحدة",
+    "two": "سجل الموضوع · رسالتان",
+    "few": "سجل الموضوع · {count} رسائل",
+    "many": "سجل الموضوع · {count} رسالة",
+    "other": "سجل الموضوع · {count} رسالة"
+   }
+  },
+  "chat.mention.category.results": {
+   "one": "{count} match",
+   "other": "{count} matches",
+   "ar": {
+    "zero": "لا نتائج مطابقة",
+    "one": "نتيجة مطابقة واحدة",
+    "two": "نتيجتان مطابقتان",
+    "few": "{count} نتائج مطابقة",
+    "many": "{count} نتيجة مطابقة",
+    "other": "{count} نتيجة مطابقة"
+   }
+  },
+  "chat.mention.whiteboards.strokeCount": {
+   "one": "{count} stroke",
+   "other": "{count} strokes",
+   "ar": {
+    "zero": "لا ضربات",
+    "one": "ضربة واحدة",
+    "two": "ضربتان",
+    "few": "{count} ضربات",
+    "many": "{count} ضربة",
+    "other": "{count} ضربة"
+   }
+  },
+  "chat.permission.workflow.maxConcurrency": {
+   "one": "At most {count} subagent at once",
+   "other": "At most {count} subagents at once",
+   "ar": {
+    "zero": "{count} وكيلًا فرعيًا كحد أقصى في الوقت نفسه",
+    "one": "وكيل فرعي واحد كحد أقصى في الوقت نفسه",
+    "two": "وكيلين فرعيين كحد أقصى في الوقت نفسه",
+    "few": "{count} وكلاء فرعيين كحد أقصى في الوقت نفسه",
+    "many": "{count} وكيلًا فرعيًا كحد أقصى في الوقت نفسه",
+    "other": "{count} وكيلًا فرعيًا كحد أقصى في الوقت نفسه"
+   }
+  },
+  "chat.permission.workflow.save.args.showAll": {
+   "one": "Show all {count} argument",
+   "other": "Show all {count} arguments",
+   "ar": {
+    "zero": "عرض كل المعاملات ({count})",
+    "one": "عرض المعامل الواحد",
+    "two": "عرض المعاملين",
+    "few": "عرض كل المعاملات ({count})",
+    "many": "عرض كل المعاملات ({count})",
+    "other": "عرض كل المعاملات ({count})"
+   }
+  },
+  "resourceManager.processCount": {
+   "one": "{count} process",
+   "other": "{count} processes",
+   "ar": {
+    "zero": "لا عمليات",
+    "one": "عملية واحدة",
+    "two": "عمليتان",
+    "few": "{count} عمليات",
+    "many": "{count} عملية",
+    "other": "{count} عملية"
+   }
+  },
+  "resourceManager.network.count": {
+   "one": "{count} request · {dropped} evicted or dropped",
+   "other": "{count} requests · {dropped} evicted or dropped",
+   "ar": {
+    "zero": "{count} طلبًا · {dropped} أُخرجت أو أُسقطت",
+    "one": "طلب واحد · {dropped} أُخرجت أو أُسقطت",
+    "two": "طلبان · {dropped} أُخرجت أو أُسقطت",
+    "few": "{count} طلبات · {dropped} أُخرجت أو أُسقطت",
+    "many": "{count} طلبًا · {dropped} أُخرجت أو أُسقطت",
+    "other": "{count} طلبًا · {dropped} أُخرجت أو أُسقطت"
+   }
+  },
+  "taskList.workflowRun.liveCount": {
+   "one": "{count} workflow running",
+   "other": "{count} workflows running",
+   "ar": {
+    "zero": "{count} مسار عمل قيد التشغيل",
+    "one": "مسار عمل واحد قيد التشغيل",
+    "two": "مساران للعمل قيد التشغيل",
+    "few": "{count} مسارات عمل قيد التشغيل",
+    "many": "{count} مسار عمل قيد التشغيل",
+    "other": "{count} مسار عمل قيد التشغيل"
+   }
+  },
+  "automations.error.createLimit": {
+   "one": "You can keep up to {count} scheduled task, including paused, completed, and failed tasks. Delete one before creating another.",
+   "other": "You can keep up to {count} scheduled tasks, including paused, completed, and failed tasks. Delete one before creating another.",
+   "ar": {
+    "zero": "يمكنك الاحتفاظ بما يصل إلى {count} مهمة مجدولة، بما فيها المهام المتوقفة مؤقتًا والمكتملة والفاشلة. احذف إحداها قبل إنشاء أخرى.",
+    "one": "يمكنك الاحتفاظ بما يصل إلى مهمة مجدولة واحدة، بما فيها المهام المتوقفة مؤقتًا والمكتملة والفاشلة. احذف إحداها قبل إنشاء أخرى.",
+    "two": "يمكنك الاحتفاظ بما يصل إلى مهمتين مجدولتين، بما فيها المهام المتوقفة مؤقتًا والمكتملة والفاشلة. احذف إحداها قبل إنشاء أخرى.",
+    "few": "يمكنك الاحتفاظ بما يصل إلى {count} مهام مجدولة، بما فيها المهام المتوقفة مؤقتًا والمكتملة والفاشلة. احذف إحداها قبل إنشاء أخرى.",
+    "many": "يمكنك الاحتفاظ بما يصل إلى {count} مهمة مجدولة، بما فيها المهام المتوقفة مؤقتًا والمكتملة والفاشلة. احذف إحداها قبل إنشاء أخرى.",
+    "other": "يمكنك الاحتفاظ بما يصل إلى {count} مهمة مجدولة، بما فيها المهام المتوقفة مؤقتًا والمكتملة والفاشلة. احذف إحداها قبل إنشاء أخرى."
+   }
+  },
+  "automations.runCount": {
+   "one": "Ran {count} time",
+   "other": "Ran {count} times",
+   "ar": {
+    "zero": "شُغّلت {count} مرة",
+    "one": "شُغّلت مرة واحدة",
+    "two": "شُغّلت مرتين",
+    "few": "شُغّلت {count} مرات",
+    "many": "شُغّلت {count} مرة",
+    "other": "شُغّلت {count} مرة"
+   }
+  },
+  "chat.toolCall.cua.listWindowsCount": {
+   "one": "{count} window",
+   "other": "{count} windows",
+   "ar": {
+    "zero": "لا نوافذ",
+    "one": "نافذة واحدة",
+    "two": "نافذتان",
+    "few": "{count} نوافذ",
+    "many": "{count} نافذة",
+    "other": "{count} نافذة"
+   }
+  },
+  "chat.toolCall.cua.details.windowsFound": {
+   "one": "Found {count} window",
+   "other": "Found {count} windows",
+   "ar": {
+    "zero": "عُثر على {count} نافذة",
+    "one": "عُثر على نافذة واحدة",
+    "two": "عُثر على نافذتين",
+    "few": "عُثر على {count} نوافذ",
+    "many": "عُثر على {count} نافذة",
+    "other": "عُثر على {count} نافذة"
+   }
+  },
+  "chat.toolCall.cua.details.typed": {
+   "one": "Typed {count} character",
+   "other": "Typed {count} characters",
+   "ar": {
+    "zero": "كُتب {count} حرفًا",
+    "one": "كُتب حرف واحد",
+    "two": "كُتب حرفان",
+    "few": "كُتب {count} أحرف",
+    "many": "كُتب {count} حرفًا",
+    "other": "كُتب {count} حرفًا"
+   }
+  },
+  "chat.toolCall.cua.details.appsFound": {
+   "one": "Found {count} running app",
+   "other": "Found {count} running apps",
+   "ar": {
+    "zero": "عُثر على {count} تطبيقًا عاملًا",
+    "one": "عُثر على تطبيق عامل واحد",
+    "two": "عُثر على تطبيقين عاملين",
+    "few": "عُثر على {count} تطبيقات عاملة",
+    "many": "عُثر على {count} تطبيقًا عاملًا",
+    "other": "عُثر على {count} تطبيقًا عاملًا"
+   }
+  },
+  "settings.usage.dailyChartDescription": {
+   "one": "Token usage trend by day across {count} day.",
+   "other": "Token usage trend by day across {count} days.",
+   "ar": {
+    "zero": "اتجاه استخدام الرموز يوميًا على مدى {count} يومًا.",
+    "one": "اتجاه استخدام الرموز يوميًا على مدى يوم واحد.",
+    "two": "اتجاه استخدام الرموز يوميًا على مدى يومين.",
+    "few": "اتجاه استخدام الرموز يوميًا على مدى {count} أيام.",
+    "many": "اتجاه استخدام الرموز يوميًا على مدى {count} يومًا.",
+    "other": "اتجاه استخدام الرموز يوميًا على مدى {count} يومًا."
+   }
+  },
+  "settings.usage.heatmapCell": {
+   "one": "{date}\n{tokens} tokens · {count} message",
+   "other": "{date}\n{tokens} tokens · {count} messages",
+   "ar": {
+    "zero": "{date}\n{tokens} رمز · {count} رسالة",
+    "one": "{date}\n{tokens} رمز · رسالة واحدة",
+    "two": "{date}\n{tokens} رمز · رسالتان",
+    "few": "{date}\n{tokens} رمز · {count} رسائل",
+    "many": "{date}\n{tokens} رمز · {count} رسالة",
+    "other": "{date}\n{tokens} رمز · {count} رسالة"
+   }
+  },
+  "settings.usage.heatmapWeeklyCell": {
+   "one": "{date} week\n{tokens} tokens · {count} message",
+   "other": "{date} week\n{tokens} tokens · {count} messages",
+   "ar": {
+    "zero": "أسبوع {date}\n{tokens} رمز · {count} رسالة",
+    "one": "أسبوع {date}\n{tokens} رمز · رسالة واحدة",
+    "two": "أسبوع {date}\n{tokens} رمز · رسالتان",
+    "few": "أسبوع {date}\n{tokens} رمز · {count} رسائل",
+    "many": "أسبوع {date}\n{tokens} رمز · {count} رسالة",
+    "other": "أسبوع {date}\n{tokens} رمز · {count} رسالة"
+   }
+  },
+  "settings.usage.heatmapCumulativeCell": {
+   "one": "Through {date} week cumulative\n{tokens} tokens · {count} message",
+   "other": "Through {date} week cumulative\n{tokens} tokens · {count} messages",
+   "ar": {
+    "zero": "تراكمي حتى أسبوع {date}\n{tokens} رمز · {count} رسالة",
+    "one": "تراكمي حتى أسبوع {date}\n{tokens} رمز · رسالة واحدة",
+    "two": "تراكمي حتى أسبوع {date}\n{tokens} رمز · رسالتان",
+    "few": "تراكمي حتى أسبوع {date}\n{tokens} رمز · {count} رسائل",
+    "many": "تراكمي حتى أسبوع {date}\n{tokens} رمز · {count} رسالة",
+    "other": "تراكمي حتى أسبوع {date}\n{tokens} رمز · {count} رسالة"
+   }
+  },
+  "settings.usage.heatmapToolCell": {
+   "one": "{date}\n{tokens} tokens · {count} tool",
+   "other": "{date}\n{tokens} tokens · {count} tools",
+   "ar": {
+    "zero": "{date}\n{tokens} رمز · {count} أداة",
+    "one": "{date}\n{tokens} رمز · أداة واحدة",
+    "two": "{date}\n{tokens} رمز · أداتان",
+    "few": "{date}\n{tokens} رمز · {count} أدوات",
+    "many": "{date}\n{tokens} رمز · {count} أداة",
+    "other": "{date}\n{tokens} رمز · {count} أداة"
+   }
+  },
+  "settings.usage.heatmapWeeklyToolCell": {
+   "one": "{date} week\n{tokens} tokens · {count} tool",
+   "other": "{date} week\n{tokens} tokens · {count} tools",
+   "ar": {
+    "zero": "أسبوع {date}\n{tokens} رمز · {count} أداة",
+    "one": "أسبوع {date}\n{tokens} رمز · أداة واحدة",
+    "two": "أسبوع {date}\n{tokens} رمز · أداتان",
+    "few": "أسبوع {date}\n{tokens} رمز · {count} أدوات",
+    "many": "أسبوع {date}\n{tokens} رمز · {count} أداة",
+    "other": "أسبوع {date}\n{tokens} رمز · {count} أداة"
+   }
+  },
+  "settings.usage.heatmapCumulativeToolCell": {
+   "one": "Through {date} week cumulative\n{tokens} tokens · {count} tool",
+   "other": "Through {date} week cumulative\n{tokens} tokens · {count} tools",
+   "ar": {
+    "zero": "تراكمي حتى أسبوع {date}\n{tokens} رمز · {count} أداة",
+    "one": "تراكمي حتى أسبوع {date}\n{tokens} رمز · أداة واحدة",
+    "two": "تراكمي حتى أسبوع {date}\n{tokens} رمز · أداتان",
+    "few": "تراكمي حتى أسبوع {date}\n{tokens} رمز · {count} أدوات",
+    "many": "تراكمي حتى أسبوع {date}\n{tokens} رمز · {count} أداة",
+    "other": "تراكمي حتى أسبوع {date}\n{tokens} رمز · {count} أداة"
+   }
+  },
+  "chat.toolCall.workflow.run.usage.value": {
+   "one": "{tokens} tokens · {count} step",
+   "other": "{tokens} tokens · {count} steps",
+   "ar": {
+    "zero": "{tokens} رمز · {count} خطوة",
+    "one": "{tokens} رمز · خطوة واحدة",
+    "two": "{tokens} رمز · خطوتان",
+    "few": "{tokens} رمز · {count} خطوات",
+    "many": "{tokens} رمز · {count} خطوة",
+    "other": "{tokens} رمز · {count} خطوة"
+   }
+  },
+  "settings.skills.footerSummary": {
+   "one": "{count} skill · {enabled} enabled",
+   "other": "{count} skills · {enabled} enabled",
+   "ar": {
+    "zero": "{count} مهارة · {enabled} مفعّلة",
+    "one": "مهارة واحدة · {enabled} مفعّلة",
+    "two": "مهارتان · {enabled} مفعّلة",
+    "few": "{count} مهارات · {enabled} مفعّلة",
+    "many": "{count} مهارة · {enabled} مفعّلة",
+    "other": "{count} مهارة · {enabled} مفعّلة"
+   }
+  },
+  "settings.subagents.footerSummary": {
+   "one": "{count} subagent · {enabled} enabled",
+   "other": "{count} subagents · {enabled} enabled",
+   "ar": {
+    "zero": "{count} وكيلًا فرعيًا · {enabled} مفعّلين",
+    "one": "وكيل فرعي واحد · {enabled} مفعّلين",
+    "two": "وكيلان فرعيان · {enabled} مفعّلين",
+    "few": "{count} وكلاء فرعيين · {enabled} مفعّلين",
+    "many": "{count} وكيلًا فرعيًا · {enabled} مفعّلين",
+    "other": "{count} وكيلًا فرعيًا · {enabled} مفعّلين"
+   }
+  },
+  "settings.plugins.footerSummary": {
+   "one": "{count} plugin · {enabled} enabled",
+   "other": "{count} plugins · {enabled} enabled",
+   "ar": {
+    "zero": "{count} إضافة · {enabled} مفعّلة",
+    "one": "إضافة واحدة · {enabled} مفعّلة",
+    "two": "إضافتان · {enabled} مفعّلة",
+    "few": "{count} إضافات · {enabled} مفعّلة",
+    "many": "{count} إضافة · {enabled} مفعّلة",
+    "other": "{count} إضافة · {enabled} مفعّلة"
+   }
+  },
+  "quickPick.find.results": {
+   "one": "{current} / {count} result",
+   "other": "{current} / {count} results",
+   "ar": {
+    "zero": "{current} / {count} نتيجة",
+    "one": "{current} / {count} نتيجة",
+    "two": "{current} / {count} نتيجة",
+    "few": "{current} / {count} نتائج",
+    "many": "{current} / {count} نتيجة",
+    "other": "{current} / {count} نتيجة"
+   }
+  },
+  "chat.message.toolSlice.notice": {
+   "one": "Showing {shown} / {count} tool call.",
+   "other": "Showing {shown} / {count} tool calls.",
+   "ar": {
+    "zero": "عرض {shown} / {count} من استدعاءات الأدوات.",
+    "one": "عرض {shown} / {count} من استدعاء أداة.",
+    "two": "عرض {shown} / {count} من استدعاءات الأدوات.",
+    "few": "عرض {shown} / {count} من استدعاءات الأدوات.",
+    "many": "عرض {shown} / {count} من استدعاءات الأدوات.",
+    "other": "عرض {shown} / {count} من استدعاءات الأدوات."
+   }
+  },
+  "chat.toolCall.workflow.card.steps": {
+   "one": "{done}/{count} step",
+   "other": "{done}/{count} steps",
+   "ar": {
+    "zero": "{done}/{count} خطوة",
+    "one": "{done}/{count} خطوة",
+    "two": "{done}/{count} خطوتين",
+    "few": "{done}/{count} خطوات",
+    "many": "{done}/{count} خطوة",
+    "other": "{done}/{count} خطوة"
+   }
+  },
+  "chat.toolCall.workflow.run.truncated": {
+   "one": "Details shown for {shown} of {count} step",
+   "other": "Details shown for {shown} of {count} steps",
+   "ar": {
+    "zero": "تُعرض التفاصيل لـ {shown} من {count} خطوة",
+    "one": "تُعرض التفاصيل لـ {shown} من {count} خطوة",
+    "two": "تُعرض التفاصيل لـ {shown} من {count} خطوتين",
+    "few": "تُعرض التفاصيل لـ {shown} من {count} خطوات",
+    "many": "تُعرض التفاصيل لـ {shown} من {count} خطوة",
+    "other": "تُعرض التفاصيل لـ {shown} من {count} خطوة"
+   }
+  }
+ },
+ "overrides": {
+  "gitGraph.subtitle": {
+   "en": "{commits} across {lanes}",
+   "ar": "{commits} عبر {lanes}"
+  },
+  "gitGraph.subtitle.hasMore": {
+   "en": "{commits} across {lanes}",
+   "ar": "{commits} عبر {lanes}"
+  }
+ }
+}

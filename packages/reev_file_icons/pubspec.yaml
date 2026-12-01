@@ -1,0 +1,20 @@
+name: reev_file_icons
+description: Original REEV file-type icons (Material Icon Theme SVGs) and the extension/filename mapping from fileDisplayHelpers.ts.
+publish_to: none
+version: 0.1.0
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+  flutter: ">=3.24.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_svg: ^2.0.10
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  material_ui: ^1.12.0
+  reev_design:
+    path: ../reev_design
+flutter:
+  assets:
+    - assets/material-icons/

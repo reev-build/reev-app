@@ -1,0 +1,51 @@
+name: build-apks
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  apks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      # Rust side of the :jni native module.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, x86_64-linux-android
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk
+
+      - name: Flutter deps
+        working-directory: app
+        run: flutter pub get
+
+      - name: arm64 release APK
+        working-directory: app
+        run: flutter build apk --release --target-platform android-arm64
+
+      - name: x86_64 debug demo APK (emulator a11y)
+        working-directory: app
+        run: flutter build apk --debug --target-platform android-x64 --dart-define=REEV_DEMO=true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reev-arm64-release
+          path: app/build/app/outputs/flutter-apk/app-release.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reev-x64-debug-demo
+          path: app/build/app/outputs/flutter-apk/app-debug.apk

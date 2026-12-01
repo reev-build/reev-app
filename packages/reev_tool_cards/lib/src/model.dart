@@ -1,0 +1,244 @@
+import 'dart:convert';
+
+/// Six wire statuses of a V4 ToolCallRow.
+enum ToolRowStatus {
+  inputStreaming,
+  pendingApproval,
+  running,
+  success,
+  error,
+  cancelled
+}
+
+ToolRowStatus _parseStatus(Object? s) {
+  switch (s) {
+    case 'inputStreaming':
+      return ToolRowStatus.inputStreaming;
+    case 'pendingApproval':
+      return ToolRowStatus.pendingApproval;
+    case 'running':
+      return ToolRowStatus.running;
+    case 'success':
+      return ToolRowStatus.success;
+    case 'error':
+      return ToolRowStatus.error;
+    case 'cancelled':
+      return ToolRowStatus.cancelled;
+  }
+  return ToolRowStatus.pendingApproval;
+}
+
+/// UI status after the adapter map (pending/in_progress/completed/failed/stopped).
+enum CardStatus { pending, running, done, failed, stopped }
+
+CardStatus cardStatusOf(ToolRowStatus s) {
+  switch (s) {
+    case ToolRowStatus.inputStreaming:
+    case ToolRowStatus.pendingApproval:
+      return CardStatus.pending;
+    case ToolRowStatus.running:
+      return CardStatus.running;
+    case ToolRowStatus.success:
+      return CardStatus.done;
+    case ToolRowStatus.error:
+      return CardStatus.failed;
+    case ToolRowStatus.cancelled:
+      return CardStatus.stopped;
+  }
+}
+
+Map<String, Object?>? _asMap(Object? o) =>
+    o is Map ? o.map((k, v) => MapEntry('$k', v)) : null;
+String? _str(Object? o) => o is String ? o : null;
+int? _int(Object? o) => o is num ? o.toInt() : null;
+
+/// Sealed display union. Decode never throws (mirrors the TS `.catch(undefined)`).
+sealed class ToolDisplay {
+  const ToolDisplay();
+
+  static ToolDisplay? decode(Object? raw) {
+    try {
+      final m = _asMap(raw);
+      if (m == null) return null;
+      switch (m['kind'] ?? m['type']) {
+        case 'bash':
+        case 'bash_output':
+          return BashDisplay(
+            stdout: _str(m['stdout']) ?? '',
+            stderr: _str(m['stderr']) ?? '',
+            exitCode: _int(m['exitCode']),
+            timedOut: m['timedOut'] == true,
+            cancelled: m['cancelled'] == true,
+            truncated: m['truncated'] == true,
+            backgroundTaskId: _str(m['backgroundTaskId']),
+          );
+        case 'file_diff':
+          final hunks = <DiffHunk>[];
+          final sp = m['structuredPatch'];
+          if (sp is List) {
+            for (final h in sp) {
+              final hm = _asMap(h);
+              if (hm == null) continue;
+              final lines = hm['lines'];
+              hunks.add(DiffHunk(
+                oldStart: _int(hm['oldStart']) ?? 1,
+                newStart: _int(hm['newStart']) ?? 1,
+                lines: lines is List
+                    ? lines.whereType<String>().toList()
+                    : const [],
+              ));
+            }
+          }
+          return FileDiffDisplay(
+            filePath: _str(m['filePath']) ?? '',
+            additions: _int(m['additions']) ?? 0,
+            deletions: _int(m['deletions']) ?? 0,
+            hunks: hunks,
+          );
+        case 'task_output':
+          return TaskOutputDisplay(
+              status: _str(m['status']) ?? '',
+              retrieval: _str(m['retrieval_status']) ?? '');
+        case 'task_stop':
+          return TaskStopDisplay(
+              taskId: _str(m['taskId']) ?? '',
+              command: _str(m['command']) ?? '');
+        case 'mcp_tool':
+          return McpDisplay(
+            serverName: _str(m['serverName']) ?? '',
+            toolName: _str(m['toolName']) ?? '',
+            description: _str(m['description']),
+            unavailable: m['unavailable'] == true,
+            hasUi: m['ui'] != null,
+          );
+        default:
+          // Any other kind keeps its raw payload (workflow displays, cua, ...).
+          return OtherDisplay('${m['kind'] ?? m['type']}', m);
+      }
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+class BashDisplay extends ToolDisplay {
+  final String stdout, stderr;
+  final int? exitCode;
+  final bool timedOut, cancelled, truncated;
+  final String? backgroundTaskId;
+  const BashDisplay({
+    required this.stdout,
+    required this.stderr,
+    this.exitCode,
+    this.timedOut = false,
+    this.cancelled = false,
+    this.truncated = false,
+    this.backgroundTaskId,
+  });
+}
+
+class DiffHunk {
+  final int oldStart, newStart;
+  final List<String> lines; // prefixed ' ', '+', '-'
+  const DiffHunk(
+      {required this.oldStart, required this.newStart, required this.lines});
+}
+
+class FileDiffDisplay extends ToolDisplay {
+  final String filePath;
+  final int additions, deletions;
+  final List<DiffHunk> hunks;
+  const FileDiffDisplay(
+      {required this.filePath,
+      required this.additions,
+      required this.deletions,
+      required this.hunks});
+}
+
+class TaskOutputDisplay extends ToolDisplay {
+  final String status, retrieval;
+  const TaskOutputDisplay({required this.status, required this.retrieval});
+}
+
+class TaskStopDisplay extends ToolDisplay {
+  final String taskId, command;
+  const TaskStopDisplay({required this.taskId, required this.command});
+}
+
+class McpDisplay extends ToolDisplay {
+  final String serverName, toolName;
+  final String? description;
+  final bool unavailable, hasUi;
+  const McpDisplay(
+      {required this.serverName,
+      required this.toolName,
+      this.description,
+      this.unavailable = false,
+      this.hasUi = false});
+}
+
+class OtherDisplay extends ToolDisplay {
+  final String kind;
+  final Map<String, Object?> raw;
+  const OtherDisplay(this.kind, this.raw);
+}
+
+class ToolCallRow {
+  final String toolCallId, toolName;
+  final ToolRowStatus status;
+  final String? inputText;
+  final Object? input;
+  final String? outputText;
+  final bool outputTruncated;
+  final ToolDisplay? display;
+  final String? errorMessage;
+  final String? outputPreview;
+  final bool backgrounded;
+  final int? startedAt, endedAt;
+
+  const ToolCallRow({
+    required this.toolCallId,
+    required this.toolName,
+    required this.status,
+    this.inputText,
+    this.input,
+    this.outputText,
+    this.outputTruncated = false,
+    this.display,
+    this.errorMessage,
+    this.outputPreview,
+    this.backgrounded = false,
+    this.startedAt,
+    this.endedAt,
+  });
+
+  Map<String, Object?> get inputMap => _asMap(input) ?? const {};
+
+  /// Tolerant decode: never throws; a bad display is dropped, the row survives.
+  factory ToolCallRow.fromJson(Map<String, Object?> j) {
+    final out = _asMap(j['output']);
+    final err = _asMap(j['error']);
+    Object? display;
+    try {
+      display = out?['display'] ?? j['display'];
+    } catch (_) {}
+    return ToolCallRow(
+      toolCallId: _str(j['toolCallId']) ?? '',
+      toolName: _str(j['toolName']) ?? '',
+      status: _parseStatus(j['status']),
+      inputText: _str(j['inputText']),
+      input: j['input'],
+      outputText: _str(out?['text']),
+      outputTruncated: out?['truncated'] == true,
+      display: ToolDisplay.decode(display),
+      errorMessage: _str(err?['message']),
+      outputPreview: _str(j['outputPreview']),
+      backgrounded: j['backgrounded'] == true,
+      startedAt: _int(j['startedAt']),
+      endedAt: _int(j['endedAt']),
+    );
+  }
+
+  factory ToolCallRow.fromJsonString(String s) =>
+      ToolCallRow.fromJson((jsonDecode(s) as Map).cast<String, Object?>());
+}

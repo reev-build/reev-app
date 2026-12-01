@@ -1,0 +1,218 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:reev_design/reev_design.dart';
+
+import 'ansi.dart';
+import 'host_terminal.dart';
+
+/// Stopgap terminal tab body over host/terminal: scrollback (SGR colors) +
+/// one-line input. The full track replaces this with an xterm-grade view.
+/// Shell output is always LTR, even under the Arabic UI.
+class TerminalView extends ConsumerStatefulWidget {
+  const TerminalView({super.key, this.workspacePath, this.terminals});
+
+  /// Optional overrides for tests; default = hostTerminalsProvider.
+  final HostTerminals? terminals;
+  final String? workspacePath;
+
+  @override
+  ConsumerState<TerminalView> createState() => _TerminalViewState();
+}
+
+class _TerminalViewState extends ConsumerState<TerminalView> {
+  final _scrollback = AnsiScrollback();
+  final _input = TextEditingController();
+  HostTerminal? _t;
+  StreamSubscription<String>? _out;
+  Object? _error;
+  int? _exit;
+  int _version = 0; // bump to rebuild on output
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_start());
+  }
+
+  Future<void> _start() async {
+    final mgr = widget.terminals ?? ref.read(hostTerminalsProvider);
+    if (mgr == null) return; // placeholder text below
+    try {
+      final t = await mgr.create(
+        cols: 80,
+        rows: 24,
+        cwd: widget.workspacePath,
+        pollInterval: const Duration(milliseconds: 200),
+      );
+      if (!mounted) {
+        await t.dispose();
+        return;
+      }
+      _t = t;
+      _out = t.output.listen((chunk) {
+        _scrollback.write(chunk);
+        if (mounted) setState(() => _version++);
+      });
+      unawaited(t.exitCode.then((code) {
+        if (mounted) setState(() => _exit = code);
+      }));
+      if (mounted) setState(() {});
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(_out?.cancel());
+    unawaited(_t?.dispose());
+    _input.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final text = _input.text;
+    if (text.isEmpty || _t == null || _exit != null) return;
+    _input.clear();
+    unawaited(_t!.write('$text\n'));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final ar = Localizations.localeOf(context).languageCode == 'ar';
+    final mono = context.typography.monoBase.copyWith(
+      fontSize: 12,
+      height: 1.35,
+      color: colors.foreground,
+    );
+
+    if (_error != null) {
+      return _CenteredNote(
+          ar ? 'تعذر بدء الطرفية' : 'Could not start the terminal');
+    }
+    final mgr = widget.terminals ?? ref.watch(hostTerminalsProvider);
+    if (mgr == null) {
+      return _CenteredNote(ar ? 'الطرفية غير متاحة' : 'Terminal unavailable');
+    }
+
+    final lines = _scrollback.lines;
+    return Column(children: [
+      Expanded(
+        // Shell output is LTR regardless of the UI locale.
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: ColoredBox(
+            color: colors.background,
+            child: ListView.builder(
+              reverse: true, // pinned to the newest line
+              padding: const EdgeInsetsDirectional.all(ReevSpacing.s2),
+              itemCount: lines.length,
+              itemBuilder: (_, ri) {
+                final spans = lines[lines.length - 1 - ri];
+                return SelectableText.rich(
+                  TextSpan(
+                    style: mono,
+                    children: [
+                      if (spans.isEmpty) const TextSpan(text: ' '),
+                      for (final sp in spans)
+                        TextSpan(
+                          text: sp.text,
+                          style: mono.copyWith(
+                            color: sp.style.fg ?? mono.color,
+                            backgroundColor: sp.style.bg,
+                            fontWeight: sp.style.bold
+                                ? FontWeight.w700
+                                : mono.fontWeight,
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+      ColoredBox(
+        color: colors.background,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(
+              ReevSpacing.s2, 0, ReevSpacing.s2, ReevSpacing.s2),
+          child: Row(children: [
+            Expanded(
+              // Command entry is LTR too; the label/hint follow the locale.
+              child: Directionality(
+                textDirection: TextDirection.ltr,
+                child: TextField(
+                  controller: _input,
+                  enabled: _t != null && _exit == null,
+                  style: mono,
+                  cursorColor: colors.brand,
+                  textInputAction: TextInputAction.go,
+                  onSubmitted: (_) => _submit(),
+                  decoration: InputDecoration(
+                    isCollapsed: true,
+                    border: InputBorder.none,
+                    hintText: ar ? 'اكتب أمراً' : 'Type a command',
+                    hintStyle: mono.copyWith(color: colors.foregroundSubtle),
+                  ),
+                ),
+              ),
+            ),
+            Semantics(
+              button: true,
+              label: ar ? 'تشغيل' : 'Run',
+              excludeSemantics: true,
+              child: InkWell(
+                onTap: _submit,
+                borderRadius: context.shape.xlRadius,
+                child: SizedBox(
+                  width: ReevSpacing.minTouchTarget,
+                  height: ReevSpacing.minTouchTarget,
+                  child: Icon(
+                    Icons.keyboard_return,
+                    color: _t != null && _exit == null
+                        ? colors.foregroundSubtle
+                        : colors.foregroundSubtle.withValues(alpha: 0.4),
+                  ),
+                ),
+              ),
+            ),
+          ]),
+        ),
+      ),
+      if (_exit != null)
+        ColoredBox(
+          color: colors.background,
+          child: Padding(
+            padding:
+                const EdgeInsetsDirectional.only(bottom: ReevSpacing.s2),
+            child: Text(
+              ar
+                  ? 'انتهت العملية (الرمز $_exit)'
+                  : 'Process exited (code $_exit)',
+              style: context.typography.sm
+                  .copyWith(color: colors.foregroundSubtle),
+            ),
+          ),
+        ),
+    ]);
+  }
+}
+
+class _CenteredNote extends StatelessWidget {
+  const _CenteredNote(this.text);
+  final String text;
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+        color: context.colors.background,
+        child: Center(
+          child: Text(text,
+              style: context.typography.sm
+                  .copyWith(color: context.colors.foregroundSubtle)),
+        ),
+      );
+}

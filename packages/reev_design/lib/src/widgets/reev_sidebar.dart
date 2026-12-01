@@ -1,0 +1,778 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../theme/reev_theme.dart';
+import '../tokens/reev_bidi_text.dart';
+import '../tokens/reev_spacing.dart';
+import 'reev_focus.dart';
+
+/// Section heading in the sidebar task list (original: `h3` px-2.5 py-1,
+/// medium weight, subtlest color; uppercase + tracking on mobile).
+class ReevSidebarHeading extends StatelessWidget {
+  const ReevSidebarHeading(this.label, {super.key, this.upper = true});
+  final String label;
+
+  /// Mobile drawer style: small, semibold, uppercase.
+  final bool upper;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.typography;
+    return Semantics(
+      header: true,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 10, 4),
+        child: Text(
+          upper ? label.toUpperCase() : label,
+          style: (upper ? t.xs : t.sm).copyWith(
+            color: c.foregroundSubtlest,
+            fontWeight: upper ? FontWeight.w600 : FontWeight.w500,
+            letterSpacing: upper ? 0.6 : 0,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Flat sidebar task row: transparent, 8dp radius, status dot, one-line
+/// title, optional pin and trailing time, unread dot. Selected = menuHover fill
+/// plus a short brand rail at the start edge (no border, no pill: the original
+/// sidebar stays flat). With [projectName] a muted folder + project line sits
+/// under the title. 44 hit height.
+class ReevSidebarTaskRow extends StatelessWidget {
+  const ReevSidebarTaskRow({
+    super.key,
+    required this.title,
+    this.time,
+    this.status,
+    this.pinned = false,
+    this.unread = false,
+    this.selected = false,
+    this.onTap,
+    this.semanticLabel,
+    this.projectName,
+  });
+  final String title;
+  final String? time;
+
+  /// Project the task belongs to. Leave null inside a project section (the
+  /// header already says it).
+  final String? projectName;
+
+  /// Leading status color (running, error, idle...). Null shows no dot.
+  final Color? status;
+  final bool pinned;
+  final bool unread;
+  final bool selected;
+  final VoidCallback? onTap;
+  final String? semanticLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.typography;
+    final r = context.shape.lgRadius;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label:
+          semanticLabel ??
+          (projectName == null
+              ? stripBidiControls(title)
+              : '${stripBidiControls(title)}, ${stripBidiControls(projectName!)}'),
+      excludeSemantics: true,
+      child: ReevFocusRing(
+        borderRadius: r,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: r,
+            hoverColor: c.menuHover,
+            child: Container(
+              constraints: const BoxConstraints(
+                minHeight: ReevSpacing.minTouchTarget,
+              ),
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: 10,
+                vertical: 5,
+              ),
+              decoration: BoxDecoration(
+                borderRadius: r,
+                color: selected ? c.menuHover : null,
+              ),
+              child: Stack(
+                clipBehavior: Clip.none,
+                alignment: AlignmentDirectional.centerStart,
+                children: [
+                  if (selected)
+                    PositionedDirectional(
+                      start: -8,
+                      child: Container(
+                        width: 3,
+                        height: 16,
+                        decoration: BoxDecoration(
+                          color: c.brand,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                  Row(
+                    children: [
+                      SizedBox(
+                        width: 14,
+                        child: status == null
+                            ? null
+                            : Center(
+                                child: Container(
+                                  width: 8,
+                                  height: 8,
+                                  decoration: BoxDecoration(
+                                    color: status,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              ),
+                      ),
+                      const SizedBox(width: ReevSpacing.s2),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            BidiText(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.base.copyWith(
+                                color: c.foreground,
+                                fontWeight: selected
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                              ),
+                            ),
+                            if (projectName != null)
+                              Padding(
+                                padding: const EdgeInsetsDirectional.only(
+                                  top: 1,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.folder_outlined,
+                                      size: 12,
+                                      color: c.foregroundSubtlest,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Flexible(
+                                      child: BidiText(
+                                        projectName!,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: t.xs.copyWith(
+                                          color: c.foregroundSubtlest,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      if (pinned) ...[
+                        const SizedBox(width: ReevSpacing.s1),
+                        Icon(
+                          Icons.push_pin_outlined,
+                          size: 14,
+                          color: c.foregroundSubtle,
+                        ),
+                      ],
+                      if (time != null) ...[
+                        const SizedBox(width: ReevSpacing.s2),
+                        Text(
+                          time!,
+                          style: t.xs.copyWith(color: c.foregroundSubtlest),
+                        ),
+                      ],
+                      if (unread) ...[
+                        const SizedBox(width: ReevSpacing.s2),
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: c.brand,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Project header in the grouped list (original project row: 36 high on
+/// desktop, 44 on touch, rounded-xl, folder glyph, subtle name, unread dot,
+/// task count, "new chat" and "more" actions that stay visible on touch).
+class ReevSidebarProjectHeader extends StatelessWidget {
+  const ReevSidebarProjectHeader({
+    super.key,
+    required this.name,
+    required this.count,
+    required this.expanded,
+    required this.onToggle,
+    this.unread = false,
+    this.pinned = false,
+    this.hostTag,
+    this.onNewChat,
+    this.newChatLabel = '',
+    this.onMore,
+    this.moreLabel = '',
+  });
+  final String name;
+  final int count;
+  final bool expanded;
+  final VoidCallback onToggle;
+  final bool unread;
+  final bool pinned;
+
+  /// Remote host tag (original `max-w-24 truncate` muted tag).
+  final String? hostTag;
+  final VoidCallback? onNewChat;
+  final String newChatLabel;
+  final VoidCallback? onMore;
+  final String moreLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.typography;
+    final r = context.shape.xlRadius;
+    Widget action(IconData icon, String label, VoidCallback? onTap) =>
+        Semantics(
+          button: true,
+          label: label,
+          excludeSemantics: true,
+          child: ReevFocusRing(
+            borderRadius: r,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: r,
+              child: SizedBox(
+                width: ReevSpacing.minTouchTarget,
+                height: ReevSpacing.minTouchTarget,
+                child: Icon(icon, size: 16, color: c.foregroundSubtle),
+              ),
+            ),
+          ),
+        );
+    return Row(
+      children: [
+        Expanded(
+          child: Semantics(
+            button: true,
+            expanded: expanded,
+            label: '${stripBidiControls(name)}, $count',
+            excludeSemantics: true,
+            child: ReevFocusRing(
+              borderRadius: r,
+              child: InkWell(
+                onTap: onToggle,
+                borderRadius: r,
+                hoverColor: c.surfaceHover,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minHeight: ReevSpacing.minTouchTarget,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.symmetric(
+                      horizontal: 10,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          expanded
+                              ? Icons.folder_open_outlined
+                              : Icons.folder_outlined,
+                          size: 16,
+                          color: c.foregroundSubtle,
+                        ),
+                        const SizedBox(width: ReevSpacing.s2),
+                        Flexible(
+                          child: BidiText(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.base.copyWith(
+                              color: c.foreground,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        if (hostTag != null) ...[
+                          const SizedBox(width: ReevSpacing.s2),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 96),
+                            child: Text(
+                              hostTag!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.xs.copyWith(color: c.foregroundSubtlest),
+                            ),
+                          ),
+                        ],
+                        if (pinned) ...[
+                          const SizedBox(width: ReevSpacing.s1),
+                          Icon(
+                            Icons.push_pin_outlined,
+                            size: 12,
+                            color: c.foregroundSubtle,
+                          ),
+                        ],
+                        if (unread) ...[
+                          const SizedBox(width: ReevSpacing.s2),
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: c.iconBlue,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ],
+                        const Spacer(),
+                        Container(
+                          padding: const EdgeInsetsDirectional.symmetric(
+                            horizontal: 6,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: c.foreground.withValues(alpha: 0.07),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            '$count',
+                            style: t.xs.copyWith(color: c.foregroundSubtle),
+                          ),
+                        ),
+                        const SizedBox(width: ReevSpacing.s1),
+                        AnimatedRotation(
+                          turns: expanded ? 0 : -0.25,
+                          duration: context.motion.reduceMotion
+                              ? Duration.zero
+                              : const Duration(milliseconds: 160),
+                          child: Icon(
+                            Icons.expand_more,
+                            size: 16,
+                            color: c.foregroundSubtle,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (onNewChat != null)
+          action(Icons.add_comment_outlined, newChatLabel, onNewChat),
+        if (onMore != null) action(Icons.more_horiz, moreLabel, onMore),
+      ],
+    );
+  }
+}
+
+/// A project: collapsible header plus its task rows, indented under it.
+class ReevSidebarProjectSection extends StatelessWidget {
+  const ReevSidebarProjectSection({
+    super.key,
+    required this.header,
+    required this.expanded,
+    required this.children,
+  });
+  final ReevSidebarProjectHeader header;
+  final bool expanded;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduce = context.motion.reduceMotion;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        header,
+        AnimatedSize(
+          duration: reduce ? Duration.zero : const Duration(milliseconds: 180),
+          alignment: AlignmentDirectional.topStart,
+          curve: Curves.easeOutCubic,
+          child: expanded
+              ? Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 14),
+                  child: DecoratedBox(
+                    // Thin guide line ties the tasks to their project.
+                    decoration: BoxDecoration(
+                      border: BorderDirectional(
+                        start: BorderSide(
+                          color: context.colors.border.withValues(alpha: 0.6),
+                        ),
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.only(start: 6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: children,
+                      ),
+                    ),
+                  ),
+                )
+              : const SizedBox(width: double.infinity),
+        ),
+      ],
+    );
+  }
+}
+
+/// One entry of the footer account menu. [separatorBefore] draws a divider
+/// above it (original: separators before login and logout).
+class ReevMenuEntry {
+  const ReevMenuEntry({
+    required this.id,
+    required this.label,
+    this.icon,
+    this.shortcut,
+    this.enabled = true,
+    this.separatorBefore = false,
+    this.onSelected,
+  });
+  final String id;
+  final String label;
+  final IconData? icon;
+  final String? shortcut;
+  final bool enabled;
+  final bool separatorBefore;
+  final VoidCallback? onSelected;
+}
+
+/// Sidebar footer (original WorkspaceSidebarFooter): flat avatar + name button
+/// that opens the account menu, and a settings icon button at the end.
+/// Layout: px 16, pt 8, pb 16. Name truncates to one line so a long name never
+/// pushes the settings button out. All labels are passed in.
+class ReevSidebarFooter extends StatelessWidget {
+  const ReevSidebarFooter({
+    super.key,
+    required this.name,
+    required this.menuLabel,
+    required this.settingsLabel,
+    this.avatar,
+    this.entries = const [],
+    this.onSettings,
+    this.banner,
+    this.trailing = const [],
+    this.loading = false,
+  });
+  final String name;
+
+  /// Semantic label of the menu trigger.
+  final String menuLabel;
+  final String settingsLabel;
+
+  /// Avatar image; the first letter of [name] (or a user glyph) is the fallback.
+  final ImageProvider? avatar;
+  final List<ReevMenuEntry> entries;
+  final VoidCallback? onSettings;
+  final Widget? banner;
+
+  /// Extra icon buttons before settings (web remote control trigger...).
+  final List<Widget> trailing;
+
+  /// Auth restore in progress: spinner instead of the guest glyph.
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.typography;
+    final r = context.shape.lgRadius;
+    final initial = name.trim().isEmpty ? '' : name.trim()[0].toUpperCase();
+    final avatarW = Container(
+      width: 32,
+      height: 32,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: c.background,
+        shape: BoxShape.circle,
+        image: avatar == null
+            ? null
+            : DecorationImage(image: avatar!, fit: BoxFit.cover),
+      ),
+      child: avatar != null
+          ? null
+          : loading
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : initial.isEmpty
+          ? Icon(Icons.person_outline, size: 16, color: c.foreground)
+          : Text(initial, style: t.sm.copyWith(color: c.foreground)),
+    );
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (banner != null) ...[banner!, const SizedBox(height: 10)],
+          Row(
+            children: [
+              Expanded(
+                child: PopupMenuButton<String>(
+                  tooltip: menuLabel,
+                  enabled: entries.isNotEmpty,
+                  color: c.menu,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: context.shape.xlRadius,
+                    side: BorderSide(color: context.glass.surfaceBorder),
+                  ),
+                  constraints: const BoxConstraints(
+                    minWidth: 200,
+                    maxWidth: 320,
+                  ),
+                  onSelected: (id) {
+                    for (final e in entries) {
+                      if (e.id == id) e.onSelected?.call();
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    for (final e in entries) ...[
+                      if (e.separatorBefore) const PopupMenuDivider(height: 8),
+                      PopupMenuItem<String>(
+                        value: e.id,
+                        enabled: e.enabled,
+                        height: ReevSpacing.minTouchTarget,
+                        child: Row(
+                          children: [
+                            if (e.icon != null) ...[
+                              Icon(e.icon, size: 16, color: c.foregroundSubtle),
+                              const SizedBox(width: ReevSpacing.s2),
+                            ],
+                            Expanded(
+                              child: Text(
+                                e.label,
+                                style: t.base.copyWith(color: c.foreground),
+                              ),
+                            ),
+                            if (e.shortcut != null)
+                              Text(
+                                e.shortcut!,
+                                style: t.xs.copyWith(color: c.foregroundSubtle),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                  child: Semantics(
+                    button: true,
+                    label: menuLabel,
+                    excludeSemantics: true,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minHeight: ReevSpacing.minTouchTarget,
+                      ),
+                      child: Row(
+                        children: [
+                          avatarW,
+                          const SizedBox(width: ReevSpacing.s2),
+                          Expanded(
+                            child: BidiText(
+                              name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.base.copyWith(
+                                color: c.foreground,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: ReevSpacing.s2),
+              ...trailing,
+              Semantics(
+                button: true,
+                enabled: onSettings != null,
+                label: settingsLabel,
+                excludeSemantics: true,
+                child: ReevFocusRing(
+                  borderRadius: r,
+                  child: InkWell(
+                    onTap: onSettings,
+                    borderRadius: r,
+                    child: SizedBox(
+                      width: ReevSpacing.minTouchTarget,
+                      height: ReevSpacing.minTouchTarget,
+                      child: Icon(
+                        Icons.settings_outlined,
+                        size: 18,
+                        color: c.foregroundSubtle,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class ReevSidebarTaskData {
+  const ReevSidebarTaskData({
+    required this.id,
+    required this.title,
+    this.time,
+    this.status,
+    this.pinned = false,
+    this.unread = false,
+    this.projectName,
+  });
+  final String id;
+  final String title;
+  final String? time;
+  final Color? status;
+  final bool pinned;
+  final bool unread;
+
+  /// Set for rows listed outside their project (search, recents).
+  final String? projectName;
+}
+
+class ReevSidebarProjectData {
+  const ReevSidebarProjectData({
+    required this.id,
+    required this.name,
+    required this.tasks,
+    this.hostTag,
+    this.pinned = false,
+  });
+  final String id;
+  final String name;
+  final List<ReevSidebarTaskData> tasks;
+  final String? hostTag;
+  final bool pinned;
+  bool get unread => tasks.any((t) => t.unread);
+}
+
+/// The task list: PROJECTS (collapsible, each with its sessions and a count)
+/// followed by chats that have no project. Expansion is local state; pass
+/// [collapsedProjectIds] to start with some collapsed. Labels are passed in.
+class ReevSidebarGroupedList extends StatefulWidget {
+  const ReevSidebarGroupedList({
+    super.key,
+    required this.projects,
+    required this.looseTasks,
+    required this.projectsLabel,
+    required this.chatsLabel,
+    this.selectedTaskId,
+    this.onSelectTask,
+    this.onNewChat,
+    this.onMore,
+    this.newChatLabel = '',
+    this.moreLabel = '',
+    this.collapsedProjectIds = const {},
+  });
+  final List<ReevSidebarProjectData> projects;
+
+  /// Tasks and chats that belong to no project.
+  final List<ReevSidebarTaskData> looseTasks;
+  final String projectsLabel;
+  final String chatsLabel;
+  final String? selectedTaskId;
+  final ValueChanged<String>? onSelectTask;
+  final ValueChanged<String>? onNewChat;
+  final ValueChanged<String>? onMore;
+  final String newChatLabel;
+  final String moreLabel;
+  final Set<String> collapsedProjectIds;
+
+  @override
+  State<ReevSidebarGroupedList> createState() => _ReevSidebarGroupedListState();
+}
+
+class _ReevSidebarGroupedListState extends State<ReevSidebarGroupedList> {
+  late final Set<String> _collapsed = {...widget.collapsedProjectIds};
+
+  Widget _row(ReevSidebarTaskData t) => ReevSidebarTaskRow(
+    title: t.title,
+    time: t.time,
+    status: t.status,
+    pinned: t.pinned,
+    unread: t.unread,
+    projectName: t.projectName,
+    selected: t.id == widget.selectedTaskId,
+    onTap: widget.onSelectTask == null
+        ? null
+        : () => widget.onSelectTask!(t.id),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (widget.projects.isNotEmpty) ...[
+          ReevSidebarHeading(widget.projectsLabel),
+          for (final p in widget.projects)
+            ReevSidebarProjectSection(
+              expanded: !_collapsed.contains(p.id),
+              header: ReevSidebarProjectHeader(
+                name: p.name,
+                count: p.tasks.length,
+                expanded: !_collapsed.contains(p.id),
+                unread: p.unread,
+                pinned: p.pinned,
+                hostTag: p.hostTag,
+                newChatLabel: widget.newChatLabel,
+                moreLabel: widget.moreLabel,
+                onNewChat: widget.onNewChat == null
+                    ? null
+                    : () => widget.onNewChat!(p.id),
+                onMore: widget.onMore == null
+                    ? null
+                    : () => widget.onMore!(p.id),
+                onToggle: () => setState(() {
+                  if (!_collapsed.remove(p.id)) _collapsed.add(p.id);
+                }),
+              ),
+              children: [for (final t in p.tasks) _row(t)],
+            ),
+        ],
+        if (widget.looseTasks.isNotEmpty) ...[
+          ReevSidebarHeading(widget.chatsLabel),
+          for (final t in widget.looseTasks) _row(t),
+        ],
+      ],
+    );
+  }
+}

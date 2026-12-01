@@ -1,0 +1,159 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Local-only viewer for DOCX and PPTX. No network: CSP blocks every fetch/XHR/WebSocket/frame.
+     Bytes arrive from Dart in base64 chunks; the server token never reaches this page. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:;">
+<style>
+  html,body{margin:0;padding:0;height:100%;background:var(--bg,#fff);color:var(--fg,#111)}
+  #root{height:100%;overflow:auto;-webkit-overflow-scrolling:touch}
+  #docx-viewport{width:100%;min-width:0;padding:8px;box-sizing:border-box}
+  #docx-frame{position:relative;margin:0 auto}
+  #docx-content{width:max-content;transform-origin:top left;position:absolute;left:0;top:0}
+  #pptx-host{width:100%}
+  a[aria-disabled=true]{pointer-events:none}
+</style></head>
+<body><div id="root"></div>
+<script src="jszip.min.js"></script>
+<script>
+(function () {
+  'use strict';
+  var root = document.getElementById('root');
+  var post = function (o) {
+    var s = JSON.stringify(o);
+    if (window.ReevDoc && window.ReevDoc.postMessage) window.ReevDoc.postMessage(s);
+    else (window.__reevLog = window.__reevLog || []).push(s);
+  };
+
+  // ---- link safety (port of officeFilePreview.ts sanitizeDocumentHref) ----
+  function sanitizeHref(v) {
+    if (typeof v !== 'string') return null;
+    var href = v.trim();
+    if (!href) return null;
+    for (var i = 0; i < href.length; i++) {
+      var c = href.charCodeAt(i);
+      if (c <= 0x1f || (c >= 0x7f && c <= 0x9f)) return null;
+    }
+    if (href.charAt(0) === '#') return href.length > 1 && !/[\s<>"']/.test(href) ? href : null;
+    var m = /^([a-z][a-z0-9+.-]*):/i.exec(href);
+    var scheme = m && m[1].toLowerCase();
+    if (scheme !== 'http' && scheme !== 'https') return null;
+    try { var u = new URL(href); return (u.protocol === 'http:' || u.protocol === 'https:') ? href : null; }
+    catch (e) { return null; }
+  }
+  function sanitizeEl(el) {
+    ['href', 'xlink:href'].forEach(function (a) {
+      var val = el.getAttribute(a);
+      if (val === null) return;
+      var safe = sanitizeHref(val);
+      if (safe === null) { el.removeAttribute(a); if (el.tagName === 'A') el.setAttribute('aria-disabled', 'true'); }
+    });
+  }
+  function sanitizeTree(n) {
+    if (n.matches && n.matches('a[href], a[xlink\\:href]')) sanitizeEl(n);
+    if (n.querySelectorAll) n.querySelectorAll('a[href], a[xlink\\:href]').forEach(sanitizeEl);
+  }
+  function installLinkSafety(el) {
+    sanitizeTree(el);
+    el.addEventListener('click', function (ev) {
+      var a = ev.target && ev.target.closest ? ev.target.closest('a') : null;
+      if (!a) return;
+      var safe = sanitizeHref(a.getAttribute('href') || a.getAttribute('xlink:href'));
+      if (safe === null) { ev.preventDefault(); return; }
+      if (safe.charAt(0) === '#') return;
+      ev.preventDefault();
+      post({ type: 'openUrl', url: safe });
+    }, true);
+    new MutationObserver(function (recs) {
+      recs.forEach(function (r) {
+        if (r.type === 'attributes') { sanitizeEl(r.target); return; }
+        r.addedNodes.forEach(function (n) { if (n.nodeType === 1) sanitizeTree(n); });
+      });
+    }).observe(el, { attributes: true, attributeFilter: ['href', 'xlink:href'], childList: true, subtree: true });
+  }
+
+  // ---- byte transport ----
+  var bytes = null, offset = 0, kind = null, opts = {}, viewer = null;
+  function loadScript(src) {
+    return new Promise(function (res, rej) {
+      var s = document.createElement('script');
+      s.src = src; s.onload = res; s.onerror = function () { rej(new Error('script load failed: ' + src)); };
+      document.head.appendChild(s);
+    });
+  }
+  window.reevDocBegin = function (k, size, o) {
+    try {
+      if (viewer && viewer.destroy) { try { viewer.destroy(); } catch (e) {} }
+      viewer = null; root.replaceChildren();
+      kind = k; opts = o || {}; offset = 0; bytes = new Uint8Array(size);
+      if (opts.bg) document.documentElement.style.setProperty('--bg', opts.bg);
+      if (opts.fg) document.documentElement.style.setProperty('--fg', opts.fg);
+    } catch (e) { post({ type: 'error', error: String(e && e.message || e) }); }
+  };
+  window.reevDocChunk = function (b64) {
+    try {
+      var bin = atob(b64);
+      if (offset + bin.length > bytes.length) throw new Error('chunk overflow');
+      for (var i = 0; i < bin.length; i++) bytes[offset + i] = bin.charCodeAt(i);
+      offset += bin.length;
+    } catch (e) { post({ type: 'error', error: String(e && e.message || e) }); }
+  };
+  window.reevDocEnd = async function () {
+    try {
+      if (offset !== bytes.length) throw new Error('incomplete file: ' + offset + '/' + bytes.length);
+      var buf = bytes.buffer; bytes = null;
+      if (kind === 'docx') await renderDocx(buf);
+      else if (kind === 'pptx') await renderPptx(buf);
+      else throw new Error('unsupported kind: ' + kind);
+      post({ type: 'rendered' });
+    } catch (e) { post({ type: 'error', error: String(e && e.message || e) }); }
+  };
+
+  // ---- DOCX (options mirror previewPaneOfficeDocxContent.tsx) ----
+  var docxClass = 'reev-docx-preview';
+  async function renderDocx(buf) {
+    await loadScript('docx-preview.min.js');
+    var vp = document.createElement('div'); vp.id = 'docx-viewport';
+    var frame = document.createElement('div'); frame.id = 'docx-frame';
+    var content = document.createElement('div'); content.id = 'docx-content';
+    frame.appendChild(content); vp.appendChild(frame); root.appendChild(vp);
+    var styleC = document.createElement('div'), bodyC = document.createElement('div');
+    content.append(styleC, bodyC);
+    await docx.renderAsync(buf, bodyC, styleC, {
+      className: docxClass, breakPages: true, debug: false, experimental: true, ignoreFonts: false,
+      ignoreHeight: false, ignoreLastRenderedPageBreak: true, ignoreWidth: false, inWrapper: true,
+      renderAltChunks: false, renderChanges: false, renderComments: false, renderEndnotes: true,
+      renderFooters: true, renderFootnotes: true, renderHeaders: true, useBase64URL: true
+    });
+    var wrapper = bodyC.querySelector('.' + docxClass + '-wrapper');
+    if (wrapper) { wrapper.style.background = 'transparent'; wrapper.style.padding = '0'; wrapper.style.width = 'max-content'; }
+    var st = document.createElement('style');
+    st.textContent = '.' + docxClass + '-wrapper>section.' + docxClass + '{box-shadow:0 2px 10px rgba(15,23,42,.08),0 1px 2px rgba(15,23,42,.05)}';
+    styleC.appendChild(st);
+    installLinkSafety(root);
+    function fit() {
+      var avail = vp.clientWidth - 16, nw = content.offsetWidth, nh = content.offsetHeight;
+      if (!(avail > 0 && nw > 0 && nh > 0)) return;
+      var s = Math.min(1, avail / nw);
+      content.style.transform = 'scale(' + s + ')';
+      frame.style.width = (nw * s) + 'px'; frame.style.height = (nh * s) + 'px';
+    }
+    fit();
+    window.addEventListener('resize', fit);
+    if (window.ResizeObserver) new ResizeObserver(fit).observe(content);
+  }
+
+  // ---- PPTX ----
+  async function renderPptx(buf) {
+    await loadScript('pptx-renderer.iife.js');
+    var host = document.createElement('div'); host.id = 'pptx-host'; root.appendChild(host);
+    viewer = await PptxR.PptxViewer.open(buf, host, {
+      zipLimits: PptxR.RECOMMENDED_ZIP_LIMITS, listOptions: { windowed: true }
+    });
+    installLinkSafety(root);
+  }
+
+  window.addEventListener('error', function (e) { post({ type: 'error', error: String(e.message || e) }); });
+  post({ type: 'ready' });
+})();
+</script></body></html>

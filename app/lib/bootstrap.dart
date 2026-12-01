@@ -1,0 +1,300 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart' hide Row;
+import 'package:reev_composer/reev_composer.dart';
+import 'package:reev_design/reev_design.dart';
+import 'package:reev_session_pane/reev_session_pane.dart'
+    show AccessModeDropdown, AccessModeTrigger, ApprovalMode, PaneStrings;
+import 'package:reev_state/reev_state.dart';
+
+import 'app.dart';
+import 'l10n/app_localization.dart';
+import 'router.dart';
+import 'screens/connect_screen.dart';
+import 'screens/conversation_screen.dart' show activeComposerBaseProvider;
+import 'screens/home_screen.dart';
+import 'shell/access_mode.dart';
+import 'shell/app_state.dart';
+import 'shell/connection.dart';
+import 'shell/connection_store.dart';
+import 'shell/demo.dart';
+import 'shell/markdown_context.dart';
+import 'shell/services.dart';
+import 'shell/side_pane_tabs.dart';
+import 'shell/slots.dart';
+
+/// What a live connection provides: provider overrides for the transport and
+/// composer, and the workspace list source.
+class ConnectedEnv {
+  const ConnectedEnv(
+      {required this.overrides, required this.listWorkspaces, this.listProjects, this.dispose});
+  final List<Override> overrides;
+  final Future<WorkspaceList> Function() listWorkspaces;
+  final Future<List<ProjectEntry>> Function()? listProjects;
+  final void Function()? dispose;
+}
+
+typedef EnvFactory = ConnectedEnv Function(HubConnection c);
+
+/// Builds the real WS env. The dart:io connector is passed in from main.dart
+/// so this file (and tests) stay free of dart:io.
+EnvFactory wsEnvFactory(WsConnector connector) => (c) {
+      final client = ReevWsClient(
+          ReevWsConfig(uri: c.uri, token: c.token, clientId: c.clientId, origin: c.origin),
+          connector: connector);
+      final transport = ReevWsConversationTransport(client);
+      final api = ReevWorkspaceApi(transport);
+      final registry = AttachmentRegistry();
+      return ConnectedEnv(
+        overrides: [
+          ...reevTransportOverrides(
+            transport: transport,
+            attachments: registry,
+            workspaceId: () => _activeWorkspaceId,
+          ),
+          zcodeSessionApiProvider.overrideWithValue(ZcodeSessionApi(client)),
+        ],
+        listWorkspaces: api.listWorkspaces,
+        listProjects: api.listProjects,
+      );
+    };
+
+String? _activeWorkspaceId;
+
+/// Top of the app: no saved connection shows the connect screen; a saved one
+/// builds the transport, loads the workspace list (ns 'mobile', persisted
+/// clientId, host from the workspace) and mounts the app with the home hero.
+class ReevBootstrap extends StatefulWidget {
+  const ReevBootstrap(
+      {super.key, required this.repo, required this.envFactory, this.tableSaver});
+  final TableSaver? tableSaver;
+  final ConnectionRepository repo;
+  final EnvFactory envFactory;
+  @override
+  State<ReevBootstrap> createState() => _ReevBootstrapState();
+}
+
+class _ReevBootstrapState extends State<ReevBootstrap> {
+  HubConnection? _conn;
+  ConnectedEnv? _env;
+
+  @override
+  void initState() {
+    super.initState();
+    _use(kReevDemo ? demoConnection : widget.repo.load());
+  }
+
+  void _use(HubConnection? c) {
+    _env?.dispose?.call();
+    _conn = c;
+    _env = c == null ? null : (kReevDemo ? demoEnv() : widget.envFactory(c));
+  }
+
+  @override
+  void dispose() {
+    _env?.dispose?.call();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final env = _env;
+    if (env == null) {
+      return _ConnectHost(
+        clientId: widget.repo.clientId(),
+        onConnect: (c) {
+          widget.repo.save(c);
+          setState(() => _use(c));
+        },
+      );
+    }
+    return ProviderScope(
+      key: ValueKey('${_conn!.uri}|${_conn!.token}'),
+      overrides: [
+        ...env.overrides,
+        mentionCatalogProvider.overrideWith((ref) => ref.watch(sessionMentionCatalogProvider)),
+        tableSaverProvider.overrideWithValue(widget.tableSaver),
+        kvStoreProvider.overrideWithValue(widget.repo.kv),
+        darkVariantProvider.overrideWith(
+            (_) => widget.repo.kv.getItem(AppearanceKeys.dark) ?? 'zai-dark'),
+        lightVariantProvider.overrideWith(
+            (_) => widget.repo.kv.getItem(AppearanceKeys.light) ?? 'zai-light'),
+        themeModeProvider.overrideWith((_) => ReevThemeMode.values.firstWhere(
+            (m) => m.name == widget.repo.kv.getItem(AppearanceKeys.mode),
+            orElse: () => ReevThemeMode.zaiDark)),
+        uiFontSizeProvider.overrideWith(
+            (_) => double.tryParse(widget.repo.kv.getItem(AppearanceKeys.fontSize) ?? '') ?? 14),
+        localeProvider.overrideWith(
+            (_) => Locale(widget.repo.kv.getItem(AppearanceKeys.locale) ?? 'ar')),
+      ],
+      child: _Connected(
+        env: env,
+        onDisconnect: () {
+          widget.repo.clear();
+          setState(() => _use(null));
+        },
+      ),
+    );
+  }
+}
+
+class _ConnectHost extends StatelessWidget {
+  const _ConnectHost({required this.clientId, required this.onConnect});
+  final String clientId;
+  final void Function(HubConnection) onConnect;
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: ReevTheme.zaiLight(),
+        darkTheme: ReevTheme.zaiDark(),
+        themeMode: ThemeMode.dark,
+        locale: AppL10n.defaultLocale,
+        supportedLocales: AppL10n.supportedLocales,
+        localizationsDelegates: AppL10n.delegates,
+        home: Scaffold(body: ConnectScreen(clientId: clientId, onConnect: onConnect)),
+      );
+}
+
+enum _Load { loading, ready, failed, empty }
+
+class _Connected extends ConsumerStatefulWidget {
+  const _Connected({required this.env, required this.onDisconnect});
+  final ConnectedEnv env;
+  final VoidCallback onDisconnect;
+  @override
+  ConsumerState<_Connected> createState() => _ConnectedState();
+}
+
+class _ConnectedState extends ConsumerState<_Connected> {
+  _Load _load = _Load.loading;
+  late final _router = buildRouter(initialLocation: _demoInitialLocation);
+
+  /// Demo mode: REEV_DEMO_ROUTE picks the first screen (emulator a11y runs).
+  static String get _demoInitialLocation {
+    if (!kReevDemo) return Routes.home;
+    return switch (kReevDemoRoute) {
+      'settings' => Routes.settings,
+      'diff' => Routes.diff('parser.dart'),
+      'session' => Routes.session(demoSessionId),
+      'files' || 'git' || 'sidebar' => Routes.home,
+      _ => Routes.session(demoSessionId),
+    };
+  }
+
+  void _applyDemoRoute() {
+    if (!kReevDemo) return;
+    final n = ref.read(chromeProvider.notifier);
+    final tabs = ref.read(paneTabsProvider.notifier);
+    switch (kReevDemoRoute) {
+      case 'sidebar':
+        n.toggleSidebar();
+      case 'files':
+        n.toggleSidePane();
+        tabs.open(const PaneTab('demo-files', PaneTabKind.files, 'Files'));
+      case 'git':
+        n.toggleSidePane();
+        tabs.open(const PaneTab('demo-review', PaneTabKind.review, 'Git'));
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_fetch());
+  }
+
+  Future<void> _fetch() async {
+    setState(() => _load = _Load.loading);
+    try {
+      final list = await widget.env.listWorkspaces();
+      if (!mounted) return;
+      if (list.workspaces.isEmpty) {
+        setState(() => _load = _Load.empty);
+        return;
+      }
+      ref.read(workspaceEntriesProvider.notifier).state = list.workspaces;
+      try {
+        // Projects are optional: a hub without the RPC leaves the flat list.
+        ref.read(projectEntriesProvider.notifier).state =
+            await widget.env.listProjects?.call() ?? const [];
+      } catch (_) {
+        ref.read(projectEntriesProvider.notifier).state = const [];
+      }
+      if (!mounted) return;
+      final entry = list.workspaces.firstWhere(
+          (w) => w.workspaceKey == list.activeWorkspaceKey,
+          orElse: () => list.workspaces.first);
+      _activeWorkspaceId = entry.workspaceKey;
+      ref.read(activeWorkspaceIdProvider.notifier).state = entry.workspaceKey;
+      ref.read(activeComposerBaseProvider.notifier).state =
+          (workspace: WorkspaceKey(entry.workspacePath, identity: entry.workspaceIdentity ?? '', authority: entry.host), scope: ComposerScope('mobile', entry.host, null));
+      _applyDemoRoute();
+      setState(() => _load = _Load.ready);
+    } catch (_) {
+      if (mounted) setState(() => _load = _Load.failed);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ReevApp(
+        router: _router,
+        slots: ReevSlots(
+          home: (c) => _HomeHero(
+            load: _load,
+            onRetry: _fetch,
+            onDisconnect: widget.onDisconnect,
+          ),
+        ),
+      );
+}
+
+class _HomeHero extends ConsumerWidget {
+  const _HomeHero({required this.load, required this.onRetry, required this.onDisconnect});
+  final _Load load;
+  final VoidCallback onRetry;
+  final VoidCallback onDisconnect;
+
+  /// Draft-path access mode (user ruling 7:34): keep the choice locally and
+  /// send switchCollaborationMode on the prewarmed draft session once it
+  /// reports a revision (CAS command).
+  void _applyDraftMode(WidgetRef ref, ApprovalMode m) {
+    ref.read(draftAccessModeProvider.notifier).state = m;
+    final sid = ref.read(draftSessionProvider).valueOrNull;
+    final t = ref.read(conversationTransportProvider);
+    if (sid == null || t is! ReevWsConversationTransport) return;
+    final rev = ref.read(conversationProvider(sid)).snapshot?.revision;
+    if (rev == null) return; // no snapshot yet: local choice stands
+    t.sendCommand(
+      type: 'switchCollaborationMode',
+      sessionId: sid,
+      payload: {'mode': accessModeId(m)},
+      baseRevision: rev,
+      commandId: newCommandId(),
+    ).ignore();
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final base = ref.watch(activeComposerBaseProvider);
+    if (base != null) {
+      final draftSid = ref.watch(draftSessionProvider).valueOrNull;
+      return HomeScreen(
+        composerKey: ComposerKey(base.workspace, base.scope, draftSid),
+        accessControl: AccessModeDropdown(
+          key: const Key('access-mode'),
+          current: ref.watch(draftAccessModeProvider),
+          onSelected: (m) => _applyDraftMode(ref, m),
+          tooltip: PaneStrings.of(context).t('mode'),
+          child: AccessModeTrigger(
+              semanticLabel: PaneStrings.of(context).t('mode')),
+        ),
+      );
+    }
+    return HomeStatus(
+        loading: load == _Load.loading,
+        empty: load == _Load.empty,
+        onRetry: onRetry,
+        onDisconnect: onDisconnect);
+  }
+}

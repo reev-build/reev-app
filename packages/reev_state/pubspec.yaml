@@ -1,0 +1,12 @@
+name: reev_state
+description: REEV state layer (Riverpod port of the ZCode Zustand stores). Pure Dart, no Flutter dependency.
+publish_to: none
+version: 0.1.0
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+dependencies:
+  riverpod: ^2.6.1
+  crypto: ^3.0.3
+dev_dependencies:
+  test: ^1.25.0
+  lints: ^5.0.0

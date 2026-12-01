@@ -1,0 +1,46 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:reev_composer/reev_composer.dart';
+import 'package:reev_state/reev_state.dart';
+
+class FakeTransport implements ConversationTransport {
+  void Function(String, ConversationFrame)? onFrame;
+  int subs = 0;
+  final unsubbed = <String>[];
+  @override
+  Future<SubscribeAck> subscribe(String sessionId,
+      {int? sinceSeq,
+      bool forceSnapshot = false,
+      required void Function(String, ConversationFrame) onFrame}) async {
+    subs++;
+    this.onFrame = onFrame;
+    return SubscribeAck('sub$subs');
+  }
+
+  @override
+  Future<void> unsubscribe(String id) async => unsubbed.add(id);
+  @override
+  Future<void> recover(String id, {required int fromSeq}) async {}
+  @override
+  Future<List<Row>> rowsRange(String sessionId,
+          {required int beforeRowId, required int limit}) async =>
+      [];
+}
+
+class FakePort implements ComposerPort {
+  @override
+  String newCommandId() => 'c1';
+  @override
+  Future<SendOutcome> sendText(SendTextRequest r) async => SendOutcome.accepted;
+  @override
+  Future<void> stop(String s) async {}
+  @override
+  Future<List<FileHit>> searchFiles(String w, String q) async => [];
+  @override
+  Future<String> uploadAttachment(String id, String n, void Function(double) p) async => 'r';
+}
+
+
+List<Override> fakeTransportOverrides() => [
+      conversationTransportProvider.overrideWithValue(FakeTransport()),
+      composerPortProvider.overrideWithValue(FakePort()),
+    ];

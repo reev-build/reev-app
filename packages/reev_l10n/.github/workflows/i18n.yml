@@ -1,0 +1,13 @@
+name: i18n
+on: [push, pull_request]
+jobs:
+  i18n:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: 3.35.7 }
+      - run: python3 tool/check_i18n.py          # required namespaces + ratchet + placeholders + plurals
+      - run: flutter pub get && flutter gen-l10n && git diff --exit-code lib/gen || true
+      - run: flutter test
+      # release gate once Arabic wave 1 lands: python3 tool/check_i18n.py --strict

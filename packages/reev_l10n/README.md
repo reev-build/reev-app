@@ -1,0 +1,45 @@
+# reev_l10n (en + ar only, zh-CN dropped)
+
+Source: `packages/ui/src/i18n/locales/en-US.ts` (7,147 keys) + `request-security-edition/messages.ts` (2 keys, now in the main ARB).
+Regenerate: `../build.sh <REEV/packages/ui/src>` (needs node + python3), then `flutter gen-l10n`.
+
+- `lib/l10n/app_en.arb` template, 7,122 keys; `app_ar.arb` machine-drafted Arabic (214 keys so far, NEEDS NATIVE REVIEW).
+- Keys: dotted -> lowerCamel, `tool/key-map.json` maps old -> new (2 collisions get `Alt2`). `tool/placeholder-renames.json`: `{default}`->`{defaultValue}`, `{when}`->`{whenValue}` (Dart keywords).
+- 36 plural families merged into ICU `plural` (`tool/plural-families.json`); Arabic has all 6 categories. Not merged: 7 category labels named *Other (not plurals), and chat.permission.fileChange.{add,update,mixed}Many, kept as plain keys and suspected dead (no .ts/.tsx call site found; a non-TS reference was not ruled out).
+- Port rule 1 (int to ICU plural): React passed String(count) and chose one/other with `count === 1`. Flutter must pass an int `count` to the generated method and let ICU pick the category.
+- Port rule 2 (explore buckets): chat.toolCall.explore.bucket.{fetch,search,list,file} now carry the number inside the plural forms (`{count} files`). Callers no longer assemble "count + label".
+- Port rule 3 (viewMore): settings.plugins.store.viewMore is one key with `=0` / other (viewMoreFew folded in). Callers pass `count` = number of hidden extras, 0 when none, and `names`.
+- Bidi: `lib/src/bidi.dart` `isolate()` (FSI/PDI). ICU does not isolate placeholders, so `build_ar.py` also wraps every String placeholder in the AR ARB with U+2068..U+2069 automatically. Use `isolate()` for strings built outside ARB.
+- Digits: Western always, via `formatCount`.
+- Untranslated Arabic keys fall back to English at runtime; `tool/untranslated.json` lists them.
+- CI: `tool/check_i18n.py` (fails on untranslated keys in `requiredNamespaces`, lost translations, placeholder mismatch, missing plural categories); `--strict` fails on every non-deferred untranslated key. `tool/roundtrip.py`: en ARB vs source.
+- Deferred (`tool/key-status.json`): ssh/wsl/docker/remote/desktop/dev-tools. "product": feedback/offPeak/manualClaimPlan/codingPlan/marketingTouch/purchase/rewards (ask Ahmed).
+- Dropped: `settings.memory.viewer.updated.weekdayZh` (Chinese-only format), 3 key names with CJK transliterated.
+- Pseudo-locales: `python3 tool/pseudo.py` then in `dev/pseudo_pkg` run `flutter gen-l10n && flutter test`. en_XA = accented +35% length, ar_XB = Arabic-letter RTL pseudo with 6 plural categories and isolates. Dev only, not in the app.
+- Phases: `todo-translate.csv` columns phase (wave1 | phase2) and group (core | product | platform-deferred) plus arabic_draft / arabic_reviewed for the native review. Product/billing keys are INCLUDED (wave1). phase2 = ssh/wsl/docker/remote/desktop/dev tools, still ported later, English fallback; `check_i18n.py --all-phases` includes them.
+- Not done: Arabic for ~6.4k keys, per-feature package split (single package analyzes in 12s, gen is 2s, so not needed), call-site plural-family audit, RTL pseudo-locale, Arabic font choice.
+
+## Package string fold-ins (timeline rows, reev_git, file explorer)
+Source: tools/extras.json (merged by extract.py/ar_core.py). 90 new ARB keys, all Arabic machine drafts listed in tool/todo-translate.csv for native review.
+- chat.quota.close and chat.row.* (27 keys): new ids, Arabic from ReevRowStrings. chat.row.status.files is now an ICU plural (`chat.row.status.files`, int `count`, 6 Arabic categories); chat.row.bytes takes int `count`.
+- file explorer: 59 keys under the `explorer.*` namespace (ARB `explorer<Field>`), same names as the ExplorerStrings fields.
+- reev_git: its ids already exist from the original catalog, so only the package's plural helpers are new: `git.plural.{files,moreFiles,omittedLines,unmodifiedLines}` (int `count`, 6 Arabic categories). The three original `{count} files` keys (changesValue, currentDirty, commitDialog.changesValue) keep the original fixed text; the package should call `git.plural.files` instead.
+- Where a package stand-in text differs from the original catalog text for an existing id (7 chat.quota/modelChange/pendingCommand strings), the original catalog text and its Arabic stay canonical.
+
+## Arabic glyph rule
+Arabic text must not use arrows (U+2190..21FF), dingbats (check marks) or similar symbols: Arabic fonts often lack them and they render as tofu. Use words (إلى, ثم). check_i18n.py fails on them. Plural entries keep exactly one zero form: viewMore uses `=0`, with no `zero` category.
+
+## Later fold-ins
+- settings.shortcuts.* (57 keys) is now required in Arabic (no longer phase2; deferred is 413). The sidebar "Keyboard Shortcuts" is settingsShortcutsTitle.
+- Converted to ICU plurals (same ARB key, int `count`): settingsMcpStatusToolCount, settingsSubagentsToolsCount, chatToolCallChildCount, onboardingSessionsCount, onboardingFooterWorkspaceSelection. React callers passed String(count); pass an int.
+- build_ar.py isolates Latin tool names (Find, Grep, Write, Edit, ApplyPatch, Bash, Glob) in FSI/PDI, never glues the conjunction "و" to them, and maps Individual Plan / Team Plan to الخطة الفردية / خطة الفريق.
+- reev_onboarding: 115 of its 124 ids equal the canonical catalog text and keep the pipeline's Arabic. Package stand-in English that differs from the catalog (6 occupationOnboarding.* strings) is not used; the 3 purchase-shell strings are new keys (purchase.dialog.title, purchase.loadError.goToWebsite, purchase.openWebsite).
+
+## Plural conversion (caller contract)
+95 more fixed-form "{count} <noun>" keys are now ICU plurals with the same ARB key (e.g. archivesCount, botsUserCount, taskTimelineDaysAgo, resourceManagerStorageFilesCount, chat.toolCall.workflow card counts). Callers must pass an int, not a String. Where the original variable was not `count` (days, seconds, limit) it is renamed to `count`: taskTimelineDaysAgo, chatReasoningDurationSeconds, automationsErrorCreateLimit, settingsUsageDailyChartDescription. The Arabic zero form says "لا X" for pure labels, and falls back to "{count} X" inside sentences. Not converted: keys with two counts (gitGraphSubtitle*, settingsUsageHeatmap*, *FooterSummary, quickPickFindResults, chatMessageToolSliceNotice, workflow card steps/usage/truncated), because gen-l10n supports one plural per message. Token counts stay fixed ("{tokens} رمز"). chat.permission.fileChange.*Many stay plain (suspected dead). Generator: tools/gen_plural_inplace.py (spec table); output tools/extras.json.
+
+## Two-count keys (split)
+- One plural + one invariant: settings.usage.heatmap*Cell, chat.toolCall.workflow.run.usage.value (plural on messages/tools/steps, tokens fixed), settings.{skills,subagents,plugins}.footerSummary (plural on total, `enabled` fixed), quickPick.find.results, chat.message.toolSlice.notice, chat.toolCall.workflow.card.steps, chat.toolCall.workflow.run.truncated (plural on the total; `total` is renamed `count`; `current`/`shown`/`done` stay plain placeholders).
+- gitGraph.subtitle and gitGraph.subtitle.hasMore are now templates `{commits} across {lanes}` (String placeholders). Build the parts with gitGraphSubtitleCommits / gitGraphSubtitleLatestCommits (hasMore) and gitGraphSubtitleLanes (each an int-count plural), then pass them in. roundtrip.py skips these overrides on purpose.
+- Composer: dedicated keys composerRemove ({name}), composerAttachmentFailed ({name}), composerAttach, composerModel, composerHeldTitle/Clear/Keep, composerSendFailed, composerBlocked. Reuse original ids for the rest: send=chat.send, stop=chat.stop, cancel=common.cancel, provider=chat.toolbar.combined.provider, thought=chat.reasoning.thinking, hint=chat.placeholder.newTask / newTaskMobile / followUpAsk. The original queue dialog is chat.queue.sendConfirm.title/.clear/.keep ("Send message?", "Clear queue", "Send message"); the composer's heldTitle/Clear/Keep text differs, so both exist.
+- git.changeContext.openFile: new key ("Open file").

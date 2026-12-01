@@ -1,0 +1,56 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:;">
+<script src="mermaid.min.js"></script>
+<style>html,body{margin:0;background:transparent}</style></head>
+<body><div id="stage"></div>
+<script>
+// Bridge: Dart calls reevRender(jobId, code, themeVarsObject). Result goes back
+// over the ReevMermaid JS channel as JSON {id, ok, png (base64), svg, w, h, error}.
+// Source is always passed as a JSON string literal by Dart, never concatenated.
+(function () {
+  var post = function (o) {
+    var s = JSON.stringify(o);
+    if (window.ReevMermaid && window.ReevMermaid.postMessage) window.ReevMermaid.postMessage(s);
+    else window.__reevLast = s;
+  };
+  var seq = 0;
+  async function rasterize(svg, w, h) {
+    var scale = 2, maxPx = 4096;
+    var cw = Math.min(maxPx, Math.ceil(w * scale)), ch = Math.min(maxPx, Math.ceil(h * scale));
+    var blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    try {
+      var img = new Image();
+      await new Promise(function (res, rej) { img.onload = res; img.onerror = function () { rej(new Error('svg image decode failed')); }; img.src = url; });
+      var c = document.createElement('canvas'); c.width = cw; c.height = ch;
+      var g = c.getContext('2d'); g.drawImage(img, 0, 0, cw, ch);
+      return c.toDataURL('image/png').split(',')[1];
+    } finally { URL.revokeObjectURL(url); }
+  }
+  window.reevRender = async function (id, code, vars) {
+    try {
+      mermaid.initialize({
+        startOnLoad: false, securityLevel: 'strict', theme: 'base', themeVariables: vars || {},
+        htmlLabels: false, flowchart: { htmlLabels: false }, class: { htmlLabels: false }, state: { htmlLabels: false },
+        fontFamily: 'sans-serif', logLevel: 'fatal'
+      });
+      var out = await mermaid.render('reev-' + id + '-' + (seq++), code);
+      var svg = out.svg;
+      var doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+      var root = doc.documentElement, w = 0, h = 0;
+      var vb = (root.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number);
+      if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) { w = vb[2]; h = vb[3]; }
+      else { w = parseFloat(root.getAttribute('width')) || 600; h = parseFloat(root.getAttribute('height')) || 400; }
+      // rasterization needs explicit pixel size on the root
+      root.setAttribute('width', w); root.setAttribute('height', h);
+      var sized = new XMLSerializer().serializeToString(root);
+      var png = await rasterize(sized, w, h);
+      post({ id: id, ok: true, png: png, svg: sized, w: w, h: h });
+    } catch (e) {
+      post({ id: id, ok: false, error: String((e && e.message) || e) });
+    }
+  };
+  post({ ready: true });
+})();
+</script></body></html>

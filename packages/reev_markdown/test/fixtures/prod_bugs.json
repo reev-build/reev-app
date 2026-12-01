@@ -1,0 +1,12 @@
+{
+ "bug_glob_bold": {
+  "text": "Scan the tree with `./src/**/*` then read ./src/**/* files and **done** here.\n\nUse ./src/**/* for everything",
+  "must_not_contain": [
+   "**\n",
+   "**"
+  ]
+ },
+ "bug185_history": {
+  "note": "Prod React #185: completed/history messages must NEVER enter streaming mode; static mode, one parse, no repair, stable under remount."
+ }
+}

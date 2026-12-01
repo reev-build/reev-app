@@ -1,0 +1,25 @@
+name: reev_session_pane
+description: REEV session pane UI (timeline, composer, task list) with mockable interfaces.
+publish_to: none
+version: 0.1.0
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+  flutter: ">=3.24.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_math_fork: ^0.7.4
+  material_ui: ^1.12.0
+  reev_design:
+    path: ../reev_design
+  reev_tool_cards:
+    path: ../reev_tool_cards
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  flutter_lints: any
+
+flutter:
+  uses-material-design: true

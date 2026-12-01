@@ -1,0 +1,523 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:reev_composer/reev_composer.dart';
+import 'package:reev_design/reev_design.dart';
+import 'package:reev_state/reev_state.dart';
+
+import 'fakes.dart';
+
+const ws = WorkspaceKey('/w');
+const scope = ComposerScope('ns', 'host', 'p');
+const key = ComposerKey(ws, scope, 's1');
+
+const catalog = ModelCatalog([
+  ProviderOption('zai', 'Z.ai'),
+  ProviderOption('oa', 'OpenAI'),
+], [
+  ModelOption('zai', 'glm', 'GLM-4.6', thoughtLevels: ['Off', 'Low', 'Medium', 'High']),
+  ModelOption('oa', 'g5', 'GPT-5'),
+]);
+
+ComposerLabels labels(bool ar) {
+  String t(String en, String a) => ar ? a : en;
+  return ComposerLabels(
+    hint: t('Message REEV', 'راسل ريف'),
+    send: t('Send', 'إرسال'),
+    stop: t('Stop', 'إيقاف'),
+    attach: t('Attach', 'إرفاق'),
+    remove: (n) => t('Remove $n', 'إزالة $n'),
+    failed: (n) => t('$n, failed', '$n، فشل'),
+    model: t('Model', 'النموذج'),
+    provider: t('Provider', 'المزوّد'),
+    thought: t('Thinking', 'التفكير'),
+    heldTitle: t('Queued messages are paused', 'الرسائل المنتظرة متوقفة'),
+    heldClear: t('Clear queue and send', 'امسح الطابور وأرسل'),
+    heldKeep: t('Keep queue and send', 'أبقِ الطابور وأرسل'),
+    heldCancel: t('Cancel', 'إلغاء'),
+    sendFailed: t('Could not send. Your text is restored.', 'تعذّر الإرسال. تمت استعادة نصك.'),
+    blocked: t('Not allowed right now.', 'غير مسموح الآن.'),
+    titles: SuggestionTitles(
+      commands: t('Commands', 'الأوامر'),
+      agents: t('Agents', 'الوكلاء'),
+      skills: t('Skills', 'المهارات'),
+      plugins: t('Plugins', 'الإضافات'),
+      files: t('Files', 'الملفات'),
+      sessions: t('Sessions', 'الجلسات'),
+    ),
+    contextTitle: t('Context windows', 'نوافذ السياق'),
+    contextDescription: t('Prompt text, tool calls, and responses all share this context window.',
+        'يتشارك نص الطلب واستدعاءات الأدوات والردود في نافذة السياق هذه.'),
+    contextUsage: (u, n) => t('Context usage $u of $n', 'استخدام السياق $u من $n'),
+  );
+}
+
+class H {
+  H({ConversationSnapshot? snap, this.mentions = const MentionCatalog()}) {
+    c = ProviderContainer(overrides: [
+      conversationTransportProvider.overrideWithValue(t),
+      composerPortProvider.overrideWithValue(port),
+      clockProvider.overrideWithValue(clock),
+      modelCatalogProvider.overrideWithValue(catalog),
+      mentionCatalogProvider.overrideWithValue(mentions),
+    ]);
+    this.snap = snap ?? snapshotWith();
+  }
+  final MentionCatalog mentions;
+  final t = FakeTransport();
+  final port = FakePort();
+  final clock = FakeClock();
+  late final ProviderContainer c;
+  late final ConversationSnapshot snap;
+
+  Future<void> mount(WidgetTester tester,
+      {bool dark = true, TextDirection dir = TextDirection.ltr, double scale = 1, double width = 390, double height = 700, bool usage = false}) async {
+    tester.view.physicalSize = Size(width * 2, height * 2);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    if (usage) c.read(taskRuntimeProvider(TaskKey(ws, 's1')).notifier).setUsage(const TaskUsage(used: 12345, size: 200000));
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: c,
+      child: MaterialApp(
+        theme: dark ? ReevTheme.zaiDark() : ReevTheme.zaiLight(),
+        debugShowCheckedModeBanner: false,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale), disableAnimations: true),
+          child: Directionality(textDirection: dir, child: child!),
+        ),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: ReevComposerView(composerKey: key, labels: labels(dir == TextDirection.rtl)),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.pump();
+    await tester.pump();
+    t.onFrame?.call('sub1', ConversationFrame.snapshot(snap, toSeq: 1));
+    await tester.pump();
+    clock.flushFrames();
+    await tester.pump();
+  }
+}
+
+Finder btn(String label) => find.bySemanticsLabel(label);
+
+void main() {
+  testWidgets('typing then Send: optimistic clear, port called, field empty', (tester) async {
+    final h = H();
+    await h.mount(tester);
+    await tester.enterText(find.byType(TextField), 'ship it');
+    await tester.pump();
+    await tester.tap(btn('Send'));
+    await tester.pump();
+    await tester.pump();
+    expect(h.port.sent.single.text, 'ship it');
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '');
+  });
+
+  for (final dark in [true, false]) {
+    testWidgets('picks up the Reev ${dark ? 'dark' : 'light'} theme from material_ui (no explicit overrides)',
+        (tester) async {
+      final h = H();
+      await h.mount(tester, dark: dark);
+      final ctx = tester.element(find.byType(ReevComposer));
+      final expected = dark ? ReevColors.zaiDark : ReevColors.zaiLight;
+      expect(ctx.colors.background, expected.background);
+      expect(ReevColors.zaiDark.background == ReevColors.zaiLight.background, isFalse);
+      // The ancestor Theme is material_ui's and carries the Reev extension.
+      expect(Theme.of(ctx).extension<ReevColors>(), isNotNull);
+      expect(Theme.of(ctx).brightness, dark ? Brightness.dark : Brightness.light);
+      // The rendered scaffold actually paints the matching background.
+      final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+      expect(scaffold.backgroundColor ?? Theme.of(ctx).scaffoldBackgroundColor, isNotNull);
+    });
+  }
+
+  testWidgets('send disabled while empty', (tester) async {
+    final h = H();
+    await h.mount(tester);
+    await tester.tap(btn('Send'), warnIfMissed: false);
+    await tester.pump();
+    expect(h.port.sent, isEmpty);
+  });
+
+  testWidgets('running with empty draft shows Stop; button and Esc stop; typing flips to Send', (tester) async {
+    final h = H(snap: snapshotWith(canStop: true, mode: 'enqueue'));
+    await h.mount(tester);
+    expect(btn('Stop'), findsOneWidget);
+    await tester.tap(btn('Stop'));
+    await tester.pump();
+    expect(h.port.stops, ['s1']);
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(h.port.stops.length, 2);
+    await tester.enterText(find.byType(TextField), 'next');
+    await tester.pump();
+    expect(btn('Send'), findsOneWidget);
+    expect(btn('Stop'), findsNothing);
+  });
+
+  testWidgets('failed send restores the text and shows the error', (tester) async {
+    final h = H();
+    h.port.sendError = StateError('net');
+    await h.mount(tester);
+    await tester.enterText(find.byType(TextField), 'retry me');
+    await tester.pump();
+    await tester.tap(btn('Send'));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'retry me');
+    expect(find.byKey(const ValueKey('composer-error')), findsOneWidget);
+  });
+
+  testWidgets('slash suggestions from workspace config insert a command chip', (tester) async {
+    final h = H();
+    h.c.read(workspaceConfigProvider(ws).notifier).setSlashCommands([
+      {'name': 'compact', 'description': 'Compact'},
+      {'name': 'review', 'description': 'Review'},
+    ]);
+    await h.mount(tester);
+    await tester.enterText(find.byType(TextField), '/co');
+    await tester.pump();
+    expect(find.text('compact'), findsOneWidget);
+    expect(find.text('review'), findsNothing);
+    await tester.tap(find.text('compact'));
+    await tester.pump();
+    final ctl = tester.widget<TextField>(find.byType(TextField)).controller! as ReevComposerController;
+    expect(ctl.plainText, '/compact ');
+    expect(ctl.chips.single.kind, ReevChipKind.command);
+  });
+
+  testWidgets('/ only opens at the start of a line; commands and agents, no skills', (tester) async {
+    final h = H(mentions: const MentionCatalog(subagents: [MentionEntry('explore', 'explore', description: 'Explore code')]));
+    h.c.read(workspaceConfigProvider(ws).notifier).setSlashCommands([
+      {'name': 'compact', 'description': 'Compact'},
+      {'name': 'pdf', 'description': 'PDF', 'kind': 'skill'},
+    ]);
+    await h.mount(tester);
+    await tester.enterText(find.byType(TextField), 'see /co');
+    await tester.pump();
+    expect(find.text('compact'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'x\n/');
+    await tester.pump();
+    expect(find.text('Commands'), findsOneWidget);
+    expect(find.text('compact'), findsOneWidget);
+    expect(find.text('Agents'), findsOneWidget);
+    expect(find.text('pdf'), findsNothing);
+    await tester.tap(find.text('explore'));
+    await tester.pump();
+    final ctl = tester.widget<TextField>(find.byType(TextField)).controller! as ReevComposerController;
+    expect(ctl.chips.single.kind, ReevChipKind.subagent);
+    expect(serializeComposerMarkdown(ctl), 'x\n@explore ');
+  });
+
+  testWidgets(r'$ opens skills only, inserts a skill chip with its path', (tester) async {
+    final h = H();
+    h.c.read(workspaceConfigProvider(ws).notifier).setSlashCommands([
+      {'name': 'compact', 'description': 'Compact'},
+      {'name': 'pdf', 'description': 'PDF', 'kind': 'skill', 'path': '/s/pdf/SKILL.md'},
+    ]);
+    await h.mount(tester);
+    await tester.enterText(find.byType(TextField), r'use $p');
+    await tester.pump();
+    expect(find.text('Skills'), findsOneWidget);
+    expect(find.text('compact'), findsNothing);
+    await tester.tap(find.text('pdf'));
+    await tester.pump();
+    final ctl = tester.widget<TextField>(find.byType(TextField)).controller! as ReevComposerController;
+    expect(ctl.chips.single.kind, ReevChipKind.skill);
+    expect(serializeComposerMarkdown(ctl), r'use [$pdf](/s/pdf/SKILL.md) ');
+  });
+
+  testWidgets('@ groups plugins, files, sessions; conflicting plugin is visible but not selectable', (tester) async {
+    final h = H(mentions: const MentionCatalog(plugins: [
+      MentionEntry('gh@mk', 'github', description: 'long desc'),
+      MentionEntry('gh2@mk', 'github2', disabledReason: 'Name conflicts'),
+    ], sessions: [
+      MentionEntry('sess_1', 'Fix login'),
+    ]));
+    h.port.files = const [FileHit('/w/lib/main.dart')];
+    await h.mount(tester);
+    await tester.enterText(find.byType(TextField), '@');
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    for (final t in ['Plugins', 'github', 'github2']) {
+      expect(find.text(t), findsOneWidget, reason: t);
+    }
+    await tester.tap(find.text('github2'));
+    await tester.pump();
+    final ctl = tester.widget<TextField>(find.byType(TextField)).controller! as ReevComposerController;
+    expect(ctl.chips, isEmpty);
+    await tester.tap(find.text('github'));
+    await tester.pump();
+    expect(serializeComposerMarkdown(ctl), '[@github](plugin://gh@mk) ');
+  });
+
+  testWidgets('keyboard: arrows move (wrapping), Enter picks, Esc closes', (tester) async {
+    final h = H();
+    h.c.read(workspaceConfigProvider(ws).notifier).setSlashCommands([
+      {'name': 'aa', 'description': ''},
+      {'name': 'ab', 'description': ''},
+    ]);
+    await h.mount(tester);
+    await tester.tap(find.byType(TextField));
+    await tester.enterText(find.byType(TextField), '/a');
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp); // wraps to last
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    final ctl = tester.widget<TextField>(find.byType(TextField)).controller! as ReevComposerController;
+    expect(ctl.chips.single.label, 'ab');
+    await tester.enterText(find.byType(TextField), '/a');
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(find.byType(ReevPillRow), findsNothing);
+  });
+
+  testWidgets('context usage ring shows with usage, hidden without, popup has the summary and 44px hit', (tester) async {
+    final h0 = H();
+    await h0.mount(tester);
+    expect(find.byKey(const ValueKey('context-usage')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+    final h = H();
+    await h.mount(tester, usage: true);
+    final ring = find.byKey(const ValueKey('context-usage'));
+    expect(tester.getSize(ring).height, greaterThanOrEqualTo(44));
+    await tester.tap(ring);
+    await tester.pumpAndSettle();
+    expect(find.text('12.3K/200K (6.2%)'), findsOneWidget);
+    expect(find.text('Context windows'), findsOneWidget);
+  });
+
+  testWidgets('@ suggestions come from the file search port', (tester) async {
+    final h = H();
+    h.port.files = const [FileHit('/w/lib/main.dart')];
+    await h.mount(tester);
+    await tester.enterText(find.byType(TextField), '@ma');
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    expect(find.text('main.dart'), findsOneWidget);
+    await tester.tap(find.text('main.dart'));
+    await tester.pump();
+    final ctl = tester.widget<TextField>(find.byType(TextField)).controller! as ReevComposerController;
+    expect(ctl.chips.single.kind, ReevChipKind.file);
+    expect(ctl.plainText, '@main.dart ');
+    // Sending puts the mention inside the wire text with its path (no mention field on the wire).
+    await tester.enterText(find.byType(TextField), '${ctl.text}explain');
+    await tester.pump();
+    await tester.tap(btn('Send'));
+    await tester.pump();
+    await tester.pump();
+    expect(h.port.sent.single.text, '[main.dart](/w/lib/main.dart) explain');
+  });
+
+  testWidgets('model menu changes selection in the draft; thought slider writes thought', (tester) async {
+    final h = H();
+    await h.mount(tester);
+    expect(find.text('GLM-4.6'), findsOneWidget);
+    await tester.tap(find.text('GLM-4.6'));
+    await tester.pumpAndSettle();
+    expect(find.text('GPT-5 · OpenAI'), findsOneWidget); // all providers in one compact menu
+    await tester.tap(find.text('GPT-5 · OpenAI'));
+    await tester.pumpAndSettle();
+    final sel = h.c.read(composerDraftProvider(scope)).modelSelection!;
+    expect((sel['providerId'], sel['modelId']), ('oa', 'g5'));
+    expect(find.byType(ReevThoughtSlider), findsNothing);
+    expect(find.bySemanticsLabel(RegExp('^Thinking')), findsNothing); // GPT-5 has no thought levels
+  });
+
+  testWidgets('held queue shows confirmation; Keep sends with disposition', (tester) async {
+    final h = H(snap: snapshotWith(mode: 'choice', queue: ['q1']));
+    await h.mount(tester);
+    await tester.enterText(find.byType(TextField), 'go on');
+    await tester.pump();
+    await tester.tap(btn('Send'));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('composer-held')), findsOneWidget);
+    expect(h.port.sent, isEmpty);
+    await tester.tap(find.text('Keep queue and send'));
+    await tester.pump();
+    await tester.pump();
+    expect(h.port.sent.single.heldDisposition, HeldDisposition.keepQueueAndSend);
+    expect(find.byKey(const ValueKey('composer-held')), findsNothing);
+  });
+
+  testWidgets('attachments: uploaded strip, failed upload blocks send', (tester) async {
+    final h = H();
+    await h.mount(tester);
+    final flow = h.c.read(composerFlowProvider(key).notifier);
+    await tester.enterText(find.byType(TextField), 'with files');
+    await flow.addAttachment('a', 'notes.md');
+    await flow.addAttachment('b', 'bad.zip');
+    await tester.pump();
+    expect(find.text('notes.md'), findsOneWidget);
+    expect(find.text('bad.zip'), findsOneWidget);
+    await tester.tap(btn('Send'), warnIfMissed: false);
+    await tester.pump();
+    expect(h.port.sent, isEmpty);
+  });
+
+  for (final width in [390.0, 412.0, 430.0]) {
+    for (final scale in [1.0, 2.0]) {
+      testWidgets(
+        'attachments strip stays outside the card; composer keeps natural size w$width x$scale',
+        (tester) async {
+          final h = H(snap: snapshotWith(canStop: false));
+          await h.mount(tester, width: width, scale: scale);
+          final flow = h.c.read(composerFlowProvider(key).notifier);
+          double height() => tester.getSize(find.byType(ReevComposer)).height;
+          final h0 = height();
+          expect(find.byType(ReevAttachmentStrip), findsNothing);
+          await flow.addAttachment(
+            'a0',
+            'a-very-long-attachment-file-name-for-testing.png',
+          );
+          await tester.pump();
+          // The composer itself never changes size; the strip sits above it.
+          expect(height(), h0);
+          final strip = find.byType(ReevAttachmentStrip);
+          expect(strip, findsOneWidget);
+          expect(
+            tester.getBottomLeft(strip).dy,
+            lessThanOrEqualTo(tester.getTopLeft(find.byType(ReevComposer)).dy),
+          );
+          for (var i = 1; i < 8; i++) {
+            await flow.addAttachment(
+              'a$i',
+              i.isEven ? 'photo-$i.png' : 'document-$i.pdf',
+            );
+          }
+          await tester.pump();
+          expect(height(), h0);
+          expect(strip, findsOneWidget);
+          // Typing grows the field up to the maxLines cap, then it scrolls
+          // (original behaviour, restored).
+          await tester.enterText(
+            find.byType(TextField),
+            List.filled(8, 'line').join('\n'),
+          );
+          await tester.pump();
+          final h8 = height();
+          expect(h8, greaterThan(h0));
+          await tester.enterText(
+            find.byType(TextField),
+            List.filled(30, 'line').join('\n'),
+          );
+          await tester.pump();
+          expect(height(), h8);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
+  testWidgets('external insert (ComposerCommandBus) fills the composer; prepend-if-missing is idempotent',
+      (tester) async {
+    final h = H();
+    await h.mount(tester);
+    final bus = h.c.read(composerCommandBusProvider);
+    bus.requestInsert(const ComposerInsert('/plan ', mode: 'prepend-if-missing'));
+    await tester.pump();
+    await tester.pump();
+    String text() => tester.widget<TextField>(find.byType(TextField)).controller!.text;
+    expect(text(), '/plan ');
+    bus.requestInsert(const ComposerInsert('/plan ', mode: 'prepend-if-missing'));
+    await tester.pump();
+    expect(text(), '/plan ');
+  });
+
+  for (final width in [390.0, 412.0, 430.0]) {
+    for (final dark in [true, false]) {
+      for (final (dn, dir) in [('ltr', TextDirection.ltr), ('rtl', TextDirection.rtl)]) {
+        for (final scale in width == 390 ? [1.0, 2.0] : [1.0]) {
+          final name = '${dark ? 'dark' : 'light'}_${dn}_w${width.toInt()}_x$scale';
+          testWidgets('golden composer $name', (tester) async {
+            final h = H(snap: snapshotWith(canStop: false));
+            h.c.read(composerDraftProvider(scope).notifier).setText(dir == TextDirection.rtl ? 'مرحبا بالعالم' : 'hello world');
+            await h.mount(tester, dark: dark, dir: dir, scale: scale, width: width);
+            final flow = h.c.read(composerFlowProvider(key).notifier);
+            await flow.addAttachment('a', 'screen.png');
+            await flow.addAttachment('b', 'bad.zip');
+            await tester.pump();
+            expect(tester.takeException(), isNull);
+            await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/composer_$name.png'));
+          });
+        }
+      }
+    }
+  }
+
+  for (final (dn, dir) in [('ltr', TextDirection.ltr), ('rtl', TextDirection.rtl)]) {
+    testWidgets('golden composer many attachments $dn', (tester) async {
+      final h = H(snap: snapshotWith(canStop: false));
+      h.c.read(composerDraftProvider(scope).notifier).setText(dir == TextDirection.rtl ? 'مرحبا بالعالم' : 'hello world');
+      await h.mount(tester, dir: dir, width: 390);
+      final flow = h.c.read(composerFlowProvider(key).notifier);
+      for (final n in ['screen.png', 'report-final-v2.pdf', 'notes.md', 'bad.zip', 'photo.jpg', 'data.csv']) {
+        await flow.addAttachment(n, n);
+      }
+      await tester.pump();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/composer_many_$dn.png'));
+    });
+  }
+
+  for (final (dn, dir) in [('ltr', TextDirection.ltr), ('rtl', TextDirection.rtl)]) {
+    testWidgets('golden model menu pills $dn', (tester) async {
+      final h = H();
+      await h.mount(tester, dir: dir);
+      await tester.tap(find.text('GLM-4.6'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(ReevPillRow), findsNWidgets(2)); // all models
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/composer_menu_$dn.png'));
+    });
+  }
+
+  for (final dark in [true, false]) {
+    for (final (dn, dir) in [('ltr', TextDirection.ltr), ('rtl', TextDirection.rtl)]) {
+      for (final trig in ['slash', 'skill', 'at']) {
+        testWidgets('golden popup $trig ${dark ? 'dark' : 'light'} $dn 390x844', (tester) async {
+          final h = H(mentions: const MentionCatalog(plugins: [
+            MentionEntry('gh@mk', 'github', description: 'GitHub'),
+            MentionEntry('gh2@mk', 'github-beta', disabledReason: 'Name conflicts'),
+          ], sessions: [
+            MentionEntry('sess_1', 'Fix login'),
+          ], subagents: [
+            MentionEntry('explore', 'explore', description: 'Explore code'),
+          ]));
+          h.port.files = const [FileHit('/w/lib/main.dart'), FileHit('/w/lib/app.dart')];
+          h.c.read(workspaceConfigProvider(ws).notifier).setSlashCommands([
+            {'name': 'compact', 'description': 'Compact the conversation'},
+            {'name': 'review', 'description': 'Review changes'},
+            {'name': 'pdf', 'description': 'Read and write PDFs', 'kind': 'skill'},
+            {'name': 'frontend', 'description': 'Build UI', 'kind': 'skill'},
+          ]);
+          await h.mount(tester, dark: dark, dir: dir, height: 844, usage: true);
+          await tester.enterText(find.byType(TextField), switch (trig) { 'slash' => '/', 'skill' => r'$', _ => '@' });
+          await tester.pump(const Duration(milliseconds: 200));
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+          await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/popup_${trig}_${dark ? 'dark' : 'light'}_$dn.png'));
+        });
+      }
+    }
+  }
+
+  testWidgets('golden composer running (stop) rtl', (tester) async {
+    final h = H(snap: snapshotWith(canStop: true, mode: 'enqueue'));
+    await h.mount(tester, dir: TextDirection.rtl);
+    expect(tester.takeException(), isNull);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/composer_running_rtl.png'));
+  });
+}

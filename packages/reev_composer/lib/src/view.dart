@@ -1,0 +1,336 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:reev_design/reev_design.dart';
+import 'package:reev_state/reev_state.dart' hide Row;
+
+import 'catalog.dart';
+import 'context_usage.dart';
+import 'flow.dart';
+import 'pill_menu.dart';
+import 'port.dart';
+import 'suggestions.dart';
+
+/// All user-visible strings (localized by the app).
+class ComposerLabels {
+  const ComposerLabels({
+    required this.hint,
+    required this.send,
+    required this.stop,
+    required this.attach,
+    required this.remove,
+    required this.failed,
+    required this.model,
+    required this.provider,
+    required this.thought,
+    required this.heldTitle,
+    required this.heldClear,
+    required this.heldKeep,
+    required this.heldCancel,
+    required this.sendFailed,
+    required this.blocked,
+    required this.titles,
+    required this.contextTitle,
+    required this.contextDescription,
+    required this.contextUsage,
+  });
+  final SuggestionTitles titles;
+  final String contextTitle, contextDescription;
+  final String Function(String used, int total) contextUsage;
+  final String hint, send, stop, attach, model, provider, thought;
+
+  /// Whole strings per file name: "Remove {name}" and "{name}, failed".
+  final String Function(String name) remove, failed;
+  final String heldTitle, heldClear, heldKeep, heldCancel, sendFailed, blocked;
+}
+
+/// ReevComposer wired to reev_state: draft persistence, optimistic send,
+/// Stop (button + Esc), `@`/`/` suggestions, provider/model/thought toolbar,
+/// attachment strip and the held-queue confirmation.
+class ReevComposerView extends ConsumerStatefulWidget {
+  const ReevComposerView({
+    super.key,
+    required this.composerKey,
+    required this.labels,
+    this.onAttach,
+    this.focusNode,
+    this.accessControl,
+  });
+  final ComposerKey composerKey;
+  final ComposerLabels labels;
+
+  /// Access-mode selector control (user ruling 7:34), supplied by the owning
+  /// surface: an anchored dropdown, not a sheet. Rendered at the start of the
+  /// toolbar row when non-null.
+  final Widget? accessControl;
+
+  /// Opens the platform picker; the app then calls
+  /// `composerFlowProvider(key).notifier.addAttachment(id, name)`.
+  final VoidCallback? onAttach;
+  final FocusNode? focusNode;
+
+  @override
+  ConsumerState<ReevComposerView> createState() => _State();
+}
+
+class _State extends ConsumerState<ReevComposerView> {
+  late final FlowComposerController _c;
+  late ComposerSuggestionSource _src;
+  StreamSubscription<ComposerInsert>? _bus;
+  bool _syncing = false;
+  late ComposerDraftNotifier _draftN;
+
+  ComposerKey get _k => widget.composerKey;
+
+  @override
+  void initState() {
+    super.initState();
+    _draftN = ref.read(composerDraftProvider(_k.scope).notifier);
+    _c = FlowComposerController(text: ref.read(composerDraftProvider(_k.scope)).text);
+    _c.addListener(_onText);
+    _src = _newSource();
+    _bus = ref.read(composerCommandBusProvider).inserts.listen(_onInsert);
+  }
+
+  ComposerSuggestionSource _newSource() => ComposerSuggestionSource(
+        workspacePath: _k.workspace.path,
+        port: ref.read(composerPortProvider),
+        commands: () => slashCommandsFrom(ref.read(workspaceConfigProvider(_k.workspace))),
+        onChanged: _c.refresh,
+        titles: widget.labels.titles,
+        catalog: () => ref.read(mentionCatalogProvider),
+      );
+
+  @override
+  void didUpdateWidget(ReevComposerView old) {
+    super.didUpdateWidget(old);
+    if (old.composerKey.workspace != _k.workspace) {
+      _src.dispose();
+      _src = _newSource();
+    }
+    if (old.composerKey.scope != _k.scope) {
+      _draftN.flush();
+      _draftN = ref.read(composerDraftProvider(_k.scope).notifier);
+      _setControllerText(ref.read(composerDraftProvider(_k.scope)).text);
+    }
+  }
+
+  @override
+  void dispose() {
+    _bus?.cancel();
+    _src.dispose();
+    _draftN.flush();
+    _c.removeListener(_onText);
+    _c.dispose();
+    super.dispose();
+  }
+
+  void _onText() {
+    if (_syncing) return;
+    final t = _c.plainText;
+    if (t != ref.read(composerDraftProvider(_k.scope)).text) {
+      ref.read(composerDraftProvider(_k.scope).notifier).setText(t);
+    }
+  }
+
+  void _setControllerText(String t) {
+    if (_c.plainText == t) return;
+    _syncing = true;
+    _c.value = TextEditingValue(text: t, selection: TextSelection.collapsed(offset: t.length));
+    _syncing = false;
+  }
+
+  void _onInsert(ComposerInsert i) {
+    final n = ref.read(composerDraftProvider(_k.scope).notifier);
+    final cur = _c.plainText;
+    if (i.mode == 'prepend-if-missing') {
+      if (cur.contains(i.text)) return;
+      n.update((d) => d.copyWith(text: '${i.text}$cur', mention: i.mention));
+    } else {
+      n.update((d) => d.copyWith(text: i.text, mention: i.mention));
+    }
+    _setControllerText(ref.read(composerDraftProvider(_k.scope)).text);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = widget.labels;
+    final draft = ref.watch(composerDraftProvider(_k.scope));
+    final uploads = ref.watch(attachmentUploadsProvider(_k.scope));
+    final flowState = ref.watch(composerFlowProvider(_k));
+    final flow = ref.read(composerFlowProvider(_k).notifier);
+    final catalog = ref.watch(modelCatalogProvider);
+    // Keep the conversation subscribed so canStop / routing stay live.
+    if (_k.sessionId != null) ref.watch(conversationProvider(_k.sessionId!));
+    ref.watch(workspaceConfigProvider(_k.workspace));
+
+    // Draft changed under us (cleared by send, restored on failure, loaded).
+    if (draft.text != _c.plainText) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _setControllerText(ref.read(composerDraftProvider(_k.scope)).text);
+      });
+    }
+
+    final sel = resolveSelection(catalog, draft.modelSelection);
+    final draftN = ref.read(composerDraftProvider(_k.scope).notifier);
+    final usage = _k.sessionId == null
+        ? null
+        : ref.watch(taskRuntimeProvider(TaskKey(_k.workspace, _k.sessionId!)).select((r) => r.usage));
+    final items = <Widget>[
+      ComposerContextUsage(
+        usage: usage,
+        title: l.contextTitle,
+        description: l.contextDescription,
+        semanticLabel: l.contextUsage,
+      ),
+      if (sel != null)
+        Builder(builder: (_) {
+          final multi = catalog.providers.length > 1;
+          String prov(String id) => catalog.providers.firstWhere((p) => p.id == id).label;
+          final cur = catalog.modelsOf(sel.providerId).firstWhere((m) => m.id == sel.modelId);
+          final all = [for (final p in catalog.providers) ...catalog.modelsOf(p.id)];
+          return ComposerPillMenu<String>(
+            semanticLabel: l.model,
+            selected: '${sel.providerId}|${sel.modelId}',
+            triggerLabel: cur.label,
+            options: [
+              for (final m in all)
+                ReevOption(
+                    value: '${m.providerId}|${m.id}',
+                    label: multi ? '${m.label} · ${prov(m.providerId)}' : m.label),
+            ],
+            onSelected: (v) => draftN.selectModel(catalog, all.firstWhere((m) => '${m.providerId}|${m.id}' == v)),
+          );
+        }),
+      if (sel != null)
+        Builder(builder: (_) {
+          final m = catalog.modelsOf(sel.providerId).firstWhere((m) => m.id == sel.modelId);
+          if (m.thoughtLevels.length < 2) return const SizedBox.shrink();
+          return ComposerPillMenu<int>(
+            semanticLabel: l.thought,
+            selected: sel.thoughtIndex,
+            options: [for (var i = 0; i < m.thoughtLevels.length; i++) ReevOption(value: i, label: m.thoughtLevels[i])],
+            onSelected: (i) => draftN.selectThought(sel, i),
+          );
+        }),
+    ];
+    // One compact row: ring (fixed) | model (3) | thought (2); long names
+    // ellipsize inside their pill instead of wrapping to a second row.
+    final toolbar = <Widget>[
+      Row(mainAxisSize: MainAxisSize.min, children: [
+        if (widget.accessControl != null) widget.accessControl!,
+        items[0],
+        for (var i = 1; i < items.length; i++)
+          if (items[i] is! SizedBox) Flexible(flex: i == 1 ? 3 : 2, child: items[i]),
+      ]),
+    ];
+
+    // Attachments live OUTSIDE/above the composer card in one horizontal
+    // strip (user ruling): the composer itself keeps its natural size.
+    final strip = uploads.isEmpty
+        ? null
+        : ReevAttachmentStrip(
+            compact: true,
+            removeLabelFor: l.remove,
+            failedLabelFor: l.failed,
+            onRemove: (a) => flow.removeAttachment(a.id),
+            attachments: [
+              for (final u in uploads)
+                ReevAttachment(
+                  id: u.id,
+                  name: u.name,
+                  isImage: RegExp(r'\.(png|jpe?g|gif|webp)$', caseSensitive: false).hasMatch(u.name),
+                  uploading: u.status == UploadStatus.queued || u.status == UploadStatus.uploading,
+                  failed: u.status == UploadStatus.failed,
+                ),
+            ],
+          );
+
+    final showStop = flow.showStop;
+    final composer = ReevComposer(
+      controller: _c,
+      focusNode: widget.focusNode,
+      hint: l.hint,
+      sendLabel: l.send,
+      stopLabel: l.stop,
+      attachLabel: l.attach,
+      running: showStop,
+      onSend: flow.canSend ? () => unawaited(flow.submit(text: serializeComposerMarkdown(_c))) : null,
+      onStop: showStop ? () => unawaited(flow.stop()) : null,
+      onAttach: widget.onAttach,
+      suggestionsFor: _src.suggestionsFor,
+      toolbar: toolbar,
+    );
+
+    return CallbackShortcuts(
+      bindings: {
+        // Esc stops generation (not while a dialog/suggestion owns Escape).
+        const SingleActivator(LogicalKeyboardKey.escape): () {
+          if (flow.showStop && ModalRoute.of(context)?.isCurrent != false) unawaited(flow.stop());
+        },
+      },
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (flowState.held != null) _Held(l: l, flow: flow, markdown: () => serializeComposerMarkdown(_c)),
+          if (flowState.error != null)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(bottom: ReevSpacing.s2),
+              child: Text(
+                flowState.error == 'blocked' ? l.blocked : l.sendFailed,
+                key: const ValueKey('composer-error'),
+                style: context.typography.sm.copyWith(color: context.colors.destructive),
+              ),
+            ),
+          if (strip != null)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(
+                bottom: ReevSpacing.s2,
+              ),
+              child: strip,
+            ),
+          composer,
+        ],
+      ),
+    );
+  }
+}
+
+class _Held extends StatelessWidget {
+  const _Held({required this.l, required this.flow, required this.markdown});
+  final ComposerLabels l;
+  final String Function() markdown;
+  final ComposerFlow flow;
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      key: const ValueKey('composer-held'),
+      padding: const EdgeInsetsDirectional.only(bottom: ReevSpacing.s2),
+      child: ReevFakeGlass(
+        borderRadius: context.shape.xlRadius,
+        padding: const EdgeInsetsDirectional.all(ReevSpacing.s3),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(l.heldTitle, style: context.typography.sm.copyWith(color: context.colors.foreground)),
+            const SizedBox(height: ReevSpacing.s2),
+            Wrap(spacing: ReevSpacing.s2, runSpacing: ReevSpacing.s2, children: [
+              ReevButton(
+                  label: l.heldClear,
+                  variant: ReevButtonVariant.destructive,
+                  onPressed: () => unawaited(flow.confirmHeld(HeldDisposition.clearQueueAndSend, text: markdown()))),
+              ReevButton(
+                  label: l.heldKeep,
+                  variant: ReevButtonVariant.secondary,
+                  onPressed: () => unawaited(flow.confirmHeld(HeldDisposition.keepQueueAndSend, text: markdown()))),
+              ReevButton(label: l.heldCancel, variant: ReevButtonVariant.ghost, onPressed: flow.dismissHeld),
+            ]),
+          ],
+        ),
+      ),
+    );
+  }
+}

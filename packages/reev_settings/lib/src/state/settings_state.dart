@@ -1,0 +1,436 @@
+import 'package:flutter/foundation.dart';
+
+enum SettingsLocalePref { system, en, ar }
+
+enum SettingsThemeMode { system, dark, zaiLight }
+
+enum InterfaceMode { coding, office }
+
+enum ToolSearchMode { auto, local, off }
+
+enum InteractionBehavior { queue, guide }
+
+enum McpStatus { connected, connecting, failed, needsAuth, disabled }
+
+class McpServerItem {
+  const McpServerItem({
+    required this.name,
+    required this.type,
+    required this.status,
+    this.toolCount = 0,
+    this.scopeIsWorkspace = false,
+    this.pluginName,
+  });
+  final String name;
+  final String type;
+  final McpStatus status;
+  final int toolCount;
+  final bool scopeIsWorkspace;
+  final String? pluginName;
+}
+
+class SkillItem {
+  const SkillItem({
+    required this.name,
+    this.description,
+    this.scope = 'user',
+    this.enabled = true,
+  });
+  final String name;
+  final String? description;
+
+  /// user | workspace | plugin
+  final String scope;
+  final bool enabled;
+}
+
+class CommandItem {
+  const CommandItem({
+    required this.name,
+    this.description,
+    this.scopeIsWorkspace = false,
+  });
+  final String name;
+  final String? description;
+  final bool scopeIsWorkspace;
+}
+
+class HookItem {
+  const HookItem({
+    required this.event,
+    required this.command,
+    this.scopeIsWorkspace = false,
+  });
+  final String event;
+  final String command;
+  final bool scopeIsWorkspace;
+}
+
+class PluginItem {
+  const PluginItem({
+    required this.name,
+    required this.version,
+    this.description,
+    this.enabled = true,
+    this.builtIn = false,
+    this.updateTo,
+  });
+  final String name;
+  final String version;
+  final String? description;
+  final bool enabled;
+  final bool builtIn;
+  final String? updateTo;
+}
+
+class SubagentItem {
+  const SubagentItem({
+    required this.name,
+    this.description,
+    this.toolsCount,
+    this.builtIn = false,
+    this.enabled = true,
+  });
+  final String name;
+  final String? description;
+
+  /// null = all tools
+  final int? toolsCount;
+  final bool builtIn;
+  final bool enabled;
+}
+
+enum ProviderStatus { connected, notConfigured, error }
+
+class ProviderItem {
+  const ProviderItem({
+    required this.id,
+    required this.name,
+    required this.status,
+    this.models = const [],
+    this.baseUrl = '',
+    this.apiFormat = 'OpenAI',
+    this.builtIn = false,
+  });
+  final String id;
+  final String name;
+  final ProviderStatus status;
+  final List<String> models;
+  final String baseUrl;
+  final String apiFormat;
+  final bool builtIn;
+}
+
+class MemoryFileItem {
+  const MemoryFileItem({
+    required this.path,
+    required this.updatedAt,
+    required this.body,
+  });
+  final String path;
+  final String updatedAt;
+  final String body;
+}
+
+class UsageSnapshot {
+  const UsageSnapshot({
+    required this.totalTokens,
+    required this.peakTokens,
+    required this.currentStreak,
+    required this.longestStreak,
+    required this.cacheHitRate,
+    required this.daily,
+  });
+  final int totalTokens;
+  final int peakTokens;
+  final int currentStreak;
+  final int longestStreak;
+  final double cacheHitRate;
+
+  /// daily token counts, oldest first
+  final List<int> daily;
+}
+
+class ArchivedSession {
+  const ArchivedSession({required this.title, required this.archivedAt});
+  final String title;
+  final String archivedAt;
+}
+
+class ShortcutItem {
+  const ShortcutItem({
+    required this.command,
+    required this.binding,
+    this.scope = 'Global',
+  });
+  final String command;
+  final String binding;
+  final String scope;
+}
+
+/// Single source of truth for the settings screens. The app wires real
+/// services into the same setters; screens never talk to services directly.
+class SettingsController extends ChangeNotifier {
+  SettingsController({
+    this.locale = SettingsLocalePref.system,
+    this.interfaceMode = InterfaceMode.coding,
+    this.officeSuggestions = true,
+    this.themeMode = SettingsThemeMode.system,
+    this.darkVariant = 'zai-dark',
+    this.lightVariant = 'zai-light',
+    this.uiFontSize = 14,
+    this.codeFontSize = 13,
+    this.showLineNumbers = true,
+    this.wrapLongLines = false,
+    this.lightCodeTheme = 'GitHub Light',
+    this.darkCodeTheme = 'GitHub Dark',
+    this.notificationEnabled = true,
+    this.notificationSound = true,
+    this.keepAwake = false,
+    this.closeToTray = false,
+    this.receivePreviewUpdates = false,
+    this.autoInstallUpdates = true,
+    this.toolSearchMode = ToolSearchMode.auto,
+    this.nativeSearchEnhancements = true,
+    this.interactionBehavior = InteractionBehavior.queue,
+    this.askAutoResolve = false,
+    this.modelIoFullRetention = false,
+    this.showReasoning = true,
+    this.showTodos = true,
+    this.groupExplore = true,
+    this.groupTerminal = true,
+    this.groupChanges = true,
+    this.terminalInheritProfile = true,
+    this.taskAutoArchive = false,
+    this.taskAutoArchiveDays = 14,
+    this.taskAutoDeleteDays,
+    this.httpProxy = '',
+    this.httpProxyNoProxy = '',
+    this.httpProxyCaCertPath = '',
+    this.terminalFontFamily = '',
+    this.dataBaseDir = '~',
+    this.memoryEnabled = true,
+    this.browserControlEnabled = false,
+    this.allowInsecureCerts = false,
+    this.computerUseEnabled = false,
+    this.computerUseComposerEntry = true,
+    this.mcpServers = const [],
+    this.skills = const [],
+    this.commands = const [],
+    this.hooks = const [],
+    this.plugins = const [],
+    this.subagents = const [],
+    this.providers = const [],
+    this.memoryFiles = const [],
+    this.usage,
+    this.archived = const [],
+    this.shortcuts = const [],
+    this.userName,
+    this.appVersion = '',
+  });
+
+  SettingsLocalePref locale;
+  InterfaceMode interfaceMode;
+  bool officeSuggestions;
+  SettingsThemeMode themeMode;
+  String darkVariant;
+  String lightVariant;
+  double uiFontSize;
+  double codeFontSize;
+  bool showLineNumbers;
+  bool wrapLongLines;
+  String lightCodeTheme;
+  String darkCodeTheme;
+  bool notificationEnabled;
+  bool notificationSound;
+  bool keepAwake;
+  bool closeToTray;
+  bool receivePreviewUpdates;
+  bool autoInstallUpdates;
+  ToolSearchMode toolSearchMode;
+  bool nativeSearchEnhancements;
+  InteractionBehavior interactionBehavior;
+  bool askAutoResolve;
+  bool modelIoFullRetention;
+  bool showReasoning;
+  bool showTodos;
+  bool groupExplore;
+  bool groupTerminal;
+  bool groupChanges;
+  bool terminalInheritProfile;
+  bool taskAutoArchive;
+  int taskAutoArchiveDays;
+
+  /// null = never delete.
+  int? taskAutoDeleteDays;
+  String httpProxy;
+  String httpProxyNoProxy;
+  String httpProxyCaCertPath;
+  String terminalFontFamily;
+  String dataBaseDir;
+  bool memoryEnabled;
+  bool browserControlEnabled;
+  bool allowInsecureCerts;
+  bool computerUseEnabled;
+  bool computerUseComposerEntry;
+  List<McpServerItem> mcpServers;
+  List<SkillItem> skills;
+  List<CommandItem> commands;
+  List<HookItem> hooks;
+  List<PluginItem> plugins;
+  List<SubagentItem> subagents;
+  List<ProviderItem> providers;
+  List<MemoryFileItem> memoryFiles;
+  UsageSnapshot? usage;
+  List<ArchivedSession> archived;
+  List<ShortcutItem> shortcuts;
+  String? userName;
+  String appVersion;
+
+  /// Apply a mutation and notify. Call sites pass the app-service write too.
+  void update(void Function(SettingsController s) mutate) {
+    mutate(this);
+    notifyListeners();
+  }
+
+  /// Deterministic data for goldens and the emulator preview.
+  factory SettingsController.fixture() => SettingsController(
+    userName: 'Ahmed',
+    appVersion: '3.16.2',
+    mcpServers: const [
+      McpServerItem(
+        name: 'github',
+        type: 'stdio',
+        status: McpStatus.connected,
+        toolCount: 24,
+      ),
+      McpServerItem(
+        name: 'filesystem',
+        type: 'stdio',
+        status: McpStatus.connected,
+        toolCount: 11,
+        scopeIsWorkspace: true,
+      ),
+      McpServerItem(name: 'linear', type: 'SSE', status: McpStatus.needsAuth),
+      McpServerItem(
+        name: 'browser-use',
+        type: 'stdio',
+        status: McpStatus.failed,
+        pluginName: 'Browser Use',
+      ),
+    ],
+    skills: const [
+      SkillItem(
+        name: 'pdf-tools',
+        description: 'Read, split and merge PDF files.',
+      ),
+      SkillItem(
+        name: 'release-notes',
+        description: 'Draft release notes from merged PRs.',
+        scope: 'workspace',
+      ),
+      SkillItem(name: 'computer-use', scope: 'plugin'),
+    ],
+    commands: const [
+      CommandItem(
+        name: 'review',
+        description: 'Review the current diff for bugs.',
+      ),
+      CommandItem(
+        name: 'ship',
+        description: 'Run tests, commit and push.',
+        scopeIsWorkspace: true,
+      ),
+    ],
+    hooks: const [
+      HookItem(event: 'PreToolUse', command: 'scripts/guard.sh'),
+      HookItem(
+        event: 'Stop',
+        command: 'notify-send done',
+        scopeIsWorkspace: true,
+      ),
+    ],
+    plugins: const [
+      PluginItem(
+        name: 'Browser Use',
+        version: '1.4.0',
+        description: 'Control web pages in the built-in browser.',
+        builtIn: true,
+      ),
+      PluginItem(
+        name: 'Docs Helper',
+        version: '0.9.2',
+        description: 'Search and cite documentation.',
+        updateTo: '1.0.0',
+      ),
+      PluginItem(name: 'Design Review', version: '2.1.0', enabled: false),
+    ],
+    subagents: const [
+      SubagentItem(
+        name: 'code-reviewer',
+        description: 'Reviews diffs and flags risks.',
+        toolsCount: 8,
+      ),
+      SubagentItem(
+        name: 'explorer',
+        description: 'Read-only codebase exploration.',
+        builtIn: true,
+      ),
+      SubagentItem(name: 'planner', builtIn: true, toolsCount: 5),
+    ],
+    providers: const [
+      ProviderItem(
+        id: 'reev',
+        name: 'Reev',
+        status: ProviderStatus.connected,
+        builtIn: true,
+        models: ['reev-4', 'reev-4-mini'],
+      ),
+      ProviderItem(
+        id: 'openrouter',
+        name: 'OpenRouter',
+        status: ProviderStatus.connected,
+        baseUrl: 'https://openrouter.ai/api/v1',
+        models: ['anthropic/claude', 'meta/llama'],
+      ),
+      ProviderItem(
+        id: 'local',
+        name: 'Local',
+        status: ProviderStatus.notConfigured,
+        baseUrl: 'http://127.0.0.1:11434/v1',
+      ),
+    ],
+    memoryFiles: const [
+      MemoryFileItem(
+        path: 'project/architecture.md',
+        updatedAt: '2026-11-28',
+        body: '# Architecture\nMonorepo with desktop, mobile and CLI.',
+      ),
+      MemoryFileItem(
+        path: 'user/preferences.md',
+        updatedAt: '2026-11-30',
+        body: 'Prefers concise answers.',
+      ),
+    ],
+    usage: const UsageSnapshot(
+      totalTokens: 18420000,
+      peakTokens: 2310000,
+      currentStreak: 6,
+      longestStreak: 21,
+      cacheHitRate: 0.74,
+      daily: [12, 30, 22, 48, 10, 0, 64, 70, 35, 52, 18, 40, 88, 61],
+    ),
+    archived: const [
+      ArchivedSession(title: 'Fix login redirect', archivedAt: '2026-11-20'),
+      ArchivedSession(
+        title: 'Migrate settings to Flutter',
+        archivedAt: '2026-11-25',
+      ),
+    ],
+    shortcuts: const [
+      ShortcutItem(command: 'New session', binding: 'Ctrl+N'),
+      ShortcutItem(command: 'Open settings', binding: 'Ctrl+,'),
+      ShortcutItem(command: 'Toggle sidebar', binding: 'Ctrl+B'),
+    ],
+  );
+}

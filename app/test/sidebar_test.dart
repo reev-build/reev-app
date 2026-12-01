@@ -1,0 +1,99 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:reev_app/l10n/app_localization.dart';
+import 'package:reev_app/sidebar/sidebar.dart';
+import 'package:reev_design/reev_design.dart';
+import 'package:reev_design/testing.dart';
+
+const _tasks = [
+  SidebarTask(id: 'a', title: 'Fix the login redirect bug on mobile', running: true),
+  SidebarTask(id: 'b', title: 'إصلاح مشكلة تسجيل الدخول في النسخة المحمولة'),
+  SidebarTask(id: 'c', title: ''),
+];
+
+void main() {
+  setUpAll(loadReevTestFonts);
+
+  Future<List<String>> mount(WidgetTester t, String lang, double w, double h,
+      {double scale = 1, bool dark = true}) async {
+    t.view.physicalSize = Size(w * 3, h * 3);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    final calls = <String>[];
+    await t.pumpWidget(MaterialApp(
+      theme: dark ? ReevTheme.zaiDark() : ReevTheme.zaiLight(),
+      locale: Locale(lang),
+      supportedLocales: AppL10n.supportedLocales,
+      localizationsDelegates: AppL10n.delegates,
+      debugShowCheckedModeBanner: false,
+      builder: (c, child) => MediaQuery(
+          data: MediaQuery.of(c).copyWith(
+              textScaler: TextScaler.linear(scale), disableAnimations: true),
+          child: child!),
+      home: Scaffold(
+        body: SizedBox(
+          width: w * 0.86,
+          child: ReevSidebar(
+            tasks: _tasks,
+            selectedId: 'a',
+            accountLabel: 'ahmed@example.com',
+            onNewTask: () => calls.add('new'),
+            onAutomations: () => calls.add('auto'),
+            onMarketplace: () => calls.add('market'),
+            onOpenTask: (id) => calls.add('task:$id'),
+            onSettings: () => calls.add('settings'),
+            onSearch: () => calls.add('search'),
+          ),
+        ),
+      ),
+    ));
+    await t.pump(const Duration(milliseconds: 100));
+    return calls;
+  }
+
+  testWidgets('callbacks fire', (t) async {
+    final calls = await mount(t, 'en', 390, 844);
+    for (final k in ['sb.newTask', 'sb.automations', 'sb.marketplace', 'sb.task.b', 'sb.search', 'sb.settings']) {
+      await t.tap(find.byKey(ValueKey(k)));
+    }
+    expect(calls, ['new', 'auto', 'market', 'task:b', 'search', 'settings']);
+  });
+
+  testWidgets('untitled task falls back to the localized label', (t) async {
+    await mount(t, 'en', 390, 844);
+    final ctx = t.element(find.byType(ReevSidebar));
+    expect(
+        find.descendant(
+            of: find.byKey(const ValueKey('sb.task.c')),
+            matching: find.text(ctx.r.taskListUntitled)),
+        findsOneWidget);
+  });
+
+  testWidgets('icon buttons have 44px hit areas and labels', (t) async {
+    final h = t.ensureSemantics();
+    await mount(t, 'en', 390, 844);
+    for (final k in ['sb.search', 'sb.settings']) {
+      final s = t.getSize(find.descendant(of: find.byKey(ValueKey(k)), matching: find.byType(SizedBox)).first);
+      expect(s.width, greaterThanOrEqualTo(44));
+      expect(s.height, greaterThanOrEqualTo(44));
+    }
+    expect(find.bySemanticsLabel('Search'), findsOneWidget);
+    h.dispose();
+  });
+
+  for (final (w, h) in [(390.0, 844.0), (412.0, 915.0), (430.0, 932.0)]) {
+    for (final l in ['ar', 'en']) {
+      testWidgets('no overflow $l ${w}x$h at 1.0 and 2.0 text scale', (t) async {
+        await mount(t, l, w, h);
+        expect(t.takeException(), isNull);
+        if (w == 390) {
+          await expectLater(find.byType(ReevSidebar), matchesGoldenFile('goldens/sidebar_$l.png'));
+        }
+      });
+      testWidgets('2.0x text scale $l ${w}x$h', (t) async {
+        await mount(t, l, w, h, scale: 2);
+        expect(t.takeException(), isNull);
+      });
+    }
+  }
+}

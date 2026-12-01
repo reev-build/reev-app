@@ -1,0 +1,88 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:reev_design/reev_design.dart';
+import 'package:reev_settings/reev_settings.dart';
+import 'package:reev_state/reev_state.dart' show KvStore, kvStoreProvider;
+
+import '../router.dart';
+import '../shell/app_state.dart';
+
+/// Settings route body: the phone hub from reev_settings, with appearance
+/// (theme, UI font size, language) mirrored into the app providers. Other
+/// services plug in through the controller later.
+class SettingsScreen extends ConsumerStatefulWidget {
+  const SettingsScreen({super.key, this.controller});
+  final SettingsController? controller;
+  @override
+  ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  late final SettingsController _c = widget.controller ?? _initial();
+
+  SettingsController _initial() {
+    final mode = ref.read(themeModeProvider);
+    final lang = ref.read(localeProvider).languageCode;
+    return SettingsController(
+      themeMode: switch (mode) {
+        ReevThemeMode.zaiDark => SettingsThemeMode.dark,
+        ReevThemeMode.zaiLight => SettingsThemeMode.zaiLight,
+        ReevThemeMode.system => SettingsThemeMode.system,
+      },
+      darkVariant: ref.read(darkVariantProvider),
+      lightVariant: ref.read(lightVariantProvider),
+      uiFontSize: ref.read(uiFontSizeProvider),
+      locale: lang == 'en' ? SettingsLocalePref.en : SettingsLocalePref.ar,
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _c.addListener(_sync);
+  }
+
+  KvStore? _kv() {
+    try {
+      return ref.read(kvStoreProvider);
+    } catch (_) {
+      return null; // not overridden (tests)
+    }
+  }
+
+  void _sync() {
+    ref.read(themeModeProvider.notifier).state = switch (_c.themeMode) {
+      SettingsThemeMode.dark => ReevThemeMode.zaiDark,
+      SettingsThemeMode.zaiLight => ReevThemeMode.zaiLight,
+      SettingsThemeMode.system => ReevThemeMode.system,
+    };
+    ref.read(darkVariantProvider.notifier).state = _c.darkVariant;
+    ref.read(lightVariantProvider.notifier).state = _c.lightVariant;
+    ref.read(uiFontSizeProvider.notifier).state = _c.uiFontSize;
+    final kv = _kv();
+    if (kv != null) {
+      kv.setItem(AppearanceKeys.dark, _c.darkVariant);
+      kv.setItem(AppearanceKeys.light, _c.lightVariant);
+      kv.setItem(AppearanceKeys.mode, ref.read(themeModeProvider).name);
+      kv.setItem(AppearanceKeys.fontSize, '${_c.uiFontSize}');
+      kv.setItem(AppearanceKeys.locale, _c.locale == SettingsLocalePref.en ? 'en' : 'ar');
+    }
+    // "system" keeps the Arabic default of this build.
+    ref.read(localeProvider.notifier).state =
+        Locale(_c.locale == SettingsLocalePref.en ? 'en' : 'ar');
+  }
+
+  @override
+  void dispose() {
+    _c.removeListener(_sync);
+    if (widget.controller == null) _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SettingsPage(
+        controller: _c,
+        onBack: () => context.canPop() ? context.pop() : context.go(Routes.home),
+      );
+}

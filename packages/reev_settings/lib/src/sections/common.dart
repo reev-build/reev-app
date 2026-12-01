@@ -1,0 +1,176 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:reev_design/reev_design.dart';
+import 'package:reev_l10n/reev_l10n.dart';
+
+import '../state/settings_state.dart';
+import '../widgets/parts.dart';
+
+/// Platform facts the original reads from `usePlatform()`.
+class SettingsEnv {
+  const SettingsEnv({
+    this.isDesktop = false,
+    this.isWindows = false,
+    this.isLinux = false,
+    this.isMac = false,
+    this.hasWorkspace = true,
+    this.isRemoteWorkspace = false,
+  });
+  final bool isDesktop,
+      isWindows,
+      isLinux,
+      isMac,
+      hasWorkspace,
+      isRemoteWorkspace;
+}
+
+/// What every section builder receives.
+class SectionScope {
+  const SectionScope({
+    required this.controller,
+    required this.env,
+    required this.l,
+  });
+  final SettingsController controller;
+  final SettingsEnv env;
+  final ReevL10n l;
+  SettingsController get c => controller;
+}
+
+/// Vertical stack with the original `space-y-8` rhythm (32).
+class SectionStack extends StatelessWidget {
+  const SectionStack({super.key, required this.children, this.gap = 6});
+  final List<Widget> children;
+  final double gap;
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (var i = 0; i < children.length; i++) ...[
+        if (i > 0) SizedBox(height: gap),
+        children[i],
+      ],
+    ],
+  );
+}
+
+/// Switch cell used by most General rows.
+Widget switchControl(String label, bool value, ValueChanged<bool> onChanged) =>
+    SettingsSwitch(value: value, onChanged: onChanged, label: label);
+
+/// Row with a text field in the control cell + Save (terminal font, proxy...).
+class SettingsTextEntryRow extends StatefulWidget {
+  const SettingsTextEntryRow({
+    super.key,
+    required this.label,
+    required this.description,
+    required this.value,
+    required this.hint,
+    required this.onSave,
+    this.saveLabel,
+  });
+  final String label, description, value, hint;
+  final String? saveLabel;
+  final ValueChanged<String> onSave;
+  @override
+  State<SettingsTextEntryRow> createState() => _SettingsTextEntryRowState();
+}
+
+class _SettingsTextEntryRowState extends State<SettingsTextEntryRow> {
+  late final _c = TextEditingController(text: widget.value);
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = ReevL10n.of(context);
+    final c = context.colors;
+    final t = context.typography;
+    return Padding(
+      padding: const EdgeInsetsDirectional.symmetric(
+        horizontal: 18,
+        vertical: 10,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.label,
+                      style: t.base.copyWith(
+                        color: c.foreground,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(top: 4),
+                      child: Text(
+                        widget.description,
+                        style: t.sm.copyWith(
+                          color: c.foregroundSubtle,
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              SettingsPillButton(
+                label: widget.saveLabel ?? l.settingsDataBaseDirSave,
+                onPressed: () => widget.onSave(_c.text.trim()),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          SettingsTextField(controller: _c, hint: widget.hint),
+        ],
+      ),
+    );
+  }
+}
+
+String itemCountLabel(ReevL10n l, int n) => l.settingsResourceGroupItem(n);
+
+/// Header block for resource list sections (title + description + actions).
+class ResourceSectionHeader extends StatelessWidget {
+  const ResourceSectionHeader({
+    super.key,
+    required this.description,
+    required this.actions,
+  });
+  final String? description;
+  final Widget actions;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.start,
+      spacing: 12,
+      runSpacing: 12,
+      children: [
+        if (description != null)
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Text(
+              description!,
+              style: context.typography.base.copyWith(
+                color: c.foregroundSubtle,
+                height: 1.5,
+              ),
+            ),
+          ),
+        actions,
+      ],
+    );
+  }
+}

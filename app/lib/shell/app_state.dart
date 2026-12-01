@@ -1,0 +1,49 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:reev_design/reev_design.dart';
+
+/// Appearance prefs. Persistence is wired later through reev_state prefs.
+final themeModeProvider = StateProvider<ReevThemeMode>(
+  (_) => ReevThemeMode.system,
+);
+/// Persisted theme library ids (ReevThemes). The settings page picks one per
+/// brightness; the app applies ReevThemes.byIdTheme.
+final darkVariantProvider = StateProvider<String>((_) => 'zai-dark');
+final lightVariantProvider = StateProvider<String>((_) => 'zai-light');
+
+abstract final class AppearanceKeys {
+  static const dark = 'reev.theme.dark.v1';
+  static const light = 'reev.theme.light.v1';
+  static const mode = 'reev.theme.mode.v1';
+  static const fontSize = 'reev.ui.fontSize.v1';
+  static const locale = 'reev.ui.locale.v1';
+}
+
+final uiFontSizeProvider = StateProvider<double>((_) => 14);
+final localeProvider = StateProvider<Locale>((_) => const Locale('ar'));
+
+/// Workspace chrome state (original: isSidebarVisible / isSidePaneOpen /
+/// isTerminalOpen). Sidebar and side pane are mutually exclusive overlays on
+/// mobile.
+class ChromeState {
+  const ChromeState(
+      {this.sidebar = false, this.sidePane = false, this.terminal = false});
+  final bool sidebar, sidePane, terminal;
+}
+
+class ChromeNotifier extends Notifier<ChromeState> {
+  @override
+  ChromeState build() => const ChromeState();
+  void toggleSidebar() =>
+      state = ChromeState(sidebar: !state.sidebar, terminal: state.terminal);
+  void toggleSidePane() =>
+      state = ChromeState(sidePane: !state.sidePane, terminal: state.terminal);
+  void toggleTerminal() => state = ChromeState(
+      sidebar: state.sidebar,
+      sidePane: state.sidePane,
+      terminal: !state.terminal);
+  void closeOverlays() => state = ChromeState(terminal: state.terminal);
+}
+
+final chromeProvider =
+    NotifierProvider<ChromeNotifier, ChromeState>(ChromeNotifier.new);

@@ -1,0 +1,143 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:reev_design/reev_design.dart';
+
+import '../l10n/app_localization.dart';
+
+/// Original WorkspaceHeaderMobileControls: four floating circular ghost
+/// buttons (44px). Leading pair: sidebar toggle, new task. Trailing pair:
+/// terminal toggle, side pane toggle. Flat (no blur): the glass budget stays
+/// with whatever screen owns a ReevGlassHeader.
+class MobileHeaderControls extends StatelessWidget {
+  const MobileHeaderControls({
+    super.key,
+    required this.sidebarOpen,
+    required this.sidePaneOpen,
+    required this.onToggleSidebar,
+    required this.onNewTask,
+    required this.onToggleSidePane,
+  });
+  final bool sidebarOpen, sidePaneOpen;
+  final VoidCallback onToggleSidebar,
+      onNewTask,
+      onToggleSidePane;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = context.r;
+    final top = MediaQuery.viewPaddingOf(context).top;
+    return Stack(children: [
+      // Readability scrim: session content scrolls under these floating
+      // controls; fade it out behind them (no blur, per the glass budget).
+      PositionedDirectional(
+        top: 0,
+        start: 0,
+        end: 0,
+        height: top + 60,
+        child: IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  context.colors.background.withValues(alpha: 0.92),
+                  context.colors.background.withValues(alpha: 0.0),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+      PositionedDirectional(
+      top: top + 4,
+      start: 8,
+      end: 8,
+      child: Row(children: [
+        _Btn(
+          k: 'sidebar',
+          // Directional icons: panel on the start edge mirrors in RTL.
+          icon: sidebarOpen ? Icons.view_sidebar : Icons.view_sidebar_outlined,
+          panelAtStart: true,
+          label: r.workspaceSidebarToggleSidebar,
+          onTap: onToggleSidebar,
+          pressed: sidebarOpen,
+        ),
+        
+        _Btn(
+            k: 'newTask',
+            icon: Icons.add_comment_outlined,
+            label: r.sidebarNewTask,
+            onTap: onNewTask),
+        const Spacer(),
+        
+        _Btn(
+          k: 'sidePane',
+          icon: sidePaneOpen ? Icons.view_sidebar : Icons.view_sidebar_outlined,
+          panelAtStart: false,
+          label: sidePaneOpen ? r.sidePaneCollapse : r.sidePaneExpand,
+          onTap: onToggleSidePane,
+          pressed: sidePaneOpen,
+        ),
+      ]),
+      ),
+    ]);
+  }
+}
+
+class _Btn extends StatelessWidget {
+  const _Btn(
+      {required this.k,
+      required this.icon,
+      required this.label,
+      required this.onTap,
+      this.pressed,
+      this.panelAtStart});
+  final String k;
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool? pressed;
+  // Material's view_sidebar has the panel on the right in LTR.
+  final bool? panelAtStart;
+  @override
+  Widget build(BuildContext context) {
+    final glass = context.glass;
+    final colors = context.colors;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    // Glyph panel sits on the right in LTR; put it on the start edge for the
+    // sidebar button and the end edge for the side pane button, in any locale.
+    final mirror = panelAtStart == null ? false : (panelAtStart! != rtl);
+    return Semantics(
+      button: true,
+      toggled: pressed,
+      label: label,
+      excludeSemantics: true,
+      child: GestureDetector(
+        key: ValueKey('hdr.$k'),
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        // Matches the original capture: 44x44 circles (visual), 48x48 hit
+        // areas (Android a11y minimum), y=4.
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Center(
+            child: Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: glass.surfaceTint,
+                border: Border.all(color: glass.surfaceBorder),
+              ),
+              child: Transform.flip(
+                flipX: mirror,
+                child: Icon(icon, size: 20, color: colors.foreground),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""CI gate for the REEV i18n pipeline.  usage: check_i18n.py [--strict] [--en-source en.json]
+Fails (exit 1) when:
+  - a key in a requiredNamespaces namespace has no Arabic             (always)
+  - a key listed in ratchet.json lost its Arabic                       (always)
+  - an Arabic value's placeholders differ from English                 (always)
+  - an Arabic plural lacks any of the 6 CLDR categories                (always)
+  - an English plural lacks one/other                                  (always)
+  - ICU braces unbalanced / unescaped apostrophe problems              (always)
+  - --strict: ANY non-deferred key (wave1 + product) is untranslated.
+phase2 keys (key-status.json: ssh/wsl/docker/remote/desktop/dev tools) are never required, --all-phases includes them."""
+import json,re,sys,os
+here=os.path.dirname(os.path.abspath(__file__)); root=os.path.dirname(here)
+L=lambda p:json.load(open(p))
+en=L(f'{root}/lib/l10n/app_en.arb'); ar=L(f'{root}/lib/l10n/app_ar.arb')
+pol=L(f'{here}/ci-policy.json'); ratchet=set(L(f'{here}/ratchet.json')); status=L(f'{here}/key-status.json')
+strict='--strict' in sys.argv
+all_phases='--all-phases' in sys.argv
+ISO='\u2068\u2069'
+def phs(v):
+    v=v.replace("''","")  # escaped apostrophes
+    v=re.sub(r"'[^']*'","",v)
+    return set(re.findall(r'(?<!zero)(?<!one)(?<!two)(?<!few)(?<!many)(?<!other)(?<!=0)(?<!=1)(?<!=2)\{(\w+)\}',v))|set(re.findall(r'\{(\w+),\s*plural',v))
+def balanced(v):
+    d=0
+    for c in re.sub(r"''","",v):
+        d+= c=='{'; d-= c=='}'
+        if d<0: return False
+    return d==0
+errs=[]; keys=[k for k in en if not k.startswith('@')]
+nsof=lambda k:en['@'+k]['description'].split('|')[0].replace('Source key: ','').strip().split('.')[0]
+untranslated=[]
+for k in keys:
+    ev=en[k]
+    if not balanced(ev): errs.append(f'{k}: en braces unbalanced')
+    if ', plural,' in ev and not ('other{' in ev and ('one{' in ev or '=0{' in ev)): errs.append(f'{k}: en plural missing one/other (or =0/other)')
+    if k not in ar:
+        if (all_phases or status.get(k)!='phase2'): untranslated.append(k)
+        if nsof(k) in pol['requiredNamespaces']: errs.append(f'{k}: missing Arabic in required namespace {nsof(k)}')
+        if k in ratchet: errs.append(f'{k}: Arabic translation was removed (ratchet)')
+        continue
+    av=ar[k]
+    if not balanced(av): errs.append(f'{k}: ar braces unbalanced')
+    if phs(ev)!=phs(av): errs.append(f'{k}: placeholder mismatch en={sorted(phs(ev))} ar={sorted(phs(av))}')
+    if ', plural,' in ev:
+        for c in ('zero','one','two','few','many','other'):
+            if not re.search(r'\b'+c+r'\{',av) and not (c=='zero' and '=0{' in av): errs.append(f'{k}: ar plural missing category {c}')
+    if re.search(r'[\u4e00-\u9fff]',av): errs.append(f'{k}: CJK text in ar')
+    if '=0{' in av and re.search(r'\bzero\{',av): errs.append(f'{k}: ar plural has both =0 and zero (keep one)')
+    if re.search('[\u2190-\u21ff\u2700-\u27bf\u2600-\u26ff]',av): errs.append(f'{k}: ar uses an arrow/symbol glyph that Arabic fonts may lack (tofu risk); use words')
+for k in ar:
+    if not k.startswith('@') and k not in en: errs.append(f'{k}: ar key not in en template')
+if strict and untranslated: errs.append(f'--strict: {len(untranslated)} untranslated non-deferred keys (first 5: {untranslated[:5]})')
+print(f'keys={len(keys)} translated={len([k for k in keys if k in ar])} untranslated_non_deferred={len(untranslated)} deferred={len(status)} errors={len(errs)}')
+for e in errs[:50]: print('FAIL',e)
+sys.exit(1 if errs else 0)

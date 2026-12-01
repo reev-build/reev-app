@@ -1,0 +1,29 @@
+name: reev_onboarding
+description: >-
+  REEV onboarding, login, provider-config entry and purchase-entry flows
+  ported from packages/ui (React) to Flutter on package:reev_design.
+  Screens: welcome/login (OAuth + API key), occupation onboarding (3 steps),
+  data-migration wizard dialog, coding-plan purchase entry gate and upgrade
+  dialog shell.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ">=3.12.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.12.0
+  reev_design:
+    path: ../reev_design
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

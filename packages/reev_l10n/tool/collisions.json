@@ -1,0 +1,12 @@
+[
+ [
+  "bots.feishuRegistration.expired",
+  "bots.feishuRegistrationExpired",
+  "botsFeishuRegistrationExpiredAlt2"
+ ],
+ [
+  "bots.weixinRegistration.success",
+  "bots.weixinRegistrationSuccess",
+  "botsWeixinRegistrationSuccessAlt2"
+ ]
+]

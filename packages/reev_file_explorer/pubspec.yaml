@@ -1,0 +1,20 @@
+name: reev_file_explorer
+description: REEV file explorer and side-pane UI (workspace file tree, directory browser, file manager, side-pane tabs, code viewer entry) ported from packages/ui.
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ">=3.12.0 <4.0.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.12.0
+  reev_design:
+    path: ../reev_design
+  reev_file_icons:
+    path: ../reev_file_icons
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+flutter:
+  uses-material-design: true

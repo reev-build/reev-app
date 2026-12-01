@@ -1,0 +1,259 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:reev_design/reev_design.dart';
+
+import '../l10n/app_localization.dart';
+import '../router.dart';
+import 'app_state.dart';
+import 'side_pane_drawer.dart';
+import 'side_pane_tabs.dart';
+import 'mobile_header.dart';
+import '../sidebar/connected_sidebar.dart';
+import 'slots.dart';
+
+/// Mobile workspace shell (original WebRemoteControlMobileShell): no tab bar.
+/// Body = routed screen; floating circular header controls on top; sidebar
+/// slides in from the start edge, side pane from the end edge; terminal docks
+/// at the bottom. Overlays share one scrim.
+class WorkspaceShell extends ConsumerWidget {
+  const WorkspaceShell({super.key, required this.child, required this.path});
+  final Widget child;
+  final String path;
+
+  static const sidebarWidth = 300.0;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final chrome = ref.watch(chromeProvider);
+    final n = ref.read(chromeProvider.notifier);
+    final slots = ReevSlotsScope.of(context);
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    final dur = reduce ? Duration.zero : const Duration(milliseconds: 220);
+    final width = MediaQuery.sizeOf(context).width;
+    final panelW = (width * 0.86).clamp(0.0, sidebarWidth + 60);
+    // Original: side pane drawer is w-[min(88vw,28rem)].
+    final paneW = (width * 0.88).clamp(0.0, 448.0);
+    final colors = context.colors;
+    final r = context.r;
+    final progress = ref.watch(paneProgressProvider);
+    final anyOverlay = chrome.sidebar || chrome.sidePane;
+    // The session pane owns its own glass header until the session reference
+    // lands; the shell controls stay off there to avoid doubled chrome.
+    final showControls =
+        !path.startsWith('/session/') && !path.startsWith('/settings');
+
+    Widget panel(bool open, bool start, WidgetBuilder? b, String semantic,
+            {double? w}) =>
+        PositionedDirectional(
+          top: 0,
+          bottom: 0,
+          start: start ? 0 : null,
+          end: start ? null : 0,
+          width: w ?? panelW,
+          child: ExcludeSemantics(
+            excluding: !open,
+            child: IgnorePointer(
+              ignoring: !open,
+              child: AnimatedSlide(
+                duration: dur,
+                curve: Curves.easeOutCubic,
+                offset: open ? Offset.zero : Offset(start ? -1.05 : 1.05, 0)
+                    .scale(Directionality.of(context) == TextDirection.rtl
+                        ? -1
+                        : 1,
+                        1),
+                child: Semantics(
+                  container: true,
+                  label: semantic,
+                  child: ColoredBox(
+                    color: colors.background,
+                    child: SafeArea(
+                      child: open
+                          ? (b?.call(context) ?? const SizedBox.shrink())
+                          : const SizedBox.shrink(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final scaffold = Scaffold(
+      resizeToAvoidBottomInset: false,
+      backgroundColor: colors.background,
+      body: Stack(children: [
+        Positioned.fill(child: child),
+        if (showControls)
+          MobileHeaderControls(
+            sidebarOpen: chrome.sidebar,
+            sidePaneOpen: chrome.sidePane,
+            onToggleSidebar: n.toggleSidebar,
+            onNewTask: () {
+              n.closeOverlays();
+              context.go(Routes.home);
+            },
+            onToggleSidePane: n.toggleSidePane,
+          ),
+        if (chrome.terminal)
+          PositionedDirectional(
+            start: 0,
+            end: 0,
+            bottom: 0,
+            height: MediaQuery.sizeOf(context).height * 0.4,
+            child: ColoredBox(
+              color: colors.background,
+              child: slots.terminal?.call(context) ?? const SizedBox.shrink(),
+            ),
+          ),
+        Positioned.fill(
+          child: IgnorePointer(
+            ignoring: !anyOverlay,
+            child: GestureDetector(
+              onTap: n.closeOverlays,
+              child: !chrome.sidebar
+                  // Pane scrim: bg-background/60, no blur, follows the drag.
+                  ? ValueListenableBuilder<double>(
+                      valueListenable: progress,
+                      builder: (_, p, _) => Opacity(
+                        opacity: ref.watch(paneFullscreenProvider) ? 0 : p,
+                        child: ColoredBox(
+                            color: colors.background.withValues(alpha: 0.6)),
+                      ),
+                    )
+                  : AnimatedOpacity(
+                      duration: dur,
+                      opacity: anyOverlay ? 1 : 0,
+                      child: const ColoredBox(color: Color(0x66000000)),
+                    ),
+            ),
+          ),
+        ),
+        panel(chrome.sidebar, true,
+            slots.sidebar ?? (_) => const ConnectedSidebar(),
+            r.workspaceSidebarToggleSidebar),
+        SidePaneDrawer(
+          open: chrome.sidePane,
+          onClose: n.closeOverlays,
+          floatingControls: slots.sidePane != null,
+          content: slots.sidePane?.call(context) ?? const WorkspaceSidePane(),
+        ),
+      ]),
+    );
+
+    // Android Back closes an open overlay (sidebar / side pane / terminal)
+    // instead of exiting the app.
+    final guarded = PopScope(
+      canPop: !anyOverlay && !chrome.terminal,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (anyOverlay) {
+          n.closeOverlays();
+        } else {
+          n.toggleTerminal();
+        }
+      },
+      child: scaffold,
+    );
+
+    return PaneSwipe(
+      rtl: rtl,
+      paneOpen: chrome.sidePane,
+      sidebarOpen: chrome.sidebar,
+      paneWidth: paneW,
+      onOpen: n.toggleSidePane,
+      onClose: n.toggleSidePane,
+      child: guarded,
+    );
+  }
+}
+
+/// Original useWorkspaceSidebarSwipeNavigation (open) + SidePaneSwipe (close).
+/// Open: sidebar closed, touch starts in the top 32% of the screen, swipe
+/// toward the END edge (left in LTR as the original; mirrored in RTL), travel
+/// >56px or velocity >0.5px/ms. Close: swipe toward the START edge, >35% of
+/// the pane width or velocity >0.45px/ms. Axis lock 10-12px, horizontal
+/// dominance 1.3-1.4. Raw pointers: never competes with scrollables.
+class PaneSwipe extends StatefulWidget {
+  const PaneSwipe(
+      {super.key,
+      required this.child,
+      required this.rtl,
+      required this.paneOpen,
+      required this.sidebarOpen,
+      required this.paneWidth,
+      required this.onOpen,
+      required this.onClose});
+  final Widget child;
+  final bool rtl, paneOpen, sidebarOpen;
+  final double paneWidth;
+  final VoidCallback onOpen, onClose;
+  @override
+  State<PaneSwipe> createState() => _PaneSwipeState();
+}
+
+class _PaneSwipeState extends State<PaneSwipe> {
+  int? _id;
+  Offset _start = Offset.zero, _last = Offset.zero;
+  Duration _lastT = Duration.zero;
+  double _v = 0; // px/ms, signed toward END edge (+)
+  bool _locked = false, _dead = false, _topZone = false;
+
+  int get _endSign => widget.rtl ? 1 : -1; // physical dx sign toward END
+
+  void _down(PointerDownEvent e) {
+    if (_id != null) {
+      _dead = true;
+      return;
+    }
+    _id = e.pointer;
+    _start = _last = e.position;
+    _lastT = e.timeStamp;
+    _v = 0;
+    _locked = _dead = false;
+    final h = MediaQuery.sizeOf(context).height;
+    _topZone = e.position.dy <= h * 0.32;
+    // Close is handled live by the drawer itself.
+    if (widget.paneOpen || widget.sidebarOpen || !_topZone) _dead = true;
+  }
+
+  void _move(PointerMoveEvent e) {
+    if (e.pointer != _id || _dead) return;
+    final d = e.position - _start;
+    if (!_locked) {
+      if (d.dx.abs() < 10 && d.dy.abs() < 10) return;
+      if (d.dx.abs() <= d.dy.abs() * 1.3) {
+        _dead = true;
+        return;
+      }
+      _locked = true;
+    }
+    final dt = (e.timeStamp - _lastT).inMicroseconds / 1000;
+    if (dt > 0) {
+      _v = (e.position.dx - _last.dx) * _endSign / dt;
+      _last = e.position;
+      _lastT = e.timeStamp;
+    }
+  }
+
+  void _up(PointerEvent e) {
+    if (e.pointer != _id) return;
+    final ok = _locked && !_dead && e is PointerUpEvent;
+    final toEnd = (e.position.dx - _start.dx) * _endSign; // + toward END
+    _id = null;
+    if (!ok) return;
+    if (_v > 0.5 || toEnd > 56) widget.onOpen();
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: _down,
+        onPointerMove: _move,
+        onPointerUp: _up,
+        onPointerCancel: _up,
+        child: widget.child,
+      );
+}

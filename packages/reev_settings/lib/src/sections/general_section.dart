@@ -1,0 +1,350 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:reev_design/reev_design.dart';
+
+import '../state/settings_state.dart';
+import '../widgets/parts.dart';
+import 'common.dart';
+
+/// Port of `GeneralSectionContent` (settingsPageHelpers.tsx). Row order and
+/// grouping follow the source: language, interface mode, terminal, tool search,
+/// proxy, updates, notifications, interaction, message stream, grouping, data.
+class GeneralSection extends StatelessWidget {
+  const GeneralSection({super.key, required this.scope});
+  final SectionScope scope;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = scope.l;
+    final c = scope.c;
+    final env = scope.env;
+    String localeLabel(SettingsLocalePref p) => switch (p) {
+      SettingsLocalePref.system => l.settingsLocaleSystem,
+      SettingsLocalePref.en => l.settingsLocaleEnUS,
+      SettingsLocalePref.ar => 'العربية',
+    };
+    return SectionStack(
+      children: [
+        SettingsGroupCard(
+          children: [
+            SettingsRow(
+              label: l.settingsLocale,
+              description: l.settingsLocaleDescription,
+              control: SettingsSelect<SettingsLocalePref>(
+                semanticLabel: l.settingsLocale,
+                value: c.locale,
+                options: [
+                  for (final p in SettingsLocalePref.values)
+                    (value: p, label: localeLabel(p)),
+                ],
+                onChanged: (v) => c.update((s) => s.locale = v),
+              ),
+            ),
+          ],
+        ),
+        SettingsGroupCard(
+          children: [
+            SettingsRow(
+              wide: true,
+              label: l.settingsInterfaceMode,
+              description: l.settingsInterfaceModeDescription,
+              control: SettingsSelect<InterfaceMode>(
+                semanticLabel: l.settingsInterfaceMode,
+                value: c.interfaceMode,
+                options: [
+                  (
+                    value: InterfaceMode.coding,
+                    label: l.settingsInterfaceModeCoding,
+                  ),
+                  (
+                    value: InterfaceMode.office,
+                    label: l.settingsInterfaceModeOffice,
+                  ),
+                ],
+                onChanged: (v) => c.update((s) => s.interfaceMode = v),
+              ),
+            ),
+            SettingsRow(
+              label: l.chatOfficeSuggestionsSetting,
+              description: l.chatOfficeSuggestionsSettingDescription,
+              control: SettingsSwitch(
+                label: l.chatOfficeSuggestionsSetting,
+                value: c.officeSuggestions,
+                onChanged: c.interfaceMode == InterfaceMode.office
+                    ? (v) => c.update((s) => s.officeSuggestions = v)
+                    : null,
+              ),
+            ),
+          ],
+        ),
+        SettingsGroupCard(
+          children: [
+            SettingsRow(
+              label: l.settingsTerminalProfile,
+              description: l.settingsTerminalProfileDescription,
+              control: switchControl(
+                l.settingsTerminalProfile,
+                c.terminalInheritProfile,
+                (v) => c.update((s) => s.terminalInheritProfile = v),
+              ),
+            ),
+            SettingsTextEntryRow(
+              label: l.settingsTerminalFontFamily,
+              description: l.settingsTerminalFontFamilyDescription,
+              value: c.terminalFontFamily,
+              hint: l.settingsTerminalFontFamilyPlaceholder,
+              onSave: (v) => c.update((s) => s.terminalFontFamily = v),
+            ),
+          ],
+        ),
+        SettingsGroupCard(
+          children: [
+            if (env.isWindows)
+              SettingsRow(
+                wide: true,
+                label: l.settingsIntegratedTerminalShell,
+                description: l.settingsIntegratedTerminalShellDescription,
+                control: SettingsSelect<String>(
+                  value: 'auto',
+                  options: [
+                    (
+                      value: 'auto',
+                      label: l.settingsIntegratedTerminalShellAuto,
+                    ),
+                  ],
+                  onChanged: (_) {},
+                ),
+              ),
+            SettingsRow(
+              wide: true,
+              label: l.settingsToolSearch,
+              description: l.settingsToolSearchDescription,
+              detail: null,
+              control: SettingsSelect<ToolSearchMode>(
+                semanticLabel: l.settingsToolSearch,
+                value: c.toolSearchMode,
+                options: [
+                  (value: ToolSearchMode.auto, label: l.settingsToolSearchAuto),
+                  (
+                    value: ToolSearchMode.local,
+                    label: l.settingsToolSearchLocal,
+                  ),
+                  (value: ToolSearchMode.off, label: l.settingsToolSearchOff),
+                ],
+                onChanged: (v) => c.update((s) => s.toolSearchMode = v),
+              ),
+            ),
+            SettingsRow(
+              label: l.settingsNativeSearchEnhancements,
+              description: l.settingsNativeSearchEnhancementsDescription,
+              control: switchControl(
+                l.settingsNativeSearchEnhancements,
+                c.nativeSearchEnhancements,
+                (v) => c.update((s) => s.nativeSearchEnhancements = v),
+              ),
+            ),
+          ],
+        ),
+        SettingsGroupCard(
+          children: [
+            SettingsTextEntryRow(
+              label: l.settingsHttpProxy,
+              description: l.settingsHttpProxyDescription,
+              value: c.httpProxy,
+              hint: l.settingsHttpProxyPlaceholder,
+              onSave: (v) => c.update((s) => s.httpProxy = v),
+            ),
+            SettingsTextEntryRow(
+              label: l.settingsHttpProxyNoProxy,
+              description: l.settingsHttpProxyNoProxyDescription,
+              value: c.httpProxyNoProxy,
+              hint: l.settingsHttpProxyNoProxyPlaceholder,
+              onSave: (v) => c.update((s) => s.httpProxyNoProxy = v),
+            ),
+            SettingsTextEntryRow(
+              label: l.settingsHttpProxyCaCertPath,
+              description: l.settingsHttpProxyCaCertPathDescription,
+              value: c.httpProxyCaCertPath,
+              hint: l.settingsHttpProxyCaCertPathPlaceholder,
+              onSave: (v) => c.update((s) => s.httpProxyCaCertPath = v),
+            ),
+          ],
+        ),
+        SettingsGroupCard(
+          children: [
+            SettingsRow(
+              label: l.settingsReceivePreviewUpdates,
+              description: l.settingsReceivePreviewUpdatesDescription,
+              control: switchControl(
+                l.settingsReceivePreviewUpdates,
+                c.receivePreviewUpdates,
+                (v) => c.update((s) => s.receivePreviewUpdates = v),
+              ),
+            ),
+            SettingsRow(
+              label: l.settingsAutoDownloadAndInstallUpdates,
+              description: l.settingsAutoDownloadAndInstallUpdatesDescription,
+              control: switchControl(
+                l.settingsAutoDownloadAndInstallUpdates,
+                c.autoInstallUpdates,
+                (v) => c.update((s) => s.autoInstallUpdates = v),
+              ),
+            ),
+          ],
+        ),
+        SettingsGroupCard(
+          children: [
+            SettingsRow(
+              label: l.settingsNotification,
+              description: l.settingsNotificationDescription,
+              control: switchControl(
+                l.settingsNotification,
+                c.notificationEnabled,
+                (v) => c.update((s) => s.notificationEnabled = v),
+              ),
+            ),
+            SettingsRow(
+              label: l.settingsNotificationSound,
+              description: l.settingsNotificationSoundDescription,
+              control: switchControl(
+                l.settingsNotificationSound,
+                c.notificationSound,
+                (v) => c.update((s) => s.notificationSound = v),
+              ),
+            ),
+            if (env.isDesktop && (env.isWindows || env.isLinux))
+              SettingsRow(
+                label: l.settingsCloseToTrayOnWindows,
+                description: l.settingsCloseToTrayOnWindowsDescription,
+                control: switchControl(
+                  l.settingsCloseToTrayOnWindows,
+                  c.closeToTray,
+                  (v) => c.update((s) => s.closeToTray = v),
+                ),
+              ),
+            SettingsRow(
+              label: l.settingsKeepAwakeWhileRunning,
+              description: l.settingsKeepAwakeWhileRunningDescription,
+              control: switchControl(
+                l.settingsKeepAwakeWhileRunning,
+                c.keepAwake,
+                (v) => c.update((s) => s.keepAwake = v),
+              ),
+            ),
+          ],
+        ),
+        SettingsGroupCard(
+          children: [
+            SettingsRow(
+              wide: true,
+              label: l.settingsZcodeInteractionBehavior,
+              description: l.settingsZcodeInteractionBehaviorDescription,
+              control: SettingsSelect<InteractionBehavior>(
+                semanticLabel: l.settingsZcodeInteractionBehavior,
+                value: c.interactionBehavior,
+                options: [
+                  (
+                    value: InteractionBehavior.queue,
+                    label: l.settingsZcodeInteractionBehaviorOptionQueue,
+                  ),
+                  (
+                    value: InteractionBehavior.guide,
+                    label: l.settingsZcodeInteractionBehaviorOptionGuide,
+                  ),
+                ],
+                onChanged: (v) => c.update((s) => s.interactionBehavior = v),
+              ),
+            ),
+            SettingsRow(
+              label: l.settingsAskUserQuestionAutoResolution,
+              description: l.settingsAskUserQuestionAutoResolutionDescription,
+              control: switchControl(
+                l.settingsAskUserQuestionAutoResolution,
+                c.askAutoResolve,
+                (v) => c.update((s) => s.askAutoResolve = v),
+              ),
+            ),
+            SettingsRow(
+              label: l.settingsModelIoFullRetention,
+              description: l.settingsModelIoFullRetentionDescription,
+              control: switchControl(
+                l.settingsModelIoFullRetention,
+                c.modelIoFullRetention,
+                (v) => c.update((s) => s.modelIoFullRetention = v),
+              ),
+            ),
+          ],
+        ),
+        SettingsGroupCard(
+          children: [
+            SettingsRow(
+              label: l.settingsMessageStreamShowReasoning,
+              description: l.settingsMessageStreamShowReasoningDescription,
+              control: switchControl(
+                l.settingsMessageStreamShowReasoning,
+                c.showReasoning,
+                (v) => c.update((s) => s.showReasoning = v),
+              ),
+            ),
+            SettingsRow(
+              label: l.settingsMessageStreamShowTodos,
+              description: l.settingsMessageStreamShowTodosDescription,
+              control: switchControl(
+                l.settingsMessageStreamShowTodos,
+                c.showTodos,
+                (v) => c.update((s) => s.showTodos = v),
+              ),
+            ),
+            SettingsRow(
+              label: l.settingsToolGroupingExplore,
+              description: l.settingsToolGroupingExploreDescription,
+              control: switchControl(
+                l.settingsToolGroupingExplore,
+                c.groupExplore,
+                (v) => c.update((s) => s.groupExplore = v),
+              ),
+            ),
+            SettingsRow(
+              label: l.settingsToolGroupingTerminal,
+              description: l.settingsToolGroupingTerminalDescription,
+              control: switchControl(
+                l.settingsToolGroupingTerminal,
+                c.groupTerminal,
+                (v) => c.update((s) => s.groupTerminal = v),
+              ),
+            ),
+            SettingsRow(
+              label: l.settingsToolGroupingChanges,
+              description: l.settingsToolGroupingChangesDescription,
+              control: switchControl(
+                l.settingsToolGroupingChanges,
+                c.groupChanges,
+                (v) => c.update((s) => s.groupChanges = v),
+              ),
+            ),
+          ],
+        ),
+        SettingsGroupCard(
+          children: [
+            SettingsTextEntryRow(
+              label: l.settingsDataBaseDir,
+              description: l.settingsDataBaseDirDescription,
+              value: c.dataBaseDir,
+              hint: '~',
+              onSave: (v) => c.update((s) => s.dataBaseDir = v),
+            ),
+            SettingsRow(
+              wide: true,
+              label: l.settingsOnboarding,
+              description: l.settingsOnboardingDescription,
+              control: ReevButton(
+                label: l.settingsOnboardingOpen,
+                variant: ReevButtonVariant.secondary,
+                onPressed: null,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}

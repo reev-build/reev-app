@@ -1,0 +1,234 @@
+{
+ "bash_ok": {
+  "toolCallId": "t1",
+  "toolName": "Bash",
+  "status": "success",
+  "input": {
+   "command": "ls -la",
+   "description": "list"
+  },
+  "output": {
+   "text": "a\nb",
+   "display": {
+    "kind": "bash",
+    "stdout": "a\nb",
+    "stderr": "",
+    "exitCode": 0
+   }
+  }
+ },
+ "bash_fail": {
+  "toolCallId": "t2",
+  "toolName": "Bash",
+  "status": "success",
+  "input": {
+   "command": "false"
+  },
+  "output": {
+   "text": "",
+   "display": {
+    "kind": "bash",
+    "stdout": "",
+    "stderr": "boom",
+    "exitCode": 2
+   }
+  }
+ },
+ "bash_running": {
+  "toolCallId": "t3",
+  "toolName": "Bash",
+  "status": "running",
+  "input": {
+   "command": "npm test"
+  },
+  "outputPreview": "running tests..."
+ },
+ "read": {
+  "toolCallId": "t4",
+  "toolName": "Read",
+  "status": "success",
+  "input": {
+   "file_path": "/ws/src/main.ts",
+   "offset": 10,
+   "limit": 5
+  },
+  "output": {
+   "text": "line"
+  }
+ },
+ "edit": {
+  "toolCallId": "t5",
+  "toolName": "Edit",
+  "status": "success",
+  "input": {
+   "file_path": "/ws/lib/counter.dart"
+  },
+  "output": {
+   "text": "ok",
+   "display": {
+    "kind": "file_diff",
+    "filePath": "/ws/lib/counter.dart",
+    "additions": 8,
+    "deletions": 4,
+    "structuredPatch": [
+     {
+      "oldStart": 12,
+      "newStart": 12,
+      "lines": [
+       " class Counter extends ChangeNotifier {",
+       " \tint _count = 0;",
+       " ",
+       "-\tvoid increment() {",
+       "-\t\t_count++;",
+       "+\tvoid increment({int by = 1}) {",
+       "+\t\tif (by < 0) {",
+       "+\t\t\tthrow ArgumentError.value(by, 'by', 'must be non-negative');",
+       "+\t\t}",
+       "+\t\t_count += by;",
+       " \t}",
+       " ",
+       "     String describe() {",
+       "-        return 'count: \\$_count';",
+       "+        final label = _count == 1 ? 'item' : 'items';",
+       "+        return 'count: \\$_count \\$label · total notifications delivered across the whole session for this counter';",
+       "     }",
+       " }"
+      ]
+     },
+     {
+      "oldStart": 40,
+      "newStart": 45,
+      "lines": [
+       " \t@override",
+       " \tvoid dispose() {",
+       "-\t\tprint('debug dispose');",
+       " \t\tsuper.dispose();",
+       "+\t\tlog.fine('counter disposed');",
+       " \t}"
+      ]
+     }
+    ]
+   }
+  }
+ },
+ "todo": {
+  "toolCallId": "t6",
+  "toolName": "TodoWrite",
+  "status": "success",
+  "input": {
+   "todos": [
+    {
+     "content": "A very long todo item that must never be truncated even when it goes past the width of the phone screen, wrapping across several lines to be fully visible",
+     "status": "in_progress",
+     "priority": "high"
+    },
+    {
+     "content": "done one",
+     "status": "completed",
+     "priority": "low"
+    }
+   ]
+  }
+ },
+ "agent_streaming": {
+  "toolCallId": "t7",
+  "toolName": "Agent",
+  "status": "inputStreaming",
+  "inputText": "{\"description\":\"Explore the rep"
+ },
+ "agent_done": {
+  "toolCallId": "t8",
+  "toolName": "Agent",
+  "status": "success",
+  "input": {
+   "description": "Explore",
+   "prompt": "p"
+  },
+  "output": {
+   "text": "result"
+  }
+ },
+ "mcp": {
+  "toolCallId": "t9",
+  "toolName": "mcp__github__list_issues",
+  "status": "success",
+  "input": {
+   "repo": "x"
+  },
+  "output": {
+   "text": "[]",
+   "display": {
+    "kind": "mcp_tool",
+    "serverName": "github",
+    "toolName": "list_issues",
+    "description": "List"
+   }
+  }
+ },
+ "unknown": {
+  "toolCallId": "t10",
+  "toolName": "BrandNewTool",
+  "status": "error",
+  "input": {
+   "a": 1
+  },
+  "error": {
+   "code": "E",
+   "message": "it broke"
+  }
+ },
+ "bad_display": {
+  "toolCallId": "t11",
+  "toolName": "Bash",
+  "status": "success",
+  "input": {
+   "command": "x"
+  },
+  "output": {
+   "text": "hi",
+   "display": {
+    "kind": "bash",
+    "stdout": 12,
+    "exitCode": "zz"
+   }
+  }
+ },
+ "web": {
+  "toolCallId": "t12",
+  "toolName": "WebFetch",
+  "status": "success",
+  "input": {
+   "url": "https://example.com"
+  },
+  "output": {
+   "text": "page"
+  }
+ },
+ "search": {
+  "toolCallId": "t13",
+  "toolName": "Grep",
+  "status": "success",
+  "input": {
+   "pattern": "foo",
+   "path": "/ws/src"
+  },
+  "output": {
+   "text": "x"
+  }
+ },
+ "ask": {
+  "toolCallId": "t14",
+  "toolName": "AskUserQuestion",
+  "status": "success",
+  "input": {
+   "questions": [
+    {
+     "question": "Which DB?"
+    },
+    {
+     "question": "b"
+    }
+   ]
+  }
+ }
+}

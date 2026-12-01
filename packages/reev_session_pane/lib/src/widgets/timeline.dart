@@ -1,0 +1,161 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:reev_design/reev_design.dart';
+import '../l10n/strings.dart';
+import '../model/rows.dart';
+import 'row_view.dart';
+
+/// Reverse list so growth at the bottom never shifts scroll (perf report).
+/// Stable keys + RepaintBoundary per row. Rows are given oldest-first; the
+/// list reverses them internally.
+class TimelineView extends StatefulWidget {
+  const TimelineView({
+    super.key,
+    required this.rows,
+    this.hasOlder = false,
+    this.onLoadOlder,
+    this.emptyLabel,
+    this.padding = EdgeInsets.zero,
+  });
+  final EdgeInsets padding;
+  final List<ConversationRow> rows;
+  final bool hasOlder;
+  final VoidCallback? onLoadOlder;
+  final String? emptyLabel;
+  @override
+  State<TimelineView> createState() => _TimelineViewState();
+}
+
+class _TimelineViewState extends State<TimelineView> {
+  final _scroll = ScrollController();
+  bool _atBottom = true;
+  // Only the newest [_window] rows are mounted. A sliver list lays out every
+  // row between index 0 and the target offset on a jump, so unbounded lists
+  // freeze (3-5 s at 2000 rows). "Older" grows the window.
+  static const _step = 150;
+  int _window = _step;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(() {
+      final atBottom = _scroll.offset < 80;
+      if (atBottom != _atBottom) setState(() => _atBottom = atBottom);
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  // O(1) id lookup (was O(n) per call, O(n^2) per rebuild on long sessions).
+  List<ConversationRow>? _idsFor;
+  Map<String, int> _ids = const {};
+  int? _indexById(String id) {
+    if (!identical(_idsFor, widget.rows)) {
+      _idsFor = widget.rows;
+      _ids = {for (var i = 0; i < widget.rows.length; i++) widget.rows[i].id: i};
+    }
+    return _ids[id];
+  }
+
+  /// Reverse list: offset 0 is the newest row, so this never touches
+  /// maxScrollExtent. Far away: jump (cheap), near: animate.
+  void _jumpLatest() {
+    final vp = _scroll.position.viewportDimension;
+    if (_scroll.offset > vp * 3) {
+      _scroll.jumpTo(0);
+    } else {
+      _scroll.animateTo(0,
+          duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = PaneStrings.of(context);
+    if (widget.rows.isEmpty) {
+      return Center(
+          child: ReevEmptyState(
+              icon: Icons.chat_bubble_outline,
+              title: widget.emptyLabel ?? s.t('empty')));
+    }
+    final total = widget.rows.length;
+    final n = total < _window ? total : _window;
+    final base = total - n; // rows[base..total) are mounted
+    final hidden = base > 0;
+    final extra = (hidden || widget.hasOlder) ? 1 : 0;
+    return Stack(children: [
+      ListView.builder(
+        key: const Key('timeline'),
+        controller: _scroll,
+        reverse: true,
+        padding: widget.padding,
+        itemCount: n + extra,
+        findChildIndexCallback: (k) {
+          if (k is ValueKey<String>) {
+            final i = _indexById(k.value);
+            return (i == null || i < base) ? null : n - 1 - (i - base);
+          }
+          return null;
+        },
+        itemBuilder: (c, i) {
+          if (i >= n) {
+            return TextButton(
+              key: const Key('load-older'),
+              onPressed: () {
+                if (hidden) {
+                  setState(() => _window += _step);
+                } else {
+                  widget.onLoadOlder?.call();
+                }
+              },
+              child: Text(s.t('older')),
+            );
+          }
+          final row = widget.rows[total - 1 - i];
+          return RepaintBoundary(
+              key: ValueKey<String>(row.id), child: RowView(row));
+        },
+      ),
+      if (!_atBottom)
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 8,
+          child: Center(
+            child: Semantics(
+              button: true,
+              label: s.t('jumpLatest'),
+              child: GestureDetector(
+                key: const Key('jump-latest'),
+                onTap: _jumpLatest,
+                behavior: HitTestBehavior.opaque,
+                // 44px touch target around the 32px circle
+                child: SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: Center(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: context.colors.card.withValues(alpha: 0.95),
+                        border: Border.all(color: context.colors.border),
+                      ),
+                      child: SizedBox(
+                        width: 32,
+                        height: 32,
+                        child: Icon(Icons.arrow_downward,
+                            size: 16, color: context.colors.foreground),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+    ]);
+  }
+}

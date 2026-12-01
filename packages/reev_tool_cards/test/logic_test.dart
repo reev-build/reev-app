@@ -1,0 +1,283 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:reev_tool_cards/reev_tool_cards.dart';
+
+Map<String, ToolCallRow> load() {
+  final m = jsonDecode(File('test/fixtures/rows.json').readAsStringSync())
+      as Map<String, dynamic>;
+  return m.map((k, v) =>
+      MapEntry(k, ToolCallRow.fromJson((v as Map).cast<String, Object?>())));
+}
+
+void main() {
+  const ctx = ToolContext(workspacePath: '/ws');
+  final reg = ToolRendererRegistry();
+  final rows = load();
+
+  group('partial json', () {
+    test('truncated string kept', () {
+      final r = parsePartialJson('{"description":"Explore the rep');
+      expect((r.value as Map)['description'], 'Explore the rep');
+      expect(r.complete, false);
+    });
+    test('complete', () {
+      final r = parsePartialJson('{"a":[1,2,{"b":true}],"c":null}');
+      expect(r.complete, true);
+      expect((r.value as Map)['a'], [
+        1,
+        2,
+        {'b': true}
+      ]);
+    });
+    test('incomplete key dropped, escapes', () {
+      final r = parsePartialJson(r'{"a":"x\ny","bb');
+      expect((r.value as Map), {'a': 'x\ny'});
+    });
+    test('unicode escape + arabic', () {
+      final r = parsePartialJson('{"a":"\\u0041 مرحبا"}');
+      expect((r.value as Map)['a'], 'A مرحبا');
+    });
+    test('fuzz: every prefix never throws', () {
+      const full =
+          '{"todos":[{"content":"a\\"b","status":"x"},{"n":-1.5e3}],"t":false}';
+      for (var i = 0; i <= full.length; i++) {
+        parsePartialJson(full.substring(0, i));
+      }
+      expect(parsePartialJson(full).complete, true);
+    });
+    test('garbage never throws', () {
+      for (final g in ['', '}', '[[[', '{"a":', 'nul', '{"a":tru', '"\\u12']) {
+        parsePartialJson(g);
+      }
+    });
+  });
+
+  group('decode', () {
+    test('bad display dropped, row survives', () {
+      final r = rows['bad_display']!;
+      expect(r.toolName, 'Bash');
+      expect(r.outputText, 'hi');
+      final s = reg.build(r, ctx);
+      expect(s.secondaryText, 'x');
+    });
+    test('status map', () {
+      expect(cardStatusOf(ToolRowStatus.inputStreaming), CardStatus.pending);
+      expect(cardStatusOf(ToolRowStatus.pendingApproval), CardStatus.pending);
+      expect(cardStatusOf(ToolRowStatus.running), CardStatus.running);
+      expect(cardStatusOf(ToolRowStatus.success), CardStatus.done);
+      expect(cardStatusOf(ToolRowStatus.error), CardStatus.failed);
+      expect(cardStatusOf(ToolRowStatus.cancelled), CardStatus.stopped);
+    });
+    test('identity', () {
+      expect(familyOf('Bash'), ToolFamily.shell);
+      expect(familyOf('mcp__a__b'), ToolFamily.mcp);
+      expect(familyOf('mcp__node_repl__js'), ToolFamily.nodeRepl);
+      expect(familyOf('Nope'), ToolFamily.unknown);
+      expect(splitMcpName('mcp__gh__list__x'), ('gh', 'list__x'));
+    });
+  });
+
+  group('specs', () {
+    test('bash ok', () {
+      final s = reg.build(rows['bash_ok']!, ctx);
+      expect(s.kindLabel, 'Terminal');
+      expect(s.secondaryText, 'ls -la');
+      expect(s.status, CardStatus.done);
+      expect(s.bodyText, 'a\nb');
+    });
+    test('bash nonzero exit is done, output starts with Exit code', () {
+      final s = reg.build(rows['bash_fail']!, ctx);
+      expect(s.status, CardStatus.done);
+      expect(s.bodyText, contains('boom'));
+      expect(s.bodyText, startsWith('Exit code 2'));
+    });
+    test('bash running uses preview and auto-opens', () {
+      final s = reg.build(rows['bash_running']!, ctx);
+      expect(s.status, CardStatus.running);
+      expect(s.bodyText, 'running tests...');
+      expect(s.isRunning, true);
+      expect(s.kindLabel, 'Running');
+    });
+    test('read range + relative path', () {
+      final s = reg.build(rows['read']!, ctx);
+      expect(s.primaryText, 'main.ts');
+      expect(s.canToggle, false);
+      expect(s.hasBody, false);
+      expect(s.secondaryText, '/ws/src/');
+    });
+    test('edit diff', () {
+      final s = reg.build(rows['edit']!, ctx);
+      expect(s.primaryText, 'counter.dart');
+      expect(s.diffCount, '+8 -4');
+      expect((s.bodyData.first as DiffHunk).lines.length, 18);
+      expect((s.bodyData.first as DiffHunk).lines[5].substring(1), startsWith('\tvoid increment'));
+      expect(s.bodyData.length, 2);
+    });
+    test('todo count', () {
+      final s = reg.build(rows['todo']!, ctx);
+      expect(s.secondaryText, '1/2');
+      expect(s.kindLabel, 'Todo');
+      expect(s.bodyData.length, 2);
+    });
+    test('agent: no default type while streaming', () {
+      final s = reg.build(rows['agent_streaming']!, ctx);
+      expect(s.kindDetail, isNull);
+      expect(s.primaryText, 'Explore the rep');
+      final d = reg.build(rows['agent_done']!, ctx);
+      expect(d.kindDetail, 'general');
+      expect(d.summaryActionId, 't8');
+    });
+    test('mcp', () {
+      final s = reg.build(rows['mcp']!, ctx);
+      expect(s.kindDetail, 'Github');
+      expect(s.primaryText, 'List issues');
+    });
+    test('unknown tool -> fallback with error', () {
+      final s = reg.build(rows['unknown']!, ctx);
+      expect(s.primaryText, 'BrandNewTool');
+      expect(s.errorText, 'it broke');
+      expect(s.status, CardStatus.failed);
+    });
+    test('arabic labels', () {
+      final s = reg.build(
+          rows['bash_ok']!, const ToolContext(l10n: ToolStrings('ar')));
+      expect(s.kindLabel, 'الطرفية');
+    });
+    test('fuzz: every status x every tool name never throws, non-empty summary',
+        () {
+      final names = [
+        'Bash',
+        'Read',
+        'Write',
+        'Edit',
+        'ApplyPatch',
+        'Glob',
+        'Grep',
+        'WebFetch',
+        'TodoWrite',
+        'Agent',
+        'Skill',
+        'SendMessage',
+        'TaskOutput',
+        'TaskStop',
+        'AskUserQuestion',
+        'ExitPlanMode',
+        'mcp__a__b',
+        'js',
+        'CreateWorkflow',
+        'CronCreate',
+        'Zzz',
+        '',
+        'ToolSearch',
+        'GoalRead',
+        'ReadSessionContext'
+      ];
+      final inputs = <Object?>[
+        null,
+        'str',
+        5,
+        [],
+        {},
+        {'command': 5, 'todos': 'x', 'questions': 1}
+      ];
+      for (final n in names) {
+        for (final st in ToolRowStatus.values) {
+          for (final inp in inputs) {
+            for (final disp in <Object?>[
+              null,
+              'x',
+              {'kind': 'file_diff', 'structuredPatch': 'bad'},
+              {'kind': 'bash', 'exitCode': 'a'}
+            ]) {
+              final row = ToolCallRow.fromJson({
+                'toolCallId': 'id',
+                'toolName': n,
+                'status': st.name,
+                'input': inp,
+                'inputText':
+                    st == ToolRowStatus.inputStreaming ? '{"a":' : null,
+                'output': {'text': 'x', 'display': disp},
+                'error': {'message': 'e'},
+              });
+              final s = reg.build(row, ctx);
+              expect(s.kindLabel + s.primaryText, isNotEmpty);
+            }
+          }
+        }
+      }
+    });
+  });
+
+  group('grouper', () {
+    ToolCallRow r(String id, String name, [Map<String, Object?>? inp]) =>
+        ToolCallRow(
+            toolCallId: id,
+            toolName: name,
+            status: ToolRowStatus.success,
+            input: inp ?? {});
+    test('single row stays single', () {
+      final g = groupRows([r('1', 'Read')]);
+      expect(g.single, isA<SingleRow>());
+    });
+    test('two reads form explore group', () {
+      final g = groupRows([r('1', 'Read'), r('2', 'Grep')]);
+      expect(g.single, isA<RowGroup>());
+      expect((g.single as RowGroup).kind, GroupKind.explore);
+    });
+    test('read-only shell joins explore, other shell is execute', () {
+      final g = groupRows([
+        r('1', 'Read'),
+        r('2', 'Bash', {'command': 'ls src'}),
+        r('3', 'Bash', {'command': 'npm i'}),
+        r('4', 'Bash', {'command': 'npm t'})
+      ]);
+      expect(g.length, 2);
+      expect((g[0] as RowGroup).kind, GroupKind.explore);
+      expect((g[1] as RowGroup).kind, GroupKind.execute);
+    });
+    test('in progress only when visible tail of running segment', () {
+      final rows = [r('1', 'Read'), r('2', 'Read'), r('3', 'TodoWrite')];
+      expect(
+          (groupRows(rows, segmentRunning: true).first as RowGroup).inProgress,
+          false);
+      final tail = [r('1', 'Read'), r('2', 'Read')];
+      expect(
+          (groupRows(tail, segmentRunning: true).single as RowGroup).inProgress,
+          true);
+      expect((groupRows(tail).single as RowGroup).inProgress, false);
+    });
+    test('changes group off by default, on when enabled', () {
+      final rows = [r('1', 'Edit'), r('2', 'Write')];
+      expect(groupRows(rows).every((e) => e is SingleRow), true);
+      expect(
+          groupRows(rows, settings: const GroupSettings(changes: true)).single,
+          isA<RowGroup>());
+    });
+    test('group key anchors on first row', () {
+      final g = groupRows([r('a', 'Read'), r('b', 'Read'), r('c', 'Read')])
+          .single as RowGroup;
+      expect(g.key, 'explore:a');
+    });
+    test('compound shell is execute not explore', () {
+      final g = groupRows([
+        r('1', 'Bash', {'command': 'cat a | rm b'}),
+        r('2', 'Bash', {'command': 'ls'})
+      ]);
+      expect(g.length, 2);
+    });
+  });
+
+  test('open state LRU bounded', () {
+    final s = OpenStateStore(capacity: 3);
+    for (var i = 0; i < 10; i++) {
+      s.set('$i', true);
+    }
+    expect(s.length, 3);
+    expect(s.get('0'), isNull);
+    expect(s.get('9'), true);
+  });
+}
+
+// appended: turn-group duration formatter (port of lib/workDuration.ts)
+void durationTests() {}

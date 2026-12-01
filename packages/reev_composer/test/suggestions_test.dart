@@ -1,0 +1,108 @@
+import 'dart:async';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:reev_composer/reev_composer.dart';
+import 'package:reev_design/reev_design.dart';
+import 'package:reev_state/reev_state.dart';
+
+import 'fakes.dart';
+
+const titles = SuggestionTitles(commands: 'Commands', agents: 'Agents', skills: 'Skills', plugins: 'Plugins', files: 'Files', sessions: 'Sessions');
+
+void main() {
+  const cmds = [
+    SlashCommand('compact', 'Compact the conversation'),
+    SlashCommand('review', 'Review changes', inputHint: 'path'),
+    SlashCommand('init', 'Create AGENTS.md'),
+    SlashCommand('pdf', 'PDF skill', isSkill: true),
+  ];
+
+  test('slash filter: prefix beats substring beats description; ties by length', () {
+    expect(filterSlashCommands(cmds, '').length, 4);
+    expect(filterSlashCommands(cmds, 'co').first.name, 'compact');
+    expect(filterSlashCommands(cmds, 'view').first.name, 'review');
+    expect(filterSlashCommands(cmds, 'agents').map((c) => c.name), ['init']); // via description
+    expect(filterSlashCommands(cmds, 'zzz'), isEmpty);
+    expect(filterSlashCommands(cmds, 'cmpt').first.name, 'compact'); // subsequence
+  });
+
+  test('slash source maps skills to skill chips, commands to command chips', () {
+    final s = ComposerSuggestionSource(
+        workspacePath: '/w', port: FakePort(), commands: () => cmds, onChanged: () {}, titles: titles);
+    final r = s.suggestionsFor(r'$', 'p');
+    expect(r.first.chip.kind, ReevChipKind.skill);
+    expect(s.suggestionsFor('/', 'p').any((e) => e.chip.kind == ReevChipKind.skill), isFalse);
+    expect(s.suggestionsFor('/', 'com').first.chip.kind, ReevChipKind.command);
+    s.dispose();
+  });
+
+  test('@ group order is plugins, files, sessions; no query previews 3 per group', () {
+    final s = ComposerSuggestionSource(
+        workspacePath: '/w',
+        port: FakePort(),
+        commands: () => const [],
+        onChanged: () {},
+        titles: titles,
+        catalog: () => MentionCatalog(
+            plugins: [for (var i = 0; i < 5; i++) MentionEntry('p$i', 'plug$i')],
+            sessions: [for (var i = 0; i < 5; i++) MentionEntry('s$i', 'sess$i')]));
+    final r = s.suggestionsFor('@', '');
+    expect(r.map((e) => e.group).toSet().toList(), ['Plugins', 'Sessions']);
+    expect(r.where((e) => e.group == 'Plugins').length, 3);
+    expect(s.suggestionsFor('@', 'plug').where((e) => e.group == 'Plugins').length, 5);
+    s.dispose();
+  });
+
+  test('workspace config slash maps parse and skip invalid entries', () {
+    final cfg = const WorkspaceConfig().copyWith(slashCommands: [
+      {'name': 'a', 'description': 'd'},
+      {'description': 'no name'},
+      {'name': 's', 'kind': 'skill'},
+    ]);
+    final l = slashCommandsFrom(cfg);
+    expect(l.map((c) => c.name), ['a', 's']);
+    expect(l.last.isSkill, isTrue);
+  });
+
+  test('@ file search: async, cached, stale answer for an old query is dropped', () async {
+    final port = FakePort();
+    port.searchGates['ma'] = Completer<List<FileHit>>();
+    var changed = 0;
+    final s = ComposerSuggestionSource(
+        workspacePath: '/w',
+        port: port,
+        commands: () => const [],
+        onChanged: () => changed++,
+        titles: titles,
+        debounce: Duration.zero);
+    expect(s.suggestionsFor('@', 'ma'), isEmpty); // pending
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    expect(port.searches, ['ma']);
+    port.files = const [FileHit('/w/src/main.dart')];
+    expect(s.suggestionsFor('@', 'mai'), isEmpty); // newer query supersedes 'ma'
+    port.searchGates['ma']!.complete([const FileHit('/w/old.dart')]);
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    expect(changed, 1); // only the 'mai' answer notified
+    final r = s.suggestionsFor('@', 'mai');
+    expect(r.single.chip.kind, ReevChipKind.file);
+    expect(r.single.chip.label, 'main.dart');
+    expect(r.single.subtitle, '/w/src/main.dart');
+    // cached: no second search
+    s.suggestionsFor('@', 'mai');
+    expect(port.searches.where((q) => q == 'mai').length, 1);
+    s.dispose();
+  });
+
+  test('catalog: fallback to first provider/model, thought clamps to model levels', () {
+    const c = ModelCatalog([ProviderOption('a', 'A')], [
+      ModelOption('a', 'm1', 'M1', thoughtLevels: ['Off', 'Low', 'High']),
+      ModelOption('a', 'm2', 'M2'),
+    ]);
+    var s = resolveSelection(c, null)!;
+    expect((s.modelId, s.thoughtIndex), ('m1', 2)); // default: highest
+    s = resolveSelection(c, {'providerId': 'zzz', 'modelId': 'nope', 'thought': 9})!;
+    expect((s.providerId, s.modelId, s.thoughtIndex), ('a', 'm1', 2));
+    s = resolveSelection(c, {'providerId': 'a', 'modelId': 'm2', 'thought': 3})!;
+    expect(s.thoughtIndex, 0);
+    expect(resolveSelection(const ModelCatalog([], []), null), isNull);
+  });
+}

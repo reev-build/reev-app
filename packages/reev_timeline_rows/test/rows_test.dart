@@ -1,0 +1,262 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:reev_design/reev_design.dart';
+import 'package:reev_timeline_rows/reev_timeline_rows.dart';
+
+Widget app(Widget child, {required bool rtl, bool dark = false, double scale = 1, double width = 390}) {
+  return MaterialApp(
+    theme: dark ? ReevTheme.zaiDark() : ReevTheme.zaiLight(),
+    debugShowCheckedModeBanner: false,
+    locale: Locale(rtl ? 'ar' : 'en'),
+    builder: (context, c) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale), disableAnimations: true),
+      child: Directionality(textDirection: rtl ? TextDirection.rtl : TextDirection.ltr, child: c!),
+    ),
+    home: Scaffold(
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: SizedBox(width: width, child: SingleChildScrollView(child: Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: child))),
+      ),
+    ),
+  );
+}
+
+RowMap base(String kind, [Map<String, dynamic> extra = const {}]) => {'rowId': 7, 'kind': kind, ...extra};
+RowMap marker(Map<String, dynamic> m, [String? lane]) => base('timelineMarker', {'marker': m, if (lane != null) 'lane': lane});
+
+/// 17 widgets: 9 row kinds (+ timelineMarker split in 8 payloads).
+final Map<String, Widget Function(bool ar)> cases = {
+  'turnHeader': (ar) => ReevConversationRowView(row: base('turnHeader', {'origin': 'userInput', 'state': 'running'})),
+  'userInput': (ar) => ReevConversationRowView(row: base('userInput', {
+        'origin': 'realUser',
+        'text': ar ? 'أصلح مشكلة تسجيل الدخول في التطبيق' : 'Fix the login bug in the app',
+        'attachments': [{'filename': 'login.dart'}],
+      })),
+  'userInput_guided_epilogue': (ar) => ReevConversationRowView(row: base('userInput', {
+        'origin': 'goalContinuation',
+        'guided': true,
+        'text': ar ? 'تابع العمل. ملاحظة من المحرك' : 'Keep going. Engine note',
+        'epilogueStart': ar ? 11 : 12,
+      })),
+  'assistantText': (ar) => ReevConversationRowView(row: base('assistantText', {
+        'state': 'complete',
+        'text': ar ? 'تم إصلاح المشكلة: يتم حفظ الرمز قبل قراءته.' : 'Fixed: the token is now saved before it is read.',
+      })),
+  'assistantText_streaming': (ar) => ReevConversationRowView(row: base('assistantText', {
+        'state': 'streaming',
+        'text': ar ? 'جارٍ العمل على' : 'Working on',
+      })),
+  'assistantText_failed': (ar) => ReevConversationRowView(row: base('assistantText', {
+        'state': 'failed',
+        'text': ar ? 'تعذر إكمال' : 'Could not finish',
+      })),
+  'reasoning': (ar) => ReevConversationRowView(row: base('reasoning', {
+        'state': 'complete',
+        'durationMs': 4200,
+        'text': ar ? 'الرمز يُقرأ قبل أن يُحفظ.' : 'The token is read before it is saved.',
+      })),
+  'toolCall_running': (ar) => ReevConversationRowView(row: base('toolCall', {
+        'toolName': 'Bash', 'status': 'running', 'toolCallId': 'c1', 'inputText': 'flutter test',
+      })),
+  'toolCall_error': (ar) => ReevConversationRowView(row: base('toolCall', {
+        'toolName': ar ? 'تشغيل الاختبارات الطويلة جدًا في المشروع' : 'Run the full project test suite',
+        'status': 'error', 'toolCallId': 'c2', 'inputText': 'flutter test',
+        'error': {'code': 'E', 'message': ar ? 'فشل الاختبار' : 'Test failed'},
+      })),
+  'artifact': (ar) => ReevConversationRowView(row: base('artifact', {
+        'displayName': ar ? 'ملاحظات المشروع.md' : 'project-report.pdf', 'artifactType': 'pdf', 'sizeBytes': 20480,
+      })),
+  'subagent': (ar) => ReevConversationRowView(row: base('subagent', {
+        'subagentType': 'explore', 'status': 'success', 'summaryText': ar ? 'وُجدت ثلاثة ملفات' : 'Found three files',
+      })),
+  'hookInvocation': (ar) => ReevConversationRowView(row: base('hookInvocation', {
+        'hookEventName': 'PreToolUse', 'hookCount': 2, 'state': 'completed',
+        'executions': [
+          {'displayName': 'lint', 'state': 'completed', 'outcome': 'success', 'sourceKind': 'project'},
+          {'displayName': 'guard', 'state': 'completed', 'outcome': 'blocked', 'sourceKind': 'plugin', 'blockReason': 'protected path'},
+        ],
+      })),
+  'marker_compact_running': (ar) => ReevConversationRowView(row: marker({'type': 'compact', 'origin': 'auto', 'status': 'running'}, 'assistantWork')),
+  'marker_compact_auto': (ar) => ReevConversationRowView(row: marker({'type': 'compact', 'origin': 'auto', 'status': 'success'})),
+  'marker_forkNotice': (ar) => ReevConversationRowView(
+        row: marker({'type': 'forkNotice', 'parentSessionId': 's1', 'parentRowId': 3}, 'turnTailBoundary'),
+        onNavigateToRow: (_, __) {},
+      ),
+  'marker_modelChange_switch': (ar) => ReevConversationRowView(row: marker({
+        'type': 'modelChange', 'fromProvider': 'zai', 'fromModel': 'glm-4.6', 'toProvider': 'zai', 'toModel': 'glm-5', 'toThought': 'high',
+      }, 'lightBoundary')),
+  'marker_modelChange_using': (ar) => ReevConversationRowView(row: marker({
+        'type': 'modelChange', 'toProvider': 'anthropic', 'toModel': 'claude', 'toThought': 'high',
+      }, 'lightBoundary')),
+  'marker_goalVerify_pass': (ar) => ReevConversationRowView(row: marker({'type': 'goalVerify', 'iteration': 2, 'outcome': 'pass'}, 'turnTailBoundary')),
+  'marker_goalVerify_running': (ar) => ReevConversationRowView(row: marker({'type': 'goalVerify', 'iteration': 1, 'outcome': 'running'})),
+};
+
+const hiddenMarkers = {
+  'goalSet': {'type': 'goalSet', 'objective': 'x'},
+  'forkCreated': {'type': 'forkCreated', 'childSessionId': 'c', 'atRowId': 1},
+  'retryNotice': {'type': 'retryNotice', 'attempt': 2, 'reasonCode': 'x'},
+  'checkpointRestored': {'type': 'checkpointRestored', 'checkpointId': 'k'},
+};
+
+final surfaces = <String, Widget Function(bool ar)>{
+  'surface_goalBanner': (ar) => ReevGoalBanner(objective: ar ? 'ترحيل التطبيق إلى فلاتر' : 'Migrate the app to Flutter', status: 'active', iteration: 3),
+  'surface_quotaBanner': (ar) => ReevQuotaBanner(kind: ReevQuotaKind.modelVeryLow, modelName: 'GLM-5', remainingPercent: 8, remainingTokens: 120000, onUpgrade: () {}, onDismiss: () {}),
+  'surface_recoveryBanner': (ar) => ReevPendingCommandRecoveryBanner(onResend: () {}, onDismiss: () {}),
+  'surface_workingRow': (ar) => const ReevWorkingRow(),
+  'surface_pendingInteraction': (ar) => ReevPendingInteractionCard(
+        title: ar ? 'السماح بتشغيل الأمر؟' : 'Allow this command?',
+        detail: 'rm -rf build',
+        actions: [ReevButton(label: ar ? 'سماح' : 'Allow', onPressed: () {}), ReevButton(label: ar ? 'رفض' : 'Deny', variant: ReevButtonVariant.secondary, onPressed: () {})],
+      ),
+  'surface_statusPanel': (ar) => const ReevStatusPanel(running: true, goalObjective: 'Ship', goalIteration: 2, additions: 120, deletions: 14, files: 5, queued: 2),
+  'surface_openingIndicator': (ar) => const SizedBox(height: 120, child: ReevOpeningIndicator()),
+};
+
+void main() {
+  final all = {...cases, ...surfaces};
+  for (final e in all.entries) {
+    for (final ar in [false, true]) {
+      final tag = ar ? 'rtl' : 'ltr';
+      testWidgets('${e.key} $tag golden', (t) async {
+        t.view.physicalSize = const Size(390, 220) * 2;
+        t.view.devicePixelRatio = 2;
+        addTearDown(t.view.resetPhysicalSize);
+        await t.pumpWidget(app(e.value(ar), rtl: ar));
+        await t.pump();
+        expect(t.takeException(), isNull);
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/${e.key}_$tag.png'));
+      });
+    }
+    testWidgets('${e.key} no overflow at 2.0x text scale, narrow, both directions', (t) async {
+      for (final ar in [false, true]) {
+        t.view.physicalSize = const Size(320, 640);
+        t.view.devicePixelRatio = 1;
+        await t.pumpWidget(app(e.value(ar), rtl: ar, scale: 2, width: 320));
+        await t.pump();
+        expect(t.takeException(), isNull, reason: '${e.key} ar=$ar');
+      }
+      addTearDown(t.view.resetPhysicalSize);
+    });
+  }
+
+  const hard = ['surface_pendingInteraction', 'surface_quotaBanner', 'surface_recoveryBanner', 'surface_statusPanel', 'toolCall_error', 'userInput'];
+  for (final k in hard) {
+    testWidgets('$k rtl 2.0x 320px golden', (t) async {
+      t.view.physicalSize = const Size(320, 420) * 2;
+      t.view.devicePixelRatio = 2;
+      addTearDown(t.view.resetPhysicalSize);
+      await t.pumpWidget(app(all[k]!(true), rtl: true, scale: 2, width: 320));
+      await t.pump();
+      expect(t.takeException(), isNull);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/${k}_rtl_320_2x.png'));
+    });
+  }
+  for (final e in all.entries) {
+    for (final ar in [false, true]) {
+      testWidgets('${e.key} dark ${ar ? 'rtl' : 'ltr'} golden', (t) async {
+        t.view.physicalSize = const Size(390, 220) * 2;
+        t.view.devicePixelRatio = 2;
+        addTearDown(t.view.resetPhysicalSize);
+        await t.pumpWidget(app(e.value(ar), rtl: ar, dark: true));
+        await t.pump();
+        expect(t.takeException(), isNull);
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/dark/${e.key}_${ar ? 'rtl' : 'ltr'}.png'));
+      });
+    }
+  }
+
+  testWidgets('artifact size humanized, enum values localized', (t) async {
+    await t.pumpWidget(app(Column(children: [
+      ReevConversationRowView(row: base('artifact', {'displayName': 'a', 'artifactType': 'pdf', 'sizeBytes': 20480})),
+      ReevConversationRowView(row: base('turnHeader', {'origin': 'userInput', 'state': 'running'})),
+      ReevConversationRowView(row: base('turnHeader', {'origin': 'futureOrigin', 'state': 'running'})),
+    ]), rtl: false));
+    expect(find.text('\u2066PDF\u2069 · \u206820 KB\u2069'), findsOneWidget);
+    expect(find.text('turn · You · Running'), findsOneWidget);
+    expect(find.text('turn · futureOrigin · Running'), findsOneWidget);
+  });
+
+  for (final h in hiddenMarkers.entries) {
+    testWidgets('marker ${h.key} renders nothing (matches original)', (t) async {
+      await t.pumpWidget(app(ReevConversationRowView(row: marker(h.value)), rtl: false));
+      expect(find.byType(ReevMarkerDivider), findsNothing);
+      expect(find.byType(ReevHiddenMarker), findsOneWidget);
+    });
+  }
+
+  testWidgets('unknown kind and empty streaming reasoning render nothing', (t) async {
+    await t.pumpWidget(app(Column(children: [
+      ReevConversationRowView(row: base('hole')),
+      ReevConversationRowView(row: base('reasoning', {'state': 'streaming', 'text': ''})),
+    ]), rtl: false));
+    expect(find.byType(ReevReasoningRow), findsNothing);
+    expect(find.byType(ReevTurnHeaderRow), findsNothing);
+  });
+
+  testWidgets('dispatch covers exactly the 9 original kinds', (t) async {
+    expect(ReevConversationRowView.kinds.length, 9);
+  });
+
+  testWidgets('markers: labels and ordering of states', (t) async {
+    await t.pumpWidget(app(Column(children: [
+      ReevConversationRowView(row: marker({'type': 'compact', 'origin': 'manual', 'status': 'noop'})),
+      ReevConversationRowView(row: marker({'type': 'compact', 'origin': 'manual', 'status': 'cancelled'})),
+      ReevConversationRowView(row: marker({'type': 'goalVerify', 'iteration': 4, 'outcome': 'notSatisfied'})),
+    ]), rtl: false));
+    expect(find.text('Context is up to date; no compression needed'), findsOneWidget);
+    expect(find.text('Context compression interrupted'), findsOneWidget);
+    expect(find.text('Iteration 4 · Goal incomplete, continuing'), findsOneWidget);
+  });
+
+  testWidgets('modelChange source-less has no arrow; with source has', (t) async {
+    await t.pumpWidget(app(ReevConversationRowView(row: marker({'type': 'modelChange', 'toProvider': 'p', 'toModel': 'm', 'toThought': 'x'})), rtl: false));
+    expect(find.text('Using p/m'), findsOneWidget);
+    expect(find.byIcon(Icons.swap_horiz), findsNothing);
+    await t.pumpWidget(app(ReevConversationRowView(row: marker({'type': 'modelChange', 'fromProvider': 'a', 'fromModel': 'b', 'toProvider': 'p', 'toModel': 'm', 'toThought': 'x'})), rtl: false));
+    expect(find.text('Model switched a/b → p/m'), findsOneWidget);
+  });
+
+  testWidgets('forkNotice navigates only when handler provided', (t) async {
+    String? got;
+    await t.pumpWidget(app(ReevConversationRowView(
+      row: marker({'type': 'forkNotice', 'parentSessionId': 'sess-9', 'parentRowId': 4}),
+      onNavigateToRow: (s, r) => got = '$s:$r',
+    ), rtl: false));
+    await t.tap(find.text('Forked from conversation'));
+    expect(got, 'sess-9:4');
+  });
+
+  testWidgets('user epilogue folds into a disclosure', (t) async {
+    await t.pumpWidget(app(ReevConversationRowView(row: base('userInput', {'text': 'Hello NOTE', 'epilogueStart': 5, 'origin': 'realUser'})), rtl: false));
+    expect(find.text('NOTE'), findsNothing);
+    await t.tap(find.text('Show details'));
+    await t.pump();
+    expect(find.text(' NOTE'), findsOneWidget);
+  });
+
+  testWidgets('tool renderer override wins; fallback toggles detail', (t) async {
+    await t.pumpWidget(app(ReevConversationRowView(
+      row: base('toolCall', {'toolName': 'Read', 'status': 'success', 'inputText': 'a.txt'}),
+      toolRenderer: (c, v) => v.toolName == 'Read' ? const Text('CUSTOM') : null,
+    ), rtl: false));
+    expect(find.text('CUSTOM'), findsOneWidget);
+    await t.pumpWidget(app(ReevConversationRowView(row: base('toolCall', {'toolName': 'Bash', 'status': 'success', 'inputText': 'ls'})), rtl: false));
+    expect(find.text('ls'), findsNothing);
+    await t.tap(find.text('Bash'));
+    await t.pump();
+    expect(find.text('ls'), findsOneWidget);
+  });
+
+  testWidgets('malformed rows never throw', (t) async {
+    for (final k in ReevConversationRowView.kinds) {
+      await t.pumpWidget(app(ReevConversationRowView(row: {'rowId': 1, 'kind': k, 'marker': 'bad', 'executions': 5, 'attachments': 'x'}), rtl: false));
+      expect(t.takeException(), isNull, reason: k);
+    }
+  });
+
+  testWidgets('Arabic strings resolve in RTL', (t) async {
+    await t.pumpWidget(app(ReevConversationRowView(row: marker({'type': 'compact', 'origin': 'manual', 'status': 'success'})), rtl: true));
+    expect(find.text('تم ضغط السياق'), findsOneWidget);
+  });
+}

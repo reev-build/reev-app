@@ -1,0 +1,111 @@
+import 'reev_ws_client.dart';
+
+/// Client for the hub's `host/zcode-session/*` service (agent-core overlay6,
+/// engine overlay7): turn entry + control commands, and the typed push union
+/// on channel `zcode-session`.
+///
+/// Wire contract (verified against the overlay sources):
+/// - Commands are RPC methods `host/zcode-session/<cmd>`.
+/// - Pushes arrive as `ReevEvent('zcode-session/event', {sessionId, event})`
+///   where `event.type` is `session.event` (live CLI envelope: streaming
+///   tokens, turn lifecycle, tool events), `state.updated`, or a host request
+///   (`permission.request` / `userInput.request`) answered with
+///   [ZcodeSessionApi.resolveInteraction].
+/// No channel-subscribe RPC exists: the hub forwards the channel once the
+/// socket is up.
+sealed class ZcodePush {
+  const ZcodePush(this.sessionId);
+  final String sessionId;
+}
+
+/// A live CLI event envelope: `{eventId, seq, sessionId, timestamp, traceId,
+/// turnId, type, payload}`. Streaming text arrives as type `model.streaming`
+/// with payload `{assistantMessageId, delta, done, kind}` where kind is
+/// `text_delta` | `reasoning_delta` | `tool_input_delta`.
+class ZcodeSessionEvent extends ZcodePush {
+  const ZcodeSessionEvent(super.sessionId, this.envelope);
+  final Map<String, Object?> envelope;
+  String get type => '${envelope['type']}';
+  Map<String, Object?> get payload =>
+      (envelope['payload'] as Map?)?.cast<String, Object?>() ?? const {};
+}
+
+/// Session state notification (snapshot-adjacent fields changed server-side).
+class ZcodeStateUpdated extends ZcodePush {
+  const ZcodeStateUpdated(super.sessionId, this.notification);
+  final Map<String, Object?> notification;
+}
+
+/// The agent asks for a permission decision; answer via resolveInteraction.
+class ZcodePermissionRequest extends ZcodePush {
+  const ZcodePermissionRequest(super.sessionId, this.request);
+  final Map<String, Object?> request;
+  String get requestId => '${request['requestId']}';
+}
+
+/// The agent asks for free-form user input; answer via resolveInteraction.
+class ZcodeUserInputRequest extends ZcodePush {
+  const ZcodeUserInputRequest(super.sessionId, this.request);
+  final Map<String, Object?> request;
+  String get requestId => '${request['requestId']}';
+}
+
+ZcodePush? parseZcodePush(Map<String, Object?> p) {
+  final sid = '${p['sessionId']}';
+  final ev = (p['event'] as Map?)?.cast<String, Object?>();
+  if (ev == null) return null;
+  switch (ev['type']) {
+    case 'session.event':
+      final env = (ev['event'] as Map?)?.cast<String, Object?>();
+      return env == null ? null : ZcodeSessionEvent(sid, env);
+    case 'state.updated':
+      return ZcodeStateUpdated(
+          sid, (ev['notification'] as Map?)?.cast<String, Object?>() ?? const {});
+    case 'permission.request':
+      return ZcodePermissionRequest(
+          sid, (ev['request'] as Map?)?.cast<String, Object?>() ?? const {});
+    case 'userInput.request':
+      return ZcodeUserInputRequest(
+          sid, (ev['request'] as Map?)?.cast<String, Object?>() ?? const {});
+  }
+  return null;
+}
+
+class ZcodeSessionApi {
+  ZcodeSessionApi(this._client);
+  final ReevWsClient _client;
+
+  Future<Object?> _cmd(String cmd, Map<String, Object?> params) =>
+      _client.request('host/zcode-session/$cmd', params);
+
+  /// Turn entry: send a user message into the session.
+  Future<Object?> sendMessage({required String sessionId, required String content}) =>
+      _cmd('sendMessage', {'sessionId': sessionId, 'content': content});
+
+  Future<Object?> stopSession(String sessionId) =>
+      _cmd('stopSession', {'sessionId': sessionId});
+
+  Future<Object?> compactSession(String sessionId) =>
+      _cmd('compactSession', {'sessionId': sessionId});
+
+  Future<Object?> forkSession(String sessionId) =>
+      _cmd('forkSession', {'sessionId': sessionId});
+
+  /// Original plan toggle (separate from the collaboration-mode selector).
+  Future<Object?> setPlanEnabled({required String sessionId, required bool enabled}) =>
+      _cmd('setPlanEnabled', {'sessionId': sessionId, 'enabled': enabled});
+
+  Future<Object?> setMode({required String sessionId, required String mode}) =>
+      _cmd('setMode', {'sessionId': sessionId, 'mode': mode});
+
+  /// Answer a pending permission / user-input request.
+  Future<Object?> resolveInteraction({required String requestId, required Object? answer}) =>
+      _cmd('resolveInteraction', {'requestId': requestId, 'answer': answer});
+
+  /// Typed stream of every push on the `zcode-session` channel.
+  Stream<ZcodePush> get pushes => _client.events
+      .where((e) => e.name == 'zcode-session/event' && e.payload is Map)
+      .map((e) => parseZcodePush((e.payload as Map).cast<String, Object?>()))
+      .where((p) => p != null)
+      .cast<ZcodePush>();
+}

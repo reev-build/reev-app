@@ -1,0 +1,210 @@
+import 'package:flutter/widgets.dart';
+
+/// Row strings. Keys mirror the original en-US catalog ids. The i18n
+/// pipeline owns the final ARB; this table lets the package render and test
+/// standalone. Arabic values are machine drafted: add to the native review list.
+class ReevRowStrings {
+  const ReevRowStrings(this._m);
+  final Map<String, String> _m;
+
+  static const en = ReevRowStrings(_en);
+  static const ar = ReevRowStrings(_ar);
+
+  static ReevRowStrings of(BuildContext context) {
+    final dir = Directionality.maybeOf(context);
+    final lang = Localizations.maybeLocaleOf(context)?.languageCode;
+    // RTL is Arabic-only today; MaterialApp without delegates reports 'en'.
+    return (lang == 'ar' || dir == TextDirection.rtl) ? ar : en;
+  }
+
+  /// Localized value, or the raw wire value when this table has no entry.
+  String enumLabel(String id, String raw) => _m[id] ?? raw;
+
+  String size(int bytes) {
+    if (bytes < 1024) return call('chat.row.size.bytes', {'n': bytes});
+    if (bytes < 1024 * 1024) {
+      return call('chat.row.size.kb', {'n': (bytes / 1024).toStringAsFixed(bytes < 10240 ? 1 : 0)});
+    }
+    return call('chat.row.size.mb', {'n': (bytes / 1048576).toStringAsFixed(1)});
+  }
+
+  String call(String id, [Map<String, Object> args = const {}]) {
+    var s = _m[id] ?? id;
+    for (final e in args.entries) {
+      s = s.replaceAll('{${e.key}}', '${e.value}');
+    }
+    return s;
+  }
+}
+
+const _en = <String, String>{
+  'chat.contextCompaction.started': 'Compressing context',
+  'chat.contextCompaction.skipped': 'Context is up to date; no compression needed',
+  'chat.contextCompaction.completed': 'Context compressed',
+  'chat.contextCompaction.completedAuto': 'Context automatically compressed',
+  'chat.contextCompaction.failed': 'Context compression failed',
+  'chat.contextCompaction.interrupted': 'Context compression interrupted',
+  'chat.message.fork.derivedFrom': 'Forked from conversation',
+  'chat.modelChange.using': 'Using {model}',
+  'chat.goalVerification.checking': 'Verifying goal',
+  'chat.goalVerification.incomplete': 'Goal incomplete, continuing',
+  'chat.goalVerification.complete': 'Goal complete, ending task',
+  'chat.summaryPanel.goalIterationValue': 'Iteration {count}',
+  'chat.goalBanner.label': 'Goal',
+  'chat.reasoning.thinking': 'Thinking',
+  'chat.reasoning.thought': 'Thought',
+  'chat.reasoning.durationFewSeconds': 'a few seconds',
+  'chat.reasoning.durationSeconds': '{seconds} seconds',
+  'chat.hooks.label': 'Hooks',
+  'chat.hooks.state.running': 'Running',
+  'chat.hooks.state.completed': 'Completed',
+  'chat.hooks.state.blocked': 'Blocked',
+  'chat.hooks.state.failed': 'Failed',
+  'chat.hooks.state.cancelled': 'Cancelled',
+  'chat.hooks.state.timedOut': 'Timed out',
+  'chat.hooks.source.user': 'User',
+  'chat.hooks.source.project': 'Workspace',
+  'chat.hooks.source.plugin': 'Plugin',
+  'chat.pendingCommand.resend': 'Send again',
+  'chat.pendingCommand.dismiss': 'Later',
+  'chat.quota.action.upgrade': 'Upgrade',
+  'chat.quota.close': 'Close',
+  'chat.opening.workingForYou': 'Wait — we are working for you…',
+  'chat.opening.preparingConversation': 'Preparing your conversation…',
+  'chat.opening.almostThere': 'Almost there…',
+  'chat.opening.loadingLatest': 'Loading the latest messages…',
+  'chat.row.turn': 'turn',
+  'chat.row.turn.userInput': 'You',
+  'chat.row.turn.backgroundResult': 'Background result',
+  'chat.row.turn.goalContinuation': 'Goal continuation',
+  'chat.row.turn.editRerun': 'Edit and rerun',
+  'chat.row.turn.workflowLaunch': 'Workflow',
+  'chat.row.turn.state.running': 'Running',
+  'chat.row.turn.state.completedSuccess': 'Done',
+  'chat.row.turn.state.completedInterrupted': 'Stopped',
+  'chat.row.turn.state.failed': 'Failed',
+  'chat.row.goal.active': 'Active',
+  'chat.row.goal.paused': 'Paused',
+  'chat.row.goal.complete': 'Complete',
+  'chat.row.size.bytes': '{n} B',
+  'chat.row.size.kb': '{n} KB',
+  'chat.row.size.mb': '{n} MB',
+  'chat.pendingCommand.discarded': 'An input submitted before the CLI restarted did not reach the conversation. Confirm whether to send it again.',
+  'chat.modelChange.switched': 'Model switched {from} → {to}',
+  'chat.quota.startPlan.modelVeryLow': '{model} has {percent} of its plan quota remaining ({remaining} tokens).',
+  'chat.quota.startPlan.modelExhausted': 'All available quota for {model} has been used up. Switch models or upgrade your plan.',
+  'chat.quota.startPlan.dailyExhausted': 'Your Start Plan quota has been used up. Upgrade your plan or wait for the quota to reset.',
+  'chat.quota.startPlan.concurrentLimit': 'The system is busy. Please switch models, upgrade your account, or try again later.',
+  'chat.quota.providerLimited': 'The current account quota or plan limit has been reached. Upgrade or adjust the plan to continue.',
+  'chat.row.guided': 'Guided',
+  'chat.row.epilogue.show': 'Show details',
+  'chat.row.epilogue.hide': 'Hide details',
+  'chat.row.origin.backgroundResult': 'Background result',
+  'chat.row.origin.goalContinuation': 'Goal continuation',
+  'chat.row.origin.mailbox': 'Message from another session',
+  'chat.row.origin.synthetic': 'System',
+  'chat.row.origin.workflowLaunch': 'Workflow',
+  'chat.row.state.interrupted': 'Stopped',
+  'chat.row.state.failed': 'Failed',
+  'chat.row.tool.status.inputStreaming': 'Preparing',
+  'chat.row.tool.status.pendingApproval': 'Needs approval',
+  'chat.row.tool.status.running': 'Running',
+  'chat.row.tool.status.success': 'Done',
+  'chat.row.tool.status.error': 'Error',
+  'chat.row.tool.status.cancelled': 'Cancelled',
+  'chat.row.subagent.running': 'Running',
+  'chat.row.subagent.success': 'Done',
+  'chat.row.subagent.failed': 'Failed',
+  'chat.row.subagent.cancelled': 'Cancelled',
+  'chat.row.bytes': '{count} bytes',
+  'chat.row.pending.title': 'Waiting for your answer',
+  'chat.row.status.running': 'Working',
+  'chat.row.status.idle': 'Idle',
+  'chat.row.status.files': '{files} files',
+};
+
+const _ar = <String, String>{
+  'chat.contextCompaction.started': 'جارٍ ضغط السياق',
+  'chat.contextCompaction.skipped': 'السياق محدّث ولا حاجة للضغط',
+  'chat.contextCompaction.completed': 'تم ضغط السياق',
+  'chat.contextCompaction.completedAuto': 'تم ضغط السياق تلقائيًا',
+  'chat.contextCompaction.failed': 'فشل ضغط السياق',
+  'chat.contextCompaction.interrupted': 'تم إيقاف ضغط السياق',
+  'chat.message.fork.derivedFrom': 'مشتقة من محادثة',
+  'chat.modelChange.using': 'استخدام {model}',
+  'chat.goalVerification.checking': 'جارٍ التحقق من الهدف',
+  'chat.goalVerification.incomplete': 'الهدف غير مكتمل، سيتم المتابعة',
+  'chat.goalVerification.complete': 'اكتمل الهدف، إنهاء المهمة',
+  'chat.summaryPanel.goalIterationValue': 'التكرار {count}',
+  'chat.goalBanner.label': 'الهدف',
+  'chat.reasoning.thinking': 'يفكّر',
+  'chat.reasoning.thought': 'فكّر',
+  'chat.reasoning.durationFewSeconds': 'بضع ثوانٍ',
+  'chat.reasoning.durationSeconds': '{seconds} ثانية',
+  'chat.hooks.label': 'الخطافات',
+  'chat.hooks.state.running': 'قيد التشغيل',
+  'chat.hooks.state.completed': 'اكتمل',
+  'chat.hooks.state.blocked': 'محظور',
+  'chat.hooks.state.failed': 'فشل',
+  'chat.hooks.state.cancelled': 'أُلغي',
+  'chat.hooks.state.timedOut': 'انتهت المهلة',
+  'chat.hooks.source.user': 'المستخدم',
+  'chat.hooks.source.project': 'مساحة العمل',
+  'chat.hooks.source.plugin': 'إضافة',
+  'chat.pendingCommand.resend': 'إرسال مرة أخرى',
+  'chat.pendingCommand.dismiss': 'لاحقًا',
+  'chat.quota.action.upgrade': 'ترقية',
+  'chat.quota.close': 'إغلاق',
+  'chat.opening.workingForYou': 'لحظة، نعمل من أجلك…',
+  'chat.opening.preparingConversation': 'جارٍ تجهيز محادثتك…',
+  'chat.opening.almostThere': 'اقتربنا…',
+  'chat.opening.loadingLatest': 'جارٍ تحميل أحدث الرسائل…',
+  'chat.row.turn': 'دور',
+  'chat.row.turn.userInput': 'أنت',
+  'chat.row.turn.backgroundResult': 'نتيجة في الخلفية',
+  'chat.row.turn.goalContinuation': 'متابعة الهدف',
+  'chat.row.turn.editRerun': 'تعديل وإعادة التشغيل',
+  'chat.row.turn.workflowLaunch': 'سير العمل',
+  'chat.row.turn.state.running': 'قيد التشغيل',
+  'chat.row.turn.state.completedSuccess': 'تم',
+  'chat.row.turn.state.completedInterrupted': 'متوقف',
+  'chat.row.turn.state.failed': 'فشل',
+  'chat.row.goal.active': 'نشط',
+  'chat.row.goal.paused': 'متوقف مؤقتًا',
+  'chat.row.goal.complete': 'مكتمل',
+  'chat.row.size.bytes': '{n} بايت',
+  'chat.row.size.kb': '{n} ك.ب',
+  'chat.row.size.mb': '{n} م.ب',
+  'chat.pendingCommand.discarded': 'لم يصل إدخال أُرسل قبل إعادة تشغيل CLI إلى المحادثة. أكّد ما إذا كنت تريد إرساله مرة أخرى.',
+  'chat.modelChange.switched': 'تم تبديل النموذج \u2068{from}\u2069 ← \u2068{to}\u2069',
+  'chat.quota.startPlan.modelVeryLow': 'بقي لدى \u2068{model}\u2069 {percent} من حصة الخطة (\u2068{remaining}\u2069 رمز).',
+  'chat.quota.startPlan.modelExhausted': 'استُنفدت كل الحصة المتاحة لـ \u2068{model}\u2069. بدّل النموذج أو رقِّ خطتك.',
+  'chat.quota.startPlan.dailyExhausted': 'استُنفدت حصة Start Plan. رقِّ خطتك أو انتظر إعادة ضبط الحصة.',
+  'chat.quota.startPlan.concurrentLimit': 'النظام مشغول. بدّل النموذج أو رقِّ حسابك أو حاول لاحقًا.',
+  'chat.quota.providerLimited': 'بلغت حصة الحساب أو حد الخطة الحالي. رقِّ الخطة أو عدّلها للمتابعة.',
+  'chat.row.guided': 'موجَّه',
+  'chat.row.epilogue.show': 'عرض التفاصيل',
+  'chat.row.epilogue.hide': 'إخفاء التفاصيل',
+  'chat.row.origin.backgroundResult': 'نتيجة في الخلفية',
+  'chat.row.origin.goalContinuation': 'متابعة الهدف',
+  'chat.row.origin.mailbox': 'رسالة من جلسة أخرى',
+  'chat.row.origin.synthetic': 'النظام',
+  'chat.row.origin.workflowLaunch': 'سير العمل',
+  'chat.row.state.interrupted': 'متوقف',
+  'chat.row.state.failed': 'فشل',
+  'chat.row.tool.status.inputStreaming': 'قيد التجهيز',
+  'chat.row.tool.status.pendingApproval': 'بانتظار الموافقة',
+  'chat.row.tool.status.running': 'قيد التشغيل',
+  'chat.row.tool.status.success': 'تم',
+  'chat.row.tool.status.error': 'خطأ',
+  'chat.row.tool.status.cancelled': 'أُلغي',
+  'chat.row.subagent.running': 'قيد التشغيل',
+  'chat.row.subagent.success': 'تم',
+  'chat.row.subagent.failed': 'فشل',
+  'chat.row.subagent.cancelled': 'أُلغي',
+  'chat.row.bytes': '{count} بايت',
+  'chat.row.pending.title': 'بانتظار إجابتك',
+  'chat.row.status.running': 'يعمل',
+  'chat.row.status.idle': 'خامل',
+  'chat.row.status.files': '{files} ملفات',
+};

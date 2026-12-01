@@ -1,0 +1,439 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:reev_file_explorer/reev_file_explorer.dart';
+
+import 'fixtures.dart';
+
+const en = ExplorerStrings.en;
+
+Widget tree(FileTreeController c, {ValueChanged<ViewerSource>? onOpen, VoidCallback? onClose, double scale = 1}) => host(
+  FileTree(controller: c, strings: en, onOpenPreview: onOpen, onClose: onClose),
+  theme: lightTheme(),
+  scale: scale,
+  width: 320,
+  height: 600,
+);
+
+void main() {
+  testWidgets('root loads lazily; compacted chain shows as one row', (t) async {
+    final src = FakeSource();
+    final c = await buildController(source: src, expand: false);
+    await t.pumpWidget(tree(c));
+    await t.pump();
+    expect(find.text('packages/ui/src'), findsNothing); // not loaded yet: only 'packages'
+    expect(find.text('packages'), findsOneWidget);
+    expect(src.reads, [ws]);
+  });
+
+  testWidgets('tap directory expands and loads children; tap again collapses', (t) async {
+    final src = FakeSource();
+    final c = await buildController(source: src, expand: false);
+    await t.pumpWidget(tree(c));
+    await t.tap(find.text('docs'));
+    await t.pumpAndSettle();
+    expect(find.text('guide.md'), findsOneWidget);
+    expect(src.reads, contains('$ws/docs'));
+    await t.tap(find.text('docs'));
+    await t.pumpAndSettle();
+    expect(find.text('guide.md'), findsNothing);
+  });
+
+  testWidgets('tap file opens preview source; deleted file does not', (t) async {
+    final c = await buildController();
+    ViewerSource? opened;
+    await t.pumpWidget(tree(c, onOpen: (s) => opened = s));
+    await t.pumpAndSettle();
+    await t.tap(find.text('logo.png'));
+    await t.pump();
+    expect(opened?.kind, ViewerKind.image);
+    opened = null;
+    await t.tap(find.text('guide.md')); // git-deleted virtual row
+    await t.pump();
+    expect(opened, isNull);
+    expect(c.selectedPath, '$ws/docs/guide.md'); // still selectable
+  });
+
+  testWidgets('git letters and descendant dots render', (t) async {
+    final c = await buildController();
+    await t.pumpWidget(tree(c));
+    await t.pumpAndSettle();
+    expect(find.text('M'), findsWidgets);
+    expect(find.text('A'), findsOneWidget);
+    expect(find.text('D'), findsOneWidget);
+    expect(find.text('U'), findsOneWidget);
+    // pubspec.yaml is ignored: dimmed but no letter.
+    expect(find.text('pubspec.yaml'), findsOneWidget);
+  });
+
+  testWidgets('changed-only toggle hides unchanged rows, only offered when git is available', (t) async {
+    final c = await buildController();
+    await t.pumpWidget(tree(c));
+    await t.pumpAndSettle();
+    expect(find.text('README.md'), findsOneWidget);
+    await t.tap(find.byTooltip(en.showChangedFiles));
+    await t.pumpAndSettle();
+    expect(find.text('README.md'), findsNothing);
+    expect(find.text('GitPane.tsx'), findsOneWidget);
+    expect(find.byTooltip(en.showAllFiles), findsOneWidget);
+
+    final noGit = await buildController(source: FakeSource(git: false));
+    await t.pumpWidget(tree(noGit));
+    await t.pumpAndSettle();
+    expect(find.byTooltip(en.showChangedFiles), findsNothing);
+  });
+
+  testWidgets('search uses flat index with relative paths, clear restores tree', (t) async {
+    final c = await buildController();
+    await t.pumpWidget(tree(c));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'gitpane');
+    await t.pumpAndSettle();
+    expect(find.byWidgetPredicate((w) => w is Text && (w.textSpan?.toPlainText() ?? '').contains('packages/ui/src/GitPane.tsx')), findsOneWidget);
+    expect(find.text('README.md'), findsNothing);
+    await t.tap(find.byTooltip(en.clearSearch));
+    await t.pumpAndSettle();
+    expect(find.text('README.md'), findsOneWidget);
+  });
+
+  testWidgets('search no results and empty-state notices', (t) async {
+    final c = await buildController();
+    await t.pumpWidget(tree(c));
+    await t.enterText(find.byType(TextField), 'zzzz');
+    await t.pumpAndSettle();
+    expect(find.text(en.noResults), findsOneWidget);
+  });
+
+  testWidgets('clicking a searched directory reveals it in the tree and clears search', (t) async {
+    final c = await buildController(expand: false);
+    await t.pumpWidget(tree(c));
+    c.setQuery('components');
+    await t.pumpAndSettle();
+    await t.tap(find.byWidgetPredicate((w) => w is Text && (w.textSpan?.toPlainText() ?? '') == 'packages/ui/src/components'));
+    await t.pumpAndSettle();
+    expect(c.query, '');
+    expect(c.expanded, containsAll(['$ws/packages', '$ws/packages/ui', '$ws/packages/ui/src', '$ws/packages/ui/src/components']));
+    expect(c.selectedPath, '$ws/packages/ui/src/components');
+  });
+
+  testWidgets('root read failure shows blocking notice', (t) async {
+    final c = FileTreeController(workspacePath: ws, source: FakeSource(failRoot: true));
+    await c.init();
+    await t.pumpWidget(tree(c));
+    await t.pump();
+    expect(find.text(en.readFailed), findsOneWidget);
+    expect(find.textContaining('EACCES'), findsOneWidget);
+  });
+
+  testWidgets('refresh re-reads loaded directories', (t) async {
+    final src = FakeSource();
+    final c = await buildController(source: src);
+    final before = src.reads.length;
+    await t.pumpWidget(tree(c));
+    await t.tap(find.byTooltip(en.refresh));
+    await t.pumpAndSettle();
+    expect(src.reads.length, greaterThan(before));
+  });
+
+  testWidgets('back button shown only with onClose', (t) async {
+    final c = await buildController();
+    var closed = 0;
+    await t.pumpWidget(tree(c, onClose: () => closed++));
+    await t.tap(find.text(en.backToTasks));
+    expect(closed, 1);
+    await t.pumpWidget(tree(c));
+    expect(find.text(en.backToTasks), findsNothing);
+  });
+
+  testWidgets('right-click menu: open, add to chat, copy paths', (t) async {
+    final c = await buildController();
+    final actions = <RowMenuAction>[];
+    await t.pumpWidget(host(
+      FileTree(controller: c, strings: en, onMenuAction: (r, a) => actions.add(a)),
+      theme: lightTheme(), width: 320, height: 600,
+    ));
+    await t.pumpAndSettle();
+    final g = await t.startGesture(t.getCenter(find.text('README.md')), kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+    await g.up();
+    await t.pumpAndSettle();
+    for (final l in [en.open, en.openWith, en.reveal, en.copyAbsolutePath, en.copyRelativePath, en.addToChat]) {
+      expect(find.text(l), findsOneWidget, reason: l);
+    }
+    expect(find.text(en.openInBrowser), findsNothing);
+    await t.tap(find.text(en.addToChat));
+    await t.pumpAndSettle();
+    expect(actions, [RowMenuAction.addToChat]);
+  });
+
+  testWidgets('sticky open folders appear after scrolling a long tree', (t) async {
+    final big = <String, List<TreeNode>>{
+      ws: [d('a', 0)],
+      '$ws/a': [for (var i = 0; i < 60; i++) f('a/file$i.txt', 1)],
+    };
+    final src = FakeSource()..fs.addAll(big);
+    final c = FileTreeController(workspacePath: ws, source: src, flattenEmptyDirectories: false);
+    await c.init();
+    await c.toggle(c.visibleRows.first);
+    await t.pumpWidget(tree(c));
+    await t.pumpAndSettle();
+    final list = find.byType(ListView);
+    await t.drag(list, const Offset(0, -400));
+    await t.pumpAndSettle();
+    // Folder 'a' is pinned on top although its natural row scrolled away.
+    final dirRow = find.byKey(ValueKey('tree-row-$ws/a'));
+    expect(dirRow, findsOneWidget);
+    expect(t.getTopLeft(dirRow).dy, lessThan(t.getTopLeft(find.byType(ListView)).dy + 5));
+  });
+
+  testWidgets('no overflow at 2.0x text scale', (t) async {
+    final c = await buildController();
+    await t.pumpWidget(tree(c, scale: 2.0));
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+  });
+
+  group('directory browser', () {
+    testWidgets('navigates, goes up, hides non-directories, selects current', (t) async {
+      final svc = _Dirs();
+      String? picked;
+      await t.pumpWidget(host(
+        DirectoryBrowser(service: svc, strings: en, initialPath: '/home/u', onSelect: (p) => picked = p, onCancel: () {}),
+        theme: lightTheme(), width: 420, height: 560,
+      ));
+      await t.pumpAndSettle();
+      expect(find.text('projects'), findsOneWidget);
+      expect(find.text('notes.txt'), findsNothing);
+      await t.tap(find.text('projects'));
+      await t.pumpAndSettle();
+      expect(find.text('reev'), findsOneWidget);
+      await t.tap(find.text('..'));
+      await t.pumpAndSettle();
+      expect(find.text('projects'), findsOneWidget);
+      await t.tap(find.text(en.dirSelect));
+      expect(picked, '/home/u');
+    });
+    testWidgets('hidden toggle re-reads with includeHidden', (t) async {
+      final svc = _Dirs();
+      await t.pumpWidget(host(
+        DirectoryBrowser(service: svc, strings: en, initialPath: '/home/u', onSelect: (_) {}),
+        theme: lightTheme(), width: 420, height: 560,
+      ));
+      await t.pumpAndSettle();
+      expect(find.text('.config'), findsNothing);
+      await t.tap(find.text(en.dirShowHidden));
+      await t.pumpAndSettle();
+      expect(find.text('.config'), findsOneWidget);
+      expect(find.text(en.dirHideHidden), findsOneWidget);
+    });
+    testWidgets('read error disables select and shows error', (t) async {
+      final svc = _Dirs();
+      await t.pumpWidget(host(
+        DirectoryBrowser(service: svc, strings: en, initialPath: '/nope', onSelect: (_) {}),
+        theme: lightTheme(), width: 420, height: 560,
+      ));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Failed to read directory'), findsOneWidget);
+    });
+    testWidgets('typed path + Jump navigates', (t) async {
+      final svc = _Dirs();
+      await t.pumpWidget(host(
+        DirectoryBrowser(service: svc, strings: en, initialPath: '/home/u', onSelect: (_) {}),
+        theme: lightTheme(), width: 420, height: 560,
+      ));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField), '/home/u/projects');
+      await t.tap(find.text(en.dirGo));
+      await t.pumpAndSettle();
+      expect(find.text('reev'), findsOneWidget);
+    });
+  });
+
+  group('file manager pane', () {
+    Widget pane(FileTreeController c, {ViewerSource? src, double w = 640, bool mobile = false, bool? pref, ValueChanged<bool>? onNav, ValueChanged<ViewerSource>? onNavigate}) => host(
+      FileManagerPane(
+        controller: c, strings: en, source: src,
+        content: const ViewerContent.ready('void main() {\n  print(1);\n}'),
+        mobileOverlay: mobile, navigationOpenPreference: pref, onNavigationOpenChanged: onNav, onNavigate: onNavigate,
+      ),
+      theme: lightTheme(), width: w, height: 520,
+    );
+
+    testWidgets('empty state shows title and hint; tree visible on wide layout', (t) async {
+      final c = await buildController();
+      await t.pumpWidget(pane(c));
+      await t.pumpAndSettle();
+      expect(find.text(en.fileManagerTitle), findsOneWidget);
+      expect(find.text(en.fileManagerEmpty), findsOneWidget);
+      expect(find.text('README.md'), findsOneWidget);
+    });
+    testWidgets('title hidden once a source is open; code lines render', (t) async {
+      final c = await buildController();
+      await t.pumpWidget(pane(c, src: viewerSourceForFile('$ws/lib/main.dart')));
+      await t.pumpAndSettle();
+      expect(find.text(en.fileManagerTitle), findsNothing);
+      expect(find.text('void main() {'), findsOneWidget);
+    });
+    testWidgets('toggle hides navigation and reports preference', (t) async {
+      final c = await buildController();
+      bool? reported;
+      await t.pumpWidget(pane(c, onNav: (v) => reported = v, pref: true));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip(en.hideNavigation));
+      await t.pumpAndSettle();
+      expect(reported, false);
+    });
+    testWidgets('stored preference closed hides tree', (t) async {
+      final c = await buildController();
+      await t.pumpWidget(pane(c, pref: false));
+      await t.pumpAndSettle();
+      expect(find.text('README.md'), findsNothing);
+      expect(find.byTooltip(en.showNavigation), findsOneWidget);
+    });
+    testWidgets('narrow width: navigation replaces preview and closes after choosing a file', (t) async {
+      final c = await buildController();
+      ViewerSource? nav;
+      await t.pumpWidget(pane(c, w: 340, src: viewerSourceForFile('$ws/a.dart'), pref: true, onNavigate: (s) => nav = s));
+      await t.pumpAndSettle();
+      expect(find.text('void main() {'), findsNothing); // preview collapsed
+      await t.tap(find.text('README.md'));
+      await t.pumpAndSettle();
+      expect(nav?.path, '$ws/README.md');
+      expect(find.text('README.md'), findsNothing); // nav auto-closed
+    });
+    testWidgets('mobile overlay with a file starts closed', (t) async {
+      final c = await buildController();
+      await t.pumpWidget(pane(c, mobile: true, src: viewerSourceForFile('$ws/a.dart')));
+      await t.pumpAndSettle();
+      expect(find.text('void main() {'), findsOneWidget);
+      expect(find.text('README.md'), findsNothing);
+    });
+  });
+
+  group('tabs', () {
+    final tabs = [
+      const SidePaneTab(id: 'fm', type: SidePaneTabType.fileManager, title: ''),
+      const SidePaneTab(id: 'cv', type: SidePaneTabType.codeViewer, title: 'main.dart', sourcePath: '/w/main.dart'),
+      const SidePaneTab(id: 'df', type: SidePaneTabType.diff, title: 'patch.diff'),
+    ];
+    Widget bar({String? active = 'cv', List<String>? log, double w = 420}) => host(
+      SidePaneTabBar(
+        tabs: tabs, activeId: active, strings: en,
+        onActivate: (id) => log?.add('act:$id'),
+        onClose: (id) => log?.add('close:$id'),
+        onCloseOthers: (id) => log?.add('others:$id'),
+        onCloseAll: () => log?.add('all'),
+        onAdd: () => log?.add('add'),
+      ),
+      theme: lightTheme(), width: w,
+    );
+    testWidgets('title fallback for empty file-manager title', (t) async {
+      await t.pumpWidget(bar());
+      expect(find.text(en.fileManagerTitle), findsOneWidget);
+      expect(find.text('main.dart'), findsOneWidget);
+      expect(find.text(en.tabDiff), findsOneWidget); // diff badge
+    });
+    testWidgets('activate, close (active tab shows close), add', (t) async {
+      final log = <String>[];
+      await t.pumpWidget(bar(log: log));
+      await t.tapAt(t.getTopLeft(find.text(en.fileManagerTitle)) + const Offset(3, 6));
+      await t.pump();
+      final cv = find.byWidgetPredicate((w) => w is SidePaneTabTrigger && w.tab.id == 'cv');
+      await t.tap(find.descendant(of: cv, matching: find.byTooltip(en.tabClose)));
+      await t.tap(find.byTooltip(en.tabAdd));
+      expect(log, ['act:fm', 'close:cv', 'add']);
+    });
+    testWidgets('context menu offers close/others/all', (t) async {
+      final log = <String>[];
+      await t.pumpWidget(bar(log: log));
+      final g = await t.startGesture(t.getCenter(find.text('main.dart')), kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+      await g.up();
+      await t.pumpAndSettle();
+      await t.tap(find.text(en.tabCloseOthers));
+      await t.pumpAndSettle();
+      expect(log, ['others:cv']);
+    });
+    testWidgets('middle click closes without activating', (t) async {
+      final log = <String>[];
+      await t.pumpWidget(bar(log: log, active: 'fm'));
+      final g = await t.startGesture(t.getCenter(find.text('main.dart')), kind: PointerDeviceKind.mouse, buttons: kMiddleMouseButton);
+      await g.up();
+      await t.pump();
+      expect(log, ['close:cv']);
+    });
+    testWidgets('overview filters by title, hint and path; reopen closed', (t) async {
+      final reopened = <String>[];
+      await t.pumpWidget(host(
+        Center(
+          child: SidePaneTabOverview(
+            openTabs: tabs,
+            closedTabs: const [SidePaneTab(id: 'old', type: SidePaneTabType.codeViewer, title: 'old.ts', sourcePath: '/w/old.ts')],
+            strings: en,
+            activeId: 'cv',
+            onSelectOpen: (_) {},
+            onReopen: reopened.add,
+            onCloseOpen: (_) {},
+          ),
+        ),
+        theme: lightTheme(), width: 400, height: 500,
+      ));
+      expect(find.text(en.tabsOpen), findsOneWidget);
+      expect(find.text(en.tabsRecentlyClosed), findsOneWidget);
+      await t.enterText(find.byType(TextField), 'old');
+      await t.pump();
+      expect(find.text('main.dart'), findsNothing);
+      await t.tap(find.text('old.ts'));
+      expect(reopened, ['old']);
+      await t.enterText(find.byType(TextField), '/w/main');
+      await t.pump();
+      expect(find.text('main.dart'), findsOneWidget);
+    });
+    testWidgets('no overflow at 2.0x, narrow strip', (t) async {
+      await t.pumpWidget(host(
+        SidePaneTabBar(tabs: tabs, activeId: 'cv', strings: en, onActivate: (_) {}, onClose: (_) {}, onAdd: () {}, onOverview: () {}),
+        theme: lightTheme(), width: 260, scale: 2.0,
+      ));
+      await t.pump();
+      expect(t.takeException(), isNull);
+    });
+  });
+
+  group('code viewer states', () {
+    for (final (state, msg) in [
+      (const ViewerContent.loading(), en.viewerLoading),
+      (const ViewerContent.missing(), en.viewerMissing),
+      (const ViewerContent.binary(), en.viewerBinary),
+      (const ViewerContent.imageUnavailable(), en.viewerImageUnavailable),
+    ]) {
+      testWidgets('shows $msg', (t) async {
+        await t.pumpWidget(host(
+          CodeViewerEntry(source: viewerSourceForFile('/w/a.bin'), content: state, strings: en, onClose: () {}),
+          theme: lightTheme(), width: 360, height: 300,
+        ));
+        expect(find.text(msg), findsOneWidget);
+        expect(find.byTooltip(en.viewerClose), findsOneWidget);
+      });
+    }
+  });
+}
+
+class _Dirs implements DirectoryService {
+  @override
+  Future<String> homeDir() async => '/home/u';
+  @override
+  Future<List<DirEntry>> readDirectory(String path, {bool includeHidden = false}) async {
+    DirEntry dir(String p, String n, {bool link = false}) =>
+        DirEntry(path: p, name: n, type: EntryType.directory, isSymbolicLink: link);
+    switch (path) {
+      case '/home/u':
+        return [
+          dir('/home/u/projects', 'projects'),
+          dir('/home/u/link', 'link', link: true),
+          const DirEntry(path: '/home/u/notes.txt', name: 'notes.txt', type: EntryType.file),
+          if (includeHidden) dir('/home/u/.config', '.config'),
+        ];
+      case '/home/u/projects':
+        return [dir('/home/u/projects/reev', 'reev')];
+    }
+    throw 'ENOENT: $path';
+  }
+}

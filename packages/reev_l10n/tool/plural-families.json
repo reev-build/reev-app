@@ -1,0 +1,634 @@
+{
+ "bots.boundGroups.count": {
+  "one": "bots.boundGroups.countOne",
+  "plural": "bots.boundGroups.count"
+ },
+ "settings.resourceGroup.item": {
+  "one": "settings.resourceGroup.item.one",
+  "plural": "settings.resourceGroup.item.other"
+ },
+ "chat.codeComments": {
+  "one": "chat.codeComments.one",
+  "plural": "chat.codeComments.many"
+ },
+ "chat.webElements": {
+  "one": "chat.webElements.one",
+  "plural": "chat.webElements.many"
+ },
+ "chat.pptxElements": {
+  "one": "chat.pptxElements.one",
+  "plural": "chat.pptxElements.many"
+ },
+ "chat.changeSummary.filesChanged": {
+  "one": "chat.changeSummary.filesChanged.one",
+  "plural": "chat.changeSummary.filesChanged.other"
+ },
+ "settings.memory.viewer.itemCount": {
+  "one": "settings.memory.viewer.itemCount.one",
+  "plural": "settings.memory.viewer.itemCount.other"
+ },
+ "settings.memory.viewer.memoryCount": {
+  "one": "settings.memory.viewer.memoryCount.one",
+  "plural": "settings.memory.viewer.memoryCount.other"
+ },
+ "chat.summaryPanel.runningBackgroundTasksMiniValue": {
+  "one": "chat.summaryPanel.runningBackgroundTasksMiniValue",
+  "plural": "chat.summaryPanel.runningBackgroundTasksMiniValuePlural"
+ },
+ "chat.statusPanel.runningStatusValue": {
+  "one": "chat.statusPanel.runningStatusValue",
+  "plural": "chat.statusPanel.runningStatusValuePlural"
+ },
+ "chat.statusPanel.runningAgentsValue": {
+  "one": "chat.statusPanel.runningAgentsValue",
+  "plural": "chat.statusPanel.runningAgentsValuePlural"
+ },
+ "chat.toolCall.explore.bucket.fetch": {
+  "one": "chat.toolCall.explore.bucket.fetch.one",
+  "plural": "chat.toolCall.explore.bucket.fetch.other"
+ },
+ "chat.toolCall.changesGroup.file": {
+  "one": "chat.toolCall.changesGroup.file.one",
+  "plural": "chat.toolCall.changesGroup.file.other"
+ },
+ "chat.toolCall.changesGroup.tool": {
+  "one": "chat.toolCall.changesGroup.tool.one",
+  "plural": "chat.toolCall.changesGroup.tool.other"
+ },
+ "chat.toolCall.executeGroup.command": {
+  "one": "chat.toolCall.executeGroup.command.one",
+  "plural": "chat.toolCall.executeGroup.command.other"
+ },
+ "chat.toolCall.workflow.feedback.count": {
+  "one": "chat.toolCall.workflow.feedback.countOne",
+  "plural": "chat.toolCall.workflow.feedback.count"
+ },
+ "chat.toolCall.workflow.timeline.roster.unlisted": {
+  "one": "chat.toolCall.workflow.timeline.roster.unlisted.one",
+  "plural": "chat.toolCall.workflow.timeline.roster.unlisted.many"
+ },
+ "chat.toolCall.workflow.list.count": {
+  "one": "chat.toolCall.workflow.list.countOne",
+  "plural": "chat.toolCall.workflow.list.count"
+ },
+ "chat.toolCall.workflow.list.invalid": {
+  "one": "chat.toolCall.workflow.list.invalidOne",
+  "plural": "chat.toolCall.workflow.list.invalid"
+ },
+ "chat.toolCall.workflow.models.count": {
+  "one": "chat.toolCall.workflow.models.countOne",
+  "plural": "chat.toolCall.workflow.models.count"
+ },
+ "workflows.hub.invalid": {
+  "one": "workflows.hub.invalidOne",
+  "plural": "workflows.hub.invalid"
+ },
+ "chat.toolCall.workflow.getRun.phase.rounds": {
+  "one": "chat.toolCall.workflow.getRun.phase.roundsOne",
+  "plural": "chat.toolCall.workflow.getRun.phase.rounds"
+ },
+ "chat.toolCall.workflow.getRun.subagent.toolCalls": {
+  "one": "chat.toolCall.workflow.getRun.subagent.toolCallsOne",
+  "plural": "chat.toolCall.workflow.getRun.subagent.toolCalls"
+ },
+ "chat.toolCall.workflow.getRun.subagent.steps": {
+  "one": "chat.toolCall.workflow.getRun.subagent.stepsOne",
+  "plural": "chat.toolCall.workflow.getRun.subagent.steps"
+ },
+ "chat.toolCall.workflow.getRun.health.failures": {
+  "one": "chat.toolCall.workflow.getRun.health.failuresOne",
+  "plural": "chat.toolCall.workflow.getRun.health.failures"
+ },
+ "chat.toolCall.workflow.getRun.health.cachedSteps": {
+  "one": "chat.toolCall.workflow.getRun.health.cachedStepsOne",
+  "plural": "chat.toolCall.workflow.getRun.health.cachedSteps"
+ },
+ "chat.toolCall.workflow.getRun.health.leftover": {
+  "one": "chat.toolCall.workflow.getRun.health.leftoverOne",
+  "plural": "chat.toolCall.workflow.getRun.health.leftover"
+ },
+ "chat.toolCall.workflow.listRuns.count": {
+  "one": "chat.toolCall.workflow.listRuns.countOne",
+  "plural": "chat.toolCall.workflow.listRuns.count"
+ },
+ "chat.toolCall.workflow.script.summary.phases": {
+  "one": "chat.toolCall.workflow.script.summary.phases.one",
+  "plural": "chat.toolCall.workflow.script.summary.phases"
+ },
+ "chat.toolCall.workflow.script.summary.steps": {
+  "one": "chat.toolCall.workflow.script.summary.steps.one",
+  "plural": "chat.toolCall.workflow.script.summary.steps"
+ },
+ "chat.toolCall.explore.bucket.search": {
+  "one": "chat.toolCall.explore.bucket.search.one",
+  "plural": "chat.toolCall.explore.bucket.search.other"
+ },
+ "chat.toolCall.explore.bucket.list": {
+  "one": "chat.toolCall.explore.bucket.list.one",
+  "plural": "chat.toolCall.explore.bucket.list.other"
+ },
+ "chat.toolCall.explore.bucket.file": {
+  "one": "chat.toolCall.explore.bucket.file.one",
+  "plural": "chat.toolCall.explore.bucket.file.other"
+ },
+ "chat.toolCall.cua.group.event": {
+  "one": "chat.toolCall.cua.group.event.one",
+  "plural": "chat.toolCall.cua.group.event.other"
+ },
+ "chat.toolCall.cua.group.message": {
+  "one": "chat.toolCall.cua.group.message.one",
+  "plural": "chat.toolCall.cua.group.message.other"
+ },
+ "chat.row.status.files": {
+  "one": "chat.row.status.files.one",
+  "plural": "chat.row.status.files.other"
+ },
+ "git.plural.files": {
+  "one": "git.plural.files.one",
+  "plural": "git.plural.files.other"
+ },
+ "git.plural.moreFiles": {
+  "one": "git.plural.moreFiles.one",
+  "plural": "git.plural.moreFiles.other"
+ },
+ "git.plural.omittedLines": {
+  "one": "git.plural.omittedLines.one",
+  "plural": "git.plural.omittedLines.other"
+ },
+ "git.plural.unmodifiedLines": {
+  "one": "git.plural.unmodifiedLines.one",
+  "plural": "git.plural.unmodifiedLines.other"
+ },
+ "gitGraph.subtitleCommits": {
+  "one": "gitGraph.subtitleCommits.one",
+  "plural": "gitGraph.subtitleCommits.other"
+ },
+ "gitGraph.subtitleLatestCommits": {
+  "one": "gitGraph.subtitleLatestCommits.one",
+  "plural": "gitGraph.subtitleLatestCommits.other"
+ },
+ "gitGraph.subtitleLanes": {
+  "one": "gitGraph.subtitleLanes.one",
+  "plural": "gitGraph.subtitleLanes.other"
+ },
+ "settings.mcp.status.toolCount": {
+  "one": "settings.mcp.status.toolCount.one",
+  "plural": "settings.mcp.status.toolCount.other"
+ },
+ "settings.subagents.toolsCount": {
+  "one": "settings.subagents.toolsCount.one",
+  "plural": "settings.subagents.toolsCount.other"
+ },
+ "chat.toolCall.childCount": {
+  "one": "chat.toolCall.childCount.one",
+  "plural": "chat.toolCall.childCount.other"
+ },
+ "onboarding.sessions.count": {
+  "one": "onboarding.sessions.count.one",
+  "plural": "onboarding.sessions.count.other"
+ },
+ "onboarding.footer.workspaceSelection": {
+  "one": "onboarding.footer.workspaceSelection.one",
+  "plural": "onboarding.footer.workspaceSelection.other"
+ },
+ "archives.count": {
+  "one": "archives.count.one",
+  "plural": "archives.count.other"
+ },
+ "archives.deleteTitle": {
+  "one": "archives.deleteTitle.one",
+  "plural": "archives.deleteTitle.other"
+ },
+ "chat.selections.mixedCount": {
+  "one": "chat.selections.mixedCount.one",
+  "plural": "chat.selections.mixedCount.other"
+ },
+ "bots.topic.coverage": {
+  "one": "bots.topic.coverage.one",
+  "plural": "bots.topic.coverage.other"
+ },
+ "bots.topic.gap": {
+  "one": "bots.topic.gap.one",
+  "plural": "bots.topic.gap.other"
+ },
+ "conversationShare.range.exceeded": {
+  "one": "conversationShare.range.exceeded.one",
+  "plural": "conversationShare.range.exceeded.other"
+ },
+ "taskList.archivedTaskCount": {
+  "one": "taskList.archivedTaskCount.one",
+  "plural": "taskList.archivedTaskCount.other"
+ },
+ "taskList.deleteAllArchivedTitle": {
+  "one": "taskList.deleteAllArchivedTitle.one",
+  "plural": "taskList.deleteAllArchivedTitle.other"
+ },
+ "bots.allowedWorkspaces.selectedDescription": {
+  "one": "bots.allowedWorkspaces.selectedDescription.one",
+  "plural": "bots.allowedWorkspaces.selectedDescription.other"
+ },
+ "bots.userCount": {
+  "one": "bots.userCount.one",
+  "plural": "bots.userCount.other"
+ },
+ "workflowDirectory.truncated": {
+  "one": "workflowDirectory.truncated.one",
+  "plural": "workflowDirectory.truncated.other"
+ },
+ "chat.selections.count": {
+  "one": "chat.selections.count.one",
+  "plural": "chat.selections.count.other"
+ },
+ "modelTrajectory.summaryCalls": {
+  "one": "modelTrajectory.summaryCalls.one",
+  "plural": "modelTrajectory.summaryCalls.other"
+ },
+ "treemapping.detail.directoryFiles": {
+  "one": "treemapping.detail.directoryFiles.one",
+  "plural": "treemapping.detail.directoryFiles.other"
+ },
+ "git.actionMenu.commitDialog.changesValue": {
+  "one": "git.actionMenu.commitDialog.changesValue.one",
+  "plural": "git.actionMenu.commitDialog.changesValue.other"
+ },
+ "git.branchSwitcher.commitDialog.changesValue": {
+  "one": "git.branchSwitcher.commitDialog.changesValue.one",
+  "plural": "git.branchSwitcher.commitDialog.changesValue.other"
+ },
+ "git.branchSwitcher.currentDirty": {
+  "one": "git.branchSwitcher.currentDirty.one",
+  "plural": "git.branchSwitcher.currentDirty.other"
+ },
+ "resourceManager.storage.filesCount": {
+  "one": "resourceManager.storage.filesCount.one",
+  "plural": "resourceManager.storage.filesCount.other"
+ },
+ "chat.toolCall.edit.multipleFiles": {
+  "one": "chat.toolCall.edit.multipleFiles.one",
+  "plural": "chat.toolCall.edit.multipleFiles.other"
+ },
+ "chat.toolCall.workflow.script.result.files": {
+  "one": "chat.toolCall.workflow.script.result.files.one",
+  "plural": "chat.toolCall.workflow.script.result.files.other"
+ },
+ "git.branchSwitcher.error.moreFiles": {
+  "one": "git.branchSwitcher.error.moreFiles.one",
+  "plural": "git.branchSwitcher.error.moreFiles.other"
+ },
+ "diff.preview.truncatedLines": {
+  "one": "diff.preview.truncatedLines.one",
+  "plural": "diff.preview.truncatedLines.other"
+ },
+ "gitGraph.metric.merges": {
+  "one": "gitGraph.metric.merges.one",
+  "plural": "gitGraph.metric.merges.other"
+ },
+ "gitGraph.metric.refs": {
+  "one": "gitGraph.metric.refs.one",
+  "plural": "gitGraph.metric.refs.other"
+ },
+ "chat.codeCommentCards.expandAll": {
+  "one": "chat.codeCommentCards.expandAll.one",
+  "plural": "chat.codeCommentCards.expandAll.other"
+ },
+ "taskSearch.expandMoreSnippets": {
+  "one": "taskSearch.expandMoreSnippets.one",
+  "plural": "taskSearch.expandMoreSnippets.other"
+ },
+ "taskTimeline.daysAgo": {
+  "one": "taskTimeline.daysAgo.one",
+  "plural": "taskTimeline.daysAgo.other"
+ },
+ "settings.migration.candidatesCount": {
+  "one": "settings.migration.candidatesCount.one",
+  "plural": "settings.migration.candidatesCount.other"
+ },
+ "resourceManager.storage.legendMore": {
+  "one": "resourceManager.storage.legendMore.one",
+  "plural": "resourceManager.storage.legendMore.other"
+ },
+ "resourceManager.storage.errors": {
+  "one": "resourceManager.storage.errors.one",
+  "plural": "resourceManager.storage.errors.other"
+ },
+ "resourceManager.storage.moreEntries": {
+  "one": "resourceManager.storage.moreEntries.one",
+  "plural": "resourceManager.storage.moreEntries.other"
+ },
+ "resourceManager.storage.cleanPartial": {
+  "one": "resourceManager.storage.cleanPartial.one",
+  "plural": "resourceManager.storage.cleanPartial.other"
+ },
+ "settings.mcpServers.import.summary": {
+  "one": "settings.mcpServers.import.summary.one",
+  "plural": "settings.mcpServers.import.summary.other"
+ },
+ "settings.mcpServers.import.itemCount": {
+  "one": "settings.mcpServers.import.itemCount.one",
+  "plural": "settings.mcpServers.import.itemCount.other"
+ },
+ "settings.modelProvider.codingPlan.enterprise.seatCountValue": {
+  "one": "settings.modelProvider.codingPlan.enterprise.seatCountValue.one",
+  "plural": "settings.modelProvider.codingPlan.enterprise.seatCountValue.other"
+ },
+ "settings.modelProvider.modelsCount": {
+  "one": "settings.modelProvider.modelsCount.one",
+  "plural": "settings.modelProvider.modelsCount.other"
+ },
+ "codingPlan.quotaReset.openDialog": {
+  "one": "codingPlan.quotaReset.openDialog.one",
+  "plural": "codingPlan.quotaReset.openDialog.other"
+ },
+ "settings.skills.import.summary": {
+  "one": "settings.skills.import.summary.one",
+  "plural": "settings.skills.import.summary.other"
+ },
+ "settings.skills.import.skillCount": {
+  "one": "settings.skills.import.skillCount.one",
+  "plural": "settings.skills.import.skillCount.other"
+ },
+ "settings.skills.import.itemCount": {
+  "one": "settings.skills.import.itemCount.one",
+  "plural": "settings.skills.import.itemCount.other"
+ },
+ "settings.plugins.store.sources.pluginCount": {
+  "one": "settings.plugins.store.sources.pluginCount.one",
+  "plural": "settings.plugins.store.sources.pluginCount.other"
+ },
+ "settings.plugins.marketplaces.plugins": {
+  "one": "settings.plugins.marketplaces.plugins.one",
+  "plural": "settings.plugins.marketplaces.plugins.other"
+ },
+ "settings.plugins.marketplace.groupCount": {
+  "one": "settings.plugins.marketplace.groupCount.one",
+  "plural": "settings.plugins.marketplace.groupCount.other"
+ },
+ "settings.plugins.import.itemCount": {
+  "one": "settings.plugins.import.itemCount.one",
+  "plural": "settings.plugins.import.itemCount.other"
+ },
+ "settings.plugins.marketplaces.count": {
+  "one": "settings.plugins.marketplaces.count.one",
+  "plural": "settings.plugins.marketplaces.count.other"
+ },
+ "settings.plugins.marketplace.searchResults": {
+  "one": "settings.plugins.marketplace.searchResults.one",
+  "plural": "settings.plugins.marketplace.searchResults.other"
+ },
+ "settings.plugins.detail.items": {
+  "one": "settings.plugins.detail.items.one",
+  "plural": "settings.plugins.detail.items.other"
+ },
+ "settingsSync.unit.itemCount": {
+  "one": "settingsSync.unit.itemCount.one",
+  "plural": "settingsSync.unit.itemCount.other"
+ },
+ "chat.toolCall.workflow.run.artifacts.preset.items": {
+  "one": "chat.toolCall.workflow.run.artifacts.preset.items.one",
+  "plural": "chat.toolCall.workflow.run.artifacts.preset.items.other"
+ },
+ "settings.plugins.import.summary": {
+  "one": "settings.plugins.import.summary.one",
+  "plural": "settings.plugins.import.summary.other"
+ },
+ "settings.commands.import.summary": {
+  "one": "settings.commands.import.summary.one",
+  "plural": "settings.commands.import.summary.other"
+ },
+ "settings.commands.import.itemCount": {
+  "one": "settings.commands.import.itemCount.one",
+  "plural": "settings.commands.import.itemCount.other"
+ },
+ "settingsSync.unit.categoryCount": {
+  "one": "settingsSync.unit.categoryCount.one",
+  "plural": "settingsSync.unit.categoryCount.other"
+ },
+ "onboarding.footer.selection": {
+  "one": "onboarding.footer.selection.one",
+  "plural": "onboarding.footer.selection.other"
+ },
+ "chat.queue.sendConfirm.description": {
+  "one": "chat.queue.sendConfirm.description.one",
+  "plural": "chat.queue.sendConfirm.description.other"
+ },
+ "chat.reasoning.durationSeconds": {
+  "one": "chat.reasoning.durationSeconds.one",
+  "plural": "chat.reasoning.durationSeconds.other"
+ },
+ "chat.toolCall.workflow.graph.card.tasks": {
+  "one": "chat.toolCall.workflow.graph.card.tasks.one",
+  "plural": "chat.toolCall.workflow.graph.card.tasks.other"
+ },
+ "chat.toolCall.workflow.graph.card.reads": {
+  "one": "chat.toolCall.workflow.graph.card.reads.one",
+  "plural": "chat.toolCall.workflow.graph.card.reads.other"
+ },
+ "chat.toolCall.workflow.timeline.rounds": {
+  "one": "chat.toolCall.workflow.timeline.rounds.one",
+  "plural": "chat.toolCall.workflow.timeline.rounds.other"
+ },
+ "chat.toolCall.workflow.timeline.roster.moreTitle": {
+  "one": "chat.toolCall.workflow.timeline.roster.moreTitle.one",
+  "plural": "chat.toolCall.workflow.timeline.roster.moreTitle.other"
+ },
+ "chat.toolCall.workflow.timeline.roster.door.list": {
+  "one": "chat.toolCall.workflow.timeline.roster.door.list.one",
+  "plural": "chat.toolCall.workflow.timeline.roster.door.list.other"
+ },
+ "chat.toolCall.workflow.timeline.roster.door.fold": {
+  "one": "chat.toolCall.workflow.timeline.roster.door.fold.one",
+  "plural": "chat.toolCall.workflow.timeline.roster.door.fold.other"
+ },
+ "chat.toolCall.workflow.card.phases": {
+  "one": "chat.toolCall.workflow.card.phases.one",
+  "plural": "chat.toolCall.workflow.card.phases.other"
+ },
+ "chat.toolCall.workflow.hole.phasesAdded": {
+  "one": "chat.toolCall.workflow.hole.phasesAdded.one",
+  "plural": "chat.toolCall.workflow.hole.phasesAdded.other"
+ },
+ "chat.toolCall.workflow.card.agents": {
+  "one": "chat.toolCall.workflow.card.agents.one",
+  "plural": "chat.toolCall.workflow.card.agents.other"
+ },
+ "chat.toolCall.workflow.card.agentsWorking": {
+  "one": "chat.toolCall.workflow.card.agentsWorking.one",
+  "plural": "chat.toolCall.workflow.card.agentsWorking.other"
+ },
+ "chat.toolCall.workflow.card.rounds": {
+  "one": "chat.toolCall.workflow.card.rounds.one",
+  "plural": "chat.toolCall.workflow.card.rounds.other"
+ },
+ "chat.toolCall.workflow.card.artifacts": {
+  "one": "chat.toolCall.workflow.card.artifacts.one",
+  "plural": "chat.toolCall.workflow.card.artifacts.other"
+ },
+ "chat.toolCall.workflow.digest.questions": {
+  "one": "chat.toolCall.workflow.digest.questions.one",
+  "plural": "chat.toolCall.workflow.digest.questions.other"
+ },
+ "chat.askQuestion.questionsCount": {
+  "one": "chat.askQuestion.questionsCount.one",
+  "plural": "chat.askQuestion.questionsCount.other"
+ },
+ "chat.toolCall.workflow.digest.holes": {
+  "one": "chat.toolCall.workflow.digest.holes.one",
+  "plural": "chat.toolCall.workflow.digest.holes.other"
+ },
+ "chat.toolCall.workflow.card.holes": {
+  "one": "chat.toolCall.workflow.card.holes.one",
+  "plural": "chat.toolCall.workflow.card.holes.other"
+ },
+ "chat.toolCall.workflow.getRun.runningNodes": {
+  "one": "chat.toolCall.workflow.getRun.runningNodes.one",
+  "plural": "chat.toolCall.workflow.getRun.runningNodes.other"
+ },
+ "chat.toolCall.workflow.script.listTruncated": {
+  "one": "chat.toolCall.workflow.script.listTruncated.one",
+  "plural": "chat.toolCall.workflow.script.listTruncated.other"
+ },
+ "chat.toolCall.workflow.script.result.matches": {
+  "one": "chat.toolCall.workflow.script.result.matches.one",
+  "plural": "chat.toolCall.workflow.script.result.matches.other"
+ },
+ "chat.toolCall.workflow.script.result.lines": {
+  "one": "chat.toolCall.workflow.script.result.lines.one",
+  "plural": "chat.toolCall.workflow.script.result.lines.other"
+ },
+ "chat.toolCall.agent.output.hiddenRows": {
+  "one": "chat.toolCall.agent.output.hiddenRows.one",
+  "plural": "chat.toolCall.agent.output.hiddenRows.other"
+ },
+ "chat.attachments.maxFiles": {
+  "one": "chat.attachments.maxFiles.one",
+  "plural": "chat.attachments.maxFiles.other"
+ },
+ "feedback.supplement.attachmentLimit": {
+  "one": "feedback.supplement.attachmentLimit.one",
+  "plural": "feedback.supplement.attachmentLimit.other"
+ },
+ "feedback.submit.screenshotLimit": {
+  "one": "feedback.submit.screenshotLimit.one",
+  "plural": "feedback.submit.screenshotLimit.other"
+ },
+ "chat.attachments.topicHistory": {
+  "one": "chat.attachments.topicHistory.one",
+  "plural": "chat.attachments.topicHistory.other"
+ },
+ "chat.mention.category.results": {
+  "one": "chat.mention.category.results.one",
+  "plural": "chat.mention.category.results.other"
+ },
+ "chat.mention.whiteboards.strokeCount": {
+  "one": "chat.mention.whiteboards.strokeCount.one",
+  "plural": "chat.mention.whiteboards.strokeCount.other"
+ },
+ "chat.permission.workflow.maxConcurrency": {
+  "one": "chat.permission.workflow.maxConcurrency.one",
+  "plural": "chat.permission.workflow.maxConcurrency.other"
+ },
+ "chat.permission.workflow.save.args.showAll": {
+  "one": "chat.permission.workflow.save.args.showAll.one",
+  "plural": "chat.permission.workflow.save.args.showAll.other"
+ },
+ "resourceManager.processCount": {
+  "one": "resourceManager.processCount.one",
+  "plural": "resourceManager.processCount.other"
+ },
+ "resourceManager.network.count": {
+  "one": "resourceManager.network.count.one",
+  "plural": "resourceManager.network.count.other"
+ },
+ "taskList.workflowRun.liveCount": {
+  "one": "taskList.workflowRun.liveCount.one",
+  "plural": "taskList.workflowRun.liveCount.other"
+ },
+ "automations.error.createLimit": {
+  "one": "automations.error.createLimit.one",
+  "plural": "automations.error.createLimit.other"
+ },
+ "automations.runCount": {
+  "one": "automations.runCount.one",
+  "plural": "automations.runCount.other"
+ },
+ "chat.toolCall.cua.listWindowsCount": {
+  "one": "chat.toolCall.cua.listWindowsCount.one",
+  "plural": "chat.toolCall.cua.listWindowsCount.other"
+ },
+ "chat.toolCall.cua.details.windowsFound": {
+  "one": "chat.toolCall.cua.details.windowsFound.one",
+  "plural": "chat.toolCall.cua.details.windowsFound.other"
+ },
+ "chat.toolCall.cua.details.typed": {
+  "one": "chat.toolCall.cua.details.typed.one",
+  "plural": "chat.toolCall.cua.details.typed.other"
+ },
+ "chat.toolCall.cua.details.appsFound": {
+  "one": "chat.toolCall.cua.details.appsFound.one",
+  "plural": "chat.toolCall.cua.details.appsFound.other"
+ },
+ "settings.usage.dailyChartDescription": {
+  "one": "settings.usage.dailyChartDescription.one",
+  "plural": "settings.usage.dailyChartDescription.other"
+ },
+ "settings.usage.heatmapCell": {
+  "one": "settings.usage.heatmapCell.one",
+  "plural": "settings.usage.heatmapCell.other"
+ },
+ "settings.usage.heatmapWeeklyCell": {
+  "one": "settings.usage.heatmapWeeklyCell.one",
+  "plural": "settings.usage.heatmapWeeklyCell.other"
+ },
+ "settings.usage.heatmapCumulativeCell": {
+  "one": "settings.usage.heatmapCumulativeCell.one",
+  "plural": "settings.usage.heatmapCumulativeCell.other"
+ },
+ "settings.usage.heatmapToolCell": {
+  "one": "settings.usage.heatmapToolCell.one",
+  "plural": "settings.usage.heatmapToolCell.other"
+ },
+ "settings.usage.heatmapWeeklyToolCell": {
+  "one": "settings.usage.heatmapWeeklyToolCell.one",
+  "plural": "settings.usage.heatmapWeeklyToolCell.other"
+ },
+ "settings.usage.heatmapCumulativeToolCell": {
+  "one": "settings.usage.heatmapCumulativeToolCell.one",
+  "plural": "settings.usage.heatmapCumulativeToolCell.other"
+ },
+ "chat.toolCall.workflow.run.usage.value": {
+  "one": "chat.toolCall.workflow.run.usage.value.one",
+  "plural": "chat.toolCall.workflow.run.usage.value.other"
+ },
+ "settings.skills.footerSummary": {
+  "one": "settings.skills.footerSummary.one",
+  "plural": "settings.skills.footerSummary.other"
+ },
+ "settings.subagents.footerSummary": {
+  "one": "settings.subagents.footerSummary.one",
+  "plural": "settings.subagents.footerSummary.other"
+ },
+ "settings.plugins.footerSummary": {
+  "one": "settings.plugins.footerSummary.one",
+  "plural": "settings.plugins.footerSummary.other"
+ },
+ "quickPick.find.results": {
+  "one": "quickPick.find.results.one",
+  "plural": "quickPick.find.results.other"
+ },
+ "chat.message.toolSlice.notice": {
+  "one": "chat.message.toolSlice.notice.one",
+  "plural": "chat.message.toolSlice.notice.other"
+ },
+ "chat.toolCall.workflow.card.steps": {
+  "one": "chat.toolCall.workflow.card.steps.one",
+  "plural": "chat.toolCall.workflow.card.steps.other"
+ },
+ "chat.toolCall.workflow.run.truncated": {
+  "one": "chat.toolCall.workflow.run.truncated.one",
+  "plural": "chat.toolCall.workflow.run.truncated.other"
+ },
+ "settings.plugins.store.viewMore": {
+  "one": "settings.plugins.store.viewMoreFew",
+  "plural": "settings.plugins.store.viewMore"
+ }
+}

@@ -1,0 +1,21 @@
+name: reev_tool_cards
+description: REEV tool-call cards (Flutter port of ToolCallBlocks).
+publish_to: none
+version: 0.1.0
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+  flutter: ">=3.24.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.12.0
+  reev_design:
+    path: ../reev_design
+  reev_file_icons:
+    path: ../reev_file_icons
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+flutter:
+  uses-material-design: true

@@ -1,6 +1,6 @@
 //! Remote MCP: streamable-HTTP and legacy SSE transports, OAuth (client-credentials, authorization-code + PKCE,
 //! refresh), resources/prompts, and server test (`McpTestResult`). Blocking `ureq`, no async runtime.
-use crate::mcp_client::{McpClient, McpTransport, PROTOCOL_VERSION};
+use crate::mcp_client::{McpClient, McpTransport, NotificationHandler, PROTOCOL_VERSION};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -22,7 +22,7 @@ pub fn url_encode(s: &str) -> String {
 }
 pub fn form(pairs: &[(&str, &str)]) -> String { pairs.iter().map(|(k, v)| format!("{}={}", url_encode(k), url_encode(v))).collect::<Vec<_>>().join("&") }
 
-fn b64url(bytes: &[u8]) -> String {
+pub fn b64url(bytes: &[u8]) -> String {
     const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let mut o = String::new();
     for c in bytes.chunks(3) {
@@ -149,6 +149,8 @@ impl TokenSource {
         self.post_token(&[("grant_type", "authorization_code"), ("code", code), ("code_verifier", verifier), ("redirect_uri", redirect_uri)])
     }
     pub fn refresh_token(&self) -> Option<String> { self.state.lock().unwrap().2.clone() }
+    /// The cached access token, valid or not (persistence after exchange_code).
+    pub fn access_token(&self) -> Option<String> { self.state.lock().unwrap().0.clone() }
 }
 
 // ------------------------------------------------------------------ streamable HTTP

@@ -134,6 +134,7 @@ mod ops;
 mod edit;
 mod spill;
 mod modelswitch;
+pub mod hostside;
 mod viewcache;
 pub use edit::{map_attachments, EditArgs, ExecCfg, EDIT_QUEUE_FALLBACK_REASON};
 
@@ -1463,6 +1464,18 @@ impl Engine {
         }
         self.track_background(s, call, &out);
         self.emit(s, "tool.result", json!({"turnId": turn_id, "id": call.id, "name": call.name, "isError": out.is_error, "output": out.content}));
+        // MCP Apps: a successful result that carries a UI descriptor is announced to the hub (never for errors)
+        let ui = self.0.cfg.tools.take_result_ui(call);
+        if let (Some(d), false) = (ui, out.is_error) {
+            if let Some(ui) = d.get("ui").filter(|u| !u.is_null()) {
+                let sid = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
+                let payload = json!({"sessionId": sid, "toolCallId": call.id, "serverName": d.get("serverName").cloned().unwrap_or(Value::Null), "ui": ui, "input": call.input});
+                self.emit(s, "mcp-apps.toolResult", payload.clone());
+                if let Some(n) = self.0.notify.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+                    n("mcp-apps/toolResult", payload);
+                }
+            }
+        }
         self.append_message(
             s,
             Message {

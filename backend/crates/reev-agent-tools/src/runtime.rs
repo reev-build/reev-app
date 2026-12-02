@@ -1,6 +1,7 @@
 //! `AgentTools`: implements `reev_agent_core::traits::ToolRuntime` over the registry, so the in-process
 //! engine can run tools with no child process. The engine owns the permission *mode* and the interactive
 //! prompt; this layer supplies rule-based decisions (allow/ask/deny + sandbox) and executes approved calls.
+use serde_json::Value;
 use crate::perm::{is_dangerous_command, is_safe_readonly_command, Decision, Mode, Permissions, Rule, RuleKind};
 use crate::{Registry, TodoItem, Tool, ToolCtx, ToolKind};
 use reev_agent_core::traits::{PermissionNeed, ToolContext, ToolOutput as CoreOutput, ToolRuntime};
@@ -32,6 +33,8 @@ pub struct AgentTools {
     /// (applied harness version, names of registered custom tools)
     harness_applied: Mutex<(u64, Vec<String>)>,
     history: Option<Arc<dyn crate::ports::FileHistoryPort>>,
+    /// MCP App UI descriptors of finished calls, by tool-call id, until the engine takes them.
+    ui_stash: Mutex<HashMap<String, Value>>,
 }
 
 impl AgentTools {
@@ -39,7 +42,7 @@ impl AgentTools {
         if let Some(m) = cfg.max_output_tokens {
             registry.default_max_tokens = m;
         }
-        Self { registry: RwLock::new(registry), cfg, sessions: Mutex::new(HashMap::new()), harness: None, harness_applied: Mutex::new((0, vec![])), history: None }
+        Self { registry: RwLock::new(registry), cfg, sessions: Mutex::new(HashMap::new()), harness: None, harness_applied: Mutex::new((0, vec![])), history: None, ui_stash: Mutex::default() }
     }
     /// Rewind: every Write/Edit/MultiEdit/ApplyPatch snapshots the files before and records them after.
     pub fn with_file_history(mut self, h: Arc<dyn crate::ports::FileHistoryPort>) -> Self {
@@ -341,10 +344,6 @@ impl ToolRuntime for AgentTools {
         }
     }
 
-    fn plan_safe(&self, call: &ToolCall) -> Option<bool> {
-        self.tool(call).and_then(|t| t.plan_safe())
-    }
-
     fn is_parallel_safe(&self, call: &ToolCall) -> bool {
         self.tool(call).map(|t| matches!(t.kind_for(&call.input), ToolKind::Read | ToolKind::Network)).unwrap_or(false)
     }
@@ -393,7 +392,21 @@ impl ToolRuntime for AgentTools {
         if call.name == "TodoWrite" && !o.is_error {
             *ctx.todos.lock().unwrap_or_else(|e| e.into_inner()) = sess.todos.lock().unwrap_or_else(|e| e.into_inner()).iter().map(todo_to_value).collect();
         }
+        if let Some(app) = o.meta.get("mcpApp").filter(|a| !a.is_null()) {
+            let mut st = self.ui_stash.lock().unwrap_or_else(|e| e.into_inner());
+            if st.len() > 64 {
+                st.clear(); // never grow without bound if the engine stops taking
+            }
+            st.insert(call.id.clone(), app.clone());
+        }
         CoreOutput { content: o.text, is_error: o.is_error }
+    }
+
+    fn take_result_ui(&self, call: &ToolCall) -> Option<Value> {
+        let app = self.ui_stash.lock().unwrap_or_else(|e| e.into_inner()).remove(&call.id)?;
+        // the descriptor must satisfy the strict display schema, and an error snapshot is never announced
+        let ui = app.get("ui")?;
+        (reev_protocol::mcp_apps::valid_mcp_tool_display_ui(ui) && ui.get("isError").is_none()).then(|| app)
     }
 }
 
@@ -415,68 +428,6 @@ mod tests {
 
     fn call(name: &str, input: serde_json::Value) -> ToolCall {
         ToolCall { id: "c1".into(), name: name.into(), input }
-    }
-
-    struct NoSub;
-    impl crate::ports::SubagentPort for NoSub {
-        fn launch(&self, _: serde_json::Value, _: &crate::ports::CallOptions) -> Result<serde_json::Value, String> {
-            Err("n/a".into())
-        }
-        fn send_message(&self, _: serde_json::Value, _: &crate::ports::CallOptions) -> Result<serde_json::Value, String> {
-            Err("n/a".into())
-        }
-    }
-    struct NoCoord;
-    impl crate::ports::CoordinatorResponsePort for NoCoord {
-        fn respond(&self, _: serde_json::Value) -> Result<serde_json::Value, String> {
-            Err("n/a".into())
-        }
-    }
-
-    struct Fake(&'static str, Option<bool>);
-    impl crate::Tool for Fake {
-        fn name(&self) -> &str {
-            self.0
-        }
-        fn description(&self) -> String {
-            String::new()
-        }
-        fn input_schema(&self) -> serde_json::Value {
-            json!({"type":"object"})
-        }
-        fn kind(&self) -> ToolKind {
-            ToolKind::Network
-        }
-        fn plan_safe(&self) -> Option<bool> {
-            self.1
-        }
-        fn call(&self, _: &crate::ToolCtx, _: serde_json::Value) -> crate::ToolResult {
-            Ok(crate::ToolOutput::ok("x"))
-        }
-    }
-
-    #[test]
-    fn plan_safe_follows_the_tool_and_fails_closed_for_unknowns() {
-        let mut reg = crate::Registry::new();
-        reg.register(Arc::new(Fake("mcp__s__read", Some(true))));
-        reg.register(Arc::new(Fake("mcp__s__write", Some(false))));
-        reg.register(Arc::new(Fake("mcp__s__odd", None)));
-        let rt = AgentTools::new(reg, ToolsConfig::default());
-        assert_eq!(rt.plan_safe(&call("mcp__s__read", json!({}))), Some(true));
-        assert_eq!(rt.plan_safe(&call("mcp__s__write", json!({}))), Some(false));
-        assert_eq!(rt.plan_safe(&call("mcp__s__odd", json!({}))), None);
-        assert_eq!(rt.plan_safe(&call("not_registered", json!({}))), None);
-    }
-
-    #[test]
-    fn builtin_send_tools_are_refused_in_plan_mode() {
-        let rt = AgentTools::builtin(ToolsConfig::default())
-            .with_subagent_port(Arc::new(NoSub))
-            .with_coordinator_port(Arc::new(NoCoord));
-        assert_eq!(rt.plan_safe(&call("SendMessage", json!({}))), Some(false));
-        assert_eq!(rt.plan_safe(&call("RespondToCoordinator", json!({}))), Some(false));
-        // plain built-ins keep the engine's default
-        assert_eq!(rt.plan_safe(&call("Read", json!({}))), None);
     }
 
     #[test]

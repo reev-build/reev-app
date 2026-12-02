@@ -190,11 +190,22 @@ void main() {
     }
   }
 
-  testWidgets('new task returns home and closes overlays', (t) async {
-    final (rt, c) = await pump(t, lang: 'en', loc: Routes.diff('a.txt'));
+  testWidgets('pushed routes hide the floating home controls', (t) async {
+    for (final loc in [Routes.diff('a.txt'), Routes.subagents]) {
+      await pump(t, lang: 'en', loc: loc);
+      for (final k in ['sidebar', 'newTask', 'sidePane']) {
+        expect(btn(k), findsNothing, reason: '$loc hdr.$k');
+      }
+    }
+  });
+
+  testWidgets('new task closes overlays', (t) async {
+    final (_, c) = await pump(t, lang: 'en');
+    c.read(chromeProvider.notifier).toggleSidebar();
+    await t.pump();
+    expect(c.read(chromeProvider).sidebar, isTrue);
     await t.tap(btn('newTask'));
     await t.pump(const Duration(milliseconds: 300));
-    expect(rt.routerDelegate.currentConfiguration.uri.path, Routes.home);
     expect(c.read(chromeProvider).sidebar, isFalse);
   });
 

@@ -34,9 +34,14 @@ pub type EventSink = Arc<dyn Fn(&str, &str, Value) + Send + Sync>;
 pub const HOST_EVENT: &str = "host/event";
 
 /// One original service channel.
+/// Cross-channel dispatch a service can use to call a sibling channel (`channel`, `command`).
+pub type DispatchFn = Arc<dyn Fn(&str, &str, Value) -> Option<SvcResult> + Send + Sync>;
+
 pub trait Service: Send + Sync {
     /// Called once by the hub before serving; services that push keep the sink.
     fn set_event_sink(&self, _sink: EventSink) {}
+    /// Called by the registrar with a dispatcher over the whole registry; default ignores it.
+    fn set_dispatch(&self, _d: DispatchFn) {}
     fn channel(&self) -> &'static str;
     fn commands(&self) -> &'static [&'static str];
     fn call(&self, command: &str, params: Value) -> SvcResult;
@@ -77,6 +82,10 @@ impl ServiceRegistry {
         for s in self.by_channel.values() {
             s.set_event_sink(sink.clone());
         }
+    }
+    /// The service registered for a channel, if any (registration-time wiring).
+    pub fn get(&self, ch: &str) -> Option<Arc<dyn Service>> {
+        self.by_channel.get(ch).cloned()
     }
     pub fn methods(&self) -> Vec<String> {
         self.by_channel
@@ -267,6 +276,14 @@ impl SessionBackend for AgentBackend {
                 // ephemeral v4 facts (hookInvocation, model.request.status)
                 let sid = p.get("sessionId").cloned().unwrap_or(Value::Null);
                 s1("zcode-session", "telemetry", json!({"sessionId": sid, "fact": p["fact"]}));
+            } else if m == "mcp-apps/toolResult" {
+                // o56: engine announces a UI-carrying MCP tool result; forward to the shell's plugin pane.
+                let sid = p.get("sessionId").cloned().unwrap_or(Value::Null);
+                s1("mcp-apps", "toolResult", json!({"sessionId": sid, "toolCallId": p["toolCallId"], "serverName": p["serverName"], "ui": p["ui"], "input": p["input"]}));
+            } else if m == "mcp-apps/uiMessage" {
+                // o56: guest -> server bridge replies/notifications for the iframe host.
+                let sid = p.get("sessionId").cloned().unwrap_or(Value::Null);
+                s1("mcp-apps", "uiMessage", json!({"sessionId": sid, "serverName": p["serverName"], "message": p["message"]}));
             } else if m == "state.updated" {
                 let sid = p.get("sessionId").cloned().unwrap_or(Value::Null);
                 s1("zcode-session", "event", json!({"sessionId": sid, "event": {"type": "state.updated", "notification": p}}));

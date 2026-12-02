@@ -131,6 +131,40 @@ impl HubRuntime {
         r
     }
 
+/// Builtin-skills bundle seeding (assets integration): the APK ships `assets/builtin_skills`
+/// (repo `assets/builtin_skills/`); the shell or CI copies it onto the device filesystem. The ext
+/// skill-registry reads `<home>/.zcode/assets/builtin_skills` (or `REEV_BUILTIN_SKILLS_BUNDLE`).
+/// We sync from the first candidate source that carries an index.json: env
+/// `REEV_BUILTIN_SKILLS_SRC`, then `<files>/assets/builtin_skills`. Re-copy when the index differs.
+fn seed_builtin_skills(data_dir: &std::path::Path) {
+    fn copy_dir(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+        fs::create_dir_all(dst)?;
+        for ent in fs::read_dir(src)? {
+            let ent = ent?;
+            let (s, d) = (ent.path(), dst.join(ent.file_name()));
+            if ent.file_type()?.is_dir() { copy_dir(&s, &d)?; } else { fs::copy(&s, &d)?; }
+        }
+        Ok(())
+    }
+    let dest = data_dir.join(".zcode").join("assets").join("builtin_skills");
+    let candidates: Vec<std::path::PathBuf> = [
+        std::env::var("REEV_BUILTIN_SKILLS_SRC").ok().map(std::path::PathBuf::from),
+        Some(data_dir.join("assets").join("builtin_skills")),
+    ].into_iter().flatten().collect();
+    for src in candidates {
+        let idx = src.join("index.json");
+        if !idx.is_file() { continue; }
+        let fresh = fs::read(&idx).ok();
+        let current = fs::read(dest.join("index.json")).ok();
+        if fresh.is_some() && fresh == current { return; } // already seeded
+        match copy_dir(&src, &dest) {
+            Ok(()) => log::info!("REEV_HUB_START builtin-skills seeded from {}", src.display()),
+            Err(e) => log::warn!("REEV_HUB_START builtin-skills seed failed: {e}"),
+        }
+        return;
+    }
+}
+
     fn start_inner(cfg: StartConfig, model: Option<Arc<dyn reev_agent_core::ModelClient>>) -> Result<Self, String> {
         let t_start = std::time::Instant::now();
         let e = |x: std::io::Error| x.to_string();
@@ -138,6 +172,7 @@ impl HubRuntime {
         // Review/memory/checkpoint services resolve <ZCODE_DATA_BASE_DIR>/...; keep it equal to files_dir so
         // the snapshot store (files_dir/snapshots) and the review reads agree. Set before any worker thread starts.
         std::env::set_var("ZCODE_DATA_BASE_DIR", &data_dir);
+        Self::seed_builtin_skills(&data_dir);
         let secret = load_secret(&data_dir.join(".zcode")).map_err(e)?;
         let token = random_hex(32).map_err(e)?;
         // OPENSSL_CONF target: neutral file so the Termux-built node never looks at com.termux paths (§26.7)
@@ -270,7 +305,13 @@ impl HubRuntime {
                             http_roots.push(std::path::PathBuf::from(h.trim()));
                         }
                     }
-                    hc.http = Some(reev_protocol::http_routes::HttpOptions { roots: http_roots, cache_dir: Some(http_base.join(".zcode")), allow_private_hosts: false });
+                    let mut http_opts = reev_protocol::http_routes::HttpOptions { roots: http_roots, cache_dir: Some(http_base.join(".zcode")), allow_private_hosts: false, oauth_callback: None };
+                    http_opts.oauth_callback = Some(Arc::new(|params: std::collections::HashMap<String, String>| {
+                        reev_agent_tools::mcp_oauth_flow::global()
+                            .complete(&params)
+                            .map(|_| "Authorization complete.".to_string())
+                    }));
+                    hc.http = Some(http_opts);
                     hc.allowed_roots = roots;
                     hc.index_provider = Some(Arc::new(move |ws: &str| stored_summaries(&idx_base, ws)));
                     let hc = hc.with_engine_executor();

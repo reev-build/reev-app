@@ -63,14 +63,17 @@ fn end_to_end_services_over_registry() {
         "fault.service.conflict"
     );
     let lst = call(&r, "host/subagents/list", json!({"workspacePath": w}));
-    assert_eq!(lst["agents"][0]["name"], "Helper");
+    // builtins first (general-purpose, Explore), then sorted user agents (TS list order)
+    assert_eq!(lst["agents"][0]["name"], "general-purpose");
+    assert!(lst["agents"].as_array().unwrap().iter().any(|a| a["name"] == "Helper"));
     call(
         &r,
         "host/subagents/setEnabled",
         json!({"agentId": "user:user:helper", "enabled": false}),
     );
+    let lst = call(&r, "host/subagents/list", json!({"workspacePath": w}));
     assert_eq!(
-        call(&r, "host/subagents/list", json!({"workspacePath": w}))["agents"][0]["enabled"],
+        lst["agents"].as_array().unwrap().iter().find(|a| a["name"] == "Helper").unwrap()["enabled"],
         false
     );
     assert_eq!(
@@ -86,13 +89,11 @@ fn end_to_end_services_over_registry() {
         "host/subagents/deleteAgent",
         json!({"agentId":"x","filePath": path}),
     );
-    assert_eq!(
-        call(&r, "host/subagents/list", json!({"workspacePath": w}))["agents"]
-            .as_array()
-            .unwrap()
-            .len(),
-        0
-    );
+    // the deleted agent is gone; only the two builtins remain
+    let lst = call(&r, "host/subagents/list", json!({"workspacePath": w}));
+    let agents = lst["agents"].as_array().unwrap();
+    assert_eq!(agents.len(), 2);
+    assert!(!agents.iter().any(|a| a["name"] == "Helper"));
 
     // commands
     let cc = call(

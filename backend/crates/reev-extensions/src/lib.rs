@@ -17,6 +17,7 @@ pub mod official_mcp;
 pub mod memory_stable_read;
 pub mod output_style;
 pub mod pinning;
+pub mod plugin_install;
 pub mod plugin_management;
 pub mod plugin_sync;
 pub mod plugin_sync_market;

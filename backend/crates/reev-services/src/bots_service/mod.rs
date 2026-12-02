@@ -27,6 +27,8 @@ pub mod prompt;
 pub mod selections;
 pub mod streaming_card;
 pub mod task_stream;
+pub mod admin;
+pub mod watch;
 
 use std::sync::{Arc, Mutex};
 
@@ -100,9 +102,18 @@ pub struct BotsOrchestration {
     pub bot_history_epoch: commands::EpochMap,
     /// TS topicHistoryReady: last prepared generation per state key.
     pub topic_history_ready: std::sync::Mutex<std::collections::HashMap<String, String>>,
-    /// TS watchTaskStream(bot, actor, context, user) hook;
-    /// wired when slice f4 ports the stream watcher.
-    pub watch_task_stream: Option<Arc<dyn Fn(&Value, &Value, &Value, &Value) + Send + Sync>>,
+    /// TS taskStreamHub handle: the runtime's stream-event source registry.
+    /// Set once by the dispatch layer; watches stay inert (registry only)
+    /// until it exists.
+    pub task_stream_hub: Option<Arc<dyn watch::TaskStreamHubPort>>,
+    /// TS watchStarts: per-key serialization of startTaskStream.
+    pub watch_starts: Mutex<std::collections::HashMap<String, Arc<Mutex<()>>>>,
+    /// TS telegram/weixin/feishu channel runtimes + botsLogger (admin surface).
+    pub channel_runtime: Option<Arc<dyn admin::BotChannelRuntimePort>>,
+    /// TS topicPreparation (createTopicPreparationState singleton).
+    pub topic_preparation: Mutex<crate::bots_topic::TopicPreparationState>,
+    /// TS automationDeliveryWarningAtByKey.
+    pub automation_delivery_warnings: Mutex<std::collections::HashMap<String, i64>>,
 
     /// TS privateImTraces: JSON.stringify([taskStreamKey, traceId]) of every
     /// private-IM-originated prompt, for stream-event provenance.
@@ -127,10 +138,13 @@ pub struct BotsOrchestration {
     pub stop_typing: Option<Arc<dyn Fn(&str) + Send + Sync>>,
     /// TS clearPendingElicitationSelection hook.
     pub clear_elicitation_selection: Option<Arc<dyn Fn(&Value) + Send + Sync>>,
-    /// TS streamSubscriptions.get(key)?.dispose() + delete for the
-    /// non-persistent private terminal path. The subscription registry lands
-    /// with the watchTaskStream port; until then this hook stays unset.
-    pub dispose_task_stream: Option<Arc<dyn Fn(&str) + Send + Sync>>,
+    /// TS runtimeByBotId (status projection store; written via
+    /// set_runtime_status, read by status surfaces).
+    pub runtime_by_bot_id: Mutex<std::collections::HashMap<String, Value>>,
+    /// TS failedPrivateDeliveries: persistent-private terminal events park a
+    /// delivery retry entry here when sends degraded silently.
+    pub failed_private_deliveries:
+        Mutex<std::collections::HashMap<String, task_stream::FailedPrivateDelivery>>,
     /// cancelTopicInputs(actor) hook for invalidated topics.
     pub cancel_topic_inputs: Option<Arc<dyn Fn(&Value) + Send + Sync>>,
     /// serializeStateWrite: one writer at a time, in order.
@@ -230,12 +244,17 @@ impl BotsOrchestration {
             running_tasks: Mutex::new(std::collections::HashSet::new()),
             stop_typing: None,
             clear_elicitation_selection: None,
-            dispose_task_stream: None,
+            runtime_by_bot_id: Mutex::new(std::collections::HashMap::new()),
+            failed_private_deliveries: Mutex::new(std::collections::HashMap::new()),
             stop_group_sync: None,
             reconcile_private: None,
             cancel_topic_inputs: None,
             topic_history_ready: std::sync::Mutex::new(std::collections::HashMap::new()),
-            watch_task_stream: None,
+            task_stream_hub: None,
+            watch_starts: Mutex::new(std::collections::HashMap::new()),
+            channel_runtime: None,
+            topic_preparation: Mutex::new(crate::bots_topic::TopicPreparationState::new()),
+            automation_delivery_warnings: Mutex::new(std::collections::HashMap::new()),
             private_im_traces: Mutex::new(std::collections::HashSet::new()),
             stream_subscriptions: Mutex::new(std::collections::HashMap::new()),
             state_write_lock: Mutex::new(()),
@@ -704,6 +723,33 @@ impl BotsOrchestration {
 pub(crate) mod tests_support {
     use super::*;
 
+    /// Fake TaskStreamHubPort: records subscriptions, counts disposals.
+    #[derive(Default)]
+    pub(crate) struct FakeHub {
+        pub(crate) subscribed: Mutex<Vec<(String, String)>>,
+        pub(crate) disposed: Arc<Mutex<usize>>,
+    }
+
+    impl watch::TaskStreamHubPort for FakeHub {
+        fn subscribe(
+            &self,
+            hub_key: &str,
+            subscription_key: &str,
+        ) -> Result<Box<dyn watch::TaskStreamDisposable>, String> {
+            self.subscribed
+                .lock()
+                .unwrap()
+                .push((hub_key.to_string(), subscription_key.to_string()));
+            struct D(Arc<Mutex<usize>>);
+            impl watch::TaskStreamDisposable for D {
+                fn dispose(&self) {
+                    *self.0.lock().unwrap() += 1;
+                }
+            }
+            Ok(Box::new(D(self.disposed.clone())))
+        }
+    }
+
     pub(crate) struct FakeRepo {
         pub(crate) config: Mutex<Value>,
         pub(crate) state: Mutex<Value>,
@@ -742,8 +788,14 @@ pub(crate) mod tests_support {
             let mut st = self.state.lock().unwrap();
             let bots = obj_mut(st.get_mut("bots").unwrap());
             let result = update(bots.get(key));
-            if let Some(v) = result.clone() {
-                bots.insert(key.to_string(), v);
+            match result.clone() {
+                Some(v) => {
+                    bots.insert(key.to_string(), v);
+                }
+                // TS repo: updateContext(ctx -> undefined) removes the entry.
+                None => {
+                    bots.remove(key);
+                }
             }
             Ok(result)
         }
@@ -851,8 +903,14 @@ mod tests {
             let mut st = self.state.lock().unwrap();
             let bots = obj_mut(st.get_mut("bots").unwrap());
             let result = update(bots.get(key));
-            if let Some(v) = result.clone() {
-                bots.insert(key.to_string(), v);
+            match result.clone() {
+                Some(v) => {
+                    bots.insert(key.to_string(), v);
+                }
+                // TS repo: updateContext(ctx -> undefined) removes the entry.
+                None => {
+                    bots.remove(key);
+                }
             }
             Ok(result)
         }

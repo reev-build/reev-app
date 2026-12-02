@@ -1969,7 +1969,17 @@ impl Handler for ConnHandler {
                     } = &mut *st;
                     let session = sid.as_deref().and_then(|s| sessions.get(s));
                     match inbox.admit(&raw, session) {
-                        Decision::Ack(a) => (a, None),
+                        Decision::Ack(a) => {
+                            // logcat marker: inbox-level decisions (reject/stale/duplicate)
+                            // never reach the executor, so the executor's markers miss them.
+                            log::info!(
+                                "REEV_V4_ACK cmd={} result={:?} reasonCode={}",
+                                raw.get("type").and_then(Value::as_str).unwrap_or("unknown"),
+                                a.status,
+                                a.reason_code.as_deref().unwrap_or("-")
+                            );
+                            (a, None)
+                        }
                         Decision::Execute(env, ack) => {
                             let esid = env.session_id.clone().unwrap_or_default();
                             let res: ExecResult = match sessions.get(&esid) {

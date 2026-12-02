@@ -97,7 +97,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final r = context.r;
-    return Column(children: [
+    // SafeArea: content must clear the status bar and the system nav bar
+    // (emulator a11y: top tiles drew under the status bar, last row cut off).
+    return SafeArea(
+      child: Column(children: [
       // Entry points (emulator finding: subagents + ChatGPT sign-in had no
       // visible path from home). Settings is the phone hub, so they live here.
       ListTile(
@@ -118,6 +121,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           onBack: () => context.canPop() ? context.pop() : context.go(Routes.home),
         ),
       ),
-    ]);
+      ]),
+    );
   }
 }

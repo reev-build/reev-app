@@ -1,0 +1,1 @@
+Renamed from "slack-gif-creator" to "gif-animator" for REEV. No other changes in this revision. Original: see source in index.json.

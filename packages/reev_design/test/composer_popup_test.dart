@@ -90,6 +90,50 @@ void main() {
     expect(find.text('Plugins'), findsNothing);
     expect(c.text, isNot(contains('@o')));
   });
+
+  testWidgets('popup rows meet the 48dp android tap target', (t) async {
+    final handle = t.ensureSemantics();
+    final c = ReevComposerController();
+    addTearDown(c.dispose);
+    await t.pumpWidget(
+      MaterialApp(
+        theme: ReevTheme.zaiDark(),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: ReevComposer(
+              controller: c,
+              hint: 'h',
+              sendLabel: 's',
+              stopLabel: 'x',
+              attachLabel: 'a',
+              onSend: () {},
+              suggestionsFor: (trigger, q) => [
+                ReevSuggestion(
+                  chip: ReevComposerChip(
+                    kind: ReevChipKind.file,
+                    label: 'one',
+                  ),
+                ),
+                ReevSuggestion(
+                  chip: ReevComposerChip(
+                    kind: ReevChipKind.file,
+                    label: 'two',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.enterText(find.byType(TextField), '@o');
+    await t.pump();
+    expect(find.text('one'), findsOneWidget);
+    await expectLater(t, meetsGuideline(androidTapTargetGuideline));
+    await expectLater(t, meetsGuideline(labeledTapTargetGuideline));
+    handle.dispose();
+  });
 }
 
 void focusRestoreTests() {

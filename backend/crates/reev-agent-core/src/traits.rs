@@ -143,6 +143,12 @@ pub trait ToolRuntime: Send + Sync {
     fn plan_safe(&self, _call: &ToolCall) -> Option<bool> {
         None
     }
+    /// UI descriptor of a finished call (MCP Apps), already normalized and validated by the tool layer:
+    /// `{"serverName": .., "ui": ..}`. Called once per successful result; the tool layer drops its stash on take.
+    /// Default: none.
+    fn take_result_ui(&self, _call: &ToolCall) -> Option<Value> {
+        None
+    }
     /// Read-only, side-effect-free calls that may run concurrently with their neighbours.
     fn is_parallel_safe(&self, _call: &ToolCall) -> bool {
         false

@@ -8,8 +8,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Map, Value};
 
 use crate::bots_core::is_feishu_provider;
-#[cfg(test)] use crate::bots_providers::BotProviderAdapter;
-#[cfg(test)] use crate::bots_providers::ProviderError;
+use crate::bots_providers::{BotProviderAdapter, ProviderError};
 use crate::bots_types::{BotConfig, BotOutboundMessage};
 
 use super::delivery::{
@@ -87,7 +86,6 @@ struct RepoDeliveryStore {
     throttle: Arc<GroupDeliveryThrottle>,
     broadcast: Option<Arc<dyn BroadcastPort>>,
     state_lock: Arc<Mutex<()>>,
-    #[allow(dead_code)] // carried for parity with the TS store shape; the throttle owns time
     now: Arc<dyn Fn() -> u64 + Send + Sync>,
 }
 
@@ -398,6 +396,11 @@ impl OutboundService {
         self.delivery_result = Some(hook);
     }
 
+    /// Cache-only lookup (TS groupDeliverySenders.get(key)): never creates.
+    pub(crate) fn peek_group_delivery_sender(&self, key: &str) -> Option<Arc<GroupResultDelivery>> {
+        self.senders.lock().unwrap().get(key).cloned()
+    }
+
     /// TS getGroupDeliverySender (cached per conversation key).
     fn group_delivery_sender(
         &self,
@@ -626,7 +629,7 @@ impl OutboundService {
                 if let Some(hook) = &self.delivery_result {
                     hook(bot, Some(detail));
                 }
-                return Err(error.message);
+                return Err(error.message.into());
             }
         };
         // queue.cancel selection cards: bind the card message id so the
@@ -654,6 +657,28 @@ impl OutboundService {
             }
         }
         Ok(())
+    }
+
+    /// TS startTaskStream's queue-card restore: a persisted card status can
+    /// lag the input status across a restart; push the input status into the
+    /// queue card. Failures only log in TS (botsLogger.warn).
+    pub fn restore_group_queue_card_state(
+        &self,
+        bot: &Value,
+        group: &Value,
+        active_task_id: &str,
+        input_id: &str,
+        status: &str,
+    ) {
+        let key = queue_card_key([
+            Value::String(str_field(bot, "id").unwrap_or("").to_string()),
+            group.get("chatId").cloned().unwrap_or(Value::Null),
+            Value::String(active_task_id.to_string()),
+            group.get("authorizationId").cloned().unwrap_or(Value::Null),
+            Value::String(input_id.to_string()),
+            group.get("threadId").cloned().unwrap_or(Value::Null),
+        ]);
+        let _ = self.queue_cards.update(&key, status);
     }
 
     /// TS updateGroupInputReaction: reaction updates are status projections;

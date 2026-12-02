@@ -11,8 +11,10 @@ ignore = "0.4"
 reev-context = { path = "../reev-context" }
 reev-extensions = { path = "../reev-extensions" }
 reev-agent-core = { path = "../reev-agent-core" }
+reev-protocol = { path = "../reev-protocol" }
 ureq = { version = "2", default-features = false, features = ["tls"] }
 sha2 = "0.10"
+url = "2"
 rusqlite = { version = "0.32", features = ["bundled"], optional = true }
 reev-agent-auth = { path = "../reev-agent-auth", optional = true }
 reev-snapshots = { path = "../reev-snapshots", optional = true }

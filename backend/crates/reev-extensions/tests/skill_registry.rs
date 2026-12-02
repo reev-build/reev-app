@@ -100,3 +100,108 @@ fn registry_enable_settings_install_uninstall() {
     assert_eq!(s["success"], true);
     assert!(!ws.path().join(".zcode/skills/newone").exists());
 }
+
+/// Builtin-skills bundle (app-assets index.json): registration, install-gate classes,
+/// enable/disable persistence, preamble rule, install-tap terminal wiring.
+fn bundle_home() -> tempfile::TempDir {
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().join(".zcode").join("assets").join("builtin_skills");
+    fs::create_dir_all(dir.join("alpha-skill")).unwrap();
+    fs::create_dir_all(dir.join("beta-skill")).unwrap();
+    fs::write(dir.join("alpha-skill").join("SKILL.md"), "---\nname: alpha-skill\n---\nalpha").unwrap();
+    fs::write(dir.join("beta-skill").join("SKILL.md"), "---\nname: beta-skill\n---\nbeta").unwrap();
+    fs::write(
+        dir.join("index.json"),
+        json!({"schemaVersion": 1, "bundleVersion": "t", "skills": [
+            {"id": "alpha-skill", "name": "Alpha", "description": "a", "skillClass": "a", "requires": null,
+                "source": {"repo": "x", "license": "MIT"}, "bundledBytes": 10, "defaultEnabled": true},
+            {"id": "beta-skill", "name": "Beta", "description": "b", "skillClass": "b",
+                "requires": {"apt": ["git"], "pip": ["openai"], "npm": ["vercel"], "approxDownloadMB": 42, "note": "n"},
+                "source": {"repo": "REEV original", "license": "project license (authored for REEV, set at integration)"},
+                "bundledBytes": 20, "defaultEnabled": true}
+        ]}).to_string(),
+    )
+    .unwrap();
+    home
+}
+
+#[test]
+fn builtin_bundle_registration_gate_and_install() {
+    let home = bundle_home();
+    let ws = tempfile::tempdir().unwrap();
+    let mut r = ServiceRegistry::with_defaults();
+    register_all(&mut r, home.path().to_path_buf());
+    let wsp = ws.path().to_string_lossy().to_string();
+    // 9 hardcoded builtins + 2 bundle skills
+    let l = call(&r, "host/skill-registry/listSkills", json!({"workspacePath": wsp}));
+    let skills = l["skills"].as_array().unwrap();
+    assert_eq!(skills.len(), 11);
+    let beta = skills.iter().find(|s| s["id"] == "beta-skill").unwrap();
+    assert_eq!(beta["builtin"], true);
+    assert_eq!(beta["skillClass"], "b");
+    assert_eq!(beta["installState"], "needs-install");
+    assert_eq!(beta["requires"]["apt"], json!(["git"]));
+    assert_eq!(beta["requires"]["approxDownloadMB"], 42);
+    // REEV-original license normalized to MIT
+    assert_eq!(beta["source"]["license"], "MIT");
+    let alpha = skills.iter().find(|s| s["id"] == "alpha-skill").unwrap();
+    assert_eq!(alpha["installState"], "ready");
+    assert_eq!(alpha["enabled"], true);
+    // preamble present because an enabled skill declares tool requirements
+    let sp = call(&r, "host/skill-registry/getSystemPrompts", json!({"workspacePath": wsp}));
+    let prompts: Vec<&str> = sp["prompts"].as_array().unwrap().iter().filter_map(|p| p.as_str()).collect();
+    assert!(prompts.iter().any(|p| p.contains("needs setup")), "global preamble missing: {prompts:?}");
+    // disable persists across refresh
+    let d = call(&r, "host/skill-registry/setSkillEnabled", json!({"workspacePath": wsp, "skillId": "alpha-skill", "enabled": false}));
+    assert_eq!(d["success"], true);
+    assert!(home.path().join(".zcode/builtin-skills/alpha-skill/state.json").is_file());
+    let _ = call(&r, "host/skill-registry/refresh", json!({"workspacePath": wsp}));
+    let g = call(&r, "host/skill-registry/getSkill", json!({"workspacePath": wsp, "skillId": "alpha-skill"}));
+    assert_eq!(g["skill"]["enabled"], false);
+    // install-tap without a wired terminal returns the commands for the shell
+    let i = call(&r, "host/skill-registry/installSkillDeps", json!({"workspacePath": wsp, "skillId": "beta-skill"}));
+    assert_eq!(i["started"], false);
+    let cmds: Vec<&str> = i["commands"].as_array().unwrap().iter().filter_map(|c| c.as_str()).collect();
+    assert_eq!(cmds, ["apt-get install -y git", "pip3 install --user openai", "npm install -g vercel"]);
+    // wire a fake terminal: create -> id, write -> ok, read -> exited 0; state settles installed
+    let svc = r.get("skill-registry").unwrap();
+    svc.set_dispatch(std::sync::Arc::new(|ch: &str, cmd: &str, _p: Value| {
+        match (ch, cmd) {
+            ("terminal", "create") => Some(Ok(json!({"id": "t1"}))),
+            ("terminal", "write") => Some(Ok(Value::Null)),
+            ("terminal", "read") => Some(Ok(json!({"exited": true, "exitCode": 0}))),
+            _ => None,
+        }
+    }));
+    let i = call(&r, "host/skill-registry/installSkillDeps", json!({"workspacePath": wsp, "skillId": "beta-skill"}));
+    assert_eq!(i["started"], true);
+    assert_eq!(i["installState"], "installing");
+    let g = call(&r, "host/skill-registry/getSkill", json!({"workspacePath": wsp, "skillId": "beta-skill"}));
+    assert_eq!(g["skill"]["installState"], "installed");
+    // settled state persists
+    let _ = call(&r, "host/skill-registry/refresh", json!({"workspacePath": wsp}));
+    let g = call(&r, "host/skill-registry/getSkill", json!({"workspacePath": wsp, "skillId": "beta-skill"}));
+    assert_eq!(g["skill"]["installState"], "installed");
+}
+
+/// Real bundle validation: set REEV_BUILTIN_SKILLS_BUNDLE to the extracted assets dir.
+#[test]
+fn real_bundle_loads() {
+    let Ok(bundle) = std::env::var("REEV_BUILTIN_SKILLS_BUNDLE") else { return };
+    let home = tempfile::tempdir().unwrap();
+    fs::create_dir_all(home.path().join(".zcode/assets")).unwrap();
+    std::os::unix::fs::symlink(&bundle, home.path().join(".zcode/assets/builtin_skills")).unwrap();
+    let ws = tempfile::tempdir().unwrap();
+    let mut r = ServiceRegistry::with_defaults();
+    register_all(&mut r, home.path().to_path_buf());
+    let l = call(&r, "host/skill-registry/listSkills", json!({"workspacePath": ws.path().to_string_lossy().to_string()}));
+    let skills = l["skills"].as_array().unwrap();
+    let bundle_count = fs::read_to_string(format!("{bundle}/index.json")).ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v.get("skills").and_then(|s| s.as_array()).map(|a| a.len()))
+        .unwrap();
+    assert_eq!(skills.len(), 9 + bundle_count);
+    let gated = skills.iter().filter(|s| s["installState"] == "needs-install").count();
+    let class_b = skills.iter().filter(|s| s["skillClass"] == "b").count();
+    assert_eq!(gated, class_b);
+}

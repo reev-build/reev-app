@@ -2222,6 +2222,7 @@ dependencies = [
  "reev-agent-core",
  "reev-context",
  "reev-extensions",
+ "reev-protocol",
  "reev-snapshots",
  "regex",
  "rusqlite",
@@ -2229,6 +2230,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "ureq",
+ "url",
 ]
 
 [[package]]
@@ -2319,6 +2321,8 @@ dependencies = [
  "sha2",
  "tempfile",
  "toml",
+ "ureq",
+ "zip",
 ]
 
 [[package]]

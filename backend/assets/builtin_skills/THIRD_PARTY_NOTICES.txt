@@ -1,0 +1,56 @@
+THIRD_PARTY_NOTICES
+Bundled skills are redistributed under their original licenses. Each skill directory contains its license file. Unmodified except where a MODIFICATIONS.txt is present.
+
+- using-superpowers: https://github.com/obra/superpowers (skills/using-superpowers) @ 22f0b463e7a5e579904dd6211a520321035526f7 - MIT
+- brainstorming: https://github.com/obra/superpowers (skills/brainstorming) @ 22f0b463e7a5e579904dd6211a520321035526f7 - MIT
+- writing-plans: https://github.com/obra/superpowers (skills/writing-plans) @ 22f0b463e7a5e579904dd6211a520321035526f7 - MIT
+- executing-plans: https://github.com/obra/superpowers (skills/executing-plans) @ 22f0b463e7a5e579904dd6211a520321035526f7 - MIT
+- test-driven-development: https://github.com/obra/superpowers (skills/test-driven-development) @ 22f0b463e7a5e579904dd6211a520321035526f7 - MIT
+- systematic-debugging: https://github.com/obra/superpowers (skills/systematic-debugging) @ 22f0b463e7a5e579904dd6211a520321035526f7 - MIT
+- verification-before-completion: https://github.com/obra/superpowers (skills/verification-before-completion) @ 22f0b463e7a5e579904dd6211a520321035526f7 - MIT
+- requesting-code-review: https://github.com/obra/superpowers (skills/requesting-code-review) @ 22f0b463e7a5e579904dd6211a520321035526f7 - MIT
+- receiving-code-review: https://github.com/obra/superpowers (skills/receiving-code-review) @ 22f0b463e7a5e579904dd6211a520321035526f7 - MIT
+- dispatching-parallel-agents: https://github.com/obra/superpowers (skills/dispatching-parallel-agents) @ 22f0b463e7a5e579904dd6211a520321035526f7 - MIT
+- subagent-driven-development: https://github.com/obra/superpowers (skills/subagent-driven-development) @ 22f0b463e7a5e579904dd6211a520321035526f7 - MIT
+- finishing-a-development-branch: https://github.com/obra/superpowers (skills/finishing-a-development-branch) @ 22f0b463e7a5e579904dd6211a520321035526f7 - MIT
+- using-git-worktrees: https://github.com/obra/superpowers (skills/using-git-worktrees) @ 22f0b463e7a5e579904dd6211a520321035526f7 - MIT
+- writing-skills: https://github.com/obra/superpowers (skills/writing-skills) @ 22f0b463e7a5e579904dd6211a520321035526f7 - MIT
+- frontend-design: https://github.com/anthropics/skills (skills/frontend-design) @ 6e83444ffacecd38b93d1be8381967de84a427f6 - Apache-2.0
+- theme-factory: https://github.com/anthropics/skills (skills/theme-factory) @ 6e83444ffacecd38b93d1be8381967de84a427f6 - Apache-2.0
+- web-artifacts-builder: https://github.com/anthropics/skills (skills/web-artifacts-builder) @ 6e83444ffacecd38b93d1be8381967de84a427f6 - Apache-2.0
+- skill-creator: https://github.com/anthropics/skills (skills/skill-creator) @ 6e83444ffacecd38b93d1be8381967de84a427f6 - Apache-2.0
+- mcp-builder: https://github.com/anthropics/skills (skills/mcp-builder) @ 6e83444ffacecd38b93d1be8381967de84a427f6 - Apache-2.0
+- docx: https://github.com/anthropics/skills (skills/docx) @ 6e83444ffacecd38b93d1be8381967de84a427f6 - Apache-2.0
+- xlsx: https://github.com/anthropics/skills (skills/xlsx) @ 6e83444ffacecd38b93d1be8381967de84a427f6 - Apache-2.0
+- pptx: https://github.com/anthropics/skills (skills/pptx) @ 6e83444ffacecd38b93d1be8381967de84a427f6 - Apache-2.0
+- pdf: https://github.com/anthropics/skills (skills/pdf) @ 6e83444ffacecd38b93d1be8381967de84a427f6 - Apache-2.0
+- tech-debt: https://github.com/anthropics/knowledge-work-plugins (engineering/skills/tech-debt) @ 7c79abd1e3d642ae1c56c128d65c9e818d121c33 - Apache-2.0
+- internal-comms: https://github.com/anthropics/skills (skills/internal-comms) @ 6e83444ffacecd38b93d1be8381967de84a427f6 - Apache-2.0
+- canvas-design: https://github.com/anthropics/skills (skills/canvas-design) @ 6e83444ffacecd38b93d1be8381967de84a427f6 - Apache-2.0
+- algorithmic-art: https://github.com/anthropics/skills (skills/algorithmic-art) @ 6e83444ffacecd38b93d1be8381967de84a427f6 - Apache-2.0
+- gif-animator: https://github.com/anthropics/skills (skills/slack-gif-creator) @ 6e83444ffacecd38b93d1be8381967de84a427f6 - Apache-2.0
+- react-best-practices: https://github.com/vercel-labs/agent-skills (skills/react-best-practices) @ 5a37a6329fbad3666c3207392a6a7c0110e92efb - MIT
+- composition-patterns: https://github.com/vercel-labs/agent-skills (skills/composition-patterns) @ 5a37a6329fbad3666c3207392a6a7c0110e92efb - MIT
+- react-native-skills: https://github.com/vercel-labs/agent-skills (skills/react-native-skills) @ 5a37a6329fbad3666c3207392a6a7c0110e92efb - MIT
+- react-view-transitions: https://github.com/vercel-labs/agent-skills (skills/react-view-transitions) @ 5a37a6329fbad3666c3207392a6a7c0110e92efb - MIT
+- architecture: https://github.com/anthropics/knowledge-work-plugins (engineering/skills/architecture) @ 7c79abd1e3d642ae1c56c128d65c9e818d121c33 - Apache-2.0
+- system-design: https://github.com/anthropics/knowledge-work-plugins (engineering/skills/system-design) @ 7c79abd1e3d642ae1c56c128d65c9e818d121c33 - Apache-2.0
+- design-system: https://github.com/anthropics/knowledge-work-plugins (design/skills/design-system) @ 7c79abd1e3d642ae1c56c128d65c9e818d121c33 - Apache-2.0
+- design-critique: https://github.com/anthropics/knowledge-work-plugins (design/skills/design-critique) @ 7c79abd1e3d642ae1c56c128d65c9e818d121c33 - Apache-2.0
+- accessibility-review: https://github.com/anthropics/knowledge-work-plugins (design/skills/accessibility-review) @ 7c79abd1e3d642ae1c56c128d65c9e818d121c33 - Apache-2.0
+- data-visualization: https://github.com/anthropics/knowledge-work-plugins (data/skills/data-visualization) @ 7c79abd1e3d642ae1c56c128d65c9e818d121c33 - Apache-2.0
+- agent-setup: https://github.com/anthropics/claude-plugins-official (plugins/claude-code-setup/skills/claude-automation-recommender) @ 9555ab2ea7f859f614e6302923fc9a4b559c3f99 - Apache-2.0
+- claude-md-improver: https://github.com/anthropics/claude-plugins-official (plugins/claude-md-management/skills/claude-md-improver) @ 9555ab2ea7f859f614e6302923fc9a4b559c3f99 - Apache-2.0
+- speech: https://github.com/openai/skills (skills/.curated/speech) @ 49f948faa9258a0c61caceaf225e179651397431 - Apache-2.0
+- transcribe: https://github.com/openai/skills (skills/.curated/transcribe) @ 49f948faa9258a0c61caceaf225e179651397431 - Apache-2.0
+- gh-address-comments: https://github.com/openai/skills (skills/.curated/gh-address-comments) @ 49f948faa9258a0c61caceaf225e179651397431 - Apache-2.0
+- gh-fix-ci: https://github.com/openai/skills (skills/.curated/gh-fix-ci) @ 49f948faa9258a0c61caceaf225e179651397431 - Apache-2.0
+- vercel-deploy: https://github.com/openai/skills (skills/.curated/vercel-deploy) @ 49f948faa9258a0c61caceaf225e179651397431 - MIT
+- security-best-practices: https://github.com/openai/skills (skills/.curated/security-best-practices) @ 49f948faa9258a0c61caceaf225e179651397431 - Apache-2.0
+- security-threat-model: https://github.com/openai/skills (skills/.curated/security-threat-model) @ 49f948faa9258a0c61caceaf225e179651397431 - Apache-2.0
+- unslop-anything: https://github.com/erkamyaman/unslop-anything (skills/unslop-anything) @ d4f3768a8a110ccfb961d791b83c03ba8e05319a - MIT
+- image-edit: REEV original (builtin_skills/image-edit) @ None - MIT
+- video-render: REEV original (builtin_skills/video-render) @ None - MIT
+- voice-speech-offline: REEV original (builtin_skills/voice-speech-offline) @ None - MIT
+
+canvas-design bundles fonts under the SIL Open Font License; their OFL texts are in canvas-design/canvas-fonts/.

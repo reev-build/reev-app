@@ -198,6 +198,12 @@ impl Prefetch {
         self.cache.lock().unwrap().insert(path, content, len, mtime_ms);
         self.stats.filled.fetch_add(1, Ordering::SeqCst);
     }
+    /// Benchmark-only peek: would this (path, len, mtime) read hit the cache? Pure - no
+    /// counters, no eviction. spec_bench uses it to skip simulated disk latency on hits.
+    pub fn peek_hit(&self, path: &str, len: u64, mtime_ms: u64) -> bool {
+        self.cache.lock().unwrap().get_valid(path, len, mtime_ms).is_some()
+    }
+
 
     pub fn snapshot(&self) -> Value {
         let s = &self.stats;
@@ -345,4 +351,6 @@ mod tests {
         assert_eq!(hit.as_deref(), Some("fn answer() -> u8 { 42 }\n"));
         assert!(p.stats.filled.load(Ordering::SeqCst) >= 1);
     }
+
+
 }

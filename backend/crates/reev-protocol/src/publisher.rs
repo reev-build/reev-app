@@ -1272,6 +1272,21 @@ impl CommandInbox {
             }
             return Decision::Ack(a);
         }
+        // Sessionless admission: createSession (sessionId: null) runs detached and
+        // creates the session; anything else without a known session is rejected.
+        if session.is_none() && env.kind == CommandType::CreateSession {
+            let ack = CommandAck {
+                memory_enabled: None,
+                ttft_excluded: None,
+                command_id: env.command_id.clone(),
+                status: AckStatus::Accepted,
+                reason_code: None,
+                message: None,
+                revision_at_decision: 0,
+                result: None,
+            };
+            return Decision::Execute(env, ack);
+        }
         let Some(pubr) = session else {
             return Decision::Ack(reject(
                 &env.command_id,
@@ -1685,6 +1700,13 @@ mod tests {
         // unknown session
         assert!(
             matches!(inbox.admit(&env("sendText", "a", json!({})), None), Decision::Ack(a) if a.reason_code.as_deref() == Some("proto.sessionNotFound"))
+        );
+        // sessionless createSession is admitted for the detached executor (fresh install:
+        // first send creates the session instead of dying with proto.sessionNotFound)
+        let mut cs = env("createSession", "cs1", json!({"payload": {"workspaceId": "/w"}}));
+        cs["sessionId"] = Value::Null;
+        assert!(
+            matches!(inbox.admit(&cs, None), Decision::Execute(e, a) if e.kind == CommandType::CreateSession && a.status == AckStatus::Accepted)
         );
         // malformed (CAS command without baseRevision) -> rejected ack, not an RPC error
         assert!(

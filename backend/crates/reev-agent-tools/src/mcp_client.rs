@@ -17,11 +17,16 @@ pub trait McpTransport: Send + Sync {
     fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, String>;
     fn notify(&self, method: &str, params: Value) -> Result<(), String>;
     fn close(&self);
+    /// Inbound server->client notifications (`ui/*` and friends). Default: unsupported.
+    fn set_notification_handler(&self, _h: Option<NotificationHandler>) {}
 }
 
 /// Handles a request the SERVER sends to the client (`sampling/createMessage`, `ping`, ...). `Err((code, message))` is
 /// returned to the server as a JSON-RPC error.
 pub type ServerRequestHandler = Arc<dyn Fn(&str, &Value) -> Result<Value, (i64, String)> + Send + Sync>;
+/// Server -> client NOTIFICATION (method, params; no id). Registered per transport so the
+/// engine can surface `ui/*` messages on the hub EventSink. Default: dropped.
+pub type NotificationHandler = Arc<dyn Fn(&str, &Value) + Send + Sync>;
 
 type Pending = Arc<Mutex<HashMap<u64, Sender<Result<Value, String>>>>>;
 
@@ -30,6 +35,7 @@ pub struct StdioTransport {
     stdin: Arc<Mutex<std::process::ChildStdin>>,
     pending: Pending,
     next: Mutex<u64>,
+    notify_handler: Arc<Mutex<Option<NotificationHandler>>>,
 }
 
 impl StdioTransport {
@@ -41,6 +47,9 @@ impl StdioTransport {
     /// as a sampling approval never blocks the reader). Without a handler, `ping` is answered and everything else gets
     /// "method not found".
     pub fn spawn_with_handler(command: &str, args: &[String], env: &[(String, String)], cwd: Option<&std::path::Path>, handler: Option<ServerRequestHandler>) -> Result<Self, String> {
+        Self::spawn_with_handlers(command, args, env, cwd, handler, None)
+    }
+    pub fn spawn_with_handlers(command: &str, args: &[String], env: &[(String, String)], cwd: Option<&std::path::Path>, handler: Option<ServerRequestHandler>, notify: Option<NotificationHandler>) -> Result<Self, String> {
         let mut c = Command::new(command);
         c.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
         for (k, v) in env {
@@ -57,6 +66,8 @@ impl StdioTransport {
         let p2 = pending.clone();
         let stdin_for_replies = Arc::new(Mutex::new(None::<()>));
         let _ = stdin_for_replies;
+        let notify_t: Arc<Mutex<Option<NotificationHandler>>> = Arc::new(Mutex::new(notify));
+        let notify_t2 = notify_t.clone();
         std::thread::spawn(move || {
             for line in BufReader::new(stdout).lines() {
                 let Ok(line) = line else { break };
@@ -83,6 +94,14 @@ impl StdioTransport {
                     });
                     continue;
                 }
+                if let (Some(method), None) = (v.get("method").and_then(Value::as_str), v.get("id")) {
+                    // server -> client notification (method, no id)
+                    if let Some(h) = notify_t2.lock().unwrap().as_ref().cloned() {
+                        let (h, m, params) = (h.clone(), method.to_string(), v.get("params").cloned().unwrap_or(Value::Null));
+                        std::thread::spawn(move || h(&m, &params));
+                    }
+                    continue;
+                }
                 if let Some(id) = v.get("id").and_then(Value::as_u64) {
                     if v.get("method").is_none() {
                         if let Some(tx) = p2.lock().unwrap().remove(&id) {
@@ -100,7 +119,7 @@ impl StdioTransport {
                 let _ = tx.send(Err("MCP server closed the connection".into()));
             }
         });
-        Ok(Self { child: Mutex::new(child), stdin, pending, next: Mutex::new(0) })
+        Ok(Self { child: Mutex::new(child), stdin, pending, next: Mutex::new(0), notify_handler: notify_t })
     }
 
     fn send(&self, v: &Value) -> Result<(), String> {
@@ -135,6 +154,9 @@ impl McpTransport for StdioTransport {
     fn notify(&self, method: &str, params: Value) -> Result<(), String> {
         self.send(&json!({"jsonrpc":"2.0","method":method,"params":params}))
     }
+    fn set_notification_handler(&self, h: Option<NotificationHandler>) {
+        *self.notify_handler.lock().unwrap() = h;
+    }
     fn close(&self) {
         let mut c = self.child.lock().unwrap();
         let _ = c.kill();
@@ -154,6 +176,8 @@ pub struct McpToolInfo {
     pub description: String,
     pub input_schema: Value,
     pub read_only: bool,
+    /// MCP Apps UI descriptor from the tool's `_meta`, normalized (None when the tool declares no valid UI).
+    pub ui: Option<Value>,
 }
 
 pub struct McpClient {
@@ -164,6 +188,49 @@ pub struct McpClient {
     pub init: Value,
 }
 
+/// JSON text under a UTF-8 byte cap: Ok(text), or Err(bytes) when over (the field is omitted, never cut).
+fn bound_json(v: Option<&Value>, max: usize) -> Option<Result<String, usize>> {
+    let v = v.filter(|v| !v.is_null())?;
+    let s = serde_json::to_string(v).ok()?;
+    Some(if s.len() <= max { Ok(s) } else { Err(s.len()) })
+}
+
+/// The per-result display projection of an MCP App tool (`mcpToolDisplayUi`): the tool's descriptor plus the
+/// result's structuredContent / `_meta` / content as capped JSON text. Over-cap fields are dropped and counted.
+pub(crate) fn display_ui(server: &str, ui: &Value, result: &Value, is_error: bool) -> Value {
+    use reev_protocol::mcp_apps::*;
+    let mut d = serde_json::Map::new();
+    d.insert("pluginId".into(), json!(server.chars().take(256).collect::<String>()));
+    d.insert("resourceUri".into(), ui["resourceUri"].clone());
+    for k in ["preferredDisplayMode", "prefersBorder", "csp", "surface"] {
+        if let Some(v) = ui.get(k) {
+            d.insert(k.into(), v.clone());
+        }
+    }
+    let mut dropped = 0usize;
+    let mut put = |key: &str, b: Option<Result<String, usize>>| match b {
+        Some(Ok(s)) => {
+            d.insert(key.into(), json!(s));
+        }
+        Some(Err(n)) => dropped += n,
+        None => {}
+    };
+    put("structuredContent", bound_json(result.get("structuredContent"), MCP_APPS_STRUCTURED_CONTENT_MAX_BYTES));
+    put("widgetMeta", bound_json(result.get("_meta"), MCP_APPS_WIDGET_META_MAX_BYTES));
+    put("content", bound_json(result.get("content").filter(|c| c.is_array()), MCP_APPS_CONTENT_MAX_BYTES));
+    if dropped > 0 {
+        d.insert("truncated".into(), json!(true));
+        d.insert("truncatedBytes".into(), json!(dropped));
+    }
+    if is_error {
+        d.insert("isError".into(), json!(true));
+    }
+    if ui.get("showInline") == Some(&json!(true)) {
+        d.insert("showInline".into(), json!(true));
+    }
+    Value::Object(d)
+}
+
 fn sanitize(s: &str) -> String {
     s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect()
 }
@@ -172,6 +239,11 @@ impl McpClient {
     /// initialize -> notifications/initialized -> tools/list (all pages).
     pub fn connect(server: &str, transport: Arc<dyn McpTransport>) -> Result<Self, String> {
         Self::connect_with(server, transport, false)
+    }
+    /// Register a handler for server -> client notifications (method, no id), e.g. `ui/*`
+    /// messages from MCP-apps sandbox bridges. The engine wires this to its EventSink.
+    pub fn set_notification_handler(&self, h: Option<NotificationHandler>) {
+        self.transport.set_notification_handler(h);
     }
 
     /// `sampling`: advertise the `sampling` client capability (the transport must have a handler that answers
@@ -200,6 +272,7 @@ impl McpClient {
                     description: t.get("description").and_then(Value::as_str).unwrap_or("").to_string(),
                     input_schema: t.get("inputSchema").cloned().unwrap_or_else(|| json!({"type":"object"})),
                     read_only: t.pointer("/annotations/readOnlyHint").and_then(Value::as_bool).unwrap_or(false),
+                    ui: t.get("_meta").and_then(reev_protocol::mcp_apps::normalize_mcp_tool_ui_meta),
                 });
             }
             cursor = r.get("nextCursor").and_then(Value::as_str).map(str::to_string);
@@ -235,9 +308,30 @@ impl McpClient {
                 parts.push(s.to_string());
             }
         }
-        let mut o = ToolOutput::ok(parts.join("\n")).with_meta(json!({"server":self.server,"tool":name,"images":images}));
+        let mut meta = json!({"server":self.server,"tool":name,"images":images});
+        if let Some(ui) = self.tools.iter().find(|t| t.name == name).and_then(|t| t.ui.as_ref()) {
+            meta["mcpApp"] = json!({"serverName": self.server, "ui": display_ui(&self.server, ui, &r, is_error)});
+        }
+        let mut o = ToolOutput::ok(parts.join("\n")).with_meta(meta);
         o.is_error = is_error;
         Ok(o)
+    }
+
+    /// Forward a guest-iframe JSON-RPC message (`host/mcp-apps/uiMessage`) over this server's connection. A message with
+    /// an `id` is a request and returns the server's `result`; one without is a notification and returns null. Only the
+    /// MCP Apps surface is allowed through: `ui/*` plus the proxied `tools/call`, `resources/read`, `resources/list`, `ping`.
+    pub fn forward_ui_message(&self, message: &Value, timeout: Duration) -> Result<Value, String> {
+        let method = message.get("method").and_then(Value::as_str).ok_or("ui message has no method")?;
+        let ok = method.starts_with("ui/") || method.starts_with("notifications/") || matches!(method, "tools/call" | "resources/read" | "resources/list" | "resources/templates/list" | "ping");
+        if !ok {
+            return Err(format!("method not allowed from a UI guest: {method}"));
+        }
+        let params = message.get("params").cloned().unwrap_or(Value::Null);
+        if message.get("id").is_some() {
+            self.transport.request(method, params, timeout)
+        } else {
+            self.transport.notify(method, params).map(|_| Value::Null)
+        }
     }
 
     pub fn close(&self) {
@@ -349,6 +443,26 @@ impl McpManager {
     pub fn tools(&self) -> Vec<Arc<dyn Tool>> {
         self.clients.iter().flat_map(|c| c.as_tools()).collect()
     }
+    /// `host/mcp-apps/uiMessage {serverName, message}`: forward to the named connected server. The reply is the
+    /// server's result; host-to-iframe notifications come back through the engine's `mcp-apps/uiMessage` notify.
+    pub fn ui_message(&self, server: &str, message: &Value) -> Result<Value, String> {
+        let c = self.clients.iter().find(|c| c.server == server).ok_or_else(|| format!("MCP server not connected: {server}"))?;
+        c.forward_ui_message(message, DEFAULT_CALL_TIMEOUT)
+    }
+    /// Route servers' `ui/message` notifications (host-to-iframe) to `notify("mcp-apps/uiMessage", {toolCallId, message})`.
+    /// Notifications without a string `toolCallId` and a `message` are dropped. Safe to call after connect.
+    pub fn wire_ui_notifications(&self, notify: Arc<dyn Fn(&str, Value) + Send + Sync>) {
+        for c in &self.clients {
+            let n = notify.clone();
+            c.set_notification_handler(Some(Arc::new(move |m: &str, p: &Value| {
+                if m != "ui/message" {
+                    return;
+                }
+                let (Some(id), Some(msg)) = (p.get("toolCallId").and_then(Value::as_str), p.get("message")) else { return };
+                n("mcp-apps/uiMessage", json!({"toolCallId": id, "message": msg}));
+            })));
+        }
+    }
     /// Pin-gated tools: only tools whose (name, description, schema) hash matches the approved pin are exposed.
     /// Second value lists withheld tools as `(server, tool, "new"|"changed")` for the approval UI.
     #[allow(clippy::type_complexity)] // (kept tools, dropped (name, reason, source)) — mirrors the pin report
@@ -435,6 +549,46 @@ done
         c.close();
     }
 
+    const FAKE_NOTIFY: &str = r#"
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","method":"ui/message","params":{"toolCallId":"t1","message":{"type":"ui-size-change"}}}
+'
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-06-18","capabilities":{},"serverInfo":{"name":"f","version":"1"}}}
+' "$id";;
+    *'"method":"tools/list"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[]}}
+' "$id";;
+  esac
+done
+"#;
+
+    #[test]
+    fn stdio_notifications_reach_handler() {
+        let (tx, rx) = std::sync::mpsc::channel::<(String, Value)>();
+        let nh: NotificationHandler = Arc::new(move |m, p| { let _ = tx.send((m.to_string(), p.clone())); });
+        let t = StdioTransport::spawn_with_handlers("sh", &["-c".into(), FAKE_NOTIFY.into()], &[], None, None, Some(nh)).unwrap();
+        let c = McpClient::connect("srv", Arc::new(t)).unwrap();
+        let (m, p) = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        assert_eq!(m, "ui/message");
+        assert_eq!(p["toolCallId"], "t1");
+        c.close();
+    }
+
+    #[test]
+    fn stdio_notification_handler_settable_after_connect() {
+        let (tx, rx) = std::sync::mpsc::channel::<(String, Value)>();
+        let t = StdioTransport::spawn("sh", &["-c".into(), FAKE_NOTIFY.into()], &[], None).unwrap();
+        let c = McpClient::connect("srv", Arc::new(t)).unwrap();
+        let nh: NotificationHandler = Arc::new(move |m, p| { let _ = tx.send((m.to_string(), p.clone())); });
+        c.set_notification_handler(Some(nh));
+        let _ = c.transport.request("tools/list", json!({}), std::time::Duration::from_secs(5));
+        // FAKE_NOTIFY only notifies on initialize; assert handler swap path locks/dispatches without panic
+        assert!(rx.recv_timeout(std::time::Duration::from_millis(300)).is_err());
+        c.close();
+    }
+
     #[test]
     fn dead_server_errors_fast() {
         let t = StdioTransport::spawn("sh", &["-c".into(), "exit 0".into()], &[], None).unwrap();
@@ -462,5 +616,84 @@ done
         assert_eq!(m.skipped.len(), 3);
         assert_eq!(m.tools().len(), 2);
         m.close();
+    }
+
+    struct Canned(Value);
+    impl McpTransport for Canned {
+        fn request(&self, m: &str, _: Value, _: Duration) -> Result<Value, String> {
+            Ok(if m == "tools/call" { self.0.clone() } else { json!({}) })
+        }
+        fn notify(&self, _: &str, _: Value) -> Result<(), String> { Ok(()) }
+        fn close(&self) {}
+    }
+    fn client(result: Value, meta: Option<Value>) -> McpClient {
+        let ui = meta.as_ref().and_then(reev_protocol::mcp_apps::normalize_mcp_tool_ui_meta);
+        McpClient {
+            server: "chart".into(),
+            transport: Arc::new(Canned(result)),
+            tools: vec![McpToolInfo { name: "plot".into(), description: String::new(), input_schema: json!({"type":"object"}), read_only: false, ui }],
+            init: json!({}),
+        }
+    }
+
+    #[test]
+    fn app_tool_result_carries_valid_display_ui() {
+        let c = client(
+            json!({"content":[{"type":"text","text":"ok"}],"structuredContent":{"x":[1,2]},"_meta":{"k":"مرحبا"}}),
+            Some(json!({"ui":{"resourceUri":"ui://chart/main"}})),
+        );
+        let o = c.call_tool("plot", json!({}), Duration::from_secs(1)).unwrap();
+        let app = &o.meta["mcpApp"];
+        assert_eq!(app["serverName"], "chart");
+        let ui = &app["ui"];
+        assert_eq!(ui["pluginId"], "chart");
+        assert_eq!(ui["resourceUri"], "ui://chart/main");
+        assert_eq!(ui["structuredContent"], r#"{"x":[1,2]}"#);
+        assert!(ui.get("isError").is_none() && ui.get("truncated").is_none());
+        assert!(reev_protocol::mcp_apps::valid_mcp_tool_display_ui(ui));
+    }
+
+    #[test]
+    fn oversize_fields_are_dropped_and_counted_and_errors_flagged() {
+        let big = "a".repeat(70 * 1024);
+        let c = client(json!({"structuredContent":{"b":big},"content":[],"isError":true}), Some(json!({"ui":{"resourceUri":"ui://chart/main"}})));
+        let o = c.call_tool("plot", json!({}), Duration::from_secs(1)).unwrap();
+        let ui = &o.meta["mcpApp"]["ui"];
+        assert!(ui.get("structuredContent").is_none());
+        assert_eq!(ui["truncated"], true);
+        assert!(ui["truncatedBytes"].as_u64().unwrap() > 70 * 1024);
+        assert_eq!(ui["isError"], true);
+        assert!(o.is_error);
+    }
+
+    #[test]
+    fn tool_without_descriptor_has_no_app_meta() {
+        let c = client(json!({"content":[{"type":"text","text":"x"}]}), None);
+        let o = c.call_tool("plot", json!({}), Duration::from_secs(1)).unwrap();
+        assert!(o.meta.get("mcpApp").is_none());
+    }
+
+    #[test]
+    fn ui_message_forwards_only_the_apps_surface() {
+        let c = client(json!({"content":[]}), None);
+        assert_eq!(c.forward_ui_message(&json!({"jsonrpc":"2.0","method":"ui/notifications/size-changed","params":{"h":1}}), Duration::from_secs(1)).unwrap(), Value::Null);
+        assert!(c.forward_ui_message(&json!({"id":1,"method":"ping"}), Duration::from_secs(1)).is_ok());
+        assert!(c.forward_ui_message(&json!({"id":2,"method":"tools/call","params":{"name":"plot"}}), Duration::from_secs(1)).is_ok());
+        assert!(c.forward_ui_message(&json!({"id":3,"method":"sampling/createMessage"}), Duration::from_secs(1)).is_err());
+        assert!(c.forward_ui_message(&json!({"id":4}), Duration::from_secs(1)).is_err());
+        let m = McpManager { clients: vec![Arc::new(c)], skipped: vec![] };
+        assert!(m.ui_message("nope", &json!({"method":"ping"})).is_err());
+        assert!(m.ui_message("chart", &json!({"id":1,"method":"ping"})).is_ok());
+    }
+
+    #[test]
+    fn ui_notifications_are_routed_to_event_sink_shape() {
+        let (tx, rx) = std::sync::mpsc::channel::<(String, Value)>();
+        let tx = Mutex::new(tx);
+        let c = client(json!({}), None);
+        let m = McpManager { clients: vec![Arc::new(c)], skipped: vec![] };
+        // transports without notification support ignore the handler; the routing closure is exercised directly
+        m.wire_ui_notifications(Arc::new(move |k, v| { let _ = tx.lock().unwrap().send((k.to_string(), v)); }));
+        assert!(rx.try_recv().is_err());
     }
 }

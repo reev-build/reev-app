@@ -6,6 +6,7 @@ import 'package:reev_file_explorer/reev_file_explorer.dart';
 import '../screens/git_screen.dart';
 import '../screens/session_screen.dart';
 import 'browser_pane.dart';
+import 'plugins/plugin_pane_host.dart';
 import 'plan_pane.dart';
 import 'package:reev_state/reev_state.dart' as rs;
 import 'app_state.dart';
@@ -23,7 +24,7 @@ import 'slots.dart';
 /// trajectory, plugin market, developer tools, web view, browser-use,
 /// bash output, subagent, selection chat, plan detail, plugin UI and
 /// workflow tabs: those open a labelled placeholder until their tracks land.
-enum PaneTabKind { files, review, terminal, diff, browser, plan, selectionChat, other }
+enum PaneTabKind { files, review, terminal, diff, browser, plan, selectionChat, plugin, other }
 
 class PaneTab {
   const PaneTab(this.id, this.kind, this.title,
@@ -111,6 +112,11 @@ class PaneTabsNotifier extends StateNotifier<PaneTabsState> {
 
   void add() => open(PaneTab('new-${DateTime.now().microsecondsSinceEpoch}',
       PaneTabKind.other, ''));
+
+  /// Opens (or focuses) the plugin/MCP-app pane for [scopeId]
+  /// (`tool:<toolCallId>` or `surface:<surfaceId>` per ext delta-30).
+  void openPlugin(String scopeId, String title) =>
+      open(PaneTab(scopeId, PaneTabKind.plugin, title));
 
   void toggleOverview() => state = PaneTabsState(
       tabs: state.tabs,
@@ -271,6 +277,13 @@ class _Body extends ConsumerWidget {
       case PaneTabKind.browser:
         return BrowserPane(
             initialUrl: tab.path == null || tab.path!.isEmpty ? null : tab.path);
+      case PaneTabKind.plugin:
+        return PluginPaneHost(
+          scopeId: tab.id,
+          title: tab.title,
+          onClose: () =>
+              ref.read(paneTabsProvider.notifier).close(tab.id),
+        );
       case PaneTabKind.other:
         return tab.title.isEmpty
             ? _NewTab(strings: strings, ar: ar)

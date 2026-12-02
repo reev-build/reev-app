@@ -138,6 +138,7 @@ class _UserInputCardState extends State<UserInputCard> {
                 Semantics(
                   button: true,
                   label: s.cancel,
+                  onTap: _busy ? null : () => _send(const UserInputAnswer.cancel()),
                   excludeSemantics: true,
                   child: InkWell(
                     key: const ValueKey('ui.cancel'),
@@ -258,13 +259,14 @@ class _UserInputCardState extends State<UserInputCard> {
       checked: multi ? selected : null,
       inMutuallyExclusiveGroup: multi ? null : true,
       label: label,
+      onTap: onTap,
       excludeSemantics: true,
       child: GestureDetector(
         key: key,
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 44),
+          constraints: const BoxConstraints(minHeight: 48),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 2),
             child: DecoratedBox(
@@ -314,12 +316,13 @@ class _Btn extends StatelessWidget {
       button: true,
       enabled: enabled,
       label: label,
+      onTap: onTap,
       excludeSemantics: true,
       child: GestureDetector(
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 44),
+          constraints: const BoxConstraints(minHeight: 48),
           child: Center(
             child: DecoratedBox(
               decoration: BoxDecoration(

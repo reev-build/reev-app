@@ -1,8 +1,19 @@
-//! Subagent markdown profiles + disabled/override state. Mirrors subagentMarkdown.ts / subagentStorage.ts.
+//! Subagent markdown profiles + disabled/override state. Mirrors subagentMarkdown.ts /
+//! subagentStorage.ts / the plugin-agent discovery half of subagentsService.ts.
 use crate::frontmatter::{self, get_bool, get_list, get_str};
+use crate::plugins;
 use serde_json::{json, Map, Value};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+
+/// Built-in agent names; reserved for plugin bare-name aliases (BUILT_IN_AGENT_NAMES).
+pub const BUILT_IN_AGENT_NAMES: [&str; 2] = ["general-purpose", "Explore"];
+
+/// `plugin:<pluginId>:<bare lower>` — stable across plugin upgrades (createPluginAgentStateId).
+pub fn plugin_state_id(plugin_id: &str, agent_name: &str) -> String {
+    format!("plugin:{}:{}", plugin_id, agent_name.trim().to_lowercase())
+}
 
 const COLORS: &[&str] = &[
     "red", "blue", "green", "yellow", "purple", "orange", "pink", "cyan",
@@ -272,10 +283,233 @@ pub fn set_enabled(storage_root: &Path, agent_id: &str, enabled: bool) -> std::i
     if !enabled {
         ids.push(agent_id.to_string());
     }
+    ids.sort();
     st["disabledAgentIds"] = json!(ids);
+    write_state(storage_root, &st)
+}
+
+/// modelSelectionSchema: strict {providerId, modelId, options?: {reasoningLevel?}}.
+/// Mirrors normalizeSubagentModelSelection + parsePluginSubagentModelSelectionOverrides' check.
+pub fn normalize_model_selection(v: &Value) -> Option<Value> {
+    let o = v.as_object()?;
+    let provider = o.get("providerId")?.as_str()?.trim();
+    let model = o.get("modelId")?.as_str()?.trim();
+    if provider.is_empty() || model.is_empty() {
+        return None;
+    }
+    let mut out = Map::new();
+    out.insert("providerId".into(), json!(provider));
+    out.insert("modelId".into(), json!(model));
+    if let Some(opts) = o.get("options") {
+        let oo = opts.as_object()?;
+        if let Some(rl) = oo.get("reasoningLevel") {
+            let rl = rl.as_str()?.trim();
+            if rl.is_empty() {
+                return None;
+            }
+            out.insert("options".into(), json!({"reasoningLevel": rl}));
+        }
+    }
+    Some(Value::Object(out))
+}
+
+/// The two built-in agents with any structured model-selection overrides applied
+/// (createBuiltInAgents). Legacy double-map override fields are never restored.
+pub fn create_built_in_agents(state: &Value) -> Vec<Value> {
+    let overrides = state.get("builtInModelSelectionOverrides").cloned().unwrap_or(json!({}));
+    let built = |name: &str, description: &str, color: &str, inject: bool, tools: Value| {
+        let mut a = Map::new();
+        a.insert("id".into(), json!(state_id(name, "built-in", "built-in")));
+        a.insert("name".into(), json!(name));
+        a.insert("description".into(), json!(description));
+        a.insert("color".into(), json!(color));
+        a.insert("injectAgentsMd".into(), json!(inject));
+        a.insert("systemPrompt".into(), json!(""));
+        a.insert("tools".into(), tools);
+        a.insert("path".into(), json!(format!("built-in:{name}")));
+        a.insert("scope".into(), json!("built-in"));
+        a.insert("source".into(), json!("built-in"));
+        a.insert("enabled".into(), json!(true));
+        a.insert("readOnly".into(), json!(true));
+        if let Some(sel) = overrides.get(name).and_then(normalize_model_selection) {
+            a.insert("modelSelection".into(), sel.clone());
+            a.insert("modelSelectionOverride".into(), sel);
+        }
+        Value::Object(a)
+    };
+    vec![
+        built(
+            "general-purpose",
+            "General-purpose agent for researching complex questions, searching for code, and executing multi-step tasks.",
+            "blue",
+            true,
+            json!(["*"]),
+        ),
+        built(
+            "Explore",
+            "Read-only search agent for broad fan-out searches.",
+            "cyan",
+            false,
+            json!(["Bash", "Glob", "Grep", "Read", "WebFetch", "WebSearch", "TodoWrite"]),
+        ),
+    ]
+}
+
+/// `.md`/`.markdown` paths under root, first level only unless `recursive`
+/// (collectAgentMarkdownPaths; plugin roots recurse).
+pub fn collect_agent_md_paths(root: &Path, recursive: bool) -> Vec<PathBuf> {
+    let mut out = vec![];
+    let Ok(rd) = fs::read_dir(root) else {
+        return out;
+    };
+    for e in rd.flatten() {
+        let p = e.path();
+        let Ok(ft) = e.file_type() else { continue };
+        if ft.is_dir() {
+            if recursive {
+                out.extend(collect_agent_md_paths(&p, true));
+            }
+        } else if ft.is_file()
+            && p.extension().is_some_and(|x| {
+                x.to_string_lossy().eq_ignore_ascii_case("md")
+                    || x.to_string_lossy().eq_ignore_ascii_case("markdown")
+            })
+        {
+            out.push(p);
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Plugin-file model selection is only a default; a stored override replaces it whole
+/// (applyPluginAgentOverrides).
+pub fn apply_plugin_agent_overrides(agent: &mut Value, state: &Value) {
+    let id = agent.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let o = agent.as_object_mut().unwrap();
+    if let Some(ms) = o.get("modelSelection").cloned() {
+        o.insert("defaultModelSelection".into(), ms);
+    }
+    if let Some(sel) = state
+        .get("pluginAgentModelSelectionOverrides")
+        .and_then(|m| m.get(&id))
+        .and_then(normalize_model_selection)
+    {
+        o.insert("modelSelection".into(), sel.clone());
+        o.insert("modelSelectionOverride".into(), sel);
+    }
+}
+
+/// Discover agents contributed by enabled plugins (discoverPluginAgents): names are
+/// `pluginName:agentName` with `plugin:` ids, readOnly, source "plugin". Unambiguous,
+/// unreserved bare names also get a runtime alias; conflicts/duplicates raise
+/// `agent_ambiguous_name` diagnostics. Returns (profiles, runtime_agents, diagnostics).
+pub fn discover_plugin_agents(
+    home: &Path,
+    state: &Value,
+    reserved: &HashSet<String>,
+) -> (Vec<Value>, Vec<Value>, Vec<Value>) {
+    let config = plugins::read_plugin_config(home);
+    let mut parsed: Vec<(Value, String, String)> = vec![];
+    let mut diags = vec![];
+    for rec in plugins::enabled_plugin_roots(home, &config) {
+        for root in rec.agent_roots() {
+            for path in collect_agent_md_paths(&root, true) {
+                let Ok(md) = fs::read_to_string(&path) else {
+                    diags.push(json!({"code": "agent_read_failed",
+                        "message": format!("Failed to read plugin agent Markdown: {}", path.display()),
+                        "path": path.to_string_lossy()}));
+                    continue;
+                };
+                // Hub plugin records are user-scope installs (original workspace-scope
+                // records carry projectPath, which the hub layout does not produce).
+                match parse_subagent(&md, &path.to_string_lossy(), "user") {
+                    Parsed::Diagnostic { code, message } => diags.push(
+                        json!({"code": code, "message": message, "path": path.to_string_lossy()}),
+                    ),
+                    Parsed::Agent(mut a) => {
+                        let bare = a["name"].as_str().unwrap_or("").to_string();
+                        let o = a.as_object_mut().unwrap();
+                        o.insert("id".into(), json!(plugin_state_id(&rec.plugin_id, &bare)));
+                        o.insert("name".into(), json!(format!("{}:{}", rec.name, bare)));
+                        o.insert("readOnly".into(), json!(true));
+                        o.insert("source".into(), json!("plugin"));
+                        o.insert("pluginId".into(), json!(rec.plugin_id));
+                        o.insert("pluginName".into(), json!(rec.name));
+                        apply_plugin_agent_overrides(&mut a, state);
+                        parsed.push((a, bare, rec.name.clone()));
+                    }
+                }
+            }
+        }
+    }
+    let mut reserved_all: HashSet<String> = BUILT_IN_AGENT_NAMES.iter().map(|s| s.to_string()).collect();
+    reserved_all.extend(reserved.iter().cloned());
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    for (_, bare, _) in &parsed {
+        *counts.entry(bare.clone()).or_insert(0) += 1;
+    }
+    let (mut profiles, mut runtime) = (vec![], vec![]);
+    for (agent, bare, pname) in parsed {
+        profiles.push(agent.clone());
+        runtime.push(agent.clone());
+        if counts.get(&bare) == Some(&1) && !reserved_all.contains(&bare) {
+            let mut alias = agent.as_object().unwrap().clone();
+            let aid = alias["id"].as_str().unwrap_or("").to_string();
+            alias.insert("id".into(), json!(plugin_state_id(&format!("{aid}:alias"), &bare)));
+            alias.insert("name".into(), json!(bare));
+            runtime.push(Value::Object(alias));
+        } else if reserved_all.contains(&bare) {
+            diags.push(json!({"code": "agent_ambiguous_name",
+                "message": format!("Plugin agent bare name conflicts with an existing profile; use {pname}:{bare}"),
+                "path": agent["path"]}));
+        } else {
+            diags.push(json!({"code": "agent_ambiguous_name",
+                "message": format!("Plugin agent bare name is ambiguous; use {pname}:{bare}"),
+                "path": agent["path"]}));
+        }
+    }
+    (profiles, runtime, diags)
+}
+
+/// enabled = scope=="user" ? !disabled : true (attachEnabledState).
+pub fn attach_enabled_state(agents: Vec<Value>, state: &Value) -> Vec<Value> {
+    let disabled: HashSet<String> = state["disabledAgentIds"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(String::from))
+        .collect();
+    agents
+        .into_iter()
+        .map(|mut a| {
+            let enabled = a["scope"].as_str() != Some("user")
+                || !disabled.contains(a["id"].as_str().unwrap_or(""));
+            a.as_object_mut().unwrap().insert("enabled".into(), json!(enabled));
+            a
+        })
+        .collect()
+}
+
+/// Later entries win by name, first-seen order kept (applyRuntimePrecedence).
+pub fn apply_runtime_precedence(agents: Vec<Value>) -> Vec<Value> {
+    let mut order: Vec<String> = vec![];
+    let mut by_name: HashMap<String, Value> = HashMap::new();
+    for a in agents {
+        let name = a["name"].as_str().unwrap_or("").to_string();
+        if !by_name.contains_key(&name) {
+            order.push(name.clone());
+        }
+        by_name.insert(name, a);
+    }
+    order.into_iter().filter_map(|n| by_name.remove(&n)).collect()
+}
+
+/// Persist the whole agents-state file (writeAgentStateFile).
+pub fn write_state(storage_root: &Path, state: &Value) -> std::io::Result<()> {
     let f = state_file(storage_root);
     if let Some(d) = f.parent() {
         fs::create_dir_all(d)?;
     }
-    fs::write(f, serde_json::to_vec_pretty(&st)?)
+    fs::write(f, serde_json::to_vec_pretty(state)?)
 }

@@ -1,0 +1,1 @@
+Renamed from "claude-automation-recommender" to "agent-setup" for REEV. No other changes in this revision. Original: see source in index.json.

@@ -14,6 +14,7 @@ use std::path::PathBuf;
 pub mod account_backend;
 pub mod vault_glue;
 pub mod ports_glue;
+mod mcp_apps_svc;
 pub mod jobs;
 pub mod rewind;
 pub mod search;
@@ -131,6 +132,7 @@ pub fn build_registry_shared(b: Bootstrap, services: Option<Arc<reev_services::r
     reev_protocol::services_settings::register_project(&mut r, &b.data_dir).expect("project service");
     reev_protocol::services_remote::register_remote_projects(&mut r, &b.data_dir);
     reev_protocol::services_remote::register_highspeed(&mut r, credentials.clone(), std::env::vars().collect());
+    reev_protocol::services_bots::register_bots(&mut r, &b.data_dir, credentials.clone());
     match shared {
         Some(s) => {
             let auth = reev_services::account_auth::AccountUsageAuth::new(
@@ -160,7 +162,7 @@ pub fn build_registry_shared(b: Bootstrap, services: Option<Arc<reev_services::r
         // Separate tokenless preview origin (F5): capability URLs for workspace html files only.
         let mut roots = vec![b.data_dir.join(".zcode").join("workspace"), b.data_dir.join(".zcode")];
         roots.extend(PREVIEW_ROOTS.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned());
-        let opts = reev_protocol::http_routes::HttpOptions { roots, cache_dir: Some(b.data_dir.join(".zcode")), allow_private_hosts: false };
+        let opts = reev_protocol::http_routes::HttpOptions { roots, cache_dir: Some(b.data_dir.join(".zcode")), allow_private_hosts: false, oauth_callback: None };
         match reev_protocol::preview_origin::PreviewOrigin::start(0, opts.clone()) {
             Ok(origin) => reev_protocol::services_taskgroups::register_preview(&mut r, origin, opts),
             Err(e) => eprintln!("preview origin disabled: {e}"),
@@ -174,7 +176,8 @@ pub fn build_registry_shared(b: Bootstrap, services: Option<Arc<reev_services::r
         let args = a.first().cloned().unwrap_or(serde_json::Value::Null);
         h(&format!("provider.auth.chatgpt.{c}"), &args).map_err(reev_services::ServiceError::Project)
     }))));
-    let _vault = vault_glue::install(credentials.clone());
+    let vault = vault_glue::install(credentials.clone());
+    r.register(Arc::new(mcp_apps_svc::McpAppsSvc(b.home.clone(), vault, Default::default())));
     reev_extensions::rpc::register_all(&mut r, b.home);
     r.register(Arc::new(jobs::JobsService::shared()));
     if let Some(sp) = b.search.clone() {

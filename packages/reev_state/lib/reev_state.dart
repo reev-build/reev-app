@@ -17,6 +17,7 @@ export 'src/resources/workspace_resource.dart';
 export 'src/runtime/nav_history.dart';
 export 'src/runtime/runtime_providers.dart';
 export 'src/sessions/sessions_index.dart';
+export 'src/sessions/sessions_index_ws.dart';
 export 'src/shell/misc.dart';
 export 'src/shell/shell.dart';
 export 'src/tabs/tabs.dart';

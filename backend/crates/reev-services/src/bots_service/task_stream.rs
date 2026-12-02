@@ -333,7 +333,7 @@ impl BotsOrchestration {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::bots_providers::{BotProviderAdapter, BotProviderTestResult, BotTypingTarget, ProviderError};
     use crate::bots_service::delivery::{GroupDeliveryThrottle, GroupQueueCardStore, GroupQueueCardSync};
@@ -1065,6 +1065,11 @@ pub struct TaskStreamSession {
     /// TS streamingCardHandle / streamingCardSegmentIndex.
     pub card_handle: Option<crate::bots_providers::BotCardHandle>,
     pub card_segment_index: usize,
+    /// Interaction arms collected from mirror-batch inner events; the
+    /// handle_stream_event wrapper drains and dispatches them in order (the
+    /// recursion inside handle_task_stream_event has no ports to dispatch
+    /// with). Transient dispatch plumbing, not stream state.
+    pub pending_arm_events: Vec<(StreamArmNext, Value)>,
 }
 
 impl TaskStreamSession {
@@ -1078,6 +1083,7 @@ impl TaskStreamSession {
             sync_requests: vec![],
             card_handle: None,
             card_segment_index: 0,
+            pending_arm_events: vec![],
         }
     }
 
@@ -1236,11 +1242,14 @@ impl BotsOrchestration {
                         continue;
                     }
                     let Some(inner) = op.get("event") else { continue };
-                    self.handle_task_stream_event(
+                    let inner_next = self.handle_task_stream_event(
                         session, bot, user, actor, context, inner, false,
                         streaming_adapter_supported, outbound, credential_loaded,
                         on_delivery_result, depth + 1,
                     )?;
+                    if inner_next != StreamArmNext::Done {
+                        session.pending_arm_events.push((inner_next, inner.clone()));
+                    }
                 }
             }
             return Ok(StreamArmNext::Done);
@@ -2171,7 +2180,7 @@ impl BotsOrchestration {
 }
 
 #[cfg(test)]
-mod card_sync_tests {
+pub(crate) mod card_sync_tests {
     use super::*;
     use super::tests::{bot, no_result, private_actor, private_context, rig};
     use crate::bots_providers::{BotCardHandle, BotStreamingReplyCardState};
@@ -2572,7 +2581,7 @@ impl BotsOrchestration {
 }
 
 #[cfg(test)]
-mod interaction_arm_tests {
+pub(crate) mod interaction_arm_tests {
     use super::*;
     use super::card_sync_tests::FakeCards;
     use super::tests::{bot, group_actor, group_context, no_result, private_actor, private_context, rig, rig_with_broadcast};
@@ -2600,7 +2609,7 @@ mod interaction_arm_tests {
         fn supports_transient_cards(&self, _: &Value, _: &Value) -> bool { self.supported }
     }
 
-    fn typing_for(rec: &Arc<super::tests::Rec>) -> TypingManager {
+    pub(crate) fn typing_for(rec: &Arc<super::tests::Rec>) -> TypingManager {
         let r = rec.clone();
         TypingManager::new(Arc::new(move |_: &str| Some(r.clone())))
     }
@@ -2906,9 +2915,11 @@ impl BotsOrchestration {
             if event_type == "task_error" { "error" } else { "completed" },
             Some(Value::Object(extras)),
         );
+        // TS: streamSubscriptions.get(key)?.dispose() + delete(key).
         if !is_group && !session.sender.persistent_private {
-            if let Some(dispose) = &self.dispose_task_stream {
-                dispose(&session.stream_key);
+            let entry = self.stream_subscriptions.lock().unwrap().remove(&session.stream_key);
+            if let Some(entry) = entry {
+                entry.dispose();
             }
         }
         let group_or_automation = is_group || session.sender.automation_run;
@@ -3066,7 +3077,7 @@ impl BotsOrchestration {
 }
 
 #[cfg(test)]
-mod terminal_arm_tests {
+pub(crate) mod terminal_arm_tests {
     use super::*;
     use super::card_sync_tests::FakeCards;
     use super::interaction_arm_tests::Cards;
@@ -3076,9 +3087,9 @@ mod terminal_arm_tests {
     use crate::bots_service::tests_support::*;
     use std::sync::{Arc, Mutex};
 
-    struct FakeTasks {
-        metas: Mutex<Vec<Vec<Value>>>,
-        snapshot: Mutex<Option<Value>>,
+    pub(crate) struct FakeTasks {
+        pub(crate) metas: Mutex<Vec<Vec<Value>>>,
+        pub(crate) snapshot: Mutex<Option<Value>>,
     }
     impl TaskServicePort for FakeTasks {
         fn list_tasks(&self, _: &Value) -> Result<Vec<Value>, String> {
@@ -3238,10 +3249,30 @@ mod terminal_arm_tests {
         let (state, _) = seeded_private();
         let (o, rec, outbound, broadcast) =
             rig_with_broadcast(json!({"bots": [bot("telegram")]}), state);
-        let disposed: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(vec![]));
-        let d = disposed.clone();
-        let mut o = o;
-        o.dispose_task_stream = Some(Arc::new(move |key: &str| d.lock().unwrap().push(key.to_string())));
+        // Registry entry under the session's stream key: the terminal arm
+        // removes and disposes it (TS streamSubscriptions.get(key)?.dispose()).
+        let watch = Arc::new(super::super::watch::StreamWatch {
+            key: "k".into(),
+            hub_key: "h".into(),
+            bot: bot("telegram"),
+            user: json!({}),
+            actor: Mutex::new(private_actor("telegram")),
+            context: Mutex::new(private_context()),
+            session: Mutex::new(TaskStreamSession::new(TaskStreamSender::new(false, None, None, None), "k".into())),
+            gate: Mutex::new(StreamingCardSyncGate::new()),
+            forwarded: Mutex::new(std::collections::HashSet::new()),
+            queue: Mutex::new(()),
+            disposed_flag: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        });
+        let hub_disposed = Arc::new(Mutex::new(0usize));
+        struct D(Arc<Mutex<usize>>);
+        impl super::super::watch::TaskStreamDisposable for D {
+            fn dispose(&self) { *self.0.lock().unwrap() += 1; }
+        }
+        o.stream_subscriptions.lock().unwrap().insert(
+            "k".into(),
+            Arc::new(super::super::watch::WatchSubscription::new(watch.clone(), Some(Box::new(D(hub_disposed.clone()))))),
+        );
         let mut session = TaskStreamSession::new(TaskStreamSender::new(false, None, None, None), "k".into());
         let mut actor = private_actor("telegram");
         let mut context = private_context();
@@ -3262,7 +3293,12 @@ mod terminal_arm_tests {
         assert_eq!(sends.len(), 1);
         assert_eq!(sends[0].get("text").and_then(Value::as_str), Some("Task failed: boom"));
         drop(sends);
-        assert_eq!(disposed.lock().unwrap().as_slice(), ["k"], "non-persistent private stream disposed");
+        assert!(
+            !o.stream_subscriptions.lock().unwrap().contains_key("k"),
+            "non-persistent private stream removed from the registry"
+        );
+        assert_eq!(*hub_disposed.lock().unwrap(), 1, "hub disposable disposed");
+        assert!(watch.session.lock().unwrap().sender.disposed, "watch session marked disposed");
         let payloads = broadcast_payloads(&broadcast, "bots:task");
         assert_eq!(payloads[0].get("event").and_then(Value::as_str), Some("error"));
         assert_eq!(payloads[0].get("error").and_then(Value::as_str), Some("boom"));
@@ -3361,5 +3397,361 @@ mod terminal_arm_tests {
             state.pointer(&format!("/bots/{}/pendingElicitation", key.replace('/', "~1"))).is_none(),
             "pending elicitation removed from state"
         );
+    }
+}
+
+// ===== handleStreamEvent wrapper (delta 51; TS 5908-5940) =====
+
+/// TS failedPrivateDeliveries entry: a persistent-private terminal event whose
+/// sends degraded silently parks one retry record per bot.
+#[derive(Debug, Clone)]
+pub struct FailedPrivateDelivery {
+    pub id: String,
+    pub binding_id: Option<String>,
+    pub task_id: String,
+    pub message: Value,
+    pub sending: bool,
+}
+
+impl BotsOrchestration {
+    /// TS setRuntimeStatus: shallow spread-merge over the stored runtime info.
+    pub fn set_runtime_status(&self, status: &Value) {
+        let bot_id = s(status, "botId").unwrap_or("").to_string();
+        let mut map = self.runtime_by_bot_id.lock().unwrap();
+        let mut merged = map
+            .get(&bot_id)
+            .and_then(|e| e.as_object().cloned())
+            .unwrap_or_default();
+        if let Some(update) = status.as_object() {
+            for (k, v) in update {
+                merged.insert(k.clone(), v.clone());
+            }
+        }
+        map.insert(bot_id, Value::Object(merged));
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn dispatch_stream_arm(
+        &self,
+        session: &mut TaskStreamSession,
+        bot: &Value,
+        user: &Value,
+        actor: &mut Value,
+        context: &mut Value,
+        next: StreamArmNext,
+        event: &Value,
+        outbound: &OutboundService,
+        task_service: &dyn super::commands::TaskServicePort,
+        card_port: &dyn super::streaming_card::StreamingReplyCardPort,
+        gate: &mut StreamingCardSyncGate,
+        transient_cards: &dyn super::callback::TransientCardPort,
+        selections: &super::selections::PendingSelections,
+        typing: &super::typing::TypingManager,
+        credential_loaded: &dyn Fn(&str) -> bool,
+        on_delivery_result: &dyn Fn(&Value, &str),
+    ) -> Result<(), String> {
+        match next {
+            StreamArmNext::Done => Ok(()),
+            StreamArmNext::PermissionRequest => self.task_stream_permission_request(
+                session, bot, user, actor, context, event, outbound, card_port, gate,
+                transient_cards, selections, credential_loaded, on_delivery_result,
+            ),
+            StreamArmNext::ElicitationRequest => self.task_stream_elicitation_request(
+                session, bot, user, actor, context, event, typing, selections,
+                transient_cards, outbound, card_port, gate, on_delivery_result,
+            ),
+            StreamArmNext::ElicitationResponse => {
+                self.task_stream_elicitation_response(context, event)
+            }
+            StreamArmNext::Terminal => self.task_stream_terminal(
+                session, bot, user, actor, context, event, outbound, task_service,
+                card_port, gate, transient_cards, credential_loaded, on_delivery_result,
+            ),
+        }
+    }
+
+    /// TS handleStreamEvent (5908-5940): run the dispatcher, dispatch the
+    /// caller-side interaction arms, then the finally block that parks a
+    /// failedPrivateDeliveries retry entry for persistent-private terminals.
+    #[allow(clippy::too_many_arguments)]
+    pub fn handle_stream_event(
+        &self,
+        session: &mut TaskStreamSession,
+        bot: &Value,
+        user: &Value,
+        actor: &mut Value,
+        context: &mut Value,
+        event: &Value,
+        should_broadcast: bool,
+        outbound: &OutboundService,
+        task_service: &dyn super::commands::TaskServicePort,
+        card_port: &dyn super::streaming_card::StreamingReplyCardPort,
+        gate: &mut StreamingCardSyncGate,
+        transient_cards: &dyn super::callback::TransientCardPort,
+        selections: &super::selections::PendingSelections,
+        typing: &super::typing::TypingManager,
+        credential_loaded: &dyn Fn(&str) -> bool,
+        on_delivery_result: &dyn Fn(&Value, &str),
+    ) -> Result<(), String> {
+        let streaming_supported = super::streaming_card::supports_streaming_card_reply(
+            bot,
+            user,
+            context.get("group").map(|g| g.is_object()).unwrap_or(false)
+                || session.sender.automation_run,
+            card_port.supports_streaming_cards(bot),
+        );
+        let inner = self.handle_task_stream_event(
+            session, bot, user, actor, context, event, should_broadcast,
+            streaming_supported, outbound, credential_loaded, on_delivery_result, 0,
+        );
+        let result = inner.and_then(|next| {
+            let mut result = self.dispatch_stream_arm(
+                session, bot, user, actor, context, next, event, outbound,
+                task_service, card_port, gate, transient_cards, selections, typing,
+                credential_loaded, on_delivery_result,
+            );
+            // TS processes mirror-batch inner events fully and in order; the
+            // recursion collected their caller-side arms.
+            let pending = std::mem::take(&mut session.pending_arm_events);
+            for (inner_next, inner_event) in pending {
+                if result.is_err() {
+                    break;
+                }
+                result = self.dispatch_stream_arm(
+                    session, bot, user, actor, context, inner_next, &inner_event,
+                    outbound, task_service, card_port, gate, transient_cards,
+                    selections, typing, credential_loaded, on_delivery_result,
+                );
+            }
+            result
+        });
+
+        // TS finally: runs even when the impl arm failed.
+        let event_type = s(event, "type").unwrap_or("");
+        if session.sender.persistent_private
+            && session.sender.private_delivery_failed
+            && matches!(event_type, "task_complete" | "task_error")
+            && self
+                .task_stream_private_authorized(bot, actor, context, &session.sender)
+                .unwrap_or(false)
+        {
+            let blocks = crate::bots_reply::create_assistant_reply_blocks(
+                &session.sender.assistant_parts,
+                &session.sender.tool_calls,
+                Some("assistant_changes"),
+                None,
+            );
+            let texts = crate::bots_reply::format_assistant_reply_blocks(
+                &blocks,
+                &crate::bots_reply::FormatOptions {
+                    workspace_path: s(context, "workspacePath").map(str::to_string),
+                    locale: Some("en-US".to_string()),
+                },
+            );
+            let text = if !texts.is_empty() {
+                texts.join("\n\n")
+            } else if event_type == "task_error" {
+                // TS passes event.error verbatim; an absent error degrades to "".
+                s(event, "error").unwrap_or("").to_string()
+            } else {
+                super::commands::msg("received", &[])
+            };
+            let id = (self.new_uuid)();
+            session.sender.private_delivery_failed = false;
+            let bot_id = s(bot, "id").unwrap_or("").to_string();
+            self.failed_private_deliveries.lock().unwrap().insert(
+                bot_id.clone(),
+                FailedPrivateDelivery {
+                    id: id.clone(),
+                    binding_id: session.sender.binding_id.clone(),
+                    task_id: s(context, "activeTaskId").unwrap_or("").to_string(),
+                    message: super::inbound::create_outbound(actor, &text),
+                    sending: false,
+                },
+            );
+            let status = self
+                .runtime_by_bot_id
+                .lock()
+                .unwrap()
+                .get(&bot_id)
+                .and_then(|r| s(r, "status").map(str::to_string))
+                .unwrap_or_else(|| "idle".to_string());
+            self.set_runtime_status(&json!({
+                "botId": bot_id,
+                "provider": s(bot, "provider").unwrap_or(""),
+                "status": status,
+                "deliveryRetryId": id,
+            }));
+        }
+        result
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod wrapper_tests {
+    use super::*;
+    use super::card_sync_tests::FakeCards;
+    use super::interaction_arm_tests::{typing_for, Cards};
+    use super::terminal_arm_tests::FakeTasks;
+    use super::tests::{bot, no_result, private_actor, private_context, rig};
+    use crate::bots_service::selections::PendingSelections;
+    use std::sync::Mutex;
+
+    fn permission_event() -> Value {
+        json!({
+            "type": "permission_request", "taskId": "t1", "requestId": "r1",
+            "title": "Run command", "kind": "bash", "input": {"command": "ls"},
+            "options": [{"optionId": "o1", "kind": "allow", "name": "Allow"}],
+        })
+    }
+
+    fn no_tasks() -> FakeTasks {
+        FakeTasks { metas: Mutex::new(vec![vec![]]), snapshot: Mutex::new(None) }
+    }
+
+    #[test]
+    fn wrapper_dispatches_permission_arm_end_to_end() {
+        let ctx = private_context();
+        let key = super::super::get_bot_state_key(&ctx).unwrap();
+        let state = json!({"bots": {key: ctx}});
+        let (o, rec, outbound) = rig(json!({"bots": [bot("telegram")]}), state);
+        let typing = typing_for(&rec);
+        let mut session = TaskStreamSession::new(TaskStreamSender::new(false, None, None, None), "k".into());
+        let mut actor = private_actor("telegram");
+        let mut context = private_context();
+        let cards = Cards::default();
+        let port = FakeCards::default();
+        let mut gate = StreamingCardSyncGate::new();
+        o.handle_stream_event(
+            &mut session, &bot("telegram"), &json!({}), &mut actor, &mut context,
+            &permission_event(), true, &outbound, &no_tasks(), &port, &mut gate, &cards,
+            &PendingSelections::new(), &typing, &|_| true, &no_result,
+        )
+        .unwrap();
+        let sends = rec.sends.lock().unwrap();
+        assert_eq!(sends.len(), 1, "wrapper dispatched the permission arm");
+        assert_eq!(
+            sends[0].pointer("/selection/id").and_then(Value::as_str),
+            Some("permission-r1")
+        );
+    }
+
+    #[test]
+    fn wrapper_dispatches_terminal_arm_end_to_end() {
+        let ctx = private_context();
+        let key = super::super::get_bot_state_key(&ctx).unwrap();
+        let state = json!({"bots": {key: ctx}});
+        let (o, rec, outbound) = rig(json!({"bots": [bot("telegram")]}), state);
+        let typing = typing_for(&rec);
+        let mut session = TaskStreamSession::new(TaskStreamSender::new(false, None, None, None), "k".into());
+        let mut actor = private_actor("telegram");
+        let mut context = private_context();
+        let cards = Cards::default();
+        let port = FakeCards::default();
+        let mut gate = StreamingCardSyncGate::new();
+        o.handle_stream_event(
+            &mut session, &bot("telegram"), &json!({}), &mut actor, &mut context,
+            &json!({"type": "task_complete", "taskId": "t1", "traceId": "tr1"}),
+            true, &outbound, &no_tasks(), &port, &mut gate, &cards,
+            &PendingSelections::new(), &typing, &|_| true, &no_result,
+        )
+        .unwrap();
+        let sends = rec.sends.lock().unwrap();
+        assert_eq!(sends.len(), 1);
+        assert_eq!(sends[0].get("text").and_then(Value::as_str), Some("Task completed."));
+    }
+
+    #[test]
+    fn mirror_batch_inner_terminal_arm_is_dispatched() {
+        let ctx = private_context();
+        let key = super::super::get_bot_state_key(&ctx).unwrap();
+        let state = json!({"bots": {key: ctx}});
+        let (o, rec, outbound) = rig(json!({"bots": [bot("telegram")]}), state);
+        let typing = typing_for(&rec);
+        let mut session = TaskStreamSession::new(TaskStreamSender::new(false, None, None, None), "k".into());
+        let mut actor = private_actor("telegram");
+        let mut context = private_context();
+        let cards = Cards::default();
+        let port = FakeCards::default();
+        let mut gate = StreamingCardSyncGate::new();
+        let batch = json!({
+            "type": "task_stream_mirror_batch",
+            "ops": [{"kind": "stream_event", "event": {"type": "task_complete", "taskId": "t1", "traceId": "tr1"}}],
+        });
+        o.handle_stream_event(
+            &mut session, &bot("telegram"), &json!({}), &mut actor, &mut context,
+            &batch, true, &outbound, &no_tasks(), &port, &mut gate, &cards,
+            &PendingSelections::new(), &typing, &|_| true, &no_result,
+        )
+        .unwrap();
+        let sends = rec.sends.lock().unwrap();
+        assert_eq!(sends.len(), 1, "inner terminal event dispatched through the batch");
+        assert_eq!(sends[0].get("text").and_then(Value::as_str), Some("Task completed."));
+    }
+
+    #[test]
+    fn persistent_private_terminal_parks_failed_delivery() {
+        let latest = json!({
+            "privateBindingId": "pb1", "activeTaskId": "t1",
+            "workspacePath": "/w", "workspaceIdentity": "ws1",
+        });
+        let (o, rec, outbound) = rig(json!({"bots": [bot("feishu")]}), json!({"bots": {"b1": latest}}));
+        let typing = typing_for(&rec);
+        let mut session = TaskStreamSession::new(TaskStreamSender::new(true, None, None, Some("pb1".into())), "k".into());
+        session.sender.private_delivery_failed = true;
+        session.sender.assistant_parts = vec![json!({"type": "content", "content": "partial answer"})];
+        let mut actor = private_actor("feishu");
+        let mut context = private_context();
+        let cards = Cards::default();
+        let port = FakeCards::default();
+        let mut gate = StreamingCardSyncGate::new();
+        o.handle_stream_event(
+            &mut session, &bot("feishu"), &json!({}), &mut actor, &mut context,
+            &json!({"type": "task_error", "taskId": "t1", "traceId": "tr1", "error": "boom"}),
+            true, &outbound, &no_tasks(), &port, &mut gate, &cards,
+            &PendingSelections::new(), &typing, &|_| true, &no_result,
+        )
+        .unwrap();
+        assert!(!session.sender.private_delivery_failed, "flag cleared once parked");
+        let parked = o.failed_private_deliveries.lock().unwrap();
+        let entry = parked.get("b1").expect("retry entry parked");
+        assert_eq!(entry.task_id, "t1");
+        assert_eq!(entry.binding_id.as_deref(), Some("pb1"));
+        assert!(!entry.sending);
+        assert_eq!(
+            entry.message.get("text").and_then(Value::as_str),
+            Some("partial answer"),
+            "retry message carries the assembled reply, not the error"
+        );
+        let runtimes = o.runtime_by_bot_id.lock().unwrap();
+        let runtime = runtimes.get("b1").expect("runtime status written");
+        assert_eq!(runtime.get("deliveryRetryId").and_then(Value::as_str), Some(entry.id.as_str()));
+        assert_eq!(runtime.get("status").and_then(Value::as_str), Some("idle"));
+        assert_eq!(runtime.get("provider").and_then(Value::as_str), Some("feishu"));
+    }
+
+    #[test]
+    fn no_retry_entry_without_a_delivery_failure() {
+        let latest = json!({
+            "privateBindingId": "pb1", "activeTaskId": "t1",
+            "workspacePath": "/w", "workspaceIdentity": "ws1",
+        });
+        let (o, rec, outbound) = rig(json!({"bots": [bot("feishu")]}), json!({"bots": {"b1": latest}}));
+        let typing = typing_for(&rec);
+        let mut session = TaskStreamSession::new(TaskStreamSender::new(true, None, None, Some("pb1".into())), "k".into());
+        let mut actor = private_actor("feishu");
+        let mut context = private_context();
+        let cards = Cards::default();
+        let port = FakeCards::default();
+        let mut gate = StreamingCardSyncGate::new();
+        o.handle_stream_event(
+            &mut session, &bot("feishu"), &json!({}), &mut actor, &mut context,
+            &json!({"type": "task_error", "taskId": "t1", "traceId": "tr1", "error": "boom"}),
+            true, &outbound, &no_tasks(), &port, &mut gate, &cards,
+            &PendingSelections::new(), &typing, &|_| true, &no_result,
+        )
+        .unwrap();
+        assert!(o.failed_private_deliveries.lock().unwrap().is_empty());
+        assert!(o.runtime_by_bot_id.lock().unwrap().is_empty());
     }
 }

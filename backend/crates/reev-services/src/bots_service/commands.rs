@@ -1224,6 +1224,16 @@ pub trait TaskServicePort: Send + Sync {
     fn task_snapshot(&self, context: &Value, task_id: &str) -> Result<Value, String>;
     fn task_config_options(&self, context: &Value, task_id: &str) -> Result<Vec<Value>, String>;
     fn cancel_bot_group_input(&self, request: &Value) -> Result<Value, String>;
+    /// TS IZCodeTaskService.readBotTopicSummaries (optional; None = method
+    /// absent on the runtime, summaries fall back to []).
+    fn read_bot_topic_summaries(
+        &self,
+        _task_id: &str,
+        _workspace_path: &str,
+        _workspace_identity: Option<&str>,
+    ) -> Result<Option<Vec<Value>>, String> {
+        Ok(None)
+    }
     /// TS IZCodeTaskService.submitBotGroupInput. None = the runtime has no
     /// such method ("Runtime does not support group input admission").
     /// Implementors decide support without inspecting the request: callers

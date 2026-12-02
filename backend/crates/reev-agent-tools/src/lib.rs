@@ -23,8 +23,10 @@ pub mod ports;
 pub mod workflow_ctl;
 pub mod glob;
 pub mod mcp_client;
+pub mod mcp_oauth_flow;
 pub mod mcp_remote;
 pub mod mcp_sampling;
+pub mod mcp_sampling_host;
 pub mod patch;
 pub mod repo_map;
 #[cfg(feature = "session-search")]
@@ -39,6 +41,7 @@ pub mod doctor;
 pub mod search_tools;
 pub mod session_context;
 pub mod semantic;
+pub mod simple;
 pub mod skill_tool;
 pub mod todo;
 pub mod web;
@@ -300,11 +303,15 @@ pub trait Tool: Send + Sync {
 pub struct Registry {
     tools: BTreeMap<String, Arc<dyn Tool>>,
     pub default_max_tokens: usize,
+    /// When true the model sees the simplified two-layer surface (`model_definitions`): core tools
+    /// only, simple schemas; `execute` maps simple input onto the canonical contract. Canonical
+    /// `definitions()`/history/UI/permissions are untouched.
+    pub simple_surface: bool,
 }
 
 impl Default for Registry {
     fn default() -> Self {
-        Self { tools: BTreeMap::new(), default_max_tokens: 8000 }
+        Self { tools: BTreeMap::new(), default_max_tokens: 8000, simple_surface: true }
     }
 }
 
@@ -361,6 +368,23 @@ impl Registry {
             .collect()
     }
 
+    /// What the model is offered: with the simple surface on, the core tools with their simple
+    /// schemas and short descriptions; everything else stays callable and is discovered through
+    /// ToolSearch. With it off, the canonical `definitions()`.
+    pub fn model_definitions(&self) -> Vec<Value> {
+        if !self.simple_surface {
+            return self.definitions();
+        }
+        self.tools
+            .values()
+            .filter(|t| simple::visible(t.name()))
+            .map(|t| match simple::find(t.name()) {
+                Some(st) => json!({"name": st.name, "description": st.description, "input_schema": (st.schema)()}),
+                None => json!({"name": t.name(), "description": t.description(), "input_schema": t.input_schema()}),
+            })
+            .collect()
+    }
+
     /// Definitions of the provider-visible tools only (drops compat aliases such as `Task`).
     pub fn provider_definitions(&self) -> Vec<Value> {
         self.tools
@@ -379,6 +403,12 @@ impl Registry {
         if ctx.cancelled() {
             return ToolOutput::err("cancelled");
         }
+        // Two-layer contract: map the model's simple input onto the canonical schema BEFORE
+        // permission checks, so authorize/paths/targets see the canonical shape.
+        let input = match simple::adapt_input(name, &input) {
+            Ok(v) => v,
+            Err(msg) => return ToolOutput::err(scrub::scrub(&msg)),
+        };
         match self.authorize(ctx, tool.as_ref(), &input) {
             Ok(()) => {}
             Err(e) => return ToolOutput::err(e.to_string()),

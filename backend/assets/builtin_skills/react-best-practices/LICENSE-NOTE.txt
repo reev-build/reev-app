@@ -1,0 +1,1 @@
+License MIT is declared in this skill's SKILL.md frontmatter (vercel-labs/agent-skills). The upstream repo ships no LICENSE file; confirm with Vercel before release.

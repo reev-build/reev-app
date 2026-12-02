@@ -73,6 +73,14 @@ void main() {
         findsOneWidget);
   });
 
+  testWidgets('sidebar meets android a11y guidelines', (t) async {
+    final handle = t.ensureSemantics();
+    await mount(t, 'en', 390, 844);
+    await expectLater(t, meetsGuideline(androidTapTargetGuideline));
+    await expectLater(t, meetsGuideline(labeledTapTargetGuideline));
+    handle.dispose();
+  });
+
   testWidgets('icon buttons have 44px hit areas and labels', (t) async {
     final h = t.ensureSemantics();
     await mount(t, 'en', 390, 844);

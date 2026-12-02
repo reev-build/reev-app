@@ -29,6 +29,12 @@ pub trait StreamSubscriptionPort: Send + Sync {
     fn automation(&self, run_id: Option<&str>);
     /// TS dispose().
     fn dispose(&self);
+
+    /// Test-only introspection into the concrete watch registry entry.
+    #[cfg(test)]
+    fn test_watch(&self) -> Option<&Arc<super::watch::StreamWatch>> {
+        None
+    }
 }
 
 /// TS undefined-in-object-literal: null/None keys are dropped, never sent.

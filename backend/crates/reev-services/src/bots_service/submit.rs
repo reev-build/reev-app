@@ -353,16 +353,22 @@ impl BotsOrchestration {
             inputs.insert(command_id.clone(), Value::Object(record));
         }
         self.write_context(context, false, None)?;
-        if let Some(watch) = &self.watch_task_stream {
+        {
+            // TS watchTaskStream(bot, actor, context, user) with the group
+            // granularity pinned on the user override.
             let mut watch_bot = obj(bot).clone();
             watch_bot.insert("replyMode".into(), json!("summary_changes"));
-            watch(bot, &message["actor"], context, &Value::Object(watch_bot));
+            let _ = self.watch_task_stream(
+                tasks, None, None, bot, &message["actor"], context, &Value::Object(watch_bot),
+                &Value::Bool(false),
+            );
         }
         // The original text is already banked as a text attachment; the
         // command frame must not re-carry the whole history in metadata.
         let mut runtime_source = obj(&source).clone();
-        let archive = history.topic_context.as_ref().inspect(|_a| {
+        let archive = history.topic_context.as_ref().map(|a| {
             runtime_source.remove("topicContext");
+            a
         });
         if !is_current() {
             return Ok(vec![]);
@@ -824,11 +830,8 @@ mod tests {
         o.update_input_reaction = Some(Arc::new(move |_, _, mid, st| {
             r2.lock().unwrap().push((mid.to_string(), st.to_string()));
         }));
-        let watched = Arc::new(Mutex::new(vec![]));
-        let w2 = watched.clone();
-        o.watch_task_stream = Some(Arc::new(move |_, _, _, opts| {
-            w2.lock().unwrap().push(opts.clone());
-        }));
+        let hub = Arc::new(crate::bots_service::tests_support::FakeHub::default());
+        o.task_stream_hub = Some(hub.clone());
         let history = PreparedTopicHistory {
             topic_context: Some(BotTopicContext {
                 messages: vec![topic_message("m3")],
@@ -863,7 +866,16 @@ mod tests {
         // Ready generation recorded.
         assert!(o.topic_history_ready.lock().unwrap().contains_key(&key));
         // Stream watcher got replyMode summary_changes.
-        assert_eq!(watched.lock().unwrap()[0]["replyMode"], "summary_changes");
+        let watch_key = BotsOrchestration::task_stream_key(&ctx, &inbound_message()["actor"]);
+        let watch = o
+            .stream_subscriptions
+            .lock()
+            .unwrap()
+            .get(&watch_key)
+            .and_then(|entry| entry.test_watch().cloned())
+            .expect("watch installed");
+        assert_eq!(watch.user["replyMode"], "summary_changes");
+        assert_eq!(hub.subscribed.lock().unwrap().len(), 1);
         // First task input renamed: 飞书 · Team · Topic.
         let renamed = t.renamed.lock().unwrap();
         assert_eq!(renamed.len(), 1);

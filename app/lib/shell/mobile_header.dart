@@ -111,6 +111,7 @@ class _Btn extends StatelessWidget {
       button: true,
       toggled: pressed,
       label: label,
+      onTap: onTap,
       excludeSemantics: true,
       child: GestureDetector(
         key: ValueKey('hdr.$k'),

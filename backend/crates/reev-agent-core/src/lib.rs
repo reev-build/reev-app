@@ -35,6 +35,7 @@ pub use engine::BudgetHook;
 pub use automation::{AutomationPort, AutomationRunner, Budget, UnattendedRun};
 pub use microcompact::{CfgFor, MicroCfg, RecallBackend, RecallStore};
 pub use engine::{Engine, EngineConfig, InProcessClient};
+pub use engine::hostside::HostSample;
 pub use store::{FileStore, MemStore, SessionStore};
 pub use traits::*;
 pub use types::*;

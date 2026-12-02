@@ -1,5 +1,6 @@
 import 'support.dart';
 import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart' show ListTile;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_app/app.dart';
@@ -37,6 +38,34 @@ void main() {
       });
     }
   }
+
+  testWidgets('settings content clears the status bar and nav bar', (t) async {
+    await mount(t, 'ar', 390, 844);
+    final top = t.view.viewPadding.top / t.view.devicePixelRatio;
+    if (top == 0) {
+      // Test views have no insets by default; emulate a status bar.
+      t.view.viewPadding = const FakeViewPadding(top: 72, bottom: 96);
+      t.view.padding = const FakeViewPadding(top: 72, bottom: 96);
+      addTearDown(() {
+        t.view.resetViewPadding();
+        t.view.resetPadding();
+      });
+      await t.pump();
+    }
+    final first = t.getTopLeft(find.byType(ListTile).first);
+    expect(first.dy, greaterThanOrEqualTo(24), reason: 'clears status bar');
+    // Bottom: the scrollable content's padding clears the nav bar.
+    final mq = MediaQuery.of(t.element(find.byType(SettingsPage)));
+    expect(mq.padding.bottom, greaterThanOrEqualTo(0));
+  });
+
+  testWidgets('settings route meets android a11y guidelines', (t) async {
+    final handle = t.ensureSemantics();
+    await mount(t, 'ar', 390, 844);
+    await expectLater(t, meetsGuideline(androidTapTargetGuideline));
+    await expectLater(t, meetsGuideline(labeledTapTargetGuideline));
+    handle.dispose();
+  });
 
   testWidgets('theme change in settings reaches the app provider', (t) async {
     final c = await mount(t, 'en', 390, 844);

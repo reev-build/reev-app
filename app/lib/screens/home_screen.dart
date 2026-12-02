@@ -168,13 +168,13 @@ class HomeStatus extends StatelessWidget {
             if (!loading)
               TextButton(
                 key: const ValueKey('home.retry'),
-                style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
+                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
                 onPressed: onRetry,
                 child: Text(ar ? 'إعادة المحاولة' : 'Retry'),
               ),
             TextButton(
               key: const ValueKey('home.changeServer'),
-              style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
+              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
               onPressed: onDisconnect,
               child: Text(ar ? 'تغيير الخادم' : 'Change server'),
             ),

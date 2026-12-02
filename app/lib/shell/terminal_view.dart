@@ -165,6 +165,7 @@ class _TerminalViewState extends ConsumerState<TerminalView> {
             Semantics(
               button: true,
               label: ar ? 'تشغيل' : 'Run',
+              onTap: _submit,
               excludeSemantics: true,
               child: InkWell(
                 onTap: _submit,

@@ -11,6 +11,7 @@ import 'app_state.dart';
 import 'side_pane_drawer.dart';
 import 'side_pane_tabs.dart';
 import 'mobile_header.dart';
+import 'plugins/plugins_hub.dart';
 import '../sidebar/connected_sidebar.dart';
 import 'slots.dart';
 
@@ -27,6 +28,8 @@ class WorkspaceShell extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Opens/primes the plugin pane when tool results carry MCP-app UIs.
+    ref.watch(pluginToolResultListenerProvider);
     ref.watch(hubSlashCatalogBootstrapProvider); // kick B4/B2 catalog fetch
     final chrome = ref.watch(chromeProvider);
     final n = ref.read(chromeProvider.notifier);
@@ -41,10 +44,11 @@ class WorkspaceShell extends ConsumerWidget {
     final r = context.r;
     final progress = ref.watch(paneProgressProvider);
     final anyOverlay = chrome.sidebar || chrome.sidePane;
-    // The session pane owns its own glass header until the session reference
-    // lands; the shell controls stay off there to avoid doubled chrome.
-    final showControls =
-        !path.startsWith('/session/') && !path.startsWith('/settings');
+    // Floating home controls only on the home route: every pushed route
+    // (settings, subagents, sign-in, review, session, diff) owns its own
+    // header; overlaying the home buttons there buries their titles
+    // (emulator finding on /subagents).
+    final showControls = path == Routes.home;
 
     Widget panel(bool open, bool start, WidgetBuilder? b, String semantic,
             {double? w}) =>

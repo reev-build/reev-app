@@ -8,7 +8,10 @@ import 'package:reev_session_pane/reev_session_pane.dart'
     show AccessModeDropdown, AccessModeTrigger, ApprovalMode, PaneStrings;
 import 'package:reev_state/reev_state.dart';
 
+
 import 'app.dart';
+import 'shell/plugins/plugin_pane_host.dart';
+import 'shell/plugins/plugins_hub.dart';
 import 'l10n/app_localization.dart';
 import 'router.dart';
 import 'screens/connect_screen.dart';
@@ -56,6 +59,10 @@ EnvFactory wsEnvFactory(WsConnector connector) => (c) {
             workspaceId: () => _activeWorkspaceId,
           ),
           zcodeSessionApiProvider.overrideWithValue(ZcodeSessionApi(client)),
+          // Hub-backed sessions index (v4/controller sessions-index topic);
+          // demo mode overrides this with DemoSessionsIndex instead.
+          sessionsIndexTransportProvider
+              .overrideWithValue(WsSessionsIndexTransport(client)),
         ],
         listWorkspaces: api.listWorkspaces,
         listProjects: api.listProjects,
@@ -125,6 +132,19 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
       key: ValueKey('${_conn!.uri}|${_conn!.token}'),
       overrides: [
         ...env.overrides,
+        // Plugin pane: real hub IO (ext delta-30/32/35).
+        pluginResourceLoaderProvider.overrideWith(
+            (ref) => ref.watch(realPluginResourceLoaderProvider)),
+        pluginInstallRunnerProvider.overrideWith(
+            (ref) => ref.watch(realPluginInstallRunnerProvider)),
+        pluginBridgeSinkProvider.overrideWith(
+            (ref) => ref.watch(realPluginBridgeSinkProvider)),
+        pluginBeginAuthProvider.overrideWith(
+            (ref) => ref.watch(realPluginBeginAuthProvider)),
+        pluginAuthStatusProvider.overrideWith(
+            (ref) => ref.watch(realPluginAuthStatusProvider)),
+        pluginCompleteAuthProvider.overrideWith(
+            (ref) => ref.watch(realPluginCompleteAuthProvider)),
         if (!kReevDemo) mentionCatalogProvider.overrideWith((ref) => ref.watch(sessionMentionCatalogProvider)),
         tableSaverProvider.overrideWithValue(widget.tableSaver),
         kvStoreProvider.overrideWithValue(widget.repo.kv),
@@ -190,6 +210,7 @@ class _ConnectedState extends ConsumerState<_Connected> {
     return switch (kReevDemoRoute) {
       'settings' => Routes.settings,
       'diff' => Routes.diff('parser.dart'),
+      'review' => Routes.review(demoTurnId, sessionId: demoSessionId),
       'session' => Routes.session(demoSessionId),
       'files' || 'git' || 'sidebar' => Routes.home,
       _ => Routes.session(demoSessionId),

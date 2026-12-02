@@ -57,6 +57,7 @@ export 'src/widgets/reev_subagents.dart';
 export 'src/widgets/reev_subagents_page.dart';
 export 'src/widgets/reev_provider_auth.dart';
 export 'src/widgets/reev_review_page.dart';
+export 'src/widgets/reev_plugin_pane.dart';
 export 'src/widgets/reev_automations.dart';
 export 'src/widgets/reev_integrations.dart';
 export 'src/widgets/reev_notifications.dart';

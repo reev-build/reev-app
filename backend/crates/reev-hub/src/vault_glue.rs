@@ -24,6 +24,12 @@ impl reev_agent_auth::registry::SecretResolver for HubVault {
 }
 
 /// Registers the vault with the review_github hook; returns it for the MCP manager / provider registry.
+impl reev_agent_tools::mcp_oauth_flow::TokenStore for HubVault {
+    fn get(&self, key: &str) -> Result<Option<String>, String> { self.0.get(key) }
+    fn set(&self, key: &str, value: &str) -> Result<(), String> { self.0.set(key, value) }
+    fn delete(&self, key: &str) -> Result<(), String> { self.0.delete(key) }
+}
+
 pub fn install(credentials: std::sync::Arc<reev_services::credential::CredentialService>) -> HubVault {
     let v = HubVault(VaultSecrets(credentials));
     reev_protocol::services::review_github::set_secret_resolver(std::sync::Arc::new(v.clone()));

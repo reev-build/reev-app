@@ -1,6 +1,6 @@
 //! Host service channels (skills, subagents, commands, hooks, output-style, mcp-sync, plugins,
 //! mention-catalog) as `reev_protocol::services::Service` implementations.
-use crate::{subagent_runs, agent_runtime, automations, bundles, catalog, commands, compat, hook_trust, hooks, instructions, mcp, output_style, plugin_sync, plugins, scheduler, settings_sync, skill_sync, skills, slash, subagents, tool_search};
+use crate::{subagent_runs, agent_runtime, automations, bundles, catalog, commands, compat, hook_trust, hooks, instructions, mcp, output_style, plugin_sync, plugins, scheduler, skill_sync, skills, slash, subagents, tool_search};
 use crate::settings_sync::SettingsSyncSvc;
 use crate::skill_registry::SkillRegistrySvc;
 use reev_protocol::services::{svc_err, Service, ServiceRegistry, SvcResult};
@@ -99,39 +99,31 @@ impl Env {
         )
     }
     fn agents(&self, ws: Option<&Path>) -> (Vec<Value>, Vec<Value>) {
-        let disabled: HashSet<String> = subagents::read_state(&self.storage())["disabledAgentIds"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|v| v.as_str().map(String::from))
-            .collect();
-        let mut roots = vec![(self.storage().join("agents"), "user")];
+        // Mention-catalog view: canonical profiles only (no runtime aliases).
+        let state = subagents::read_state(&self.storage());
+        let builtins = subagents::create_built_in_agents(&state);
+        let mut diags = vec![];
+        let (mut user_agents, d) = subagents::list_agents(&self.storage().join("agents"), "user");
+        diags.extend(d);
+        let mut ws_agents = vec![];
         if let Some(w) = ws {
-            roots.push((w.join(".zcode").join("agents"), "workspace"));
-        }
-        for p in self.plugin_roots() {
-            for root in p.agent_roots() {
-                roots.push((root, "plugin"));
-            }
-        }
-        for d in self.claude_dirs(ws, "agents") {
-            roots.push((d, "workspace"));
-        }
-        let (mut all, mut diags) = (vec![], vec![]);
-        for (dir, scope) in roots {
-            let (mut a, d) = subagents::list_agents(&dir, scope);
-            for x in a.iter_mut() {
-                if disabled.contains(x["id"].as_str().unwrap_or("")) {
-                    x["enabled"] = json!(false);
-                }
-                if scope == "plugin" {
-                    x["readOnly"] = json!(true);
-                }
-            }
-            all.extend(a);
+            let (mut a, d) = subagents::list_agents(&w.join(".zcode").join("agents"), "workspace");
+            ws_agents.append(&mut a);
             diags.extend(d);
         }
-        (all, diags)
+        for d in self.claude_dirs(ws, "agents") {
+            let (mut a, dd) = subagents::list_agents(&d, "workspace");
+            ws_agents.append(&mut a);
+            diags.extend(dd);
+        }
+        let reserved: HashSet<String> = builtins.iter().chain(user_agents.iter()).chain(ws_agents.iter())
+            .filter_map(|a| a["name"].as_str().map(String::from)).collect();
+        let (plugin_profiles, _, pd) = subagents::discover_plugin_agents(&self.home, &state, &reserved);
+        diags.extend(pd);
+        let all = subagents::apply_runtime_precedence(
+            [builtins, user_agents, ws_agents, plugin_profiles].concat(),
+        );
+        (subagents::attach_enabled_state(all, &state), diags)
     }
     fn commands(&self, ws: Option<&Path>) -> Vec<Value> {
         let disabled = self.read_set("commands-disabled.json");
@@ -163,6 +155,28 @@ fn within(path: &Path, roots: &[PathBuf]) -> bool {
         .filter_map(|r| fs::canonicalize(r).ok())
         .any(|r| parent == r || parent.starts_with(&r))
 }
+/// validateUserAgentConfig + assertNotBuiltInName: 3-50 chars, [a-zA-Z0-9-],
+/// description and system prompt required, built-in names reserved.
+fn validate_agent_config(cfg: &Value) -> Result<String, E> {
+    let name = cfg.get("name").and_then(|v| v.as_str()).unwrap_or("").trim();
+    if name.len() < 3 || name.len() > 50 {
+        return Err(bad("Name must be between 3 and 50 characters"));
+    }
+    if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return Err(bad("Name can only contain letters, numbers, and hyphens"));
+    }
+    if subagents::BUILT_IN_AGENT_NAMES.contains(&name) {
+        return Err(bad("agent name is reserved by a built-in agent"));
+    }
+    if cfg.get("description").and_then(|v| v.as_str()).unwrap_or("").trim().is_empty() {
+        return Err(bad("Description is required"));
+    }
+    if cfg.get("systemPrompt").and_then(|v| v.as_str()).unwrap_or("").trim().is_empty() {
+        return Err(bad("System prompt is required"));
+    }
+    Ok(name.to_string())
+}
+
 fn file_stem_safe(name: &str) -> Result<String, E> {
     let n = name.trim().trim_start_matches('/');
     if n.is_empty() || n.contains(['/', '\\']) || n.starts_with('.') {
@@ -301,6 +315,8 @@ impl Service for SubagentsSvc {
         &[
             "list",
             "setEnabled",
+            "setBuiltInModelOverride",
+            "setPluginAgentModelOverride",
             "getPrimaryUserAgentsDirectory",
             "createAgent",
             "updateAgent",
@@ -322,8 +338,93 @@ impl Service for SubagentsSvc {
         };
         match c {
             "list" => {
-                let (a, d) = self.0.agents(ws.as_deref());
-                Ok(json!({"agents": a, "diagnostics": d}))
+                // Mirrors subagentsService.list: builtins + user + workspace + plugin
+                // runtime agents, precedence by name, enabled state from agents-state.json.
+                let mode = p.get("mode").and_then(|v| v.as_str()).unwrap_or("allRuntimeScopes");
+                let state = subagents::read_state(&self.0.storage());
+                let builtins = subagents::create_built_in_agents(&state);
+                let mut diags = vec![];
+                let (mut user_agents, d) = subagents::list_agents(&self.0.storage().join("agents"), "user");
+                diags.extend(d);
+                let mut ws_agents = vec![];
+                if mode != "settingsUserOnly" {
+                    if let Some(w) = &ws {
+                        let (mut a, d) = subagents::list_agents(&w.join(".zcode").join("agents"), "workspace");
+                        ws_agents.append(&mut a);
+                        diags.extend(d);
+                    }
+                    for d in self.0.claude_dirs(ws.as_deref(), "agents") {
+                        let (mut a, dd) = subagents::list_agents(&d, "workspace");
+                        ws_agents.append(&mut a);
+                        diags.extend(dd);
+                    }
+                }
+                user_agents.sort_by(|a, b| a["name"].as_str().unwrap_or("").cmp(b["name"].as_str().unwrap_or("")));
+                ws_agents.sort_by(|a, b| a["name"].as_str().unwrap_or("").cmp(b["name"].as_str().unwrap_or("")));
+                let reserved: HashSet<String> = builtins.iter().chain(user_agents.iter()).chain(ws_agents.iter())
+                    .filter_map(|a| a["name"].as_str().map(String::from)).collect();
+                let (plugin_profiles, plugin_runtime, pd) =
+                    subagents::discover_plugin_agents(&self.0.home, &state, &reserved);
+                diags.extend(pd);
+                let discovered = if mode == "settingsUserOnly" {
+                    [builtins, user_agents.clone()].concat()
+                } else {
+                    subagents::apply_runtime_precedence(
+                        [builtins, user_agents.clone(), ws_agents, plugin_runtime].concat(),
+                    )
+                };
+                let agents = subagents::attach_enabled_state(discovered, &state);
+                let user_out: Vec<Value> = agents
+                    .iter()
+                    .filter(|a| a["source"].as_str() == Some("user"))
+                    .cloned()
+                    .collect();
+                let plugin_out = subagents::attach_enabled_state(plugin_profiles, &state);
+                // The hub owns the home directory, so user scope is always available
+                // (original gates it to the desktop runtime).
+                Ok(json!({"agents": agents, "userAgents": user_out, "pluginAgents": plugin_out,
+                    "capability": {"userScopeAvailable": true}, "diagnostics": diags}))
+            }
+            "setBuiltInModelOverride" => {
+                let name = s(&p, "agentName")?;
+                let mut st = subagents::read_state(&self.0.storage());
+                let mut overrides = st["builtInModelSelectionOverrides"]
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default();
+                match p.get("modelSelection").and_then(subagents::normalize_model_selection) {
+                    Some(sel) => {
+                        overrides.insert(name.to_string(), sel);
+                    }
+                    None => {
+                        overrides.remove(name);
+                    }
+                }
+                st["builtInModelSelectionOverrides"] = Value::Object(overrides);
+                subagents::write_state(&self.0.storage(), &st).map_err(io)?;
+                Ok(Value::Null)
+            }
+            "setPluginAgentModelOverride" => {
+                let id = s(&p, "agentId")?;
+                if !id.starts_with("plugin:") || id.trim() != id {
+                    return Err(bad("agentId"));
+                }
+                let mut st = subagents::read_state(&self.0.storage());
+                let mut overrides = st["pluginAgentModelSelectionOverrides"]
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default();
+                match p.get("modelSelection").and_then(subagents::normalize_model_selection) {
+                    Some(sel) => {
+                        overrides.insert(id.to_string(), sel);
+                    }
+                    None => {
+                        overrides.remove(id);
+                    }
+                }
+                st["pluginAgentModelSelectionOverrides"] = Value::Object(overrides);
+                subagents::write_state(&self.0.storage(), &st).map_err(io)?;
+                Ok(Value::Null)
             }
             "setEnabled" => {
                 subagents::set_enabled(
@@ -344,28 +445,54 @@ impl Service for SubagentsSvc {
                     .get("config")
                     .filter(|v| v.is_object())
                     .ok_or_else(|| bad("config"))?;
-                let name = file_stem_safe(cfg.get("name").and_then(|v| v.as_str()).unwrap_or(""))?;
+                let name = validate_agent_config(cfg)?;
                 let scope = p.get("scope").and_then(|v| v.as_str()).unwrap_or("user");
                 let dir = dir_for(scope)?;
-                let path = dir.join(format!("{name}.md"));
+                let path = dir.join(format!("{}.md", name.to_lowercase()));
                 if c == "createAgent" && path.exists() {
                     return Err(svc_err("fault.service.conflict", "agent exists"));
                 }
+                if c == "updateAgent" {
+                    if let Some(old) = opt_path(&p, "oldFilePath").filter(|o| *o != path) {
+                        if path.exists() {
+                            return Err(svc_err("fault.service.conflict", "agent exists"));
+                        }
+                        if within(&old, &[dir.clone()]) {
+                            let _ = fs::remove_file(&old);
+                        }
+                    }
+                }
+                let content = subagents::serialize_subagent(cfg);
+                // Parse before writing so a serializer regression never lands a bad profile.
+                let agent = match subagents::parse_subagent(&content, &path.to_string_lossy(), scope) {
+                    subagents::Parsed::Agent(a) => a,
+                    subagents::Parsed::Diagnostic { message, .. } => return Err(bad(&message)),
+                };
                 fs::create_dir_all(&dir).map_err(io)?;
-                fs::write(&path, subagents::serialize_subagent(cfg)).map_err(io)?;
-                if let Some(old) =
-                    opt_path(&p, "oldFilePath").filter(|o| *o != path && within(o, std::slice::from_ref(&dir)))
-                {
-                    let _ = fs::remove_file(old);
+                fs::write(&path, content).map_err(io)?;
+                // Disabled state is keyed by agent id; a rename must move the old record.
+                if c == "updateAgent" {
+                    if let Some(old_id) = p.get("agentId").and_then(|v| v.as_str()) {
+                        let new_id = agent["id"].as_str().unwrap_or("");
+                        if old_id != new_id {
+                            let mut st = subagents::read_state(&self.0.storage());
+                            let mut ids: Vec<String> = st["disabledAgentIds"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .filter_map(|v| v.as_str().map(String::from))
+                                .collect();
+                            if ids.contains(&old_id.to_string()) {
+                                ids.retain(|i| i != old_id);
+                                ids.push(new_id.to_string());
+                                ids.sort();
+                                st["disabledAgentIds"] = json!(ids);
+                                subagents::write_state(&self.0.storage(), &st).map_err(io)?;
+                            }
+                        }
+                    }
                 }
-                match subagents::parse_subagent(
-                    &fs::read_to_string(&path).map_err(io)?,
-                    &path.to_string_lossy(),
-                    scope,
-                ) {
-                    subagents::Parsed::Agent(a) => Ok(json!({"agent": a})),
-                    subagents::Parsed::Diagnostic { message, .. } => Err(bad(&message)),
-                }
+                Ok(json!({"agent": agent}))
             }
             "deleteAgent" => {
                 let f = PathBuf::from(s(&p, "filePath")?);
@@ -377,6 +504,21 @@ impl Service for SubagentsSvc {
                     return Err(svc_err("fault.service.forbidden", "outside agent roots"));
                 }
                 fs::remove_file(f).map_err(io)?;
+                // Deleting an agent also drops its disabled-state record.
+                if let Some(id) = p.get("agentId").and_then(|v| v.as_str()) {
+                    let mut st = subagents::read_state(&self.0.storage());
+                    let mut ids: Vec<String> = st["disabledAgentIds"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|v| v.as_str().map(String::from))
+                        .collect();
+                    if ids.contains(&id.to_string()) {
+                        ids.retain(|i| i != id);
+                        st["disabledAgentIds"] = json!(ids);
+                        subagents::write_state(&self.0.storage(), &st).map_err(io)?;
+                    }
+                }
                 Ok(Value::Null)
             }
             _ => Err(svc_err("fault.service.unknownCommand", c)),
@@ -743,7 +885,7 @@ pub fn register_all(reg: &mut ServiceRegistry, home: PathBuf) {
     reg.register(Arc::new(PluginRegistrySvc(env.clone())));
     reg.register(Arc::new(ClaudeCompatSvc(env.clone())));
     reg.register(Arc::new(SettingsSyncSvc(env.clone())));
-    reg.register(Arc::new(SkillRegistrySvc(env.clone(), Default::default())));
+    reg.register(Arc::new(SkillRegistrySvc(env.clone(), Default::default(), Default::default())));
     reg.register(Arc::new(MentionCatalogSvc(env)));
 }
 
@@ -829,13 +971,23 @@ impl Service for ToolSearchSvc {
 pub struct PluginRegistrySvc(pub Env);
 impl Service for PluginRegistrySvc {
     fn channel(&self) -> &'static str { "plugin-registry" }
-    fn commands(&self) -> &'static [&'static str] { &["list", "installLocal", "setEnabled", "uninstall", "components"] }
+    fn commands(&self) -> &'static [&'static str] { &["list", "installLocal", "installRemote", "setEnabled", "uninstall", "components"] }
     fn call(&self, c: &str, p: Value) -> SvcResult {
         let reg = bundles::Registry { root: self.0.storage().join("plugins") };
         match c {
             "list" => Ok(json!({"plugins": reg.list().into_iter().map(|mut r| { if let Some(ip) = r["installPath"].as_str().map(PathBuf::from) { r["components"] = bundles::components(&ip); } r }).collect::<Vec<_>>()})),
             "installLocal" => {
                 let rec = reg.install_local(&PathBuf::from(s(&p, "path")?), p.get("marketplace").and_then(|v| v.as_str()).unwrap_or("local")).map_err(|e| bad(&e))?;
+                Ok(json!({"plugin": rec}))
+            }
+            "installRemote" => {
+                let source = p.get("source").cloned().ok_or_else(|| bad("source"))?;
+                let marketplace = p.get("marketplace").and_then(|v| v.as_str()).unwrap_or("remote");
+                let staged_parent = self.0.storage().join("plugins").join(".staging");
+                std::fs::create_dir_all(&staged_parent).map_err(io)?;
+                let staged = crate::plugin_install::stage_from_source(&source, &staged_parent, &crate::plugin_install::http_get_ureq).map_err(|e| svc_err("fault.service.install", &e))?;
+                let report = crate::plugin_install::report_json(&staged);
+                let rec = reg.install_staged(&staged.dir, marketplace, report).map_err(|e| svc_err("fault.service.install", &e))?;
                 Ok(json!({"plugin": rec}))
             }
             "setEnabled" => {

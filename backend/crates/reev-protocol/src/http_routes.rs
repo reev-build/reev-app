@@ -29,6 +29,11 @@ pub struct HttpOptions {
     pub cache_dir: Option<PathBuf>,
     /// Test hook: allow loopback/private upstreams in the proxy.
     pub allow_private_hosts: bool,
+    /// OAuth loopback redirect target (`GET /oauth/mcp/callback`, MCP authorization-code
+    /// flows). Receives the parsed query parameters; the bearer/Origin gate is skipped
+    /// for this path because the provider redirect arrives from the user's browser
+    /// without hub credentials - the unguessable `state` is the credential.
+    pub oauth_callback: Option<std::sync::Arc<dyn Fn(std::collections::HashMap<String, String>) -> Result<String, String> + Send + Sync>>,
 }
 
 pub struct Resp {
@@ -37,6 +42,9 @@ pub struct Resp {
     pub body: Vec<u8>,
 }
 impl Resp {
+    fn oauth_html(status: u16, body: &str) -> Self {
+        Resp { status, headers: vec![("content-type".into(), "text/html; charset=utf-8".into())], body: body.as_bytes().to_vec() }
+    }
     fn json(status: u16, v: serde_json::Value) -> Self {
         Self { status, headers: vec![("content-type".into(), "application/json".into())], body: v.to_string().into_bytes() }
     }
@@ -129,9 +137,6 @@ pub async fn handle_head(head: &str, server: &ServerConfig, opts: &HttpOptions, 
         }
     }
     let Ok(req) = rb.body(()) else { return Resp::err(400, "bad request") };
-    if let Err(code) = crate::ws::check_upgrade_dev(&req, server, None, peer) {
-        return Resp::err(code.as_u16(), code.canonical_reason().unwrap_or("denied"));
-    }
     if method != "GET" {
         return Resp::err(405, "method not allowed");
     }
@@ -139,6 +144,21 @@ pub async fn handle_head(head: &str, server: &ServerConfig, opts: &HttpOptions, 
     let q = |k: &str| -> Option<String> {
         url::form_urlencoded::parse(query.as_bytes()).find(|(a, _)| a == k).map(|(_, v)| v.into_owned())
     };
+    // The OAuth loopback redirect arrives from the user's browser without hub
+    // credentials; the unguessable `state` is the credential, so it bypasses the
+    // bearer/Origin gate (the listener itself is loopback-only).
+    if path == "/oauth/mcp/callback" {
+        let Some(cb) = &opts.oauth_callback else { return Resp::err(404, "not found") };
+        let params: std::collections::HashMap<String, String> =
+            url::form_urlencoded::parse(query.as_bytes()).map(|(a, b)| (a.into_owned(), b.into_owned())).collect();
+        return match cb(params) {
+            Ok(msg) => Resp::oauth_html(200, &format!("<html><body><p>{msg} You can close this tab.</p></body></html>")),
+            Err(e) => Resp::oauth_html(400, &format!("<html><body><p>Authorization failed: {e}</p></body></html>")),
+        };
+    }
+    if let Err(code) = crate::ws::check_upgrade_dev(&req, server, None, peer) {
+        return Resp::err(code.as_u16(), code.canonical_reason().unwrap_or("denied"));
+    }
     match path {
         "/api/v1/workspace-html" => {
             let (p, o) = (q("path").unwrap_or_default().trim().to_string(), opts.clone());
@@ -430,5 +450,54 @@ mod tests {
         // lexical .. cannot escape the prefix check into a different root
         assert!(is_removable("/sdcard/../sdcard/a.html"));
         assert!(!is_removable("/sdcard/../etc/a.html"));
+    }
+}
+
+mod oauth_route_tests {
+    use super::*;
+    use crate::handshake::HostCapabilities;
+    use std::collections::HashMap;
+    use std::sync::Arc;
+
+    fn server() -> ServerConfig {
+        ServerConfig {
+            token: Arc::new("deadbeef".into()),
+            allowed_origins: vec![],
+            allow_missing_origin: true,
+            allowed_hosts: vec![],
+            host_caps: HostCapabilities {
+                native_dialogs: false, local_terminal: true, binary_frames: false,
+                compression: "none".into(), workspace_hook_review: None,
+                independent_plan_state: None, workflow_run_deltas: None, history_first: None,
+            },
+            auth_rate: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn oauth_callback_route_bypasses_bearer_and_handles_result() {
+        let mut opts = HttpOptions::default();
+        opts.oauth_callback = Some(Arc::new(|params: HashMap<String, String>| {
+            if params.get("state").map(String::as_str) == Some("ok-state") {
+                Ok("authorized".to_string())
+            } else {
+                Err("state mismatch".to_string())
+            }
+        }));
+        // success: 200 without an Authorization header (the browser redirect carries none)
+        let ok = handle_head("GET /oauth/mcp/callback?state=ok-state&code=c1 HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n", &server(), &opts, "127.0.0.1").await;
+        assert_eq!(ok.status, 200);
+        assert!(String::from_utf8_lossy(&ok.body).contains("authorized"));
+        assert_eq!(ok.headers.iter().find(|(k, _)| k == "content-type").map(|(_, v)| v.as_str()), Some("text/html; charset=utf-8"));
+        // bad state: 400
+        let bad = handle_head("GET /oauth/mcp/callback?state=nope HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n", &server(), &opts, "127.0.0.1").await;
+        assert_eq!(bad.status, 400);
+        // route unknown when no callback is wired
+        let none_opts = HttpOptions::default();
+        let r404 = handle_head("GET /oauth/mcp/callback?state=ok-state HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n", &server(), &none_opts, "127.0.0.1").await;
+        assert_eq!(r404.status, 404);
+        // other paths still behind the bearer gate
+        let gated = handle_head("GET /api/v1/workspace-html?path=/tmp HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n", &server(), &opts, "127.0.0.1").await;
+        assert_eq!(gated.status, 401);
     }
 }

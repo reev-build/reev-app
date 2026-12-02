@@ -5,6 +5,7 @@ import 'package:reev_state/reev_state.dart';
 
 import '../bootstrap.dart';
 import 'connection.dart';
+import 'review_hub.dart';
 import 'services.dart';
 
 /// Debug-only demo mode (emulator a11y runs): build with
@@ -20,12 +21,52 @@ final demoConnection = HubConnection(
   origin: 'demo',
 );
 
-/// Debug-only demo route: `--dart-define=REEV_DEMO_ROUTE=session|files|git|diff|settings|sidebar`
+/// Debug-only demo route: `--dart-define=REEV_DEMO_ROUTE=session|files|git|diff|settings|sidebar|review`
 /// picks the first screen so the emulator can drive each one directly.
 /// Default 'session' opens the scripted conversation.
 const kReevDemoRoute = String.fromEnvironment('REEV_DEMO_ROUTE', defaultValue: 'session');
 
 const demoSessionId = 'demo-session';
+
+/// Scripted turn id carried by the demo conversation rows; the demo review
+/// fixture hangs off it.
+const demoTurnId = 't1';
+
+/// Demo review fixture: the /review command itself is hub-interpreted (real
+/// hub only), but the review SCREEN is testable in demo via
+/// REEV_DEMO_ROUTE=review against this fixed dataset.
+class DemoReviewController extends ReviewController {
+  @override
+  ReviewState build((String, String?) arg) => const ReviewState(
+        loading: false,
+        files: [
+          ReviewFile(
+            path: 'lib/parser.dart',
+            contentHash: 'demo-hash-1',
+            kind: 'text',
+            binary: false,
+            fromShellCommand: false,
+            hasGitRepo: true,
+            countsKnown: true,
+            added: 42,
+            removed: 7,
+          ),
+          ReviewFile(
+            path: 'test/parser_test.dart',
+            contentHash: 'demo-hash-2',
+            kind: 'text',
+            binary: false,
+            fromShellCommand: true,
+            hasGitRepo: true,
+            countsKnown: true,
+            added: 30,
+            removed: 0,
+          ),
+        ],
+        secrets: [],
+        ci: ReviewCi(state: ReviewCiState.passing, checkName: 'tests'),
+      );
+}
 
 class DemoSessionsIndex implements SessionsIndexTransport {
   @override
@@ -118,6 +159,8 @@ ConnectedEnv demoEnv() {
       composerPortProvider.overrideWithValue(DemoPort()),
       attachmentRegistryProvider.overrideWithValue(registry),
       sessionsIndexTransportProvider.overrideWithValue(DemoSessionsIndex()),
+      // Whole family: demo never reaches a real review hub.
+      reviewProvider.overrideWith(DemoReviewController.new),
       // Demo mention catalog: bare "@" shows sessions + plugins + subagents.
       mentionCatalogProvider.overrideWithValue(const MentionCatalog(
         plugins: [

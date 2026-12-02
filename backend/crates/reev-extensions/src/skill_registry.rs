@@ -162,12 +162,36 @@ fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+/// Global rule prepended to getSystemPrompts when an enabled skill declares tool requirements:
+/// the agent tells the user the skill needs setup instead of self-installing.
+pub const GLOBAL_SKILL_PREAMBLE: &str =
+    "[Skills] If a skill you want to use requires a tool that is not installed, do not install it \
+     yourself; tell the user the skill needs setup and name the missing tool(s).";
+
 #[derive(Clone)]
 struct RegistryOptions {
     workspace_path: PathBuf,
     skills_dir: PathBuf,
     user_skills_dir: PathBuf,
     builtin_skills_dir: PathBuf,
+    /// App-assets builtin-skills bundle (`index.json` + one dir per skill), if present.
+    bundle_dir: Option<PathBuf>,
+}
+
+/// `REEV_BUILTIN_SKILLS_BUNDLE` overrides; else `<home>/.zcode/assets/builtin_skills` when the
+/// integrator extracted the APK assets there.
+fn resolve_bundle_dir(home: &Path) -> Option<PathBuf> {
+    if let Ok(v) = std::env::var("REEV_BUILTIN_SKILLS_BUNDLE") {
+        let v = v.trim();
+        if !v.is_empty() {
+            let p = PathBuf::from(v);
+            if p.join("index.json").is_file() {
+                return Some(p);
+            }
+        }
+    }
+    let p = home.join(".zcode").join("assets").join("builtin_skills");
+    if p.join("index.json").is_file() { Some(p) } else { None }
 }
 
 pub struct Registry {
@@ -183,6 +207,7 @@ impl Registry {
                 skills_dir: skills_dir.map(|p| p.to_path_buf()).unwrap_or_else(|| workspace_path.join(".zcode").join("skills")),
                 user_skills_dir: user_skills_dir.map(|p| p.to_path_buf()).unwrap_or_else(|| home.join(".zcode").join("skills")),
                 builtin_skills_dir: home.join(".zcode").join("builtin-skills"),
+                bundle_dir: resolve_bundle_dir(home),
             },
             cache: HashMap::new(),
             initialized: false,
@@ -199,11 +224,87 @@ impl Registry {
                 installed(&m, &self.options.builtin_skills_dir.join(id), "builtin", true, user_settings),
             );
         }
+        self.load_bundle();
         let user_dir = self.options.user_skills_dir.clone();
         let skills_dir = self.options.skills_dir.clone();
         self.discover(&user_dir, "user");
         self.discover(&skills_dir, "workspace");
         self.initialized = true;
+    }
+    /// App-assets builtin-skills bundle: index.json entries become builtin skills. Class b
+    /// skills surface `installState: "needs-install"` (with apt/pip/npm + approxDownloadMB)
+    /// until the install tap runs their tool dependencies through the terminal executor.
+    fn load_bundle(&mut self) {
+        let Some(dir) = self.options.bundle_dir.clone() else { return };
+        let Ok(raw) = fs::read_to_string(dir.join("index.json")) else { return };
+        let Ok(idx) = serde_json::from_str::<Value>(&raw) else { return };
+        let Some(skills) = idx.get("skills").and_then(|s| s.as_array()) else { return };
+        for entry in skills {
+            let Some(id) = entry.get("id").and_then(|i| i.as_str()).filter(|s| !s.is_empty()) else { continue };
+            let mut source = entry.get("source").cloned().unwrap_or(json!({}));
+            // Decision (parent): the REEV-original skills ship under MIT.
+            if source.get("license").and_then(|l| l.as_str()).map(|l| l.contains("project license")).unwrap_or(false) {
+                source["license"] = json!("MIT");
+            }
+            let class = entry.get("skillClass").and_then(|c| c.as_str()).unwrap_or("a").to_string();
+            let state = self.read_builtin_state(id);
+            let requires = entry.get("requires").cloned().unwrap_or(Value::Null);
+            let has_reqs = ["apt", "pip", "npm"].iter().any(|k| requires.get(k).and_then(|v| v.as_array()).map(|a| !a.is_empty()).unwrap_or(false));
+            let install_state = state.get("installState").and_then(|s| s.as_str()).map(String::from).unwrap_or_else(|| {
+                if class == "b" && has_reqs { "needs-install".to_string() } else { "ready".to_string() }
+            });
+            let enabled = state.get("enabled").and_then(|e| e.as_bool())
+                .unwrap_or_else(|| entry.get("defaultEnabled").and_then(|d| d.as_bool()).unwrap_or(false));
+            let mut skill = installed(
+                &json!({
+                    "id": id,
+                    "name": entry.get("name").cloned().unwrap_or(json!(id)),
+                    "version": "1.0.0",
+                    "description": entry.get("description").cloned().unwrap_or(json!("")),
+                    "author": "Reev",
+                    "entry": {"main": "SKILL.md"},
+                    "tools": [],
+                    "permissions": {"fs": "read", "git": "none", "network": "none"},
+                    "triggers": {"manual": true},
+                    "minReevVersion": "1.0.0"
+                }),
+                &dir.join(id), "builtin", true, json!({}),
+            );
+            skill["skillClass"] = json!(class);
+            skill["requires"] = requires;
+            skill["source"] = source;
+            skill["bundledBytes"] = entry.get("bundledBytes").cloned().unwrap_or(Value::Null);
+            skill["installState"] = json!(install_state);
+            skill["enabled"] = json!(enabled);
+            self.cache.insert(id.to_string(), skill);
+        }
+    }
+    fn builtin_state_path(&self, id: &str) -> PathBuf {
+        self.options.builtin_skills_dir.join(id).join("state.json")
+    }
+    fn read_builtin_state(&self, id: &str) -> Value {
+        fs::read_to_string(self.builtin_state_path(id))
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .unwrap_or(json!({}))
+    }
+    fn write_builtin_state(&self, id: &str) {
+        let Some(skill) = self.cache.get(id) else { return };
+        let path = self.builtin_state_path(id);
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let _ = fs::write(
+            path,
+            serde_json::to_string_pretty(&json!({
+                "enabled": skill.get("enabled").cloned().unwrap_or(json!(true)),
+                "userSettings": skill.get("userSettings").cloned().unwrap_or(json!({})),
+                "installState": skill.get("installState").cloned().unwrap_or(json!("ready")),
+                "installTerminalId": skill.get("installTerminalId").cloned().unwrap_or(Value::Null),
+                "lastError": skill.get("lastError").cloned().unwrap_or(Value::Null),
+            }))
+            .unwrap_or_default(),
+        );
     }
     fn discover(&mut self, dir: &Path, scope: &str) {
         let Ok(rd) = fs::read_dir(dir) else { return };
@@ -270,11 +371,100 @@ impl Registry {
     pub fn set_enabled(&mut self, id: &str, enabled: bool) -> bool {
         let Some(mut s) = self.cache.get(id).cloned() else { return false };
         s["enabled"] = json!(enabled);
-        if s.get("builtin") != Some(&json!(true)) {
+        let is_builtin = s.get("builtin") == Some(&json!(true));
+        if is_builtin {
+            self.cache.insert(id.to_string(), s);
+            self.write_builtin_state(id);
+        } else {
             let _ = self.persist_skill_state(&s);
+            self.cache.insert(id.to_string(), s);
         }
-        self.cache.insert(id.to_string(), s);
         true
+    }
+    /// Terminal command lines that install a class-b skill's tool dependencies.
+    pub fn dep_commands(requires: &Value) -> Vec<String> {
+        let pkgs = |k: &str| -> Vec<String> {
+            requires.get(k).and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()
+        };
+        let (apt, pip, npm) = (pkgs("apt"), pkgs("pip"), pkgs("npm"));
+        let mut cmds: Vec<String> = vec![];
+        if !apt.is_empty() {
+            cmds.push(format!("apt-get install -y {}", apt.join(" ")));
+        }
+        if !pip.is_empty() {
+            cmds.push(format!("pip3 install --user {}", pip.join(" ")));
+        }
+        if !npm.is_empty() {
+            cmds.push(format!("npm install -g {}", npm.join(" ")));
+        }
+        cmds
+    }
+    /// Install-tap: run a class-b skill's apt/pip/npm dependencies through the terminal
+    /// executor (when wired) and mark the skill `installing`; without a dispatcher the
+    /// commands are returned for the shell to run.
+    pub fn install_deps(
+        &mut self,
+        id: &str,
+        dispatch: Option<&reev_protocol::services::DispatchFn>,
+    ) -> Result<Value, String> {
+        let Some(mut skill) = self.cache.get(id).cloned() else { return Err(format!("unknown skill {id}")) };
+        if skill.get("builtin") != Some(&json!(true)) {
+            return Err("installSkillDeps applies to builtin bundle skills".into());
+        }
+        let requires = skill.get("requires").cloned().unwrap_or(Value::Null);
+        let cmds = Self::dep_commands(&requires);
+        if cmds.is_empty() {
+            skill["installState"] = json!("ready");
+            self.cache.insert(id.to_string(), skill);
+            self.write_builtin_state(id);
+            return Ok(json!({"started": false, "commands": [], "installState": "ready"}));
+        }
+        let Some(dispatch) = dispatch else {
+            return Ok(json!({"started": false, "commands": cmds, "installState": "needs-install"}));
+        };
+        let created = dispatch("terminal", "create", json!({"cols": 120, "rows": 32}))
+            .ok_or("terminal channel unavailable")?
+            .map_err(|e| e.1)?;
+        let term_id = created.get("id").and_then(|i| i.as_str()).ok_or("terminal id")?.to_string();
+        let script = format!("{}
+exit $?
+", cmds.join(" && "));
+        let _ = dispatch("terminal", "write", json!({"id": term_id, "data": script}));
+        skill["installState"] = json!("installing");
+        skill["installTerminalId"] = json!(term_id);
+        self.cache.insert(id.to_string(), skill);
+        self.write_builtin_state(id);
+        Ok(json!({"started": true, "terminalId": term_id, "commands": cmds, "installState": "installing"}))
+    }
+    /// Poll the install terminal of any `installing` skill and settle it (`installed` on
+    /// exit 0, `needs-install` + lastError otherwise).
+    pub fn sync_install_states(&mut self, dispatch: Option<&reev_protocol::services::DispatchFn>) {
+        let Some(dispatch) = dispatch else { return };
+        let ids: Vec<(String, String)> = self
+            .cache
+            .values()
+            .filter(|s| s.get("installState") == Some(&json!("installing")))
+            .filter_map(|s| {
+                let id = s.get("id").and_then(|i| i.as_str())?.to_string();
+                let t = s.get("installTerminalId").and_then(|i| i.as_str())?.to_string();
+                Some((id, t))
+            })
+            .collect();
+        for (id, term) in ids {
+            let Ok(read) = dispatch("terminal", "read", json!({"id": term})).unwrap_or(Ok(Value::Null)) else { continue };
+            if read.get("exited").and_then(|e| e.as_bool()) != Some(true) {
+                continue;
+            }
+            let ok = read.get("exitCode").and_then(|c| c.as_i64()) == Some(0);
+            let Some(mut skill) = self.cache.get(&id).cloned() else { continue };
+            skill["installState"] = json!(if ok { "installed" } else { "needs-install" });
+            skill["installTerminalId"] = Value::Null;
+            if !ok {
+                skill["lastError"] = json!("dependency install failed");
+            }
+            self.cache.insert(id.clone(), skill);
+            self.write_builtin_state(&id);
+        }
     }
     pub fn install(&mut self, entry: &Value, scope: &str) -> Result<Value, String> {
         let manifest = entry.get("manifest").cloned().unwrap_or(Value::Null);
@@ -348,15 +538,25 @@ impl Registry {
         tools
     }
     pub fn all_system_prompts(&self) -> Vec<String> {
-        self.cache
-            .values()
-            .filter(|s| s.get("enabled") == Some(&json!(true)))
-            .filter_map(|s| {
-                let p = s.get("systemPrompt").and_then(|p| p.as_str())?;
-                let name = s.get("name").and_then(|n| n.as_str()).unwrap_or("");
-                Some(format!("[Skill: {name}] {p}"))
-            })
-            .collect()
+        let mut out: Vec<String> = vec![];
+        let any_requires = self.cache.values().any(|s| {
+            s.get("enabled") == Some(&json!(true))
+                && ["apt", "pip", "npm"].iter().any(|k| s.get("requires").and_then(|r| r.get(k)).and_then(|v| v.as_array()).map(|a| !a.is_empty()).unwrap_or(false))
+        });
+        if any_requires {
+            out.push(GLOBAL_SKILL_PREAMBLE.to_string());
+        }
+        out.extend(
+            self.cache
+                .values()
+                .filter(|s| s.get("enabled") == Some(&json!(true)))
+                .filter_map(|s| {
+                    let p = s.get("systemPrompt").and_then(|p| p.as_str())?;
+                    let name = s.get("name").and_then(|n| n.as_str()).unwrap_or("");
+                    Some(format!("[Skill: {name}] {p}"))
+                }),
+        );
+        out
     }
     pub fn all_triggers(&self) -> Map<String, Value> {
         let mut out = Map::new();
@@ -374,14 +574,21 @@ impl Registry {
     }
 }
 
-pub struct SkillRegistrySvc(pub crate::rpc::Env, pub Mutex<HashMap<PathBuf, Registry>>);
+pub struct SkillRegistrySvc(
+    pub crate::rpc::Env,
+    pub Mutex<HashMap<PathBuf, Registry>>,
+    pub Mutex<Option<reev_protocol::services::DispatchFn>>,
+);
 impl reev_protocol::services::Service for SkillRegistrySvc {
+    fn set_dispatch(&self, d: reev_protocol::services::DispatchFn) {
+        *self.2.lock().unwrap() = Some(d);
+    }
     fn channel(&self) -> &'static str { "skill-registry" }
     fn commands(&self) -> &'static [&'static str] {
         &[
             "initialize", "getSkill", "listSkills", "setSkillEnabled", "installSkill",
             "uninstallSkill", "updateSkillSettings", "getStats", "searchSkills",
-            "getAllTools", "getSystemPrompts", "getAllTriggers", "refresh",
+            "getAllTools", "getSystemPrompts", "getAllTriggers", "refresh", "installSkillDeps",
         ]
     }
     fn call(&self, c: &str, p: Value) -> reev_protocol::services::SvcResult {
@@ -394,6 +601,10 @@ impl reev_protocol::services::Service for SkillRegistrySvc {
             r.initialize();
             r
         });
+        let dispatch = self.2.lock().unwrap().clone();
+        if matches!(c, "getSkill" | "listSkills" | "getStats") {
+            reg.sync_install_states(dispatch.as_ref());
+        }
         match c {
             "initialize" | "refresh" => {
                 reg.refresh();
@@ -421,6 +632,13 @@ impl reev_protocol::services::Service for SkillRegistrySvc {
             "uninstallSkill" => {
                 let id = p.get("skillId").and_then(|i| i.as_str()).ok_or_else(|| svc_err("proto.invalidPayload", "skillId"))?;
                 Ok(json!({"success": reg.uninstall(id)}))
+            }
+            "installSkillDeps" => {
+                let id = p.get("skillId").and_then(|i| i.as_str()).ok_or_else(|| svc_err("proto.invalidPayload", "skillId"))?;
+                match reg.install_deps(id, dispatch.as_ref()) {
+                    Ok(v) => Ok(v),
+                    Err(e) => Err(svc_err("fault.service.install", &e)),
+                }
             }
             "updateSkillSettings" => {
                 let id = p.get("skillId").and_then(|i| i.as_str()).ok_or_else(|| svc_err("proto.invalidPayload", "skillId"))?;

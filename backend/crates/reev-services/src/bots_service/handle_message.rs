@@ -9,8 +9,7 @@ use serde_json::{json, Map, Value};
 use crate::bots_providers::BotProviderAdapter;
 
 use super::callback::admin_required_error;
-use super::commands::{msg, administrator_reply, Authorized, AuthorizedContext};
-#[cfg(test)] use super::commands::TaskServicePort;
+use super::commands::{msg, administrator_reply, Authorized, AuthorizedContext, TaskServicePort};
 use super::dispatch::DispatchPorts;
 use super::inbound::create_outbound;
 use super::prepare::{format_attachment_rejected_reason, prepare_message_content, AttachmentPorts, PreparedBotMessageContent};
@@ -422,9 +421,11 @@ impl BotsOrchestration {
                 );
             }
             self.running_tasks.lock().unwrap().insert(task_id.clone());
-            if let Some(watch) = &self.watch_task_stream {
-                watch(&bot, actor, &context, &user);
-            }
+            // TS watchTaskStream(...): fire-and-forget; start failures surface
+            // through the task stream itself.
+            let _ = self.watch_task_stream(
+                ports.tasks, None, None, &bot, actor, &context, &user, &Value::Bool(false),
+            );
             let mut prompt = Map::new();
             prompt.insert("content".into(), json!(prepared.content));
             if !prepared.zcode_attachments.is_empty() {
@@ -494,9 +495,9 @@ impl BotsOrchestration {
         let task_id = s(&context, "activeTaskId").unwrap_or("").to_string();
         self.broadcast_task_list_change(&context, &task_id, "resumed", None);
         self.running_tasks.lock().unwrap().insert(task_id.clone());
-        if let Some(watch) = &self.watch_task_stream {
-            watch(&bot, actor, &context, &user);
-        }
+        let _ = self.watch_task_stream(
+            ports.tasks, None, None, &bot, actor, &context, &user, &Value::Bool(false),
+        );
         let trace_id = (self.new_uuid)();
         let mut prompt = Map::new();
         prompt.insert("content".into(), json!(prepared.content));
@@ -661,15 +662,14 @@ mod tests {
         o: BotsOrchestration,
         repo: Arc<FakeRepo>,
         bc: Arc<FakeBroadcast>,
-        watched: Arc<Mutex<usize>>,
+        hub: Arc<crate::bots_service::tests_support::FakeHub>,
     }
 
     fn rig(context: Value) -> Rig {
         let (mut o, repo, bc) = orchestration(config(), private_state(context));
-        let watched = Arc::new(Mutex::new(0));
-        let w2 = watched.clone();
-        o.watch_task_stream = Some(Arc::new(move |_, _, _, _| { *w2.lock().unwrap() += 1; }));
-        Rig { o, repo, bc, watched }
+        let hub = Arc::new(crate::bots_service::tests_support::FakeHub::default());
+        o.task_stream_hub = Some(hub.clone());
+        Rig { o, repo, bc, hub }
     }
 
     fn run(rig: &Rig, tasks: &Tasks, status: &Status, msg: &Value) -> Result<Vec<Value>, String> {
@@ -718,7 +718,7 @@ mod tests {
         let prompts = tasks.prompts.lock().unwrap();
         assert_eq!(prompts[0]["taskId"], "t-new");
         assert_eq!(prompts[0]["content"], "hello world");
-        assert_eq!(*r.watched.lock().unwrap(), 1);
+        assert_eq!(r.hub.subscribed.lock().unwrap().len(), 1);
         assert!(r.o.running_tasks.lock().unwrap().contains("t-new"));
         let sent = r.bc.sent.lock().unwrap();
         let events: Vec<String> = sent.iter().filter_map(|(_, p)| p.get("event").and_then(Value::as_str).map(str::to_string)).collect();
@@ -815,7 +815,7 @@ mod tests {
         });
         let key = get_bot_state_key(&context).unwrap();
         let (o, repo, bc) = orchestration(config(), json!({"bots": {key: context}}));
-        let rig = Rig { o, repo, bc, watched: Arc::new(Mutex::new(0)) };
+        let rig = Rig { o, repo, bc, hub: Arc::new(crate::bots_service::tests_support::FakeHub::default()) };
         let msg = json!({"botId": "b1", "actor": {
             "botId": "b1", "provider": "feishu", "providerUserId": "owner", "chatType": "group",
             "chatId": "c1", "providerMessageId": "m-dup",

@@ -46,10 +46,12 @@ pub mod http_routes;
 #[cfg(feature = "ws")]
 pub mod hub;
 pub mod limits;
+pub mod mcp_apps;
 pub mod publisher;
 pub mod rpc;
 pub mod services;
 pub mod services_backend;
+pub mod services_bots;
 pub mod services_remote;
 pub mod services_taskgroups;
 pub mod services_settings;

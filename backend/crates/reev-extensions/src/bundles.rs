@@ -97,6 +97,24 @@ impl Registry {
         self.save(all).map_err(|e| e.to_string())?;
         Ok(rec)
     }
+    /// Atomic install of a pre-staged plugin tree (remote installer): rename over a backup,
+    /// rollback on failure. Returns the registry record with the install report merged in.
+    pub fn install_staged(&self, staged: &Path, marketplace: &str, report: Value) -> Result<Value, String> {
+        let m = read_manifest(staged)?;
+        if marketplace.is_empty() || marketplace.contains(['/', '\\']) || marketplace.starts_with('.') { return Err("invalid marketplace".into()) }
+        let dest = self.root.join("cache").join(marketplace).join(&m.name).join(&m.version);
+        crate::plugin_install::atomic_replace(staged, &dest)?;
+        let id = format!("{}@{}", m.name, marketplace);
+        let mut rec = json!({"id": id, "marketplace": marketplace, "version": m.version, "installPath": dest.to_string_lossy(), "enabled": true,
+            "review": {"executable": exec_summary(&dest), "allow": {"hooks": false, "mcp": false, "scripts": false}, "reviewed": false}});
+        rec["install"] = report;
+        let mut all = self.load();
+        all.retain(|p| p["id"] != rec["id"]);
+        all.push(rec.clone());
+        self.save(all).map_err(|e| e.to_string())?;
+        Ok(rec)
+    }
+
     pub fn set_enabled(&self, id: &str, enabled: bool) -> std::io::Result<bool> {
         let mut all = self.load();
         let Some(p) = all.iter_mut().find(|p| p["id"] == id) else { return Ok(false) };

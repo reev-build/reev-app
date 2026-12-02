@@ -265,6 +265,7 @@ class _NewTaskButton extends StatelessWidget {
       container: true,
       button: true,
       label: label,
+      onTap: onTap,
       excludeSemantics: true,
       child: GestureDetector(
         key: const ValueKey('sb.newTask'),
@@ -324,6 +325,7 @@ class _NavRow extends StatelessWidget {
       container: true,
       button: true,
       label: label,
+      onTap: onTap,
       excludeSemantics: true,
       child: GestureDetector(
         onTap: onTap,
@@ -386,6 +388,8 @@ class _TaskCard extends StatelessWidget {
       button: true,
       selected: selected,
       label: title,
+      onTap: onTap,
+      onLongPress: onLongPress,
       excludeSemantics: true,
       child: GestureDetector(
         onTap: onTap,
@@ -437,6 +441,7 @@ class _IconTap extends StatelessWidget {
         container: true,
         button: true,
         label: label,
+        onTap: onTap,
         excludeSemantics: true,
         child: GestureDetector(
           onTap: onTap,

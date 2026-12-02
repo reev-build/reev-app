@@ -52,6 +52,9 @@ pub struct RunHole {
     /// The hole's type argument as written (`Verdict`, `string[]`).
     pub type_text: String,
     pub line: Option<u32>,
+    /// Phase names before / after the hole call (notification copy); absent when the compiled script does not say.
+    pub before: Option<String>,
+    pub after: Option<String>,
     /// `"waiting"` or filled.
     pub state: String,
 }
@@ -73,7 +76,8 @@ pub struct FillRunSnapshot {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct FillDiagnostic {
-    pub code: Option<i64>,
+    /// Required, as in `DynamicWorkflowRunFillHoleDiagnostic.code`.
+    pub code: i64,
     pub line: u32,
     pub column: u32,
     pub message: String,
@@ -587,7 +591,7 @@ impl Tool for FillWorkflowHole {
                 self.rejected.lock().unwrap().insert(rejection_key(&info.session_id, &run_id, &hole_id), body.clone());
                 let diag_json: Vec<Value> = diagnostics
                     .iter()
-                    .map(|d| WorkflowDiagnostic { code: d.code, line: d.line, column: d.column, message: d.message.clone() }.to_json())
+                    .map(|d| WorkflowDiagnostic { code: Some(d.code), line: d.line, column: d.column, message: d.message.clone() }.to_json())
                     .collect();
                 let response = compile_failure_response(&parsed, &diagnostics, fill_file.as_ref(), &cwd);
                 let mut out = Map::new();
@@ -681,7 +685,7 @@ mod tests {
         FillRunSnapshot {
             name: Some("My Run".into()),
             run_status: Some("running".into()),
-            holes: Some(vec![RunHole { site_id: "hole#a".into(), name: "pick groups".into(), type_text: "Verdict".into(), line: Some(7), state: "waiting".into() }]),
+            holes: Some(vec![RunHole { site_id: "hole#a".into(), name: "pick groups".into(), type_text: "Verdict".into(), line: Some(7), before: None, after: None, state: "waiting".into() }]),
             parent_session_id: Some("s1".into()),
             script_path: None,
             ..Default::default()
@@ -820,8 +824,8 @@ mod tests {
     #[test]
     fn compile_failure_anchors_diagnostics_and_flags_unchanged_resubmit() {
         let diags = vec![
-            FillDiagnostic { code: Some(2304), line: 2, column: 3, message: "Cannot find name 'x'.".into(), in_fill: true },
-            FillDiagnostic { code: Some(9005), line: 9, column: 1, message: "outside".into(), in_fill: false },
+            FillDiagnostic { code: 2304, line: 2, column: 3, message: "Cannot find name 'x'.".into(), in_fill: true },
+            FillDiagnostic { code: 9005, line: 9, column: 1, message: "outside".into(), in_fill: false },
         ];
         let p = port(FillHoleResult::Refused { reason: "compile_failed".into(), message: "m".into(), diagnostics: diags });
         let t = tool(p);

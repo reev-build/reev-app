@@ -10,6 +10,7 @@ pub mod hole;
 pub mod journal;
 pub mod ports;
 pub mod replay;
+pub mod run_host;
 pub mod schema;
 pub mod script;
 pub mod service;

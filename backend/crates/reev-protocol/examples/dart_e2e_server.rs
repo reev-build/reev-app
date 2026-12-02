@@ -125,6 +125,10 @@ fn control(hub: &Hub, line: &str) {
             hub.kill_connections();
             Ok(())
         }
+        "held_choice" => {
+            hub.set_held_choice(c["on"].as_bool().unwrap_or(true));
+            Ok(())
+        }
         "refuse" => {
             hub.set_refuse(c["on"].as_bool().unwrap_or(true));
             Ok(())

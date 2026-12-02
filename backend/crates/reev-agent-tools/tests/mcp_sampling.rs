@@ -50,7 +50,8 @@ fn connect(g: Option<Arc<SamplingGate>>, name: &str) -> McpClient {
     McpClient::connect_with(name, Arc::new(t), want).unwrap()
 }
 fn ask(c: &McpClient, params: Value) -> Value {
-    let out = c.call_tool("ask", params, Duration::from_secs(10)).unwrap();
+    let d = tempfile::tempdir().unwrap();
+    let out = c.call_tool(&reev_agent_tools::ctx_for_tests(d.path()), "ask", params, Duration::from_secs(10)).unwrap();
     serde_json::from_str(&out.text).unwrap_or(json!({"raw": out.text}))
 }
 fn req(text: &str) -> Value { json!({"messages": [{"role": "user", "content": {"type": "text", "text": text}}], "maxTokens": 100000, "systemPrompt": "be brief", "includeContext": "allServers"}) }

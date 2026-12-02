@@ -15,6 +15,7 @@ pub mod bash;
 pub mod catalog;
 pub mod browser;
 pub mod contract;
+pub mod critical;
 pub mod egress;
 pub mod fs_tools;
 pub mod mailbox;
@@ -24,6 +25,7 @@ pub mod workflow_ctl;
 pub mod glob;
 pub mod mcp_client;
 pub mod mcp_oauth_flow;
+pub mod mcp_media;
 pub mod mcp_remote;
 pub mod mcp_sampling;
 pub mod mcp_sampling_host;
@@ -39,6 +41,7 @@ pub mod prefetch;
 pub mod recall;
 pub mod doctor;
 pub mod search_fallback;
+pub mod result_budget;
 pub mod search_tools;
 pub mod session_context;
 pub mod semantic;
@@ -434,6 +437,11 @@ impl Registry {
                 let scrubbed = scrub::scrub(&o.text);
                 o.text = if name == "Bash" { reev_context::trim_command_output(&scrubbed, max) } else { trim_output(&scrubbed, max) };
                 scrub::scrub_value(&mut o.meta);
+                // TS `serializeOutput`: the contract resultBudget is the final serialization stage
+                // (empty placeholder + byte budget with the reference truncation suffix).
+                if !o.is_error {
+                    o.text = result_budget::apply(name, &o.text, &result_budget::Budget::for_tool(name));
+                }
                 o
             }
             Err(e) => ToolOutput::err(scrub::scrub(&e.to_string())),

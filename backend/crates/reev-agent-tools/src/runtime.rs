@@ -25,6 +25,8 @@ pub struct ToolsConfig {
     /// Two-layer model surface (simple schemas + core-only advertising). Default on; set false to
     /// expose the canonical contracts verbatim.
     pub simple_schemas: Option<bool>,
+    /// Default critical list (`critical.rs`) forced to the user in every mode. None = on; Some(false) turns it off.
+    pub critical_ask: Option<bool>,
 }
 
 pub struct AgentTools {
@@ -306,6 +308,14 @@ impl ToolRuntime for AgentTools {
     }
     // alwaysAsk contract deviation (engine overlay62 adds these defaulted trait methods). Off by
     // default so the crate still builds against a core without them; enable `always-ask-hooks`.
+    #[cfg(feature = "always-ask-hooks")]
+    fn critical_ask(&self, call: &ToolCall) -> Option<String> {
+        if self.cfg.critical_ask == Some(false) {
+            return None;
+        }
+        let input = crate::simple::adapt_input(&call.name, &call.input).unwrap_or_else(|_| call.input.clone());
+        crate::critical::critical_reason(&call.name, &input)
+    }
     #[cfg(feature = "always-ask-hooks")]
     fn always_ask(&self, name: &str) -> bool {
         AgentTools::always_ask(self, name)

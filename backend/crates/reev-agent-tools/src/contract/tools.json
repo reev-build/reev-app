@@ -5220,6 +5220,23 @@
      "minLength": 1,
      "maxLength": 20000,
      "description": "Plain text message content"
+    },
+    "act": {
+     "type": "string",
+     "enum": ["request", "query", "propose", "inform", "note", "done", "refuse"],
+     "description": "Optional speech act. request/query/propose expect a reply; inform/note/done/refuse are terminal and get no reply routed back."
+    },
+    "conversation": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200,
+     "description": "Optional conversation id to group related messages."
+    },
+    "inReplyTo": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200,
+     "description": "Optional message id this message answers."
     }
    },
    "required": [

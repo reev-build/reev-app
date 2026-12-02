@@ -109,7 +109,8 @@ fn streamable_http_full_flow() {
     assert_eq!(c.read_resource("file:///a").unwrap()["contents"][0]["text"], "hello");
     assert_eq!(c.list_prompts().unwrap()[0]["name"], "greet");
     assert_eq!(c.get_prompt("greet", json!({})).unwrap()["messages"][0]["role"], "user");
-    let out = c.call_tool("echo", json!({}), Duration::from_secs(5)).unwrap();
+    let d = tempfile::tempdir().unwrap();
+    let out = c.call_tool(&reev_agent_tools::ctx_for_tests(d.path()), "echo", json!({}), Duration::from_secs(5)).unwrap();
     assert!(format!("{out:?}").contains("pong"));
     c.close();
 }

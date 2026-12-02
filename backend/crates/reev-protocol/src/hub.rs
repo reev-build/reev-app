@@ -1048,6 +1048,11 @@ impl Hub {
             let _ = tx.send(Out::Close);
         }
     }
+    /// Test-harness: the next sendText without a held-queue disposition is rejected
+    /// with `heldQueueDispositionRequired` (mock executor only).
+    pub fn set_held_choice(&self, on: bool) {
+        crate::publisher::HELD_CHOICE.store(on, std::sync::atomic::Ordering::SeqCst);
+    }
     pub fn set_refuse(&self, on: bool) {
         self.st.lock().unwrap().refuse = on;
     }
@@ -1425,7 +1430,12 @@ impl Hub {
                     total_chunks: u("totalChunks")?,
                     checksum: req("checksum")?,
                 };
-                up.begin(conn, bp, now).map_err(fault)
+                let chunks = bp.total_chunks;
+                let r = up.begin(conn, bp, now).map_err(fault);
+                if r.is_ok() {
+                    self.emit(json!({"ev": "upload_begin", "chunks": chunks}));
+                }
+                r
             }
             "v4/attachment/chunk" => {
                 check_keys(
@@ -1454,8 +1464,13 @@ impl Hub {
             }
             "v4/attachment/commit" => {
                 check_keys(o, &["connectionId", "uploadId", "sessionId"])?;
-                up.commit(conn, &req("uploadId")?, &req("sessionId")?, now)
-                    .map_err(fault)
+                let uid = req("uploadId")?;
+                let meta = up.staged_meta(conn, &uid);
+                let r = up.commit(conn, &uid, &req("sessionId")?, now).map_err(fault);
+                if let (Ok(_), Some((bytes, sha))) = (&r, meta) {
+                    self.emit(json!({"ev": "upload_commit", "bytes": bytes, "sha256": sha}));
+                }
+                r
             }
             "v4/attachment/status" => {
                 check_keys(o, &["connectionId", "uploadId", "sessionId"])?;
@@ -1521,6 +1536,7 @@ impl Hub {
         let key = ident
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| root.to_string());
+        self.emit(json!({"ev": "search", "refresh": refresh}));
         let mut c = self.fsx.lock().unwrap();
         let idx = c.get(&key, &canon, refresh, Instant::now());
         let entries: Vec<Value> = crate::fsearch::search(idx, query, limit)

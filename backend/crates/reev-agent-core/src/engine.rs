@@ -86,6 +86,8 @@ pub struct EngineConfig {
     pub mention_reader: Option<mentions::MentionReader>,
     /// Circuit breaker ladder (steer -> constrain -> stop). None = off (default).
     pub breaker: Option<crate::breaker::BreakerCfg>,
+    /// Built-in propose-only memory extractor (one side call per completed turn). None = off (default).
+    pub memory_extract: Option<MemExtractCfg>,
     /// Where approved agent memory goes (see `engine::memwrite`). None = `memory/*` is unavailable.
     pub memory_store: Option<Arc<dyn memwrite::MemoryStorePort>>,
     /// true (default): agent memory writes wait for the user's approval; false: written at once, shown with undo.
@@ -119,7 +121,7 @@ pub struct EngineConfig {
 
 impl EngineConfig {
     pub fn new(store: Arc<dyn SessionStore>, model: Arc<dyn ModelClient>, tools: Arc<dyn ToolRuntime>) -> Self {
-        Self { store, model, tools, default_model: None, system_prompt: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 80, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, mention_reader: None, breaker: None, memory_store: None, memory_approval: true, subagent_limits: subwatch::SubagentLimits::default(), sanitize_untrusted_output: true, untrusted_output_cap_chars: 60_000, gen_ui: None, normalize_user_input: false, reply_language_rule: false }
+        Self { store, model, tools, default_model: None, system_prompt: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 80, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, mention_reader: None, breaker: None, memory_extract: None, memory_store: None, memory_approval: true, subagent_limits: subwatch::SubagentLimits::default(), sanitize_untrusted_output: true, untrusted_output_cap_chars: 60_000, gen_ui: None, normalize_user_input: false, reply_language_rule: false }
     }
 }
 
@@ -175,6 +177,8 @@ pub mod subwatch;
 mod mentions;
 pub mod memwrite;
 mod brk;
+mod memextract;
+pub use memextract::MemExtractCfg;
 pub mod mailbox;
 mod importhist;
 mod edit;
@@ -229,6 +233,7 @@ pub struct Session {
     pub live_seen: Mutex<(Option<String>, Option<Vec<String>>)>,
     /// Circuit breaker state (None until the first feed; only used when `EngineConfig.breaker` is set).
     pub breaker: Mutex<Option<crate::breaker::Breaker>>,
+    pub memx: Mutex<memextract::MemxState>,
     /// Breaker level constrain or above: mutating tools are refused until `breaker/signoff`.
     pub constrained: AtomicBool,
     /// Taint rule (threat model P0-2): set once the current turn consumed untrusted external content.
@@ -1218,6 +1223,9 @@ impl Engine {
                 let turn: Vec<Message> = s.messages.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|m| m.turn_id.as_deref() == Some(turn_id)).cloned().collect();
                 f(&sid, turn_id, &turn);
             }
+            if !skip {
+                self.memx_schedule(s);
+            }
         }
         if ev == "turn.completed" && self.0.cfg.generate_titles {
             self.generate_title(s);
@@ -1835,12 +1843,14 @@ impl Engine {
             s.allow.lock().unwrap_or_else(|e| e.into_inner()).remove(&call.name);
         }
         // alwaysAsk tools (tools-lane contract `ToolRuntime::always_ask`): prompt even in yolo/twop, ignoring "always allow" memory
-        let always = !matches!(need, PermissionNeed::Deny(_)) && tools.always_ask(&call.name);
+        let critical = if matches!(need, PermissionNeed::Deny(_)) { None } else { tools.critical_ask(call) };
+        let always = !matches!(need, PermissionNeed::Deny(_)) && (tools.always_ask(&call.name) || critical.is_some());
         if always {
             if let PermissionNeed::Ask { dangerous, .. } = &mut need { *dangerous = true; forced_ask = true; }
             else if matches!(need, PermissionNeed::Allow) {
                 forced_ask = true;
-                need = PermissionNeed::Ask { title: format!("Allow {}?", call.name), detail: call.input.to_string(), edit: false, dangerous: true };
+                let detail = match &critical { Some(r) => format!("{r}\n{}", call.input), None => call.input.to_string() };
+                need = PermissionNeed::Ask { title: format!("Allow {}?", call.name), detail, edit: false, dangerous: true };
             }
             s.allow.lock().unwrap_or_else(|e| e.into_inner()).remove(&call.name);
         }
@@ -2554,6 +2564,7 @@ impl Session {
             sub_run: Mutex::new(None),
             live_seen: Mutex::new((None, None)),
             breaker: Mutex::new(None),
+            memx: Mutex::default(),
             constrained: AtomicBool::new(false),
             tainted: AtomicBool::new(false),
             spilled: std::sync::atomic::AtomicUsize::new(0),

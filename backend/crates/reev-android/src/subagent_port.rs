@@ -85,6 +85,8 @@ impl DevicePort {
                 to_session_id: parent.clone(),
                 content: format!("Background agent {agent_id} finished.\n{text}"),
                 created_at: format!("{:020}", now_ms()),
+                act: Some(reev_agent_tools::mailbox::Act::Done),
+                ..Default::default()
             };
             if mailbox.deliver(&env).is_ok() && eng.wait_idle(&parent, Duration::from_millis(0)) {
                 let _ = eng.send(&parent, "A background agent finished; its result is in your session mailbox.");
@@ -159,6 +161,10 @@ impl SubagentPort for DevicePort {
             to_session_id: child.clone(),
             content: request["message"].as_str().unwrap_or_default().to_string(),
             created_at: format!("{:020}", now_ms()),
+            act: request["act"].as_str().and_then(reev_agent_tools::mailbox::Act::parse),
+            conversation: request["conversation"].as_str().map(str::to_string),
+            in_reply_to: request["inReplyTo"].as_str().map(str::to_string),
+            ..Default::default()
         };
         if let Err(e) = self.mailbox.deliver(&env) {
             return fail(&agent_id, e);

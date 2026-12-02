@@ -1167,10 +1167,17 @@ pub trait CommandExecutor: Send + Sync {
 /// Default executor: `sendText` appends a `userInput` row; every other type is not wired and
 /// settles `failed` with `fault.command.notImplemented` (original gateway behavior).
 pub struct DefaultExecutor;
+/// Test-harness only (mock executor): reject sendText that lacks a held-queue disposition.
+pub static HELD_CHOICE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 impl CommandExecutor for DefaultExecutor {
     fn execute(&self, env: &CommandEnvelope, session: &ConversationPublisher) -> ExecResult {
         match env.kind {
             CommandType::SendText => {
+                if HELD_CHOICE.load(std::sync::atomic::Ordering::SeqCst) && env.payload.get("heldQueueDisposition").is_none() {
+                    let mut r = ExecResult::failed("heldQueueDispositionRequired");
+                    r.status = AckStatus::Rejected;
+                    return r;
+                }
                 let id = session.next_row_id();
                 let mut v = json!({
                     "rowId": id, "entityId": format!("e{id}"), "kind": "userInput", "origin": "realUser",
@@ -1184,6 +1191,7 @@ impl CommandExecutor for DefaultExecutor {
                 let row: Row = serde_json::from_value(v).expect("row");
                 ExecResult::accepted(vec![vec![Delta::RowAppended { row }]])
             }
+            CommandType::Stop => ExecResult::accepted(vec![]),
             _ => ExecResult::failed("fault.command.notImplemented"),
         }
     }

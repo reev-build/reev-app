@@ -186,6 +186,9 @@ pub struct McpClient {
     pub tools: Vec<McpToolInfo>,
     /// `initialize` result (serverInfo, capabilities).
     pub init: Value,
+    /// Host artifact store for oversized image blocks (TS `context.artifactStore`). When `None`,
+    /// oversized images are replaced by the reference's "omitted" text.
+    pub artifact_store: Option<Arc<dyn crate::ports::ArtifactStorePort>>,
 }
 
 /// JSON text under a UTF-8 byte cap: Ok(text), or Err(bytes) when over (the field is omitted, never cut).
@@ -280,15 +283,31 @@ impl McpClient {
                 break;
             }
         }
-        Ok(Self { server: server.to_string(), transport, tools, init })
+        Ok(Self { server: server.to_string(), transport, tools, init, artifact_store: None })
     }
 
-    pub fn call_tool(&self, name: &str, args: Value, timeout: Duration) -> Result<ToolOutput, String> {
+    /// Wire the host artifact store (TS `context.artifactStore`) used to persist oversized images.
+    pub fn set_artifact_store(&mut self, store: Option<Arc<dyn crate::ports::ArtifactStorePort>>) {
+        self.artifact_store = store;
+    }
+
+    pub fn call_tool(&self, ctx: &ToolCtx, name: &str, args: Value, timeout: Duration) -> Result<ToolOutput, String> {
         let r = self.transport.request("tools/call", json!({"name":name,"arguments":args}), timeout)?;
         let is_error = r.get("isError").and_then(Value::as_bool).unwrap_or(false);
+        // TS `normalizeMcpToolResultForModel`: oversized image blocks are persisted or omitted
+        // BEFORE the text is flattened (and before the resultBudget sees the result).
+        let raw: Vec<Value> = r.get("content").and_then(Value::as_array).cloned().unwrap_or_default();
+        let info = crate::messaging::call_info(ctx);
+        let full = format!("mcp__{}__{}", sanitize(&self.server), sanitize(name));
+        let blocks = crate::mcp_media::normalize_blocks(
+            &raw,
+            self.artifact_store.as_ref(),
+            &crate::mcp_media::McpIds { session_id: &info.session_id, tool_call_id: &info.tool_call_id },
+            &full,
+        )?;
         let mut parts = vec![];
         let mut images = vec![];
-        for c in r.get("content").and_then(Value::as_array).cloned().unwrap_or_default() {
+        for c in blocks {
             match c.get("type").and_then(Value::as_str) {
                 Some("text") => parts.push(c.get("text").and_then(Value::as_str).unwrap_or("").to_string()),
                 Some("image") => {
@@ -378,12 +397,18 @@ impl Tool for McpTool {
     fn plan_safe(&self) -> Option<bool> {
         Some(self.info.read_only)
     }
+    /// The reference caps MCP results by BYTES (resultBudget maxModelBytes = 50_000, applied by the
+    /// registry after trimming). Give the token trimmer headroom so the byte budget is the binding
+    /// constraint, exactly like the reference (which has no token trim stage).
+    fn max_output_tokens(&self) -> Option<usize> {
+        Some(50_000)
+    }
     fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
         if ctx.cancelled() {
             return Err(ToolError::Cancelled);
         }
         let args = if input.is_object() { input } else { Value::Object(Map::new()) };
-        self.client.call_tool(&self.info.name, args, DEFAULT_CALL_TIMEOUT).map_err(ToolError::Io)
+        self.client.call_tool(ctx, &self.info.name, args, DEFAULT_CALL_TIMEOUT).map_err(ToolError::Io)
     }
 }
 
@@ -632,7 +657,7 @@ done
             server: "chart".into(),
             transport: Arc::new(Canned(result)),
             tools: vec![McpToolInfo { name: "plot".into(), description: String::new(), input_schema: json!({"type":"object"}), read_only: false, ui }],
-            init: json!({}),
+            init: json!({}), artifact_store: None,
         }
     }
 
@@ -642,7 +667,7 @@ done
             json!({"content":[{"type":"text","text":"ok"}],"structuredContent":{"x":[1,2]},"_meta":{"k":"مرحبا"}}),
             Some(json!({"ui":{"resourceUri":"ui://chart/main"}})),
         );
-        let o = c.call_tool("plot", json!({}), Duration::from_secs(1)).unwrap();
+        let o = c.call_tool(&crate::ctx_for_tests(std::path::Path::new("/tmp")), "plot", json!({}), Duration::from_secs(1)).unwrap();
         let app = &o.meta["mcpApp"];
         assert_eq!(app["serverName"], "chart");
         let ui = &app["ui"];
@@ -657,7 +682,7 @@ done
     fn oversize_fields_are_dropped_and_counted_and_errors_flagged() {
         let big = "a".repeat(70 * 1024);
         let c = client(json!({"structuredContent":{"b":big},"content":[],"isError":true}), Some(json!({"ui":{"resourceUri":"ui://chart/main"}})));
-        let o = c.call_tool("plot", json!({}), Duration::from_secs(1)).unwrap();
+        let o = c.call_tool(&crate::ctx_for_tests(std::path::Path::new("/tmp")), "plot", json!({}), Duration::from_secs(1)).unwrap();
         let ui = &o.meta["mcpApp"]["ui"];
         assert!(ui.get("structuredContent").is_none());
         assert_eq!(ui["truncated"], true);
@@ -669,7 +694,7 @@ done
     #[test]
     fn tool_without_descriptor_has_no_app_meta() {
         let c = client(json!({"content":[{"type":"text","text":"x"}]}), None);
-        let o = c.call_tool("plot", json!({}), Duration::from_secs(1)).unwrap();
+        let o = c.call_tool(&crate::ctx_for_tests(std::path::Path::new("/tmp")), "plot", json!({}), Duration::from_secs(1)).unwrap();
         assert!(o.meta.get("mcpApp").is_none());
     }
 

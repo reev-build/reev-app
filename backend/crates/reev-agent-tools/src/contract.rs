@@ -405,6 +405,11 @@ mod tests {
         assert_eq!(err.len(), 1);
         assert_eq!(err[0].path, "extra");
 
+        let with_act = json!({"to": "a", "summary": "s", "message": "m", "act": "done", "conversation": "c1", "inReplyTo": "msg_1"});
+        assert!(validate(&c.input_schema, &with_act).is_ok());
+        let bad_act = json!({"to": "a", "summary": "s", "message": "m", "act": "shout"});
+        assert!(validate(&c.input_schema, &bad_act).is_err());
+
         let wrong_type = json!({"to": 1, "summary": "s", "message": "m"});
         let err = validate(&c.input_schema, &wrong_type).unwrap_err();
         assert_eq!(err[0].to_string(), "to: expected string, got integer");

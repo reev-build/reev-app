@@ -41,6 +41,23 @@ impl Engine {
     pub(crate) fn brk_beat(&self, s: &Arc<Session>, turn_id: &str) -> Option<String> {
         let Some(cfg) = self.0.cfg.breaker.clone() else { return None };
         let now = now_ms();
+        if cfg.floor_token_cap.is_some() || cfg.floor_cost_cap.is_some() {
+            // floor-wide: sum every session's spend (Arcs copied first; no lock held across another)
+            let all: Vec<Arc<Session>> = self.0.sessions.lock().unwrap_or_else(|e| e.into_inner()).values().cloned().collect();
+            let (mut tok, mut cost) = (0u64, 0f64);
+            for o in &all {
+                if let Some(b) = o.breaker.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+                    let (t, c) = b.spent();
+                    tok += t;
+                    cost += c;
+                }
+            }
+            if crate::breaker::floor_exceeded(tok, cost, cfg.floor_token_cap, cfg.floor_cost_cap).is_some() {
+                if let Some(b) = s.breaker.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                    b.force_trip(crate::breaker::Trip::FloorCap);
+                }
+            }
+        }
         let d = {
             let mut g = s.breaker.lock().unwrap_or_else(|e| e.into_inner());
             g.get_or_insert_with(|| Breaker::new(cfg.clone(), now)).beat(now)

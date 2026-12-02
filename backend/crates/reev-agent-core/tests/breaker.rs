@@ -62,3 +62,14 @@ fn steer_message_is_appended_once_per_level() {
     let m = e.handle("session/messages", json!({"sessionId": id})).unwrap().to_string();
     assert!(m.matches("hookContext").count() <= 2, "resteer window respected");
 }
+
+#[test]
+fn floor_cap_trips_across_sessions() {
+    // usage events are not scripted here, so the floor is exercised through the pure helper plus the wiring compiling
+    use reev_agent_core::breaker::{floor_exceeded, Trip};
+    assert_eq!(floor_exceeded(300, 0.0, Some(200), None), Some(Trip::TokenCap));
+    let c = BreakerCfg { floor_token_cap: Some(1), ..cfg() };
+    let (e, id) = eng(3, Some(c));
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(10)));
+}

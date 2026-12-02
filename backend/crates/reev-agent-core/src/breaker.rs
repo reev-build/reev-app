@@ -33,10 +33,13 @@ pub struct BreakerCfg {
     pub resteer_ms: u64,
     pub compaction_grace_ms: u64,
     pub allow_stop: bool,
+    /// floor-wide caps: summed over every session that has a breaker (same units as the per-agent caps)
+    pub floor_token_cap: Option<u64>,
+    pub floor_cost_cap: Option<f64>,
 }
 impl Default for BreakerCfg {
     fn default() -> Self {
-        Self { identical_calls: 8, api_errors: 5, max_out_tokens_per_min: None, no_progress_ms: 300_000, no_progress_beats: 2, token_cap: None, cost_cap: None, hold_ms: 300_000, resteer_ms: 600_000, compaction_grace_ms: 90_000, allow_stop: false }
+        Self { identical_calls: 8, api_errors: 5, max_out_tokens_per_min: None, no_progress_ms: 300_000, no_progress_beats: 2, token_cap: None, cost_cap: None, hold_ms: 300_000, resteer_ms: 600_000, compaction_grace_ms: 90_000, allow_stop: false, floor_token_cap: None, floor_cost_cap: None }
     }
 }
 
@@ -48,6 +51,7 @@ pub enum Trip {
     NoProgress,
     TokenCap,
     CostCap,
+    FloorCap,
 }
 impl Trip {
     pub fn name(&self) -> &'static str {
@@ -58,6 +62,7 @@ impl Trip {
             Trip::NoProgress => "noProgress",
             Trip::TokenCap => "tokenCap",
             Trip::CostCap => "costCap",
+            Trip::FloorCap => "floorCap",
         }
     }
     fn steer_text(&self) -> &'static str {
@@ -68,6 +73,7 @@ impl Trip {
             Trip::NoProgress => "A lot of tokens were used with no new tool call, file change or user input for several minutes. State what is blocking you and pick one concrete next step.",
             Trip::TokenCap => "This agent reached its token budget. Wrap up: summarize state and what remains.",
             Trip::CostCap => "This agent reached its cost budget. Wrap up: summarize state and what remains.",
+            Trip::FloorCap => "All agents together reached the shared token or cost budget. Wrap up: summarize state and what remains.",
         }
     }
 }
@@ -118,6 +124,7 @@ pub fn call_key(name: &str, input: &Value) -> String {
 #[derive(Debug)]
 pub struct Breaker {
     cfg: BreakerCfg,
+    forced: Option<Trip>,
     level: Level,
     last_key: Option<String>,
     run: usize,
@@ -143,7 +150,7 @@ pub struct Breaker {
 
 impl Breaker {
     pub fn new(cfg: BreakerCfg, now_ms: u64) -> Self {
-        Self { cfg, level: Level::Healthy, last_key: None, run: 0, err_streak: 0, last_progress_ms: now_ms, burning: false, stalled_beats: 0, out_prev: 0, out_prev_ms: None, out_now: 0, billable: 0, cost: 0.0, last_beat_ms: None, compacting: false, compact_end_ms: None, last_trip_ms: None, last_steer: None }
+        Self { cfg, forced: None, level: Level::Healthy, last_key: None, run: 0, err_streak: 0, last_progress_ms: now_ms, burning: false, stalled_beats: 0, out_prev: 0, out_prev_ms: None, out_now: 0, billable: 0, cost: 0.0, last_beat_ms: None, compacting: false, compact_end_ms: None, last_trip_ms: None, last_steer: None }
     }
 
     pub fn level(&self) -> Level {
@@ -213,8 +220,21 @@ impl Breaker {
         self.compacting || self.compact_end_ms.map_or(false, |e| now_ms.saturating_sub(e) < self.cfg.compaction_grace_ms)
     }
 
+    /// (billable tokens, cost) seen so far, for floor-wide sums.
+    pub fn spent(&self) -> (u64, f64) {
+        (self.billable, self.cost)
+    }
+
+    /// Queue a trip decided outside this agent (floor-wide cap); the next beat counts it.
+    pub fn force_trip(&mut self, t: Trip) {
+        self.forced = Some(t);
+    }
+
     pub fn beat(&mut self, now_ms: u64) -> Decision {
         let mut trips = vec![];
+        if let Some(t) = self.forced.take() {
+            trips.push(t);
+        }
         if self.run >= self.cfg.identical_calls {
             trips.push(Trip::IdenticalCalls);
             self.run = 0; // judge only NEW identical calls afterwards

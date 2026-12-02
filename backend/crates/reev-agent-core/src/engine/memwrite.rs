@@ -36,6 +36,11 @@ impl Engine {
     /// Record a memory write request from the agent. Returns the proposal (state `pending`, or `written` when
     /// approval is off).
     pub fn memory_propose(&self, session_id: &str, topic: &str, text: &str) -> Result<Value, RpcError> {
+        self.memory_propose_i(session_id, topic, text, false)
+    }
+
+    /// `force_pending`: the proposal waits for the user even when `memory_approval` is off (the extractor's rule).
+    pub(crate) fn memory_propose_i(&self, session_id: &str, topic: &str, text: &str, force_pending: bool) -> Result<Value, RpcError> {
         let s = self.get(session_id)?;
         if self.0.cfg.memory_store.is_none() {
             return Err(RpcError::invalid("memory store not configured"));
@@ -48,7 +53,7 @@ impl Engine {
         let p = Proposal { id: new_id("mem"), session_id: session_id.to_string(), workspace_key: key, topic: topic.to_string(), text: clean, redactions: n, version: None, state: "pending" };
         self.0.proposals.lock().unwrap_or_else(|e| e.into_inner()).insert(p.id.clone(), p.clone());
         self.emit(&s, "memory.proposed", Self::proposal_json(&p));
-        if self.0.cfg.memory_approval {
+        if self.0.cfg.memory_approval || force_pending {
             return Ok(Self::proposal_json(&p));
         }
         self.memory_approve(&p.id, None)

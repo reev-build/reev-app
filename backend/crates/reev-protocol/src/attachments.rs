@@ -220,6 +220,12 @@ impl UploadStore {
         (m["checksum"] == p.checksum.as_str() && self.blobs.contains_key(r)).then(|| r.to_string())
     }
 
+    /// Test-harness observability: (totalBytes, hex sha256) of a staging upload.
+    pub fn staged_meta(&self, conn: u64, upload_id: &str) -> Option<(u64, String)> {
+        self.staging.get(&(conn, upload_id.to_string())).map(|u| {
+            (u.p.total_bytes, u.p.checksum.trim_start_matches("sha256:").to_string())
+        })
+    }
     pub fn staged_bytes(&self) -> usize {
         self.staged_bytes
     }

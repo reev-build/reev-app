@@ -5,6 +5,7 @@
 //! interrupts, permissions, event stream), `rpc` (JSON-RPC method surface of `app-server --stdio`).
 //! Everything is synchronous + threads (no async runtime) so it links cleanly into Android builds.
 pub mod breaker;
+pub mod media_budget;
 pub mod argcheck;
 pub mod automation;
 pub mod banner;
@@ -38,6 +39,7 @@ pub use loopguard::{LoopGuard, LoopGuardConfig};
 pub use engine::BudgetHook;
 pub use automation::{AutomationPort, AutomationRunner, Budget, UnattendedRun};
 pub use microcompact::{CfgFor, MicroCfg, RecallBackend, RecallStore};
+pub use engine::MemExtractCfg;
 pub use engine::{Engine, EngineConfig, InProcessClient, NestedInstructions};
 pub use engine::hostside::HostSample;
 pub use engine::subruns::{SpawnedSubagent, SubagentRunsPort, SubRun};

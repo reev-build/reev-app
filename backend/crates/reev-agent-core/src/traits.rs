@@ -139,6 +139,9 @@ pub trait ToolRuntime: Send + Sync {
     fn specs(&self) -> Vec<ToolSpec>;
     /// alwaysAsk-style tools (e.g. cron/off-peak creation) prompt in EVERY mode, yolo/twop included, and ignore "always allow" memory.
     fn always_ask(&self, _tool: &str) -> bool { false }
+    /// Input-aware default critical list (destructive, spend/publish, scope change): `Some(reason)` forces the same
+    /// user prompt as `always_ask`, in every mode. Deterministic rules, never model-judged. Default: none.
+    fn critical_ask(&self, _call: &ToolCall) -> Option<String> { None }
     /// Receipt for an engine-obtained approval of an alwaysAsk tool (the tools layer refuses the call without it).
     /// `target` is the tool's permission target (None for cron). Default: no-op.
     fn allow_for_session(&self, _session_id: &str, _tool: &str, _target: Option<&str>) {}

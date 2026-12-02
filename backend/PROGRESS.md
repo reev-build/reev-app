@@ -10,3 +10,5 @@ merged-60: o76 memory propose/approve (core 248); instr_glue.rs: project_instruc
 merged-61: nested_instructions + memory_extract.rs (side-call extractor -> memory_propose). android lib 26.
 merged-62: o77+o78 (skills_glue), PTY hardening (terminal.rs, services/mod.rs with_conn, hub.rs), bind_policy, browser_bridge + ReevBrowserHost.kt skeleton, manifest hardening, docs/SECURITY_STATUS.md
 merged-63: models o29 (adaptive max_tokens, off), browser_tool + JNI browserAttach/Reply + global bridge, engine o79 (breaker), removed stale protocol/src/terminal.rs
+merged-64: FGS/runtime Kotlin skeletons (service, CA bundle, plugin), manifest snippet; Rust unchanged from 63
+merged-65: o80/81/82/83 (cumulative, applied by content), tools delta15 (3-way mcp_client/lib), delta-53 harness pieces (held_choice, upload/search events, staged_meta, Stop admission)

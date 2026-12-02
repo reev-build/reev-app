@@ -99,6 +99,17 @@ pub fn build_agent_allow(
             reev_agent_core::RpcError::new(n, msg)
         }))
     }));
+    // MCP server statuses: `mcp/list` in the reference shape. stdio servers
+    // whose runtime the device lacks (npx/node on Android) fail fast with
+    // `runtime_unavailable` instead of spinning "connecting" forever;
+    // http/sse servers connect normally.
+    let ms = crate::mcp_status::McpStatus::new(files_dir);
+    eng.add_extension(Arc::new(move |m, p| {
+        ms.handle(m, p).map(|r| r.map_err(|(code, msg)| {
+            let n = code.rsplit('.').next().and_then(|c| c.parse::<i64>().ok()).unwrap_or(reev_agent_core::RpcError::INTERNAL);
+            reev_agent_core::RpcError::new(n, msg)
+        }))
+    }));
     let agent = InProcAgent::new(Arc::new(reev_agent_core::InProcessClient::new(eng.clone())));
     Ok((agent, eng))
 }

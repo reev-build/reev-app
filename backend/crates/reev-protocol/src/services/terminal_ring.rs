@@ -70,6 +70,13 @@ impl Ring {
     /// Non-destructive read from `offset`, clamped into the retained range.
     /// Returns `(start_offset, bytes)` where `start_offset` is the actual
     /// offset of the first returned byte (`max(offset, base)`).
+    /// Newest retained bytes, capped at `max` (startup-failure diagnostics).
+    pub fn tail(&self, max: usize) -> Vec<u8> {
+        let (_, data) = self.read_from(self.base());
+        let start = data.len().saturating_sub(max);
+        data[start..].to_vec()
+    }
+
     pub fn read_from(&self, offset: u64) -> (u64, Vec<u8>) {
         let start = offset.max(self.base).min(self.next_offset());
         let skip = (start - self.base) as usize;

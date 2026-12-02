@@ -4,6 +4,7 @@
 use super::gitutil::{
     ensure_ok, git_binary, run_git, GitOutput, GIT_COMMAND_TIMEOUT, GIT_DIFF_BYTES,
     GIT_DIFF_TIMEOUT, GIT_OUTPUT_BYTES, GIT_PUSH_OUTPUT_BYTES, GIT_PUSH_TIMEOUT,
+    GIT_UNAVAILABLE_MESSAGE,
 };
 use super::{invalid, req_str, svc_err, Service, SvcResult};
 use serde_json::{json, Map, Value};
@@ -583,7 +584,7 @@ pub(crate) fn resolve_repository(workspace_path: &str) -> Result<Resolution, Str
 
 fn ensure_repository_available(res: &Resolution, label: &str) -> Result<(), String> {
     if !res.is_git_available {
-        return Err(format!("Cannot {label}: Git binary is not available"));
+        return Err(format!("Cannot {label}: {GIT_UNAVAILABLE_MESSAGE}"));
     }
     if !res.is_repository {
         return Err(format!(
@@ -1326,7 +1327,7 @@ impl GitService {
             b.to_string_lossy().into_owned()
         };
         if !resolution.is_git_available {
-            return Ok(diff_result_value(&absolute, "unavailable", None, None, None, Some("Git binary is not available in the current environment.".into())));
+            return Ok(diff_result_value(&absolute, "unavailable", None, None, None, Some(GIT_UNAVAILABLE_MESSAGE.into())));
         }
         if !resolution.is_repository {
             return Ok(diff_result_value(&absolute, "unavailable", None, None, None, Some("Workspace is not inside a Git repository.".into())));

@@ -191,6 +191,12 @@ impl ReviewService {
                 v
             })
             .collect();
+        let mut notes = files.notes.clone();
+        if !files.has_git_repo && super::gitutil::git_binary().is_none() {
+            // The Review tab must say *why* git data is absent, not only
+            // that it is: no git binary and no built-in engine in this build.
+            notes.push(super::gitutil::GIT_UNAVAILABLE_MESSAGE.to_string());
+        }
         Ok(json!({
             "turnId": files.turn.turn_id,
             "sessionId": files.turn.session_id,
@@ -200,7 +206,7 @@ impl ReviewService {
             "bashDetection": detection_kind(files.bash_detection),
             "truncated": files.truncated,
             "otherSessions": files.other_sessions,
-            "notes": files.notes,
+            "notes": notes,
         }))
     }
 

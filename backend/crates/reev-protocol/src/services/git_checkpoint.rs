@@ -6,7 +6,7 @@
 //! Same git invocations, manifest layout (`{base}/.zcode/v2/checkpoints/<hash>/<id>.json`)
 //! and error messages as the original.
 use super::git::{normalize_git_path, resolve_repository, to_workspace_relative_git_path, Resolution};
-use super::gitutil::{ensure_ok, run_git, GitOutput, GIT_COMMAND_TIMEOUT, GIT_OUTPUT_BYTES};
+use super::gitutil::{ensure_ok, run_git, GitOutput, GIT_COMMAND_TIMEOUT, GIT_OUTPUT_BYTES, GIT_UNAVAILABLE_MESSAGE};
 use super::{svc_err, Service, SvcResult};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -275,7 +275,7 @@ fn git(cwd: &str, args: &[&str], env: &[(&str, &str)]) -> Result<GitOutput, Stri
 fn ensure_repository(workspace: &str) -> Result<Resolution, String> {
     let r = resolve_repository(workspace)?;
     if !r.is_git_available {
-        return Err("Git binary is not available in the current environment.".into());
+        return Err(GIT_UNAVAILABLE_MESSAGE.into());
     }
     if !r.is_repository {
         return Err("Workspace is not inside a Git repository.".into());

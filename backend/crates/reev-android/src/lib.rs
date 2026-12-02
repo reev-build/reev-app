@@ -16,6 +16,7 @@ pub mod user_roots;
 pub mod files_channel;
 pub mod browser_tool;
 pub mod memory_extract;
+pub mod mcp_status;
 pub mod skills_glue;
 pub mod selftest;
 #[cfg(target_os = "android")]
@@ -603,6 +604,11 @@ mod sidebar_seed_tests {
         std::fs::create_dir_all(&ws).unwrap();
         let wsp = ws.to_string_lossy().to_string();
         let id = eng.handle("session/create", serde_json::json!({"workspacePath": wsp, "cwd": wsp})).unwrap()["sessionId"].as_str().unwrap().to_string();
+        // No messages yet: an empty draft, hidden from the sidebar (overlay 82).
+        assert!(!stored_summaries(d.path(), &wsp).unwrap().iter().any(|s| s.session_id == id));
+        // One real turn makes it a sidebar session that survives restart.
+        eng.handle("session/send", serde_json::json!({"sessionId": id, "text": "hi"})).unwrap();
+        assert!(eng.wait_idle(&id, std::time::Duration::from_secs(5)));
         drop(eng);
         let got = stored_summaries(d.path(), &wsp).unwrap();
         assert!(got.iter().any(|s| s.session_id == id), "{} summaries", got.len());

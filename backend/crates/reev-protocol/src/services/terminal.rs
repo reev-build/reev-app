@@ -63,13 +63,17 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+/// Search path used when the process env carries no PATH (an Android app
+/// process usually has none): the system shell must still be found.
+pub(crate) fn default_path() -> &'static str {
+    if cfg!(target_os = "android") { "/system/bin:/system/xbin" } else { "/usr/bin:/bin" }
+}
+
 fn is_executable(command: &str) -> bool {
     if command.contains('/') || command.contains('\\') {
         return Path::new(command).exists();
     }
-    let Some(path_env) = std::env::var_os("PATH") else {
-        return false;
-    };
+    let path_env = std::env::var_os("PATH").unwrap_or_else(|| std::ffi::OsString::from(default_path()));
     std::env::split_paths(&path_env).any(|dir| {
         let p = dir.join(command);
         p.exists() && p.is_file()
@@ -126,6 +130,12 @@ fn terminal_env(vars: impl Iterator<Item = (String, String)>) -> HashMap<String,
             term_env.insert("LC_ALL".into(), fallback.clone());
         }
     }
+    // A shell without a search path cannot run even `echo` builtins that
+    // exec helpers; fall back to the platform default when PATH is absent.
+    let path_ok = term_env.get("PATH").map(|p| !p.trim().is_empty()).unwrap_or(false);
+    if !path_ok {
+        term_env.insert("PATH".into(), default_path().into());
+    }
     term_env
 }
 
@@ -136,6 +146,7 @@ fn resolve_terminal_env(cmd: &mut CommandBuilder) {
     }
 }
 
+#[derive(Clone, Copy)]
 struct ExitRec {
     code: i32,
     at_ms: u64,
@@ -279,11 +290,20 @@ impl TerminalService {
                 if Path::new(&home).is_dir() {
                     home
                 } else {
-                    return Err(format!("Terminal home directory is unavailable: {home}"));
+                    // No usable HOME (common in an Android app process):
+                    // start at the filesystem root rather than failing to
+                    // open a terminal at all.
+                    "/".to_string()
                 }
             }
         };
         let shell = resolve_shell()?;
+        self.spawn_terminal(cols, rows, cwd, shell)
+    }
+
+    /// Spawn `shell` on a pty in `cwd` and wire the reader/exit threads.
+    /// Split from `create` so tests can drive an explicit shell.
+    fn spawn_terminal(&self, cols: u16, rows: u16, cwd: String, shell: String) -> Result<Value, String> {
         let pty_system = native_pty_system();
         let pair = pty_system
             .openpty(PtySize {
@@ -296,6 +316,12 @@ impl TerminalService {
         let mut cmd = CommandBuilder::new(&shell);
         cmd.cwd(&cwd);
         resolve_terminal_env(&mut cmd);
+        // Without HOME a shell cannot expand ~ or find startup files; fall
+        // back to the terminal's cwd (Android app processes often lack HOME).
+        let home_ok = std::env::var("HOME").map(|h| Path::new(&h).is_dir()).unwrap_or(false);
+        if !home_ok {
+            cmd.env("HOME", &cwd);
+        }
         let child = pair
             .slave
             .spawn_command(cmd)
@@ -396,6 +422,21 @@ impl TerminalService {
                 f("terminal", "exit", json!({"id": id_e, "exitCode": code}));
             }
         });
+
+        // Fail fast when the shell dies at startup (bad env, missing libs,
+        // W^X violations): report the exit code and whatever it printed
+        // instead of leaving a silent dead terminal behind.
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        if let Some(rec) = *term.exited.lock().unwrap() {
+            let tail = String::from_utf8_lossy(&term.ring.lock().unwrap().tail(512)).trim().to_string();
+            self.terms.lock().unwrap().remove(&id);
+            let shell = &term.shell;
+            return Err(if tail.is_empty() {
+                format!("Terminal shell '{shell}' exited immediately (code {})", rec.code)
+            } else {
+                format!("Terminal shell '{shell}' exited immediately (code {}): {tail}", rec.code)
+            });
+        }
 
         Ok(json!({
             "id": id,
@@ -786,6 +827,36 @@ mod tests {
         assert_eq!(code, "fault.terminal.failed");
         assert!(svc.call("kill", json!({"id": "nope"})).is_err());
         assert!(svc.call("subscribe", json!({"id": "nope"})).is_err());
+    }
+
+    #[test]
+    fn terminal_env_fills_missing_path() {
+        let vars = [("HOME", "/h")];
+        let e = terminal_env(vars.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+        assert_eq!(e["PATH"], default_path());
+        let vars = [("PATH", "/custom/bin")];
+        let e = terminal_env(vars.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+        assert_eq!(e["PATH"], "/custom/bin");
+    }
+
+    #[test]
+    fn early_shell_exit_is_an_error_with_output() {
+        let dir = std::env::temp_dir().join(format!("reev-term-die-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("die.sh");
+        std::fs::write(&script, "#!/bin/sh\necho reev-boom-msg\nexit 3\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let svc = TerminalService::new();
+        let err = svc
+            .spawn_terminal(80, 24, dir.to_string_lossy().into_owned(), script.to_string_lossy().into_owned())
+            .unwrap_err();
+        assert!(err.contains("exited immediately"), "{err}");
+        assert!(err.contains("code 3"), "{err}");
+        assert!(err.contains("reev-boom-msg"), "{err}");
     }
 
     #[test]

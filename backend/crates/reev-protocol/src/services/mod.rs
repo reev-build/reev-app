@@ -818,9 +818,9 @@ mod tests {
             .iter()
             .map(|m| m.as_str().unwrap())
             .collect();
-        // zcode-session (44) + file, git, terminal, file-watcher + the
+        // zcode-session + file, git, terminal, file-watcher + the
         // memory/system/media-preview/onboarding-record/feedback channels.
-        assert_eq!(methods.len(), 162);
+        assert_eq!(methods.len(), 176);
         for m in [
             "host/file/readdir",
             "host/git/getRepositorySummary",

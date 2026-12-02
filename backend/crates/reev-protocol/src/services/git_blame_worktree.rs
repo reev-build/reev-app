@@ -9,7 +9,7 @@
 //! `branch-in-other-worktree` code.
 
 use super::git::{normalize_input_path, resolve_repository};
-use super::gitutil::{ensure_ok, run_git, GIT_COMMAND_TIMEOUT, GIT_DIFF_BYTES};
+use super::gitutil::{ensure_ok, run_git, GIT_COMMAND_TIMEOUT, GIT_DIFF_BYTES, GIT_UNAVAILABLE_MESSAGE};
 use super::{svc_err, SvcResult};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -134,7 +134,7 @@ pub(crate) fn blame(p: &Value) -> SvcResult {
     }
     let res = resolve_repository(ws).map_err(werr_msg)?;
     if !res.is_git_available {
-        return werr("Git binary is not available in the current environment.");
+        return werr(GIT_UNAVAILABLE_MESSAGE);
     }
     if !res.is_repository {
         return werr("Workspace is not inside a Git repository.");

@@ -67,6 +67,11 @@ fn read_capped<R: Read + Send + 'static>(mut r: R, cap: usize) -> std::thread::J
     })
 }
 
+/// User-facing reason git operations are unavailable when `git_binary()` is
+/// `None` on this device (no git binary, and this build has no built-in git
+/// engine). Surfaces in the Review tab and git command errors.
+pub const GIT_UNAVAILABLE_MESSAGE: &str = "Git is not available on this device: no git binary was found and this build does not include the built-in git engine (gix). File review still works, but git operations (diff, status, commit) are disabled.";
+
 /// Resolve the git binary once: $ZCODE_GIT_BINARY, then "git" on PATH.
 /// `None` means git is unavailable (original `resolveGitBinary` -> null).
 pub fn git_binary() -> Option<&'static str> {
@@ -100,7 +105,7 @@ pub fn run_git(
     timeout: Duration,
     max_output: usize,
 ) -> Result<GitOutput, String> {
-    let bin = git_binary().ok_or_else(|| "git binary is not available".to_string())?;
+    let bin = git_binary().ok_or_else(|| GIT_UNAVAILABLE_MESSAGE.to_string())?;
     let mut cmd = Command::new(bin);
     cmd.current_dir(cwd)
         .args(args)

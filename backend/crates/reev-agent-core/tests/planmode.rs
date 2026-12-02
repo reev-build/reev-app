@@ -62,7 +62,7 @@ fn unknown_side_effect_tools_are_refused_in_plan_mode_in_every_mode() {
         let o = outputs(&e, &id);
         assert_eq!(o[0], "ran Read", "{mode}");
         assert!(o[1].contains("plan mode is read-only"), "unannotated MCP tool refused ({mode}): {}", o[1]);
-        assert_eq!(o[2], "ran mcp__srv__read", "annotated read-only MCP tool allowed ({mode})");
+        assert!(o[2].contains("ran mcp__srv__read") && o[2].starts_with("<untrusted"), "annotated read-only MCP tool allowed ({mode})");
         assert!(o[3].contains("plan mode is read-only"), "send-class refused ({mode})");
         assert!(o[4].contains("plan mode is read-only"), "explicit refusal wins ({mode})");
     }
@@ -73,7 +73,8 @@ fn outside_plan_mode_nothing_changes() {
     let e = engine(vec![vec![tc("1", "mcp__srv__write"), tc("2", "SendMessage")], vec![ModelEvent::Text("ok".into())]]);
     let id = session(&e, "yolo", false);
     run(&e, &id);
-    assert_eq!(outputs(&e, &id), ["ran mcp__srv__write", "ran SendMessage"]);
+    let o = outputs(&e, &id);
+    assert!(o[0].contains("ran mcp__srv__write") && o[1] == "ran SendMessage");
 }
 
 fn answer(e: &Engine, decision: &'static str, asked: Arc<Mutex<u32>>) {
@@ -113,7 +114,7 @@ fn approved_exit_drops_the_overlay_and_mode_plan_goes_to_edit() {
     run(&e, &id);
     let o = outputs(&e, &id);
     assert_eq!(o[0], "ran ExitPlanMode");
-    assert_eq!(o[1], "ran mcp__srv__write", "writes are allowed after the approved exit");
+    assert!(o[1].contains("ran mcp__srv__write"), "writes are allowed after the approved exit");
     let s = e.handle_wire("session/read", json!({"sessionId": id})).unwrap();
     assert_eq!(s["settings"]["mode"]["planEnabled"], false);
 
@@ -123,7 +124,8 @@ fn approved_exit_drops_the_overlay_and_mode_plan_goes_to_edit() {
     let id = session(&e, "plan", false);
     run(&e, &id);
     run(&e, &id);
-    assert_eq!(outputs(&e, &id), ["ran ExitPlanMode", "ran mcp__srv__write"]);
+    let o = outputs(&e, &id);
+    assert!(o[0] == "ran ExitPlanMode" && o[1].contains("ran mcp__srv__write"));
 }
 
 #[test]

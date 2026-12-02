@@ -84,6 +84,8 @@ pub struct EngineConfig {
     pub mailbox: Option<mailbox::MailboxDrain>,
     /// Strip ANSI / control / hidden-direction characters from untrusted ingest results (WebFetch, WebSearch, MCP). Default ON.
     pub sanitize_untrusted_output: bool,
+    /// Character cap for untrusted ingest results (0 = none). Default 60_000. Applies with `sanitize_untrusted_output`.
+    pub untrusted_output_cap_chars: usize,
     /// Subagent-run policy (`host/subagent-runs`): per-step reports, compact/handoff/stop directives, depth limit.
     pub subagent_runs: Option<Arc<dyn subruns::SubagentRunsPort>>,
     /// `cwd -> combined hash` of the project instruction files (`instructions::combined_hash`). Compared once per turn;
@@ -107,7 +109,7 @@ pub struct EngineConfig {
 
 impl EngineConfig {
     pub fn new(store: Arc<dyn SessionStore>, model: Arc<dyn ModelClient>, tools: Arc<dyn ToolRuntime>) -> Self {
-        Self { store, model, tools, default_model: None, system_prompt: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 80, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, sanitize_untrusted_output: true, gen_ui: None, normalize_user_input: false, reply_language_rule: false }
+        Self { store, model, tools, default_model: None, system_prompt: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 80, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, sanitize_untrusted_output: true, untrusted_output_cap_chars: 60_000, gen_ui: None, normalize_user_input: false, reply_language_rule: false }
     }
 }
 
@@ -1090,6 +1092,7 @@ impl Engine {
                     let t0 = now_ms();
                     let out = self.0.cfg.tools.execute(&modified, &ctx, &cancel);
                     self.maybe_prefetch(&modified, &out, &ctx);
+                    let out = self.fence_untrusted(call, out);
                     self.record_tool(s, call, out, turn_id, t0);
                     continue;
                 }
@@ -1102,6 +1105,7 @@ impl Engine {
                         let t0 = now_ms();
                         let out = self.0.cfg.tools.execute(call, &ctx, &cancel);
                         self.maybe_prefetch(call, &out, &ctx);
+                        let out = self.fence_untrusted(call, out);
                         self.record_tool(s, call, out, turn_id, t0);
                     }
                     Decision::Deny(r) => {
@@ -1241,6 +1245,7 @@ impl Engine {
         };
         for (c, o) in batch.drain(..).zip(outs) {
             self.maybe_prefetch(c, &o, ctx);
+            let o = self.fence_untrusted(c, o);
             self.record_tool(s, c, o, turn_id, bt0);
         }
     }
@@ -1543,11 +1548,16 @@ impl Engine {
             "byTool": by_tool.into_iter().map(|(k, (n, sv))| (k, json!({"results": n, "tokensSaved": sv}))).collect::<serde_json::Map<_, _>>()}))
     }
 
+    /// Executed results of untrusted-ingest tools only: sanitized, capped and fenced (engine refusals are not wrapped).
+    fn fence_untrusted(&self, call: &ToolCall, mut out: ToolOutput) -> ToolOutput {
+        if self.0.cfg.sanitize_untrusted_output && is_untrusted_ingest(&call.name) {
+            out.content = crate::text::wrap_untrusted(&call.name, &out.content, self.0.cfg.untrusted_output_cap_chars);
+        }
+        out
+    }
+
     fn record_tool(&self, s: &Arc<Session>, call: &ToolCall, mut out: ToolOutput, turn_id: &str, started_ms: u64) {
         if is_untrusted_ingest(&call.name) {
-            if self.0.cfg.sanitize_untrusted_output {
-                out.content = crate::text::sanitize_untrusted(&out.content);
-            }
             if !out.is_error {
                 s.tainted.store(true, Ordering::SeqCst);
             }

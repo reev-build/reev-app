@@ -26,6 +26,8 @@ fn run(on: bool) -> String {
 
 #[test]
 fn web_output_sanitized_arabic_kept() {
-    assert_eq!(run(true), "ok red مرحبا\u{200F}");
+    let o = run(true);
+    assert!(o.starts_with("<untrusted source=\"WebFetch\">") && o.trim_end().ends_with("</untrusted>"));
+    assert!(o.contains("ok red مرحبا\u{200F}") && !o.contains('\u{1b}'));
     assert!(run(false).contains('\u{1b}'));
 }

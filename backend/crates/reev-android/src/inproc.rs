@@ -265,6 +265,11 @@ pub fn build_production_agent(
     // Recall restores tool output / inputs the engine's cost gate cleared from the context
     let recall_store = crate::micro::recall_store(&files_dir.join("agent").join("recall.sqlite"));
     reg.register(Arc::new(reev_agent_tools::recall::Recall::new(recall_store.lookup())));
+    // Agent/Task/SendMessage over child engine sessions + the shared mailbox; the engine is installed after it is built.
+    let sub_port = Arc::new(crate::subagent_port::DevicePort::new(files_dir));
+    reg.register(Arc::new(reev_agent_tools::agent::AgentTool::new(sub_port.clone())));
+    reg.register(Arc::new(reev_agent_tools::agent::TaskTool { inner: reev_agent_tools::agent::AgentTool::new(sub_port.clone()) }));
+    reg.register(Arc::new(reev_agent_tools::messaging::SendMessage { port: sub_port.clone() }));
     let egress_policy = Arc::new(reev_agent_tools::egress::EgressPolicy::new());
     reg.register(Arc::new(WebFetch {
         http: reev_agent_tools::egress::EgressGuard::wrap(Arc::new(UreqHttpClient::with_policy(egress_policy.clone())), egress_policy.clone()),
@@ -415,6 +420,7 @@ pub fn build_production_agent(
         output_root: Some(data_dir.join("gen-ui").join("widgets").to_string_lossy().into_owned()),
     });
     let eng = reev_agent_core::Engine::new(ecfg);
+    sub_port.set_engine(eng.clone());
     { let e2 = eng.clone(); warm_hook.set_on_ping(Arc::new(move |k| e2.note_cache_touch_head(k))); }
     // Rewind + review windows: one snapshot store per app (best effort; a failed open only disables rewind).
     match reev_hub::rewind::SnapshotRewinder::open_default(&files_dir.join("snapshots")) {

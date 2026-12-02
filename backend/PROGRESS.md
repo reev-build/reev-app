@@ -1,2 +1,3 @@
 merged-52: o65 (hub.rs 3-way: thresholdSet + kept model fan-out), o69 (cumulative 66-69) agent-core 222, android 15/15
 merged-53: o70 (cumulative 66-70) + mailbox wiring in inproc.rs (root files_dir/agent/mailbox). core 225, android 15
+merged-54: o71 sanitizer (core 227); node cargo feature on reev-android+reev-hub (default on, APK --no-default-features); host tests fixed for inproc default (agentMode in cfg, runtime.getState step dropped from selftest). android lib 15, host 5. SubagentPort impl + mailbox deliver still TODO (agent_<ulid> -> sess/run map in subagent_runs store).

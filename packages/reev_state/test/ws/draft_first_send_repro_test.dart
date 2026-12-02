@@ -59,4 +59,25 @@ void main() {
     expect(server.events('resync'), isEmpty,
         reason: 'resync after a healthy online frame means the gap check misfired');
   });
+
+  test('wire-created session appears in the sessions-index after first send', () async {
+    final idx = WsSessionsIndexTransport(rig.client);
+    final seen = <String>[];
+    await idx.subscribe('/w', onFrame: (f) {
+      for (final x in (f.snapshot?['sessions'] as List? ?? const [])) {
+        seen.add('${(x as Map)['sessionId']}');
+      }
+      for (final d in f.deltas ?? const <Map<String, dynamic>>[]) {
+        final sm = d['summary'] ?? d['session'];
+        if (sm is Map) seen.add('${sm['sessionId']}');
+        seen.add('delta:${d['op']}:${d['sessionId'] ?? ''}');
+      }
+    });
+    await cmds.prewarmSession(workspaceId: '/w', sessionId: 'idx-1');
+    final id = cmds.newId();
+    final o = await cmds.sendText(commandId: id, sessionId: 'idx-1', text: 'hi');
+    expect(o.outcome, WireSendOutcome.accepted);
+    await waitFor(() => seen.any((e) => e.contains('idx-1')) ? true : null,
+        what: 'idx-1 in sessions-index', timeout: const Duration(seconds: 6));
+  });
 }

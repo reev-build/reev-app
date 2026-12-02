@@ -288,6 +288,8 @@ class ReevWsConversationTransport implements ConversationTransport, SignalingTra
 
   void _onEvent(ReevEvent e) {
     if (e.name != 'v4/conversation/frame') return;
+    final ep = e.payload;
+    if (ep is Map && ep['topic'] is String && (ep['topic'] as String).startsWith('sessions-index/')) return;
     final events = _assembler.accept(e.payload, clock.nowMs());
     for (final ev in events) {
       switch (ev) {

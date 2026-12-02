@@ -5,6 +5,7 @@ import 'package:reev_file_explorer/reev_file_explorer.dart';
 
 import '../screens/git_screen.dart';
 import '../screens/session_screen.dart';
+import '../screens/conversation_screen.dart' show activeComposerBaseProvider;
 import 'browser_pane.dart';
 import 'plugins/plugin_pane_host.dart';
 import 'plan_pane.dart';
@@ -135,6 +136,9 @@ final paneTabsProvider =
 
 /// Active workspace path, null when no workspace is active.
 final activeWorkspacePathProvider = Provider<String?>((ref) {
+  // A folder picked in the composer is the active root for the Files panel.
+  final picked = ref.watch(activeComposerBaseProvider)?.workspace.path;
+  if (picked != null && picked.isNotEmpty) return picked;
   final id = ref.watch(activeWorkspaceIdProvider);
   if (id == null) return null;
   return ref
@@ -489,6 +493,23 @@ class _FilesState extends ConsumerState<_Files> {
   @override
   void initState() {
     super.initState();
+    final src = ref.read(fileTreeSourceProvider);
+    final ws = widget.workspacePath;
+    if (src != null && ws != null) {
+      _c = FileTreeController(workspacePath: ws, source: src)..init();
+    }
+  }
+
+  @override
+  void didUpdateWidget(_Files old) {
+    super.didUpdateWidget(old);
+    if (old.workspacePath == widget.workspacePath) return;
+    // The active folder changed (picked in the composer): rebuild the tree.
+    _c?.dispose();
+    _c = null;
+    _source = null;
+    _editing = false;
+    _loadGen++;
     final src = ref.read(fileTreeSourceProvider);
     final ws = widget.workspacePath;
     if (src != null && ws != null) {

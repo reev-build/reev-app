@@ -77,6 +77,7 @@ class ReevSidebar extends StatelessWidget {
     required this.onOpenTask,
     required this.onSettings,
     this.onSearch,
+    this.onArchives,
     this.onViewMenu,
     this.onClose,
     this.onNewTaskInProject,
@@ -90,6 +91,9 @@ class ReevSidebar extends StatelessWidget {
   final VoidCallback onNewTask;
   final VoidCallback onAutomations;
   final VoidCallback onMarketplace;
+
+  /// Opens the archived sessions list (Settings > Archives).
+  final VoidCallback? onArchives;
   final void Function(String id) onOpenTask;
   final VoidCallback onSettings;
   final VoidCallback? onSearch;
@@ -129,6 +133,14 @@ class ReevSidebar extends StatelessWidget {
                   icon: Icons.schedule,
                   label: r.workspaceOpenScheduledSettings,
                   onTap: onAutomations),
+              if (onArchives != null) ...[
+                const SizedBox(height: 6),
+                _NavRow(
+                    key: const ValueKey('sb.archives'),
+                    icon: Icons.archive_outlined,
+                    label: r.archivesTitle,
+                    onTap: onArchives!),
+              ],
             ]),
           ),
           DecoratedBox(

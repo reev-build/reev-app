@@ -10,6 +10,7 @@ import '../l10n/app_localization.dart';
 import '../shell/markdown_context.dart';
 import 'home_screen.dart' show composerLabels;
 import '../shell/attach.dart';
+import '../shell/no_model_banner.dart';
 import '../shell/client_actions.dart';
 
 /// Composer identity for the active workspace (set after first-run connect).
@@ -63,6 +64,7 @@ class ConversationScreen extends ConsumerWidget {
             },
           ),
         ),
+        if (base != null) const NoModelBanner(),
         if (base != null)
           Padding(
             padding: EdgeInsets.fromLTRB(12, 4, 12, 8 + pad.bottom),

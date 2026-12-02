@@ -21,7 +21,10 @@ class ConnectedSidebar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final base = ref.watch(activeComposerBaseProvider);
+    final ov = ref.watch(sessionFlagOverridesProvider);
     final chrome = ref.read(chromeProvider.notifier);
+    final loc0 = GoRouterState.of(context).uri.path;
+    final sel0 = loc0.startsWith('/session/') ? loc0.substring(9) : null;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     var tasks = const <SidebarTask>[];
     var loading = false;
@@ -36,8 +39,8 @@ class ConnectedSidebar extends ConsumerWidget {
         loading = loading || idx.status == SessionsIndexStatus.connecting;
         byKey[w.workspaceKey] = [
           ..._pinnedFirst([
-            for (final s in idx.ordered) taskOf(s, context, nowMs: nowMs),
-          ]),
+            for (final s in idx.ordered) taskOf(withFlagOverrides(ov, s), context, nowMs: nowMs),
+          ], sel0),
         ];
       }
       groups = groupSidebarProjects(projects, workspaces,
@@ -60,7 +63,8 @@ class ConnectedSidebar extends ConsumerWidget {
       final idx = ref.watch(sessionsIndexProvider(base.workspace));
       loading = idx.status == SessionsIndexStatus.connecting;
       tasks = _pinnedFirst(
-          [for (final s in idx.ordered) taskOf(s, context, nowMs: nowMs)]);
+          [for (final s in idx.ordered) taskOf(withFlagOverrides(ov, s), context, nowMs: nowMs)],
+          sel0);
     }
     final loc = GoRouterState.of(context).uri.path;
     final selected = loc.startsWith('/session/') ? loc.substring(9) : null;
@@ -99,6 +103,7 @@ class ConnectedSidebar extends ConsumerWidget {
         chrome.closeOverlays();
         context.push(Routes.marketplace);
       },
+      onArchives: () => context.push(Routes.settingsArchives),
       onOpenTask: (id) => go(Routes.session(id)),
       // Close the sidebar first: it slides OVER the pushed route otherwise
       // (emulator finding: gear looked like it showed the sessions sidebar).
@@ -130,10 +135,29 @@ class ConnectedSidebar extends ConsumerWidget {
   }
 }
 
+/// Flags the hub acknowledged but the index summary has not shown yet
+/// (sessionId -> {pinned|archived: value}); keeps menus and lists truthful
+/// right after an action,.
+final sessionFlagOverridesProvider =
+    StateProvider<Map<String, Map<String, bool>>>((_) => const {});
+
+Map<String, dynamic> withFlagOverrides(
+    Map<String, Map<String, bool>> o, Map<String, dynamic> s) {
+  final f = o['${s['sessionId']}'];
+  return f == null ? s : {...s, ...f};
+}
+
 /// Archived sessions are hidden from the list; pinned ones come first
 /// (stable within each group, newest activity first as ordered).
-List<SidebarTask> _pinnedFirst(List<SidebarTask> all) {
-  final live = [for (final t in all) if (!t.archived) t];
+List<SidebarTask> _pinnedFirst(List<SidebarTask> all, String? selected) {
+  // Empty prewarmed drafts (no title, idle) are not tasks yet: hide them
+  // unless the user has one open.
+  bool emptyDraft(SidebarTask t) =>
+      t.title.isEmpty && !t.running && t.statusColor == null && t.id != selected;
+  final live = [
+    for (final t in all)
+      if (!t.archived && !emptyDraft(t)) t,
+  ];
   return [...live.where((t) => t.pinned), ...live.where((t) => !t.pinned)];
 }
 
@@ -154,6 +178,11 @@ Future<void> setSessionFlag(
   if (!ack.isAdmitted && ack.status != 'noop') {
     throw StateError('$type ${ack.status} ${ack.reasonCode ?? ''}');
   }
+  final cur = ref.read(sessionFlagOverridesProvider);
+  ref.read(sessionFlagOverridesProvider.notifier).state = {
+    ...cur,
+    sessionId: {...?cur[sessionId], key: value},
+  };
 }
 
 /// Archived sessions across the known workspaces (Settings > Archives).
@@ -167,8 +196,10 @@ final archivedSessionsProvider = Provider<List<ArchivedSessionRow>>((ref) {
     if (workspaces.isEmpty && base != null) base.workspace,
   ];
   final out = <ArchivedSessionRow>[];
+  final ov = ref.watch(sessionFlagOverridesProvider);
   for (final k in keys) {
-    for (final s in ref.watch(sessionsIndexProvider(k)).ordered) {
+    for (final s0 in ref.watch(sessionsIndexProvider(k)).ordered) {
+      final s = withFlagOverrides(ov, s0);
       if (s['archived'] != true) continue;
       out.add(ArchivedSessionRow('${s['sessionId']}', '${s['title'] ?? ''}',
           (s['lastActivityAt'] as num?)?.toInt()));

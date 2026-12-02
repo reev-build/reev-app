@@ -25,6 +25,7 @@ import '../shell/services.dart';
 import '../shell/side_pane_tabs.dart';
 import '../shell/markdown_context.dart';
 import 'conversation_screen.dart' show activeComposerBaseProvider;
+import '../shell/no_model_banner.dart';
 import 'home_screen.dart' show composerLabels;
 import 'state_session_controller.dart';
 import 'user_input_card.dart';
@@ -416,6 +417,14 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     }
     final base = ref.watch(activeComposerBaseProvider);
     if (base == null) return const SizedBox.shrink();
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      const NoModelBanner(),
+      _composerBody(context, slot, base),
+    ]);
+  }
+
+  Widget _composerBody(BuildContext context, ComposerSlot slot,
+      dynamic base) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
       child: ReevComposerView(
@@ -534,6 +543,11 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         .where((w) => w.workspaceKey == id)
         .firstOrNull;
     if (ws == null) return 'Reev';
+    final picked = ref.watch(activeComposerBaseProvider)?.workspace.path;
+    if (picked != null && picked.isNotEmpty && picked != ws.workspacePath) {
+      final leaf = picked.split('/').where((x) => x.isNotEmpty).lastOrNull;
+      if (leaf != null) return leaf;
+    }
     for (final p in ref.watch(projectEntriesProvider)) {
       if (p.roots.any((r) => r.rootPath == ws.workspacePath)) return p.name;
     }

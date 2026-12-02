@@ -23,6 +23,7 @@ abstract final class Routes {
   static const home = '/';
   static const settings = '/settings';
   static const settingsModels = '/settings?section=models';
+  static const settingsArchives = '/settings?section=archives';
   static const subagents = '/subagents';
   static const settingsAutomations = '/settings?section=automations';
   static const settingsPlugins = '/settings?section=plugins';

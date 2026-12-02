@@ -17,6 +17,7 @@ import 'l10n/app_localization.dart';
 import 'router.dart';
 import 'screens/connect_screen.dart';
 import 'screens/conversation_screen.dart' show activeComposerBaseProvider;
+import 'shell/no_model_banner.dart';
 import 'shell/all_files_access.dart';
 import 'screens/home_screen.dart';
 import 'shell/access_mode.dart';
@@ -294,6 +295,15 @@ class _ConnectedState extends ConsumerState<_Connected> {
     unawaited(_fetch());
   }
 
+  String? _savedWorkspace() {
+    try {
+      final v = ref.read(kvStoreProvider).getItem(activeWorkspaceKey);
+      return v == null || v.isEmpty ? null : v;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _fetch() async {
     setState(() => _load = _Load.loading);
     try {
@@ -317,8 +327,10 @@ class _ConnectedState extends ConsumerState<_Connected> {
           orElse: () => list.workspaces.first);
       _activeWorkspaceId = entry.workspaceKey;
       ref.read(activeWorkspaceIdProvider.notifier).state = entry.workspaceKey;
+      // A folder the user picked last time wins over the hub's default.
+      final saved = _savedWorkspace();
       ref.read(activeComposerBaseProvider.notifier).state =
-          (workspace: WorkspaceKey(entry.workspacePath, identity: entry.workspaceIdentity ?? '', authority: entry.host), scope: ComposerScope('mobile', entry.host, null));
+          (workspace: WorkspaceKey(saved ?? entry.workspacePath, identity: entry.workspaceIdentity ?? '', authority: entry.host), scope: ComposerScope('mobile', entry.host, null));
       _applyDemoRoute();
       // The engine does not persist the subagent cap: push the app's value.
       if (!kReevDemo) unawaited(pushSubagentLimits(ref));
@@ -341,6 +353,9 @@ class _ConnectedState extends ConsumerState<_Connected> {
         ),
       );
 }
+
+/// kv key of the folder the user picked (survives relaunch).
+const activeWorkspaceKey = 'reev.activeWorkspacePath';
 
 class _HomeHero extends ConsumerWidget {
   const _HomeHero({required this.load, required this.onRetry, required this.onDisconnect});
@@ -382,6 +397,26 @@ class _HomeHero extends ConsumerWidget {
     final base = ref.watch(activeComposerBaseProvider);
     if (base != null) {
       final draftSid = ref.watch(draftSessionProvider).valueOrNull;
+      return Stack(children: [
+        Positioned.fill(child: _homeScreen(context, ref, base, draftSid)),
+        PositionedDirectional(
+          start: 0,
+          end: 0,
+          top: MediaQuery.paddingOf(context).top + 64,
+          child: const NoModelBanner(),
+        ),
+      ]);
+    }
+    return HomeStatus(
+        loading: load == _Load.loading,
+        empty: load == _Load.empty,
+        onRetry: onRetry,
+        onDisconnect: onDisconnect);
+  }
+
+  Widget _homeScreen(BuildContext context, WidgetRef ref,
+      ({WorkspaceKey workspace, ComposerScope scope}) base, String? draftSid) {
+    {
       return HomeScreen(
         composerKey: ComposerKey(base.workspace, base.scope, draftSid),
         // Original mobile flow: first send from home opens the new task.
@@ -395,13 +430,15 @@ class _HomeHero extends ConsumerWidget {
         onBrowseFolder: () => browseWorkspaceFolder(
           context: context,
           ref: ref,
-          onPicked: (path) =>
-              ref.read(activeComposerBaseProvider.notifier).state = (
-            workspace: WorkspaceKey(path,
-                identity: base.workspace.identity,
-                authority: base.workspace.authority),
-            scope: base.scope,
-          ),
+          onPicked: (path) {
+            ref.read(kvStoreProvider).setItem(activeWorkspaceKey, path);
+            ref.read(activeComposerBaseProvider.notifier).state = (
+              workspace: WorkspaceKey(path,
+                  identity: base.workspace.identity,
+                  authority: base.workspace.authority),
+              scope: base.scope,
+            );
+          },
         ),
         accessControl: AccessModeDropdown(
           key: const Key('access-mode'),
@@ -413,10 +450,5 @@ class _HomeHero extends ConsumerWidget {
         ),
       );
     }
-    return HomeStatus(
-        loading: load == _Load.loading,
-        empty: load == _Load.empty,
-        onRetry: onRetry,
-        onDisconnect: onDisconnect);
   }
 }

@@ -439,7 +439,6 @@ class ReevAttachmentStrip extends StatelessWidget {
                   label:
                       removeLabelFor?.call(a.name) ?? '$removeLabel ${a.name}',
                   excludeSemantics: true,
-                  onTap: () => onRemove(a),
                   child: InkWell(
                     customBorder: const CircleBorder(),
                     onTap: () => onRemove(a),

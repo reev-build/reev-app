@@ -20,6 +20,7 @@ pub mod rewind;
 pub mod search;
 pub mod rows_bridge;
 pub mod conversation_share;
+pub mod share_svc;
 use std::sync::{Arc, Mutex};
 
 pub struct Bootstrap {
@@ -115,18 +116,18 @@ pub fn build_registry(b: Bootstrap) -> ServiceRegistry {
 pub fn build_registry_shared(b: Bootstrap, services: Option<Arc<reev_services::rpc::Services>>) -> ServiceRegistry {
     let shared = services.clone();
     // Keep the credential store for channels that resolve auth from it (highspeed-card).
-    let (mut r, credentials, share_services) = match services {
+    let (mut r, credentials) = match services {
         Some(s) => {
             let mut r = ServiceRegistry::with_defaults();
             r.register_settings(s.clone());
-            (r, s.credentials.clone(), s)
+            (r, s.credentials.clone())
         }
         None => {
             // Same as `ServiceRegistry::with_settings`, keeping the Services handle.
             let s = Arc::new(reev_services::rpc::Services::open(&b.data_dir, b.cipher, b.oauth_adapters));
             let mut r = ServiceRegistry::with_defaults();
             r.register_settings(s.clone());
-            (r, s.credentials.clone(), s)
+            (r, s.credentials.clone())
         }
     };
     reev_protocol::services_settings::register_project(&mut r, &b.data_dir).expect("project service");
@@ -144,7 +145,9 @@ pub fn build_registry_shared(b: Bootstrap, services: Option<Arc<reev_services::r
         }
         None => reev_protocol::services_settings::register_usage_stats(&mut r),
     }
-    conversation_share::register_conversation_share(&mut r, &share_services, &std::env::vars().collect::<std::collections::HashMap<_, _>>(), &b.data_dir);
+    // d41 wire-contract adapter supersedes the d53b one (same channel + command set, adds
+    // clientRequestId idempotency, payload_sha256 confirm binding and publishProgress events).
+    share_svc::register(&mut r, b.home.clone(), credentials.clone(), std::env::vars().collect());
     reev_protocol::services_backend::register_backend(&mut r, Arc::new(reev_services::http_ureq::UreqClient::default()), std::env::vars().collect());
     reev_protocol::services_taskgroups::register_task_groups(&mut r, &b.data_dir).expect("task-groups");
     reev_protocol::services_taskgroups::register_cloud_content(&mut r);

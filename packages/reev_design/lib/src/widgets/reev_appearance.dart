@@ -160,7 +160,7 @@ class ReevAppearanceLabels {
 /// Settings > Appearance. A scrolling column of: live preview, theme picker
 /// (26 themes, dark then light, two-column cards with a real mini preview),
 /// high-contrast switch strip, font-size steps, density option strips.
-/// Every control is a 44 dp hit target. Nothing here uses real blur.
+/// Every control is a 48 dp hit target. Nothing here uses real blur.
 class ReevAppearanceScreen extends StatelessWidget {
   const ReevAppearanceScreen({
     super.key,
@@ -454,7 +454,6 @@ class ReevThemeCard extends StatelessWidget {
       selected: selected,
       label: selected ? '$name, $selectedLabel' : name,
       excludeSemantics: true,
-      onTap: onTap,
       child: ReevFocusRing(
         borderRadius: r,
         child: InkWell(
@@ -664,7 +663,6 @@ class _FontStep extends StatelessWidget {
       selected: selected,
       label: pct,
       excludeSemantics: true,
-      onTap: onTap,
       child: MediaQuery(
         data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
         child: ReevFocusRing(

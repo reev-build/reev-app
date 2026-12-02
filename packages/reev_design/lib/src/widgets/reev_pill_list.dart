@@ -10,11 +10,11 @@ import '../tokens/reev_legible.dart';
 
 /// Pill-strip tokens (compact density): every option is its own
 /// fully rounded strip, no card with dividers, and the pitch between options
-/// stays 44 (40 visual + 2 dp padding above and below, which is also the
-/// 44 dp hit area).
+/// stays 48 (40 visual + 4 dp padding above and below, which is also the
+/// 48 dp hit area).
 abstract final class ReevPill {
   static const double height = 40;
-  static const double hitHeight = 44;
+  static const double hitHeight = ReevSpacing.minTouchTarget;
   static const double gap = 0; // pitch is carried by the hit padding
   static const double insetX = ReevSpacing.s4;
   static const double iconSize = 18;
@@ -169,7 +169,7 @@ class ReevPillRow extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: ReevPill.hitHeight),
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
+              padding: const EdgeInsets.symmetric(vertical: 4),
               child: strip,
             ),
           ),

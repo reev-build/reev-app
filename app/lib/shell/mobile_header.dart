@@ -15,11 +15,21 @@ class MobileHeaderControls extends StatelessWidget {
     required this.onToggleSidebar,
     required this.onNewTask,
     required this.onToggleSidePane,
+    required this.onOpenNotifications,
+    this.notificationCount = 0,
+    this.onShare,
   });
+
+  /// Session-scoped share action (delta-41); null hides the button.
+  final VoidCallback? onShare;
   final bool sidebarOpen, sidePaneOpen;
   final VoidCallback onToggleSidebar,
       onNewTask,
-      onToggleSidePane;
+      onToggleSidePane,
+      onOpenNotifications;
+
+  /// Pending-intervention count badged on the bell (0 = no badge).
+  final int notificationCount;
 
   @override
   Widget build(BuildContext context) {
@@ -69,7 +79,22 @@ class MobileHeaderControls extends StatelessWidget {
             label: r.sidebarNewTask,
             onTap: onNewTask),
         const Spacer(),
-        
+        if (onShare != null)
+          _Btn(
+            k: 'share',
+            icon: Icons.ios_share,
+            label: r.conversationShareTrigger,
+            onTap: onShare!,
+          ),
+        _Btn(
+          k: 'notifications',
+          icon: notificationCount > 0
+              ? Icons.notifications_active_outlined
+              : Icons.notifications_none,
+          label: r.browserPermissionNotifications,
+          onTap: onOpenNotifications,
+          badge: notificationCount,
+        ),
         _Btn(
           k: 'sidePane',
           icon: sidePaneOpen ? Icons.view_sidebar : Icons.view_sidebar_outlined,
@@ -91,12 +116,16 @@ class _Btn extends StatelessWidget {
       required this.label,
       required this.onTap,
       this.pressed,
-      this.panelAtStart});
+      this.panelAtStart,
+      this.badge = 0});
   final String k;
   final IconData icon;
   final String label;
   final VoidCallback onTap;
   final bool? pressed;
+
+  /// Count badge dot at the top-end corner (0 = hidden).
+  final int badge;
   // Material's view_sidebar has the panel on the right in LTR.
   final bool? panelAtStart;
   @override
@@ -107,7 +136,7 @@ class _Btn extends StatelessWidget {
     // Glyph panel sits on the right in LTR; put it on the start edge for the
     // sidebar button and the end edge for the side pane button, in any locale.
     final mirror = panelAtStart == null ? false : (panelAtStart! != rtl);
-    return Semantics(
+    final core = Semantics(
       button: true,
       toggled: pressed,
       label: label,
@@ -139,6 +168,37 @@ class _Btn extends StatelessWidget {
           ),
         ),
       ),
+    );
+    if (badge <= 0) return core;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        core,
+        PositionedDirectional(
+          top: 2,
+          end: 2,
+          child: IgnorePointer(
+            child: Container(
+              constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+              padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
+              decoration: BoxDecoration(
+                color: colors.destructive,
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Center(
+                widthFactor: 1,
+                child: Text(
+                  badge > 99 ? '99+' : '$badge',
+                  textDirection: TextDirection.ltr,
+                  style: context.typography.xs.copyWith(
+                      color: colors.destructiveForeground,
+                      fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

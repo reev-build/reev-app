@@ -148,7 +148,9 @@ class SessionsIndexNotifier extends FamilyNotifier<SessionsIndexState, Workspace
     _timer?.cancel();
     state = state.copyWith(status: SessionsIndexStatus.connecting, lastError: null);
     try {
-      final id = await _transport.subscribe(arg.path, onFrame: (f) {
+      // Topic key is the workspaceId (identity || path), NOT the bare path.
+      final wsId = arg.identity.trim().isEmpty ? arg.path : arg.identity.trim();
+      final id = await _transport.subscribe(wsId, onFrame: (f) {
         if (gen == _gen && !_disposed) handleFrame(f);
       });
       if (gen != _gen || _disposed) {

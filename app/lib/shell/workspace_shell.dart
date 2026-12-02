@@ -15,6 +15,33 @@ import 'plugins/plugins_hub.dart';
 import '../sidebar/connected_sidebar.dart';
 import 'slots.dart';
 import 'client_actions.dart';
+import 'notifications_center.dart';
+import 'share_hub.dart';
+import 'share_sheet.dart';
+import '../screens/conversation_screen.dart' show activeComposerBaseProvider;
+
+/// Share action for session routes when the hub can publish (delta-41).
+/// Computed in build (not a provider) so navigation always re-evaluates.
+VoidCallback? _shareAction(WidgetRef ref, String path) {
+  final m = RegExp(r'^/session/(.+)$').firstMatch(path);
+  if (m == null) return null;
+  final ws = ref.watch(activeComposerBaseProvider)?.workspace;
+  if (ws == null) return null;
+  final sessionId = Uri.decodeComponent(m.group(1)!);
+  final caps = ref.watch(shareProvider((ws, sessionId))).capabilities;
+  if (caps?.publish != true) return null;
+  return () {
+    final c = rootKey.currentContext;
+    if (c != null) showShareSheet(c, ws, sessionId);
+  };
+}
+
+/// Bell badge: pending interventions for the active workspace.
+final _notificationCountProvider = Provider<int>((ref) {
+  final ws = ref.watch(activeComposerBaseProvider)?.workspace;
+  if (ws == null) return 0;
+  return ref.watch(notificationsCountProvider(ws));
+});
 
 /// Mobile workspace shell (original WebRemoteControlMobileShell): no tab bar.
 /// Body = routed screen; floating circular header controls on top; sidebar
@@ -126,6 +153,9 @@ class WorkspaceShell extends ConsumerWidget {
               n.closeOverlays();
               context.go(Routes.home);
             },
+            onOpenNotifications: () => context.push(Routes.notifications),
+            onShare: _shareAction(ref, path),
+            notificationCount: ref.watch(_notificationCountProvider),
             onToggleSidePane: n.toggleSidePane,
           ),
         if (chrome.terminal)

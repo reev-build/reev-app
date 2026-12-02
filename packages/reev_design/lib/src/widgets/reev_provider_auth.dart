@@ -234,7 +234,7 @@ class ReevSignIn extends StatelessWidget {
       duration: context.motion.effective(context.motion.base),
       layoutBuilder: (cur, prev) => Stack(
         alignment: AlignmentDirectional.topStart,
-        children: [for (final p in prev) ExcludeSemantics(child: p), ?cur],
+        children: [...prev, ?cur],
       ),
       child: KeyedSubtree(
         key: ValueKey(step),
@@ -261,8 +261,7 @@ class ReevSignIn extends StatelessWidget {
     return Semantics(
       container: true,
       liveRegion: true,
-      label: body == null ? title : '$title. $body',
-      excludeSemantics: true,
+      label: title,
       child: Column(
         children: [
           leading,
@@ -374,7 +373,7 @@ class ReevSignIn extends StatelessWidget {
         title: labels.waitingTitle,
         body: labels.waitingBody,
       ),
-      const SizedBox(height: ReevSpacing.s3),
+      const SizedBox(height: ReevSpacing.s4),
       ReevProgress(semanticLabel: labels.progressLabel),
       if (loopbackUrl != null) ...[
         const SizedBox(height: ReevSpacing.s3),
@@ -450,7 +449,6 @@ class ReevSignIn extends StatelessWidget {
           expanded: pasteOpen,
           label: labels.pasteToggle,
           excludeSemantics: true,
-          onTap: onTogglePaste,
           child: InkWell(
             borderRadius: context.shape.lgRadius,
             onTap: onTogglePaste,
@@ -486,6 +484,7 @@ class ReevSignIn extends StatelessWidget {
             textDirection: TextDirection.ltr,
             child: Semantics(
               label: labels.pasteTitle,
+              textField: true,
               child: ReevTextField(
                 controller: pasteController,
                 hint: labels.pasteHint,
@@ -578,14 +577,17 @@ class ReevSignIn extends StatelessWidget {
             ),
             child: Semantics(
               label: labels.errorDetailsLabel,
-              child: SelectableText(
-                errorDetails!,
-                maxLines: 4,
-                style: type.monoBase.copyWith(
-                  color: reevLegibleText(
-                    colors.foregroundSubtle,
-                    colors.background,
-                    colors.foreground,
+              child: SelectionArea(
+                child: Text(
+                  errorDetails!,
+                  maxLines: 4,
+                  overflow: TextOverflow.ellipsis,
+                  style: type.monoBase.copyWith(
+                    color: reevLegibleText(
+                      colors.foregroundSubtle,
+                      colors.background,
+                      colors.foreground,
+                    ),
                   ),
                 ),
               ),

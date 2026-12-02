@@ -9,7 +9,6 @@ import 'package:reev_state/reev_state.dart';
 
 import '../l10n/app_localization.dart';
 import '../router.dart';
-import 'host_services.dart';
 import 'mention_hub.dart' show isHubBroadcastEvent;
 import 'model_switch.dart';
 

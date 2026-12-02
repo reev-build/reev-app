@@ -1004,7 +1004,7 @@ class _ExtraOption extends StatelessWidget {
           borderRadius: r,
           onTap: o.onTap,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44),
+            constraints: const BoxConstraints(minHeight: ReevSpacing.minTouchTarget),
             child: Row(
               children: [
                 if (o.icon != null) ...[
@@ -1138,8 +1138,8 @@ class _FreeTextState extends State<_FreeText> {
           excludeSemantics: true,
           onTap: can ? _send : null,
           child: SizedBox(
-            width: 44,
-            height: 44,
+            width: ReevSpacing.minTouchTarget,
+            height: ReevSpacing.minTouchTarget,
             child: IconButton(
               onPressed: can ? _send : null,
               style: IconButton.styleFrom(

@@ -71,9 +71,29 @@ class _GitScreenState extends ConsumerState<GitScreen> {
   late final GitRepositoryController _c = GitRepositoryController(
       service: widget.service, workspacePath: widget.workspacePath);
   final GitReviewNotesController _notes = GitReviewNotesController();
+  GitActionController? _actions;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Commit/push dialog controller (GitActionMenu.tsx port); needs context
+    // for strings + toast, so it is built here rather than in field init.
+    if (_actions == null) {
+      _actions = GitActionController(
+        service: widget.service,
+        workspacePath: widget.workspacePath,
+        strings: GitStrings.of(context),
+        onRefreshGit: _c.refresh,
+        toast: (m) => showGitToast(context, m),
+      );
+    } else {
+      _actions!.strings = GitStrings.of(context);
+    }
+  }
 
   @override
   void dispose() {
+    _actions?.dispose();
     _c.dispose();
     _notes.dispose();
     super.dispose();
@@ -84,11 +104,44 @@ class _GitScreenState extends ConsumerState<GitScreen> {
     // File-watcher push events re-pull the repository state (debounced).
     ref.listen(workspaceFsTickProvider, (_, _) => _c.refresh());
     return ColoredBox(
-        color: context.colors.background,
-        child: GitPane(
-          controller: _c,
-          actions: GitFileActions(onOpenFile: widget.onOpenFile),
-          reviewNotes: _notes,
-        ));
+      color: context.colors.background,
+      child: Column(children: [
+        // Workspace-header git controls (delta-28): branch switcher +
+        // commit/push action, matching WorkspaceHeaderSections.tsx.
+        ListenableBuilder(
+          listenable: _c,
+          builder: (context, _) => Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            child: Row(children: [
+              Expanded(
+                child: GitBranchSwitcher(
+                  service: widget.service,
+                  workspacePath: widget.workspacePath,
+                  summary: _c.summary,
+                  dirtyFileCount: _c.dirtyFileCount,
+                  onRefreshGit: _c.refresh,
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (_actions != null)
+                GitActionButton(
+                  controller: _actions!,
+                  service: widget.service,
+                  workspacePath: widget.workspacePath,
+                  onRefreshGit: _c.refresh,
+                  iconOnly: true,
+                ),
+            ]),
+          ),
+        ),
+        Expanded(
+          child: GitPane(
+            controller: _c,
+            actions: GitFileActions(onOpenFile: widget.onOpenFile),
+            reviewNotes: _notes,
+          ),
+        ),
+      ]),
+    );
   }
 }

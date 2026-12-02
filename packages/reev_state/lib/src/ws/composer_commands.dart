@@ -172,6 +172,12 @@ class ReevComposerCommands {
     if (!ack.isAdmitted) {
       throw TransportError(TransportErrorKind.other, 'createSession ${ack.status} ${ack.reasonCode ?? ''}');
     }
+    // The hub's ACK result may carry the canonical sessionId; adopt it when
+    // present (merged-40 hubs echo the client-picked id, older ones assign).
+    final r = ack.result;
+    if (r is Map && r['sessionId'] is String && (r['sessionId'] as String).isNotEmpty) {
+      return r['sessionId'] as String;
+    }
     return sid;
   }
 

@@ -53,7 +53,7 @@ class ReevToast extends StatelessWidget {
         shadows: glass.headerShadow,
         child: Container(
           constraints: const BoxConstraints(
-            minHeight: ReevSpacing.minTapTarget,
+            minHeight: ReevSpacing.minTouchTarget,
             maxWidth: 480,
           ),
           padding: const EdgeInsetsDirectional.symmetric(

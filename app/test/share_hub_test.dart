@@ -1,0 +1,87 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:reev_app/shell/host_services.dart';
+import 'package:reev_app/shell/share_hub.dart';
+import 'package:reev_state/reev_state.dart';
+
+const ws = WorkspaceKey('/w');
+const arg = (ws, 's1');
+
+class FakeRpc {
+  final calls = <(String, Map<String, dynamic>)>[];
+  Object? Function(String method)? responder;
+  Object? error;
+  Future<Object?> call(String method, Map<String, dynamic> params) async {
+    calls.add((method, params));
+    if (error != null) throw error!;
+    return responder?.call(method);
+  }
+}
+
+ProviderContainer mk(FakeRpc rpc) {
+  final c = ProviderContainer(overrides: [hostRpcProvider.overrideWithValue(rpc.call)]);
+  addTearDown(c.dispose);
+  return c;
+}
+
+void main() {
+  test('capabilities parse; publish/import gates', () async {
+    final rpc = FakeRpc()..responder = (m) => {'publish': true, 'import': false, 'accessModes': ['anyone', 'signIn']};
+    final c = mk(rpc);
+    final ctl = c.read(shareProvider(arg).notifier);
+    final caps = await ctl.loadCapabilities();
+    expect(caps!.publish, isTrue);
+    expect(caps.import, isFalse);
+    expect(caps.accessModes, ['anyone', 'signIn']);
+    expect(rpc.calls.map((x) => x.$1), contains('host/conversation-share/getCapabilities'));
+  });
+
+  test('preflight mints an idempotent attempt; publish reuses it across retries', () async {
+    final rpc = FakeRpc();
+    final c = mk(rpc);
+    final ctl = c.read(shareProvider(arg).notifier);
+    rpc.responder = (m) => m.endsWith('preflight') ? {'warnings': [], 'suggestedTitle': 'T'} : null;
+    expect(await ctl.preflight(), isTrue);
+    final a1 = c.read(shareProvider(arg)).attempt!;
+    expect(a1.clientRequestId, startsWith('share-'));
+    expect(rpc.calls.last.$2, {'workspacePath': '/w', 'sessionId': 's1', 'selection': {'kind': 'all'}});
+
+    // transient failure -> same id on retry
+    rpc.error = Exception('timeout');
+    expect(await ctl.publish(title: 'T', accessMode: 'anyone'), isFalse);
+    rpc.error = null;
+    rpc.responder = (m) => {'url': 'https://share/x', 'shareCode': 'ABC'};
+    expect(await ctl.publish(title: 'T', accessMode: 'anyone'), isTrue);
+    final pubs = rpc.calls.where((c) => c.$1.endsWith('/publish')).toList();
+    expect(pubs, hasLength(2));
+    expect(pubs[0].$2['clientRequestId'], a1.clientRequestId);
+    expect(pubs[1].$2['clientRequestId'], a1.clientRequestId);
+    expect(pubs[0].$2['disclosureAcceptedAt'], a1.disclosureAcceptedAt);
+    expect(c.read(shareProvider(arg)).phase, SharePhase.success);
+    expect(c.read(shareProvider(arg)).shareUrl, 'https://share/x');
+    expect(c.read(shareProvider(arg)).shareCode, 'ABC');
+  });
+
+  test('3211/3212 retire the attempt; re-preflight mints a new id', () async {
+    final rpc = FakeRpc();
+    final c = mk(rpc);
+    final ctl = c.read(shareProvider(arg).notifier);
+    rpc.responder = (m) => {};
+    await ctl.preflight();
+    final a1 = c.read(shareProvider(arg)).attempt!;
+    rpc.error = Exception('3211: payload conflict');
+    expect(await ctl.publish(title: 'T', accessMode: 'anyone'), isFalse);
+    expect(c.read(shareProvider(arg)).attempt, isNull);
+    rpc.error = null;
+    await ctl.preflight();
+    final a2 = c.read(shareProvider(arg)).attempt!;
+    expect(a2.clientRequestId, isNot(a1.clientRequestId));
+  });
+
+  test('publish without attempt is a no-op false', () async {
+    final rpc = FakeRpc();
+    final c = mk(rpc);
+    expect(await c.read(shareProvider(arg).notifier).publish(title: 'T', accessMode: 'anyone'), isFalse);
+    expect(rpc.calls.where((x) => x.$1.endsWith('/publish')), isEmpty);
+  });
+}

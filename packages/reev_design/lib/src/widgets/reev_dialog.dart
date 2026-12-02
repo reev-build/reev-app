@@ -15,11 +15,8 @@ class ReevDialog extends StatelessWidget {
     this.title,
     required this.content,
     this.actions,
-    this.semanticLabel,
   });
 
-  /// Spoken dialog name (TalkBack announces it when the dialog opens).
-  final String? semanticLabel;
   final Widget? title;
   final Widget content;
   final List<Widget>? actions;
@@ -33,12 +30,7 @@ class ReevDialog extends StatelessWidget {
     final shape = context.shape;
     final typography = context.typography;
     final highContrast = MediaQuery.maybeOf(context)?.highContrast ?? false;
-    return Semantics(
-      scopesRoute: true,
-      namesRoute: true,
-      explicitChildNodes: true,
-      label: semanticLabel,
-      child: Dialog(
+    return Dialog(
       backgroundColor: const Color(0x00000000),
       elevation: 0,
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
@@ -93,7 +85,7 @@ class ReevDialog extends StatelessWidget {
           ),
         ),
       ),
-    ));
+    );
   }
 }
 
@@ -122,23 +114,26 @@ Future<bool?> showReevConfirm({
   return showReevDialog<bool>(
     context: context,
     builder: (ctx) => ReevDialog(
-      semanticLabel: title,
       title: Text(title),
       content: Text(message),
       actions: [
-        ReevButton(
-          label: cancelLabel,
-          variant: ReevButtonVariant.ghost,
+        Focus(
           autofocus: destructive,
-          onPressed: () => Navigator.of(ctx).pop(false),
+          child: ReevButton(
+            label: cancelLabel,
+            variant: ReevButtonVariant.ghost,
+            onPressed: () => Navigator.of(ctx).pop(false),
+          ),
         ),
-        ReevButton(
-          label: confirmLabel,
-          variant: destructive
-              ? ReevButtonVariant.destructive
-              : ReevButtonVariant.primary,
+        Focus(
           autofocus: !destructive,
-          onPressed: () => Navigator.of(ctx).pop(true),
+          child: ReevButton(
+            label: confirmLabel,
+            variant: destructive
+                ? ReevButtonVariant.destructive
+                : ReevButtonVariant.primary,
+            onPressed: () => Navigator.of(ctx).pop(true),
+          ),
         ),
       ],
     ),

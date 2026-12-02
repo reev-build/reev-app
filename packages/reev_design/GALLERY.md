@@ -182,6 +182,12 @@ One line per public widget: file, doc summary, constructor params (required mark
 - `ReevPillRow` (class) One option strip: params: *title, subtitle, badge, leading, trailing, onTap, selected, semanticLabel, variant
 - `ReevPillList` (class) A list of [ReevPillRow]s: params: label, *children
 
+## reev_plugin_pane.dart
+
+- `ReevPluginPaneState` (enum)  states: loading
+- `ReevPluginPaneLabels` (class)  params: *refreshLabel, *expandLabel, *collapseLabel, *closeLabel, *sandboxLabel, *loadingTitle, *progressLabel, *installTitle, *installBody, *installAction, *installingLabel, *errorTitle, *retryLabel, *emptyTitle
+- `ReevPluginPane` (class)  params: *state, *labels, *title, sourceLabel, icon, expanded, content, installSummary, installing, installProgress, errorBody, emptyBody, onRefresh, onToggleExpand, onClose, onInstall, onRetry
+
 ## reev_provider_auth.dart
 
 - `ReevAccountStatus` (enum) Where the account stands, shown on the providers / settings entry. states: signedOut

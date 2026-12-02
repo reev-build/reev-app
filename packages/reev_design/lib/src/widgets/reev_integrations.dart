@@ -105,12 +105,7 @@ class ReevHookList extends StatelessWidget {
                         ),
                       ),
                     ),
-                    Semantics(
-                      button: true,
-                      excludeSemantics: true,
-                      label: '$editLabel, ${h.event}',
-                      onTap: onEdit == null ? null : () => onEdit!(h.id),
-                      child: IconButton(
+                    IconButton(
                       tooltip: editLabel,
                       constraints: const BoxConstraints(
                         minWidth: ReevSpacing.minTouchTarget,
@@ -122,7 +117,7 @@ class ReevHookList extends StatelessWidget {
                         color: colors.foregroundSubtle,
                       ),
                       onPressed: onEdit == null ? null : () => onEdit!(h.id),
-                    )),
+                    ),
                     ReevSwitch(
                       value: h.enabled,
                       semanticLabel: h.event,
@@ -395,14 +390,7 @@ class ReevMcpServerList extends StatelessWidget {
                     ),
                     ReevBadge(status: badge, label: badgeLabel),
                     if (connected || s.status == ReevMcpStatus.connecting)
-                      Semantics(
-                        button: true,
-                        excludeSemantics: true,
-                        label: '$disconnectTooltip, ${s.name}',
-                        onTap: onDisconnect == null
-                            ? null
-                            : () => onDisconnect!(s.id),
-                        child: IconButton(
+                      IconButton(
                         tooltip: disconnectTooltip,
                         constraints: const BoxConstraints(
                           minWidth: ReevSpacing.minTouchTarget,
@@ -416,14 +404,9 @@ class ReevMcpServerList extends StatelessWidget {
                         onPressed: onDisconnect == null
                             ? null
                             : () => onDisconnect!(s.id),
-                      ))
+                      )
                     else
-                      Semantics(
-                        button: true,
-                        excludeSemantics: true,
-                        label: '$connectLabel, ${s.name}',
-                        onTap: onConnect == null ? null : () => onConnect!(s.id),
-                        child: IconButton(
+                      IconButton(
                         tooltip: connectLabel,
                         constraints: const BoxConstraints(
                           minWidth: ReevSpacing.minTouchTarget,
@@ -437,7 +420,7 @@ class ReevMcpServerList extends StatelessWidget {
                         onPressed: onConnect == null
                             ? null
                             : () => onConnect!(s.id),
-                      )),
+                      ),
                   ],
                 ),
               );

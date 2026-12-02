@@ -72,7 +72,7 @@ Widget _gallery() => Scaffold(
 
 void main() {
   variantTests();
-  testWidgets('pill rows: 40 visual strips, 44 pitch, no dividers, no blur', (
+  testWidgets('pill rows: 40 visual strips, 48 pitch, no dividers, no blur', (
     t,
   ) async {
     await t.pumpWidget(
@@ -82,8 +82,8 @@ void main() {
     expect(rows, findsNWidgets(4));
     final a = t.getRect(rows.at(1));
     final b = t.getRect(rows.at(2));
-    expect(a.height, 44);
-    expect(b.top - a.top, 44);
+    expect(a.height, 48);
+    expect(b.top - a.top, 48);
     expect(find.byType(Divider), findsNothing);
     expect(find.byType(BackdropFilter), findsNothing);
   });
@@ -146,7 +146,7 @@ void variantTests() {
     );
     expect(find.byType(ReevFakeGlass), findsNWidgets(2));
     for (final r in find.byType(ReevPillRow).evaluate()) {
-      expect(t.getSize(find.byWidget(r.widget)).height, 44);
+      expect(t.getSize(find.byWidget(r.widget)).height, 48);
     }
   });
 }

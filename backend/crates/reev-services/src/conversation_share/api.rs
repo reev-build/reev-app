@@ -195,7 +195,7 @@ pub fn parse_confirm_data(v: &Value) -> Result<ShareRecord, String> {
     parse_share_record(v)
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub enum Preparation {
     Preparing { preparation_id: String, access_mode: String, expires_at: u64 },
     Confirmed { preparation_id: String, access_mode: String, expires_at: u64, share: ShareRecord },
@@ -218,7 +218,7 @@ pub fn parse_preparation_data(v: &Value) -> Result<Preparation, String> {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct ArtifactUpload {
     pub artifact_id: String,
     pub size_bytes: u64,
@@ -239,13 +239,14 @@ pub fn parse_upload_data(v: &Value) -> Result<ArtifactUpload, String> {
     })
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct ArtifactDescriptor {
     pub artifact_id: String,
     pub logical_artifact_key: String,
     pub producer_product_turn_id: String,
     pub artifact_version: u64,
     pub state: String,
+    #[serde(rename = "ref")]
     pub ref_: String,
     pub artifact_type: String,
     pub display_name: String,
@@ -360,26 +361,27 @@ pub fn parse_inbound_descriptor(v: &Value) -> Result<ArtifactDescriptor, String>
     parse_descriptor(v, false)
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct PreviewArtifact {
     pub descriptor: ArtifactDescriptor,
     pub url: String,
     pub url_expires_at: u64,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct ContinuationArtifact {
     pub descriptor: ArtifactDescriptor,
     pub download_url: String,
     pub download_url_expires_at: u64,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct PublicMetadata {
     pub title: String,
     pub access_mode: String,
     pub created_at: u64,
     pub expires_at: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub share_id: Option<String>,
 }
 
@@ -414,7 +416,7 @@ fn raw_array(o: &Map<String, Value>, key: &str) -> Result<Vec<Value>, String> {
         .ok_or_else(|| format!("{key} missing"))
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct PreviewWire {
     pub schema_version: u64,
     pub share: PublicMetadata,
@@ -460,7 +462,7 @@ pub fn parse_preview_data(v: &Value) -> Result<PreviewWire, String> {
     })
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct ContinuationWire {
     pub schema_version: u64,
     pub import_grant_id: String,
@@ -515,7 +517,7 @@ pub fn parse_continuation_data(v: &Value) -> Result<ContinuationWire, String> {
 
 // ---------- error envelope + classification ----------
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct Rejection {
     pub rule: String,
     pub path: Option<String>,
@@ -524,7 +526,7 @@ pub struct Rejection {
     pub row_kind: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct ErrorEnvelope {
     pub code: i64,
     pub msg: String,

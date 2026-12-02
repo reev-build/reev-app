@@ -182,8 +182,8 @@ class ReevGenUiWebCard extends StatelessWidget {
                         color: colors.foregroundSubtle,
                       ),
                       constraints: const BoxConstraints(
-                        minWidth: 44,
-                        minHeight: 44,
+                        minWidth: ReevSpacing.minTouchTarget,
+                        minHeight: ReevSpacing.minTouchTarget,
                       ),
                     ),
                   ),

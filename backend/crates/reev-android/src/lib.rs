@@ -316,7 +316,7 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
                     hc.index_provider = Some(Arc::new(move |ws: &str| stored_summaries(&idx_base, ws)));
                     let hc = hc.with_engine_executor();
                     let hub = Hub::new(hc);
-                    reev_hub::conversation_share::bind_hub(&hub);
+                    reev_hub::share_svc::bind_hub(&hub);
                     let _ = ready_tx.send(Ok(addr.port()));
                     tokio::select! {
                         _ = hub.serve(l) => {}

@@ -1,13 +1,16 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'l10n/app_localization.dart';
 import 'screens/placeholder.dart';
+import 'screens/conversation_screen.dart' show activeComposerBaseProvider;
 import 'screens/review_screen.dart';
 import 'screens/session_screen.dart';
 import 'screens/sign_in_screen.dart';
 import 'screens/subagents_screen.dart';
 import 'screens/settings_screen.dart';
+import 'shell/notifications_center.dart';
 import 'shell/slots.dart';
 import 'shell/workspace_shell.dart';
 
@@ -16,6 +19,7 @@ abstract final class Routes {
   static const settings = '/settings';
   static const subagents = '/subagents';
   static const signInChatGpt = '/signin/chatgpt';
+  static const notifications = '/notifications';
   static String review(String turnId, {String? sessionId}) =>
       '/review/$turnId${sessionId == null ? '' : '?sessionId=${Uri.encodeComponent(sessionId)}'}';
 
@@ -60,6 +64,16 @@ GoRouter buildRouter({String initialLocation = Routes.home}) => GoRouter(
               builder: (c, s) => ReviewScreen(
                   turnId: null,
                   sessionId: s.uri.queryParameters['sessionId']),
+            ),
+            GoRoute(
+              path: Routes.notifications,
+              builder: (c, s) {
+                final base = ProviderScope.containerOf(c)
+                    .read(activeComposerBaseProvider);
+                final ws = base?.workspace;
+                if (ws == null) return const SlotPlaceholder('notifications');
+                return NotificationsScreen(workspace: ws);
+              },
             ),
             GoRoute(
               path: Routes.subagents,

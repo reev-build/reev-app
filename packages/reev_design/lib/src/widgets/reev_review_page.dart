@@ -551,7 +551,7 @@ class _ReevReviewFileTileState extends State<ReevReviewFileTile> {
                 setState(() => _open = !_open);
               },
               child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 44),
+                constraints: const BoxConstraints(minHeight: ReevSpacing.minTouchTarget),
                 child: Row(
                   children: [
                     Expanded(

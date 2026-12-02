@@ -157,6 +157,18 @@ void main() {
     expect(n.flow.canSend, isTrue);
   });
 
+  test('prewarmed session with no snapshot yet can still send (delta-43)', () async {
+    // Prewarm keys the home composer with a real session id BEFORE any
+    // snapshot arrives; the routing gate must treat it as draft-mode or the
+    // first send silently no-ops (merged-40 emulator bug).
+    final e = Env(snap: null);
+    e.draftN.setText('first message');
+    expect(e.flow.canSend, isTrue);
+    await e.flow.submit();
+    expect(e.port.sent.single.text, 'first message');
+    expect(e.port.sent.single.sessionId, 's1');
+  });
+
   test('attachment refs are sent and the strip is cleared on accept', () async {
     final e = Env();
     await e.live();

@@ -77,7 +77,12 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
     ref.onDispose(() => _disposed = true);
     // Attachments picked before the session existed (original: `waitingSession`)
     // or orphaned by a previous instance start as soon as a session id exists.
-    if (arg.sessionId != null) Future.microtask(drainWaiting);
+    if (arg.sessionId != null) {
+      Future.microtask(drainWaiting);
+      // Keep the conversation subscription alive so the prewarmed draft
+      // session's snapshot (routing gate) actually arrives.
+      ref.listen(conversationProvider(arg.sessionId!), (_, _) {});
+    }
     return const ComposerFlowState();
   }
 
@@ -97,7 +102,9 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
   bool get canSend =>
       !state.submitting &&
       hasDraftToSubmit &&
-      session.routingAllowsSend(draftMode: arg.draftMode) &&
+      // A session id with no snapshot yet (prewarmed draft) has no routing
+      // info: treat it as draft-mode so the first send dispatches.
+      session.routingAllowsSend(draftMode: arg.draftMode || !session.hasSnapshot) &&
       attachmentsReady;
 
   /// Stop replaces send only with an empty draft.

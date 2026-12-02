@@ -203,7 +203,7 @@ class _ReevWorkBarState extends State<ReevWorkBar>
             Padding(
               padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 0),
               child: SizedBox(
-                height: 44,
+                height: ReevSpacing.minTouchTarget,
                 child: Row(
                   children: [
                     _Dots(controller: _c, running: widget.running),
@@ -255,7 +255,6 @@ class _ReevWorkBarState extends State<ReevWorkBar>
       label: widget.semanticLabel ?? stripBidiControls(widget.title),
       liveRegion: widget.running,
       excludeSemantics: true,
-      onTap: widget.onTap,
       child: ReevFocusRing(
         borderRadius: r,
         child: RepaintBoundary(
@@ -339,7 +338,6 @@ class ReevWorkingLine extends StatelessWidget {
       expanded: expanded,
       label: label,
       excludeSemantics: true,
-      onTap: onToggle,
       child: ReevFocusRing(
         borderRadius: r,
         child: InkWell(

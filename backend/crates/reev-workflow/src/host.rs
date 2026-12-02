@@ -148,6 +148,8 @@ impl Wakers {
 #[derive(Clone)]
 pub struct RunLink {
     run_id: String,
+    parent_session_id: Option<String>,
+    cwd: Option<String>,
     engine: Arc<Mutex<Option<Arc<Mutex<Engine>>>>>,
     signal: Arc<Signal>,
 }
@@ -155,6 +157,13 @@ pub struct RunLink {
 impl RunLink {
     pub fn run_id(&self) -> &str {
         &self.run_id
+    }
+    /// The session that launched the run (parent of the actors' child sessions).
+    pub fn parent_session_id(&self) -> Option<&str> {
+        self.parent_session_id.as_deref()
+    }
+    pub fn cwd(&self) -> Option<&str> {
+        self.cwd.as_deref()
     }
     /// Lock the run's engine (None until the host has built it). Use it to deliver
     /// `ask_submit_attempted` / `ask_turn_ended` / `world_read_done`, then call [`wake`](Self::wake).
@@ -341,7 +350,7 @@ impl RunHost {
 
         let signal = Arc::new(Signal::default());
         let slot: Arc<Mutex<Option<Arc<Mutex<Engine>>>>> = Arc::new(Mutex::new(None));
-        let link = RunLink { run_id: run_id.clone(), engine: slot.clone(), signal: signal.clone() };
+        let link = RunLink { run_id: run_id.clone(), parent_session_id: req.parent_session_id.clone(), cwd: req.cwd.clone(), engine: slot.clone(), signal: signal.clone() };
         let driver = TeeDriver { inner: (self.cfg.driver_factory)(&link), sink: self.cfg.sink.clone(), run_id: run_id.clone() };
         let journal = (self.cfg.journal_factory)(&run_id);
         let engine = Engine::new(cfg, journal, Box::new(driver)).map_err(|e| e.to_string())?;

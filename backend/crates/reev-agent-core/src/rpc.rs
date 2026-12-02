@@ -234,8 +234,10 @@ impl Engine {
             }
             "session/send" => {
                 let t = s(&p, &["content", "text", "prompt", "input", "message"]).ok_or_else(|| RpcError::invalid("text required"))?;
+                let atts: Vec<Value> = p.get("attachments").and_then(Value::as_array).cloned().unwrap_or_default();
                 match p.get("mentions").and_then(Value::as_array).filter(|m| !m.is_empty()) {
-                    Some(m) => self.send_with_mentions(sid(&p)?, t, m),
+                    Some(m) => self.send_rich(sid(&p)?, t, m, &atts),
+                    None if !atts.is_empty() => self.send_rich(sid(&p)?, t, &[], &atts),
                     None => self.send(sid(&p)?, t),
                 }
             }

@@ -235,6 +235,22 @@ impl UploadStore {
     pub fn blob(&self, r: &str) -> Option<&Committed> {
         self.blobs.get(r)
     }
+    /// Write a committed blob to `<dir>/files/<sha8>/<file name>` and return the absolute path (the
+    /// model's Read tool can open it). Idempotent for the same ref. `None` for an unknown/expired ref.
+    pub fn materialize(&self, r: &str, dir: &std::path::Path) -> Option<std::path::PathBuf> {
+        let b = self.blobs.get(r)?;
+        let tag: String = Sha256::digest(r.as_bytes()).iter().take(4).map(|x| format!("{x:02x}")).collect();
+        let name: String = b.file_name.chars().map(|c| if c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') { c } else { '_' }).collect();
+        let name = name.trim_matches(|c| c == '.' || c == ' ');
+        let name = if name.is_empty() { "attachment" } else { name };
+        let d = dir.join("files").join(tag);
+        std::fs::create_dir_all(&d).ok()?;
+        let path = d.join(name);
+        if !path.is_file() || std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) != b.bytes.len() as u64 {
+            std::fs::write(&path, &b.bytes).ok()?;
+        }
+        Some(path)
+    }
 
     /// Drop uploads idle longer than the TTL.
     pub fn expire(&mut self, now: Instant) {

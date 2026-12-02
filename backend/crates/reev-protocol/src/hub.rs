@@ -1969,6 +1969,22 @@ impl Handler for ConnHandler {
                 if !raw.is_object() {
                     return Err(invalid("params"));
                 }
+                // sendText attachments: committed upload refs become files on disk (REEV_ATTACH_DIR/files) the
+                // engine hands to the model as `[Attachment: <path>]`; an unknown/expired ref is dropped.
+                let mut raw = raw;
+                if raw.get("type").and_then(Value::as_str) == Some("sendText") {
+                    let dir = std::env::var_os("REEV_ATTACH_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("reev-attach"));
+                    if let Some(atts) = raw.pointer_mut("/payload/attachments").and_then(Value::as_array_mut) {
+                        let up = hub.uploads.lock().unwrap_or_else(|e| e.into_inner());
+                        for a in atts.iter_mut() {
+                            let r = a.get("ref").and_then(Value::as_str).unwrap_or("").to_string();
+                            if let Some(path) = up.materialize(&r, &dir) {
+                                a["ref"] = json!(path.to_string_lossy());
+                                if a.get("bytes").is_none() { a["bytes"] = json!(up.blob(&r).map(|b| b.bytes.len()).unwrap_or(0)); }
+                            }
+                        }
+                    }
+                }
                 if let Some(cid) = raw.get("clientId").and_then(Value::as_str) {
                     scope
                         .check_command_client(cid)
@@ -2039,20 +2055,23 @@ impl Handler for ConnHandler {
                 // turn errors early (no model). Sync after an admitted sendText.
                 if ack.is_admitted() && raw.get("type").and_then(Value::as_str) == Some("sendText") {
                     if let Some(isid) = sid.clone() {
-                        let (st2, cfg2) = (hub.st.clone(), hub.cfg.clone());
-                        std::thread::spawn(move || {
-                            for delay_ms in [250u64, 2000] {
-                                std::thread::sleep(Duration::from_millis(delay_ms));
-                                let read = match cfg2.services.dispatch(
-                                    "host/zcode-session/readSession",
-                                    json!({"sessionId": isid}),
-                                ) {
-                                    Some(Ok(v)) => v,
-                                    _ => Value::Null,
-                                };
-                                index_sync(&st2, &cfg2, &isid, &read);
-                            }
-                        });
+                        // one coalesced sync worker per session (a burst of sends reuses the pending one)
+                        static PENDING: std::sync::OnceLock<Mutex<std::collections::HashSet<String>>> = std::sync::OnceLock::new();
+                        let pending = PENDING.get_or_init(|| Mutex::new(Default::default()));
+                        if pending.lock().unwrap_or_else(|e| e.into_inner()).insert(isid.clone()) {
+                            let (st2, cfg2) = (hub.st.clone(), hub.cfg.clone());
+                            std::thread::spawn(move || {
+                                for delay_ms in [250u64, 2000] {
+                                    std::thread::sleep(Duration::from_millis(delay_ms));
+                                    let read = match cfg2.services.dispatch("host/zcode-session/readSession", json!({"sessionId": isid})) {
+                                        Some(Ok(v)) => v,
+                                        _ => Value::Null,
+                                    };
+                                    index_sync(&st2, &cfg2, &isid, &read);
+                                }
+                                if let Some(p) = PENDING.get() { p.lock().unwrap_or_else(|e| e.into_inner()).remove(&isid); }
+                            });
+                        }
                     }
                 }
                 serde_json::to_value(&ack)

@@ -682,7 +682,21 @@ impl Engine {
                 if let Some(o) = &obs {
                     o.turn_started(&sid, &tid, &cwd);
                 }
-                eng.run_turn(&sess, &tid);
+                // a panic in run_turn must not leave the session "Running" with a stuck queue
+                if let Err(panic) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| eng.run_turn(&sess, &tid))) {
+                    let msg = panic.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| panic.downcast_ref::<String>().cloned()).unwrap_or_else(|| "turn panicked".into());
+                    {
+                        let mut q = sess.queue.lock().unwrap_or_else(|e| e.into_inner());
+                        q.running = false;
+                        q.items.clear();
+                    }
+                    *sess.status.lock().unwrap_or_else(|e| e.into_inner()) = Status::Idle;
+                    if let Some(o) = &obs {
+                        o.turn_finished(&sid, &tid);
+                    }
+                    eng.emit(&sess, "turn.error", json!({"turnId": tid, "error": format!("internal error: {msg}"), "usage": Usage::default(), "steps": 0}));
+                    sess.idle_cv.notify_all();
+                }
             })
             .map_err(|e| {
                 s.queue.lock().unwrap_or_else(|e| e.into_inner()).running = false;

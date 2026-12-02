@@ -88,13 +88,21 @@ impl Engine {
 
     /// `session/send` with mentions: queue the input with the expanded block as intent.
     pub(crate) fn send_with_mentions(&self, id: &str, text: &str, mentions: &[Value]) -> Result<Value, RpcError> {
+        self.send_rich(id, text, mentions, &[])
+    }
+
+    /// `session/send` with mentions and/or attachment refs (`[{ref,fileName,mime,bytes}]`) carried as the queue item's intent.
+    pub(crate) fn send_rich(&self, id: &str, text: &str, mentions: &[Value], attachments: &[Value]) -> Result<Value, RpcError> {
         let s = self.get(id)?;
         let cwd = s.meta.lock().unwrap_or_else(|e| e.into_inner()).cwd.clone();
-        let (block, summary) = self.expand_mentions(&cwd, mentions);
-        self.emit(&s, "mentions.expanded", summary.clone());
-        let intent = if block.is_empty() { None } else { Some(json!({"mentionText": block})) };
+        let (block, summary) = if mentions.is_empty() { (String::new(), json!(null)) } else { self.expand_mentions(&cwd, mentions) };
+        if !mentions.is_empty() { self.emit(&s, "mentions.expanded", summary.clone()); }
+        let mut intent = json!({});
+        if !block.is_empty() { intent["mentionText"] = json!(block); }
+        if !attachments.is_empty() { intent["attachments"] = json!(attachments); }
+        let intent = if intent.as_object().map_or(true, |o| o.is_empty()) { None } else { Some(intent) };
         let mut r = self.send_item(id, text, intent, None)?;
-        r["mentions"] = summary;
+        if !mentions.is_empty() { r["mentions"] = summary; }
         Ok(r)
     }
 }

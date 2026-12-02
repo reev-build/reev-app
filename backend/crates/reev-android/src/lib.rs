@@ -468,41 +468,34 @@ impl Drop for HubRuntime {
 
 /// Stored sessions of one workspace from the CLI session store (read-only), as sessions-index
 /// summaries. `None` when the store does not exist yet; an empty list for a known-empty workspace.
+/// Sidebar seed: the engine's own persisted sessions (`files_dir/agent/sessions`, what the device actually writes)
+/// merged with the legacy CLI sqlite store (empty on device unless a Node-era store was migrated).
 fn stored_summaries(base: &std::path::Path, ws: &str) -> Option<Vec<reev_index::SessionSummary>> {
-    // On device the in-process engine persists sessions with `FileStore` (<files>/agent/sessions); the CLI sqlite store
-    // only exists for the desktop CLI. Use sqlite when it yields rows, else the file store.
-    let from_db = stored_summaries_sqlite(base, ws);
-    match from_db {
-        Some(v) if !v.is_empty() => Some(v),
-        _ => Some(file_store_summaries(base, ws)),
+    let mut out = legacy_stored_summaries(base, ws).unwrap_or_default();
+    for s in engine_summaries(base, ws) {
+        if !out.iter().any(|o| o.session_id == s.session_id) {
+            out.push(s);
+        }
     }
+    Some(out)
 }
 
-/// Sessions of workspace `ws` from the in-process `FileStore`, as sessions-index summaries (workflow actor sessions excluded).
-fn file_store_summaries(base: &std::path::Path, ws: &str) -> Vec<reev_index::SessionSummary> {
+fn engine_summaries(base: &std::path::Path, ws: &str) -> Vec<reev_index::SessionSummary> {
     use reev_agent_core::SessionStore;
-    use reev_index::{LastOutcome, SessionPhase, SessionSummary, TitleSource, Timestamp};
-    let store = match reev_agent_core::FileStore::new(base.join("agent").join("sessions")) {
-        Ok(s) => s,
-        Err(e) => {
-            log::warn!("session index: file store unavailable: {e}");
-            return vec![];
-        }
-    };
-    let metas = match store.list() {
-        Ok(m) => m,
-        Err(e) => {
-            log::warn!("session index: file store list failed: {e}");
-            return vec![];
-        }
-    };
-    metas
+    use reev_index::{SessionPhase, SessionSummary, TitleSource};
+    let dir = base.join("agent").join("sessions");
+    if !dir.is_dir() {
+        return vec![];
+    }
+    let Ok(store) = reev_agent_core::FileStore::new(&dir) else { return vec![] };
+    store
+        .list()
+        .unwrap_or_default()
         .into_iter()
         .filter(|m| !m.workflow_actor)
         .filter(|m| {
-            let w = m.workspace.as_ref();
-            let field = |k: &str| w.and_then(|v| v.get(k)).and_then(|v| v.as_str());
-            [field("workspaceKey"), field("workspacePath"), field("workspaceIdentity"), Some(m.cwd.as_str())].into_iter().flatten().any(|x| x == ws)
+            let key = m.workspace.as_ref().and_then(|w| w["workspaceKey"].as_str().or_else(|| w["workspacePath"].as_str())).unwrap_or(m.cwd.as_str());
+            key == ws
         })
         .map(|m| SessionSummary {
             session_id: m.session_id.clone(),
@@ -510,45 +503,34 @@ fn file_store_summaries(base: &std::path::Path, ws: &str) -> Vec<reev_index::Ses
             parent_session_id: m.parent_session_id.clone(),
             title: m.title.clone(),
             title_source: Some(TitleSource::Default),
-            last_outcome: None::<LastOutcome>,
-            phase: SessionPhase::Draft,
+            last_outcome: None,
+            phase: if m.turn_count > 0 { SessionPhase::CompletedSuccess } else { SessionPhase::Draft },
             session_ended: false,
             has_background_work: false,
             workflow_activity: None,
             pending_interaction: None,
             pending_interaction_summary: None,
             goal_status: None,
-            last_activity_at: Timestamp(m.updated_at as f64),
+            last_activity_at: (m.updated_at as i64).into(),
             last_assistant_preview: None,
-            created_at: Timestamp(m.created_at as f64),
+            created_at: (m.created_at as i64).into(),
         })
         .collect()
 }
 
-fn stored_summaries_sqlite(base: &std::path::Path, ws: &str) -> Option<Vec<reev_index::SessionSummary>> {
+fn legacy_stored_summaries(base: &std::path::Path, ws: &str) -> Option<Vec<reev_index::SessionSummary>> {
     use reev_index::{SessionPhase, SessionSummary, TitleSource, LastOutcome};
     let paths = reev_data::db::DataPaths { data_base: base.to_path_buf() };
     let db_path = paths.cli_store();
     if !db_path.exists() {
-        return None;
+        return Some(vec![]);
     }
-    let conn = match reev_data::db::open_cli_store_read_only(&db_path) {
-        Ok(c) => c,
-        Err(e) => {
-            log::warn!("session index: cli store open failed: {e}");
-            return None;
-        }
-    };
-    let rows = match reev_data::clistore::list_sessions(
+    let conn = reev_data::db::open_cli_store_read_only(&db_path).ok()?;
+    let rows = reev_data::clistore::list_sessions(
         &conn,
         &reev_data::clistore::ListSessionsInput { workspace_id: Some(Some(ws.to_string())), ..Default::default() },
-    ) {
-        Ok(r) => r,
-        Err(e) => {
-            log::warn!("session index: cli store list failed: {e}");
-            return None;
-        }
-    };
+    )
+    .ok()?;
     Some(
         rows.iter()
             .filter_map(|r| {
@@ -588,4 +570,22 @@ fn stored_summaries_sqlite(base: &std::path::Path, ws: &str) -> Option<Vec<reev_
             })
             .collect(),
     )
+}
+
+#[cfg(test)]
+mod sidebar_seed_tests {
+    use super::*;
+    #[test]
+    fn engine_sessions_seed_the_sidebar_after_restart() {
+        let d = tempfile::tempdir().unwrap();
+        let (_a, eng) = inproc::build_mock_agent(d.path(), d.path()).unwrap();
+        let ws = d.path().join("proj");
+        std::fs::create_dir_all(&ws).unwrap();
+        let wsp = ws.to_string_lossy().to_string();
+        let id = eng.handle("session/create", serde_json::json!({"workspacePath": wsp, "cwd": wsp})).unwrap()["sessionId"].as_str().unwrap().to_string();
+        drop(eng);
+        let got = stored_summaries(d.path(), &wsp).unwrap();
+        assert!(got.iter().any(|s| s.session_id == id), "{} summaries", got.len());
+        assert!(stored_summaries(d.path(), "/elsewhere").unwrap().is_empty());
+    }
 }

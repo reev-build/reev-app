@@ -129,9 +129,6 @@ impl EngineExecutor {
             r.result = Some(json!({"type": "clientAction", "action": action}));
             return r;
         }
-        if has_att {
-            return Self::fail("fault.command.notImplemented", "attachments are not supported by the engine executor yet");
-        }
         if let Err(r) = self.admit_held_queue(sid, env) {
             return r;
         }
@@ -151,7 +148,11 @@ impl EngineExecutor {
                     src.clone()
                 })
         });
-        match self.raw("sendMessage", json!({"sessionId": sid, "text": text})) {
+        let mut params = json!({"sessionId": sid, "text": text});
+        if has_att {
+            params["attachments"] = env.payload["attachments"].clone();
+        }
+        match self.raw("sendMessage", params) {
             Ok(v) => {
                 let queued = v["queued"] == true;
                 let mut input_id = v["queueItemId"].as_str().or_else(|| v["turnId"].as_str()).unwrap_or("").to_string();

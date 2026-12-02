@@ -227,13 +227,34 @@ class ReevWsClient {
     });
   }
 
+  /// delta-46 triage (REMOVE after diagnosis): logcat truncates lines at
+  /// ~1066 chars; chunk long payloads under 900 chars with part markers.
+  static void _diagChunks(String prefix, String text) {
+    const cap = 900;
+    if (prefix.length + text.length <= cap) {
+      // ignore: avoid_print
+      print('$prefix$text');
+      return;
+    }
+    final parts = (prefix.length + text.length) ~/ (cap - 12) + 1;
+    var rest = '$prefix$text';
+    for (var i = 1; rest.isNotEmpty; i++) {
+      final n = rest.length > cap - 12 ? cap - 12 : rest.length;
+      // ignore: avoid_print
+      print('reev.ws [$i/$parts] ${rest.substring(0, n)}');
+      rest = rest.substring(n);
+    }
+  }
+
   void _onMessage(int serial, String text) {
     if (serial != connectionSerial) return;
-    // delta-46 triage (REMOVE after diagnosis): conversation frames are
-    // logged in full — the reducer bug hides in the deltas, past any prefix.
-    final cap = text.contains('v4/conversation/frame') ? 6000 : 220;
-    // ignore: avoid_print
-    print('reev.ws inbound ${text.length > cap ? text.substring(0, cap) : text}');
+    // delta-46 triage: conversation frames in full (chunked); others capped.
+    if (text.contains('v4/conversation/frame')) {
+      _diagChunks('reev.ws inbound ', text);
+    } else {
+      // ignore: avoid_print
+      print('reev.ws inbound ${text.length > 220 ? text.substring(0, 220) : text}');
+    }
     final Object? m;
     try {
       m = jsonDecode(text);
@@ -294,8 +315,9 @@ class ReevWsClient {
       _pending.remove(id);
       return Future.error(const TransportError(TransportErrorKind.other, 'proto.messageTooLarge'));
     }
-    // ignore: avoid_print
-    print('reev.ws outbound id=$id method=$method');
+    // delta-46 triage (REMOVE after diagnosis): logcat truncates lines at
+    // ~1066 chars, so payloads go out chunked under 900.
+    _diagChunks('reev.ws outbound id=$id method=$method ', text);
     ch.send(text);
     final t = timeout ?? config.requestTimeout;
     final timer = clock.after(t, () {

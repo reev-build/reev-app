@@ -59,6 +59,8 @@ pub const METHODS: &[&str] = &[
     "session/setAutoDrain",
     "session/setFollowupMode",
     "session/retryTurn",
+    "session/retryStronger",
+    "session/nextTier",
     "session/editUserQuery",
     "session/sendGoalCommand",
     "session/pauseGoal",
@@ -317,6 +319,8 @@ impl Engine {
             "session/deleteQueueItem" => self.delete_queue_item(sid(&p)?, s(&p, &["queueItemId"]).ok_or_else(|| RpcError::invalid("queueItemId required"))?),
             "session/setAutoDrain" => self.set_auto_drain(sid(&p)?, p.get("autoDrain").and_then(Value::as_bool).ok_or_else(|| RpcError::invalid("autoDrain required"))?),
             "session/setFollowupMode" => self.set_followup_mode(sid(&p)?, s(&p, &["mode"]).ok_or_else(|| RpcError::invalid("mode required"))?),
+            "session/nextTier" => self.next_tier(sid(&p)?, target_of(&p).as_deref()),
+            "session/retryStronger" => self.retry_stronger(sid(&p)?, target_of(&p).as_deref()),
             "session/retryTurn" => self.retry_turn(sid(&p)?, target_of(&p).as_deref()),
             "session/editUserQuery" => {
                 s(&p, &["newText", "text"]).ok_or_else(|| RpcError::invalid("newText required"))?;

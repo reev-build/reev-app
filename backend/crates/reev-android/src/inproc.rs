@@ -391,6 +391,8 @@ pub fn build_production_agent(
     let hooks = reev_extensions::hooks::from_legacy(&hooks_cfg, "user", "user");
     if !hooks.is_empty() { ecfg.hooks = Some(reev_agent_core::CommandHookRunner::new(hooks)); }
     ecfg.automation_cost = Some(crate::micro::automation_cost(usage_store.clone()));
+    // session/retryStronger: next tier (reasoning level on the same model first, then the next model rung).
+    ecfg.tier_ladder = Some(reev_agent_models::tier_ladder::TierLadder::new(dir.clone()).with_prices(usage_store.clone()).with_routing(routed.policy.clone()).into_fn());
     ecfg.generate_titles = true; // model-written session titles (real model only)
     // Real model context window (default model) so auto-compaction and the history adapter use the
     // true limit instead of the engine fallback; None (no model configured yet) keeps the fallback.

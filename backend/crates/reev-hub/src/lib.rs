@@ -110,7 +110,9 @@ pub fn build_registry_with_agent_shared(
     let backend = Arc::new(reev_protocol::services::AgentBackend::new(agent));
     r.register(Arc::new(reev_protocol::services::ZCodeSessionService::with_backend(backend.clone())));
     // overlay49: client-side model-switch contract on channel `session` (shares the same engine backend)
-    r.register(Arc::new(reev_protocol::services::model_switch::ModelSwitchService::new(backend)));
+    r.register(Arc::new(reev_protocol::services::model_switch::ModelSwitchService::new(backend.clone())));
+    // overlay85: engine RPCs with no client route (retryStronger, subagent limits/cancel, breaker signoff, memory review)
+    r.register(Arc::new(reev_protocol::services::agent_control::AgentControlService::new(backend)));
     r
 }
 

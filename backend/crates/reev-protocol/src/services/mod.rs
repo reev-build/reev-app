@@ -997,6 +997,7 @@ pub mod gitutil;
 pub mod highlight;
 pub mod media_preview;
 pub mod memory;
+pub mod agent_control;
 pub mod model_switch;
 pub mod onboarding_record;
 pub mod review;

@@ -14,3 +14,4 @@ merged-64: FGS/runtime Kotlin skeletons (service, CA bundle, plugin), manifest s
 merged-65: o80/81/82/83 (cumulative, applied by content), tools delta15 (3-way mcp_client/lib), delta-53 harness pieces (held_choice, upload/search events, staged_meta, Stop admission)
 merged-66: reev-workflow stage6 (script/strip, qjs feature-gated, ports); default 32+14+7+ports tests green; quickjs feature not built here
 merged-67: startup fix (fancy-regex compile cache in models rules.rs, builtin() OnceLock; android startup test), models overlay30+31; models 243+3, android lib 32
+merged-68: route observe wired (ObservingModelClient around router, set_route_handler, 3 channels, flush on shutdown), OFF default; android lib 33, hub green

@@ -10,9 +10,11 @@
 //! `Registry::execute` from a worker thread / `spawn_blocking`.
 pub mod admin;
 pub mod agent;
+pub mod approval;
 pub mod automation;
 pub mod bash;
 pub mod catalog;
+pub mod deferred;
 pub mod browser;
 pub mod contract;
 pub mod critical;
@@ -47,6 +49,7 @@ pub mod session_context;
 pub mod semantic;
 pub mod simple;
 pub mod skill_tool;
+pub mod streaming;
 pub mod planner;
 pub mod orchestrator;
 pub mod todo;
@@ -313,8 +316,26 @@ pub trait Tool: Send + Sync {
     /// beats even the yolo passthrough. Tools returning true prompt in EVERY mode: the registry
     /// downgrades a yolo-mode Allow to Ask, so the engine must obtain approval and then register
     /// it (`ToolCtx::allow_for_session`) before the retried call passes.
+    /// Provider-side tool (TS `metadata.providerNative`): never deferred, never via DeferredToolCall.
+    fn provider_native(&self) -> bool {
+        false
+    }
     fn always_ask(&self) -> bool {
         false
+    }
+    /// TS `permission.askOptions.allowAlways` (`false | "session" | undefined`): what "always
+    /// allow" choice the ask dialog offers. Folded into the permission request by
+    /// `approval::resolve_tool_approval`.
+    fn ask_allow_always(&self) -> Option<approval::AskAllowAlways> {
+        None
+    }
+    /// TS `prepareApproval`: the tool's last word on an engine `ask` — narrow it to `proceed`
+    /// or enrich it with a preview (`display`); never turns an allow into an ask. Synchronous
+    /// and I/O-free like the reference hook: it inspects only the input the executor already
+    /// holds. `None` = no hook (the ask is unchanged). A panic degrades to ask-without-preview
+    /// (see `approval::resolve_tool_approval`).
+    fn prepare_approval(&self, _input: &Value) -> Option<approval::ToolApprovalGate> {
+        None
     }
 }
 
@@ -325,11 +346,15 @@ pub struct Registry {
     /// only, simple schemas; `execute` maps simple input onto the canonical contract. Canonical
     /// `definitions()`/history/UI/permissions are untouched.
     pub simple_surface: bool,
+    /// Deferred-loading context (ToolSearch phase 2): the live catalog + resolved mode. Set by
+    /// `set_tool_search`. With it, `execute` resolves `DeferredToolCall` at the boundary
+    /// (`deferred::resolve_deferred_tool_call`) and dispatches the unwrapped call.
+    tool_search: Option<(std::sync::Arc<dyn crate::ports::ToolSearchCatalog>, deferred::ResolvedMode)>,
 }
 
 impl Default for Registry {
     fn default() -> Self {
-        Self { tools: BTreeMap::new(), default_max_tokens: 8000, simple_surface: true }
+        Self { tools: BTreeMap::new(), default_max_tokens: 8000, simple_surface: true, tool_search: None }
     }
 }
 
@@ -412,9 +437,37 @@ impl Registry {
             .collect()
     }
 
+    /// Point the registry at the live tool-search catalog (or `None` to turn resolution off).
+    pub fn set_tool_search(&mut self, catalog: Option<(std::sync::Arc<dyn crate::ports::ToolSearchCatalog>, deferred::ResolvedMode)>) {
+        self.tool_search = catalog;
+    }
+
     /// Permission check + sandbox + call + output trimming. Never panics; errors become `is_error` outputs
     /// so the model can read them.
     pub fn execute(&self, ctx: &ToolCtx, name: &str, input: Value) -> ToolOutput {
+        // DeferredToolCall resolves at the dispatch boundary (TS `resolveDeferredToolCall`):
+        // failures keep the wrapper identity and never touch the target's lifecycle.
+        if name == deferred::DEFERRED_TOOL_CALL_NAME {
+            let Some((catalog, mode)) = &self.tool_search else {
+                return ToolOutput::err("DeferredToolCall is not available for this request.");
+            };
+            let cat = catalog.catalog();
+            match deferred::resolve_deferred_tool_call(
+                &input,
+                catalog.enabled(),
+                *mode,
+                &cat,
+                |n| self.tools.contains_key(n),
+                |n| self.tools.get(n).map(|t| t.provider_native()).unwrap_or(false),
+            ) {
+                Ok(resolved) => {
+                    let mut out = self.execute(ctx, &resolved.name, resolved.input);
+                    out.meta["modelCallWrapper"] = serde_json::json!(resolved.model_call_wrapper);
+                    return out;
+                }
+                Err(msg) => return ToolOutput::err(scrub::scrub(&msg)),
+            }
+        }
         let Some(tool) = self.tools.get(name) else {
             return ToolOutput::err(format!("Unknown tool: {name}"));
         };

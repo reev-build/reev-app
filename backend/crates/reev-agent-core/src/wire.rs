@@ -382,6 +382,8 @@ pub struct WireConv {
     call_ts: std::collections::HashMap<String, u64>,
     /// tool calls whose input already streamed as tool_input_* (the final tool.call then only closes it)
     streamed_inputs: std::collections::HashSet<String>,
+    /// per-toolCallId input delta buffers (model.ts toolInputDeltaBuffers): (assistantMessageId, text)
+    tool_bufs: std::collections::BTreeMap<String, (String, String)>,
     /// turn.started waits for the first message.added (it carries the input text and message id)
     pending_turn: Option<Event>,
     /// rows evicted from `out`, waiting for the engine to write them to the store
@@ -403,6 +405,31 @@ impl WireConv {
     }
     pub fn new(sid: &str) -> Self {
         Self { sid: sid.to_string(), trace: trace_id(sid), turn_no: -1, ..Default::default() }
+    }
+
+    fn flush_tool_input(&mut self, ts: u64, id: &str, fresh: &mut Vec<Value>) {
+        if let Some((asst, delta)) = self.tool_bufs.remove(id) {
+            if !delta.is_empty() {
+                self.push(ts, "model.streaming", json!({"assistantMessageId": asst, "delta": delta, "done": false, "kind": "tool_input_delta", "toolCallId": id}), fresh);
+            }
+        }
+    }
+    fn flush_all_tool_inputs(&mut self, ts: u64, fresh: &mut Vec<Value>) {
+        let ids: Vec<String> = self.tool_bufs.keys().cloned().collect();
+        for id in ids {
+            self.flush_tool_input(ts, &id, fresh);
+        }
+    }
+    /// model.ts appendToolInputDelta: buffer, flush early on a line break or 4096 UTF-16 units.
+    fn append_tool_input(&mut self, ts: u64, asst: &str, id: &str, frag: &str, fresh: &mut Vec<Value>) {
+        if frag.is_empty() {
+            return;
+        }
+        let e = self.tool_bufs.entry(id.to_string()).or_insert_with(|| (asst.to_string(), String::new()));
+        e.1.push_str(frag);
+        if crate::tool_input_stream::tool_input_delta_should_flush(&e.1) {
+            self.flush_tool_input(ts, id, fresh);
+        }
     }
 
     fn push(&mut self, ts: u64, ty: &str, payload: Value, fresh: &mut Vec<Value>) {
@@ -478,20 +505,12 @@ impl WireConv {
                 let id = ev.data["id"].clone();
                 self.streamed_inputs.insert(id.as_str().unwrap_or("").to_string());
                 let frag = ev.data["fragment"].as_str().unwrap_or("");
-                let mut parts: Vec<(&str, Value)> = vec![];
                 if ev.data["name"].is_string() {
-                    parts.push(("tool_input_start", json!({"toolCallId": id, "toolName": ev.data["name"]})));
+                    // tool_input_start drops any stale buffer for this id (model.ts)
+                    self.tool_bufs.remove(id.as_str().unwrap_or(""));
+                    self.push(ev.ts, "model.streaming", json!({"assistantMessageId": asst, "delta": "", "done": false, "kind": "tool_input_start", "toolCallId": id, "toolName": ev.data["name"]}), &mut fresh);
                 }
-                if !frag.is_empty() {
-                    parts.push(("tool_input_delta", json!({"toolCallId": id, "delta": frag})));
-                }
-                for (kind, extra) in parts {
-                    let mut p = json!({"assistantMessageId": asst, "delta": "", "done": false, "kind": kind});
-                    for (k, v) in extra.as_object().unwrap() {
-                        p[k] = v.clone();
-                    }
-                    self.push(ev.ts, "model.streaming", p, &mut fresh);
-                }
+                self.append_tool_input(ev.ts, &asst, id.as_str().unwrap_or(""), frag, &mut fresh);
             }
             "tool.call" => {
                 self.tool_calls += 1;
@@ -499,6 +518,7 @@ impl WireConv {
                 let raw = input.to_string();
                 let streamed = self.streamed_inputs.remove(id.as_str().unwrap_or(""));
                 let mut seq = vec![];
+                self.flush_tool_input(ev.ts, id.as_str().unwrap_or(""), &mut fresh);
                 if !streamed {
                     seq.push(("tool_input_start", json!({"toolCallId": id, "toolName": name})));
                     seq.push(("tool_input_delta", json!({"toolCallId": id, "delta": raw})));
@@ -557,6 +577,7 @@ impl WireConv {
                 self.push(ev.ts, "permission.resolved", json!({"requestId": ev.data["requestId"], "toolCallId": ev.data["toolCallId"], "decision": ev.data["decision"]}), &mut fresh);
             }
             "turn.completed" | "turn.interrupted" | "turn.error" => {
+                self.flush_all_tool_inputs(ev.ts, &mut fresh);
                 let u: Usage = serde_json::from_value(ev.data["usage"].clone()).unwrap_or_default();
                 let steps = ev.data["steps"].as_u64().unwrap_or(self.requests);
                 if ev.kind == "turn.error" {

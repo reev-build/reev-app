@@ -10,6 +10,8 @@
 pub mod strip;
 
 #[cfg(feature = "quickjs")]
+pub mod driver;
+#[cfg(feature = "quickjs")]
 pub mod qjs;
 
 use crate::hash::fnv1a;

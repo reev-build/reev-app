@@ -519,6 +519,29 @@ impl Engine {
         Ok(id)
     }
 
+    /// Register an ask spec for a site. Compile output pre-registers specs in
+    /// `EngineConfig::ask_specs`; the script front end (`script::driver`) learns a site's spec
+    /// only when execution reaches it, so it registers lazily — replay re-registers the same
+    /// spec at the same site, which is idempotent. A conflicting re-registration is the same
+    /// class of bug as an incomplete askSpecs map and fails the run the same way.
+    pub fn register_ask_spec(&mut self, site_id: &str, spec: AskSpec) -> Result<(), WorkflowError> {
+        match self.ask_specs.get(site_id) {
+            Some(existing) if *existing == spec => Ok(()),
+            Some(existing) => {
+                let err = WorkflowError::new(
+                    ErrorCode::MissingAskSpec,
+                    format!("Ask site {site_id} has conflicting specs across replays (script changed?): {existing:?} vs {spec:?}."),
+                );
+                self.fail_run(err.clone());
+                Err(err)
+            }
+            None => {
+                self.ask_specs.insert(site_id.to_string(), spec);
+                Ok(())
+            }
+        }
+    }
+
     pub fn ask(&mut self, site_id: &str, actor_id: &str, instructions: &str) -> Ticket {
         let ticket = self.new_ticket();
         if self.run_settled {

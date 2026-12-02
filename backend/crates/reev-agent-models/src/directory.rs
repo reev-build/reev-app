@@ -363,18 +363,7 @@ impl ProviderDirectory {
     /// with a saved API key, then keyless/token-source endpoints. `None` when nothing is connected.
     pub fn default_selection(&self, rules: &crate::rules::ModelRules) -> Option<Value> {
         let (providers, _) = self.load();
-        let rank = |pid: &str| -> Option<u8> {
-            let r = providers.iter().find(|r| r["providerId"] == pid)?;
-            if r["enabled"] == false || crate::mock::is_mock(pid) { return None; }
-            let a = &r["config"]["access"];
-            match a["type"].as_str()? {
-                "chatgpt-account" | "zhipu-account" => (a["entitled"] == true).then_some(0),
-                "api-key" | "zhipu-coding-plan-api-key" => a["apiKey"].as_str().is_some_and(|k| !k.trim().is_empty()).then_some(1),
-                "token-source" if a["entitled"] == true => Some(0),
-                "token-source" => (a["entitled"] != false && (a["accountType"] == "none" || a["accountType"].as_str().is_some_and(|k| k.starts_with("secret:")))).then_some(2),
-                _ => None,
-            }
-        };
+        let rank = |pid: &str| usable_rank(&providers, pid);
         let mut best: Option<(u8, usize, Value)> = None;
         for (i, e) in self.catalog(rules).into_iter().enumerate() {
             let Some(rk) = e["ref"]["providerId"].as_str().and_then(rank) else { continue };
@@ -384,6 +373,11 @@ impl ProviderDirectory {
         let mut sel = serde_json::json!({"providerId": e["ref"]["providerId"], "modelId": e["ref"]["modelId"]});
         if let Some(l) = e["reasoning"]["defaultLevel"].as_str() { sel["options"] = serde_json::json!({"reasoningLevel": l}); }
         Some(sel)
+    }
+    /// `catalog` entries of providers that can answer right now (connected account, saved key, or keyless), in catalog order.
+    pub fn usable_catalog(&self, rules: &crate::rules::ModelRules) -> Vec<Value> {
+        let (providers, _) = self.load();
+        self.catalog(rules).into_iter().filter(|e| e["ref"]["providerId"].as_str().and_then(|p| usable_rank(&providers, p)).is_some()).collect()
     }
     /// Resolve a protocol `modelSelection` (`{providerId, modelId, options:{reasoningLevel}}`) exactly.
     pub fn find_selection(&self, sel: &Value) -> Result<Found, ModelError> {
@@ -481,5 +475,19 @@ mod tests {
         let d = ProviderDirectory::from_file("/nonexistent/providers.json".into());
         let f = d.find(Some("account:zai-individual-coding-plan/GLM-5.3")).unwrap();
         assert_eq!(f.rule["config"]["access"]["type"], "zhipu-account");
+    }
+}
+
+/// 0 = entitled sign-in account, 1 = saved API key, 2 = keyless/token-source; `None` = cannot answer now.
+fn usable_rank(providers: &[Value], pid: &str) -> Option<u8> {
+    let r = providers.iter().find(|r| r["providerId"] == pid)?;
+    if r["enabled"] == false || crate::mock::is_mock(pid) { return None; }
+    let a = &r["config"]["access"];
+    match a["type"].as_str()? {
+        "chatgpt-account" | "zhipu-account" => (a["entitled"] == true).then_some(0),
+        "api-key" | "zhipu-coding-plan-api-key" => a["apiKey"].as_str().is_some_and(|k| !k.trim().is_empty()).then_some(1),
+        "token-source" if a["entitled"] == true => Some(0),
+        "token-source" => (a["entitled"] != false && (a["accountType"] == "none" || a["accountType"].as_str().is_some_and(|k| k.starts_with("secret:")))).then_some(2),
+        _ => None,
     }
 }

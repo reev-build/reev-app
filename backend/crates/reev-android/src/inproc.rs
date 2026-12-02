@@ -321,6 +321,8 @@ pub fn build_production_agent(
     // Arabic-first (ar UX doc): normalized model copy of user input, reply-language rule; stored text is untouched
     ecfg.normalize_user_input = true;
     ecfg.reply_language_rule = true;
+    // Subagent-run policy (context thresholds, compact/handoff/stop directives) over the shared store.
+    ecfg.subagent_runs = Some(Arc::new(crate::subagent_runs_port::StorePort::new(files_dir)));
     // Session mailbox: drain unread cross-session messages (moved to read/ by drain_unread), one block each.
     {
         let mb = reev_agent_tools::mailbox::FsMailbox::new(files_dir.join("agent").join("mailbox"));

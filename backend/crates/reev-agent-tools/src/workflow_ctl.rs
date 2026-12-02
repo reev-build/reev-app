@@ -41,9 +41,9 @@ impl Tool for SubmitResult {
         let info = call_info(ctx);
         // `result` is not a required key in the contract; a missing one travels as null, matching
         // zod's optional field becoming `undefined` in the port request.
-        // Actor-session gate (engine-side instruction: submit_result only on typed actor
-        // sessions). The marker defaults off, so unstamped sessions fail closed.
-        if !info.workflow_actor {
+        // Actor-session gate (engine design: re-gate on session_kind). Empty/unstamped
+        // session kinds fail closed.
+        if info.session_kind != "workflow_actor" {
             return Err(ToolError::Failed(
                 "submit_result is only available on typed workflow actor sessions".into(),
             ));
@@ -101,8 +101,8 @@ impl Tool for Escalate {
         let c = contract::get("escalate").unwrap();
         parse_input(c, &input)?;
         let info = call_info(ctx);
-        // Same actor-session gate as submit_result (fail closed without the marker).
-        if !info.workflow_actor {
+        // Same actor-session gate as submit_result (fail closed without the kind).
+        if info.session_kind != "workflow_actor" {
             return Err(ToolError::Failed(
                 "escalate is only available on typed workflow actor sessions".into(),
             ));
@@ -201,8 +201,8 @@ mod tests {
 
     fn tctx() -> ToolCtx {
         let c = ToolCtx::new("/tmp", Permissions::new(crate::perm::Mode::Yolo, vec![]), Arc::new(DenyAsker));
-        // typed workflow actor session marker (the engine stamps it when spawning an actor)
-        c.call.lock().unwrap().workflow_actor = true;
+        // typed workflow actor session kind (the engine stamps it when spawning an actor)
+        c.call.lock().unwrap().session_kind = "workflow_actor".into();
         c.call.lock().unwrap().session_id = "actor-s1".into();
         c
     }

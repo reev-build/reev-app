@@ -53,20 +53,13 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Provider failures a retry cannot fix (bad key, no quota, unknown model): they stop the run instead of failing one ask.
-/// HEURISTIC over the turn's error text: the core records only the message on a failed turn.
-pub fn is_permanent_provider_error(message: &str) -> bool {
-    let m = message.to_ascii_lowercase();
-    ["401", "403", "unauthorized", "authentication", "invalid api key", "invalid_api_key", "permission denied", "quota", "insufficient_quota", "billing", "credit balance", "model not found", "model_not_found"].iter().any(|k| m.contains(k))
-}
-
 /// `ActorTurn` -> the driver's `TurnOutcome` (pure; per-turn increments pass through).
 pub fn map_turn(t: ActorTurn) -> TurnOutcome {
     let stats = AskStats { tokens: t.stats.tokens, tool_calls: t.stats.tool_calls, turns: t.stats.turns, world_tool_calls: None };
     let end = match t.ended {
         ActorTurnEnd::Completed => TurnEnd::Ended,
         ActorTurnEnd::Interrupted => TurnEnd::Interrupted,
-        ActorTurnEnd::Error(m) if is_permanent_provider_error(&m) => TurnEnd::ProviderStop(m),
+        ActorTurnEnd::ProviderStop { message, .. } => TurnEnd::ProviderStop(message),
         ActorTurnEnd::Error(m) => TurnEnd::Failed(WorkflowError::new(ErrorCode::DriverError, m)),
     };
     TurnOutcome { final_text: t.final_text, stats, end }
@@ -178,7 +171,7 @@ mod tests {
         assert!(matches!(o.end, TurnEnd::Ended));
         assert_eq!((o.stats.tokens, o.stats.tool_calls, o.stats.turns, o.final_text.as_str()), (5, 2, 1, "t"));
         assert!(matches!(map_turn(turn(ActorTurnEnd::Interrupted)).end, TurnEnd::Interrupted));
-        assert!(matches!(map_turn(turn(ActorTurnEnd::Error("HTTP 401 unauthorized".into()))).end, TurnEnd::ProviderStop(_)));
+        assert!(matches!(map_turn(turn(ActorTurnEnd::ProviderStop { kind: "auth".into(), message: "HTTP 401".into() })).end, TurnEnd::ProviderStop(_)));
         match map_turn(turn(ActorTurnEnd::Error("stream reset".into()))).end {
             TurnEnd::Failed(e) => assert_eq!(e.code, ErrorCode::DriverError),
             _ => panic!("expected Failed"),

@@ -21,8 +21,8 @@
 //!
 //! Known limits (documented per the phase-2 decision): `report(item)` stringifies through
 //! JSON, so functions/class instances degrade to null instead of being compile errors;
-//! `artifact.*` and `stream` are not yet injected. `hole` is: see [`ScriptDriver::parked_holes`] and
-//! [`ScriptDriver::fill_hole`].
+//! `artifact.*` and `stream` are not yet injected. `hole` is: the engine owns the parked set, the
+//! fill table and the `hole-reached` / `hole-filled` events (`Engine::hole`, `Engine::fill_hole`).
 
 use crate::engine::{Engine, Ticket};
 use crate::errors::ErrorCode;
@@ -65,8 +65,6 @@ globalThis.__host = {
   hole: (siteId, name, prompt, evaluate, body) => {
     if (typeof body === "function") return Promise.resolve().then(() => body());
     const run = (code) => Promise.resolve().then(() => evaluate("(" + code + ")")()) ;
-    const known = __reev_hole_known(siteId);
-    if (known !== null && known !== undefined) return run(known);
     return new Promise((res, rej) =>
       __reev_hole(siteId, name === undefined ? null : String(name), prompt === undefined ? null : String(prompt), res, rej)
     ).then((ans) => run(ans.code));
@@ -82,20 +80,6 @@ struct Shared {
     resolvers: Rc<RefCell<HashMap<Ticket, (Persistent<Function<'static>>, Persistent<Function<'static>>)>>>,
     counters: Rc<RefCell<HashMap<&'static str, u64>>>,
     completion: Rc<RefCell<Option<Result<Json, String>>>>,
-    /// Holes the script reached with nothing to run: `(site id, name, prompt)` in reach order
-    /// (a site reached again while parked is listed once).
-    holes: Rc<RefCell<Vec<ParkedHole>>>,
-    hole_resolvers: Rc<RefCell<HashMap<String, Vec<(Persistent<Function<'static>>, Persistent<Function<'static>>)>>>>,
-    /// The cell's fill table: site id -> code, answered without parking on a later reach.
-    fills: Rc<RefCell<HashMap<String, String>>>,
-}
-
-/// A hole the script is waiting on.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ParkedHole {
-    pub site_id: String,
-    pub name: Option<String>,
-    pub prompt: Option<String>,
 }
 
 impl Shared {
@@ -134,7 +118,6 @@ impl Drop for ScriptDriver {
             // resolvers and collect it before the runtime is freed, or QuickJS aborts on
             // non-empty gc_obj_list.
             inner.shared.resolvers.borrow_mut().clear();
-            inner.shared.hole_resolvers.borrow_mut().clear();
             inner.ctx.with(|ctx| ctx.run_gc());
         }
     }
@@ -156,9 +139,6 @@ impl ScriptDriver {
             resolvers: Rc::new(RefCell::new(HashMap::new())),
             counters: Rc::new(RefCell::new(HashMap::new())),
             completion: Rc::new(RefCell::new(None)),
-            holes: Rc::new(RefCell::new(Vec::new())),
-            hole_resolvers: Rc::new(RefCell::new(HashMap::new())),
-            fills: Rc::new(RefCell::new(HashMap::new())),
         };
         let driver = ScriptDriver { inner: Some(ScriptDriverInner { shared, ctx, script: Some(js), started: false }) };
         driver.install_host_fns()?;
@@ -183,43 +163,10 @@ impl ScriptDriver {
         // Release persisted resolvers and collect the promise graph while the runtime is
         // alive (see Drop).
         inner.shared.resolvers.borrow_mut().clear();
-        inner.shared.hole_resolvers.borrow_mut().clear();
         inner.ctx.with(|ctx| ctx.run_gc());
         let ScriptDriverInner { shared, ctx, .. } = inner;
         drop(ctx);
         Rc::try_unwrap(shared.engine).map(RefCell::into_inner).unwrap_or_else(|_| panic!("engine still shared after context drop"))
-    }
-
-    /// Holes the script is currently parked on, in reach order.
-    pub fn parked_holes(&self) -> Vec<ParkedHole> {
-        self.inner.as_ref().expect("driver consumed").shared.holes.borrow().clone()
-    }
-
-    /// Whether the cell remembers a fill for `site_id`.
-    pub fn hole_filled(&self, site_id: &str) -> bool {
-        self.inner.as_ref().expect("driver consumed").shared.fills.borrow().contains_key(site_id)
-    }
-
-    /// Deliver `{code}` to every promise parked on `site_id` and remember it in the fill table.
-    /// Returns whether anything was parked there. Call `drive()` afterwards to run the body.
-    pub fn fill_hole(&mut self, site_id: &str, code: &str) -> bool {
-        let inner = self.inner.as_ref().expect("driver consumed");
-        inner.shared.fills.borrow_mut().insert(site_id.to_string(), code.to_string());
-        let waiting = inner.shared.hole_resolvers.borrow_mut().remove(site_id).unwrap_or_default();
-        inner.shared.holes.borrow_mut().retain(|h| h.site_id != site_id);
-        let any = !waiting.is_empty();
-        inner.ctx.with(|ctx| {
-            for (resolve, _reject) in waiting {
-                if let Ok(f) = resolve.restore(&ctx) {
-                    let o = rquickjs::Object::new(ctx.clone());
-                    if let Ok(o) = o {
-                        let _ = o.set("code", code);
-                        let _ = f.call::<_, ()>((o.into_value(),));
-                    }
-                }
-            }
-        });
-        any
     }
 
     /// Run the script until it settles the run or parks on unsettled tickets.
@@ -378,20 +325,13 @@ impl ScriptDriver {
                 Ok(())
             }))?;
 
+            // Boundary A `hole`: the engine mints the ordinal, parks the branch and records
+            // `hole-reached`; a site filled earlier answers from the engine's memory. The ticket
+            // settles with `{code}` through `drain_settled`, like any other.
             let shared6 = sh.clone();
-            g.set("__reev_hole_known", Function::new(ctx.clone(), move |site: String| -> Option<String> {
-                shared6.fills.borrow().get(&site).cloned()
-            }))?;
-
-            let shared7 = sh.clone();
             g.set("__reev_hole", Function::new(ctx.clone(), move |site: String, name: Option<String>, prompt: Option<String>, resolve: Persistent<Function<'static>>, reject: Persistent<Function<'static>>| {
-                {
-                    let mut hs = shared7.holes.borrow_mut();
-                    if !hs.iter().any(|h| h.site_id == site) {
-                        hs.push(ParkedHole { site_id: site.clone(), name, prompt });
-                    }
-                }
-                shared7.hole_resolvers.borrow_mut().entry(site).or_default().push((resolve, reject));
+                let ticket = shared6.engine.borrow_mut().hole(&site, name.as_deref().unwrap_or(""), prompt.as_deref());
+                shared6.resolvers.borrow_mut().insert(ticket, (resolve, reject));
             }))?;
 
             let completion = sh.completion.clone();
@@ -590,6 +530,24 @@ return r.ok;"#;
         assert!(err.contains("1048576-byte limit"), "{err}");
     }
 
+    fn fill(d: &mut ScriptDriver, site: &str, code: &str) -> bool {
+        d.with_engine_mut(|e| {
+            e.fill_hole(crate::engine_holes::HoleFill {
+                site_id: site.to_string(),
+                code: code.to_string(),
+                script_text: "x".into(),
+                script_hash: "h2".into(),
+                ask_specs: Default::default(),
+                site_phases: Default::default(),
+                phase_names: vec![],
+                holes: None,
+                script_path: None,
+                filled_by: None,
+            })
+            .is_ok()
+        })
+    }
+
     fn lowered(ts: &str) -> (String, Vec<(String, String)>) {
         let (js, diags, _h, bodies) = crate::script::TsFrontEnd::compile_with_holes(ts);
         assert!(diags.is_empty(), "{diags:?}");
@@ -603,14 +561,13 @@ return r.ok;"#;
         assert!(bodies.is_empty());
         let (mut d, _log) = mk(&js);
         assert_eq!(d.drive().unwrap(), DriveOutcome::Parked);
-        let parked = d.parked_holes();
+        let parked = d.with_engine(|e| e.open_holes());
         assert_eq!(parked.len(), 1);
         assert_eq!(parked[0].site_id, crate::hole::hole_site_id("pick a number"));
-        assert_eq!(parked[0].name.as_deref(), Some("pick a number"));
-        assert_eq!(parked[0].prompt.as_deref(), Some("give me 2"));
+        assert_eq!(parked[0].name, "pick a number");
         assert_eq!(d.with_engine(|e| e.status()), RunStatus::Running);
-        assert!(d.fill_hole(&parked[0].site_id, "async () => { return base + 2 - 40; }"));
-        assert!(d.parked_holes().is_empty());
+        assert!(fill(&mut d, &parked[0].site_id, "async () => { return base + 2 - 40; }"));
+        assert!(d.with_engine(|e| e.open_holes()).is_empty());
         assert_eq!(d.drive().unwrap(), DriveOutcome::Settled);
         assert_eq!(artifact(&d), json!(42));
     }
@@ -624,7 +581,7 @@ return r.ok;"#;
         assert!(bodies[0].1.starts_with("async () =>"), "{}", bodies[0].1);
         let (mut d, _log) = mk(&js);
         assert_eq!(d.drive().unwrap(), DriveOutcome::Settled);
-        assert!(d.parked_holes().is_empty());
+        assert!(d.with_engine(|e| e.open_holes()).is_empty());
         assert_eq!(artifact(&d), json!(7));
     }
 
@@ -637,7 +594,7 @@ return r.ok;"#;
         let (js, _) = lowered(draft);
         let (mut d, _log) = mk(&js);
         assert_eq!(d.drive().unwrap(), DriveOutcome::Parked);
-        d.fill_hole(&bodies[0].0, &bodies[0].1);
+        fill(&mut d, &bodies[0].0, &bodies[0].1);
         assert_eq!(d.drive().unwrap(), DriveOutcome::Settled);
         assert_eq!(artifact(&d), json!(10));
     }
@@ -648,8 +605,8 @@ return r.ok;"#;
         let (js, _b) = lowered(ts);
         let (mut d, _log) = mk(&js);
         assert_eq!(d.drive().unwrap(), DriveOutcome::Parked);
-        let site = d.parked_holes()[0].site_id.clone();
-        d.fill_hole(&site, "async () => i * 10");
+        let site = d.with_engine(|e| e.open_holes())[0].site_id.clone();
+        fill(&mut d, &site, "async () => i * 10");
         assert_eq!(d.drive().unwrap(), DriveOutcome::Settled);
         assert_eq!(artifact(&d), json!([10, 20, 30]));
     }
@@ -659,13 +616,11 @@ return r.ok;"#;
         let (js, _) = lowered("const a = await hole<string>(\"a\");\nconst b = await hole<string>(\"b\", \"p\",);\nreturn [a, b];");
         let (mut d, _log) = mk(&js);
         assert_eq!(d.drive().unwrap(), DriveOutcome::Parked);
-        let ps = d.parked_holes();
-        assert_eq!(ps[0].prompt, None);
-        d.fill_hole(&ps[0].site_id, "async () => 'x'");
+        let ps = d.with_engine(|e| e.open_holes());
+        fill(&mut d, &ps[0].site_id, "async () => 'x'");
         assert_eq!(d.drive().unwrap(), DriveOutcome::Parked);
-        let ps = d.parked_holes();
-        assert_eq!(ps[0].prompt.as_deref(), Some("p"));
-        d.fill_hole(&ps[0].site_id, "async () => 'y'");
+        let ps = d.with_engine(|e| e.open_holes());
+        fill(&mut d, &ps[0].site_id, "async () => 'y'");
         assert_eq!(d.drive().unwrap(), DriveOutcome::Settled);
         assert_eq!(artifact(&d), json!(["x", "y"]));
     }

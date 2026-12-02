@@ -222,3 +222,99 @@ mod wrap_tests {
         assert!(c.contains("مرحبا") && c.contains("[truncated: 5 of 13 characters shown]"));
     }
 }
+
+/// Replace secrets in text that is about to be stored (memory). Conservative on purpose: known token prefixes, JWTs,
+/// PEM private keys, `password/secret/token/api key/authorization = value` pairs and long unbroken random-looking
+/// strings. Returns the text and the number of redactions.
+pub fn redact_secrets(s: &str) -> (String, usize) {
+    const MARK: &str = "[REDACTED]";
+    let mut n = 0usize;
+    // PEM blocks first (multi-line)
+    let mut text = String::new();
+    let mut rest = s;
+    while let Some(a) = rest.find("-----BEGIN ") {
+        let after = &rest[a..];
+        let hdr_end = after.find("-----\n").or_else(|| after[11..].find("-----").map(|i| i + 11)).unwrap_or(0);
+        if after[..hdr_end.max(11)].contains("PRIVATE KEY") {
+            text.push_str(&rest[..a]);
+            text.push_str(MARK);
+            n += 1;
+            rest = match after.find("-----END ") {
+                Some(e) => match after[e + 9..].find("-----") {
+                    Some(q) => &after[e + 9 + q + 5..],
+                    None => "",
+                },
+                None => "",
+            };
+        } else {
+            text.push_str(&rest[..a + 11]);
+            rest = &rest[a + 11..];
+        }
+    }
+    text.push_str(rest);
+    let key_hint = |w: &str| {
+        let l = w.to_lowercase();
+        ["password", "passwd", "secret", "token", "api_key", "apikey", "api-key", "authorization", "private_key"].iter().any(|k| l.contains(k))
+    };
+    let looks_secret = |t: &str| {
+        let t = t.trim_matches(|c: char| !c.is_alphanumeric() && c != '_' && c != '-' && c != '.' && c != '=' && c != '+' && c != '/');
+        let pre = ["sk-", "sk_", "ghp_", "gho_", "ghs_", "github_pat_", "xoxb-", "xoxp-", "AKIA", "AIza", "pk_live", "rk_live"];
+        if t.len() >= 16 && pre.iter().any(|p| t.starts_with(p)) {
+            return true;
+        }
+        if t.starts_with("eyJ") && t.matches('.').count() == 2 && t.len() >= 30 {
+            return true;
+        }
+        t.len() >= 32 && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '/' || c == '=' || c == '_' || c == '-') && t.chars().any(|c| c.is_ascii_digit()) && t.chars().any(|c| c.is_ascii_alphabetic())
+    };
+    let mut out = String::with_capacity(text.len());
+    let mut redact_next = false;
+    let mut first = true;
+    for line in text.split_inclusive('\n') {
+        let mut l = String::new();
+        let mut prev_key = false;
+        for (i, tok) in line.split_inclusive(char::is_whitespace).enumerate() {
+            let word = tok.trim_end();
+            let ws = &tok[word.len()..];
+            let _ = i;
+            let mut w = word.to_string();
+            if let Some(eq) = word.find(['=', ':']).filter(|&p| p > 0 && key_hint(&word[..p]) && word.len() > p + 1) {
+                w = format!("{}{}", &word[..=eq], MARK);
+                n += 1;
+            } else if prev_key && matches!(word, "Bearer" | "bearer" | "Basic" | "basic" | "Token" | "token") {
+                // scheme word: the credential is the next token
+            } else if prev_key && !word.is_empty() {
+                w = MARK.into();
+                n += 1;
+                prev_key = false;
+            } else if looks_secret(word) {
+                w = MARK.into();
+                n += 1;
+            } else if key_hint(word) && (word.ends_with(':') || word.ends_with('=')) {
+                prev_key = true;
+            } else if matches!(word, "Bearer" | "bearer") {
+                prev_key = true;
+            }
+            l.push_str(&w);
+            l.push_str(ws);
+        }
+        let _ = (&mut redact_next, &mut first);
+        out.push_str(&l);
+    }
+    (out, n)
+}
+
+#[cfg(test)]
+mod redact_tests {
+    use super::*;
+    #[test]
+    fn redacts_common_secrets_keeps_prose() {
+        let (o, n) = redact_secrets("use key sk-abcdefghijklmnop1234 and password=hunter2 ok\nAuthorization: Bearer abc123def\nتفضيل: الرد بالعربية");
+        assert_eq!(n, 3, "{o}");
+        assert!(!o.contains("hunter2") && !o.contains("sk-abc") && !o.contains("abc123def"));
+        assert!(o.contains("تفضيل: الرد بالعربية"));
+        let (o, n) = redact_secrets("-----BEGIN RSA PRIVATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY-----\nafter");
+        assert_eq!((o.trim(), n), ("[REDACTED]\nafter", 1));
+        assert_eq!(redact_secrets("The user prefers tabs over spaces").1, 0);
+    }
+}

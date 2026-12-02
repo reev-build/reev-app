@@ -325,6 +325,14 @@ pub fn build_production_agent(
     ecfg.subagent_runs = Some(Arc::new(crate::subagent_runs_port::StorePort::new(files_dir)));
     // @-mentions: workspace-confined, symlink-safe, secret-skipping file reader.
     ecfg.mention_reader = Some(Arc::new(|cwd: &str, rel: &str| crate::mention_reader::read_mention(cwd, rel)));
+    // Project instructions (AGENTS.md/CLAUDE.md) in the system prompt + the hash behind `instructions.changed`.
+    {
+        let (f1, f2) = (files_dir.to_path_buf(), files_dir.to_path_buf());
+        ecfg.project_instructions = Some(Arc::new(move |cwd: &str| crate::instr_glue::project_instructions(&f1, cwd)));
+        ecfg.instructions_hash = Some(Arc::new(move |cwd: &str| crate::instr_glue::instructions_hash(&f2, cwd)));
+    }
+    // Agent memory: proposals need approval (engine default) and land in files_dir/agent/memory.
+    ecfg.memory_store = Some(Arc::new(crate::instr_glue::FileMemoryStore::new(files_dir)));
     // Session mailbox: drain unread cross-session messages (moved to read/ by drain_unread), one block each.
     {
         let mb = reev_agent_tools::mailbox::FsMailbox::new(files_dir.join("agent").join("mailbox"));

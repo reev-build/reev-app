@@ -84,6 +84,10 @@ pub struct EngineConfig {
     pub mailbox: Option<mailbox::MailboxDrain>,
     /// Reads a workspace file for `@`-mentions: `(cwd, relative path) -> text`. None = mentions are reported as skipped.
     pub mention_reader: Option<mentions::MentionReader>,
+    /// Where approved agent memory goes (see `engine::memwrite`). None = `memory/*` is unavailable.
+    pub memory_store: Option<Arc<dyn memwrite::MemoryStorePort>>,
+    /// true (default): agent memory writes wait for the user's approval; false: written at once, shown with undo.
+    pub memory_approval: bool,
     /// Subagent supervision: concurrency cap, per-child limits, progress throttle, result cap (see `engine::subwatch`).
     pub subagent_limits: subwatch::SubagentLimits,
     /// Strip ANSI / control / hidden-direction characters from untrusted ingest results (WebFetch, WebSearch, MCP). Default ON.
@@ -113,7 +117,7 @@ pub struct EngineConfig {
 
 impl EngineConfig {
     pub fn new(store: Arc<dyn SessionStore>, model: Arc<dyn ModelClient>, tools: Arc<dyn ToolRuntime>) -> Self {
-        Self { store, model, tools, default_model: None, system_prompt: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 80, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, mention_reader: None, subagent_limits: subwatch::SubagentLimits::default(), sanitize_untrusted_output: true, untrusted_output_cap_chars: 60_000, gen_ui: None, normalize_user_input: false, reply_language_rule: false }
+        Self { store, model, tools, default_model: None, system_prompt: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 80, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, mention_reader: None, memory_store: None, memory_approval: true, subagent_limits: subwatch::SubagentLimits::default(), sanitize_untrusted_output: true, untrusted_output_cap_chars: 60_000, gen_ui: None, normalize_user_input: false, reply_language_rule: false }
     }
 }
 
@@ -167,6 +171,7 @@ pub mod subruns;
 mod instr;
 pub mod subwatch;
 mod mentions;
+pub mod memwrite;
 pub mod mailbox;
 mod importhist;
 mod edit;
@@ -245,6 +250,7 @@ pub(crate) struct Inner {
     next_req: AtomicU64,
     running_children: std::sync::atomic::AtomicUsize,
     live_limits: Mutex<subwatch::SubagentLimits>,
+    proposals: Mutex<HashMap<String, memwrite::Proposal>>,
     cancelled_children: Mutex<std::collections::HashSet<String>>,
     pub ext: Mutex<Vec<crate::rpc::ExtHandler>>,
     pub rewinder: Mutex<Option<Arc<dyn crate::traits::FileRewinder>>>,
@@ -286,6 +292,7 @@ impl Engine {
             next_req: AtomicU64::new(1),
             running_children: std::sync::atomic::AtomicUsize::new(0),
             live_limits: Mutex::new(live_limits),
+            proposals: Mutex::default(),
             cancelled_children: Mutex::default(),
             ext: Mutex::default(),
             rewinder: Mutex::default(),

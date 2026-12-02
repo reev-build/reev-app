@@ -5,3 +5,4 @@ merged-55: o72 (core 228) + reev-android subagent_port.rs DevicePort (Agent/Task
 merged-56: StorePort (SubagentRunsPort over ext Store files_dir/.zcode/v2) installed as ecfg.subagent_runs. android lib 18. OPEN: DevicePort.launch bypasses engine broker (child uses default model, no policy run registration) - needs engine pub API spawn_subagent.
 merged-57: o73 subagent supervision (core 233), workspace check clean, android lib 18
 merged-58: supervisor stop() kills whole tree via terminate_process_tree_and_wait (+test), agent-runtime notifyRestarted in all modes + empty setCommandCatalog inproc (+host test). supervisor 13+, host 6
+merged-59: o74 spawn_subagent + o75 mentions; DevicePort.launch thinned onto Engine::spawn_subagent (bg result -> parent mailbox + nudge); mailbox accepts ses_ ids; mention_reader.rs wired. core 243, android lib 20, host 6

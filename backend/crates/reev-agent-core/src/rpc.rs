@@ -22,6 +22,11 @@ pub const METHODS: &[&str] = &[
     "session/send",
     "session/stop",
     "subagent/cancel",
+    "memory/propose",
+    "memory/approve",
+    "memory/reject",
+    "memory/undo",
+    "memory/pending",
     "subagent/limits",
     "subagent/setLimits",
     "subagent/stopAll",
@@ -217,6 +222,11 @@ impl Engine {
                     None => self.send(sid(&p)?, t),
                 }
             }
+            "memory/propose" => self.memory_propose(sid(&p)?, s(&p, &["topic"]).unwrap_or("general"), s(&p, &["text", "content"]).ok_or_else(|| RpcError::invalid("text required"))?),
+            "memory/approve" => self.memory_approve(s(&p, &["proposalId"]).ok_or_else(|| RpcError::invalid("proposalId required"))?, s(&p, &["text"])),
+            "memory/reject" => self.memory_reject(s(&p, &["proposalId"]).ok_or_else(|| RpcError::invalid("proposalId required"))?),
+            "memory/undo" => self.memory_undo(s(&p, &["proposalId"]).ok_or_else(|| RpcError::invalid("proposalId required"))?),
+            "memory/pending" => Ok(self.memory_pending(s(&p, &["sessionId"]))),
             "subagent/cancel" => self.cancel_subagent(s(&p, &["childSessionId"]).ok_or_else(|| RpcError::invalid("childSessionId required"))?),
             "subagent/limits" => self.subagent_limits_rpc(None),
             "subagent/setLimits" => self.subagent_limits_rpc(Some(&p)),

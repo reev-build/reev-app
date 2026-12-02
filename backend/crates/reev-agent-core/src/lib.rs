@@ -41,6 +41,7 @@ pub use engine::{Engine, EngineConfig, InProcessClient, NestedInstructions};
 pub use engine::hostside::HostSample;
 pub use engine::subruns::{SpawnedSubagent, SubagentRunsPort, SubRun};
 pub use engine::subwatch::SubagentLimits;
+pub use engine::memwrite::MemoryStorePort;
 pub use store::{FileStore, MemStore, SessionStore};
 pub use traits::*;
 pub use types::*;

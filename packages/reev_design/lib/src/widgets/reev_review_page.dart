@@ -518,6 +518,11 @@ class ReevReviewFileTile extends StatefulWidget {
 }
 
 class _ReevReviewFileTileState extends State<ReevReviewFileTile> {
+  void _toggle() {
+    ReevHaptics.fire(ReevHapticKind.light);
+    setState(() => _open = !_open);
+  }
+
   late bool _open = widget.initiallyExpanded;
 
   @override
@@ -544,14 +549,15 @@ class _ReevReviewFileTileState extends State<ReevReviewFileTile> {
             label: '${f.path}, $kindLabel',
             hint: _open ? l.collapseLabel : l.expandLabel,
             excludeSemantics: true,
+            // Explicit semantics tap: excludeSemantics drops the InkWell's own.
+            onTap: _toggle,
             child: InkWell(
               borderRadius: context.shape.lgRadius,
-              onTap: () {
-                ReevHaptics.fire(ReevHapticKind.light);
-                setState(() => _open = !_open);
-              },
+              onTap: _toggle,
               child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: ReevSpacing.minTouchTarget),
+                constraints: const BoxConstraints(
+                  minHeight: ReevSpacing.minTouchTarget,
+                ),
                 child: Row(
                   children: [
                     Expanded(
@@ -909,7 +915,7 @@ class ReevReviewPage extends StatelessWidget {
               ],
             ),
           )
-        else
+        else if (onCreatePr != null)
           ReevButton(
             label: labels.createPrLabel,
             variant: ReevButtonVariant.secondary,

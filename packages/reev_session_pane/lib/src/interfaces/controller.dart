@@ -19,29 +19,11 @@ abstract class SessionPaneController {
   /// Answer a docked permission prompt. [text] is set for free-text options.
   /// Queued (not yet sent) user message card: cancel / send now.
   Future<void> cancelQueued(String rowId) async {}
-
-  /// Resume a paused queue (setAutoDrain(true)). No-op by default.
+  Future<void> sendQueued(String rowId) async {}
+  Future<void> editQueued(String rowId, String text) async {}
+  Future<void> moveQueued(String rowId, int delta) async {}
   Future<void> resumeQueue() async {}
 
-  /// Dismiss the quota banner (renderer-local). No-op by default.
-  void dismissQuotaBanner() {}
-
-  /// Optional quota-banner action (upgrade / switch model). Null hides it.
-  void quotaBannerAction() {}
-  Future<void> sendQueued(String rowId) async {}
-
-  /// Edit the text of a queued message (original queue panel inline edit).
-  Future<void> editQueued(String rowId, String newText) async {}
-
-  /// Move a queued message one step ([direction] -1 up / +1 down)
-  /// (original queue panel drag reorder).
-  Future<void> moveQueued(String rowId, int direction) async {}
-
-  /// Workspace hooks pending review: review sends the
-  /// `requestWorkspaceHookReview` command; dismiss hides the banner for this
-  /// session + bundle digest (host-local, not persisted).
-  Future<void> reviewWorkspaceHooks() async {}
-  Future<void> dismissWorkspaceHooks() async {}
   /// Re-send a user message whose send failed.
   Future<void> retrySend(String rowId) async {}
 
@@ -88,6 +70,7 @@ class ComposerSlot {
     required this.state,
     required this.controller,
     required this.chipSource,
+    required this.openModePicker,
     this.mentionSource,
     this.slashSource,
     this.onWhiteboardMentionSelected,
@@ -98,6 +81,7 @@ class ComposerSlot {
   final ComposerMentionSource? mentionSource;
   final ComposerSlashSource? slashSource;
   final void Function(String boardId)? onWhiteboardMentionSelected;
+  final VoidCallback openModePicker;
 }
 
 typedef ComposerBuilder = Widget Function(

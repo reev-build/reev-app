@@ -173,6 +173,17 @@ ConnectedEnv demoEnv() {
       composerPortProvider.overrideWithValue(DemoPort()),
       attachmentRegistryProvider.overrideWithValue(registry),
       sessionsIndexTransportProvider.overrideWithValue(DemoSessionsIndex()),
+      // Demo model catalog: /model must list models (merged-40 finding #4).
+      modelCatalogProvider.overrideWithValue(const ModelCatalog(
+        [ProviderOption('zai', 'Z.ai'), ProviderOption('openai', 'OpenAI')],
+        [
+          ModelOption('zai', 'glm-4.6', 'GLM-4.6',
+              thoughtLevels: ['low', 'medium', 'high']),
+          ModelOption('zai', 'glm-4.5-air', 'GLM-4.5 Air'),
+          ModelOption('openai', 'gpt-5', 'GPT-5',
+              thoughtLevels: ['low', 'high']),
+        ],
+      )),
       // Whole family: demo never reaches a real review hub.
       reviewProvider.overrideWith(DemoReviewController.new),
       // Demo mention catalog: bare "@" shows sessions + plugins + subagents.

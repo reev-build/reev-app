@@ -91,6 +91,15 @@ pub trait BotProjectConnection: Send + Sync {
     ) -> BotRuntimeSubscription;
     /// modelSelectionService.getView.
     fn model_selection_view(&self, params: Value) -> Result<Value, String>;
+    /// IZCodeTaskService proxy: one remote call per task-service method, the
+    /// params Value mirroring the TS call. A method the remote runtime does
+    /// not implement (TS optional methods) returns an error starting with
+    /// TASK_SERVICE_UNSUPPORTED_PREFIX; the default says the connection has
+    /// no task-service bridge at all, which surfaces as a real error.
+    fn task_service_call(&self, method: &str, params: Value) -> Result<Value, String> {
+        let _ = (method, params);
+        Err("Bot Source connection has no task service bridge".into())
+    }
 }
 
 /// contract.ts BotProjectRuntimePort. The remote-project directory reads and
@@ -126,10 +135,11 @@ fn read_host(
         .ok_or("Bot workspace identity/path mismatch")?;
     let directory = port.read_directory()?;
     let identity_host = remote_host_id_from_workspace_identity(&target.workspace_identity);
-    if target.host_id.is_some() && parsed.source_server_id.is_some()
-        && target.host_id.as_deref() != identity_host.as_deref() {
+    if target.host_id.is_some() && parsed.source_server_id.is_some() {
+        if target.host_id.as_deref() != identity_host.as_deref() {
             return Err("Bot host/identity mismatch".into());
         }
+    }
     let legacy_host = directory.entries.iter().find_map(|e| {
         e.legacy_workspace.as_ref().and_then(|w| {
             (w.workspace_identity == target.workspace_identity
@@ -469,6 +479,289 @@ impl BotLeasedConnection {
     }
 }
 
+// ── resolveZCodeTaskServiceForContext (botsService.ts) ──
+
+use crate::bots_service::callback::admin_required_error;
+use crate::bots_service::commands::TaskServicePort;
+
+/// Prefix of the error a BotProjectConnection returns for a task-service
+/// method the remote runtime does not implement; routed optional TS methods
+/// read it as "method absent" instead of a failure.
+pub const TASK_SERVICE_UNSUPPORTED_PREFIX: &str = "taskService.unsupported:";
+
+/// TS BotAdminRequiredError("remote", ...): the message is user-facing
+/// verbatim (the RPC surface strips the prefix).
+fn remote_unavailable(workspace_path: &str) -> String {
+    admin_required_error(
+        "remote",
+        &format!("当前远端项目 {workspace_path} runtime 不可用，请发送 **/重连** 后重试。"),
+    )
+}
+
+fn workspace_params(carrier: &Value) -> Value {
+    let mut p = serde_json::Map::new();
+    p.insert(
+        "workspacePath".into(),
+        carrier.get("workspacePath").cloned().unwrap_or(Value::Null),
+    );
+    p.insert(
+        "workspaceIdentity".into(),
+        carrier.get("workspaceIdentity").cloned().unwrap_or(Value::Null),
+    );
+    Value::Object(p)
+}
+
+/// TS resolveZCodeTaskServiceForContext: the local task service for local
+/// contexts, a lease-asserted remote proxy for remote contexts, and the
+/// admin-required "remote" error when the remote runtime cannot be leased
+/// (TS's getZCodeTaskService null-return contract, including lease
+/// admission failures).
+pub struct RoutedTaskService {
+    local: Arc<dyn TaskServicePort>,
+    runtime: Option<Arc<BotProjectRuntime>>,
+}
+
+impl RoutedTaskService {
+    pub fn new(local: Arc<dyn TaskServicePort>, runtime: Option<Arc<BotProjectRuntime>>) -> Self {
+        Self { local, runtime }
+    }
+
+    /// Ok(None) = local route. `carrier` is the bot context, or a request
+    /// Value that carries the workspace keys (renameTask).
+    fn route(&self, carrier: &Value) -> Result<Option<BotLeasedConnection>, String> {
+        let identity = carrier
+            .get("workspaceIdentity")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty());
+        let Some(identity) = identity else { return Ok(None) };
+        let path = carrier
+            .get("workspacePath")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let target = BotRemoteTarget {
+            workspace_path: path.clone(),
+            workspace_identity: identity.to_string(),
+            host_id: carrier
+                .get("hostId")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+        };
+        let runtime = self
+            .runtime
+            .as_ref()
+            .ok_or_else(|| remote_unavailable(&path))?;
+        runtime
+            .get_task_service(&target)
+            .map(Some)
+            .map_err(|_| remote_unavailable(&path))
+    }
+
+    /// One remote task-service call with the lease asserted first (the JS
+    /// Proxy's per-call assertLease).
+    fn call(conn: &BotLeasedConnection, method: &str, params: Value) -> Result<Value, String> {
+        conn.assert_valid()?;
+        conn.connection().task_service_call(method, params)
+    }
+
+    fn unsupported(err: &str) -> bool {
+        err.starts_with(TASK_SERVICE_UNSUPPORTED_PREFIX)
+    }
+}
+
+impl TaskServicePort for RoutedTaskService {
+    fn list_tasks(&self, context: &Value) -> Result<Vec<Value>, String> {
+        match self.route(context)? {
+            None => self.local.list_tasks(context),
+            Some(conn) => {
+                let v = Self::call(&conn, "listTasks", workspace_params(context))?;
+                Ok(v.as_array().cloned().unwrap_or_default())
+            }
+        }
+    }
+
+    fn task_snapshot(&self, context: &Value, task_id: &str) -> Result<Value, String> {
+        match self.route(context)? {
+            None => self.local.task_snapshot(context, task_id),
+            Some(conn) => {
+                let mut p = workspace_params(context);
+                let m = p.as_object_mut().unwrap();
+                m.insert("taskId".into(), Value::String(task_id.into()));
+                m.insert("clientMode".into(), Value::String("desktop-continuous".into()));
+                // TS key order: taskId first (call-site object literal).
+                let mut ordered = serde_json::Map::new();
+                ordered.insert("taskId".into(), m["taskId"].clone());
+                ordered.insert("workspacePath".into(), m["workspacePath"].clone());
+                ordered.insert("workspaceIdentity".into(), m["workspaceIdentity"].clone());
+                ordered.insert("clientMode".into(), m["clientMode"].clone());
+                Self::call(&conn, "getTaskSnapshot", Value::Object(ordered))
+            }
+        }
+    }
+
+    fn task_config_options(&self, context: &Value, task_id: &str) -> Result<Vec<Value>, String> {
+        match self.route(context)? {
+            None => self.local.task_config_options(context, task_id),
+            Some(conn) => {
+                let v = Self::call(
+                    &conn,
+                    "getTaskConfigOptions",
+                    serde_json::json!({"taskId": task_id}),
+                )?;
+                Ok(v.as_array().cloned().unwrap_or_default())
+            }
+        }
+    }
+
+    fn cancel_bot_group_input(&self, context: &Value, request: &Value) -> Result<Value, String> {
+        match self.route(context)? {
+            None => self.local.cancel_bot_group_input(context, request),
+            Some(conn) => Self::call(&conn, "cancelBotGroupInput", request.clone()),
+        }
+    }
+
+    fn read_bot_topic_summaries(
+        &self,
+        task_id: &str,
+        workspace_path: &str,
+        workspace_identity: Option<&str>,
+    ) -> Result<Option<Vec<Value>>, String> {
+        let carrier = serde_json::json!({
+            "workspacePath": workspace_path,
+            "workspaceIdentity": workspace_identity,
+        });
+        match self.route(&carrier)? {
+            None => self
+                .local
+                .read_bot_topic_summaries(task_id, workspace_path, workspace_identity),
+            Some(conn) => {
+                let mut p = serde_json::Map::new();
+                p.insert("taskId".into(), Value::String(task_id.into()));
+                p.insert("workspacePath".into(), Value::String(workspace_path.into()));
+                if let Some(i) = workspace_identity {
+                    p.insert("workspaceIdentity".into(), Value::String(i.into()));
+                }
+                match Self::call(&conn, "readBotTopicSummaries", Value::Object(p)) {
+                    Ok(v) => Ok(Some(v.as_array().cloned().unwrap_or_default())),
+                    Err(e) if Self::unsupported(&e) => Ok(None),
+                    Err(e) => Err(e),
+                }
+            }
+        }
+    }
+
+    fn submit_bot_group_input(&self, context: &Value, request: &Value) -> Option<Result<Value, String>> {
+        match self.route(context) {
+            Err(e) => Some(Err(e)),
+            Ok(None) => self.local.submit_bot_group_input(context, request),
+            Ok(Some(conn)) => match Self::call(&conn, "submitBotGroupInput", request.clone()) {
+                Err(e) if Self::unsupported(&e) => None,
+                other => Some(other),
+            },
+        }
+    }
+
+    fn rename_task(&self, request: &Value) -> Option<Result<(), String>> {
+        match self.route(request) {
+            Err(e) => Some(Err(e)),
+            Ok(None) => self.local.rename_task(request),
+            Ok(Some(conn)) => match Self::call(&conn, "renameTask", request.clone()) {
+                Err(e) if Self::unsupported(&e) => None,
+                other => Some(other.map(|_| ())),
+            },
+        }
+    }
+
+    fn set_mode(&self, context: &Value, request: &Value) -> Result<(), String> {
+        match self.route(context)? {
+            None => self.local.set_mode(context, request),
+            Some(conn) => Self::call(&conn, "setMode", request.clone()).map(|_| ()),
+        }
+    }
+
+    fn list_deleted_task_ids(&self, context: &Value) -> Result<Vec<String>, String> {
+        match self.route(context)? {
+            None => self.local.list_deleted_task_ids(context),
+            Some(conn) => {
+                let v = Self::call(&conn, "listDeletedTaskIds", workspace_params(context))?;
+                Ok(v.as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|x| x.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default())
+            }
+        }
+    }
+
+    fn create_task(&self, context: &Value, request: &Value) -> Result<Value, String> {
+        match self.route(context)? {
+            None => self.local.create_task(context, request),
+            Some(conn) => Self::call(&conn, "createTask", request.clone()),
+        }
+    }
+
+    fn delete_task(&self, context: &Value, request: &Value) -> Result<(), String> {
+        match self.route(context)? {
+            None => self.local.delete_task(context, request),
+            Some(conn) => Self::call(&conn, "deleteTask", request.clone()).map(|_| ()),
+        }
+    }
+
+    fn resume_task(&self, context: &Value, request: &Value) -> Result<(), String> {
+        match self.route(context)? {
+            None => self.local.resume_task(context, request),
+            Some(conn) => Self::call(&conn, "resumeTask", request.clone()).map(|_| ()),
+        }
+    }
+
+    fn respond_elicitation(&self, context: &Value, request: &Value) -> Result<bool, String> {
+        match self.route(context)? {
+            None => self.local.respond_elicitation(context, request),
+            Some(conn) => Self::call(&conn, "respondElicitation", request.clone())
+                .map(|v| v.as_bool().unwrap_or(false)),
+        }
+    }
+
+    fn send_prompt(&self, context: &Value, request: &Value) -> Result<(), String> {
+        match self.route(context)? {
+            None => self.local.send_prompt(context, request),
+            Some(conn) => Self::call(&conn, "sendPrompt", request.clone()).map(|_| ()),
+        }
+    }
+
+    fn get_task_model_selection(&self, context: &Value, request: &Value) -> Result<Option<Value>, String> {
+        match self.route(context)? {
+            None => self.local.get_task_model_selection(context, request),
+            Some(conn) => Self::call(&conn, "getTaskModelSelection", request.clone())
+                .map(|v| if v.is_null() { None } else { Some(v) }),
+        }
+    }
+
+    fn bot_group_task_block_reason(
+        &self,
+        context: &Value,
+        task_id: &str,
+    ) -> Option<Result<Option<String>, String>> {
+        match self.route(context) {
+            Err(e) => Some(Err(e)),
+            Ok(None) => self.local.bot_group_task_block_reason(context, task_id),
+            Ok(Some(conn)) => {
+                let mut p = workspace_params(context);
+                p.as_object_mut()
+                    .unwrap()
+                    .insert("taskId".into(), Value::String(task_id.into()));
+                match Self::call(&conn, "getBotGroupTaskBlockReason", p) {
+                    Err(e) if Self::unsupported(&e) => None,
+                    Err(e) => Some(Err(e)),
+                    Ok(v) => Some(Ok(v.as_str().map(str::to_string))),
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -493,6 +786,8 @@ mod tests {
         synced: Mutex<Vec<Value>>,
         listeners: Mutex<Vec<BotEventCallback>>,
         sub_disposed: Arc<AtomicUsize>,
+        task_calls: Mutex<Vec<(String, Value)>>,
+        task_results: Mutex<Vec<Result<Value, String>>>,
     }
 
     impl FakeConnection {
@@ -503,6 +798,8 @@ mod tests {
                 synced: Mutex::new(vec![]),
                 listeners: Mutex::new(vec![]),
                 sub_disposed: Arc::new(AtomicUsize::new(0)),
+                task_calls: Mutex::new(vec![]),
+                task_results: Mutex::new(vec![]),
             })
         }
         fn push_event(&self, v: Value) {
@@ -537,6 +834,17 @@ mod tests {
         }
         fn model_selection_view(&self, _params: Value) -> Result<Value, String> {
             Ok(json!({"view": 1}))
+        }
+        fn task_service_call(&self, method: &str, params: Value) -> Result<Value, String> {
+            self.task_calls
+                .lock()
+                .unwrap()
+                .push((method.to_string(), params));
+            self.task_results
+                .lock()
+                .unwrap()
+                .pop()
+                .unwrap_or_else(|| Ok(json!([1])))
         }
     }
 
@@ -764,5 +1072,142 @@ mod tests {
         let rt = BotProjectRuntime::new(port.clone());
         rt.sync_app_runtime_preferences(&json!({"p": 1})).unwrap();
         assert_eq!(conn.synced.lock().unwrap().len(), 1);
+    }
+
+    // ── RoutedTaskService (resolveZCodeTaskServiceForContext) ──
+
+    use crate::bots_service::commands::TaskServicePort;
+
+    #[derive(Default)]
+    struct RecordingLocal {
+        calls: Mutex<Vec<String>>,
+    }
+    impl TaskServicePort for RecordingLocal {
+        fn list_tasks(&self, _context: &Value) -> Result<Vec<Value>, String> {
+            self.calls.lock().unwrap().push("listTasks".into());
+            Ok(vec![json!({"taskId": "local"})])
+        }
+        fn task_snapshot(&self, _context: &Value, _task_id: &str) -> Result<Value, String> {
+            self.calls.lock().unwrap().push("getTaskSnapshot".into());
+            Ok(json!({"local": true}))
+        }
+        fn task_config_options(&self, _context: &Value, _task_id: &str) -> Result<Vec<Value>, String> {
+            Ok(vec![])
+        }
+        fn cancel_bot_group_input(&self, _context: &Value, _request: &Value) -> Result<Value, String> {
+            Ok(json!({"status": "accepted"}))
+        }
+        fn bot_group_task_block_reason(
+            &self,
+            _context: &Value,
+            _task_id: &str,
+        ) -> Option<Result<Option<String>, String>> {
+            None
+        }
+    }
+
+    fn remote_context() -> Value {
+        json!({"workspacePath": "/ws", "workspaceIdentity": IDENTITY})
+    }
+
+    fn routed_runtime(conn: Arc<FakeConnection>) -> (Arc<FakePort>, Arc<BotProjectRuntime>) {
+        let port = Arc::new(FakePort::new());
+        port.go_online(conn);
+        port.bound_targets.lock().unwrap().push(target());
+        let rt = Arc::new(BotProjectRuntime::new(port.clone()));
+        (port, rt)
+    }
+
+    #[test]
+    fn local_context_routes_to_local_service() {
+        let local = Arc::new(RecordingLocal::default());
+        let svc = RoutedTaskService::new(local.clone(), None);
+        let out = svc.list_tasks(&json!({"workspacePath": "/local"})).unwrap();
+        assert_eq!(out, vec![json!({"taskId": "local"})]);
+        assert_eq!(local.calls.lock().unwrap().as_slice(), ["listTasks"]);
+    }
+
+    #[test]
+    fn remote_context_without_runtime_is_admin_required() {
+        let svc = RoutedTaskService::new(Arc::new(RecordingLocal::default()), None);
+        let err = svc.list_tasks(&remote_context()).unwrap_err();
+        assert!(err.starts_with("BOT_ADMIN_REQUIRED:remote\u{1f}"), "{err}");
+        assert!(err.contains("/ws"), "{err}");
+    }
+
+    #[test]
+    fn remote_context_routes_through_leased_connection() {
+        let conn = FakeConnection::new(1);
+        let (_port, rt) = routed_runtime(conn.clone());
+        let svc = RoutedTaskService::new(Arc::new(RecordingLocal::default()), Some(rt));
+        conn.task_results
+            .lock()
+            .unwrap()
+            .push(Ok(json!([{"taskId": "t1"}])));
+        let out = svc.list_tasks(&remote_context()).unwrap();
+        assert_eq!(out, vec![json!({"taskId": "t1"})]);
+        let calls = conn.task_calls.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].0, "listTasks");
+        assert_eq!(
+            calls[0].1,
+            json!({"workspacePath": "/ws", "workspaceIdentity": IDENTITY})
+        );
+    }
+
+    #[test]
+    fn snapshot_params_match_ts_call_shape() {
+        let conn = FakeConnection::new(1);
+        let (_port, rt) = routed_runtime(conn.clone());
+        let svc = RoutedTaskService::new(Arc::new(RecordingLocal::default()), Some(rt));
+        conn.task_results.lock().unwrap().push(Ok(json!({"ok": 1})));
+        svc.task_snapshot(&remote_context(), "t9").unwrap();
+        let calls = conn.task_calls.lock().unwrap();
+        assert_eq!(calls[0].0, "getTaskSnapshot");
+        assert_eq!(
+            calls[0].1,
+            json!({
+                "taskId": "t9",
+                "workspacePath": "/ws",
+                "workspaceIdentity": IDENTITY,
+                "clientMode": "desktop-continuous",
+            })
+        );
+    }
+
+    #[test]
+    fn unsupported_optional_methods_read_as_absent() {
+        let conn = FakeConnection::new(1);
+        let (_port, rt) = routed_runtime(conn.clone());
+        let svc = RoutedTaskService::new(Arc::new(RecordingLocal::default()), Some(rt));
+        let uns = || {
+            Err(format!(
+                "{}readBotTopicSummaries",
+                TASK_SERVICE_UNSUPPORTED_PREFIX
+            ))
+        };
+        conn.task_results.lock().unwrap().extend([uns(), uns(), uns(), uns()]);
+        assert_eq!(
+            svc.read_bot_topic_summaries("t1", "/ws", Some(IDENTITY)).unwrap(),
+            None
+        );
+        assert!(svc
+            .submit_bot_group_input(&remote_context(), &json!({"taskId": "t1"}))
+            .is_none());
+        assert!(svc
+            .rename_task(&json!({"taskId": "t1", "workspacePath": "/ws", "workspaceIdentity": IDENTITY}))
+            .is_none());
+        assert!(svc.bot_group_task_block_reason(&remote_context(), "t1").is_none());
+    }
+
+    #[test]
+    fn lease_failure_is_admin_required_remote() {
+        let port = Arc::new(FakePort::new());
+        // Host offline: admission fails.
+        port.bound_targets.lock().unwrap().push(target());
+        let rt = Arc::new(BotProjectRuntime::new(port.clone()));
+        let svc = RoutedTaskService::new(Arc::new(RecordingLocal::default()), Some(rt));
+        let err = svc.list_tasks(&remote_context()).unwrap_err();
+        assert!(err.starts_with("BOT_ADMIN_REQUIRED:remote\u{1f}"), "{err}");
     }
 }

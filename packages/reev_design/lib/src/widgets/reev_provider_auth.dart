@@ -448,6 +448,7 @@ class ReevSignIn extends StatelessWidget {
           button: true,
           expanded: pasteOpen,
           label: labels.pasteToggle,
+          onTap: onTogglePaste,
           excludeSemantics: true,
           child: InkWell(
             borderRadius: context.shape.lgRadius,

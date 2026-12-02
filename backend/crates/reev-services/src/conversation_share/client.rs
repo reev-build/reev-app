@@ -94,6 +94,13 @@ impl ShareHttpResponse {
 /// Transport port (TS `ApiClient`).
 pub trait ShareHttpTransport: Send + Sync {
     fn request(&self, req: &ShareHttpRequest) -> Result<ShareHttpResponse, String>;
+    /// Binary body (artifact downloads). Default goes through `request` (UTF-8 lossy);
+    /// transports that can stream bytes should override.
+    fn request_bytes(&self, req: &ShareHttpRequest) -> Result<(ShareHttpResponse, Vec<u8>), String> {
+        let r = self.request(req)?;
+        let bytes = r.body.clone().into_bytes();
+        Ok((r, bytes))
+    }
 }
 
 /// ureq transport: bearer-safe (never logs headers), per-request timeout,
@@ -115,6 +122,45 @@ impl UreqTransport {
 }
 
 impl ShareHttpTransport for UreqTransport {
+    fn request_bytes(&self, req: &ShareHttpRequest) -> Result<(ShareHttpResponse, Vec<u8>), String> {
+        use std::io::Read;
+        let mut call = self
+            .agent
+            .request(&req.method, &req.url)
+            .timeout(std::time::Duration::from_millis(req.timeout_ms));
+        for (k, v) in &req.headers {
+            call = call.set(k, v);
+        }
+        let result = match &req.body {
+            Some(bytes) => call.send_bytes(bytes),
+            None => call.call(),
+        };
+        match result {
+            Ok(resp) => {
+                let redirected = resp.get_url() != req.url;
+                let status = resp.status();
+                let headers: Vec<(String, String)> = resp
+                    .headers_names()
+                    .into_iter()
+                    .filter_map(|n| resp.header(&n).map(|v| (n, v.to_string())))
+                    .collect();
+                let mut bytes = Vec::new();
+                resp.into_reader().read_to_end(&mut bytes).map_err(|e| format!("body read: {e}"))?;
+                let body = String::from_utf8_lossy(&bytes).into_owned();
+                Ok((ShareHttpResponse { status, headers, body, redirected }, bytes))
+            }
+            Err(ureq::Error::Status(code, resp)) => {
+                let headers: Vec<(String, String)> = resp
+                    .headers_names()
+                    .into_iter()
+                    .filter_map(|n| resp.header(&n).map(|v| (n, v.to_string())))
+                    .collect();
+                let body = resp.into_string().unwrap_or_default();
+                Ok((ShareHttpResponse { status: code, headers, body, redirected: false }, vec![]))
+            }
+            Err(e) => Err(e.to_string()),
+        }
+    }
     fn request(&self, req: &ShareHttpRequest) -> Result<ShareHttpResponse, String> {
         let mut call = self
             .agent
@@ -333,6 +379,39 @@ impl<T: ShareHttpTransport> ConversationShareHttpClient<T> {
         })
     }
 
+    /// Raw artifact download (no auth header; the URL carries the grant).
+    /// Returns (bytes, response content-type).
+    pub fn download(&self, url: &str, timeout_ms: u64) -> ClientResult<(Vec<u8>, Option<String>)> {
+        let req = ShareHttpRequest {
+            method: "GET".into(),
+            url: url.to_string(),
+            headers: vec![],
+            body: None,
+            timeout_ms,
+        };
+        let (resp, bytes) = self.transport.request_bytes(&req).map_err(|_e| ShareApiError {
+            kind: "network",
+            message: "Conversation artifact download failed".into(),
+            status: None,
+            code: None,
+            request_id: None,
+            client_request_id: None,
+            rejection: None,
+            retry_after_ms: None,
+        }).and_then(|(r, b)| if r.status == 200 { Ok((r, b)) } else { Err(ShareApiError {
+            kind: "network",
+            message: "Conversation artifact download failed".into(),
+            status: Some(r.status),
+            code: None,
+            request_id: None,
+            client_request_id: None,
+            rejection: None,
+            retry_after_ms: None,
+        }) })?;
+        let mime = resp.header("content-type").map(|s| s.split(';').next().unwrap_or(s).trim().to_string());
+        Ok((bytes, mime))
+    }
+
     fn assert_supported_schema_version(&self, version: u64) -> ClientResult<()> {
         if api::is_conversation_share_schema_version_supported(version) {
             return Ok(());
@@ -501,7 +580,7 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-pub(crate) fn encode_segment(s: &str) -> String {
+fn encode_segment(s: &str) -> String {
     s.bytes()
         .map(|b| match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'!' | b'~' | b'*'

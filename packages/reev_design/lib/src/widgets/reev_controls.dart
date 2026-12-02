@@ -205,6 +205,7 @@ class ReevSegmented<T> extends StatelessWidget {
                 button: true,
                 selected: s.value == selected,
                 label: s.label,
+                onTap: () => onChanged(s.value),
                 excludeSemantics: true,
                 child: InkWell(
                   borderRadius: context.shape.lgRadius,

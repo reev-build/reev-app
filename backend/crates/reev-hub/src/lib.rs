@@ -19,7 +19,6 @@ pub mod jobs;
 pub mod rewind;
 pub mod search;
 pub mod rows_bridge;
-pub mod conversation_share;
 pub mod share_svc;
 use std::sync::{Arc, Mutex};
 

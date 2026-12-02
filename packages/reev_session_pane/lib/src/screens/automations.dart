@@ -598,7 +598,7 @@ class _AutomationsScreenState extends State<AutomationsScreen> {
               onTap: () => _openInbox(i),
               child: ConstrainedBox(
                 constraints:
-                    const BoxConstraints(minHeight: ReevSpacing.minTapTarget),
+                    const BoxConstraints(minHeight: ReevSpacing.minTouchTarget),
                 child: Padding(
                   padding: const EdgeInsetsDirectional.symmetric(
                       vertical: ReevSpacing.s2),

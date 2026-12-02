@@ -21,7 +21,7 @@ use super::formatter::{AllowedArtifactIssue, FailureIssue, ShareError};
 use super::preview::Capabilities;
 use super::rows::{ArtifactRow, ConversationRow, RowBase};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 
@@ -1057,10 +1057,43 @@ pub fn unique_imported_file_name(
 
 // ── tool display projection (conversation-share-tool-presentation.ts) ──
 
+const TOOL_DISPLAY_OMIT: [&str; 6] = [
+    "outputPath",
+    "input",
+    "targetApp",
+    "media",
+    "ui",
+    "permissionStatus",
+];
+
+const TOOL_DISPLAY_PUBLIC_KINDS: [&str; 8] = [
+    "bash_output",
+    "file_diff",
+    "local_agent_message",
+    "task_stop",
+    "task_output",
+    "respond_to_coordinator",
+    "mcp_tool",
+    "cua",
+];
+
 /// `projectShareToolDisplay`: copy only the public keys of a recognized
-/// terminal display and strict-validate them (tool_display.rs).
+/// terminal display. Deviation: per-kind strict schema validation is deferred
+/// to the toolDisplay.ts port; unrecognized kinds still project to None.
 pub fn project_share_tool_display(value: &Value) -> Option<Value> {
-    super::tool_display::project_share_tool_display(value)
+    let record = value.as_object()?;
+    let kind = record.get("kind")?.as_str()?;
+    if !TOOL_DISPLAY_PUBLIC_KINDS.contains(&kind) {
+        return None;
+    }
+    let mut out = serde_json::Map::new();
+    for (key, v) in record {
+        if TOOL_DISPLAY_OMIT.contains(&key.as_str()) || v.is_null() {
+            continue;
+        }
+        out.insert(key.clone(), v.clone());
+    }
+    Some(Value::Object(out))
 }
 
 // ── inline tool images (conversationShareInlineImages.ts) ──
@@ -1536,6 +1569,15 @@ use std::sync::{Arc, Mutex};
 /// remote workspaces; bounded parallelism without hammering the remote host.
 pub const SHARE_PREFLIGHT_STAT_CONCURRENCY: usize = 6;
 
+/// Session lifecycle port the import path needs (`zcodeSessionService`).
+/// Implemented hub-side by dispatching the `zcode-session` channel.
+pub trait ShareSessionCreator: Send + Sync {
+    fn list_sessions(&self, workspace_path: &str, limit: u64) -> Result<Vec<Value>, ShareError>;
+    /// createSession({workspacePath, workspaceIdentity?, sessionId, persistence, importedHistory})
+    /// -> {session: {sessionId, title, ...}}.
+    fn create_session(&self, params: Value) -> Result<Value, ShareError>;
+}
+
 pub struct ConversationShareService<T: super::client::ShareHttpTransport> {
     pub client: super::client::ConversationShareHttpClient<T>,
     pub artifact_source: Arc<dyn super::discovery::ArtifactSource>,
@@ -1544,14 +1586,13 @@ pub struct ConversationShareService<T: super::client::ShareHttpTransport> {
     pub preview_snapshots: Mutex<PreviewPreflightSnapshots>,
     publish_phases: Mutex<HashMap<String, String>>,
     publish_progress: Option<Box<dyn Fn(&ConversationSharePublishProgress) + Send + Sync>>,
-    pub import_state: super::import::ImportState,
-    pub sessions: Option<Arc<dyn super::import::ShareSessionsPort>>,
-    pub downloader: Option<Arc<dyn super::import::ShareArtifactDownloader>>,
-    pub import_progress:
-        Option<Box<dyn Fn(&ConversationShareImportProgress) + Send + Sync>>,
+    pub session_creator: Option<Arc<dyn ShareSessionCreator>>,
+    completed_imports: Mutex<HashMap<String, ImportConversationShareResult>>,
+    completed_imports_by_workspace: Mutex<HashMap<String, ImportConversationShareResult>>,
+    import_progress: Mutex<Option<Box<dyn Fn(&ConversationShareImportProgress) + Send + Sync>>>,
 }
 
-pub(crate) fn now_ms() -> f64 {
+fn now_ms() -> f64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as f64)
@@ -1671,7 +1712,7 @@ impl<T: super::client::ShareHttpTransport> ConversationShareService<T> {
         config: ShareServiceConfig,
         publish_progress: Option<Box<dyn Fn(&ConversationSharePublishProgress) + Send + Sync>>,
     ) -> Self {
-        Self {
+        let mut svc = Self {
             client,
             artifact_source,
             bridge,
@@ -1679,31 +1720,23 @@ impl<T: super::client::ShareHttpTransport> ConversationShareService<T> {
             preview_snapshots: Mutex::new(PreviewPreflightSnapshots::default()),
             publish_phases: Mutex::new(HashMap::new()),
             publish_progress,
-            import_state: super::import::ImportState::default(),
-            sessions: None,
-            downloader: None,
-            import_progress: None,
-        }
+            session_creator: None,
+            completed_imports: Mutex::new(HashMap::new()),
+            completed_imports_by_workspace: Mutex::new(HashMap::new()),
+            import_progress: Mutex::new(None),
+        };
+        svc.load_completed_import_index();
+        svc
     }
 
-    /// Attach import support (TS constructor options zcodeSessionService +
-    /// download). Runs cleanupAbandonedImports like the TS constructor when a
-    /// sessions port is present.
-    pub fn with_import_support(
-        mut self,
-        sessions: Option<Arc<dyn super::import::ShareSessionsPort>>,
-        downloader: Arc<dyn super::import::ShareArtifactDownloader>,
-        import_progress: Option<
-            Box<dyn Fn(&ConversationShareImportProgress) + Send + Sync>,
-        >,
-    ) -> Self {
-        self.sessions = sessions;
-        self.downloader = Some(downloader);
-        self.import_progress = import_progress;
-        if self.sessions.is_some() {
-            self.cleanup_abandoned_imports();
-        }
+    pub fn with_session_creator(mut self, c: Arc<dyn ShareSessionCreator>) -> Self {
+        self.cleanup_abandoned_imports(c.as_ref());
+        self.session_creator = Some(c);
         self
+    }
+
+    pub fn set_import_progress(&self, f: Option<Box<dyn Fn(&ConversationShareImportProgress) + Send + Sync>>) {
+        *self.import_progress.lock().unwrap() = f;
     }
 
     pub fn get_capabilities(&self) -> Result<Capabilities, ShareError> {
@@ -2682,6 +2715,492 @@ fn is_missing_artifact_read_error(error: &ShareError) -> bool {
             .unwrap_or(false)
 }
 
+
+// ── import (importShare / getImportedConversation / index persistence) ──
+
+fn uuid4() -> String {
+    let mut b = [0u8; 16];
+    rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut b);
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn encode_url_component(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.as_bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(*b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+impl<T: super::client::ShareHttpTransport> ConversationShareService<T> {
+    fn import_index_path(&self) -> std::path::PathBuf {
+        std::path::PathBuf::from(&self.config.conversation_workspace_root).join(".zcode-share-imports.json")
+    }
+
+    fn report_import_progress(&self, operation_id: &str, phase: &str, completed: u64, total: u64) {
+        if let Some(f) = self.import_progress.lock().unwrap().as_ref() {
+            f(&ConversationShareImportProgress {
+                operation_id: operation_id.to_string(),
+                phase: phase.to_string(),
+                completed_artifacts: completed,
+                total_artifacts: total,
+            });
+        }
+    }
+
+    /// importShare: dedupe by (workspace-keyed share, clientRequestId); a retry with the
+    /// same key returns the completed result with `reused: true`.
+    pub fn import_share(
+        &self,
+        input: &ImportConversationShareInput,
+        operation_id: &str,
+    ) -> Result<ImportConversationShareResult, ShareError> {
+        let workspace_key = workspace_key_of(input.target_workspace_path.as_deref(), input.target_workspace_identity.as_deref());
+        let workspace_keyed_share = import_dedupe_key(&input.share_code, &workspace_key);
+        let key = format!("{workspace_keyed_share}\u{0}{}", input.client_request_id);
+        if let Some(r) = self
+            .completed_imports
+            .lock()
+            .unwrap()
+            .get(&key)
+            .cloned()
+            .or_else(|| self.completed_imports_by_workspace.lock().unwrap().get(&workspace_keyed_share).cloned())
+        {
+            return Ok(ImportConversationShareResult { reused: true, ..r });
+        }
+        let result = self.import_share_internal(input, operation_id).map_err(normalize_connection_error);
+        if let Ok(r) = &result {
+            self.completed_imports.lock().unwrap().insert(key, r.clone());
+            self.completed_imports_by_workspace.lock().unwrap().insert(workspace_keyed_share, r.clone());
+            let _ = self.persist_completed_import_index();
+        }
+        result
+    }
+
+    fn download_artifact_bytes(&self, artifact: &super::api::ContinuationArtifact) -> Result<(Vec<u8>, Option<String>), ShareError> {
+        let issue = |code: &str, actual: Option<f64>, limit: Option<f64>| {
+            let mut i = FailureIssue::new(code, "artifact");
+            i.artifact_display_name = Some(artifact.descriptor.display_name.clone());
+            i.artifact_type = Some(artifact.descriptor.artifact_type.clone());
+            i.extension = Some(artifact.descriptor.extension.clone());
+            i.mime_type = Some(artifact.descriptor.mime_type.clone());
+            i.phase = Some("downloading".into());
+            i.actual = actual;
+            i.limit = limit;
+            i
+        };
+        self.client
+            .download(&artifact.download_url, self.config.download_timeout_ms)
+            .map_err(|_| {
+                let mut e = ShareError::new("network", "Conversation artifact download failed");
+                e.issues = vec![issue("unknown", None, None)];
+                e
+            })
+            .and_then(|(bytes, mime)| {
+                let sha: String = sha2::Sha256::digest(&bytes).iter().map(|x| format!("{x:02x}")).collect();
+                if bytes.len() as u64 != artifact.descriptor.size_bytes || sha != artifact.descriptor.sha256 {
+                    let mut e = ShareError::new("invalid_contract", "Conversation artifact integrity check failed");
+                    e.issues = vec![issue("artifact_changed", Some(bytes.len() as f64), Some(artifact.descriptor.size_bytes as f64))];
+                    return Err(e);
+                }
+                Ok((bytes, mime))
+            })
+    }
+
+    fn import_share_internal(
+        &self,
+        input: &ImportConversationShareInput,
+        operation_id: &str,
+    ) -> Result<ImportConversationShareResult, ShareError> {
+        let creator = self
+            .session_creator
+            .clone()
+            .ok_or_else(|| ShareError::new("feature_disabled", "Conversation share import is unavailable"))?;
+        let continuation = self
+            .client
+            .get_continuation(&input.share_code, &json!({"schema_version": 1, "client_request_id": input.client_request_id}))
+            .map_err(api_err)?;
+        let remote_target = input.target_workspace_kind.as_deref() == Some("remote") || input.target_workspace_identity.is_some();
+        let workspace_path = match (&input.target_workspace_path, remote_target) {
+            (Some(p), false) if !p.is_empty() => p.clone(),
+            _ => self.config.conversation_workspace_root.clone(),
+        };
+        let workspace_identity = if remote_target { None } else { input.target_workspace_identity.clone() };
+        let share_root = std::path::PathBuf::from(&workspace_path).join(".zcode-share");
+        let import_root = share_root.join(sanitize_file_segment(&continuation.wire.share.share_id.clone().unwrap_or_default()));
+        let marker_path = import_root.join(".zcode-share-import.json");
+        let staging_path = import_root.join(".share-import-staging");
+        let final_artifacts_path = import_root.join("shared-artifacts");
+        let conversation_path = import_root.join("shared-conversation.json");
+        let import_id = uuid4();
+        let context_id = format!("shared-context-{}", uuid4());
+        let session_id = format!("share-import-{}", uuid4());
+        let share_url = format!("{}/{}", self.config.share_web_url, encode_url_component(&input.share_code));
+        let _ = std::fs::create_dir_all(&share_root);
+
+        // Completed-marker reuse: same share already imported into this workspace and the
+        // session still exists.
+        if let Ok(raw) = std::fs::read_to_string(&marker_path) {
+            if let Ok(marker) = serde_json::from_str::<Value>(&raw) {
+                let marker_session = marker.get("sessionId").and_then(Value::as_str).unwrap_or("");
+                if marker.get("shareCode").and_then(Value::as_str) == Some(input.share_code.as_str())
+                    && marker_session.starts_with("share-import-")
+                {
+                    let sessions = creator.list_sessions(&workspace_path, 100).unwrap_or_default();
+                    if let Some(existing) = sessions.iter().find(|s| s.get("sessionId").and_then(Value::as_str) == Some(marker_session)) {
+                        if let (Some(ctx), Some(url)) = (marker.get("contextId").and_then(Value::as_str), marker.get("shareUrl").and_then(Value::as_str)) {
+                            return Ok(ImportConversationShareResult {
+                                workspace_path,
+                                workspace_identity,
+                                session_id: marker_session.to_string(),
+                                context_id: ctx.to_string(),
+                                share_url: url.to_string(),
+                                title: existing.get("title").and_then(Value::as_str).unwrap_or("").to_string(),
+                                reused: true,
+                                fallback_reason: None,
+                            });
+                        }
+                    }
+                    let _ = std::fs::remove_dir_all(&import_root);
+                }
+            }
+        }
+        // Failure semantics: cleanup is armed once importRoot exists and MUST disarm after
+        // the session commits (its provenance references installed artifacts).
+        let mut cleanup_armed: bool;
+        match std::fs::create_dir(&import_root) {
+            Ok(()) => cleanup_armed = true,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                return Err(ShareError::new("unknown", "Conversation share import is already in progress"));
+            }
+            Err(e) => return Err(ShareError::new("io", format!("mkdir importRoot: {e}"))),
+        }
+        let result = self.import_share_staged(
+            input, operation_id, creator, &continuation, &workspace_path, &workspace_identity,
+            &import_root, &marker_path, &staging_path, &final_artifacts_path, &conversation_path,
+            &import_id, &context_id, &session_id, &share_url, &mut cleanup_armed,
+        );
+        if result.is_err() && cleanup_armed {
+            let _ = std::fs::remove_dir_all(&import_root);
+        }
+        result
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn import_share_staged(
+        &self,
+        input: &ImportConversationShareInput,
+        operation_id: &str,
+        creator: Arc<dyn ShareSessionCreator>,
+        continuation: &super::client::Continuation,
+        workspace_path: &str,
+        workspace_identity: &Option<String>,
+        _import_root: &std::path::Path,
+        marker_path: &std::path::Path,
+        staging_path: &std::path::Path,
+        final_artifacts_path: &std::path::Path,
+        conversation_path: &std::path::Path,
+        import_id: &str,
+        context_id: &str,
+        session_id: &str,
+        share_url: &str,
+        cleanup_armed: &mut bool,
+    ) -> Result<ImportConversationShareResult, ShareError> {
+        let share_id = continuation.wire.share.share_id.clone().unwrap_or_default();
+        let marker = |phase: &str| {
+            json!({
+                "importId": import_id,
+                "shareCode": input.share_code,
+                "clientRequestId": input.client_request_id,
+                "sessionId": session_id,
+                "shareId": share_id,
+                "contextId": context_id,
+                "shareUrl": share_url,
+                "workspaceKey": workspace_key_of(Some(workspace_path), workspace_identity.as_deref()),
+                "phase": phase,
+                "createdAt": now_ms(),
+            })
+        };
+        std::fs::write(marker_path, serde_json::to_string(&marker("preparing")).unwrap())
+            .map_err(|e| ShareError::new("io", format!("write marker: {e}")))?;
+        let total = continuation.wire.artifacts.len() as u64;
+        self.report_import_progress(operation_id, "downloading", 0, total);
+        std::fs::write(marker_path, serde_json::to_string(&marker("downloading")).unwrap())
+            .map_err(|e| ShareError::new("io", format!("write marker: {e}")))?;
+        std::fs::create_dir(staging_path).map_err(|e| ShareError::new("io", format!("mkdir staging: {e}")))?;
+        let mut installed: Vec<super::formatter::InstalledArtifact> = vec![];
+        let mut used_names: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut completed = 0u64;
+        for artifact in &continuation.wire.artifacts {
+            let (bytes, _mime) = self.download_artifact_bytes(artifact)?;
+            let file_name = unique_imported_file_name(&artifact.descriptor.display_name, &artifact.descriptor.artifact_id, &mut used_names);
+            std::fs::write(staging_path.join(&file_name), &bytes).map_err(|e| ShareError::new("io", format!("write artifact: {e}")))?;
+            installed.push(super::formatter::InstalledArtifact {
+                artifact_id: artifact.descriptor.artifact_id.clone(),
+                workspace_relative_path: format!(
+                    ".zcode-share/{}/shared-artifacts/{}",
+                    sanitize_file_segment(&share_id),
+                    file_name
+                ),
+                display_name: artifact.descriptor.display_name.clone(),
+                mime_type: artifact.descriptor.mime_type.clone(),
+                sha256: artifact.descriptor.sha256.clone(),
+            });
+            completed += 1;
+            self.report_import_progress(operation_id, "downloading", completed, total);
+        }
+        self.report_import_progress(operation_id, "installing", completed, total);
+        std::fs::write(marker_path, serde_json::to_string(&marker("installing")).unwrap())
+            .map_err(|e| ShareError::new("io", format!("write marker: {e}")))?;
+        std::fs::rename(staging_path, final_artifacts_path).map_err(|e| ShareError::new("io", format!("install artifacts: {e}")))?;
+        // Raw rows persist so newer builds can render rows this build cannot parse.
+        std::fs::write(
+            conversation_path,
+            serde_json::to_string(&json!({
+                "formatVersion": IMPORTED_CONVERSATION_SHARE_FORMAT_VERSION,
+                "shareId": share_id,
+                "contextId": context_id,
+                "title": continuation.wire.share.title,
+                "rows": continuation.wire.rows,
+                "content_blocks": continuation.wire.content_blocks,
+                "artifacts": continuation.wire.artifacts.iter().map(|a| json!({
+                    "artifactId": a.descriptor.artifact_id,
+                    "displayName": a.descriptor.display_name,
+                    "mimeType": a.descriptor.mime_type,
+                    "workspaceRelativePath": installed.iter().find(|i| i.artifact_id == a.descriptor.artifact_id).map(|i| i.workspace_relative_path.clone()),
+                })).collect::<Vec<_>>(),
+            }))
+            .map_err(|e| ShareError::new("io", e.to_string()))?,
+        )
+        .map_err(|e| ShareError::new("io", format!("write conversation: {e}")))?;
+        let context = super::formatter::format_shared_context_v1(&super::formatter::SharedContextFormatterInputV1 {
+            share: super::formatter::ShareRef { share_id: share_id.clone(), title: continuation.wire.share.title.clone() },
+            rows: continuation.rows.clone(),
+            installed_artifacts: installed.clone(),
+        })?;
+        self.report_import_progress(operation_id, "committing", completed, total);
+        std::fs::write(marker_path, serde_json::to_string(&marker("committing")).unwrap())
+            .map_err(|e| ShareError::new("io", format!("write marker: {e}")))?;
+        let snapshot = creator.create_session(json!({
+            "workspacePath": workspace_path,
+            "workspaceIdentity": workspace_identity,
+            "sessionId": session_id,
+            "persistence": "immediate",
+            "importedHistory": {
+                "source": "sharedContext",
+                "title": format_imported_share_session_title(&continuation.wire.share.title),
+                "markdown": context.markdown,
+                "provenance": {
+                    "shareId": share_id,
+                    "contextId": context_id,
+                    "shareUrl": share_url,
+                    "status": "pending",
+                    "projectionSha256": continuation.wire.integrity.get("projection_sha256").cloned().unwrap_or(Value::Null),
+                    "artifactSetSha256": continuation.wire.integrity.get("artifact_set_sha256").cloned().unwrap_or(Value::Null),
+                    "formatterVersion": 1,
+                    "markdownSha256": context.markdown_sha256,
+                    "installedArtifacts": installed.iter().map(|a| json!({
+                        "artifactId": a.artifact_id,
+                        "workspaceRelativePath": a.workspace_relative_path,
+                    })).collect::<Vec<_>>(),
+                },
+            },
+        }))?;
+        // Session committed: failures from here must NOT delete importRoot.
+        *cleanup_armed = false;
+        let _ = std::fs::remove_file(marker_path);
+        self.report_import_progress(operation_id, "complete", completed, total);
+        let new_session_id = snapshot
+            .get("session")
+            .and_then(|s| s.get("sessionId"))
+            .and_then(Value::as_str)
+            .unwrap_or(session_id)
+            .to_string();
+        Ok(ImportConversationShareResult {
+            workspace_path: workspace_path.to_string(),
+            workspace_identity: workspace_identity.clone(),
+            session_id: new_session_id,
+            context_id: context_id.to_string(),
+            share_url: share_url.to_string(),
+            title: continuation.wire.share.title.clone(),
+            reused: false,
+            fallback_reason: if remote_target_fallback(input) {
+                Some("remote_workspace".into())
+            } else if input.target_workspace_path.is_none() {
+                Some("default_workspace".into())
+            } else {
+                None
+            },
+        })
+    }
+
+    /// getImportedConversation: scan `<workspacePath>/.zcode-share/*` for the import whose
+    /// recorded contextId matches.
+    pub fn get_imported_conversation(
+        &self,
+        workspace_path: &str,
+        context_id: &str,
+    ) -> Result<Option<ImportedConversationShare>, ShareError> {
+        let share_root = std::path::PathBuf::from(workspace_path).join(".zcode-share");
+        let entries = match std::fs::read_dir(&share_root) {
+            Ok(e) => e,
+            Err(_) => return Ok(None),
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let parsed: ImportedConversationShareFile = match std::fs::read_to_string(path.join("shared-conversation.json"))
+                .ok()
+                .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+                .and_then(|v| ImportedConversationShareFile::parse(&v))
+            {
+                Some(f) => f,
+                None => continue,
+            };
+            if parsed.context_id != context_id {
+                continue;
+            }
+            let decoded = super::api::decode_conversation_share_rows(&parsed.rows);
+            let unsupported = decoded.unsupported_count
+                + u64::from(parsed.format_version > IMPORTED_CONVERSATION_SHARE_FORMAT_VERSION);
+            return Ok(Some(ImportedConversationShare {
+                share_id: parsed.share_id,
+                context_id: parsed.context_id,
+                title: parsed.title,
+                rows: decoded.rows,
+                content_blocks: parsed.content_blocks,
+                artifacts: parsed.artifacts,
+                unsupported_row_count: unsupported,
+            }));
+        }
+        Ok(None)
+    }
+
+    fn load_completed_import_index(&mut self) {
+        let raw: Value = match std::fs::read_to_string(self.import_index_path()).ok().and_then(|s| serde_json::from_str(&s).ok()) {
+            Some(v) => v,
+            None => return,
+        };
+        let Some(map) = raw.as_object() else { return };
+        for (key, value) in map {
+            let Some(rec) = value.as_object() else { continue };
+            let get = |k: &str| rec.get(k).and_then(Value::as_str).map(str::to_string);
+            let (Some(workspace_path), Some(session_id), Some(title), Some(context_id), Some(share_url)) =
+                (get("workspacePath"), get("sessionId"), get("title"), get("contextId"), get("shareUrl"))
+            else {
+                continue;
+            };
+            if !std::path::Path::new(&workspace_path).is_dir() {
+                continue;
+            }
+            let workspace_identity = get("workspaceIdentity");
+            let mut parts = key.split('\u{0}');
+            let share_code = parts.next().unwrap_or("").to_string();
+            let workspace_key = parts
+                .next()
+                .map(str::to_string)
+                .unwrap_or_else(|| workspace_key_of(Some(&workspace_path), workspace_identity.as_deref()));
+            let workspace_keyed_share = import_dedupe_key(&share_code, &workspace_key);
+            let result = ImportConversationShareResult {
+                workspace_path,
+                workspace_identity,
+                session_id,
+                context_id,
+                share_url,
+                title,
+                reused: true,
+                fallback_reason: None,
+            };
+            self.completed_imports.lock().unwrap().insert(key.clone(), result.clone());
+            self.completed_imports_by_workspace.lock().unwrap().insert(workspace_keyed_share, result);
+        }
+    }
+
+    fn persist_completed_import_index(&self) -> Result<(), ShareError> {
+        let data: HashMap<_, _> = self.completed_imports.lock().unwrap().clone();
+        let tmp = self.import_index_path().with_extension(format!("{}.tmp", uuid4()));
+        std::fs::write(&tmp, serde_json::to_string(&data).map_err(|e| ShareError::new("io", e.to_string()))?)
+            .and_then(|_| std::fs::rename(&tmp, self.import_index_path()))
+            .map_err(|e| ShareError::new("io", format!("persist import index: {e}")))?;
+        let _ = std::fs::remove_file(&tmp);
+        Ok(())
+    }
+
+    /// On bind: sweep import-owned dirs under the default conversation workspace, finishing
+    /// or removing abandoned imports. Other workspaces are swept on their next import.
+    fn cleanup_abandoned_imports(&mut self, creator: &dyn ShareSessionCreator) {
+        let share_root = std::path::PathBuf::from(&self.config.conversation_workspace_root).join(".zcode-share");
+        let entries = match std::fs::read_dir(&share_root) {
+            Ok(e) => e,
+            Err(_) => return,
+        };
+        for entry in entries.flatten() {
+            let import_root = entry.path();
+            if !import_root.is_dir() {
+                continue;
+            }
+            let marker_path = import_root.join(".zcode-share-import.json");
+            let marker: Value = match std::fs::read_to_string(&marker_path).ok().and_then(|s| serde_json::from_str(&s).ok()) {
+                Some(v) => v,
+                None => continue,
+            };
+            let session_id = marker.get("sessionId").and_then(Value::as_str).unwrap_or("");
+            if !session_id.starts_with("share-import-") {
+                continue;
+            }
+            let sessions = match creator.list_sessions(&self.config.conversation_workspace_root, 100) {
+                Ok(s) => s,
+                Err(_) => continue, // transient errors must not delete user data
+            };
+            if let Some(session) = sessions.iter().find(|s| s.get("sessionId").and_then(Value::as_str) == Some(session_id)) {
+                if let (Some(share_code), Some(client_request_id), Some(context_id), Some(share_url)) = (
+                    marker.get("shareCode").and_then(Value::as_str),
+                    marker.get("clientRequestId").and_then(Value::as_str),
+                    marker.get("contextId").and_then(Value::as_str),
+                    marker.get("shareUrl").and_then(Value::as_str),
+                ) {
+                    let workspace_key = marker
+                        .get("workspaceKey")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                        .unwrap_or_else(|| self.config.conversation_workspace_root.clone());
+                    let workspace_keyed_share = import_dedupe_key(share_code, &workspace_key);
+                    let result = ImportConversationShareResult {
+                        workspace_path: self.config.conversation_workspace_root.clone(),
+                        workspace_identity: None,
+                        session_id: session.get("sessionId").and_then(Value::as_str).unwrap_or(session_id).to_string(),
+                        context_id: context_id.to_string(),
+                        share_url: share_url.to_string(),
+                        title: session.get("title").and_then(Value::as_str).unwrap_or("").to_string(),
+                        reused: true,
+                        fallback_reason: None,
+                    };
+                    self.completed_imports
+                        .lock()
+                        .unwrap()
+                        .insert(format!("{workspace_keyed_share}\u{0}{client_request_id}"), result.clone());
+                    self.completed_imports_by_workspace.lock().unwrap().insert(workspace_keyed_share, result);
+                    let _ = self.persist_completed_import_index();
+                }
+                let _ = std::fs::remove_file(&marker_path);
+            } else {
+                let _ = std::fs::remove_dir_all(&import_root);
+            }
+        }
+    }
+}
+
+fn remote_target_fallback(input: &ImportConversationShareInput) -> bool {
+    input.target_workspace_kind.as_deref() == Some("remote") || input.target_workspace_identity.is_some()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3018,15 +3537,12 @@ mod tests {
 
     #[test]
     fn tool_display_projection() {
-        let v = json!({"kind": "bash_output", "output": "hi", "truncated": false, "outputPath": "/tmp/x", "input": "raw", "unknown": 1});
+        let v = json!({"kind": "bash_output", "command": "ls", "outputPath": "/tmp/x", "input": {"a": 1}});
         let p = project_share_tool_display(&v).unwrap();
         assert_eq!(p["kind"], "bash_output");
-        assert_eq!(p["output"], "hi");
+        assert_eq!(p["command"], "ls");
         assert!(p.get("outputPath").is_none());
         assert!(p.get("input").is_none());
-        assert!(p.get("unknown").is_none());
-        // Member-invalid displays drop to None (TS safeParse failure).
-        assert!(project_share_tool_display(&json!({"kind": "bash_output", "output": 1, "truncated": false})).is_none());
         assert!(project_share_tool_display(&json!({"kind": "plan"})).is_none());
         assert!(project_share_tool_display(&json!("nope")).is_none());
     }
@@ -3555,27 +4071,6 @@ mod core_tests {
             if path == "/shares/capabilities" {
                 return Ok(envelope(0, caps_wire_json()));
             }
-            if path == "/shares/sc1/preview" {
-                return Ok(envelope(
-                    0,
-                    json!({
-                        "schema_version": 1,
-                        "share": {
-                            "title": "My share",
-                            "access_mode": "public_importable",
-                            "created_at": 1700000000000i64,
-                            "expires_at": 1700000001000i64
-                        },
-                        "rows": [],
-                        "content_blocks": [],
-                        "artifacts": [],
-                        "integrity": {
-                            "projection_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                            "artifact_set_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-                        }
-                    }),
-                ));
-            }
             if path == "/shares/preparations" {
                 let body: Value =
                     serde_json::from_slice(req.body.as_deref().unwrap_or(b"null")).unwrap();
@@ -3893,190 +4388,256 @@ mod core_tests {
         assert_eq!(phases.last().map(String::as_str), Some("complete"));
     }
 
+    // ── import path (importShare / getImportedConversation) ──
 
-    #[test]
-    fn call_wire_get_capabilities_round_trip() {
-        let tmp = tempfile::tempdir().unwrap();
-        let ws = tmp.path().to_string_lossy().to_string();
-        let svc = svc_with(CapturingTransport::new(), SvcBridge::new(share_rows()), &ws, None);
-        let v = svc.call_wire("getCapabilities", &[]).unwrap();
-        assert_eq!(v["max_rows"], 400, "{v}");
+    struct ImportTransport {
+        continuation: Value,
+        artifact_bytes: Vec<u8>,
+        fail_download: bool,
+        calls: Mutex<Vec<String>>,
     }
 
-    #[test]
-    fn call_wire_publish_positional_args() {
-        let tmp = tempfile::tempdir().unwrap();
-        let ws = tmp.path().to_string_lossy().to_string();
-        let svc = svc_with(CapturingTransport::new(), SvcBridge::new(share_rows()), &ws, None);
-        let input = serde_json::to_value(publish_input(&ws)).unwrap();
-        let v = svc
-            .call_wire("publish", &[input, serde_json::json!("op1")])
-            .unwrap();
-        assert_eq!(v["share_code"], "ABC123", "{v}");
-        assert!(v["share_url"].as_str().unwrap().contains("ABC123"), "{v}");
-    }
-
-    #[test]
-    fn call_wire_get_preview_returns_wire_and_rows() {
-        let tmp = tempfile::tempdir().unwrap();
-        let ws = tmp.path().to_string_lossy().to_string();
-        let svc = svc_with(CapturingTransport::new(), SvcBridge::new(share_rows()), &ws, None);
-        let v = svc
-            .call_wire("getPreview", &[serde_json::json!("sc1")])
-            .unwrap();
-        assert_eq!(v["wire"]["share"]["title"], "My share");
-        assert_eq!(v["wire"]["share"]["access_mode"], "public_importable");
-        assert_eq!(v["unsupportedRowCount"], 0);
-        assert!(v["rows"].is_array());
-    }
-
-    #[test]
-    fn call_wire_missing_operation_id_is_invalid_contract() {
-        let tmp = tempfile::tempdir().unwrap();
-        let ws = tmp.path().to_string_lossy().to_string();
-        let svc = svc_with(CapturingTransport::new(), SvcBridge::new(share_rows()), &ws, None);
-        let input = serde_json::to_value(publish_input(&ws)).unwrap();
-        let err = svc.call_wire("publish", &[input]).unwrap_err();
-        assert_eq!(err.code, "invalid_contract");
-    }
-
-    #[test]
-    fn call_wire_unknown_command_is_invalid_contract() {
-        let tmp = tempfile::tempdir().unwrap();
-        let ws = tmp.path().to_string_lossy().to_string();
-        let svc = svc_with(CapturingTransport::new(), SvcBridge::new(share_rows()), &ws, None);
-        let err = svc.call_wire("nope", &[]).unwrap_err();
-        assert_eq!(err.code, "invalid_contract");
-    }
-}
-
-
-// ── wire dispatch (channel `conversation-share`) ──
-
-fn to_wire<T: serde::Serialize>(v: &T) -> Result<Value, ShareError> {
-    serde_json::to_value(v).map_err(|e| ShareError::new("invalid_contract", e.to_string()))
-}
-
-fn arg(args: &[Value], i: usize) -> Result<&Value, ShareError> {
-    args.get(i)
-        .ok_or_else(|| ShareError::new("invalid_contract", "Conversation share argument missing"))
-}
-
-fn parse_arg<T: serde::de::DeserializeOwned>(args: &[Value], i: usize) -> Result<T, ShareError> {
-    serde_json::from_value(arg(args, i)?.clone())
-        .map_err(|e| ShareError::new("invalid_contract", e.to_string()))
-}
-
-fn operation_id_arg(args: &[Value], i: usize) -> Result<String, ShareError> {
-    arg(args, i)?
-        .as_str()
-        .map(str::to_string)
-        .ok_or_else(|| ShareError::new("invalid_contract", "operationId must be a string"))
-}
-
-impl<T: super::client::ShareHttpTransport> ConversationShareService<T> {
-    /// `getPreview`.
-    pub fn get_preview(&self, share_code: &str) -> Result<super::client::Preview, ShareError> {
-        self.client.get_preview(share_code).map_err(api_err)
-    }
-
-    /// Dispatch a channel command. `args` is the positional argument array the
-    /// TS proxy passes (e.g. publish(input, operationId) -> [input, operationId]).
-    /// Error details beyond (code, message) do not cross the WS protocol.
-    pub fn call_wire(&self, command: &str, args: &[Value]) -> Result<Value, ShareError> {
-        match command {
-            "getCapabilities" => to_wire(&self.get_capabilities()?),
-            "preflight" => {
-                let input: ConversationSharePreflightInput = parse_arg(args, 0)?;
-                to_wire(&self.preflight(&input)?)
+    impl ShareHttpTransport for ImportTransport {
+        fn request(&self, req: &ShareHttpRequest) -> Result<ShareHttpResponse, String> {
+            let path = req.url.trim_start_matches("https://api.test").to_string();
+            self.calls.lock().unwrap().push(format!("{} {}", req.method, path));
+            if path.starts_with("/shares/") && path.ends_with("/continuation") {
+                return Ok(envelope(0, self.continuation.clone()));
             }
-            "publish" => {
-                let input: PublishTextConversationInput = parse_arg(args, 0)?;
-                let operation_id = operation_id_arg(args, 1)?;
-                to_wire(&self.publish(&input, &operation_id)?)
-            }
-            "importShare" => {
-                let input: super::import::ImportConversationShareInput = parse_arg(args, 0)?;
-                let operation_id = operation_id_arg(args, 1)?;
-                to_wire(&self.import_share(&input, &operation_id)?)
-            }
-            "getImportedConversation" => {
-                let input = arg(args, 0)?;
-                let workspace_path = input
-                    .get("workspacePath")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| ShareError::new("invalid_contract", "workspacePath required"))?;
-                let context_id = input
-                    .get("contextId")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| ShareError::new("invalid_contract", "contextId required"))?;
-                match self.get_imported_conversation(workspace_path, context_id)? {
-                    Some(v) => to_wire(&v),
-                    None => Ok(Value::Null),
-                }
-            }
-            "getPreview" => {
-                let share_code = arg(args, 0)?
-                    .as_str()
-                    .ok_or_else(|| ShareError::new("invalid_contract", "shareCode must be a string"))?;
-                let preview = self.get_preview(share_code)?;
-                let wire = &preview.wire;
-                Ok(serde_json::json!({
-                    "wire": {
-                        "schema_version": wire.schema_version,
-                        "share": super::api::public_metadata_to_wire_json(&wire.share),
-                        "rows": wire.rows,
-                        "content_blocks": wire.content_blocks,
-                        "artifacts": wire.artifacts.iter().map(|a| serde_json::json!({
-                            "descriptor": super::api::descriptor_to_wire_json(&a.descriptor),
-                            "url": a.url,
-                            "url_expires_at": a.url_expires_at,
-                        })).collect::<Vec<_>>(),
-                        "integrity": wire.integrity,
-                    },
-                    "rows": to_wire(&preview.rows)?,
-                    "unsupportedRowCount": preview.unsupported_row_count,
-                    "unsupportedKinds": preview.unsupported_kinds,
-                }))
-            }
-            "getContinuation" => {
-                let input = arg(args, 0)?;
-                let share_code = input
-                    .get("shareCode")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| ShareError::new("invalid_contract", "shareCode required"))?;
-                let client_request_id = input
-                    .get("clientRequestId")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| {
-                        ShareError::new("invalid_contract", "clientRequestId required")
-                    })?;
-                let continuation = self.get_continuation(share_code, client_request_id)?;
-                let wire = &continuation.wire;
-                Ok(serde_json::json!({
-                    "wire": {
-                        "schema_version": wire.schema_version,
-                        "import_grant_id": wire.import_grant_id,
-                        "import_grant_expires_at": wire.import_grant_expires_at,
-                        "share": super::api::public_metadata_to_wire_json(&wire.share),
-                        "rows": wire.rows,
-                        "content_blocks": wire.content_blocks,
-                        "artifacts": wire.artifacts.iter().map(|a| serde_json::json!({
-                            "descriptor": super::api::descriptor_to_wire_json(&a.descriptor),
-                            "download_url": a.download_url,
-                            "download_url_expires_at": a.download_url_expires_at,
-                        })).collect::<Vec<_>>(),
-                        "integrity": wire.integrity,
-                    },
-                    "rows": to_wire(&continuation.rows)?,
-                    "unsupportedRowCount": continuation.unsupported_row_count,
-                    "unsupportedKinds": continuation.unsupported_kinds,
-                }))
-            }
-            other => Err(ShareError::new(
-                "invalid_contract",
-                format!("unknown conversation-share command {other}"),
-            )),
+            Ok(ShareHttpResponse { status: 500, headers: vec![], body: String::new(), redirected: false })
         }
+        fn request_bytes(&self, req: &ShareHttpRequest) -> Result<(ShareHttpResponse, Vec<u8>), String> {
+            if req.url.contains("/continuation") {
+                let r = self.request(req)?;
+                return Ok((r, vec![]));
+            }
+            self.calls.lock().unwrap().push(format!("GET-bytes {}", req.url));
+            if self.fail_download {
+                return Ok((ShareHttpResponse { status: 500, headers: vec![], body: String::new(), redirected: false }, vec![]));
+            }
+            Ok((
+                ShareHttpResponse {
+                    status: 200,
+                    headers: vec![("Content-Type".into(), "text/markdown".into())],
+                    body: String::new(),
+                    redirected: false,
+                },
+                self.artifact_bytes.clone(),
+            ))
+        }
+    }
+
+    struct MockCreator {
+        sessions: Mutex<Vec<Value>>,
+        creates: Mutex<Vec<Value>>,
+    }
+
+    impl ShareSessionCreator for MockCreator {
+        fn list_sessions(&self, _: &str, _: u64) -> Result<Vec<Value>, ShareError> {
+            Ok(self.sessions.lock().unwrap().clone())
+        }
+        fn create_session(&self, params: Value) -> Result<Value, ShareError> {
+            self.creates.lock().unwrap().push(params.clone());
+            let sid = params.get("sessionId").and_then(Value::as_str).unwrap_or("x").to_string();
+            Ok(json!({"session": {"sessionId": sid}}))
+        }
+    }
+
+    fn sha_hex(bytes: &[u8]) -> String {
+        sha2::Sha256::digest(bytes).iter().map(|x| format!("{x:02x}")).collect()
+    }
+
+    fn continuation_json(artifact_bytes: &[u8]) -> Value {
+        let row = serde_json::to_value(text_row(1.0)).unwrap();
+        let rows = json!([row]);
+        let artifact = json!({
+            "artifact_id": "a1",
+            "logical_artifact_key": "k1",
+            "producer_product_turn_id": "p1",
+            "artifact_version": 1,
+            "state": "current",
+            "ref": "zcode-artifact://share/a1",
+            "artifact_type": "md",
+            "display_name": "doc.md",
+            "original_path": "/tmp/doc.md",
+            "extension": "md",
+            "mime_type": "text/markdown",
+            "size_bytes": artifact_bytes.len() as u64,
+            "sha256": sha_hex(artifact_bytes),
+            "download_url": "https://cdn.test/doc.md",
+            "download_url_expires_at": 1700000000000i64,
+        });
+        let mut stripped = artifact.clone();
+        {
+            let m = stripped.as_object_mut().unwrap();
+            for k in ["download_url", "download_url_expires_at", "url", "url_expires_at"] {
+                m.remove(k);
+            }
+        }
+        let artifacts_for_hash = json!([stripped]);
+        json!({
+            "schema_version": 1,
+            "import_grant_id": "g1",
+            "import_grant_expires_at": 1700000000000i64,
+            "share": {"title": "Shared chat", "access_mode": "public_importable", "created_at": 1i64, "expires_at": 1700000000000i64, "share_id": "sh1"},
+            "rows": rows,
+            "artifacts": [artifact],
+            "integrity": {
+                "projection_sha256": crate::conversation_share::integrity::sha256_conversation_share_json(&rows).unwrap(),
+                "artifact_set_sha256": crate::conversation_share::integrity::sha256_conversation_share_json(&artifacts_for_hash).unwrap(),
+            }
+        })
+    }
+
+    fn import_svc(
+        workspace: &str,
+        t: ImportTransport,
+        creator: Arc<MockCreator>,
+        phases: Arc<Mutex<Vec<String>>>,
+    ) -> ConversationShareService<ImportTransport> {
+        let mut svc = ConversationShareService::new(
+            ConversationShareHttpClient::new(t, "https://api.test", Box::new(|| Ok(Some("tok".into())))),
+            Arc::new(crate::conversation_share::discovery::LocalArtifactSource),
+            Arc::new(FakeBridge { pages: Mutex::new(vec![]), calls: Mutex::new(vec![]) }),
+            ShareServiceConfig {
+                confirm_poll_interval_ms: 0,
+                confirm_poll_timeout_ms: 1000,
+                download_timeout_ms: 1000,
+                share_web_url: "https://zcode.z.ai".into(),
+                conversation_workspace_root: workspace.into(),
+            },
+            None,
+        );
+        let sink = phases.clone();
+        svc.set_import_progress(Some(Box::new(move |p: &ConversationShareImportProgress| {
+            sink.lock().unwrap().push(p.phase.clone());
+        })));
+        svc.with_session_creator(creator)
+    }
+
+    fn import_input(workspace: &str) -> ImportConversationShareInput {
+        ImportConversationShareInput {
+            share_code: "ABC123".into(),
+            client_request_id: "share-req-1".into(),
+            target_workspace_path: Some(workspace.to_string()),
+            target_workspace_identity: None,
+            target_workspace_kind: None,
+            locale: None,
+        }
+    }
+
+    fn temp_workspace(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("zcode-share-it-{tag}-{}", uuid4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn import_share_installs_then_dedupes() {
+        let workspace = temp_workspace("happy");
+        let artifact_bytes = b"hello artifact".to_vec();
+        let t = ImportTransport {
+            continuation: continuation_json(&artifact_bytes),
+            artifact_bytes: artifact_bytes.clone(),
+            fail_download: false,
+            calls: Mutex::new(vec![]),
+        };
+        let creator = Arc::new(MockCreator { sessions: Mutex::new(vec![]), creates: Mutex::new(vec![]) });
+        let phases = Arc::new(Mutex::new(vec![]));
+        let svc = import_svc(workspace.to_str().unwrap(), t, creator.clone(), phases.clone());
+        let input = import_input(workspace.to_str().unwrap());
+        let r1 = svc.import_share(&input, "op1").unwrap();
+        assert!(!r1.reused);
+        assert_eq!(r1.title, "Shared chat");
+        assert!(r1.share_url.contains("ABC123"));
+        assert!(r1.session_id.starts_with("share-import-"));
+        let import_root = workspace.join(".zcode-share").join("sh1");
+        assert!(import_root.join("shared-conversation.json").is_file());
+        assert!(import_root.join("shared-artifacts").join("doc.md").is_file());
+        assert_eq!(std::fs::read(import_root.join("shared-artifacts").join("doc.md")).unwrap(), artifact_bytes);
+        assert!(!import_root.join(".zcode-share-import.json").exists(), "marker removed after commit");
+        assert_eq!(phases.lock().unwrap().last().map(String::as_str), Some("complete"));
+        assert_eq!(creator.creates.lock().unwrap().len(), 1);
+        let create = creator.creates.lock().unwrap()[0].clone();
+        assert_eq!(create.get("persistence").and_then(Value::as_str), Some("immediate"));
+        assert_eq!(
+            create.pointer("/importedHistory/source").and_then(Value::as_str),
+            Some("sharedContext")
+        );
+        // Dedupe: same share + workspace + clientRequestId returns the completed result.
+        let r2 = svc.import_share(&input, "op2").unwrap();
+        assert!(r2.reused);
+        assert_eq!(r2.session_id, r1.session_id);
+        assert_eq!(creator.creates.lock().unwrap().len(), 1, "no second session create");
+        // get_imported_conversation resolves by contextId.
+        let got = svc
+            .get_imported_conversation(workspace.to_str().unwrap(), &r1.context_id)
+            .unwrap()
+            .expect("imported conversation found");
+        assert_eq!(got.title, "Shared chat");
+        assert_eq!(got.share_id, "sh1");
+        assert_eq!(got.artifacts.len(), 1);
+        assert_eq!(got.artifacts[0].display_name, "doc.md");
+        assert_eq!(got.rows.len(), 1);
+        std::fs::remove_dir_all(&workspace).ok();
+    }
+
+    #[test]
+    fn import_share_reuses_completed_marker_session() {
+        let workspace = temp_workspace("marker");
+        let t = ImportTransport {
+            continuation: continuation_json(b"x"),
+            artifact_bytes: b"x".to_vec(),
+            fail_download: false,
+            calls: Mutex::new(vec![]),
+        };
+        let creator = Arc::new(MockCreator {
+            sessions: Mutex::new(vec![json!({"sessionId": "share-import-existing", "title": "Old import"})]),
+            creates: Mutex::new(vec![]),
+        });
+        let phases = Arc::new(Mutex::new(vec![]));
+        let svc = import_svc(workspace.to_str().unwrap(), t, creator.clone(), phases);
+        // Marker written after construction: with_session_creator runs cleanup_abandoned_imports.
+        let import_root = workspace.join(".zcode-share").join("sh1");
+        std::fs::create_dir_all(&import_root).unwrap();
+        std::fs::write(
+            import_root.join(".zcode-share-import.json"),
+            json!({
+                "shareCode": "ABC123",
+                "sessionId": "share-import-existing",
+                "contextId": "shared-context-1",
+                "shareUrl": "https://zcode.z.ai/share/ABC123"
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let input = import_input(workspace.to_str().unwrap());
+        let r = svc.import_share(&input, "op").unwrap();
+        assert!(r.reused);
+        assert_eq!(r.session_id, "share-import-existing");
+        assert_eq!(r.title, "Old import");
+        assert_eq!(r.context_id, "shared-context-1");
+        assert_eq!(creator.creates.lock().unwrap().len(), 0, "no new session");
+        std::fs::remove_dir_all(&workspace).ok();
+    }
+
+    #[test]
+    fn import_share_failure_cleans_import_root() {
+        let workspace = temp_workspace("fail");
+        let t = ImportTransport {
+            continuation: continuation_json(b"x"),
+            artifact_bytes: b"x".to_vec(),
+            fail_download: true,
+            calls: Mutex::new(vec![]),
+        };
+        let creator = Arc::new(MockCreator { sessions: Mutex::new(vec![]), creates: Mutex::new(vec![]) });
+        let phases = Arc::new(Mutex::new(vec![]));
+        let svc = import_svc(workspace.to_str().unwrap(), t, creator.clone(), phases);
+        let input = import_input(workspace.to_str().unwrap());
+        let err = svc.import_share(&input, "op").unwrap_err();
+        assert_eq!(err.code, "network", "{err:?}");
+        assert!(!workspace.join(".zcode-share").join("sh1").exists(), "importRoot cleaned after failure");
+        assert_eq!(creator.creates.lock().unwrap().len(), 0);
+        std::fs::remove_dir_all(&workspace).ok();
     }
 }

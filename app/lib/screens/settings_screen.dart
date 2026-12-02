@@ -10,6 +10,8 @@ import '../l10n/app_localization.dart';
 import '../router.dart';
 import '../shell/app_state.dart';
 import '../shell/followup_sync.dart';
+import '../shell/hub_error_text.dart';
+import '../shell/skills_hub.dart';
 
 /// Settings route body: the phone hub from reev_settings, with appearance
 /// (theme, UI font size, language) mirrored into the app providers. Other
@@ -47,6 +49,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   void initState() {
     super.initState();
     _c.addListener(_sync);
+    // Live skills (host/skills): the row updates locally on tap; the hub
+    // command runs here and a failure reloads (reverting the toggle).
+    _c.onSkillToggle = (item, v) async {
+      final ok = await setSkillEnabled(ref, item, v);
+      ref.invalidate(skillsListProvider);
+      if (!ok && mounted) {
+        ReevToaster.show(context,
+            message: hubErrorText(context, 'fault.service.unavailable'),
+            kind: ReevToastKind.warning);
+      }
+    };
   }
 
   KvStore? _kv() {
@@ -97,6 +110,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final r = context.r;
+    // Live skills list replaces the placeholder rows once the hub answers.
+    ref.listen(skillsListProvider, (_, next) {
+      final items = next.valueOrNull;
+      if (items != null) _c.update((s) => s.skills = items);
+    });
     // SafeArea: content must clear the status bar and the system nav bar
     // (emulator a11y: top tiles drew under the status bar, last row cut off).
     return SafeArea(

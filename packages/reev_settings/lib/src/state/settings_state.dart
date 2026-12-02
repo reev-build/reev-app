@@ -32,11 +32,15 @@ class McpServerItem {
 class SkillItem {
   const SkillItem({
     required this.name,
+    this.id,
     this.description,
     this.scope = 'user',
     this.enabled = true,
   });
   final String name;
+
+  /// Hub skill id (host/skills/* commands); defaults to [name] when absent.
+  final String? id;
   final String? description;
 
   /// user | workspace | plugin
@@ -288,6 +292,11 @@ class SettingsController extends ChangeNotifier {
   String appVersion;
 
   /// Apply a mutation and notify. Call sites pass the app-service write too.
+  /// Live-service hook (app layer): called when the user toggles a skill.
+  /// The row updates locally regardless; the app runs host/skills/setEnabled
+  /// and reloads on failure.
+  void Function(SkillItem item, bool enabled)? onSkillToggle;
+
   void update(void Function(SettingsController s) mutate) {
     mutate(this);
     notifyListeners();

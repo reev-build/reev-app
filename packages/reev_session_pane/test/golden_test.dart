@@ -154,41 +154,4 @@ void main() {
           Brightness.dark, 'pane_ar_rtl_dark_tasks', expandTasks: true);
     });
   }
-
-  // Workspace-hook soft-gate banner (original D4): 390 only, en + ar dark.
-  SessionPaneState hookState(SessionPaneState base) => SessionPaneState(
-      title: base.title,
-      rows: base.rows,
-      modelLabel: base.modelLabel,
-      hookAdmission: const SessionHookAdmission(
-          pendingCount: 3, bundleDigest: 'dg-1', workspaceIdentity: 'ws-1'));
-  testWidgets('EN dark workspace-hook banner 390x844', (t) async {
-    await shot(t, const Size(390, 844), hookState(_long(englishFixture(), enLine, enUser)),
-        const Locale('en'), Brightness.dark, 'pane_en_dark_hook_banner');
-  });
-  testWidgets('AR RTL dark workspace-hook banner 390x844', (t) async {
-    await shot(t, const Size(390, 844), hookState(_long(arabicFixture(), arLine, arUser)),
-        const Locale('ar'), Brightness.dark, 'pane_ar_rtl_dark_hook_banner');
-  });
-
-  // Access-mode dropdown (user ruling 7:34, reference mode-menu shot):
-  // compact anchored popup, en + ar, 390 dark.
-  for (final (l, name) in [(const Locale('en'), 'en'), (const Locale('ar'), 'ar')]) {
-    testWidgets('$name access-mode dropdown 390x844', (t) async {
-      t.view.physicalSize = const Size(390 * 2.75, 844 * 2.75);
-      t.view.devicePixelRatio = 2.75;
-      addTearDown(t.view.reset);
-      await t.pumpWidget(RepaintBoundary(
-          key: const Key('shot'),
-          child: app(_long(l.languageCode == 'ar' ? arabicFixture() : englishFixture(),
-              l.languageCode == 'ar' ? arLine : enLine,
-              l.languageCode == 'ar' ? arUser : enUser), l, Brightness.dark)));
-      await t.pump(const Duration(milliseconds: 200));
-      await t.tap(find.byKey(const Key('mode-chip')));
-      await t.pump(const Duration(milliseconds: 300));
-      await t.pump(const Duration(milliseconds: 500));
-      await expectLater(find.byKey(const Key('shot')),
-          matchesGoldenFile('goldens/pane_${name}_dark_mode_dropdown_390x844.png'));
-    });
-  }
 }

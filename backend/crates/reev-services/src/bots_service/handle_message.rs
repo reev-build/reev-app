@@ -479,7 +479,7 @@ impl BotsOrchestration {
         // bot create defaults here.
         let original_selection = ports
             .tasks
-            .get_task_model_selection(&json!({"taskId": s(&context, "activeTaskId").unwrap_or("")}))?;
+            .get_task_model_selection(&context, &json!({"taskId": s(&context, "activeTaskId").unwrap_or("")}))?;
         let selection_view = match &original_selection {
             Some(selection) => read_view(&context, Some(selection)),
             None => None,
@@ -598,7 +598,7 @@ mod tests {
         fn task_config_options(&self, _: &Value, _: &str) -> Result<Vec<Value>, String> {
             Ok(vec![json!({"id": "mode", "category": "mode", "type": "select", "options": [{"value": "yolo"}, {"value": "default"}]})])
         }
-        fn cancel_bot_group_input(&self, _: &Value) -> Result<Value, String> { unimplemented!() }
+        fn cancel_bot_group_input(&self, _: &Value, _: &Value) -> Result<Value, String> { unimplemented!() }
         fn bot_group_task_block_reason(&self, _: &Value, _: &str) -> Option<Result<Option<String>, String>> {
             Some(Ok(if self.blocked { Some("running".to_string()) } else { None }))
         }
@@ -620,7 +620,7 @@ mod tests {
             self.resumed.lock().unwrap().push(r.clone());
             Ok(())
         }
-        fn get_task_model_selection(&self, _: &Value) -> Result<Option<Value>, String> {
+        fn get_task_model_selection(&self, _: &Value, _: &Value) -> Result<Option<Value>, String> {
             Ok(self.stored_selection.clone())
         }
         fn send_prompt(&self, _: &Value, r: &Value) -> Result<(), String> {

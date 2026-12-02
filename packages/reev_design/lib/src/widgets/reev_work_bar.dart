@@ -254,6 +254,7 @@ class _ReevWorkBarState extends State<ReevWorkBar>
       button: widget.onTap != null,
       label: widget.semanticLabel ?? stripBidiControls(widget.title),
       liveRegion: widget.running,
+      onTap: widget.onTap,
       excludeSemantics: true,
       child: ReevFocusRing(
         borderRadius: r,
@@ -337,6 +338,7 @@ class ReevWorkingLine extends StatelessWidget {
       button: true,
       expanded: expanded,
       label: label,
+      onTap: onToggle,
       excludeSemantics: true,
       child: ReevFocusRing(
         borderRadius: r,

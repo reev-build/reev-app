@@ -170,7 +170,7 @@ mod tests {
         fn task_config_options(&self, _: &Value, _: &str) -> Result<Vec<Value>, String> {
             Ok(vec![])
         }
-        fn cancel_bot_group_input(&self, _: &Value) -> Result<Value, String> {
+        fn cancel_bot_group_input(&self, _: &Value, _: &Value) -> Result<Value, String> {
             unimplemented!()
         }
         fn send_prompt(&self, _: &Value, r: &Value) -> Result<(), String> {

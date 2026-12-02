@@ -436,6 +436,7 @@ class _ReevComposerState extends State<ReevComposer> {
                   Semantics(
                     button: true,
                     label: widget.attachLabel,
+                    onTap: widget.onAttach,
                     excludeSemantics: true,
                     child: InkWell(
                       onTap: widget.onAttach,
@@ -489,6 +490,7 @@ class _SendStop extends StatelessWidget {
       button: true,
       enabled: enabled,
       label: label,
+      onTap: enabled ? onPressed : null,
       excludeSemantics: true,
       child: InkWell(
         onTap: enabled ? onPressed : null,
@@ -554,6 +556,7 @@ class _SuggRow extends StatelessWidget {
       enabled: onTap != null,
       selected: selected,
       label: s.chip.label,
+      onTap: onTap,
       excludeSemantics: true,
       child: ReevPressable(
         onTap: onTap,

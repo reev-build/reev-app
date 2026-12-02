@@ -69,7 +69,7 @@ Composer _composer(_Sent s,
         s.chips.add(c);
       },
       onStop: () {},
-      onModeChanged: (_) {},
+      onModeTap: () {},
       mentionSource: mention,
       slashSource: slash,
       onWhiteboardMentionSelected: onWhiteboard,

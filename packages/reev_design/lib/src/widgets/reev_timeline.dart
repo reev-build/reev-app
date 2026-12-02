@@ -185,6 +185,7 @@ class ReevJumpToLatest extends StatelessWidget {
     return Semantics(
       button: true,
       label: label,
+      onTap: onPressed,
       excludeSemantics: true,
       // Hit area is at least 48dp; the pill keeps its visual size.
       child: ReevPressable(
@@ -315,6 +316,7 @@ class _ReevReasoningRowState extends State<ReevReasoningRow> {
           button: true,
           expanded: _open,
           label: widget.label,
+          onTap: () => setState(() => _open = !_open),
           excludeSemantics: true,
           child: InkWell(
             onTap: () => setState(() => _open = !_open),
@@ -404,6 +406,7 @@ class _ReevTurnGroupState extends State<ReevTurnGroup> {
           button: true,
           expanded: _open,
           label: widget.summary,
+          onTap: () => setState(() => _open = !_open),
           excludeSemantics: true,
           child: InkWell(
             onTap: () => setState(() => _open = !_open),

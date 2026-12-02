@@ -11,11 +11,15 @@
 //! - The queue-card store is in-memory with a no-op render until the inbound
 //!   pipeline wires the repo-backed card store; none of the commands below
 //!   exercise card rendering.
-//! - getTopicDetails summaries and watchAutomationRun's group pre-check use a
-//!   null task service (TS treats both as optional runtime methods); the
-//!   lease router supplies the real one.
+//! - The task service is RoutedTaskService (resolveZCodeTaskServiceForContext):
+//!   local contexts hit a null local service until the hub task runtime is
+//!   wired; remote contexts get the admin-required "remote" error until a
+//!   BotProjectRuntimePort exists (remote-projects lane). TS treats the
+//!   getTopicDetails summaries and watchAutomationRun group pre-check as
+//!   optional runtime methods, so the null local keeps them absent.
 
 use crate::services::{svc_err, EventSink, Service, ServiceRegistry, SvcResult};
+use reev_services::bot_project_runtime::RoutedTaskService;
 use reev_services::bots_feishu as feishu_reg;
 use reev_services::bots_providers::{
     BotProviderAdapter, CredentialLoader, TelegramBotProvider, WebhookBotProvider,
@@ -63,6 +67,11 @@ const COMMANDS: &[&str] = &[
     "pollFeishuRegistration",
     "beginWeixinRegistration",
     "pollWeixinRegistration",
+    "handleInboundMessage",
+    "handleProviderCallback",
+    "handleProviderCallbackResponse",
+    "validateTopicResource",
+    "readTopicResource",
 ];
 
 fn now_ms() -> i64 {
@@ -129,7 +138,7 @@ impl TaskServicePort for NullTasks {
     fn task_config_options(&self, _context: &Value, _task_id: &str) -> Result<Vec<Value>, String> {
         Err("task service unavailable".into())
     }
-    fn cancel_bot_group_input(&self, _request: &Value) -> Result<Value, String> {
+    fn cancel_bot_group_input(&self, _context: &Value, _request: &Value) -> Result<Value, String> {
         Err("task service unavailable".into())
     }
     fn bot_group_task_block_reason(&self, _context: &Value, _task_id: &str) -> Option<Result<Option<String>, String>> {
@@ -176,7 +185,17 @@ struct BotsBundle {
     resolve: AdapterResolver,
     http: Arc<UreqClient>,
     ws: NullWorkspaceRuntime,
-    tasks: NullTasks,
+    tasks: RoutedTaskService,
+    typing_manager: TypingManager,
+    selections: PendingSelections,
+    dedupe: InboundDeliveryDedupe,
+    admin_attention: GroupAdminAttention,
+    connectivity: LocalConnectivity,
+    group_info: ResolverGroupInfo,
+    fetch: UreqFetch,
+    cache_root: String,
+    credential_load: CredentialLoader,
+    repo_typed: Arc<BotsRepo>,
 }
 
 fn build_bundle(data_dir: &Path, credentials: Arc<CredentialService>, sink: Arc<Mutex<Option<EventSink>>>) -> BotsBundle {
@@ -187,6 +206,7 @@ fn build_bundle(data_dir: &Path, credentials: Arc<CredentialService>, sink: Arc<
         let credentials = credentials.clone();
         Arc::new(move |key: &str| credentials.load(key).map_err(|e| e.to_string()))
     };
+    let credential_load = loader.clone();
     let resolve: AdapterResolver = {
         let http = http.clone();
         Arc::new(move |provider: &str| {
@@ -235,13 +255,28 @@ fn build_bundle(data_dir: &Path, credentials: Arc<CredentialService>, sink: Arc<
         Arc::new(|| now_ms() as u64),
         Arc::new(|| None),
     );
+    let cache_root = reev_services::paths::app_config_dir(data_dir)
+        .join("bot-attachment-cache")
+        .to_string_lossy()
+        .to_string();
+    let repo_typed: Arc<BotsRepo> = Arc::new(BotsRepo::new(reev_services::paths::app_config_dir(data_dir)));
     BotsBundle {
+        repo_typed,
         orch,
         outbound,
+        typing_manager: TypingManager::new(resolve.clone()),
+        group_info: ResolverGroupInfo(resolve.clone()),
+        fetch: UreqFetch(http.clone()),
         resolve,
         http,
         ws: NullWorkspaceRuntime,
-        tasks: NullTasks,
+        tasks: RoutedTaskService::new(Arc::new(NullTasks), None),
+        selections: PendingSelections::new(),
+        dedupe: InboundDeliveryDedupe::new(Arc::new(now_ms)),
+        admin_attention: GroupAdminAttention::new(),
+        connectivity: LocalConnectivity,
+        cache_root,
+        credential_load,
     }
 }
 
@@ -366,6 +401,56 @@ impl Service for BotsChannel {
                 .orch
                 .watch_automation_run(args.first().ok_or_else(|| "params are required".to_string())?, &b.tasks)
                 .map(|_| Value::Null),
+            "handleInboundMessage" => {
+                let message = args.first().ok_or_else(|| "message is required".to_string())?;
+                handle_inbound(b, message).map(Value::Array)
+            }
+            "handleProviderCallback" => {
+                let provider = args
+                    .first()
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "provider is required".to_string())?;
+                let payload = args.get(1).cloned().unwrap_or(Value::Null);
+                handle_callback(b, provider, &payload)
+                    .map(|r| r.get("replies").cloned().unwrap_or(Value::Array(vec![])))
+            }
+            "handleProviderCallbackResponse" => {
+                let provider = args
+                    .first()
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "provider is required".to_string())?;
+                let payload = args.get(1).cloned().unwrap_or(Value::Null);
+                handle_callback(b, provider, &payload)
+            }
+            "validateTopicResource" => {
+                let params = args.first().ok_or_else(|| "params are required".to_string())?;
+                let request = topic_resource_request(params)?;
+                let deps = TopicDeps { repo: b.repo_typed.clone(), resolve: b.resolve.clone() };
+                block_on_ready(authorize_topic_resource(&request, &deps))?;
+                Ok(Value::Null)
+            }
+            "readTopicResource" => {
+                let params = args.first().ok_or_else(|| "params are required".to_string())?;
+                let request = topic_resource_request(params)?;
+                let deps = TopicDeps { repo: b.repo_typed.clone(), resolve: b.resolve.clone() };
+                let (attachment, data) =
+                    block_on_ready(read_authorized_topic_resource(&request, &deps))?;
+                if attachment.kind != "file" && attachment.kind != "image" {
+                    return Err("Topic resource format unsupported".to_string());
+                }
+                use base64::Engine;
+                Ok(json!({
+                    "kind": attachment.kind,
+                    "filename": attachment.filename,
+                    "mimeType": if attachment.mime_type.is_empty() {
+                        "application/octet-stream".to_string()
+                    } else {
+                        attachment.mime_type
+                    },
+                    "sizeBytes": data.len(),
+                    "dataBase64": base64::engine::general_purpose::STANDARD.encode(data),
+                }))
+            }
             "getTopicDetails" => b
                 .orch
                 .get_topic_details(args.first().ok_or_else(|| "params are required".to_string())?, &b.tasks),
@@ -450,6 +535,406 @@ impl Service for BotsChannel {
         })();
         result.map_err(|e| fail(command, e))
     }
+}
+
+// ── inbound pipeline wiring (slice g2) ──
+//
+// handleInboundMessage = pre_route_gate (every TS gating check) ->
+// dispatch_command (processInbound). DispatchPorts assembly:
+// - ws: NullWorkspaceRuntime (bind paths error; the workspace runtime is the
+//   remote-projects lane, pending).
+// - remote: LocalConnectivity — local workspaces are connected; remote ones
+//   report disconnected until a BotProjectRuntimePort exists, which matches
+//   TS's reconnect-hint behavior when the remote service is absent.
+// - status_rt/reconnect: None until the model-selection runtime and the
+//   remote reconnect surface land; the TS handlers degrade to their
+//   "unavailable" replies on None.
+// - topic_continuations: always false — the topic-continuation map is the
+//   watch/stream layer's state and arrives with it.
+// - The 18 selection/approval slash commands (workspace/model/mode/
+//   thoughtLevel/task/reply set+list, stop, topic.leave, permission.respond,
+//   elicitation.respond, approve/deny) error until their slices land; the
+//   elicitation submit/cancel and structured-response paths are wired.
+
+use reev_services::bots_service::callback::{CallbackPorts, TransientCard, TransientCardPort};
+use reev_services::bots_service::commands::{
+    AuthorizedContext, GroupAdminAttention, GroupInfoPort, RemoteConnectivityPort, TypingPort,
+};
+use reev_services::bots_service::dispatch::{DispatchPorts, RemainingCommandHandlers};
+use reev_services::bots_service::inbound::{GroupTaskBlock, InboundDeliveryDedupe, PreRoute};
+use reev_services::bots_service::prepare::AttachmentFetchPort;
+use reev_services::bots_service::selections::PendingSelections;
+use reev_services::bots_service::typing::TypingManager;
+use reev_services::bots_topic::{
+    authorize_topic_resource, read_authorized_topic_resource, BoxFuture, NativeTopicResourceMessage,
+    TopicResourceDeps, TopicResourceRequest, TopicResourceTarget,
+};
+use reev_services::bots_types::{BotActor, BotConfig, BotsConfigFile, BotsStateFile};
+use reev_services::bots_types::BotInboundAttachment;
+use reev_services::oauth_providers::HttpRequest;
+
+struct LocalConnectivity;
+impl RemoteConnectivityPort for LocalConnectivity {
+    fn is_remote_workspace_connected(&self, context: &Value) -> bool {
+        context
+            .get("workspaceIdentity")
+            .and_then(Value::as_str)
+            .is_none_or(|s| s.is_empty())
+    }
+}
+
+/// Provider getGroupInfo (feishu/lark only) through the adapter resolver.
+struct ResolverGroupInfo(AdapterResolver);
+impl GroupInfoPort for ResolverGroupInfo {
+    fn get_group_info(&self, bot: &Value, chat_id: &str) -> Option<Value> {
+        let provider = bot.get("provider").and_then(Value::as_str)?;
+        let adapter = (self.0)(provider)?;
+        let cfg: BotConfig = serde_json::from_value(bot.clone()).ok()?;
+        let info = adapter.get_group_info(&cfg, chat_id).ok()??;
+        let mut out = Map::new();
+        out.insert("chatMode".into(), json!(info.chat_mode));
+        out.insert("name".into(), json!(info.name));
+        Some(Value::Object(out))
+    }
+}
+
+/// No transient interaction cards until the streaming-card layer lands.
+struct NullCards;
+impl TransientCardPort for NullCards {
+    fn get(&self, _: &str) -> Option<TransientCard> {
+        None
+    }
+    fn delete(&self, _: &str) {}
+    fn upsert(&self, _: &Value, _: &Value, _: &str, _: &Value) -> Result<(), String> {
+        Ok(())
+    }
+    fn finalize(&self, _: &Value, _: &Value) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// Attachment material fetch (TS downloadAttachment) over the shared client.
+struct UreqFetch(Arc<UreqClient>);
+impl AttachmentFetchPort for UreqFetch {
+    fn fetch(&self, url: &str, _filename: &str) -> Result<Vec<u8>, String> {
+        let r = self.0.send_full(HttpRequest {
+            method: "GET",
+            url: url.to_string(),
+            headers: vec![],
+            body: None,
+            timeout_ms: 30_000,
+        })?;
+        if !(200..300).contains(&r.status) {
+            return Err(format!("attachment fetch failed: HTTP {}", r.status));
+        }
+        Ok(r.body)
+    }
+}
+
+struct ChannelHandlers<'a> {
+    orch: &'a BotsOrchestration,
+    outbound: &'a OutboundService,
+    resolve: &'a AdapterResolver,
+    typing_manager: &'a TypingManager,
+    fetch: &'a UreqFetch,
+    cache_root: &'a str,
+    ports: &'a DispatchPorts<'a>,
+}
+
+impl RemainingCommandHandlers for ChannelHandlers<'_> {
+    fn message(&self, message: &Value) -> Result<Vec<Value>, String> {
+        let provider = message
+            .pointer("/actor/provider")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let adapter = (self.resolve)(provider);
+        let cache_root = self.cache_root.to_string();
+        self.orch.handle_message(
+            message,
+            None,
+            self.ports,
+            adapter.as_ref(),
+            Some(self.outbound),
+            self.fetch,
+            &move || Ok(cache_root.clone()),
+            &|| true,
+        )
+    }
+    fn structured_elicitation(&self, message: &Value) -> Result<Vec<Value>, String> {
+        self.orch.handle_structured_elicitation_response(
+            message,
+            self.ports.ws,
+            self.ports.remote,
+            self.ports.typing,
+            self.ports.tasks,
+            Some(self.typing_manager),
+        )
+    }
+    fn workspace_list(&self, _: &Value) -> Result<Vec<Value>, String> {
+        Err("command not wired (remaining-commands slice pending)".into())
+    }
+    fn workspace_set(&self, _: &Value, _: &str) -> Result<Vec<Value>, String> {
+        Err("command not wired (remaining-commands slice pending)".into())
+    }
+    fn model_list(&self, _: &Value) -> Result<Vec<Value>, String> {
+        Err("command not wired (remaining-commands slice pending)".into())
+    }
+    fn model_provider_set(&self, _: &Value, _: &str) -> Result<Vec<Value>, String> {
+        Err("command not wired (remaining-commands slice pending)".into())
+    }
+    fn model_set(&self, _: &Value, _: &str) -> Result<Vec<Value>, String> {
+        Err("command not wired (remaining-commands slice pending)".into())
+    }
+    fn mode_list(&self, _: &Value) -> Result<Vec<Value>, String> {
+        Err("command not wired (remaining-commands slice pending)".into())
+    }
+    fn thought_level_list(&self, _: &Value) -> Result<Vec<Value>, String> {
+        Err("command not wired (remaining-commands slice pending)".into())
+    }
+    fn mode_set(&self, _: &Value, _: &str) -> Result<Vec<Value>, String> {
+        Err("command not wired (remaining-commands slice pending)".into())
+    }
+    fn thought_level_set(&self, _: &Value, _: &str) -> Result<Vec<Value>, String> {
+        Err("command not wired (remaining-commands slice pending)".into())
+    }
+    fn task_list(&self, _: &Value) -> Result<Vec<Value>, String> {
+        Err("command not wired (remaining-commands slice pending)".into())
+    }
+    fn task_set(&self, _: &Value, _: &str) -> Result<Vec<Value>, String> {
+        Err("command not wired (remaining-commands slice pending)".into())
+    }
+    fn reply_list(&self, _: &Value) -> Result<Vec<Value>, String> {
+        Err("command not wired (remaining-commands slice pending)".into())
+    }
+    fn reply_set(&self, _: &Value, _: &str) -> Result<Vec<Value>, String> {
+        Err("command not wired (remaining-commands slice pending)".into())
+    }
+    fn topic_leave(&self, _: &Value) -> Result<Vec<Value>, String> {
+        Err("command not wired (remaining-commands slice pending)".into())
+    }
+    fn stop(&self, _: &Value) -> Result<Vec<Value>, String> {
+        Err("command not wired (remaining-commands slice pending)".into())
+    }
+    fn permission_respond(&self, _: &Value, _: &str) -> Result<Vec<Value>, String> {
+        Err("command not wired (remaining-commands slice pending)".into())
+    }
+    fn elicitation_respond(&self, _: &Value, _: &str) -> Result<Vec<Value>, String> {
+        Err("command not wired (remaining-commands slice pending)".into())
+    }
+    fn elicitation_submit(&self, _: &Value) -> Result<Vec<Value>, String> {
+        Err("command not wired (remaining-commands slice pending)".into())
+    }
+    fn approve(&self, _: &Value, _: &str, _: &str) -> Result<Vec<Value>, String> {
+        Err("command not wired (remaining-commands slice pending)".into())
+    }
+    fn deny(&self, _: &Value, _: &str) -> Result<Vec<Value>, String> {
+        Err("command not wired (remaining-commands slice pending)".into())
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handle_inbound(b: &BotsBundle, message: &Value) -> Result<Vec<Value>, String> {
+    let task_blocker = |context: &Value, task_id: &str| -> GroupTaskBlock {
+        match b.tasks.bot_group_task_block_reason(context, task_id) {
+            None => GroupTaskBlock::Unsupported,
+            Some(Ok(None)) => GroupTaskBlock::Allowed,
+            // A read failure must not route a message into a running task.
+            Some(Ok(Some(_))) | Some(Err(_)) => GroupTaskBlock::Blocked,
+        }
+    };
+    let resolve_topic = |bot: &Value, actor: &Value| -> Result<Map<String, Value>, String> {
+        let provider = bot
+            .get("provider")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "bot provider missing".to_string())?;
+        let adapter = (b.resolve)(provider)
+            .ok_or_else(|| "Topic routing is unavailable".to_string())?;
+        let cfg: BotConfig = serde_json::from_value(bot.clone()).map_err(|e| e.to_string())?;
+        let act: BotActor = serde_json::from_value(actor.clone()).map_err(|e| e.to_string())?;
+        let mut out = Map::new();
+        if let Some(t) = adapter
+            .resolve_topic(&cfg, &act)
+            .map_err(|e| e.to_string())?
+        {
+            out.insert("threadId".into(), json!(t.thread_id));
+            out.insert("rootMessageId".into(), json!(t.root_message_id));
+            out.insert("topicTitle".into(), json!(t.topic_title));
+            if let Some(u) = t.topic_url {
+                out.insert("topicUrl".into(), json!(u));
+            }
+        }
+        Ok(out)
+    };
+    let message = match b
+        .orch
+        .pre_route_gate(message, &|_| false, &task_blocker, &resolve_topic)?
+    {
+        PreRoute::Drop => return Ok(vec![]),
+        PreRoute::Reply(replies) => return Ok(replies),
+        PreRoute::Continue(message) => message,
+    };
+    // The elicitation submit/cancel port drops the actor from its signature;
+    // TS closes over it, so the closure captures this message's actor.
+    let actor = message["actor"].clone();
+    let submit_elicitation =
+        |auth: &AuthorizedContext, pending: &Value, action: &str| -> Result<Vec<Value>, String> {
+            b.orch.submit_pending_elicitation(
+                &auth.bot,
+                &auth.context,
+                &actor,
+                pending,
+                action,
+                None,
+                &b.tasks,
+                Some(&b.typing_manager),
+            )
+        };
+    let ports = DispatchPorts {
+        ws: &b.ws,
+        remote: &b.connectivity,
+        typing: Some(&b.typing_manager as &dyn TypingPort),
+        tasks: &b.tasks,
+        status_rt: None,
+        reconnect: None,
+        group_info: Some(&b.group_info),
+        selections: &b.selections,
+        submit_elicitation: &submit_elicitation,
+        typing_manager: Some(&b.typing_manager),
+    };
+    let handlers = ChannelHandlers {
+        orch: &b.orch,
+        outbound: &b.outbound,
+        resolve: &b.resolve,
+        typing_manager: &b.typing_manager,
+        fetch: &b.fetch,
+        cache_root: &b.cache_root,
+        ports: &ports,
+    };
+    b.orch.dispatch_command(&message, &ports, &handlers)
+}
+
+/// TopicResourceDeps over the typed repo + provider adapters. Every future
+/// is ready on first poll (repo reads and provider HTTP are blocking), so
+/// the RPC surface can drive the crate's async topic-resource fns.
+struct TopicDeps {
+    repo: Arc<BotsRepo>,
+    resolve: AdapterResolver,
+}
+
+impl TopicResourceDeps for TopicDeps {
+    fn read_state(&self) -> BoxFuture<'_, Result<BotsStateFile, String>> {
+        let r = self.repo.read_state().map_err(|e| e.to_string());
+        Box::pin(async move { r })
+    }
+    fn read_config(&self) -> BoxFuture<'_, Result<BotsConfigFile, String>> {
+        let r = self.repo.read_config().map_err(|e| e.to_string());
+        Box::pin(async move { r })
+    }
+    fn read_message(
+        &self,
+        bot: &BotConfig,
+        target: &TopicResourceTarget,
+    ) -> BoxFuture<'_, Result<NativeTopicResourceMessage, String>> {
+        let r = (|| {
+            let adapter =
+                (self.resolve)(&bot.provider).ok_or("Topic resource provider unavailable")?;
+            adapter
+                .read_topic_resource_message(bot, target)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| "Topic resource provider unavailable".to_string())
+        })();
+        Box::pin(async move { r })
+    }
+    fn download(
+        &self,
+        bot: &BotConfig,
+        attachment: &BotInboundAttachment,
+        target: &TopicResourceTarget,
+    ) -> BoxFuture<'_, Result<(BotInboundAttachment, Vec<u8>), String>> {
+        let r = (|| {
+            let adapter =
+                (self.resolve)(&bot.provider).ok_or("Topic resource download unavailable")?;
+            // TS actor literal: {botId, provider, chatType: "group", chatId,
+            // threadId, providerUserId, providerMessageId}.
+            let actor: BotActor = serde_json::from_value(json!({
+                "botId": bot.id,
+                "provider": bot.provider,
+                "chatType": "group",
+                "chatId": target.chat_id,
+                "threadId": target.thread_id,
+                "providerUserId": bot.provider_user_id,
+                "providerMessageId": target.message_id,
+            }))
+            .map_err(|e| e.to_string())?;
+            adapter
+                .download_attachment(bot, attachment, Some(&actor))
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| "Topic resource download unavailable".to_string())
+        })();
+        Box::pin(async move { r })
+    }
+}
+
+/// Drives the crate's async topic-resource fns synchronously (same pattern
+/// as bots_feishu_adapter::block_on_ready): every TopicDeps future is ready
+/// on first poll, so a noop waker completes them.
+fn block_on_ready<F: std::future::Future>(future: F) -> F::Output {
+    struct Noop;
+    impl std::task::Wake for Noop {
+        fn wake(self: Arc<Self>) {}
+    }
+    let waker = std::task::Waker::from(Arc::new(Noop));
+    let mut context = std::task::Context::from_waker(&waker);
+    let mut future = Box::pin(future);
+    loop {
+        if let std::task::Poll::Ready(output) = future.as_mut().poll(&mut context) {
+            return output;
+        }
+    }
+}
+
+fn topic_resource_request(params: &Value) -> Result<TopicResourceRequest, String> {
+    let required = |key: &str| -> Result<String, String> {
+        params
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .ok_or_else(|| format!("{key} is required"))
+    };
+    Ok(TopicResourceRequest {
+        task_id: required("taskId")?,
+        input_id: required("inputId")?,
+        message_id: required("messageId")?,
+        authorization_id: required("authorizationId")?,
+        workspace_path: required("workspacePath")?,
+        workspace_identity: params
+            .get("workspaceIdentity")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        resource_index: params.get("resourceIndex").and_then(Value::as_i64),
+    })
+}
+
+fn handle_callback(b: &BotsBundle, provider: &str, payload: &Value) -> Result<Value, String> {
+    let adapter = (b.resolve)(provider);
+    let cards = NullCards;
+    let credential_load = b.credential_load.clone();
+    let cb_ports = CallbackPorts {
+        ws: &b.ws,
+        remote: &b.connectivity,
+        typing_manager: &b.typing_manager,
+        outbound: &b.outbound,
+        dedupe: &b.dedupe,
+        admin_attention: &b.admin_attention,
+        reconnect: None,
+        transient_cards: &cards,
+        credential_load: &move |key: &str| credential_load(key),
+        read_locale: &|| None,
+        handle_inbound: &|message: &Value| handle_inbound(b, message),
+    };
+    b.orch
+        .process_provider_callback(provider, payload, adapter.as_ref(), &cb_ports)
 }
 
 #[cfg(test)]
@@ -539,6 +1024,107 @@ mod tests {
         // getUserConfigOptions mirrors the original's empty list.
         let options = r.dispatch("host/bots/getUserConfigOptions", json!([{}])).unwrap().unwrap();
         assert_eq!(options, json!([]));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn inbound_gate_drops_unmentioned_group_message() {
+        let dir = std::env::temp_dir().join(format!("bots-channel-in-{}", uuid4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        seed_bot(&dir);
+        let r = registry(&dir);
+        let replies = r
+            .dispatch(
+                "host/bots/handleInboundMessage",
+                json!([{
+                    "botId": "b1",
+                    "actor": {
+                        "botId": "b1", "provider": "telegram", "chatType": "group",
+                        "chatId": "g1", "providerUserId": "someone",
+                    },
+                    "text": "hi",
+                }]),
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(replies, json!([]));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn inbound_help_command_replies() {
+        let dir = std::env::temp_dir().join(format!("bots-channel-in-{}", uuid4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        seed_bot(&dir);
+        let r = registry(&dir);
+        let replies = r
+            .dispatch(
+                "host/bots/handleInboundMessage",
+                json!([{
+                    "botId": "b1",
+                    "actor": {
+                        "botId": "b1", "provider": "telegram", "chatType": "private",
+                        "chatId": "owner-1", "providerUserId": "owner-1",
+                    },
+                    "text": "/help",
+                }]),
+            )
+            .unwrap()
+            .unwrap();
+        // The exact help body depends on the workspace runtime (null here);
+        // the wiring contract is one non-empty reply.
+        let arr = replies.as_array().unwrap();
+        assert_eq!(arr.len(), 1, "{replies}");
+        assert!(arr[0]["text"].as_str().is_some_and(|t| !t.is_empty()), "{replies}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn callback_unknown_provider_is_400() {
+        let dir = std::env::temp_dir().join(format!("bots-channel-in-{}", uuid4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let r = registry(&dir);
+        let result = r
+            .dispatch("host/bots/handleProviderCallbackResponse", json!(["nope", {}]))
+            .unwrap()
+            .unwrap();
+        assert_eq!(result["ok"], json!(false));
+        assert_eq!(result["status"], json!(400));
+        let replies = r
+            .dispatch("host/bots/handleProviderCallback", json!(["nope", {}]))
+            .unwrap()
+            .unwrap();
+        assert_eq!(replies, json!([]));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn topic_resource_validation_and_params_errors() {
+        let dir = std::env::temp_dir().join(format!("bots-channel-tr-{}", uuid4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        seed_bot(&dir);
+        let r = registry(&dir);
+        // Missing required param.
+        let err = r
+            .dispatch("host/bots/readTopicResource", json!([{"taskId": "t1"}]))
+            .unwrap()
+            .unwrap_err();
+        assert!(err.1.contains("inputId"), "{err:?}");
+        // Bogus authorization id fails the authorization gate.
+        let params = json!([{
+            "taskId": "t1", "inputId": "i1", "messageId": "m1",
+            "authorizationId": "nope", "workspacePath": "/ws",
+        }]);
+        let err = r
+            .dispatch("host/bots/validateTopicResource", params.clone())
+            .unwrap()
+            .unwrap_err();
+        assert!(!err.1.is_empty(), "{err:?}");
+        let err = r
+            .dispatch("host/bots/readTopicResource", params)
+            .unwrap()
+            .unwrap_err();
+        assert!(!err.1.is_empty(), "{err:?}");
         std::fs::remove_dir_all(&dir).ok();
     }
 }

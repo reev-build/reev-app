@@ -80,7 +80,7 @@ mod tests {
         fn task_config_options(&self, _: &Value, _: &str) -> Result<Vec<Value>, String> {
             Ok(self.options.clone())
         }
-        fn cancel_bot_group_input(&self, _: &Value) -> Result<Value, String> {
+        fn cancel_bot_group_input(&self, _: &Value, _: &Value) -> Result<Value, String> {
             unimplemented!()
         }
         fn bot_group_task_block_reason(&self, _: &Value, _: &str) -> Option<Result<Option<String>, String>> {

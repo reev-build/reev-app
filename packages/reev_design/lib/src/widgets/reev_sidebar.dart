@@ -93,6 +93,7 @@ class ReevSidebarTaskRow extends StatelessWidget {
           (projectName == null
               ? stripBidiControls(title)
               : '${stripBidiControls(title)}, ${stripBidiControls(projectName!)}'),
+      onTap: onTap,
       excludeSemantics: true,
       child: ReevFocusRing(
         borderRadius: r,
@@ -284,6 +285,7 @@ class ReevSidebarProjectHeader extends StatelessWidget {
         Semantics(
           button: true,
           label: label,
+          onTap: onTap,
           excludeSemantics: true,
           child: ReevFocusRing(
             borderRadius: r,
@@ -305,6 +307,7 @@ class ReevSidebarProjectHeader extends StatelessWidget {
             button: true,
             expanded: expanded,
             label: '${stripBidiControls(name)}, $count',
+            onTap: onToggle,
             excludeSemantics: true,
             child: ReevFocusRing(
               borderRadius: r,
@@ -656,6 +659,7 @@ class ReevSidebarFooter extends StatelessWidget {
                 button: true,
                 enabled: onSettings != null,
                 label: settingsLabel,
+                onTap: onSettings,
                 excludeSemantics: true,
                 child: ReevFocusRing(
                   borderRadius: r,

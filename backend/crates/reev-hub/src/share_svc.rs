@@ -17,13 +17,13 @@
 //! - `getPreview {shareCode}` -> Preview (bottom-sheet content before import).
 //! - `getContinuation {shareCode, input}` -> Continuation (import payload + integrity).
 //! - `importShare {input, operationId?}` -> ImportConversationShareResult
-//!   `{workspacePath, sessionId, contextId, shareUrl, title, reused}`. Idempotency:
+//!   `{workspacePath, sessionId, contextId, shareUrl, title, reused}`. input:
+//!   `{shareCode, clientRequestId "share-<uuid>", targetWorkspacePath?,
+//!   targetWorkspaceIdentity?, targetWorkspaceKind?, locale?}`. Idempotency:
 //!   `clientRequestId` + workspace-keyed dedupe (`importDedupeKey(shareCode, workspaceKey)`);
 //!   a retry with the same key returns `{... same result ..., reused: true}`.
-//!   NOT PORTED YET (returns `fault.service.notSupported`): the import orchestration
-//!   (`importShareInternal`: staging, marker, session create) lands in the next delta.
-//! - `getImportedConversation {shareCode, workspacePath}` -> ImportedConversationShare.
-//!   NOT PORTED YET (same).
+//!   Progress pushes on channel event `importProgress`.
+//! - `getImportedConversation {workspacePath, contextId}` -> ImportedConversationShare | null.
 //!
 //! Error codes pass through from the share layer (`proto.invalidPayload`,
 //! `fault.service.*`, `not_found`/`expired`/`safety_check_pending`, ...).
@@ -34,11 +34,32 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 type TokenProvider = Arc<dyn Fn() -> Result<Option<String>, String> + Send + Sync>;
 
+/// `zcodeSessionService` port for the share import path, over the hub registry.
+struct HubSessionCreator {
+    dispatch: reev_protocol::services::DispatchFn,
+}
+
+impl cs::service::ShareSessionCreator for HubSessionCreator {
+    fn list_sessions(&self, workspace_path: &str, limit: u64) -> Result<Vec<Value>, cs::formatter::ShareError> {
+        let v = (self.dispatch)("zcode-session", "listSessions", json!({"workspacePath": workspace_path, "limit": limit}))
+            .ok_or_else(|| cs::formatter::ShareError::new("fault.service.unavailable", "zcode-session channel unavailable"))?
+            .map_err(|(c, m)| cs::formatter::ShareError::new(&c, m))?;
+        Ok(v.get("sessions").and_then(Value::as_array).cloned().unwrap_or_default())
+    }
+    fn create_session(&self, params: Value) -> Result<Value, cs::formatter::ShareError> {
+        (self.dispatch)("zcode-session", "createSession", params)
+            .ok_or_else(|| cs::formatter::ShareError::new("fault.service.unavailable", "zcode-session channel unavailable"))?
+            .map_err(|(c, m)| cs::formatter::ShareError::new(&c, m))
+    }
+}
+
 pub struct ShareSvc {
     base_url: String,
     token_provider: TokenProvider,
     bridge: OnceLock<Arc<dyn cs::bridge::ConversationRowsBridge>>,
     progress_sink: Arc<Mutex<Option<reev_protocol::services::EventSink>>>,
+    import_progress_sink: Arc<Mutex<Option<reev_protocol::services::EventSink>>>,
+    dispatch: Mutex<Option<reev_protocol::services::DispatchFn>>,
     config: cs::service::ShareServiceConfig,
 }
 
@@ -69,7 +90,7 @@ impl ShareSvc {
                 }
             }
         }) as Box<dyn Fn(&cs::service::ConversationSharePublishProgress) + Send + Sync>;
-        Ok(cs::service::ConversationShareService::new(
+        let mut svc = cs::service::ConversationShareService::new(
             self.client(),
             Arc::new(cs::discovery::LocalArtifactSource),
             bridge,
@@ -81,7 +102,19 @@ impl ShareSvc {
                 conversation_workspace_root: self.config.conversation_workspace_root.clone(),
             },
             Some(progress),
-        ))
+        );
+        if let Some(d) = self.dispatch.lock().unwrap().clone() {
+            svc = svc.with_session_creator(Arc::new(HubSessionCreator { dispatch: d }));
+        }
+        let isink = self.import_progress_sink.clone();
+        svc.set_import_progress(Some(Box::new(move |p: &cs::service::ConversationShareImportProgress| {
+            if let Some(s) = isink.lock().unwrap().as_ref() {
+                if let Ok(v) = serde_json::to_value(p) {
+                    s("conversation-share", "importProgress", v);
+                }
+            }
+        })));
+        Ok(svc)
     }
 }
 
@@ -93,7 +126,11 @@ impl Service for ShareSvc {
         cs::COMMANDS
     }
     fn set_event_sink(&self, sink: reev_protocol::services::EventSink) {
-        *self.progress_sink.lock().unwrap() = Some(sink);
+        *self.progress_sink.lock().unwrap() = Some(sink.clone());
+        *self.import_progress_sink.lock().unwrap() = Some(sink);
+    }
+    fn set_dispatch(&self, d: reev_protocol::services::DispatchFn) {
+        *self.dispatch.lock().unwrap() = Some(d);
     }
     fn call(&self, command: &str, params: Value) -> SvcResult {
         match command {
@@ -144,10 +181,34 @@ impl Service for ShareSvc {
                 let c = self.client().get_continuation(code, &input).map_err(|e| map_err(cs::service::api_err(e)))?;
                 serde_json::to_value(&c.wire).map_err(|e| svc_err("fault.service.share", &e.to_string()))
             }
-            "importShare" | "getImportedConversation" => Err(svc_err(
-                "fault.service.notSupported",
-                "conversation share import is not ported yet (lands in the next delta)",
-            )),
+            "importShare" => {
+                let input: cs::service::ImportConversationShareInput =
+                    serde_json::from_value(params.get("input").cloned().unwrap_or(params.clone()))
+                        .map_err(|e| svc_err("proto.invalidPayload", &format!("input: {e}")))?;
+                let op = params
+                    .get("operationId")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .unwrap_or_else(|| input.client_request_id.clone());
+                let svc = self.make_service()?;
+                serde_json::to_value(svc.import_share(&input, &op).map_err(map_err)?)
+                    .map_err(|e| svc_err("fault.service.share", &e.to_string()))
+            }
+            "getImportedConversation" => {
+                let ws = params
+                    .get("workspacePath")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| svc_err("proto.invalidPayload", "workspacePath"))?;
+                let ctx = params
+                    .get("contextId")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| svc_err("proto.invalidPayload", "contextId"))?;
+                let svc = self.make_service()?;
+                serde_json::to_value(svc.get_imported_conversation(ws, ctx).map_err(map_err)?)
+                    .map_err(|e| svc_err("fault.service.share", &e.to_string()))
+            }
             _ => Err(svc_err("proto.invalidPayload", "unknown command")),
         }
     }
@@ -183,6 +244,8 @@ pub fn register(
         token_provider,
         bridge: OnceLock::new(),
         progress_sink: Arc::new(Mutex::new(None)),
+        import_progress_sink: Arc::new(Mutex::new(None)),
+        dispatch: Mutex::new(None),
         config: cs::service::ShareServiceConfig {
             confirm_poll_interval_ms: cs::service::DEFAULT_CONFIRM_POLL_INTERVAL_MS,
             confirm_poll_timeout_ms: cs::service::DEFAULT_CONFIRM_POLL_TIMEOUT_MS,
@@ -231,13 +294,13 @@ mod tests {
     }
 
     #[test]
-    fn import_not_ported_yet_is_explicit() {
+    fn import_commands_validate_input_shape() {
         let r = registry();
         let svc = r.get("conversation-share").unwrap();
-        let e = svc.call("importShare", serde_json::json!({"input": {}})).unwrap_err();
-        assert_eq!(e.0, "fault.service.notSupported");
-        let e = svc.call("getImportedConversation", serde_json::json!({"shareCode": "x"})).unwrap_err();
-        assert_eq!(e.0, "fault.service.notSupported");
+        let e = svc.call("importShare", serde_json::json!({"bogus": 1})).unwrap_err();
+        assert_eq!(e.0, "proto.invalidPayload", "{e:?}");
+        let e = svc.call("getImportedConversation", serde_json::json!({"workspacePath": "/tmp"})).unwrap_err();
+        assert_eq!(e.0, "proto.invalidPayload", "{e:?}");
     }
 
     #[test]

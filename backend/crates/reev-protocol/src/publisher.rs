@@ -1272,9 +1272,15 @@ impl CommandInbox {
             }
             return Decision::Ack(a);
         }
-        // Sessionless admission: createSession (sessionId: null) runs detached and
-        // creates the session; anything else without a known session is rejected.
-        if session.is_none() && env.kind == CommandType::CreateSession {
+        // Sessionless admission: createSession / createSelectionSideSession
+        // (sessionId: null) run detached and create the session; anything else
+        // without a known session is rejected.
+        if session.is_none()
+            && matches!(
+                env.kind,
+                CommandType::CreateSession | CommandType::CreateSelectionSideSession
+            )
+        {
             let ack = CommandAck {
                 memory_enabled: None,
                 ttft_excluded: None,

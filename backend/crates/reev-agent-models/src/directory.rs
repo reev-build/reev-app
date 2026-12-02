@@ -358,6 +358,33 @@ impl ProviderDirectory {
         }
         out
     }
+    /// Out-of-the-box default model selection (`{providerId, modelId, options:{reasoningLevel}?}`), used when the user
+    /// never picked one. Only providers that can actually answer: entitled sign-in accounts first, then providers
+    /// with a saved API key, then keyless/token-source endpoints. `None` when nothing is connected.
+    pub fn default_selection(&self, rules: &crate::rules::ModelRules) -> Option<Value> {
+        let (providers, _) = self.load();
+        let rank = |pid: &str| -> Option<u8> {
+            let r = providers.iter().find(|r| r["providerId"] == pid)?;
+            if r["enabled"] == false || crate::mock::is_mock(pid) { return None; }
+            let a = &r["config"]["access"];
+            match a["type"].as_str()? {
+                "chatgpt-account" | "zhipu-account" => (a["entitled"] == true).then_some(0),
+                "api-key" | "zhipu-coding-plan-api-key" => a["apiKey"].as_str().is_some_and(|k| !k.trim().is_empty()).then_some(1),
+                "token-source" if a["entitled"] == true => Some(0),
+                "token-source" => (a["entitled"] != false && (a["accountType"] == "none" || a["accountType"].as_str().is_some_and(|k| k.starts_with("secret:")))).then_some(2),
+                _ => None,
+            }
+        };
+        let mut best: Option<(u8, usize, Value)> = None;
+        for (i, e) in self.catalog(rules).into_iter().enumerate() {
+            let Some(rk) = e["ref"]["providerId"].as_str().and_then(rank) else { continue };
+            if best.as_ref().is_none_or(|(b, _, _)| rk < *b) { best = Some((rk, i, e)); }
+        }
+        let (_, _, e) = best?;
+        let mut sel = serde_json::json!({"providerId": e["ref"]["providerId"], "modelId": e["ref"]["modelId"]});
+        if let Some(l) = e["reasoning"]["defaultLevel"].as_str() { sel["options"] = serde_json::json!({"reasoningLevel": l}); }
+        Some(sel)
+    }
     /// Resolve a protocol `modelSelection` (`{providerId, modelId, options:{reasoningLevel}}`) exactly.
     pub fn find_selection(&self, sel: &Value) -> Result<Found, ModelError> {
         let (rules, _) = self.load();
@@ -379,7 +406,13 @@ impl ProviderDirectory {
             Some(Found { rule: by_id(sel["providerId"].as_str()?)?, model_id: sel["modelId"].as_str()?.into(), reasoning_level: sel["options"]["reasoningLevel"].as_str().map(String::from) })
         };
         let Some(m) = model.map(str::trim).filter(|s| !s.is_empty()) else {
-            return sel.as_ref().and_then(sel_found).ok_or_else(|| ModelError::Config("no model selected and no usable default model selection".into()));
+            if let Some(f) = sel.as_ref().and_then(sel_found) { return Ok(f); }
+            // No usable saved default (fresh install, or the saved provider was removed): the first model of the best
+            // connected provider. Nothing connected: a clear "set up a provider" error, not a vague config error.
+            return match self.default_selection(&self.rules()) {
+                Some(d) => sel_found(&d).ok_or_else(|| ModelError::Config("default model selection is not usable".into())),
+                None => Err(ModelError::Config("no provider is set up yet: add an API key for a provider or sign in with ChatGPT, then pick a model".into())),
+            };
         };
         let mut ids: Vec<&str> = rules.iter().filter_map(|r| r["providerId"].as_str()).collect();
         ids.sort_by_key(|i| std::cmp::Reverse(i.len()));

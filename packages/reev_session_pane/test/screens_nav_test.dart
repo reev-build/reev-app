@@ -118,7 +118,7 @@ void main() {
                   mode: ApprovalMode.normal,
                   onSend: (text, chips) async => sent.add(text),
                   onStop: () {},
-                  onModeChanged: (_) {},
+                  onModeTap: () {},
                 ))),
       ));
       await t.tap(find.byType(EditableText));

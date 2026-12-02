@@ -26,6 +26,7 @@ class AssistantTextRow extends ConversationRow {
       {required this.markdown, bool streaming = false, AssistantTextState? state, this.timeLabel})
       : state = state ?? (streaming ? AssistantTextState.streaming : AssistantTextState.complete);
   final String markdown;
+
   /// streaming: caret, no action row. complete: normal. interrupted: text kept,
   /// "Interrupted" note, action row kept.
   final AssistantTextState state;
@@ -85,9 +86,10 @@ class UnknownRow extends ConversationRow {
 /// Collapsed "Worked for N s" group: the intermediate tool/reasoning rows of
 /// one turn, hidden until expanded (original app behavior).
 class WorkedForRow extends ConversationRow {
-  const WorkedForRow(super.id,
-      {required this.seconds, this.items = const [], this.running = false});
+  const WorkedForRow(super.id, {required this.seconds, this.items = const [], this.running = false});
   final int seconds;
-  final List<ConversationRow> items;
+
+  /// Live turn: label reads "Working for N s", rows stay visible, no chevron.
   final bool running;
+  final List<ConversationRow> items;
 }

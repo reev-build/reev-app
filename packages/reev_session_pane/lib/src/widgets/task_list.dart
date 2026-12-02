@@ -3,147 +3,115 @@ import '../l10n/strings.dart';
 import 'package:reev_design/reev_design.dart';
 import '../model/state.dart';
 import 'pane_glass.dart';
+import 'bidi.dart';
 
-/// Task list (user ruling 8:17, matched to the original TodoPanel.tsx):
-/// the default state is a compact, content-width chip tucked to the leading
-/// side under the header — status icon + active task title + done/total count
-/// + chevron — that does NOT take layout space beyond its own row. Tapping it
-/// opens an anchored popover listing only the incomplete tasks (the original
-/// filters completed steps out). The panel hides entirely once every task is
-/// done (original behaviour). Titles in the list always wrap, never
-/// ellipsize (settled decision R4); the chip title truncates like the
-/// original collapsed header.
-class TaskListPanel extends StatelessWidget {
-  const TaskListPanel({super.key, required this.tasks, this.streaming = false, this.maxHeightFraction = 0.4});
+/// Task list (settled decision R4: titles wrap, never ellipsize).
+///
+/// Takes NO layout space. Place it in a Stack under the header (the pane does
+/// this). Collapsed: a small glass chip tucked at the end edge with the
+/// progress ("2/5"). Tap: expands into a compact card with the original's
+/// status rows (check / arrow / circle icon, completed rows struck through
+/// and dimmed). The card is capped at [maxHeightFraction] of the screen and
+/// scrolls inside, so it can never push the composer off screen.
+class TaskListPanel extends StatefulWidget {
+  const TaskListPanel({super.key, required this.tasks, this.maxHeightFraction = 0.4});
   final List<TaskItem> tasks;
-
-  /// True while the turn is running: shows the spinner in place of the list
-  /// icon (original LoaderIcon behaviour). Wired when the pane state carries
-  /// a streaming signal.
-  final bool streaming;
   final double maxHeightFraction;
+  @override
+  State<TaskListPanel> createState() => _TaskListPanelState();
+}
+
+class _TaskListPanelState extends State<TaskListPanel> {
+  bool _open = false;
 
   @override
   Widget build(BuildContext context) {
-    final visible = tasks.where((t) => t.status != TaskStatus.done).toList();
-    if (visible.isEmpty) return const SizedBox.shrink();
+    if (widget.tasks.isEmpty) return const SizedBox.shrink();
     final s = PaneStrings.of(context);
-    final colors = context.colors;
-    final done = tasks.length - visible.length;
-    final active = tasks.firstWhere((t) => t.status == TaskStatus.inProgress,
-        orElse: () => visible.first);
-    final type = context.typography;
-    final countStyle = type.caption.copyWith(color: colors.foregroundSubtle);
-    final screenW = MediaQuery.sizeOf(context).width;
-
-    final chip = ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: screenW * 0.78, minHeight: 44),
-      child: PaneCard(
-        key: const Key('glass-tasks'),
-        padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 4, 0),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (streaming)
-            const SizedBox(
-                width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-          else
-            Icon(Icons.checklist, size: 18, color: colors.foreground),
-          const SizedBox(width: 8),
-          Flexible(
-            child: BidiText(active.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: type.base.copyWith(fontWeight: FontWeight.w500, color: colors.foreground)),
-          ),
-          const SizedBox(width: 8),
-          Text('$done/${tasks.length}', key: const Key('tasks-count'), style: countStyle),
-          const SizedBox(width: 4),
-          Icon(Icons.unfold_more, size: 18, color: colors.foregroundSubtle),
-          const SizedBox(width: 8),
-        ]),
-      ),
-    );
-
+    final c = context.colors;
+    final done = widget.tasks.where((t) => t.status == TaskStatus.done).length;
+    final count = '$done/${widget.tasks.length}';
+    final maxH = MediaQuery.sizeOf(context).height * widget.maxHeightFraction;
     return Align(
-      alignment: AlignmentDirectional.centerStart,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 10, 0),
-        child: Semantics(
-          button: true,
-          expanded: false,
-          label: '${s.t('tasks')} $done/${tasks.length}',
-          child: PopupMenuButton<int>(
-            key: const Key('tasks-toggle'),
-            tooltip: s.t('showAll'),
-            color: Colors.transparent,
-            elevation: 0,
-            padding: EdgeInsets.zero,
-            position: PopupMenuPosition.under,
-            constraints: BoxConstraints(maxWidth: screenW * 0.9),
-            itemBuilder: (context) => [
-              _TaskListEntry(
-                tasks: visible,
-                done: done,
-                total: tasks.length,
-                maxHeight: MediaQuery.sizeOf(context).height * maxHeightFraction,
+      alignment: AlignmentDirectional.topEnd,
+      heightFactor: 1,
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 160),
+        alignment: AlignmentDirectional.topEnd,
+        child: _open
+            ? ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: 340, maxHeight: maxH),
+                child: PaneCard(
+                  key: const Key('glass-tasks'),
+                  radius: 16,
+                  padding: EdgeInsets.zero,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      InkWell(
+                        key: const Key('tasks-toggle'),
+                        onTap: () => setState(() => _open = false),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 44),
+                          child: Padding(
+                            padding: const EdgeInsetsDirectional.fromSTEB(14, 0, 12, 0),
+                            child: Row(children: [
+                              Text(s.t('tasks'), style: TextStyle(fontSize: 13, color: c.foregroundSubtle)),
+                              const SizedBox(width: 6),
+                              Text(count, style: TextStyle(fontSize: 12, color: c.foregroundSubtlest)),
+                              const Spacer(),
+                              Semantics(
+                                  label: s.t('collapse'),
+                                  child: Icon(Icons.expand_less, size: 16, color: c.foregroundSubtle)),
+                            ]),
+                          ),
+                        ),
+                      ),
+                      Flexible(
+                        child: ListView(
+                          key: const Key('tasks-list'),
+                          shrinkWrap: true,
+                          padding: const EdgeInsetsDirectional.fromSTEB(6, 0, 6, 8),
+                          children: [for (final t in widget.tasks) _TaskRow(item: t)],
+                        ),
+                      ),
+                    ]),
+                  ),
+                ),
+              )
+            : Padding(
+                padding: const EdgeInsets.only(top: 0),
+                child: Tooltip(
+                  message: '${s.t('tasks')} ${s.ofDone(done, widget.tasks.length)}',
+                  child: InkResponse(
+                    key: const Key('tasks-toggle'),
+                    onTap: () => setState(() => _open = true),
+                    radius: 22,
+                    child: SizedBox(
+                      height: 44,
+                      child: Center(
+                        widthFactor: 1,
+                        child: Container(
+                          key: const Key('tasks-chip'),
+                          height: 32,
+                          padding: const EdgeInsets.symmetric(horizontal: 11),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(16),
+                            color: const Color(0x9E161616),
+                            border: Border.all(color: const Color(0x0DFFFFFF)),
+                          ),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            Icon(Icons.checklist, size: 15, color: c.foregroundSubtle),
+                            const SizedBox(width: 6),
+                            Text(count,
+                                style: TextStyle(fontSize: 12, color: c.foreground, fontFeatures: const [FontFeature.tabularFigures()])),
+                          ]),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ),
-            ],
-            child: chip,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TaskListEntry extends PopupMenuEntry<int> {
-  const _TaskListEntry({required this.tasks, required this.done, required this.total, required this.maxHeight});
-  final List<TaskItem> tasks;
-  final int done;
-  final int total;
-  final double maxHeight;
-
-  @override
-  double get height => 0;
-
-  @override
-  bool represents(int? value) => false;
-
-  @override
-  State<_TaskListEntry> createState() => _TaskListEntryState();
-}
-
-class _TaskListEntryState extends State<_TaskListEntry> {
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final type = context.typography;
-    final s = PaneStrings.of(context);
-    return Container(
-      constraints: BoxConstraints(maxHeight: widget.maxHeight),
-      decoration: BoxDecoration(
-        color: colors.popover,
-        borderRadius: context.shape.xlRadius,
-        border: Border.all(color: colors.popoverBorder),
-      ),
-      child: SingleChildScrollView(
-        key: const Key('tasks-list'),
-        padding: const EdgeInsets.all(8),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(8, 4, 8, 8),
-            child: Row(children: [
-              Icon(Icons.checklist, size: 18, color: colors.foreground),
-              const SizedBox(width: 8),
-              Expanded(
-                child: BidiText(s.t('tasks'),
-                    style: type.base.copyWith(fontWeight: FontWeight.w500, color: colors.foreground)),
-              ),
-              Text('${widget.done}/${widget.total}',
-                  style: type.caption.copyWith(color: colors.foregroundSubtle)),
-            ]),
-          ),
-          for (final t in widget.tasks) _TaskRow(item: t),
-        ]),
       ),
     );
   }
@@ -154,30 +122,32 @@ class _TaskRow extends StatelessWidget {
   final TaskItem item;
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
-    final type = context.typography;
+    final c = context.colors;
     final (icon, color) = switch (item.status) {
-      TaskStatus.inProgress => (Icons.timelapse, colors.foreground),
-      TaskStatus.pending => (Icons.radio_button_unchecked, colors.foregroundSubtle),
-      TaskStatus.done => (Icons.check_circle, colors.success),
+      TaskStatus.done => (Icons.check_circle_outline, c.success),
+      TaskStatus.inProgress => (Icons.arrow_forward, c.foreground),
+      TaskStatus.pending => (Icons.circle_outlined, c.foregroundSubtlest),
     };
-    // Full text, always wraps (R4); completed rows are filtered out by the panel.
-    return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 8, vertical: 6),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 1),
-          child: Icon(icon, size: 16, color: color),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: BidiText(item.title,
-              style: type.base.copyWith(
-                  color: item.status == TaskStatus.inProgress
-                      ? colors.foreground
-                      : colors.foregroundSubtle)),
-        ),
-      ]),
+    final isDone = item.status == TaskStatus.done;
+    // The title wraps fully (R4).
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 32),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(padding: const EdgeInsets.only(top: 3), child: Icon(icon, size: 14, color: color)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: AutoDirText(item.title,
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.4,
+                  color: isDone ? c.foregroundSubtlest : c.foreground,
+                  decoration: isDone ? TextDecoration.lineThrough : null,
+                )),
+          ),
+        ]),
+      ),
     );
   }
 }

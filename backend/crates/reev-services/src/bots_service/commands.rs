@@ -15,7 +15,7 @@ use crate::bots_core::{
     is_workspace_allowed, workspace_key, workspace_label,
 };
 use crate::bots_messages::format_bot_message;
-use crate::bots_repo::{can_answer_group_question, is_group_owner_command};
+use crate::bots_repo::{can_answer_group_question, is_group_owner_command, BOT_MENU_COMMAND_ORDER};
 
 use super::context::WorkspaceRuntimePort;
 use super::inbound::create_outbound;
@@ -552,7 +552,7 @@ impl BotsOrchestration {
         ws: &dyn WorkspaceRuntimePort,
         group_info: Option<&dyn GroupInfoPort>,
     ) -> Result<Vec<Value>, String> {
-        let _locale = self.read_locale();
+        let locale = self.read_locale();
         let actor = &message["actor"];
         let config = self.repo.read_config()?;
         let bot_id = message.get("botId").and_then(Value::as_str).unwrap_or("");
@@ -1203,7 +1203,10 @@ impl RemoteReconnectState {
             "",
         ]
         .join("::")
-        + &workspace_key(
+        .replace(
+            "::",
+            "::",
+        ) + &workspace_key(
             context.get("workspacePath").and_then(Value::as_str).unwrap_or(""),
             context.get("workspaceIdentity").and_then(Value::as_str),
         )
@@ -1223,7 +1226,9 @@ pub trait TaskServicePort: Send + Sync {
     fn list_tasks(&self, context: &Value) -> Result<Vec<Value>, String>;
     fn task_snapshot(&self, context: &Value, task_id: &str) -> Result<Value, String>;
     fn task_config_options(&self, context: &Value, task_id: &str) -> Result<Vec<Value>, String>;
-    fn cancel_bot_group_input(&self, request: &Value) -> Result<Value, String>;
+    /// `context` routes only (resolveZCodeTaskServiceForContext); the request
+    /// mirrors the TS params verbatim (no workspace keys on the wire).
+    fn cancel_bot_group_input(&self, context: &Value, request: &Value) -> Result<Value, String>;
     /// TS IZCodeTaskService.readBotTopicSummaries (optional; None = method
     /// absent on the runtime, summaries fall back to []).
     fn read_bot_topic_summaries(
@@ -1290,8 +1295,9 @@ pub trait TaskServicePort: Send + Sync {
         let _ = (context, request);
         Err("runtime does not support sendPrompt".into())
     }
-    fn get_task_model_selection(&self, request: &Value) -> Result<Option<Value>, String> {
-        let _ = request;
+    /// `context` routes only; the request mirrors the TS params verbatim.
+    fn get_task_model_selection(&self, context: &Value, request: &Value) -> Result<Option<Value>, String> {
+        let _ = (context, request);
         Err("runtime does not support getTaskModelSelection".into())
     }
     /// TS taskService.getBotGroupTaskBlockReason; None = runtime cannot
@@ -1845,7 +1851,7 @@ impl BotsOrchestration {
         status_rt: Option<&dyn StatusRuntimePort>,
         submit_elicitation: &dyn Fn(&AuthorizedContext, &Value, &str) -> Result<Vec<Value>, String>,
     ) -> Result<Vec<Value>, String> {
-        let _locale = self.read_locale();
+        let locale = self.read_locale();
         let actor = &message["actor"];
         let actor_key = super::selections::get_actor_context_key(actor);
         let pending_action = selections.peek_action(&actor_key);
@@ -1994,7 +2000,7 @@ impl BotsOrchestration {
             "botId": auth.bot.get("id").cloned().unwrap_or(Value::Null),
             "chatId": group.get("chatId").cloned().unwrap_or(Value::Null),
         });
-        let ack = tasks.cancel_bot_group_input(&request)?;
+        let ack = tasks.cancel_bot_group_input(&auth.context, &request)?;
         let status = ack.get("status").and_then(Value::as_str).unwrap_or("");
         let accepted = status == "accepted" || status == "duplicate";
         if accepted {
@@ -2090,7 +2096,7 @@ mod chunk3_tests {
         fn task_config_options(&self, _: &Value, _: &str) -> Result<Vec<Value>, String> {
             Ok(vec![])
         }
-        fn cancel_bot_group_input(&self, request: &Value) -> Result<Value, String> {
+        fn cancel_bot_group_input(&self, _context: &Value, request: &Value) -> Result<Value, String> {
             *self.last_request.lock().unwrap() = Some(request.clone());
             Ok(self.ack.clone())
         }

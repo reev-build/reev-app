@@ -149,7 +149,16 @@ impl Engine {
                 });
                 let cwd = ws.as_ref().and_then(|w| w.get("workspacePath")).and_then(Value::as_str).or_else(|| s(&p, &["cwd", "workspacePath"])).unwrap_or(".").to_string();
                 let (model, sel) = model_of(&p);
-                self.create_session_ex(&cwd, model, sel, ws, mode, s(&p, &["thoughtLevel"]).map(String::from), s(&p, &["title"]).map(String::from), s(&p, &["sessionId"]).map(String::from), s(&p, &["parentSessionId"]).map(String::from))
+                let imported = p.get("importedHistory").cloned().unwrap_or(Value::Null);
+                Engine::validate_imported_history(&imported)?;
+                let r = self.create_session_ex(&cwd, model, sel, ws, mode, s(&p, &["thoughtLevel"]).map(String::from), s(&p, &["title"]).map(String::from), s(&p, &["sessionId"]).map(String::from), s(&p, &["parentSessionId"]).map(String::from))?;
+                if !imported.is_null() {
+                    let sid = r["sessionId"].as_str().unwrap_or_default().to_string();
+                    self.apply_imported_history(&sid, &imported)?;
+                    let meta = self.get(&sid)?.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    return Ok(json!({"sessionId": sid, "session": info(&meta, Status::Idle)}));
+                }
+                Ok(r)
             }
             // Selection side chat: child session on the parent's workspace, inheriting
             // model/mode/thought, linked via parentSessionId (original v4 command).

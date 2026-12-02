@@ -244,7 +244,7 @@ class _UsageScreenState extends State<UsageScreen> {
             _Bar(ratio: v.mobileData.capBytes == 0 ? 0 : v.mobileData.usedBytes / v.mobileData.capBytes),
             const SizedBox(height: ReevSpacing.s2),
             ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: ReevSpacing.minTapTarget),
+              constraints: const BoxConstraints(minHeight: ReevSpacing.minTouchTarget),
               child: Row(children: [
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -281,7 +281,7 @@ class _ModelRow extends StatelessWidget {
       label: '${m.name}, ${s.usd(m.costUsd)}, ${s.t('share', {'pct': (share * 100).round()})}',
       excludeSemantics: true,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: ReevSpacing.minTapTarget),
+        constraints: const BoxConstraints(minHeight: ReevSpacing.minTouchTarget),
         child: Padding(
           padding: const EdgeInsetsDirectional.symmetric(vertical: ReevSpacing.s2),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

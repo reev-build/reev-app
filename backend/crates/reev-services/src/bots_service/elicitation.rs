@@ -1439,7 +1439,7 @@ mod part3_tests {
         fn list_tasks(&self, _: &Value) -> Result<Vec<Value>, String> { Ok(vec![]) }
         fn task_snapshot(&self, _: &Value, _: &str) -> Result<Value, String> { Ok(json!({})) }
         fn task_config_options(&self, _: &Value, _: &str) -> Result<Vec<Value>, String> { Ok(vec![]) }
-        fn cancel_bot_group_input(&self, _: &Value) -> Result<Value, String> { unimplemented!() }
+        fn cancel_bot_group_input(&self, _: &Value, _: &Value) -> Result<Value, String> { unimplemented!() }
         fn bot_group_task_block_reason(&self, _: &Value, _: &str) -> Option<Result<Option<String>, String>> {
             None
         }
@@ -2035,7 +2035,7 @@ mod part4_tests {
         fn list_tasks(&self, _: &Value) -> Result<Vec<Value>, String> { Ok(vec![]) }
         fn task_snapshot(&self, _: &Value, _: &str) -> Result<Value, String> { Ok(json!({})) }
         fn task_config_options(&self, _: &Value, _: &str) -> Result<Vec<Value>, String> { Ok(vec![]) }
-        fn cancel_bot_group_input(&self, _: &Value) -> Result<Value, String> { unimplemented!() }
+        fn cancel_bot_group_input(&self, _: &Value, _: &Value) -> Result<Value, String> { unimplemented!() }
         fn bot_group_task_block_reason(&self, _: &Value, _: &str) -> Option<Result<Option<String>, String>> {
             None
         }

@@ -275,6 +275,7 @@ class SkillsSection extends StatelessWidget {
                   k == i
                       ? SkillItem(
                           name: k.name,
+                          id: k.id,
                           description: k.description,
                           scope: k.scope,
                           enabled: v,
@@ -282,6 +283,7 @@ class SkillsSection extends StatelessWidget {
                       : k,
               ],
             );
+            scope.c.onSkillToggle?.call(i, v);
           },
         ),
       ),

@@ -131,6 +131,7 @@ impl MetaLite {
     }
 }
 mod ops;
+mod importhist;
 mod edit;
 mod spill;
 mod modelswitch;

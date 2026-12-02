@@ -139,6 +139,7 @@ class ReevPluginPane extends StatelessWidget {
         button: true,
         enabled: onTap != null,
         label: label,
+        onTap: onTap,
         excludeSemantics: true,
         child: InkResponse(
           onTap: onTap == null

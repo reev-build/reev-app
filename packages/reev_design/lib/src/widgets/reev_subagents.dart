@@ -142,7 +142,9 @@ class _ReevSubagentTreeState extends State<ReevSubagentTree>
     final row = Padding(
       padding: EdgeInsetsDirectional.only(start: depth * ReevSpacing.s5),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: ReevSpacing.minTouchTarget),
+        constraints: const BoxConstraints(
+          minHeight: ReevSpacing.minTouchTarget,
+        ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

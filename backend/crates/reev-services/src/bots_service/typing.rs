@@ -323,3 +323,10 @@ mod tests {
         assert_eq!(rec.calls.lock().unwrap().as_slice(), ["send:b1:c9"]);
     }
 }
+
+/// The RPC dispatch surface passes the manager where a TypingPort is asked.
+impl super::commands::TypingPort for TypingManager {
+    fn send_typing(&self, bot: &Value, actor: &Value) {
+        TypingManager::send_typing(self, bot, actor);
+    }
+}

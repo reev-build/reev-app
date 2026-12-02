@@ -21,7 +21,7 @@ void main() {
   for (final rtl in [false, true]) {
     final tag = rtl ? 'rtl' : 'ltr';
     final attach = rtl ? 'إضافة ملف' : 'Add file';
-    final mode = rtl ? 'وضع الوصول' : 'Approval mode';
+    final mode = rtl ? 'وضع الموافقة' : 'Approval mode';
     final send = rtl ? 'إرسال' : 'Send';
 
     testWidgets('composer order: text field, then attach, mode, send ($tag)', (t) async {

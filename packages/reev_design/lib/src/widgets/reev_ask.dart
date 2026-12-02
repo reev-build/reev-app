@@ -1004,7 +1004,9 @@ class _ExtraOption extends StatelessWidget {
           borderRadius: r,
           onTap: o.onTap,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: ReevSpacing.minTouchTarget),
+            constraints: const BoxConstraints(
+              minHeight: ReevSpacing.minTouchTarget,
+            ),
             child: Row(
               children: [
                 if (o.icon != null) ...[

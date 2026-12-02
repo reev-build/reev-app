@@ -486,7 +486,7 @@ mod tests {
             fn list_tasks(&self, _: &Value) -> Result<Vec<Value>, String> { Ok(vec![]) }
             fn task_snapshot(&self, _: &Value, _: &str) -> Result<Value, String> { Ok(Value::Null) }
             fn task_config_options(&self, _: &Value, _: &str) -> Result<Vec<Value>, String> { Ok(vec![]) }
-            fn cancel_bot_group_input(&self, _: &Value) -> Result<Value, String> { Ok(Value::Null) }
+            fn cancel_bot_group_input(&self, _: &Value, _: &Value) -> Result<Value, String> { Ok(Value::Null) }
             fn bot_group_task_block_reason(&self, _: &Value, _: &str) -> Option<Result<Option<String>, String>> {
                 *self.called.lock().unwrap() += 1;
                 if self.fail { Some(Err("runtime down".into())) } else { Some(Ok(Some("blocked".into()))) }

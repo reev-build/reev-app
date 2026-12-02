@@ -12,7 +12,7 @@ const subagentMaxConcurrentMax = 16;
 
 /// Hub wire method for the engine's `subagent/setLimits` (partial update).
 /// ONE place to change once the exact route is confirmed.
-const subagentSetLimitsMethod = 'host/zcode-session/subagentSetLimits';
+const subagentSetLimitsMethod = 'host/agent-control/subagentSetLimits';
 
 int clampSubagentMaxConcurrent(int v) =>
     v.clamp(subagentMaxConcurrentMin, subagentMaxConcurrentMax);

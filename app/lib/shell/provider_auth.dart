@@ -83,6 +83,11 @@ class ChatGptAuthState {
 Map<String, Object?> _asMap(Object? v) =>
     v is Map ? v.cast<String, Object?>() : const {};
 
+/// Loopback redirect sent to `begin` (the hub rejects a bare begin with
+/// "redirectUri is required"). Same address the paste hint shows; pending
+/// BE confirmation of the final value.
+const kChatGptRedirectUri = 'http://127.0.0.1:1455/auth/callback';
+
 class ChatGptAuthController extends Notifier<ChatGptAuthState> {
   Timer? _poll;
 
@@ -128,13 +133,12 @@ class ChatGptAuthController extends Notifier<ChatGptAuthState> {
     if (rpc == null) return null;
     state = state.copy(step: ReevSignInStep.starting);
     try {
-      final m = _asMap(await rpc('host/provider.auth.chatgpt/begin', const {}));
+      final m = _asMap(await rpc('host/provider.auth.chatgpt/begin', {'redirectUri': kChatGptRedirectUri}));
       final url = m['authorizeUrl'] as String?;
       if (url == null) {
         state = state.copy(
             step: ReevSignInStep.error,
-            errorMessage: 'begin returned no authorizeUrl',
-            errorDetails: 'provider.auth.chatgpt.begin');
+            errorDetails: 'provider.auth.chatgpt.begin: no authorizeUrl');
         return null;
       }
       state = state.copy(
@@ -147,8 +151,9 @@ class ChatGptAuthController extends Notifier<ChatGptAuthState> {
     } catch (e) {
       state = state.copy(
           step: ReevSignInStep.error,
-          errorMessage: '$e',
-          errorDetails: 'provider.auth.chatgpt.begin');
+          // The localized title says it failed; the hub text (English, may be
+          // a raw TransportError) stays behind "Technical details".
+          errorDetails: 'provider.auth.chatgpt.begin: $e');
       return null;
     }
   }
@@ -162,7 +167,6 @@ class ChatGptAuthController extends Notifier<ChatGptAuthState> {
         t.cancel();
         state = state.copy(
             step: ReevSignInStep.error,
-            errorMessage: 'flow expired',
             errorDetails: 'oauthFlowExpired');
         return;
       }
@@ -183,7 +187,6 @@ class ChatGptAuthController extends Notifier<ChatGptAuthState> {
           t.cancel();
           state = state.copy(
               step: ReevSignInStep.error,
-              errorMessage: 'flow expired',
               errorDetails: 'oauthFlowExpired');
         }
       } catch (_) {
@@ -212,8 +215,7 @@ class ChatGptAuthController extends Notifier<ChatGptAuthState> {
         state = state.copy(
             step: ReevSignInStep.waiting,
             pasteError: true,
-            errorMessage: m['message'] as String?,
-            errorDetails: 'complete: signedIn=false');
+            errorDetails: 'complete: signedIn=false ${m['message'] ?? ''}'.trim());
       }
     } catch (e) {
       state = state.copy(

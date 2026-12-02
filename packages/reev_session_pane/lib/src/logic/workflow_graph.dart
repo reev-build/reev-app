@@ -50,6 +50,7 @@ class WorkflowStep {
     this.source,
     this.repeat,
     this.fill,
+    this.label,
   });
   final String id;
   final String kind;
@@ -60,6 +61,9 @@ class WorkflowStep {
 
   /// Hole fill that wrote this step (display `fill`).
   final String? fill;
+
+  /// Display label of the step (ask text / read target).
+  final String? label;
 }
 
 class WorkflowLane {
@@ -217,12 +221,20 @@ class WorkflowRunActor {
     this.name,
     this.phaseName,
     this.sessionId,
+    this.status,
+    this.model,
   });
   final String siteId;
   final int ordinal;
   final String? name;
   final String? phaseName;
   final String? sessionId;
+
+  /// Actor status string from the run projection (`running`, ...). INFERRED.
+  final String? status;
+
+  /// Canonical model string when the persona named one.
+  final String? model;
 }
 
 /// `run.phases[]` entry: control flow entered a phase `rounds` times.
@@ -287,6 +299,12 @@ class WorkflowRun {
     this.holes = const [],
     this.unlistedByPhase,
     this.pendingQuestions = const [],
+    this.subagentModel,
+    this.concurrencyLimit,
+    this.concurrencyCeiling,
+    this.supersededBy,
+    this.spentTokens = 0,
+    this.artifactCount = 0,
   });
   final RunStatus status;
   final String? stopReason;
@@ -297,6 +315,22 @@ class WorkflowRun {
   final List<WorkflowRunHole> holes;
   final List<WorkflowRunUnlistedBucket>? unlistedByPhase;
   final List<WorkflowRunPendingQuestion> pendingQuestions;
+
+  /// Canonical `providerId/modelId[\$level]` of the run's subagent model.
+  final String? subagentModel;
+
+  /// `run.concurrency.limit`: the run's own bound.
+  final int? concurrencyLimit;
+
+  /// `run.concurrencyCeiling`: the default concurrency D (always sent at start).
+  final int? concurrencyCeiling;
+  final String? supersededBy;
+
+  /// `run.usage.spentTokens`.
+  final int spentTokens;
+
+  /// `run.artifacts.length`.
+  final int artifactCount;
 }
 
 // ---------------- phase-name ----------------
@@ -546,7 +580,7 @@ WorkflowGraph withImplicitPhase(WorkflowGraph graph) {
       for (final s in graph.steps)
         WorkflowStep(
             id: s.id, kind: s.kind, lane: s.lane, phase: implicitPhaseId,
-            source: s.source, repeat: s.repeat, fill: s.fill),
+            source: s.source, repeat: s.repeat, fill: s.fill, label: s.label),
     ],
     lanes: graph.lanes,
     participants: [

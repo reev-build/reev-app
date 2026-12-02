@@ -211,6 +211,9 @@ pub struct CallInfo {
     pub automation_turn: bool,
     /// True while executing an idle-time (off-peak) dispatch turn.
     pub off_peak_turn: bool,
+    /// True only on typed workflow actor sessions (the engine stamps it when spawning one).
+    /// submit_result/escalate fail closed without it.
+    pub workflow_actor: bool,
     /// Names of the tools visible to the caller (Agent's `callerCanReadOutputFile` probes it).
     pub visible_tools: Vec<String>,
     /// `providerId/modelId` of the session model.

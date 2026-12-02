@@ -41,8 +41,16 @@ impl Tool for SubmitResult {
         let info = call_info(ctx);
         // `result` is not a required key in the contract; a missing one travels as null, matching
         // zod's optional field becoming `undefined` in the port request.
+        // Actor-session gate (engine-side instruction: submit_result only on typed actor
+        // sessions). The marker defaults off, so unstamped sessions fail closed.
+        if !info.workflow_actor {
+            return Err(ToolError::Failed(
+                "submit_result is only available on typed workflow actor sessions".into(),
+            ));
+        }
         let request = json!({
             "toolCallId": info.tool_call_id,
+            "sessionId": info.session_id,
             "result": input.get("result").cloned().unwrap_or(Value::Null),
             "trace": info.trace(),
         });
@@ -93,8 +101,15 @@ impl Tool for Escalate {
         let c = contract::get("escalate").unwrap();
         parse_input(c, &input)?;
         let info = call_info(ctx);
+        // Same actor-session gate as submit_result (fail closed without the marker).
+        if !info.workflow_actor {
+            return Err(ToolError::Failed(
+                "escalate is only available on typed workflow actor sessions".into(),
+            ));
+        }
         let mut request = json!({
             "toolCallId": info.tool_call_id,
+            "sessionId": info.session_id,
             "question": input["question"],
             "trace": info.trace(),
         });
@@ -185,7 +200,40 @@ mod tests {
     use std::sync::Mutex;
 
     fn tctx() -> ToolCtx {
-        ToolCtx::new("/tmp", Permissions::new(crate::perm::Mode::Yolo, vec![]), Arc::new(DenyAsker))
+        let c = ToolCtx::new("/tmp", Permissions::new(crate::perm::Mode::Yolo, vec![]), Arc::new(DenyAsker));
+        // typed workflow actor session marker (the engine stamps it when spawning an actor)
+        c.call.lock().unwrap().workflow_actor = true;
+        c.call.lock().unwrap().session_id = "actor-s1".into();
+        c
+    }
+
+    #[test]
+    fn submit_and_escalate_fail_closed_without_actor_marker() {
+        let plain = ToolCtx::new("/tmp", Permissions::new(crate::perm::Mode::Yolo, vec![]), Arc::new(DenyAsker));
+        let sub = SubmitResult { port: Arc::new(FakeSubmit(Mutex::new(SubmitVerdict::Accept))) };
+        let err = sub.call(&plain, json!({"result": {"a": 1}})).unwrap_err().to_string();
+        assert_eq!(err, "submit_result is only available on typed workflow actor sessions");
+        let esc = Escalate { port: Arc::new(FakeEscalate(Mutex::new(EscalateOutcome::Answered { answer: "a".into(), qid: "q".into() }))) };
+        let err = esc.call(&plain, json!({"question": "q?"})).unwrap_err().to_string();
+        assert_eq!(err, "escalate is only available on typed workflow actor sessions");
+    }
+
+    #[test]
+    fn submit_request_carries_session_id_for_channel_routing() {
+        struct Rec(Mutex<Vec<Value>>);
+        impl WorkflowSubmitPort for Rec {
+            fn respond(&self, r: Value) -> Result<SubmitVerdict, String> {
+                self.0.lock().unwrap().push(r);
+                Ok(SubmitVerdict::Accept)
+            }
+        }
+        let port = Arc::new(Rec(Mutex::new(vec![])));
+        let t = SubmitResult { port: port.clone() };
+        let ctx = tctx();
+        t.call(&ctx, json!({"result": 1})).unwrap();
+        let req = port.0.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(req["sessionId"], "actor-s1");
+        assert!(req["toolCallId"].is_string());
     }
 
     #[test]

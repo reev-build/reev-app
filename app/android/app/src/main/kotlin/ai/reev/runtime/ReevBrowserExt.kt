@@ -16,7 +16,9 @@ class ReevBrowserExt(
 ) {
     /** Bounded ring with monotonically increasing seq; `dropped` counts evicted entries. */
     class Ring(private val max: Int) {
-        private val q = ArrayDeque<JSONObject>(); private var seq = 0L; var dropped = 0L; private set
+        private val q = ArrayDeque<JSONObject>(); private var seq = 0L
+        var dropped = 0L
+            private set
         @Synchronized fun add(j: JSONObject) { j.put("seq", ++seq); q.addLast(j); while (q.size > max) { q.removeFirst(); dropped++ } }
         @Synchronized fun clear() { q.clear() }
         @Synchronized fun read(since: Long, limit: Int, keep: (JSONObject) -> Boolean): JSONObject {
@@ -147,7 +149,8 @@ if(window.__reevTouch){Object.defineProperty(navigator,'maxTouchPoints',{get:()=
     private fun applyPageOverrides(key: String, e: TabExt) { onUi { webOf(key).evaluateJavascript("window.__reevDpr=${e.dpr};window.__reevTouch=${e.touch};try{Object.defineProperty(window,'devicePixelRatio',{get:()=>${e.dpr},configurable:true})}catch(x){}", null) } }
     @Volatile private var lastPseq = HashMap<String, Long>()
     private fun pullErrors(key: String, e: TabExt) {
-        val arr = try { evalJson(key, "JSON.stringify({e:window.__reevErr||[]})").optJSONArray("e") } catch (x: Exception) { null } ?: return
+        val raw: JSONArray? = try { evalJson(key, "JSON.stringify({e:window.__reevErr||[]})").optJSONArray("e") } catch (x: Exception) { null }
+        val arr = raw ?: return
         val seen = synchronized(lastPseq) { lastPseq[key] ?: 0L }; var max = seen
         for (i in 0 until arr.length()) { val j = arr.getJSONObject(i); val p = j.optLong("pseq"); if (p <= seen) continue; max = maxOf(max, p); j.remove("pseq"); e.errors.add(j) }
         synchronized(lastPseq) { lastPseq[key] = max }
@@ -180,7 +183,8 @@ if(window.__reevTouch){Object.defineProperty(navigator,'maxTouchPoints',{get:()=
     private fun clearCookies(key: String, cmd: JSONObject) {
         val cm = CookieManager.getInstance()
         if (!cmd.has("url") && !cmd.has("domain")) { onUi { cm.removeAllCookies(null); cm.flush() }; return }
-        for (c in cookies(key, cmd)) { val u = c.getString("url")
+        val arr = cookies(key, cmd)
+        for (i in 0 until arr.length()) { val c = arr.getJSONObject(i); val u = c.getString("url")
             onUi { cm.setCookie(u, c.getString("name") + "=; Max-Age=0; Path=/") ; cm.setCookie(u, c.getString("name") + "=; Max-Age=0") }
         }
         onUi { cm.flush() }

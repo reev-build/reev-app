@@ -466,6 +466,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     final r = context.r;
     final initial = '${raw['text'] ?? ''}';
     final controller = TextEditingController(text: initial);
+    try {
     await showDialog<void>(
       context: context,
       builder: (dialogCtx) {
@@ -518,6 +519,9 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         );
       },
     );
+    } finally {
+      controller.dispose();
+    }
   }
 
   /// "Reev" with no active workspace, else project name, else folder label.

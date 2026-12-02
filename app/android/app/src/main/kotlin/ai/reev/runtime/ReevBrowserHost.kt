@@ -18,6 +18,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.webkit.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -30,9 +31,6 @@ class ReevBrowserHost(private val ctx: Context, private val reply: (String) -> U
     private class Tab(val web: WebView, val key: String) { val console = ArrayDeque<String>() }
     private val tabs = HashMap<String, Tab>() // workspaceKey -> single-tab backend
     private var viewport = 1280 to 720
-    private val ext = ReevBrowserExt(
-        onUi = { f -> onUi { f() } }, webOf = { k -> tab(k).web }, evalJson = { k, js -> evalJson(k, js) },
-        viewportSet = { k, w, h -> viewport = w to h; onUi { layout(tab(k).web) } }, checkUrl = { checkUrl(it) })
 
     /** Called from JNI (engine thread). Wiring: `ReevNative.browserAttach(ReevBrowserHost(ctx) { ReevNative.browserReply(it) })`. */
     fun handleLine(line: String) = handle(line)
@@ -40,17 +38,27 @@ class ReevBrowserHost(private val ctx: Context, private val reply: (String) -> U
     /** One `REEV_BROWSER_REQ {...}` line from the engine. Always answers, even on failure (spec s.1). */
     fun handle(line: String) {
         val t0 = System.nanoTime()
-        val raw = line.trim().removePrefix("REEV_BROWSER_REQ ")
-        val req = try { JSONObject(raw) } catch (e: Exception) { return }
-        val id = req.optString("id")
+        // Tolerant prefix strip: "REEV_BROWSER_REQ{...}" and extra spaces still parse.
+        val raw = line.trim().removePrefix("REEV_BROWSER_REQ").trim()
+        val req = try { JSONObject(raw) } catch (e: Exception) {
+            // Spec s.1: always answer. A silent drop here hangs the engine until its own timeout.
+            Log.w(TAG, "browser request line is not JSON: ${e.message}")
+            reply("REEV_BROWSER_RES " + JSONObject().put("id", JSONObject.NULL)
+                .put("result", err("bad_request", "request line is not JSON")) + "\n")
+            return
+        }
+        // Echo the id EXACTLY as sent. optString("") on a numeric id makes the reply
+        // unmatchable engine-side and every browser command times out.
+        val id: Any = req.opt("id") ?: JSONObject.NULL
         Thread {
-            val res = try { run(req.getJSONObject("command"), req.getJSONObject("context")) }
+            val res = try { run(req.getJSONObject("command"), req.optJSONObject("context") ?: JSONObject()) }
             catch (e: Unsupported) { err("capability_unsupported", e.message ?: "unsupported") }
             catch (e: Blocked) { err("navigation_blocked", e.message ?: "blocked") }
             catch (e: java.util.concurrent.TimeoutException) { err("timeout", e.message ?: "timeout") }
             catch (e: Exception) { err("execution_error", e.message ?: e.toString()) }
             res.put("elapsedMs", (System.nanoTime() - t0) / 1e6)
-            reply("REEV_BROWSER_RES " + JSONObject().put("id", id).put("result", res) + "\n")
+            try { reply("REEV_BROWSER_RES " + JSONObject().put("id", id).put("result", res) + "\n") }
+            catch (e: Exception) { Log.e(TAG, "browserReply failed", e) }
         }.start()
     }
 
@@ -63,9 +71,7 @@ class ReevBrowserHost(private val ctx: Context, private val reply: (String) -> U
 
     private fun run(cmd: JSONObject, c: JSONObject): JSONObject {
         val key = c.optString("workspaceKey")
-        val m = cmd.getString("method")
-        ext.handle(key, m, cmd)?.let { return ok().also { o -> it.keys().forEach { k -> o.put(k, it.get(k)) } } }
-        return when (m) {
+        return when (val m = cmd.getString("method")) {
             "list", "capabilities" -> ok()
             "newTab" -> ok().put("tab", summary(tab(key)))
             "activateTab" -> ok()
@@ -100,6 +106,7 @@ class ReevBrowserHost(private val ctx: Context, private val reply: (String) -> U
                 ok()
             }
             "playwrightWaitForTimeout" -> { Thread.sleep(cmd.getLong("timeoutMs").coerceIn(0, 30_000)); ok() }
+            "getConsoleLogs" -> ok().put("value", JSONArray(tab(key).console.toList()))
             else -> throw Unsupported(m)
         }
     }
@@ -128,14 +135,10 @@ class ReevBrowserHost(private val ctx: Context, private val reply: (String) -> U
                 override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean =
                     try { checkUrl(r.url.toString()); false } catch (e: Blocked) { true }
                 override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? =
-                    try { checkUrl(r.url.toString()); ext.intercept(key, r) } catch (e: Blocked) { WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), "".byteInputStream()) }
-                override fun onPageStarted(v: WebView, u: String?, f: Bitmap?) { ext.onPageStarted(key, v) }
-                override fun onReceivedHttpError(v: WebView, r: WebResourceRequest, e: WebResourceResponse) { ext.onHttpError(key, r, e.statusCode, e.responseHeaders) }
-                override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) { ext.onNetError(key, r, e.errorCode, e.description?.toString() ?: "") }
+                    try { checkUrl(r.url.toString()); null } catch (e: Blocked) { WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), "".byteInputStream()) }
             }
             web.webChromeClient = object : WebChromeClient() {
                 override fun onConsoleMessage(m: ConsoleMessage): Boolean {
-                    ext.onConsole(key, m)
                     tabs[key]?.let { t -> t.console.addLast("${m.messageLevel()}: ${m.message()}"); while (t.console.size > 200) t.console.removeFirst() }
                     return true
                 }
@@ -168,7 +171,6 @@ class ReevBrowserHost(private val ctx: Context, private val reply: (String) -> U
     private fun tab(key: String): Tab = synchronized(tabs) { tabs.getOrPut(key) { Tab(hardened(key), key) } }
     private fun closeTab(key: String) {
         val t = synchronized(tabs) { tabs.remove(key) } ?: return
-        ext.drop(key)
         onUi { t.web.stopLoading(); t.web.clearCache(true); t.web.clearHistory(); WebStorage.getInstance().deleteAllData(); CookieManager.getInstance().removeAllCookies(null); t.web.destroy() }
     }
 
@@ -189,7 +191,7 @@ class ReevBrowserHost(private val ctx: Context, private val reply: (String) -> U
     private fun state(t: Tab): JSONObject = onUi {
         JSONObject().put("url", t.web.url ?: "").put("title", t.web.title ?: "").put("canGoBack", t.web.canGoBack())
             .put("canGoForward", t.web.canGoForward()).put("scrollX", t.web.scrollX).put("scrollY", t.web.scrollY)
-            .put("blockedCount", ext.blockedCount(t.key)).put("viewportWidth", viewport.first).put("viewportHeight", viewport.second)
+            .put("viewportWidth", viewport.first).put("viewportHeight", viewport.second)
     }
     private fun summary(t: Tab) = JSONObject().put("tabId", "tab-1").put("url", onUi { t.web.url ?: "" }).put("title", onUi { t.web.title ?: "" })
         .put("viewport", JSONObject().put("width", viewport.first).put("height", viewport.second)).put("active", true)
@@ -224,6 +226,7 @@ class ReevBrowserHost(private val ctx: Context, private val reply: (String) -> U
     }
 
     companion object {
+        private const val TAG = "ReevBrowserHost"
         // Fixed snippet: elements in DOM order with refs e1..eN, bounded attributes only (spec s.4).
         const val SNAPSHOT_JS = """(()=>{const max=__MAX__;const out=[];let i=0;const A=['id','name','type','href','role','aria-label','placeholder','alt','title'];
 for(const e of document.querySelectorAll('a,button,input,select,textarea,[role],h1,h2,h3,label')){if(i>=max)break;i++;const r=e.getBoundingClientRect();const at={};for(const k of A){const v=e.getAttribute(k);if(v!=null)at[k]=v.slice(0,200)}

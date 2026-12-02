@@ -54,8 +54,14 @@ class ReevRuntimeService : Service() {
             if (res.optBoolean("ok")) {
                 // Token stays in memory + the same process. Never log it, never put it in an Intent extra or notification.
                 endpoint.set(Endpoint(res.getInt("port"), res.getString("token")))
-                // agent browser tool: WebView host on the main looper's context; replies go straight back to the engine
-                ReevNative.browserAttach(ReevBrowserHost(applicationContext) { ReevNative.browserReply(it) }.also { browser = it })
+                // agent browser tool: WebView host on the main looper's context; replies go straight back to the engine.
+                // Guarded: if attach fails (e.g. older native lib), the hub still works and the failure lands in logcat.
+                try {
+                    ReevNative.browserAttach(ReevBrowserHost(applicationContext) { ReevNative.browserReply(it) }.also { browser = it })
+                    android.util.Log.i("ReevRuntime", "browser host attached")
+                } catch (t: Throwable) {
+                    android.util.Log.e("ReevRuntime", "browserAttach failed - agent browser tool unavailable", t)
+                }
                 // approval needed / run finished -> generic lock-screen notification (ids stay in Rust, no titles or command text)
                 // runCatching: no UnsatisfiedLinkError crash if the native lib/symbol is absent
                 runCatching { ReevNative.setNotifier(object : ReevNotifyListener {

@@ -124,6 +124,7 @@ impl Engine {
         let inherit = parent.turn_exec.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|x| x.subagents_inherit());
         let mut prompt = req.prompt.clone();
         let mut run_id: Option<String> = None;
+        let _slot = self.acquire_child_slot(cancel)?;
         for _ in 0..=MAX_HANDOFFS {
             let v = self
                 .create_session_ex(&pm.cwd, pm.model.clone(), pm.model_selection.clone(), pm.workspace.clone(), Some(pm.mode), pm.thought_level.clone(), Some(title.clone()), None, Some(pm.session_id.clone()))
@@ -135,6 +136,7 @@ impl Engine {
             *child.sub_run.lock().unwrap_or_else(|e| e.into_inner()) = Some(SubRun { run_id: rid.clone(), agent: req.agent_type.clone(), depth, ..Default::default() });
             self.emit(parent, "subagent.started", json!({"childSessionId": cid, "agentType": req.agent_type, "description": req.description, "runId": rid, "depth": depth}));
             self.send_item(&cid, &prompt, None, inherit.clone()).map_err(|e| e.message)?;
+            let mut w = super::subwatch::ChildWatch::new();
             loop {
                 if self.wait_idle(&cid, Duration::from_millis(50)) {
                     break;
@@ -143,8 +145,26 @@ impl Engine {
                     let _ = self.stop(&cid, true);
                     self.wait_idle(&cid, Duration::from_secs(5));
                     port.run_finished(&rid, "stopped");
-                    self.emit(parent, "subagent.finished", json!({"childSessionId": cid, "ok": false, "runId": rid}));
+                    self.emit(parent, "subagent.finished", json!({"childSessionId": cid, "ok": false, "runId": rid, "usage": self.child_finished_usage(&child, &w)}));
                     return Err("interrupted".into());
+                }
+                match self.watch_child(parent, &child, &cid, &mut w) {
+                    super::subwatch::Watch::Ok => {}
+                    super::subwatch::Watch::UserCancelled => {
+                        let _ = self.stop(&cid, true);
+                        self.wait_idle(&cid, Duration::from_secs(5));
+                        port.run_finished(&rid, "stopped");
+                        self.emit(parent, "subagent.finished", json!({"childSessionId": cid, "ok": false, "cancelled": true, "runId": rid, "usage": self.child_finished_usage(&child, &w)}));
+                        return Err("cancelled by user".into());
+                    }
+                    super::subwatch::Watch::Limit(why) => {
+                        let _ = self.stop(&cid, true);
+                        self.wait_idle(&cid, Duration::from_secs(5));
+                        let out = self.child_result(&child);
+                        port.run_finished(&rid, "stopped");
+                        self.emit(parent, "subagent.finished", json!({"childSessionId": cid, "ok": false, "stopped": true, "reason": why, "runId": rid, "usage": self.child_finished_usage(&child, &w)}));
+                        return Err(format!("subagent stopped: {why}; partial output: {out}"));
+                    }
                 }
             }
             let sr = child.sub_run.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
@@ -156,14 +176,14 @@ impl Engine {
                 self.emit(parent, "subagent.finished", json!({"childSessionId": cid, "ok": true, "handedOff": true, "runId": rid}));
                 continue;
             }
-            let out = child.messages.lock().unwrap_or_else(|e| e.into_inner()).iter().rev().find(|m| m.role == Role::Assistant).map(|m| m.text()).unwrap_or_default();
+            let out = self.child_result(&child);
             if sr.stopped {
                 port.run_finished(&rid, "stopped");
                 self.emit(parent, "subagent.finished", json!({"childSessionId": cid, "ok": false, "stopped": true, "runId": rid}));
                 return Err(format!("subagent stopped by policy; partial output: {out}"));
             }
             port.run_finished(&rid, "done");
-            self.emit(parent, "subagent.finished", json!({"childSessionId": cid, "ok": true, "runId": rid}));
+            self.emit(parent, "subagent.finished", json!({"childSessionId": cid, "ok": true, "runId": rid, "usage": self.child_finished_usage(&child, &w)}));
             self.hook(parent, &HookEvent::SubagentStop { description: req.description.clone() }, pm.mode);
             return Ok(out);
         }

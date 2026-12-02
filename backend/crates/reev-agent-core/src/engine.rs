@@ -82,6 +82,8 @@ pub struct EngineConfig {
     pub nested_instructions: Option<NestedInstructions>,
     /// Session mailbox drain (see `engine::mailbox`): unread messages from other sessions, one formatted block each.
     pub mailbox: Option<mailbox::MailboxDrain>,
+    /// Subagent supervision: concurrency cap, per-child limits, progress throttle, result cap (see `engine::subwatch`).
+    pub subagent_limits: subwatch::SubagentLimits,
     /// Strip ANSI / control / hidden-direction characters from untrusted ingest results (WebFetch, WebSearch, MCP). Default ON.
     pub sanitize_untrusted_output: bool,
     /// Character cap for untrusted ingest results (0 = none). Default 60_000. Applies with `sanitize_untrusted_output`.
@@ -109,7 +111,7 @@ pub struct EngineConfig {
 
 impl EngineConfig {
     pub fn new(store: Arc<dyn SessionStore>, model: Arc<dyn ModelClient>, tools: Arc<dyn ToolRuntime>) -> Self {
-        Self { store, model, tools, default_model: None, system_prompt: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 80, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, sanitize_untrusted_output: true, untrusted_output_cap_chars: 60_000, gen_ui: None, normalize_user_input: false, reply_language_rule: false }
+        Self { store, model, tools, default_model: None, system_prompt: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 80, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, subagent_limits: subwatch::SubagentLimits::default(), sanitize_untrusted_output: true, untrusted_output_cap_chars: 60_000, gen_ui: None, normalize_user_input: false, reply_language_rule: false }
     }
 }
 
@@ -161,6 +163,7 @@ impl MetaLite {
 mod ops;
 pub mod subruns;
 mod instr;
+pub mod subwatch;
 pub mod mailbox;
 mod importhist;
 mod edit;
@@ -237,6 +240,8 @@ pub(crate) struct Inner {
     host: Mutex<Option<HostRequestFn>>,
     pending: Mutex<HashMap<String, Sender<Result<Value, (i64, String)>>>>,
     next_req: AtomicU64,
+    running_children: std::sync::atomic::AtomicUsize,
+    cancelled_children: Mutex<std::collections::HashSet<String>>,
     pub ext: Mutex<Vec<crate::rpc::ExtHandler>>,
     pub rewinder: Mutex<Option<Arc<dyn crate::traits::FileRewinder>>>,
     pub turn_observer: Mutex<Option<Arc<dyn crate::traits::TurnObserver>>>,
@@ -274,6 +279,8 @@ impl Engine {
             host: Mutex::default(),
             pending: Mutex::default(),
             next_req: AtomicU64::new(1),
+            running_children: std::sync::atomic::AtomicUsize::new(0),
+            cancelled_children: Mutex::default(),
             ext: Mutex::default(),
             rewinder: Mutex::default(),
             turn_observer: Mutex::default(),
@@ -1948,6 +1955,7 @@ impl Engine {
                 return Err("subagents cannot spawn subagents".into());
             }
             let title = if req.description.is_empty() { req.agent_type.clone() } else { req.description.clone() };
+            let _slot = eng.acquire_child_slot(&cancel)?;
             let v = eng
                 .create_session_ex(&pm.cwd, pm.model.clone(), pm.model_selection.clone(), pm.workspace.clone(), Some(pm.mode), pm.thought_level.clone(), Some(title), None, Some(pm.session_id.clone()))
                 .map_err(|e| e.message)?;
@@ -1957,6 +1965,7 @@ impl Engine {
             eng.emit(&parent, "subagent.started", json!({"childSessionId": cid, "agentType": req.agent_type, "description": req.description}));
             let inherit = parent.turn_exec.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|x| x.subagents_inherit());
             eng.send_item(&cid, &req.prompt, None, inherit).map_err(|e| e.message)?;
+            let mut w = subwatch::ChildWatch::new();
             loop {
                 if eng.wait_idle(&cid, Duration::from_millis(50)) {
                     break;
@@ -1964,12 +1973,28 @@ impl Engine {
                 if cancel.load(Ordering::SeqCst) {
                     let _ = eng.stop(&cid, true);
                     eng.wait_idle(&cid, Duration::from_secs(5));
-                    eng.emit(&parent, "subagent.finished", json!({"childSessionId": cid, "ok": false}));
+                    eng.emit(&parent, "subagent.finished", json!({"childSessionId": cid, "ok": false, "usage": eng.child_finished_usage(&child, &w)}));
                     return Err("interrupted".into());
                 }
+                match eng.watch_child(&parent, &child, &cid, &mut w) {
+                    subwatch::Watch::Ok => {}
+                    subwatch::Watch::UserCancelled => {
+                        let _ = eng.stop(&cid, true);
+                        eng.wait_idle(&cid, Duration::from_secs(5));
+                        eng.emit(&parent, "subagent.finished", json!({"childSessionId": cid, "ok": false, "cancelled": true, "usage": eng.child_finished_usage(&child, &w)}));
+                        return Err("cancelled by user".into());
+                    }
+                    subwatch::Watch::Limit(why) => {
+                        let _ = eng.stop(&cid, true);
+                        eng.wait_idle(&cid, Duration::from_secs(5));
+                        let out = eng.child_result(&child);
+                        eng.emit(&parent, "subagent.finished", json!({"childSessionId": cid, "ok": false, "stopped": true, "reason": why, "usage": eng.child_finished_usage(&child, &w)}));
+                        return Err(format!("subagent stopped: {why}; partial output: {out}"));
+                    }
+                }
             }
-            let out = child.messages.lock().unwrap_or_else(|e| e.into_inner()).iter().rev().find(|m| m.role == Role::Assistant).map(|m| m.text()).unwrap_or_default();
-            eng.emit(&parent, "subagent.finished", json!({"childSessionId": cid, "ok": true}));
+            let out = eng.child_result(&child);
+            eng.emit(&parent, "subagent.finished", json!({"childSessionId": cid, "ok": true, "usage": eng.child_finished_usage(&child, &w)}));
             eng.hook(&parent, &HookEvent::SubagentStop { description: req.description.clone() }, pm.mode);
             Ok(out)
         }))

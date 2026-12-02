@@ -150,7 +150,7 @@ class ReevSidebar extends StatelessWidget {
                               style: context.typography.xs.copyWith(
                                 color: colors.foregroundSubtle,
                                 fontWeight: FontWeight.w500,
-                                letterSpacing: 1.4,
+                                letterSpacing: hasCursiveLetters(r.taskListTitle) ? 0 : 1.4,
                               ),
                             ),
                           )

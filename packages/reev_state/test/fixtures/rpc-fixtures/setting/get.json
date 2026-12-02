@@ -11,7 +11,12 @@
     "terminalInheritSystemProfile": true,
     "embeddedBrowserAllowInsecureCertificates": false,
     "embeddedBrowserViewportPreference": {
-      "mode": "auto"
+      "mode": "normal",
+      "viewport": {
+        "width": 393,
+        "height": 852
+      },
+      "zoom": "fit"
     },
     "computerUseComposerEntryHidden": true,
     "taskAutoArchiveEnabled": false,
@@ -33,7 +38,9 @@
     "zcodeInteractionBehavior": "queue",
     "askUserQuestionAutoResolutionEnabled": true,
     "modelIoFullRetentionEnabled": false,
-    "enabledBuiltinAgentCliProviders": [],
+    "enabledBuiltinAgentCliProviders": [
+      "glm"
+    ],
     "startPlanRecommendationDismissed": false,
     "providerFamilyConnectionSelections": {},
     "providerFamilyDomainMigrated": false,
@@ -46,7 +53,8 @@
     "sourceServerWorkspaceHistory": [],
     "lastActiveTabIndex": 0,
     "receivePreviewUpdates": false,
-    "autoDownloadAndInstallUpdates": false
+    "autoDownloadAndInstallUpdates": false,
+    "skippedElectronUpdateVersions": {}
   },
   "schema": "reev-rpc-fixture/1"
 }

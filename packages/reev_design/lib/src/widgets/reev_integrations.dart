@@ -58,7 +58,7 @@ class ReevHookList extends StatelessWidget {
               final h = hooks[i];
               return ConstrainedBox(
                 constraints: const BoxConstraints(
-                  minHeight: ReevSpacing.minTapTarget,
+                  minHeight: ReevSpacing.minTouchTarget,
                 ),
                 child: Row(
                   children: [
@@ -105,11 +105,16 @@ class ReevHookList extends StatelessWidget {
                         ),
                       ),
                     ),
-                    IconButton(
+                    Semantics(
+                      button: true,
+                      excludeSemantics: true,
+                      label: '$editLabel, ${h.event}',
+                      onTap: onEdit == null ? null : () => onEdit!(h.id),
+                      child: IconButton(
                       tooltip: editLabel,
                       constraints: const BoxConstraints(
-                        minWidth: ReevSpacing.minTapTarget,
-                        minHeight: ReevSpacing.minTapTarget,
+                        minWidth: ReevSpacing.minTouchTarget,
+                        minHeight: ReevSpacing.minTouchTarget,
                       ),
                       icon: Icon(
                         Icons.edit_outlined,
@@ -117,7 +122,7 @@ class ReevHookList extends StatelessWidget {
                         color: colors.foregroundSubtle,
                       ),
                       onPressed: onEdit == null ? null : () => onEdit!(h.id),
-                    ),
+                    )),
                     ReevSwitch(
                       value: h.enabled,
                       semanticLabel: h.event,
@@ -174,7 +179,7 @@ class ReevSkillList extends StatelessWidget {
               final s = skills[i];
               return ConstrainedBox(
                 constraints: const BoxConstraints(
-                  minHeight: ReevSpacing.minTapTarget,
+                  minHeight: ReevSpacing.minTouchTarget,
                 ),
                 child: Row(
                   children: [
@@ -335,7 +340,7 @@ class ReevMcpServerList extends StatelessWidget {
               final connected = s.status == ReevMcpStatus.connected;
               return ConstrainedBox(
                 constraints: const BoxConstraints(
-                  minHeight: ReevSpacing.minTapTarget,
+                  minHeight: ReevSpacing.minTouchTarget,
                 ),
                 child: Row(
                   children: [
@@ -390,11 +395,18 @@ class ReevMcpServerList extends StatelessWidget {
                     ),
                     ReevBadge(status: badge, label: badgeLabel),
                     if (connected || s.status == ReevMcpStatus.connecting)
-                      IconButton(
+                      Semantics(
+                        button: true,
+                        excludeSemantics: true,
+                        label: '$disconnectTooltip, ${s.name}',
+                        onTap: onDisconnect == null
+                            ? null
+                            : () => onDisconnect!(s.id),
+                        child: IconButton(
                         tooltip: disconnectTooltip,
                         constraints: const BoxConstraints(
-                          minWidth: ReevSpacing.minTapTarget,
-                          minHeight: ReevSpacing.minTapTarget,
+                          minWidth: ReevSpacing.minTouchTarget,
+                          minHeight: ReevSpacing.minTouchTarget,
                         ),
                         icon: Icon(
                           Icons.link_off_outlined,
@@ -404,13 +416,18 @@ class ReevMcpServerList extends StatelessWidget {
                         onPressed: onDisconnect == null
                             ? null
                             : () => onDisconnect!(s.id),
-                      )
+                      ))
                     else
-                      IconButton(
+                      Semantics(
+                        button: true,
+                        excludeSemantics: true,
+                        label: '$connectLabel, ${s.name}',
+                        onTap: onConnect == null ? null : () => onConnect!(s.id),
+                        child: IconButton(
                         tooltip: connectLabel,
                         constraints: const BoxConstraints(
-                          minWidth: ReevSpacing.minTapTarget,
-                          minHeight: ReevSpacing.minTapTarget,
+                          minWidth: ReevSpacing.minTouchTarget,
+                          minHeight: ReevSpacing.minTouchTarget,
                         ),
                         icon: Icon(
                           Icons.link_outlined,
@@ -420,7 +437,7 @@ class ReevMcpServerList extends StatelessWidget {
                         onPressed: onConnect == null
                             ? null
                             : () => onConnect!(s.id),
-                      ),
+                      )),
                   ],
                 ),
               );

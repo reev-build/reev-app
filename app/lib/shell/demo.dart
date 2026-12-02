@@ -118,6 +118,16 @@ ConnectedEnv demoEnv() {
       composerPortProvider.overrideWithValue(DemoPort()),
       attachmentRegistryProvider.overrideWithValue(registry),
       sessionsIndexTransportProvider.overrideWithValue(DemoSessionsIndex()),
+      // Demo mention catalog: bare "@" shows sessions + plugins + subagents.
+      mentionCatalogProvider.overrideWithValue(const MentionCatalog(
+        plugins: [
+          MentionEntry('demo-plugin', 'demo-tools', description: 'Demo plugin'),
+        ],
+        sessions: [MentionEntry(demoSessionId, 'Drive the app')],
+        subagents: [
+          MentionEntry('demo-agent', 'researcher', description: 'Demo subagent'),
+        ],
+      )),
     ],
     listWorkspaces: () async => const WorkspaceList([
       WorkspaceEntry(

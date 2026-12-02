@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -26,12 +27,83 @@ class StateSessionController implements pane.SessionPaneController {
     this.editUserQueryFn,
     this.retryTurnFn,
     this.setAutoDrainFn,
+    this.reconnectFn,
     this.quotaTextFn,
     this.quotaActionLabelFn,
     this.quotaActionFn,
     this.hookGateEnabled = false,
+    this.events,
     DateTime Function()? now,
-  }) : _now = now ?? DateTime.now;
+  }) : _now = now ?? DateTime.now {
+    _evSub = events?.listen(_onHubEvent);
+  }
+
+  /// Hub event stream (WS client events). Engine banners arrive here as
+  /// `session.updated` (payload.kind context_cleared | history_context).
+  final Stream<({String name, Object? payload})>? events;
+  StreamSubscription<({String name, Object? payload})>? _evSub;
+
+  /// Engine payload banners by id (spec: payload.detail.banner
+  /// {id, level, code, text:{ar,en}, params, dismissible}).
+  final Map<String, pane.SessionBanner> _engineBanners = {};
+
+  void _onHubEvent(({String name, Object? payload}) e) {
+    if (e.name != 'session.updated') return;
+    final p = e.payload;
+    if (p is! Map) return;
+    final kind = p['kind'];
+    if (kind != 'context_cleared' && kind != 'history_context') return;
+    final detail = p['detail'];
+    if (detail is! Map) return;
+    final banner = detail['banner'];
+    if (banner is! Map) return;
+    final id = banner['id'];
+    if (id is! String || id.isEmpty) return;
+    final text = banner['text'];
+    final t = text is Map ? text : const {};
+    // Spec: message = text.ar (engine ships Arabic-first copy).
+    var message = '${t['ar'] ?? t['en'] ?? ''}';
+    final params = banner['params'];
+    if (params is Map) {
+      for (final en in params.entries) {
+        message = message.replaceAll('{${en.key}}', '${en.value}');
+      }
+    }
+    if (message.isEmpty) return;
+    _engineBanners[id] = pane.SessionBanner(
+      id,
+      message,
+      isError: banner['level'] == 'error',
+      dismissible: banner['dismissible'] != false,
+      iconDismiss: true,
+    );
+    _refresh();
+  }
+
+  /// Rebuilds pane state from the last conversation state, or a light copy
+  /// when no conversation state has arrived yet.
+  void _refresh() {
+    final conv = _lastConv;
+    if (conv != null) {
+      update(conv);
+      return;
+    }
+    final s = _state.value;
+    _state.value = pane.SessionPaneState(
+        title: s.title,
+        rows: s.rows,
+        tasks: s.tasks,
+        capabilities: s.capabilities,
+        mode: s.mode,
+        banners: _engineBanners.values.toList(),
+        connecting: s.connecting,
+        hasOlder: s.hasOlder,
+        modelLabel: s.modelLabel,
+        contextUsage: s.contextUsage,
+        permission: s.permission,
+        hookAdmission: s.hookAdmission,
+        question: s.question);
+  }
   final DateTime Function() _now;
   final String sessionId;
   final Future<void> Function() loadOlderFn;
@@ -265,6 +337,8 @@ class StateSessionController implements pane.SessionPaneController {
       queuePaused: (snap?.rest['queue'] is Map &&
               (snap!.rest['queue'] as Map)['autoDrain'] == false) &&
           (snap.queueItems.isNotEmpty),
+      // Engine payload banners (session.updated), merged on every rebuild.
+      banners: _engineBanners.values.toList(),
       quotaBanner: _quotaInfo(snap?.rest['quotaBanner']),
     );
   }
@@ -587,11 +661,13 @@ class StateSessionController implements pane.SessionPaneController {
     await f(rowId!, entityId!, _revision);
   }
 
+  /// Manual reconnect: re-opens the socket on demand (ensureConnected) and
+  /// resubscribes with recovery from the current seq, or a fresh snapshot
+  /// when none landed. Backs the offline banner's Reconnect action.
+  final Future<void> Function()? reconnectFn;
+
   @override
-  Future<void> reconnect() async {
-    // TODO(hub): needs a transport reconnect hook; the WS transport owns the
-    // relay link. No-op until the transport exposes reconnect here.
-  }
+  Future<void> reconnect() => reconnectFn?.call() ?? Future.value();
 
   @override
   Future<List<pane.ComposerChip>> pickAttachments() async =>
@@ -601,7 +677,12 @@ class StateSessionController implements pane.SessionPaneController {
   Future<void> retryAttachment(String chipId) async {}
 
   @override
-  void dismissBanner(String id) {}
+  void dismissBanner(String id) {
+    if (_engineBanners.remove(id) != null) _refresh();
+  }
 
-  void dispose() => _state.dispose();
+  void dispose() {
+    unawaited(_evSub?.cancel());
+    _state.dispose();
+  }
 }

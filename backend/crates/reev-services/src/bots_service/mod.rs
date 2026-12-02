@@ -127,6 +127,10 @@ pub struct BotsOrchestration {
     pub stop_typing: Option<Arc<dyn Fn(&str) + Send + Sync>>,
     /// TS clearPendingElicitationSelection hook.
     pub clear_elicitation_selection: Option<Arc<dyn Fn(&Value) + Send + Sync>>,
+    /// TS streamSubscriptions.get(key)?.dispose() + delete for the
+    /// non-persistent private terminal path. The subscription registry lands
+    /// with the watchTaskStream port; until then this hook stays unset.
+    pub dispose_task_stream: Option<Arc<dyn Fn(&str) + Send + Sync>>,
     /// cancelTopicInputs(actor) hook for invalidated topics.
     pub cancel_topic_inputs: Option<Arc<dyn Fn(&Value) + Send + Sync>>,
     /// serializeStateWrite: one writer at a time, in order.
@@ -226,6 +230,7 @@ impl BotsOrchestration {
             running_tasks: Mutex::new(std::collections::HashSet::new()),
             stop_typing: None,
             clear_elicitation_selection: None,
+            dispose_task_stream: None,
             stop_group_sync: None,
             reconcile_private: None,
             cancel_topic_inputs: None,

@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_state/reev_state.dart';
 import '../screens/conversation_screen.dart' show activeComposerBaseProvider;
+import 'host_services.dart';
+import 'mention_hub.dart';
 
 /// Picked-file registry. The composer port only passes (id, name); the app
 /// registers bytes under the upload id at file-pick time and the WS upload
@@ -98,8 +100,12 @@ List<Override> reevTransportOverrides({
       foregroundExecutionId: foregroundExecutionId);
   return [
     conversationTransportProvider.overrideWithValue(transport),
-    composerPortProvider.overrideWithValue(
-        ReevWsComposerPort(cmds, workspaceIdForDraft: workspaceId)),
+    // File search rides the hub `file` channel (A2); everything else stays
+    // on the WS command channel.
+    composerPortProvider.overrideWith((ref) => HubSearchComposerPort(
+        ReevWsComposerPort(cmds, workspaceIdForDraft: workspaceId),
+        () => ref.read(hostRpcProvider),
+        () => ref.read(activeComposerBaseProvider)?.workspace.identity)),
     composerCommandsProvider.overrideWithValue(cmds),
     attachmentRegistryProvider.overrideWithValue(attachments),
     if (catalog != null) modelCatalogProvider.overrideWithValue(catalog),
@@ -118,15 +124,6 @@ Future<String> prewarmDraftSession(WidgetRef ref, String workspaceId,
     ref.read(composerCommandsProvider).prewarmSession(
         workspaceId: workspaceId, sessionId: sessionId, commandId: commandId);
 
-/// Placeholder `@` catalog: sessions of the active workspace. Plugins and
-/// subagents come from host/mention-catalog/get once the hub client lands.
-final sessionMentionCatalogProvider = Provider<MentionCatalog>((ref) {
-  final base = ref.watch(activeComposerBaseProvider);
-  if (base == null) return const MentionCatalog();
-  final idx = ref.watch(sessionsIndexProvider(base.workspace));
-  return MentionCatalog(sessions: [
-    for (final s in idx.ordered)
-      if ('${s['title'] ?? ''}'.isNotEmpty)
-        MentionEntry('${s['sessionId']}', '${s['title']}'),
-  ]);
-});
+/// `@` catalog: hub-backed sessions/plugins/subagents (see mention_hub.dart,
+/// A1/B1/B3). Kept under the historical name for the bootstrap override.
+final sessionMentionCatalogProvider = hubMentionCatalogProvider;

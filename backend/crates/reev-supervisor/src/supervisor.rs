@@ -24,6 +24,7 @@ struct Inner {
     recovery_scheduled: bool,
     policy: RestartPolicy,
     tail: Tail,
+    on_restart: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
 }
 
 #[derive(Clone)]
@@ -48,6 +49,7 @@ impl Supervisor {
                 stopping: false,
                 recovery_scheduled: false,
                 policy: RestartPolicy::default(),
+                on_restart: None,
                 tail: Tail::default(),
             })),
             ready_timeout: Duration::from_millis(crate::config::READY_TIMEOUT_MS),
@@ -78,6 +80,11 @@ impl Supervisor {
     pub fn tail_since(&self, seq: u64) -> (Vec<String>, u64) {
         self.inner.lock().unwrap().tail.since(seq)
     }
+    /// Called on every (re)start of the supervised process (initial start and crash recovery alike).
+    pub fn set_on_restart(&self, cb: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        self.inner.lock().unwrap().on_restart = Some(cb);
+    }
+
     pub fn restart_count(&self) -> u32 {
         self.inner.lock().unwrap().policy.count()
     }
@@ -110,13 +117,14 @@ impl Supervisor {
 
     /// Async start: bumps the generation, so any older start/watch thread becomes inert.
     pub fn start(&self) {
-        let g = {
+        let (g, cb) = {
             let mut i = self.inner.lock().unwrap();
             i.generation += 1;
             i.stopping = false;
             i.state = State::Starting("spawning".into());
-            i.generation
+            (i.generation, i.on_restart.clone())
         };
+        if let Some(cb) = cb { cb(); }
         let me = self.clone();
         thread::Builder::new()
             .name("reev-node-start".into())

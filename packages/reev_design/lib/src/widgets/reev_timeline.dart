@@ -186,27 +186,36 @@ class ReevJumpToLatest extends StatelessWidget {
       button: true,
       label: label,
       excludeSemantics: true,
+      onTap: onPressed,
+      // Hit area is at least 48dp; the pill keeps its visual size.
       child: ReevPressable(
         onTap: onPressed,
-        child: ReevFakeGlass(
-          borderRadius: BorderRadius.circular(context.shape.full),
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: ReevSpacing.s4,
-            vertical: ReevSpacing.s3,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.arrow_downward, size: 18, color: colors.brand),
-              const SizedBox(width: ReevSpacing.s2),
-              Text(
-                label,
-                style: context.typography.base.copyWith(
-                  color: colors.foreground,
-                  fontWeight: FontWeight.w600,
-                ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+          child: Center(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: ReevFakeGlass(
+              borderRadius: BorderRadius.circular(context.shape.full),
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: ReevSpacing.s4,
+                vertical: ReevSpacing.s3,
               ),
-            ],
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.arrow_downward, size: 18, color: colors.brand),
+                  const SizedBox(width: ReevSpacing.s2),
+                  Text(
+                    label,
+                    style: context.typography.base.copyWith(
+                      color: colors.foreground,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -308,6 +317,7 @@ class _ReevReasoningRowState extends State<ReevReasoningRow> {
           expanded: _open,
           label: widget.label,
           excludeSemantics: true,
+          onTap: () => setState(() => _open = !_open),
           child: InkWell(
             onTap: () => setState(() => _open = !_open),
             borderRadius: context.shape.lgRadius,
@@ -397,6 +407,7 @@ class _ReevTurnGroupState extends State<ReevTurnGroup> {
           expanded: _open,
           label: widget.summary,
           excludeSemantics: true,
+          onTap: () => setState(() => _open = !_open),
           child: InkWell(
             onTap: () => setState(() => _open = !_open),
             borderRadius: context.shape.lgRadius,

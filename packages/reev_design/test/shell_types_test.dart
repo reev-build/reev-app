@@ -118,8 +118,14 @@ void main() {
         expect(t.takeException(), isNull);
         final f = find.bySemanticsLabel('الانتقال إلى الأحدث');
         expect(f, findsOneWidget);
-        expect(t.getSize(f).height, greaterThanOrEqualTo(44));
-        await t.tap(f);
+        expect(t.getSize(f).height, greaterThanOrEqualTo(48));
+        // Visual pill is unchanged (< 48); the extra is hit area only.
+        if (scale == 1) {
+          expect(t.getSize(find.byType(ReevFakeGlass)).height, lessThan(48));
+        }
+        final c = t.getCenter(f);
+        final top = t.getTopLeft(f).dy;
+        await t.tapAt(Offset(c.dx, top + 1));
         expect(n, 1);
       });
 

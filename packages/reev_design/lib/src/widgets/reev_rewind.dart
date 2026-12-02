@@ -118,7 +118,7 @@ class _ReevTurnTimelineState extends State<ReevTurnTimeline>
         onTap: widget.onSelect == null ? null : () => widget.onSelect!(i),
         child: ConstrainedBox(
           constraints: const BoxConstraints(
-            minHeight: ReevSpacing.minTapTarget,
+            minHeight: ReevSpacing.minTouchTarget,
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -248,7 +248,7 @@ class ReevRestoreDryRunList extends StatelessWidget {
               onTap: onToggle == null ? null : () => onToggle!(i),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(
-                  minHeight: ReevSpacing.minTapTarget,
+                  minHeight: ReevSpacing.minTouchTarget,
                 ),
                 child: Row(
                   children: [

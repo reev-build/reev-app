@@ -81,10 +81,10 @@ class ReevSwitch extends StatelessWidget {
           child: ConstrainedBox(
             constraints: BoxConstraints(
               minHeight: dense
-                  ? ReevSpacing.minTapTarget
+                  ? ReevSpacing.minTouchTarget
                   : ReevSpacing.minTouchTarget,
               minWidth: dense
-                  ? ReevSpacing.minTapTarget
+                  ? ReevSpacing.minTouchTarget
                   : ReevSpacing.minTouchTarget,
             ),
             child: Row(

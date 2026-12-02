@@ -296,3 +296,32 @@ Goldens: kit_select_menu_rtl_ar, kit_suggestions_footer_rtl_ar.
 ### Reduced-motion sweep
 - Grep of AnimatedSize / AnimatedCrossFade / AnimatedContainer / AnimatedSwitcher: only AnimatedSize with a zero duration was unsafe. 3 sites (ask other-option, work bar, sidebar project section). All now use `ReevAnimatedSize`, which returns the child under reduced motion. AnimatedContainer/Switcher/Rotation with Duration.zero are fine.
 - `tool/reduced_motion_sweep.sh` (env REEV_REDUCE_MOTION=1, wired in test/flutter_test_config.dart) runs the WHOLE suite with the platform disable-animations flag. Before the fix it broke ask_test (7 tests, the AnimatedSize assert). After: no exceptions. The 6 tests that assert motion-ON behavior (micro_test approval card goldens, motion_widgets streaming text / expandable / page slide ltr+rtl, toolbar bottom dock) use `motionOnTestWidgets` (test/sweep.dart) and are skipped under the sweep. Sweep result: 0 failures, 6 skipped; normal run: all pass.
+
+## Subagents page (design)
+`lib/src/widgets/reev_subagents_page.dart`, tests test/subagents_page_test.dart, goldens subagents_page_{rtl_ar,rtl_ar_x2,ltr_en,empty_rtl_ar}.png.
+- `ReevSubagentsPage(state, labels, policy, runs, offline, onStop, onHandoff, onPolicyChanged, onRetry)`: active runs (loading/empty/error/content) above the policy editor.
+- `ReevSubagentRun {id, name, state(running|stopping|stopped|handedOff|done|failed), contextPct, tokensLabel, depth, costLabel, turnsLabel, updatedLabel, overrideLabel?}`: UI model; the shell maps backend runs to it and pre-formats all numbers (Arabic digits via ScreensL10n).
+- `ReevSubagentPolicy {thresholdPct=40 (10..90 step 5), action(compact|handoff|off), maxDepth 1..5}`; `ReevSubagentPolicyEditor` is usable alone.
+- `ReevContextMeter`: bar from the start edge, threshold tick, percent as text, warning color plus "over threshold" badge (never color alone).
+- Stop and Hand off buttons only on running runs (44dp targets, medium haptic). Stop has no confirm dialog in the kit: the shell decides.
+- Not in the kit: live updates, per-agent override editing (display only via overrideLabel), the page title / app bar.
+
+## Subagents page: Stop confirm + dense cards (Dec 2)
+- `onStop` fires only after a destructive `showReevConfirm` (focus on Cancel). New required labels: `stopConfirmTitle`, `stopConfirmBody(runName)`, `stopConfirmAction`, `stopConfirmCancel`. `confirmStop: false` skips it (shell may use its own dialog).
+- Run card: name + state badge on one row; over-threshold / override badges only when present; one flowing stats line (tokens as isolated LTR run, turns, cost, updated); Handoff/Stop inline with stats when card width >= 420 and text scale <= 1.3, else on their own row. Meter 10dp tall, threshold tick kept. Per-agent overrides are display-only in v1.
+
+## ChatGPT sign-in UI (`reev_provider_auth.dart`)
+- `ReevProviderAccountTile` (providers/settings entry): name, status badge (signedIn/expired/signedOut with text), account detail LTR, Sign in/out button.
+- `ReevSignIn(step: start|starting|waiting|completing|success|error)`. Stateless: shell maps begin -> starting, authorizeUrl opened -> waiting (shows `loopbackUrl`, Open again, Copy link, expandable paste-URL fallback with `pasteController`, `pasteError`), complete -> completing, result -> success (`accountLabel` email/plan) or error (`errorMessage` localized, `errorDetails` raw code, LTR selectable). Expired (600s TTL) = error step with its own message. All strings required via `ReevSignInLabels`.
+
+## Review screen (`reev_review_page.dart`)
+Design only; the shell maps the review RPCs. All strings via `ReevReviewLabels` (required, no defaults), numbers pre-formatted by the caller.
+- `ReevReviewPage(state, labels, files, secrets, ci, pr, committing, expandedPaths, onApply, onDiscard, onCommit, onCreatePr, onOpenPr, onRetry)`. Order: summary, CI panel, secrets banner (only when findings exist), files, Commit, then Create PR (or the PR result card once `pr` is set).
+- Files: `ReevReviewFile(path, kind added|modified|deleted|renamed|binary, addedLabel, removedLabel, oldPath, hunks, decision pending|applied|discarded, busy)`. Path pinned LTR (dir muted, file name bold), badge + counts, Apply / Discard row below (hidden once decided). Discard asks first (`showReevConfirm(destructive)`, focus on Cancel); `onDiscard` fires only after confirm. Binary shows `binaryNote`, no hunks shows `noHunksNote`.
+- Hunk view: `ReevDiffHunk.parse(patch)` (single unified hunk, numbers from the header) or build `lines`. Always LTR, horizontal scroll, tinted via ReevDiff colors plus a +/- mark and a spoken "added/removed line" prefix (not color only).
+- Secrets: `ReevSecretFinding(path, lineLabel, kind)`. Any finding disables Commit (button looks disabled, `commitBlockedNote` live region).
+- CI: `ReevCiStatus(state none|pending|passing|failing, checkName, failedLogTail)`; failing shows a selectable LTR log tail (max 10 lines).
+- PR: `ReevPrSheet` (title, body, base, head; base/head pinned LTR; `error`, `busy`) and the result card (`ReevPrResult(numberLabel, url)`, Open button).
+- Restore dry-run: `ReevRestoreSheet(items edited|deleted|created, kindLabels, confirm/cancel)`; confirm disabled when empty or busy. Confirm label reuses chatMessageRestore.
+- Kit fix shipped with it: a disabled `ReevButton` now renders at 45% opacity (it was visually identical to enabled). Goldens of screens with disabled buttons were regenerated (diffs are the disabled buttons only).
+- New strings to flag for i18n: everything in `ReevReviewLabels` except title (sidePaneReview), applyLabel/discardLabel (gitActionDiscard), commitLabel (gitActionCommit), retryLabel (screensRetry); plus the PR sheet field labels and restore sheet strings.

@@ -23,6 +23,8 @@ pub mod plugin_sync_market;
 pub mod plugins;
 pub mod rpc;
 pub mod scheduler;
+pub mod settings_sync;
+pub mod skill_registry;
 pub mod skill_sync;
 pub mod skills;
 pub mod slash;

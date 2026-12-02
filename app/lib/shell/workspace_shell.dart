@@ -5,6 +5,8 @@ import 'package:reev_design/reev_design.dart';
 
 import '../l10n/app_localization.dart';
 import '../router.dart';
+import 'mention_hub.dart';
+import 'session_restore.dart';
 import 'app_state.dart';
 import 'side_pane_drawer.dart';
 import 'side_pane_tabs.dart';
@@ -25,6 +27,7 @@ class WorkspaceShell extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(hubSlashCatalogBootstrapProvider); // kick B4/B2 catalog fetch
     final chrome = ref.watch(chromeProvider);
     final n = ref.read(chromeProvider.notifier);
     final slots = ReevSlotsScope.of(context);
@@ -86,6 +89,28 @@ class WorkspaceShell extends ConsumerWidget {
       backgroundColor: colors.background,
       body: Stack(children: [
         Positioned.fill(child: child),
+        if (ref.watch(sessionRestoreProvider).status ==
+            SessionRestoreStatus.reauthRequired)
+          PositionedDirectional(
+            top: MediaQuery.paddingOf(context).top + 56,
+            start: 12,
+            end: 12,
+            child: ReevBanner(
+              kind: ReevBannerKind.warning,
+              title: r.loginExpiredTitle,
+              message: r.loginExpiredDescription,
+              action: TextButton(
+                onPressed: () {
+                  ref.read(sessionRestoreProvider.notifier).dismiss();
+                  context.push(Routes.signInChatGpt);
+                },
+                child: Text(r.loginExpiredAction),
+              ),
+              onDismiss: () =>
+                  ref.read(sessionRestoreProvider.notifier).dismiss(),
+              dismissTooltip: r.chatElicitationDismiss,
+            ),
+          ),
         if (showControls)
           MobileHeaderControls(
             sidebarOpen: chrome.sidebar,

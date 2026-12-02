@@ -9,6 +9,7 @@ import 'package:reev_timeline_rows/reev_timeline_rows.dart';
 import '../l10n/app_localization.dart';
 import '../shell/markdown_context.dart';
 import 'home_screen.dart' show composerLabels;
+import '../shell/attach.dart';
 
 /// Composer identity for the active workspace (set after first-run connect).
 final activeComposerBaseProvider =
@@ -67,6 +68,8 @@ class ConversationScreen extends ConsumerWidget {
             child: ReevComposerView(
               composerKey: ComposerKey(base.workspace, base.scope, sessionId),
               labels: composerLabels(context.r, hint: ComposerHintKind.followUp),
+              onAttach: () => pickComposerAttachment(context, ref,
+                  ComposerKey(base.workspace, base.scope, sessionId)),
             ),
           ),
       ]),

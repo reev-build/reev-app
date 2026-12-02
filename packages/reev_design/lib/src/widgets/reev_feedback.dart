@@ -394,8 +394,8 @@ class ReevBanner extends StatelessWidget {
               IconButton(
                 tooltip: dismissTooltip,
                 constraints: const BoxConstraints(
-                  minWidth: ReevSpacing.minTapTarget,
-                  minHeight: ReevSpacing.minTapTarget,
+                  minWidth: ReevSpacing.minTouchTarget,
+                  minHeight: ReevSpacing.minTouchTarget,
                 ),
                 icon: Icon(Icons.close_rounded, size: 18, color: fg),
                 onPressed: onDismiss,

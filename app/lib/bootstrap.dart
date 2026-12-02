@@ -125,7 +125,7 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
       key: ValueKey('${_conn!.uri}|${_conn!.token}'),
       overrides: [
         ...env.overrides,
-        mentionCatalogProvider.overrideWith((ref) => ref.watch(sessionMentionCatalogProvider)),
+        if (!kReevDemo) mentionCatalogProvider.overrideWith((ref) => ref.watch(sessionMentionCatalogProvider)),
         tableSaverProvider.overrideWithValue(widget.tableSaver),
         kvStoreProvider.overrideWithValue(widget.repo.kv),
         darkVariantProvider.overrideWith(
@@ -198,6 +198,20 @@ class _ConnectedState extends ConsumerState<_Connected> {
 
   void _applyDemoRoute() {
     if (!kReevDemo) return;
+    // Demo slash catalog: bare "/" lists commands, "$" lists skills.
+    ref
+        .read(workspaceConfigProvider(const WorkspaceKey('/demo')).notifier)
+        .setSlashCommands(const [
+      {'name': 'clear', 'description': 'Clear the conversation'},
+      {'name': 'compact', 'description': 'Compact the context'},
+      {'name': 'model', 'description': 'Switch model', 'inputHint': '<name>'},
+      {
+        'name': 'review',
+        'description': 'Review pending changes',
+        'kind': 'skill',
+        'path': '/demo/skills/review.md'
+      },
+    ]);
     final n = ref.read(chromeProvider.notifier);
     final tabs = ref.read(paneTabsProvider.notifier);
     switch (kReevDemoRoute) {

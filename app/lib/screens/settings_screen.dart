@@ -1,10 +1,12 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart' show Icons, ListTile;
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_settings/reev_settings.dart';
 import 'package:reev_state/reev_state.dart' show KvStore, kvStoreProvider;
 
+import '../l10n/app_localization.dart';
 import '../router.dart';
 import '../shell/app_state.dart';
 import '../shell/followup_sync.dart';
@@ -93,8 +95,29 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => SettingsPage(
-        controller: _c,
-        onBack: () => context.canPop() ? context.pop() : context.go(Routes.home),
-      );
+  Widget build(BuildContext context) {
+    final r = context.r;
+    return Column(children: [
+      // Entry points (emulator finding: subagents + ChatGPT sign-in had no
+      // visible path from home). Settings is the phone hub, so they live here.
+      ListTile(
+        leading: const Icon(Icons.account_circle_outlined),
+        title: Text(r.accountName('ChatGPT')),
+        minTileHeight: 48,
+        onTap: () => context.push(Routes.signInChatGpt),
+      ),
+      ListTile(
+        leading: const Icon(Icons.groups_outlined),
+        title: Text(r.subagentsPageActiveTitle),
+        minTileHeight: 48,
+        onTap: () => context.push(Routes.subagents),
+      ),
+      Expanded(
+        child: SettingsPage(
+          controller: _c,
+          onBack: () => context.canPop() ? context.pop() : context.go(Routes.home),
+        ),
+      ),
+    ]);
+  }
 }

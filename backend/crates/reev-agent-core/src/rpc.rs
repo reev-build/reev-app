@@ -31,6 +31,8 @@ pub const METHODS: &[&str] = &[
     "session/compact",
     "session/compactFrom",
     "session/modelState",
+    "session/holdStats",
+    "session/toolArgStats",
     "session/cancelModelSwitch",
     "session/subagents",
     "session/cancelBackgroundTask",
@@ -236,6 +238,8 @@ impl Engine {
                 let meta = sess.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 Ok(json!({"session": info(&meta, *sess.status.lock().unwrap_or_else(|e| e.into_inner())), "modelSwitch": st}))
             }
+            "session/toolArgStats" => self.arg_error_stats(sid(&p)?),
+            "session/holdStats" => self.hold_stats(sid(&p)?),
             "session/modelState" => self.model_state(sid(&p)?, p.get("clientSwitchSeq").and_then(Value::as_u64)),
             "session/cancelModelSwitch" => self.cancel_model_switch(sid(&p)?, s(&p, &["switchId"])),
             "session/setThoughtLevel" => {

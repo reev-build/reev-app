@@ -34,6 +34,7 @@ pub mod adaptive;
 #[cfg(feature = "auth")]
 pub mod chatgpt_signin;
 pub mod gate;
+pub mod schema_stats;
 pub mod rule_schema;
 pub mod arabic;
 pub mod mock;

@@ -2,6 +2,9 @@
 /// (workspaceFileTree.*, fileManager.*, directoryBrowser.*, sidePane.*,
 /// codeViewer.*). The app wires these from the generated ARB; the Arabic
 /// set below is a machine draft for native review and is used by goldens.
+String _viewerTruncatedDetailEn(String size) => 'showing the first $size';
+String _viewerTruncatedDetailAr(String size) => 'يُعرض أول $size';
+
 class ExplorerStrings {
   const ExplorerStrings({
     required this.workspaceTitle,
@@ -57,6 +60,8 @@ class ExplorerStrings {
     required this.tabReview,
     required this.tabCodeViewer,
     required this.tabDiff,
+    required this.viewerTruncated,
+    required this.viewerTruncatedDetail,
     required this.viewerClose,
     required this.viewerLoading,
     required this.viewerMissing,
@@ -80,6 +85,11 @@ class ExplorerStrings {
   final String tabCodeViewer, tabDiff;
   final String viewerClose, viewerLoading, viewerMissing, viewerBinary;
   final String viewerImageUnavailable, viewerEdit;
+
+  /// Truncated-file chip: label + detail with {size} interpolation
+  /// (canonical: fileViewerTruncatedChip / fileViewerTruncatedDetail).
+  final String viewerTruncated;
+  final String Function(String size) viewerTruncatedDetail;
 
   static const en = ExplorerStrings(
     workspaceTitle: 'Workspace',
@@ -135,6 +145,8 @@ class ExplorerStrings {
     tabReview: 'Review',
     tabCodeViewer: 'Code viewer',
     tabDiff: 'Diff',
+    viewerTruncated: 'Truncated',
+    viewerTruncatedDetail: _viewerTruncatedDetailEn,
     viewerClose: 'Close code viewer',
     viewerLoading: 'Loading file...',
     viewerMissing: 'The file does not exist, or this environment cannot access that path.',
@@ -198,6 +210,8 @@ class ExplorerStrings {
     tabReview: 'مراجعة',
     tabCodeViewer: 'عارض الشيفرة',
     tabDiff: 'فرق',
+    viewerTruncated: 'مقتطع',
+    viewerTruncatedDetail: _viewerTruncatedDetailAr,
     viewerClose: 'إغلاق عارض الشيفرة',
     viewerLoading: 'جارٍ تحميل الملف...',
     viewerMissing: 'الملف غير موجود، أو لا يمكن لهذه البيئة الوصول إلى هذا المسار.',

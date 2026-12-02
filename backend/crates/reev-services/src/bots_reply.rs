@@ -783,3 +783,149 @@ pub fn update_live_status_progress(
         }
     }
 }
+
+const MAX_LCS_CELLS: usize = 400_000;
+
+fn split_logical_lines(content: Option<&str>) -> Vec<&str> {
+    let Some(content) = content else { return vec![] };
+    if content.is_empty() { return vec![]; }
+    let mut lines: Vec<&str> = content.split('\n').collect();
+    if lines.last() == Some(&"") { lines.pop(); }
+    lines
+}
+
+/// TS shared/lineChangeStat.ts computeLineChangeStat: prefix/suffix trim, then
+/// a line-level LCS; over MAX_LCS_CELLS it falls back to the conservative
+/// whole-block count. Returns (added, removed).
+pub fn compute_line_change_stat(before: Option<&str>, after: &str) -> (u64, u64) {
+    let before_lines = split_logical_lines(before);
+    let after_lines = split_logical_lines(Some(after));
+    let mut prefix = 0usize;
+    while prefix < before_lines.len()
+        && prefix < after_lines.len()
+        && before_lines[prefix] == after_lines[prefix]
+    {
+        prefix += 1;
+    }
+    let mut bt = before_lines.len() as isize - 1;
+    let mut at = after_lines.len() as isize - 1;
+    while bt >= prefix as isize
+        && at >= prefix as isize
+        && before_lines[bt as usize] == after_lines[at as usize]
+    {
+        bt -= 1;
+        at -= 1;
+    }
+    let tb: &[&str] = if bt >= prefix as isize { &before_lines[prefix..=(bt as usize)] } else { &[] };
+    let ta: &[&str] = if at >= prefix as isize { &after_lines[prefix..=(at as usize)] } else { &[] };
+    if tb.is_empty() { return (ta.len() as u64, 0); }
+    if ta.is_empty() { return (0, tb.len() as u64); }
+    if tb.len() * ta.len() > MAX_LCS_CELLS {
+        return (ta.len() as u64, tb.len() as u64);
+    }
+    let mut lcs = vec![0u64; ta.len() + 1];
+    for bi in 1..=tb.len() {
+        let mut prev_diag = 0u64;
+        for ai in 1..=ta.len() {
+            let prev_row = lcs[ai];
+            if tb[bi - 1] == ta[ai - 1] {
+                lcs[ai] = prev_diag + 1;
+            } else {
+                lcs[ai] = lcs[ai].max(lcs[ai - 1]);
+            }
+            prev_diag = prev_row;
+        }
+    }
+    let unchanged = lcs[ta.len()];
+    (ta.len() as u64 - unchanged, tb.len() as u64 - unchanged)
+}
+
+/// TS session/taskChangeSummary.ts buildPerTurnChangeSummaries: per-turn file
+/// change summaries, aggregating same-path snapshots inside one turn.
+/// Insertion-ordered (TS Map). File sort uses code-unit order where TS uses
+/// localeCompare; equal for the ASCII paths this feeds.
+fn build_per_turn_change_summaries(file_changes: &[Value]) -> Vec<(f64, Value)> {
+    let mut result: Vec<(f64, Value)> = vec![];
+    for turn in file_changes {
+        let snapshots = turn.get("snapshots").and_then(Value::as_array).cloned().unwrap_or_default();
+        if snapshots.is_empty() { continue; }
+        let turn_index_key = turn.get("turnIndex").and_then(Value::as_f64).unwrap_or(0.0);
+        let turn_index = turn.get("turnIndex").cloned().unwrap_or(Value::Null);
+        let mut order: Vec<String> = vec![];
+        let mut map: std::collections::HashMap<String, (Option<String>, String, u64)> =
+            std::collections::HashMap::new();
+        for snap in &snapshots {
+            let path = snap.get("path").and_then(Value::as_str).unwrap_or("").to_string();
+            let after = snap.get("afterContent").and_then(Value::as_str).unwrap_or("").to_string();
+            let write_count = snap.get("writeCount").and_then(Value::as_u64).unwrap_or(0);
+            match map.get_mut(&path) {
+                Some(entry) => {
+                    entry.1 = after;
+                    entry.2 += write_count;
+                }
+                None => {
+                    order.push(path.clone());
+                    map.insert(
+                        path.clone(),
+                        (
+                            snap.get("beforeContent").and_then(Value::as_str).map(str::to_string),
+                            after,
+                            write_count,
+                        ),
+                    );
+                }
+            }
+        }
+        let mut added = 0u64;
+        let mut removed = 0u64;
+        let mut files: Vec<Value> = vec![];
+        for path in &order {
+            let (before, after, write_count) = &map[path];
+            let (a, r) = compute_line_change_stat(before.as_deref(), after);
+            added += a;
+            removed += r;
+            files.push(json!({
+                "path": path, "added": a, "removed": r,
+                "writeCount": write_count, "lastTurnIndex": turn_index,
+            }));
+        }
+        files.sort_by(|l, r| {
+            let lp = l.get("path").and_then(Value::as_str).unwrap_or("");
+            let rp = r.get("path").and_then(Value::as_str).unwrap_or("");
+            lp.cmp(rp)
+        });
+        result.push((
+            turn_index_key,
+            json!({"fileCount": files.len(), "added": added, "removed": removed, "files": files}),
+        ));
+    }
+    result
+}
+
+/// TS statusFormatting.ts readLatestAssistantTurnChangeSummary: the change
+/// summary of the LATEST assistant turn only (task-level changeSummary merges
+/// history and must not ride a third-party reply).
+pub fn read_latest_assistant_turn_change_summary(snapshot: Option<&Value>) -> Option<Value> {
+    let snapshot = snapshot?;
+    let file_changes = snapshot.get("fileChanges").and_then(Value::as_array)?;
+    if file_changes.is_empty() { return None; }
+    let latest_turn = snapshot
+        .get("messages")
+        .and_then(Value::as_array)
+        .and_then(|messages| {
+            messages
+                .iter()
+                .rev()
+                .find(|m| {
+                    m.get("role").and_then(Value::as_str) == Some("assistant")
+                        && m.get("turnIndex").map(|t| !t.is_null()).unwrap_or(false)
+                })
+                .and_then(|m| m.get("turnIndex").and_then(Value::as_f64))
+        })?;
+    let (_, summary) = build_per_turn_change_summaries(file_changes)
+        .into_iter()
+        .find(|(turn, _)| *turn == latest_turn)?;
+    let file_count = summary.get("fileCount").and_then(Value::as_u64).unwrap_or(0);
+    let files_len = summary.get("files").and_then(Value::as_array).map(|f| f.len()).unwrap_or(0);
+    if file_count > 0 && files_len > 0 { Some(summary) } else { None }
+}

@@ -4,10 +4,10 @@ import 'dart:io';
 import 'package:test/test.dart';
 
 /// Hub-client conformance against the services-lane RPC fixtures
-/// (rpc-fixtures-81e5f2ae, schema reev-rpc-fixture/1). Pins the wire contract:
+/// (rpc-fixtures-d49, schema reev-rpc-fixture/1). Pins the wire contract:
 /// every fixture is structurally valid, the index agrees with each file, and
 /// the client's response decoding (success payload passthrough incl. JSON
-/// null, error -> code+message) round-trips all 55 fixtures.
+/// null, error -> code+message) round-trips all 59 fixtures.
 
 /// Decoded hub RPC response: either a success payload (possibly null) or an
 /// error with a machine code and human message.
@@ -62,7 +62,7 @@ void main() {
 
   test('index declares schema and every listed fixture file exists', () {
     expect(index['schema'], 'reev-rpc-fixture/1');
-    expect(fixtures, hasLength(55));
+    expect(fixtures, hasLength(59));
     for (final f in fixtures) {
       expect(File('${root.path}/${f['path']}').existsSync(), isTrue,
           reason: f['path'] as String);
@@ -148,6 +148,8 @@ void main() {
   test('error codes used by fixtures stay within the documented set', () {
     const documented = {
       'proto.invalidPayload',
+      'reev.error.OAUTH_NO_ACTIVE_PROVIDER',
+      'reev.error.OAUTH_STATE_MISMATCH',
       'fault.service.db',
       'fault.service.network',
       'fault.service.unknownCommand',

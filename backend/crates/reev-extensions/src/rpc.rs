@@ -1,6 +1,8 @@
 //! Host service channels (skills, subagents, commands, hooks, output-style, mcp-sync, plugins,
 //! mention-catalog) as `reev_protocol::services::Service` implementations.
-use crate::{subagent_runs, agent_runtime, automations, bundles, catalog, commands, compat, hook_trust, hooks, instructions, mcp, output_style, plugin_sync, plugins, scheduler, skill_sync, skills, slash, subagents, tool_search};
+use crate::{subagent_runs, agent_runtime, automations, bundles, catalog, commands, compat, hook_trust, hooks, instructions, mcp, output_style, plugin_sync, plugins, scheduler, settings_sync, skill_sync, skills, slash, subagents, tool_search};
+use crate::settings_sync::SettingsSyncSvc;
+use crate::skill_registry::SkillRegistrySvc;
 use reev_protocol::services::{svc_err, Service, ServiceRegistry, SvcResult};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
@@ -33,6 +35,10 @@ fn opt_path(p: &Value, k: &str) -> Option<PathBuf> {
 pub struct Env {
     pub home: PathBuf,
 }
+/// Settings file for an Env home (`<home>/.zcode/v2/setting.json`).
+pub fn env_settings_file(home: &Path) -> PathBuf {
+    home.join(".zcode").join("v2").join("setting.json")
+}
 impl Env {
     fn storage(&self) -> PathBuf {
         self.home.join(".zcode")
@@ -61,8 +67,12 @@ impl Env {
         fs::create_dir_all(p.parent().unwrap()).map_err(io)?;
         fs::write(p, serde_json::to_vec_pretty(&v).unwrap()).map_err(io)
     }
+    /// Installed records for the plugins overview / mention catalog.
     fn plugins(&self) -> Vec<plugins::InstalledPlugin> {
         plugins::read_installed(&self.storage().join("plugins"))
+    }
+    fn plugin_roots(&self) -> Vec<plugins::PluginRoot> {
+        plugins::enabled_plugin_roots(&self.home, &plugins::read_plugin_config(&self.home))
     }
     fn skill_roots(&self, ws: Option<&Path>) -> Vec<(String, PathBuf)> {
         let mut r = vec![];
@@ -72,7 +82,9 @@ impl Env {
         }
         r.push(("user".into(), self.storage().join("skills")));
         r.push(("user".into(), self.home.join(".agents").join("skills")));
-        r.extend(plugins::plugin_skill_roots(&self.plugins()));
+        for p in self.plugin_roots() {
+            r.extend(p.skill_roots().into_iter().map(|root| ("plugin".to_string(), root)));
+        }
         r.extend(self.claude_dirs(ws, "skills").into_iter().map(|d| ("claude".to_string(), d)));
         r
     }
@@ -97,8 +109,10 @@ impl Env {
         if let Some(w) = ws {
             roots.push((w.join(".zcode").join("agents"), "workspace"));
         }
-        for p in plugins::plugin_agent_roots(&self.plugins()) {
-            roots.push((p, "plugin"));
+        for p in self.plugin_roots() {
+            for root in p.agent_roots() {
+                roots.push((root, "plugin"));
+            }
         }
         for d in self.claude_dirs(ws, "agents") {
             roots.push((d, "workspace"));
@@ -130,6 +144,11 @@ impl Env {
         }
         for d in self.claude_dirs(ws, "commands") {
             out.extend(commands::list_commands(&d, &disabled));
+        }
+        for p in self.plugin_roots() {
+            for root in p.command_roots() {
+                out.extend(commands::list_commands(&root, &disabled));
+            }
         }
         out
     }
@@ -395,7 +414,7 @@ impl Service for CommandsSvc {
             let mut user_cmds = commands::list_commands(&user_dir, &disabled);
             user_cmds.extend(commands::list_commands(&self.0.home.join(".claude").join("commands"), &disabled));
             let mut plugin_cmds = vec![];
-            for pl in self.0.plugins() { plugin_cmds.extend(commands::list_commands(&pl.root.join("commands"), &disabled)); }
+            for pl in self.0.plugin_roots() { for root in pl.command_roots() { plugin_cmds.extend(commands::list_commands(&root, &disabled)); } }
             let skill_cmds: Vec<Value> = self.0.skills(ws.as_deref()).iter().filter(|k| k.enabled).map(|k| json!({"name": k.name, "description": k.description, "path": k.path.to_string_lossy(), "enabled": true})).collect();
             // commands the CLI agent runtime registered (lowest precedence); `includeRuntime:false` opts out
             let runtime_cmds = if p.get("includeRuntime").and_then(|v| v.as_bool()).unwrap_or(true) { agent_runtime::catalog(&self.0.home) } else { vec![] };
@@ -723,6 +742,8 @@ pub fn register_all(reg: &mut ServiceRegistry, home: PathBuf) {
     reg.register(Arc::new(SkillsLiveSvc(env.clone(), Default::default())));
     reg.register(Arc::new(PluginRegistrySvc(env.clone())));
     reg.register(Arc::new(ClaudeCompatSvc(env.clone())));
+    reg.register(Arc::new(SettingsSyncSvc(env.clone())));
+    reg.register(Arc::new(SkillRegistrySvc(env.clone(), Default::default())));
     reg.register(Arc::new(MentionCatalogSvc(env)));
 }
 

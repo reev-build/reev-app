@@ -46,7 +46,9 @@ class SessionBanner {
       {this.actionLabel,
       this.isError = false,
       this.details,
-      this.retryable = false});
+      this.retryable = false,
+      this.dismissible = true,
+      this.iconDismiss = false});
 
   /// Raw error detail (trace id, provider message). Shown behind a Copy
   /// details action; never rendered inline.
@@ -58,6 +60,14 @@ class SessionBanner {
   final String id;
   final String message;
   final String? actionLabel;
+
+  /// Engine payload banners (session.updated detail.banner): when false, no
+  /// dismiss affordance renders at all.
+  final bool dismissible;
+
+  /// Engine payload banners dismiss via ReevBanner's end-edge close button
+  /// (onDismiss + localized tooltip) instead of the action-row label.
+  final bool iconDismiss;
 }
 
 /// One choice in the permission dock (original: 5 numbered options).

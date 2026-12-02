@@ -141,13 +141,14 @@ class _NavButton extends StatelessWidget {
       selected: selected,
       label: item.label,
       excludeSemantics: true,
+      onTap: onTap,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(context.glass.headerRadius - 4),
         child: AnimatedContainer(
           duration: motion.effective(motion.base),
           constraints: const BoxConstraints(
-            minHeight: ReevSpacing.minTapTarget,
+            minHeight: ReevSpacing.minTouchTarget,
           ),
           padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
           decoration: BoxDecoration(

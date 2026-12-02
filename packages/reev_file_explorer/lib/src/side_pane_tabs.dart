@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
 import 'bidi_text.dart';
+import 'hit_target.dart';
 import 'strings.dart';
 
 /// Side-pane tab kinds the explorer track renders. Other tracks (terminal,
@@ -32,7 +33,8 @@ class SidePaneTab {
         SidePaneTabType.git => Icons.difference_outlined,
         SidePaneTabType.diff => Icons.difference_outlined,
         SidePaneTabType.newTab => Icons.insert_drive_file_outlined,
-        SidePaneTabType.codeViewer => sourcePath != null ? Icons.description_outlined : Icons.code,
+        SidePaneTabType.codeViewer =>
+          sourcePath != null ? Icons.description_outlined : Icons.code,
         SidePaneTabType.other => Icons.tab,
       };
 }
@@ -53,7 +55,9 @@ String sidePaneTabTitle(SidePaneTab tab, ExplorerStrings s) {
 bool tabMatchesQuery(SidePaneTab tab, String query, ExplorerStrings s) {
   final q = query.trim().toLowerCase();
   if (q.isEmpty) return true;
-  return '${sidePaneTabTitle(tab, s)} ${tab.searchHint} ${tab.sourcePath ?? ''}'.toLowerCase().contains(q);
+  return '${sidePaneTabTitle(tab, s)} ${tab.searchHint} ${tab.sourcePath ?? ''}'
+      .toLowerCase()
+      .contains(q);
 }
 
 enum _TabMenu { close, others, all }
@@ -93,7 +97,9 @@ class SidePaneTabBar extends StatelessWidget {
     return Container(
       height: h + 12,
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: colors.border))),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: colors.border)),
+      ),
       child: Row(
         children: [
           Expanded(
@@ -112,9 +118,14 @@ class SidePaneTabBar extends StatelessWidget {
               ),
             ),
           ),
-          if (onAdd != null) _BarBtn(icon: Icons.add, tooltip: strings.tabAdd, onTap: onAdd),
+          if (onAdd != null)
+            _BarBtn(icon: Icons.add, tooltip: strings.tabAdd, onTap: onAdd),
           if (onOverview != null)
-            _BarBtn(icon: Icons.keyboard_double_arrow_down, tooltip: strings.tabOverview, onTap: onOverview),
+            _BarBtn(
+              icon: Icons.keyboard_double_arrow_down,
+              tooltip: strings.tabOverview,
+              onTap: onOverview,
+            ),
         ],
       ),
     );
@@ -125,7 +136,11 @@ class SidePaneTabBar extends StatelessWidget {
 /// so a cut tab never reads as a clipped label. The active tab is scrolled
 /// into view.
 class _ScrollableStrip extends StatefulWidget {
-  const _ScrollableStrip({required this.tabs, required this.activeId, required this.builder});
+  const _ScrollableStrip({
+    required this.tabs,
+    required this.activeId,
+    required this.builder,
+  });
   final List<SidePaneTab> tabs;
   final String? activeId;
   final Widget Function(int) builder;
@@ -147,7 +162,9 @@ class _ScrollableStripState extends State<_ScrollableStrip> {
   @override
   void didUpdateWidget(_ScrollableStrip old) {
     super.didUpdateWidget(old);
-    if (old.activeId != widget.activeId) WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
+    if (old.activeId != widget.activeId) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
+    }
   }
 
   void _reveal() {
@@ -187,8 +204,12 @@ class _ScrollableStripState extends State<_ScrollableStrip> {
           begin: AlignmentDirectional.centerStart,
           end: AlignmentDirectional.centerEnd,
           colors: [
-            moreStart ? clear : solid, moreStart ? clear : solid, solid,
-            solid, moreEnd ? clear : solid, moreEnd ? clear : solid,
+            moreStart ? clear : solid,
+            moreStart ? clear : solid,
+            solid,
+            solid,
+            moreEnd ? clear : solid,
+            moreEnd ? clear : solid,
           ],
           stops: [0, e, f, 1 - f, 1 - e, 1],
         ).createShader(r, textDirection: Directionality.of(context));
@@ -211,15 +232,22 @@ class _BarBtn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Tooltip(
-      message: tooltip,
-      child: Semantics(
-        button: true,
-        label: tooltip,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: context.shape.lgRadius,
-          child: SizedBox(width: 28, height: 28, child: Icon(icon, size: 16, color: c.foregroundSubtle)),
+    return MinHitTarget(
+      minSize: 48,
+      child: Tooltip(
+        message: tooltip,
+        child: Semantics(
+          button: true,
+          label: tooltip,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: context.shape.lgRadius,
+            child: SizedBox(
+              width: 28,
+              height: 28,
+              child: Icon(icon, size: 16, color: c.foregroundSubtle),
+            ),
+          ),
         ),
       ),
     );
@@ -261,7 +289,10 @@ class _SidePaneTabTriggerState extends State<SidePaneTabTrigger> {
     final style = context.typography.base.copyWith(color: colors.foreground);
     final v = await showMenu<_TabMenu>(
       context: context,
-      position: RelativeRect.fromRect(Rect.fromPoints(at, at), Offset.zero & box.size),
+      position: RelativeRect.fromRect(
+        Rect.fromPoints(at, at),
+        Offset.zero & box.size,
+      ),
       color: colors.menu,
       elevation: 0,
       shape: RoundedRectangleBorder(
@@ -269,14 +300,22 @@ class _SidePaneTabTriggerState extends State<SidePaneTabTrigger> {
         side: BorderSide(color: context.glass.surfaceBorder),
       ),
       items: [
-        PopupMenuItem(value: _TabMenu.close, height: 36, child: Text(s.tabClose, style: style)),
+        PopupMenuItem(
+          value: _TabMenu.close,
+          height: 36,
+          child: Text(s.tabClose, style: style),
+        ),
         PopupMenuItem(
           value: _TabMenu.others,
           enabled: widget.canCloseOthers,
           height: 36,
           child: Text(s.tabCloseOthers, style: style),
         ),
-        PopupMenuItem(value: _TabMenu.all, height: 36, child: Text(s.tabCloseAll, style: style)),
+        PopupMenuItem(
+          value: _TabMenu.all,
+          height: 36,
+          child: Text(s.tabCloseAll, style: style),
+        ),
       ],
     );
     switch (v) {
@@ -306,90 +345,122 @@ class _SidePaneTabTriggerState extends State<SidePaneTabTrigger> {
 
     final content = Row(
       children: [
-        SizedBox(width: 16, child: Icon(widget.tab.resolvedIcon, size: 14, color: colors.foregroundSubtle)),
+        SizedBox(
+          width: 16,
+          child: Icon(
+            widget.tab.resolvedIcon,
+            size: 14,
+            color: colors.foregroundSubtle,
+          ),
+        ),
         const SizedBox(width: 4),
         Expanded(
           child: Row(
-              children: [
-                Expanded(
-                  child: BidiName(
-                    title,
-                    style: t.base.copyWith(
-                      fontWeight: FontWeight.w500,
-                      color: widget.active || _hover ? colors.foreground : colors.foregroundSubtle,
+            children: [
+              Expanded(
+                child: BidiName(
+                  title,
+                  style: t.base.copyWith(
+                    fontWeight: FontWeight.w500,
+                    color: widget.active || _hover
+                        ? colors.foreground
+                        : colors.foregroundSubtle,
+                  ),
+                ),
+              ),
+              if (isDiff) ...[
+                const SizedBox(width: 2),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: colors.border),
+                  ),
+                  child: Text(
+                    s.tabDiff,
+                    style: t.xs.copyWith(
+                      color: colors.foregroundSubtle,
+                      height: 1.3,
                     ),
                   ),
                 ),
-                if (isDiff) ...[
-                  const SizedBox(width: 2),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    decoration: BoxDecoration(
-                      color: colors.surface,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: colors.border),
-                    ),
-                    child: Text(s.tabDiff, style: t.xs.copyWith(color: colors.foregroundSubtle, height: 1.3)),
-                  ),
-                ],
               ],
-            ),
+            ],
+          ),
         ),
       ],
     );
 
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
-        onSecondaryTapDown: (d) => _menu(d.globalPosition),
-        onLongPressStart: (d) => _menu(d.globalPosition),
-        onTertiaryTapUp: (_) => widget.onClose(),
-        child: Semantics(
-          selected: widget.active,
-          button: true,
-          label: title,
-          // GestureDetector exposes onLongPress but not onLongPressStart: without this the
-          // tab menu (close, etc.) is unreachable with TalkBack/VoiceOver.
-          onLongPress: () {
-            final box = context.findRenderObject() as RenderBox?;
-            if (box != null) _menu(box.localToGlobal(box.size.center(Offset.zero)));
-          },
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 60, maxWidth: 156),
-            child: IntrinsicWidth(
-              child: Material(
-                color: widget.active ? colors.selected : (_hover ? colors.hover : const Color(0x00000000)),
-                borderRadius: context.shape.lgRadius,
-                child: InkWell(
+    return MinHitTarget(
+      minSize: 48,
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          onSecondaryTapDown: (d) => _menu(d.globalPosition),
+          onLongPressStart: (d) => _menu(d.globalPosition),
+          onTertiaryTapUp: (_) => widget.onClose(),
+          child: Semantics(
+            selected: widget.active,
+            button: true,
+            label: title,
+            // GestureDetector exposes onLongPress but not onLongPressStart: without this the
+            // tab menu (close, etc.) is unreachable with TalkBack/VoiceOver.
+            onLongPress: () {
+              final box = context.findRenderObject() as RenderBox?;
+              if (box != null) {
+                _menu(box.localToGlobal(box.size.center(Offset.zero)));
+              }
+            },
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 60, maxWidth: 156),
+              child: IntrinsicWidth(
+                child: Material(
+                  color: widget.active
+                      ? colors.selected
+                      : (_hover ? colors.hover : const Color(0x00000000)),
                   borderRadius: context.shape.lgRadius,
-                  onTap: widget.onActivate,
-                  child: SizedBox(
-                    height: h,
-                    child: Stack(
-                      alignment: AlignmentDirectional.centerStart,
-                      children: [
-                        Padding(
-                          padding: EdgeInsetsDirectional.only(start: 6, end: showClose ? 26 : 8),
-                          child: content,
-                        ),
-                        if (showClose)
-                          PositionedDirectional(
-                            end: 4,
-                            child: Tooltip(
-                              message: s.tabClose,
-                              child: InkWell(
-                                onTap: widget.onClose,
-                                borderRadius: context.shape.mdRadius,
-                                child: SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: Icon(Icons.close, size: 12, color: colors.foregroundSubtle),
+                  child: InkWell(
+                    borderRadius: context.shape.lgRadius,
+                    onTap: widget.onActivate,
+                    child: SizedBox(
+                      height: h,
+                      child: Stack(
+                        alignment: AlignmentDirectional.centerStart,
+                        children: [
+                          Padding(
+                            padding: EdgeInsetsDirectional.only(
+                              start: 6,
+                              end: showClose ? 26 : 8,
+                            ),
+                            child: content,
+                          ),
+                          if (showClose)
+                            PositionedDirectional(
+                              end: 4,
+                              child: Tooltip(
+                                message: s.tabClose,
+                                child: MinHitTarget(
+                                  minSize: 48,
+                                  child: InkWell(
+                                    onTap: widget.onClose,
+                                    borderRadius: context.shape.mdRadius,
+                                    child: SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: Icon(
+                                        Icons.close,
+                                        size: 12,
+                                        color: colors.foregroundSubtle,
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -439,20 +510,37 @@ class _SidePaneTabOverviewState extends State<SidePaneTabOverview> {
     final colors = context.colors;
     final t = context.typography;
     final s = widget.strings;
-    final open = widget.openTabs.where((x) => tabMatchesQuery(x, _q, s)).toList();
-    final closed = widget.closedTabs.where((x) => tabMatchesQuery(x, _q, s)).toList();
+    final open = widget.openTabs
+        .where((x) => tabMatchesQuery(x, _q, s))
+        .toList();
+    final closed = widget.closedTabs
+        .where((x) => tabMatchesQuery(x, _q, s))
+        .toList();
 
-    Widget group(String title, List<SidePaneTab> tabs, void Function(String) tap, {void Function(String)? close}) {
+    Widget group(
+      String title,
+      List<SidePaneTab> tabs,
+      void Function(String) tap, {
+      void Function(String)? close,
+    }) {
       if (tabs.isEmpty) return const SizedBox.shrink();
       return Container(
         padding: const EdgeInsets.all(4),
-        decoration: BoxDecoration(border: Border(bottom: BorderSide(color: colors.border))),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: colors.border)),
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-              child: Text(title, style: t.base.copyWith(fontWeight: FontWeight.w500, color: colors.foregroundSubtle)),
+              child: Text(
+                title,
+                style: t.base.copyWith(
+                  fontWeight: FontWeight.w500,
+                  color: colors.foregroundSubtle,
+                ),
+              ),
             ),
             for (final tab in tabs)
               InkWell(
@@ -461,23 +549,43 @@ class _SidePaneTabOverviewState extends State<SidePaneTabOverview> {
                 onTap: () => tap(tab.id),
                 child: Container(
                   constraints: const BoxConstraints(minHeight: 32),
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: tab.id == widget.activeId ? colors.selected : null,
                     borderRadius: context.shape.mdRadius,
                   ),
                   child: Row(
                     children: [
-                      Icon(tab.resolvedIcon, size: 16, color: colors.foregroundSubtle),
+                      Icon(
+                        tab.resolvedIcon,
+                        size: 16,
+                        color: colors.foregroundSubtle,
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: BidiName(sidePaneTabTitle(tab, s),
-                            style: t.base.copyWith(fontWeight: FontWeight.w500, color: colors.foreground)),
+                        child: BidiName(
+                          sidePaneTabTitle(tab, s),
+                          style: t.base.copyWith(
+                            fontWeight: FontWeight.w500,
+                            color: colors.foreground,
+                          ),
+                        ),
                       ),
                       if (close != null)
                         InkWell(
                           onTap: () => close(tab.id),
-                          child: SizedBox(width: 20, height: 20, child: Icon(Icons.close, size: 12, color: colors.foregroundSubtle)),
+                          child: SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: Icon(
+                              Icons.close,
+                              size: 12,
+                              color: colors.foregroundSubtle,
+                            ),
+                          ),
                         ),
                     ],
                   ),
@@ -503,7 +611,9 @@ class _SidePaneTabOverviewState extends State<SidePaneTabOverview> {
         children: [
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: colors.border))),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: colors.border)),
+            ),
             child: Row(
               children: [
                 Icon(Icons.search, size: 16, color: colors.foregroundSubtlest),
@@ -516,7 +626,9 @@ class _SidePaneTabOverviewState extends State<SidePaneTabOverview> {
                       isDense: true,
                       border: InputBorder.none,
                       hintText: s.tabSearch,
-                      hintStyle: t.base.copyWith(color: colors.foregroundSubtlest),
+                      hintStyle: t.base.copyWith(
+                        color: colors.foregroundSubtlest,
+                      ),
                       contentPadding: const EdgeInsets.symmetric(vertical: 8),
                     ),
                   ),
@@ -528,7 +640,12 @@ class _SidePaneTabOverviewState extends State<SidePaneTabOverview> {
             child: SingleChildScrollView(
               child: Column(
                 children: [
-                  group(s.tabsOpen, open, widget.onSelectOpen, close: widget.onCloseOpen),
+                  group(
+                    s.tabsOpen,
+                    open,
+                    widget.onSelectOpen,
+                    close: widget.onCloseOpen,
+                  ),
                   group(s.tabsRecentlyClosed, closed, widget.onReopen),
                 ],
               ),

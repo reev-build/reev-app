@@ -142,7 +142,9 @@ class _FileManagerPaneState extends State<FileManagerPane> {
               child: Row(
                 children: [
                   Expanded(
-                    child: widget.source == null
+                    // mobileOverlay: the side-pane tab strip already carries
+                    // the "Files" label; the internal title duplicated it.
+                    child: widget.source == null && !widget.mobileOverlay
                         ? Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 12),
                             child: Semantics(

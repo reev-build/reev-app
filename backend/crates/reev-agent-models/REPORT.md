@@ -142,3 +142,11 @@ Tools-lane `web_net.rs` replacement (GuardedResolver pre-flight egress check, `g
 - NOT built: the experimental free-tier path (forged OpenCode CLI identity headers, mirrored fake session ids, injected copies of OpenCode's tool schemas, as 9router does). It impersonates the vendor's client to pass an access gate the vendor documents as "OpenCode only". The client never changes its identity in answer to a gate (a test asserts no opencode/session headers are sent).
 - Tests: tests/gate.rs (6) + gate unit tests (3). Local scripted server only.
 - Live-tested: nothing (no OpenCode account/key, no network from the build box). Untested: real FreeTierError body shape (matched on the type name seen in 9router issue #4836 reports), the base-URL fallback against opencode.ai (mapping unit-tested only), Go endpoint paths.
+
+## Overlay 27: tool-call schema stats (instrumentation only)
+- `src/schema_stats.rs`, field `CoreModelClient.schema_stats`. Every tool call a provider returns is checked against the tool's declared input schema (type, required, enum/const, items, additionalProperties:false, anyOf/oneOf; unknown keywords ignored) and counted per provider+model: calls, ok, invalid, invalidRate, byKind {truncated_or_invalid_json, args_not_object, unknown_tool, missing_required, wrong_type, enum_violation, extra_property, no_branch_matches}.
+- Nothing is repaired or blocked; the engine gets exactly the same events as before (a truncated call still carries `_arguments_error`).
+- RPC (call on `schema_stats`): `provider.schemaStats` -> {providers:[{provider,model,calls,ok,invalid,invalidRate,byKind}], samples:[last 100 {ts,provider,model,tool,kind,path}], totals}; `provider.schemaStats.reset`. Optional JSONL log: `schema_stats.set_log(Some(path))` (one line per invalid call, rotates at 2 MB).
+- Privacy: samples and log carry provider/model/tool/kind/schema path only, never argument values (tested).
+- Tests: 2 unit + tests/schema_stats.rs (adapter, scripted provider: valid + missing required + truncated).
+- Token-saving rule from the user: nothing ships default-on without measured proof it does not lose context or hurt results. Applied to the queue: adaptive max_tokens and the histctx/toolset-hold/Arc-cache A/B extensions will land OFF by default behind a flag, with the A/B harness results attached before any default flips.

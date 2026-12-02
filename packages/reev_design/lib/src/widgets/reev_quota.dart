@@ -90,7 +90,11 @@ class _ReevQuotaBannerState extends State<ReevQuotaBanner>
                 !context.motion.reduceMotion
             ? 0.08 * (0.5 * (1 - (2 * _pulse.value - 1).abs()))
             : 0.0;
-        return Container(
+        return Semantics(
+          container: true,
+          liveRegion: widget.level == ReevQuotaLevel.critical ||
+              widget.level == ReevQuotaLevel.exhausted,
+          child: Container(
           width: double.infinity,
           padding: const EdgeInsetsDirectional.symmetric(
             horizontal: ReevSpacing.s4,
@@ -131,7 +135,7 @@ class _ReevQuotaBannerState extends State<ReevQuotaBanner>
                 ),
             ],
           ),
-        );
+        ));
       },
     );
   }
@@ -190,13 +194,26 @@ class ReevModelPickerList extends StatelessWidget {
               final m = models[i];
               final restricted = m.state == ReevModelState.restricted;
               final current = m.state == ReevModelState.current;
-              return InkWell(
+              return Semantics(
+                button: true,
+                selected: current,
+                enabled: !restricted,
+                excludeSemantics: true,
+                label: [
+                  m.name,
+                  if (m.detail.isNotEmpty) m.detail,
+                  if (restricted && m.reasonLabel.isNotEmpty) m.reasonLabel,
+                ].join('. '),
+                onTap: restricted || onSelect == null
+                    ? null
+                    : () => onSelect!(m.id),
+                child: InkWell(
                 onTap: restricted || onSelect == null
                     ? null
                     : () => onSelect!(m.id),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(
-                    minHeight: ReevSpacing.minTapTarget,
+                    minHeight: ReevSpacing.minTouchTarget,
                   ),
                   child: Padding(
                     padding: const EdgeInsetsDirectional.symmetric(
@@ -259,7 +276,7 @@ class ReevModelPickerList extends StatelessWidget {
                     ),
                   ),
                 ),
-              );
+              ));
             },
           ),
         ],

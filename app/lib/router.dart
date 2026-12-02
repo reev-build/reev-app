@@ -3,7 +3,10 @@ import 'package:material_ui/material_ui.dart';
 
 import 'l10n/app_localization.dart';
 import 'screens/placeholder.dart';
+import 'screens/review_screen.dart';
 import 'screens/session_screen.dart';
+import 'screens/sign_in_screen.dart';
+import 'screens/subagents_screen.dart';
 import 'screens/settings_screen.dart';
 import 'shell/slots.dart';
 import 'shell/workspace_shell.dart';
@@ -11,6 +14,10 @@ import 'shell/workspace_shell.dart';
 abstract final class Routes {
   static const home = '/';
   static const settings = '/settings';
+  static const subagents = '/subagents';
+  static const signInChatGpt = '/signin/chatgpt';
+  static String review(String turnId, {String? sessionId}) =>
+      '/review/$turnId${sessionId == null ? '' : '?sessionId=${Uri.encodeComponent(sessionId)}'}';
   static String session(String id) => '/session/$id';
   static String diff(String path) => '/diff/${Uri.encodeComponent(path)}';
 }
@@ -36,6 +43,20 @@ GoRouter buildRouter({String initialLocation = Routes.home}) => GoRouter(
               builder: (c, s) =>
                   ReevSlotsScope.of(c).settings?.call(c) ??
                   const SettingsScreen(),
+            ),
+            GoRoute(
+              path: '/review/:turnId',
+              builder: (c, s) => ReviewScreen(
+                  turnId: s.pathParameters['turnId']!,
+                  sessionId: s.uri.queryParameters['sessionId']),
+            ),
+            GoRoute(
+              path: Routes.subagents,
+              builder: (c, s) => const SubagentsScreen(),
+            ),
+            GoRoute(
+              path: Routes.signInChatGpt,
+              builder: (c, s) => const SignInScreen(),
             ),
             GoRoute(
               path: '/session/:id',

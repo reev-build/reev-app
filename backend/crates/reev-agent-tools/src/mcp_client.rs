@@ -19,17 +19,28 @@ pub trait McpTransport: Send + Sync {
     fn close(&self);
 }
 
+/// Handles a request the SERVER sends to the client (`sampling/createMessage`, `ping`, ...). `Err((code, message))` is
+/// returned to the server as a JSON-RPC error.
+pub type ServerRequestHandler = Arc<dyn Fn(&str, &Value) -> Result<Value, (i64, String)> + Send + Sync>;
+
 type Pending = Arc<Mutex<HashMap<u64, Sender<Result<Value, String>>>>>;
 
 pub struct StdioTransport {
     child: Mutex<Child>,
-    stdin: Mutex<std::process::ChildStdin>,
+    stdin: Arc<Mutex<std::process::ChildStdin>>,
     pending: Pending,
     next: Mutex<u64>,
 }
 
 impl StdioTransport {
     pub fn spawn(command: &str, args: &[String], env: &[(String, String)], cwd: Option<&std::path::Path>) -> Result<Self, String> {
+        Self::spawn_with_handler(command, args, env, cwd, None)
+    }
+
+    /// Like `spawn`, answering server-to-client requests with `handler` (each on its own thread, so a slow handler such
+    /// as a sampling approval never blocks the reader). Without a handler, `ping` is answered and everything else gets
+    /// "method not found".
+    pub fn spawn_with_handler(command: &str, args: &[String], env: &[(String, String)], cwd: Option<&std::path::Path>, handler: Option<ServerRequestHandler>) -> Result<Self, String> {
         let mut c = Command::new(command);
         c.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
         for (k, v) in env {
@@ -39,7 +50,8 @@ impl StdioTransport {
             c.current_dir(d);
         }
         let mut child = c.spawn().map_err(|e| format!("spawn `{command}`: {e}"))?;
-        let stdin = child.stdin.take().ok_or("no stdin")?;
+        let stdin = Arc::new(Mutex::new(child.stdin.take().ok_or("no stdin")?));
+        let stdin_r = stdin.clone();
         let stdout = child.stdout.take().ok_or("no stdout")?;
         let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
         let p2 = pending.clone();
@@ -49,6 +61,28 @@ impl StdioTransport {
             for line in BufReader::new(stdout).lines() {
                 let Ok(line) = line else { break };
                 let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+                if let (Some(method), Some(id)) = (v.get("method").and_then(Value::as_str), v.get("id")) {
+                    // request from the server
+                    let (method, id, params) = (method.to_string(), id.clone(), v.get("params").cloned().unwrap_or(Value::Null));
+                    let (h, w) = (handler.clone(), stdin_r.clone());
+                    std::thread::spawn(move || {
+                        let out = match (&h, method.as_str()) {
+                            (_, "ping") => Ok(json!({})),
+                            (Some(h), _) => h(&method, &params),
+                            _ => Err((-32601, format!("method not found: {method}"))),
+                        };
+                        let msg = match out {
+                            Ok(r) => json!({"jsonrpc":"2.0","id":id,"result":r}),
+                            Err((code, m)) => json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":m}}),
+                        };
+                        if let Ok(mut line) = serde_json::to_string(&msg) {
+                            line.push('\n');
+                            let mut w = w.lock().unwrap();
+                            let _ = w.write_all(line.as_bytes()).and_then(|_| w.flush());
+                        }
+                    });
+                    continue;
+                }
                 if let Some(id) = v.get("id").and_then(Value::as_u64) {
                     if v.get("method").is_none() {
                         if let Some(tx) = p2.lock().unwrap().remove(&id) {
@@ -66,7 +100,7 @@ impl StdioTransport {
                 let _ = tx.send(Err("MCP server closed the connection".into()));
             }
         });
-        Ok(Self { child: Mutex::new(child), stdin: Mutex::new(stdin), pending, next: Mutex::new(0) })
+        Ok(Self { child: Mutex::new(child), stdin, pending, next: Mutex::new(0) })
     }
 
     fn send(&self, v: &Value) -> Result<(), String> {
@@ -137,10 +171,17 @@ fn sanitize(s: &str) -> String {
 impl McpClient {
     /// initialize -> notifications/initialized -> tools/list (all pages).
     pub fn connect(server: &str, transport: Arc<dyn McpTransport>) -> Result<Self, String> {
+        Self::connect_with(server, transport, false)
+    }
+
+    /// `sampling`: advertise the `sampling` client capability (the transport must have a handler that answers
+    /// `sampling/createMessage`, see `mcp_sampling::SamplingGate`).
+    pub fn connect_with(server: &str, transport: Arc<dyn McpTransport>, sampling: bool) -> Result<Self, String> {
         let t = Duration::from_secs(30);
+        let caps = if sampling { json!({"sampling": {}}) } else { json!({}) };
         let init = transport.request(
             "initialize",
-            json!({"protocolVersion":PROTOCOL_VERSION,"capabilities":{},"clientInfo":{"name":"reev","version":"0.1.0"}}),
+            json!({"protocolVersion":PROTOCOL_VERSION,"capabilities":caps,"clientInfo":{"name":"reev","version":"0.1.0"}}),
             t,
         )?;
         transport.notify("notifications/initialized", json!({}))?;
@@ -266,6 +307,12 @@ impl McpManager {
 
     /// Like `from_records`, resolving `${vault:NAME}` references (remote config and stdio args/env) via `resolver`.
     pub fn from_records_with(records: &[reev_extensions::mcp::Record], cwd: Option<&std::path::Path>, resolver: &dyn crate::mcp_remote::SecretResolver) -> Self {
+        Self::from_records_sampling(records, cwd, resolver, None)
+    }
+
+    /// Like `from_records_with`; stdio servers the user allowed in `sampling` get the sampling capability and a handler.
+    /// Which servers may sample is the gate's decision (host-side user setting), never the server's own config.
+    pub fn from_records_sampling(records: &[reev_extensions::mcp::Record], cwd: Option<&std::path::Path>, resolver: &dyn crate::mcp_remote::SecretResolver, sampling: Option<Arc<crate::mcp_sampling::SamplingGate>>) -> Self {
         let mut clients = vec![];
         let mut skipped = vec![];
         for r in records {
@@ -289,7 +336,10 @@ impl McpManager {
             };
             let args: Vec<String> = r.config.get("args").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
             let env: Vec<(String, String)> = r.config.get("env").and_then(Value::as_object).map(|o| o.iter().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string()))).collect()).unwrap_or_default();
-            match StdioTransport::spawn(cmd, &args, &env, cwd).and_then(|t| McpClient::connect(&r.name, Arc::new(t))) {
+            let gate = sampling.clone().filter(|g| g.allows(&r.name));
+            let handler: Option<ServerRequestHandler> = gate.map(|g| { let name = r.name.clone(); Arc::new(move |m: &str, p: &Value| g.handle(&name, m, p)) as ServerRequestHandler });
+            let want = handler.is_some();
+            match StdioTransport::spawn_with_handler(cmd, &args, &env, cwd, handler).and_then(|t| McpClient::connect_with(&r.name, Arc::new(t), want)) {
                 Ok(c) => clients.push(Arc::new(c)),
                 Err(e) => skipped.push((r.name.clone(), e)),
             }

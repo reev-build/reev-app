@@ -156,6 +156,7 @@ One line per public widget: file, doc summary, constructor params (required mark
 - `ReevStreamingText` (class) Streaming text.
 - `ReevExpandable` (class) Tool-card style expand/collapse. params: *expanded, *child, haptics
 - `ReevPageSlideRoute` (class) Page transition:
+- `ReevAnimatedSize` (class) AnimatedSize that is reduced-motion safe. params: *child, alignment
 
 ## reev_nav.dart
 
@@ -181,6 +182,14 @@ One line per public widget: file, doc summary, constructor params (required mark
 - `ReevPillRow` (class) One option strip: params: *title, subtitle, badge, leading, trailing, onTap, selected, semanticLabel, variant
 - `ReevPillList` (class) A list of [ReevPillRow]s: params: label, *children
 
+## reev_provider_auth.dart
+
+- `ReevAccountStatus` (enum) Where the account stands, shown on the providers / settings entry. states: signedOut
+- `ReevProviderAccountTile` (class) Providers / settings entry for an account-based provider. params: *name, *status, *statusLabel, *actionLabel, detail, icon, onAction
+- `ReevSignInStep` (enum) Flow steps. states: start
+- `ReevSignInLabels` (class)  params: *startTitle, *startBody, *startAction, *startingTitle, *waitingTitle, *waitingBody, *loopbackCaption, *openAgain, *copyLink, *linkCopied, *pasteToggle, *pasteTitle, *pasteBody, *pasteHint, *pasteSubmit, *completingTitle, *successTitle, *successBody, *doneAction, *errorTitle, *errorDetailsLabel, *retryAction, *cancelAction, *progressLabel
+- `ReevSignIn` (class) The sign-in panel (sheet or page content). params: *step, *labels, loopbackUrl, accountLabel, errorMessage, errorDetails, pasteOpen, pasteController, pasteError, copied, onStart, onCancel, onOpenAgain, onCopyLink, onTogglePaste, onSubmitPaste, onRetry, onDone
+
 ## reev_quota.dart
 
 - `ReevQuotaLevel` (enum)  states: ok
@@ -188,6 +197,30 @@ One line per public widget: file, doc summary, constructor params (required mark
 - `ReevModelState` (enum) Picker state of one model. states: available, current, restricted
 - `ReevModelOption` (class) One model in the picker. params: *id, *name, detail, state, reasonLabel
 - `ReevModelPickerList` (class) Model picker list: params: *models, onSelect
+
+## reev_review_page.dart
+
+- `ReevFileKind` (enum)  states: added
+- `ReevFileDecision` (enum) What the user decided for one path. states: pending
+- `ReevDiffLineKind` (enum)  states: context
+- `ReevDiffLine` (class)
+- `ReevDiffHunk` (class) One hunk. params: *header, *lines
+- `ReevReviewFile` (class)  params: *path, *kind, *addedLabel, *removedLabel, oldPath, hunks, decision, busy
+- `ReevSecretFinding` (class)  params: *path, *lineLabel, *kind
+- `ReevCiState` (enum)  states: none
+- `ReevCiStatus` (class)  params: state, checkName, failedLogTail
+- `ReevPrResult` (class)  params: *numberLabel, *url
+- `ReevRestoreKind` (enum)  states: edited
+- `ReevRestoreItem` (class)
+- `ReevReviewLabels` (class)  params: *title, *filesTitle, *summary, *kindAdded, *kindModified, *kindDeleted, *kindRenamed, *kindBinary, *applyLabel, *discardLabel, *decisionApplied, *decisionDiscarded, *discardConfirmTitle, *discardConfirmBody, *discardConfirmAction, *cancelLabel, *expandLabel, *collapseLabel, *binaryNote, *noHunksNote, *lineAddedLabel, *lineRemovedLabel, *secretsTitle, *secretsBody, *secretLine, *commitLabel, *commitBlockedNote, *createPrLabel, *prCreated, *openPrLabel, *ciNone, *ciPending, *ciPassing, *ciFailing, *ciLogTitle, *emptyTitle, *errorTitle, *retryLabel, *offlineLabel, *progressLabel
+- `ReevPathText` (class) A path pinned LTR, directory muted and file name emphasized, aligned to the reading-start edge so it sits with the rest of an RTL layout.
+- `ReevDiffHunkView` (class) Unified-diff hunk. params: *hunk, *addedLabel, *removedLabel
+- `ReevCiPanel` (class) CI badge with the failing check's name and a selectable log tail. params: *ci, *labels
+- `ReevReviewFileTile` (class) One changed file: params: *file, *labels, initiallyExpanded, onApply, onDiscard
+- `ReevSecretsBanner` (class) Secrets findings: params: *findings, *labels
+- `ReevReviewPage` (class)  params: *state, *labels, files, secrets, ci, pr, offline, committing, expandedPaths, onApply, onDiscard, onCommit, onCreatePr, onOpenPr, onRetry
+- `ReevRestoreSheet` (class) Restore dry-run sheet: params: *title, *body, *items, *kindLabels, *confirmLabel, *cancelLabel, *emptyLabel, busy, onConfirm, onCancel
+- `ReevPrSheet` (class) Create-PR sheet: params: *title, *titleFieldLabel, *bodyFieldLabel, *baseFieldLabel, *headFieldLabel, *submitLabel, *cancelLabel, *titleController, *bodyController, *baseController, *headController, busy, error, onSubmit, onCancel
 
 ## reev_rewind.dart
 
@@ -232,6 +265,18 @@ One line per public widget: file, doc summary, constructor params (required mark
 - `ReevSubagent` (class)  params: *id, *name, detail, status, children
 - `ReevSubagentTree` (class) Nested tree of running subagents. params: *roots, *statusLabels, *cancelLabel, onCancel
 - `ReevSubagentTreeView` (class) Subagent tree screen with its states. params: *state, *statusLabels, *cancelLabel, *emptyTitle, *errorTitle, *retryLabel, *offlineLabel, offline, roots, onCancel, onRetry
+
+## reev_subagents_page.dart
+
+- `ReevRunState` (enum) Lifecycle of one run (mirrors the backend status). states: running
+- `ReevContextAction` (enum) What happens when a run crosses the context threshold. states: compact
+- `ReevSubagentRun` (class)  params: *id, *name, *state, *contextPct, *tokensLabel, depth, costLabel, turnsLabel, updatedLabel, overrideLabel, thresholdPct
+- `ReevSubagentPolicy` (class)  params: thresholdPct, action, maxDepth
+- `ReevSubagentsLabels` (class) All user-facing strings (ScreensL10n). params: *activeTitle, *settingsTitle, *thresholdTitle, *thresholdHint, *actionTitle, *compactTitle, *compactBody, *handoffTitle, *handoffBody, *offTitle, *offBody, *maxDepthTitle, *maxDepthHint, *decreaseLabel, *increaseLabel, *stopLabel, *handoffLabel, *stopConfirmTitle, *stopConfirmBody, *stopConfirmAction, *stopConfirmCancel, *contextLabel, *tokensCaption, *overThreshold, *stateRunning, *stateStopping, *stateStopped, *stateHandedOff, *stateDone, *stateFailed, *emptyTitle, *errorTitle, *retryLabel, *offlineLabel, *formatPercent, *formatNumber
+- `ReevContextMeter` (class) Context meter: params: *percent, *thresholdPct, *semanticLabel, *valueLabel
+- `ReevSubagentRunCard` (class)  params: *run, *thresholdPct, *labels, onStop, onHandoff
+- `ReevSubagentPolicyEditor` (class) Context policy editor: params: *policy, *labels, onChanged
+- `ReevSubagentsPage` (class) The page: params: *state, *labels, *policy, runs, offline, confirmStop, onStop, onHandoff, onPolicyChanged, onRetry
 
 ## reev_switch.dart
 

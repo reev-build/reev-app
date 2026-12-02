@@ -1,9 +1,11 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_l10n/reev_l10n.dart';
 
 import '../l10n/app_localization.dart';
+import '../shell/attach.dart';
 
 /// Original mobile home: greeting, composer card, suggestion chips. Draft
 /// composer (sessionId null): first send creates the session.
@@ -45,10 +47,13 @@ class HomeScreen extends StatelessWidget {
             style: Theme.of(context).textTheme.titleLarge,
           ),
           const SizedBox(height: 32),
-          ReevComposerView(
-            composerKey: composerKey,
-            labels: composerLabels(r),
-            accessControl: accessControl,
+          Consumer(
+            builder: (context, ref, _) => ReevComposerView(
+              composerKey: composerKey,
+              labels: composerLabels(r),
+              onAttach: () =>
+                  pickComposerAttachment(context, ref, composerKey),
+              accessControl: accessControl,
             // Original mobile home: the project/folder selector is the
             // composer card's header row (design-kit header slot).
             header: onBrowseFolder == null
@@ -103,6 +108,7 @@ class HomeScreen extends StatelessWidget {
                       ),
                     ),
                   ),
+            ),
           ),
         ],
       ),

@@ -11,5 +11,6 @@ flate2 = "1"
 base64 = "0.22"
 reev-protocol = { path = "../reev-protocol" }
 reev-services = { path = "../reev-services" }
+toml = "0.8"
 [dev-dependencies]
 tempfile = "3"

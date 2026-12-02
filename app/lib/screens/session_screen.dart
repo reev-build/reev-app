@@ -4,7 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart' hide Row;
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart'
-    show ReevToaster, ReevToastKind, ReevTextField, ReevContext;
+    show ReevToaster, ReevToastKind, ReevTextField, ReevContext, ReevBanner, ReevBannerKind;
 import 'package:reev_markdown/reev_markdown.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 import 'package:reev_state/reev_state.dart' as rs;
@@ -19,6 +19,7 @@ import '../shell/followup_sync.dart';
 import '../shell/hub_error_text.dart';
 import '../shell/gen_ui_host.dart';
 import '../shell/host_services.dart';
+import '../shell/model_switch.dart';
 import '../shell/services.dart';
 import '../shell/side_pane_tabs.dart';
 import '../shell/markdown_context.dart';
@@ -26,6 +27,7 @@ import 'conversation_screen.dart' show activeComposerBaseProvider;
 import 'home_screen.dart' show composerLabels;
 import 'state_session_controller.dart';
 import 'user_input_card.dart';
+import '../shell/attach.dart';
 
 /// Session route body: the pane's chrome (header, task list, permission dock)
 /// over reev_state data, rows rendered by reev_timeline_rows with the real
@@ -70,8 +72,14 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         if (mounted) _activeSession?.state = id;
       });
     }
+    final transport = ref.read(rs.conversationTransportProvider);
     _c = StateSessionController(
       sessionId: id,
+      // Engine banners (session.updated) arrive on the hub event stream.
+      events: transport is rs.ReevWsConversationTransport
+          ? transport.client.events
+              .map((e) => (name: e.name, payload: e.payload))
+          : null,
       quotaTextFn: (b) => !mounted
           ? null
           : quotaBannerText(context.r, Localizations.localeOf(context), b),
@@ -79,6 +87,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           !mounted ? null : quotaBannerActionLabel(context.r, b),
       loadOlderFn: () =>
           ref.read(rs.conversationProvider(id).notifier).loadOlder(),
+      reconnectFn: () =>
+          ref.read(rs.conversationProvider(id).notifier).retry(),
       stopFn: () => ref.read(composerPortProvider).stop(id),
       resolveFn:
           ref.read(rs.conversationTransportProvider)
@@ -409,6 +419,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       child: ReevComposerView(
         composerKey: ComposerKey(base.workspace, base.scope, widget.sessionId),
         labels: composerLabels(context.r, hint: ComposerHintKind.followUp),
+        onAttach: () => pickComposerAttachment(context, ref,
+            ComposerKey(base.workspace, base.scope, widget.sessionId)),
         accessControl: AccessModeDropdown(
           key: const Key('access-mode'),
           current: slot.state.mode,
@@ -524,6 +536,28 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   Widget build(BuildContext context) {
     final chrome = ref.read(chromeProvider.notifier);
     _c.headerTitle = _headerTitle();
+    // Pending session model switch (overlay49): show it above the pane with
+    // a cancel affordance until model.switchApplied lands.
+    final ms = ref.watch(modelSwitchProvider(widget.sessionId));
+    final pane = _pane(context, chrome);
+    if (ms.pending == null) return pane;
+    return Column(children: [
+      ReevBanner(
+        kind: ReevBannerKind.info,
+        message:
+            '${context.r.chatToolbarModelSwitchStageSettingModel} ${ms.pending}',
+        action: TextButton(
+          onPressed: () => ref
+              .read(modelSwitchProvider(widget.sessionId).notifier)
+              .cancelPending(),
+          child: Text(context.r.screensCancel),
+        ),
+      ),
+      Expanded(child: pane),
+    ]);
+  }
+
+  Widget _pane(BuildContext context, ChromeNotifier chrome) {
     return SessionPane(
       controller: _c,
       genUiHost: _genUiHost(),

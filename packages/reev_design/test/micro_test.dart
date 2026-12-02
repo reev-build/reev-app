@@ -67,11 +67,11 @@ void main() {
       await t.pump();
     });
 
-    testWidgets('disabled idle keeps a 44 hit area', (t) async {
+    testWidgets('disabled idle keeps a 48 hit area', (t) async {
       await t.pumpWidget(_host(const ReevSendButton()));
       expect(
         t.getSize(find.byType(ReevSendButton)),
-        const Size(ReevSpacing.minTapTarget, ReevSpacing.minTapTarget),
+        const Size(ReevSpacing.minTouchTarget, ReevSpacing.minTouchTarget),
       );
     });
   });

@@ -275,29 +275,40 @@ class _BodyState extends State<_Body> {
                     ? ReevBannerKind.destructive
                     : ReevBannerKind.info,
                 message: b.message,
-                action: Wrap(
-                  alignment: WrapAlignment.end,
-                  children: [
-                    if (b.retryable)
-                      _BannerAction(
-                          key: Key('banner-retry-${b.id}'),
-                          label: s.t('retry'),
-                          onPressed: c.retry),
-                    if (b.details != null)
-                      _BannerAction(
-                          key: Key('banner-copy-${b.id}'),
-                          label: s.t('copyDetails'),
-                          onPressed: () {
-                            Clipboard.setData(ClipboardData(text: b.details!));
-                            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                                SnackBar(content: Text(s.t('detailsCopied'))));
-                          }),
-                    _BannerAction(
-                        key: Key('banner-dismiss-${b.id}'),
-                        label: b.actionLabel ?? s.t('dismiss'),
-                        onPressed: () => c.dismissBanner(b.id)),
-                  ],
-                ),
+                onDismiss: b.iconDismiss && b.dismissible
+                    ? () => c.dismissBanner(b.id)
+                    : null,
+                dismissTooltip:
+                    b.iconDismiss && b.dismissible ? s.t('dismiss') : null,
+                action: (b.retryable || b.details != null || !b.iconDismiss)
+                    ? Wrap(
+                        alignment: WrapAlignment.end,
+                        children: [
+                          if (b.retryable)
+                            _BannerAction(
+                                key: Key('banner-retry-${b.id}'),
+                                label: s.t('retry'),
+                                onPressed: c.retry),
+                          if (b.details != null)
+                            _BannerAction(
+                                key: Key('banner-copy-${b.id}'),
+                                label: s.t('copyDetails'),
+                                onPressed: () {
+                                  Clipboard.setData(
+                                      ClipboardData(text: b.details!));
+                                  ScaffoldMessenger.maybeOf(context)
+                                      ?.showSnackBar(SnackBar(
+                                          content:
+                                              Text(s.t('detailsCopied'))));
+                                }),
+                          if (!b.iconDismiss)
+                            _BannerAction(
+                                key: Key('banner-dismiss-${b.id}'),
+                                label: b.actionLabel ?? s.t('dismiss'),
+                                onPressed: () => c.dismissBanner(b.id)),
+                        ],
+                      )
+                    : null,
               ),
             ),
           ),

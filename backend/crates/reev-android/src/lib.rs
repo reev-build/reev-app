@@ -181,6 +181,11 @@ impl HubRuntime {
         let http: Arc<dyn reev_services::oauth_providers::HttpClient> = Arc::new(reev_services::http_ureq::UreqClient::new());
         let adapters = reev_services::oauth_providers::default_adapters(&env_map, http.clone()).unwrap_or_default();
         let services = Arc::new(reev_services::rpc::Services::open(&data_dir, Cipher::from_secret(&secret), adapters));
+        services.oauth.set_env(env_map.clone());
+        services.oauth.set_provider_logout(std::sync::Arc::new(|provider, _id| {
+            log::info!(target: "REEV", "oauth: provider logout requested: {provider}");
+            Ok(())
+        }));
         services.oauth.set_polling(reev_services::oauth::PollingConfig { http, env: env_map });
         reev_protocol::services::vault_secrets::install_vault_secret_resolver(services.credentials.clone());
         let registry = if inproc_mode {
@@ -198,6 +203,17 @@ impl HubRuntime {
         } else {
             build_registry(boot(agent.clone()))
         };
+
+        // ext d22: the extensions registry tracks CLI runtime restarts + its slash-command catalog.
+        // Bump the generation on every (re)spawn (initial start and crash recovery alike) and once now,
+        // so clients can invalidate cached command catalogs. host/agent-runtime/* is registered by register_all.
+        {
+            let r = registry.clone();
+            sup.set_on_restart(std::sync::Arc::new(move || {
+                let _ = r.dispatch("host/agent-runtime/notifyRestarted", serde_json::json!({}));
+            }));
+            let _ = registry.dispatch("host/agent-runtime/notifyRestarted", serde_json::json!({}));
+        }
 
         let (ready_tx, ready_rx) = mpsc::channel::<Result<u16, String>>();
         let (stop_tx, stop_rx) = mpsc::channel::<()>();

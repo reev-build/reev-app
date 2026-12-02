@@ -226,6 +226,7 @@ pub fn build_production_agent(
         ));
         reev_hub::set_chatgpt_handler(Arc::new(move |m, a| signin.call(m, a)));
     }
+    let services_arc = tokens.clone();
     let tokens: Arc<dyn reev_agent_models::auth::TokenSource> = Arc::new(CombinedTokens {
         auth: reev_agent_models::registry_bridge::AuthTokenSource { auth: auth_mgr.clone(), secrets: secrets.clone() },
         services: tokens,
@@ -306,6 +307,22 @@ pub fn build_production_agent(
     // Real model context window (default model) so auto-compaction and the history adapter use the
     // true limit instead of the engine fallback; None (no model configured yet) keeps the fallback.
     ecfg.context_window = core_client.context_window(None, None).map(|w| w as usize);
+    {
+        // o49 model gate: reject unentitled/disconnected providers at selection time, not first request.
+        let gate = core_client.clone();
+        ecfg.model_gate = Some(Arc::new(move |m, sel| gate.check_model_allowed(m, sel)));
+    }
+    {
+        // d47: route model 401/403s to the oauth logout-if-current-credential check; o27: schema stats log file.
+        let t2 = services_arc.clone();
+        core_client.set_unauthorized_hook(move |url, hdr| {
+            match t2.oauth.logout_if_current_credential_request(url, hdr) {
+                Ok(true) => log::info!(target: "REEV", "oauth: 401 on current credential, session logged out"),
+                _ => {}
+            }
+        });
+        core_client.schema_stats.set_log(Some(std::path::PathBuf::from(files_dir).join("schema_stats.log")));
+    }
     // Earlier-history retrieval (docs/engine-history-context-adapter.md): FTS over the recorded
     // sessions, off until the index exists. The block is request-only (never stored, never cached).
     let fts_path = data_dir.join("search").join("fts.db");

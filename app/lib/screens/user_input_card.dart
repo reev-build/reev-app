@@ -184,7 +184,7 @@ class _UserInputCardState extends State<UserInputCard> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (question.header.isNotEmpty)
           BidiText(question.header.toUpperCase(),
-              style: t.xs.copyWith(color: c.foregroundSubtlest, letterSpacing: 1.2, fontWeight: FontWeight.w500)),
+              style: t.xs.copyWith(color: c.foregroundSubtlest, letterSpacing: hasCursiveLetters(question.header) ? 0 : 1.2, fontWeight: FontWeight.w500)),
         BidiText(question.question, style: t.base.copyWith(color: c.foreground)),
         const SizedBox(height: 6),
         for (final o in question.options)

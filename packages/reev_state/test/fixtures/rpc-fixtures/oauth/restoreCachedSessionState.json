@@ -1,0 +1,11 @@
+{
+  "channel": "oauth",
+  "method": "restoreCachedSessionState",
+  "request": {
+    "params": []
+  },
+  "result": {
+    "status": "signed-out"
+  },
+  "schema": "reev-rpc-fixture/1"
+}

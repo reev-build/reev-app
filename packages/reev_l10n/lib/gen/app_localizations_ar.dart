@@ -9,6 +9,14 @@ class ReevL10nAr extends ReevL10n {
   ReevL10nAr([String locale = 'ar']) : super(locale);
 
   @override
+  String get fileViewerTruncatedChip => 'مقتطع';
+
+  @override
+  String fileViewerTruncatedDetail(String size) {
+    return 'يُعرض أول $size';
+  }
+
+  @override
   String get previewImageCopy => 'نسخ الصورة';
 
   @override
@@ -440,7 +448,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get projectDescription =>
-      'جمّع المجلدات على المضيف نفسه. تحتفظ المهام الحالية بدليل عملها.';
+      'جمّع المجلدات على المضيف نفسه. تحتفظ المهام الحالية بمجلد عملها.';
 
   @override
   String get projectName => 'اسم المشروع';
@@ -861,15 +869,15 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get settingsSourceErrorSourceServerRemoveCallbackMissingReason =>
-      'اعرض التفاصيل واتبع التعليمات ثم أعد المحاولة.';
+      'عرض التفاصيل واتباع التعليمات ثم إعادة المحاولة.';
 
   @override
   String get settingsSourceErrorSourceServerRemoveCallbackFailedReason =>
-      'اعرض التفاصيل واتبع التعليمات ثم أعد المحاولة.';
+      'عرض التفاصيل واتباع التعليمات ثم إعادة المحاولة.';
 
   @override
   String get settingsSourceErrorSourceServerRemovePersistFailedReason =>
-      'اعرض التفاصيل واتبع التعليمات ثم أعد المحاولة.';
+      'عرض التفاصيل واتباع التعليمات ثم إعادة المحاولة.';
 
   @override
   String get remoteContinueInBackground => 'المتابعة في الخلفية';
@@ -1936,7 +1944,7 @@ class ReevL10nAr extends ReevL10n {
   String get manualClaimPlanBannerDismissConfirmClaim => 'المطالبة الآن';
 
   @override
-  String get manualClaimPlanBannerDismissConfirmClose => 'الإغلاق على أي حال';
+  String get manualClaimPlanBannerDismissConfirmClose => 'إغلاق على أي حال';
 
   @override
   String manualClaimPlanClaimSuccessTitle(String plan) {
@@ -2086,7 +2094,7 @@ class ReevL10nAr extends ReevL10n {
   String get commonClose => 'إغلاق';
 
   @override
-  String get commonGotIt => 'حسنًا';
+  String get commonGotIt => 'فهمت';
 
   @override
   String get chatPlanRemoveMarker => 'إزالة الخطة من الإرسال التالي';
@@ -2966,7 +2974,7 @@ class ReevL10nAr extends ReevL10n {
   String get settingsResourceActionsExport => 'تصدير';
 
   @override
-  String get settingsResourceActionsMore => 'إجراءات أخرى';
+  String get settingsResourceActionsMore => 'المزيد من الإجراءات';
 
   @override
   String get carouselPreviousSlide => 'الشريحة السابقة';
@@ -3085,7 +3093,7 @@ class ReevL10nAr extends ReevL10n {
   String get quickPickCommandGoBack => 'رجوع';
 
   @override
-  String get quickPickCommandGoForward => 'تقدّم';
+  String get quickPickCommandGoForward => 'إلى الأمام';
 
   @override
   String get quickPickCommandSwitchThemeToDark => 'التبديل إلى السمة الداكنة';
@@ -3130,7 +3138,7 @@ class ReevL10nAr extends ReevL10n {
   String get quickPickCommandToggleDiffPanel => 'التبديل إلى لوحة الفروقات';
 
   @override
-  String get quickPickCommandFeedback => 'الملاحظات';
+  String get quickPickCommandFeedback => 'ملاحظات';
 
   @override
   String get quickPickCommandMyTickets => 'ملاحظاتي';
@@ -3524,10 +3532,10 @@ class ReevL10nAr extends ReevL10n {
       'يُحفظ بعد تسجيل الدخول برمز QR؛ ويمكنك أيضًا لصق bot_token يدويًا';
 
   @override
-  String get botsWebhookSecretPlaceholder => 'سر خطاف الويب';
+  String get botsWebhookSecretPlaceholder => 'سر Webhook';
 
   @override
-  String get botsWebhookUrlPlaceholder => 'عنوان خطاف الويب الصادر';
+  String get botsWebhookUrlPlaceholder => 'عنوان Webhook الصادر';
 
   @override
   String get botsFeishuAppIdPlaceholder => 'Feishu App ID';
@@ -3818,7 +3826,7 @@ class ReevL10nAr extends ReevL10n {
   String get botsFeishuAppSecret => 'سر تطبيق Feishu';
 
   @override
-  String get botsCallbackSecret => 'سر النداء';
+  String get botsCallbackSecret => 'سر رد النداء';
 
   @override
   String get botsWebhookOutboundUrl => 'عنوان Webhook الصادر';
@@ -4240,7 +4248,7 @@ class ReevL10nAr extends ReevL10n {
       'للحفاظ على أمان حسابك، سجّل الدخول مرة أخرى.';
 
   @override
-  String get loginExpiredAction => 'سجّل الدخول مرة أخرى';
+  String get loginExpiredAction => 'تسجيل الدخول مرة أخرى';
 
   @override
   String get loginExpiredRestart => 'تأكيد وإعادة التشغيل';
@@ -4751,7 +4759,7 @@ class ReevL10nAr extends ReevL10n {
   String get subagentDirectoryStatusWaiting => 'في الانتظار';
 
   @override
-  String get subagentDirectoryStatusBlocked => 'محجوب';
+  String get subagentDirectoryStatusBlocked => 'محظور';
 
   @override
   String get subagentDirectoryStatusSuccess => 'اكتمل';
@@ -4841,7 +4849,7 @@ class ReevL10nAr extends ReevL10n {
       'تابع محادثة في اللوحة الجانبية.';
 
   @override
-  String get sidePaneLauncherReview => 'راجع تغييرات الكود والفروقات.';
+  String get sidePaneLauncherReview => 'راجع تغييرات الشيفرة والفروقات.';
 
   @override
   String get sidePaneLauncherTerminal => 'شغّل الأوامر واعرض المخرجات.';
@@ -4859,7 +4867,7 @@ class ReevL10nAr extends ReevL10n {
   String get sidePaneLauncherEmpty => 'لا إضافات تطبيقات موصى بها بعد';
 
   @override
-  String get sidePaneOpenFile => 'فتح ملف';
+  String get sidePaneOpenFile => 'فتح الملف';
 
   @override
   String get sidePaneOpenFileDescription =>
@@ -5156,7 +5164,7 @@ class ReevL10nAr extends ReevL10n {
       'سجلات كثيرة، تُعرض أحدث الاستدعاءات';
 
   @override
-  String get modelTrajectorySummaryTokens => 'إجمالي استهلاك الرموز';
+  String get modelTrajectorySummaryTokens => 'إجمالي استخدام الرموز';
 
   @override
   String modelTrajectoryAttempt(String attempt) {
@@ -5411,7 +5419,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get gitDiffSelectFileDescription =>
-      'بدّل المصادر ووسّع الأدلة واختر ملفًا من الجانب لمعاينة فروقاته هنا.';
+      'بدّل المصادر ووسّع المجلدات واختر ملفًا من الجانب لمعاينة فروقاته هنا.';
 
   @override
   String get gitDiffBinaryTitle => 'معاينة الفروقات الثنائية غير متاحة';
@@ -5535,11 +5543,11 @@ class ReevL10nAr extends ReevL10n {
   String get gitTreeClearSearch => 'مسح تصفية الملفات';
 
   @override
-  String get gitTreeEmptyTitle => 'لا أدلة متاحة هنا';
+  String get gitTreeEmptyTitle => 'لا مجلدات متاحة هنا';
 
   @override
   String get gitTreeEmptyDescription =>
-      'لا يعرض هذا المصدر حاليًا أي بنية أدلة للتنقل.';
+      'لا يعرض هذا المصدر حاليًا أي بنية مجلدات للتنقل.';
 
   @override
   String get gitTreeEmptySearchTitle => 'لا ملفات تطابق هذه التصفية';
@@ -5549,11 +5557,11 @@ class ReevL10nAr extends ReevL10n {
       'عدّل نص البحث، أو امسح التصفية لعرض كل الملفات في الشجرة الحالية.';
 
   @override
-  String get gitTreeEmptyDirectoryTitle => 'لا ملفات متغيرة في هذا الدليل';
+  String get gitTreeEmptyDirectoryTitle => 'لا ملفات متغيرة في هذا المجلد';
 
   @override
   String get gitTreeEmptyDirectoryDescription =>
-      'انتقل إلى دليل آخر، أو انقر الدليل الحالي مرة أخرى للعودة إلى القائمة الكاملة.';
+      'انتقل إلى مجلد آخر، أو انقر المجلد الحالي مرة أخرى للعودة إلى القائمة الكاملة.';
 
   @override
   String gitSelectionCount(num count) {
@@ -5597,7 +5605,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get gitEmptyNotRepositoryDescription =>
-      'افتح دليل مستودع Git وستعرض هذه اللوحة التغييرات ضمن نطاق مساحة العمل الحالية.';
+      'افتح مجلد مستودع Git وستعرض هذه اللوحة التغييرات ضمن نطاق مساحة العمل الحالية.';
 
   @override
   String get gitEmptyLastTurnTitle =>
@@ -5984,13 +5992,13 @@ class ReevL10nAr extends ReevL10n {
   String get gitGraphColumnAuthor => 'المؤلف';
 
   @override
-  String get gitGraphColumnCommit => 'الإيداع';
+  String get gitGraphColumnCommit => 'إيداع';
 
   @override
   String get gitGraphDetailSubject => 'الموضوع';
 
   @override
-  String get gitGraphDetailCommit => 'الإيداع';
+  String get gitGraphDetailCommit => 'إيداع';
 
   @override
   String get gitGraphDetailAuthor => 'المؤلف';
@@ -6028,25 +6036,25 @@ class ReevL10nAr extends ReevL10n {
   String get gitGraphLoadMoreLoading => 'جارٍ تحميل المزيد...';
 
   @override
-  String get fileManagerResizeNavigation => 'تغيير حجم تنقل الملفات';
+  String get fileManagerResizeNavigation => 'تغيير حجم قائمة الملفات';
 
   @override
   String get fileManagerTitle => 'الملفات';
 
   @override
-  String get fileManagerShowNavigation => 'إظهار تنقل الملفات';
+  String get fileManagerShowNavigation => 'إظهار التنقل بين الملفات';
 
   @override
-  String get fileManagerHideNavigation => 'إخفاء تنقل الملفات';
+  String get fileManagerHideNavigation => 'إخفاء التنقل بين الملفات';
 
   @override
-  String get fileManagerEmpty => 'اختر ملفًا من التنقل';
+  String get fileManagerEmpty => 'اختر ملفًا من قائمة التنقل';
 
   @override
-  String get codeViewerTitle => 'عارض الكود';
+  String get codeViewerTitle => 'عارض الشيفرة';
 
   @override
-  String get codeViewerClose => 'إغلاق عارض الكود';
+  String get codeViewerClose => 'إغلاق عارض الشيفرة';
 
   @override
   String get codeViewerLoadingFile => 'جارٍ تحميل الملف...';
@@ -6056,11 +6064,11 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get codeViewerFileMissing =>
-      'الملف غير موجود، أو لا تستطيع هذه البيئة الوصول إلى ذلك المسار.';
+      'الملف غير موجود، أو لا يمكن لهذه البيئة الوصول إلى هذا المسار.';
 
   @override
   String get codeViewerBinary =>
-      'يبدو هذا الملف بيانات ثنائية ولا يمكن معاينته ككود حاليًا.';
+      'يبدو أن هذا الملف بيانات ثنائية ولا يمكن عرضه كشيفرة بعد.';
 
   @override
   String get codeViewerEdit => 'تعديل الملف';
@@ -6103,8 +6111,7 @@ class ReevL10nAr extends ReevL10n {
   String get codeViewerSaved => 'تم الحفظ';
 
   @override
-  String get codeViewerImageUnavailable =>
-      'معاينة هذه الصورة غير متاحة حاليًا.';
+  String get codeViewerImageUnavailable => 'معاينة الصورة غير متاحة حاليًا.';
 
   @override
   String get codeViewerLoadingMedia => 'جارٍ تحميل معاينة الوسائط...';
@@ -6256,7 +6263,7 @@ class ReevL10nAr extends ReevL10n {
       'للتعديل، اطلب من الوكيل في المحادثة (مثلًا: «اعرض آخر 100 سطر من هذا الملف»)، أو افتحه من تبويب الملفات بأداة خارجية.';
 
   @override
-  String get codeViewerViewCode => 'عرض الكود';
+  String get codeViewerViewCode => 'عرض الشيفرة';
 
   @override
   String get codeViewerViewDiff => 'عرض الفروقات';
@@ -6280,7 +6287,7 @@ class ReevL10nAr extends ReevL10n {
   String get codeViewerSvgPreview => 'معاينة';
 
   @override
-  String get codeViewerSvgSource => 'الكود';
+  String get codeViewerSvgSource => 'الشيفرة';
 
   @override
   String get codeViewerWrapLines => 'التفاف الأسطر';
@@ -6292,7 +6299,7 @@ class ReevL10nAr extends ReevL10n {
   String get codeBlockWrapLines => 'التفاف الأسطر';
 
   @override
-  String get codeBlockCopyCode => 'نسخ الكود';
+  String get codeBlockCopyCode => 'نسخ الشيفرة';
 
   @override
   String get codeBlockMermaidEmpty => 'مصدر Mermaid فارغ.';
@@ -6382,7 +6389,7 @@ class ReevL10nAr extends ReevL10n {
   String get codeViewerCommentAddTooltip => 'انقر أو اسحب للتعليق';
 
   @override
-  String get codeViewerCommentPlaceholder => 'تعليق اختياري على هذا الكود...';
+  String get codeViewerCommentPlaceholder => 'تعليق اختياري على هذا الشيفرة...';
 
   @override
   String get codeViewerCommentSubmit => 'إضافة إلى المحادثة';
@@ -6401,7 +6408,7 @@ class ReevL10nAr extends ReevL10n {
   }
 
   @override
-  String get codeViewerCommentContextLabel => 'سياق الكود';
+  String get codeViewerCommentContextLabel => 'سياق الشيفرة';
 
   @override
   String get codeViewerCommentCommentLabel => 'التعليق';
@@ -6470,7 +6477,7 @@ class ReevL10nAr extends ReevL10n {
   String get appHeaderCopyPath => 'نسخ المسار';
 
   @override
-  String get fileActionsCopyAbsolutePath => 'نسخ المسار المطلق';
+  String get fileActionsCopyAbsolutePath => 'نسخ المسار الكامل';
 
   @override
   String get fileActionsCopyRelativePath => 'نسخ المسار النسبي';
@@ -6557,7 +6564,7 @@ class ReevL10nAr extends ReevL10n {
   String get titleBarMenuFileNewTask => 'مهمة جديدة';
 
   @override
-  String get titleBarMenuFileOpenWorkspace => 'فتح مساحة العمل';
+  String get titleBarMenuFileOpenWorkspace => 'فتح مساحة عمل';
 
   @override
   String get titleBarMenuFileCloseWindow => 'إغلاق النافذة';
@@ -6629,13 +6636,13 @@ class ReevL10nAr extends ReevL10n {
   String get directoryBrowserGo => 'انتقال';
 
   @override
-  String get directoryBrowserShowHidden => 'إظهار الأدلة المخفية';
+  String get directoryBrowserShowHidden => 'إظهار المجلدات المخفية';
 
   @override
-  String get directoryBrowserHideHidden => 'إخفاء الأدلة المخفية';
+  String get directoryBrowserHideHidden => 'إخفاء المجلدات المخفية';
 
   @override
-  String get directoryBrowserNoSubdirs => 'لا أدلة فرعية';
+  String get directoryBrowserNoSubdirs => 'لا توجد مجلدات فرعية';
 
   @override
   String get directoryBrowserSelectDir => 'فتح مساحة العمل هنا';
@@ -6648,7 +6655,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String directoryBrowserErrorReadDir(String error) {
-    return 'فشلت قراءة الدليل: ⁨$error⁩';
+    return 'فشلت قراءة المجلد: ⁨⁨$error⁩⁩';
   }
 
   @override
@@ -7144,10 +7151,10 @@ class ReevL10nAr extends ReevL10n {
   String get workspaceFileTreeRefresh => 'تحديث شجرة الملفات';
 
   @override
-  String get workspaceFileTreeEmpty => 'هذا الدليل فارغ.';
+  String get workspaceFileTreeEmpty => 'هذا المجلد فارغ.';
 
   @override
-  String get workspaceFileTreeNoResults => 'لا ملفات مطابقة.';
+  String get workspaceFileTreeNoResults => 'لا توجد ملفات مطابقة.';
 
   @override
   String get workspaceFileTreeSearchLabel => 'البحث في الملفات';
@@ -7165,7 +7172,7 @@ class ReevL10nAr extends ReevL10n {
   String get workspaceFileTreeShowAllFiles => 'عرض كل الملفات';
 
   @override
-  String get workspaceFileTreeReadFailed => 'فشلت قراءة الدليل';
+  String get workspaceFileTreeReadFailed => 'تعذّرت قراءة المجلد';
 
   @override
   String get workspaceFileTreeOpenWith => 'فتح باستخدام';
@@ -7437,7 +7444,7 @@ class ReevL10nAr extends ReevL10n {
   String get remoteConnectionFeedback => 'ملاحظات';
 
   @override
-  String get remoteStepDirectory => 'اختيار المجلد';
+  String get remoteStepDirectory => 'اختيار مجلد';
 
   @override
   String get remoteDeviceStepTitle => 'الاتصال عن بُعد';
@@ -7992,7 +7999,7 @@ class ReevL10nAr extends ReevL10n {
   }
 
   @override
-  String get remoteSelectDirectoryTitle => 'اختيار المجلد';
+  String get remoteSelectDirectoryTitle => 'اختيار مجلد';
 
   @override
   String remoteSelectDirectoryDescription(String method) {
@@ -8593,7 +8600,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get settingsSourceAbandonMigrationDescription =>
-      'سيُؤرشف السجل الآخر. يحتفظ هذا الدليل بالسجل الحالي؛ يمكنك إعادة محاولة الدمج لاحقًا.';
+      'سيُؤرشف السجل الآخر. يحتفظ هذا المجلد بالسجل الحالي؛ يمكنك إعادة محاولة الدمج لاحقًا.';
 
   @override
   String get settingsSourceRetryMigration => 'إعادة محاولة الدمج';
@@ -8673,7 +8680,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get settingsSourceMigrationPhaseConfigDirsMerged =>
-      'دُمجت أدلة الإعدادات';
+      'دُمجت مجلدات الإعدادات';
 
   @override
   String get settingsSourceMigrationPhaseAliasPublished =>
@@ -8747,14 +8754,14 @@ class ReevL10nAr extends ReevL10n {
   String get serverTokenPlaceholder => 'أدخل رمز الاتصال';
 
   @override
-  String get serverWorkspacePath => 'الدليل الافتراضي (اختياري)';
+  String get serverWorkspacePath => 'المجلد الافتراضي (اختياري)';
 
   @override
   String get serverWorkspacePathPlaceholder => 'مثل /srv/project';
 
   @override
   String get serverWorkspacePathDescription =>
-      'اتركه فارغًا لاختيار دليل على الخادم بعد الاتصال.';
+      'اتركه فارغًا لاختيار مجلد على الخادم بعد الاتصال.';
 
   @override
   String get serverValidationUrlRequired => 'عنوان URL للخادم مطلوب';
@@ -8942,15 +8949,6 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get taskListRenameFailed => 'تعذّرت إعادة تسمية المهمة';
-
-  @override
-  String get cmdNotSupportedYet => 'هذا الخادم لا يدعم هذا الأمر بعد. حدّث الخادم أو حاول لاحقًا.';
-  @override
-  String get sidebarProjects => 'المشاريع';
-  @override
-  String get sidebarChats => 'محادثات بدون مشروع';
-  @override
-  String get taskListDeleteFailed => 'تعذّر حذف المهمة';
 
   @override
   String get taskListPinFailed => 'تعذّر تحديث حالة التثبيت';
@@ -9573,7 +9571,7 @@ class ReevL10nAr extends ReevL10n {
       'إدراج سطر جديد في محرر الرسائل';
 
   @override
-  String get settingsShortcutsCommandOpenWorkspace => 'فتح مساحة العمل';
+  String get settingsShortcutsCommandOpenWorkspace => 'فتح مساحة عمل';
 
   @override
   String get settingsShortcutsCommandCloseActiveContext =>
@@ -10164,11 +10162,11 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get settingsDataBaseDirDescription =>
-      'الدليل الجذر لبيانات التطبيق (الافتراضي دليل المنزل للمستخدم). تُنسخ البيانات الحالية إلى الموقع الجديد. لا يمكن تغيير اللاحقة .zcode/v2.';
+      'المجلد الجذر لبيانات التطبيق (الافتراضي مجلد المنزل للمستخدم). تُنسخ البيانات الحالية إلى الموقع الجديد. لا يمكن تغيير اللاحقة .zcode/v2.';
 
   @override
   String get settingsDataBaseDirPlaceholder =>
-      'الافتراضي: دليل المنزل للمستخدم';
+      'الافتراضي: مجلد المنزل للمستخدم';
 
   @override
   String get settingsDataBaseDirBrowse => 'اختيار مجلد';
@@ -10186,7 +10184,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get settingsDataBaseDirForbiddenInstallDir =>
-      'لا يمكن أن يكون دليل البيانات مجلد تثبيت Reev على Windows. اختر مجلدًا خارج موقع تثبيت التطبيق.';
+      'لا يمكن أن يكون مجلد البيانات مجلد تثبيت Reev على Windows. اختر مجلدًا خارج موقع تثبيت التطبيق.';
 
   @override
   String get settingsDataBaseDirRestartRequired =>
@@ -10247,7 +10245,7 @@ class ReevL10nAr extends ReevL10n {
       'لا توجد مساحة عمل نشطة في هذه الصفحة. لا يزال بإمكانك فحص كل السجلات.';
 
   @override
-  String get settingsMigrationSourceDirectory => 'الدليل المصدر';
+  String get settingsMigrationSourceDirectory => 'المجلد المصدر';
 
   @override
   String get settingsMigrationNoticeTitle => 'كيف يعمل الترحيل';
@@ -10422,7 +10420,7 @@ class ReevL10nAr extends ReevL10n {
   String get resourceManagerStorageDiskUnknown => 'سعة القرص غير متاحة';
 
   @override
-  String get resourceManagerStorageRoots => 'أدلة البيانات';
+  String get resourceManagerStorageRoots => 'مجلدات البيانات';
 
   @override
   String get resourceManagerStorageEstimate =>
@@ -10518,7 +10516,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get resourceManagerStorageCategoryDescriptionDevTraces =>
-      'التقاطات بروتوكول التطوير وأدلة التشخيص المتقاعدة.';
+      'التقاطات بروتوكول التطوير ومجلدات التشخيص المتقاعدة.';
 
   @override
   String get resourceManagerStorageCategoryDescriptionLogs =>
@@ -10542,7 +10540,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get resourceManagerStorageCategoryDescriptionOther =>
-      'ملفات غير مصنفة ونسخ قديمة متبقية بعد تغيير دليل البيانات.';
+      'ملفات غير مصنفة ونسخ قديمة متبقية بعد تغيير مجلد البيانات.';
 
   @override
   String get resourceManagerStorageConfirmDescriptionBackups =>
@@ -11996,7 +11994,7 @@ class ReevL10nAr extends ReevL10n {
       'اتصل للشراء';
 
   @override
-  String get settingsModelProviderCodingPlanDisconnect => 'إلغاء الربط';
+  String get settingsModelProviderCodingPlanDisconnect => 'فك الارتباط';
 
   @override
   String get settingsModelProviderCodingPlanSubscribe => 'اشتراك';
@@ -13527,7 +13525,7 @@ class ReevL10nAr extends ReevL10n {
   String get settingsModelProviderCapabilities => 'إمكانات النموذج';
 
   @override
-  String get settingsModelProviderSupportsToolCall => 'استدعاء الأدوات';
+  String get settingsModelProviderSupportsToolCall => 'استدعاءات الأدوات';
 
   @override
   String get settingsModelProviderSupportsJsonSchemaOutput =>
@@ -13755,7 +13753,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get usageErrorEntitlementGeneric =>
-      'تعذّر تحميل استحقاق Coding Plan. حاول لاحقًا أو تحقق من إعدادات المزوّد.';
+      'تعذّر تحميل استحقاق Coding Plan. حاول لاحقًا أو تحقق من إعداد المزوّد.';
 
   @override
   String get settingsUsageEntitlementRemaining => 'استخدام الأدوات';
@@ -14093,7 +14091,7 @@ class ReevL10nAr extends ReevL10n {
   String get sidebarUsagePlanCurrentPlan => 'مستوى الخطة';
 
   @override
-  String get sidebarUsagePlanNoPlan => 'لا توجد Coding Plan نشطة';
+  String get sidebarUsagePlanNoPlan => 'لا توجد Coding Plan فعّالة';
 
   @override
   String get sidebarUsagePlanExpires => 'إعادة التهيئة';
@@ -14144,7 +14142,7 @@ class ReevL10nAr extends ReevL10n {
   }
 
   @override
-  String get chatPlanUsagePromptPool => 'حصة الطلبات لـ 5 ساعات';
+  String get chatPlanUsagePromptPool => 'حصة تعليمات 5 ساعات';
 
   @override
   String chatPlanUsagePromptReset(String time) {
@@ -14269,7 +14267,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get usageErrorStatsGeneric =>
-      'تعذّر تحميل إحصاءات الاستخدام. حاول لاحقًا أو تحقق من الشبكة وإعدادات المزوّد.';
+      'تعذّر تحميل إحصاءات الاستخدام. حاول لاحقًا أو تحقق من الشبكة وإعداد المزوّد.';
 
   @override
   String get settingsUsageEmptyTitle => 'لا بيانات استخدام بعد';
@@ -14677,7 +14675,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get settingsSkillsImportEmpty =>
-      'لم يُعثر على مهارات قابلة للاستيراد. تحقق من أدلة مهارات الوكيل الخارجي وأعد الفحص.';
+      'لم يُعثر على مهارات قابلة للاستيراد. تحقق من مجلدات مهارات الوكيل الخارجي وأعد الفحص.';
 
   @override
   String get settingsSkillsImportScopeLabel => 'النطاق';
@@ -14724,7 +14722,7 @@ class ReevL10nAr extends ReevL10n {
   String get settingsSkillsImportImportable => 'قابلة للاستيراد';
 
   @override
-  String get settingsSkillsImportSkipReasonTargetExists => 'الدليل موجود';
+  String get settingsSkillsImportSkipReasonTargetExists => 'المجلد موجود';
 
   @override
   String get settingsSkillsImportSkipReasonSameNameExists => 'الاسم موجود';
@@ -14755,11 +14753,11 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get settingsSkillsImportModeCopyDescription =>
-      'انسخ دليل المهارة كاملًا إلى Reev. لن تتزامن التغييرات اللاحقة في دليل الوكيل الخارجي تلقائيًا.';
+      'انسخ مجلد المهارة كاملًا إلى Reev. لن تتزامن التغييرات اللاحقة في مجلد الوكيل الخارجي تلقائيًا.';
 
   @override
   String get settingsSkillsImportModeSymlinkDescription =>
-      'أنشئ رابط دليل إلى مهارة الوكيل الخارجي. يتابع Reev تغييرات المصدر لاحقًا، لكن تعتمد المهارة على بقاء مسار ذلك المصدر متاحًا.';
+      'أنشئ رابط مجلد إلى مهارة الوكيل الخارجي. يتابع Reev تغييرات المصدر لاحقًا، لكن تعتمد المهارة على بقاء مسار ذلك المصدر متاحًا.';
 
   @override
   String get settingsSkillsImportImporting => 'جارٍ استيراد المهارات إلى Reev';
@@ -14944,11 +14942,11 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get settingsSkillsDiagnosticsCodeSkillRootNotFound =>
-      'لم يُعثر على الدليل الجذر للمهارة';
+      'لم يُعثر على المجلد الجذر للمهارة';
 
   @override
   String get settingsSkillsDiagnosticsCodeSkillScanFailed =>
-      'فشل فحص دليل المهارة';
+      'فشل فحص مجلد المهارة';
 
   @override
   String get settingsSkillsDiagnosticsCodeSkillReadFailed =>
@@ -15475,7 +15473,7 @@ class ReevL10nAr extends ReevL10n {
   String get settingsPluginsStoreFeatured => 'مميزة';
 
   @override
-  String get settingsPluginsStoreCategoryDeveloperTools => 'أدوات المطورين';
+  String get settingsPluginsStoreCategoryDeveloperTools => 'أدوات المطوّر';
 
   @override
   String get settingsPluginsStoreCategoryProductivity => 'الإنتاجية';
@@ -15516,7 +15514,7 @@ class ReevL10nAr extends ReevL10n {
       'مصدر المتجر مفقود. تبقى هذه الإضافة قابلة للاستخدام، لكن التحديثات غير متاحة.';
 
   @override
-  String get settingsPluginsStoreMenuLabel => 'إجراءات أخرى';
+  String get settingsPluginsStoreMenuLabel => 'المزيد من الإجراءات';
 
   @override
   String get settingsPluginsStoreMenuEnable => 'تفعيل';
@@ -15641,14 +15639,14 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get settingsPluginsMarketplacesSource =>
-      'مستودع GitHub أو عنوان git أو ملف أو دليل';
+      'مستودع GitHub أو عنوان git أو ملف أو مجلد';
 
   @override
   String get settingsPluginsMarketplacesChooseDirectory => 'اختيار مجلد';
 
   @override
   String get settingsPluginsMarketplacesDropHint =>
-      'اسحب ملفًا أو مجلدًا إلى هنا، أو اختر دليلًا.';
+      'اسحب ملفًا أو مجلدًا إلى هنا، أو اختر مجلدًا.';
 
   @override
   String get settingsPluginsMarketplacesValidate => 'التحقق من المتجر';
@@ -15783,7 +15781,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get settingsPluginsUninstallConfirmDescription =>
-      'يزيل هذا الملفات المخزنة مؤقتًا للإضافة ودليل بياناتها وأي إعدادات محفوظة. لا يمكن التراجع عن ذلك.';
+      'يزيل هذا الملفات المخزنة مؤقتًا للإضافة ومجلد بياناتها وأي إعدادات محفوظة. لا يمكن التراجع عن ذلك.';
 
   @override
   String get settingsPluginsUninstallConfirm => 'إلغاء التثبيت';
@@ -16002,7 +16000,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get settingsPluginsImportEmpty =>
-      'لم يُعثر على إضافات قابلة للاستيراد. تحقق من أدلة إضافات الوكيل الخارجي وأعد الفحص.';
+      'لم يُعثر على إضافات قابلة للاستيراد. تحقق من مجلدات إضافات الوكيل الخارجي وأعد الفحص.';
 
   @override
   String get settingsPluginsImportScopeLabel => 'النطاق';
@@ -16042,7 +16040,7 @@ class ReevL10nAr extends ReevL10n {
       'إلغاء تحديد كل الإضافات من هذا المصدر';
 
   @override
-  String get settingsPluginsImportSkipReasonTargetExists => 'الدليل موجود';
+  String get settingsPluginsImportSkipReasonTargetExists => 'المجلد موجود';
 
   @override
   String get settingsPluginsImportSkipReasonSameNameExists => 'الإضافة موجودة';
@@ -16073,11 +16071,11 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get settingsPluginsImportModeCopyDescription =>
-      'انسخ دليل الإضافة كاملًا إلى Reev وسجّله في plugins.dirs. لن تتزامن التغييرات اللاحقة في دليل الوكيل الخارجي تلقائيًا.';
+      'انسخ مجلد الإضافة كاملًا إلى Reev وسجّله في plugins.dirs. لن تتزامن التغييرات اللاحقة في مجلد الوكيل الخارجي تلقائيًا.';
 
   @override
   String get settingsPluginsImportModeSymlinkDescription =>
-      'أنشئ رابط دليل إلى إضافة الوكيل الخارجي وسجّله في plugins.dirs. يتابع Reev تغييرات المصدر لاحقًا، لكن تعتمد الإضافة على بقاء مسار ذلك المصدر متاحًا.';
+      'أنشئ رابط مجلد إلى إضافة الوكيل الخارجي وسجّله في plugins.dirs. يتابع Reev تغييرات المصدر لاحقًا، لكن تعتمد الإضافة على بقاء مسار ذلك المصدر متاحًا.';
 
   @override
   String get settingsPluginsImportImporting => 'جارٍ استيراد الإضافات إلى Reev';
@@ -16215,7 +16213,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get settingsCommandsImportEmpty =>
-      'لم يُعثر على أوامر قابلة للاستيراد. تحقق من أدلة أوامر الوكيل الخارجي وأعد الفحص.';
+      'لم يُعثر على أوامر قابلة للاستيراد. تحقق من مجلدات أوامر الوكيل الخارجي وأعد الفحص.';
 
   @override
   String get settingsCommandsImportScopeLabel => 'النطاق';
@@ -17612,7 +17610,7 @@ class ReevL10nAr extends ReevL10n {
   String get tokenDebugColumnTotal => 'الإجمالي';
 
   @override
-  String get tokenDebugColumnReasoning => 'التفكير';
+  String get tokenDebugColumnReasoning => 'الاستدلال';
 
   @override
   String get tokenDebugColumnCacheRead => 'قراءة الذاكرة المؤقتة';
@@ -19484,7 +19482,7 @@ class ReevL10nAr extends ReevL10n {
   }
 
   @override
-  String get chatToolCallWorkflowGetRunSubagentWaitingSlot => 'ينتظر موضعًا';
+  String get chatToolCallWorkflowGetRunSubagentWaitingSlot => 'بانتظار موضع';
 
   @override
   String get chatToolCallWorkflowGetRunSubagentWaitingBackoff =>
@@ -19576,7 +19574,7 @@ class ReevL10nAr extends ReevL10n {
       'جارٍ سرد عمليات تشغيل مسارات العمل';
 
   @override
-  String get chatToolCallWorkflowListRunsListed => 'عمليات تشغيل مسارات العمل';
+  String get chatToolCallWorkflowListRunsListed => 'تشغيلات مسار العمل';
 
   @override
   String get chatToolCallWorkflowListRunsEmpty =>
@@ -20580,7 +20578,7 @@ class ReevL10nAr extends ReevL10n {
   }
 
   @override
-  String get chatToolCallAgentOutputEmpty => 'لا مخرجات بعد';
+  String get chatToolCallAgentOutputEmpty => 'لا توجد مخرجات بعد';
 
   @override
   String get chatToolCallCopyError => 'نسخ';
@@ -21722,7 +21720,7 @@ class ReevL10nAr extends ReevL10n {
   String get resourceManagerColumnPid => 'PID';
 
   @override
-  String get feedbackCenterTitle => 'الملاحظات';
+  String get feedbackCenterTitle => 'ملاحظات';
 
   @override
   String get feedbackCenterDescription =>
@@ -22596,7 +22594,7 @@ class ReevL10nAr extends ReevL10n {
   String get feedbackSubmitSubmitting => 'جارٍ الإرسال';
 
   @override
-  String get feedbackSubmitSubmit => 'إرسال الملاحظات';
+  String get feedbackSubmitSubmit => 'إرسال ملاحظات';
 
   @override
   String get feedbackFeatureRequestTitle => 'طلب ميزة';
@@ -22840,7 +22838,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get automationsCreateViaChatPrompt =>
-      'كل يوم عمل في الساعة 9 صباحًا، لخّص تغييرات الكود والمتابعات لهذا المشروع.';
+      'كل يوم عمل في الساعة 9 صباحًا، لخّص تغييرات الشيفرة والمتابعات لهذا المشروع.';
 
   @override
   String get automationsCreateManually => 'إنشاء مهمة مجدولة';
@@ -23246,7 +23244,7 @@ class ReevL10nAr extends ReevL10n {
       'مثل: راجع الإيداعات خلال آخر 24 ساعة ولخّص الأخطاء المحتملة وإصلاحاتها';
 
   @override
-  String get automationsEmptyTitle => 'لا مهام مجدولة بعد.';
+  String get automationsEmptyTitle => 'لا توجد أتمتة بعد';
 
   @override
   String get automationsEmptyDescription =>
@@ -23333,7 +23331,7 @@ class ReevL10nAr extends ReevL10n {
   String get automationsWeekday0 => 'الأحد';
 
   @override
-  String get automationsWeekday1 => 'الإثنين';
+  String get automationsWeekday1 => 'الاثنين';
 
   @override
   String get automationsWeekday2 => 'الثلاثاء';
@@ -24281,7 +24279,7 @@ class ReevL10nAr extends ReevL10n {
   }
 
   @override
-  String get chatHighspeedStatusTag => 'HighSpeed';
+  String get chatHighspeedStatusTag => 'Highspeed';
 
   @override
   String get chatHighspeedCardExpiredFallback =>
@@ -25866,12 +25864,12 @@ class ReevL10nAr extends ReevL10n {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'تعذّرت قراءة $count دليلًا؛ وقد تكون الإجماليات أقل من الفعلي.',
-      many: 'تعذّرت قراءة $count دليلًا؛ وقد تكون الإجماليات أقل من الفعلي.',
-      few: 'تعذّرت قراءة $count أدلة؛ وقد تكون الإجماليات أقل من الفعلي.',
-      two: 'تعذّرت قراءة دليلين؛ وقد تكون الإجماليات أقل من الفعلي.',
-      one: 'تعذّرت قراءة دليل واحد؛ وقد تكون الإجماليات أقل من الفعلي.',
-      zero: 'تعذّرت قراءة $count دليلًا؛ وقد تكون الإجماليات أقل من الفعلي.',
+      other: 'تعذّرت قراءة $count مجلدًا؛ وقد تكون الإجماليات أقل من الفعلي.',
+      many: 'تعذّرت قراءة $count مجلدًا؛ وقد تكون الإجماليات أقل من الفعلي.',
+      few: 'تعذّرت قراءة $count مجلدات؛ وقد تكون الإجماليات أقل من الفعلي.',
+      two: 'تعذّرت قراءة مجلدين؛ وقد تكون الإجماليات أقل من الفعلي.',
+      one: 'تعذّرت قراءة مجلد واحد؛ وقد تكون الإجماليات أقل من الفعلي.',
+      zero: 'تعذّرت قراءة $count مجلدًا؛ وقد تكون الإجماليات أقل من الفعلي.',
     );
     return '$_temp0';
   }
@@ -27089,5 +27087,789 @@ class ReevL10nAr extends ReevL10n {
       zero: 'عرض ⁨$names⁩',
     );
     return '$_temp0';
+  }
+
+  @override
+  String get cmdNotSupportedYet =>
+      'هذا الخادم لا يدعم هذا الأمر بعد. حدّث الخادم أو حاول لاحقًا.';
+
+  @override
+  String get sidebarProjects => 'المشاريع';
+
+  @override
+  String get sidebarChats => 'محادثات بدون مشروع';
+
+  @override
+  String get taskListDeleteFailed => 'تعذّر حذف المهمة';
+
+  @override
+  String get screensRetry => 'إعادة المحاولة';
+
+  @override
+  String get screensCancel => 'إلغاء';
+
+  @override
+  String get screensEdit => 'تعديل';
+
+  @override
+  String get screensOffline => 'غير متصل، تُعرض البيانات المخزّنة مؤقتًا';
+
+  @override
+  String get screensExpand => 'توسيع';
+
+  @override
+  String get screensCollapse => 'طي';
+
+  @override
+  String get automationsErrorTitle => 'تعذّر تحميل الأتمتة';
+
+  @override
+  String get automationsHistory => 'سجل التشغيل';
+
+  @override
+  String automationsEditTooltip(String name) {
+    return 'تعديل ⁨$name⁩';
+  }
+
+  @override
+  String get automationsRunSuccess => 'نجح';
+
+  @override
+  String get automationsRunFailed => 'فشل';
+
+  @override
+  String get automationsRunRunning => 'قيد التشغيل';
+
+  @override
+  String get automationsRunSkipped => 'تم التخطي';
+
+  @override
+  String automationsScheduleNext(String schedule, String next) {
+    return '⁨$schedule⁩ - ⁨$next⁩';
+  }
+
+  @override
+  String get rewindEmptyTitle => 'لا شيء للتراجع عنه';
+
+  @override
+  String get rewindErrorTitle => 'تعذّر تحميل الدورات';
+
+  @override
+  String rewindTurn(int n) {
+    return 'الدورة $n';
+  }
+
+  @override
+  String get rewindTurnDone => 'اكتملت';
+
+  @override
+  String get rewindTurnCurrent => 'الحالية';
+
+  @override
+  String get rewindTurnUpcoming => 'القادمة';
+
+  @override
+  String get rewindTurnFailed => 'فشلت';
+
+  @override
+  String get rewindTurnSelected => 'محددة';
+
+  @override
+  String get rewindConflictTitle => 'تغييرات محلية أحدث';
+
+  @override
+  String get rewindConflictKeep => 'الإبقاء على الاثنين';
+
+  @override
+  String get rewindConflictOverwrite => 'استبدال المحلي';
+
+  @override
+  String get rewindChangeAdded => 'مضاف';
+
+  @override
+  String get rewindChangeModified => 'معدَّل';
+
+  @override
+  String get rewindChangeDeleted => 'محذوف';
+
+  @override
+  String rewindLines(int added, int removed) {
+    return '+⁨$added⁩ -⁨$removed⁩';
+  }
+
+  @override
+  String rewindFilesWillChange(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'سيُستعاد $count ملف',
+      many: 'سيُستعاد $count ملفًا',
+      few: 'ستُستعاد $count ملفات',
+      two: 'سيُستعاد ملفان',
+      one: 'سيُستعاد ملف واحد',
+      zero: 'لن يُستعاد أي ملف',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get subagentsEmptyTitle => 'لا وكلاء فرعيين قيد التشغيل';
+
+  @override
+  String get subagentsErrorTitle => 'تعذّر تحميل الوكلاء';
+
+  @override
+  String subagentsCancelTooltip(String name) {
+    return 'إلغاء ⁨$name⁩';
+  }
+
+  @override
+  String get subagentQueued => 'في الطابور';
+
+  @override
+  String get subagentRunning => 'قيد التشغيل';
+
+  @override
+  String get subagentDone => 'اكتمل';
+
+  @override
+  String get subagentFailed => 'فشل';
+
+  @override
+  String get subagentCanceled => 'أُلغي';
+
+  @override
+  String get usageEmptyTitle => 'لا استخدام بعد';
+
+  @override
+  String get usageErrorTitle => 'تعذّر تحميل الاستخدام';
+
+  @override
+  String get usageSectionDaily => 'يوميًا';
+
+  @override
+  String get usageSectionSession => 'مقاييس الجلسة';
+
+  @override
+  String get usageChartDailyCost => 'التكلفة اليومية';
+
+  @override
+  String get usageStatTokens => 'الرموز';
+
+  @override
+  String get usageStatCost => 'التكلفة';
+
+  @override
+  String get usageStatSessions => 'الجلسات';
+
+  @override
+  String get usageStatRequests => 'الطلبات';
+
+  @override
+  String get notificationsSystem => 'النظام';
+
+  @override
+  String get notificationsPermissions => 'الأذونات';
+
+  @override
+  String get notificationsEmptyTitle => 'لا توجد إشعارات';
+
+  @override
+  String get notificationsErrorTitle => 'تعذّر تحميل الإشعارات';
+
+  @override
+  String get integrationsConnect => 'اتصال';
+
+  @override
+  String get integrationsDisconnect => 'قطع الاتصال';
+
+  @override
+  String get integrationsConnected => 'متصل';
+
+  @override
+  String get integrationsConnecting => 'جارٍ الاتصال';
+
+  @override
+  String get integrationsFailed => 'فشل';
+
+  @override
+  String get integrationsDisconnected => 'غير متصل';
+
+  @override
+  String get integrationsEmptyTitle => 'لا شيء هنا بعد';
+
+  @override
+  String get integrationsErrorTitle => 'تعذّر التحميل';
+
+  @override
+  String integrationsToolsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count أداة',
+      many: '$count أداة',
+      few: '$count أدوات',
+      two: 'أداتان',
+      one: 'أداة واحدة',
+      zero: 'لا أدوات',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get hubErrorOauthFlowExpired =>
+      'انتهت صلاحية تسجيل الدخول. حاول مرة أخرى.';
+
+  @override
+  String get hubErrorOauthFlowSuperseded => 'حلّ محله طلب تسجيل دخول أحدث.';
+
+  @override
+  String get hubErrorOauthNoActiveProvider => 'لا يتوفر مزوّد لتسجيل الدخول.';
+
+  @override
+  String get hubErrorNotSignedIn => 'لم تسجّل الدخول.';
+
+  @override
+  String get hubErrorOauthNoRefreshToken => 'سجّل الدخول مرة أخرى.';
+
+  @override
+  String get hubErrorOauthInitInvalid =>
+      'تعذّر بدء تسجيل الدخول. حاول مرة أخرى.';
+
+  @override
+  String get hubErrorOauthCallbackInvalid =>
+      'استجابة تسجيل الدخول غير مكتملة. حاول مرة أخرى.';
+
+  @override
+  String hubErrorOauthRefreshUnsupported(String displayName) {
+    return 'لا يمكن تجديد الدخول إلى ⁨$displayName⁩. سجّل الدخول مرة أخرى.';
+  }
+
+  @override
+  String get hubErrorTokenExchangeFailed =>
+      'تعذّر إكمال تسجيل الدخول لدى المزوّد.';
+
+  @override
+  String hubErrorBigmodelExchangeFailed(String code) {
+    return 'تعذّر إكمال تسجيل الدخول لدى المزوّد (الرمز ⁨$code⁩).';
+  }
+
+  @override
+  String get hubErrorAccountSettingsChanged =>
+      'تغيرت إعدادات الحساب. حاول مرة أخرى.';
+
+  @override
+  String get hubErrorDeviceNameLength =>
+      'يجب أن يتراوح اسم الجهاز بين 1 و80 حرفًا.';
+
+  @override
+  String get hubErrorWidgetStateInvalid => 'حالة الأداة غير صالحة.';
+
+  @override
+  String get hubErrorInternal => 'حدث خطأ ما. حاول لاحقًا.';
+
+  @override
+  String get hubErrorZaiOauthRequired => 'سجّل الدخول إلى Z.ai أولًا.';
+
+  @override
+  String get hubErrorNoBigmodelApiKey => 'أضف مفتاح API لـ BigModel أولًا.';
+
+  @override
+  String signInStartTitle(String provider) {
+    return 'تسجيل الدخول بحساب ⁨$provider⁩';
+  }
+
+  @override
+  String get signInStartBody =>
+      'استخدم اشتراكك الحالي بدل مفتاح API. سيفتح المتصفح لإتمام الدخول.';
+
+  @override
+  String signInStartAction(String provider) {
+    return 'تسجيل الدخول بحساب ⁨$provider⁩';
+  }
+
+  @override
+  String get signInStartingTitle => 'جارٍ تجهيز تسجيل الدخول';
+
+  @override
+  String signInWaitingTitle(String provider) {
+    return 'بانتظار مصادقة ⁨$provider⁩...';
+  }
+
+  @override
+  String get signInWaitingBody =>
+      'أكمل الدخول في المتصفح، وسيعود التطبيق تلقائيًا.';
+
+  @override
+  String get signInLoopbackCaption => 'ينتظر التطبيق الرد على العنوان';
+
+  @override
+  String get signInOpenAgain => 'فتح المتصفح مرة أخرى';
+
+  @override
+  String get signInCopyLink => 'نسخ الرابط';
+
+  @override
+  String get signInLinkCopied => 'تم النسخ';
+
+  @override
+  String get signInPasteToggle => 'لم يعد المتصفح؟ الصق رابط إعادة التوجيه';
+
+  @override
+  String get signInPasteTitle => 'رابط إعادة التوجيه';
+
+  @override
+  String get signInPasteBody =>
+      'انسخ العنوان الكامل من شريط المتصفح بعد تسجيل الدخول والصقه هنا.';
+
+  @override
+  String get signInPasteSubmit => 'إتمام تسجيل الدخول';
+
+  @override
+  String get signInCompletingTitle => 'جارٍ إتمام تسجيل الدخول';
+
+  @override
+  String get signInSuccessTitle => 'تم تسجيل الدخول';
+
+  @override
+  String get signInSuccessBody => 'تم ربط الحساب';
+
+  @override
+  String get signInDone => 'تم';
+
+  @override
+  String get signInErrorTitle => 'تعذّر تسجيل الدخول';
+
+  @override
+  String get signInErrorDetails => 'التفاصيل التقنية';
+
+  @override
+  String get signInRetry => 'إعادة المحاولة';
+
+  @override
+  String get signInProgress => 'جارٍ الانتظار';
+
+  @override
+  String accountName(String provider) {
+    return 'حساب ⁨$provider⁩';
+  }
+
+  @override
+  String get accountSignedIn => 'تم تسجيل الدخول';
+
+  @override
+  String get accountSignedOut => 'لم يسجَّل الدخول';
+
+  @override
+  String get accountExpired => 'انتهت الجلسة';
+
+  @override
+  String get accountActionSignIn => 'تسجيل الدخول';
+
+  @override
+  String get accountActionSignOut => 'تسجيل الخروج';
+
+  @override
+  String get accountActionSignInAgain => 'تسجيل الدخول مرة أخرى';
+
+  @override
+  String get subagentsPageActiveTitle => 'الوكلاء الفرعيون النشطون';
+
+  @override
+  String get subagentsPageSettingsTitle => 'إدارة السياق';
+
+  @override
+  String get subagentsPageThresholdTitle => 'حد السياق';
+
+  @override
+  String get subagentsPageThresholdHint =>
+      'عند بلوغ هذه النسبة من نافذة السياق يُنفَّذ الإجراء المختار.';
+
+  @override
+  String get subagentsPageActionTitle => 'عند بلوغ الحد';
+
+  @override
+  String get subagentsPageCompactTitle => 'ضغط مبكر';
+
+  @override
+  String get subagentsPageCompactBody =>
+      'يلخّص الوكيل سياقه ويكمل في نفس الجلسة.';
+
+  @override
+  String get subagentsPageHandoffTitle => 'إغلاق وتسليم لوكيل جديد';
+
+  @override
+  String get subagentsPageHandoffBody =>
+      'يُغلق الوكيل ويُنشأ وكيل جديد بملخص المهمة.';
+
+  @override
+  String get subagentsPageOffTitle => 'معطّل';
+
+  @override
+  String get subagentsPageOffBody => 'لا إجراء تلقائي عند بلوغ الحد.';
+
+  @override
+  String get subagentsPageMaxDepthTitle => 'أقصى عمق للتداخل';
+
+  @override
+  String get subagentsPageMaxDepthHint => 'عدد مستويات الوكلاء داخل بعضها.';
+
+  @override
+  String get subagentsPageDecrease => 'تقليل';
+
+  @override
+  String get subagentsPageIncrease => 'زيادة';
+
+  @override
+  String get subagentsPageStop => 'إيقاف الوكيل';
+
+  @override
+  String get subagentsPageHandoff => 'تسليم';
+
+  @override
+  String get stopConfirmTitle => 'إيقاف التشغيل؟';
+
+  @override
+  String stopConfirmBody(String runName) {
+    return 'ستتوقف «⁨$runName⁩» عن العمل. تبقى الملفات التي غيّرتها بالفعل.';
+  }
+
+  @override
+  String get stopConfirmAction => 'إيقاف';
+
+  @override
+  String get stopConfirmCancel => 'إلغاء';
+
+  @override
+  String get subagentsPageContextUsed => 'السياق المستخدم';
+
+  @override
+  String get subagentsPageTokens => 'الرموز';
+
+  @override
+  String get subagentsPageOverThreshold => 'تجاوز الحد';
+
+  @override
+  String get subagentsPageStateRunning => 'قيد العمل';
+
+  @override
+  String get subagentsPageStateStopping => 'جارٍ الإيقاف';
+
+  @override
+  String get subagentsPageStateStopped => 'متوقف';
+
+  @override
+  String get subagentsPageStateHandedOff => 'تم التسليم';
+
+  @override
+  String get subagentsPageStateDone => 'اكتمل';
+
+  @override
+  String get subagentsPageStateFailed => 'فشل';
+
+  @override
+  String get subagentsPageEmptyTitle => 'لا يوجد وكلاء فرعيون نشطون';
+
+  @override
+  String get subagentsPageErrorTitle => 'تعذّر تحميل الوكلاء';
+
+  @override
+  String get subagentsPageOffline => 'غير متصل';
+
+  @override
+  String get reviewScanSecrets => 'فحص الأسرار';
+
+  @override
+  String get reviewCreatePr => 'إنشاء طلب دمج';
+
+  @override
+  String get reviewOpenPr => 'فتح طلب الدمج';
+
+  @override
+  String get reviewCiLabel => 'CI';
+
+  @override
+  String get reviewCiNone => 'لا توجد فحوص';
+
+  @override
+  String get reviewCiPending => 'معلّق';
+
+  @override
+  String get reviewCiPassing => 'ناجح';
+
+  @override
+  String get reviewCiFailing => 'فاشل';
+
+  @override
+  String reviewCiStatus(String status) {
+    return 'حالة CI: ⁨$status⁩';
+  }
+
+  @override
+  String get reviewSecretsScanFailed => 'فشل فحص الأسرار؛ الإيداع معطّل';
+
+  @override
+  String reviewSummary(int count, int added, int removed) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count ملف متغيّر',
+      many: '$count ملفًا متغيّرًا',
+      few: '$count ملفات متغيّرة',
+      two: 'ملفان متغيّران',
+      one: 'ملف واحد متغيّر',
+      zero: 'لا ملفات متغيّرة',
+    );
+    return '$_temp0، ⁦+$added⁩ ⁦-$removed⁩';
+  }
+
+  @override
+  String reviewSummaryCounts(int added, int removed) {
+    return '⁦+$added⁩ ⁦-$removed⁩';
+  }
+
+  @override
+  String get reviewTitle => 'المراجعة';
+
+  @override
+  String get reviewFilesTitle => 'الملفات المتغيّرة';
+
+  @override
+  String get reviewKindAdded => 'مضاف';
+
+  @override
+  String get reviewKindModified => 'معدّل';
+
+  @override
+  String get reviewKindDeleted => 'محذوف';
+
+  @override
+  String get reviewKindRenamed => 'أُعيدت تسميته';
+
+  @override
+  String get reviewKindBinary => 'ثنائي';
+
+  @override
+  String get reviewApply => 'تطبيق';
+
+  @override
+  String get reviewDiscard => 'تجاهل';
+
+  @override
+  String get reviewDecisionApplied => 'تم التطبيق';
+
+  @override
+  String get reviewDecisionDiscarded => 'تم التجاهل';
+
+  @override
+  String get reviewDiscardConfirmTitle => 'تجاهل التغييرات؟';
+
+  @override
+  String reviewDiscardConfirmBody(String path) {
+    return 'ستُتجاهل تغييرات «⁨$path⁩» ولا يمكن استرجاعها.';
+  }
+
+  @override
+  String get reviewDiscardConfirmAction => 'تجاهل';
+
+  @override
+  String get reviewShowChanges => 'عرض التغييرات';
+
+  @override
+  String get reviewHideChanges => 'إخفاء التغييرات';
+
+  @override
+  String get reviewBinaryNote => 'ملف ثنائي، لا يمكن عرض الفروقات.';
+
+  @override
+  String get reviewNoHunksNote => 'لا توجد فروقات لعرضها.';
+
+  @override
+  String get reviewLineAdded => 'سطر مضاف';
+
+  @override
+  String get reviewLineRemoved => 'سطر محذوف';
+
+  @override
+  String get reviewSecretsTitle => 'عُثر على أسرار محتملة';
+
+  @override
+  String get reviewSecretsBody =>
+      'أزل هذه القيم قبل الإيداع. زر الإيداع معطّل حتى ذلك الحين.';
+
+  @override
+  String reviewSecretLine(int n) {
+    return 'السطر $n';
+  }
+
+  @override
+  String get reviewCommitBlockedNote => 'الإيداع معطّل بسبب الأسرار المكتشفة.';
+
+  @override
+  String get reviewPageCreatePr => 'إنشاء طلب دمج';
+
+  @override
+  String get reviewPagePrCreated => 'تم إنشاء طلب الدمج';
+
+  @override
+  String get reviewPageOpenPr => 'فتح في المتصفح';
+
+  @override
+  String get reviewPageCiNone => 'لا فحوصات';
+
+  @override
+  String get reviewPageCiPending => 'الفحوصات قيد التشغيل';
+
+  @override
+  String get reviewPageCiPassing => 'الفحوصات ناجحة';
+
+  @override
+  String get reviewPageCiFailing => 'فشل أحد الفحوصات';
+
+  @override
+  String get reviewCiLogTitle => 'آخر سجل الفشل';
+
+  @override
+  String get reviewEmptyTitle => 'لا تغييرات للمراجعة';
+
+  @override
+  String get reviewErrorTitle => 'تعذّر تحميل المراجعة';
+
+  @override
+  String get reviewOffline => 'لا اتصال';
+
+  @override
+  String get reviewProgress => 'جارٍ العمل';
+
+  @override
+  String get reviewPrSheetTitle => 'إنشاء طلب دمج';
+
+  @override
+  String get reviewPrTitleField => 'العنوان';
+
+  @override
+  String get reviewPrBodyField => 'الوصف';
+
+  @override
+  String get reviewPrBaseField => 'الفرع الأساسي';
+
+  @override
+  String get reviewPrHeadField => 'فرع المصدر';
+
+  @override
+  String get reviewPrSubmit => 'إنشاء';
+
+  @override
+  String get reviewPrBusy => 'جارٍ إنشاء طلب الدمج...';
+
+  @override
+  String get reviewPrError => 'تعذّر إنشاء طلب الدمج. حاول مرة أخرى.';
+
+  @override
+  String get reviewRestoreTitle => 'استعادة الملفات؟';
+
+  @override
+  String get reviewRestoreBody =>
+      'ستُجرى هذه التغييرات على الملفات في مساحة العمل.';
+
+  @override
+  String get reviewRestoreEdited => 'معدّل';
+
+  @override
+  String get reviewRestoreDeleted => 'محذوف';
+
+  @override
+  String get reviewRestoreCreated => 'منشأ';
+
+  @override
+  String get reviewRestoreEmpty => 'لا توجد تغييرات في الملفات لاستعادتها';
+
+  @override
+  String get pluginPaneRefresh => 'تحديث';
+
+  @override
+  String get pluginPaneExpand => 'توسيع اللوحة';
+
+  @override
+  String get pluginPaneCollapse => 'طيّ اللوحة';
+
+  @override
+  String get pluginPaneClose => 'إغلاق';
+
+  @override
+  String get pluginPaneSandbox => 'معزول';
+
+  @override
+  String get pluginPaneLoadingTitle => 'جارٍ تحميل التطبيق...';
+
+  @override
+  String get pluginPaneProgress => 'جارٍ التحميل';
+
+  @override
+  String get pluginPaneInstallTitle => 'يلزم تثبيت هذا التطبيق';
+
+  @override
+  String get pluginPaneInstallBody =>
+      'سيُنزَّل التطبيق ويعمل داخل بيئة معزولة، ولن يصل إلى ملفاتك.';
+
+  @override
+  String get pluginPaneInstall => 'تثبيت';
+
+  @override
+  String get pluginPaneInstalling => 'جارٍ التثبيت...';
+
+  @override
+  String get pluginPaneErrorTitle => 'تعذّر عرض التطبيق';
+
+  @override
+  String get pluginPaneRetry => 'إعادة المحاولة';
+
+  @override
+  String get pluginPaneEmptyTitle => 'لا شيء لعرضه بعد';
+
+  @override
+  String get pluginPaneEmptyBody => 'ستظهر هنا واجهة الإضافة عند تشغيل أداتها.';
+
+  @override
+  String get pluginPaneErrorTimeout => 'انتهت مهلة تحميل واجهة التطبيق.';
+
+  @override
+  String pluginPaneSourceFrom(String name) {
+    return 'من الإضافة ⁨$name⁩';
+  }
+
+  @override
+  String pluginPaneSizeBytes(String value) {
+    return '⁦$value⁩ بايت';
+  }
+
+  @override
+  String pluginPaneSizeKb(String value) {
+    return '⁦$value⁩ كيلوبايت';
+  }
+
+  @override
+  String pluginPaneSizeMb(String value) {
+    return '⁦$value⁩ ميجابايت';
+  }
+
+  @override
+  String pluginPaneSizeGb(String value) {
+    return '⁦$value⁩ جيجابايت';
+  }
+
+  @override
+  String pluginPaneInstallSummary(int count, String size) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '⁦$count⁩ حزمة',
+      many: '⁦$count⁩ حزمة',
+      few: '⁦$count⁩ حزم',
+      two: 'حزمتان',
+      one: 'حزمة واحدة',
+      zero: 'لا حزم',
+    );
+    return '$_temp0 · ⁦$size⁩';
   }
 }

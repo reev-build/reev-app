@@ -292,6 +292,51 @@ class _Files extends ConsumerStatefulWidget {
 
 class _FilesState extends ConsumerState<_Files> {
   FileTreeController? _c;
+  ViewerSource? _source;
+  ViewerContent _content = const ViewerContent.loading();
+  int _loadGen = 0;
+
+  /// Load the selected file into the preview overlay (files lane:
+  /// host/file/readTextFile {path, offset?, length?} -> {content, truncated,
+  /// isBinary, ...}). Fetches up to 400 KiB; the 2000-line display cap is
+  /// applied client-side. A "more" indicator for truncated files needs an
+  /// explorer affordance (reported); binary files get the binary state.
+  Future<void> _openViewer(ViewerSource src) async {
+    setState(() {
+      _source = src;
+      _content = const ViewerContent.loading();
+    });
+    if (src.kind != ViewerKind.file) {
+      setState(() => _content = const ViewerContent.imageUnavailable());
+      return;
+    }
+    final gen = ++_loadGen;
+    final rpc = ref.read(hostRpcProvider);
+    if (rpc == null) {
+      setState(() => _content = const ViewerContent.missing());
+      return;
+    }
+    try {
+      final res = await rpc('host/file/readTextFile', {
+        'path': src.path,
+        'length': 400 * 1024,
+      });
+      if (gen != _loadGen || !mounted) return;
+      if (res is Map && res['isBinary'] == true) {
+        setState(() => _content = const ViewerContent.binary());
+        return;
+      }
+      var text = res is Map ? '${res['content'] ?? ''}' : '';
+      final truncated = res is Map && res['truncated'] == true;
+      final lines = text.split('\n');
+      if (lines.length > 2000) text = lines.take(2000).join('\n');
+      setState(() => _content = ViewerContent.ready(text, truncated: truncated));
+    } catch (_) {
+      if (gen == _loadGen && mounted) {
+        setState(() => _content = const ViewerContent.missing());
+      }
+    }
+  }
 
   @override
   void initState() {
@@ -324,7 +369,16 @@ class _FilesState extends ConsumerState<_Files> {
               : 'Workspace files appear here once connected');
     }
     return FileManagerPane(
-        controller: c, strings: widget.strings, mobileOverlay: true);
+        controller: c,
+        strings: widget.strings,
+        mobileOverlay: true,
+        source: _source,
+        content: _content,
+        onNavigate: _openViewer,
+        onCloseViewer: () => setState(() {
+              _source = null;
+              _loadGen++;
+            }));
   }
 }
 

@@ -90,7 +90,12 @@ class ConnectedSidebar extends ConsumerWidget {
       onAutomations: () => context.push(Routes.settings),
       onMarketplace: () => context.push(Routes.settings),
       onOpenTask: (id) => go(Routes.session(id)),
-      onSettings: () => context.push(Routes.settings),
+      // Close the sidebar first: it slides OVER the pushed route otherwise
+      // (emulator finding: gear looked like it showed the sessions sidebar).
+      onSettings: () {
+        ref.read(chromeProvider.notifier).closeOverlays();
+        context.push(Routes.settings);
+      },
       onSearch: () => showTaskSearchSheet(
             context: context,
             projects: groups,

@@ -933,6 +933,31 @@ async fn ws_stamps_user_source_on_scheduler_mutations() {
 }
 
 #[tokio::test]
+async fn ws_stamps_user_source_on_subagent_runs_mutations() {
+    // ext d23: the same WS-level user stamping must cover the subagent-runs mutating commands;
+    // a client-supplied source is overwritten, a missing one counts as non-user upstream.
+    let mut t = start_cfg(|c| c.services.register(Arc::new(SubagentRunsProbe))).await;
+    for m in ["host/subagent-runs/stop", "host/subagent-runs/compact", "host/subagent-runs/handoff", "host/subagent-runs/policySet"] {
+        let r = t.call(m, json!({"runId": "r1", "source": "agent"})).await.unwrap();
+        assert_eq!(r["params"]["source"], "user", "{m} stamped");
+    }
+    // read-only subagent-runs commands keep whatever the client sent
+    let r = t.call("host/subagent-runs/list", json!({"source": "agent"})).await.unwrap();
+    assert_eq!(r["params"]["source"], "agent");
+}
+
+struct SubagentRunsProbe;
+impl reev_protocol::services::Service for SubagentRunsProbe {
+    fn channel(&self) -> &'static str { "subagent-runs" }
+    fn commands(&self) -> &'static [&'static str] {
+        &["stop", "compact", "handoff", "policySet", "list"]
+    }
+    fn call(&self, c: &str, p: Value) -> reev_protocol::services::SvcResult {
+        Ok(json!({"command": c, "params": p}))
+    }
+}
+
+#[tokio::test]
 async fn conversation_attachment_read_stat_and_file_changes_queries() {
     use reev_protocol::frame::{Row, RowKind};
     let data = b"hello attachment world".to_vec();

@@ -21,6 +21,7 @@ class ReevNotification {
     this.timeLabel = '',
     this.kind = ReevNotificationKind.info,
     this.read = false,
+    this.statusLabel,
   });
   final String id;
   final String title;
@@ -30,6 +31,10 @@ class ReevNotification {
   final String timeLabel;
   final ReevNotificationKind kind;
   final bool read;
+
+  /// Localized spoken status ("Unread, needs approval"). Unread and kind are
+  /// otherwise only a dot and an icon color.
+  final String? statusLabel;
 }
 
 /// Notification list: icon by kind (never color alone), title, 2-line body,
@@ -83,11 +88,21 @@ class ReevNotificationList extends StatelessWidget {
                   colors.destructive,
                 ),
               };
-              return InkWell(
+              return Semantics(
+                button: true,
+                excludeSemantics: true,
+                label: [
+                  if (n.statusLabel != null) n.statusLabel!,
+                  n.title,
+                  if (n.body.isNotEmpty) n.body,
+                  if (n.timeLabel.isNotEmpty) n.timeLabel,
+                ].join('. '),
+                onTap: onOpen == null ? null : () => onOpen!(n.id),
+                child: InkWell(
                 onTap: onOpen == null ? null : () => onOpen!(n.id),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(
-                    minHeight: ReevSpacing.minTapTarget,
+                    minHeight: ReevSpacing.minTouchTarget,
                   ),
                   child: Padding(
                     padding: const EdgeInsetsDirectional.symmetric(
@@ -161,7 +176,7 @@ class ReevNotificationList extends StatelessWidget {
                     ),
                   ),
                 ),
-              );
+              ));
             },
           ),
         ],
@@ -219,7 +234,7 @@ class ReevPermissionList extends StatelessWidget {
               final p = permissions[i];
               return ConstrainedBox(
                 constraints: const BoxConstraints(
-                  minHeight: ReevSpacing.minTapTarget,
+                  minHeight: ReevSpacing.minTouchTarget,
                 ),
                 child: Row(
                   children: [
@@ -342,7 +357,9 @@ class ReevNotificationsView extends StatelessWidget {
           ReevNotificationList(notifications: notifications, onOpen: onOpen),
           if (permissions.isNotEmpty) ...[
             const SizedBox(height: ReevSpacing.s6),
-            Text(
+            Semantics(
+              header: true,
+              child: Text(
               permissionsLabel,
               style: typography.caption.copyWith(
                 color: reevLegibleText(
@@ -351,7 +368,7 @@ class ReevNotificationsView extends StatelessWidget {
                   colors.foreground,
                 ),
               ),
-            ),
+            )),
             const SizedBox(height: ReevSpacing.s2),
             ReevPermissionList(
               permissions: permissions,

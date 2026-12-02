@@ -66,6 +66,12 @@ pub struct EngineConfig {
     /// Opt-in: merge live `model.streaming` pushes per frame (see `coalesce`). Default off; the event log is never merged.
     pub stream_coalesce: Option<crate::coalesce::CoalesceCfg>,
     /// Entitlement check for a requested model; Err(reason) refuses the switch (at request and again at apply).
+    /// Late tool-set change policy (None = hold until cold/compaction/forced, the previous behavior).
+    /// Default off. Some(C): tool results over C tokens reach the model as head + marker + tail; `tool_output_get` fetches the rest.
+    pub tool_output_trim_tokens: Option<usize>,
+    /// Validate tool-call arguments against the tool schema before execution (default on).
+    pub validate_tool_args: bool,
+    pub hold_policy: Option<crate::holdpolicy::HoldPolicy>,
     pub model_gate: Option<Arc<dyn Fn(Option<&str>, Option<&Value>) -> Result<(), String> + Send + Sync>>,
     /// Opt-in gen-ui (option B): one state-context append on user send, stripped for display, plus the prompt block.
     pub gen_ui: Option<crate::genui::GenUiCfg>,
@@ -75,7 +81,7 @@ pub struct EngineConfig {
 
 impl EngineConfig {
     pub fn new(store: Arc<dyn SessionStore>, model: Arc<dyn ModelClient>, tools: Arc<dyn ToolRuntime>) -> Self {
-        Self { store, model, tools, default_model: None, system_prompt: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 80, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, gen_ui: None }
+        Self { store, model, tools, default_model: None, system_prompt: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 80, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, tool_output_trim_tokens: None, gen_ui: None }
     }
 }
 
@@ -160,6 +166,9 @@ pub struct Session {
     pub pending_tool_names: Mutex<HashSet<String>>,
     /// A compaction summary was appended: the history prefix is rewritten anyway, so a held tool-set change applies now.
     pub tools_reset: AtomicBool,
+    pub hold: Mutex<crate::holdpolicy::HoldState>,
+    /// invalid tool-call counts: tool name -> (total, this turn)
+    pub arg_errors: Mutex<HashMap<String, (u64, u32)>>,
     /// Wall time (ms) of the last model request of this session; drives the cache-cold test.
     pub last_req_ms: AtomicU64,
     /// Taint rule (threat model P0-2): set once the current turn consumed untrusted external content.
@@ -626,6 +635,9 @@ impl Engine {
         let mut err_msg: Option<String> = None;
         let mut first = true;
         s.tainted.store(false, Ordering::SeqCst); // taint is per user turn (threat model P0-2)
+        for v in s.arg_errors.lock().unwrap_or_else(|e| e.into_inner()).values_mut() {
+            v.1 = 0;
+        }
         let mut stop_hook_used = false;
         // delta L: runaway-loop guard (per turn) and parallel-batch counters
         let mut loop_guard = crate::loopguard::LoopGuard::default();
@@ -744,8 +756,9 @@ impl Engine {
             let meta = MetaLite::of(s);
             let thought = turn_thought.get_or_insert_with(|| meta.thought_level.clone()).clone();
             // window nearly full (same 90% line as the forced microcompact): correctness beats cache cost
-            let forced = self.0.cfg.context_window.map_or(false, |w| estimate_tokens(&self.view_arc(s)) * 100 >= w * 90);
-            let tools = self.effective_tools(s, forced);
+            let ctx_chars = estimate_tokens(&self.view_arc(s));
+            let forced = self.0.cfg.context_window.map_or(false, |w| ctx_chars * 100 >= w * 90);
+            let tools = self.effective_tools(s, forced, ctx_chars / 3);
             let exec = s.turn_exec.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let mut view = self.view_arc(s);
             if let (Some(h), Some(win)) = (self.0.cfg.history_context.clone(), self.0.cfg.context_window) {
@@ -951,7 +964,20 @@ impl Engine {
                 }
                 if s.pending_tool_names.lock().unwrap_or_else(|e| e.into_inner()).contains(&call.name) {
                     self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched);
+                    {
+                        let ctx_tok = estimate_tokens(&self.view_arc(s)) / 3;
+                        let mut h = s.hold.lock().unwrap_or_else(|e| e.into_inner());
+                        *h.wants.entry(call.name.clone()).or_insert(0) += 1;
+                        h.stats.wasted_requests += 1;
+                        h.stats.wasted_ctx_tokens += ctx_tok as u64;
+                    }
                     self.record_tool(s, call, ToolOutput { content: "tool not available yet".into(), is_error: true }, turn_id, now_ms());
+                    continue;
+                }
+                if call.name == crate::trim::GET_TOOL && self.0.cfg.tool_output_trim_tokens.is_some() {
+                    self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched);
+                    let out = self.tool_output_get(s, &call.input);
+                    self.record_tool(s, call, out, turn_id, now_ms());
                     continue;
                 }
                 // truncated / unparsable arguments (providers set `_arguments_error`): never execute, tell the model
@@ -959,6 +985,30 @@ impl Engine {
                     self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched);
                     self.record_tool(s, call, ToolOutput { content: msg.to_string(), is_error: true }, turn_id, now_ms());
                     continue;
+                }
+                // schema check: a malformed call is refused with a corrective error and never reaches permission/execution
+                if self.0.cfg.validate_tool_args {
+                    let schema = {
+                        let snap = s.tool_snapshot.lock().unwrap_or_else(|e| e.into_inner());
+                        snap.as_ref().and_then(|v| v.iter().find(|t| t.name == call.name).map(|t| t.input_schema.clone()))
+                    };
+                    if let Some(schema) = schema {
+                        let problems = crate::argcheck::check(&schema, &call.input);
+                        if !problems.is_empty() {
+                            self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched);
+                            let attempt = {
+                                let mut m = s.arg_errors.lock().unwrap_or_else(|e| e.into_inner());
+                                let e = m.entry(call.name.clone()).or_insert((0, 0));
+                                e.0 += 1;
+                                e.1 += 1;
+                                e.1
+                            };
+                            self.emit(s, "tool.argsInvalid", json!({"turnId": turn_id, "id": call.id, "name": call.name, "attempt": attempt, "problems": problems}));
+                            let msg = crate::argcheck::corrective(&call.name, &schema, &problems, attempt, &call.input);
+                            self.record_tool(s, call, ToolOutput { content: msg, is_error: true }, turn_id, now_ms());
+                            continue;
+                        }
+                    }
                 }
                 // runaway-loop early stop (delta L): refuse the call, keep history valid
                 if let Some(reason) = loop_guard.check(call) {
@@ -1272,33 +1322,111 @@ impl Engine {
     /// Tool block for the next request. The set is frozen per session so the cached prefix stays byte-stable.
     /// A changed set is held back until the provider cache is cold (idle >= `cache_ttl_ms`); a removed tool
     /// (permission revoked) is applied at once. New tools stay callable-as-error ("not available yet") while held.
-    pub(crate) fn effective_tools(&self, s: &Arc<Session>, forced: bool) -> Vec<ToolSpec> {
+    pub(crate) fn effective_tools(&self, s: &Arc<Session>, forced: bool, ctx_tokens: usize) -> Vec<ToolSpec> {
         let reset = s.tools_reset.swap(false, Ordering::SeqCst);
-        let live = self.0.cfg.tools.specs();
+        let mut live = self.0.cfg.tools.specs();
+        if self.0.cfg.tool_output_trim_tokens.is_some() {
+            live.push(ToolSpec { name: crate::trim::GET_TOOL.into(), description: "Read part of a tool result that was trimmed. Args: id (the id in the trim marker), offset (tokens, default 0), limit (tokens).".into(), input_schema: json!({"type": "object", "properties": {"id": {"type": "string"}, "offset": {"type": "integer"}, "limit": {"type": "integer"}}, "required": ["id"]}) });
+        }
         let now = now_ms();
         let last = s.last_req_ms.swap(now, Ordering::SeqCst);
-        let mut snap = s.tool_snapshot.lock().unwrap_or_else(|e| e.into_inner());
-        let mut pending = s.pending_tool_names.lock().unwrap_or_else(|e| e.into_inner());
-        match snap.as_ref() {
-            None => {
-                pending.clear();
-                *snap = Some(live);
-            }
-            Some(cur) if *cur != live => {
-                let live_names: HashSet<&str> = live.iter().map(|t| t.name.as_str()).collect();
-                let removed = cur.iter().any(|t| !live_names.contains(t.name.as_str()));
-                let cold = last != 0 && now.saturating_sub(last) >= self.0.cfg.cache_ttl_ms;
-                if removed || cold || forced || reset {
+        let mut note: Option<Value> = None;
+        let out = {
+            let mut snap = s.tool_snapshot.lock().unwrap_or_else(|e| e.into_inner());
+            let mut pending = s.pending_tool_names.lock().unwrap_or_else(|e| e.into_inner());
+            let mut hold = s.hold.lock().unwrap_or_else(|e| e.into_inner());
+            match snap.as_ref() {
+                None => {
                     pending.clear();
                     *snap = Some(live);
-                } else {
+                }
+                Some(cur) if *cur != live => {
+                    let live_names: HashSet<&str> = live.iter().map(|t| t.name.as_str()).collect();
+                    let removed = cur.iter().any(|t| !live_names.contains(t.name.as_str()));
+                    let cold = last != 0 && now.saturating_sub(last) >= self.0.cfg.cache_ttl_ms;
                     let have: HashSet<&str> = cur.iter().map(|t| t.name.as_str()).collect();
-                    *pending = live.iter().filter(|t| !have.contains(t.name.as_str())).map(|t| t.name.clone()).collect();
+                    let added: Vec<String> = live.iter().filter(|t| !have.contains(t.name.as_str())).map(|t| t.name.clone()).collect();
+                    let free = removed || cold || forced || reset;
+                    // the policy may also pay for the rewrite when it is cheaper than the expected waste
+                    let paid = if free {
+                        None
+                    } else {
+                        self.0.cfg.hold_policy.as_ref().and_then(|hp| {
+                            if ctx_tokens < hp.apply_below_tokens {
+                                Some("smallContext")
+                            } else {
+                                let need = crate::holdpolicy::wants_to_apply(ctx_tokens);
+                                added.iter().any(|n| hold.wants.get(n).copied().unwrap_or(0) >= need).then_some("wanted")
+                            }
+                        })
+                    };
+                    if free || paid.is_some() {
+                        match paid {
+                            Some("smallContext") => hold.stats.applied_small_ctx += 1,
+                            Some(_) => hold.stats.applied_wanted += 1,
+                            None => hold.stats.applied_free += 1,
+                        }
+                        let reason = paid.unwrap_or(if cold { "cold" } else if reset { "compaction" } else if forced { "forced" } else { "removed" });
+                        if self.0.cfg.hold_policy.is_some() {
+                            note = Some(json!({"state": "applied", "reason": reason, "tools": added, "contextTokens": ctx_tokens}));
+                        }
+                        hold.wants.clear();
+                        hold.last_held.clear();
+                        pending.clear();
+                        *snap = Some(live);
+                    } else {
+                        *pending = added.iter().cloned().collect();
+                        if self.0.cfg.hold_policy.is_some() && hold.last_held != added {
+                            hold.stats.held += 1;
+                            hold.last_held = added.clone();
+                            note = Some(json!({"state": "held", "tools": added, "contextTokens": ctx_tokens, "appliesWhen": {"cache": "cold", "compaction": true, "wantsToApply": crate::holdpolicy::wants_to_apply(ctx_tokens), "belowTokens": self.0.cfg.hold_policy.as_ref().map(|h| h.apply_below_tokens)}}));
+                        }
+                    }
+                }
+                Some(_) => {
+                    pending.clear();
+                    hold.last_held.clear();
                 }
             }
-            Some(_) => pending.clear(),
+            snap.clone().unwrap_or_default()
+        };
+        if let Some(n) = note {
+            self.emit(s, "tools.held", n);
         }
-        snap.clone().unwrap_or_default()
+        out
+    }
+
+    /// Full text of a result by tool-call id (the id in the trim marker), windowed and capped.
+    pub(crate) fn tool_output_get(&self, s: &Arc<Session>, input: &Value) -> ToolOutput {
+        let cap = self.0.cfg.tool_output_trim_tokens.unwrap_or(8000);
+        let Some(id) = input["id"].as_str() else { return ToolOutput { content: "id required".into(), is_error: true } };
+        let full = {
+            let msgs = s.messages.lock().unwrap_or_else(|e| e.into_inner());
+            msgs.iter().flat_map(|m| m.parts.iter()).find_map(|p| match p {
+                Part::ToolResult { id: i, output, .. } if i == id => Some(output.clone()),
+                _ => None,
+            })
+        };
+        match full {
+            Some(f) => ToolOutput { content: crate::trim::window(&f, input["offset"].as_u64().unwrap_or(0) as usize, input["limit"].as_u64().map(|x| x as usize), cap), is_error: false },
+            None => ToolOutput { content: format!("no tool result with id {id} in the resident history"), is_error: true },
+        }
+    }
+
+    /// Invalid tool-call counters: {tool: {total, thisTurn}}.
+    pub fn arg_error_stats(&self, id: &str) -> Result<Value, RpcError> {
+        let s = self.get(id)?;
+        let m = s.arg_errors.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(json!({"tools": m.iter().map(|(k, v)| (k.clone(), json!({"total": v.0, "thisTurn": v.1}))).collect::<serde_json::Map<_, _>>(), "total": m.values().map(|v| v.0).sum::<u64>()}))
+    }
+
+    /// Counters for the hold-vs-apply sim: `held`, `applied_*`, `wasted_requests`, `wasted_ctx_tokens`.
+    pub fn hold_stats(&self, id: &str) -> Result<Value, RpcError> {
+        let s = self.get(id)?;
+        let h = s.hold.lock().unwrap_or_else(|e| e.into_inner());
+        let st = &h.stats;
+        Ok(json!({"held": st.held, "appliedSmallCtx": st.applied_small_ctx, "appliedWanted": st.applied_wanted, "appliedFree": st.applied_free,
+            "wastedRequests": st.wasted_requests, "wastedCtxTokens": st.wasted_ctx_tokens, "heldNow": h.last_held, "wants": h.wants}))
     }
 
     fn record_tool(&self, s: &Arc<Session>, call: &ToolCall, mut out: ToolOutput, turn_id: &str, started_ms: u64) {
@@ -2112,6 +2240,8 @@ impl Session {
             tool_snapshot: Mutex::new(None),
             pending_tool_names: Mutex::default(),
             tools_reset: AtomicBool::new(false),
+            hold: Mutex::default(),
+            arg_errors: Mutex::default(),
             last_req_ms: AtomicU64::new(0),
             tainted: AtomicBool::new(false),
             spilled: std::sync::atomic::AtomicUsize::new(0),

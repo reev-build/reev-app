@@ -101,7 +101,7 @@ class ReevAutomationList extends StatelessWidget {
               final a = automations[i];
               return ConstrainedBox(
                 constraints: const BoxConstraints(
-                  minHeight: ReevSpacing.minTapTarget,
+                  minHeight: ReevSpacing.minTouchTarget,
                 ),
                 child: Padding(
                   padding: const EdgeInsetsDirectional.symmetric(
@@ -148,8 +148,8 @@ class ReevAutomationList extends StatelessWidget {
                           IconButton(
                             tooltip: editLabel,
                             constraints: const BoxConstraints(
-                              minWidth: ReevSpacing.minTapTarget,
-                              minHeight: ReevSpacing.minTapTarget,
+                              minWidth: ReevSpacing.minTouchTarget,
+                              minHeight: ReevSpacing.minTouchTarget,
                             ),
                             icon: Icon(
                               Icons.edit_outlined,

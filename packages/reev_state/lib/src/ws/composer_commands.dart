@@ -109,6 +109,13 @@ class ReevComposerCommands {
       );
       if (ack.isAdmitted) return WireSendOutcome.accepted;
       if (heldQueueReasonCodes.contains(ack.reasonCode)) return WireSendOutcome.confirmationRequired;
+      // Emulator triage (2026-12-02): the composer shows only the generic
+      // blocked string; log the definitive reason so logcat carries it.
+      assert(() {
+        // ignore: avoid_print
+        print('reev.send blocked: status=${ack.status} reasonCode=${ack.reasonCode} type=${sessionId == null ? 'createSession' : 'sendText'}');
+        return true;
+      }());
       return WireSendOutcome.blocked; // rejected / stale / failed / noop: definitive, not sent
     } on TransportError catch (e) {
       // Envelope faults come back as RPC errors: definitive. Socket loss (recycle) rethrows:

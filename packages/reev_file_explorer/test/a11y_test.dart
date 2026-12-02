@@ -35,6 +35,26 @@ void main() {
     h.dispose();
   });
 
+  testWidgets('side pane tab chip and bar buttons meet the 48dp tap target', (t) async {
+    final h = t.ensureSemantics();
+    await t.pumpWidget(host(
+      SidePaneTabTrigger(
+        tab: const SidePaneTab(id: 't1', type: SidePaneTabType.other, title: 'Notes'),
+        strings: en,
+        active: true,
+        onActivate: () {},
+        onClose: () {},
+      ),
+      theme: lightTheme(),
+      width: 320,
+      height: 80,
+    ));
+    // Visual height stays small (tab strip); MinHitTarget grows only the
+    // hit/semantics rect, so the guideline measures >= 48dp.
+    await expectLater(t, meetsGuideline(labeledTapTargetGuideline));
+    h.dispose();
+  });
+
   testWidgets('side pane tab exposes long-press (tab menu) to assistive tech', (t) async {
     final h = t.ensureSemantics();
     await t.pumpWidget(host(

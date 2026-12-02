@@ -1,0 +1,12 @@
+{
+  "channel": "oauth",
+  "method": "refreshToken",
+  "request": {
+    "params": []
+  },
+  "error": {
+    "code": "reev.error.OAUTH_NO_ACTIVE_PROVIDER",
+    "message": "当前没有可用的登录 provider"
+  },
+  "schema": "reev-rpc-fixture/1"
+}

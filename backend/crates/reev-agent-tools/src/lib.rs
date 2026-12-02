@@ -24,6 +24,7 @@ pub mod workflow_ctl;
 pub mod glob;
 pub mod mcp_client;
 pub mod mcp_remote;
+pub mod mcp_sampling;
 pub mod patch;
 pub mod repo_map;
 #[cfg(feature = "session-search")]

@@ -122,7 +122,7 @@ class _ReevSendButtonState extends State<ReevSendButton>
         onTapCancel: enabled && !reduce ? () => _press.reverse() : null,
         behavior: HitTestBehavior.opaque,
         child: SizedBox.square(
-          dimension: ReevSpacing.minTapTarget,
+          dimension: ReevSpacing.minTouchTarget,
           child: Center(
             child: AnimatedBuilder(
               animation: _press,

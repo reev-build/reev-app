@@ -84,7 +84,7 @@ void main() {
       expect(ReevGlass.zaiLight.headerSpace, 4 + 52 + 12);
     });
 
-    testWidgets('header buttons are flat 44dp targets', (tester) async {
+    testWidgets('header buttons are flat 48dp targets', (tester) async {
       await tester.pumpWidget(
         wrap(
           const ReevGlassHeader(
@@ -95,7 +95,7 @@ void main() {
           ),
         ),
       );
-      expect(tester.getSize(find.byType(ReevGlassHeaderButton)).height, 44);
+      expect(tester.getSize(find.byType(ReevGlassHeaderButton)).height, 48);
       final material = tester.widget<Material>(
         find
             .ancestor(

@@ -31,14 +31,18 @@ pub struct CoreModelClient {
     pub connect_probe: crate::timing::ConnectProbe,
     /// Timings of the last real (non-mock) call, for the request recorder.
     pub last_timings: std::sync::Mutex<crate::timing::Timings>,
+    /// Tool-call schema health per provider+model (instrumentation only; RPC `provider.schemaStats`).
+    pub schema_stats: Arc<crate::schema_stats::SchemaStats>,
     /// Probe connect time once per host (adds one TCP connect to the first request of a host). Off by default.
     pub probe_enabled: std::sync::atomic::AtomicBool,
     /// Host resolver for attachment refs beyond `data:` URIs and absolute paths (e.g. `artifact://`).
     pub media_resolver: std::sync::Mutex<Option<Arc<dyn crate::media::MediaResolver>>>,
+    /// Host hook fired on 401/403: (request base_url, authorization header used). d47: routes to oauth logout_if_current_credential_request.
+    pub unauthorized_hook: std::sync::Mutex<Option<Arc<dyn Fn(&str, Option<&str>) + Send + Sync>>>,
 }
 impl CoreModelClient {
     pub fn new(directory: Arc<ProviderDirectory>, oauth: Option<Arc<dyn TokenSource>>, transport: Arc<dyn HttpTransport>) -> Self {
-        Self { directory, oauth, transport, retry: RetryPolicy::default(), default_max_output: 32_000, cache_policy: std::sync::Mutex::new(crate::cache_policy::CachePolicy::standard()), retry_listener: Default::default(), gzip_min: Default::default(), mock_root: std::sync::Mutex::new(std::env::var("REEV_DEMO_ROOT").unwrap_or_else(|_| "/data/local/tmp/reev-demo".into())), connect_probe: Default::default(), last_timings: Default::default(), probe_enabled: Default::default(), media_resolver: Default::default() }
+        Self { directory, oauth, transport, retry: RetryPolicy::default(), default_max_output: 32_000, cache_policy: std::sync::Mutex::new(crate::cache_policy::CachePolicy::standard()), retry_listener: Default::default(), gzip_min: Default::default(), mock_root: std::sync::Mutex::new(std::env::var("REEV_DEMO_ROOT").unwrap_or_else(|_| "/data/local/tmp/reev-demo".into())), connect_probe: Default::default(), last_timings: Default::default(), schema_stats: Default::default(), probe_enabled: Default::default(), media_resolver: Default::default(), unauthorized_hook: Default::default() }
     }
     #[cfg(feature = "net")]
     pub fn with_defaults(directory: Arc<ProviderDirectory>, oauth: Option<Arc<dyn TokenSource>>) -> Self {
@@ -114,6 +118,15 @@ fn map_err(e: t::ModelError) -> c::ModelError {
 impl CoreModelClient {
     /// Model catalog for `settings.model.available` (see `ProviderDirectory::catalog`).
     pub fn catalog(&self) -> Vec<Value> { self.directory.catalog(&self.directory.rules()) }
+    /// Selection-time entitlement check for the engine's model_gate: same fail-closed rule the
+    /// request path uses (account providers must be connected + entitled).
+    pub fn check_model_allowed(&self, model: Option<&str>, selection: Option<&serde_json::Value>) -> Result<(), String> {
+        let r = match selection {
+            Some(sel) => self.directory.find_selection(sel),
+            None => self.directory.find(model),
+        };
+        r.map(|_| ()).map_err(|e| e.to_string())
+    }
     /// Context window (tokens) of the model a request would use; feed it to `EngineConfig.context_window`.
     pub fn context_window(&self, model: Option<&str>, selection: Option<&Value>) -> Option<u64> {
         Some(self.model_info(model, selection).ok()?.context_window)
@@ -140,6 +153,7 @@ impl CoreModelClient {
     /// Timings of the last real call (ttfb of the winning attempt, connect cost if this was the first request to its host).
     pub fn last_timings(&self) -> crate::timing::Timings { *self.last_timings.lock().unwrap_or_else(|e| e.into_inner()) }
     pub fn set_media_resolver(&self, r: Option<Arc<dyn crate::media::MediaResolver>>) { *self.media_resolver.lock().unwrap_or_else(|e| e.into_inner()) = r; }
+    pub fn set_unauthorized_hook(&self, f: impl Fn(&str, Option<&str>) + Send + Sync + 'static) { *self.unauthorized_hook.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(f)); }
     pub fn set_gzip(&self, min_bytes: Option<usize>) { *self.gzip_min.lock().unwrap_or_else(|e| e.into_inner()) = min_bytes; }
     pub fn set_mock_root(&self, root: &str) { *self.mock_root.lock().unwrap_or_else(|e| e.into_inner()) = root.into(); }
     pub fn set_cache_policy(&self, p: crate::cache_policy::CachePolicy) { *self.cache_policy.lock().unwrap_or_else(|e| e.into_inner()) = p; }
@@ -167,6 +181,10 @@ impl CoreModelClient {
             secrets = ra.secrets();
             auth = Arc::new(ra);
         }
+        // d47: remember the URL + authorization header used, so a 401 can be routed to the oauth logout check.
+        let hook_url = endpoint.base_url.clone();
+        let hook_auth = auth.headers(endpoint.api_type).ok()
+            .and_then(|h| h.into_iter().find(|(k, _)| k.eq_ignore_ascii_case("authorization")).map(|(_, v)| v));
         let connect_ms = if self.probe_enabled.load(Ordering::SeqCst) { self.connect_probe.probe_connect(&endpoint.base_url) } else { 0 };
         let client = HttpModelClient::new(endpoint, auth, self.transport.clone(), &self.directory.rules()).map_err(map_err)?.with_retry(self.retry.clone()).with_connect_ms(connect_ms)
             .with_cache_policy(lock_policy(&self.cache_policy), req.messages.first().map(|m| m.id.clone()));
@@ -196,10 +214,17 @@ impl CoreModelClient {
         treq.max_output_tokens = info.max_output_tokens.unwrap_or(self.default_max_output).min(self.default_max_output.max(1));
         if let Some(m) = max_out { treq.max_output_tokens = m.max(1).min(treq.max_output_tokens); }
         let token = t::CancelToken::from_flag(cancel.clone());
+        let stats = self.schema_stats.clone();
+        let stat_provider = found.rule["providerId"].as_str().unwrap_or("").to_string();
+        let stat_model = found.model_id.clone();
+        let stat_tools: Vec<(String, serde_json::Value)> = req.tools.iter().map(|t| (t.name.clone(), t.input_schema.clone())).collect();
         let res = t::ModelProvider::stream_turn(&client, &treq, &token, &mut |ev| match ev {
             t::StreamEvent::TextDelta(s) => emit(c::ModelEvent::Text(s)),
             t::StreamEvent::ThinkingDelta(s) => emit(c::ModelEvent::Reasoning(s)),
-            t::StreamEvent::ToolCallDone { id, name, input } => emit(c::ModelEvent::ToolCall(reev_agent_core::types::ToolCall { id, name, input })),
+            t::StreamEvent::ToolCallDone { id, name, input } => {
+                stats.observe(&stat_provider, &stat_model, &name, &input, &stat_tools.iter().map(|(n, s)| (n.as_str(), s)).collect::<Vec<_>>());
+                emit(c::ModelEvent::ToolCall(reev_agent_core::types::ToolCall { id, name, input }))
+            }
             _ => {}
         });
         *self.last_timings.lock().unwrap_or_else(|e| e.into_inner()) = client.last_timings();
@@ -220,7 +245,41 @@ impl CoreModelClient {
                 })
             }
             Err(t::ModelError::Cancelled) => Ok(c::StopReason::Cancelled),
-            Err(e) => Err(map_err(e)),
+            Err(e) => {
+                if let t::ModelError::Auth { status, .. } = &e {
+                    if *status == 401 || *status == 403 {
+                        if let Some(h) = self.unauthorized_hook.lock().unwrap_or_else(|e| e.into_inner()).clone() { h(&hook_url, hook_auth.as_deref()); }
+                    }
+                }
+                Err(map_err(e))
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    struct Noop;
+    impl crate::transport::HttpTransport for Noop {
+        fn post_stream(&self, _req: &crate::transport::HttpRequest, _on_chunk: &mut dyn FnMut(&[u8]) -> bool) -> Result<(), crate::transport::TransportError> {
+            unreachable!("gate test must not hit the network")
+        }
+    }
+    #[test]
+    fn check_model_allowed_rejects_unentitled_account_provider() {
+        let rules = vec![
+            json!({"providerId":"account:zai","config":{"builtinModelIds":["GLM-5.3"],"api":{"type":"anthropic-messages","baseUrl":"https://a"},"access":{"type":"zhipu-account","accountType":"zai","entitled":false}}}),
+            json!({"providerId":"or","config":{"personalModelIds":["z-ai/glm-4.6"],"api":{"type":"openai-chat-completions","baseUrl":"https://b"},"access":{"type":"api-key","apiKey":"k"}}}),
+        ];
+        let d = std::sync::Arc::new(crate::directory::ProviderDirectory::fixed(rules, None));
+        let c = CoreModelClient::new(d, None, std::sync::Arc::new(Noop));
+        // Unentitled account provider is fail-closed at selection time.
+        assert!(c.check_model_allowed(Some("account:zai/GLM-5.3"), None).is_err());
+        // Entitled api-key provider passes.
+        assert!(c.check_model_allowed(Some("or::z-ai/glm-4.6"), None).is_ok());
+        // Unknown model still errors (gate does not silently allow).
+        assert!(c.check_model_allowed(Some("nope"), None).is_err());
     }
 }

@@ -56,6 +56,9 @@ pub struct TaskStreamSender {
     pub assistant_part_tool_ids: Vec<String>,
     pub tool_calls: crate::bots_reply::ToolCalls,
     pub sent_tool_call_reply_ids: Vec<String>,
+    /// TS sentAnyAssistantReply: set by flush sends, the tool-call arm and the
+    /// terminal arm; decides the "Task completed." fallback.
+    pub sent_any_assistant_reply: bool,
 }
 
 impl TaskStreamSender {
@@ -89,6 +92,7 @@ impl TaskStreamSender {
             assistant_part_tool_ids: vec![],
             tool_calls: crate::bots_reply::ToolCalls(vec![]),
             sent_tool_call_reply_ids: vec![],
+            sent_any_assistant_reply: false,
         }
     }
 
@@ -100,6 +104,7 @@ impl TaskStreamSender {
         self.assistant_part_tool_ids.clear();
         self.tool_calls.0.clear();
         self.sent_tool_call_reply_ids.clear();
+        self.sent_any_assistant_reply = false;
     }
 
     /// TS: automationRun = Boolean(automation), automationPending =
@@ -1643,6 +1648,7 @@ impl BotsOrchestration {
             let tool_id = s(event, "toolId").unwrap_or("");
             if let Some(tool_call) = session.sender.tool_calls.get(tool_id).cloned() {
                 session.sender.sent_tool_call_reply_ids.push(tool_id.to_string());
+                session.sender.sent_any_assistant_reply = true;
                 let text = crate::bots_reply::format_tool_call_reply(
                     &tool_call,
                     &crate::bots_reply::FormatOptions {
@@ -2745,6 +2751,615 @@ mod interaction_arm_tests {
             state.pointer(&format!("/bots/{}/pendingElicitation/requestId", key.replace('/', "~1"))).and_then(Value::as_str),
             Some("r9"),
             "pending elicitation persisted"
+        );
+    }
+}
+
+/// TS BOT_TASK_META_RETRY_DELAYS_MS: terminal events can reach Bots before
+/// the task index/meta lands on disk; re-read briefly so the terminal
+/// broadcast and the list refresh use one stable frame.
+const BOT_TASK_META_RETRY_DELAYS_MS: [u64; 3] = [80, 160, 320];
+
+/// TS isTerminalTaskMeta.
+fn is_terminal_task_meta(task: Option<&Value>, event_type: &str) -> bool {
+    let Some(task) = task else { return false };
+    let status = s(task, "status").unwrap_or("");
+    if event_type == "task_error" {
+        status == "error"
+    } else {
+        status == "completed"
+    }
+}
+
+/// TS readTerminalTaskMeta (3674-3694). Sync port: thread::sleep between
+/// retries; a failed read keeps the previous latest (TS .catch(() => latestTask)).
+fn read_terminal_task_meta(
+    task_service: &dyn super::commands::TaskServicePort,
+    context: &Value,
+    task_id: &str,
+    event_type: &str,
+) -> Option<Value> {
+    let mut latest = task_service
+        .list_tasks(context)
+        .ok()
+        .and_then(|tasks| tasks.into_iter().find(|t| s(t, "taskId") == Some(task_id)));
+    if is_terminal_task_meta(latest.as_ref(), event_type) {
+        return latest;
+    }
+    for delay in BOT_TASK_META_RETRY_DELAYS_MS {
+        std::thread::sleep(std::time::Duration::from_millis(delay));
+        if let Ok(tasks) = task_service.list_tasks(context) {
+            latest = tasks.into_iter().find(|t| s(t, "taskId") == Some(task_id));
+        }
+        if is_terminal_task_meta(latest.as_ref(), event_type) {
+            return latest;
+        }
+    }
+    latest
+}
+
+/// TS /stop|cancel|interrupt|abort/iu against an optional stopReason.
+fn is_stop_reason(stop_reason: Option<&str>) -> bool {
+    let Some(stop_reason) = stop_reason else { return false };
+    let lowered = stop_reason.to_lowercase();
+    ["stop", "cancel", "interrupt", "abort"]
+        .iter()
+        .any(|word| lowered.contains(word))
+}
+
+impl BotsOrchestration {
+    /// TS handleStreamEventImpl terminal arm (5738-5907): task_complete /
+    /// task_error cleanup, terminal broadcast, streaming-card terminal path,
+    /// change-summary replies and the "Task completed." fallback.
+    #[allow(clippy::too_many_arguments)]
+    pub fn task_stream_terminal(
+        &self,
+        session: &mut TaskStreamSession,
+        bot: &Value,
+        user: &Value,
+        actor: &mut Value,
+        context: &mut Value,
+        event: &Value,
+        outbound: &OutboundService,
+        task_service: &dyn super::commands::TaskServicePort,
+        card_port: &dyn super::streaming_card::StreamingReplyCardPort,
+        gate: &mut StreamingCardSyncGate,
+        transient_cards: &dyn super::callback::TransientCardPort,
+        credential_loaded: &dyn Fn(&str) -> bool,
+        on_delivery_result: &dyn Fn(&Value, &str),
+    ) -> Result<(), String> {
+        let task_id = s(event, "taskId").unwrap_or("");
+        let event_type = s(event, "type").unwrap_or("task_complete");
+        let stopped = is_stop_reason(s(event, "stopReason"));
+        let is_group = context.get("group").map(|g| g.is_object()).unwrap_or(false);
+
+        if is_group {
+            let state = if event_type == "task_error" {
+                "failed"
+            } else if stopped {
+                "stopped"
+            } else {
+                "done"
+            };
+            outbound.update_group_input_reaction(bot, context, s(actor, "providerMessageId"), state);
+        }
+        if let Some(trace) = s(event, "traceId") {
+            self.private_im_traces
+                .lock()
+                .unwrap()
+                .remove(&json!([session.stream_key, trace]).to_string());
+        }
+        self.running_tasks.lock().unwrap().remove(task_id);
+        self.live_status_progress.lock().unwrap().remove(task_id);
+        if let Some(stop) = &self.stop_typing {
+            stop(task_id);
+        }
+        let pending_elicitation = context
+            .get("pendingElicitation")
+            .filter(|p| !p.is_null())
+            .cloned();
+        if pending_elicitation.as_ref().and_then(|p| s(p, "taskId")) == Some(task_id) {
+            if let (Some(hook), Some(pending)) =
+                (&self.clear_elicitation_selection, pending_elicitation.as_ref())
+            {
+                hook(pending);
+            }
+            if let Some(c) = context.as_object_mut() {
+                c.remove("pendingElicitation");
+            }
+            self.write_context(context, false, Some(s(context, "activeTaskId")))?;
+        }
+        let actor_key = super::selections::get_actor_context_key(actor);
+        if let Some(card) = transient_cards.get(&actor_key) {
+            if card.task_id == task_id {
+                let message = if let Some(pending) = pending_elicitation.as_ref() {
+                    super::elicitation::create_completed_elicitation_outbound(actor, pending, "cancel")
+                } else if event_type == "task_error" {
+                    super::inbound::create_outbound(
+                        actor,
+                        &super::commands::msg(
+                            "taskFailed",
+                            &[("message", s(event, "error").unwrap_or(""))],
+                        ),
+                    )
+                } else {
+                    super::inbound::create_outbound(actor, &super::commands::msg("received", &[]))
+                };
+                transient_cards.finalize(actor, &message)?;
+            }
+        }
+        let completed_task = read_terminal_task_meta(task_service, context, task_id, event_type);
+        let mut extras = Map::new();
+        if let Some(task) = completed_task {
+            extras.insert("task".into(), task);
+        }
+        // TS spreads {error: event.error} for task_error; an undefined error
+        // drops the key in JSON.
+        if event_type == "task_error" {
+            if let Some(error) = event.get("error").filter(|e| !e.is_null()) {
+                extras.insert("error".into(), error.clone());
+            }
+        }
+        self.broadcast_task_list_change(
+            context,
+            task_id,
+            if event_type == "task_error" { "error" } else { "completed" },
+            Some(Value::Object(extras)),
+        );
+        if !is_group && !session.sender.persistent_private {
+            if let Some(dispose) = &self.dispose_task_stream {
+                dispose(&session.stream_key);
+            }
+        }
+        let group_or_automation = is_group || session.sender.automation_run;
+        let streaming_supported = super::streaming_card::supports_streaming_card_reply(
+            bot,
+            user,
+            group_or_automation,
+            card_port.supports_streaming_cards(bot),
+        );
+        if event_type == "task_error" {
+            if streaming_supported {
+                session.timeline.set_status(super::streaming_card::StreamingCardStatus::Error);
+                if !session.timeline.has_message_text() {
+                    let text = super::commands::msg(
+                        "taskFailed",
+                        &[("message", s(event, "error").unwrap_or(""))],
+                    );
+                    session.timeline.append_messages([text.as_str()]);
+                }
+                self.sync_streaming_card_reply(
+                    session, bot, user, actor, context, card_port, gate, event_type, true,
+                    on_delivery_result,
+                )?;
+                return Ok(());
+            }
+            let message = super::inbound::create_outbound(
+                actor,
+                &super::commands::msg(
+                    "taskFailed",
+                    &[("message", s(event, "error").unwrap_or(""))],
+                ),
+            );
+            self.task_stream_send_outbound(
+                bot, actor, context, &message, &mut session.sender, outbound,
+                credential_loaded, on_delivery_result,
+            )?;
+            return Ok(());
+        }
+
+        // 停止通知会触发群内其他机器人继续回复；主聊天与话题统一静默，前面的状态清理仍保留。
+        if is_group && stopped {
+            return Ok(());
+        }
+        let mode = task_stream_mode(bot, user, context, &session.sender);
+        let snapshot = task_service.task_snapshot(context, task_id).ok();
+        let change_summary = crate::bots_reply::read_latest_assistant_turn_change_summary(snapshot.as_ref());
+        let format = crate::bots_reply::FormatOptions {
+            workspace_path: s(context, "workspacePath").map(str::to_string),
+            locale: Some("en-US".to_string()),
+        };
+        if streaming_supported {
+            let blocks = crate::bots_reply::create_assistant_reply_blocks(
+                &[],
+                &crate::bots_reply::ToolCalls(vec![]),
+                Some(&mode),
+                change_summary.as_ref(),
+            );
+            let messages = crate::bots_reply::format_assistant_reply_blocks(&blocks, &format);
+            if !messages.is_empty() {
+                session.timeline.append_messages(messages.iter().map(String::as_str));
+            }
+            session
+                .timeline
+                .set_status(super::streaming_card::StreamingCardStatus::Completed);
+            self.sync_streaming_card_reply(
+                session, bot, user, actor, context, card_port, gate, event_type, true,
+                on_delivery_result,
+            )?;
+            session.sender.sent_any_assistant_reply = true;
+            return Ok(());
+        }
+        let mut reply_messages: Vec<String> = vec![];
+        if mode == "summary_changes" {
+            let blocks = crate::bots_reply::create_assistant_reply_blocks(
+                &session.sender.assistant_parts,
+                &session.sender.tool_calls,
+                Some(&mode),
+                change_summary.as_ref(),
+            );
+            reply_messages = crate::bots_reply::format_assistant_reply_blocks(&blocks, &format);
+        } else {
+            let flushed = session.buffer.flush(true, &mode, false);
+            for text in flushed {
+                session.sender.sent_any_assistant_reply = true;
+                let message = super::inbound::create_outbound(actor, &text);
+                self.task_stream_send_outbound(
+                    bot, actor, context, &message, &mut session.sender, outbound,
+                    credential_loaded, on_delivery_result,
+                )?;
+            }
+            let blocks = crate::bots_reply::create_assistant_reply_blocks(
+                &[],
+                &crate::bots_reply::ToolCalls(vec![]),
+                Some(&mode),
+                change_summary.as_ref(),
+            );
+            reply_messages = crate::bots_reply::format_assistant_reply_blocks(&blocks, &format);
+        }
+        let sent_any = session.sender.sent_any_assistant_reply || session.buffer.sent_any();
+        if reply_messages.is_empty() && !sent_any {
+            let source = session
+                .sender
+                .result_source_command_id
+                .as_ref()
+                .and_then(|id| {
+                    context
+                        .get("group")
+                        .and_then(|g| g.get("inputs"))
+                        .and_then(|inputs| inputs.get(id))
+                        .and_then(|input| input.get("source"))
+                });
+            // 无 @ 续聊允许模型不参与，空输出不能再被“任务已完成”兜底变成抢答。
+            let has_thread = context
+                .get("group")
+                .and_then(|g| g.get("threadId"))
+                .map(|t| !t.is_null())
+                .unwrap_or(false);
+            let bot_identity = source
+                .and_then(|src| src.get("botIdentity"))
+                .map(|b| !b.is_null() && *b != Value::Bool(false) && *b != json!(""))
+                .unwrap_or(false);
+            let mentioned_false =
+                source.and_then(|src| src.get("mentionedBot")).and_then(Value::as_bool)
+                    == Some(false);
+            let any_mentioned = source
+                .and_then(|src| src.get("messages"))
+                .and_then(Value::as_array)
+                .map(|messages| {
+                    messages
+                        .iter()
+                        .any(|m| m.get("mentionedBot").and_then(Value::as_bool) == Some(true))
+                })
+                .unwrap_or(false);
+            if has_thread && bot_identity && mentioned_false && !any_mentioned {
+                return Ok(());
+            }
+            // Hub bots localize en-US only (TS: locale === "en-US" ? ... : "任务已完成。").
+            let message = super::inbound::create_outbound(actor, "Task completed.");
+            self.task_stream_send_outbound(
+                bot, actor, context, &message, &mut session.sender, outbound,
+                credential_loaded, on_delivery_result,
+            )?;
+            return Ok(());
+        }
+        for text in reply_messages {
+            session.sender.sent_any_assistant_reply = true;
+            let message = super::inbound::create_outbound(actor, &text);
+            self.task_stream_send_outbound(
+                bot, actor, context, &message, &mut session.sender, outbound,
+                credential_loaded, on_delivery_result,
+            )?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod terminal_arm_tests {
+    use super::*;
+    use super::card_sync_tests::FakeCards;
+    use super::interaction_arm_tests::Cards;
+    use super::tests::{bot, group_actor, group_context, no_result, private_actor, private_context, rig, rig_with_broadcast, Rec};
+    use crate::bots_service::callback::{TransientCard, TransientCardPort};
+    use crate::bots_service::commands::TaskServicePort;
+    use crate::bots_service::tests_support::*;
+    use std::sync::{Arc, Mutex};
+
+    struct FakeTasks {
+        metas: Mutex<Vec<Vec<Value>>>,
+        snapshot: Mutex<Option<Value>>,
+    }
+    impl TaskServicePort for FakeTasks {
+        fn list_tasks(&self, _: &Value) -> Result<Vec<Value>, String> {
+            let mut queue = self.metas.lock().unwrap();
+            if queue.len() > 1 {
+                Ok(queue.remove(0))
+            } else {
+                Ok(queue.first().cloned().unwrap_or_default())
+            }
+        }
+        fn task_snapshot(&self, _: &Value, _: &str) -> Result<Value, String> {
+            Ok(self.snapshot.lock().unwrap().clone().unwrap_or(Value::Null))
+        }
+        fn task_config_options(&self, _: &Value, _: &str) -> Result<Vec<Value>, String> { Ok(vec![]) }
+        fn cancel_bot_group_input(&self, _: &Value) -> Result<Value, String> { Ok(Value::Null) }
+        fn bot_group_task_block_reason(&self, _: &Value, _: &str) -> Option<Result<Option<String>, String>> { None }
+    }
+
+    struct TermCards {
+        card: Option<TransientCard>,
+        finalized: Mutex<Vec<Value>>,
+    }
+    impl TransientCardPort for TermCards {
+        fn get(&self, _: &str) -> Option<TransientCard> { self.card.clone() }
+        fn delete(&self, _: &str) {}
+        fn upsert(&self, _: &Value, _: &Value, _: &str, _: &Value) -> Result<(), String> { Ok(()) }
+        fn finalize(&self, _: &Value, message: &Value) -> Result<(), String> {
+            self.finalized.lock().unwrap().push(message.clone());
+            Ok(())
+        }
+    }
+
+    fn seeded_private() -> (Value, String) {
+        let ctx = private_context();
+        let key = super::super::get_bot_state_key(&ctx).unwrap();
+        (json!({"bots": {key.clone(): ctx}}), key)
+    }
+
+    fn complete_event() -> Value {
+        json!({"type": "task_complete", "taskId": "t1", "traceId": "tr1"})
+    }
+
+    #[test]
+    fn complete_private_flushes_buffer_and_broadcasts_terminal_meta() {
+        let (state, _) = seeded_private();
+        let (o, rec, outbound, broadcast) =
+            rig_with_broadcast(json!({"bots": [bot("telegram")]}), state);
+        let stopped: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(vec![]));
+        let st = stopped.clone();
+        let mut o = o;
+        o.stop_typing = Some(Arc::new(move |task: &str| st.lock().unwrap().push(task.to_string())));
+        o.running_tasks.lock().unwrap().insert("t1".into());
+        o.live_status_progress.lock().unwrap().insert("t1".into(), ("working".into(), "1s".into()));
+        let mut session = TaskStreamSession::new(TaskStreamSender::new(false, None, None, None), "k".into());
+        session.buffer.push_chunk("final answer");
+        let mut actor = private_actor("telegram");
+        let mut context = private_context();
+        let tasks = FakeTasks {
+            metas: Mutex::new(vec![vec![json!({"taskId": "t1", "status": "completed"})]]),
+            snapshot: Mutex::new(None),
+        };
+        let cards = Cards::default();
+        let port = FakeCards::default();
+        let mut gate = StreamingCardSyncGate::new();
+        o.task_stream_terminal(
+            &mut session, &bot("telegram"), &json!({}), &mut actor, &mut context,
+            &complete_event(), &outbound, &tasks, &port, &mut gate, &cards, &|_| true, &no_result,
+        )
+        .unwrap();
+        let sends = rec.sends.lock().unwrap();
+        assert_eq!(sends.len(), 1);
+        assert_eq!(sends[0].get("text").and_then(Value::as_str), Some("final answer"), "flushed buffer goes out, no fallback");
+        drop(sends);
+        assert_eq!(stopped.lock().unwrap().as_slice(), ["t1"]);
+        assert!(o.running_tasks.lock().unwrap().is_empty());
+        assert!(o.live_status_progress.lock().unwrap().is_empty());
+        let payloads = broadcast_payloads(&broadcast, "bots:task");
+        assert_eq!(payloads.len(), 1);
+        assert_eq!(payloads[0].get("event").and_then(Value::as_str), Some("completed"));
+        assert_eq!(payloads[0].pointer("/task/status").and_then(Value::as_str), Some("completed"));
+    }
+
+    #[test]
+    fn complete_no_output_private_falls_back_to_task_completed() {
+        let (state, _) = seeded_private();
+        let (o, rec, outbound) = rig(json!({"bots": [bot("telegram")]}), state);
+        let mut session = TaskStreamSession::new(TaskStreamSender::new(false, None, None, None), "k".into());
+        let mut actor = private_actor("telegram");
+        let mut context = private_context();
+        let tasks = FakeTasks { metas: Mutex::new(vec![vec![]]), snapshot: Mutex::new(None) };
+        let cards = Cards::default();
+        let port = FakeCards::default();
+        let mut gate = StreamingCardSyncGate::new();
+        o.task_stream_terminal(
+            &mut session, &bot("telegram"), &json!({}), &mut actor, &mut context,
+            &complete_event(), &outbound, &tasks, &port, &mut gate, &cards, &|_| true, &no_result,
+        )
+        .unwrap();
+        let sends = rec.sends.lock().unwrap();
+        assert_eq!(sends.len(), 1);
+        assert_eq!(sends[0].get("text").and_then(Value::as_str), Some("Task completed."));
+    }
+
+    #[test]
+    fn group_stop_reason_stays_silent_after_cleanup() {
+        let ctx = group_context();
+        let key = super::super::get_bot_state_key(&ctx).unwrap();
+        let state = json!({"bots": {key: ctx}});
+        let (o, rec, outbound, broadcast) =
+            rig_with_broadcast(json!({"bots": [bot("telegram")]}), state);
+        let mut session = TaskStreamSession::new(TaskStreamSender::new(false, None, None, None), "k".into());
+        let mut actor = group_actor("telegram");
+        let mut context = group_context();
+        let tasks = FakeTasks { metas: Mutex::new(vec![vec![]]), snapshot: Mutex::new(None) };
+        let cards = Cards::default();
+        let port = FakeCards::default();
+        let mut gate = StreamingCardSyncGate::new();
+        let mut event = complete_event();
+        event["stopReason"] = json!("Stopped by user");
+        o.task_stream_terminal(
+            &mut session, &bot("telegram"), &json!({}), &mut actor, &mut context,
+            &event, &outbound, &tasks, &port, &mut gate, &cards, &|_| true, &no_result,
+        )
+        .unwrap();
+        assert!(rec.sends.lock().unwrap().is_empty(), "stop notices stay silent in groups");
+        let payloads = broadcast_payloads(&broadcast, "bots:task");
+        assert_eq!(payloads.len(), 1, "terminal broadcast still goes out");
+        assert_eq!(payloads[0].get("event").and_then(Value::as_str), Some("completed"));
+    }
+
+    #[test]
+    fn group_no_at_continuation_does_not_answer_for_the_model() {
+        let mut ctx = group_context();
+        ctx["group"]["inputs"] = json!({
+            "in1": {"source": {"botIdentity": "b1", "mentionedBot": false, "messages": [{"mentionedBot": false}]}}
+        });
+        let key = super::super::get_bot_state_key(&ctx).unwrap();
+        let state = json!({"bots": {key: ctx}});
+        let (o, rec, outbound) = rig(json!({"bots": [bot("telegram")]}), state);
+        let mut session = TaskStreamSession::new(TaskStreamSender::new(false, None, None, None), "k".into());
+        session.sender.result_source_command_id = Some("in1".into());
+        let mut actor = group_actor("telegram");
+        let tasks = FakeTasks { metas: Mutex::new(vec![vec![]]), snapshot: Mutex::new(None) };
+        let cards = Cards::default();
+        let port = FakeCards::default();
+        let mut gate = StreamingCardSyncGate::new();
+        o.task_stream_terminal(
+            &mut session, &bot("telegram"), &json!({}), &mut actor, &mut ctx,
+            &complete_event(), &outbound, &tasks, &port, &mut gate, &cards, &|_| true, &no_result,
+        )
+        .unwrap();
+        assert!(rec.sends.lock().unwrap().is_empty(), "no-@ continuation: empty output never becomes a fallback answer");
+    }
+
+    #[test]
+    fn error_private_sends_task_failed_and_disposes_stream() {
+        let (state, _) = seeded_private();
+        let (o, rec, outbound, broadcast) =
+            rig_with_broadcast(json!({"bots": [bot("telegram")]}), state);
+        let disposed: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(vec![]));
+        let d = disposed.clone();
+        let mut o = o;
+        o.dispose_task_stream = Some(Arc::new(move |key: &str| d.lock().unwrap().push(key.to_string())));
+        let mut session = TaskStreamSession::new(TaskStreamSender::new(false, None, None, None), "k".into());
+        let mut actor = private_actor("telegram");
+        let mut context = private_context();
+        let tasks = FakeTasks {
+            metas: Mutex::new(vec![vec![json!({"taskId": "t1", "status": "error"})]]),
+            snapshot: Mutex::new(None),
+        };
+        let cards = Cards::default();
+        let port = FakeCards::default();
+        let mut gate = StreamingCardSyncGate::new();
+        o.task_stream_terminal(
+            &mut session, &bot("telegram"), &json!({}), &mut actor, &mut context,
+            &json!({"type": "task_error", "taskId": "t1", "traceId": "tr1", "error": "boom"}),
+            &outbound, &tasks, &port, &mut gate, &cards, &|_| true, &no_result,
+        )
+        .unwrap();
+        let sends = rec.sends.lock().unwrap();
+        assert_eq!(sends.len(), 1);
+        assert_eq!(sends[0].get("text").and_then(Value::as_str), Some("Task failed: boom"));
+        drop(sends);
+        assert_eq!(disposed.lock().unwrap().as_slice(), ["k"], "non-persistent private stream disposed");
+        let payloads = broadcast_payloads(&broadcast, "bots:task");
+        assert_eq!(payloads[0].get("event").and_then(Value::as_str), Some("error"));
+        assert_eq!(payloads[0].get("error").and_then(Value::as_str), Some("boom"));
+        assert_eq!(payloads[0].pointer("/task/status").and_then(Value::as_str), Some("error"));
+    }
+
+    #[test]
+    fn error_streaming_card_appends_failure_and_finishes_card() {
+        let (state, _) = seeded_private();
+        let (o, _, outbound) = rig(json!({"bots": [bot("feishu")]}), state);
+        let mut session = TaskStreamSession::new(TaskStreamSender::new(false, None, None, None), "k".into());
+        let mut actor = private_actor("feishu");
+        let mut context = private_context();
+        let tasks = FakeTasks { metas: Mutex::new(vec![vec![]]), snapshot: Mutex::new(None) };
+        let cards = Cards::default();
+        let port = FakeCards { supported: true, segments: 1, ..Default::default() };
+        let mut gate = StreamingCardSyncGate::new();
+        o.task_stream_terminal(
+            &mut session, &bot("feishu"), &json!({}), &mut actor, &mut context,
+            &json!({"type": "task_error", "taskId": "t1", "traceId": "tr1", "error": "boom"}),
+            &outbound, &tasks, &port, &mut gate, &cards, &|_| true, &no_result,
+        )
+        .unwrap();
+        let calls = port.calls.lock().unwrap();
+        assert_eq!(*calls, vec!["create:error".to_string()], "empty card gets the failure text and a final error sync");
+    }
+
+    #[test]
+    fn terminal_meta_retries_until_terminal_state() {
+        let (state, _) = seeded_private();
+        let (o, rec, outbound, broadcast) =
+            rig_with_broadcast(json!({"bots": [bot("telegram")]}), state);
+        let mut session = TaskStreamSession::new(TaskStreamSender::new(false, None, None, None), "k".into());
+        let mut actor = private_actor("telegram");
+        let mut context = private_context();
+        let tasks = FakeTasks {
+            metas: Mutex::new(vec![
+                vec![json!({"taskId": "t1", "status": "running"})],
+                vec![json!({"taskId": "t1", "status": "completed"})],
+            ]),
+            snapshot: Mutex::new(None),
+        };
+        let cards = Cards::default();
+        let port = FakeCards::default();
+        let mut gate = StreamingCardSyncGate::new();
+        o.task_stream_terminal(
+            &mut session, &bot("telegram"), &json!({}), &mut actor, &mut context,
+            &complete_event(), &outbound, &tasks, &port, &mut gate, &cards, &|_| true, &no_result,
+        )
+        .unwrap();
+        assert!(rec.sends.lock().unwrap().len() <= 1);
+        let payloads = broadcast_payloads(&broadcast, "bots:task");
+        assert_eq!(
+            payloads[0].pointer("/task/status").and_then(Value::as_str),
+            Some("completed"),
+            "retry loop reached the terminal meta before broadcasting"
+        );
+    }
+
+    #[test]
+    fn pending_elicitation_cleared_and_transient_card_finalized() {
+        let mut ctx = private_context();
+        ctx["pendingElicitation"] = json!({"taskId": "t1", "requestId": "r2", "questions": []});
+        let key = super::super::get_bot_state_key(&ctx).unwrap();
+        let state = json!({"bots": {key.clone(): ctx}});
+        let (o, _, outbound) = rig(json!({"bots": [bot("telegram")]}), state);
+        let cleared: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(vec![]));
+        let cl = cleared.clone();
+        let mut o = o;
+        o.clear_elicitation_selection = Some(Arc::new(move |pending: &Value| cl.lock().unwrap().push(pending.clone())));
+        let mut session = TaskStreamSession::new(TaskStreamSender::new(false, None, None, None), "k".into());
+        let mut actor = private_actor("telegram");
+        let mut context = ctx;
+        let tasks = FakeTasks { metas: Mutex::new(vec![vec![]]), snapshot: Mutex::new(None) };
+        let term = TermCards {
+            card: Some(TransientCard { bot: json!({}), handle: json!({}), task_id: "t1".into() }),
+            finalized: Mutex::new(vec![]),
+        };
+        let port = FakeCards::default();
+        let mut gate = StreamingCardSyncGate::new();
+        o.task_stream_terminal(
+            &mut session, &bot("telegram"), &json!({}), &mut actor, &mut context,
+            &complete_event(), &outbound, &tasks, &port, &mut gate, &term, &|_| true, &no_result,
+        )
+        .unwrap();
+        assert_eq!(cleared.lock().unwrap().len(), 1, "selection cleared");
+        let finalized = term.finalized.lock().unwrap();
+        assert_eq!(finalized.len(), 1);
+        assert_eq!(
+            finalized[0].pointer("/elicitation/status").and_then(Value::as_str),
+            Some("cancelled"),
+            "terminal finalize reports the pending elicitation as cancelled"
+        );
+        let state = o.repo.read_state().unwrap();
+        assert!(
+            state.pointer(&format!("/bots/{}/pendingElicitation", key.replace('/', "~1"))).is_none(),
+            "pending elicitation removed from state"
         );
     }
 }

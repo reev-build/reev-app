@@ -237,8 +237,8 @@ class ReevGlassHeaderButton extends StatelessWidget {
           borderRadius: shape.fullRadius,
           hoverColor: colors.hover,
           child: SizedBox(
-            width: ReevSpacing.minTapTarget,
-            height: ReevSpacing.minTapTarget,
+            width: ReevSpacing.minTouchTarget,
+            height: ReevSpacing.minTouchTarget,
             child: Icon(icon, size: 20, color: colors.foreground),
           ),
         ),

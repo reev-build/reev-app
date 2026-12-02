@@ -142,7 +142,7 @@ class _ReevSubagentTreeState extends State<ReevSubagentTree>
     final row = Padding(
       padding: EdgeInsetsDirectional.only(start: depth * ReevSpacing.s5),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: ReevSpacing.minTapTarget),
+        constraints: const BoxConstraints(minHeight: ReevSpacing.minTouchTarget),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -164,7 +164,7 @@ class _ReevSubagentTreeState extends State<ReevSubagentTree>
                         : _collapsed.add(a.id),
                   ),
                   child: SizedBox.square(
-                    dimension: ReevSpacing.minTapTarget,
+                    dimension: ReevSpacing.minTouchTarget,
                     child: ReevDirectionalIcon(
                       collapsed
                           ? Icons.chevron_right_rounded
@@ -223,8 +223,8 @@ class _ReevSubagentTreeState extends State<ReevSubagentTree>
                         IconButton(
                           tooltip: widget.cancelLabel,
                           constraints: const BoxConstraints(
-                            minWidth: ReevSpacing.minTapTarget,
-                            minHeight: ReevSpacing.minTapTarget,
+                            minWidth: ReevSpacing.minTouchTarget,
+                            minHeight: ReevSpacing.minTouchTarget,
                           ),
                           icon: Icon(
                             Icons.close_rounded,

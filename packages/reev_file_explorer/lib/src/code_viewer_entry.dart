@@ -11,13 +11,17 @@ Color fadeColor(Color c, double factor) => c.withValues(alpha: c.a * factor);
 enum ViewerContentState { loading, ready, missing, binary, imageUnavailable }
 
 class ViewerContent {
-  const ViewerContent.loading() : state = ViewerContentState.loading, text = '';
-  const ViewerContent.ready(this.text) : state = ViewerContentState.ready;
-  const ViewerContent.missing() : state = ViewerContentState.missing, text = '';
-  const ViewerContent.binary() : state = ViewerContentState.binary, text = '';
-  const ViewerContent.imageUnavailable() : state = ViewerContentState.imageUnavailable, text = '';
+  const ViewerContent.loading() : state = ViewerContentState.loading, text = '', truncated = false;
+  const ViewerContent.ready(this.text, {this.truncated = false}) : state = ViewerContentState.ready;
+  const ViewerContent.missing() : state = ViewerContentState.missing, text = '', truncated = false;
+  const ViewerContent.binary() : state = ViewerContentState.binary, text = '', truncated = false;
+  const ViewerContent.imageUnavailable() : state = ViewerContentState.imageUnavailable, text = '', truncated = false;
   final ViewerContentState state;
   final String text;
+
+  /// The file is larger than the fetched window (host readTextFile
+  /// truncated:true); the body shows a small truncated chip.
+  final bool truncated;
 }
 
 /// Code viewer entry point: header (file icon, title, path, close) and a
@@ -109,13 +113,53 @@ class CodeViewerEntry extends StatelessWidget {
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [header, Expanded(child: body)],
+      children: [
+        header,
+        if (content.state == ViewerContentState.ready && content.truncated)
+          _TruncatedChip(strings: strings),
+        Expanded(child: body),
+      ],
     );
   }
 
   static double treeHeader(BuildContext context) {
     final s = MediaQuery.textScalerOf(context).scale(14) * 1.45 + 14;
     return s > 40 ? s : 40;
+  }
+}
+
+/// Small "truncated" chip under the viewer header (i18n convention
+/// اقتُطع/مقتطع, like gitDiffTruncatedTitle).
+class _TruncatedChip extends StatelessWidget {
+  const _TruncatedChip({required this.strings});
+  final ExplorerStrings strings;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final t = context.typography;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: fadeColor(colors.surface, 0.3),
+        border: Border(bottom: BorderSide(color: colors.border)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.content_cut, size: 12, color: colors.foregroundSubtle),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              '${strings.viewerTruncated} · ${strings.viewerTruncatedDetail('400 KiB')}',
+              style: t.caption.copyWith(color: colors.foregroundSubtle),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

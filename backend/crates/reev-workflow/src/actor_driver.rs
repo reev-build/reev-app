@@ -77,6 +77,10 @@ pub trait ActorTurns: Send + Sync {
     fn run_turn(&self, req: &TurnRequest) -> TurnOutcome;
     /// `session/stop` with the queue cleared.
     fn stop(&self, child_session_id: &str);
+    /// The run settled: stop the child and close its session (the transcript stays retrievable). Defaults to `stop`.
+    fn close(&self, child_session_id: &str) {
+        self.stop(child_session_id)
+    }
 }
 
 /// World reads (`files.*`, `git.*`, `world.run`) executed for the run.
@@ -314,7 +318,7 @@ impl Driver for ActorDriver {
 
     fn dispose(&mut self) {
         for child in self.children.values() {
-            self.turns.stop(child);
+            self.turns.close(child);
         }
         self.asks.clear();
         self.ports.retire();

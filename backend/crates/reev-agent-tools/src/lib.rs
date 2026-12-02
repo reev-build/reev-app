@@ -45,6 +45,8 @@ pub mod run_backend;
 pub mod run_submit;
 #[cfg(feature = "run-host")]
 pub mod actor_turns;
+#[cfg(feature = "run-host")]
+pub mod world_reader;
 pub mod workflow_amend_host;
 pub mod workflow_fill;
 pub mod workflow_ctl;

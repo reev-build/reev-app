@@ -296,14 +296,15 @@ pub fn build_production_agent(
     // Workflow runs: RunHost + LiveRuns + row sink; CreateWorkflow / FillWorkflowHole / EvalWorkflowSnippet; hub channel `workflow`.
     // Actors are persistent child engine sessions (ActorDriver over EngineActorTurns); the engine is set once built.
     let wf_engine: Arc<std::sync::OnceLock<reev_agent_core::Engine>> = Arc::new(std::sync::OnceLock::new());
-    {
+    let wf_runtime = {
         use reev_agent_tools::actor_turns::{engine_parent_info, ActorToolPorts, EngineActorTurns};
         use reev_workflow::actor_driver::{ActorDriver, ActorPorts, ActorRegistry, RecordFn};
         let svc = services_arc.clone();
         let registry = ActorRegistry::new();
         let cell = wf_engine.clone();
         let factory_registry = registry.clone();
-        let wf = crate::workflow_host::WorkflowRuntime::new(
+        let world_files = files_dir.to_path_buf();
+        let wf = crate::workflow_host::WorkflowRuntime::new_with_actors(
             &files_dir.join("workflows"),
             Arc::new(move |ev, data| svc.emit_event("workflow", ev, data)),
             Box::new(move |link| {
@@ -312,9 +313,11 @@ pub fn build_production_agent(
                 let l2 = link.clone();
                 let record: RecordFn = Arc::new(move |ev| l2.with_engine(|e| e.record_event(ev)).unwrap_or_else(|| Err("run is gone".into())));
                 let ports = ActorPorts::new(link.clone(), record, factory_registry.clone());
-                let root = std::path::PathBuf::from(link.cwd().unwrap_or("/"));
-                Box::new(ActorDriver::new(link.clone(), turns, Arc::new(crate::workflow_host::DeviceWorld { root }), ports))
+                // world reads (files.glob/read/grep, git.*): scoped to the run's cwd plus files_dir; world.run is refused
+                let world = Arc::new(reev_agent_tools::world_reader::FsWorldReader::new(link.cwd(), &world_files));
+                Box::new(ActorDriver::new(link.clone(), turns, world, ports))
             }),
+            registry.clone(),
         );
         wf.register_tools(&mut reg, None);
         wf.install_hub_handler();
@@ -322,7 +325,8 @@ pub fn build_production_agent(
         reg.register(Arc::new(reev_agent_tools::workflow_ctl::SubmitResult { port: ctl.clone() }));
         reg.register(Arc::new(reev_agent_tools::workflow_ctl::Escalate { port: ctl.clone() }));
         reg.register(Arc::new(reev_agent_tools::workflow_ctl::ResolveWorkflowQuestion { port: ctl }));
-    }
+        wf
+    };
     let egress_policy = Arc::new(reev_agent_tools::egress::EgressPolicy::new());
     reg.register(Arc::new(WebFetch {
         http: reev_agent_tools::egress::EgressGuard::wrap(Arc::new(UreqHttpClient::with_policy(egress_policy.clone())), egress_policy.clone()),
@@ -507,6 +511,8 @@ pub fn build_production_agent(
     let eng = reev_agent_core::Engine::new(ecfg);
     let _ = extract_cell.set(eng.clone());
     let _ = wf_engine.set(eng.clone());
+    // runs that never settled (the app was killed) resume by replay from their file journals; needs the engine just installed
+    wf_runtime.resume_unsettled();
     sub_port.set_engine(eng.clone());
     { let e2 = eng.clone(); warm_hook.set_on_ping(Arc::new(move |k| e2.note_cache_touch_head(k))); }
     // Rewind + review windows: one snapshot store per app (best effort; a failed open only disables rewind).

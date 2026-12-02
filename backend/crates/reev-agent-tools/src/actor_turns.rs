@@ -107,6 +107,13 @@ impl ActorTurns for EngineActorTurns {
         }
         let _ = self.engine.stop(child_session_id, true);
     }
+
+    fn close(&self, child_session_id: &str) {
+        self.stop(child_session_id);
+        // closing keeps the stored transcript: `session/messages` still reads it
+        let _ = self.engine.close_session(child_session_id);
+        lock(&self.cancels).remove(child_session_id);
+    }
 }
 
 /// Session-scoped submit/escalate/resolve ports over the process registry. The request must name the calling

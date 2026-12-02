@@ -12,6 +12,7 @@ pub mod host;
 #[cfg(feature = "quickjs")]
 pub mod actor_driver;
 pub mod journal;
+pub mod file_journal;
 pub mod ports;
 pub mod replay;
 pub mod run_host;

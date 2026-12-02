@@ -326,12 +326,43 @@ impl RunHost {
     /// Compile, create the engine, register, write the `started` row and spawn the runner.
     /// Returns the run id. A compile diagnostic refuses the submit with its message.
     pub fn submit(self: &Arc<Self>, req: SubmitRequest) -> Result<String, String> {
+        let run_id = self.next_id();
+        self.start(run_id, req, None)
+    }
+
+    /// Resume an unsettled run from its journal (after an app restart): the same script replays, journaled sites
+    /// settle from the journal and only the unfinished work reruns. Errors: no journal for `run_id`, an already
+    /// settled run, a run that is live, or a changed script hash.
+    pub fn resume(self: &Arc<Self>, run_id: &str) -> Result<String, String> {
+        if lock(&self.live).contains_key(run_id) {
+            return Err(format!("Run {run_id} is already live."));
+        }
+        let journal = (self.cfg.journal_factory)(run_id);
+        let rec = journal.get_run(run_id).ok_or_else(|| format!("No journal for run {run_id}."))?;
+        if rec.status.map(|s| s.is_terminal()).unwrap_or(false) {
+            return Err(format!("Run {run_id} already settled."));
+        }
+        let script_text = rec.script_text.clone().ok_or_else(|| format!("Run {run_id} has no recorded script."))?;
+        let req = SubmitRequest {
+            script_text,
+            cwd: rec.cwd.clone(),
+            name: rec.name.clone(),
+            args: rec.args.clone(),
+            parent_session_id: rec.parent_session_id.clone(),
+            tool_call_id: rec.tool_call_id.clone(),
+            script_path: None,
+            max_concurrency: rec.caps.map(|c| c.max_concurrency),
+            launch_extra: Map::new(),
+        };
+        self.start(run_id.to_string(), req, Some(journal))
+    }
+
+    fn start(self: &Arc<Self>, run_id: String, req: SubmitRequest, resume_journal: Option<Box<dyn Journal>>) -> Result<String, String> {
         let (js, diags, hash, _bodies) = TsFrontEnd::compile_with_holes(&req.script_text);
         if let Some(d) = diags.first() {
             return Err(format!("Script does not compile: {}:{}: {}", d.line, d.column, d.message));
         }
         let js = js.ok_or("Script does not compile")?;
-        let run_id = self.next_id();
         let max_conc = req.max_concurrency.unwrap_or(self.cfg.default_concurrency).max(1);
         let mut cfg = EngineConfig::new(run_id.clone(), Caps { max_concurrency: max_conc }, (self.cfg.validate_factory)());
         cfg.script_text = Some(req.script_text.clone());
@@ -356,7 +387,10 @@ impl RunHost {
         let slot: Arc<Mutex<Option<Arc<Mutex<Engine>>>>> = Arc::new(Mutex::new(None));
         let link = RunLink { run_id: run_id.clone(), parent_session_id: req.parent_session_id.clone(), cwd: req.cwd.clone(), engine: slot.clone(), signal: signal.clone() };
         let driver = TeeDriver { inner: (self.cfg.driver_factory)(&link), sink: self.cfg.sink.clone(), run_id: run_id.clone() };
-        let journal = (self.cfg.journal_factory)(&run_id);
+        let journal = match resume_journal {
+            Some(j) => j,
+            None => (self.cfg.journal_factory)(&run_id),
+        };
         let engine = Engine::new(cfg, journal, Box::new(driver)).map_err(|e| e.to_string())?;
         let engine = Arc::new(Mutex::new(engine));
         *lock(&slot) = Some(engine.clone());
@@ -524,6 +558,10 @@ mod tests {
     }
 
     fn rig() -> Rig {
+        rig_with(Box::new(|_| Box::new(MemoryJournal::new())))
+    }
+
+    fn rig_with(journal_factory: JournalFactory) -> Rig {
         let reg = Arc::new(Reg::default());
         let sink = Arc::new(Sink::default());
         let wakers = Wakers::new();
@@ -538,7 +576,7 @@ mod tests {
                 *lock(&l2) = Some(lk.clone());
                 Box::new(Mock { asks: a2.clone() })
             }),
-            journal_factory: Box::new(|_| Box::new(MemoryJournal::new())),
+            journal_factory,
             validate_factory: Box::new(|| Box::new(|_, _| vec![])),
             default_concurrency: 4,
             limits: SandboxLimits::default(),
@@ -648,5 +686,38 @@ mod tests {
         assert_eq!(row.launch["maxConcurrency"], json!(1));
         assert_eq!(row.script_path.as_deref(), Some("/d.ts"));
         assert!(lock(&r.reg.events)[0].ends_with("/d.ts"));
+    }
+
+    #[test]
+    fn resume_replays_an_unsettled_run_from_its_file_journal() {
+        use crate::file_journal::{unsettled_runs, FileJournal};
+        let dir = std::env::temp_dir().join(format!("host-resume-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let factory = |d: std::path::PathBuf| -> JournalFactory {
+            Box::new(move |id| match FileJournal::open(&d.join(format!("{id}.jsonl"))) {
+                Ok(j) => Box::new(j),
+                Err(_) => Box::new(MemoryJournal::new()),
+            })
+        };
+        let script = "const a = agent(\"h\"); const x = await a.ask(\"q\"); return [x, args.n];";
+        let first = rig_with(factory(dir.clone()));
+        let id = first.host.submit(req(script)).unwrap();
+        until("ask", || !lock(&first.asks).is_empty());
+        assert_eq!(unsettled_runs(&dir), vec![id.clone()]);
+        // the "restarted app": a fresh host over the same directory
+        let second = rig_with(factory(dir.clone()));
+        assert_eq!(second.host.resume(&id).unwrap(), id);
+        assert_eq!(lock(&second.sink.started)[0].name.as_deref(), Some("T"));
+        until("re-ask", || !lock(&second.asks).is_empty());
+        let (inst, q) = lock(&second.asks)[0].clone();
+        assert_eq!(q, "q");
+        let link = lock(&second.link).clone().unwrap();
+        link.with_engine(|e| e.ask_turn_ended(&inst, "again")).unwrap();
+        link.wake();
+        assert!(second.host.join(&id, Duration::from_secs(10)));
+        assert_eq!(lock(&second.sink.settled)[0]["artifact"], json!(["again", 2]));
+        assert!(second.host.resume(&id).unwrap_err().contains("already settled"));
+        assert!(second.host.resume("dwfrun-nope").unwrap_err().contains("No journal"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1,11 +1,11 @@
 //! Workflow run host wiring: RunHost + LiveRuns + Wakers, the row sink (v4_workflow reducer state + host events),
 //! the `workflow` hub channel backend, and registration of CreateWorkflow / FillWorkflowHole / EvalWorkflowSnippet.
 //!
-//! Actor sessions: the `Driver` is injected (`DriverFactoryFn`). Until the engine lane's `run_actor_turn` lands the default is
-//! [`UnwiredDriver`], which refuses `create_actor_session` so a run fails cleanly instead of hanging.
-//! Not covered (documented): AmendWorkflow (needs the workflow service's `AmendPort` over a persistent journal; the journal is
-//! in-memory `MemoryJournal` for now, so runs do not survive a process restart and resume-from-journal is out), and saved
-//! workflow archives (`NoSavedFiles`: `name` sources resolve to not-found).
+//! Actor sessions: the `Driver` is injected (`DriverFactoryFn`); production uses `reev_workflow::actor_driver::ActorDriver`
+//! over the agent engine (see `inproc.rs`), tests use [`UnwiredDriver`], which refuses `create_actor_session`.
+//! Journals are files (`<drafts>/runs/<run id>.jsonl`): unsettled runs resume by replay at startup (`resume_unsettled`).
+//! Not covered (documented): AmendWorkflow (needs the workflow service's `AmendPort`), settled runs' rows after a restart
+//! (the row state is in memory), and saved workflow archives (`NoSavedFiles`: `name` sources resolve to not-found).
 use reev_agent_tools::fill_host::FillHost;
 use reev_agent_tools::run_backend::{DraftStore, FsDraftStore, LiveRuns};
 use reev_agent_tools::run_submit::RunSubmit;
@@ -17,6 +17,8 @@ use reev_agent_tools::Registry;
 use reev_services::v4_workflow::{reduce_workflow_runs_state, WorkflowRunProgressEnvelope, WorkflowRunsState, ENTRY_LIMITS};
 use reev_workflow::engine::Driver;
 use reev_workflow::host::{HostConfig, RunHost, RunLink, RunRowSink, RunStartedRow, Wakers};
+use reev_workflow::actor_driver::ActorRegistry;
+use reev_workflow::file_journal::FileJournal;
 use reev_workflow::journal::MemoryJournal;
 use reev_workflow::script::qjs::SandboxLimits;
 use reev_workflow::script::TsFrontEnd;
@@ -118,6 +120,10 @@ impl RunRowSink for StateSink {
             // the main agent is told a hole is waiting (prompt is already length-bounded by the engine)
             (self.publish)("holeReached", json!({"runId": run_id, "holeId": payload.get("siteId").or(payload.get("holeId")), "name": payload.get("name"), "prompt": payload.get("prompt")}));
         }
+        if t == "escalation-raised" {
+            // an actor asked the main agent a question: the UI shows it and the main agent answers with ResolveWorkflowQuestion
+            (self.publish)("escalationRaised", json!({"runId": run_id, "qid": payload.get("qid"), "actor": payload.get("actor"), "question": payload.get("question"), "askedAt": payload.get("askedAt")}));
+        }
         if changed {
             (self.publish)("runsChanged", json!({"runId": run_id}));
         }
@@ -147,69 +153,25 @@ impl SavedWorkflowFiles for NoSavedFiles {
 }
 
 
-/// Minimal device world reader: `files.read|exists|list` sandboxed under the run's cwd (arg 0 = path, relative or absolute).
-/// `git.*` and `world.run` are not available on device and fail with a plain message.
-pub struct DeviceWorld {
-    pub root: std::path::PathBuf,
-}
-impl DeviceWorld {
-    fn resolve(&self, arg: Option<&Value>) -> Result<std::path::PathBuf, String> {
-        let raw = arg.and_then(Value::as_str).ok_or("path argument required")?;
-        let p = std::path::Path::new(raw);
-        let joined = if p.is_absolute() { p.to_path_buf() } else { self.root.join(p) };
-        let root = std::fs::canonicalize(&self.root).map_err(|e| e.to_string())?;
-        // canonicalize the deepest existing ancestor so a missing leaf still gets the escape check
-        let mut probe = joined.clone();
-        while !probe.exists() {
-            if !probe.pop() {
-                break;
-            }
-        }
-        let real = std::fs::canonicalize(&probe).map_err(|e| e.to_string())?;
-        if !real.starts_with(&root) {
-            return Err("path escapes the run's working directory".into());
-        }
-        Ok(joined)
-    }
-}
-impl reev_workflow::actor_driver::WorldReader for DeviceWorld {
-    fn read(&self, op: &str, args: &[Value]) -> reev_workflow::engine::WorldOutcome {
-        use reev_workflow::engine::WorldOutcome as W;
-        let path = match op {
-            "files.read" | "files.exists" | "files.list" => match self.resolve(args.first()) {
-                Ok(p) => p,
-                Err(e) => return W::Failed(e),
-            },
-            _ => return W::Failed(format!("{op} is not available on this device")),
-        };
-        match op {
-            "files.exists" => W::Ok(json!(path.exists())),
-            "files.read" => match std::fs::read_to_string(&path) {
-                Ok(t) => W::Ok(json!(t)),
-                Err(e) => W::Failed(e.to_string()),
-            },
-            _ => match std::fs::read_dir(&path) {
-                Ok(rd) => {
-                    let mut names: Vec<String> = rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-                    names.sort();
-                    W::Ok(json!(names))
-                }
-                Err(e) => W::Failed(e.to_string()),
-            },
-        }
-    }
-}
-
 pub struct WorkflowRuntime {
     pub host: Arc<RunHost>,
     pub live: LiveRuns,
     pub sink: Arc<StateSink>,
+    runs_dir: std::path::PathBuf,
+    pub actors: ActorRegistry,
 }
 
 impl WorkflowRuntime {
     /// `drafts_dir`: where draft scripts live (files_dir/workflows). `publish(event, data)`: host events on channel `workflow`.
     pub fn new(drafts_dir: &Path, publish: EventSink, driver_factory: DriverFactoryFn) -> Arc<Self> {
+        Self::new_with_actors(drafts_dir, publish, driver_factory, ActorRegistry::new())
+    }
+
+    /// As `new`, with the process-wide actor registry the driver factory and the control tools share.
+    pub fn new_with_actors(drafts_dir: &Path, publish: EventSink, driver_factory: DriverFactoryFn, actors: ActorRegistry) -> Arc<Self> {
         let _ = std::fs::create_dir_all(drafts_dir);
+        let runs_dir = drafts_dir.join("runs");
+        let _ = std::fs::create_dir_all(&runs_dir);
         let drafts: Arc<dyn DraftStore> = Arc::new(FsDraftStore::new(drafts_dir));
         let wakers = Wakers::new();
         let live = LiveRuns::new(drafts).with_on_filled(wakers.hook());
@@ -219,13 +181,36 @@ impl WorkflowRuntime {
             sink: sink.clone(),
             wakers,
             driver_factory,
-            journal_factory: Box::new(|_| Box::new(MemoryJournal::new())),
+            journal_factory: {
+                // one `<run id>.jsonl` per run under `<drafts>/runs`: a run survives an app restart and resumes by replay
+                let dir = runs_dir.clone();
+                Box::new(move |id| match FileJournal::open(&dir.join(format!("{id}.jsonl"))) {
+                    Ok(j) => Box::new(j),
+                    Err(e) => {
+                        log::warn!(target: "REEV", "workflow journal for {id} is memory-only: {e}");
+                        Box::new(MemoryJournal::new())
+                    }
+                })
+            },
             validate_factory: Box::new(|| Box::new(|schema, payload| reev_workflow::schema::validate(schema, payload))),
             default_concurrency: DEFAULT_CONCURRENCY,
             limits: SandboxLimits::default(),
             id_gen: None,
         });
-        Arc::new(Self { host, live, sink })
+        Arc::new(Self { host, live, sink, runs_dir, actors })
+    }
+
+    /// Resume every run whose journal never settled (call once at startup, after the agent engine is installed).
+    /// Returns `(run id, error)` for the runs that could not resume.
+    pub fn resume_unsettled(&self) -> Vec<(String, String)> {
+        let mut failed = vec![];
+        for id in reev_workflow::file_journal::unsettled_runs(&self.runs_dir) {
+            if let Err(e) = self.host.resume(&id) {
+                log::warn!(target: "REEV", "workflow run {id} did not resume: {e}");
+                failed.push((id, e));
+            }
+        }
+        failed
     }
 
     /// Journal-backed stop reason: live engine first, then the settled record.
@@ -239,6 +224,8 @@ impl WorkflowRuntime {
         match method {
             "runs" => Ok(self.sink.runs()),
             "status" => Ok(self.sink.run(run_id.ok_or("runId required")?).unwrap_or(Value::Null)),
+            // questions actors escalated to the main agent and nobody has answered yet
+            "questions" => Ok(json!({"questions": self.actors.pending_questions()})),
             "cancel" => Ok(json!({"cancelled": self.host.cancel(run_id.ok_or("runId required")?, StopReason::User)})),
             _ => Err(format!("unknown workflow method: {method}")),
         }
@@ -271,22 +258,6 @@ impl WorkflowRuntime {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
-
-    #[test]
-    fn device_world_reads_inside_the_root_and_refuses_escapes() {
-        use reev_workflow::actor_driver::WorldReader;
-        use reev_workflow::engine::WorldOutcome as W;
-        let d = std::env::temp_dir().join(format!("wf-world-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
-        std::fs::write(d.join("a.txt"), "hi").unwrap();
-        let w = DeviceWorld { root: d.clone() };
-        assert!(matches!(w.read("files.read", &[json!("a.txt")]), W::Ok(v) if v == json!("hi")));
-        assert!(matches!(w.read("files.exists", &[json!("nope")]), W::Ok(v) if v == json!(false)));
-        assert!(matches!(w.read("files.read", &[json!("../../etc/passwd")]), W::Failed(_)));
-        assert!(matches!(w.read("files.read", &[json!("/etc/passwd")]), W::Failed(_)));
-        assert!(matches!(w.read("git.status", &[]), W::Failed(_)));
-        let _ = std::fs::remove_dir_all(&d);
-    }
 
     fn rt() -> (Arc<WorkflowRuntime>, Arc<Mutex<Vec<(String, Value)>>>, std::path::PathBuf) {
         let dir = std::env::temp_dir().join(format!("wf-host-{}-{:?}", std::process::id(), std::thread::current().id()));

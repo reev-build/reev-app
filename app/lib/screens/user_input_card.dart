@@ -1,4 +1,6 @@
 import 'package:flutter/services.dart';
+import 'package:reev_screens/reev_screens.dart';
+
 import '../l10n/app_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
@@ -14,13 +16,6 @@ class UserInputAnswer {
   final Map<String, dynamic>? content;
   final String? optionId;
   final String? freeText;
-}
-
-class _S {
-  const _S(this.submit, this.decline, this.hint, this.other, this.cancel);
-  final String submit, decline, hint, other, cancel;
-  static const en = _S('Submit', 'Skip', 'Type your answer', 'Other', 'Dismiss');
-  static const ar = _S('إرسال', 'تخطي', 'اكتب إجابتك', 'أخرى', 'إغلاق');
 }
 
 /// Replaces the composer while an AskUserQuestion / elicitation is pending.
@@ -99,8 +94,7 @@ class _UserInputCardState extends State<UserInputCard> {
 
   @override
   Widget build(BuildContext context) {
-    final ar = Localizations.localeOf(context).languageCode == 'ar';
-    final s = ar ? _S.ar : _S.en;
+    final s = ScreensL10n.of(context);
     final c = context.colors;
     final t = context.typography;
     return Semantics(
@@ -138,7 +132,7 @@ class _UserInputCardState extends State<UserInputCard> {
               Row(children: [
                 Semantics(
                   button: true,
-                  label: s.cancel,
+                  label: s.userInputDismiss,
                   onTap: _busy ? null : () => _send(const UserInputAnswer.cancel()),
                   excludeSemantics: true,
                   child: InkWell(
@@ -156,7 +150,7 @@ class _UserInputCardState extends State<UserInputCard> {
                 Expanded(
                   child: _Btn(
                     key: const ValueKey('ui.decline'),
-                    label: s.decline,
+                    label: s.userInputSkip,
                     onTap: _busy ? null : () => _send(const UserInputAnswer.decline()),
                   ),
                 ),
@@ -177,7 +171,7 @@ class _UserInputCardState extends State<UserInputCard> {
     );
   }
 
-  Widget _question(BuildContext context, int q, _S s) {
+  Widget _question(BuildContext context, int q, ScreensL10n s) {
     final c = context.colors;
     final t = context.typography;
     final question = _i.questions[q];
@@ -210,7 +204,7 @@ class _UserInputCardState extends State<UserInputCard> {
     );
   }
 
-  Widget _field(BuildContext context, _S s, int? q) {
+  Widget _field(BuildContext context, ScreensL10n s, int? q) {
     final c = context.colors;
     final sensitive = _i.sensitive;
     return Padding(
@@ -235,7 +229,7 @@ class _UserInputCardState extends State<UserInputCard> {
         style: context.typography.base.copyWith(color: c.foreground),
         decoration: InputDecoration(
           isDense: true,
-          hintText: s.hint,
+          hintText: s.userInputHint,
           filled: true,
           fillColor: c.secondary,
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),

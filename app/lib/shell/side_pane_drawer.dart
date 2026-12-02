@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
+import 'package:reev_screens/reev_screens.dart';
+
 import '../l10n/app_localization.dart';
 
 /// Original easing for the mobile side pane: cubic-bezier(0.32,0.72,0,1).
@@ -131,7 +133,7 @@ class _SidePaneDrawerState extends ConsumerState<SidePaneDrawer>
           onHorizontalDragUpdate: (d) => _dragUpdate(d, rtl),
           onHorizontalDragEnd: (d) => _dragEnd(d, rtl),
           child: Semantics(
-            label: 'side pane',
+            label: ScreensL10n.of(context).sidePaneSemantics,
             onDismiss: widget.onClose, // swipe-to-close has no assistive-tech equivalent otherwise
             child: DecoratedBox(
               decoration: BoxDecoration(

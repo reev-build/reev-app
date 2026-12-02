@@ -1,3 +1,5 @@
+import 'package:reev_screens/reev_screens.dart' show lookupScreensL10n;
+import 'package:flutter/widgets.dart' show Locale;
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +12,8 @@ import 'package:reev_app/shell/file_kv_store.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
 import 'package:reev_state/reev_state.dart';
+
+final _en = lookupScreensL10n(const Locale('en'));
 
 void main() {
   setUpAll(loadReevTestFonts);
@@ -49,13 +53,13 @@ void main() {
   testWidgets('empty url, bad scheme, missing token, relay link', (t) async {
     final got = await mount(t, 'en');
     await fill(t);
-    expect(err(t), ConnectStrings.en.errEmpty);
+    expect(err(t), _en.connectErrEmpty);
     await fill(t, url: 'ftp://host/x', token: 'x');
-    expect(err(t), ConnectStrings.en.errScheme);
+    expect(err(t), _en.connectErrScheme);
     await fill(t, url: 'wss://host:1', token: '');
-    expect(err(t), ConnectStrings.en.errToken);
+    expect(err(t), _en.connectErrToken);
     await fill(t, url: 'https://relay.example/remote/v4?sid=abc', token: 'x');
-    expect(err(t), ConnectStrings.en.relay);
+    expect(err(t), _en.connectRelayUnsupported);
     expect(got, isEmpty);
   });
 

@@ -613,5 +613,73 @@
     "type": "String"
    }
   }
- }
+ },
+ "connectTitle": "Connect to your server",
+ "@connectTitle": {},
+ "connectBody": "Enter the address and access token of your Reev server.",
+ "@connectBody": {},
+ "connectUrlLabel": "Server address",
+ "@connectUrlLabel": {},
+ "connectTokenLabel": "Access token",
+ "@connectTokenLabel": {},
+ "connectOriginLabel": "Origin (optional)",
+ "@connectOriginLabel": {},
+ "connectErrEmpty": "Enter the server address.",
+ "@connectErrEmpty": {},
+ "connectErrUrl": "That is not a valid address.",
+ "@connectErrUrl": {},
+ "connectErrScheme": "Use a ws://, wss://, http:// or https:// address.",
+ "@connectErrScheme": {},
+ "connectErrToken": "Enter the access token.",
+ "@connectErrToken": {},
+ "connectRelayUnsupported": "Hosted-relay links aren''t supported in this build. Use your server''s direct address and token.",
+ "@connectRelayUnsupported": {},
+ "homeWorkspacesLoading": "Loading workspaces…",
+ "@homeWorkspacesLoading": {},
+ "homeWorkspacesEmpty": "This server has no workspaces.",
+ "@homeWorkspacesEmpty": {},
+ "homeWorkspacesFailed": "Could not load workspaces.",
+ "@homeWorkspacesFailed": {},
+ "homeChangeServer": "Change server",
+ "@homeChangeServer": {},
+ "sidePaneNoWorkspace": "No active workspace",
+ "@sidePaneNoWorkspace": {},
+ "sidePaneTabUnavailable": "This tab type is not available yet",
+ "@sidePaneTabUnavailable": {},
+ "sidePaneNoFiles": "No files to show",
+ "@sidePaneNoFiles": {},
+ "sidePaneNoFilesHint": "Workspace files appear here once connected",
+ "@sidePaneNoFilesHint": {},
+ "sidePaneSemantics": "Side pane",
+ "@sidePaneSemantics": {},
+ "terminalStartFailed": "Could not start the terminal",
+ "@terminalStartFailed": {},
+ "terminalUnavailable": "Terminal unavailable",
+ "@terminalUnavailable": {},
+ "terminalExited": "Process exited (code {code})",
+ "@terminalExited": {
+  "placeholders": {
+   "code": {
+    "type": "String"
+   }
+  }
+ },
+ "terminalRun": "Run",
+ "@terminalRun": {},
+ "tableSaved": "Saved {name}",
+ "@tableSaved": {
+  "placeholders": {
+   "name": {
+    "type": "String"
+   }
+  }
+ },
+ "userInputHint": "Type your answer",
+ "@userInputHint": {},
+ "userInputSkip": "Skip",
+ "@userInputSkip": {},
+ "userInputOther": "Other",
+ "@userInputOther": {},
+ "userInputDismiss": "Dismiss",
+ "@userInputDismiss": {}
 }

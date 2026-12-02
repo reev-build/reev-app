@@ -4,6 +4,8 @@ import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_l10n/reev_l10n.dart';
 
+import 'package:reev_screens/reev_screens.dart';
+
 import '../l10n/app_localization.dart';
 import '../shell/attach.dart';
 import '../shell/client_actions.dart';
@@ -150,14 +152,12 @@ class HomeStatus extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ar = Localizations.localeOf(context).languageCode == 'ar';
+    final l = ScreensL10n.of(context);
     final text = loading
-        ? (ar ? 'جاري تحميل مساحات العمل…' : 'Loading workspaces…')
+        ? l.homeWorkspacesLoading
         : empty
-        ? (ar
-              ? 'مفيش مساحات عمل على الخادم ده.'
-              : 'This server has no workspaces.')
-        : (ar ? 'تعذر تحميل مساحات العمل.' : 'Could not load workspaces.');
+        ? l.homeWorkspacesEmpty
+        : l.homeWorkspacesFailed;
     final top = MediaQuery.viewPaddingOf(context).top + 56;
     return ColoredBox(
       color: context.colors.background,
@@ -185,7 +185,7 @@ class HomeStatus extends StatelessWidget {
               key: const ValueKey('home.changeServer'),
               style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
               onPressed: onDisconnect,
-              child: Text(ar ? 'تغيير الخادم' : 'Change server'),
+              child: Text(l.homeChangeServer),
             ),
           ],
         ),

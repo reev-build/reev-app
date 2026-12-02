@@ -1,63 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
+import 'package:reev_screens/reev_screens.dart';
+
+import '../l10n/app_localization.dart';
 import '../shell/connection.dart';
-
-/// Strings for the direct-connect screen. This screen does not exist in the
-/// original app (it connects through hosted-relay pairing), so these are not
-/// in the ARB catalog. Arabic is a draft: needs native review.
-class ConnectStrings {
-  const ConnectStrings._(this.title, this.subtitle, this.url, this.urlHint, this.token,
-      this.origin, this.originHint, this.connect, this.errEmpty, this.errUrl, this.errScheme,
-      this.errToken, this.relay);
-  final String title,
-      subtitle,
-      url,
-      urlHint,
-      token,
-      origin,
-      originHint,
-      connect,
-      errEmpty,
-      errUrl,
-      errScheme,
-      errToken,
-      relay;
-
-  static const en = ConnectStrings._(
-    'Connect to your server',
-    'Enter the address and access token of your Reev server.',
-    'Server address',
-    'wss://host:port',
-    'Access token',
-    'Origin (optional)',
-    'https://host',
-    'Connect',
-    'Enter the server address.',
-    'That is not a valid address.',
-    'Use a ws://, wss://, http:// or https:// address.',
-    'Enter the access token.',
-    "Hosted-relay links aren't supported in this build. Use your server's direct address and token.",
-  );
-  static const ar = ConnectStrings._(
-    'اتصل بالخادم',
-    'اكتب عنوان خادم Reev ورمز الدخول.',
-    'عنوان الخادم',
-    'wss://host:port',
-    'رمز الدخول',
-    'Origin (اختياري)',
-    'https://host',
-    'اتصال',
-    'اكتب عنوان الخادم.',
-    'العنوان ده مش صالح.',
-    'استخدم عنوان بيبدأ بـ ws:// أو wss:// أو http:// أو https://.',
-    'اكتب رمز الدخول.',
-    'روابط الريلاي المستضاف مش مدعومة في النسخة دي. استخدم العنوان المباشر للخادم والرمز.',
-  );
-
-  static ConnectStrings of(BuildContext c) =>
-      Localizations.localeOf(c).languageCode == 'ar' ? ar : en;
-}
 
 /// Direct-connect form: server URL (ws/wss), access token, optional origin.
 /// Relay-v2 pairing links are detected and rejected with a clear message.
@@ -90,16 +37,16 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   void _submit() {
-    final s = ConnectStrings.of(context);
+    final l = ScreensL10n.of(context);
     final parsed = parseServerUrl(_url.text);
     final String? err = switch (parsed) {
-      ConnectRelayUnsupported() => s.relay,
+      ConnectRelayUnsupported() => l.connectRelayUnsupported,
       ConnectInvalid(:final reason) => switch (reason) {
-          'empty' => s.errEmpty,
-          'scheme' => s.errScheme,
-          _ => s.errUrl,
+          'empty' => l.connectErrEmpty,
+          'scheme' => l.connectErrScheme,
+          _ => l.connectErrUrl,
         },
-      ConnectOk() => _token.text.trim().isEmpty ? s.errToken : null,
+      ConnectOk() => _token.text.trim().isEmpty ? l.connectErrToken : null,
     };
     if (err != null) {
       setState(() => _error = err);
@@ -116,7 +63,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final s = ConnectStrings.of(context);
+    final l = ScreensL10n.of(context);
     final colors = context.colors;
     final type = context.typography;
     Widget label(String t) => Padding(
@@ -136,34 +83,34 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 children: [
                   Semantics(
                     header: true,
-                    child: Text(s.title, style: type.xl.copyWith(color: colors.foreground)),
+                    child: Text(l.connectTitle, style: type.xl.copyWith(color: colors.foreground)),
                   ),
                   const SizedBox(height: 6),
-                  Text(s.subtitle, style: type.sm.copyWith(color: colors.foregroundSubtle)),
-                  label(s.url),
+                  Text(l.connectBody, style: type.sm.copyWith(color: colors.foregroundSubtle)),
+                  label(l.connectUrlLabel),
                   Directionality(
                     textDirection: TextDirection.ltr,
                     // Merge so the text field node itself carries the
                     // label/hint (the visual label is a sibling Text).
                     child: MergeSemantics(
                       child: Semantics(
-                        label: s.url,
-                        hint: s.urlHint,
+                        label: l.connectUrlLabel,
+                        hint: 'wss://host:port',
                         child: ReevTextField(
                           key: const ValueKey('connect.url'),
                           controller: _url,
-                          hint: s.urlHint,
+                          hint: 'wss://host:port',
                           onSubmitted: (_) => _submit(),
                         ),
                       ),
                     ),
                   ),
-                  label(s.token),
+                  label(l.connectTokenLabel),
                   Directionality(
                     textDirection: TextDirection.ltr,
                     child: MergeSemantics(
                       child: Semantics(
-                        label: s.token,
+                        label: l.connectTokenLabel,
                         child: ReevTextField(
                           key: const ValueKey('connect.token'),
                           controller: _token,
@@ -173,17 +120,17 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       ),
                     ),
                   ),
-                  label(s.origin),
+                  label(l.connectOriginLabel),
                   Directionality(
                     textDirection: TextDirection.ltr,
                     child: MergeSemantics(
                       child: Semantics(
-                        label: s.origin,
-                        hint: s.originHint,
+                        label: l.connectOriginLabel,
+                        hint: 'https://host',
                         child: ReevTextField(
                           key: const ValueKey('connect.origin'),
                           controller: _origin,
-                          hint: s.originHint,
+                          hint: 'https://host',
                           mobileInputSafe: false,
                           onSubmitted: (_) => _submit(),
                         ),
@@ -207,7 +154,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     constraints: const BoxConstraints(minHeight: 48),
                     child: ReevButton(
                       key: const ValueKey('connect.submit'),
-                      label: s.connect,
+                      label: context.r.remoteActionConnect,
                       onPressed: _submit,
                     ),
                   ),

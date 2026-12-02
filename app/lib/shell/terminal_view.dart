@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:reev_screens/reev_screens.dart';
+
 import '../l10n/app_localization.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -83,7 +85,6 @@ class _TerminalViewState extends ConsumerState<TerminalView> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final ar = Localizations.localeOf(context).languageCode == 'ar';
     final mono = context.typography.monoBase.copyWith(
       fontSize: 12,
       height: 1.35,
@@ -92,11 +93,11 @@ class _TerminalViewState extends ConsumerState<TerminalView> {
 
     if (_error != null) {
       return _CenteredNote(
-          ar ? 'تعذر بدء الطرفية' : 'Could not start the terminal');
+          ScreensL10n.of(context).terminalStartFailed);
     }
     final mgr = widget.terminals ?? ref.watch(hostTerminalsProvider);
     if (mgr == null) {
-      return _CenteredNote(ar ? 'الطرفية غير متاحة' : 'Terminal unavailable');
+      return _CenteredNote(ScreensL10n.of(context).terminalUnavailable);
     }
 
     final lines = _scrollback.lines;
@@ -165,7 +166,7 @@ class _TerminalViewState extends ConsumerState<TerminalView> {
             ),
             Semantics(
               button: true,
-              label: ar ? 'تشغيل' : 'Run',
+              label: ScreensL10n.of(context).terminalRun,
               onTap: _submit,
               excludeSemantics: true,
               child: InkWell(
@@ -193,9 +194,7 @@ class _TerminalViewState extends ConsumerState<TerminalView> {
             padding:
                 const EdgeInsetsDirectional.only(bottom: ReevSpacing.s2),
             child: Text(
-              ar
-                  ? 'انتهت العملية (الرمز $_exit)'
-                  : 'Process exited (code $_exit)',
+              ScreensL10n.of(context).terminalExited('$_exit'),
               style: context.typography.sm
                   .copyWith(color: colors.foregroundSubtle),
             ),

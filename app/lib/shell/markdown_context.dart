@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_markdown/reev_markdown.dart';
+import 'package:reev_screens/reev_screens.dart';
 
 import '../router.dart' show rootKey;
 
@@ -48,9 +50,7 @@ MdContext markdownContextFor(String languageCode, TableSaver? saver) =>
             ? null
             : (name, csv) async {
                 await saver(name, csv);
-                notifyToast(languageCode == 'ar'
-                    ? 'تم حفظ $name'
-                    : 'Saved $name');
+                notifyToast(lookupScreensL10n(Locale(languageCode)).tableSaved(name));
               },
       ),
     );

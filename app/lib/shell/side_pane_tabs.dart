@@ -17,6 +17,8 @@ import 'host_watcher.dart';
 import 'terminal_view.dart';
 import 'services.dart';
 import 'side_pane_drawer.dart';
+import 'package:reev_screens/reev_screens.dart';
+
 import '../l10n/app_localization.dart';
 import 'slots.dart';
 
@@ -253,7 +255,7 @@ class _Body extends ConsumerWidget {
       case PaneTabKind.review:
         if (slots.git != null) return slots.git!(context);
         return ws == null
-            ? _Stub(ar ? 'لا توجد مساحة عمل نشطة' : 'No active workspace')
+            ? _Stub(ScreensL10n.of(context).sidePaneNoWorkspace)
             : GitScreen(
                 workspacePath: ws,
                 service: ref.watch(gitServiceProvider) ??
@@ -262,7 +264,7 @@ class _Body extends ConsumerWidget {
       case PaneTabKind.terminal:
         if (slots.terminal != null) return slots.terminal!(context);
         return ws == null
-            ? _Stub(ar ? 'لا توجد مساحة عمل نشطة' : 'No active workspace')
+            ? _Stub(ScreensL10n.of(context).sidePaneNoWorkspace)
             : TerminalView(workspacePath: ws);
       case PaneTabKind.diff:
         return slots.diff?.call(context, tab.path ?? '') ??
@@ -288,7 +290,7 @@ class _Body extends ConsumerWidget {
       case PaneTabKind.other:
         return tab.title.isEmpty
             ? _NewTab(strings: strings, ar: ar)
-            : _Stub(ar ? 'هذا النوع من التبويبات غير متاح بعد' : 'This tab type is not available yet');
+            : _Stub(ScreensL10n.of(context).sidePaneTabUnavailable);
     }
   }
 
@@ -381,13 +383,11 @@ class _FilesState extends ConsumerState<_Files> {
     ref.listen(workspaceFsTickProvider, (_, _) => _c?.refresh());
     final c = _c;
     if (c == null) {
-      final ar = Localizations.localeOf(context).languageCode == 'ar';
+      final sl = ScreensL10n.of(context);
       return _Empty(
           icon: Icons.folder_open,
-          title: ar ? 'لا توجد ملفات للعرض' : 'No files to show',
-          hint: ar
-              ? 'ستظهر ملفات مساحة العمل هنا عند الاتصال'
-              : 'Workspace files appear here once connected');
+          title: sl.sidePaneNoFiles,
+          hint: sl.sidePaneNoFilesHint);
     }
     return FileManagerPane(
         controller: c,

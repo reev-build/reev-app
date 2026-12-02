@@ -31,4 +31,14 @@ void main() {
     final ar = await load('ar');
     expect(ar.rewindTurn(7), 'الدورة 7');
   });
+  test('terminalExited / tableSaved isolate placeholders in Arabic, apostrophes survive in English', () async {
+    final ar = await load('ar');
+    final en = await load('en');
+    expect(ar.terminalExited('1'), 'انتهت العملية (الرمز \u20681\u2069)');
+    expect(en.terminalExited('1'), 'Process exited (code 1)');
+    expect(ar.tableSaved('a.csv'), 'تم حفظ \u2068a.csv\u2069');
+    expect(en.tableSaved('a.csv'), 'Saved a.csv');
+    expect(en.connectRelayUnsupported, contains("aren't"));
+    expect(en.connectRelayUnsupported, contains("server's"));
+  });
 }

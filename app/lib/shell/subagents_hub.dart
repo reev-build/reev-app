@@ -1,3 +1,11 @@
+// Documented caveats / pins:
+//  - An in-flight refresh started by stop/handoff can briefly overwrite an
+//    optimistic policy edit with the older server value; it self-corrects on
+//    the next broadcast. Accepted, not serialized.
+//  - PINNED, NOT PORTED: the reference's per-agent enable toggle
+//    (store/subagentsContextStore.ts setEnabled via useSubagents). It is an
+//    unused store action with no UI consumer in packages/ui/src. The hub has
+//    host/subagents/setEnabled {agentId, enabled} if a consumer ever appears.
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';

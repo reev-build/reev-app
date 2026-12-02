@@ -20,6 +20,7 @@ import 'screens/conversation_screen.dart' show activeComposerBaseProvider;
 import 'screens/folder_picker.dart';
 import 'screens/home_screen.dart';
 import 'shell/access_mode.dart';
+import 'shell/background_notifier.dart' show runtimeRestartProvider;
 import 'shell/app_state.dart';
 import 'shell/subagent_limits.dart';
 import 'shell/hub_error_text.dart';
@@ -82,6 +83,7 @@ class ReevBootstrap extends StatefulWidget {
       required this.repo,
       required this.envFactory,
       this.initialConnection,
+      this.embeddedStarter,
       this.tableSaver});
   final TableSaver? tableSaver;
   final ConnectionRepository repo;
@@ -90,6 +92,10 @@ class ReevBootstrap extends StatefulWidget {
   /// In-process hub connection (Android embedded build). When set it wins
   /// over the saved connection; it is per-launch and never persisted.
   final HubConnection? initialConnection;
+
+  /// Starts (or restarts) the embedded hub and returns a fresh connection, or
+  /// null. Used to reconnect after the foreground service was idle-stopped.
+  final Future<HubConnection?> Function()? embeddedStarter;
   @override
   State<ReevBootstrap> createState() => _ReevBootstrapState();
 }
@@ -101,9 +107,32 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
   @override
   void initState() {
     super.initState();
+    _embedded = !kReevDemo && widget.initialConnection != null;
     _use(kReevDemo
         ? demoConnection
         : (widget.initialConnection ?? widget.repo.load()));
+  }
+
+  bool _embedded = false;
+  bool _restarting = false;
+
+  /// Idle-stop recovery: start the service again, then swap the connection.
+  /// A changed port/token re-keys the ProviderScope below. Failure falls back
+  /// to the saved connection or the connect screen.
+  Future<void> _restartEmbedded() async {
+    final starter = widget.embeddedStarter;
+    if (starter == null || _restarting || !mounted) return;
+    _restarting = true;
+    try {
+      final c = await starter();
+      if (!mounted) return;
+      setState(() {
+        _embedded = c != null;
+        _use(c ?? widget.repo.load());
+      });
+    } finally {
+      _restarting = false;
+    }
   }
 
   void _use(HubConnection? c) {
@@ -126,7 +155,10 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
         clientId: widget.repo.clientId(),
         onConnect: (c) {
           widget.repo.save(c);
-          setState(() => _use(c));
+          setState(() {
+            _embedded = false;
+            _use(c);
+          });
         },
       );
     }
@@ -134,6 +166,10 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
       key: ValueKey('${_conn!.uri}|${_conn!.token}'),
       overrides: [
         ...env.overrides,
+        runtimeRestartProvider.overrideWith((ref) =>
+            _embedded && widget.embeddedStarter != null
+                ? _restartEmbedded
+                : null),
         // Plugin pane: real hub IO (ext delta-30/32/35).
         pluginResourceLoaderProvider.overrideWith(
             (ref) => ref.watch(realPluginResourceLoaderProvider)),

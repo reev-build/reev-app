@@ -65,6 +65,7 @@ Future<void> main() async {
     repo: repo,
     envFactory: wsEnvFactory(ioWsConnector),
     initialConnection: embedded,
+    embeddedStarter: () => startEmbeddedHub(repo.clientId()),
     tableSaver: (name, csv) async {
       final tmp = await getTemporaryDirectory();
       await writeCsv(Directory('${tmp.path}/tables'), name, csv);

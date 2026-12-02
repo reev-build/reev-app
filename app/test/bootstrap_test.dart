@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_session_pane/reev_session_pane.dart' show PermissionRisk;
 import 'package:material_ui/material_ui.dart' hide Row;
 import 'package:reev_app/bootstrap.dart';
+import 'package:reev_app/shell/background_notifier.dart' show runtimeRestartProvider;
 import 'package:reev_app/screens/connect_screen.dart';
 import 'package:reev_app/screens/conversation_screen.dart' show activeComposerBaseProvider;
 import 'package:reev_app/screens/state_session_controller.dart';
@@ -69,6 +70,43 @@ void main() {
     expect(base.workspace.identity, 'remote:ssh:dev:/work/b');
     expect(base.scope.clientNamespace, 'mobile');
     expect(c.read(activeWorkspaceIdProvider), 'remote:ssh:dev:/work/b');
+  });
+
+  testWidgets('idle-stop restart swaps in a fresh endpoint and rebuilds the scope',
+      (t) async {
+    final repo = ConnectionRepository(MemoryKvStore());
+    final seen = <String>[];
+    final inner = _env({
+      'workspaces': [
+        {'workspacePath': '/work/a', 'label': 'a', 'kind': 'local', 'connectionState': 'online'},
+      ],
+    });
+    final fresh = HubConnection(
+        uri: Uri.parse('ws://h:2'), token: 'tok2', clientId: 'app-1');
+    var starts = 0;
+    await t.pumpWidget(ReevBootstrap(
+      repo: repo,
+      initialConnection: conn,
+      embeddedStarter: () async {
+        starts++;
+        return fresh;
+      },
+      envFactory: (c) {
+        seen.add('${c.uri}|${c.token}');
+        return inner(c);
+      },
+    ));
+    await _settle(t);
+    final before = ProviderScope.containerOf(t.element(find.byType(ReevComposerView)));
+    final restart = before.read(runtimeRestartProvider);
+    expect(restart, isNotNull);
+    await restart!();
+    await _settle(t);
+    expect(starts, 1);
+    expect(seen, ['ws://h:1|tok', 'ws://h:2|tok2']);
+    final after = ProviderScope.containerOf(t.element(find.byType(ReevComposerView)));
+    expect(identical(before, after), isFalse);
+    expect(repo.load(), isNull); // the embedded endpoint is never persisted
   });
 
   testWidgets('empty workspace list shows status with retry, no composer', (t) async {

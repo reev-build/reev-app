@@ -170,6 +170,12 @@ const kIdleStopEnabled = true;
 /// Notification posting is native-only (ReevNotifyListener in the service).
 const kDartNotifyPosts = false;
 
+/// Restarts the embedded runtime and reconnects with the fresh {port, token}.
+/// Null when the connection is not the embedded hub. Overridden by
+/// ReevBootstrap; the ProviderScope there is keyed on uri|token, so a new
+/// endpoint rebuilds the whole connected tree (clean reconnect).
+final runtimeRestartProvider = Provider<Future<void> Function()?>((_) => null);
+
 const notifPromptedKey = 'reev.notifications.prompted.v1';
 
 /// Wraps the app: lifecycle + pending approvals -> [BackgroundNotifier], and a
@@ -217,7 +223,15 @@ class _BgState extends ConsumerState<ReevBackgroundHost>
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState s) => _n?.onLifecycle(s);
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    _n?.onLifecycle(s);
+    // Idle-stopped while backgrounded: the old socket is dead and the port
+    // and token change on restart, so restart and reconnect on return.
+    if (_n?.takeRestartRequest() ?? false) {
+      final restart = ref.read(runtimeRestartProvider);
+      if (restart != null) unawaited(restart());
+    }
+  }
 
   BackgroundNotifier _notifier(BuildContext context) =>
       _n ??= (BackgroundNotifier(

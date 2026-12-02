@@ -35,3 +35,22 @@ fn sessions_messages_todos_survive_restart() {
     e2.handle("session/send", json!({"sessionId": id, "text": "more"})).unwrap();
     assert!(e2.wait_idle(&id, Duration::from_secs(10)));
 }
+
+#[test]
+fn pin_and_archive_flags_persist() {
+    let d = tempfile::tempdir().unwrap();
+    let id = {
+        let e = eng(d.path());
+        let id = e.handle("session/create", json!({"cwd": "/w", "title": "T"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+        let r = e.handle("session/setPinned", json!({"sessionId": id, "pinned": true})).unwrap();
+        assert_eq!(r["session"]["pinned"], true);
+        assert_eq!(r["session"]["archived"], false);
+        e.handle("session/setArchived", json!({"sessionId": id, "archived": true})).unwrap();
+        assert!(e.handle("session/setPinned", json!({"sessionId": id})).is_err());
+        id
+    };
+    let e2 = eng(d.path());
+    let r = e2.handle("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(r["session"]["pinned"], true, "{r}");
+    assert_eq!(r["session"]["archived"], true);
+}

@@ -270,6 +270,11 @@ pub struct SessionMeta {
     pub system_suffix: Option<String>,
     #[serde(default)]
     pub title_is_auto: bool,
+    /// Sidebar pin / archive flags (persisted with the meta).
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub archived: bool,
     #[serde(default)]
     pub todos: Vec<Value>,
     /// CLI `planEnabled`: read-only planning overlay, independent of the access mode.

@@ -47,6 +47,21 @@ impl Engine {
         Ok(json!({"sessionId": id, "title": t, "session": crate::rpc::info(&meta, *s.status.lock().unwrap_or_else(|e| e.into_inner()))}))
     }
 
+    /// Sidebar pin / archive flag (`pinned` | `archived`), persisted with the meta.
+    pub fn set_session_flag(&self, id: &str, flag: &str, value: bool) -> Result<Value, RpcError> {
+        let s = self.get(id)?;
+        {
+            let mut m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+            match flag {
+                "pinned" => m.pinned = value,
+                _ => m.archived = value,
+            }
+        }
+        self.persist_meta(&s);
+        let meta = s.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        Ok(json!({"sessionId": id, flag: value, "session": crate::rpc::info(&meta, *s.status.lock().unwrap_or_else(|e| e.into_inner()))}))
+    }
+
     // ---------- queued messages ----------
 
     pub fn set_followup_mode(&self, id: &str, mode: &str) -> Result<Value, RpcError> {

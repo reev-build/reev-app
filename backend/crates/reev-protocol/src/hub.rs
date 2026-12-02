@@ -501,6 +501,8 @@ fn index_sync(st: &Arc<Mutex<State>>, cfg: &Arc<HubConfig>, sid: &str, read: &Va
     let now = now_ms() as i64;
     let created = read["session"]["createdAt"].as_i64().or_else(|| read["session"]["time"]["created"].as_i64()).unwrap_or(now);
     let mut extra = SummaryExtra::new(created, now);
+    extra.pinned = read["session"]["pinned"].as_bool().unwrap_or(false);
+    extra.archived = read["session"]["archived"].as_bool().unwrap_or(false);
     extra.last_outcome = match phase {
         SessionPhase::CompletedSuccess => Some(reev_index::LastOutcome::Completed),
         SessionPhase::CompletedInterrupted => Some(reev_index::LastOutcome::Interrupted),
@@ -2053,7 +2055,7 @@ impl Handler for ConnHandler {
                 // sessions-index (sidebar): the engine event hook only syncs on
                 // title/turn/permission events, which never fire when the first
                 // turn errors early (no model). Sync after an admitted sendText.
-                if ack.is_admitted() && raw.get("type").and_then(Value::as_str) == Some("sendText") {
+                if ack.is_admitted() && matches!(raw.get("type").and_then(Value::as_str), Some("sendText" | "setSessionPinned" | "setSessionArchived")) {
                     if let Some(isid) = sid.clone() {
                         // one coalesced sync worker per session (a burst of sends reuses the pending one)
                         static PENDING: std::sync::OnceLock<Mutex<std::collections::HashSet<String>>> = std::sync::OnceLock::new();

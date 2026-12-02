@@ -599,7 +599,7 @@ fn env(t: &str, extra: Value) -> Value {
 
 #[test]
 fn command_catalog_and_cas_sets() {
-    assert_eq!(CommandType::ALL.len(), 35); // checked against commandPayloadSchemas keys (spec text says 36; source has 35)
+    assert_eq!(CommandType::ALL.len(), 37); // 35 reference commands + setSessionPinned/setSessionArchived (REEV extension)
     assert_eq!(
         CommandType::ALL
             .iter()

@@ -39,6 +39,8 @@ fn seed_summary() -> SessionSummary {
         last_activity_at: 100.into(),
         last_assistant_preview: Some("旧预览".into()),
         created_at: 10.into(),
+        pinned: false,
+        archived: false,
     }
 }
 
@@ -401,4 +403,18 @@ fn registry_dispose_blocks_writes() {
     r.dispose();
     assert_eq!(r.set("x", SessionsIndexPublisher::new("x", "e", || 0)), Err("fault.gateway.disposed"));
     assert!(!r.contains("w"));
+}
+
+#[test]
+fn pinned_archived_serialize_only_when_true() {
+    let mut s = seed_summary();
+    let v = serde_json::to_value(&s).unwrap();
+    assert!(v.get("pinned").is_none() && v.get("archived").is_none());
+    s.pinned = true;
+    s.archived = true;
+    let v = serde_json::to_value(&s).unwrap();
+    assert_eq!(v["pinned"], true);
+    assert_eq!(v["archived"], true);
+    let back: SessionSummary = serde_json::from_value(v).unwrap();
+    assert!(back.pinned && back.archived);
 }

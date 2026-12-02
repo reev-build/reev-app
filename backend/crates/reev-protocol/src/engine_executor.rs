@@ -547,6 +547,8 @@ impl CommandExecutor for EngineExecutor {
         match env.kind {
             CommandType::SendText => self.send_text(&sid, env),
             CommandType::RenameSession => self.call_res("renameSession", Self::with(env, &sid, &["title"])),
+            CommandType::SetSessionPinned => self.call_res("setSessionPinned", Self::with(env, &sid, &["pinned"])),
+            CommandType::SetSessionArchived => self.call_res("setSessionArchived", Self::with(env, &sid, &["archived"])),
             CommandType::SendQueuedNow => match self.apply_submission_state(&sid, env) {
                 Ok(()) => self.call_res("sendQueuedNow", Self::with(env, &sid, &["queueItemId"])),
                 Err(r) => r,

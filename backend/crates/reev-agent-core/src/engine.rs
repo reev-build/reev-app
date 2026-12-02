@@ -401,6 +401,8 @@ impl Engine {
             workflow_actor: actor,
             system_suffix: system_suffix.filter(|x| !x.trim().is_empty()),
             title_is_auto: title.is_none(),
+            pinned: false,
+            archived: false,
             plan_enabled: false,
             todos: vec![],
             background_tasks: vec![],

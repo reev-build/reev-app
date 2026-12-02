@@ -27,7 +27,7 @@ command_types! {
     SwitchCollaborationMode => "switchCollaborationMode", SetFollowupMode => "setFollowupMode",
     PauseGoal => "pauseGoal", ResumeGoal => "resumeGoal", CancelBackgroundWork => "cancelBackgroundWork",
     ResumeWorkflowRun => "resumeWorkflowRun", StartSavedWorkflow => "startSavedWorkflow",
-    AmendWorkflowRunSettings => "amendWorkflowRunSettings", RenameSession => "renameSession",
+    AmendWorkflowRunSettings => "amendWorkflowRunSettings", RenameSession => "renameSession", SetSessionPinned => "setSessionPinned", SetSessionArchived => "setSessionArchived",
     DeleteSession => "deleteSession", DiscardSharedContext => "discardSharedContext",
 }
 

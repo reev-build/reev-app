@@ -126,6 +126,10 @@ pub struct SessionSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_assistant_preview: Option<String>,
     pub created_at: Timestamp,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub pinned: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub archived: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -240,4 +244,8 @@ pub fn parse_sessions_index_topic(topic: &str) -> Option<&str> {
     } else {
         Some(id)
     }
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }

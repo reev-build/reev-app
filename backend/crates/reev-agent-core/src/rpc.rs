@@ -52,6 +52,8 @@ pub const METHODS: &[&str] = &[
     "session/cancelBackgroundTask",
     "session/todos",
     "session/rename",
+    "session/setPinned",
+    "session/setArchived",
     "session/queue",
     "session/sendQueuedNow",
     "session/editQueueItem",
@@ -96,6 +98,7 @@ pub fn info(m: &SessionMeta, st: Status) -> Value {
         "mode": m.mode.as_str(), "status": status, "cwd": m.cwd,
         "createdAt": m.created_at, "updatedAt": m.updated_at,
         "messageCount": m.message_count, "turnCount": m.turn_count, "usage": m.usage,
+        "pinned": m.pinned, "archived": m.archived,
     });
     if let Some(p) = &m.parent_session_id {
         v["parentSessionId"] = json!(p);
@@ -326,6 +329,8 @@ impl Engine {
             "session/compact" => self.compact_with(sid(&p)?, s(&p, &["instructions"]).as_deref()),
             "session/contextBreakdown" => self.context_breakdown(sid(&p)?),
             "session/compactFrom" => self.compact_from(sid(&p)?, &s(&p, &["messageId"]).ok_or_else(|| RpcError::invalid("messageId required"))?),
+            "session/setPinned" => self.set_session_flag(sid(&p)?, "pinned", p.get("pinned").and_then(Value::as_bool).ok_or_else(|| RpcError::invalid("pinned required"))?),
+            "session/setArchived" => self.set_session_flag(sid(&p)?, "archived", p.get("archived").and_then(Value::as_bool).ok_or_else(|| RpcError::invalid("archived required"))?),
             "session/rename" => self.rename_session(sid(&p)?, s(&p, &["title"]).ok_or_else(|| RpcError::invalid("title required"))?),
             "session/queue" => self.queue_list(sid(&p)?),
             "session/sendQueuedNow" => self.send_queued_now(sid(&p)?, s(&p, &["queueItemId"]).ok_or_else(|| RpcError::invalid("queueItemId required"))?),

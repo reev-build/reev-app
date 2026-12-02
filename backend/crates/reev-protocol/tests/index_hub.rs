@@ -151,6 +151,8 @@ use reev_index::{SessionPhase, SessionSummary, TitleSource};
 
 fn summary(id: &str, title: &str) -> SessionSummary {
     SessionSummary {
+        pinned: false,
+        archived: false,
         session_id: id.into(),
         workspace_id: "w1".into(),
         parent_session_id: None,

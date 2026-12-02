@@ -529,6 +529,8 @@ fn engine_summaries(base: &std::path::Path, ws: &str) -> Vec<reev_index::Session
             last_activity_at: (m.updated_at as i64).into(),
             last_assistant_preview: None,
             created_at: (m.created_at as i64).into(),
+            pinned: m.pinned,
+            archived: m.archived,
         })
         .collect()
 }
@@ -581,6 +583,8 @@ fn legacy_stored_summaries(base: &std::path::Path, ws: &str) -> Option<Vec<reev_
                     last_activity_at: r["time"]["updated"].as_i64()?.into(),
                     last_assistant_preview: None,
                     created_at: r["time"]["created"].as_i64()?.into(),
+                    pinned: false,
+                    archived: false,
                 })
             })
             .collect(),

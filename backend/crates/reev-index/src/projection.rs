@@ -46,10 +46,12 @@ pub struct SummaryExtra {
     pub last_activity_at: Timestamp,
     pub last_outcome: Option<LastOutcome>,
     pub parent_session_id: Option<String>,
+    pub pinned: bool,
+    pub archived: bool,
 }
 impl SummaryExtra {
     pub fn new(created_at: i64, last_activity_at: i64) -> Self {
-        Self { created_at: created_at.into(), last_activity_at: last_activity_at.into(), last_outcome: None, parent_session_id: None }
+        Self { created_at: created_at.into(), last_activity_at: last_activity_at.into(), last_outcome: None, parent_session_id: None, pinned: false, archived: false }
     }
 }
 
@@ -109,6 +111,8 @@ pub fn derive_session_summary(facts: &ConversationFacts, workspace_id: &str, ext
         last_activity_at: extra.last_activity_at,
         last_assistant_preview: preview,
         created_at: extra.created_at,
+        pinned: extra.pinned,
+        archived: extra.archived,
     }
 }
 

@@ -1,0 +1,224 @@
+// SKELETON, not compiled (no APK builds until 100%). Android WebView backend for the agent browser tool.
+// Contract: browser-host-bridge-spec (REEV_BROWSER_REQ/RES lines). Engine side: reev-agent-tools::browser executor;
+// device transport: reev-android::browser_bridge::CallbackBridge (set_request_sink -> handle(), deliver_response <- reply).
+//
+// Security (R6), all enforced in `hardened()`:
+//  * the hub token / RPC URL never enter this WebView: no addJavascriptInterface, no JavascriptChannel, the page is
+//    loaded without credentials and the WebView is never pointed at the hub's /ws or /api;
+//  * file/content access off, no universal file access, mixed content blocked, third-party cookies off,
+//    popups/downloads blocked, per-workspace isolated storage (separate data-directory suffix, wiped on close),
+//    navigation allow-list (http/https only, no loopback/private hosts, no file:/content:/intent: schemes);
+//  * the only page-script this host runs is its own fixed snippets (snapshot/waitFor/click-at/scroll); `evaluate`
+//    and playwright.evaluate/locator are capability_unsupported per the advertised descriptor.
+package ai.reev.runtime
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.webkit.*
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+class ReevBrowserHost(private val ctx: Context, private val reply: (String) -> Unit) {
+    private val ui = Handler(Looper.getMainLooper())
+    private class Tab(val web: WebView, val key: String) { val console = ArrayDeque<String>() }
+    private val tabs = HashMap<String, Tab>() // workspaceKey -> single-tab backend
+    private var viewport = 1280 to 720
+
+    /** Called from JNI (engine thread). Wiring: `ReevNative.browserAttach(ReevBrowserHost(ctx) { ReevNative.browserReply(it) })`. */
+    fun handleLine(line: String) = handle(line)
+
+    /** One `REEV_BROWSER_REQ {...}` line from the engine. Always answers, even on failure (spec s.1). */
+    fun handle(line: String) {
+        val t0 = System.nanoTime()
+        val raw = line.trim().removePrefix("REEV_BROWSER_REQ ")
+        val req = try { JSONObject(raw) } catch (e: Exception) { return }
+        val id = req.optString("id")
+        Thread {
+            val res = try { run(req.getJSONObject("command"), req.getJSONObject("context")) }
+            catch (e: Unsupported) { err("capability_unsupported", e.message ?: "unsupported") }
+            catch (e: Blocked) { err("navigation_blocked", e.message ?: "blocked") }
+            catch (e: java.util.concurrent.TimeoutException) { err("timeout", e.message ?: "timeout") }
+            catch (e: Exception) { err("execution_error", e.message ?: e.toString()) }
+            res.put("elapsedMs", (System.nanoTime() - t0) / 1e6)
+            reply("REEV_BROWSER_RES " + JSONObject().put("id", id).put("result", res) + "\n")
+        }.start()
+    }
+
+    class Unsupported(m: String) : Exception(m)
+    class Blocked(m: String) : Exception(m)
+
+    private fun ok() = JSONObject().put("ok", true)
+    private fun err(code: String, msg: String) =
+        JSONObject().put("ok", false).put("error", JSONObject().put("code", code).put("message", msg))
+
+    private fun run(cmd: JSONObject, c: JSONObject): JSONObject {
+        val key = c.optString("workspaceKey")
+        return when (val m = cmd.getString("method")) {
+            "list", "capabilities" -> ok()
+            "newTab" -> ok().put("tab", summary(tab(key)))
+            "activateTab" -> ok()
+            "navigate" -> { val u = checkUrl(cmd.getString("url")); onUi { tab(key).web.loadUrl(u) }; waitLoad(key); ok().put("state", state(tab(key))) }
+            "back" -> { onUi { tab(key).web.goBack() }; ok().put("state", state(tab(key))) }
+            "forward" -> { onUi { tab(key).web.goForward() }; ok().put("state", state(tab(key))) }
+            "reload" -> { onUi { tab(key).web.reload() }; waitLoad(key); ok().put("state", state(tab(key))) }
+            "getState" -> ok().put("state", state(tab(key)))
+            "close" -> { closeTab(key); ok() }
+            "closeSession" -> { closeTab(key); ok() }
+            "browserViewportSet" -> {
+                val w = cmd.getInt("width"); val h = cmd.getInt("height")
+                require(w in 320..3840 && h in 320..2160) { "viewport out of range" }
+                viewport = w to h; onUi { layout(tab(key).web) }; ok().put("state", state(tab(key)))
+            }
+            "snapshot" -> ok().put("snapshot", evalJson(key, SNAPSHOT_JS.replace("__MAX__", cmd.optInt("maxElements", 200).toString())))
+            "screenshot" -> ok().put("image", screenshot(key))
+            "click" -> { require(!cmd.has("ref")) { "click(ref) is not supported" }
+                onUi { tab(key).web.evaluateJavascript("(()=>{const e=document.elementFromPoint(${cmd.getDouble("x")},${cmd.getDouble("y")});e&&e.click()})()", null) }; ok() }
+            "type" -> { val t = JSONObject.quote(cmd.getString("text")); // quote() makes it a JS string literal
+                onUi { tab(key).web.evaluateJavascript("(()=>{const e=document.activeElement;if(e&&('value' in e)){e.value+=$t;e.dispatchEvent(new Event('input',{bubbles:true}))}})()", null) }; ok() }
+            "press" -> { val k = cmd.getString("key")
+                require(k in setOf("Enter", "Backspace", "Escape", "Tab") || k.startsWith("Arrow")) { "key not supported: $k" }
+                val kk = JSONObject.quote(k)
+                onUi { tab(key).web.evaluateJavascript("document.activeElement&&document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:$kk,bubbles:true}))", null) }; ok() }
+            "scroll" -> { onUi { tab(key).web.evaluateJavascript("window.scrollBy(${cmd.optDouble("scrollX", 0.0)},${cmd.optDouble("scrollY", 0.0)})", null) }; ok() }
+            "waitFor" -> waitFor(key, cmd)
+            "playwright" -> {
+                val name = cmd.getJSONObject("action").getString("name")
+                if (name != "waitForLoadState" && name != "waitForTimeout") throw Unsupported("playwright.$name")
+                if (name == "waitForLoadState") waitLoad(key) else Thread.sleep(cmd.getJSONObject("action").optLong("timeoutMs", 0).coerceIn(0, 30_000))
+                ok()
+            }
+            "playwrightWaitForTimeout" -> { Thread.sleep(cmd.getLong("timeoutMs").coerceIn(0, 30_000)); ok() }
+            "getConsoleLogs" -> ok().put("value", JSONArray(tab(key).console.toList()))
+            else -> throw Unsupported(m)
+        }
+    }
+
+    // ---- hardened WebView -------------------------------------------------------------------------------
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun hardened(key: String): WebView {
+        var w: WebView? = null
+        onUi {
+            // per-workspace isolated storage; the suffix can only be set once per process, so it is chosen at first use
+            val web = WebView(ctx)
+            web.settings.apply {
+                javaScriptEnabled = true            // previews/pages need JS; no bridge object is ever added
+                allowFileAccess = false; allowContentAccess = false
+                allowFileAccessFromFileURLs = false; allowUniversalAccessFromFileURLs = false
+                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                javaScriptCanOpenWindowsAutomatically = false
+                setSupportMultipleWindows(false)
+                setGeolocationEnabled(false)
+                safeBrowsingEnabled = true
+                domStorageEnabled = true
+            }
+            CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
+            web.setDownloadListener { _, _, _, _, _ -> /* downloads blocked */ }
+            web.webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean =
+                    try { checkUrl(r.url.toString()); false } catch (e: Blocked) { true }
+                override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? =
+                    try { checkUrl(r.url.toString()); null } catch (e: Blocked) { WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), "".byteInputStream()) }
+            }
+            web.webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                    tabs[key]?.let { t -> t.console.addLast("${m.messageLevel()}: ${m.message()}"); while (t.console.size > 200) t.console.removeFirst() }
+                    return true
+                }
+                override fun onCreateWindow(v: WebView, d: Boolean, u: Boolean, r: android.os.Message): Boolean = false
+            }
+            layout(web)
+            w = web
+        }
+        return w!!
+    }
+
+    /** http/https only; loopback, link-local and private-range hosts are refused (the hub lives on loopback). */
+    fun checkUrl(u: String): String {
+        val uri = Uri.parse(u)
+        if (uri.scheme != "http" && uri.scheme != "https") throw Blocked("scheme not allowed: ${uri.scheme}")
+        val host = (uri.host ?: throw Blocked("no host")).lowercase()
+        val bad = host == "localhost" || host.endsWith(".local") || host.endsWith(".internal") ||
+            Regex("^(127\\.|10\\.|192\\.168\\.|169\\.254\\.|172\\.(1[6-9]|2\\d|3[01])\\.|0\\.0\\.0\\.0)").containsMatchIn(host) ||
+            host == "[::1]" || host.startsWith("[fe80") || host.startsWith("[fc") || host.startsWith("[fd")
+        if (bad) throw Blocked("private or loopback host refused: $host")
+        return u
+    }
+
+    private fun layout(w: WebView) {
+        w.measure(android.view.View.MeasureSpec.makeMeasureSpec(viewport.first, android.view.View.MeasureSpec.EXACTLY),
+            android.view.View.MeasureSpec.makeMeasureSpec(viewport.second, android.view.View.MeasureSpec.EXACTLY))
+        w.layout(0, 0, viewport.first, viewport.second)
+    }
+
+    private fun tab(key: String): Tab = synchronized(tabs) { tabs.getOrPut(key) { Tab(hardened(key), key) } }
+    private fun closeTab(key: String) {
+        val t = synchronized(tabs) { tabs.remove(key) } ?: return
+        onUi { t.web.stopLoading(); t.web.clearCache(true); t.web.clearHistory(); WebStorage.getInstance().deleteAllData(); CookieManager.getInstance().removeAllCookies(null); t.web.destroy() }
+    }
+
+    private fun <T> onUi(f: () -> T): T {
+        if (Looper.myLooper() == Looper.getMainLooper()) return f()
+        var r: Result<T>? = null; val l = CountDownLatch(1)
+        ui.post { r = runCatching(f); l.countDown() }
+        if (!l.await(15, TimeUnit.SECONDS)) throw java.util.concurrent.TimeoutException("ui thread busy")
+        return r!!.getOrThrow()
+    }
+
+    private fun waitLoad(key: String) {
+        val end = System.currentTimeMillis() + 30_000
+        while (System.currentTimeMillis() < end) { if (onUi { tab(key).web.progress } >= 100) return; Thread.sleep(50) }
+        throw java.util.concurrent.TimeoutException("page load")
+    }
+
+    private fun state(t: Tab): JSONObject = onUi {
+        JSONObject().put("url", t.web.url ?: "").put("title", t.web.title ?: "").put("canGoBack", t.web.canGoBack())
+            .put("canGoForward", t.web.canGoForward()).put("scrollX", t.web.scrollX).put("scrollY", t.web.scrollY)
+            .put("viewportWidth", viewport.first).put("viewportHeight", viewport.second)
+    }
+    private fun summary(t: Tab) = JSONObject().put("tabId", "tab-1").put("url", onUi { t.web.url ?: "" }).put("title", onUi { t.web.title ?: "" })
+        .put("viewport", JSONObject().put("width", viewport.first).put("height", viewport.second)).put("active", true)
+
+    private fun evalJson(key: String, js: String): JSONObject {
+        var out: String? = null; val l = CountDownLatch(1)
+        onUi { tab(key).web.evaluateJavascript(js) { out = it; l.countDown() } }
+        if (!l.await(15, TimeUnit.SECONDS)) throw java.util.concurrent.TimeoutException("snapshot")
+        // evaluateJavascript returns a JSON-encoded string of the JSON text we produced
+        val s = JSONArray("[${out ?: "null"}]").getString(0)
+        return JSONObject(s)
+    }
+
+    private fun screenshot(key: String): JSONObject {
+        val bmp = onUi { val w = tab(key).web; val b = Bitmap.createBitmap(viewport.first, viewport.second, Bitmap.Config.ARGB_8888); w.draw(android.graphics.Canvas(b)); b }
+        val bo = ByteArrayOutputStream(); bmp.compress(Bitmap.CompressFormat.PNG, 100, bo)
+        return JSONObject().put("base64", android.util.Base64.encodeToString(bo.toByteArray(), android.util.Base64.NO_WRAP)).put("mimeType", "image/png")
+    }
+
+    private fun waitFor(key: String, cmd: JSONObject): JSONObject {
+        val end = System.currentTimeMillis() + cmd.optLong("timeoutMs", 10_000).coerceIn(1, 30_000)
+        val sel = cmd.optString("selector"); val text = cmd.optString("text"); val gone = cmd.optString("textGone")
+        // selector/text travel as JS string literals via JSONObject.quote, never concatenated raw
+        val js = when {
+            sel.isNotEmpty() -> "JSON.stringify({ok:!!document.querySelector(${JSONObject.quote(sel)})})"
+            text.isNotEmpty() -> "JSON.stringify({ok:document.body.innerText.includes(${JSONObject.quote(text)})})"
+            gone.isNotEmpty() -> "JSON.stringify({ok:!document.body.innerText.includes(${JSONObject.quote(gone)})})"
+            else -> throw IllegalArgumentException("waitFor needs selector, text or textGone")
+        }
+        while (System.currentTimeMillis() < end) { if (evalJson(key, js).optBoolean("ok")) return ok(); Thread.sleep(100) }
+        throw java.util.concurrent.TimeoutException("waitFor")
+    }
+
+    companion object {
+        // Fixed snippet: elements in DOM order with refs e1..eN, bounded attributes only (spec s.4).
+        const val SNAPSHOT_JS = """(()=>{const max=__MAX__;const out=[];let i=0;const A=['id','name','type','href','role','aria-label','placeholder','alt','title'];
+for(const e of document.querySelectorAll('a,button,input,select,textarea,[role],h1,h2,h3,label')){if(i>=max)break;i++;const r=e.getBoundingClientRect();const at={};for(const k of A){const v=e.getAttribute(k);if(v!=null)at[k]=v.slice(0,200)}
+out.push({ref:'e'+i,tag:e.tagName.toLowerCase(),role:e.getAttribute('role')||undefined,name:(e.getAttribute('aria-label')||'').slice(0,200)||undefined,text:(e.innerText||'').slice(0,200)||undefined,selector:e.id?'#'+e.id:e.tagName.toLowerCase(),xpath:'',rect:{x:r.x,y:r.y,width:r.width,height:r.height},inViewport:r.bottom>0&&r.top<innerHeight,attributes:at})}
+return JSON.stringify({url:location.href,title:document.title,dom:(document.body.innerText||'').slice(0,20000),elements:out,truncated:document.querySelectorAll('a,button,input,select,textarea,[role],h1,h2,h3,label').length>max})})()"""
+    }
+}

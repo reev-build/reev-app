@@ -179,7 +179,7 @@ class HomeStatus extends StatelessWidget {
                 key: const ValueKey('home.retry'),
                 style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
                 onPressed: onRetry,
-                child: Text(ar ? 'إعادة المحاولة' : 'Retry'),
+                child: Text(context.r.commonRetry),
               ),
             TextButton(
               key: const ValueKey('home.changeServer'),

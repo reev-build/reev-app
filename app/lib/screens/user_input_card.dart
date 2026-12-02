@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import '../l10n/app_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_state/reev_state.dart' as rs;
@@ -163,7 +164,7 @@ class _UserInputCardState extends State<UserInputCard> {
                 Expanded(
                   child: _Btn(
                     key: const ValueKey('ui.submit'),
-                    label: s.submit,
+                    label: context.r.chatElicitationSubmit,
                     primary: true,
                     onTap: (_busy || !_complete) ? null : _submit,
                   ),

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../l10n/app_localization.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
@@ -156,7 +157,7 @@ class _TerminalViewState extends ConsumerState<TerminalView> {
                   decoration: InputDecoration(
                     isCollapsed: true,
                     border: InputBorder.none,
-                    hintText: ar ? 'اكتب أمراً' : 'Type a command',
+                    hintText: context.r.quickPickPlaceholder,
                     hintStyle: mono.copyWith(color: colors.foregroundSubtle),
                   ),
                 ),

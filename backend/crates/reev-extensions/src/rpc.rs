@@ -812,15 +812,35 @@ impl Service for PluginsSvc {
         "plugins"
     }
     fn commands(&self) -> &'static [&'static str] {
-        &["getOverview"]
+        &["getOverview", "listPlugins", "installPlugin", "uninstallPlugin", "updatePlugin", "setPluginEnabled", "addPluginMarketplace",
+          "removePluginMarketplace", "updatePluginMarketplace", "configurePlugin", "resetPluginConfig", "describePlugin", "validatePlugin", "cancelPluginOperation"]
     }
-    fn call(&self, c: &str, _p: Value) -> SvcResult {
-        if c != "getOverview" {
-            return Err(svc_err("fault.service.unknownCommand", c));
+    fn call(&self, c: &str, p: Value) -> SvcResult {
+        let agent = crate::plugins_agent::PluginsAgent::new(&self.0.home);
+        let method = match c {
+            "getOverview" => "plugins/overview",
+            "listPlugins" => "plugins/list",
+            "installPlugin" => "plugins/install",
+            "uninstallPlugin" => "plugins/uninstall",
+            "updatePlugin" => "plugins/update",
+            "setPluginEnabled" => "plugins/setEnabled",
+            "addPluginMarketplace" => "plugins/marketplace/add",
+            "removePluginMarketplace" => "plugins/marketplace/remove",
+            "updatePluginMarketplace" => "plugins/marketplace/update",
+            "configurePlugin" => "plugins/configure",
+            "resetPluginConfig" => "plugins/resetConfig",
+            "describePlugin" => "plugins/describe",
+            "validatePlugin" => "plugins/validate",
+            "cancelPluginOperation" => "plugins/cancelOperation",
+            _ => return Err(svc_err("fault.service.unknownCommand", c)),
+        };
+        let mut out = agent.handle(method, &p).unwrap_or_else(|| Err(("fault.service.unknownCommand".into(), c.into()))).map_err(|(code, m)| svc_err(&code, &m))?;
+        if c == "getOverview" {
+            // legacy discovery view (inline dirs + official cache + registry roots) stays alongside the store overview
+            let legacy = json!({"plugins": self.0.plugins().iter().map(|x| json!({"name": x.id, "marketplace": x.marketplace, "rootPath": x.root.to_string_lossy(), "enabled": x.default_enabled})).collect::<Vec<_>>(), "marketplaces": []});
+            out["plugins"] = legacy["plugins"].clone();
         }
-        Ok(
-            json!({"plugins": self.0.plugins().iter().map(|x| json!({"name": x.id, "marketplace": x.marketplace, "rootPath": x.root.to_string_lossy(), "enabled": x.default_enabled})).collect::<Vec<_>>(), "marketplaces": []}),
-        )
+        Ok(out)
     }
 }
 

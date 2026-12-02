@@ -57,7 +57,7 @@ pub fn bundle_mcp(root: &Path) -> serde_json::Map<String, Value> {
     Default::default()
 }
 
-fn copy_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
+pub(crate) fn copy_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
     fs::create_dir_all(dst)?;
     for e in fs::read_dir(src)? {
         let e = e?;

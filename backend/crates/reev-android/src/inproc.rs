@@ -91,6 +91,14 @@ pub fn build_agent_allow(
     );
     runner.spawn(30);
     std::mem::forget(runner); // lives as long as the process; the timer holds only a weak ref otherwise
+    // Marketplace: `plugins/*` agent methods (the Node CLI used to answer these).
+    let pa = reev_extensions::plugins_agent::PluginsAgent::new(files_dir);
+    eng.add_extension(Arc::new(move |m, p| {
+        pa.handle(m, p).map(|r| r.map_err(|(code, msg)| {
+            let n = code.rsplit('.').next().and_then(|c| c.parse::<i64>().ok()).unwrap_or(reev_agent_core::RpcError::INTERNAL);
+            reev_agent_core::RpcError::new(n, msg)
+        }))
+    }));
     let agent = InProcAgent::new(Arc::new(reev_agent_core::InProcessClient::new(eng.clone())));
     Ok((agent, eng))
 }

@@ -99,6 +99,7 @@ class StateSessionController implements pane.SessionPaneController {
     this.quotaActionLabelFn,
     this.quotaActionFn,
     this.permOptionLabelFn,
+    this.showReasoningFn,
     this.hookGateEnabled = false,
     this.events,
     DateTime Function()? now,
@@ -220,6 +221,12 @@ class StateSessionController implements pane.SessionPaneController {
   /// Resolves a localized label for an engine permission option (kind +
   /// engine name); null falls back to the engine's raw label.
   final String? Function(String kind, String engineName)? permOptionLabelFn;
+
+  /// Settings > General > "Show reasoning" (reference
+  /// isConversationReasoningRowVisible): when false, only each turn's FIRST
+  /// loose reasoning row renders. Reasoning inside a WorkedForRow is already
+  /// collapsed and unaffected.
+  final bool Function()? showReasoningFn;
   final Set<String> _quotaDismissed = {};
   Map<String, dynamic>? _quotaRaw;
 
@@ -394,14 +401,14 @@ class StateSessionController implements pane.SessionPaneController {
         canStop: canStop,
       ),
       mode: _mode,
-      rows: [
+      rows: _applyReasoningVisibility(_lastTimelineRows = [
         ..._groupedRows(rows),
         // Queued (not yet sent) user messages render as cards after the
         // timeline rows, like the original bottom-dock queue panel.
         for (final q in snap?.queueItems ?? const <Map<String, dynamic>>[])
           pane.QueuedInputRow('queue:${q['queueItemId']}',
               text: '${q['text'] ?? ''}'),
-      ],
+      ]),
       permission: permissionPrompt(snap?.pendingInteractions ?? const []),
       question: questionPrompt(),
       hookAdmission: _hookAdmission,
@@ -518,6 +525,55 @@ class StateSessionController implements pane.SessionPaneController {
   /// assistant's intro text, reasoning and tool rows of a turn collapse into a
   /// single WorkedForRow; the turn's final assistant text stays outside as
   /// the answer. Turns with no tool calls are never grouped.
+  /// Grouped + queued rows of the last snapshot, BEFORE the reasoning
+  /// visibility filter, so refreshView() can re-apply on a setting toggle.
+  List<pane.ConversationRow>? _lastTimelineRows;
+
+  /// Reference isConversationReasoningRowVisible: with "show reasoning" off,
+  /// only each turn's first reasoning row stays visible.
+  List<pane.ConversationRow> _applyReasoningVisibility(
+      List<pane.ConversationRow> rows) {
+    if (showReasoningFn?.call() ?? true) return rows;
+    final out = <pane.ConversationRow>[];
+    var seen = false;
+    for (final r in rows) {
+      if (r is pane.TurnHeaderRow) seen = false;
+      if (r is pane.ReasoningRow) {
+        if (seen) continue;
+        seen = true;
+      }
+      out.add(r);
+    }
+    return out;
+  }
+
+  /// Re-applies view-only row transforms after a display setting toggles,
+  /// without waiting for the next snapshot event.
+  void refreshView() {
+    final g = _lastTimelineRows;
+    if (g == null) return;
+    final s = _state.value;
+    _state.value = pane.SessionPaneState(
+      connection: s.connection,
+      apiRetry: s.apiRetry,
+      title: s.title,
+      rows: _applyReasoningVisibility(g),
+      tasks: s.tasks,
+      capabilities: s.capabilities,
+      mode: s.mode,
+      banners: s.banners,
+      connecting: s.connecting,
+      hasOlder: s.hasOlder,
+      modelLabel: s.modelLabel,
+      contextUsage: s.contextUsage,
+      permission: s.permission,
+      hookAdmission: s.hookAdmission,
+      question: s.question,
+      queuePaused: s.queuePaused,
+      quotaBanner: s.quotaBanner,
+    );
+  }
+
   List<pane.ConversationRow> _groupedRows(List<rs.Row> rows) {
     final out = <pane.ConversationRow>[];
     var i = 0;

@@ -57,3 +57,9 @@ class ChromeNotifier extends Notifier<ChromeState> {
 
 final chromeProvider =
     NotifierProvider<ChromeNotifier, ChromeState>(ChromeNotifier.new);
+
+/// Settings > General > "Show reasoning", mirrored app-wide so the session
+/// timeline can filter reasoning rows (reference default: off; only each
+/// turn's first reasoning row shows). SettingsScreen keeps this in sync with
+/// the persisted SettingsController value.
+final showReasoningProvider = StateProvider<bool>((_) => false);

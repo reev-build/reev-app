@@ -79,6 +79,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     if (seededSkills != null) _c.update((s) => s.skills = seededSkills);
     final seededMcp = ref.read(mcpServersProvider).valueOrNull;
     if (seededMcp != null) _c.update((s) => s.mcpServers = seededMcp);
+    // Mirror the persisted preference app-wide (session timeline filter).
+    ref.read(showReasoningProvider.notifier).state = _c.showReasoning;
     _c.addListener(_sync);
     WidgetsBinding.instance.addObserver(this);
     _c.onRequestAllFiles = () => requestAllFilesAccess(ref);
@@ -168,6 +170,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   }
 
   void _sync() {
+    ref.read(showReasoningProvider.notifier).state = _c.showReasoning;
     ref.read(themeModeProvider.notifier).state = switch (_c.themeMode) {
       SettingsThemeMode.dark => ReevThemeMode.zaiDark,
       SettingsThemeMode.zaiLight => ReevThemeMode.zaiLight,

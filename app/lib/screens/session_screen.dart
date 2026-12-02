@@ -58,6 +58,7 @@ class SessionScreen extends ConsumerStatefulWidget {
 class _SessionScreenState extends ConsumerState<SessionScreen> {
   late final StateSessionController _c;
   ProviderSubscription<rs.ConversationState>? _sub;
+  ProviderSubscription<bool>? _reasoningSub;
   StateController<String?>? _activeSession;
   final _tools = tc.ToolRendererRegistry();
   MdContext get _md => markdownContextFor(
@@ -92,6 +93,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       // the chat.permission.* i18n labels like the original PermissionDialog.
       permOptionLabelFn: (kind, name) =>
           !mounted ? null : permissionOptionLabel(context.r, kind, name),
+      showReasoningFn: () => ref.read(showReasoningProvider),
       loadOlderFn: () =>
           ref.read(rs.conversationProvider(id).notifier).loadOlder(),
       reconnectFn: () =>
@@ -295,6 +297,9 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       _c.update(n);
       _syncFollowupMode(n);
     }, fireImmediately: true);
+    _reasoningSub = ref.listenManual(showReasoningProvider, (_, _) {
+      _c.refreshView();
+    });
   }
 
   /// Original SessionPane followupMode sync effect: when the app setting and
@@ -323,6 +328,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       _activeSession?.state = null;
     }
     _sub?.close();
+    _reasoningSub?.close();
     _c.dispose();
     super.dispose();
   }

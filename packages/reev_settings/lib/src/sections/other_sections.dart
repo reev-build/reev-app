@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_l10n/reev_l10n.dart';
 
+import '../state/settings_state.dart';
 import '../widgets/parts.dart';
 import 'common.dart';
 
@@ -323,6 +324,41 @@ class ComputerUseSection extends StatelessWidget {
   }
 }
 
+/// Reference command list (SHORTCUT_COMMANDS from @zcode/shared, ported
+/// labels): the hub ships no keymap to the phone shell, so commands list
+/// with the "Unassigned" binding until bindings are wired.
+List<ShortcutItem> _referenceShortcuts(ReevL10n l) {
+  ShortcutItem item(String command) =>
+      ShortcutItem(command: command, binding: l.settingsShortcutsNotSet);
+  return [
+    item(l.settingsShortcutsCommandNewTask),
+    item(l.settingsShortcutsCommandComposerSend),
+    item(l.settingsShortcutsCommandComposerInsertNewline),
+    item(l.settingsShortcutsCommandOpenWorkspace),
+    item(l.settingsShortcutsCommandCloseActiveContext),
+    item(l.settingsShortcutsCommandToggleSidebar),
+    item(l.settingsShortcutsCommandSwitchTheme),
+    item(l.settingsShortcutsCommandToggleSidePane),
+    item(l.settingsShortcutsCommandToggleSidePaneFullView),
+    item(l.settingsShortcutsCommandToggleTerminal),
+    item(l.settingsShortcutsCommandPreviousConversation),
+    item(l.settingsShortcutsCommandNextConversation),
+    item(l.settingsShortcutsCommandToggleInterfaceMode),
+    item(l.settingsShortcutsCommandOpenOnboarding),
+    item(l.settingsShortcutsCommandNavigateBack),
+    item(l.settingsShortcutsCommandNavigateForward),
+    item(l.settingsShortcutsCommandOpenModelMenu),
+    item(l.settingsShortcutsCommandCycleSessionMode),
+    item(l.settingsShortcutsCommandCycleThoughtLevel),
+    item(l.settingsShortcutsCommandFindInTask),
+    item(l.settingsShortcutsCommandOpenCommandCenter),
+    item(l.settingsShortcutsCommandOpenSettings),
+    item(l.settingsShortcutsCommandZoomIn),
+    item(l.settingsShortcutsCommandZoomOut),
+    item(l.settingsShortcutsCommandResetZoom),
+  ];
+}
+
 /// Port of `ShortcutSettingsSection`: search, table (Command/Keybinding/Scope).
 class ShortcutsSection extends StatefulWidget {
   const ShortcutsSection({super.key, required this.scope});
@@ -348,8 +384,11 @@ class _ShortcutsSectionState extends State<ShortcutsSection> {
       listenable: _q,
       builder: (context, _) {
         final q = _q.text.trim().toLowerCase();
+        final source = widget.scope.c.shortcuts.isNotEmpty
+            ? widget.scope.c.shortcuts
+            : _referenceShortcuts(widget.scope.l);
         final rows = [
-          for (final s in widget.scope.c.shortcuts)
+          for (final s in source)
             if (q.isEmpty ||
                 s.command.toLowerCase().contains(q) ||
                 s.binding.toLowerCase().contains(q))

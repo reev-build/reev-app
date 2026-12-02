@@ -326,6 +326,28 @@ void main() {
         expect(realException(t), isNull);
       });
     }
+
+    testWidgets('shortcuts: empty controller falls back to the reference list',
+        (t) async {
+      await pumpAt(
+        t,
+        settingsApp(
+            section: SettingsSectionId.shortcuts,
+            controller: SettingsController()),
+        phone,
+      );
+      // Reference command list with "Unassigned" bindings, not the
+      // search-miss empty state.
+      expect(find.text('New Task'), findsOneWidget);
+      expect(find.text('Unassigned'), findsWidgets);
+      expect(find.text('No matching commands'), findsNothing);
+      // Search still filters the fallback list.
+      await t.enterText(find.byType(EditableText).first, 'theme');
+      await t.pumpAndSettle();
+      expect(find.text('Toggle Light/Dark Theme'), findsOneWidget);
+      expect(find.text('New Task'), findsNothing);
+      expect(realException(t), isNull);
+    });
   });
 }
 

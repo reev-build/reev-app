@@ -83,6 +83,47 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('a failed command write shows an error row', (t) async {
+    t.view.physicalSize = const Size(390 * 2, 844 * 2);
+    t.view.devicePixelRatio = 2;
+    addTearDown(t.view.reset);
+    Future<Object?> rpc(String method, Map<String, dynamic> params) async {
+      if (method == 'host/terminal/create') {
+        return {'id': '0', 'shell': '/bin/zsh'};
+      }
+      if (method == 'host/terminal/write') {
+        throw Exception('socket closed');
+      }
+      return {'data': '', 'exited': false};
+    }
+
+    await t.pumpWidget(ProviderScope(
+      child: MaterialApp(
+        theme: ReevTheme.zaiDark(),
+        locale: const Locale('en'),
+        supportedLocales: AppL10n.supportedLocales,
+        localizationsDelegates: AppL10n.delegates,
+        home: Scaffold(
+          body: TerminalView(
+            workspacePath: '/w',
+            terminals: HostTerminals(rpc, null),
+          ),
+        ),
+      ),
+    ));
+    for (var i = 0; i < 4; i++) {
+      await t.pump(const Duration(milliseconds: 250));
+    }
+    expect(find.byIcon(Icons.error_outline), findsNothing);
+    await t.enterText(find.byType(TextField), 'ls');
+    await t.testTextInput.receiveAction(TextInputAction.go);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 100));
+    expect(find.byIcon(Icons.error_outline), findsOneWidget);
+    expect(find.text('Terminal unavailable'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
   for (final (name, locale) in [
     ('en', const Locale('en')),
     ('ar', const Locale('ar')),

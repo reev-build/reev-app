@@ -9,6 +9,7 @@ import 'package:reev_design/reev_design.dart';
 
 import 'ansi.dart';
 import 'host_terminal.dart';
+import 'hub_error_text.dart';
 
 /// Stopgap terminal tab body over host/terminal: scrollback (SGR colors) +
 /// one-line input. The full track replaces this with an xterm-grade view.
@@ -30,6 +31,7 @@ class _TerminalViewState extends ConsumerState<TerminalView> {
   HostTerminal? _t;
   StreamSubscription<String>? _out;
   Object? _error;
+  Object? _writeError;
   int? _exit;
   int _version = 0; // bump to rebuild on output
 
@@ -79,7 +81,18 @@ class _TerminalViewState extends ConsumerState<TerminalView> {
     final text = _input.text;
     if (text.isEmpty || _t == null || _exit != null) return;
     _input.clear();
-    unawaited(_t!.write('$text\n'));
+    unawaited(_write(text));
+  }
+
+  /// host/terminal/write; a hub failure surfaces as an error row instead of
+  /// the command vanishing into a blank pane.
+  Future<void> _write(String text) async {
+    try {
+      await _t!.write('$text\n');
+      if (mounted && _writeError != null) setState(() => _writeError = null);
+    } catch (e) {
+      if (mounted) setState(() => _writeError = e);
+    }
   }
 
   @override
@@ -187,6 +200,28 @@ class _TerminalViewState extends ConsumerState<TerminalView> {
           ]),
         ),
       ),
+      if (_writeError != null)
+        ColoredBox(
+          color: colors.background,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(
+                ReevSpacing.s2, 0, ReevSpacing.s2, ReevSpacing.s1),
+            child: Row(children: [
+              Icon(Icons.error_outline,
+                  size: 16, color: colors.destructive),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  hubErrorText(context, _writeError!,
+                      fallback:
+                          ScreensL10n.of(context).terminalUnavailable),
+                  style: context.typography.sm
+                      .copyWith(color: colors.destructive),
+                ),
+              ),
+            ]),
+          ),
+        ),
       if (_exit != null)
         ColoredBox(
           color: colors.background,

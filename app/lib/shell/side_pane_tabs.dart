@@ -53,6 +53,11 @@ class PaneTab {
           PaneTabKind.files => SidePaneTabType.fileManager,
           PaneTabKind.review => SidePaneTabType.git,
           PaneTabKind.diff => SidePaneTabType.diff,
+          // The untitled "other" tab is the new-tab picker: strip label and
+          // icon come from the new-tab fallback, never the code-viewer one.
+          PaneTabKind.other => title.isEmpty
+              ? SidePaneTabType.newTab
+              : SidePaneTabType.other,
           _ => SidePaneTabType.other,
         },
         title: title,
@@ -116,8 +121,7 @@ class PaneTabsNotifier extends StateNotifier<PaneTabsState> {
   void closeAll() => state =
       _s(const [], null, closed: [...state.tabs, ...state.closed].take(10).toList());
 
-  void add() => open(PaneTab('new-${DateTime.now().microsecondsSinceEpoch}',
-      PaneTabKind.other, ''));
+  void add() => open(const PaneTab('new', PaneTabKind.other, ''));
 
   /// Opens (or focuses) the plugin/MCP-app pane for [scopeId]
   /// (`tool:<toolCallId>` or `surface:<surfaceId>` per ext delta-30).
@@ -635,8 +639,11 @@ class _NewTab extends ConsumerWidget {
           () => n.open(PaneTab('terminal', PaneTabKind.terminal, context.r.terminalTitle))),
       (Icons.language, context.r.sidePaneWebViewTitle, true,
           () => n.open(PaneTab('browser', PaneTabKind.browser, context.r.sidePaneWebViewTitle))),
-      (Icons.chat_bubble_outline, context.r.sidePaneSelectionChat, sideChatReady,
-          () => _openSelectionSideChat(context, ref)),
+      // Side chat needs a live WS conversation; hidden (not disabled) when
+      // the hub cannot create one.
+      if (sideChatReady)
+        (Icons.chat_bubble_outline, context.r.sidePaneSelectionChat, true,
+            () => _openSelectionSideChat(context, ref)),
     ];
     final colors = context.colors;
     final t = context.typography;

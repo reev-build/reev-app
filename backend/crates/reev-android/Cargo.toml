@@ -36,6 +36,8 @@ default = ["node"]
 node = ["dep:reev-supervisor", "reev-hub/node"]
 
 [target.'cfg(target_os = "android")'.dependencies]
+# rquickjs ships no pregenerated bindings for *-linux-android: generate them with bindgen (needs LIBCLANG_PATH on the host, e.g. the NDK's libclang).
+rquickjs = { version = "0.15", features = ["bindgen"] }
 jni = "0.21"
 android_logger = "0.14"
 

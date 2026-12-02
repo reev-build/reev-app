@@ -142,6 +142,10 @@ class WorkflowSettingsModelChoices<T> {
   /// a sentence.
   bool get noCatalog => _catalog.ready && _catalog.groups.isEmpty;
 
+  /// providerId -> provider name (the hook's providerName read; the model
+  /// line's labelOf needs it to describe a concrete canonical string).
+  String? Function(String providerId)? get providerName => _catalog.providerName;
+
   List<ModelSelectGroup> get groups => _catalog.groups;
 
   /// One model choice -> its on-screen face.

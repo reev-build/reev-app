@@ -147,14 +147,21 @@ class GhostIconButton extends StatelessWidget {
     required this.onTap,
     required this.child,
     this.expanded,
+    this.boxSize = 28,
   });
 
   final String tooltip;
-  final VoidCallback onTap;
+
+  /// Null renders the button disabled (the ghost stays, the tap dies).
+  final VoidCallback? onTap;
   final Widget child;
 
   /// aria-expanded, when the button toggles something.
   final bool? expanded;
+
+  /// The visual box edge: 28 (icon-md, card chrome), 20 (icon-xs, the
+  /// settings lines' reset chip).
+  final double boxSize;
 
   @override
   Widget build(BuildContext context) {
@@ -169,7 +176,8 @@ class GhostIconButton extends StatelessWidget {
           child: InkResponse(
             onTap: onTap,
             radius: 20,
-            child: SizedBox(width: 28, height: 28, child: Center(child: child)),
+            child: SizedBox(
+                width: boxSize, height: boxSize, child: Center(child: child)),
           ),
         ),
       ),

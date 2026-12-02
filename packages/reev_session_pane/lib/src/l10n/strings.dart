@@ -30,6 +30,10 @@ const Map<String, Map<String, String>> _pluralsEn = {
     'one': '{count} call',
     'other': '{count} calls',
   },
+  'chatPermissionWorkflowMaxConcurrency': {
+    'one': 'At most {count} subagent at once',
+    'other': 'At most {count} subagents at once',
+  },
 };
 
 const Map<String, Map<String, String>> _pluralsAr = {
@@ -64,6 +68,14 @@ const Map<String, Map<String, String>> _pluralsAr = {
     'few': '{count} وكلاء فرعيين آخرين · اعرضهم هنا',
     'many': '{count} وكيلًا فرعيًا آخر · اعرضهم هنا',
     'other': '{count} وكيلًا فرعيًا آخر · اعرضهم هنا',
+  },
+  'chatPermissionWorkflowMaxConcurrency': {
+    'zero': '{count} وكيلًا فرعيًا كحد أقصى في الوقت نفسه',
+    'one': 'وكيل فرعي واحد كحد أقصى في الوقت نفسه',
+    'two': 'وكيلين فرعيين كحد أقصى في الوقت نفسه',
+    'few': '{count} وكلاء فرعيين كحد أقصى في الوقت نفسه',
+    'many': '{count} وكيلًا فرعيًا كحد أقصى في الوقت نفسه',
+    'other': '{count} وكيلًا فرعيًا كحد أقصى في الوقت نفسه',
   },
   'chatToolCallWorkflowDigestHoles': {
     'zero': 'لا فجوات للملء',
@@ -208,6 +220,27 @@ class PaneStrings {
     'chatToolCallWorkflowFallbackName': 'Workflow script',
     'chatToolCallExpandDetails': 'Expand tool details',
     'chatToolCallCollapseDetails': 'Collapse tool details',
+    'chatPermissionWorkflowSettingsReset': 'Back to the proposed value',
+    'chatPermissionWorkflowSettingsWas': 'was {value}',
+    'chatPermissionWorkflowSettingsLimitLead': 'At most',
+    'chatPermissionWorkflowSettingsLimitTrail': 'subagents at once',
+    'chatPermissionWorkflowSettingsLimitNone': 'no limit of its own',
+    'chatPermissionWorkflowSettingsModelLead': 'Subagents run on',
+    'chatPermissionWorkflowSettingsModelLeadDefault': 'By default, subagents run on',
+    'chatPermissionWorkflowSettingsModelNoCatalog': 'Subagents stay on the session model',
+    'chatPermissionWorkflowSettingsModelNoCatalogDefault': 'By default, subagents stay on the session model',
+    'chatPermissionWorkflowSettingsModelNoCatalogReason': 'this agent has no model catalog',
+    'chatToolCallWorkflowRunSettingsLimit': 'Max concurrency',
+    'chatToolCallWorkflowRunSettingsLimitDecrease': 'Lower max concurrency',
+    'chatToolCallWorkflowRunSettingsLimitIncrease': 'Raise max concurrency',
+    'chatToolCallWorkflowRunSettingsLimitDefault': 'default {n}',
+    'chatToolCallWorkflowRunSettingsLimitAtDefault': '= default',
+    'chatPermissionWorkflowSubagentModel': 'Subagents run on {model}',
+    'chatPermissionWorkflowSubagentModelDefault': 'By default, subagents run on {model}',
+    'chatToolCallWorkflowSubagentModelWithLevel': '{model} · thinking {level}',
+    'chatToolCallWorkflowSubagentModelTooltip': 'Subagents run on {model}. The main agent stays on the session model.',
+    'chatToolCallWorkflowRunSettingsModelSession': 'session model',
+    'chatToolCallWorkflowRunSettingsModelSessionFallback': 'Session model',
     'modelTrajectoryTitle': 'Model trajectory',
     'modelTrajectoryEmpty': 'No model calls recorded (only Reev Agent writes model-io)',
     'modelTrajectorySearchPlaceholder': 'Search trajectory content\u2026',
@@ -623,6 +656,27 @@ class PaneStrings {
     'chatToolCallWorkflowFallbackName': 'سكربت مسار العمل',
     'chatToolCallExpandDetails': 'توسيع تفاصيل الأداة',
     'chatToolCallCollapseDetails': 'طيّ تفاصيل الأداة',
+    'chatPermissionWorkflowSettingsReset': 'العودة إلى القيمة المقترحة',
+    'chatPermissionWorkflowSettingsWas': 'كان \u2068{value}\u2069',
+    'chatPermissionWorkflowSettingsLimitLead': 'بحد أقصى',
+    'chatPermissionWorkflowSettingsLimitTrail': 'وكلاء فرعيين في الوقت نفسه',
+    'chatPermissionWorkflowSettingsLimitNone': 'لا حد خاصًا به',
+    'chatPermissionWorkflowSettingsModelLead': 'يعمل الوكلاء الفرعيون على',
+    'chatPermissionWorkflowSettingsModelLeadDefault': 'افتراضيًا يعمل الوكلاء الفرعيون على',
+    'chatPermissionWorkflowSettingsModelNoCatalog': 'يبقى الوكلاء الفرعيون على نموذج الجلسة',
+    'chatPermissionWorkflowSettingsModelNoCatalogDefault': 'افتراضيًا يبقى الوكلاء الفرعيون على نموذج الجلسة',
+    'chatPermissionWorkflowSettingsModelNoCatalogReason': 'ليس لهذا الوكيل فهرس نماذج',
+    'chatToolCallWorkflowRunSettingsLimit': 'أقصى تزامن',
+    'chatToolCallWorkflowRunSettingsLimitDecrease': 'خفض أقصى تزامن',
+    'chatToolCallWorkflowRunSettingsLimitIncrease': 'رفع أقصى تزامن',
+    'chatToolCallWorkflowRunSettingsLimitDefault': 'الافتراضي \u2068{n}\u2069',
+    'chatToolCallWorkflowRunSettingsLimitAtDefault': '= الافتراضي',
+    'chatPermissionWorkflowSubagentModel': 'يعمل الوكلاء الفرعيون على \u2068{model}\u2069',
+    'chatPermissionWorkflowSubagentModelDefault': 'افتراضيًا يعمل الوكلاء الفرعيون على \u2068{model}\u2069',
+    'chatToolCallWorkflowSubagentModelWithLevel': '\u2068{model}\u2069 · التفكير \u2068{level}\u2069',
+    'chatToolCallWorkflowSubagentModelTooltip': 'يعمل الوكلاء الفرعيون على \u2068{model}\u2069. يبقى الوكيل الرئيسي على نموذج الجلسة.',
+    'chatToolCallWorkflowRunSettingsModelSession': 'نموذج الجلسة',
+    'chatToolCallWorkflowRunSettingsModelSessionFallback': 'نموذج الجلسة',
     'modelTrajectoryTitle': 'مسار النموذج',
     'modelTrajectoryEmpty': 'لا استدعاءات نماذج مسجلة (وكيل Reev وحده يكتب model-io)',
     'modelTrajectorySearchPlaceholder': 'ابحث في محتوى المسار\u2026',
@@ -982,6 +1036,8 @@ class PaneStrings {
       _plural('chatToolCallWorkflowTimelineRosterDoorFold', count);
   String wfRosterDoorList(int count) =>
       _plural('chatToolCallWorkflowTimelineRosterDoorList', count);
+  String wfMaxConcurrency(int count) =>
+      _plural('chatPermissionWorkflowMaxConcurrency', count);
   String wfDigestHoles(int count) =>
       _plural('chatToolCallWorkflowDigestHoles', count);
   String trajSummaryCalls(int count) =>

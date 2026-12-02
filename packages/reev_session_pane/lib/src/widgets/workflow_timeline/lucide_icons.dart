@@ -18,6 +18,9 @@ enum LucideGlyph {
   maximize2,
   list,
   chevronRight,
+  minus,
+  plus,
+  undo2,
 }
 
 class LucideGlyphPainter extends CustomPainter {
@@ -146,6 +149,25 @@ class LucideGlyphPainter extends CustomPainter {
         path.moveTo(9, 18);
         path.lineTo(15, 12);
         path.lineTo(9, 6);
+      case LucideGlyph.minus:
+        path.moveTo(5, 12);
+        path.lineTo(19, 12);
+      case LucideGlyph.plus:
+        path.moveTo(5, 12);
+        path.lineTo(19, 12);
+        path.moveTo(12, 5);
+        path.lineTo(12, 19);
+      case LucideGlyph.undo2:
+        path.moveTo(9, 14);
+        path.lineTo(4, 9);
+        path.lineTo(9, 4);
+        path.moveTo(4, 9);
+        path.lineTo(14.5, 9);
+        path.arcToPoint(const Offset(20, 14.5),
+            radius: const Radius.circular(5.5), clockwise: true);
+        path.arcToPoint(const Offset(14.5, 20),
+            radius: const Radius.circular(5.5), clockwise: true);
+        path.lineTo(11, 20);
     }
     canvas.drawPath(path, p);
   }

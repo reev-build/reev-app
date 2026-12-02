@@ -366,7 +366,7 @@ pub fn build_production_agent(
     )
     // the agent's own harness config (ask/deny rules + custom tools); lives inside files_dir, a sandbox root
     .with_harness(reev_agent_tools::admin::Harness::load(files_dir.join("agent").join("harness.json")))
-    .with_providers(Arc::new(reev_agent_models::registry_bridge::RegistryProviderAdmin::new(provider_registry)))
+    .with_providers(Arc::new(reev_agent_models::personal_admin::PersonalProviderAdmin::new(services_arc.clone())))
     // CodeSearch: lexical always, vector when an embedder is configured (none on device yet)
     .with_code_search(Some(data_dir.join("code-index")), None);
     let store = reev_agent_core::FileStore::new(files_dir.join("agent").join("sessions"))?;

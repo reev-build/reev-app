@@ -336,8 +336,16 @@ impl ProviderDirectory {
     /// Models for `settings.model.available`: one entry per enabled provider model, ordered by provider then
     /// `modelOrder`/declared order: `{ref:{providerId,modelId}, label, description, providerLabel,
     /// reasoning:{levels:[{value,label}], defaultLevel}?, contextWindow, supportsImage}`.
+    /// Per-model overrides saved by the Settings page (`providerModelRules` then `manualProviderModelRules`).
+    fn model_overrides(&self) -> Vec<Value> {
+        let Some(file) = &self.file else { return vec![] };
+        let Ok(raw) = std::fs::read_to_string(file) else { return vec![] };
+        let Some(doc) = serde_json::from_str::<Value>(&raw).ok().and_then(|v| reev_services::provider_config::Doc::decode(&v).ok()) else { return vec![] };
+        doc.provider_model_rules.into_iter().chain(doc.manual_model_rules).collect()
+    }
     pub fn catalog(&self, rules: &crate::rules::ModelRules) -> Vec<Value> {
         let (providers, _) = self.load();
+        let overrides = self.model_overrides();
         let mut out = vec![];
         for p in providers {
             let pid = p["providerId"].as_str().unwrap_or("");
@@ -353,10 +361,16 @@ impl ProviderDirectory {
             let label = p["providerName"].as_str().unwrap_or(pid);
             for m in ids {
                 let Ok(r) = rules.resolve(&m, api, base) else { continue };
-                if r.config["enabled"] == false { continue; }
+                let ov = overrides.iter().rev().find(|o| o["providerId"] == pid && o["modelId"] == m).map(|o| &o["config"]);
+                if r.config["enabled"] == false || ov.is_some_and(|c| c["enabled"] == false) { continue; }
                 let lv = &r.info.reasoning_levels;
                 let mut e = serde_json::json!({"ref":{"providerId":pid,"modelId":m},"label":m,"providerLabel":label,
                     "contextWindow":r.info.context_window,"supportsImage":r.info.supports_image});
+                if let Some(c) = ov {
+                    if let Some(n) = c["displayName"].as_str().filter(|n| !n.trim().is_empty()) { e["label"] = serde_json::json!(n); }
+                    if let Some(w) = c["contextWindow"].as_u64() { e["contextWindow"] = serde_json::json!(w); }
+                    if let Some(i) = c["supportsImage"].as_bool() { e["supportsImage"] = serde_json::json!(i); }
+                }
                 if !lv.is_empty() {
                     let def = ["enabled", "high"].iter().find(|d| lv.iter().any(|x| x == *d)).map(|s| s.to_string()).unwrap_or_else(|| lv[0].clone());
                     e["reasoning"] = serde_json::json!({"levels": lv.iter().map(|v| serde_json::json!({"value":v,"label":v})).collect::<Vec<_>>(), "defaultLevel": def});
@@ -468,6 +482,36 @@ mod tests {
         assert_eq!(d.find(Some("or::z-ai/glm-4.6")).unwrap().rule["providerId"], "or");
         assert_eq!(d.find(Some("glm-5.3")).unwrap().rule["providerId"], "account:zai");
         assert!(d.find(Some("nope")).is_err());
+    }
+    #[test]
+    fn settings_model_rules_reach_catalog() {
+        use reev_services::provider_config::ProviderConfigService;
+        let dir = std::env::temp_dir().join(format!("reev-abc-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("provider_config.json");
+        let _ = std::fs::remove_file(&file);
+        let svc = ProviderConfigService::new(file.clone());
+        let v = svc.create_personal_provider(&json!({"providerName":"My","initialConfig":{"api":{"type":"openai-chat-completions","baseUrl":"https://x"},"access":{"type":"api-key","apiKey":"k"}}})).unwrap();
+        let _ = v; let pid = svc.get_view().unwrap()["providers"][0]["providerId"].as_str().unwrap().to_string();
+        svc.add_personal_model(&pid, "m1", &json!({"contextWindow":12345,"supportsImage":true})).unwrap();
+        svc.add_personal_model(&pid, "m2", &json!({})).unwrap();
+        let d = ProviderDirectory::from_file(file);
+        let rules = crate::rules::ModelRules::builtin();
+        let find = |c: &Vec<Value>, m: &str| c.iter().find(|e| e["ref"]["providerId"] == pid.as_str() && e["ref"]["modelId"] == m).cloned();
+        let m1 = find(&d.catalog(&rules), "m1").expect("added model listed");
+        assert_eq!((m1["contextWindow"].as_u64(), m1["supportsImage"].as_bool()), (Some(12345), Some(true)));
+        svc.set_personal_model_label(&pid, "m1", "Fast one").unwrap();
+        assert_eq!(find(&d.catalog(&rules), "m1").unwrap()["label"], "Fast one");
+        assert_eq!(find(&d.catalog(&rules), "m1").unwrap()["ref"]["modelId"], "m1");
+        svc.set_personal_model_label(&pid, "m1", "").unwrap();
+        assert_eq!(find(&d.catalog(&rules), "m1").unwrap()["label"], "m1");
+        svc.set_personal_model_enabled(&pid, "m2", false).unwrap();
+        assert!(find(&d.catalog(&rules), "m2").is_none());
+        svc.set_default_model_selection(Some(&json!({"providerId":pid,"modelId":"m1"}))).unwrap();
+        svc.delete_personal_model(&pid, "m1").unwrap();
+        assert!(find(&d.catalog(&rules), "m1").is_none());
+        assert!(svc.get_view().unwrap()["defaultModelSelection"].is_null(), "deleting the default model clears the default");
+        let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
     fn catalog_lists_models_with_reasoning() {

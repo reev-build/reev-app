@@ -48,6 +48,8 @@ pub mod overrides;
 pub mod web_net;
 #[cfg(feature = "tools")]
 pub mod admin_impl;
+#[cfg(feature = "tools")]
+pub mod personal_admin;
 #[cfg(feature = "auth")]
 pub mod registry_bridge;
 pub mod sse;

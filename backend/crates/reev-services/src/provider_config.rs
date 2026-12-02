@@ -415,6 +415,49 @@ impl ProviderConfigService {
         self.get_view()
     }
 
+    /// Set only the provider-level `enabled` flag (keeps config, keys and order).
+    pub fn save_personal_provider_overlay_meta_enabled(&self, provider_id: &str, enabled: bool) -> ServiceResult<Value> {
+        self.update(|d| {
+            let p = d.providers.iter_mut().find(|p| p["providerId"] == provider_id).ok_or_else(|| ServiceError::NotFound(format!("provider {provider_id} not found")))?;
+            p["enabled"] = json!(enabled);
+            Ok(())
+        })?;
+        self.get_view()
+    }
+
+    /// Set only the provider display name.
+    pub fn set_personal_provider_name(&self, provider_id: &str, name: &str) -> ServiceResult<Value> {
+        nonempty("providerName", name)?;
+        self.update(|d| {
+            let p = d.providers.iter_mut().find(|p| p["providerId"] == provider_id).ok_or_else(|| ServiceError::NotFound(format!("provider {provider_id} not found")))?;
+            p["providerName"] = json!(name);
+            Ok(())
+        })?;
+        self.get_view()
+    }
+
+    /// Display name only: the wire modelId is untouched. Empty `label` clears it.
+    pub fn set_personal_model_label(&self, provider_id: &str, model_id: &str, label: &str) -> ServiceResult<Value> {
+        self.update(|d| {
+            let known = d.providers.iter().any(|p| p["providerId"] == provider_id);
+            if !known {
+                return Err(ServiceError::NotFound(format!("provider {provider_id} not found")));
+            }
+            let l = label.trim();
+            let rule = d.manual_model_rules.iter_mut().chain(d.provider_model_rules.iter_mut()).find(|r| r["providerId"] == provider_id && r["modelId"] == model_id);
+            match rule {
+                Some(r) => {
+                    if !r["config"].is_object() { r["config"] = json!({}); }
+                    if l.is_empty() { r["config"].as_object_mut().unwrap().remove("displayName"); } else { r["config"]["displayName"] = json!(l); }
+                }
+                None if !l.is_empty() => d.provider_model_rules.push(json!({"providerId": provider_id, "modelId": model_id, "config": {"displayName": l}})),
+                None => {}
+            }
+            Ok(())
+        })?;
+        self.get_view()
+    }
+
     pub fn set_personal_model_enabled(&self, provider_id: &str, model_id: &str, enabled: bool) -> ServiceResult<Value> {
         self.update(|d| {
             let rule = d.manual_model_rules.iter_mut().chain(d.provider_model_rules.iter_mut()).find(|r| r["providerId"] == provider_id && r["modelId"] == model_id);

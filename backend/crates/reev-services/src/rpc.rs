@@ -222,6 +222,7 @@ impl Services {
             "reorderPersonalModels" => p.reorder_personal_models(s(a, 0)?, &strs(a, 1)?),
             "addPersonalModel" => p.add_personal_model(s(a, 0)?, s(a, 1)?, arg(a, 2)?),
             "renamePersonalModel" => p.rename_personal_model(s(a, 0)?, s(a, 1)?, s(a, 2)?),
+            "setPersonalModelLabel" => p.set_personal_model_label(s(a, 0)?, s(a, 1)?, s(a, 2)?),
             "deletePersonalModel" => p.delete_personal_model(s(a, 0)?, s(a, 1)?),
             "setPersonalModelEnabled" => p.set_personal_model_enabled(s(a, 0)?, s(a, 1)?, arg(a, 2)?.as_bool().ok_or_else(|| ServiceError::Invalid("enabled must be boolean".into()))?),
             m => Err(ServiceError::UnknownMethod(format!("provider-settings.{m}"))),

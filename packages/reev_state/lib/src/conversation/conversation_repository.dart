@@ -304,14 +304,22 @@ class ConversationRepository {
     _set(_state.copyWith(optimisticCommands: [..._state.optimisticCommands, c]));
   }
 
+  final Map<String, String> _inputIds = {}; // commandId -> ack result.inputId
+
   bool _hasAcceptedInput(ConversationSnapshot? s, String commandId) {
     if (s == null) return false;
+    final inputId = _inputIds[commandId];
     if (s.queueItems.any((i) => i['sourceCommandId'] == commandId)) return true;
+    // Engine-stamped user rows carry no sourceCommandId; their turnId equals
+    // the ack's result.inputId (emulator frame capture, 2026-12-02).
     return s.rows.window.any((r) =>
-        r['kind'] == 'userInput' && r['origin'] == 'realUser' && r['sourceCommandId'] == commandId);
+        r['kind'] == 'userInput' &&
+        r['origin'] == 'realUser' &&
+        (r['sourceCommandId'] == commandId || (inputId != null && r['turnId'] == inputId)));
   }
 
-  void expectAcceptedInputProjection(String commandId) {
+  void expectAcceptedInputProjection(String commandId, {String? inputId}) {
+    if (inputId != null) _inputIds[commandId] = inputId;
     if (_closed || _acceptedTimers.containsKey(commandId)) return;
     final cmd = _state.optimisticCommands.where((c) => c.commandId == commandId).firstOrNull;
     if (cmd == null || !requiresAcceptedInputProjection(cmd.type)) return;
@@ -332,6 +340,7 @@ class ConversationRepository {
   }
 
   void settleCommand(String commandId) {
+    _inputIds.remove(commandId);
     _acceptedTimers.remove(commandId)?.cancel();
     final remaining = _state.optimisticCommands.where((c) => c.commandId != commandId).toList();
     if (remaining.length != _state.optimisticCommands.length) {

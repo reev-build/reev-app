@@ -267,6 +267,19 @@ void main() {
         expect(t.recoverCalls, isEmpty);
       });
 
+      test('engine row without sourceCommandId matches by turnId == ack inputId', () async {
+        await setup();
+        r.expectAcceptedInputProjection('cmd1', inputId: 'turn_x');
+        c.advance(const Duration(milliseconds: 300));
+        r.handleFrame(ConversationFrame.deltas([
+          {'op': 'row.appended', 'row': {'rowId': 1, 'entityId': 'e1', 'kind': 'userInput', 'origin': 'realUser', 'turnId': 'turn_x', 'text': 'hi'}}
+        ], fromSeq: 1, toSeq: 2));
+        c.flushFrames();
+        expect(r.state.optimisticCommands, isEmpty);
+        c.advance(const Duration(seconds: 5));
+        expect(t.recoverCalls, isEmpty);
+      });
+
       test('queue item counts as accepted projection', () async {
         await setup();
         r.handleFrame(ConversationFrame.snapshot(snap(2, [], queue: [{'sourceCommandId': 'cmd1'}]), toSeq: 2));

@@ -233,7 +233,9 @@ class ReevWsConversationTransport implements ConversationTransport, SignalingTra
           baseRevision: baseRevision,
           baseLogEpoch: baseLogEpoch);
       if (ack.isAdmitted) {
-        repo.expectAcceptedInputProjection(id);
+        final r = ack.result;
+        repo.expectAcceptedInputProjection(id,
+            inputId: r is Map && r['inputId'] is String ? r['inputId'] as String : null);
       } else {
         repo.settleCommand(id); // rejected/stale/failed: the optimistic row goes away
       }

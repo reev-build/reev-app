@@ -13,6 +13,8 @@ Future<void> pushFollowupMode(WidgetRef ref, {String? sessionId}) async {
   final sid = sessionId ?? ref.read(activeSessionIdProvider);
   final t = ref.read(rs.conversationTransportProvider);
   if (sid == null || t is! rs.ReevWsConversationTransport) return;
+  // Let the just-sent input's frame land so the CAS base is current.
+  await Future<void>.delayed(const Duration(milliseconds: 400));
   final rev = ref.read(rs.conversationProvider(sid)).snapshot?.revision;
   if (rev == null) return;
   try {

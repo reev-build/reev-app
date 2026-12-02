@@ -24,6 +24,9 @@ struct Sess {
     /// starts, FIFO per session. Matched onto the `userInput` row by input text on
     /// `turn.started`, mirroring TS where admission projects the intent's source onto the row.
     pending_sources: Vec<(String, Value)>,
+    /// control.activeWorks while a foreground execution is live (reference snapshot.ts:
+    /// the shell reads `foregroundExecutionId` from here to target its Stop command).
+    works: Vec<Value>,
 }
 
 #[derive(Default)]
@@ -39,11 +42,11 @@ fn patch(k: &str, v: Value) -> Delta {
     m.insert(k.into(), v);
     Delta::StateUpdated { patch: m }
 }
-fn control(phase: &str, can_stop: bool, err: Value) -> Delta {
+fn control(phase: &str, can_stop: bool, err: Value, works: &[Value]) -> Delta {
     patch(
         "control",
         json!({"phase": phase, "sessionEnded": false, "canStop": can_stop, "stopState": "none",
-               "stopTargetKind": null, "activeWorks": [], "lastError": err, "apiRetry": null}),
+               "stopTargetKind": null, "activeWorks": works, "lastError": err, "apiRetry": null}),
     )
 }
 
@@ -106,6 +109,8 @@ impl V4Bridge {
             ("tool.updated", "result") => "tool.result",
             ("turn.failed", _) => "turn.error",
             ("turn.interrupted" | "turn.cancelled", _) => "turn.interrupted",
+            // the CLI wire reports a stopped turn as turn.completed with resultType "cancelled"
+            ("turn.completed", _) if d.get("resultType").and_then(Value::as_str) == Some("cancelled") => "turn.interrupted",
             ("session.titleUpdated", _) => "title.updated",
             (t, _) => t,
         };
@@ -131,7 +136,10 @@ impl V4Bridge {
         match kind {
             "turn.started" => {
                 close_open(st, "complete", &mut out);
-                out.push(control("running", true, Value::Null));
+                // activeWorks carries the live execution id so a Stop can be aimed at it
+                // (reference: foregroundExecutionId = the runtime command's id; ours is the turn id).
+                st.works = vec![json!({"kind": "primaryTurn", "foregroundExecutionId": st.turn, "startedAt": ts})];
+                out.push(control("running", true, Value::Null, &st.works));
                 let text = d["input"].as_str().map(str::to_string)
                     .or_else(|| d["input"]["text"].as_str().map(str::to_string)).unwrap_or_default();
                 if !text.is_empty() && publisher_last_user != Some(text.as_str()) {
@@ -251,7 +259,7 @@ impl V4Bridge {
                 out.push(patch("pendingInteractions", Value::Array(st.pending.clone())));
             }
             "model.error" => {
-                out.push(control("running", true, json!({"kind": d["kind"], "message": d["message"]})));
+                out.push(control("running", true, json!({"kind": d["kind"], "message": d["message"]}), &st.works));
             }
             "turn.completed" | "turn.interrupted" | "turn.error" => {
                 close_open(st, if kind == "turn.interrupted" { "interrupted" } else { "complete" }, &mut out);
@@ -268,7 +276,8 @@ impl V4Bridge {
                     st.next += 1;
                     out.push(Delta::RowAppended { row: base(rid, json!({"kind": "assistantText", "text": format!("\u{26a0}\u{fe0f} {err_msg}"), "state": "complete"})) });
                 }
-                out.push(control(phase, false, err));
+                st.works = vec![];
+                out.push(control(phase, false, err, &st.works));
             }
             "title.updated" => {
                 out.push(patch("meta", json!({"title": d["title"], "titleSource": "generated"})));
@@ -397,6 +406,31 @@ mod tests {
         assert!(matches!(&q[0], Delta::StateUpdated { patch } if patch["pendingInteractions"] == json!([])));
         let e = run(&b, ev("turn.completed", 5, json!({})));
         assert!(matches!(&e[0], Delta::StateUpdated { patch } if patch["control"]["phase"] == "completedSuccess"));
+    }
+    #[test]
+    fn running_control_carries_active_works_and_stop_flips_phase() {
+        let b = V4Bridge::new();
+        // wire-shaped turn.started (turnId on the envelope, as wire.rs emits it)
+        let v = json!({"sessionId": "s1", "event": {"seq": 1, "timestamp": 5, "turnId": "turn-1", "type": "turn.started", "payload": {"input": "hi"}}});
+        let d = run(&b, v);
+        let works = d.iter().find_map(|x| match x {
+            Delta::StateUpdated { patch } if patch["control"]["phase"] == "running" => Some(patch["control"]["activeWorks"].clone()),
+            _ => None,
+        });
+        assert_eq!(works.as_ref().and_then(|w| w[0].get("foregroundExecutionId").cloned()), Some(json!("turn-1")), "{works:?}");
+        // a stop lands as turn.completed with resultType "cancelled": phase must leave "running"
+        let e = run(&b, ev("turn.completed", 2, json!({"resultType": "cancelled"})));
+        let (phase, works) = e.iter().find_map(|x| match x {
+            Delta::StateUpdated { patch } if patch["control"].is_object() => Some((patch["control"]["phase"].clone(), patch["control"]["activeWorks"].clone())),
+            _ => None,
+        }).expect("control delta");
+        assert_eq!(phase, json!("completedInterrupted"));
+        assert_eq!(works, json!([]));
+        // plain completion still maps to completedSuccess
+        let b2 = V4Bridge::new();
+        run(&b2, json!({"sessionId": "s1", "event": {"seq": 1, "timestamp": 5, "turnId": "turn-9", "type": "turn.started", "payload": {"input": "hi"}}}));
+        let e2 = run(&b2, ev("turn.completed", 2, json!({"resultType": "success"})));
+        assert!(e2.iter().any(|x| matches!(x, Delta::StateUpdated { patch } if patch["control"]["phase"] == "completedSuccess")));
     }
     #[test]
     fn skips_echo_of_v4_send_text() {

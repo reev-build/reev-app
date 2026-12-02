@@ -65,6 +65,37 @@ impl EngineExecutor {
             Err((code, msg)) => Self::fail(&code, &msg),
         }
     }
+    /// `stop` with the reference late-Stop guard (runtime-command-queue.ts
+    /// stopActiveForegroundExecution): an expectedForegroundExecutionId that no longer
+    /// matches the live foreground execution is a noop, never a kill of whatever happens
+    /// to be running now. No expected id (older shells) stops unconditionally.
+    fn stop_session(&self, sid: &str, session: &ConversationPublisher, env: &CommandEnvelope) -> ExecResult {
+        if let Some(expected) = Self::str_of(env, "expectedForegroundExecutionId") {
+            let works = session.snapshot().state.get("control").and_then(|c| c.get("activeWorks")).and_then(Value::as_array);
+            let live: Vec<&str> = works
+                .map(|a| a.iter().filter_map(|w| w.get("foregroundExecutionId").and_then(Value::as_str)).filter(|id| !id.is_empty()).collect())
+                .unwrap_or_default();
+            if !live.contains(&expected) {
+                log::info!("REEV_V4_ACK cmd=stop result=noop reason=foregroundExecutionMismatch"); // logcat marker
+                let mut r = ExecResult::accepted(vec![]);
+                r.status = crate::command::AckStatus::Noop;
+                r.result = Some(json!({"type": "stop", "stopped": false, "reason": "foregroundExecutionMismatch", "activeForegroundExecutionIds": live}));
+                return r;
+            }
+        }
+        match self.raw("stopSession", json!({"sessionId": sid})) {
+            Ok(v) => {
+                log::info!("REEV_V4_ACK cmd=stop result=accepted stopped={}", v["stopped"].as_bool().unwrap_or(false)); // logcat marker
+                let mut r = ExecResult::accepted(vec![]);
+                r.result = Some(json!({"type": "stop", "stopped": v["stopped"].as_bool().unwrap_or(false)}));
+                r
+            }
+            Err((c, m)) => {
+                log::info!("REEV_V4_ACK cmd=stop result=err code={c}"); // logcat marker
+                Self::fail(&c, &m)
+            }
+        }
+    }
     fn str_of<'a>(env: &'a CommandEnvelope, k: &str) -> Option<&'a str> {
         env.payload.get(k).and_then(Value::as_str).filter(|s| !s.is_empty())
     }
@@ -613,7 +644,7 @@ impl CommandExecutor for EngineExecutor {
             CommandType::ResumeGoal => self.call_res("resumeGoal", Self::with(env, &sid, &[])),
             CommandType::DiscardSharedContext => self.call_res("discardSharedContext", Self::with(env, &sid, &["contextId"])),
             CommandType::SetAssistantFeedback => self.call_res("setAssistantFeedback", Self::with(env, &sid, &["target", "feedback"])),
-            CommandType::Stop => self.call("stopSession", json!({"sessionId": sid})),
+            CommandType::Stop => self.stop_session(&sid, session, env),
             CommandType::Compact => self.call("compactSession", json!({"sessionId": sid})),
             CommandType::CancelBackgroundWork => {
                 let tid = env.payload.get("workId").cloned().unwrap_or(Value::Null);
@@ -864,5 +895,84 @@ mod create_session_result_tests {
         let res = out.result.unwrap();
         assert_eq!(res["type"], json!("createSession"));
         assert!(res.get("input").is_none());
+    }
+}
+
+#[cfg(test)]
+mod stop_cmd_tests {
+    use super::*;
+    use crate::command::AckStatus;
+    use crate::frame::Delta;
+    use crate::publisher::{PublisherOptions, SessionSeed};
+    use crate::services::{Service, SvcResult};
+    use std::sync::{Arc, Mutex};
+    use std::time::Instant;
+
+    /// Recording zcode-session backend: captures stopSession calls.
+    struct StopRec(Mutex<Vec<Value>>);
+    impl Service for StopRec {
+        fn channel(&self) -> &'static str { "zcode-session" }
+        fn commands(&self) -> &'static [&'static str] { &["stopSession"] }
+        fn call(&self, c: &str, p: Value) -> SvcResult {
+            assert_eq!(c, "stopSession");
+            self.0.lock().unwrap().push(p);
+            Ok(json!({"stopped": true}))
+        }
+    }
+
+    fn setup() -> (EngineExecutor, Arc<StopRec>, ConversationPublisher) {
+        let mut r = ServiceRegistry::new();
+        let rec = Arc::new(StopRec(Mutex::new(vec![])));
+        r.register(rec.clone());
+        let p = ConversationPublisher::new(SessionSeed::empty("s1"), "e1".into(), PublisherOptions::default());
+        (EngineExecutor { services: r, bridge: Mutex::new(None) }, rec, p)
+    }
+    fn env(payload: Value) -> CommandEnvelope {
+        serde_json::from_value(json!({"commandId": "c", "clientId": "k", "sessionId": "s1", "type": "stop", "payload": payload, "issuedAt": 1})).unwrap()
+    }
+    fn running(p: &mut ConversationPublisher, exec_id: &str) {
+        let mut m = serde_json::Map::new();
+        m.insert("control".into(), json!({"phase": "running", "sessionEnded": false, "canStop": true, "stopState": "none",
+            "stopTargetKind": null, "activeWorks": [{"kind": "primaryTurn", "foregroundExecutionId": exec_id, "startedAt": 1}], "lastError": null, "apiRetry": null}));
+        p.ingest(vec![Delta::StateUpdated { patch: m }], false, Instant::now()).unwrap();
+    }
+
+    #[test]
+    fn stop_with_matching_expected_id_kills() {
+        let (ex, rec, mut p) = setup();
+        running(&mut p, "turn-1");
+        let r = ex.execute(&env(json!({"expectedForegroundExecutionId": "turn-1"})), &p);
+        assert_eq!(r.status, AckStatus::Accepted);
+        assert_eq!(r.result.as_ref().unwrap()["stopped"], json!(true));
+        assert_eq!(rec.0.lock().unwrap().len(), 1);
+        assert_eq!(rec.0.lock().unwrap()[0]["sessionId"], json!("s1"));
+    }
+
+    #[test]
+    fn stop_with_stale_expected_id_is_noop_and_kills_nothing() {
+        let (ex, rec, mut p) = setup();
+        running(&mut p, "turn-2");
+        let r = ex.execute(&env(json!({"expectedForegroundExecutionId": "turn-1"})), &p);
+        assert_eq!(r.status, AckStatus::Noop);
+        assert_eq!(r.result.as_ref().unwrap()["stopped"], json!(false));
+        assert!(rec.0.lock().unwrap().is_empty(), "a late stop must not kill the current execution");
+    }
+
+    #[test]
+    fn stop_without_expected_id_kills_and_stale_after_completion_noops() {
+        let (ex, rec, mut p) = setup();
+        running(&mut p, "turn-1");
+        // legacy shells send no expected id: stop whatever is running
+        let r = ex.execute(&env(json!({})), &p);
+        assert_eq!(r.status, AckStatus::Accepted);
+        assert_eq!(rec.0.lock().unwrap().len(), 1);
+        // turn ended: activeWorks cleared, a late aimed stop noops
+        let mut m = serde_json::Map::new();
+        m.insert("control".into(), json!({"phase": "completedInterrupted", "sessionEnded": false, "canStop": false, "stopState": "none",
+            "stopTargetKind": null, "activeWorks": [], "lastError": null, "apiRetry": null}));
+        p.ingest(vec![Delta::StateUpdated { patch: m }], false, Instant::now()).unwrap();
+        let r = ex.execute(&env(json!({"expectedForegroundExecutionId": "turn-1"})), &p);
+        assert_eq!(r.status, AckStatus::Noop);
+        assert_eq!(rec.0.lock().unwrap().len(), 1);
     }
 }

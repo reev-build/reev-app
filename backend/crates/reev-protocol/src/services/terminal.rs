@@ -322,8 +322,26 @@ impl TerminalService {
         }
     }
 
+    /// Synchronously mark terminals whose child already exited, so the live cap is not
+    /// charged for shells the 25ms exit-watcher has not noticed yet.
+    fn reap_exited(&self) {
+        for (id, t) in self.terms.lock().unwrap().iter() {
+            if t.exited.lock().unwrap().is_some() {
+                continue;
+            }
+            let code = t.child.lock().unwrap().try_wait_code();
+            if let Some(code) = code {
+                t.ring.lock().unwrap().set_cap(EXIT_TAIL);
+                *t.exited.lock().unwrap() = Some(ExitRec { code, at_ms: now_ms() });
+                log::info!(target: "REEV", "terminal: id={id} reaped at create (code={code})");
+                self.push_event("exit", json!({"id": id, "exitCode": code}));
+            }
+        }
+    }
+
     fn create(&self, p: &Value) -> Result<Value, String> {
         self.prune();
+        self.reap_exited();
         if self.terms.lock().unwrap().values().filter(|t| !t.state().0).count() >= MAX_LIVE_TERMINALS {
             return Err(format!("Too many terminals (max {MAX_LIVE_TERMINALS})"));
         }
@@ -331,24 +349,29 @@ impl TerminalService {
         let cols = o.get("cols").and_then(Value::as_u64).ok_or("cols")?.max(2) as u16;
         let rows = o.get("rows").and_then(Value::as_u64).ok_or("rows")?.max(2) as u16;
         let cwd_param = o.get("cwd").and_then(Value::as_str);
+        let fallback = || {
+            let home = std::env::var("HOME").unwrap_or_default();
+            if Path::new(&home).is_dir() {
+                home
+            } else {
+                // No usable HOME (common in an Android app process):
+                // start at the filesystem root rather than failing to
+                // open a terminal at all.
+                "/".to_string()
+            }
+        };
         let cwd = match cwd_param {
             Some(c) if !c.is_empty() => {
-                if !Path::new(c).is_dir() {
-                    return Err(format!("Terminal workspace directory is unavailable: {c}"));
-                }
-                c.to_string()
-            }
-            _ => {
-                let home = std::env::var("HOME").unwrap_or_default();
-                if Path::new(&home).is_dir() {
-                    home
+                if Path::new(c).is_dir() {
+                    c.to_string()
                 } else {
-                    // No usable HOME (common in an Android app process):
-                    // start at the filesystem root rather than failing to
-                    // open a terminal at all.
-                    "/".to_string()
+                    // A workspace path that does not exist (yet) must not break terminal
+                    // startup (the default Android workspace root is created lazily).
+                    log::warn!(target: "REEV", "terminal: cwd '{c}' is not a directory; falling back");
+                    fallback()
                 }
             }
+            _ => fallback(),
         };
         let shell = resolve_shell()?;
         self.spawn_terminal(cols, rows, cwd, shell)
@@ -501,12 +524,20 @@ impl TerminalService {
                 }
                 std::thread::sleep(std::time::Duration::from_millis(25));
             };
+            // lock order is push -> ring -> exited everywhere (reap_exited matches)
             let _g = exit_term.push.lock().unwrap();
             exit_term.ring.lock().unwrap().set_cap(EXIT_TAIL);
-            *exit_term.exited.lock().unwrap() = Some(ExitRec {
-                code,
-                at_ms: now_ms(),
-            });
+            {
+                let mut exited = exit_term.exited.lock().unwrap();
+                if exited.is_some() {
+                    // reap_exited() (create-time cap accounting) already recorded and announced it
+                    return;
+                }
+                *exited = Some(ExitRec {
+                    code,
+                    at_ms: now_ms(),
+                });
+            }
             log::info!(target: "REEV", "terminal: id={id_e} exited code={code}");
             if let Some(f) = sink_e.lock().unwrap().as_ref() {
                 f("terminal", "exit", json!({"id": id_e, "exitCode": code}));
@@ -514,7 +545,9 @@ impl TerminalService {
         });
 
         std::thread::sleep(std::time::Duration::from_millis(200));
-        if let Some(rec) = *term.exited.lock().unwrap() {
+        // copy the record out first so the exited lock is never held while the ring lock is taken
+        let early_exit = *term.exited.lock().unwrap();
+        if let Some(rec) = early_exit {
             let tail = String::from_utf8_lossy(&term.ring.lock().unwrap().tail(512)).trim().to_string();
             self.terms.lock().unwrap().remove(&id);
             let err = if tail.is_empty() {
@@ -1140,6 +1173,31 @@ mod tests {
         for id in &ids {
             svc.dispose_force(id);
         }
+    }
+
+    #[test]
+    fn bad_cwd_falls_back_and_exited_terminals_are_reaped() {
+        // Device bug: host/terminal/create {cwd: workspacePath} failed outright when the
+        // workspace path did not exist; it must fall back instead of erroring.
+        let svc = TerminalService::new();
+        let r = svc
+            .call("create", json!({"cols": 80, "rows": 24, "cwd": "/definitely/not/a/dir-reev"}))
+            .expect("create with a missing cwd must fall back, not fail");
+        let id = r["id"].as_str().unwrap().to_string();
+        let marker = "reev-term-fallback";
+        svc.call("write", json!({"id": id, "data": format!("printf '{marker}\\n'\n")})).unwrap();
+        assert!(wait_for(|| svc.call("read", json!({"id": id})).map(|v| String::from_utf8_lossy(&decode(&v)).contains(marker)).unwrap_or(false)));
+
+        // an exited shell is reaped synchronously at the next create, so it cannot
+        // charge the live cap before the exit watcher notices
+        svc.call("write", json!({"id": id, "data": "exit 0\n"})).unwrap();
+        assert!(wait_for(|| {
+            svc.reap_exited();
+            svc.get(&id).map(|t| t.state().0).unwrap_or(false)
+        }), "exited shell is reaped");
+        let r2 = svc.call("create", json!({"cols": 80, "rows": 24})).expect("create after reap");
+        svc.call("dispose", json!({"id": r2["id"].as_str().unwrap()})).unwrap();
+        svc.call("dispose", json!({"id": id})).unwrap();
     }
 
     #[test]

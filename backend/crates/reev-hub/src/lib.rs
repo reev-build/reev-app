@@ -186,6 +186,11 @@ pub fn build_registry_shared(b: Bootstrap, services: Option<Arc<reev_services::r
         let args = a.first().cloned().unwrap_or(serde_json::Value::Null);
         h(&format!("provider.auth.chatgpt.{c}"), &args).map_err(reev_services::ServiceError::Project)
     }))));
+    // Route observe (models overlay30): channel `provider.routeStats` (command `get`), `provider.routeOutcome`
+    // (list, mark), `provider.routeObserve` (enable). The handler is installed by the in-process agent build.
+    r.register(Arc::new(reev_protocol::services_backend::FnChannel::new("provider.routeStats", &["get"], Box::new(|_, a, _| route_call("provider.routeStats", a)))));
+    r.register(Arc::new(reev_protocol::services_backend::FnChannel::new("provider.routeOutcome", &["list", "mark"], Box::new(|c, a, _| route_call(&format!("provider.routeOutcome.{c}"), a)))));
+    r.register(Arc::new(reev_protocol::services_backend::FnChannel::new("provider.routeObserve", &["enable"], Box::new(|c, a, _| route_call(&format!("provider.routeObserve.{c}"), a)))));
     let vault = vault_glue::install(credentials.clone());
     r.register(Arc::new(mcp_apps_svc::McpAppsSvc(b.home.clone(), vault, Default::default())));
     reev_extensions::rpc::register_all(&mut r, b.home);
@@ -233,6 +238,18 @@ pub fn set_chatgpt_handler(h: UsageHandler) {
     *CHATGPT_HANDLER.lock().unwrap_or_else(|e| e.into_inner()) = Some(h);
 }
 const CHATGPT_COMMANDS: &[&str] = &["begin", "complete", "status", "signOut"];
+/// Route-observe RPC backend (`RouteObserver::call`): full dotted methods
+/// `provider.routeStats|routeOutcome.list|routeOutcome.mark|routeObserve.enable`. OFF by default.
+static ROUTE_HANDLER: std::sync::Mutex<Option<UsageHandler>> = std::sync::Mutex::new(None);
+pub fn set_route_handler(h: UsageHandler) {
+    *ROUTE_HANDLER.lock().unwrap_or_else(|e| e.into_inner()) = Some(h);
+}
+fn route_call(method: &str, a: &[serde_json::Value]) -> Result<serde_json::Value, reev_services::ServiceError> {
+    let h = ROUTE_HANDLER.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let Some(h) = h else { return Err(reev_services::ServiceError::Project("route observer unavailable".into())) };
+    let args = a.first().cloned().unwrap_or(serde_json::Value::Null);
+    h(method, &args).map_err(reev_services::ServiceError::Project)
+}
 /// Install the usage RPC backend (`UsageStore::call`). Safe to call before or after `build_registry*`.
 pub fn set_usage_handler(h: UsageHandler) {
     *USAGE_HANDLER.lock().unwrap_or_else(|e| e.into_inner()) = Some(h);

@@ -6,6 +6,8 @@ use reev_extensions::plugin_management::AgentClient as HubAgent;
 use serde_json::Value;
 use std::sync::Arc;
 
+static ROUTE_OBSERVER: std::sync::Mutex<Option<Arc<reev_agent_models::route_observe::RouteObserver>>> = std::sync::Mutex::new(None);
+
 pub struct InProcAgent {
     inner: Arc<dyn CoreAgent>,
 }
@@ -22,6 +24,8 @@ impl InProcAgent {
         HubAgent::request(self, m, p)
     }
     pub fn shutdown(&self) {
+        // close the open route-outcome record (run end)
+        if let Some(o) = ROUTE_OBSERVER.lock().unwrap_or_else(|e| e.into_inner()).as_ref() { o.flush(); }
         self.inner.close();
     }
 }
@@ -240,7 +244,21 @@ pub fn build_production_agent(
     warm.spawn(30);
     let overrides = Arc::new(reev_agent_models::overrides::OverrideClient::new(warm.clone()));
     let routed = Arc::new(reev_agent_models::routing::RoutingModelClient::new(overrides.clone(), reev_agent_models::routing::RoutePolicy::default()));
-    let metered = Arc::new(reev_agent_models::telemetry::MeteredClient::new(routed));
+    // Route observe (models overlay30): wraps the router; OFF until `provider.routeObserve.enable`, then one
+    // outcome record per user turn (no message content). Records persist to agent/route_outcomes.db.
+    let observer = Arc::new(reev_agent_models::route_observe::RouteObserver::new());
+    let _ = std::fs::create_dir_all(files_dir.join("agent"));
+    if let Err(e) = observer.open_store(&files_dir.join("agent").join("route_outcomes.db").to_string_lossy()) {
+        log::warn!(target: "REEV", "route observer store unavailable: {e}");
+    }
+    {
+        let o = observer.clone();
+        reev_hub::set_route_handler(Arc::new(move |m, a| o.call(m, a)));
+        *ROUTE_OBSERVER.lock().unwrap_or_else(|e| e.into_inner()) = Some(observer.clone());
+    }
+    let observing: Arc<dyn reev_agent_core::ModelClient> =
+        Arc::new(reev_agent_models::route_observe::ObservingModelClient::new(routed.clone(), Some(routed.clone()), observer));
+    let metered = Arc::new(reev_agent_models::telemetry::MeteredClient::new(observing));
     // Usage/cost recording + budget enforcement (models overlay11/12): one sqlite file next to the sessions.
     let usage_store = reev_agent_models::usage::UsageStore::open(&files_dir.join("agent").join("usage.db").to_string_lossy())
         .or_else(|_| reev_agent_models::usage::UsageStore::in_memory())
@@ -567,6 +585,21 @@ mod tests {
         assert!(eng.wait_idle(&sid, Duration::from_secs(5)));
         let ev = a.request_hub("session/events", json!({"sessionId": sid})).unwrap().to_string();
         assert!(ev.contains("no model client"), "{ev}");
+    }
+
+    #[test]
+    fn route_observe_is_wired_off_by_default_and_toggles_via_rpc() {
+        let d = tempfile::tempdir().unwrap();
+        let _ = build_production_agent(d.path(), d.path(), d.path(), Arc::new(reev_services::rpc::Services::open(d.path(), reev_services::cipher::Cipher::from_secret("s"), vec![]))).unwrap();
+        let o = ROUTE_OBSERVER.lock().unwrap().clone().expect("observer installed");
+        assert!(!o.enabled(), "default OFF");
+        assert!(d.path().join("agent").join("route_outcomes.db").is_file(), "store opened");
+        assert_eq!(o.call("provider.routeObserve.enable", &json!({"enabled": true})).is_ok(), true);
+        assert!(o.enabled());
+        assert!(o.call("provider.routeOutcome.mark", &json!({"turnId": "nope", "event": "retry_stronger"})).is_err());
+        assert!(o.call("provider.routeOutcome.mark", &json!({"turnId": "t", "event": "bogus"})).is_err());
+        assert!(o.call("provider.routeStats", &json!({})).is_ok());
+        o.set_enabled(false);
     }
 
     /// Startup must not block on the model catalog: no network, empty dirs, still up fast

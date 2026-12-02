@@ -13,4 +13,8 @@ object ReevNative {
     external fun browserAttach(host: ReevBrowserHost?)
     /** One `REEV_BROWSER_RES {...}` line from the host back to the engine. */
     external fun browserReply(line: String)
+    /** Backgrounded-app notifications: l.onNotification(json) with {"kind":"approvalNeeded|runCompleted","sessionId","interactionId"?,"phase"?}. null detaches. Called on a worker thread. */
+    external fun setNotifier(l: ReevNotifyListener?)
 }
+
+interface ReevNotifyListener { fun onNotification(json: String) }

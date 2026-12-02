@@ -34,6 +34,35 @@ pub fn instructions_hash(files_dir: &Path, cwd: &str) -> String {
     instructions::combined_hash(files_dir, &files_dir.join(".zcode"), Path::new(cwd))
 }
 
+/// Nested AGENTS.md / CLAUDE.md between the touched path and the session cwd (cwd's own files are already in
+/// the system prompt). Returns only files not yet loaded; capped per file.
+pub fn nested_instructions(cwd: &str, touched: &str, loaded: &std::collections::HashSet<String>) -> Vec<(String, String)> {
+    const PER_FILE_CHARS: usize = 20_000;
+    let root = match std::fs::canonicalize(cwd) { Ok(r) => r, Err(_) => return vec![] };
+    let tp = Path::new(touched);
+    let abs = if tp.is_absolute() { tp.to_path_buf() } else { root.join(tp) };
+    // resolve symlinks on the deepest existing ancestor so an escaping link cannot pull in outside files
+    let mut dir = if abs.is_dir() { abs } else { abs.parent().map(Path::to_path_buf).unwrap_or_default() };
+    while !dir.exists() { match dir.parent() { Some(p) => dir = p.to_path_buf(), None => return vec![] } }
+    let Ok(dir) = std::fs::canonicalize(&dir) else { return vec![] };
+    if !dir.starts_with(&root) || dir == root { return vec![]; }
+    let mut chain: Vec<PathBuf> = dir.ancestors().take_while(|a| *a != root).map(Path::to_path_buf).collect();
+    chain.reverse(); // shallow first
+    let mut out = vec![];
+    for d in chain {
+        for n in ["AGENTS.md", "CLAUDE.md"] {
+            let f = d.join(n);
+            let key = f.to_string_lossy().into_owned();
+            if loaded.contains(&key) || !f.is_file() { continue; }
+            if !std::fs::canonicalize(&f).map(|c| c.starts_with(&root)).unwrap_or(false) { continue; }
+            let Ok(body) = std::fs::read_to_string(&f) else { continue };
+            if body.trim().is_empty() { continue; }
+            out.push((key, body.trim().chars().take(PER_FILE_CHARS).collect()));
+        }
+    }
+    out
+}
+
 pub struct FileMemoryStore {
     root: PathBuf,
 }
@@ -130,5 +159,24 @@ mod tests {
         std::fs::write(ws.join("AGENTS.md"), "Changed.").unwrap();
         assert_ne!(h1, instructions_hash(&files, cwd));
         assert_eq!(project_instructions(&files, t.path().join("none").to_str().unwrap()), "");
+    }
+
+    #[test]
+    fn nested_instructions_finds_subdir_files_once_and_stays_in_cwd() {
+        let t = tempfile::tempdir().unwrap();
+        let ws = t.path().join("ws");
+        std::fs::create_dir_all(ws.join("a/b")).unwrap();
+        std::fs::write(ws.join("AGENTS.md"), "root").unwrap();
+        std::fs::write(ws.join("a/AGENTS.md"), "in a").unwrap();
+        std::fs::write(ws.join("a/b/CLAUDE.md"), "in b").unwrap();
+        std::fs::write(t.path().join("AGENTS.md"), "outside").unwrap();
+        let cwd = ws.to_str().unwrap();
+        let mut loaded = std::collections::HashSet::new();
+        let got = nested_instructions(cwd, "a/b/x.rs", &loaded);
+        assert_eq!(got.iter().map(|(_, c)| c.as_str()).collect::<Vec<_>>(), vec!["in a", "in b"]);
+        loaded.insert(got[0].0.clone());
+        assert_eq!(nested_instructions(cwd, "a/b/x.rs", &loaded).len(), 1);
+        assert!(nested_instructions(cwd, "top.rs", &loaded).is_empty());
+        assert!(nested_instructions(cwd, t.path().join("AGENTS.md").to_str().unwrap(), &loaded).is_empty());
     }
 }

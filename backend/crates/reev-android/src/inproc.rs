@@ -331,6 +331,10 @@ pub fn build_production_agent(
         ecfg.project_instructions = Some(Arc::new(move |cwd: &str| crate::instr_glue::project_instructions(&f1, cwd)));
         ecfg.instructions_hash = Some(Arc::new(move |cwd: &str| crate::instr_glue::instructions_hash(&f2, cwd)));
     }
+    ecfg.nested_instructions = Some(Arc::new(|cwd: &str, p: &str, loaded: &std::collections::HashSet<String>| crate::instr_glue::nested_instructions(cwd, p, loaded)));
+    // Memory extractor: one side call per completed turn, proposals only (engine approval gate stays on).
+    let extract_cell: crate::memory_extract::EngineCell = Arc::new(std::sync::OnceLock::new());
+    ecfg.memory_extractor = Some(crate::memory_extract::hook(ecfg.model.clone(), extract_cell.clone()));
     // Agent memory: proposals need approval (engine default) and land in files_dir/agent/memory.
     ecfg.memory_store = Some(Arc::new(crate::instr_glue::FileMemoryStore::new(files_dir)));
     // Session mailbox: drain unread cross-session messages (moved to read/ by drain_unread), one block each.
@@ -432,6 +436,7 @@ pub fn build_production_agent(
         output_root: Some(data_dir.join("gen-ui").join("widgets").to_string_lossy().into_owned()),
     });
     let eng = reev_agent_core::Engine::new(ecfg);
+    let _ = extract_cell.set(eng.clone());
     sub_port.set_engine(eng.clone());
     { let e2 = eng.clone(); warm_hook.set_on_ping(Arc::new(move |k| e2.note_cache_touch_head(k))); }
     // Rewind + review windows: one snapshot store per app (best effort; a failed open only disables rewind).

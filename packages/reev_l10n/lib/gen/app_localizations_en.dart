@@ -26848,6 +26848,25 @@ class ReevL10nEn extends ReevL10n {
   String get signInErrorDetails => 'Technical details';
 
   @override
+  String get signInErrorNetwork => 'Network error during sign-in';
+
+  @override
+  String get signInErrorDenied => 'Sign-in was declined';
+
+  @override
+  String get signInErrorExpired => 'Sign-in expired, try again';
+
+  @override
+  String get signInErrorInvalidState => 'Sign-in session mismatch, try again';
+
+  @override
+  String get signInErrorNotEntitled => 'This account has no eligible plan';
+
+  @override
+  String get signInErrorListenerUnavailable =>
+      'Could not start the local sign-in listener';
+
+  @override
   String get signInRetry => 'Try again';
 
   @override

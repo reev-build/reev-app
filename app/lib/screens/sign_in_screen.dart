@@ -73,7 +73,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     redirectUri: s.redirectUri),
                 loopbackUrl: s.redirectUri,
                 accountLabel: s.email,
-                errorMessage: s.errorMessage,
+                errorMessage: signInErrorMessageForCode(r, s.errorCode),
                 errorDetails: s.errorDetails,
                 pasteOpen: s.pasteOpen,
                 pasteController: _paste,

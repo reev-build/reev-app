@@ -83,6 +83,7 @@ void main() {
     final s = c.read(chatGptAuthProvider);
     expect(s.step, ReevSignInStep.error);
     expect(s.errorMessage, isNull);
+    expect(s.errorCode, 'chatgpt.denied');
     expect(s.errorDetails, 'chatgpt.denied: user declined');
   });
 }

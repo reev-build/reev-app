@@ -37,6 +37,7 @@ class ChatGptAuthState {
     this.pasteError = false,
     this.copied = false,
     this.errorMessage,
+    this.errorCode,
     this.errorDetails,
     this.expiresAt,
   });
@@ -51,6 +52,7 @@ class ChatGptAuthState {
   final bool pasteError;
   final bool copied;
   final String? errorMessage;
+  final String? errorCode;
   final String? errorDetails;
   final DateTime? expiresAt;
 
@@ -62,6 +64,7 @@ class ChatGptAuthState {
     bool? pasteError,
     bool? copied,
     String? errorMessage,
+    String? errorCode,
     String? errorDetails,
     String? authorizeUrl,
     String? redirectUri,
@@ -80,6 +83,7 @@ class ChatGptAuthState {
         pasteError: pasteError ?? this.pasteError,
         copied: copied ?? this.copied,
         errorMessage: errorMessage,
+        errorCode: errorCode,
         errorDetails: errorDetails,
         expiresAt: expiresAt,
       );
@@ -182,6 +186,7 @@ class ChatGptAuthController extends Notifier<ChatGptAuthState> {
         t.cancel();
         state = state.copy(
             step: ReevSignInStep.error,
+            errorCode: 'chatgpt.expired',
             errorDetails: 'chatgpt.expired: flow deadline passed');
         return;
       }
@@ -198,8 +203,9 @@ class ChatGptAuthController extends Notifier<ChatGptAuthState> {
           final text = (m['error'] as String? ?? '').trim();
           state = state.copy(
               step: ReevSignInStep.error,
-              // Localized title up top; the machine code + hub text stay
-              // behind "Technical details".
+              errorCode: code,
+              // Localized per-code message up top; the machine code + hub
+              // text stay behind "Technical details".
               errorDetails: text.isEmpty ? code : '$code: $text');
         }
         // Any other/absent status: still pending, keep polling.
@@ -282,6 +288,28 @@ class ChatGptAuthController extends Notifier<ChatGptAuthState> {
 final chatGptAuthProvider =
     NotifierProvider<ChatGptAuthController, ChatGptAuthState>(
         ChatGptAuthController.new);
+
+/// Localized message for a poll error code (BE contract 2026-12-02).
+/// Unknown codes and chatgpt.failed return null: the generic
+/// [ReevSignInLabels.errorTitle] covers them.
+String? signInErrorMessageForCode(ReevL10n r, String? code) {
+  switch (code) {
+    case 'chatgpt.network':
+      return r.signInErrorNetwork;
+    case 'chatgpt.denied':
+      return r.signInErrorDenied;
+    case 'chatgpt.expired':
+      return r.signInErrorExpired;
+    case 'chatgpt.invalidState':
+      return r.signInErrorInvalidState;
+    case 'chatgpt.notEntitled':
+      return r.signInErrorNotEntitled;
+    case 'chatgpt.listenerUnavailable':
+      return r.signInErrorListenerUnavailable;
+    default:
+      return null;
+  }
+}
 
 /// Labels for [ReevSignIn] from reev_l10n (c8888448, signIn* keys). The
 /// paste hint shows the loopback address returned by begin when available.

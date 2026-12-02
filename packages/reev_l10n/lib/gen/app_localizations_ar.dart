@@ -27444,6 +27444,26 @@ class ReevL10nAr extends ReevL10n {
   String get signInErrorDetails => 'التفاصيل التقنية';
 
   @override
+  String get signInErrorNetwork => 'خطأ في الشبكة أثناء تسجيل الدخول';
+
+  @override
+  String get signInErrorDenied => 'تم رفض تسجيل الدخول';
+
+  @override
+  String get signInErrorExpired => 'انتهت مهلة تسجيل الدخول، حاول مجددًا';
+
+  @override
+  String get signInErrorInvalidState =>
+      'عدم تطابق جلسة تسجيل الدخول، حاول مجددًا';
+
+  @override
+  String get signInErrorNotEntitled => 'هذا الحساب لا يملك خطة مؤهلة';
+
+  @override
+  String get signInErrorListenerUnavailable =>
+      'تعذّر تشغيل مستقبل تسجيل الدخول المحلي';
+
+  @override
   String get signInRetry => 'إعادة المحاولة';
 
   @override

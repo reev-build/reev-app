@@ -44137,6 +44137,42 @@ abstract class ReevL10n {
   /// **'Technical details'**
   String get signInErrorDetails;
 
+  /// No description provided for @signInErrorNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'Network error during sign-in'**
+  String get signInErrorNetwork;
+
+  /// No description provided for @signInErrorDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign-in was declined'**
+  String get signInErrorDenied;
+
+  /// No description provided for @signInErrorExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign-in expired, try again'**
+  String get signInErrorExpired;
+
+  /// No description provided for @signInErrorInvalidState.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign-in session mismatch, try again'**
+  String get signInErrorInvalidState;
+
+  /// No description provided for @signInErrorNotEntitled.
+  ///
+  /// In en, this message translates to:
+  /// **'This account has no eligible plan'**
+  String get signInErrorNotEntitled;
+
+  /// No description provided for @signInErrorListenerUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not start the local sign-in listener'**
+  String get signInErrorListenerUnavailable;
+
   /// No description provided for @signInRetry.
   ///
   /// In en, this message translates to:

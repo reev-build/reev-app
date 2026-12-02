@@ -102,6 +102,46 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
     );
   }
 
+  Future<void> _editLabel(ProviderItem p, String modelId) async {
+    final l = widget.scope.l;
+    final label = await showDialog<String>(
+      context: context,
+      builder: (ctx) => _LabelDialog(
+        l: l,
+        modelId: modelId,
+        initial: p.modelLabels[modelId] ?? '',
+      ),
+    );
+    if (label == null || !mounted) return;
+    await _run(
+      _c.onModelLabel == null
+          ? null
+          : () => _c.onModelLabel!(p.id, modelId, label),
+      () => _c.update((s) {
+        s.providers = [
+          for (final x in s.providers)
+            if (x.id == p.id)
+              ProviderItem(
+                id: x.id,
+                name: x.name,
+                status: x.status,
+                models: x.models,
+                baseUrl: x.baseUrl,
+                apiFormat: x.apiFormat,
+                builtIn: x.builtIn,
+                apiKeySet: x.apiKeySet,
+                modelLabels: {
+                  ...x.modelLabels,
+                  if (label.isNotEmpty) modelId: label,
+                }..removeWhere((k, _) => label.isEmpty && k == modelId),
+              )
+            else
+              x,
+        ];
+      }),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = widget.scope.l;
@@ -368,9 +408,23 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
                 children: [
                   for (final m in sel.models)
                     SettingsResourceRow(
-                      title: m,
+                      title: sel.modelLabels[m] ?? m,
+                      subtitle: sel.modelLabels[m] == null ? null : m,
                       trailing: editable
-                          ? IconButton(
+                          ? Row(mainAxisSize: MainAxisSize.min, children: [
+                              IconButton(
+                                tooltip: l.settingsModelProviderEditModel,
+                                constraints: const BoxConstraints(
+                                  minWidth: ReevSpacing.minTouchTarget,
+                                  minHeight: ReevSpacing.minTouchTarget,
+                                ),
+                                icon: Icon(Icons.edit_outlined,
+                                    color: c.foregroundSubtle),
+                                onPressed: _busy
+                                    ? null
+                                    : () => _editLabel(sel, m),
+                              ),
+                              IconButton(
                               tooltip: l.settingsModelProviderDelete,
                               constraints: const BoxConstraints(
                                 minWidth: ReevSpacing.minTouchTarget,
@@ -399,7 +453,8 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
                                         ];
                                       }),
                                     ),
-                            )
+                              ),
+                            ])
                           : null,
                     ),
                 ],
@@ -693,6 +748,51 @@ class _AddProviderSheetState extends State<_AddProviderSheet> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Owns its controller so it is disposed with the dialog, after the close
+/// animation (disposing right after pop crashes the fading TextField).
+class _LabelDialog extends StatefulWidget {
+  const _LabelDialog({required this.l, required this.modelId, required this.initial});
+  final ReevL10n l;
+  final String modelId, initial;
+  @override
+  State<_LabelDialog> createState() => _LabelDialogState();
+}
+
+class _LabelDialogState extends State<_LabelDialog> {
+  late final _ctrl = TextEditingController(text: widget.initial);
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = widget.l;
+    return AlertDialog(
+      title: Text(l.settingsModelProviderEditModel),
+      content: TextField(
+        controller: _ctrl,
+        autofocus: true,
+        decoration: InputDecoration(
+          labelText: l.settingsModelProviderName,
+          hintText: widget.modelId,
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l.settingsModelProviderCancel),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(_ctrl.text.trim()),
+          child: Text(l.settingsModelProviderSave),
+        ),
+      ],
     );
   }
 }

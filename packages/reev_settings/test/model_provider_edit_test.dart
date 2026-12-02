@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart' show Icons, TextField;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_settings/reev_settings.dart';
 
@@ -41,5 +42,45 @@ void main() {
     await t.pumpAndSettle();
     expect(added, 'gpt-x');
     expect(realException(t), isNull);
+  });
+
+  testWidgets('model display name edit reaches onModelLabel', (t) async {
+    final c = SettingsController.fixture();
+    String? got;
+    c.onModelLabel = (p, m, l) async {
+      got = '$p/$m/$l';
+      return null;
+    };
+    c.providers = [
+      const ProviderItem(
+        id: 'p1',
+        name: 'Mine',
+        status: ProviderStatus.connected,
+        models: ['m1'],
+      ),
+    ];
+    await pumpAt(t, settingsApp(section: SettingsSectionId.modelProvider, controller: c),
+        const Size(1200, 1600));
+    await t.tap(find.byIcon(Icons.edit_outlined));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).last, 'Fast');
+    await t.tap(find.text('Save').last);
+    await t.pumpAndSettle();
+    expect(got, 'p1/m1/Fast');
+  });
+
+  testWidgets('Files row: Grant calls the hook, granted state shows text', (t) async {
+    final c = SettingsController.fixture()..allFilesAccess = false;
+    var asked = 0;
+    c.onRequestAllFiles = () async => asked++;
+    await pumpAt(t, settingsApp(section: SettingsSectionId.general, controller: c),
+        const Size(1200, 1600));
+    await t.ensureVisible(find.text('Grant access'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Grant access'));
+    expect(asked, 1);
+    c.update((s) => s.allFilesAccess = true);
+    await t.pumpAndSettle();
+    expect(find.text('Access granted'), findsOneWidget);
   });
 }

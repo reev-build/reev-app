@@ -332,6 +332,19 @@ class GeneralSection extends StatelessWidget {
               hint: '~',
               onSave: (v) => c.update((s) => s.dataBaseDir = v),
             ),
+            if (c.allFilesAccess != null)
+              SettingsRow(
+                wide: true,
+                label: l.filesAccessTitle,
+                description: l.filesAccessDescription,
+                control: c.allFilesAccess!
+                    ? Text(l.filesAccessGranted)
+                    : ReevButton(
+                        label: l.filesAccessGrant,
+                        variant: ReevButtonVariant.secondary,
+                        onPressed: () => c.onRequestAllFiles?.call(),
+                      ),
+              ),
             SettingsRow(
               wide: true,
               label: l.settingsOnboarding,

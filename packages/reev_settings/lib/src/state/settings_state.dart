@@ -116,6 +116,7 @@ class ProviderItem {
     this.apiFormat = 'OpenAI',
     this.builtIn = false,
     this.apiKeySet = false,
+    this.modelLabels = const {},
   });
   final String id;
   final String name;
@@ -128,6 +129,9 @@ class ProviderItem {
   final String apiFormat;
   final bool builtIn;
   final bool apiKeySet;
+
+  /// modelId -> display name (only models that have one).
+  final Map<String, String> modelLabels;
   ProviderItem copyWithModels(List<String> m) => ProviderItem(
     id: id,
     name: name,
@@ -137,6 +141,7 @@ class ProviderItem {
     apiFormat: apiFormat,
     builtIn: builtIn,
     apiKeySet: apiKeySet,
+    modelLabels: modelLabels,
   );
 }
 
@@ -333,6 +338,12 @@ class SettingsController extends ChangeNotifier {
   Future<String?> Function(String providerId, String modelId)? onModelAdd;
   Future<String?> Function(String providerId, String modelId)? onModelDelete;
   Future<void> Function()? onProvidersRefresh;
+  Future<String?> Function(String providerId, String modelId, String label)?
+      onModelLabel;
+
+  /// All-files access: null hides the row (no plugin info yet).
+  bool? allFilesAccess;
+  Future<void> Function()? onRequestAllFiles;
 
   /// Max concurrent subagents (1..16). The app persists it and pushes it to
   /// the engine from [onSubagentMaxConcurrentChanged].

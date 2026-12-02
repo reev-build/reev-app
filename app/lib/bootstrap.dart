@@ -18,6 +18,7 @@ import 'router.dart';
 import 'screens/connect_screen.dart';
 import 'screens/conversation_screen.dart' show activeComposerBaseProvider;
 import 'screens/folder_picker.dart';
+import 'shell/all_files_access.dart';
 import 'screens/home_screen.dart';
 import 'shell/access_mode.dart';
 import 'shell/background_notifier.dart' show runtimeRestartProvider;
@@ -322,6 +323,7 @@ class _ConnectedState extends ConsumerState<_Connected> {
       _applyDemoRoute();
       // The engine does not persist the subagent cap: push the app's value.
       if (!kReevDemo) unawaited(pushSubagentLimits(ref));
+      if (!kReevDemo) unawaited(maybePromptAllFiles(ref));
       setState(() => _load = _Load.ready);
     } catch (_) {
       if (mounted) setState(() => _load = _Load.failed);

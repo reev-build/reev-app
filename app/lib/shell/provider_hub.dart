@@ -34,6 +34,14 @@ List<ProviderItem> providersFromView(Map<String, dynamic> v) {
             baseUrl: '${api['baseUrl'] ?? ''}',
             apiFormat: '${api['type'] ?? 'openai-chat-completions'}',
             apiKeySet: keySet,
+            // Display names live in the model rule config (`label`).
+            modelLabels: {
+              for (final m in models)
+                if (m is Map &&
+                    m['config'] is Map &&
+                    '${(m['config'] as Map)['label'] ?? ''}'.isNotEmpty)
+                  '${m['modelId']}': '${(m['config'] as Map)['label']}',
+            },
           );
         }(),
   ];
@@ -167,6 +175,23 @@ Future<String?> deleteModel(HostRpc rpc, String pid, String model) async {
   try {
     await rpc('host/provider-settings/deletePersonalModel', {
       'args': [pid, model],
+    });
+    return null;
+  } catch (e) {
+    return _err(e);
+  }
+}
+
+/// Display name for a model (empty clears it).
+Future<String?> setModelLabel(
+  HostRpc rpc,
+  String pid,
+  String model,
+  String label,
+) async {
+  try {
+    await rpc('host/provider-settings/setPersonalModelLabel', {
+      'args': [pid, model, label],
     });
     return null;
   } catch (e) {

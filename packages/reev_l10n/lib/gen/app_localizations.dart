@@ -44922,6 +44922,48 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'{count, plural, one{{count} package} other{{count} packages}} · {size}'**
   String pluginPaneInstallSummary(int count, String size);
+
+  /// Files access / model removal (approved 2026-12-02)
+  ///
+  /// In en, this message translates to:
+  /// **'All files access'**
+  String get filesAccessTitle;
+
+  /// Files access / model removal (approved 2026-12-02)
+  ///
+  /// In en, this message translates to:
+  /// **'Lets Reev read and edit files in folders you choose on this device.'**
+  String get filesAccessDescription;
+
+  /// Files access / model removal (approved 2026-12-02)
+  ///
+  /// In en, this message translates to:
+  /// **'Grant access'**
+  String get filesAccessGrant;
+
+  /// Files access / model removal (approved 2026-12-02)
+  ///
+  /// In en, this message translates to:
+  /// **'Access granted'**
+  String get filesAccessGranted;
+
+  /// Files access / model removal (approved 2026-12-02)
+  ///
+  /// In en, this message translates to:
+  /// **'Allow access to your files?'**
+  String get filesAccessPromptTitle;
+
+  /// Files access / model removal (approved 2026-12-02)
+  ///
+  /// In en, this message translates to:
+  /// **'Reev needs all files access to work with the folders you pick. You can change this in Settings anytime.'**
+  String get filesAccessPromptBody;
+
+  /// Files access / model removal (approved 2026-12-02)
+  ///
+  /// In en, this message translates to:
+  /// **'This model was removed. Pick another.'**
+  String get modelRemovedPickAnother;
 }
 
 class _ReevL10nDelegate extends LocalizationsDelegate<ReevL10n> {

@@ -94,6 +94,19 @@ Map<String, dynamic>? currentSelectionFromSettings(Object? settings, ModelCatalo
   };
 }
 
+/// True when the session's saved model is no longer in the catalog (it was
+/// removed in model settings): the picker then asks for another one.
+bool currentModelMissing(Object? settings, ModelCatalog c) {
+  if (settings is! Map) return false;
+  final cur = settings['model'] is Map ? settings['model']['current'] : null;
+  if (cur is! Map) return false;
+  final ref = cur['ref'] is Map ? cur['ref'] as Map : cur;
+  final pid = '${ref['providerId'] ?? ''}';
+  final mid = '${ref['modelId'] ?? ''}';
+  if (mid.isEmpty) return false;
+  return !c.models.any((m) => m.providerId == pid && m.id == mid);
+}
+
 /// App-provided catalog when set, otherwise the session snapshot's.
 final sessionModelCatalogProvider =
     Provider.autoDispose.family<ModelCatalog, String?>((ref, sessionId) {

@@ -13,6 +13,7 @@ import '../shell/app_state.dart';
 import '../shell/followup_sync.dart';
 import '../shell/host_services.dart';
 import '../shell/hub_error_text.dart';
+import '../shell/all_files_access.dart';
 import '../shell/provider_hub.dart';
 import '../shell/skills_hub.dart';
 import '../shell/settings_prefs.dart';
@@ -31,7 +32,8 @@ class SettingsScreen extends ConsumerStatefulWidget {
   ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+class _SettingsScreenState extends ConsumerState<SettingsScreen>
+    with WidgetsBindingObserver {
   late final SettingsController _c = widget.controller ?? _initial();
   bool _atHub = true;
 
@@ -62,6 +64,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   void initState() {
     super.initState();
     _c.addListener(_sync);
+    WidgetsBinding.instance.addObserver(this);
+    _c.onRequestAllFiles = () => requestAllFilesAccess(ref);
+    unawaited(refreshAllFilesAccess(ref));
     // Live skills (host/skills): the row updates locally on tap; the hub
     // command runs here and a failure reloads (reverting the toggle).
     _c.onSubagentMaxConcurrentChanged = (v) {
@@ -82,6 +87,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _c.onProviderDelete = (id) => viaHub((r) => deleteProvider(r, id));
     _c.onModelAdd = (p, m) => viaHub((r) => addModel(r, p, m));
     _c.onModelDelete = (p, m) => viaHub((r) => deleteModel(r, p, m));
+    _c.onModelLabel = (p, m, t) => viaHub((r) => setModelLabel(r, p, m, t));
     _c.onProvidersRefresh = () async => ref.invalidate(providersListProvider);
     _c.onSkillToggle = (item, v) async {
       final ok = await setSkillEnabled(ref, item, v);
@@ -134,7 +140,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Back from the system all-files screen: re-read the grant.
+    if (state == AppLifecycleState.resumed) unawaited(refreshAllFilesAccess(ref));
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _c.removeListener(_sync);
     if (widget.controller == null) _c.dispose();
     super.dispose();
@@ -147,6 +160,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ref.listen(skillsListProvider, (_, next) {
       final items = next.valueOrNull;
       if (items != null) _c.update((s) => s.skills = items);
+    });
+    ref.listen(allFilesAccessProvider, (_, v) {
+      if (_c.allFilesAccess != v) _c.update((s) => s.allFilesAccess = v);
     });
     ref.listen(providersListProvider, (_, next) {
       final items = next.valueOrNull;

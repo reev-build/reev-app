@@ -34902,5 +34902,19 @@
         "type": "String"
       }
     }
-  }
+  },
+  "filesAccessTitle": "All files access",
+  "@filesAccessTitle": {"description": "Files access / model removal (approved 2026-12-02)"},
+  "filesAccessDescription": "Lets Reev read and edit files in folders you choose on this device.",
+  "@filesAccessDescription": {"description": "Files access / model removal (approved 2026-12-02)"},
+  "filesAccessGrant": "Grant access",
+  "@filesAccessGrant": {"description": "Files access / model removal (approved 2026-12-02)"},
+  "filesAccessGranted": "Access granted",
+  "@filesAccessGranted": {"description": "Files access / model removal (approved 2026-12-02)"},
+  "filesAccessPromptTitle": "Allow access to your files?",
+  "@filesAccessPromptTitle": {"description": "Files access / model removal (approved 2026-12-02)"},
+  "filesAccessPromptBody": "Reev needs all files access to work with the folders you pick. You can change this in Settings anytime.",
+  "@filesAccessPromptBody": {"description": "Files access / model removal (approved 2026-12-02)"},
+  "modelRemovedPickAnother": "This model was removed. Pick another.",
+  "@modelRemovedPickAnother": {"description": "Files access / model removal (approved 2026-12-02)"}
 }

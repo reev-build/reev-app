@@ -27288,4 +27288,27 @@ class ReevL10nEn extends ReevL10n {
     );
     return '$_temp0 · $size';
   }
+
+  @override
+  String get filesAccessTitle => 'All files access';
+
+  @override
+  String get filesAccessDescription =>
+      'Lets Reev read and edit files in folders you choose on this device.';
+
+  @override
+  String get filesAccessGrant => 'Grant access';
+
+  @override
+  String get filesAccessGranted => 'Access granted';
+
+  @override
+  String get filesAccessPromptTitle => 'Allow access to your files?';
+
+  @override
+  String get filesAccessPromptBody =>
+      'Reev needs all files access to work with the folders you pick. You can change this in Settings anytime.';
+
+  @override
+  String get modelRemovedPickAnother => 'This model was removed. Pick another.';
 }

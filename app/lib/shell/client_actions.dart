@@ -84,6 +84,10 @@ class ModelPickerSheet extends ConsumerWidget {
     final colors = context.colors;
     final catalog = ref.watch(sessionModelCatalogProvider(sessionId));
     if (catalog.models.isEmpty) return const ModelSetupSheet();
+    final removed = currentModelMissing(
+        ref.watch(conversationProvider(sessionId)
+            .select((s) => s.snapshot?.rest['settings'])),
+        catalog);
     Widget header(String t) => Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(20, 12, 20, 4),
           child: Text(t,
@@ -101,6 +105,13 @@ class ModelPickerSheet extends ConsumerWidget {
                     fontWeight: FontWeight.w600,
                     color: colors.foreground)),
           ),
+          if (removed)
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(20, 0, 20, 8),
+              child: Text(r.modelRemovedPickAnother,
+                  key: const ValueKey('modelPicker.removed'),
+                  style: TextStyle(fontSize: 13, color: colors.destructive)),
+            ),
           for (final p in catalog.providers) ...[
             header(p.label),
             for (final m in catalog.modelsOf(p.id))

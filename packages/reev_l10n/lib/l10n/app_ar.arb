@@ -7453,5 +7453,12 @@
   "pluginPaneSizeKb": "⁦{value}⁩ كيلوبايت",
   "pluginPaneSizeMb": "⁦{value}⁩ ميجابايت",
   "pluginPaneSizeGb": "⁦{value}⁩ جيجابايت",
-  "pluginPaneInstallSummary": "{count, plural, zero{لا حزم} one{حزمة واحدة} two{حزمتان} few{⁦{count}⁩ حزم} many{⁦{count}⁩ حزمة} other{⁦{count}⁩ حزمة}} · ⁦{size}⁩"
+  "pluginPaneInstallSummary": "{count, plural, zero{لا حزم} one{حزمة واحدة} two{حزمتان} few{⁦{count}⁩ حزم} many{⁦{count}⁩ حزمة} other{⁦{count}⁩ حزمة}} · ⁦{size}⁩",
+  "filesAccessTitle": "الوصول الكامل للملفات",
+  "filesAccessDescription": "يسمح لـ Reev بقراءة وتعديل الملفات في المجلدات اللي تختارها على الجهاز.",
+  "filesAccessGrant": "منح الصلاحية",
+  "filesAccessGranted": "تم منح الصلاحية",
+  "filesAccessPromptTitle": "تسمح بالوصول لملفاتك؟",
+  "filesAccessPromptBody": "Reev محتاج صلاحية الملفات عشان يشتغل على المجلدات اللي تختارها. تقدر تغيرها من الإعدادات في أي وقت.",
+  "modelRemovedPickAnother": "النموذج ده اتحذف. اختار نموذج تاني."
 }

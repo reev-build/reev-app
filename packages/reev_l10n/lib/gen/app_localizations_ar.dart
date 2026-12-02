@@ -27889,4 +27889,27 @@ class ReevL10nAr extends ReevL10n {
     );
     return '$_temp0 · ⁦$size⁩';
   }
+
+  @override
+  String get filesAccessTitle => 'الوصول الكامل للملفات';
+
+  @override
+  String get filesAccessDescription =>
+      'يسمح لـ Reev بقراءة وتعديل الملفات في المجلدات اللي تختارها على الجهاز.';
+
+  @override
+  String get filesAccessGrant => 'منح الصلاحية';
+
+  @override
+  String get filesAccessGranted => 'تم منح الصلاحية';
+
+  @override
+  String get filesAccessPromptTitle => 'تسمح بالوصول لملفاتك؟';
+
+  @override
+  String get filesAccessPromptBody =>
+      'Reev محتاج صلاحية الملفات عشان يشتغل على المجلدات اللي تختارها. تقدر تغيرها من الإعدادات في أي وقت.';
+
+  @override
+  String get modelRemovedPickAnother => 'النموذج ده اتحذف. اختار نموذج تاني.';
 }

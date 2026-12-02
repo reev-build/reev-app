@@ -49,6 +49,7 @@ class WorkflowStep {
     this.phase,
     this.source,
     this.repeat,
+    this.fill,
   });
   final String id;
   final String kind;
@@ -56,6 +57,9 @@ class WorkflowStep {
   final String? phase;
   final String? source;
   final Object? repeat;
+
+  /// Hole fill that wrote this step (display `fill`).
+  final String? fill;
 }
 
 class WorkflowLane {
@@ -105,9 +109,38 @@ class WorkflowHandoff {
 }
 
 class WorkflowPhase {
-  const WorkflowPhase({required this.id, this.name});
+  const WorkflowPhase({required this.id, this.name, this.alongside, this.fill});
   final String id;
   final String? name;
+
+  /// Phase ids that run alongside this one (display `alongside`).
+  final List<String>? alongside;
+
+  /// Hole id whose fill wrote this phase (display `fill`).
+  final String? fill;
+
+  WorkflowPhase copyWith({List<String>? alongside}) => WorkflowPhase(
+      id: id, name: name, alongside: alongside ?? this.alongside, fill: fill);
+}
+
+class WorkflowPhaseEdge {
+  const WorkflowPhaseEdge({required this.from, required this.to, this.back = false});
+  final String from;
+  final String to;
+  final bool back;
+}
+
+class WorkflowPhaseStream {
+  const WorkflowPhaseStream({required this.from, required this.to});
+  final String from;
+  final String to;
+}
+
+/// An open hole listed by the display payload (`holes[]`).
+class WorkflowDisplayHole {
+  const WorkflowDisplayHole({required this.siteId, this.tail = false});
+  final String siteId;
+  final bool tail;
 }
 
 class WorkflowGraph {
@@ -118,6 +151,8 @@ class WorkflowGraph {
     this.handoffs = const [],
     this.phases,
     this.phaseEdges,
+    this.phaseStreams,
+    this.holes,
     this.exits,
     this.sink,
   });
@@ -126,7 +161,9 @@ class WorkflowGraph {
   final List<WorkflowParticipant> participants;
   final List<WorkflowHandoff> handoffs;
   final List<WorkflowPhase>? phases;
-  final List<List<String>>? phaseEdges;
+  final List<WorkflowPhaseEdge>? phaseEdges;
+  final List<WorkflowPhaseStream>? phaseStreams;
+  final List<WorkflowDisplayHole>? holes;
   final List<String>? exits;
   final String? sink;
 
@@ -135,7 +172,7 @@ class WorkflowGraph {
     List<WorkflowParticipant>? participants,
     List<WorkflowHandoff>? handoffs,
     List<WorkflowPhase>? phases,
-    List<List<String>>? phaseEdges,
+    List<WorkflowPhaseEdge>? phaseEdges,
     List<String>? exits,
   }) =>
       WorkflowGraph(
@@ -145,6 +182,8 @@ class WorkflowGraph {
         handoffs: handoffs ?? this.handoffs,
         phases: phases ?? this.phases,
         phaseEdges: phaseEdges ?? this.phaseEdges,
+        phaseStreams: phaseStreams,
+        holes: holes,
         exits: exits ?? this.exits,
         sink: sink,
       );
@@ -156,6 +195,7 @@ class WorkflowRunNode {
   const WorkflowRunNode({
     required this.siteId,
     required this.phase,
+    this.ordinal = 1,
     this.outcome,
     this.actorSiteId,
     this.actorOrdinal,
@@ -163,6 +203,7 @@ class WorkflowRunNode {
   });
   final String siteId;
   final String phase;
+  final int ordinal;
   final String? outcome;
   final String? actorSiteId;
   final int? actorOrdinal;
@@ -175,11 +216,64 @@ class WorkflowRunActor {
     required this.ordinal,
     this.name,
     this.phaseName,
+    this.sessionId,
   });
   final String siteId;
   final int ordinal;
   final String? name;
   final String? phaseName;
+  final String? sessionId;
+}
+
+/// `run.phases[]` entry: control flow entered a phase `rounds` times.
+class WorkflowRunPhaseEntry {
+  const WorkflowRunPhaseEntry({required this.name, this.rounds = 1});
+  final String name;
+  final int rounds;
+}
+
+enum RunHoleState { waiting, filled }
+
+/// `run.holes[]`.
+class WorkflowRunHole {
+  const WorkflowRunHole({
+    required this.siteId,
+    required this.state,
+    this.name,
+    this.prompt,
+    this.since,
+    this.filledAt,
+    this.filledBy,
+  });
+  final String siteId;
+  final RunHoleState state;
+  final String? name;
+  final String? prompt;
+  final int? since;
+  final int? filledAt;
+  final String? filledBy;
+}
+
+/// `run.unlistedByPhase[]` bucket.
+class WorkflowRunUnlistedBucket {
+  const WorkflowRunUnlistedBucket({
+    this.phaseName,
+    this.actors = 0,
+    this.actorsSettled,
+    this.actorsFailed,
+    this.settled = 0,
+  });
+  final String? phaseName;
+  final int actors;
+  final int? actorsSettled;
+  final int? actorsFailed;
+  final int settled;
+}
+
+class WorkflowRunPendingQuestion {
+  const WorkflowRunPendingQuestion({this.actorSiteId, this.actorOrdinal});
+  final String? actorSiteId;
+  final int? actorOrdinal;
 }
 
 class WorkflowRun {
@@ -188,11 +282,21 @@ class WorkflowRun {
     this.stopReason,
     this.nodes = const [],
     this.actors = const [],
+    this.currentPhase,
+    this.phases,
+    this.holes = const [],
+    this.unlistedByPhase,
+    this.pendingQuestions = const [],
   });
   final RunStatus status;
   final String? stopReason;
   final List<WorkflowRunNode> nodes;
   final List<WorkflowRunActor> actors;
+  final String? currentPhase;
+  final List<WorkflowRunPhaseEntry>? phases;
+  final List<WorkflowRunHole> holes;
+  final List<WorkflowRunUnlistedBucket>? unlistedByPhase;
+  final List<WorkflowRunPendingQuestion> pendingQuestions;
 }
 
 // ---------------- phase-name ----------------
@@ -442,7 +546,7 @@ WorkflowGraph withImplicitPhase(WorkflowGraph graph) {
       for (final s in graph.steps)
         WorkflowStep(
             id: s.id, kind: s.kind, lane: s.lane, phase: implicitPhaseId,
-            source: s.source, repeat: s.repeat),
+            source: s.source, repeat: s.repeat, fill: s.fill),
     ],
     lanes: graph.lanes,
     participants: [

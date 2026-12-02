@@ -21,6 +21,7 @@ import 'screens/folder_picker.dart';
 import 'screens/home_screen.dart';
 import 'shell/access_mode.dart';
 import 'shell/app_state.dart';
+import 'shell/subagent_limits.dart';
 import 'shell/hub_error_text.dart';
 import 'shell/connection.dart';
 import 'shell/connection_store.dart';
@@ -162,6 +163,9 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
             (_) => Locale(widget.repo.kv.getItem(AppearanceKeys.locale) ?? 'ar')),
         followupModeProvider.overrideWith(
             (_) => widget.repo.kv.getItem(followupModeKey) ?? 'queue'),
+        subagentMaxConcurrentProvider.overrideWith((_) =>
+            parseSubagentMaxConcurrent(
+                widget.repo.kv.getItem(subagentMaxConcurrentKey))),
       ],
       child: _Connected(
         env: env,
@@ -280,6 +284,8 @@ class _ConnectedState extends ConsumerState<_Connected> {
       ref.read(activeComposerBaseProvider.notifier).state =
           (workspace: WorkspaceKey(entry.workspacePath, identity: entry.workspaceIdentity ?? '', authority: entry.host), scope: ComposerScope('mobile', entry.host, null));
       _applyDemoRoute();
+      // The engine does not persist the subagent cap: push the app's value.
+      if (!kReevDemo) unawaited(pushSubagentLimits(ref));
       setState(() => _load = _Load.ready);
     } catch (_) {
       if (mounted) setState(() => _load = _Load.failed);

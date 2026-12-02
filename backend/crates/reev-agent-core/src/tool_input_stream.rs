@@ -1,4 +1,4 @@
-//! Copy of reev-agent-tools `streaming.rs` (delta 18) so core carries no tools dependency; keep in sync.
+//! SYNC: copy of reev-agent-tools `streaming.rs` (delta 18); the tools-crate copy is the reference source. Core carries its own so it has no tools dependency. Change both together.
 //! Streaming tool-input preview helpers, from `core/src/runtime/methods/model.ts`
 //! (`appendToolInputDelta` / `flushToolInputDelta`).
 //!

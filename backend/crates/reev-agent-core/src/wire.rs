@@ -555,14 +555,24 @@ impl WireConv {
             }
             "permission.requested" => {
                 let reason = ev.data["detail"].as_str().or(ev.data["title"].as_str()).unwrap_or("").to_string();
-                self.push(ev.ts, "permission.requested", json!({
+                let no_always = ev.data["optionsPolicy"] == "no-always-allow";
+                let mut options = vec![json!({"optionId": "allow_once", "kind": "allow_once", "name": "Allow once", "response": {"decision": "allow"}})];
+                if !no_always {
+                    options.push(json!({"optionId": "allow_session", "kind": "allow_always", "name": "Always allow in this session", "response": {"decision": "allow"}}));
+                }
+                options.push(json!({"optionId": "deny", "kind": "deny", "name": "Deny", "response": {"decision": "deny"}}));
+                let mut p = json!({
                     "requestId": ev.data["requestId"], "toolCallId": ev.data["toolCallId"], "toolName": ev.data["toolName"],
-                    "riskLevel": "medium", "reason": reason, "input": ev.data.get("input").cloned().unwrap_or(Value::Null), "approvalMode": "user-once",
-                    "options": [
-                        {"optionId": "allow_once", "kind": "allow_once", "name": "Allow once", "response": {"decision": "allow"}},
-                        {"optionId": "allow_session", "kind": "allow_always", "name": "Always allow in this session", "response": {"decision": "allow"}},
-                        {"optionId": "deny", "kind": "deny", "name": "Deny", "response": {"decision": "deny"}}],
-                }), &mut fresh);
+                    "riskLevel": ev.data["riskLevel"].as_str().unwrap_or("medium"), "reason": reason, "input": ev.data.get("input").cloned().unwrap_or(Value::Null), "approvalMode": "user-once",
+                    "options": options,
+                });
+                if let Some(d) = ev.data.get("display").filter(|d| !d.is_null()) {
+                    p["display"] = d.clone();
+                }
+                if no_always {
+                    p["optionsPolicy"] = json!("no-always-allow");
+                }
+                self.push(ev.ts, "permission.requested", p, &mut fresh);
             }
             "title.updated" => {
                 self.push(ev.ts, "session.titleUpdated", json!({"previousTitle": ev.data["previousTitle"], "source": ev.data["source"], "title": ev.data["title"]}), &mut fresh);

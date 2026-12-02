@@ -25,6 +25,7 @@ pub mod messaging;
 pub mod ports;
 pub mod workflow_ctl;
 pub mod glob;
+pub mod jsrepl;
 pub mod mcp_client;
 pub mod mcp_oauth_flow;
 pub mod mcp_media;

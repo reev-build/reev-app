@@ -227,8 +227,17 @@ impl V4Bridge {
                              json!({"optionId": "allow_session", "label": "Always allow in this session", "kind": "allowAlways"}),
                              json!({"optionId": "deny", "label": "Deny", "kind": "deny"})]
                     };
+                    // `detail`: the tool input when the engine sends one, else its human detail string.
+                    // `reason` is "title: detail" (engine convention); readers use it only when `summary` is absent.
+                    let title = d["title"].as_str().unwrap_or("");
+                    let reason = match d["detail"].as_str() {
+                        Some(x) if !x.is_empty() => format!("{title}: {x}"),
+                        _ => title.to_string(),
+                    };
+                    let detail = if d["input"].is_null() { d["detail"].clone() } else { d["input"].clone() };
                     json!({"kind": "permission", "toolCallId": d["toolCallId"], "toolName": d["toolName"],
-                        "summary": d["reason"].as_str().or(d["title"].as_str()).unwrap_or(""), "detail": d["input"], "options": opts})
+                        "summary": d["reason"].as_str().or(d["title"].as_str()).unwrap_or(""), "detail": detail,
+                        "riskLevel": d["riskLevel"].as_str().unwrap_or("medium"), "reason": reason, "options": opts})
                 } else {
                     json!({"kind": "userInput", "prompt": d["prompt"].as_str().unwrap_or(""), "freeText": true})
                 };

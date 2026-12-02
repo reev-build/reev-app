@@ -15,3 +15,4 @@ merged-65: o80/81/82/83 (cumulative, applied by content), tools delta15 (3-way m
 merged-66: reev-workflow stage6 (script/strip, qjs feature-gated, ports); default 32+14+7+ports tests green; quickjs feature not built here
 merged-67: startup fix (fancy-regex compile cache in models rules.rs, builtin() OnceLock; android startup test), models overlay30+31; models 243+3, android lib 32
 merged-68: route observe wired (ObservingModelClient around router, set_route_handler, 3 channels, flush on shutdown), OFF default; android lib 33, hub green
+merged-69: wf stage7, o84-o88 (85-88 cumulative), models o32+o33 tier_ladder + inproc wiring (ecfg.tier_ladder), tools d16-d18; core 275 models 250 tools 256 android 33

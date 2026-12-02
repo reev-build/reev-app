@@ -135,6 +135,18 @@ pub struct ToolOutput {
     pub is_error: bool,
 }
 
+/// Last word of a tool's own `prepareApproval` hook (approval-gate.ts), computed by the tools layer once the permission
+/// service has decided `ask`. It can only narrow the ask to a pass (`proceed`) or enrich the prompt; it never creates an ask.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ApprovalPreview {
+    /// The hook said `proceed`: skip the prompt. Ignored where approval is mandatory (alwaysAsk, taint-forced, ExitPlanMode).
+    pub proceed: bool,
+    /// Opaque preview payload (`ToolResultDisplayPayload`), carried verbatim to the host and the wire event.
+    pub display: Option<Value>,
+    /// optionsPolicy "no-always-allow": the prompt offers no "always allow in this session" option.
+    pub no_always_allow: bool,
+}
+
 pub trait ToolRuntime: Send + Sync {
     fn specs(&self) -> Vec<ToolSpec>;
     /// alwaysAsk-style tools (e.g. cron/off-peak creation) prompt in EVERY mode, yolo/twop included, and ignore "always allow" memory.
@@ -142,6 +154,8 @@ pub trait ToolRuntime: Send + Sync {
     /// Input-aware default critical list (destructive, spend/publish, scope change): `Some(reason)` forces the same
     /// user prompt as `always_ask`, in every mode. Deterministic rules, never model-judged. Default: none.
     fn critical_ask(&self, _call: &ToolCall) -> Option<String> { None }
+    /// Tool-owned approval preview (delta-18 `resolve_tool_approval`). Called only after the decision is already `ask`. Default: none.
+    fn approval_preview(&self, _call: &ToolCall) -> Option<ApprovalPreview> { None }
     /// Receipt for an engine-obtained approval of an alwaysAsk tool (the tools layer refuses the call without it).
     /// `target` is the tool's permission target (None for cron). Default: no-op.
     fn allow_for_session(&self, _session_id: &str, _tool: &str, _target: Option<&str>) {}

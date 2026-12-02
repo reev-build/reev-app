@@ -92,7 +92,7 @@ impl Engine {
                 {"optionId": "deny", "kind": "deny", "name": "Deny", "response": {"decision": "deny", "reason": "Denied by user"}}
             ]});
         if let Some(s) = &s {
-            self.emit(s, "permission.requested", json!({"requestId": rid, "toolName": tool_name, "title": title, "detail": detail}));
+            self.emit(s, "permission.requested", json!({"requestId": rid, "toolName": tool_name, "title": title, "detail": detail, "riskLevel": "medium"}));
         }
         host(Value::String(rid.clone()), "interaction/requestPermission", params);
         let wait = self.0.cfg.permission_timeout.unwrap_or(Duration::from_secs(120));

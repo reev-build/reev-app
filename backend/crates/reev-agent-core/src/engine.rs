@@ -1870,7 +1870,7 @@ impl Engine {
             s.allow.lock().unwrap_or_else(|e| e.into_inner()).remove(&call.name);
         }
         match need {
-            PermissionNeed::Allow if exit_plan => self.ask_host(s, call, "Approve plan", &call.input.to_string(), false, cancel, turn_id),
+            PermissionNeed::Allow if exit_plan => self.ask_host(s, call, "Approve plan", &call.input.to_string(), false, cancel, turn_id, None),
             PermissionNeed::Allow => Decision::Allow,
             PermissionNeed::Deny(r) => Decision::Deny(r),
             PermissionNeed::Ask { title, detail, edit, dangerous } => {
@@ -1900,7 +1900,14 @@ impl Engine {
                         _ => {}
                     }
                 }
-                let d = self.ask_host(s, call, &title, &detail, dangerous, cancel, turn_id);
+                // tool-owned preview: may enrich the prompt, or (only where approval is not mandatory) narrow the ask to a pass
+                let pv = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tools.approval_preview(call))).ok().flatten();
+                if let Some(pv) = &pv {
+                    if pv.proceed && !(exit_plan || forced_ask || always) {
+                        return Decision::Allow;
+                    }
+                }
+                let d = self.ask_host(s, call, &title, &detail, dangerous, cancel, turn_id, pv.as_ref());
                 if always && matches!(d, Decision::Allow) {
                     let sid = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
                     tools.allow_for_session(&sid, &call.name, None);
@@ -1929,7 +1936,7 @@ impl Engine {
         out
     }
 
-        fn ask_host(&self, s: &Arc<Session>, call: &ToolCall, title: &str, detail: &str, dangerous: bool, cancel: &Cancel, turn_id: &str) -> Decision {
+        fn ask_host(&self, s: &Arc<Session>, call: &ToolCall, title: &str, detail: &str, dangerous: bool, cancel: &Cancel, turn_id: &str, pv: Option<&crate::ApprovalPreview>) -> Decision {
         let host = self.0.host.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let unattended = s.unattended.lock().unwrap_or_else(|e| e.into_inner()).is_some();
         if host.is_none() && !unattended {
@@ -1945,15 +1952,29 @@ impl Engine {
         *s.status.lock().unwrap_or_else(|e| e.into_inner()) = Status::WaitingPermission;
         self.set_phase_loose(s, TurnPhase::AwaitingPermission);
         // CLI `ZCodePermissionRequestParams` (strict): host answers with the chosen option's `response`.
-        let params = json!({"requestId": rid, "sessionId": sid, "turnId": turn_id, "toolCallId": call.id, "toolName": call.name, "input": call.input,
+        let no_always = pv.map_or(false, |p| p.no_always_allow);
+        let mut options = vec![json!({"optionId": "allow_once", "kind": "allow_once", "name": "Allow once", "response": {"decision": "allow", "reason": "Approved once"}})];
+        if !no_always {
+            options.push(json!({"optionId": "allow_session", "kind": "allow_always", "name": "Always allow in this session", "description": "Do not ask again for this tool in this session", "response": {"decision": "allow", "reason": "Approved for this session"}}));
+        }
+        options.push(json!({"optionId": "deny", "kind": "deny", "name": "Deny", "response": {"decision": "deny", "reason": "Denied by user"}}));
+        let mut params = json!({"requestId": rid, "sessionId": sid, "turnId": turn_id, "toolCallId": call.id, "toolName": call.name, "input": call.input,
             "reason": if detail.is_empty() { title.to_string() } else { format!("{title}: {detail}") },
             "riskLevel": if dangerous { "high" } else { "medium" },
-            "options": [
-                {"optionId": "allow_once", "kind": "allow_once", "name": "Allow once", "response": {"decision": "allow", "reason": "Approved once"}},
-                {"optionId": "allow_session", "kind": "allow_always", "name": "Always allow in this session", "description": "Do not ask again for this tool in this session", "response": {"decision": "allow", "reason": "Approved for this session"}},
-                {"optionId": "deny", "kind": "deny", "name": "Deny", "response": {"decision": "deny", "reason": "Denied by user"}}
-            ]});
-        self.emit(s, "permission.requested", json!({"requestId": rid, "toolCallId": call.id, "toolName": call.name, "title": title, "detail": detail}));
+            "options": options});
+        let display = pv.and_then(|p| p.display.clone());
+        if let Some(d) = &display {
+            params["display"] = d.clone();
+        }
+        let mut ev = json!({"requestId": rid, "toolCallId": call.id, "toolName": call.name, "title": title, "detail": detail,
+            "riskLevel": if dangerous { "high" } else { "medium" }});
+        if let Some(d) = display {
+            ev["display"] = d;
+        }
+        if no_always {
+            ev["optionsPolicy"] = json!("no-always-allow");
+        }
+        self.emit(s, "permission.requested", ev);
         if let Some(host) = host {
             host(Value::String(rid.clone()), "interaction/requestPermission", params);
         }

@@ -1,3 +1,4 @@
+//! SYNC: twin of reev-agent-tools `session_context.rs` (`extract_session_references` + reminder body, delta 17). The tools-crate copy is the reference source; core carries its own so it has no tools dependency. Change both together.
 //! `#sess_...` references in a user prompt (port of `session-context/references.ts`): pure extraction plus the reminder body.
 //! The engine appends the reminder as a `hookContext` message after the prompt; it never expands the referenced history.
 

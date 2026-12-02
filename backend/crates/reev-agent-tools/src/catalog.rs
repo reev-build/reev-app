@@ -252,7 +252,12 @@ pub fn search_tools(query: &str, catalog: &[ToolSearchCandidate], max_results: u
         .filter(|(_, score)| *score > 0)
         .collect();
     scored.sort_by(|a, b| b.1.cmp(&a.1));
-    scored.into_iter().take(max_results).map(|(name, _)| name).collect()
+    let hits: Vec<String> = scored.into_iter().take(max_results).map(|(name, _)| name).collect();
+    if hits.is_empty() && !terms.iter().any(|t| t.starts_with('+')) {
+        // Reference scoring found nothing: fall back to BM25 over name + description + hint.
+        return crate::search_fallback::bm25_fallback(&text, catalog, max_results);
+    }
+    hits
 }
 
 // ---------------------------------------------------------------------------

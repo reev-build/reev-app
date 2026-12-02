@@ -271,6 +271,12 @@ impl SessionBackend for AgentBackend {
             if m == "session/event" {
                 // CLI event envelope, already converted by the engine
                 let sid = p.get("sessionId").cloned().unwrap_or(Value::Null);
+                if let Some((name, data)) = model_switch::mirror_model_event(&p["event"]) {
+                    // overlay49: model-switch events also go out as hub broadcasts on channel `model`
+                    // (event name without the `model.` prefix, e.g. `switchApplied`)
+                    let short = name.strip_prefix("model.").unwrap_or(&name);
+                    s1(model_switch::EVENT_CHANNEL, short, json!({"sessionId": sid.clone(), "data": data}));
+                }
                 s1("zcode-session", "event", json!({"sessionId": sid, "event": {"type": "session.event", "event": p["event"]}}));
             } else if m == "session/telemetry" {
                 // ephemeral v4 facts (hookInvocation, model.request.status)
@@ -966,6 +972,7 @@ pub mod gitutil;
 pub mod highlight;
 pub mod media_preview;
 pub mod memory;
+pub mod model_switch;
 pub mod onboarding_record;
 pub mod review;
 pub mod review_write;

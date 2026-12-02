@@ -30,9 +30,19 @@ impl reev_agent_tools::mcp_oauth_flow::TokenStore for HubVault {
     fn delete(&self, key: &str) -> Result<(), String> { self.0.delete(key) }
 }
 
+/// The vault installed by `install`, for lanes that assemble outside the registry build
+/// (e.g. the Android engine's tool registry) but must share the one credential path.
+static INSTALLED: std::sync::OnceLock<HubVault> = std::sync::OnceLock::new();
+
+/// The installed vault, once any registry build has run. None before that.
+pub fn installed() -> Option<HubVault> {
+    INSTALLED.get().cloned()
+}
+
 pub fn install(credentials: std::sync::Arc<reev_services::credential::CredentialService>) -> HubVault {
     let v = HubVault(VaultSecrets(credentials));
     reev_protocol::services::review_github::set_secret_resolver(std::sync::Arc::new(v.clone()));
+    let _ = INSTALLED.set(v.clone());
     v
 }
 

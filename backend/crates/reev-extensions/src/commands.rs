@@ -13,6 +13,37 @@ pub struct ParsedCommand {
     pub file_path: String,
     pub description: Option<String>,
     pub argument_hint: Option<String>,
+    /// Claude Code command frontmatter grants (`allowed-tools` / `disallowed-tools`).
+    /// Trust filtering happens in slash::merge: workspace entries are untrusted and
+    /// their grants are never effective there.
+    pub allowed_tools: Option<Vec<String>>,
+    pub disallowed_tools: Option<Vec<String>>,
+}
+
+/// `parseToolSpecList` string form: comma/whitespace separated, paren-aware so
+/// `Bash(git:*)` stays one spec (same semantics as subagents.rs `tool_specs`).
+pub fn tool_spec_split(s: &str) -> Vec<String> {
+    let (mut out, mut cur, mut depth) = (vec![], String::new(), 0i32);
+    for c in s.chars() {
+        if c == '(' {
+            depth += 1;
+        }
+        if c == ')' {
+            depth = (depth - 1).max(0);
+        }
+        if depth == 0 && (c == ',' || c.is_whitespace()) {
+            if !cur.trim().is_empty() {
+                out.push(cur.trim().to_string());
+            }
+            cur.clear();
+            continue;
+        }
+        cur.push(c);
+    }
+    if !cur.trim().is_empty() {
+        out.push(cur.trim().to_string());
+    }
+    out
 }
 
 fn key_of(line: &str) -> Option<String> {
@@ -67,6 +98,8 @@ pub fn parse_command_file(content: &str, file_path: &str) -> Option<ParsedComman
         file_path: file_path.to_string(),
         description: multiline(&fm, "description"),
         argument_hint: multiline(&fm, "argument-hint"),
+        allowed_tools: multiline(&fm, "allowed-tools").map(|s| tool_spec_split(&s)).filter(|l| !l.is_empty()),
+        disallowed_tools: multiline(&fm, "disallowed-tools").map(|s| tool_spec_split(&s)).filter(|l| !l.is_empty()),
     })
 }
 
@@ -114,8 +147,15 @@ pub fn list_commands(dir: &Path, disabled: &HashSet<String>) -> Vec<Value> {
         .iter()
         .filter_map(|p| {
             let c = parse_command_file(&fs::read_to_string(p).ok()?, &p.to_string_lossy())?;
-            Some(json!({"name": c.name, "prompt": c.prompt, "description": c.description,
-                "argumentHint": c.argument_hint, "filePath": c.file_path, "enabled": !disabled.contains(&c.name)}))
+            let mut o = json!({"name": c.name, "prompt": c.prompt, "description": c.description,
+                "argumentHint": c.argument_hint, "filePath": c.file_path, "enabled": !disabled.contains(&c.name)});
+            if let Some(t) = c.allowed_tools {
+                o["allowedTools"] = json!(t);
+            }
+            if let Some(t) = c.disallowed_tools {
+                o["disallowedTools"] = json!(t);
+            }
+            Some(o)
         })
         .collect()
 }

@@ -1,0 +1,16 @@
+[package]
+name = "reev-android-probe"
+version.workspace = true
+edition.workspace = true
+description = "Link probe: a cdylib that pulls in reev-fts, reev-highlight and reev-snapshots so the Android cross-build, linking and page alignment can be checked"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+reev-fts = { path = "../reev-fts" }
+reev-highlight = { path = "../reev-highlight" }
+reev-snapshots = { path = "../reev-snapshots" }
+
+[lints.rust]
+unsafe_code = "allow"

@@ -1,0 +1,20 @@
+[package]
+name = "reev-cli"
+version.workspace = true
+edition.workspace = true
+description = "REEV CLI core: entry point, command dispatch, config loading and session bootstrap. Rust-only, no Node."
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "reev"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1"
+reev-agent-core = { path = "../reev-agent-core" }
+reev-android = { path = "../reev-android" }
+
+[dev-dependencies]
+tempfile = "3"

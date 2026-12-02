@@ -38,15 +38,18 @@ pub mod scrub;
 pub mod prefetch;
 pub mod recall;
 pub mod doctor;
+pub mod search_fallback;
 pub mod search_tools;
 pub mod session_context;
 pub mod semantic;
 pub mod simple;
 pub mod skill_tool;
+pub mod planner;
+pub mod orchestrator;
 pub mod todo;
 pub mod web;
 
-use perm::{Asker, Decision, Permissions};
+use perm::{Asker, Decision, Mode, Permissions};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -249,6 +252,11 @@ impl ToolCtx {
     pub fn set_cwd(&self, p: PathBuf) {
         *self.cwd.lock().unwrap() = p;
     }
+    /// Register an engine-obtained approval for an `always_ask` tool, so the retried call passes
+    /// the registry's downgraded yolo check. Same key shape as the registry's "always allow".
+    pub fn allow_for_session(&self, tool_name: &str, target: Option<&str>) {
+        self.session_allow.lock().unwrap().insert(format!("{tool_name}:{}", target.unwrap_or_default()));
+    }
     pub fn next_turn(&self) -> u32 {
         self.turn.fetch_add(1, Ordering::SeqCst) + 1
     }
@@ -297,6 +305,13 @@ pub trait Tool: Send + Sync {
     /// mode, `None` leave it to the engine (which fails closed for `mcp__*` and send-class tools).
     fn plan_safe(&self) -> Option<bool> {
         None
+    }
+    /// CONTRACT DEVIATION (owner decision, cron/off-peak hardening): the reference's `alwaysAsk`
+    /// beats even the yolo passthrough. Tools returning true prompt in EVERY mode: the registry
+    /// downgrades a yolo-mode Allow to Ask, so the engine must obtain approval and then register
+    /// it (`ToolCtx::allow_for_session`) before the retried call passes.
+    fn always_ask(&self) -> bool {
+        false
     }
 }
 
@@ -429,6 +444,11 @@ impl Registry {
         let target = tool.permission_target(input);
         let paths = tool.paths(ctx, input);
         let mut dec = ctx.perms.decide(tool.name(), tool.kind_for(input), target.as_deref(), &paths);
+        // always_ask (contract deviation): a yolo-mode default Allow becomes Ask; explicit allow
+        // rules and session approvals still pass (they are checked inside the Ask arm).
+        if tool.always_ask() && dec == Decision::Allow && ctx.perms.mode() == Mode::Yolo {
+            dec = Decision::Ask;
+        }
         if dec == Decision::Ask {
             let key = format!("{}:{}", tool.name(), target.clone().unwrap_or_default());
             if ctx.session_allow.lock().unwrap().contains(&key) {

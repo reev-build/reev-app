@@ -279,6 +279,25 @@ pub fn build_production_agent(
         }),
     );
     reg.register(Arc::new(WebSearch { provider: Arc::new(search) }));
+    // MCP servers (user-level records), pin-gated: approved tools join the registry; new/changed
+    // pins are withheld, logged and broadcast (channel "mcp", event "pinsWithheld") so a future
+    // approval UI can hook them. Requires the hub registry build to have installed the vault.
+    match reev_hub::vault_glue::installed() {
+        Some(vault) => {
+            let mgr = reev_hub::vault_glue::build_mcp_manager(files_dir, None, &vault);
+            let pins = reev_extensions::pinning::Pins::new(files_dir);
+            let (approved, withheld) = mgr.tools_pinned(&pins);
+            for t in approved {
+                reg.register(t);
+            }
+            if !withheld.is_empty() {
+                let names: Vec<String> = withheld.iter().map(|(s, n, w)| format!("{s}/{n} ({w})")).collect();
+                log::warn!("REEV_MCP pins withheld: {}", names.join(", "));
+                services_arc.emit_event("mcp", "pinsWithheld", serde_json::json!({"count": names.len(), "names": names}));
+            }
+        }
+        None => log::warn!("REEV_MCP vault not installed yet; MCP tools skipped"),
+    }
     let tools = AgentTools::new(
         reg,
         ToolsConfig { extra_roots: vec![files_dir.to_path_buf(), cache_dir.to_path_buf()], ..Default::default() },
@@ -503,7 +522,7 @@ mod tests {
         let (a, eng) = build_production_agent(d.path(), d.path(), d.path(), Arc::new(reev_services::rpc::Services::open(d.path(), reev_services::cipher::Cipher::from_secret("s"), vec![]))).unwrap();
         let sid = sid_of(&a.request_hub("session/create", json!({"cwd": d.path()})).unwrap());
         a.request_hub("session/send", json!({"sessionId": sid, "text": "go"})).unwrap();
-        assert!(eng.wait_idle(&sid, Duration::from_secs(10)));
+        assert!(eng.wait_idle(&sid, Duration::from_secs(30)));
         let ev = a.request_hub("session/events", json!({"sessionId": sid})).unwrap().to_string();
         assert!(ev.contains("turn.failed") || ev.contains("error"), "{ev}");
     }

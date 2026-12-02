@@ -1,7 +1,6 @@
 //! `AgentTools`: implements `reev_agent_core::traits::ToolRuntime` over the registry, so the in-process
 //! engine can run tools with no child process. The engine owns the permission *mode* and the interactive
 //! prompt; this layer supplies rule-based decisions (allow/ask/deny + sandbox) and executes approved calls.
-use serde_json::Value;
 use crate::perm::{is_dangerous_command, is_safe_readonly_command, Decision, Mode, Permissions, Rule, RuleKind};
 use crate::{Registry, TodoItem, Tool, ToolCtx, ToolKind};
 use reev_agent_core::traits::{PermissionNeed, ToolContext, ToolOutput as CoreOutput, ToolRuntime};
@@ -23,6 +22,9 @@ pub struct ToolsConfig {
     pub deny: Vec<String>,
     /// extra tool-output token budget override
     pub max_output_tokens: Option<usize>,
+    /// Two-layer model surface (simple schemas + core-only advertising). Default on; set false to
+    /// expose the canonical contracts verbatim.
+    pub simple_schemas: Option<bool>,
 }
 
 pub struct AgentTools {
@@ -33,8 +35,6 @@ pub struct AgentTools {
     /// (applied harness version, names of registered custom tools)
     harness_applied: Mutex<(u64, Vec<String>)>,
     history: Option<Arc<dyn crate::ports::FileHistoryPort>>,
-    /// MCP App UI descriptors of finished calls, by tool-call id, until the engine takes them.
-    ui_stash: Mutex<HashMap<String, Value>>,
 }
 
 impl AgentTools {
@@ -42,7 +42,10 @@ impl AgentTools {
         if let Some(m) = cfg.max_output_tokens {
             registry.default_max_tokens = m;
         }
-        Self { registry: RwLock::new(registry), cfg, sessions: Mutex::new(HashMap::new()), harness: None, harness_applied: Mutex::new((0, vec![])), history: None, ui_stash: Mutex::default() }
+        if let Some(s) = cfg.simple_schemas {
+            registry.simple_surface = s;
+        }
+        Self { registry: RwLock::new(registry), cfg, sessions: Mutex::new(HashMap::new()), harness: None, harness_applied: Mutex::new((0, vec![])), history: None }
     }
     /// Rewind: every Write/Edit/MultiEdit/ApplyPatch snapshots the files before and records them after.
     pub fn with_file_history(mut self, h: Arc<dyn crate::ports::FileHistoryPort>) -> Self {
@@ -260,6 +263,22 @@ impl AgentTools {
         self.sync_harness();
         self.registry.read().unwrap().get(&call.name).cloned()
     }
+
+    /// Whether the tool prompts in EVERY mode (contract-deviation always_ask; the engine uses
+    /// this to not auto-approve it in yolo).
+    pub fn always_ask(&self, name: &str) -> bool {
+        self.sync_harness();
+        self.registry.read().unwrap().get(name).map(|t| t.always_ask()).unwrap_or(false)
+    }
+
+    /// Register an engine-obtained approval for an always_ask tool so the retried call passes
+    /// the tools-layer check (the engine owns the prompt; this is its receipt).
+    pub fn allow_for_session(&self, session_id: &str, tool_name: &str, target: Option<&str>) {
+        let s = self.sessions.lock().unwrap_or_else(|e| e.into_inner()).get(session_id).cloned();
+        if let Some(s) = s {
+            s.allow_for_session(tool_name, target);
+        }
+    }
 }
 
 fn value_to_todo(v: &serde_json::Value) -> Option<TodoItem> {
@@ -285,12 +304,22 @@ impl ToolRuntime for AgentTools {
     fn forget(&self, session_id: &str) {
         AgentTools::forget(self, session_id)
     }
+    // alwaysAsk contract deviation (engine overlay62 adds these defaulted trait methods). Off by
+    // default so the crate still builds against a core without them; enable `always-ask-hooks`.
+    #[cfg(feature = "always-ask-hooks")]
+    fn always_ask(&self, name: &str) -> bool {
+        AgentTools::always_ask(self, name)
+    }
+    #[cfg(feature = "always-ask-hooks")]
+    fn allow_for_session(&self, session_id: &str, tool_name: &str, target: Option<&str>) {
+        AgentTools::allow_for_session(self, session_id, tool_name, target)
+    }
     fn specs(&self) -> Vec<ToolSpec> {
         self.sync_harness();
         self.registry
             .read()
             .unwrap()
-            .definitions()
+            .model_definitions()
             .into_iter()
             .map(|d| ToolSpec {
                 name: d["name"].as_str().unwrap_or_default().to_string(),
@@ -302,15 +331,17 @@ impl ToolRuntime for AgentTools {
 
     fn permission(&self, call: &ToolCall, ctx: &ToolContext) -> PermissionNeed {
         let Some(t) = self.tool(call) else { return PermissionNeed::Deny(format!("unknown tool: {}", call.name)) };
+        // permission checks see canonical input (best-effort; the raw input on adapter failure)
+        let input = crate::simple::adapt_input(&call.name, &call.input).unwrap_or_else(|_| call.input.clone());
         // ExitPlanMode is a user approval point by definition
         if call.name == "ExitPlanMode" {
-            let plan = call.input.get("plan").and_then(|p| p.as_str()).unwrap_or("");
+            let plan = input.get("plan").and_then(|p| p.as_str()).unwrap_or("");
             return PermissionNeed::Ask { title: "Approve plan".into(), detail: plan.to_string(), edit: false, dangerous: false };
         }
         let sess = self.session(ctx);
-        let kind = t.kind_for(&call.input);
-        let paths = t.paths(&sess, &call.input);
-        let target = t.permission_target(&call.input);
+        let kind = t.kind_for(&input);
+        let paths = t.paths(&sess, &input);
+        let target = t.permission_target(&input);
         let build = self.perms(Mode::Build, &ctx.cwd);
         match build.decide(t.name(), kind, target.as_deref(), &paths) {
             Decision::Allow => PermissionNeed::Allow,
@@ -331,8 +362,9 @@ impl ToolRuntime for AgentTools {
     }
 
     fn is_mutating(&self, call: &ToolCall) -> bool {
+        let input = crate::simple::adapt_input(&call.name, &call.input).unwrap_or_else(|_| call.input.clone());
         match self.tool(call) {
-            Some(t) => match t.kind_for(&call.input) {
+            Some(t) => match t.kind_for(&input) {
                 ToolKind::Edit | ToolKind::Admin => true,
                 ToolKind::Exec => {
                     // background-task helpers and read-only shell commands are fine in plan mode
@@ -344,8 +376,13 @@ impl ToolRuntime for AgentTools {
         }
     }
 
+    fn plan_safe(&self, call: &ToolCall) -> Option<bool> {
+        self.tool(call).and_then(|t| t.plan_safe())
+    }
+
     fn is_parallel_safe(&self, call: &ToolCall) -> bool {
-        self.tool(call).map(|t| matches!(t.kind_for(&call.input), ToolKind::Read | ToolKind::Network)).unwrap_or(false)
+        let input = crate::simple::adapt_input(&call.name, &call.input).unwrap_or_else(|_| call.input.clone());
+        self.tool(call).map(|t| matches!(t.kind_for(&input), ToolKind::Read | ToolKind::Network)).unwrap_or(false)
     }
 
     fn prefetch_hints(&self, call: &ToolCall, out: &CoreOutput) -> Vec<String> {
@@ -392,21 +429,7 @@ impl ToolRuntime for AgentTools {
         if call.name == "TodoWrite" && !o.is_error {
             *ctx.todos.lock().unwrap_or_else(|e| e.into_inner()) = sess.todos.lock().unwrap_or_else(|e| e.into_inner()).iter().map(todo_to_value).collect();
         }
-        if let Some(app) = o.meta.get("mcpApp").filter(|a| !a.is_null()) {
-            let mut st = self.ui_stash.lock().unwrap_or_else(|e| e.into_inner());
-            if st.len() > 64 {
-                st.clear(); // never grow without bound if the engine stops taking
-            }
-            st.insert(call.id.clone(), app.clone());
-        }
         CoreOutput { content: o.text, is_error: o.is_error }
-    }
-
-    fn take_result_ui(&self, call: &ToolCall) -> Option<Value> {
-        let app = self.ui_stash.lock().unwrap_or_else(|e| e.into_inner()).remove(&call.id)?;
-        // the descriptor must satisfy the strict display schema, and an error snapshot is never announced
-        let ui = app.get("ui")?;
-        (reev_protocol::mcp_apps::valid_mcp_tool_display_ui(ui) && ui.get("isError").is_none()).then(|| app)
     }
 }
 
@@ -428,6 +451,87 @@ mod tests {
 
     fn call(name: &str, input: serde_json::Value) -> ToolCall {
         ToolCall { id: "c1".into(), name: name.into(), input }
+    }
+
+    struct NoSub;
+    impl crate::ports::SubagentPort for NoSub {
+        fn launch(&self, _: serde_json::Value, _: &crate::ports::CallOptions) -> Result<serde_json::Value, String> {
+            Err("n/a".into())
+        }
+        fn send_message(&self, _: serde_json::Value, _: &crate::ports::CallOptions) -> Result<serde_json::Value, String> {
+            Err("n/a".into())
+        }
+    }
+    #[test]
+    fn always_ask_roundtrip_through_runtime() {
+        // cron writes report always_ask; in yolo execution the tools layer refuses until the
+        // engine registers the user's approval, then the retried call runs.
+        let rt = AgentTools::builtin(ToolsConfig::default())
+            .with_automation(Arc::new(crate::ports::fakes::FakeAutomation::default()));
+        assert!(rt.always_ask("CronCreate"));
+        assert!(!rt.always_ask("CronList"));
+        assert!(!rt.always_ask("Bash"));
+        let ctx = tctx("s1", "/tmp");
+        let cancel = Cancel::new(AtomicBool::new(false));
+        let c = call("CronCreate", json!({"title": "t", "prompt": "p", "cron": "0 9 * * *"}));
+        let denied = rt.execute(&c, &ctx, &cancel);
+        assert!(denied.is_error, "{}", denied.content);
+        rt.allow_for_session("s1", "CronCreate", None);
+        let ok = rt.execute(&c, &ctx, &cancel);
+        assert!(!ok.is_error, "{}", ok.content);
+    }
+
+    struct NoCoord;
+    impl crate::ports::CoordinatorResponsePort for NoCoord {
+        fn respond(&self, _: serde_json::Value) -> Result<serde_json::Value, String> {
+            Err("n/a".into())
+        }
+    }
+
+    struct Fake(&'static str, Option<bool>);
+    impl crate::Tool for Fake {
+        fn name(&self) -> &str {
+            self.0
+        }
+        fn description(&self) -> String {
+            String::new()
+        }
+        fn input_schema(&self) -> serde_json::Value {
+            json!({"type":"object"})
+        }
+        fn kind(&self) -> ToolKind {
+            ToolKind::Network
+        }
+        fn plan_safe(&self) -> Option<bool> {
+            self.1
+        }
+        fn call(&self, _: &crate::ToolCtx, _: serde_json::Value) -> crate::ToolResult {
+            Ok(crate::ToolOutput::ok("x"))
+        }
+    }
+
+    #[test]
+    fn plan_safe_follows_the_tool_and_fails_closed_for_unknowns() {
+        let mut reg = crate::Registry::new();
+        reg.register(Arc::new(Fake("mcp__s__read", Some(true))));
+        reg.register(Arc::new(Fake("mcp__s__write", Some(false))));
+        reg.register(Arc::new(Fake("mcp__s__odd", None)));
+        let rt = AgentTools::new(reg, ToolsConfig::default());
+        assert_eq!(rt.plan_safe(&call("mcp__s__read", json!({}))), Some(true));
+        assert_eq!(rt.plan_safe(&call("mcp__s__write", json!({}))), Some(false));
+        assert_eq!(rt.plan_safe(&call("mcp__s__odd", json!({}))), None);
+        assert_eq!(rt.plan_safe(&call("not_registered", json!({}))), None);
+    }
+
+    #[test]
+    fn builtin_send_tools_are_refused_in_plan_mode() {
+        let rt = AgentTools::builtin(ToolsConfig::default())
+            .with_subagent_port(Arc::new(NoSub))
+            .with_coordinator_port(Arc::new(NoCoord));
+        assert_eq!(rt.plan_safe(&call("SendMessage", json!({}))), Some(false));
+        assert_eq!(rt.plan_safe(&call("RespondToCoordinator", json!({}))), Some(false));
+        // plain built-ins keep the engine's default
+        assert_eq!(rt.plan_safe(&call("Read", json!({}))), None);
     }
 
     #[test]

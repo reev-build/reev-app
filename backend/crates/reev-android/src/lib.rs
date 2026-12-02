@@ -33,8 +33,8 @@ pub struct StartConfig {
     pub ca_bundle: Option<PathBuf>,
     #[serde(default)]
     pub power_mode: String,
-    /// Start the Node server/CLI supervisor too (false = hub only).
-    #[serde(default = "yes")]
+    /// Start the Node server/CLI supervisor too (default false; ignored in inproc modes, which never spawn Node).
+    #[serde(default = "no")]
     pub start_node: bool,
     #[serde(default = "node_port")]
     pub node_port: u16,
@@ -43,10 +43,11 @@ pub struct StartConfig {
     pub agent_mode: String,
 }
 fn default_agent() -> String {
-    "cli".into()
+    // Rust-only by default: the in-process engine. "cli" (legacy Node) is opt-in and desktop-only.
+    "inproc".into()
 }
-fn yes() -> bool {
-    true
+fn no() -> bool {
+    false
 }
 fn node_port() -> u16 {
     3030
@@ -202,7 +203,7 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
             data_dir: data_dir.clone(),
             cipher: Cipher::from_secret(&secret),
             oauth_adapters: vec![],
-            runtime: Some((sup.clone(), cfg.node_port)),
+            runtime: if inproc_mode { None } else { Some((sup.clone(), cfg.node_port)) },
             agent: Some(agent),
             search: Some(reev_hub::search::SearchPaths {
                 fts_db: data_dir.join("search").join("fts.db"),
@@ -342,7 +343,7 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
                 Err(e) => eprintln!("reev: direct TLS disabled: {e}"),
             }
         }
-        if cfg.start_node {
+        if cfg.start_node && !inproc_mode {
             sup.start();
         }
         Ok(Self {

@@ -321,6 +321,13 @@ impl Engine {
         self.emit(s, "goal.updated", json!({"status": "active", "objective": objective}));
     }
 
+    /// Record an active goal by session id without starting a turn (hosts that drive continuation themselves).
+    pub fn set_goal(&self, id: &str, objective: &str) -> Result<(), RpcError> {
+        let s = self.get(id)?;
+        self.set_goal_record(&s, id, objective);
+        Ok(())
+    }
+
     /// Drop the goal; false when there was none.
     pub fn clear_goal(&self, id: &str) -> Result<bool, RpcError> {
         let s = self.get(id)?;

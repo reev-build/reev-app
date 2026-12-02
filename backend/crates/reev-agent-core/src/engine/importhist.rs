@@ -88,7 +88,7 @@ impl Engine {
     }
 
     /// Like `append_message` but never announces the message to the UI (the caller emits what the UI should see).
-    fn append_message_hidden(&self, s: &Arc<Session>, m: Message) {
+    pub(crate) fn append_message_hidden(&self, s: &Arc<Session>, m: Message) {
         let id = {
             let mut meta = s.meta.lock().unwrap_or_else(|e| e.into_inner());
             meta.message_count += 1;
@@ -100,5 +100,57 @@ impl Engine {
         }
         s.messages.lock().unwrap_or_else(|e| e.into_inner()).push(m);
         s.view_dirty();
+    }
+}
+
+impl Engine {
+    /// Once per user turn: project-instructions hash and skills set vs the last seen values. The first turn only records
+    /// the baseline. Never holds `meta`/`live_seen` while calling the probes or emitting.
+    pub(crate) fn live_probes(&self, s: &Arc<Session>, turn_id: &str) {
+        if self.0.cfg.instructions_hash.is_none() && self.0.cfg.skills_live.is_none() {
+            return;
+        }
+        let cwd = s.meta.lock().unwrap_or_else(|e| e.into_inner()).cwd.clone();
+        let hash = self.0.cfg.instructions_hash.as_ref().map(|f| f(&cwd));
+        let skills = self.0.cfg.skills_live.as_ref().map(|f| {
+            let mut v = f(&cwd);
+            v.sort();
+            v.dedup();
+            v
+        });
+        let (old_hash, old_skills) = {
+            let mut g = s.live_seen.lock().unwrap_or_else(|e| e.into_inner());
+            let old = g.clone();
+            if hash.is_some() {
+                g.0 = hash.clone();
+            }
+            if skills.is_some() {
+                g.1 = skills.clone();
+            }
+            old
+        };
+        if let (Some(o), Some(n)) = (&old_hash, &hash) {
+            if o != n {
+                self.emit(s, "instructions.changed", json!({"turnId": turn_id, "banner": crate::banner::instructions_changed(turn_id)}));
+            }
+        }
+        if let (Some(o), Some(n)) = (&old_skills, &skills) {
+            if o != n {
+                let added: Vec<&String> = n.iter().filter(|x| !o.contains(x)).collect();
+                let removed: Vec<&String> = o.iter().filter(|x| !n.contains(x)).collect();
+                let fmt = |v: &[&String]| v.iter().map(|x| x.as_str()).collect::<Vec<_>>().join(", ");
+                let mut text = String::from("[Skills updated]");
+                if !added.is_empty() {
+                    text.push_str(&format!("\nNow available: {}", fmt(&added)));
+                }
+                if !removed.is_empty() {
+                    text.push_str(&format!("\nNo longer available: {}", fmt(&removed)));
+                }
+                let mut m = Message::user(&text, Some(turn_id.to_string()));
+                m.kind = Some("skillsLive".into());
+                self.append_message_hidden(s, m);
+                self.emit(s, "skills.live", json!({"turnId": turn_id, "added": added, "removed": removed}));
+            }
+        }
     }
 }

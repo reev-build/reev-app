@@ -1,0 +1,401 @@
+{
+ "tasks:base": [
+  {
+   "id": "0001_adopt_task_schema",
+   "previousIds": [],
+   "appVersion": "3.12.0",
+   "touchedTables": [
+    "tasks",
+    "task_groups",
+    "task_group_members",
+    "task_group_view_node_orders",
+    "task_group_workspace_bootstraps",
+    "automations",
+    "automation_runs",
+    "off_peak_tasks"
+   ],
+   "hasApply": true
+  },
+  {
+   "id": "0002_provider_selection",
+   "previousIds": [],
+   "appVersion": "3.12.0",
+   "touchedTables": [
+    "automations"
+   ],
+   "hasApply": true
+  },
+  {
+   "id": "0003_official_glm_selection",
+   "previousIds": [],
+   "appVersion": "3.12.0",
+   "touchedTables": [
+    "automations"
+   ],
+   "hasApply": true
+  },
+  {
+   "id": "0004_project_execution_scopes",
+   "previousIds": [],
+   "appVersion": "3.12.0",
+   "touchedTables": [
+    "automations",
+    "off_peak_tasks"
+   ],
+   "hasApply": true
+  },
+  {
+   "id": "0006_task_group_admissions",
+   "previousIds": [],
+   "appVersion": "3.12.0",
+   "touchedTables": [
+    "task_group_admissions"
+   ],
+   "hasApply": true
+  }
+ ],
+ "tasks:controller-remote": [
+  {
+   "id": "0004_controller_remote_identity",
+   "previousIds": [],
+   "appVersion": "3.12.0",
+   "touchedTables": [
+    "controller_remote_identity_migrations"
+   ],
+   "hasApply": true
+  }
+ ],
+ "tasks:source-server": [
+  {
+   "id": "0005_source_server_workspace_schema",
+   "previousIds": [],
+   "appVersion": "3.12.0",
+   "touchedTables": [
+    "workspace_alias",
+    "workspace_migration_schema_version",
+    "workspace_migration_ledger",
+    "workspace_migration_conflicts",
+    "workspace_migration_ledger_v2",
+    "workspace_migration_conflicts_v2"
+   ],
+   "hasApply": true
+  }
+ ],
+ "cli-store": [
+  {
+   "id": "0001_base_session_store",
+   "previousIds": [],
+   "appVersion": "0.2.0",
+   "touchedTables": [
+    "input_history",
+    "message",
+    "part",
+    "permission",
+    "session",
+    "session_entry",
+    "todo"
+   ],
+   "hasApply": false
+  },
+  {
+   "id": "0002_local_setting",
+   "previousIds": [],
+   "appVersion": "0.2.0",
+   "touchedTables": [
+    "local_setting"
+   ],
+   "hasApply": false
+  },
+  {
+   "id": "0003_backfill_permission_local_setting",
+   "previousIds": [],
+   "appVersion": "0.2.0",
+   "touchedTables": [
+    "local_setting"
+   ],
+   "hasApply": false
+  },
+  {
+   "id": "0004_session_target",
+   "previousIds": [],
+   "appVersion": "0.7.0",
+   "touchedTables": [
+    "session_target"
+   ],
+   "hasApply": false
+  },
+  {
+   "id": "0005_session_target_accounting",
+   "previousIds": [],
+   "appVersion": "0.7.0",
+   "touchedTables": [
+    "session_target",
+    "session_target_next"
+   ],
+   "hasApply": false
+  },
+  {
+   "id": "0006_input_history_attachments",
+   "previousIds": [],
+   "appVersion": "0.11.0",
+   "touchedTables": [
+    "input_history"
+   ],
+   "hasApply": false
+  },
+  {
+   "id": "0007_workflow_script_runtime",
+   "previousIds": [],
+   "appVersion": "0.13.0",
+   "touchedTables": [
+    "session",
+    "session_task_link",
+    "workflow_activity",
+    "workflow_definition",
+    "workflow_event",
+    "workflow_run"
+   ],
+   "hasApply": false
+  },
+  {
+   "id": "0008_workflow_definition_scope",
+   "previousIds": [],
+   "appVersion": "0.13.0",
+   "touchedTables": [
+    "workflow_definition"
+   ],
+   "hasApply": false
+  },
+  {
+   "id": "0009_session_title_metadata",
+   "previousIds": [],
+   "appVersion": "0.14.0",
+   "touchedTables": [
+    "session"
+   ],
+   "hasApply": false
+  },
+  {
+   "id": "0010_usage_observability",
+   "previousIds": [],
+   "appVersion": "0.15.0",
+   "touchedTables": [
+    "model_usage",
+    "tool_usage",
+    "turn_usage"
+   ],
+   "hasApply": false
+  },
+  {
+   "id": "0011_session_target_summary_title",
+   "previousIds": [],
+   "appVersion": "0.15.0",
+   "touchedTables": [
+    "session_target"
+   ],
+   "hasApply": false
+  },
+  {
+   "id": "0012_session_trace_id",
+   "previousIds": [],
+   "appVersion": "0.15.0",
+   "touchedTables": [
+    "session"
+   ],
+   "hasApply": false
+  },
+  {
+   "id": "0013_session_target_active_run_accounting",
+   "previousIds": [],
+   "appVersion": "0.15.0",
+   "touchedTables": [
+    "session_target"
+   ],
+   "hasApply": false
+  },
+  {
+   "id": "0014_message_part_sequence",
+   "previousIds": [],
+   "appVersion": "0.15.0",
+   "touchedTables": [
+    "message",
+    "part"
+   ],
+   "hasApply": false
+  },
+  {
+   "id": "0015_message_part_sequence_backfill_and_guard",
+   "previousIds": [],
+   "appVersion": "0.15.2",
+   "touchedTables": [
+    "message",
+    "part"
+   ],
+   "hasApply": false
+  },
+  {
+   "id": "0016_session_input_ledger",
+   "previousIds": [],
+   "appVersion": "0.15.2",
+   "touchedTables": [
+    "session_input"
+   ],
+   "hasApply": false
+  },
+  {
+   "id": "0017_session_input_start_now_delivery",
+   "previousIds": [],
+   "appVersion": "0.15.2",
+   "touchedTables": [
+    "session_input",
+    "session_input_before_start_now"
+   ],
+   "hasApply": false
+  },
+  {
+   "id": "0018_session_input_failed_status",
+   "previousIds": [],
+   "appVersion": "0.15.2",
+   "touchedTables": [
+    "session_input",
+    "session_input_before_failed_status"
+   ],
+   "hasApply": false
+  },
+  {
+   "id": "0019_dwf_journal",
+   "previousIds": [],
+   "appVersion": "0.16.5",
+   "touchedTables": [
+    "dwf_run",
+    "dwf_actor",
+    "dwf_artifact",
+    "dwf_node",
+    "dwf_event"
+   ],
+   "hasApply": false
+  },
+  {
+   "id": "0020_provider_model_selection",
+   "previousIds": [],
+   "appVersion": "0.16.5",
+   "touchedTables": [
+    "message",
+    "part",
+    "session_entry"
+   ],
+   "hasApply": false
+  },
+  {
+   "id": "0021_official_glm_selection",
+   "previousIds": [],
+   "appVersion": "0.16.5",
+   "touchedTables": [
+    "session_entry"
+   ],
+   "hasApply": false
+  },
+  {
+   "id": "0022_backfilled_session_reasoning",
+   "previousIds": [],
+   "appVersion": "0.16.5",
+   "touchedTables": [
+    "session_entry"
+   ],
+   "hasApply": false
+  },
+  {
+   "id": "0023_session_soft_delete_outcome",
+   "previousIds": [
+    "0020_session_soft_delete_outcome"
+   ],
+   "appVersion": "0.16.9",
+   "touchedTables": [
+    "session"
+   ],
+   "hasApply": true
+  },
+  {
+   "id": "0024_session_database_identity",
+   "previousIds": [],
+   "appVersion": "0.16.9",
+   "touchedTables": [
+    "zcode_database_identity"
+   ],
+   "hasApply": false
+  },
+  {
+   "id": "0025_sequence_lookup_indexes",
+   "previousIds": [],
+   "appVersion": "0.16.9",
+   "touchedTables": [
+    "message",
+    "part"
+   ],
+   "hasApply": false
+  },
+  {
+   "id": "0026_session_list_and_message_order_indexes",
+   "previousIds": [],
+   "appVersion": "0.16.9",
+   "touchedTables": [
+    "session",
+    "message",
+    "part"
+   ],
+   "hasApply": false
+  }
+ ],
+ "project-storage": [
+  {
+   "id": "0005_projects",
+   "previousIds": [
+    "0001_projects"
+   ],
+   "appVersion": "3.12.0",
+   "touchedTables": [
+    "tasks",
+    "task_groups",
+    "task_group_members",
+    "task_group_view_node_orders",
+    "task_group_workspace_bootstraps",
+    "automations",
+    "off_peak_tasks",
+    "hosts",
+    "projects",
+    "project_roots",
+    "remote_project_entries"
+   ],
+   "hasApply": true
+  },
+  {
+   "id": "0006_default_workspace_tasks",
+   "previousIds": [],
+   "appVersion": "3.12.0",
+   "touchedTables": [
+    "tasks",
+    "projects"
+   ],
+   "hasApply": true
+  },
+  {
+   "id": "0007_initial_workspace_order",
+   "previousIds": [],
+   "appVersion": "3.16.2",
+   "touchedTables": [
+    "projects",
+    "remote_project_entries"
+   ],
+   "hasApply": true
+  },
+  {
+   "id": "0008_task_archived_at",
+   "previousIds": [],
+   "appVersion": "3.16.2",
+   "touchedTables": [
+    "tasks"
+   ],
+   "hasApply": true
+  }
+ ]
+}

@@ -1,0 +1,1 @@
+ALTER TABLE workspace_migration_ledger ADD COLUMN session_db_generation TEXT

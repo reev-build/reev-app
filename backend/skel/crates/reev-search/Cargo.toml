@@ -1,0 +1,15 @@
+[package]
+name = "reev-search"
+version.workspace = true
+edition.workspace = true
+description = "REEV on-device semantic search over sessions and code: hashed embeddings (pluggable), int8 vectors in a Rust-owned SQLite file, hybrid fusion with FTS5"
+
+[dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }
+thiserror = "1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

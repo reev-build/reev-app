@@ -41,6 +41,10 @@ impl Tool for SendMessage {
     fn name(&self) -> &str {
         "SendMessage"
     }
+    /// Sends data out of the session: refused in plan mode.
+    fn plan_safe(&self) -> Option<bool> {
+        Some(false)
+    }
     fn description(&self) -> String {
         contract::get("SendMessage").unwrap().provider_description()
     }
@@ -113,6 +117,10 @@ pub struct RespondToCoordinator {
 impl Tool for RespondToCoordinator {
     fn name(&self) -> &str {
         "RespondToCoordinator"
+    }
+    /// Sends data out of the session: refused in plan mode.
+    fn plan_safe(&self) -> Option<bool> {
+        Some(false)
     }
     fn description(&self) -> String {
         contract::get("RespondToCoordinator").unwrap().provider_description()

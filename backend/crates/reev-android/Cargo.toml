@@ -18,7 +18,7 @@ reev-fts = { path = "../reev-fts" }
 reev-agent-core = { path = "../reev-agent-core" }
 reev-context = { path = "../reev-context" }
 reev-agent-models = { path = "../reev-agent-models", features = ["auth"] }
-reev-agent-tools = { path = "../reev-agent-tools", features = ["session-hooks"] }
+reev-agent-tools = { path = "../reev-agent-tools", features = ["session-hooks", "always-ask-hooks"] }
 reev-agent-auth = { path = "../reev-agent-auth" }
 reev-extensions = { path = "../reev-extensions" }
 reev-supervisor = { path = "../reev-supervisor", features = ["hub"] }

@@ -1,0 +1,239 @@
+use reev_fts::*;
+
+fn msg(id: &str, s: &str, seq: i64, role: &str, ts: i64, text: &str) -> MessageRec {
+    MessageRec { message_id: id.into(), session_id: s.into(), seq, role: role.into(), ts, text: text.into() }
+}
+fn sess(id: &str, title: &str, project: Option<&str>, upd: i64) -> SessionRec {
+    SessionRec { session_id: id.into(), title: title.into(), project: project.map(Into::into), updated_at: upd }
+}
+fn sample() -> FtsIndex {
+    let mut ix = FtsIndex::open_in_memory().unwrap();
+    ix.upsert_session(&sess("s1", "إصلاح مشكلة الدفع", Some("pay"), 100)).unwrap();
+    ix.upsert_session(&sess("s2", "Refactor the parser", Some("core"), 200)).unwrap();
+    ix.upsert_messages(&[
+        msg("m1", "s1", 0, "user", 10, "السَّلامُ عَلَيْكُم، عايز أصلح مشكلة الدفع"),
+        msg("m2", "s1", 1, "assistant", 11, "تمام، هنبدأ بمراجعة الإعدادات ثم نختبر"),
+        msg("m3", "s2", 0, "user", 20, "Please refactor the parser module and add tests"),
+        msg("m4", "s2", 1, "assistant", 21, "The parser now handles résumé and café tokens"),
+    ])
+    .unwrap();
+    ix
+}
+
+#[test]
+fn normalization_rules() {
+    assert_eq!(normalize("مُحَمَّد"), "محمد");
+    assert_eq!(normalize("كـــتاب"), "كتاب");
+    assert_eq!(normalize("أحمد إبراهيم آمن ٱلله"), "احمد ابراهيم امن الله");
+    assert_eq!(normalize("على موسى"), "علي موسي");
+    assert_eq!(normalize("کی"), "كي".replace('ي', "ي"));
+    assert_eq!(normalize("١٢٣ ۴۵۶"), "123 456");
+    assert_eq!(normalize("HeLLo\u{200f}"), "hello");
+    assert_eq!(normalize("مدرسة"), "مدرسة");
+    assert_eq!(normalize_with_ta("مدرسة"), "مدرسه");
+    assert_eq!(tokens("قال: «مُرحبًا» يا 3ـأصدقاء"), vec!["قال", "مرحبا", "يا", "3اصدقاء"]);
+}
+fn normalize_with_ta(s: &str) -> String {
+    reev_fts::norm::normalize_with(s, &NormOptions { fold_ta_marbuta: true })
+}
+
+#[test]
+fn arabic_search_ignores_diacritics_alef_and_ya_forms() {
+    let ix = sample();
+    for q in ["السلام", "السَّلامُ", "عليكم", "اصلح", "أصلح", "إصلح", "الدفع"] {
+        let h = ix.search(q, &SearchOptions::default()).unwrap();
+        assert!(h.iter().any(|x| x.message_id == "m1"), "{q}: {h:?}");
+    }
+    // ya/alef maqsura: query with ى finds text written with ي and the reverse
+    let mut ix = sample();
+    ix.upsert_message(&msg("m5", "s1", 2, "user", 12, "مستشفى جديد")).unwrap();
+    ix.upsert_message(&msg("m6", "s1", 3, "user", 13, "في مستشفي تاني")).unwrap();
+    let h = ix.search("مستشفى", &SearchOptions::default()).unwrap();
+    let ids: Vec<_> = h.iter().map(|x| x.message_id.as_str()).collect();
+    assert!(ids.contains(&"m5") && ids.contains(&"m6"), "{ids:?}");
+    // stored text is untouched
+    let (t,): (String,) = {
+        let h = ix.search("السلام", &SearchOptions::default()).unwrap();
+        (h[0].snippet.clone(),)
+    };
+    assert!(t.contains("السَّلامُ"), "snippet keeps the original vocalization: {t}");
+}
+
+#[test]
+fn prefix_and_multi_word_and_phrase() {
+    let ix = sample();
+    let o = SearchOptions::default();
+    assert_eq!(ix.search("بمراج", &o).unwrap()[0].message_id, "m2");
+    assert_eq!(ix.search("parser refa", &o).unwrap().len(), 1, "AND semantics, prefix on last word only");
+    assert!(ix.search("pars refa", &o).unwrap().is_empty());
+    let no_prefix = SearchOptions { prefix_last: false, ..Default::default() };
+    assert!(ix.search("pars", &no_prefix).unwrap().is_empty());
+    assert_eq!(ix.search("\"parser module\"", &no_prefix).unwrap()[0].message_id, "m3");
+    assert!(ix.search("\"module parser\"", &no_prefix).unwrap().is_empty());
+    assert_eq!(ix.search("resume cafe", &o).unwrap()[0].message_id, "m4", "latin diacritics folded by the tokenizer");
+}
+
+#[test]
+fn hostile_and_empty_queries_are_safe() {
+    let ix = sample();
+    let o = SearchOptions::default();
+    for q in ["", "   ", "...", "\"", "\"\"", "AND OR NOT", "a* NEAR(b c)", "col:x", "'; DROP TABLE messages;--", "(((", "-", "؟،"] {
+        let r = ix.search(q, &o);
+        assert!(r.is_ok(), "{q:?}: {r:?}");
+    }
+    assert_eq!(ix.message_count().unwrap(), 4);
+    assert!(ix.search_sessions("   ", 5).unwrap().is_empty());
+}
+
+#[test]
+fn filters_ranking_pagination_and_best_per_session() {
+    let mut ix = sample();
+    ix.upsert_messages(&[
+        msg("m7", "s2", 2, "user", 30, "parser parser parser"),
+        msg("m8", "s1", 4, "user", 40, "the parser in the payment service"),
+    ])
+    .unwrap();
+    let all = ix.search("parser", &SearchOptions::default()).unwrap();
+    assert_eq!(all.len(), 4);
+    assert!(all.windows(2).all(|w| w[0].score >= w[1].score));
+    let s2 = SearchOptions { session_id: Some("s2".into()), ..Default::default() };
+    assert_eq!(ix.search("parser", &s2).unwrap().len(), 3);
+    assert_eq!(ix.search("parser", &SearchOptions { project: Some("pay".into()), ..Default::default() }).unwrap().len(), 1);
+    assert_eq!(ix.search("parser", &SearchOptions { role: Some("assistant".into()), ..Default::default() }).unwrap().len(), 1);
+    assert_eq!(ix.search("parser", &SearchOptions { since: Some(25), until: Some(35), ..Default::default() }).unwrap().len(), 1);
+    let p1 = ix.search("parser", &SearchOptions { limit: 2, ..Default::default() }).unwrap();
+    let p2 = ix.search("parser", &SearchOptions { limit: 2, offset: 2, ..Default::default() }).unwrap();
+    let ids: std::collections::HashSet<_> = p1.iter().chain(&p2).map(|h| h.message_id.clone()).collect();
+    assert_eq!(ids.len(), 4);
+    let best = ix.search("parser", &SearchOptions { best_per_session: true, ..Default::default() }).unwrap();
+    assert_eq!(best.len(), 2);
+    assert_eq!(best.iter().find(|h| h.session_id == "s2").unwrap().message_id, "m7");
+}
+
+#[test]
+fn snippets_and_highlights_use_utf16_in_the_snippet() {
+    let mut ix = FtsIndex::open_in_memory().unwrap();
+    let long = format!("{} 😀 الدفع مُهم {}", "كلمة ".repeat(40), "نهاية ".repeat(40));
+    ix.upsert_message(&msg("m", "s", 0, "user", 1, &long)).unwrap();
+    let h = &ix.search("الدفع", &SearchOptions::default()).unwrap()[0];
+    assert!(h.snippet.starts_with('…') && h.snippet.ends_with('…'));
+    assert!(h.snippet.chars().count() < 160);
+    assert_eq!(h.highlights.len(), 1);
+    let u16s: Vec<u16> = h.snippet.encode_utf16().collect();
+    let (a, b) = h.highlights[0];
+    assert_eq!(String::from_utf16(&u16s[a as usize..b as usize]).unwrap(), "الدفع");
+    // vocalized original word highlights as one word
+    let mut ix = sample();
+    ix.upsert_message(&msg("v", "s1", 9, "user", 9, "قال مُحَمَّد شيئًا")).unwrap();
+    let h = &ix.search("محمد", &SearchOptions::default()).unwrap()[0];
+    let u: Vec<u16> = h.snippet.encode_utf16().collect();
+    let (a, b) = h.highlights[0];
+    assert_eq!(String::from_utf16(&u[a as usize..b as usize]).unwrap(), "مُحَمَّد");
+}
+
+#[test]
+fn session_title_search() {
+    let ix = sample();
+    let h = ix.search_sessions("مشكله", 5).unwrap();
+    assert!(h.is_empty(), "ta marbuta / heh are not folded by default");
+    let h = ix.search_sessions("اصلاح", 5).unwrap();
+    assert_eq!(h[0].session_id, "s1");
+    assert_eq!(ix.search_sessions("refac", 5).unwrap()[0].session_id, "s2");
+}
+
+#[test]
+fn find_in_session_substring_with_original_offsets() {
+    let mut ix = FtsIndex::open_in_memory().unwrap();
+    ix.upsert_messages(&[
+        msg("a", "s", 0, "user", 1, "😀 السَّلامُ عليكم"),
+        msg("b", "s", 1, "assistant", 2, "سلام سلام. Salam SALAM"),
+        msg("c", "other", 0, "user", 3, "سلام"),
+    ])
+    .unwrap();
+    let m = ix.find_in_session("s", "سلا", 100).unwrap();
+    assert_eq!(m.len(), 3, "{m:?}");
+    assert_eq!(m.iter().map(|x| x.index).collect::<Vec<_>>(), vec![0, 1, 2]);
+    assert_eq!(m[0].message_id, "a");
+    // original text range for the vocalized word: emoji (2 units) + space, then "السَّلا"
+    let t: Vec<u16> = "😀 السَّلامُ عليكم".encode_utf16().collect();
+    assert_eq!(String::from_utf16(&t[m[0].start as usize..m[0].end as usize]).unwrap(), "سَّلا");
+    assert_eq!(ix.find_in_session("s", "salam", 100).unwrap().len(), 2);
+    assert_eq!(ix.find_in_session("s", "salam", 1).unwrap().len(), 1, "max caps the list");
+    assert!(ix.find_in_session("s", "  ", 10).unwrap().is_empty());
+    assert!(ix.find_in_session("nope", "سلام", 10).unwrap().is_empty());
+}
+
+#[test]
+fn upsert_replaces_and_delete_cleans_the_index() {
+    let mut ix = sample();
+    ix.upsert_message(&msg("m3", "s2", 0, "user", 20, "completely different words")).unwrap();
+    assert!(ix.search("refactor", &SearchOptions { session_id: Some("s2".into()), ..Default::default() }).unwrap().iter().all(|h| h.message_id != "m3"));
+    assert_eq!(ix.search("different", &SearchOptions::default()).unwrap().len(), 1);
+    assert_eq!(ix.message_count().unwrap(), 4);
+    assert!(ix.delete_message("m3").unwrap());
+    assert!(!ix.delete_message("m3").unwrap());
+    assert!(ix.search("different", &SearchOptions::default()).unwrap().is_empty());
+    assert!(ix.delete_session("s1").unwrap());
+    assert!(ix.search("الدفع", &SearchOptions::default()).unwrap().is_empty());
+    assert!(ix.search_sessions("اصلاح", 5).unwrap().is_empty());
+    assert_eq!((ix.session_count().unwrap(), ix.message_count().unwrap()), (1, 1));
+    ix.integrity_check().unwrap();
+    ix.optimize().unwrap();
+}
+
+#[test]
+fn moving_a_message_between_sessions_and_session_rename() {
+    let mut ix = sample();
+    ix.upsert_message(&msg("m3", "s1", 7, "user", 20, "Please refactor the parser module and add tests")).unwrap();
+    let h = ix.search("refactor", &SearchOptions { session_id: Some("s1".into()), ..Default::default() }).unwrap();
+    assert_eq!(h.len(), 1);
+    ix.upsert_session(&sess("s2", "Renamed thing", Some("core"), 300)).unwrap();
+    assert!(ix.search_sessions("parser", 5).unwrap().is_empty());
+    assert_eq!(ix.search_sessions("renamed", 5).unwrap().len(), 1);
+    assert_eq!(ix.get_session("s2").unwrap().unwrap().updated_at, 300);
+}
+
+#[test]
+fn reopens_from_disk_and_rebuilds_when_normalizer_version_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("fts.sqlite");
+    {
+        let mut ix = FtsIndex::open(&p).unwrap();
+        ix.upsert_session(&sess("s", "t", None, 1)).unwrap();
+        ix.upsert_message(&msg("m", "s", 0, "user", 1, "أهلاً بالعالم")).unwrap();
+        assert!(!ix.rebuilt_on_open());
+    }
+    {
+        let ix = FtsIndex::open(&p).unwrap();
+        assert!(!ix.rebuilt_on_open());
+        assert_eq!(ix.search("اهلا", &SearchOptions::default()).unwrap().len(), 1);
+    }
+    // simulate an index built by an older normalizer: wrong index text and old version stamp
+    {
+        let c = rusqlite::Connection::open(&p).unwrap();
+        c.execute("UPDATE msg_fts SET body='stale'", []).unwrap();
+        c.execute("UPDATE meta SET value='0' WHERE key='norm_version'", []).unwrap();
+    }
+    let ix = FtsIndex::open(&p).unwrap();
+    assert!(ix.rebuilt_on_open());
+    assert_eq!(ix.search("اهلا", &SearchOptions::default()).unwrap().len(), 1);
+    assert!(ix.search("stale", &SearchOptions::default()).unwrap().is_empty());
+    ix.integrity_check().unwrap();
+}
+
+#[test]
+fn bulk_load_is_fast_enough() {
+    let mut ix = FtsIndex::open_in_memory().unwrap();
+    let batch: Vec<MessageRec> = (0..20_000)
+        .map(|i| msg(&format!("m{i}"), &format!("s{}", i % 200), i, "user", i, &format!("رسالة رقم {i} عن المشروع number{} فريق", i % 97)))
+        .collect();
+    let t = std::time::Instant::now();
+    ix.upsert_messages(&batch).unwrap();
+    let load = t.elapsed();
+    let t = std::time::Instant::now();
+    let h = ix.search("المشروع number5", &SearchOptions::default()).unwrap();
+    let q = t.elapsed();
+    assert_eq!(h.len(), 20);
+    assert!(load.as_secs() < 20 && q.as_millis() < 500, "load {load:?} query {q:?}");
+    eprintln!("20k msgs load {load:?}, query {q:?}");
+}

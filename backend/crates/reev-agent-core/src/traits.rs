@@ -21,6 +21,9 @@ pub enum ModelEvent {
     Reasoning(String),
     /// A fully assembled tool call (providers assemble streamed argument fragments).
     ToolCall(ToolCall),
+    /// Streaming tool-input preview. `name` is set on the opening event (empty `fragment`); later events carry raw
+    /// JSON argument fragments. Display only: never stored in history, the assembled `ToolCall` stays the truth.
+    ToolInput { id: String, name: Option<String>, fragment: String },
     Usage(Usage),
 }
 
@@ -134,6 +137,11 @@ pub struct ToolOutput {
 
 pub trait ToolRuntime: Send + Sync {
     fn specs(&self) -> Vec<ToolSpec>;
+    /// alwaysAsk-style tools (e.g. cron/off-peak creation) prompt in EVERY mode, yolo/twop included, and ignore "always allow" memory.
+    fn always_ask(&self, _tool: &str) -> bool { false }
+    /// Receipt for an engine-obtained approval of an alwaysAsk tool (the tools layer refuses the call without it).
+    /// `target` is the tool's permission target (None for cron). Default: no-op.
+    fn allow_for_session(&self, _session_id: &str, _tool: &str, _target: Option<&str>) {}
     /// Does the call need user permission? `mutating` calls are denied in plan mode.
     fn permission(&self, call: &ToolCall, ctx: &ToolContext) -> PermissionNeed;
     fn is_mutating(&self, call: &ToolCall) -> bool;

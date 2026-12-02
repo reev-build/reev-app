@@ -966,7 +966,7 @@ impl Hub {
             .to_json();
             let st = st.lock().unwrap();
             for (conn, tx) in st.conns.iter() {
-                if st.subs.get(conn).map_or(false, |s| s.contains(channel)) {
+                if st.subs.get(conn).map_or(false, |s| s.contains(channel) || (channel == "model" && s.contains("zcode-session"))) {
                     let _ = tx.send(Out::Text(text.clone()));
                 }
             }
@@ -2000,6 +2000,37 @@ impl Handler for ConnHandler {
                     };
                     for ev in events {
                         let _ = st.ingest(cfg, &esid, vec![ev], &opts);
+                    }
+                }
+                // Remember the workspace of a wire-created session so index_sync
+                // can place it even when readSession is unavailable.
+                if raw.get("type").and_then(Value::as_str) == Some("createSession") && ack.is_admitted() {
+                    let csid = ack.result.as_ref().and_then(|r| r.get("sessionId")).and_then(Value::as_str);
+                    let cws = raw.pointer("/payload/workspaceId").and_then(Value::as_str);
+                    if let (Some(c), Some(w)) = (csid, cws) {
+                        st.session_ws.insert(c.to_string(), w.to_string());
+                    }
+                }
+                // Sessions created/fed through the wire path must reach the
+                // sessions-index (sidebar): the engine event hook only syncs on
+                // title/turn/permission events, which never fire when the first
+                // turn errors early (no model). Sync after an admitted sendText.
+                if ack.is_admitted() && raw.get("type").and_then(Value::as_str) == Some("sendText") {
+                    if let Some(isid) = sid.clone() {
+                        let (st2, cfg2) = (hub.st.clone(), hub.cfg.clone());
+                        std::thread::spawn(move || {
+                            for delay_ms in [250u64, 2000] {
+                                std::thread::sleep(Duration::from_millis(delay_ms));
+                                let read = match cfg2.services.dispatch(
+                                    "host/zcode-session/readSession",
+                                    json!({"sessionId": isid}),
+                                ) {
+                                    Some(Ok(v)) => v,
+                                    _ => Value::Null,
+                                };
+                                index_sync(&st2, &cfg2, &isid, &read);
+                            }
+                        });
                     }
                 }
                 serde_json::to_value(&ack)

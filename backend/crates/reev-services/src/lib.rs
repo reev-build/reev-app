@@ -36,6 +36,7 @@ pub mod tls_cert;
 pub mod tls_front;
 pub mod coding_plan;
 pub mod conversation_share;
+pub mod subagent_context;
 pub mod v4_workflow;
 pub mod credential;
 pub mod error;

@@ -73,6 +73,12 @@ macro_rules! cron_tool {
             fn kind(&self) -> ToolKind {
                 $kind
             }
+            /// CONTRACT DEVIATION (owner decision): reference cron tools set needsApproval without
+            /// alwaysAsk, so yolo bypasses the prompt; here a scheduled background automation is a
+            /// prompt-injection amplifier, so writes prompt in every mode.
+            fn always_ask(&self) -> bool {
+                $kind == ToolKind::Admin
+            }
             fn max_output_tokens(&self) -> Option<usize> {
                 budget_tokens(contract::get($name).unwrap())
             }
@@ -177,6 +183,11 @@ impl Tool for OffPeakCreateTool {
     fn kind(&self) -> ToolKind {
         ToolKind::Admin
     }
+    /// CONTRACT DEVIATION (owner decision): same hardening as the cron writes - queueing an
+    /// unattended idle-time task prompts in every mode, yolo included.
+    fn always_ask(&self) -> bool {
+        true
+    }
     fn max_output_tokens(&self) -> Option<usize> {
         budget_tokens(contract::get("OffPeakCreate").unwrap())
     }
@@ -263,9 +274,12 @@ mod tests {
         assert_eq!(run(Mode::Plan, Arc::new(DenyAsker)), (true, 0));
         assert_eq!(run(Mode::Build, Arc::new(DenyAsker)), (true, 0));
         assert_eq!(run(Mode::Edit, Arc::new(DenyAsker)), (true, 0));
-        // build with an approving asker: created (the prompt happened); yolo: created without asking
+        // build with an approving asker: created (the prompt happened)
         assert_eq!(run(Mode::Build, Arc::new(FixedAsker(Answer::Allow))), (false, 1));
-        assert_eq!(run(Mode::Yolo, Arc::new(DenyAsker)), (false, 1));
+        // alwaysAsk hardening: yolo no longer skips the prompt - a refusing asker denies,
+        // an approving one creates (the engine registers the receipt via allow_for_session)
+        assert_eq!(run(Mode::Yolo, Arc::new(DenyAsker)), (true, 0));
+        assert_eq!(run(Mode::Yolo, Arc::new(FixedAsker(Answer::Allow))), (false, 1));
     }
 
     #[test]
@@ -300,6 +314,49 @@ mod tests {
         let out = delete.call(&ctx, json!({"id": "auto_1"})).unwrap();
         assert_eq!(out.meta["deleted"], json!(false));
         assert_eq!(out.meta["message"], json!("Automation auto_1 was not found in the current workspace."));
+    }
+
+    #[test]
+    fn always_ask_flags() {
+        let port = Arc::new(FakeAutomation::default());
+        assert!(CronCreateTool { port: port.clone() }.always_ask());
+        assert!(CronUpdateTool { port: port.clone() }.always_ask());
+        assert!(CronDeleteTool { port: port.clone() }.always_ask());
+        assert!(!CronListTool { port: port.clone() }.always_ask());
+        let off = || Arc::new(crate::ports::fakes::FakeOffPeak { outcome: Mutex::new(crate::ports::OffPeakCreateOutcome::Ok { task: json!({}) }) });
+        assert!(OffPeakCreateTool { port: off() }.always_ask());
+        assert!(!OffPeakListTool { port: off() }.always_ask());
+    }
+
+    #[test]
+    fn cron_write_prompts_even_in_yolo_until_approved() {
+        // CONTRACT DEVIATION: in yolo a cron write does not fire on the model's say-so. The
+        // registry downgrades the yolo Allow to Ask; with no approval registered the call is
+        // refused, and after the engine registers the user's approval it passes.
+        let port = Arc::new(FakeAutomation::default());
+        let mut reg = crate::Registry::new();
+        reg.register(Arc::new(CronCreateTool { port: port.clone() }));
+        let ctx = tctx();
+        ctx.call.lock().unwrap().session_id = "s1".into();
+        let input = json!({"title": "t", "prompt": "p", "cron": "0 9 * * *", "recurring": true});
+        let out = reg.execute(&ctx, "CronCreate", input.clone());
+        assert!(out.is_error, "{}", out.text);
+        assert!(port.created_with.lock().unwrap().is_empty(), "nothing scheduled before approval");
+        // the engine's approval receipt lets the retried call through
+        ctx.allow_for_session("CronCreate", None);
+        let out = reg.execute(&ctx, "CronCreate", input);
+        assert!(!out.is_error, "{}", out.text);
+        assert_eq!(port.created_with.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn cron_write_still_asks_in_build_mode() {
+        let port = Arc::new(FakeAutomation::default());
+        let mut reg = crate::Registry::new();
+        reg.register(Arc::new(CronCreateTool { port }));
+        let ctx = ToolCtx::new("/tmp", Permissions::new(crate::perm::Mode::Build, vec![]), Arc::new(DenyAsker));
+        let out = reg.execute(&ctx, "CronCreate", json!({"title": "t", "prompt": "p", "cron": "0 9 * * *"}));
+        assert!(out.is_error, "{}", out.text);
     }
 
     #[test]

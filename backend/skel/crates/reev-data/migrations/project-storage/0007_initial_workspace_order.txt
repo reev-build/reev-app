@@ -1,0 +1,2 @@
+ALTER TABLE remote_project_entries ADD COLUMN initial_position INTEGER
+-- seed mixed order only when 0005 runs in this transaction

@@ -1,0 +1,17 @@
+[package]
+name = "reev-index"
+version.workspace = true
+edition.workspace = true
+description = "REEV sessions-index topic: wire types, projection, fan-out throttle, publisher (S1 data layer)"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+reev-data = { path = "../reev-data" }
+rusqlite = { version = "0.32", features = ["bundled"] }
+tempfile = "3"

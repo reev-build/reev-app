@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "database": "cli",
+  "migrations": [
+    "0026_session_list_and_message_order_indexes"
+  ],
+  "tables": [
+    {
+      "name": "session",
+      "columns": [
+        "id",
+        "project_id",
+        "workspace_id",
+        "parent_id",
+        "slug",
+        "directory",
+        "path",
+        "title",
+        "version",
+        "share_url",
+        "summary_additions",
+        "summary_deletions",
+        "summary_files",
+        "summary_diffs",
+        "revert",
+        "permission",
+        "time_created",
+        "time_updated",
+        "time_compacting",
+        "time_archived",
+        "task_type",
+        "title_source",
+        "title_message_id",
+        "time_title_updated",
+        "trace_id",
+        "time_deleted",
+        "last_outcome"
+      ],
+      "rows": 2,
+      "hash": "f0dffedf2c6401c0df0b1c1a68d6e21092a7534389b1266041a1cd6d306b2715"
+    },
+    {
+      "name": "message",
+      "columns": [
+        "id",
+        "session_id",
+        "time_created",
+        "time_updated",
+        "data",
+        "sequence"
+      ],
+      "rows": 3,
+      "hash": "870edbfb8389cac825f9a8028202ede5abd7b47399460dd1c11ea511e7c08967"
+    },
+    {
+      "name": "part",
+      "columns": [
+        "id",
+        "message_id",
+        "session_id",
+        "time_created",
+        "time_updated",
+        "data",
+        "sequence"
+      ],
+      "rows": 4,
+      "hash": "a1dcf82a6c911d57869f66002f523cbbf034a1215ca502938b0f4c0649682e42"
+    }
+  ]
+}

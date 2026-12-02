@@ -25,6 +25,8 @@ pub enum ForkTarget {
     Checkpoint(String),
 }
 
+pub type NestedInstructions = Arc<dyn Fn(&str, &str, &HashSet<String>) -> Vec<(String, String)> + Send + Sync>;
+
 pub struct EngineConfig {
     pub store: Arc<dyn SessionStore>,
     pub model: Arc<dyn ModelClient>,
@@ -72,6 +74,20 @@ pub struct EngineConfig {
     /// Validate tool-call arguments against the tool schema before execution (default on).
     pub validate_tool_args: bool,
     pub hold_policy: Option<crate::holdpolicy::HoldPolicy>,
+    /// `cwd -> budgeted project instructions text` (AGENTS.md / CLAUDE.md / rules after `apply_budget`). Frozen into the
+    /// session's system prompt at its first model step so the cached prefix never moves. None/empty = no block.
+    pub project_instructions: Option<Arc<dyn Fn(&str) -> String + Send + Sync>>,
+    /// `(cwd, touched path, already loaded)` -> new `(path, content)` instruction files to inject lazily after a
+    /// Read/Edit/Write/Glob result. They arrive as one system-reminder message at the next step boundary.
+    pub nested_instructions: Option<NestedInstructions>,
+    /// Subagent-run policy (`host/subagent-runs`): per-step reports, compact/handoff/stop directives, depth limit.
+    pub subagent_runs: Option<Arc<dyn subruns::SubagentRunsPort>>,
+    /// `cwd -> combined hash` of the project instruction files (`instructions::combined_hash`). Compared once per turn;
+    /// a change after the first turn emits `instructions.changed` with a banner. The frozen system prompt is not touched.
+    pub instructions_hash: Option<Arc<dyn Fn(&str) -> String + Send + Sync>>,
+    /// `cwd -> skill names` currently installed. A change after the first turn appends ONE new `skillsLive` message
+    /// (append-only, so the cached prefix is kept); the frozen tool block is not touched.
+    pub skills_live: Option<Arc<dyn Fn(&str) -> Vec<String> + Send + Sync>>,
     pub model_gate: Option<Arc<dyn Fn(Option<&str>, Option<&Value>) -> Result<(), String> + Send + Sync>>,
     /// Opt-in gen-ui (option B): one state-context append on user send, stripped for display, plus the prompt block.
     pub gen_ui: Option<crate::genui::GenUiCfg>,
@@ -81,7 +97,7 @@ pub struct EngineConfig {
 
 impl EngineConfig {
     pub fn new(store: Arc<dyn SessionStore>, model: Arc<dyn ModelClient>, tools: Arc<dyn ToolRuntime>) -> Self {
-        Self { store, model, tools, default_model: None, system_prompt: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 80, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, tool_output_trim_tokens: None, gen_ui: None }
+        Self { store, model, tools, default_model: None, system_prompt: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 80, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, gen_ui: None }
     }
 }
 
@@ -131,6 +147,8 @@ impl MetaLite {
     }
 }
 mod ops;
+pub mod subruns;
+mod instr;
 mod importhist;
 mod edit;
 mod spill;
@@ -173,6 +191,15 @@ pub struct Session {
     pub arg_errors: Mutex<HashMap<String, (u64, u32)>>,
     /// Wall time (ms) of the last model request of this session; drives the cache-cold test.
     pub last_req_ms: AtomicU64,
+    /// Project instructions frozen into this session's system prompt at its first model step.
+    pub instr_block: Mutex<Option<String>>,
+    /// Nested instruction files already injected (paths), and reminders waiting for the next step boundary.
+    pub loaded_instr: Mutex<HashSet<String>>,
+    pub pending_reminders: Mutex<Vec<String>>,
+    /// Set when this session is a policy-tracked subagent run.
+    pub sub_run: Mutex<Option<subruns::SubRun>>,
+    /// Per-turn live probes: last seen project-instructions hash and skill-name set (None until the first turn).
+    pub live_seen: Mutex<(Option<String>, Option<Vec<String>>)>,
     /// Taint rule (threat model P0-2): set once the current turn consumed untrusted external content.
     pub tainted: AtomicBool,
     /// persisted messages before `messages[0]` (see engine/spill.rs)
@@ -630,6 +657,7 @@ impl Engine {
         let cancel = s.cancel.lock().unwrap_or_else(|e| e.into_inner()).clone();
         *s.status.lock().unwrap_or_else(|e| e.into_inner()) = Status::Running;
         self.emit(s, "turn.started", json!({"turnId": turn_id}));
+        self.live_probes(s, turn_id);
         self.set_phase(s, TurnPhase::ProcessingInput);
         let mut turn_usage = Usage::default();
         let mut steps = 0usize;
@@ -752,6 +780,12 @@ impl Engine {
                     }
                 }
             }
+            self.subagent_step(s, &turn_id, &cancel);
+            if cancel.load(Ordering::SeqCst) {
+                outcome = "interrupted"; // a stop/handoff directive ends the run before another model request
+                break;
+            }
+            self.flush_reminders(s, &turn_id);
             self.micro_step(s, &turn_id);
             // response boundary: a queued model switch takes effect before the next request is built
             self.apply_pending_switch(s, "step");
@@ -799,7 +833,7 @@ impl Engine {
                 model: meta.model.clone(),
                 model_selection: exec.as_ref().and_then(|x| x.effective(&meta.model_selection)).or_else(|| meta.model_selection.clone()),
                 thought_level: thought,
-                system: self.0.cfg.system_prompt.clone(),
+                system: self.system_for(s),
                 messages: view,
                 tools,
             };
@@ -828,6 +862,10 @@ impl Engine {
                         ModelEvent::Reasoning(t) => {
                             self.emit(s, "reasoning.delta", json!({"turnId": turn_id, "text": t, "messageId": step_msg_id}));
                             reason_buf.push_str(&t);
+                        }
+                        ModelEvent::ToolInput { id, name, fragment } => {
+                            // preview only (clients accumulate `fragment`); the final `tool.call` carries the parsed input
+                            self.emit(s, "tool.input.delta", json!({"turnId": turn_id, "messageId": step_msg_id, "id": id, "name": name, "fragment": fragment}));
                         }
                         ModelEvent::ToolCall(c) => {
                             self.emit(s, "tool.call", json!({"turnId": turn_id, "messageId": step_msg_id, "id": c.id, "name": c.name, "input": c.input}));
@@ -1477,6 +1515,9 @@ impl Engine {
                 }
             }
         }
+        if !out.is_error {
+            self.queue_nested_instructions(s, call);
+        }
         self.append_message(
             s,
             Message {
@@ -1652,6 +1693,16 @@ impl Engine {
             };
             s.allow.lock().unwrap_or_else(|e| e.into_inner()).remove(&call.name);
         }
+        // alwaysAsk tools (tools-lane contract `ToolRuntime::always_ask`): prompt even in yolo/twop, ignoring "always allow" memory
+        let always = !matches!(need, PermissionNeed::Deny(_)) && tools.always_ask(&call.name);
+        if always {
+            if let PermissionNeed::Ask { dangerous, .. } = &mut need { *dangerous = true; forced_ask = true; }
+            else if matches!(need, PermissionNeed::Allow) {
+                forced_ask = true;
+                need = PermissionNeed::Ask { title: format!("Allow {}?", call.name), detail: call.input.to_string(), edit: false, dangerous: true };
+            }
+            s.allow.lock().unwrap_or_else(|e| e.into_inner()).remove(&call.name);
+        }
         match need {
             PermissionNeed::Allow if exit_plan => self.ask_host(s, call, "Approve plan", &call.input.to_string(), false, cancel, turn_id),
             PermissionNeed::Allow => Decision::Allow,
@@ -1668,7 +1719,12 @@ impl Engine {
                 if !exit_plan && (skip || s.allow.lock().unwrap_or_else(|e| e.into_inner()).contains(&call.name)) {
                     return Decision::Allow;
                 }
-                self.ask_host(s, call, &title, &detail, dangerous, cancel, turn_id)
+                let d = self.ask_host(s, call, &title, &detail, dangerous, cancel, turn_id);
+                if always && matches!(d, Decision::Allow) {
+                    let sid = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
+                    tools.allow_for_session(&sid, &call.name, None);
+                }
+                d
             }
         }
     }
@@ -1774,6 +1830,9 @@ impl Engine {
         let (eng, parent, cancel) = (self.clone(), s.clone(), cancel.clone());
         SubagentBroker(Arc::new(move |req| {
             let pm = parent.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if let Some(port) = eng.0.cfg.subagent_runs.clone() {
+                return eng.run_policy_subagent(&parent, &cancel, &port, &req);
+            }
             if pm.parent_session_id.is_some() {
                 return Err("subagents cannot spawn subagents".into());
             }
@@ -1887,6 +1946,12 @@ impl Engine {
     }
 
     pub fn compact(&self, id: &str) -> Result<Value, RpcError> {
+        self.compact_with(id, None)
+    }
+
+    /// Manual compaction with optional caller focus instructions (Claude Code / pi style `/compact <focus>`).
+    /// The focus text only extends the final summary request (cache prefix untouched), is capped, and is not stored.
+    pub fn compact_with(&self, id: &str, instructions: Option<&str>) -> Result<Value, RpcError> {
         let s = self.get(id)?;
         if s.queue.lock().unwrap_or_else(|e| e.into_inner()).running {
             return Err(RpcError::new(RpcError::BUSY, "a turn is running"));
@@ -1898,7 +1963,7 @@ impl Engine {
         }
         let cancel: Cancel = Arc::new(AtomicBool::new(false));
         self.emit(&s, "compact.started", json!({"reason": "manual"}));
-        match self.compact_inner(&s, &cancel) {
+        match self.compact_core_i(&s, &cancel, None, instructions) {
             Ok(v) => {
                 self.emit(&s, "compact.completed", v.clone());
                 Ok(v)
@@ -1908,6 +1973,35 @@ impl Engine {
                 Err(RpcError::new(RpcError::INTERNAL, m))
             }
         }
+    }
+
+    /// Split of the context estimate. `estimatedTokens` is EXACTLY what the compaction trigger compares
+    /// (`estimate_tokens(view)`); `system` and `tools` are sent every request but are outside that estimate.
+    pub fn context_breakdown(&self, id: &str) -> Result<Value, RpcError> {
+        let s = self.get(id)?;
+        let view = self.view_arc(&s);
+        let (mut summary, mut instr, mut msgs) = (0usize, 0usize, 0usize);
+        for m in view.iter() {
+            let n = estimate_tokens(std::slice::from_ref(m));
+            match m.kind.as_deref() {
+                Some("compactSummary") => summary += n,
+                Some("instructionsNested") | Some("sharedContext") | Some("skillsLive") | Some("hookContext") | Some("historyContext") => instr += n,
+                _ => msgs += n,
+            }
+        }
+        let system = self.system_for(&s).map(|x| x.chars().count() / 3).unwrap_or(0);
+        let tools = s.tool_snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
+        let tools_tok = serde_json::to_string(&tools.iter().map(|t| json!({"name": t.name, "description": t.description, "input_schema": t.input_schema})).collect::<Vec<_>>()).map(|x| x.chars().count() / 3).unwrap_or(0);
+        let est = estimate_tokens(&view);
+        let win = self.0.cfg.context_window.unwrap_or(DEFAULT_WINDOW);
+        let thr = self.0.cfg.compact_threshold_pct;
+        Ok(json!({
+            "estimatedTokens": est, "contextWindow": win, "usedPct": (est * 100).checked_div(win).unwrap_or(0),
+            "compactThresholdPct": thr, "compactAtTokens": win * thr / 100,
+            "breakdown": {"summary": summary, "memoryInstructions": instr, "messages": msgs, "system": system, "tools": tools_tok},
+            "countedInEstimate": ["summary", "memoryInstructions", "messages"],
+            "outsideEstimate": ["system", "tools"], "messageCount": view.len(),
+        }))
     }
 
     /// "Summarize from here": fold everything before the chosen user message into a summary and keep that
@@ -1946,6 +2040,10 @@ impl Engine {
     }
 
     fn compact_core(&self, s: &Arc<Session>, cancel: &Cancel, upto: Option<&str>) -> Result<Value, String> {
+        self.compact_core_i(s, cancel, upto, None)
+    }
+
+    fn compact_core_i(&self, s: &Arc<Session>, cancel: &Cancel, upto: Option<&str>, instructions: Option<&str>) -> Result<Value, String> {
         let trig = if s.queue.lock().unwrap_or_else(|e| e.into_inner()).running { "auto" } else { "manual" };
         let mode = s.meta.lock().unwrap_or_else(|e| e.into_inner()).mode;
         self.hook(s, &HookEvent::PreCompact { trigger: trig.into() }, mode);
@@ -1964,7 +2062,11 @@ impl Engine {
         };
         let (old, keep_from_id) = (&view[..cut], view[cut].id.clone());
         let mut msgs = old.to_vec();
-        msgs.push(Message::user(COMPACT_PROMPT, None));
+        let focus = instructions.map(str::trim).filter(|f| !f.is_empty()).map(|f| f.chars().take(4000).collect::<String>());
+        msgs.push(Message::user(&match &focus {
+            Some(f) => format!("{COMPACT_PROMPT}\n\nThe user asks the summary to focus on the following (still keep the essentials above):\n{f}"),
+            None => COMPACT_PROMPT.to_string(),
+        }, None));
         let meta = s.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
         // Reuse the cached prefix: same frozen tool block, system, thinking level and model selection as the turn
         // requests; the summary instruction is the last user message and `toolChoice: none` forbids tool calls.
@@ -2257,6 +2359,11 @@ impl Session {
             hold: Mutex::default(),
             arg_errors: Mutex::default(),
             last_req_ms: AtomicU64::new(0),
+            instr_block: Mutex::new(None),
+            loaded_instr: Mutex::new(HashSet::new()),
+            pending_reminders: Mutex::new(vec![]),
+            sub_run: Mutex::new(None),
+            live_seen: Mutex::new((None, None)),
             tainted: AtomicBool::new(false),
             spilled: std::sync::atomic::AtomicUsize::new(0),
             head_id: Mutex::new(None),

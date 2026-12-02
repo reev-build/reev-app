@@ -1,0 +1,550 @@
+[
+ {
+  "file": "cli-store/after-01-0001_base_session_store.sqlite",
+  "sha256": "666247176c0b8c1d2468795a0a49a9152dd6d668107277e3fe41727058ed9674",
+  "bytes": 126976,
+  "tables": 8,
+  "rows": 14,
+  "scope": "cli-store",
+  "migrationsApplied": 1,
+  "lastId": "0001_base_session_store",
+  "applyFnPresent": false
+ },
+ {
+  "file": "cli-store/after-02-0002_local_setting.sqlite",
+  "sha256": "a2cb45572e162ac822b0ecfff07682e772f134f21410dfa8a46c1de45dfd3201",
+  "bytes": 143360,
+  "tables": 9,
+  "rows": 15,
+  "scope": "cli-store",
+  "migrationsApplied": 2,
+  "lastId": "0002_local_setting",
+  "applyFnPresent": false
+ },
+ {
+  "file": "cli-store/after-03-0003_backfill_permission_local_setting.sqlite",
+  "sha256": "99d4621587427cb532a8f2f053d730941e473d300b0bf34a18d1c3028077b4dd",
+  "bytes": 143360,
+  "tables": 9,
+  "rows": 17,
+  "scope": "cli-store",
+  "migrationsApplied": 3,
+  "lastId": "0003_backfill_permission_local_setting",
+  "applyFnPresent": false
+ },
+ {
+  "file": "cli-store/after-04-0004_session_target.sqlite",
+  "sha256": "2afd3e0b97047520a5499bd3825ab27692e2a609907a72d5ed71946fa51d0ab2",
+  "bytes": 151552,
+  "tables": 10,
+  "rows": 18,
+  "scope": "cli-store",
+  "migrationsApplied": 4,
+  "lastId": "0004_session_target",
+  "applyFnPresent": false
+ },
+ {
+  "file": "cli-store/after-05-0005_session_target_accounting.sqlite",
+  "sha256": "8a4520de32c0a6de1057da444ff97417efc5a912d8fc834bdd149a7a1c9e9faf",
+  "bytes": 151552,
+  "tables": 10,
+  "rows": 19,
+  "scope": "cli-store",
+  "migrationsApplied": 5,
+  "lastId": "0005_session_target_accounting",
+  "applyFnPresent": false
+ },
+ {
+  "file": "cli-store/after-06-0006_input_history_attachments.sqlite",
+  "sha256": "79f7ad8e7ebc85bbca129bb5f4a4657013007c71138e2d15bddf9eeef90197fe",
+  "bytes": 151552,
+  "tables": 10,
+  "rows": 20,
+  "scope": "cli-store",
+  "migrationsApplied": 6,
+  "lastId": "0006_input_history_attachments",
+  "applyFnPresent": false
+ },
+ {
+  "file": "cli-store/after-07-0007_workflow_script_runtime.sqlite",
+  "sha256": "2eec48987606da33b26bf295fd68b99e484a01f147236176ed19113d83ee11d6",
+  "bytes": 258048,
+  "tables": 15,
+  "rows": 21,
+  "scope": "cli-store",
+  "migrationsApplied": 7,
+  "lastId": "0007_workflow_script_runtime",
+  "applyFnPresent": false
+ },
+ {
+  "file": "cli-store/after-08-0008_workflow_definition_scope.sqlite",
+  "sha256": "42fa4c2314d1a6f0e418b975f74414b4077512c0fbdf3787bb6cb2518de13075",
+  "bytes": 258048,
+  "tables": 15,
+  "rows": 22,
+  "scope": "cli-store",
+  "migrationsApplied": 8,
+  "lastId": "0008_workflow_definition_scope",
+  "applyFnPresent": false
+ },
+ {
+  "file": "cli-store/after-09-0009_session_title_metadata.sqlite",
+  "sha256": "a38d4631259924c0420f237d3db99c8cc4429edffab8cd83d85acc5fe15aed59",
+  "bytes": 258048,
+  "tables": 15,
+  "rows": 23,
+  "scope": "cli-store",
+  "migrationsApplied": 9,
+  "lastId": "0009_session_title_metadata",
+  "applyFnPresent": false
+ },
+ {
+  "file": "cli-store/after-10-0010_usage_observability.sqlite",
+  "sha256": "def36b550d1b3155eaa294c3a974b4601cd285bf1f8b1ee30a5b342db16b0b98",
+  "bytes": 319488,
+  "tables": 18,
+  "rows": 24,
+  "scope": "cli-store",
+  "migrationsApplied": 10,
+  "lastId": "0010_usage_observability",
+  "applyFnPresent": false
+ },
+ {
+  "file": "cli-store/after-11-0011_session_target_summary_title.sqlite",
+  "sha256": "0316ca22b131309146b54e58c96e3bcb1f854f2d05b823256f32af017fdf7f24",
+  "bytes": 319488,
+  "tables": 18,
+  "rows": 25,
+  "scope": "cli-store",
+  "migrationsApplied": 11,
+  "lastId": "0011_session_target_summary_title",
+  "applyFnPresent": false
+ },
+ {
+  "file": "cli-store/after-12-0012_session_trace_id.sqlite",
+  "sha256": "060393504ea7e717d4711ee4b00119c377b7c0cd6df73aaeea113a02868491a9",
+  "bytes": 323584,
+  "tables": 18,
+  "rows": 26,
+  "scope": "cli-store",
+  "migrationsApplied": 12,
+  "lastId": "0012_session_trace_id",
+  "applyFnPresent": false
+ },
+ {
+  "file": "cli-store/after-13-0013_session_target_active_run_accounting.sqlite",
+  "sha256": "d3d6a1611d6d1105ac7091009c4f7ef644c97b4704114dbd1f40a1ace1a021b5",
+  "bytes": 323584,
+  "tables": 18,
+  "rows": 27,
+  "scope": "cli-store",
+  "migrationsApplied": 13,
+  "lastId": "0013_session_target_active_run_accounting",
+  "applyFnPresent": false
+ },
+ {
+  "file": "cli-store/after-14-0014_message_part_sequence.sqlite",
+  "sha256": "9ec32d9fef2610a8691bb9010001c805cd0c078dfd050611e9acf5f18bee7a7d",
+  "bytes": 335872,
+  "tables": 18,
+  "rows": 28,
+  "scope": "cli-store",
+  "migrationsApplied": 14,
+  "lastId": "0014_message_part_sequence",
+  "applyFnPresent": false
+ },
+ {
+  "file": "cli-store/after-15-0015_message_part_sequence_backfill_and_guard.sqlite",
+  "sha256": "a3ef11329494627fd58f40077dd7c38e24e7a3d5552a9184c554b2a47686943b",
+  "bytes": 339968,
+  "tables": 18,
+  "rows": 29,
+  "scope": "cli-store",
+  "migrationsApplied": 15,
+  "lastId": "0015_message_part_sequence_backfill_and_guard",
+  "applyFnPresent": false
+ },
+ {
+  "file": "cli-store/after-16-0016_session_input_ledger.sqlite",
+  "sha256": "9c415aeea40c11124c88f448d117c646b306f63dc81c1ae12223210edf096ad0",
+  "bytes": 356352,
+  "tables": 19,
+  "rows": 30,
+  "scope": "cli-store",
+  "migrationsApplied": 16,
+  "lastId": "0016_session_input_ledger",
+  "applyFnPresent": false
+ },
+ {
+  "file": "cli-store/after-17-0017_session_input_start_now_delivery.sqlite",
+  "sha256": "de17f62eebb775e3c2502cd74b9ec64353313999601e09e092506c27f15bd85f",
+  "bytes": 356352,
+  "tables": 19,
+  "rows": 31,
+  "scope": "cli-store",
+  "migrationsApplied": 17,
+  "lastId": "0017_session_input_start_now_delivery",
+  "applyFnPresent": false
+ },
+ {
+  "file": "cli-store/after-18-0018_session_input_failed_status.sqlite",
+  "sha256": "27eed6fe24302a447a5472b0eeaab95c1352f09fc97d710fa2bd6c0bb2dedff0",
+  "bytes": 356352,
+  "tables": 19,
+  "rows": 32,
+  "scope": "cli-store",
+  "migrationsApplied": 18,
+  "lastId": "0018_session_input_failed_status",
+  "applyFnPresent": false
+ },
+ {
+  "file": "cli-store/after-19-0019_dwf_journal.sqlite",
+  "sha256": "e07bfa23ca46d35174e6e37d20840386e3b8774cbe84fec6961dbc3765bfab28",
+  "bytes": 417792,
+  "tables": 23,
+  "rows": 33,
+  "scope": "cli-store",
+  "migrationsApplied": 19,
+  "lastId": "0019_dwf_journal",
+  "applyFnPresent": false
+ },
+ {
+  "file": "cli-store/after-20-0020_provider_model_selection.sqlite",
+  "sha256": "4bc49a623b7d54d50e19077841860f6fb0c840d90ae0d41c6e8c3eddaa640198",
+  "bytes": 417792,
+  "tables": 23,
+  "rows": 34,
+  "scope": "cli-store",
+  "migrationsApplied": 20,
+  "lastId": "0020_provider_model_selection",
+  "applyFnPresent": false
+ },
+ {
+  "file": "cli-store/after-21-0021_official_glm_selection.sqlite",
+  "sha256": "ff0f595a53c798da9ab20cc324137d6e29f3f3af6bb37a128c51228f5761ea11",
+  "bytes": 417792,
+  "tables": 23,
+  "rows": 35,
+  "scope": "cli-store",
+  "migrationsApplied": 21,
+  "lastId": "0021_official_glm_selection",
+  "applyFnPresent": false
+ },
+ {
+  "file": "cli-store/after-22-0022_backfilled_session_reasoning.sqlite",
+  "sha256": "8d20711d33c5284728b00a2d450bdbd874da77d90d06711724878c7ebc0b1fdd",
+  "bytes": 417792,
+  "tables": 23,
+  "rows": 36,
+  "scope": "cli-store",
+  "migrationsApplied": 22,
+  "lastId": "0022_backfilled_session_reasoning",
+  "applyFnPresent": false
+ },
+ {
+  "file": "cli-store/after-23-0023_session_soft_delete_outcome.sqlite",
+  "sha256": "617cb1b835683e648714b18a595851f983882053b1b4969067a9fd296d62f412",
+  "bytes": 417792,
+  "tables": 23,
+  "rows": 37,
+  "scope": "cli-store",
+  "migrationsApplied": 23,
+  "lastId": "0023_session_soft_delete_outcome",
+  "applyFnPresent": true
+ },
+ {
+  "file": "cli-store/after-24-0024_session_database_identity.sqlite",
+  "sha256": "58c490d703ed7f6aada971045bd599a8bf71c1e1cf6bd286f905ce77ea0a7aee",
+  "bytes": 425984,
+  "tables": 24,
+  "rows": 38,
+  "scope": "cli-store",
+  "migrationsApplied": 24,
+  "lastId": "0024_session_database_identity",
+  "applyFnPresent": false
+ },
+ {
+  "file": "cli-store/after-25-0025_sequence_lookup_indexes.sqlite",
+  "sha256": "a1555f64acb8f6a99cb71fa8ef7b1473684ffec94bce0f47f3ceb59f6b7610c9",
+  "bytes": 425984,
+  "tables": 24,
+  "rows": 39,
+  "scope": "cli-store",
+  "migrationsApplied": 25,
+  "lastId": "0025_sequence_lookup_indexes",
+  "applyFnPresent": false
+ },
+ {
+  "file": "cli-store/after-26-0026_session_list_and_message_order_indexes.sqlite",
+  "sha256": "6eed7ea510609f92139a32e6497aa20ec2724bb14db79f71ea2a1ec7cd1f6b07",
+  "bytes": 438272,
+  "tables": 24,
+  "rows": 40,
+  "scope": "cli-store",
+  "migrationsApplied": 26,
+  "lastId": "0026_session_list_and_message_order_indexes",
+  "applyFnPresent": false
+ },
+ {
+  "file": "cli-store/edge-corrupt-checksum.sqlite",
+  "sha256": "b2a8a4ffec596d84830325b57420556b7482d4b0f5c8c9e28cad7649a004d721",
+  "bytes": 438272,
+  "tables": 24,
+  "rows": 26,
+  "scope": "cli-store",
+  "edge": "checksum mismatch must abort, data untouched",
+  "migrateError": {
+   "name": "MigrationChecksumError",
+   "message": "Migration checksum mismatch: 0005_session_target_accounting",
+   "migrationId": "0005_session_target_accounting"
+  },
+  "dataUnchanged": true
+ },
+ {
+  "file": "cli-store/edge-unknown-future-id.sqlite",
+  "sha256": "978d4099472b2d8494b36527911682fa91eb3479f8225de4a40f89b537b69861",
+  "bytes": 438272,
+  "tables": 24,
+  "rows": 27,
+  "scope": "cli-store",
+  "edge": "unknown ledger ids kept, nothing applied",
+  "applyResult": {
+   "applied": [],
+   "backupSkipped": false
+  }
+ },
+ {
+  "file": "cli-store/edge-previousids-renumber.sqlite",
+  "sha256": "cf13a1901ad65bfca02d746c16e5b5076eda1b1c8a66dfbe23835fbcff08b412",
+  "bytes": 438272,
+  "tables": 24,
+  "rows": 27,
+  "scope": "cli-store",
+  "edge": "old id adopted to new id without re-run",
+  "applyResult": {
+   "applied": [
+    "0024_session_database_identity",
+    "0025_sequence_lookup_indexes",
+    "0026_session_list_and_message_order_indexes"
+   ],
+   "backupPath": "/tmp/w/bk-wEBad4/cli-1700000000000-e746d3a3-d082-4573-bb4d-5c8c311ccf54",
+   "backupSkipped": false
+  }
+ },
+ {
+  "file": "cli-store/edge-invalid-touched-tables.json",
+  "scope": "cli-store",
+  "edge": "reject before any write",
+  "results": {
+   "empty": {
+    "name": "Error",
+    "message": "Migration 9000_x requires valid touchedTables"
+   },
+   "illegal": {
+    "name": "Error",
+    "message": "Migration 9000_x requires valid touchedTables"
+   },
+   "missing": {
+    "name": "Error",
+    "message": "Migration 9000_x requires valid touchedTables"
+   }
+  },
+  "ledgerTableCreated": 0
+ },
+ {
+  "file": "tasks-base/after-1-0001_adopt_task_schema.sqlite",
+  "sha256": "b6f379bfa14df8c860b78f29f62d91437f98d76894df9011f671443d067c6e4a",
+  "bytes": 147456,
+  "tables": 9,
+  "rows": 15,
+  "scope": "tasks:base",
+  "migrationsApplied": 1,
+  "lastId": "0001_adopt_task_schema"
+ },
+ {
+  "file": "tasks-base/after-2-0002_provider_selection.sqlite",
+  "sha256": "103bc3c93643e8bd91b5b527c0f16be48dfdaedc09254af3618b1a5fa53c69b8",
+  "bytes": 147456,
+  "tables": 9,
+  "rows": 16,
+  "scope": "tasks:base",
+  "migrationsApplied": 2,
+  "lastId": "0002_provider_selection"
+ },
+ {
+  "file": "tasks-base/after-3-0003_official_glm_selection.sqlite",
+  "sha256": "f9c0d6b0702c45e53e6c73e9818d403df8844c5e84b17c1dde5b7d8edcdb7b5e",
+  "bytes": 147456,
+  "tables": 9,
+  "rows": 17,
+  "scope": "tasks:base",
+  "migrationsApplied": 3,
+  "lastId": "0003_official_glm_selection"
+ },
+ {
+  "file": "tasks-base/after-4-0004_project_execution_scopes.sqlite",
+  "sha256": "5215cd11f84f8a7ff0d24ba0c79d04bdc198da871ffecc96c01c8d2de6f8e09f",
+  "bytes": 147456,
+  "tables": 9,
+  "rows": 18,
+  "scope": "tasks:base",
+  "migrationsApplied": 4,
+  "lastId": "0004_project_execution_scopes"
+ },
+ {
+  "file": "tasks-base/after-5-0006_task_group_admissions.sqlite",
+  "sha256": "40774dbf8e0e0a7d14d7057519157cfd03a00e5399b6173c0da4a76ad26c4fb9",
+  "bytes": 155648,
+  "tables": 10,
+  "rows": 19,
+  "scope": "tasks:base",
+  "migrationsApplied": 5,
+  "lastId": "0006_task_group_admissions"
+ },
+ {
+  "file": "tasks-base/legacy-pre-ledger-before.sqlite",
+  "sha256": "eb1475856d439d103241d749838001983c97fa7d045306826c239de548ce4666",
+  "bytes": 118784,
+  "tables": 8,
+  "rows": 14,
+  "scope": "tasks:base",
+  "edge": "v1 tables without ledger (adopt path) - BEFORE migrate"
+ },
+ {
+  "file": "tasks-base/legacy-pre-ledger-after.sqlite",
+  "sha256": "77d50bfb337f2163eb5e21f13bce2578ccb7f657c8414e8e362b7ea03989bcf2",
+  "bytes": 155648,
+  "tables": 10,
+  "rows": 19,
+  "scope": "tasks:base",
+  "edge": "AFTER migrate",
+  "applied": [
+   "0001_adopt_task_schema",
+   "0002_provider_selection",
+   "0003_official_glm_selection",
+   "0004_project_execution_scopes",
+   "0006_task_group_admissions"
+  ]
+ },
+ {
+  "file": "tasks-base/edge-corrupt-checksum.sqlite",
+  "sha256": "fb43d37ebb0e19be3ff31fb804f1a4f88992102f7d594ec1b9ba6a46aa2bae24",
+  "bytes": 155648,
+  "tables": 10,
+  "rows": 5,
+  "scope": "tasks:base",
+  "migrateError": {
+   "name": "MigrationChecksumError",
+   "message": "Migration checksum mismatch: 0003_official_glm_selection",
+   "migrationId": "0003_official_glm_selection"
+  }
+ },
+ {
+  "file": "tasks-controller-remote/before.sqlite",
+  "sha256": "36b84caf5568060d65bb8b2666a58d6f0dd1cf92ed589778bd6afc80abbf975a",
+  "bytes": 155648,
+  "tables": 10,
+  "rows": 5,
+  "scope": "tasks:controller-remote",
+  "edge": "BEFORE"
+ },
+ {
+  "file": "tasks-controller-remote/after.sqlite",
+  "sha256": "d720afd7069127284f654ae9a770d6a5c25ebef8b47e21ca1444c002e96dd7cd",
+  "bytes": 163840,
+  "tables": 11,
+  "rows": 6,
+  "scope": "tasks:controller-remote",
+  "edge": "AFTER",
+  "applied": [
+   "0004_controller_remote_identity"
+  ]
+ },
+ {
+  "file": "tasks-source-server/before.sqlite",
+  "sha256": "36b84caf5568060d65bb8b2666a58d6f0dd1cf92ed589778bd6afc80abbf975a",
+  "bytes": 155648,
+  "tables": 10,
+  "rows": 5,
+  "scope": "tasks:source-server",
+  "edge": "BEFORE"
+ },
+ {
+  "file": "tasks-source-server/after.sqlite",
+  "sha256": "0809a818c7a4a7d0e66b1c549756a887f740d76fd4aa5ef2d16189057ebe1cf3",
+  "bytes": 196608,
+  "tables": 14,
+  "rows": 7,
+  "scope": "tasks:source-server",
+  "edge": "AFTER",
+  "applied": [
+   "0005_source_server_workspace_schema"
+  ]
+ },
+ {
+  "file": "tasks-source-server/edge-newer-schema-version.sqlite",
+  "sha256": "a9b928461fee91e13fdf9f83b3cf0c92b424016bcd5eb09a552d21b03c9b6928",
+  "bytes": 196608,
+  "tables": 14,
+  "rows": 6,
+  "scope": "tasks:source-server",
+  "edge": "version>3 must refuse, rollback",
+  "migrateError": {
+   "name": "Error",
+   "message": "Unsupported newer Source Server migration schema version: 4"
+  }
+ },
+ {
+  "file": "project-storage/before.sqlite",
+  "sha256": "5408a6a8a119fbf81dabd3b6d929ff852500a527e6121d7187beb099901f1e82",
+  "bytes": 155648,
+  "tables": 10,
+  "rows": 9,
+  "scope": "project-storage",
+  "edge": "BEFORE (tasks base done, tasks seeded)"
+ },
+ {
+  "file": "project-storage/after.sqlite",
+  "sha256": "ab23a9ca2e787c83e00f21d06fa4d77a632ca0cbb05c3507b229199db1c14147",
+  "bytes": 233472,
+  "tables": 15,
+  "rows": 18,
+  "scope": "project-storage",
+  "edge": "AFTER",
+  "applyResult": {
+   "applied": [
+    "0005_projects",
+    "0006_default_workspace_tasks",
+    "0007_initial_workspace_order",
+    "0008_task_archived_at"
+   ],
+   "backupPath": "/tmp/w/bk-dxCtAU/tasks_index-1700000000000-94cfa90e-221a-403f-a612-de94d3826557",
+   "backupSkipped": false
+  }
+ },
+ {
+  "file": "(in-memory)",
+  "scope": "project-storage",
+  "edge": "reopen applies nothing, ledger identical",
+  "applied": [],
+  "ledgerIdentical": true
+ },
+ {
+  "file": "project-storage/after-empty-settings.sqlite",
+  "sha256": "32e81b809d35827d86e01e655129e8aed3f1b47ff5ddeb73af66e12357769497",
+  "bytes": 233472,
+  "tables": 15,
+  "rows": 10,
+  "scope": "project-storage",
+  "applyResult": {
+   "applied": [
+    "0005_projects",
+    "0006_default_workspace_tasks",
+    "0007_initial_workspace_order",
+    "0008_task_archived_at"
+   ],
+   "backupPath": "/tmp/w/bk-4kLDJ2/tasks_index-1700000000000-c9694d2f-9ed1-450d-bdb3-c72c630f16e3",
+   "backupSkipped": false
+  }
+ }
+]

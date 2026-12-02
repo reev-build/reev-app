@@ -14,7 +14,7 @@ pub fn load_order(home: &Path, storage: &Path, ws: &Path) -> Vec<PathBuf> {
     let g = storage.join("AGENTS.md");
     if g.is_file() { out.push(g) }
     out.extend(compat::instruction_files(home, ws));
-    out
+    crate::instructions_ext::finalize_order(out, ws)
 }
 
 /// Files a save may target: the load-order files plus `<ws>/AGENTS.md` and `<ws>/CLAUDE.md` (create).

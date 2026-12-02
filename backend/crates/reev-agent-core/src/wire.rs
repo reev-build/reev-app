@@ -380,6 +380,8 @@ pub struct WireConv {
     step_text: String,
     batch: Vec<(String, bool)>,
     call_ts: std::collections::HashMap<String, u64>,
+    /// tool calls whose input already streamed as tool_input_* (the final tool.call then only closes it)
+    streamed_inputs: std::collections::HashSet<String>,
     /// turn.started waits for the first message.added (it carries the input text and message id)
     pending_turn: Option<Event>,
     /// rows evicted from `out`, waiting for the engine to write them to the store
@@ -472,16 +474,38 @@ impl WireConv {
                 let kind = if ev.kind == "text.delta" { "text_delta" } else { "reasoning_delta" };
                 self.push(ev.ts, "model.streaming", json!({"assistantMessageId": asst, "delta": ev.data["text"], "done": false, "kind": kind}), &mut fresh);
             }
+            "tool.input.delta" => {
+                let id = ev.data["id"].clone();
+                self.streamed_inputs.insert(id.as_str().unwrap_or("").to_string());
+                let frag = ev.data["fragment"].as_str().unwrap_or("");
+                let mut parts: Vec<(&str, Value)> = vec![];
+                if ev.data["name"].is_string() {
+                    parts.push(("tool_input_start", json!({"toolCallId": id, "toolName": ev.data["name"]})));
+                }
+                if !frag.is_empty() {
+                    parts.push(("tool_input_delta", json!({"toolCallId": id, "delta": frag})));
+                }
+                for (kind, extra) in parts {
+                    let mut p = json!({"assistantMessageId": asst, "delta": "", "done": false, "kind": kind});
+                    for (k, v) in extra.as_object().unwrap() {
+                        p[k] = v.clone();
+                    }
+                    self.push(ev.ts, "model.streaming", p, &mut fresh);
+                }
+            }
             "tool.call" => {
                 self.tool_calls += 1;
                 let (id, name, input) = (ev.data["id"].clone(), ev.data["name"].clone(), ev.data["input"].clone());
                 let raw = input.to_string();
-                for (kind, extra) in [
-                    ("tool_input_start", json!({"toolCallId": id, "toolName": name})),
-                    ("tool_input_delta", json!({"toolCallId": id, "delta": raw})),
-                    ("tool_input_end", json!({"toolCallId": id})),
-                    ("tool_call", json!({"toolCallId": id, "toolName": name, "input": input})),
-                ] {
+                let streamed = self.streamed_inputs.remove(id.as_str().unwrap_or(""));
+                let mut seq = vec![];
+                if !streamed {
+                    seq.push(("tool_input_start", json!({"toolCallId": id, "toolName": name})));
+                    seq.push(("tool_input_delta", json!({"toolCallId": id, "delta": raw})));
+                }
+                seq.push(("tool_input_end", json!({"toolCallId": id})));
+                seq.push(("tool_call", json!({"toolCallId": id, "toolName": name, "input": input})));
+                for (kind, extra) in seq {
                     let mut p = json!({"assistantMessageId": asst, "delta": "", "done": false, "kind": kind});
                     for (k, v) in extra.as_object().unwrap() {
                         p[k] = v.clone();
@@ -546,7 +570,7 @@ impl WireConv {
                         "cacheStats": {"totalMessages": 0, "cachedMessages": 0, "lastCacheHit": false}}), &mut fresh);
                 }
             }
-            "todos.updated" | "context.cleared" | "history.context" | "compact.completed" | "compact.failed" | "queue.updated" | "input.steered" | "input.blocked" | "hook.result" | "model.error" | "mcp-apps.toolResult" | "session.historyImported" | "tool.argsInvalid" | "model.switchQueued" | "model.switchApplied" | "model.switchFailed" | "model.switchCancelled" | "model.switchSuperseded" | "subagent.started" | "subagent.finished" => {
+            "todos.updated" | "context.cleared" | "history.context" | "compact.completed" | "compact.failed" | "queue.updated" | "input.steered" | "input.blocked" | "hook.result" | "model.error" | "mcp-apps.toolResult" | "session.historyImported" | "instructions.changed" | "skills.live" | "subagent.directive" | "subagent.reportFailed" | "subagent.handoffFailed" | "tool.argsInvalid" | "model.switchQueued" | "model.switchApplied" | "model.switchFailed" | "model.switchCancelled" | "model.switchSuperseded" | "subagent.started" | "subagent.finished" => {
                 let kind = ev.kind.replace('.', "_");
                 self.push(ev.ts, "session.updated", json!({"kind": kind, "detail": ev.data}), &mut fresh);
             }

@@ -15,13 +15,15 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
+type WorkspaceHooks = Arc<dyn Fn(&str) -> Vec<Value> + Send + Sync>;
 pub struct CommandHookRunner {
     hooks: RwLock<Vec<Value>>,
+    workspace: RwLock<Option<WorkspaceHooks>>,
 }
 
 impl CommandHookRunner {
     pub fn new(hooks: Vec<Value>) -> Arc<Self> {
-        Arc::new(Self { hooks: RwLock::new(hooks) })
+        Arc::new(Self { hooks: RwLock::new(hooks), workspace: RwLock::new(None) })
     }
     /// Replace the hook list (settings changed).
     pub fn set_hooks(&self, hooks: Vec<Value>) {
@@ -184,7 +186,11 @@ impl HookRunner for CommandHookRunner {
             _ => None,
         };
         let input = payload(ev, session_id, cwd, read_only, mode).to_string();
-        let hooks = self.hooks.read().unwrap().clone();
+        let mut hooks = self.hooks.read().unwrap().clone();
+        let provider = self.workspace.read().unwrap().clone();
+        if let Some(p) = provider {
+            hooks.extend(p(cwd)); // only what the provider's trust check let through
+        }
         let mut out = HookOutcome::default();
         let mut ctx: Vec<String> = vec![];
         for h in hooks {
@@ -298,5 +304,15 @@ mod tests {
         let h = r(vec![json!({"event": "Stop", "command": "[ \"$REEV_HOOK_READ_ONLY\" = 1 ] && echo '{\"decision\":\"block\",\"reason\":\"ro\"}'"})]);
         assert_eq!(h.run(&HookEvent::Stop, Mode::Plan, true, "s", "/tmp").block.as_deref(), Some("ro"));
         assert!(h.run(&HookEvent::Stop, Mode::Build, false, "s", "/tmp").block.is_none());
+    }
+}
+
+impl CommandHookRunner {
+    /// Add workspace-scoped hooks resolved per call from the session cwd (`cwd -> hooks`). The provider is where the
+    /// trust check lives: it must return only hooks the user trusted (`reev_extensions::hook_trust::runnable`). Fails
+    /// closed: no provider means no workspace hooks.
+    pub fn with_workspace_hooks(self: Arc<Self>, provider: Arc<dyn Fn(&str) -> Vec<Value> + Send + Sync>) -> Arc<Self> {
+        *self.workspace.write().unwrap() = Some(provider);
+        self
     }
 }

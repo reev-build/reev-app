@@ -41,3 +41,15 @@ pub fn history_context(turn_id: &str, bytes: u64) -> Value {
         "params": {"bytes": bytes},
     })
 }
+
+/// The project instruction files changed on disk since the session's first turn (`instructions.changed`).
+pub fn instructions_changed(turn_id: &str) -> Value {
+    json!({
+        "id": format!("instructions.changed:{turn_id}"), "level": "info", "code": "instructions_changed", "dismissible": true,
+        "text": {
+            "ar": "تعليمات المشروع (CLAUDE.md / AGENTS.md) اتغيرت من ساعة ما بدأت الجلسة. الجلسة دي لسه شغالة بالنسخة القديمة، افتح جلسة جديدة عشان تاخد التعديل.",
+            "en": "The project instructions (CLAUDE.md / AGENTS.md) changed since this session started. This session keeps the old text; start a new session to use the update.",
+        },
+        "params": {},
+    })
+}

@@ -1,0 +1,82 @@
+//! Project instructions: the budgeted block in the system prompt (frozen per session) and lazily injected nested files.
+use super::*;
+
+/// Tools whose path argument means "the agent is now working in this directory".
+fn touched_path(call: &ToolCall) -> Option<String> {
+    let n = call.name.to_ascii_lowercase();
+    if !matches!(n.as_str(), "read" | "edit" | "write" | "multiedit" | "notebookedit" | "glob") {
+        return None;
+    }
+    for k in ["file_path", "path", "notebook_path"] {
+        if let Some(p) = call.input.get(k).and_then(Value::as_str).filter(|p| !p.is_empty()) {
+            return Some(p.to_string());
+        }
+    }
+    // Glob without a path: the literal directory prefix of the pattern
+    let pat = call.input.get("pattern").and_then(Value::as_str)?;
+    let cut = pat.find(|c| matches!(c, '*' | '?' | '[' | '{')).unwrap_or(pat.len());
+    let pre = &pat[..cut];
+    let dir = match pre.rfind('/') {
+        Some(i) => &pre[..i],
+        None => return None,
+    };
+    (!dir.is_empty()).then(|| dir.to_string())
+}
+
+impl Engine {
+    /// The session's system prompt: the configured prompt plus the project instructions block, frozen at first use.
+    pub(crate) fn system_for(&self, s: &Arc<Session>) -> Option<String> {
+        let Some(f) = self.0.cfg.project_instructions.clone() else { return self.0.cfg.system_prompt.clone() };
+        let have = s.instr_block.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let block = match have {
+            Some(b) => b,
+            None => {
+                let cwd = s.meta.lock().unwrap_or_else(|e| e.into_inner()).cwd.clone();
+                let b = f(&cwd); // never under a lock
+                *s.instr_block.lock().unwrap_or_else(|e| e.into_inner()) = Some(b.clone());
+                b
+            }
+        };
+        if block.trim().is_empty() {
+            return self.0.cfg.system_prompt.clone();
+        }
+        Some(match &self.0.cfg.system_prompt {
+            Some(p) => format!("{p}\n\n{block}"),
+            None => block,
+        })
+    }
+
+    /// After a successful path tool: queue any not-yet-loaded nested instruction files as a reminder.
+    pub(crate) fn queue_nested_instructions(&self, s: &Arc<Session>, call: &ToolCall) {
+        let Some(f) = self.0.cfg.nested_instructions.clone() else { return };
+        let Some(path) = touched_path(call) else { return };
+        let (cwd, loaded) = (s.meta.lock().unwrap_or_else(|e| e.into_inner()).cwd.clone(), s.loaded_instr.lock().unwrap_or_else(|e| e.into_inner()).clone());
+        let found = f(&cwd, &path, &loaded);
+        if found.is_empty() {
+            return;
+        }
+        let mut text = String::new();
+        {
+            let mut l = s.loaded_instr.lock().unwrap_or_else(|e| e.into_inner());
+            for (p, c) in &found {
+                if l.insert(p.clone()) {
+                    text.push_str(&format!("Instructions from {p}:\n{c}\n\n"));
+                }
+            }
+        }
+        if !text.is_empty() {
+            s.pending_reminders.lock().unwrap_or_else(|e| e.into_inner()).push(text);
+        }
+    }
+
+    /// Step boundary (all tool results of the previous step are in): append queued reminders as ONE message.
+    pub(crate) fn flush_reminders(&self, s: &Arc<Session>, turn_id: &str) {
+        let r: Vec<String> = std::mem::take(&mut *s.pending_reminders.lock().unwrap_or_else(|e| e.into_inner()));
+        if r.is_empty() {
+            return;
+        }
+        let mut m = Message::user(&format!("<system-reminder>\n{}</system-reminder>", r.join("")), Some(turn_id.to_string()));
+        m.kind = Some("instructionsNested".into());
+        self.append_message_hidden(s, m);
+    }
+}

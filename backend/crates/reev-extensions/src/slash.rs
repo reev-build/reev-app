@@ -1,6 +1,9 @@
 //! Slash palette source: built-ins + workspace/user/plugin commands + skills, with source marks and shadowing.
 //! Precedence (highest first): builtin > workspace > user > plugin > skill. Built-ins can never be shadowed by
-//! repo-supplied content. Repo-supplied entries are flagged `untrusted` and must not grant permissions.
+//! repo-supplied content. Repo-supplied entries are flagged `untrusted` and must not grant permissions:
+//! `allowedTools`/`disallowedTools` frontmatter grants pass through only on trusted sources (builtin, user,
+//! plugin, runtime); on untrusted (workspace/repo) entries they are moved to `ignoredGrants` for audit, so the
+//! engine's tools_pinned applies grants from trusted entries only.
 use serde_json::{json, Value};
 
 pub const BUILTINS: &[(&str, &str, &str)] = &[
@@ -25,8 +28,27 @@ pub fn merge(groups: Vec<(&str, Vec<Value>)>, include_disabled: bool) -> Vec<Val
             if e["enabled"] == false && !include_disabled { continue }
             let name = norm(e["name"].as_str().unwrap_or(""));
             if name == "/" { continue }
+            let untrusted = src == "workspace";
             let mut o = json!({"name": name, "description": e["description"], "argumentHint": e["argumentHint"], "source": src, "filePath": e["filePath"].clone().as_str().map(Value::from).unwrap_or(e["path"].clone()), "enabled": e["enabled"] != false,
-                "untrusted": src == "workspace"});
+                "untrusted": untrusted});
+            // Grants: trusted sources pass them through; untrusted grants are audit-only.
+            if untrusted {
+                let mut ig = serde_json::Map::new();
+                for k in ["allowedTools", "disallowedTools"] {
+                    if let Some(v) = e.get(k).filter(|v| !v.is_null()) {
+                        ig.insert(k.to_string(), v.clone());
+                    }
+                }
+                if !ig.is_empty() {
+                    o["ignoredGrants"] = Value::Object(ig);
+                }
+            } else {
+                for k in ["allowedTools", "disallowedTools"] {
+                    if let Some(v) = e.get(k).filter(|v| !v.is_null()) {
+                        o[k] = v.clone();
+                    }
+                }
+            }
             if src == "skill" { o["kind"] = json!("skill"); }
             if src == "runtime" { o["kind"] = json!("runtime"); }
             all.push(o);

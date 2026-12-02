@@ -24,6 +24,8 @@ reev-snapshots = { path = "../reev-snapshots", optional = true }
 auth = ["dep:reev-agent-auth"]
 # Forward the engine's stop/close hooks to AgentTools::stop_session/forget (needs agent-core overlay12's ToolRuntime methods).
 session-hooks = []
+# ToolRuntime::always_ask/allow_for_session (engine overlay62); off until that core is integrated
+always-ask-hooks = []
 session-search = ["dep:rusqlite"]
 # Stock FileHistoryPort over reev-snapshots (rewind).
 snapshots = ["dep:reev-snapshots"]

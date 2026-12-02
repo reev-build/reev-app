@@ -88,6 +88,10 @@ impl Services {
             f(channel, event, data);
         }
     }
+    /// Publish a host event to the attached sink (hub broadcast). No-op before a sink is attached.
+    pub fn emit_event(&self, channel: &str, event: &str, data: Value) {
+        self.emit(channel, event, data);
+    }
     /// Dispatch, then publish the matching change events after a successful mutation.
     pub fn call(&self, channel: &str, method: &str, a: &[Value]) -> ServiceResult<Value> {
         let r = self.dispatch(channel, method, a)?;

@@ -1,0 +1,61 @@
+//! `GoalRead`: the one model-facing goal tool. Read-only, as in the reference (GoalCreate / GoalUpdate are
+//! deliberately NOT registered there: set, pause, resume, clear and completion are control operations, and
+//! completion is judged by the runtime, never by the model; verified absent by design, not a gap).
+//! Wrap the host's tool runtime with `GoalReadTools::new(inner, store)`. The goal comes from the persisted
+//! session meta, which the engine rewrites on every goal change.
+use crate::store::SessionStore;
+use crate::traits::{PermissionNeed, ToolContext, ToolOutput, ToolRuntime};
+use crate::types::{Cancel, ToolCall, ToolSpec};
+use serde_json::{json, Value};
+use std::sync::Arc;
+
+pub const GOAL_READ: &str = "GoalRead";
+
+pub struct GoalReadTools {
+    inner: Arc<dyn ToolRuntime>,
+    store: Arc<dyn SessionStore>,
+}
+
+impl GoalReadTools {
+    pub fn new(inner: Arc<dyn ToolRuntime>, store: Arc<dyn SessionStore>) -> Self {
+        Self { inner, store }
+    }
+    fn mine(call: &ToolCall) -> bool {
+        call.name == GOAL_READ
+    }
+}
+
+impl ToolRuntime for GoalReadTools {
+    fn specs(&self) -> Vec<ToolSpec> {
+        let mut v = self.inner.specs();
+        if !v.iter().any(|t| t.name == GOAL_READ) {
+            v.push(ToolSpec { name: GOAL_READ.into(), description: "Read the current session goal and status.".into(), input_schema: json!({"type": "object", "properties": {}, "additionalProperties": false}) });
+        }
+        v
+    }
+    fn always_ask(&self, t: &str) -> bool { t != GOAL_READ && self.inner.always_ask(t) }
+    fn allow_for_session(&self, s: &str, t: &str, g: Option<&str>) { self.inner.allow_for_session(s, t, g) }
+    fn permission(&self, c: &ToolCall, x: &ToolContext) -> PermissionNeed {
+        if Self::mine(c) { PermissionNeed::Allow } else { self.inner.permission(c, x) }
+    }
+    fn is_mutating(&self, c: &ToolCall) -> bool { !Self::mine(c) && self.inner.is_mutating(c) }
+    fn plan_safe(&self, c: &ToolCall) -> Option<bool> { if Self::mine(c) { Some(true) } else { self.inner.plan_safe(c) } }
+    fn take_result_ui(&self, c: &ToolCall) -> Option<Value> { self.inner.take_result_ui(c) }
+    fn is_parallel_safe(&self, c: &ToolCall) -> bool { Self::mine(c) || self.inner.is_parallel_safe(c) }
+    fn prefetch_hints(&self, c: &ToolCall, o: &ToolOutput) -> Vec<String> { self.inner.prefetch_hints(c, o) }
+    fn prefetch(&self, p: Vec<String>, x: &ToolContext) { self.inner.prefetch(p, x) }
+    fn sched_stats(&self, s: &str) -> Value { self.inner.sched_stats(s) }
+    fn execute(&self, call: &ToolCall, ctx: &ToolContext, cancel: &Cancel) -> ToolOutput {
+        if !Self::mine(call) {
+            return self.inner.execute(call, ctx, cancel);
+        }
+        let goal = self.store.load(&ctx.session_id).ok().flatten().and_then(|l| l.meta.goal);
+        let content = match goal {
+            None => json!({"goal": null}),
+            Some(g) => json!({"goal": g}),
+        };
+        ToolOutput { content: content.to_string(), is_error: false }
+    }
+    fn stop_session(&self, s: &str) { self.inner.stop_session(s) }
+    fn forget(&self, s: &str) { self.inner.forget(s) }
+}

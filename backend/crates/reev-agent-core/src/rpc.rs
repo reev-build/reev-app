@@ -29,6 +29,7 @@ pub const METHODS: &[&str] = &[
     "session/setPlanEnabled",
     "session/usage",
     "session/compact",
+    "session/contextBreakdown",
     "session/compactFrom",
     "session/modelState",
     "session/holdStats",
@@ -278,7 +279,8 @@ impl Engine {
                 v.sort_by_key(|m| m.created_at);
                 Ok(json!({"subagents": v.iter().map(|m| info(m, Status::Idle)).collect::<Vec<_>>()}))
             }
-            "session/compact" => self.compact(sid(&p)?),
+            "session/compact" => self.compact_with(sid(&p)?, s(&p, &["instructions"]).as_deref()),
+            "session/contextBreakdown" => self.context_breakdown(sid(&p)?),
             "session/compactFrom" => self.compact_from(sid(&p)?, &s(&p, &["messageId"]).ok_or_else(|| RpcError::invalid("messageId required"))?),
             "session/rename" => self.rename_session(sid(&p)?, s(&p, &["title"]).ok_or_else(|| RpcError::invalid("title required"))?),
             "session/queue" => self.queue_list(sid(&p)?),

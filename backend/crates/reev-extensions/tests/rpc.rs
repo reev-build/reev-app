@@ -448,6 +448,46 @@ fn slash_palette_merge_and_shadowing() {
 }
 
 #[test]
+fn slash_palette_strips_grants_from_untrusted_workspace_commands() {
+    let d = tempfile::tempdir().unwrap();
+    let mut r = ServiceRegistry::with_defaults();
+    register_all(&mut r, d.path().to_path_buf());
+    let w = d.path().join("ws");
+    fs::create_dir_all(w.join(".zcode/commands")).unwrap();
+    fs::create_dir_all(d.path().join(".zcode/commands")).unwrap();
+    // Workspace (repo-supplied, untrusted): grants must be moved to ignoredGrants.
+    fs::write(
+        w.join(".zcode/commands/deploy.md"),
+        "---\ndescription: ws deploy\nallowed-tools: Bash(git:*) Read, Write\ndisallowed-tools: WebFetch\n---\ndeploy",
+    )
+    .unwrap();
+    // User (trusted): grants pass through as effective allowedTools/disallowedTools.
+    fs::write(
+        d.path().join(".zcode/commands/review-pr.md"),
+        "---\ndescription: user review\nallowed-tools: Bash(gh:*)\n---\nreview",
+    )
+    .unwrap();
+    let ws = w.to_string_lossy().to_string();
+    let l = call(&r, "host/commands/listAll", json!({"workspacePath": ws}));
+    let cmds = l["commands"].as_array().unwrap();
+    let by = |n: &str| cmds.iter().find(|c| c["name"] == n).unwrap().clone();
+    let wsc = by("/deploy");
+    assert_eq!(wsc["untrusted"], true);
+    assert!(wsc.get("allowedTools").is_none(), "untrusted grants never effective: {wsc}");
+    assert!(wsc.get("disallowedTools").is_none(), "untrusted grants never effective: {wsc}");
+    assert_eq!(
+        wsc["ignoredGrants"]["allowedTools"],
+        json!(["Bash(git:*)", "Read", "Write"]),
+        "paren-aware spec split: {wsc}"
+    );
+    assert_eq!(wsc["ignoredGrants"]["disallowedTools"], json!(["WebFetch"]));
+    let usr = by("/review-pr");
+    assert_eq!(usr["untrusted"], false);
+    assert_eq!(usr["allowedTools"], json!(["Bash(gh:*)"]));
+    assert!(usr.get("ignoredGrants").is_none(), "trusted entries carry no ignoredGrants: {usr}");
+}
+
+#[test]
 fn instructions_service() {
     let d = tempfile::tempdir().unwrap();
     let mut r = ServiceRegistry::with_defaults();
@@ -474,7 +514,7 @@ fn instructions_service() {
     assert_eq!(ok["added"], 1);
     // appendRule creates ## Rules, dedups, refuses secrets
     let a = call(&r, "host/instructions/appendRule", json!({"workspacePath": ws, "path": path, "rule": "Use pnpm", "expectedSha256": ok["sha256"]}));
-    assert!(a["added"].as_u64().unwrap() >= 1, "{a}");
+    assert_eq!(a["added"].as_u64().unwrap() >= 1, true, "{a}");
     assert!(fs::read_to_string(w.join("AGENTS.md")).unwrap().ends_with("## Rules\n- Use pnpm\n"));
     assert_eq!(call(&r, "host/instructions/appendRule", json!({"workspacePath": ws, "path": path, "rule": "Use pnpm", "expectedSha256": a["sha256"]}))["duplicate"], true);
     assert_eq!(call(&r, "host/instructions/appendRule", json!({"workspacePath": ws, "path": path, "rule": "token sk-abc123", "expectedSha256": a["sha256"]}))["error"], "proto.invalidPayload");

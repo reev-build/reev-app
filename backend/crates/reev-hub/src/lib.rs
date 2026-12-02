@@ -100,9 +100,10 @@ pub fn build_registry_with_agent_shared(
     services: Option<Arc<reev_services::rpc::Services>>,
 ) -> ServiceRegistry {
     let mut r = build_registry_shared(b, services);
-    r.register(Arc::new(reev_protocol::services::ZCodeSessionService::with_backend(Arc::new(
-        reev_protocol::services::AgentBackend::new(agent),
-    ))));
+    let backend = Arc::new(reev_protocol::services::AgentBackend::new(agent));
+    r.register(Arc::new(reev_protocol::services::ZCodeSessionService::with_backend(backend.clone())));
+    // overlay49: client-side model-switch contract on channel `session` (shares the same engine backend)
+    r.register(Arc::new(reev_protocol::services::model_switch::ModelSwitchService::new(backend)));
     r
 }
 

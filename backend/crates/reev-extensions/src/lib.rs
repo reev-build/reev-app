@@ -11,6 +11,7 @@ pub mod frontmatter;
 pub mod hook_trust;
 pub mod hooks;
 pub mod instructions;
+pub mod instructions_ext;
 pub mod live;
 pub mod mcp;
 pub mod official_mcp;

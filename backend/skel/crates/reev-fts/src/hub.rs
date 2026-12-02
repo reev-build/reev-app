@@ -1,0 +1,290 @@
+//! Hub-facing API: JSON params in, JSON result out, one `call` entry point for the WS agent to
+//! register as a channel. Names and shapes are listed in `METHODS` and docs/hub-search-api.md.
+//! File names for export/import/backup are bare names inside the configured directories: no
+//! separators, no leading dot. Nothing here writes the CLI db.
+use crate::export::{redact_secret_lines, ExportOptions, ImportMode};
+use crate::{FtsIndex, SearchOptions};
+use serde_json::{json, Map, Value};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+
+pub struct MethodSig {
+    pub name: &'static str,
+    pub params: &'static str,
+    pub result: &'static str,
+}
+
+pub const METHODS: &[MethodSig] = &[
+    MethodSig { name: "search.messages", params: "{query:string, sessionId?:string, projectId?:string, role?:string, since?:int, until?:int, limit?:int(1..100, default 20), offset?:int, prefixLast?:bool(default true), bestPerSession?:bool}", result: "{hits:[{messageId,sessionId,sessionTitle,seq,role,ts,score,snippet,highlights:[[start,end]]}]}  (highlights are UTF-16 offsets into snippet)" },
+    MethodSig { name: "search.sessions", params: "{query:string, limit?:int(1..100, default 20)}", result: "{sessions:[{sessionId,title,projectId,updatedAt,score}]}" },
+    MethodSig { name: "search.findInSession", params: "{sessionId:string, query:string, max?:int(1..5000, default 500)}", result: "{matches:[{messageId,seq,index,start,end}], truncated:bool}  (start/end are UTF-16 offsets into the original message text)" },
+    MethodSig { name: "search.sync", params: "{prune?:bool(default true)}", result: "{sessionsSeen,sessionsReindexed,sessionsUnchanged,sessionsPruned,messagesIndexed,partsSkippedBadJson}" },
+    MethodSig { name: "search.status", params: "{}", result: "{sessions,messages,schemaVersion,normVersion,rebuiltOnOpen,cliStoreConfigured}" },
+    MethodSig { name: "export.create", params: "{name:string, sessionIds?:string[], secrets?:\"block\"|\"redactLines\"|\"excludeMessages\"|\"allow\" (default \"block\")}", result: "{name,sessions,messages,bytes,sha256,redactedMessages,excludedMessages}; error secrets_found (details:[{sessionId,messageId?,kind,line}]) under block" },
+    MethodSig { name: "export.import", params: "{name:string, mode?:\"merge\"|\"skipExisting\"(default merge)}", result: "{sessionsAdded,sessionsUpdated,sessionsSkipped,messagesUpserted}; error bad_export on any corrupt file (nothing is changed)" },
+    MethodSig { name: "export.list", params: "{}", result: "{files:[{name,bytes}]}" },
+    MethodSig { name: "backup.create", params: "{name?:string}", result: "{name,bytes}  (full index DB copy, stays in the backup dir, not scanned: do not share it)" },
+];
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct HubError {
+    pub code: &'static str,
+    pub message: String,
+    pub details: Option<Value>,
+}
+impl HubError {
+    fn new(code: &'static str, m: impl Into<String>) -> Self {
+        Self { code, message: m.into(), details: None }
+    }
+    pub fn to_json(&self) -> Value {
+        let mut m = json!({"code": self.code, "message": self.message});
+        if let Some(d) = &self.details {
+            m["details"] = d.clone();
+        }
+        m
+    }
+}
+impl<E: Into<crate::FtsError>> From<E> for HubError {
+    fn from(e: E) -> Self {
+        let e: crate::FtsError = e.into();
+        match e {
+            crate::FtsError::BadExport(m) => HubError::new("bad_export", m),
+            crate::FtsError::Io(e) if e.kind() == std::io::ErrorKind::NotFound => HubError::new("not_found", e.to_string()),
+            other => HubError::new("internal", other.to_string()),
+        }
+    }
+}
+type R<T> = Result<T, HubError>;
+
+pub struct HubConfig {
+    pub fts_db: PathBuf,
+    /// Path to the CLI db.sqlite (opened read-only per sync). None disables search.sync.
+    pub cli_db: Option<PathBuf>,
+    pub export_dir: PathBuf,
+    pub backup_dir: PathBuf,
+}
+
+pub struct Hub {
+    ix: FtsIndex,
+    cfg: HubConfig,
+}
+
+fn p_str(p: &Value, k: &str) -> R<Option<String>> {
+    match p.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.clone())),
+        _ => Err(HubError::new("bad_params", format!("{k} must be a string"))),
+    }
+}
+fn p_req(p: &Value, k: &str) -> R<String> {
+    p_str(p, k)?.ok_or_else(|| HubError::new("bad_params", format!("{k} is required")))
+}
+fn p_int(p: &Value, k: &str) -> R<Option<i64>> {
+    match p.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v.as_i64().map(Some).ok_or_else(|| HubError::new("bad_params", format!("{k} must be an integer"))),
+    }
+}
+fn p_bool(p: &Value, k: &str) -> R<Option<bool>> {
+    match p.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(b)) => Ok(Some(*b)),
+        _ => Err(HubError::new("bad_params", format!("{k} must be a boolean"))),
+    }
+}
+fn clamp(v: Option<i64>, lo: i64, hi: i64, d: i64) -> usize {
+    v.unwrap_or(d).clamp(lo, hi) as usize
+}
+fn safe_name(n: &str) -> R<()> {
+    let ok = !n.is_empty() && n.len() <= 80 && !n.starts_with('.') && n.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+    if ok { Ok(()) } else { Err(HubError::new("bad_params", "name must be 1-80 chars of letters, digits, '.', '_' or '-', not starting with '.'")) }
+}
+fn with_ext(n: &str, ext: &str) -> String {
+    if n.ends_with(ext) { n.to_string() } else { format!("{n}{ext}") }
+}
+
+impl Hub {
+    pub fn open(cfg: HubConfig) -> R<Self> {
+        let ix = FtsIndex::open(&cfg.fts_db)?;
+        Ok(Self { ix, cfg })
+    }
+    pub fn index(&self) -> &FtsIndex {
+        &self.ix
+    }
+
+    pub fn call(&mut self, method: &str, params: &Value) -> R<Value> {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+        self.call_at(method, params, now)
+    }
+
+    pub fn call_at(&mut self, method: &str, p: &Value, now: i64) -> R<Value> {
+        let empty = Value::Object(Map::new());
+        let p = if p.is_null() { &empty } else { p };
+        if !p.is_object() {
+            return Err(HubError::new("bad_params", "params must be an object"));
+        }
+        match method {
+            "search.messages" => {
+                let o = SearchOptions {
+                    session_id: p_str(p, "sessionId")?,
+                    project: p_str(p, "projectId")?,
+                    role: p_str(p, "role")?,
+                    since: p_int(p, "since")?,
+                    until: p_int(p, "until")?,
+                    limit: clamp(p_int(p, "limit")?, 1, 100, 20),
+                    offset: clamp(p_int(p, "offset")?, 0, 100_000, 0),
+                    prefix_last: p_bool(p, "prefixLast")?.unwrap_or(true),
+                    best_per_session: p_bool(p, "bestPerSession")?.unwrap_or(false),
+                };
+                let hits = self.ix.search(&p_req(p, "query")?, &o)?;
+                Ok(json!({"hits": hits.iter().map(|h| json!({
+                    "messageId": h.message_id, "sessionId": h.session_id, "sessionTitle": h.session_title,
+                    "seq": h.seq, "role": h.role, "ts": h.ts, "score": h.score, "snippet": h.snippet,
+                    "highlights": h.highlights.iter().map(|(a, b)| json!([a, b])).collect::<Vec<_>>() })).collect::<Vec<_>>()}))
+            }
+            "search.sessions" => {
+                let hits = self.ix.search_sessions(&p_req(p, "query")?, clamp(p_int(p, "limit")?, 1, 100, 20))?;
+                Ok(json!({"sessions": hits.iter().map(|h| json!({
+                    "sessionId": h.session_id, "title": h.title, "projectId": h.project, "updatedAt": h.updated_at, "score": h.score })).collect::<Vec<_>>()}))
+            }
+            "search.findInSession" => {
+                let max = clamp(p_int(p, "max")?, 1, 5000, 500);
+                let m = self.ix.find_in_session(&p_req(p, "sessionId")?, &p_req(p, "query")?, max + 1)?;
+                let truncated = m.len() > max;
+                Ok(json!({"truncated": truncated, "matches": m.iter().take(max).map(|x| json!({
+                    "messageId": x.message_id, "seq": x.seq, "index": x.index, "start": x.start, "end": x.end })).collect::<Vec<_>>()}))
+            }
+            "search.sync" => {
+                let Some(cli) = &self.cfg.cli_db else { return Err(HubError::new("no_cli_store", "no CLI store configured")) };
+                let conn = reev_data::db::open_cli_store_read_only(cli).map_err(|e| HubError::new("cli_store", e.to_string()))?;
+                let r = self.ix.sync_from_cli(&conn, p_bool(p, "prune")?.unwrap_or(true))?;
+                Ok(json!({"sessionsSeen": r.sessions_seen, "sessionsReindexed": r.sessions_reindexed, "sessionsUnchanged": r.sessions_unchanged,
+                          "sessionsPruned": r.sessions_pruned, "messagesIndexed": r.messages_indexed, "partsSkippedBadJson": r.parts_skipped_bad_json}))
+            }
+            "search.status" => Ok(json!({
+                "sessions": self.ix.session_count()?, "messages": self.ix.message_count()?,
+                "schemaVersion": 2, "normVersion": crate::NORM_VERSION,
+                "rebuiltOnOpen": self.ix.rebuilt_on_open(), "cliStoreConfigured": self.cfg.cli_db.is_some() })),
+            "export.create" => self.export_create(p, now),
+            "export.import" => {
+                let name = with_ext(&p_req(p, "name")?, ".reevx");
+                safe_name(&name)?;
+                let mode = match p_str(p, "mode")?.as_deref() {
+                    None | Some("merge") => ImportMode::Merge,
+                    Some("skipExisting") => ImportMode::SkipExistingSessions,
+                    Some(_) => return Err(HubError::new("bad_params", "mode must be merge or skipExisting")),
+                };
+                let r = self.ix.import_from(&self.cfg.export_dir.join(&name), mode)?;
+                Ok(json!({"sessionsAdded": r.sessions_added, "sessionsUpdated": r.sessions_updated, "sessionsSkipped": r.sessions_skipped, "messagesUpserted": r.messages_upserted}))
+            }
+            "export.list" => {
+                let mut files = Vec::new();
+                if let Ok(rd) = std::fs::read_dir(&self.cfg.export_dir) {
+                    for e in rd.flatten() {
+                        let n = e.file_name().to_string_lossy().to_string();
+                        if n.ends_with(".reevx") {
+                            files.push(json!({"name": n, "bytes": e.metadata().map(|m| m.len()).unwrap_or(0)}));
+                        }
+                    }
+                }
+                files.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+                Ok(json!({"files": files}))
+            }
+            "backup.create" => {
+                let name = match p_str(p, "name")? {
+                    Some(n) => with_ext(&n, ".sqlite"),
+                    None => format!("fts-{now}.sqlite"),
+                };
+                safe_name(&name)?;
+                let dest = self.cfg.backup_dir.join(&name);
+                self.ix.backup_database(&dest)?;
+                Ok(json!({"name": name, "bytes": std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0)}))
+            }
+            other => Err(HubError::new("unknown_method", format!("unknown method {other}"))),
+        }
+    }
+
+    fn export_create(&mut self, p: &Value, now: i64) -> R<Value> {
+        let name = with_ext(&p_req(p, "name")?, ".reevx");
+        safe_name(&name)?;
+        let ids: Option<Vec<String>> = match p.get("sessionIds") {
+            None | Some(Value::Null) => None,
+            Some(Value::Array(a)) => Some(a.iter().map(|v| v.as_str().map(String::from).ok_or_else(|| HubError::new("bad_params", "sessionIds must be strings"))).collect::<R<_>>()?),
+            _ => return Err(HubError::new("bad_params", "sessionIds must be an array")),
+        };
+        let policy = p_str(p, "secrets")?.unwrap_or_else(|| "block".into());
+        let redacted = Arc::new(AtomicU64::new(0));
+        let excluded = Arc::new(AtomicU64::new(0));
+        let mut o = ExportOptions { session_ids: ids.clone(), created_at: now, ..Default::default() };
+        match policy.as_str() {
+            "allow" => {}
+            "block" => {
+                let hits = self.ix.scan_secrets(ids.as_deref())?;
+                if !hits.is_empty() {
+                    let mut e = HubError::new("secrets_found", format!("{} possible secret(s) found; nothing was exported", hits.len()));
+                    e.details = Some(Value::Array(hits.iter().take(50).map(|h| json!({"sessionId": h.session_id, "messageId": h.message_id, "kind": h.kind, "line": h.line})).collect()));
+                    return Err(e);
+                }
+            }
+            "redactLines" | "excludeMessages" => {
+                let (r, x, exclude) = (redacted.clone(), excluded.clone(), policy == "excludeMessages");
+                o.transform = Some(Arc::new(move |m| {
+                    if exclude {
+                        if !reev_snapshots::secrets::scan_text(&m.text).is_empty() {
+                            x.fetch_add(1, Ordering::Relaxed);
+                            return None;
+                        }
+                        return Some(m.clone());
+                    }
+                    match redact_secret_lines(&m.text) {
+                        Some(t) => {
+                            r.fetch_add(1, Ordering::Relaxed);
+                            Some(crate::MessageRec { text: t, ..m.clone() })
+                        }
+                        None => Some(m.clone()),
+                    }
+                }));
+                o.title_transform = Some(Arc::new(|t| {
+                    if reev_snapshots::secrets::scan_text(t).is_empty() { t.to_string() } else { "[title removed: possible secret]".into() }
+                }));
+            }
+            _ => return Err(HubError::new("bad_params", "secrets must be block, redactLines, excludeMessages or allow")),
+        }
+        std::fs::create_dir_all(&self.cfg.export_dir).map_err(crate::FtsError::from)?;
+        let r = self.ix.export_to(&self.cfg.export_dir.join(&name), &o)?;
+        Ok(json!({"name": name, "sessions": r.sessions, "messages": r.messages, "bytes": r.bytes, "sha256": r.sha256,
+                  "redactedMessages": redacted.load(Ordering::Relaxed), "excludedMessages": excluded.load(Ordering::Relaxed)}))
+    }
+}
+
+/// Cloneable, thread-safe handle: one `Hub` behind a mutex. Calls are serialized, so a search waits for a
+/// running sync or export. A panic inside a call poisons nothing: the lock is recovered.
+#[derive(Clone)]
+pub struct SharedHub {
+    inner: Arc<std::sync::Mutex<Hub>>,
+}
+
+impl SharedHub {
+    pub fn new(hub: Hub) -> Self {
+        Self { inner: Arc::new(std::sync::Mutex::new(hub)) }
+    }
+    pub fn open(cfg: HubConfig) -> R<Self> {
+        Ok(Self::new(Hub::open(cfg)?))
+    }
+    /// Blocking call (use from a worker thread).
+    pub fn call(&self, method: &str, params: &Value) -> R<Value> {
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        g.call(method, params)
+    }
+    /// Never blocks the async runtime: the call runs on tokio's blocking pool.
+    #[cfg(feature = "async")]
+    pub async fn call_async(&self, method: impl Into<String>, params: Value) -> R<Value> {
+        let me = self.clone();
+        let method = method.into();
+        match tokio::task::spawn_blocking(move || me.call(&method, &params)).await {
+            Ok(r) => r,
+            Err(e) => Err(HubError::new("internal", format!("worker failed: {e}"))),
+        }
+    }
+}

@@ -316,6 +316,17 @@ pub fn build_production_agent(
     // Arabic-first (ar UX doc): normalized model copy of user input, reply-language rule; stored text is untouched
     ecfg.normalize_user_input = true;
     ecfg.reply_language_rule = true;
+    // Session mailbox: drain unread cross-session messages (moved to read/ by drain_unread), one block each.
+    {
+        let mb = reev_agent_tools::mailbox::FsMailbox::new(files_dir.join("agent").join("mailbox"));
+        ecfg.mailbox = Some(Arc::new(move |sid: &str, limit: usize| {
+            use reev_agent_tools::mailbox::SessionMailbox;
+            match mb.drain_unread(sid, Some(limit)) {
+                Ok(msgs) => msgs.iter().map(|m| reev_agent_tools::mailbox::format_mailbox_messages(std::slice::from_ref(m))).collect(),
+                Err(e) => { log::warn!("REEV_MAILBOX drain failed: {e}"); vec![] }
+            }
+        }));
+    }
     ecfg.compactor = Some(compactor);
     ecfg.microcompact = Some(reev_agent_core::MicroCfg { cfg_for: crate::micro::cfg_for(usage_store.clone()), store: recall_store });
     let warm_hook = warm.clone();

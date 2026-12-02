@@ -80,6 +80,8 @@ pub struct EngineConfig {
     /// `(cwd, touched path, already loaded)` -> new `(path, content)` instruction files to inject lazily after a
     /// Read/Edit/Write/Glob result. They arrive as one system-reminder message at the next step boundary.
     pub nested_instructions: Option<NestedInstructions>,
+    /// Session mailbox drain (see `engine::mailbox`): unread messages from other sessions, one formatted block each.
+    pub mailbox: Option<mailbox::MailboxDrain>,
     /// Subagent-run policy (`host/subagent-runs`): per-step reports, compact/handoff/stop directives, depth limit.
     pub subagent_runs: Option<Arc<dyn subruns::SubagentRunsPort>>,
     /// `cwd -> combined hash` of the project instruction files (`instructions::combined_hash`). Compared once per turn;
@@ -103,7 +105,7 @@ pub struct EngineConfig {
 
 impl EngineConfig {
     pub fn new(store: Arc<dyn SessionStore>, model: Arc<dyn ModelClient>, tools: Arc<dyn ToolRuntime>) -> Self {
-        Self { store, model, tools, default_model: None, system_prompt: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 80, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, gen_ui: None, normalize_user_input: false, reply_language_rule: false }
+        Self { store, model, tools, default_model: None, system_prompt: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 80, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, gen_ui: None, normalize_user_input: false, reply_language_rule: false }
     }
 }
 
@@ -155,6 +157,7 @@ impl MetaLite {
 mod ops;
 pub mod subruns;
 mod instr;
+pub mod mailbox;
 mod importhist;
 mod edit;
 mod spill;
@@ -733,6 +736,7 @@ impl Engine {
                     m.kind = Some("hookContext".into());
                     self.append_message(s, m);
                 }
+                self.mailbox_on_prompt(s, turn_id);
                 if !first {
                     self.emit(s, "input.steered", json!({"turnId": turn_id}));
                 }
@@ -979,6 +983,9 @@ impl Engine {
 
             if calls.is_empty() {
                 self.set_phase_loose(s, TurnPhase::AggregatingResults);
+                if self.mailbox_on_stop(s, turn_id) {
+                    continue;
+                }
                 if !stop_hook_used {
                     let mode = s.meta.lock().unwrap_or_else(|e| e.into_inner()).mode;
                     if let Some(r) = self.hook(s, &HookEvent::Stop, mode).block {
@@ -1103,6 +1110,7 @@ impl Engine {
             }
             self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched);
             self.sync_todos(s);
+            self.mailbox_after_tools(s, turn_id);
             self.set_phase_loose(s, TurnPhase::AggregatingResults);
         }
 

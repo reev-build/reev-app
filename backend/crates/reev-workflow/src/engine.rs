@@ -14,6 +14,7 @@
 //! import cache, user-facing artifacts, holes, escalation events (those are driver-raised events the
 //! engine only records), concurrency governor (lives in the driver).
 
+use crate::engine_holes::{bound_hole_prompt, FillHoleResult, FilledHole, HoleFill, HoleRegistry, OpenHole, Parked};
 use crate::errors::{ErrorCode, Violation, WorkflowError};
 use crate::hash::{canonical_json, input_hash};
 use crate::journal::{Journal, ListNodes};
@@ -168,6 +169,8 @@ pub struct Engine {
     settlement: Option<RunSettlement>,
     next_ticket: Ticket,
     settled_buf: Vec<(Ticket, Result<Value, WorkflowError>)>,
+    holes: HoleRegistry,
+    clock: Box<dyn Fn() -> i64 + Send>,
 }
 
 fn head_of_instructions(instructions: &str) -> Option<String> {
@@ -252,6 +255,8 @@ impl Engine {
             settlement: None,
             next_ticket: 1,
             settled_buf: vec![],
+            holes: HoleRegistry::default(),
+            clock: Box::new(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)),
         };
         match existing {
             None => {
@@ -1255,6 +1260,7 @@ impl Engine {
             }
         }
         stranded.extend(self.pending_world.drain().map(|(_, p)| p.ticket));
+        stranded.extend(self.holes.drain_parked());
         stranded.sort_unstable();
         for t in stranded {
             self.reject(t, error.clone());
@@ -1276,6 +1282,90 @@ impl Engine {
         }
         self.record(ev("run-settled", Value::Object(f)));
         self.driver.dispose();
+    }
+
+    // ------------------------------------------------------------------ holes
+
+    /// Test / host seam: the clock behind `since` and `filledAt` (epoch ms).
+    pub fn set_clock(&mut self, f: impl Fn() -> i64 + Send + 'static) {
+        self.clock = Box::new(f);
+    }
+
+    /// Boundary A `hole`: mint the site's next ordinal (stamping the birth phase), park the branch,
+    /// then record `hole-reached`. Parking comes first so a synchronous fill from an `emit` listener
+    /// finds the branch. The ticket resolves with `{"code": <text>}` when the hole is filled. A site
+    /// already filled in this life answers at once from memory: no park, no event.
+    pub fn hole(&mut self, site_id: &str, name: &str, prompt: Option<&str>) -> Ticket {
+        let ticket = self.new_ticket();
+        if self.run_settled {
+            let e = self.run_error();
+            self.reject(ticket, e);
+            return ticket;
+        }
+        let ordinal = self.next_ordinal(site_id);
+        if let Some(code) = self.holes.remembered(site_id).map(str::to_string) {
+            self.resolve(ticket, json!({"code": code}));
+            return ticket;
+        }
+        let instance = InstanceRef::new(site_id, ordinal);
+        let since = (self.clock)();
+        self.holes.park(Parked { instance: instance.clone(), name: name.to_string(), since, ticket });
+        let mut f = Map::new();
+        f.insert("instance".into(), instance.to_json());
+        f.insert("name".into(), json!(name));
+        if let Some(p) = prompt {
+            f.insert("prompt".into(), json!(bound_hole_prompt(p)));
+        }
+        self.record(ev("hole-reached", Value::Object(f)));
+        ticket
+    }
+
+    /// Fill a hole in one synchronous step: swap the ask-spec and site-phase tables for the effective
+    /// script's, write the script (text and hash together), record `hole-filled`, remember the code,
+    /// and resolve every branch parked on the site. `NotWaiting` / `Settled` write and emit nothing.
+    pub fn fill_hole(&mut self, fill: HoleFill) -> FillHoleResult {
+        if self.run_settled {
+            return FillHoleResult::Settled;
+        }
+        if !self.holes.is_waiting_or_filled(&fill.site_id) {
+            return FillHoleResult::NotWaiting;
+        }
+        self.ask_specs = fill.ask_specs;
+        self.site_phases = fill.site_phases;
+        self.journal.update_run_script(&self.run_id, &fill.script_text, &fill.script_hash);
+        let filled_at = (self.clock)();
+        let mut f = Map::new();
+        f.insert("siteId".into(), json!(fill.site_id));
+        f.insert("filledAt".into(), json!(filled_at));
+        if let Some(b) = &fill.filled_by {
+            f.insert("filledBy".into(), json!(b));
+        }
+        f.insert("phaseNames".into(), json!(fill.phase_names));
+        if let Some(h) = &fill.holes {
+            f.insert("holes".into(), json!(h));
+        }
+        if let Some(p) = &fill.script_path {
+            f.insert("scriptPath".into(), json!(p));
+        }
+        self.record(ev("hole-filled", Value::Object(f)));
+        for t in self.holes.release(&fill.site_id, &fill.code, filled_at, fill.filled_by) {
+            self.resolve(t, json!({"code": fill.code}));
+        }
+        FillHoleResult::Ok
+    }
+
+    pub fn open_holes(&self) -> Vec<OpenHole> {
+        self.holes.open()
+    }
+    pub fn filled_holes(&self) -> Vec<FilledHole> {
+        self.holes.filled_list()
+    }
+
+    /// `holes` of the run snapshot: projected from the journaled `hole-reached` / `hole-filled`
+    /// events plus the engine's parked set, so after a process death an unfilled hole is not reported
+    /// waiting. `types` / `meta` come from the script scan (see `hole::project_holes`).
+    pub fn hole_entries(&self, types: &HashMap<String, String>, meta: &HashMap<String, crate::hole::HoleMeta>) -> Vec<crate::hole::HoleEntry> {
+        hole_entries_from(self.journal.as_ref(), &self.run_id, &self.holes, types, meta)
     }
 
     /// Rows of a kind, for hosts that render run detail.
@@ -1302,4 +1392,28 @@ fn rec_is_fresh(e: &Engine, _launch: &Option<Value>) -> bool {
     // `run-launched` is emitted once, right after the first `run-started`: a fresh run has no
     // journaled work and no earlier events.
     e.journal.list_events(&e.run_id, &crate::journal::ListEvents::all()).len() == 1
+}
+
+/// Project `holes` from a journal's events and a registry's parked set.
+pub fn hole_entries_from(journal: &dyn Journal, run_id: &str, reg: &HoleRegistry, types: &HashMap<String, String>, meta: &HashMap<String, crate::hole::HoleMeta>) -> Vec<crate::hole::HoleEntry> {
+    use crate::hole::HoleEvent;
+    let mut events: Vec<HoleEvent> = vec![];
+    for s in journal.list_events(run_id, &crate::journal::ListEvents::all()) {
+        let at = s.time_created.unwrap_or(0).max(0) as u64;
+        match ev_type(&s.event) {
+            "hole-reached" => {
+                let (Some(i), Some(n)) = (s.event.get("instance").and_then(InstanceRef::from_json), s.event.get("name").and_then(Value::as_str)) else { continue };
+                events.push(HoleEvent::Reached { site_id: i.site_id, name: n.to_string(), at });
+            }
+            "hole-filled" => {
+                let Some(id) = s.event.get("siteId").and_then(Value::as_str) else { continue };
+                let filled_at = s.event.get("filledAt").and_then(Value::as_u64).unwrap_or(at);
+                let by = s.event.get("filledBy").and_then(Value::as_str).map(str::to_string);
+                events.push(HoleEvent::Filled { site_id: id.to_string(), filled_at, filled_by: by });
+            }
+            _ => {}
+        }
+    }
+    let parked: std::collections::HashSet<String> = reg.open().into_iter().map(|h| h.site_id).collect();
+    crate::hole::project_holes(&events, &parked, types, meta)
 }

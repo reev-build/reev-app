@@ -40,6 +40,10 @@ pub trait Journal: Send {
     fn update_run_status(&mut self, run_id: &str, status: RunStatus, settlement: Option<RunSettlementRecord>);
     fn update_run_usage(&mut self, run_id: &str, spent_tokens: u64);
     fn update_run_caps(&mut self, run_id: &str, caps: Caps);
+    /// The second writer of `script_text` / `script_hash` after `create_run` (a hole fill's effective
+    /// script). The two columns are written together, always: resume compares one against the other.
+    /// Nothing else in the row is touched.
+    fn update_run_script(&mut self, run_id: &str, text: &str, hash: &str);
     fn put_actor(&mut self, record: ActorRecord);
     fn get_actor(&self, run_id: &str, site_id: &str, ordinal: u32) -> Option<ActorRecord>;
     fn list_actors(&self, run_id: &str, name: Option<&str>, with_persona: bool) -> Vec<ActorRecord>;
@@ -130,6 +134,12 @@ impl Journal for MemoryJournal {
     fn update_run_caps(&mut self, run_id: &str, caps: Caps) {
         if let Some(r) = self.runs.get_mut(run_id) {
             r.caps = Some(caps);
+        }
+    }
+    fn update_run_script(&mut self, run_id: &str, text: &str, hash: &str) {
+        if let Some(r) = self.runs.get_mut(run_id) {
+            r.script_text = Some(text.to_string());
+            r.script_hash = Some(hash.to_string());
         }
     }
     fn put_actor(&mut self, record: ActorRecord) {

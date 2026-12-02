@@ -2,6 +2,7 @@
 #![allow(clippy::result_large_err, clippy::large_enum_variant)]
 
 pub mod engine;
+pub mod engine_holes;
 pub mod errors;
 pub mod graph;
 pub mod hash;

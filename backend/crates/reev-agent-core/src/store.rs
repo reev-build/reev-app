@@ -245,7 +245,9 @@ impl SessionStore for FileStore {
     fn list(&self) -> std::io::Result<Vec<SessionMeta>> {
         let mut out = vec![];
         for e in fs::read_dir(&self.root)? {
-            let p = e?.path().join("meta.json");
+            // one unreadable entry must not hide every other session
+            let Ok(e) = e else { continue };
+            let p = e.path().join("meta.json");
             if let Ok(raw) = fs::read(&p) {
                 if let Ok(m) = serde_json::from_slice::<SessionMeta>(&raw) {
                     out.push(m);

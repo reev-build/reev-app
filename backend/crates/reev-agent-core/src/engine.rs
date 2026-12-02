@@ -254,6 +254,8 @@ pub struct Session {
     pub(crate) head_id: Mutex<Option<String>>,
     /// set when a store write failed: nothing may leave memory then
     pub(crate) no_spill: AtomicBool,
+    /// Set once the first persist failure is reported (`session.persistError`); further failures stay quiet.
+    pub(crate) persist_warned: AtomicBool,
     pub(crate) view: Mutex<viewcache::ViewCache>,
     pub(crate) view_gen: AtomicU64,
     /// per-execution model constraints of the running turn (editUserQuery modelExecution); memory only
@@ -710,7 +712,7 @@ impl Engine {
                     if now >= end {
                         return false;
                     }
-                    q = s.idle_cv.wait_timeout(q, end - now).unwrap().0;
+                    q = s.idle_cv.wait_timeout(q, end - now).unwrap_or_else(|e| e.into_inner()).0;
                 }
             }
             // the finishing turn still holds turn_lock until its tail (events, status) is done
@@ -2404,6 +2406,7 @@ impl Engine {
         };
         if self.0.cfg.store.append_message(&id, &m).is_err() {
             s.no_spill.store(true, Ordering::SeqCst);
+            self.note_persist_error(s, "append_message");
         }
         if m.role == Role::User {
             self.emit(s, "message.added", json!({"messageId": m.id, "role": "user", "text": crate::genui::strip_model_context(&m.text())}));
@@ -2481,7 +2484,18 @@ impl Engine {
 
     fn persist_meta(&self, s: &Arc<Session>) {
         let m = s.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let _ = self.0.cfg.store.save_meta(&m);
+        if self.0.cfg.store.save_meta(&m).is_err() {
+            self.note_persist_error(s, "save_meta");
+        }
+    }
+
+    /// Persist failures are non-fatal (the session keeps running from memory), but the host must hear about
+    /// the first one: from then on nothing the user does is durable until the store writes again. Reported
+    /// once per session; emitted live only (the event append itself may hit the same failing store).
+    pub(crate) fn note_persist_error(&self, s: &Arc<Session>, what: &str) {
+        if !s.persist_warned.swap(true, Ordering::SeqCst) {
+            self.emit(s, "session.persistError", json!({"what": what}));
+        }
     }
 
     pub(crate) fn emit(&self, s: &Arc<Session>, kind: &str, data: Value) {
@@ -2661,6 +2675,7 @@ impl Session {
             spilled: std::sync::atomic::AtomicUsize::new(0),
             head_id: Mutex::new(None),
             no_spill: AtomicBool::new(false),
+            persist_warned: AtomicBool::new(false),
             view: Mutex::new(Default::default()),
             view_gen: AtomicU64::new(0),
             turn_exec: Mutex::new(None),

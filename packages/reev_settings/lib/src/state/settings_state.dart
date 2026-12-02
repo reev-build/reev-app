@@ -115,14 +115,41 @@ class ProviderItem {
     this.baseUrl = '',
     this.apiFormat = 'OpenAI',
     this.builtIn = false,
+    this.apiKeySet = false,
   });
   final String id;
   final String name;
   final ProviderStatus status;
   final List<String> models;
   final String baseUrl;
+
+  /// Wire api type: openai-chat-completions | openai-responses |
+  /// anthropic-messages (legacy fixtures carry a display name).
   final String apiFormat;
   final bool builtIn;
+  final bool apiKeySet;
+  ProviderItem copyWithModels(List<String> m) => ProviderItem(
+    id: id,
+    name: name,
+    status: status,
+    models: m,
+    baseUrl: baseUrl,
+    apiFormat: apiFormat,
+    builtIn: builtIn,
+    apiKeySet: apiKeySet,
+  );
+}
+
+/// What the user typed in the add/edit provider form.
+class ProviderDraft {
+  const ProviderDraft({
+    required this.name,
+    required this.baseUrl,
+    this.apiKey = '',
+    this.apiFormat = 'openai-chat-completions',
+    this.modelId = '',
+  });
+  final String name, baseUrl, apiKey, apiFormat, modelId;
 }
 
 class MemoryFileItem {
@@ -297,6 +324,15 @@ class SettingsController extends ChangeNotifier {
   /// The row updates locally regardless; the app runs host/skills/setEnabled
   /// and reloads on failure.
   void Function(SkillItem item, bool enabled)? onSkillToggle;
+
+  /// Provider hooks (app layer, hub provider-settings). Each returns an error
+  /// text, or null on success; the app reloads [providers] afterwards.
+  Future<String?> Function(ProviderDraft d)? onProviderCreate;
+  Future<String?> Function(String id, ProviderDraft d)? onProviderSave;
+  Future<String?> Function(String id)? onProviderDelete;
+  Future<String?> Function(String providerId, String modelId)? onModelAdd;
+  Future<String?> Function(String providerId, String modelId)? onModelDelete;
+  Future<void> Function()? onProvidersRefresh;
 
   /// Max concurrent subagents (1..16). The app persists it and pushes it to
   /// the engine from [onSubagentMaxConcurrentChanged].

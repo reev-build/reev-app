@@ -71,4 +71,28 @@ class ReevRuntimeChannel {
       await _ch.invokeMethod<bool>('notificationsPermission') ?? false;
   Future<bool> requestNotificationsPermission() async =>
       await _ch.invokeMethod<bool>('requestNotificationsPermission') ?? false;
+
+  /// All-files access (MANAGE_EXTERNAL_STORAGE). Without the plugin (tests,
+  /// desktop) there is nothing to ask for, so it reads as granted.
+  Future<bool> hasAllFilesAccess() async {
+    try {
+      return await _ch.invokeMethod<bool>('hasAllFilesAccess') ?? false;
+    } on MissingPluginException {
+      return true;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Opens the system grant screen; returns the state at call time. Re-check
+  /// [hasAllFilesAccess] when the app resumes.
+  Future<bool> requestAllFilesAccess() async {
+    try {
+      return await _ch.invokeMethod<bool>('requestAllFilesAccess') ?? false;
+    } on MissingPluginException {
+      return true;
+    } on PlatformException {
+      return false;
+    }
+  }
 }

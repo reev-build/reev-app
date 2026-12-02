@@ -1,16 +1,19 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:reev_session_pane/reev_session_pane.dart' show AutomationsScreen;
 import 'package:reev_settings/reev_settings.dart' show SettingsSectionId;
 
 import 'l10n/app_localization.dart';
 import 'screens/placeholder.dart';
 import 'screens/conversation_screen.dart' show activeComposerBaseProvider;
+import 'screens/marketplace_screen.dart';
 import 'screens/review_screen.dart';
 import 'screens/session_screen.dart';
 import 'screens/sign_in_screen.dart';
 import 'screens/subagents_screen.dart';
 import 'screens/settings_screen.dart';
+import 'shell/marketplace_hub.dart' show HubAutomationsSource;
 import 'shell/notifications_center.dart';
 import 'shell/slots.dart';
 import 'shell/workspace_shell.dart';
@@ -19,9 +22,11 @@ abstract final class Routes {
   static const home = '/';
   static const settings = '/settings';
   static const settingsModels = '/settings?section=models';
+  static const subagents = '/subagents';
   static const settingsAutomations = '/settings?section=automations';
   static const settingsPlugins = '/settings?section=plugins';
-  static const subagents = '/subagents';
+  static const marketplace = '/marketplace';
+  static const automations = '/automations';
   static const signInChatGpt = '/signin/chatgpt';
   static const notifications = '/notifications';
   static String review(String turnId, {String? sessionId}) =>
@@ -56,7 +61,6 @@ GoRouter buildRouter({String initialLocation = Routes.home}) => GoRouter(
               builder: (c, s) =>
                   ReevSlotsScope.of(c).settings?.call(c) ??
                   SettingsScreen(
-                    // ?section=<wireName> deep link (models kept as alias).
                     initialSection: s.uri.queryParameters['section'] == 'models'
                         ? SettingsSectionId.modelProvider
                         : SettingsSectionId.parse(
@@ -84,6 +88,14 @@ GoRouter buildRouter({String initialLocation = Routes.home}) => GoRouter(
                 if (ws == null) return const SlotPlaceholder('notifications');
                 return NotificationsScreen(workspace: ws);
               },
+            ),
+            GoRoute(
+              path: Routes.marketplace,
+              builder: (c, s) => const MarketplaceScreen(),
+            ),
+            GoRoute(
+              path: Routes.automations,
+              builder: (c, s) => AutomationsScreen(source: HubAutomationsSource()),
             ),
             GoRoute(
               path: Routes.subagents,

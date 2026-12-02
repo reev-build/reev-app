@@ -5,6 +5,9 @@
 //   notify({kind: approval|done, id, title, text}) -> posts a PRIVATE-visibility notification (generic text only)
 //   notificationsPermission() -> true when POST_NOTIFICATIONS is granted (always true below API 33)
 //   requestNotificationsPermission() -> prompts (API 33+) and returns the grant result
+//   hasAllFilesAccess() -> true when the app may read/write all files (MANAGE_EXTERNAL_STORAGE on API 30+, WRITE_EXTERNAL_STORAGE below)
+//   requestAllFilesAccess() -> opens the system all-files-access screen (API 30+) or prompts (API 29-); returns the CURRENT state,
+//     so callers re-check hasAllFilesAccess() when the app resumes
 //   setSecure(bool) -> FLAG_SECURE on the activity (screens that show keys; also blanks the recents thumbnail)
 // The token only travels over this in-process channel. Never log it or put it in an Intent, prefs or a notification.
 package ai.reev.runtime
@@ -34,6 +37,10 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
     }
     private fun notifGranted(): Boolean = Build.VERSION.SDK_INT < 33 ||
         ctx!!.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    private fun allFilesGranted(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) android.os.Environment.isExternalStorageManager()
+        else ctx?.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
 
     override fun onAttachedToEngine(b: FlutterPlugin.FlutterPluginBinding) {
         ctx = b.applicationContext
@@ -67,6 +74,19 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
                 if (notifGranted()) r.success(true)
                 else if (a == null || pendingPerm != null) r.success(false)
                 else { pendingPerm = r; a.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), PERM_REQ) }
+            }
+            "hasAllFilesAccess" -> r.success(allFilesGranted())
+            "requestAllFilesAccess" -> {
+                val a = activity
+                if (allFilesGranted()) r.success(true)
+                else if (a == null) r.success(false)
+                else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val uri = android.net.Uri.parse("package:" + a.packageName)
+                    try { a.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, uri)) }
+                    catch (e: Exception) { a.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+                    r.success(false)
+                } else if (pendingPerm != null) r.success(false)
+                else { pendingPerm = r; a.requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), PERM_REQ) }
             }
             "setSecure" -> {
                 val on = call.argument<Boolean>("on") == true

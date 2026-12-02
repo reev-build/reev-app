@@ -11,7 +11,9 @@ import '../l10n/app_localization.dart';
 import '../router.dart';
 import '../shell/app_state.dart';
 import '../shell/followup_sync.dart';
+import '../shell/host_services.dart';
 import '../shell/hub_error_text.dart';
+import '../shell/provider_hub.dart';
 import '../shell/skills_hub.dart';
 import '../shell/settings_prefs.dart';
 import '../shell/subagent_limits.dart';
@@ -67,6 +69,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _kv()?.setItem(subagentMaxConcurrentKey, '$v');
       unawaited(pushSubagentLimits(ref));
     };
+    // Model providers (hub provider-settings): every write reloads the list.
+    Future<String?> viaHub(Future<String?> Function(HostRpc rpc) f) async {
+      final rpc = ref.read(hostRpcProvider);
+      if (rpc == null) return hubErrorText(context, 'fault.service.unavailable');
+      final err = await f(rpc);
+      ref.invalidate(providersListProvider);
+      return err;
+    }
+    _c.onProviderCreate = (d) => viaHub((r) => createProvider(r, d));
+    _c.onProviderSave = (id, d) => viaHub((r) => saveProvider(r, id, d));
+    _c.onProviderDelete = (id) => viaHub((r) => deleteProvider(r, id));
+    _c.onModelAdd = (p, m) => viaHub((r) => addModel(r, p, m));
+    _c.onModelDelete = (p, m) => viaHub((r) => deleteModel(r, p, m));
+    _c.onProvidersRefresh = () async => ref.invalidate(providersListProvider);
     _c.onSkillToggle = (item, v) async {
       final ok = await setSkillEnabled(ref, item, v);
       ref.invalidate(skillsListProvider);
@@ -131,6 +147,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ref.listen(skillsListProvider, (_, next) {
       final items = next.valueOrNull;
       if (items != null) _c.update((s) => s.skills = items);
+    });
+    ref.listen(providersListProvider, (_, next) {
+      final items = next.valueOrNull;
+      if (items != null) _c.update((s) => s.providers = items);
     });
     // SafeArea: content must clear the status bar and the system nav bar
     // (emulator a11y: top tiles drew under the status bar, last row cut off).

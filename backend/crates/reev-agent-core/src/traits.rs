@@ -43,6 +43,18 @@ pub struct ModelError {
     pub retryable: bool,
 }
 
+/// `ModelError::kind` values that no retry can fix: the caller must change something (key, plan, model, config).
+pub const PERMANENT_ERROR_KINDS: [&str; 6] = ["auth", "gate", "config", "billing", "model_not_found", "quota"];
+
+impl ModelError {
+    /// Structured permanent-provider-error flag (401/403 `auth`, refused client `gate`, `config`, 402 `billing`,
+    /// 404 `model_not_found`, plan `quota`, or a non-retryable `rate_limited` plan limit). Decided from the typed kind
+    /// the models layer sets, never from the message text.
+    pub fn is_permanent(&self) -> bool {
+        PERMANENT_ERROR_KINDS.contains(&self.kind.as_str()) || (self.kind == "rate_limited" && !self.retryable)
+    }
+}
+
 pub trait ModelClient: Send + Sync {
     /// Stream one model step. Must poll `cancel` and return `StopReason::Cancelled` when set.
     /// Retry / failover belong to the implementation.
@@ -127,6 +139,8 @@ pub struct ToolContext {
     pub mode: Mode,
     /// Session todo list; the todo tool replaces its contents.
     pub todos: TodoHandle,
+    /// What the calling session is (the tools layer stamps it into its call info and re-gates actor-only tools on it).
+    pub session_kind: SessionKind,
 }
 
 #[derive(Debug, Clone, PartialEq)]

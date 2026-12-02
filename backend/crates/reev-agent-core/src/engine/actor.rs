@@ -13,6 +13,10 @@ pub struct LastTurn {
     /// `completed` | `interrupted` | `error`.
     pub outcome: String,
     pub error: Option<String>,
+    /// The model error's typed `kind` (`auth`, `rate_limited`, ...), when the turn failed on one.
+    pub error_kind: Option<String>,
+    /// True when that error is permanent (see `ModelError::is_permanent`).
+    pub permanent: bool,
     pub usage: Usage,
     pub steps: u64,
 }
@@ -25,6 +29,9 @@ pub enum ActorTurnEnd {
     Interrupted,
     /// The model or provider failed; the text is the turn's error message.
     Error(String),
+    /// A permanent provider error (bad key, plan or billing limit, unknown model, refused client): retrying the ask cannot
+    /// help. The host stops the run (`stopped(provider)`, resumable once the cause is fixed) instead of failing the ask.
+    ProviderStop { kind: String, message: String },
 }
 
 /// Per-turn counts (increments, not session totals): feed them to the workflow engine's `ask_stats` as they are.
@@ -86,9 +93,33 @@ impl Engine {
             (_, true) => ActorTurnEnd::Interrupted,
             (Some(l), _) if l.outcome == "completed" => ActorTurnEnd::Completed,
             (Some(l), _) if l.outcome == "interrupted" => ActorTurnEnd::Interrupted,
+            (Some(l), _) if l.permanent => ActorTurnEnd::ProviderStop { kind: l.error_kind.clone().unwrap_or_default(), message: l.error.clone().unwrap_or_default() },
             (Some(l), _) => ActorTurnEnd::Error(l.error.clone().unwrap_or_else(|| "turn failed".into())),
             (None, _) => ActorTurnEnd::Error("turn did not finish".into()),
         };
         Ok(ActorTurn { final_text, stats: ActorTurnStats { tokens, tool_calls, turns: steps }, ended })
+    }
+}
+
+/// What the workflow glue needs from a session to create a child of it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParentInfo {
+    pub session_id: String,
+    pub cwd: String,
+    pub model: Option<String>,
+    /// Verbatim protocol `modelSelection`.
+    pub model_selection: Option<Value>,
+    pub workspace: Option<Value>,
+    pub mode: Mode,
+    pub thought_level: Option<String>,
+    pub parent_session_id: Option<String>,
+}
+
+impl Engine {
+    /// A session's creation facts (`None` for an unknown session).
+    pub fn session_meta(&self, id: &str) -> Option<ParentInfo> {
+        let s = self.get(id).ok()?;
+        let m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+        Some(ParentInfo { session_id: m.session_id.clone(), cwd: m.cwd.clone(), model: m.model.clone(), model_selection: m.model_selection.clone(), workspace: m.workspace.clone(), mode: m.mode, thought_level: m.thought_level.clone(), parent_session_id: m.parent_session_id.clone() })
     }
 }

@@ -104,7 +104,7 @@ mod tests {
     }
 
     fn ctx() -> ToolContext {
-        ToolContext { subagents: None, input: None, session_id: "s".into(), turn_id: String::new(), cwd: "/".into(), mode: reev_agent_core::types::Mode::parse("build").unwrap(), todos: Default::default() }
+        ToolContext { subagents: None, input: None, session_id: "s".into(), turn_id: String::new(), cwd: "/".into(), mode: reev_agent_core::types::Mode::parse("build").unwrap(), todos: Default::default(), session_kind: Default::default() }
     }
 
     fn call(url: &str) -> ToolCall { ToolCall { id: "1".into(), name: "WebFetch".into(), input: json!({"url": url}) } }

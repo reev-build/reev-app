@@ -472,6 +472,26 @@ impl Engine {
         self.record(ev("phase-entered", json!({"name": trimmed, "ordinal": ordinal})));
     }
 
+    /// Journal a host/driver-originated event (e.g. ActorPorts' `escalation-raised`) in the
+    /// same call order as the reference: the event goes through `record` so it is journaled and
+    /// emitted like engine events. Engine-owned event types and settled runs are rejected.
+    pub fn record_event(&mut self, event: Value) -> Result<(), String> {
+        if self.run_settled {
+            return Err(self
+                .run_failure
+                .as_ref()
+                .map(|f| format!("Run already settled ({}).", f.message))
+                .unwrap_or_else(|| "Run already settled.".to_string()));
+        }
+        const ENGINE_OWNED: &[&str] = &["actor-created", "concurrency-changed", "log", "phase-entered", "report", "usage-updated"];
+        let t = ev_type(&event);
+        if t.is_empty() || t.starts_with("run-") || t.starts_with("node-") || t.starts_with("hole-") || ENGINE_OWNED.contains(&t) {
+            return Err(format!("Event type \"{t}\" is engine-owned or missing; use the host API instead of record_event."));
+        }
+        self.record(event);
+        Ok(())
+    }
+
     /// `createActor`. Err = the run failed (DuplicateActorName) or already settled.
     pub fn create_actor(&mut self, site_id: &str, name: Option<&str>, persona: Option<&Value>) -> Result<String, WorkflowError> {
         if self.run_settled {

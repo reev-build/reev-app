@@ -182,6 +182,8 @@ impl ModelError {
             Self::RateLimited { .. } => "rate_limited",
             Self::ContextOverflow(_) => "context_overflow",
             Self::Unavailable { .. } => "unavailable",
+            Self::BadRequest { status: 402, .. } => "billing",
+            Self::BadRequest { status: 404, .. } => "model_not_found",
             Self::BadRequest { .. } => "bad_request",
             Self::Gate { .. } => "gate",
             Self::Network(_) => "network",

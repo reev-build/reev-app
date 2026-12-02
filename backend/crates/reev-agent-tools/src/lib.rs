@@ -209,6 +209,9 @@ pub struct CallInfo {
     pub parent_span_id: String,
     /// TS `runtimeScope`: "main" | "subagent". Empty when unknown (fails closed).
     pub runtime_scope: String,
+    /// "main" | "subagent" | "workflow_actor", stamped from the engine's session kind each call. Empty when unknown
+    /// (actor-only tools fail closed).
+    pub session_kind: String,
     /// True while executing a scheduled automation turn (cron writes are denied there).
     pub automation_turn: bool,
     /// True while executing an idle-time (off-peak) dispatch turn.

@@ -27,6 +27,13 @@ impl Engine {
     /// The session's system prompt: the configured prompt plus the project instructions block, frozen at first use.
     pub(crate) fn system_for(&self, s: &Arc<Session>) -> Option<String> {
         let base = self.system_base(s);
+        let base = match s.meta.lock().unwrap_or_else(|e| e.into_inner()).system_suffix.clone().filter(|x| !x.trim().is_empty()) {
+            Some(sfx) => Some(match base {
+                Some(b) => format!("{b}\n\n{sfx}"),
+                None => sfx,
+            }),
+            None => base,
+        };
         if !self.0.cfg.reply_language_rule {
             return base;
         }

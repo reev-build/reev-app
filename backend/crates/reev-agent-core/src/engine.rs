@@ -167,11 +167,12 @@ struct MetaLite {
     thought_level: Option<String>,
     cwd: String,
     mode: Mode,
+    kind: SessionKind,
 }
 impl MetaLite {
     fn of(s: &Arc<Session>) -> Self {
         let m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
-        Self { model: m.model.clone(), model_selection: m.model_selection.clone(), thought_level: m.thought_level.clone(), cwd: m.cwd.clone(), mode: m.mode }
+        Self { model: m.model.clone(), model_selection: m.model_selection.clone(), thought_level: m.thought_level.clone(), cwd: m.cwd.clone(), mode: m.mode, kind: m.kind() }
     }
 }
 mod ops;
@@ -357,6 +358,25 @@ impl Engine {
 
     #[allow(clippy::too_many_arguments)]
     pub fn create_session_ex(&self, cwd: &str, model: Option<String>, selection: Option<Value>, workspace: Option<Value>, mode: Option<Mode>, thought: Option<String>, title: Option<String>, session_id: Option<String>, parent: Option<String>) -> Result<Value, RpcError> {
+        self.create_session_kind(cwd, model, selection, workspace, mode, thought, title, session_id, parent, false, None)
+    }
+
+    /// Create a dynamic-workflow actor session: a child of `parent` (the run's parent session) marked as an actor, so it
+    /// alone sees `submit_result` / `escalate` and the tools layer lets them run. One per actor; drive it with `run_actor_turn`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_actor_session(&self, cwd: &str, model: Option<String>, selection: Option<Value>, workspace: Option<Value>, mode: Option<Mode>, thought: Option<String>, title: Option<String>, parent: &str, system_suffix: Option<String>) -> Result<Value, RpcError> {
+        self.create_session_kind(cwd, model, selection, workspace, mode, thought, title, None, Some(parent.to_string()), true, system_suffix)
+    }
+
+    /// `create_session_ex` plus a per-session system suffix (a workflow persona's `system`), appended to the engine's system
+    /// prompt for this session only.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_session_with_suffix(&self, cwd: &str, model: Option<String>, selection: Option<Value>, workspace: Option<Value>, mode: Option<Mode>, thought: Option<String>, title: Option<String>, session_id: Option<String>, parent: Option<String>, system_suffix: Option<String>) -> Result<Value, RpcError> {
+        self.create_session_kind(cwd, model, selection, workspace, mode, thought, title, session_id, parent, false, system_suffix)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn create_session_kind(&self, cwd: &str, model: Option<String>, selection: Option<Value>, workspace: Option<Value>, mode: Option<Mode>, thought: Option<String>, title: Option<String>, session_id: Option<String>, parent: Option<String>, actor: bool, system_suffix: Option<String>) -> Result<Value, RpcError> {
         let now = now_ms();
         let meta = SessionMeta {
             session_id: session_id.unwrap_or_else(|| new_id("ses")),
@@ -373,6 +393,8 @@ impl Engine {
             turn_count: 0,
             usage: Usage::default(),
             parent_session_id: parent,
+            workflow_actor: actor,
+            system_suffix: system_suffix.filter(|x| !x.trim().is_empty()),
             title_is_auto: title.is_none(),
             plan_enabled: false,
             todos: vec![],
@@ -721,6 +743,7 @@ impl Engine {
         let mut steps = 0usize;
         let mut outcome = "completed";
         let mut err_msg: Option<String> = None;
+        let mut err_kind: Option<(String, bool)> = None;
         let mut first = true;
         s.tainted.store(false, Ordering::SeqCst); // taint is per user turn (threat model P0-2)
         for v in s.arg_errors.lock().unwrap_or_else(|e| e.into_inner()).values_mut() {
@@ -1032,8 +1055,9 @@ impl Engine {
                 Err(e) => {
                     outcome = "error";
                     err_msg = Some(e.to_string());
+                    err_kind = Some((e.kind.clone(), e.is_permanent()));
                     self.brk(s, crate::breaker::Ev::ApiError);
-                    self.emit(s, "model.error", json!({"turnId": turn_id, "kind": e.kind, "message": e.message, "retryable": e.retryable}));
+                    self.emit(s, "model.error", json!({"turnId": turn_id, "kind": e.kind, "message": e.message, "retryable": e.retryable, "permanent": e.is_permanent()}));
                     // keep history valid: unanswered calls get error results
                     self.fill_missing_results(s, &calls, "model error before tool execution", turn_id);
                     break;
@@ -1073,7 +1097,7 @@ impl Engine {
             // tools: permissions are decided in call order; consecutive allowed, parallel-safe calls
             // run concurrently, results are always recorded in call order.
             self.set_phase_loose(s, TurnPhase::SchedulingTools);
-            let mut ctx = ToolContext { subagents: Some(self.subagent_broker(s, &cancel)), input: self.input_broker(s, &cancel, turn_id), turn_id: turn_id.to_string(), session_id: sid.clone(), cwd: meta.cwd.clone(), mode: meta.mode, todos: s.todos.clone() };
+            let mut ctx = ToolContext { subagents: Some(self.subagent_broker(s, &cancel)), input: self.input_broker(s, &cancel, turn_id), turn_id: turn_id.to_string(), session_id: sid.clone(), cwd: meta.cwd.clone(), mode: meta.mode, todos: s.todos.clone(), session_kind: meta.kind };
             let mut batch: Vec<&ToolCall> = vec![];
             for (i, call) in calls.iter().enumerate() {
                 if cancel.load(Ordering::SeqCst) {
@@ -1187,7 +1211,7 @@ impl Engine {
             let sid = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
             o.turn_finished(&sid, turn_id);
         }
-        *s.last_turn.lock().unwrap_or_else(|e| e.into_inner()) = Some(actor::LastTurn { turn_id: turn_id.to_string(), outcome: outcome.to_string(), error: err_msg.clone(), usage: turn_usage.clone(), steps: steps as u64 });
+        *s.last_turn.lock().unwrap_or_else(|e| e.into_inner()) = Some(actor::LastTurn { turn_id: turn_id.to_string(), outcome: outcome.to_string(), error: err_msg.clone(), error_kind: err_kind.as_ref().map(|k| k.0.clone()), permanent: err_kind.as_ref().map_or(false, |k| k.1), usage: turn_usage.clone(), steps: steps as u64 });
         if let Some(u) = s.unattended.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
             u.outcome = Some(outcome.to_string());
             u.error = err_msg.clone();
@@ -1467,6 +1491,10 @@ impl Engine {
     pub(crate) fn effective_tools(&self, s: &Arc<Session>, forced: bool, ctx_tokens: usize) -> Vec<ToolSpec> {
         let reset = s.tools_reset.swap(false, Ordering::SeqCst);
         let mut live = self.0.cfg.tools.specs();
+        // submit_result / escalate exist only for workflow actor sessions (the tools layer re-gates the call and fails closed)
+        if s.meta.lock().unwrap_or_else(|e| e.into_inner()).kind() != SessionKind::WorkflowActor {
+            live.retain(|t| !ACTOR_ONLY_TOOLS.contains(&t.name.as_str()));
+        }
         if self.0.cfg.tool_output_trim_tokens.is_some() {
             live.push(ToolSpec { name: crate::trim::GET_TOOL.into(), description: "Read part of a tool result that was trimmed. Args: id (the id in the trim marker), offset (tokens, default 0), limit (tokens).".into(), input_schema: json!({"type": "object", "properties": {"id": {"type": "string"}, "offset": {"type": "integer"}, "limit": {"type": "integer"}}, "required": ["id"]}) });
         }
@@ -1788,7 +1816,7 @@ impl Engine {
             return Ok(json!({"cancelled": false, "reason": format!("Task is not running ({})", t["status"].as_str().unwrap_or("")), "snapshot": t, "status": t["status"], "taskId": task_id}));
         }
         let meta = s.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let ctx = ToolContext { subagents: None, input: None, turn_id: String::new(), session_id: meta.session_id.clone(), cwd: meta.cwd.clone(), mode: meta.mode, todos: s.todos.clone() };
+        let ctx = ToolContext { subagents: None, input: None, turn_id: String::new(), session_id: meta.session_id.clone(), cwd: meta.cwd.clone(), mode: meta.mode, todos: s.todos.clone(), session_kind: meta.kind() };
         let call = ToolCall { id: new_id("call"), name: "TaskStop".into(), input: json!({"task_id": task_id}) };
         let out = self.0.cfg.tools.execute(&call, &ctx, &Arc::new(AtomicBool::new(false)));
         self.track_background(s, &call, &out);

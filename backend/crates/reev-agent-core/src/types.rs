@@ -207,6 +207,37 @@ impl TurnPhase {
     }
 }
 
+/// What a session is, as the tools layer sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SessionKind {
+    #[default]
+    Main,
+    /// A child session of the `Agent` tool.
+    Subagent,
+    /// A dynamic-workflow actor.
+    WorkflowActor,
+}
+impl SessionKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            SessionKind::Main => "main",
+            SessionKind::Subagent => "subagent",
+            SessionKind::WorkflowActor => "workflow_actor",
+        }
+    }
+    /// The reference's `runtimeScope`: actors run in the subagent scope.
+    pub fn runtime_scope(&self) -> &'static str {
+        match self {
+            SessionKind::Main => "main",
+            SessionKind::Subagent | SessionKind::WorkflowActor => "subagent",
+        }
+    }
+}
+
+/// Tools only a workflow actor session may see (omitted from the model's specs elsewhere) and call (the tools layer
+/// re-gates on `ToolContext::session_kind` and fails closed).
+pub const ACTOR_ONLY_TOOLS: [&str; 2] = ["submit_result", "escalate"];
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionMeta {
@@ -229,6 +260,14 @@ pub struct SessionMeta {
     pub usage: Usage,
     #[serde(default)]
     pub parent_session_id: Option<String>,
+    /// A dynamic-workflow actor session (created by `Engine::create_actor_session`): the only kind that sees and may call
+    /// `submit_result` / `escalate`.
+    #[serde(default)]
+    pub workflow_actor: bool,
+    /// Appended to this session's system prompt (a workflow persona's `system`). Fixed at creation so the cached prefix
+    /// never moves.
+    #[serde(default)]
+    pub system_suffix: Option<String>,
     #[serde(default)]
     pub title_is_auto: bool,
     #[serde(default)]
@@ -313,5 +352,17 @@ impl RpcError {
     }
     pub fn invalid(m: impl Into<String>) -> Self {
         Self::new(Self::INVALID_PARAMS, m)
+    }
+}
+
+impl SessionMeta {
+    pub fn kind(&self) -> SessionKind {
+        if self.workflow_actor {
+            SessionKind::WorkflowActor
+        } else if self.parent_session_id.is_some() {
+            SessionKind::Subagent
+        } else {
+            SessionKind::Main
+        }
     }
 }

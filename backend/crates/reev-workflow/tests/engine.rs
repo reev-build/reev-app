@@ -281,3 +281,32 @@ fn truncate_utf16_is_surrogate_safe() {
     assert_eq!(truncate_utf16("ab😀cd", 3), "ab");
     assert_eq!(truncate_utf16("ab😀cd", 4), "ab😀");
 }
+
+#[test]
+fn record_event_accepts_driver_types_and_rejects_engine_owned() {
+    let (mut e, log) = mk(cfg(1), None);
+    e.record_event(json!({"type": "escalation-raised", "qid": "q1", "actor": "a1@1", "question": "ok?", "askedAt": 1}))
+        .expect("driver event type is accepted");
+    assert!(types(&log.lock().unwrap()).contains(&"escalation-raised".to_string()));
+    let before = log.lock().unwrap().events.len();
+    for t in [
+        "run-started",
+        "run-settled",
+        "node-queued",
+        "node-settled",
+        "hole-reached",
+        "hole-filled",
+        "actor-created",
+        "usage-updated",
+        "report",
+        "phase-entered",
+        "log",
+        "concurrency-changed",
+    ] {
+        assert!(e.record_event(json!({"type": t})).is_err(), "{t} must be rejected as engine-owned");
+    }
+    assert!(e.record_event(json!({"qid": "q2"})).is_err(), "missing type rejected");
+    assert_eq!(log.lock().unwrap().events.len(), before, "rejected events are neither journaled nor emitted");
+    e.stop(StopReason::User, None, None);
+    assert!(e.record_event(json!({"type": "escalation-raised"})).is_err(), "settled run rejects record_event");
+}

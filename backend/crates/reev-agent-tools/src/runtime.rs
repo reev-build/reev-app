@@ -371,6 +371,8 @@ impl ToolRuntime for AgentTools {
             info.turn_id = ctx.turn_id.clone();
             info.tool_call_id = call.id.clone();
             info.visible_tools = self.registry.read().unwrap().names();
+            info.session_kind = ctx.session_kind.as_str().to_string();
+            info.runtime_scope = ctx.session_kind.runtime_scope().to_string();
         }
         let Ok(resolved) = self.registry.read().unwrap().prepare_input(&sess, &call.name, &call.input) else { return false };
         if amend {
@@ -404,6 +406,8 @@ impl ToolRuntime for AgentTools {
             info.turn_id = ctx.turn_id.clone();
             info.tool_call_id = call.id.clone();
             info.visible_tools = self.registry.read().unwrap().names();
+            info.session_kind = ctx.session_kind.as_str().to_string();
+            info.runtime_scope = ctx.session_kind.runtime_scope().to_string();
         }
         self.preview_for(t.as_ref(), call)
     }
@@ -516,6 +520,8 @@ impl ToolRuntime for AgentTools {
             info.turn_id = ctx.turn_id.clone();
             info.tool_call_id = call.id.clone();
             info.visible_tools = self.registry.read().unwrap().names();
+            info.session_kind = ctx.session_kind.as_str().to_string();
+            info.runtime_scope = ctx.session_kind.runtime_scope().to_string();
         }
         let o = self.registry.read().unwrap().execute(&sess, &call.name, call.input.clone());
         *sess.ext_cancel.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -583,7 +589,7 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     fn tctx(sid: &str, cwd: &str) -> ToolContext {
-        ToolContext { turn_id: String::new(), session_id: sid.into(), cwd: cwd.into(), mode: reev_agent_core::types::Mode::Build, todos: Default::default(), input: None, subagents: None }
+        ToolContext { turn_id: String::new(), session_id: sid.into(), cwd: cwd.into(), mode: reev_agent_core::types::Mode::Build, todos: Default::default(), input: None, subagents: None, session_kind: Default::default() }
     }
 
     fn call(name: &str, input: serde_json::Value) -> ToolCall {
@@ -599,6 +605,21 @@ mod tests {
             Err("n/a".into())
         }
     }
+    #[test]
+    fn session_kind_and_runtime_scope_are_stamped_from_the_engine_context() {
+        use reev_agent_core::traits::ToolRuntime as _;
+        use reev_agent_core::types::SessionKind;
+        let rt = AgentTools::builtin(ToolsConfig::default());
+        for (kind, word, scope) in [(SessionKind::Main, "main", "main"), (SessionKind::Subagent, "subagent", "subagent"), (SessionKind::WorkflowActor, "workflow_actor", "subagent")] {
+            let mut ctx = tctx(&format!("s-{word}"), "/tmp");
+            ctx.session_kind = kind;
+            let c = ToolCall { id: "c-k".into(), name: "Bash".into(), input: json!({"command": "ls"}) };
+            let _ = rt.approval_preview_ctx(&c, &ctx);
+            let info = rt.session(&ctx).call.lock().unwrap().clone();
+            assert_eq!((info.session_kind.as_str(), info.runtime_scope.as_str()), (word, scope));
+        }
+    }
+
     #[test]
     fn approval_preview_ctx_stamps_session_and_resolves_like_execution() {
         use reev_agent_core::traits::ToolRuntime as _;

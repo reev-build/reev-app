@@ -5,6 +5,7 @@ pub mod engine;
 pub mod errors;
 pub mod graph;
 pub mod hash;
+pub mod hole;
 pub mod journal;
 pub mod ports;
 pub mod replay;

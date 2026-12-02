@@ -38,10 +38,15 @@ class BackgroundNotifier {
     required this.text,
     this.idleStopAfter,
     this.busy,
+    this.post = true,
     DateTime Function()? clock,
   }) : _now = clock ?? DateTime.now;
 
   final ReevRuntimeChannel channel;
+
+  /// False: never post from Dart. The native ReevNotifyListener (service
+  /// side) is the single notification path; Dart keeps dedupe state only.
+  final bool post;
   BackgroundNotifyText Function() text;
 
   /// Null disables idle auto-stop (default until a run-busy signal is wired:
@@ -89,7 +94,7 @@ class BackgroundNotifier {
       ..clear()
       ..addAll(ids);
     _notified.removeWhere((i) => !ids.contains(i) && !_eventOnly.contains(i));
-    if (foreground || fresh.isEmpty) return;
+    if (foreground || fresh.isEmpty || !post) return;
     _notified.addAll(fresh);
     final t = text();
     // One notification per batch keeps the shade quiet.
@@ -106,7 +111,7 @@ class BackgroundNotifier {
   Future<void> onApprovalEvent(String interactionId) async {
     if (interactionId.isEmpty || !_notified.add(interactionId)) return;
     _eventOnly.add(interactionId);
-    if (foreground) return;
+    if (foreground || !post) return;
     final t = text();
     try {
       await channel.notify(ReevNotifyKind.approval,
@@ -122,7 +127,7 @@ class BackgroundNotifier {
   }
 
   Future<void> onTaskCompleted() async {
-    if (foreground) return;
+    if (foreground || !post) return;
     final t = text();
     try {
       await channel.notify(ReevNotifyKind.done,
@@ -160,7 +165,10 @@ class BackgroundNotifier {
 /// Idle-stop default once enabled (Main/integrator): 30 minutes with no
 /// running session and no pending interaction. Disabled for now.
 const kIdleStopAfter = Duration(minutes: 30);
-const kIdleStopEnabled = false;
+const kIdleStopEnabled = true;
+
+/// Notification posting is native-only (ReevNotifyListener in the service).
+const kDartNotifyPosts = false;
 
 const notifPromptedKey = 'reev.notifications.prompted.v1';
 
@@ -216,6 +224,7 @@ class _BgState extends ConsumerState<ReevBackgroundHost>
         channel: ref.read(reevRuntimeChannelProvider),
         idleStopAfter: kIdleStopEnabled ? kIdleStopAfter : null,
         busy: () => ref.read(appBusyProvider),
+        post: kDartNotifyPosts,
         text: () => BackgroundNotifyText(
           approvalTitle: context.r.notificationPermissionRequired,
           approvalBody: context.r.notificationTaskWaiting,

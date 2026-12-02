@@ -56,7 +56,8 @@ class ReevRuntimeService : Service() {
                 // agent browser tool: WebView host on the main looper's context; replies go straight back to the engine
                 ReevNative.browserAttach(ReevBrowserHost(applicationContext) { ReevNative.browserReply(it) }.also { browser = it })
                 // approval needed / run finished -> generic lock-screen notification (ids stay in Rust, no titles or command text)
-                ReevNative.setNotifier(object : ReevNotifyListener {
+                // runCatching: no UnsatisfiedLinkError crash if the native lib/symbol is absent
+                runCatching { ReevNative.setNotifier(object : ReevNotifyListener {
                     override fun onNotification(json: String) {
                         val n = try { JSONObject(json) } catch (_: Exception) { return }
                         val id = (n.optString("interactionId").ifEmpty { n.optString("sessionId") }).hashCode()
@@ -65,7 +66,7 @@ class ReevRuntimeService : Service() {
                             "runCompleted" -> ReevNotifier.done(applicationContext, id, "Run finished", "Open REEV to see the result.")
                         }
                     }
-                })
+                }) }
                 sendBroadcast(Intent("ai.reev.RUNTIME_READY").setPackage(packageName)) // no payload
             } else stopSelf()
         }
@@ -75,7 +76,7 @@ class ReevRuntimeService : Service() {
     // Android 15+: only dataSync/mediaProcessing time out, specialUse does not. Keep onTimeout for safety.
     override fun onTimeout(startId: Int, fgsType: Int) { stopSelf() }
     override fun onBind(i: Intent?): IBinder = binder
-    override fun onDestroy() { endpoint.set(null); ReevNative.browserAttach(null); ReevNative.setNotifier(null); ReevNative.stop(); io.shutdownNow(); super.onDestroy() }
+    override fun onDestroy() { endpoint.set(null); ReevNative.browserAttach(null); runCatching { ReevNative.setNotifier(null) }; ReevNative.stop(); io.shutdownNow(); super.onDestroy() }
 }
 
 /** Called by the hub's event hook (JNI callback or a localhost subscriber) when an approval or completion occurs while backgrounded. */

@@ -48,6 +48,17 @@ void main() {
     expect(await ch.startAndWait(), isNull);
   });
 
+  test('post:false never notifies from Dart (native path is the only poster)',
+      () async {
+    final n = BackgroundNotifier(channel: ch, text: () => _t, post: false);
+    n.onLifecycle(AppLifecycleState.paused);
+    await n.onPendingApprovals({'r1'});
+    await n.onApprovalEvent('r2');
+    await n.onRunCompletedEvent('completedSuccess');
+    expect(kDartNotifyPosts, isFalse);
+    expect(calls.where((c) => c.method == 'notify'), isEmpty);
+  });
+
   test('approval notifies once, only while backgrounded', () async {
     final n = BackgroundNotifier(channel: ch, text: () => _t);
     await n.onPendingApprovals({'r1'}); // foreground: marked seen, silent

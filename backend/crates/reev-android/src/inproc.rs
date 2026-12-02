@@ -371,6 +371,9 @@ pub fn build_production_agent(
     let tools: Arc<dyn reev_agent_core::ToolRuntime> = Arc::new(crate::egress_approval::EgressApproval::new(Arc::new(tools), egress_policy).with_current_session(current_session));
     let mut ecfg = reev_agent_core::EngineConfig::new(Arc::new(store), model, tools);
     ecfg.catalog = catalog;
+    // Live: re-read the directory on every snapshot so a later sign-in / API key adds its models without a restart.
+    let live_catalog = core_client.clone();
+    ecfg.catalog_fn = Some(Arc::new(move || live_catalog.catalog()));
     // Arabic-first (ar UX doc): normalized model copy of user input, reply-language rule; stored text is untouched
     ecfg.normalize_user_input = true;
     ecfg.reply_language_rule = true;

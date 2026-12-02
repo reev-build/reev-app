@@ -50,6 +50,9 @@ pub struct EngineConfig {
     pub middleware: Vec<Arc<dyn ModelMiddleware>>,
     /// Model catalog in `settings.model.available` shape (levels drive setThoughtLevel validation).
     pub catalog: Vec<Value>,
+    /// Live catalog source. When set it wins over `catalog` on every snapshot, so a provider added after start
+    /// (sign-in, API key) shows up in `settings.model.available` without an app restart.
+    pub catalog_fn: Option<Arc<dyn Fn() -> Vec<Value> + Send + Sync>>,
     /// Ask the model for a short title after the first turn (replaces the first-input title).
     pub generate_titles: bool,
     /// Content-free performance log (reev-context recorder). Off unless the user turned it on in settings.
@@ -125,7 +128,7 @@ pub struct EngineConfig {
 
 impl EngineConfig {
     pub fn new(store: Arc<dyn SessionStore>, model: Arc<dyn ModelClient>, tools: Arc<dyn ToolRuntime>) -> Self {
-        Self { store, model, tools, default_model: None, system_prompt: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 80, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, mention_reader: None, breaker: None, memory_extract: None, tier_ladder: None, session_reference_reminder: true, memory_store: None, memory_approval: true, subagent_limits: subwatch::SubagentLimits::default(), sanitize_untrusted_output: true, untrusted_output_cap_chars: 60_000, gen_ui: None, normalize_user_input: false, reply_language_rule: false }
+        Self { store, model, tools, default_model: None, system_prompt: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 80, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], catalog_fn: None, generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, mention_reader: None, breaker: None, memory_extract: None, tier_ladder: None, session_reference_reminder: true, memory_store: None, memory_approval: true, subagent_limits: subwatch::SubagentLimits::default(), sanitize_untrusted_output: true, untrusted_output_cap_chars: 60_000, gen_ui: None, normalize_user_input: false, reply_language_rule: false }
     }
 }
 
@@ -2821,5 +2824,12 @@ impl AgentClient for InProcessClient {
         for id in ids {
             let _ = self.engine.close_session(&id);
         }
+    }
+}
+
+impl EngineConfig {
+    /// The current model catalog: the live source when wired, else the static list.
+    pub fn catalog_now(&self) -> Vec<Value> {
+        match &self.catalog_fn { Some(f) => f(), None => self.catalog.clone() }
     }
 }

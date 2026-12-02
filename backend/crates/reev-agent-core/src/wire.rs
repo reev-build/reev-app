@@ -70,7 +70,7 @@ fn model_obj(m: &SessionMeta, with_options: bool) -> Value {
 
 fn levels(e: &Engine, m: &SessionMeta) -> Vec<Value> {
     let model = m.model.clone().unwrap_or_default();
-    for c in &e.0.cfg.catalog {
+    for c in &e.0.cfg.catalog_now() {
         if c.pointer("/ref/modelId").and_then(Value::as_str) == Some(model.as_str()) {
             if let Some(l) = c.pointer("/reasoning/levels").and_then(Value::as_array) {
                 return l.clone();
@@ -323,7 +323,7 @@ pub fn snapshot(e: &Engine, s: &Arc<Session>) -> Value {
     let lv = levels(e, &meta);
     let cur_level = meta.thought_level.clone();
     let model = model_obj(&meta, cur_level.is_some());
-    let mut avail: Vec<Value> = e.0.cfg.catalog.clone();
+    let mut avail: Vec<Value> = e.0.cfg.catalog_now();
     if avail.is_empty() && meta.model.is_some() {
         let m0 = model_obj(&meta, false);
         avail.push(json!({

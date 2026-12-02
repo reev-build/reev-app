@@ -31,6 +31,120 @@ final installedPluginsProvider = FutureProvider<List<InstalledPlugin>?>((
   ];
 });
 
+/// One plugin in the store (reference: StorePluginItem), joined from the
+/// hub overview: availablePlugins (catalog) + installedPlugins.
+class StorePlugin {
+  const StorePlugin({
+    required this.name,
+    required this.marketplace,
+    required this.displayName,
+    this.description = '',
+    this.category = '',
+    this.author = '',
+    this.version = '',
+    this.installed = false,
+    this.enabled = true,
+    this.updatePending = false,
+    this.community = false,
+    this.paid = false,
+  });
+  final String name, marketplace, displayName, description, category, author, version;
+  final bool installed, enabled, updatePending, community, paid;
+  String get id => '$name@$marketplace';
+}
+
+class PluginStoreData {
+  const PluginStoreData({this.items = const [], this.marketplaces = const []});
+  final List<StorePlugin> items;
+  final List<({String id, String name})> marketplaces;
+  bool get hasSources => marketplaces.isNotEmpty;
+}
+
+/// Reference "public" sources are the official marketplaces.
+bool isPublicMarketplace(String id) => id.toLowerCase().contains('official');
+
+PluginStoreData parsePluginStore(Object? raw, {String lang = 'en'}) {
+  final m = raw is Map ? raw : const {};
+  String loc(Map? l, String k, String base) {
+    final i18n = l?['${k}I18n'];
+    if (i18n is Map) {
+      final v = i18n[lang] ?? i18n.entries
+          .where((e) => '${e.key}'.split('-').first == lang)
+          .map((e) => e.value)
+          .firstOrNull;
+      if (v is String && v.isNotEmpty) return v;
+    }
+    return base;
+  }
+
+  final installed = <String, Map>{};
+  for (final e in (m['installedPlugins'] is List ? m['installedPlugins'] as List : const []).whereType<Map>()) {
+    installed['${e['name'] ?? e['id']}@${e['marketplace']}'] = e;
+  }
+  for (final e in (m['plugins'] is List ? m['plugins'] as List : const []).whereType<Map>()) {
+    installed.putIfAbsent('${e['name'] ?? e['id']}@${e['marketplace']}', () => e);
+  }
+  final items = <StorePlugin>[];
+  final seen = <String>{};
+  StorePlugin build(Map e, Map? inst) {
+    final l = e['listing'] is Map ? e['listing'] as Map : null;
+    final name = '${e['name'] ?? e['id']}';
+    final mk = '${e['marketplace'] ?? ''}';
+    return StorePlugin(
+      name: name,
+      marketplace: mk,
+      displayName: loc(l, 'displayName', '${l?['displayName'] ?? name}'),
+      description: loc(l, 'description', '${e['description'] ?? inst?['description'] ?? ''}'),
+      category: '${l?['category'] ?? ''}',
+      author: '${l?['author'] ?? e['author'] ?? ''}',
+      version: '${inst?['version'] ?? e['version'] ?? ''}',
+      installed: inst != null,
+      enabled: inst?['enabled'] != false,
+      updatePending: '${inst?['updateStatus'] ?? ''}' == 'available',
+      community: '${l?['publisherType']}' == 'community',
+      paid: l?['requiresPaidPlan'] == true,
+    );
+  }
+
+  for (final e in (m['availablePlugins'] is List ? m['availablePlugins'] as List : const []).whereType<Map>()) {
+    final it = build(e, installed['${e['name']}@${e['marketplace']}']);
+    if (seen.add(it.id)) items.add(it);
+  }
+  for (final k in installed.keys) {
+    if (seen.contains(k)) continue;
+    final it = build(installed[k]!, installed[k]);
+    if (seen.add(it.id)) items.add(it);
+  }
+  return PluginStoreData(
+    items: items,
+    marketplaces: [
+      for (final e in (m['marketplaces'] is List ? m['marketplaces'] as List : const []).whereType<Map>())
+        (id: '${e['id'] ?? e['name']}', name: '${e['name'] ?? e['id']}'),
+    ],
+  );
+}
+
+/// Store overview (host/plugins/getOverview). Null = no hub.
+final pluginStoreProvider = FutureProvider.autoDispose<PluginStoreData?>((ref) async {
+  final rpc = ref.watch(hostRpcProvider);
+  if (rpc == null) return null;
+  return parsePluginStore(await rpc('host/plugins/getOverview', {}));
+});
+
+/// Store actions; each returns an error text or null. Method names follow
+/// the reference plugin-management service (install/uninstall/update/
+/// updateMarketplace); a hub without them answers unknownCommand and the
+/// UI shows the failure.
+Future<String?> pluginAction(HostRpc? rpc, String cmd, Map<String, dynamic> p) async {
+  if (rpc == null) return 'offline';
+  try {
+    await rpc('host/plugins/$cmd', p);
+    return null;
+  } catch (e) {
+    return '$e';
+  }
+}
+
 /// Automations over the hub `scheduler` channel (one JSON object per call).
 class HubAutomationsSource implements AutomationsSource {
   HubAutomationsSource(this._rpc, this._workspace, {int Function()? nowMs})
@@ -232,6 +346,27 @@ class HubAutomationsSource implements AutomationsSource {
   }
 
   @override
+  AutomationSettings _settings = const AutomationSettings();
+
+  /// The scheduler has no read command for settings, so this returns what
+  /// this session last saved (defaults before that).
+  @override
+  Future<AutomationSettings> loadSettings() async => _settings;
+
+  @override
+  Future<void> saveSettings(AutomationSettings s) async {
+    await _call('settings', s.toWire().cast<String, dynamic>());
+    _settings = s;
+  }
+
+  @override
+  Future<void> delete(String id) async {
+    await _call('delete', {'id': id});
+    _rawSchedule.remove(id);
+    _rawProfile.remove(id);
+    _rawWorkspace.remove(id);
+  }
+
   Future<void> setEnabled(String id, bool enabled) async {
     await _call('setEnabled', {'id': id, 'enabled': enabled});
   }

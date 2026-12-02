@@ -128,6 +128,46 @@ class InboxItem {
   final bool read;
 }
 
+/// Scheduler settings (scheduler channel `settings`): maxConcurrent is
+/// clamped 1..2 and quiet hours 0..23 by the hub, mirrored here.
+class AutomationQuietHours {
+  const AutomationQuietHours(
+      {required this.startHour, required this.endHour, this.tzOffsetMin = 0});
+  final int startHour;
+  final int endHour;
+  final int tzOffsetMin;
+}
+
+class AutomationSettings {
+  const AutomationSettings(
+      {this.maxConcurrent = 1, this.muted = false, this.quietHours});
+  final int maxConcurrent;
+  final bool muted;
+  final AutomationQuietHours? quietHours;
+
+  AutomationSettings copyWith(
+          {int? maxConcurrent,
+          bool? muted,
+          AutomationQuietHours? quietHours,
+          bool clearQuietHours = false}) =>
+      AutomationSettings(
+          maxConcurrent: (maxConcurrent ?? this.maxConcurrent).clamp(1, 2),
+          muted: muted ?? this.muted,
+          quietHours: clearQuietHours ? null : quietHours ?? this.quietHours);
+
+  /// Wire payload for scheduler `settings`.
+  Map<String, Object?> toWire() => {
+        'maxConcurrent': maxConcurrent.clamp(1, 2),
+        'muted': muted,
+        if (quietHours != null)
+          'quietHours': {
+            'startHour': quietHours!.startHour,
+            'endHour': quietHours!.endHour,
+            'tzOffsetMin': quietHours!.tzOffsetMin,
+          },
+      };
+}
+
 class AutomationsData {
   const AutomationsData(
       {this.automations = const [],
@@ -149,6 +189,14 @@ abstract class AutomationsSource {
   Future<void> setEnabled(String id, bool enabled);
   Future<void> markRead(String inboxId);
 
+  /// Scheduler `delete{id}`. The automation and its history go away; the
+  /// UI confirms first.
+  Future<void> delete(String id);
+
+  /// Scheduler settings read / write (`settings{maxConcurrent,muted,quietHours}`).
+  Future<AutomationSettings> loadSettings();
+  Future<void> saveSettings(AutomationSettings settings);
+
   /// Approve or deny a pending item. The exact command/diff shown to the
   /// user is what runs on approve.
   Future<void> decide(String inboxId, {required bool approve});
@@ -168,6 +216,7 @@ class MockAutomationsSource implements AutomationsSource {
   final DateTime now;
   late AutomationsData _data;
   final log = <String>[];
+  AutomationSettings settings = const AutomationSettings();
 
   static const _tpl = [
     AutomationTemplate(
@@ -363,6 +412,32 @@ class MockAutomationsSource implements AutomationsSource {
 
   @override
   Future<void> markRead(String inboxId) async => log.add('read:$inboxId');
+
+  @override
+  Future<void> delete(String id) async {
+    log.add('delete:$id');
+    _data = AutomationsData(
+        automations: [
+          for (final x in _data.automations)
+            if (x.id != id) x
+        ],
+        inbox: _data.inbox,
+        runs: [
+          for (final r in _data.runs)
+            if (r.$1.id != id) r
+        ],
+        templates: _data.templates,
+        profiles: _data.profiles);
+  }
+
+  @override
+  Future<AutomationSettings> loadSettings() async => settings;
+
+  @override
+  Future<void> saveSettings(AutomationSettings s) async {
+    log.add('settings:${s.maxConcurrent}:${s.muted}');
+    settings = s.copyWith(maxConcurrent: s.maxConcurrent);
+  }
 
   @override
   Future<void> decide(String inboxId, {required bool approve}) async {
@@ -782,6 +857,31 @@ class _AutomationEditorState extends State<AutomationEditor> {
     if (mounted) Navigator.pop(context, true);
   }
 
+  Future<void> _delete() async {
+    final s = ScreenStrings.of(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const Key('auto-delete-dialog'),
+        title: Text(s.t('deleteAuto')),
+        content: Text(s.t('deleteAutoBody')),
+        actions: [
+          TextButton(
+              key: const Key('auto-delete-cancel'),
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(s.t('cancel'))),
+          TextButton(
+              key: const Key('auto-delete-confirm'),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(s.t('delete'))),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await widget.source.delete(widget.existing!.id);
+    if (mounted) Navigator.pop(context, true);
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = ScreenStrings.of(context);
@@ -873,6 +973,14 @@ class _AutomationEditorState extends State<AutomationEditor> {
                 selected: p == _profile,
                 onTap: () => setState(() => _profile = p)),
         ]),
+        if (widget.existing != null) ...[
+          const SizedBox(height: ReevSpacing.s4),
+          ReevButton(
+              key: const Key('auto-delete'),
+              label: s.t('deleteAuto'),
+              variant: ReevButtonVariant.destructive,
+              onPressed: _delete),
+        ],
         const SizedBox(height: ReevSpacing.s6),
         Row(children: [
           Expanded(

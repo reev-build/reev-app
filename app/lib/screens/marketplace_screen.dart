@@ -3,78 +3,373 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
 import '../l10n/app_localization.dart';
+import '../shell/host_services.dart';
 import '../shell/marketplace_hub.dart';
-import '../shell/skills_hub.dart';
 
-/// Plugin Marketplace: the installed plugins and skills the hub reports,
-/// with an honest empty state (the hub has no catalog/installer yet).
-class MarketplaceScreen extends ConsumerWidget {
+enum _Segment { public, community, personal }
+
+/// Plugin Marketplace (reference settings/PluginStorePage + ListView):
+/// Public | Community | Personal pills, search, category groups (Personal:
+/// per marketplace) of cards with Install / Installed / Update, and a detail
+/// sheet. Data and actions come from the hub plugins channel.
+class MarketplaceScreen extends ConsumerStatefulWidget {
   const MarketplaceScreen({super.key});
+  @override
+  ConsumerState<MarketplaceScreen> createState() => _MarketplaceScreenState();
+}
+
+class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
+  _Segment _seg = _Segment.public;
+  String _q = '';
+  final _busy = <String>{};
+  String? _error;
+
+  Future<void> _act(StorePlugin p, String cmd, Map<String, dynamic> args) async {
+    setState(() {
+      _busy.add(p.id);
+      _error = null;
+    });
+    final err = await pluginAction(ref.read(hostRpcProvider), cmd, args);
+    ref.invalidate(pluginStoreProvider);
+    try {
+      await ref.read(pluginStoreProvider.future);
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _busy.remove(p.id);
+      _error = err == null ? null : p.displayName;
+    });
+  }
+
+  Future<void> _install(StorePlugin p) => _act(p, 'installPlugin',
+      {'pluginName': p.name, 'marketplace': p.marketplace, 'scope': 'user'});
+  Future<void> _update(StorePlugin p) => _act(p, 'updatePlugin', {'pluginId': p.id});
+  Future<void> _uninstall(StorePlugin p) =>
+      _act(p, 'uninstallPlugin', {'pluginId': p.id, 'removeCache': true});
+
+  _Segment _segmentOf(StorePlugin p) => !isPublicMarketplace(p.marketplace)
+      ? _Segment.personal
+      : (p.community ? _Segment.community : _Segment.public);
+
+  String _categoryLabel(dynamic r, String c) => switch (c) {
+        'developer-tools' => r.settingsPluginsStoreCategoryDeveloperTools,
+        'productivity' => r.settingsPluginsStoreCategoryProductivity,
+        'utilities' => r.settingsPluginsStoreCategoryUtilities,
+        'legal' => r.settingsPluginsStoreCategoryLegal,
+        'finance' => r.settingsPluginsStoreCategoryFinance,
+        'template' => r.settingsPluginsStoreCategoryTemplate,
+        '' || 'other' => r.settingsPluginsStoreCategoryOther,
+        _ => c,
+      };
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final r = context.r;
     final c = context.colors;
     final t = context.typography;
-    final plugins = ref.watch(installedPluginsProvider).valueOrNull ?? const [];
-    final skills = ref.watch(skillsListProvider).valueOrNull ?? const [];
-    Widget row(String title, String? sub, bool on) => Container(
-      constraints: const BoxConstraints(minHeight: 56),
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 16, vertical: 10),
-      decoration: BoxDecoration(
-        color: c.card,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: c.border.withValues(alpha: 0.6)),
-      ),
-      child: Row(children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: t.base.copyWith(color: c.foreground)),
-              if (sub != null && sub.isNotEmpty)
-                Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis,
-                    style: t.sm.copyWith(color: c.foregroundSubtle)),
-            ],
+    final async = ref.watch(pluginStoreProvider);
+    final data = async.valueOrNull;
+    final loading = async.isLoading && data == null;
+    final kw = _q.trim().toLowerCase();
+    final inSeg = [
+      for (final p in data?.items ?? const <StorePlugin>[])
+        if (_segmentOf(p) == _seg) p,
+    ];
+
+    Widget pill(String label, _Segment s) => Semantics(
+          button: true,
+          selected: _seg == s,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(999),
+            onTap: () => setState(() => _seg = s),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 48),
+              padding: const EdgeInsetsDirectional.symmetric(horizontal: 14),
+              child: Center(widthFactor: 1, child: Container(
+                padding: const EdgeInsetsDirectional.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: _seg == s ? c.selected : null,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(label,
+                    style: t.base.copyWith(
+                        color: _seg == s ? c.foreground : c.foregroundSubtle,
+                        fontWeight: FontWeight.w500)),
+              )),
+            ),
           ),
-        ),
-        Icon(on ? Icons.check_circle_outline : Icons.circle_outlined,
-            color: c.foregroundSubtle, size: 20),
-      ]),
-    );
-    final empty = plugins.isEmpty && skills.isEmpty;
+        );
+
+    Widget section(String title, List<StorePlugin> items) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 16, bottom: 8),
+              child: Text(title,
+                  style: t.lg.copyWith(color: c.foreground, fontWeight: FontWeight.w600)),
+            ),
+            Divider(height: 1, color: c.border.withValues(alpha: 0.6)),
+            for (final p in items) _card(context, p),
+          ],
+        );
+
+    final body = <Widget>[];
+    if (loading) {
+      body.add(const Padding(
+          padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator())));
+    } else if (async.hasError) {
+      body.add(Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(children: [
+          Text(r.settingsPluginsToggleFailed(''),
+              textAlign: TextAlign.center, style: t.base.copyWith(color: c.foregroundSubtle)),
+          const SizedBox(height: 12),
+          TextButton(
+              onPressed: () => ref.invalidate(pluginStoreProvider),
+              child: Text(r.commonRetry)),
+        ]),
+      ));
+    } else if (kw.isNotEmpty) {
+      final res = [
+        for (final p in inSeg)
+          if (p.displayName.toLowerCase().contains(kw) ||
+              p.name.toLowerCase().contains(kw) ||
+              p.description.toLowerCase().contains(kw))
+            p,
+      ]..sort((a, b) => a.displayName.compareTo(b.displayName));
+      if (res.isEmpty) {
+        body.add(_note(r.settingsPluginsStoreSearchEmpty));
+      } else {
+        body.add(section(r.settingsPluginsStoreSearchResults(res.length), res));
+      }
+    } else if (inSeg.isEmpty) {
+      body.add(_note(_seg == _Segment.community
+          ? r.settingsPluginsStoreCommunityEmpty
+          : _seg == _Segment.personal
+              ? r.settingsPluginsStorePersonalEmpty
+              : (data?.hasSources ?? false)
+                  ? r.settingsPluginPluginsEmptyInstalledTitle
+                  : r.settingsPluginsStoreSourcesEmpty));
+    } else {
+      final groups = <String, List<StorePlugin>>{};
+      for (final p in inSeg) {
+        groups.putIfAbsent(_seg == _Segment.personal ? p.marketplace : p.category, () => []).add(p);
+      }
+      final keys = groups.keys.toList()
+        ..sort((a, b) {
+          if (_seg == _Segment.personal) return a.compareTo(b);
+          int rank(String k) => k.isEmpty || k == 'other' ? 1 : 0;
+          final d = rank(a) - rank(b);
+          return d != 0 ? d : a.compareTo(b);
+        });
+      for (final k in keys) {
+        final items = groups[k]!..sort((a, b) => a.displayName.compareTo(b.displayName));
+        body.add(section(_seg == _Segment.personal ? k : _categoryLabel(r, k), items));
+      }
+    }
+
     return Scaffold(
       backgroundColor: c.background,
-      appBar: AppBar(title: Text(r.settingsPluginsTitle)),
+      appBar: AppBar(
+        title: Text(r.settingsPluginsTitle),
+        actions: [
+          IconButton(
+            tooltip: r.settingsPluginsRefresh,
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            icon: const Icon(Icons.refresh),
+            onPressed: () => ref.invalidate(pluginStoreProvider),
+          ),
+        ],
+      ),
       body: SafeArea(
-        child: empty
-            ? Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(
-                    r.settingsPluginPluginsEmptyInstalledTitle,
-                    textAlign: TextAlign.center,
-                    style: t.base.copyWith(color: c.foregroundSubtle),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          children: [
+            Wrap(children: [
+              pill(r.settingsPluginsStoreSegmentPublic, _Segment.public),
+              pill(r.settingsPluginsStoreSegmentCommunity, _Segment.community),
+              pill(r.settingsPluginsStoreSegmentPersonal, _Segment.personal),
+            ]),
+            const SizedBox(height: 4),
+            TextField(
+              onChanged: (v) => setState(() => _q = v),
+              style: t.base.copyWith(color: c.foreground),
+              decoration: InputDecoration(
+                isDense: true,
+                filled: true,
+                fillColor: c.input,
+                hintText: r.settingsPluginsStoreSearchPlaceholder,
+                hintStyle: t.base.copyWith(color: c.foregroundSubtle),
+                prefixIcon: Icon(Icons.search, color: c.foregroundSubtle),
+                contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                border: OutlineInputBorder(
+                    borderRadius: context.shape.lgRadius,
+                    borderSide: BorderSide(color: c.inputBorder)),
+                enabledBorder: OutlineInputBorder(
+                    borderRadius: context.shape.lgRadius,
+                    borderSide: BorderSide(color: c.inputBorder)),
+              ),
+            ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(r.settingsPluginsToggleFailed(_error!),
+                    style: t.base.copyWith(color: c.destructive)),
+              ),
+            ...body,
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _note(String s) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 32),
+        child: Text(s,
+            textAlign: TextAlign.center,
+            style: context.typography.base.copyWith(color: context.colors.foregroundSubtle)),
+      );
+
+  Widget _action(BuildContext context, StorePlugin p) {
+    final r = context.r;
+    final c = context.colors;
+    final t = context.typography;
+    if (_busy.contains(p.id)) {
+      return const SizedBox(
+          width: 48, height: 48, child: Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))));
+    }
+    Widget btn(String label, VoidCallback f, {bool primary = false}) => InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: f,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+            alignment: Alignment.center,
+            padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
+            child: Container(
+              padding: const EdgeInsetsDirectional.symmetric(horizontal: 14, vertical: 6),
+              decoration: BoxDecoration(
+                color: primary ? c.foreground : c.card,
+                borderRadius: BorderRadius.circular(999),
+                border: primary ? null : Border.all(color: c.border),
+              ),
+              child: Text(label,
+                  style: t.base.copyWith(
+                      color: primary ? c.background : c.foreground,
+                      fontWeight: FontWeight.w500)),
+            ),
+          ),
+        );
+    if (!p.installed) return btn(r.settingsPluginsStoreInstall, () => _install(p), primary: true);
+    if (p.updatePending) return btn(r.settingsPluginsDetailUpdate, () => _update(p), primary: true);
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Icon(Icons.check, size: 18, color: c.foregroundSubtle),
+      const SizedBox(width: 4),
+      Text(r.settingsPluginPluginsInstalled, style: t.sm.copyWith(color: c.foregroundSubtle)),
+    ]);
+  }
+
+  Widget _card(BuildContext context, StorePlugin p) {
+    final c = context.colors;
+    final t = context.typography;
+    return InkWell(
+      onTap: () => _detail(p),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 72),
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: c.border.withValues(alpha: 0.4)))),
+        child: Row(children: [
+          Container(
+            width: 40,
+            height: 40,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: c.card, borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: c.border.withValues(alpha: 0.6))),
+            child: Text(p.displayName.isEmpty ? '?' : p.displayName.characters.first.toUpperCase(),
+                style: t.base.copyWith(color: c.foreground, fontWeight: FontWeight.w600)),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(p.displayName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.base.copyWith(color: c.foreground, fontWeight: FontWeight.w500)),
+              if (p.description.isNotEmpty)
+                Text(p.description,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.sm.copyWith(color: c.foregroundSubtle)),
+            ]),
+          ),
+          const SizedBox(width: 8),
+          _action(context, p),
+        ]),
+      ),
+    );
+  }
+
+  void _detail(StorePlugin p) {
+    final r = context.r;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: context.colors.background,
+      builder: (ctx) => Consumer(builder: (ctx, ref, _) {
+        final c = ctx.colors;
+        final t = ctx.typography;
+        final cur = ref.watch(pluginStoreProvider).valueOrNull?.items
+                .where((x) => x.id == p.id)
+                .firstOrNull ??
+            p;
+        Widget info(String k, String v) => v.isEmpty
+            ? const SizedBox.shrink()
+            : Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(children: [
+                  Expanded(child: Text(k, style: t.base.copyWith(color: c.foregroundSubtle))),
+                  Flexible(child: Text(v, style: t.base.copyWith(color: c.foreground))),
+                ]),
+              );
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(cur.displayName,
+                style: t.lg.copyWith(color: c.foreground, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 8),
+            if (cur.description.isNotEmpty)
+              Text(cur.description, style: t.base.copyWith(color: c.foreground)),
+            if (cur.paid) ...[
+              const SizedBox(height: 8),
+              Text(r.settingsPluginsStoreRequiresPaidPlan,
+                  style: t.sm.copyWith(color: c.foregroundSubtle)),
+            ],
+            const SizedBox(height: 16),
+            Row(children: [
+              _action(ctx, cur),
+              if (cur.installed && !_busy.contains(cur.id))
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 8),
+                  child: TextButton(
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                      _uninstall(cur);
+                    },
+                    child: Text(r.settingsPluginsInstalledMarketplaceUninstall),
                   ),
                 ),
-              )
-            : ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  for (final p in plugins) row(p.name, p.marketplace, p.enabled),
-                  if (skills.isNotEmpty) ...[
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Text(r.settingsSkillsTitle,
-                          style: t.base.copyWith(
-                              color: c.foreground, fontWeight: FontWeight.w600)),
-                    ),
-                    for (final s in skills) row(s.name, s.description, s.enabled),
-                  ],
-                ],
-              ),
-      ),
+            ]),
+            const SizedBox(height: 16),
+            Text(r.settingsPluginsStoreInfoTitle,
+                style: t.base.copyWith(color: c.foreground, fontWeight: FontWeight.w600)),
+            info(r.settingsPluginsStoreInfoDeveloper, cur.author),
+            info(r.settingsPluginsStoreInfoCategory,
+                cur.category.isEmpty ? '' : _categoryLabel(r, cur.category)),
+            info(r.settingsPluginsStoreInfoVersion, cur.version),
+          ]),
+        );
+      }),
     );
   }
 }

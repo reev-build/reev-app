@@ -18,6 +18,7 @@ import 'router.dart';
 import 'screens/connect_screen.dart';
 import 'screens/conversation_screen.dart' show activeComposerBaseProvider;
 import 'shell/no_model_banner.dart';
+import 'shell/model_registry_hub.dart';
 import 'shell/host_services.dart' show hostRpcProvider;
 import 'shell/all_files_access.dart';
 import 'screens/home_screen.dart';
@@ -186,6 +187,11 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
         pluginCompleteAuthProvider.overrideWith(
             (ref) => ref.watch(realPluginCompleteAuthProvider)),
         if (!kReevDemo) mentionCatalogProvider.overrideWith((ref) => ref.watch(sessionMentionCatalogProvider)),
+        // Composer model picker lists the provider registry (custom
+        // providers included), not only the session's settings catalog.
+        modelCatalogProvider.overrideWith((ref) =>
+            ref.watch(registryModelCatalogProvider).valueOrNull ??
+            const ModelCatalog([], [])),
         tableSaverProvider.overrideWithValue(widget.tableSaver),
         kvStoreProvider.overrideWithValue(widget.repo.kv),
         darkVariantProvider.overrideWith(

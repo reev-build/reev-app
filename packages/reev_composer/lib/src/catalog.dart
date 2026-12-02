@@ -8,8 +8,13 @@ class ProviderOption {
 
 class ModelOption {
   const ModelOption(this.providerId, this.id, this.label,
-      {this.thoughtLevels = const [], this.thoughtValues = const [], this.defaultThought});
+      {this.thoughtLevels = const [], this.thoughtValues = const [], this.defaultThought, this.synthesized = false});
   final String providerId, id, label;
+
+  /// True for entries synthesized from `settings.model.current`
+  /// (catalogWithCurrent): shown in the picker so the active model is
+  /// truthful, but not evidence the model still exists in the registry.
+  final bool synthesized;
 
   /// Wire values parallel to [thoughtLevels] (labels); empty when the catalog
   /// has no separate values. [defaultThought] is the model's default level value.
@@ -104,17 +109,90 @@ bool currentModelMissing(Object? settings, ModelCatalog c) {
   final pid = '${ref['providerId'] ?? ''}';
   final mid = '${ref['modelId'] ?? ''}';
   if (mid.isEmpty) return false;
-  return !c.models.any((m) => m.providerId == pid && m.id == mid);
+  // Synthesized current entries don't count: missing means missing from the
+  // registry/session catalog, not from the picker's display row.
+  return !c.models
+      .any((m) => !m.synthesized && m.providerId == pid && m.id == mid);
 }
 
-/// App-provided catalog when set, otherwise the session snapshot's.
+/// App-provided catalog when set, otherwise the session snapshot's. The app
+/// overrides [modelCatalogProvider] with the provider-registry view
+/// (host/model-selection/getView), like the original's Host
+/// ModelSelectionView; the session snapshot then only enriches thought levels
+/// and guarantees the current model is present
+/// (ensureSelectOptionCurrentValue in the original).
 final sessionModelCatalogProvider =
     Provider.autoDispose.family<ModelCatalog, String?>((ref, sessionId) {
   final base = ref.watch(modelCatalogProvider);
-  if (base.providers.isNotEmpty || sessionId == null) return base;
+  if (sessionId == null) return base;
   final snap = ref.watch(conversationProvider(sessionId).select((s) => s.snapshot));
-  return catalogFromSettings(snap?.rest['settings']) ?? base;
+  final settings = snap?.rest['settings'];
+  final merged = base.providers.isNotEmpty
+      ? mergeThoughtLevels(base, settings)
+      : (catalogFromSettings(settings) ?? base);
+  return catalogWithCurrent(merged, settings);
 });
+
+/// Fills thought levels on [base] models from `settings.model.available[]`
+/// entries that match provider+model; unmatched entries are ignored (the
+/// registry is the model source of truth, session settings only know
+/// reasoning metadata).
+ModelCatalog mergeThoughtLevels(ModelCatalog base, Object? settings) {
+  final fromSettings = catalogFromSettings(settings);
+  if (fromSettings == null) return base;
+  ModelOption? match(ModelOption m) {
+    for (final s in fromSettings.models) {
+      if (s.providerId == m.providerId && s.id == m.id) return s;
+    }
+    return null;
+  }
+
+  var changed = false;
+  final models = [
+    for (final m in base.models)
+      () {
+        final s = match(m);
+        if (s == null ||
+            (s.thoughtLevels.isEmpty && s.thoughtValues.isEmpty)) {
+          return m;
+        }
+        changed = true;
+        return ModelOption(m.providerId, m.id, m.label,
+            thoughtLevels: s.thoughtLevels,
+            thoughtValues: s.thoughtValues,
+            defaultThought: s.defaultThought);
+      }(),
+  ];
+  return changed ? ModelCatalog(base.providers, models) : base;
+}
+
+/// Guarantees the session's current model appears in the catalog (the
+/// original's ensureSelectOptionCurrentValue): when `settings.model.current`
+/// names a provider/model missing from [c], a minimal entry is synthesized so
+/// the picker shows the true active model instead of falling back to the
+/// first one.
+ModelCatalog catalogWithCurrent(ModelCatalog c, Object? settings) {
+  if (settings is! Map) return c;
+  final model = settings['model'];
+  if (model is! Map) return c;
+  final cur = model['current'];
+  if (cur is! Map) return c;
+  final ref = cur['ref'] is Map ? cur['ref'] as Map : cur;
+  final pid = '${ref['providerId'] ?? ''}';
+  final mid = '${ref['modelId'] ?? ''}';
+  if (pid.isEmpty || mid.isEmpty) return c;
+  if (c.models.any((m) => m.providerId == pid && m.id == mid)) return c;
+  final providers = [...c.providers];
+  if (!providers.any((p) => p.id == pid)) {
+    final pl = '${cur['providerLabel'] ?? ''}';
+    providers.add(ProviderOption(pid, pl.isEmpty ? pid : pl));
+  }
+  final label = '${cur['label'] ?? ''}';
+  return ModelCatalog(providers, [
+    ...c.models,
+    ModelOption(pid, mid, label.isEmpty ? mid : label, synthesized: true),
+  ]);
+}
 
 /// Commits a pick on a session: command `switchModelConfig`
 /// {provider, model, thought}; thought is the level value, or "" to keep.

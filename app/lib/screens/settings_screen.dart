@@ -16,6 +16,7 @@ import '../shell/host_services.dart';
 import '../shell/hub_error_text.dart';
 import '../shell/mcp_hub.dart';
 import '../shell/all_files_access.dart';
+import '../shell/model_registry_hub.dart';
 import '../shell/provider_hub.dart';
 import '../shell/skills_hub.dart';
 import '../shell/settings_prefs.dart';
@@ -86,12 +87,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       _kv()?.setItem(subagentMaxConcurrentKey, '$v');
       unawaited(pushSubagentLimits(ref));
     };
-    // Model providers (hub provider-settings): every write reloads the list.
-    Future<String?> viaHub(Future<String?> Function(HostRpc rpc) f) async {
+    // Model providers (hub provider-settings): like the reference
+    // (useProviderSettingsView.ts), a mutation that returns the authoritative
+    // view is committed immediately; the list + composer registry providers
+    // are invalidated as a backstop so a view-less mutation still refreshes.
+    Future<String?> viaHub(Future<ProviderWrite> Function(HostRpc rpc) f) async {
       final rpc = ref.read(hostRpcProvider);
       if (rpc == null) return hubErrorText(context, 'fault.service.unavailable');
-      final err = await f(rpc);
+      final (err, view) = await f(rpc);
+      if (view != null) {
+        _c.update((s) => s.providers = providersFromView(view));
+      }
       ref.invalidate(providersListProvider);
+      ref.invalidate(registryModelCatalogProvider);
       return err;
     }
     _c.onProviderCreate = (d) => viaHub((r) => createProvider(r, d));

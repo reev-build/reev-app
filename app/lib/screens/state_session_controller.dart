@@ -2,10 +2,67 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_session_pane/reev_session_pane.dart' as pane;
 import 'package:reev_state/reev_state.dart' as rs;
 
 import '../shell/access_mode.dart';
+
+String _normOptionName(String s) =>
+    s.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+
+/// Reference `getPermissionOptionDisplayKind` (permissionRequest.ts).
+String _permissionDisplayKind(String kind) {
+  final k = kind.trim().toLowerCase();
+  final allow = k.contains('allow') || k.contains('approve');
+  final reject = k.contains('reject') || k.contains('deny');
+  if (allow && k.contains('always')) return 'allowAlways';
+  if (allow) return 'allowOnce';
+  if (reject && k.contains('always')) return 'rejectAlways';
+  if (reject) return 'rejectOnce';
+  return 'custom';
+}
+
+/// Reference `GENERIC_PERMISSION_OPTION_NAMES`.
+const _genericOptionNames = <String, Set<String>>{
+  'allowOnce': {'allow', 'allow once', 'approve'},
+  'allowAlways': {'always allow', 'allow always', 'approve always'},
+  'rejectOnce': {'deny', 'deny once', 'reject', 'reject once'},
+  'rejectAlways': {'always deny', 'deny always', 'always reject', 'reject always'},
+};
+
+/// Localized label for an engine permission option, a phone port of the
+/// original's PermissionDialog label resolution:
+/// 1. known engine option NAMES map to i18n (GLOBAL_PERMISSION_OPTION_NAME_LABELS);
+/// 2. custom-kind or non-generic names keep the engine's own name verbatim
+///    (e.g. switch_mode options, which share the allow_always kind);
+/// 3. generic kinds localize (Allow / Always allow / Deny / Always deny).
+/// The scope==command allowCommand variant needs the preview scope, which the
+/// wire payload does not carry to the phone; skipped on purpose.
+String? permissionOptionLabel(ReevL10n r, String kind, String engineName) {
+  final name = _normOptionName(engineName);
+  final known = switch (name) {
+    'full access' => r.chatPermissionFullAccess,
+    'always allow in this project' => r.chatPermissionAllowForProject,
+    'always allow computer use in this project' =>
+      r.chatPermissionCuaAllowForProject,
+    'always allow in this session' => r.chatPermissionWorkflowAllowForSession,
+    _ => null,
+  };
+  if (known != null) return known;
+  final dk = _permissionDisplayKind(kind);
+  if (name.isNotEmpty &&
+      (dk == 'custom' || !(_genericOptionNames[dk]!.contains(name)))) {
+    return engineName;
+  }
+  return switch (dk) {
+    'allowOnce' => r.chatPermissionApprove,
+    'allowAlways' => r.chatPermissionApproveAlways,
+    'rejectOnce' => r.chatPermissionDeny,
+    'rejectAlways' => r.chatPermissionDenyAlways,
+    _ => engineName,
+  };
+}
 
 /// Adapts a reev_state conversation to the session pane's controller.
 ///
@@ -41,6 +98,7 @@ class StateSessionController implements pane.SessionPaneController {
     this.quotaTextFn,
     this.quotaActionLabelFn,
     this.quotaActionFn,
+    this.permOptionLabelFn,
     this.hookGateEnabled = false,
     this.events,
     DateTime Function()? now,
@@ -158,6 +216,10 @@ class StateSessionController implements pane.SessionPaneController {
   final String? Function(Map<String, dynamic> banner)? quotaTextFn;
   final String? Function(Map<String, dynamic> banner)? quotaActionLabelFn;
   final void Function(Map<String, dynamic> banner)? quotaActionFn;
+
+  /// Resolves a localized label for an engine permission option (kind +
+  /// engine name); null falls back to the engine's raw label.
+  final String? Function(String kind, String engineName)? permOptionLabelFn;
   final Set<String> _quotaDismissed = {};
   Map<String, dynamic>? _quotaRaw;
 
@@ -365,13 +427,17 @@ class StateSessionController implements pane.SessionPaneController {
       if (i.kind != rs.InteractionKind.permission) continue;
       _interactions[i.interactionId] = i;
       if (first != null) continue;
+      String labelFor(String kind, String name) =>
+          permOptionLabelFn?.call(kind, name) ?? name;
       final opts = <pane.PermissionOption>[
         for (final o in i.permissionOptions)
-          pane.PermissionOption(o.optionId, o.label, freeText: o.kind == 'custom' && i.allowsFreeText),
+          pane.PermissionOption(o.optionId, labelFor(o.kind, o.label),
+              freeText: o.kind == 'custom' && i.allowsFreeText),
       ];
       final full = i.fullAccessOption;
       if (full != null && !opts.any((o) => o.id == full.optionId)) {
-        opts.add(pane.PermissionOption(full.optionId, full.label));
+        opts.add(pane.PermissionOption(
+            full.optionId, labelFor(full.kind, full.label)));
       }
       if (opts.isEmpty) continue;
       final d = i.detail;

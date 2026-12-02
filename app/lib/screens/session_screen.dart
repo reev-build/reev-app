@@ -88,6 +88,10 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           : quotaBannerText(context.r, Localizations.localeOf(context), b),
       quotaActionLabelFn: (b) =>
           !mounted ? null : quotaBannerActionLabel(context.r, b),
+      // Approval card: engine option labels arrive in English; map them to
+      // the chat.permission.* i18n labels like the original PermissionDialog.
+      permOptionLabelFn: (kind, name) =>
+          !mounted ? null : permissionOptionLabel(context.r, kind, name),
       loadOlderFn: () =>
           ref.read(rs.conversationProvider(id).notifier).loadOlder(),
       reconnectFn: () =>

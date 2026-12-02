@@ -55,6 +55,16 @@ final providersListProvider = FutureProvider<List<ProviderItem>?>((ref) async {
 
 String _err(Object e) => '$e'.replaceFirst('Exception: ', '');
 
+/// A mutation response carrying the authoritative provider view (the hub
+/// returns it so clients don't depend on its async persist; the original
+/// commits this view directly instead of re-reading).
+Map<String, dynamic>? _asView(Object? r) =>
+    r is Map && r['providers'] is List ? r.cast<String, dynamic>() : null;
+
+/// Mutation outcome: an error text, plus the authoritative view when the hub
+/// returned one (committed by the caller immediately, re-fetch is backstop).
+typedef ProviderWrite = (String? error, Map<String, dynamic>? view);
+
 Map<String, dynamic> _config(ProviderDraft d, Map prev) {
   final api = Map<String, dynamic>.from(
     prev['api'] is Map ? prev['api'] as Map : const {},
@@ -75,7 +85,7 @@ Map<String, dynamic> _config(ProviderDraft d, Map prev) {
 }
 
 /// Create a custom provider and persist its API key. Returns an error text.
-Future<String?> createProvider(HostRpc rpc, ProviderDraft d) async {
+Future<ProviderWrite> createProvider(HostRpc rpc, ProviderDraft d) async {
   try {
     final cfg = _config(d, const {});
     final r = await rpc('host/provider-settings/createPersonalProvider', {
@@ -84,31 +94,34 @@ Future<String?> createProvider(HostRpc rpc, ProviderDraft d) async {
       ],
     });
     final id = r is Map ? '${r['providerId'] ?? ''}' : '';
-    if (id.isEmpty) return 'no provider id returned';
+    if (id.isEmpty) return ('no provider id returned', null);
+    var view = _asView(r);
     // The API key goes through the overlay save too (create keeps the config
     // as given; the overlay is the documented key path).
     if (d.apiKey.isNotEmpty) {
-      await rpc('host/provider-settings/savePersonalProviderOverlay', {
+      view = _asView(await rpc('host/provider-settings/savePersonalProviderOverlay', {
         'args': [
           id,
           cfg,
           {'providerName': d.name},
         ],
-      });
+      })) ??
+          view;
     }
     if (d.modelId.isNotEmpty) {
-      await rpc('host/provider-settings/addPersonalModel', {
+      view = _asView(await rpc('host/provider-settings/addPersonalModel', {
         'args': [id, d.modelId, <String, dynamic>{}],
-      });
+      })) ??
+          view;
     }
-    return null;
+    return (null, view);
   } catch (e) {
-    return _err(e);
+    return (_err(e), null);
   }
 }
 
 /// Save edits. An empty key field keeps the stored key (hub merges).
-Future<String?> saveProvider(HostRpc rpc, String id, ProviderDraft d) async {
+Future<ProviderWrite> saveProvider(HostRpc rpc, String id, ProviderDraft d) async {
   try {
     final v = await _view(rpc);
     final rows = v['providers'] is List ? v['providers'] as List : const [];
@@ -118,63 +131,66 @@ Future<String?> saveProvider(HostRpc rpc, String id, ProviderDraft d) async {
     );
     final prev = cur['config'] is Map ? cur['config'] as Map : const {};
     // The hub keeps the stored key when `apiKey` is absent.
-    await rpc('host/provider-settings/savePersonalProviderOverlay', {
+    final view = _asView(
+        await rpc('host/provider-settings/savePersonalProviderOverlay', {
       'args': [
         id,
         _config(d, prev),
         {'providerName': d.name},
       ],
-    });
-    return null;
+    }));
+    return (null, view);
   } catch (e) {
-    return _err(e);
+    return (_err(e), null);
   }
 }
 
-Future<String?> deleteProvider(HostRpc rpc, String id) async {
+Future<ProviderWrite> deleteProvider(HostRpc rpc, String id) async {
   try {
-    await rpc('host/provider-settings/deletePersonalProvider', {'args': [id]});
-    return null;
+    final view = _asView(await rpc(
+        'host/provider-settings/deletePersonalProvider', {'args': [id]}));
+    return (null, view);
   } catch (e) {
-    return _err(e);
+    return (_err(e), null);
   }
 }
 
-Future<String?> addModel(HostRpc rpc, String pid, String model) async {
+Future<ProviderWrite> addModel(HostRpc rpc, String pid, String model) async {
   try {
-    await rpc('host/provider-settings/addPersonalModel', {
+    final view = _asView(await rpc('host/provider-settings/addPersonalModel', {
       'args': [pid, model, <String, dynamic>{}],
-    });
-    return null;
+    }));
+    return (null, view);
   } catch (e) {
-    return _err(e);
+    return (_err(e), null);
   }
 }
 
-Future<String?> deleteModel(HostRpc rpc, String pid, String model) async {
+Future<ProviderWrite> deleteModel(HostRpc rpc, String pid, String model) async {
   try {
-    await rpc('host/provider-settings/deletePersonalModel', {
+    final view = _asView(await rpc('host/provider-settings/deletePersonalModel', {
       'args': [pid, model],
-    });
-    return null;
+    }));
+    return (null, view);
   } catch (e) {
-    return _err(e);
+    return (_err(e), null);
   }
 }
 
 /// Display name for a model (empty clears it).
-Future<String?> setModelLabel(
+Future<ProviderWrite> setModelLabel(
   HostRpc rpc,
   String pid,
   String model,
   String label,
 ) async {
   try {
-    await rpc('host/provider-settings/setPersonalModelLabel', {
+    final view =
+        _asView(await rpc('host/provider-settings/setPersonalModelLabel', {
       'args': [pid, model, label],
-    });
-    return null;
+    }));
+    return (null, view);
   } catch (e) {
-    return _err(e);
+    return (_err(e), null);
   }
 }

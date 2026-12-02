@@ -220,7 +220,7 @@ impl WorkflowRuntime {
             wakers,
             driver_factory,
             journal_factory: Box::new(|_| Box::new(MemoryJournal::new())),
-            validate_factory: Box::new(|| Box::new(|_, _| vec![])),
+            validate_factory: Box::new(|| Box::new(|schema, payload| reev_workflow::schema::validate(schema, payload))),
             default_concurrency: DEFAULT_CONCURRENCY,
             limits: SandboxLimits::default(),
             id_gen: None,

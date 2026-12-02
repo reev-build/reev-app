@@ -71,6 +71,9 @@ class ReevRuntimeService : Service() {
 object ReevNotifier {
     fun approval(c: Context, id: Int, text: String) = post(c, ReevRuntimeService.CH_APPROVAL, id, "Approval needed", text)
     fun done(c: Context, id: Int, text: String) = post(c, ReevRuntimeService.CH_DONE, id, "Run finished", text)
+    // Localized title/text come from the app (catalog keys); never pass command text, URLs or secrets.
+    fun approval(c: Context, id: Int, title: String, text: String) = post(c, ReevRuntimeService.CH_APPROVAL, id, title, text)
+    fun done(c: Context, id: Int, title: String, text: String) = post(c, ReevRuntimeService.CH_DONE, id, title, text)
     private fun post(c: Context, ch: String, id: Int, title: String, text: String) {
         val open = PendingIntent.getActivity(c, id, c.packageManager.getLaunchIntentForPackage(c.packageName), PendingIntent.FLAG_IMMUTABLE)
         // Keep text generic ("Approval needed in project X"); never put command text, URLs or secrets on the lock screen.

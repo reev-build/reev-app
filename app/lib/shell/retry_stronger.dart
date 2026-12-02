@@ -30,7 +30,8 @@ class RetryStrongerResult {
 
 bool _isTopTier(Object e) => '$e'.contains('alreadyTopTier');
 
-/// [retriedTurnId] is only a fallback for the outcome mark.
+/// [retriedTurnId] is the turn the user judged insufficient; it is what the
+/// outcome mark records.
 Future<RetryStrongerResult> retryStronger(
   HostRpc? rpc, {
   required String sessionId,
@@ -43,10 +44,12 @@ Future<RetryStrongerResult> retryStronger(
     final res = await rpc(retryStrongerMethod, {'sessionId': sessionId});
     final m = res is Map ? res : const {};
     final turnId = m['turnId'] == null ? null : '${m['turnId']}';
-    // The outcome mark carries the retry's own turn id; fall back to the
-    // retried turn when the engine queued it without one.
-    final markId = (turnId != null && turnId.isNotEmpty) ? turnId : retriedTurnId;
-    if (markId != null && markId.isNotEmpty) unawaited(_mark(rpc, markId));
+    // The signal means "this answer was not good enough": mark the RETRIED
+    // turn (the observer only knows turns it has seen; the new turn is unknown
+    // at accept time). The returned turn id is kept for the retry's own outcome.
+    if (retriedTurnId != null && retriedTurnId.isNotEmpty) {
+      unawaited(_mark(rpc, retriedTurnId));
+    }
     return RetryStrongerResult(RetryStrongerStatus.accepted,
         turnId: turnId, tier: m['tier']);
   } catch (e) {

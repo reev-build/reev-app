@@ -15,7 +15,7 @@ void main() {
     expect(r.turnId, 't2');
     expect(calls, [retryStrongerMethod, routeOutcomeMarkMethod]);
     expect(params[0], {'sessionId': 's1'});
-    expect(params[1], {'turnId': 't2', 'event': 'retry_stronger'});
+    expect(params[1], {'turnId': 't1', 'event': 'retry_stronger'});
   });
   test('alreadyTopTier is reported and nothing is marked', () async {
     final calls = <String>[];

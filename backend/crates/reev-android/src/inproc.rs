@@ -322,7 +322,13 @@ pub fn build_production_agent(
     ecfg.normalize_user_input = true;
     ecfg.reply_language_rule = true;
     // Subagent-run policy (context thresholds, compact/handoff/stop directives) over the shared store.
-    ecfg.subagent_runs = Some(Arc::new(crate::subagent_runs_port::StorePort::new(files_dir)));
+    {
+        let sa = services_arc.clone();
+        let bc: crate::subagent_runs_port::Broadcast = Arc::new(move |channel: &str, payload: serde_json::Value| {
+            sa.emit_event("broadcast", "onMessage", serde_json::json!({"channel": channel, "payload": payload}));
+        });
+        ecfg.subagent_runs = Some(Arc::new(crate::subagent_runs_port::StorePort::new(files_dir).with_broadcast(bc)));
+    }
     // @-mentions: workspace-confined, symlink-safe, secret-skipping file reader.
     ecfg.mention_reader = Some(Arc::new(|cwd: &str, rel: &str| crate::mention_reader::read_mention(cwd, rel)));
     // Project instructions (AGENTS.md/CLAUDE.md) in the system prompt + the hash behind `instructions.changed`.
@@ -330,6 +336,11 @@ pub fn build_production_agent(
         let (f1, f2) = (files_dir.to_path_buf(), files_dir.to_path_buf());
         ecfg.project_instructions = Some(Arc::new(move |cwd: &str| crate::instr_glue::project_instructions(&f1, cwd)));
         ecfg.instructions_hash = Some(Arc::new(move |cwd: &str| crate::instr_glue::instructions_hash(&f2, cwd)));
+    }
+    // Skills-live probe: one `skillsLive` message when the installed skill set changes between turns.
+    {
+        let f = files_dir.to_path_buf();
+        ecfg.skills_live = Some(Arc::new(move |cwd: &str| crate::skills_glue::skills_live(&f, cwd)));
     }
     ecfg.nested_instructions = Some(Arc::new(|cwd: &str, p: &str, loaded: &std::collections::HashSet<String>| crate::instr_glue::nested_instructions(cwd, p, loaded)));
     // Memory extractor: one side call per completed turn, proposals only (engine approval gate stays on).

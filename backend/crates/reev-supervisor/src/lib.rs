@@ -2,6 +2,7 @@
 //! Pure parts (env, policy, tail ring, rootfs checks) are unit-tested; the
 //! `Supervisor` drives a real child process.
 #[cfg(feature = "hub")]
+pub mod bind_policy;
 pub mod channel;
 pub mod config;
 pub mod policy;

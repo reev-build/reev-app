@@ -30,6 +30,24 @@ fn invalid(msg: &str) -> (String, String) {
 /// Push channel from services to connected clients: `(channel, event, data)`.
 /// The hub delivers it as `{"event":"host/event","payload":{channel,event,data}}` to every
 /// connection that called `host/_subscribe {channels:[..]}` for that channel.
+thread_local! {
+    static CURRENT_CONN: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+/// Run `f` with `conn` as the calling WebSocket connection (set by the hub around host-service dispatch).
+/// Calls made without a connection (the agent's own tools, tests) see `None`.
+pub fn with_conn<R>(conn: u64, f: impl FnOnce() -> R) -> R {
+    let prev = CURRENT_CONN.with(|c| c.replace(Some(conn)));
+    let r = f();
+    CURRENT_CONN.with(|c| c.set(prev));
+    r
+}
+
+/// The connection that issued the host-service call being handled, if any.
+pub fn current_conn() -> Option<u64> {
+    CURRENT_CONN.with(|c| c.get())
+}
+
 pub type EventSink = Arc<dyn Fn(&str, &str, Value) + Send + Sync>;
 pub const HOST_EVENT: &str = "host/event";
 
@@ -42,6 +60,8 @@ pub trait Service: Send + Sync {
     fn set_event_sink(&self, _sink: EventSink) {}
     /// Called by the registrar with a dispatcher over the whole registry; default ignores it.
     fn set_dispatch(&self, _d: DispatchFn) {}
+    /// A WebSocket connection closed; services that bind resources to connections release them here.
+    fn connection_closed(&self, _conn: u64) {}
     fn channel(&self) -> &'static str;
     fn commands(&self) -> &'static [&'static str];
     fn call(&self, command: &str, params: Value) -> SvcResult;
@@ -96,6 +116,11 @@ impl ServiceRegistry {
                     .map(move |c| format!("{PREFIX}{}/{c}", s.channel()))
             })
             .collect()
+    }
+    pub fn connection_closed(&self, conn: u64) {
+        for s in self.by_channel.values() {
+            s.connection_closed(conn);
+        }
     }
     /// `None` if `method` is not a host method at all.
     pub fn dispatch(&self, method: &str, params: Value) -> Option<SvcResult> {

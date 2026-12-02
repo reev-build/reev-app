@@ -36,6 +36,22 @@ const EXIT_RETAIN_MS: u64 = 24 * 60 * 60 * 1000;
 /// Replay frames are chunked so a full tail replay is not one huge push.
 const REPLAY_CHUNK: usize = 64 * 1024;
 
+/// R8 limits.
+const MAX_LIVE_TERMINALS: usize = 8;
+/// Output cap per PTY, bytes per second (reads pause past this, so the child blocks on a full pty buffer).
+const OUTPUT_RATE_CAP: usize = 1_048_576;
+/// An owned terminal whose connection dropped is killed after this unless a connection re-attaches.
+const ORPHAN_KILL_MS: u64 = 30_000;
+
+/// Who may drive a terminal. `None` owner = created without a connection (agent tools): open to every caller.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Owner {
+    Open,
+    Conn(u64),
+    /// Owner disconnected; `gen` guards the pending kill so a re-attach cancels it.
+    Orphan(u64),
+}
+
 fn terr(msg: String) -> (String, String) {
     svc_err("fault.terminal.failed", &msg)
 }
@@ -77,20 +93,23 @@ fn is_missing_or_c_locale(value: Option<&str>) -> bool {
     n.is_empty() || n == "C" || n == "POSIX"
 }
 
-/// Original `resolveTerminalEnv` (unix branch).
-fn resolve_terminal_env(cmd: &mut CommandBuilder) {
-    let mut term_env: HashMap<String, String> = std::env::vars().collect();
+/// Exact variable names a terminal child may inherit (R8: allow-list, never the hub's whole environment, so
+/// tokens, provider keys and the credential secret cannot leak into a shell).
+const ENV_ALLOW: &[&str] = &["HOME", "PATH", "TERM", "COLORTERM", "SHELL", "USER", "LOGNAME", "TMPDIR", "TZ", "LANG", "LANGUAGE", "ANDROID_ROOT", "ANDROID_DATA"];
+
+fn env_allowed(k: &str) -> bool {
+    ENV_ALLOW.contains(&k) || k.starts_with("LC_") || k.starts_with("PROOT_")
+}
+
+/// Original `resolveTerminalEnv` (unix branch) over the allow-listed subset of `vars`.
+fn terminal_env(vars: impl Iterator<Item = (String, String)>) -> HashMap<String, String> {
+    let mut term_env: HashMap<String, String> = vars.filter(|(k, _)| env_allowed(k)).collect();
     term_env.insert("TERM".into(), "xterm-256color".into());
     let color = term_env.get("COLORTERM").cloned().unwrap_or_default();
     term_env.insert(
         "COLORTERM".into(),
         if color.trim().is_empty() { "truecolor".into() } else { color },
     );
-    if term_env.get("CI").map(String::as_str) == Some("1")
-        && std::env::var("TERM").map(|t| t == "dumb").unwrap_or(false)
-    {
-        term_env.remove("CI");
-    }
     let fallback = ["LC_ALL", "LC_CTYPE", "LANG"]
         .iter()
         .filter_map(|k| term_env.get(*k))
@@ -107,7 +126,12 @@ fn resolve_terminal_env(cmd: &mut CommandBuilder) {
             term_env.insert("LC_ALL".into(), fallback.clone());
         }
     }
-    for (k, v) in term_env {
+    term_env
+}
+
+fn resolve_terminal_env(cmd: &mut CommandBuilder) {
+    cmd.env_clear();
+    for (k, v) in terminal_env(std::env::vars()) {
         cmd.env(k, v);
     }
 }
@@ -128,6 +152,7 @@ struct Term {
     push: Mutex<()>,
     subscribed: AtomicBool,
     exited: Mutex<Option<ExitRec>>,
+    owner: Mutex<Owner>,
     shell: String,
     cwd: String,
     cols: u16,
@@ -143,6 +168,8 @@ impl Term {
 }
 
 pub struct TerminalService {
+    orphan_kill_ms: u64,
+    gen: Mutex<u64>,
     sink: Arc<Mutex<Option<super::EventSink>>>,
     next: Mutex<u64>,
     terms: Mutex<HashMap<String, Arc<Term>>>,
@@ -157,6 +184,8 @@ impl Default for TerminalService {
 impl TerminalService {
     pub fn new() -> Self {
         Self {
+            orphan_kill_ms: ORPHAN_KILL_MS,
+            gen: Mutex::new(0),
             sink: Arc::new(Mutex::new(None)),
             next: Mutex::new(0),
             terms: Mutex::new(HashMap::new()),
@@ -164,12 +193,43 @@ impl TerminalService {
     }
 
     fn get(&self, id: &str) -> Result<Arc<Term>, String> {
-        self.terms
+        self.get_for(id, false)
+    }
+
+    /// Look up a terminal for the calling connection (R8 ownership). No caller (agent tools, tests) is
+    /// unrestricted. `claim` (attach/subscribe) lets a connection take over an orphaned terminal.
+    fn get_for(&self, id: &str, claim: bool) -> Result<Arc<Term>, String> {
+        let t = self
+            .terms
             .lock()
             .unwrap()
             .get(id)
             .cloned()
-            .ok_or_else(|| format!("Terminal not found: {id}"))
+            .ok_or_else(|| format!("Terminal not found: {id}"))?;
+        let Some(caller) = super::current_conn() else { return Ok(t) };
+        let mut o = t.owner.lock().unwrap();
+        match *o {
+            Owner::Open => Ok(t.clone()),
+            Owner::Conn(c) if c == caller => Ok(t.clone()),
+            Owner::Orphan(_) if claim => {
+                *o = Owner::Conn(caller);
+                Ok(t.clone())
+            }
+            _ => Err(format!("Terminal not found: {id}")), // do not reveal other connections' ids
+        }
+    }
+
+    /// Kill the shell and its whole process group (it leads its own session on a PTY).
+    fn kill_tree(t: &Term) {
+        let mut c = t.child.lock().unwrap();
+        // the crate forbids unsafe, so signal the group through kill(1): `kill -KILL -- -<pgid>`
+        #[cfg(unix)]
+        if let Some(pid) = c.process_id() {
+            if pid > 1 {
+                let _ = std::process::Command::new("kill").args(["-KILL", "--", &format!("-{pid}")]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+            }
+        }
+        let _ = c.kill();
     }
 
     /// Drop registry entries whose process exited more than 24h ago.
@@ -181,9 +241,14 @@ impl TerminalService {
             .retain(|_, t| t.exited.lock().unwrap().as_ref().map_or(true, |e| e.at_ms >= cutoff));
     }
 
+    #[cfg(test)]
+    fn dispose_force(&self, id: &str) {
+        self.dispose(id);
+    }
+
     fn dispose(&self, id: &str) {
         if let Some(t) = self.terms.lock().unwrap().remove(id) {
-            let _ = t.child.lock().unwrap().kill();
+            Self::kill_tree(&t);
         }
     }
 
@@ -195,6 +260,9 @@ impl TerminalService {
 
     fn create(&self, p: &Value) -> Result<Value, String> {
         self.prune();
+        if self.terms.lock().unwrap().values().filter(|t| !t.state().0).count() >= MAX_LIVE_TERMINALS {
+            return Err(format!("Too many terminals (max {MAX_LIVE_TERMINALS})"));
+        }
         let o = p.as_object().ok_or("params")?;
         let cols = o.get("cols").and_then(Value::as_u64).ok_or("cols")?.max(2) as u16;
         let rows = o.get("rows").and_then(Value::as_u64).ok_or("rows")?.max(2) as u16;
@@ -251,6 +319,7 @@ impl TerminalService {
             push: Mutex::new(()),
             subscribed: AtomicBool::new(false),
             exited: Mutex::new(None),
+            owner: Mutex::new(super::current_conn().map_or(Owner::Open, Owner::Conn)),
             shell,
             cwd,
             cols,
@@ -266,10 +335,23 @@ impl TerminalService {
         let id_r = id.clone();
         std::thread::spawn(move || {
             let mut buf = [0u8; 8192];
+            let (mut win_start, mut win_bytes) = (std::time::Instant::now(), 0usize);
             loop {
                 match reader.read(&mut buf) {
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
+                        win_bytes += n;
+                        if win_bytes >= OUTPUT_RATE_CAP {
+                            let el = win_start.elapsed();
+                            if el < std::time::Duration::from_secs(1) {
+                                std::thread::sleep(std::time::Duration::from_secs(1) - el);
+                            }
+                            win_start = std::time::Instant::now();
+                            win_bytes = 0;
+                        } else if win_start.elapsed() >= std::time::Duration::from_secs(1) {
+                            win_start = std::time::Instant::now();
+                            win_bytes = n;
+                        }
                         let chunk = &buf[..n];
                         // Lock order push -> ring, matching subscribe/attach.
                         let _g = reader_term.push.lock().unwrap();
@@ -353,7 +435,7 @@ impl TerminalService {
         let o = p.as_object().ok_or("params")?;
         let id = req_str(o, "id").map_err(|e| e.1)?;
         let from = o.get("fromOffset").and_then(Value::as_u64);
-        let t = self.get(&id)?;
+        let t = self.get_for(&id, true)?;
         // push -> ring lock order; subscribing under the push lock keeps the
         // replay strictly older than any live frame.
         let _g = t.push.lock().unwrap();
@@ -391,6 +473,10 @@ impl TerminalService {
         let terms = self.terms.lock().unwrap();
         let mut out: Vec<Value> = terms
             .iter()
+            .filter(|(_, t)| match (super::current_conn(), *t.owner.lock().unwrap()) {
+                (Some(c), Owner::Conn(o)) => c == o,
+                _ => true,
+            })
             .map(|(id, t)| {
                 let e = t.exited.lock().unwrap();
                 let (base, next) = {
@@ -424,6 +510,34 @@ impl Service for TerminalService {
 
     fn set_event_sink(&self, sink: super::EventSink) {
         *self.sink.lock().unwrap() = Some(sink);
+    }
+
+    fn connection_closed(&self, conn: u64) {
+        let owned: Vec<Arc<Term>> = self
+            .terms
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|t| *t.owner.lock().unwrap() == Owner::Conn(conn))
+            .cloned()
+            .collect();
+        for t in owned {
+            let g = {
+                let mut n = self.gen.lock().unwrap();
+                *n += 1;
+                *n
+            };
+            *t.owner.lock().unwrap() = Owner::Orphan(g);
+            t.subscribed.store(false, Ordering::SeqCst);
+            let ms = self.orphan_kill_ms;
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(ms));
+                // still orphaned by the same disconnect (no connection re-attached) and alive: kill
+                if *t.owner.lock().unwrap() == Owner::Orphan(g) && !t.state().0 {
+                    TerminalService::kill_tree(&t);
+                }
+            });
+        }
     }
 
     fn commands(&self) -> &'static [&'static str] {
@@ -500,18 +614,14 @@ impl TerminalService {
                 if t.state().0 {
                     return Ok(Value::Null);
                 }
-                if let Err(e) = t.child.lock().unwrap().kill() {
-                    // Lost the race with the exit watcher: fine.
-                    if !t.state().0 {
-                        return Err(e.to_string());
-                    }
-                }
+                Self::kill_tree(&t);
                 Ok(Value::Null)
             }
             // Remove the registry entry entirely (killing the process if alive).
             "dispose" => {
                 let o = p.as_object().ok_or("params")?;
                 let id = req_str(o, "id").map_err(|e| e.1)?;
+                self.get(&id)?;
                 self.dispose(&id);
                 Ok(Value::Null)
             }
@@ -676,5 +786,56 @@ mod tests {
         assert_eq!(code, "fault.terminal.failed");
         assert!(svc.call("kill", json!({"id": "nope"})).is_err());
         assert!(svc.call("subscribe", json!({"id": "nope"})).is_err());
+    }
+
+    #[test]
+    fn terminal_env_is_an_allow_list() {
+        let vars = [("HOME", "/h"), ("PATH", "/bin"), ("LC_TIME", "en"), ("PROOT_TMP_DIR", "/t"), ("REEV_TOKEN", "x"), ("OPENAI_API_KEY", "k"), ("REEV_SSH_PASSWORD", "p"), ("AWS_SECRET_ACCESS_KEY", "s")];
+        let e = terminal_env(vars.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+        for k in ["HOME", "PATH", "LC_TIME", "PROOT_TMP_DIR", "TERM", "COLORTERM"] {
+            assert!(e.contains_key(k), "{k} kept");
+        }
+        for k in ["REEV_TOKEN", "OPENAI_API_KEY", "REEV_SSH_PASSWORD", "AWS_SECRET_ACCESS_KEY"] {
+            assert!(!e.contains_key(k), "{k} must not leak");
+        }
+        assert_eq!(e["LANG"], "C.UTF-8");
+    }
+
+    #[test]
+    fn child_environment_has_no_hub_secrets() {
+        std::env::set_var("REEV_TEST_CANARY_TOKEN", "canary-123");
+        let svc = TerminalService::new();
+        let id = svc.call("create", json!({"cols": 80, "rows": 24})).unwrap()["id"].as_str().unwrap().to_string();
+        svc.call("write", json!({"id": id, "data": "echo CANARY=[$REEV_TEST_CANARY_TOKEN]\n"})).unwrap();
+        assert!(wait_for(|| svc.call("read", json!({"id": id})).map(|v| String::from_utf8_lossy(&decode(&v)).contains("CANARY=[]")).unwrap_or(false)));
+        let all = String::from_utf8_lossy(&decode(&svc.call("read", json!({"id": id})).unwrap())).to_string();
+        assert!(!all.contains("canary-123"), "{all}");
+        svc.call("dispose", json!({"id": id})).unwrap();
+    }
+
+    #[test]
+    fn caps_ownership_and_orphan_kill() {
+        let mut svc = TerminalService::new();
+        svc.orphan_kill_ms = 200;
+        // connection 1 creates 8, the 9th is refused
+        let mut ids = vec![];
+        for _ in 0..MAX_LIVE_TERMINALS {
+            ids.push(crate::services::with_conn(1, || svc.call("create", json!({"cols": 80, "rows": 24}))).unwrap()["id"].as_str().unwrap().to_string());
+        }
+        assert!(crate::services::with_conn(1, || svc.call("create", json!({"cols": 80, "rows": 24}))).is_err());
+        // another connection cannot see or drive them; the owner can
+        assert!(crate::services::with_conn(2, || svc.call("write", json!({"id": ids[0], "data": "x"}))).is_err());
+        assert!(crate::services::with_conn(2, || svc.call("kill", json!({"id": ids[0]}))).is_err());
+        assert_eq!(crate::services::with_conn(2, || svc.call("list", Value::Null)).unwrap()["terminals"].as_array().unwrap().len(), 0);
+        assert!(crate::services::with_conn(1, || svc.call("write", json!({"id": ids[0], "data": "\n"}))).is_ok());
+        // disconnect: everyone not re-attached dies; conn 2 re-attaches ids[1] in time
+        svc.connection_closed(1);
+        assert!(crate::services::with_conn(2, || svc.call("write", json!({"id": ids[1], "data": "\n"}))).is_err(), "orphan needs an explicit attach");
+        assert!(crate::services::with_conn(2, || svc.call("attach", json!({"id": ids[1]}))).is_ok());
+        assert!(wait_for(|| ids.iter().skip(2).all(|id| svc.get(id).map(|t| t.state().0).unwrap_or(false))), "orphans are killed");
+        assert!(!svc.get(&ids[1]).unwrap().state().0, "re-attached terminal survives");
+        for id in &ids {
+            svc.dispose_force(id);
+        }
     }
 }

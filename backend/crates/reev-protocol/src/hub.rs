@@ -1274,6 +1274,7 @@ impl Hub {
             self.emit(json!({"ev": "conn_force_closed", "conn": conn}));
         }
         self.emit(json!({"ev": "conn_close", "conn": conn}));
+        self.cfg.services.connection_closed(conn);
         self.uploads.lock().unwrap().drop_connection(conn);
         let mut st = self.st.lock().unwrap();
         st.conns.remove(&conn);
@@ -1677,7 +1678,7 @@ impl Handler for ConnHandler {
                 o.insert("source".into(), json!("user"));
             }
         }
-        if let Some(r) = cfg.services.dispatch(m, p.clone()) {
+        if let Some(r) = crate::services::with_conn(self.conn, || cfg.services.dispatch(m, p.clone())) {
             return r;
         }
         if m == BANDWIDTH_NEGOTIATE || m == BLOB_RANGE {

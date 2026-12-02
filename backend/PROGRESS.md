@@ -7,3 +7,4 @@ merged-57: o73 subagent supervision (core 233), workspace check clean, android l
 merged-58: supervisor stop() kills whole tree via terminate_process_tree_and_wait (+test), agent-runtime notifyRestarted in all modes + empty setCommandCatalog inproc (+host test). supervisor 13+, host 6
 merged-59: o74 spawn_subagent + o75 mentions; DevicePort.launch thinned onto Engine::spawn_subagent (bg result -> parent mailbox + nudge); mailbox accepts ses_ ids; mention_reader.rs wired. core 243, android lib 20, host 6
 merged-60: o76 memory propose/approve (core 248); instr_glue.rs: project_instructions + instructions_hash + FileMemoryStore wired in production agent. android lib 22, host 6. Memory extractor NOT wired (none exists on device).
+merged-61: nested_instructions + memory_extract.rs (side-call extractor -> memory_propose). android lib 26.

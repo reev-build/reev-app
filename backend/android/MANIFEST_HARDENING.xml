@@ -1,0 +1,10 @@
+<!-- UNTESTED (no APK builds until 100%): security R11/R12 additions for the Flutter android module. -->
+<!-- 1) <application> attributes: -->
+<!--    android:allowBackup="false"
+        android:fullBackupContent="@xml/reev_backup_rules"
+        android:dataExtractionRules="@xml/reev_data_extraction_rules"
+        android:usesCleartextTraffic="false"   (cleartext only for 127.0.0.1/localhost via network_security_config) -->
+<!-- 2) Every <activity>/<service>/<receiver>/<provider> except the launcher activity: android:exported="false". -->
+<!-- 3) MANAGE_EXTERNAL_STORAGE: do not declare. Use scoped storage / SAF; /sdcard binds in the guest are opt-in. -->
+<!-- 4) FLAG_SECURE: set on any Activity/screen that shows keys or tokens (Flutter: a platform-channel call that
+        runs window.setFlags(FLAG_SECURE, FLAG_SECURE)); also blanks the recents screenshot. -->

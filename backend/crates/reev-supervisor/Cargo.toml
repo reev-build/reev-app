@@ -15,3 +15,6 @@ reev-protocol = { path = "../reev-protocol", default-features = false, optional 
 
 [features]
 hub = ["dep:reev-protocol", "dep:serde_json"]
+
+[dev-dependencies]
+tempfile = "3"

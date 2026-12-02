@@ -7,6 +7,13 @@ description = "REEV dynamic-workflow engine (Rust port of dynamic-workflow/src/e
 [dependencies]
 serde_json = { version = "1", features = ["preserve_order"] }
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+# QuickJS phase 2: embedded JS runtime for the TS script front end. MIT, C but no Node (allowed
+# by the no-Node rule). Optional: the default build (and the Android build until phase 2 ships)
+# stays pure Rust.
+rquickjs = { version = "0.15", optional = true }
+
+[features]
+quickjs = ["dep:rquickjs"]
 
 [dev-dependencies]
 

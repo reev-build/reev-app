@@ -203,28 +203,341 @@ pub fn apply_edit(content: &str, old: &str, new: &str, replace_all: bool) -> Res
             "Found {n} matches of old_string. Add more surrounding context to make it unique, or set replace_all=true."
         )));
     }
-    // fallback: trailing-whitespace-insensitive line window match
-    let olines: Vec<&str> = old.trim_end_matches('\n').split('\n').map(|l| l.trim_end()).collect();
-    let src: Vec<&str> = content.split('\n').collect();
-    let mut hits = vec![];
-    if olines.len() <= src.len() {
-        for i in 0..=src.len() - olines.len() {
-            if olines.iter().enumerate().all(|(k, ol)| src[i + k].trim_end() == *ol) {
-                hits.push(i);
+    // Fallback chain, ported from the reference edit-matchers (apps/zcode-cli
+    // packages/core/src/tool/edit-matchers.ts). First strategy with a single distinct
+    // candidate wins; several distinct candidates in one strategy are ambiguous; broad
+    // line matchers are skipped under replace_all.
+    for (strategy, candidates) in fallback_candidates(content, &old_c, replace_all) {
+        if candidates.is_empty() {
+            continue;
+        }
+        let mut uniq: Vec<&String> = vec![];
+        for c in &candidates {
+            if !uniq.contains(&c) {
+                uniq.push(c);
             }
         }
-    }
-    if hits.len() == 1 {
-        let i = hits[0];
-        let mut out: Vec<String> = src[..i].iter().map(|s| s.to_string()).collect();
-        out.push(new.trim_end_matches('\n').to_string());
-        out.extend(src[i + olines.len()..].iter().map(|s| s.to_string()));
-        return Ok(Applied { content: out.join("\n"), count: 1, strategy: "line-trimmed" });
-    }
-    if hits.len() > 1 {
-        return Err(ToolError::InvalidInput(format!("Found {} fuzzy matches of old_string; add more context.", hits.len())));
+        if uniq.len() > 1 {
+            return Err(ToolError::InvalidInput(format!(
+                "Found {} matches of old_string via {strategy} matching. Add more surrounding context to make it unique.",
+                candidates.len()
+            )));
+        }
+        let actual = uniq[0];
+        // quote normalization matches the file's curly quotes against straight quotes in
+        // old_string; the replacement keeps the file's quote style
+        let replacement = if strategy == "quote-normalized" {
+            preserve_quote_style(&old_c, actual, &new_c)
+        } else if strategy == "escape-normalized" {
+            unescape_visible(&new_c)
+        } else {
+            new_c.clone()
+        };
+        let out = content.replacen(actual.as_str(), &replacement, 1);
+        return Ok(Applied { content: out, count: candidates.len(), strategy });
     }
     Err(ToolError::InvalidInput("String to replace not found in file. It must match exactly, including whitespace and indentation.".into()))
+}
+
+/// (strategy name, candidate actual strings from the file) for each fallback matcher, in
+/// reference order. Empty candidate lists are skipped by the caller.
+fn fallback_candidates(content: &str, search: &str, replace_all: bool) -> Vec<(&'static str, Vec<String>)> {
+    let mut out: Vec<(&'static str, Vec<String>)> = vec![];
+    // quote_normalized: curly quotes in the file match straight quotes in old_string
+    let nc = normalize_quotes(content);
+    let ns = normalize_quotes(search);
+    if ns != search || nc != content {
+        out.push(("quote-normalized", normalized_substrings(content, &nc, &ns)));
+    }
+    // line_number_prefix_stripped: old_string pasted from Read output ("12: ..." / "12\t...")
+    if let Some(stripped) = strip_line_number_prefixes(search) {
+        if stripped != search {
+            out.push(("line-number-stripped", substring_matches(content, &stripped)));
+        }
+    }
+    // escape_normalized: old_string carries literal \n / \t / \" sequences
+    let unescaped = unescape_visible(search);
+    if unescaped != search {
+        out.push(("escape-normalized", substring_matches(content, &unescaped)));
+    }
+    // unicode_escape_normalized: old_string carries \uXXXX escapes
+    let unescaped_u = unescape_unicode(search);
+    if unescaped_u != search {
+        out.push(("unicode-escape-normalized", substring_matches(content, &unescaped_u)));
+    }
+    if !replace_all {
+        out.push(("line-trimmed", line_window_matches(content, search, |a, b| a.iter().zip(b).all(|(x, y)| x.trim() == y.trim()))));
+        out.push(("indentation-flexible", line_window_matches(content, search, |a, b| remove_common_indent(a) == remove_common_indent(b))));
+        out.push(("block-anchor", block_anchor_matches(content, search)));
+    }
+    out
+}
+
+fn substring_matches(content: &str, needle: &str) -> Vec<String> {
+    if needle.is_empty() {
+        return vec![];
+    }
+    let mut v = vec![];
+    let mut pos = 0;
+    while let Some(i) = content[pos..].find(needle) {
+        v.push(needle.to_string());
+        pos += i + needle.len().max(1);
+    }
+    v
+}
+
+/// Find normalized-needle matches in normalized-content, returning the corresponding
+/// substrings of the ORIGINAL content. Normalization is 1:1 per char, so char indices align.
+fn normalized_substrings(content: &str, norm_content: &str, norm_search: &str) -> Vec<String> {
+    if norm_search.is_empty() {
+        return vec![];
+    }
+    let char_len = norm_search.chars().count();
+    let offsets: Vec<usize> = content.char_indices().map(|(b, _)| b).chain(std::iter::once(content.len())).collect();
+    let mut v = vec![];
+    let mut pos = 0;
+    while let Some(i) = norm_content[pos..].find(norm_search) {
+        let start_char = norm_content[..pos + i].chars().count();
+        let end_char = start_char + char_len;
+        if end_char <= offsets.len() - 1 || end_char == offsets.len() {
+            let (bs, be) = (offsets[start_char], offsets[end_char.min(offsets.len() - 1)]);
+            v.push(content[bs..be].to_string());
+        }
+        pos += i + norm_search.len().max(1);
+    }
+    v
+}
+
+fn normalize_quotes(v: &str) -> String {
+    v.replace(['\u{2018}', '\u{2019}'], "'").replace(['\u{201C}', '\u{201D}'], "\"")
+}
+
+fn preserve_quote_style(old: &str, actual: &str, new: &str) -> String {
+    if old == actual {
+        return new.to_string();
+    }
+    let mut r = new.to_string();
+    if actual.contains('\u{201C}') || actual.contains('\u{201D}') {
+        r = apply_curly_double(&r);
+    }
+    if actual.contains('\u{2018}') || actual.contains('\u{2019}') {
+        r = apply_curly_single(&r);
+    }
+    r
+}
+
+fn opening_quote_context(chars: &[char], i: usize) -> bool {
+    if i == 0 {
+        return true;
+    }
+    matches!(chars[i - 1], ' ' | '\t' | '\n' | '\r' | '(' | '[' | '{' | '\u{2014}' | '\u{2013}')
+}
+
+fn apply_curly_double(v: &str) -> String {
+    let chars: Vec<char> = v.chars().collect();
+    chars
+        .iter()
+        .enumerate()
+        .map(|(i, &c)| {
+            if c != '"' {
+                return c;
+            }
+            if opening_quote_context(&chars, i) {
+                '\u{201C}'
+            } else {
+                '\u{201D}'
+            }
+        })
+        .collect()
+}
+
+fn apply_curly_single(v: &str) -> String {
+    let chars: Vec<char> = v.chars().collect();
+    chars
+        .iter()
+        .enumerate()
+        .map(|(i, &c)| {
+            if c != '\'' {
+                return c;
+            }
+            let prev = if i > 0 { Some(chars[i - 1]) } else { None };
+            let next = chars.get(i + 1).copied();
+            if prev.map(|p| p.is_alphabetic()).unwrap_or(false) && next.map(|n| n.is_alphabetic()).unwrap_or(false) {
+                return '\u{2019}';
+            }
+            if opening_quote_context(&chars, i) {
+                '\u{2018}'
+            } else {
+                '\u{2019}'
+            }
+        })
+        .collect()
+}
+
+/// Strip Read-style line number prefixes ("12: text" or "12\ttext") from every line;
+/// None unless ALL lines carry a prefix.
+fn strip_line_number_prefixes(search: &str) -> Option<String> {
+    let mut out = Vec::new();
+    for line in search.split('\n') {
+        let b = line.as_bytes();
+        let mut i = 0;
+        while i < b.len() && b[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i == 0 {
+            return None;
+        }
+        if b[i..].starts_with(b": ") {
+            out.push(&line[i + 2..]);
+        } else if b[i] == b'\t' {
+            out.push(&line[i + 1..]);
+        } else {
+            return None;
+        }
+    }
+    Some(out.join("\n"))
+}
+
+fn unescape_visible(search: &str) -> String {
+    let b: Vec<char> = search.chars().collect();
+    let mut out = String::with_capacity(search.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == '\\' && i + 1 < b.len() {
+            let t = b[i + 1];
+            let r = match t {
+                'n' => Some('\n'),
+                't' => Some('\t'),
+                'r' => Some('\r'),
+                '"' | '\'' | '`' | '\\' | '$' => Some(t),
+                _ => None,
+            };
+            if let Some(r) = r {
+                out.push(r);
+                i += 2;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    out
+}
+
+fn unescape_unicode(search: &str) -> String {
+    let b: Vec<char> = search.chars().collect();
+    let mut out = String::with_capacity(search.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == '\\' && i + 1 < b.len() && b[i + 1] == '\\' {
+            out.push('\\');
+            out.push('\\');
+            i += 2;
+            continue;
+        }
+        if b[i] == '\\' && i + 5 < b.len() + 1 && b.get(i + 1) == Some(&'u') {
+            let hex: String = b[i + 2..(i + 6).min(b.len())].iter().collect();
+            if hex.len() == 4 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+                if let Some(c) = u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
+                    out.push(c);
+                    i += 6;
+                    continue;
+                }
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    out
+}
+
+/// Sliding line-window matcher over the file; `eq` compares the file's window with the
+/// search lines. Candidates are the file's actual matched blocks.
+fn line_window_matches(content: &str, search: &str, eq: impl Fn(&[&str], &[&str]) -> bool) -> Vec<String> {
+    let slines: Vec<&str> = search.split('\n').collect();
+    let slines: &[&str] = if slines.last() == Some(&"") { &slines[..slines.len() - 1] } else { &slines };
+    let clines: Vec<&str> = content.split('\n').collect();
+    let mut v = vec![];
+    if slines.is_empty() || slines.len() > clines.len() {
+        return v;
+    }
+    for i in 0..=clines.len() - slines.len() {
+        let block = &clines[i..i + slines.len()];
+        if eq(block, slines) {
+            v.push(block.join("\n"));
+        }
+    }
+    v
+}
+
+fn remove_common_indent(lines: &[&str]) -> String {
+    let min = lines
+        .iter()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| l.len() - l.trim_start_matches([' ', '\t']).len())
+        .min();
+    match min {
+        None => lines.join("\n"),
+        Some(m) => lines
+            .iter()
+            .map(|l| if l.trim().is_empty() { l.to_string() } else { l.get(m..).unwrap_or(l).to_string() })
+            .collect::<Vec<_>>()
+            .join("\n"),
+    }
+}
+
+/// First/last line anchors plus average middle-line similarity >= 0.8 (reference rule).
+fn block_anchor_matches(content: &str, search: &str) -> Vec<String> {
+    let slines: Vec<&str> = search.split('\n').collect();
+    let slines: &[&str] = if slines.last() == Some(&"") { &slines[..slines.len() - 1] } else { &slines };
+    let clines: Vec<&str> = content.split('\n').collect();
+    if slines.len() < 3 || slines.len() > clines.len() {
+        return vec![];
+    }
+    let (first, last) = (slines[0].trim(), slines[slines.len() - 1].trim());
+    let mut v = vec![];
+    for i in 0..=clines.len() - slines.len() {
+        let block = &clines[i..i + slines.len()];
+        if block[0].trim() != first || block[block.len() - 1].trim() != last {
+            continue;
+        }
+        let mut total = 0.0f64;
+        let mut count = 0usize;
+        for k in 1..block.len() - 1 {
+            total += line_similarity(block[k].trim(), slines[k].trim());
+            count += 1;
+        }
+        let avg = if count == 0 { 1.0 } else { total / count as f64 };
+        if avg >= 0.8 {
+            v.push(block.join("\n"));
+        }
+    }
+    v
+}
+
+fn line_similarity(a: &str, b: &str) -> f64 {
+    if a == b {
+        return 1.0;
+    }
+    let max = a.chars().count().max(b.chars().count());
+    if max == 0 {
+        return 1.0;
+    }
+    1.0 - levenshtein(a, b) as f64 / max as f64
+}
+
+fn levenshtein(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut cur = vec![i + 1];
+        for (j, cb) in b.iter().enumerate() {
+            let cost = if ca == *cb { 0 } else { 1 };
+            cur.push((prev[j + 1] + 1).min(cur[j] + 1).min(prev[j] + cost));
+        }
+        prev = cur;
+    }
+    prev[b.len()]
 }
 
 fn check_fresh(ctx: &ToolCtx, key: &str, current: &str) -> Result<(), ToolError> {
@@ -542,5 +855,84 @@ mod tests {
         let o = r.execute(&ctx, "Write", json!({"file_path":p.to_str().unwrap(),"content":"مرحبا"}));
         assert!(!o.is_error);
         assert_eq!(*h.0.lock().unwrap(), vec!["before s1 t1 1", "after s1 t1 1"]);
+    }
+}
+
+#[cfg(test)]
+mod matcher_tests {
+    use super::*;
+
+    #[test]
+    fn quote_normalized_matches_and_preserves_file_style() {
+        // file uses curly quotes, model sent straight quotes
+        let r = apply_edit("say \u{201C}hi\u{201D} loudly", "say \"hi\" loudly", "say \"bye\" loudly", false).unwrap();
+        assert_eq!(r.strategy, "quote-normalized");
+        assert_eq!(r.content, "say \u{201C}bye\u{201D} loudly");
+    }
+
+    #[test]
+    fn line_number_prefixes_stripped() {
+        // model pasted Read output back as old_string
+        let r = apply_edit("alpha\nbeta\ngamma\n", "2: beta", "BETA", false).unwrap();
+        assert_eq!(r.strategy, "line-number-stripped");
+        assert_eq!(r.content, "alpha\nBETA\ngamma\n");
+        let r = apply_edit("alpha\nbeta\n", "1\talpha", "A", false).unwrap();
+        assert_eq!(r.strategy, "line-number-stripped");
+        assert_eq!(r.content, "A\nbeta\n");
+    }
+
+    #[test]
+    fn escape_normalized_unescapes_newlines() {
+        let r = apply_edit("one\ntwo\n", "one\\ntwo", "1\n2", false).unwrap();
+        assert_eq!(r.strategy, "escape-normalized");
+        assert_eq!(r.content, "1\n2\n");
+    }
+
+    #[test]
+    fn unicode_escape_normalized() {
+        let r = apply_edit("price: 5\u{20AC} total", "price: 5\\u20AC total", "price: 6\u{20AC} total", false).unwrap();
+        assert_eq!(r.strategy, "unicode-escape-normalized");
+        assert_eq!(r.content, "price: 6\u{20AC} total");
+    }
+
+    #[test]
+    fn indentation_flexible_multiline() {
+        let file = "fn f() {\n        let a = 1;\n        let b = 2;\n}\n";
+        let r = apply_edit(file, "let a = 1;\n    let b = 2;", "let a = 9;\n    let b = 9;", false).unwrap();
+        assert!(r.strategy == "line-trimmed" || r.strategy == "indentation-flexible", "{}", r.strategy);
+        assert!(r.content.contains("let a = 9;") && r.content.contains("let b = 9;"), "{}", r.content);
+    }
+
+    #[test]
+    fn block_anchor_tolerates_middle_drift() {
+        let file = "START\nsomething slightly different here\nEND\n";
+        let r = apply_edit(file, "START\nsomething slightly diffrent here\nEND", "START\nnew middle\nEND", false).unwrap();
+        assert_eq!(r.strategy, "block-anchor");
+        assert_eq!(r.content, "START\nnew middle\nEND\n");
+    }
+
+    #[test]
+    fn identical_blocks_dedupe_by_value() {
+        // reference toMatchResult: candidates with one distinct value match, first is replaced
+        let r = apply_edit("x = 1;\nx = 1;\n", " x = 1; ", "x = 2;", false).unwrap();
+        assert_eq!(r.strategy, "line-trimmed");
+        assert_eq!(r.content, "x = 2;\nx = 1;\n");
+    }
+
+    #[test]
+    fn distinct_broad_matches_are_ambiguous() {
+        let e = apply_edit("x = 1;\ny = 1;\n", "x = 1;", "x = 2;", false);
+        // exact single match here, so use a trimmed variant that only a broad matcher finds twice
+        let e2 = apply_edit("  a += 1;\n    a += 1;\n", "a += 1;", "a += 2;", false).unwrap_err();
+        assert!(e2.to_string().contains("context"), "{e2}");
+        let _ = e;
+    }
+
+    #[test]
+    fn replace_all_skips_broad_matchers() {
+        // under replace_all only exact/quote/escape families apply: a multi-line old_string
+        // that exact search cannot find must not be fuzzy-matched
+        assert!(apply_edit("  foo\n  foo\n", "foo\nfoo", "bar", true).is_err());
+        assert_eq!(apply_edit("foo\nfoo\n", "foo", "bar", true).unwrap().content, "bar\nbar\n");
     }
 }

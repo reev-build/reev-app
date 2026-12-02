@@ -207,6 +207,9 @@ impl CoreModelClient {
                 crate::media::resolve_attachments(&mut w, client.endpoint.api_type, crate::media::caps_for_model(client.endpoint.api_type, &client.endpoint.base_url, info.supports_image, info.supports_pdf), &resolver);
                 // typed tool-result media (native parts or textify + deferred user message); no-op for string / text-only results
                 crate::media_parts::project_wire(&mut w, &crate::media_parts::MediaPolicy::for_endpoint(client.endpoint.api_type, &client.endpoint.base_url, info.supports_image, info.supports_pdf, info.supports_video));
+                // one 40 MiB request budget for all media: oldest dropped first, latest user message protected (no-op under budget)
+                reev_agent_core::media_budget::apply_to_wire(&mut w, reev_agent_core::media_budget::DEFAULT_MODEL_REQUEST_MEDIA_BUDGET_BYTES)
+                    .map_err(|e| c::ModelError { kind: e.code().into(), retryable: false, message: e.message().into() })?;
             }
             if req.tools.is_empty() { flatten_tool_blocks(w) } else { w }
         });

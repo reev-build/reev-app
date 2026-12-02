@@ -5,6 +5,20 @@
 String _viewerTruncatedDetailEn(String size) => 'showing the first $size';
 String _viewerTruncatedDetailAr(String size) => 'يُعرض أول $size';
 
+/// Optional file-management labels (row menu + dialogs). Null `edit` on
+/// [ExplorerStrings] keeps the original read-only menu.
+class ExplorerEditLabels {
+  const ExplorerEditLabels({
+    required this.rename,
+    required this.delete,
+    required this.newFile,
+    required this.newFolder,
+    required this.save,
+    required this.cancel,
+  });
+  final String rename, delete, newFile, newFolder, save, cancel;
+}
+
 class ExplorerStrings {
   const ExplorerStrings({
     required this.workspaceTitle,
@@ -68,7 +82,10 @@ class ExplorerStrings {
     required this.viewerBinary,
     required this.viewerImageUnavailable,
     required this.viewerEdit,
+    this.edit,
   });
+
+  final ExplorerEditLabels? edit;
 
   final String workspaceTitle, backToTasks, refresh, empty, noResults;
   final String searchLabel, searchPlaceholder, clearSearch;

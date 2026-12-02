@@ -28,6 +28,8 @@ class FileManagerPane extends StatefulWidget {
     this.imageBuilder,
     this.onOpenBrowserUrl,
     this.onMenuAction,
+    this.onEdit,
+    this.editorBuilder,
   });
 
   final FileTreeController controller;
@@ -44,6 +46,10 @@ class FileManagerPane extends StatefulWidget {
   final WidgetBuilder? imageBuilder;
   final ValueChanged<String>? onOpenBrowserUrl;
   final void Function(TreeRow, RowMenuAction)? onMenuAction;
+  final VoidCallback? onEdit;
+
+  /// When set (and a file is open) replaces the read-only viewer.
+  final WidgetBuilder? editorBuilder;
 
   @override
   State<FileManagerPane> createState() => _FileManagerPaneState();
@@ -105,12 +111,15 @@ class _FileManagerPaneState extends State<FileManagerPane> {
           ),
         );
 
-        final preview = widget.source != null
+        final preview = widget.source != null && widget.editorBuilder != null
+            ? Builder(builder: widget.editorBuilder!)
+            : widget.source != null
             ? CodeViewerEntry(
                 source: widget.source!,
                 content: widget.content,
                 strings: s,
                 onClose: widget.onCloseViewer,
+                onEdit: widget.onEdit,
                 workspacePath: widget.controller.workspacePath,
                 imageBuilder: widget.imageBuilder,
               )

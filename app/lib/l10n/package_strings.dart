@@ -1,5 +1,5 @@
 import 'package:flutter/widgets.dart';
-import 'package:reev_file_explorer/reev_file_explorer.dart' show ExplorerStrings;
+import 'package:reev_file_explorer/reev_file_explorer.dart' show ExplorerEditLabels, ExplorerStrings;
 import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_markdown/reev_markdown.dart' show MdLabels;
 import 'package:reev_screens/reev_screens.dart' show lookupScreensL10n;
@@ -67,6 +67,15 @@ ExplorerStrings explorerStringsOf(ReevL10n r) => ExplorerStrings(
       viewerBinary: r.explorerViewerBinary,
       viewerImageUnavailable: r.explorerViewerImageUnavailable,
       viewerEdit: r.explorerViewerEdit,
+      edit: ExplorerEditLabels(
+        rename: r.settingsSourceRenameSource,
+        delete: r.commonDelete,
+        // PROPOSED, not in the arb yet (awaiting approval): "New file" / "ملف جديد".
+        newFile: _newFile(r),
+        newFolder: r.sourcePickerNewFolder,
+        save: r.commonSave,
+        cancel: r.commonCancel,
+      ),
       viewerTruncatedDetail: r.fileViewerTruncatedDetail,
     );
 
@@ -98,3 +107,5 @@ MdLabels mdLabelsOf(Locale locale) {
     close: r.commonClose,
   );
 }
+
+String _newFile(ReevL10n r) => r.localeName.startsWith('ar') ? 'ملف جديد' : 'New file';

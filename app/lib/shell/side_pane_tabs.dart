@@ -13,6 +13,7 @@ import 'app_state.dart';
 import 'host_services.dart';
 import 'media_preview_host.dart';
 import 'hub_error_text.dart';
+import 'files_ops.dart';
 import 'host_watcher.dart';
 import 'terminal_view.dart';
 import 'services.dart';
@@ -312,6 +313,125 @@ class _FilesState extends ConsumerState<_Files> {
   ViewerSource? _source;
   ViewerContent _content = const ViewerContent.loading();
   int _loadGen = 0;
+  bool _editing = false;
+  TextEditingController? _editCtl;
+  bool _saving = false;
+
+  FilesOps? get _ops {
+    final rpc = ref.read(hostRpcProvider);
+    return rpc == null ? null : FilesOps(rpc);
+  }
+
+  Future<void> _run(Future<void> Function(FilesOps o) f) async {
+    final o = _ops;
+    if (o == null) return;
+    try {
+      await f(o);
+      await _c?.refresh();
+    } catch (e) {
+      if (mounted) {
+        await showFilesError(context, ref, e, onGranted: () => _c?.refresh());
+      }
+    }
+  }
+
+  Future<void> _create(String dir, {required bool isDir}) async {
+    final l = widget.strings.edit!;
+    final name = await askName(context,
+        label: isDir ? l.newFolder : l.newFile, ok: l.save, cancel: l.cancel);
+    if (name == null) return;
+    await _run((o) => o.create(joinPath(dir, name), dir: isDir));
+  }
+
+  Future<void> _onMenu(TreeRow row, RowMenuAction a) async {
+    final l = widget.strings.edit!;
+    switch (a) {
+      case RowMenuAction.newFile:
+        return _create(row.path, isDir: false);
+      case RowMenuAction.newFolder:
+        return _create(row.path, isDir: true);
+      case RowMenuAction.rename:
+        final name = await askName(context,
+            label: l.rename, initial: pathLeaf(row.path), ok: l.save, cancel: l.cancel);
+        if (name == null || name == pathLeaf(row.path)) return;
+        await _run((o) => o.rename(row.path, joinPath(parentOf(row.path), name)));
+        if (_source?.path == row.path && mounted) setState(() => _source = null);
+      case RowMenuAction.delete:
+        if (!await askConfirm(context,
+            title: '${l.delete}: ${pathLeaf(row.path)}', ok: l.delete, cancel: l.cancel)) {
+          return;
+        }
+        await _run((o) => o.delete(row.path));
+        if (_source != null && _source!.path.startsWith(row.path) && mounted) {
+          setState(() => _source = null);
+        }
+      default:
+    }
+  }
+
+  void _startEdit() {
+    _editCtl?.dispose();
+    _editCtl = TextEditingController(text: _content.text);
+    setState(() => _editing = true);
+  }
+
+  Future<void> _save() async {
+    final src = _source;
+    final o = _ops;
+    if (src == null || o == null || _saving) return;
+    setState(() => _saving = true);
+    final text = _editCtl?.text ?? '';
+    try {
+      await o.write(src.path, text);
+      if (!mounted) return;
+      setState(() {
+        _content = ViewerContent.ready(text);
+        _editing = false;
+      });
+    } catch (e) {
+      if (mounted) await showFilesError(context, ref, e, onGranted: () {});
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Widget _editor(BuildContext context) {
+    final l = widget.strings.edit!;
+    final c = context.colors;
+    final t = context.typography;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Expanded(
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: TextField(
+            controller: _editCtl,
+            expands: true,
+            maxLines: null,
+            minLines: null,
+            textAlignVertical: TextAlignVertical.top,
+            keyboardType: TextInputType.multiline,
+            style: t.sm.copyWith(color: c.foreground, fontFamily: 'monospace'),
+            decoration: const InputDecoration(
+                border: InputBorder.none, contentPadding: EdgeInsets.all(12)),
+          ),
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.all(8),
+        child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+          TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: _saving ? null : () => setState(() => _editing = false),
+              child: Text(l.cancel)),
+          const SizedBox(width: 8),
+          FilledButton(
+              style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: _saving ? null : _save,
+              child: Text(l.save)),
+        ]),
+      ),
+    ]);
+  }
 
   /// Load the selected file into the preview overlay (files lane:
   /// host/file/readTextFile {path, offset?, length?} -> {content, truncated,
@@ -328,6 +448,7 @@ class _FilesState extends ConsumerState<_Files> {
     if (!mounted) return;
     setState(() {
       _source = src;
+      _editing = false;
       _content = const ViewerContent.loading();
     });
     if (src.kind != ViewerKind.file) {
@@ -355,9 +476,12 @@ class _FilesState extends ConsumerState<_Files> {
       final lines = text.split('\n');
       if (lines.length > 2000) text = lines.take(2000).join('\n');
       setState(() => _content = ViewerContent.ready(text, truncated: truncated));
-    } catch (_) {
+    } catch (e) {
       if (gen == _loadGen && mounted) {
         setState(() => _content = const ViewerContent.missing());
+        if (isOutsideRootError(e)) {
+          showFilesError(context, ref, e, onGranted: () => _c?.refresh());
+        }
       }
     }
   }
@@ -375,6 +499,7 @@ class _FilesState extends ConsumerState<_Files> {
   @override
   void dispose() {
     _c?.dispose();
+    _editCtl?.dispose();
     super.dispose();
   }
 
@@ -390,17 +515,49 @@ class _FilesState extends ConsumerState<_Files> {
           title: sl.sidePaneNoFiles,
           hint: sl.sidePaneNoFilesHint);
     }
-    return FileManagerPane(
+    final canEdit = _source != null &&
+        _source!.kind == ViewerKind.file &&
+        _content.state == ViewerContentState.ready &&
+        !_content.truncated;
+    final l = widget.strings.edit;
+    final pane = FileManagerPane(
         controller: c,
         strings: widget.strings,
         mobileOverlay: true,
         source: _source,
         content: _content,
         onNavigate: _openViewer,
+        onMenuAction: _onMenu,
+        onEdit: canEdit ? _startEdit : null,
+        editorBuilder: _editing ? _editor : null,
         onCloseViewer: () => setState(() {
               _source = null;
+              _editing = false;
               _loadGen++;
             }));
+    if (l == null || _source != null) return pane;
+    return Stack(children: [
+      Positioned.fill(child: pane),
+      PositionedDirectional(
+        end: 16,
+        bottom: 16,
+        child: PopupMenuButton<bool>(
+          tooltip: l.newFile,
+          onSelected: (dir) => _create(widget.workspacePath!, isDir: dir),
+          itemBuilder: (_) => [
+            PopupMenuItem(value: false, child: Text(l.newFile)),
+            PopupMenuItem(value: true, child: Text(l.newFolder)),
+          ],
+          child: Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+                color: context.colors.foreground, shape: BoxShape.circle),
+            child: Icon(Icons.add, color: context.colors.background),
+          ),
+        ),
+      ),
+    ]);
   }
 }
 

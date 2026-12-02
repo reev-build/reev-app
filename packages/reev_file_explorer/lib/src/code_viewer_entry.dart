@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
@@ -36,6 +37,7 @@ class CodeViewerEntry extends StatelessWidget {
     required this.content,
     required this.strings,
     this.onClose,
+    this.onEdit,
     this.workspacePath,
     this.imageBuilder,
   });
@@ -43,6 +45,9 @@ class CodeViewerEntry extends StatelessWidget {
   final ViewerContent content;
   final ExplorerStrings strings;
   final VoidCallback? onClose;
+
+  /// Shows an edit button in the header (text files that were fully read).
+  final VoidCallback? onEdit;
   final String? workspacePath;
   final WidgetBuilder? imageBuilder;
 
@@ -52,7 +57,7 @@ class CodeViewerEntry extends StatelessWidget {
     final t = context.typography;
     final rel = workspacePath == null ? source.path : relativePath(workspacePath!, source.path);
     final header = Container(
-      height: treeHeader(context),
+      height: onEdit != null ? math.max(treeHeader(context), 48) : treeHeader(context),
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
         color: fadeColor(colors.surface, 0.3),
@@ -69,6 +74,15 @@ class CodeViewerEntry extends StatelessWidget {
               style: t.base.copyWith(color: colors.foreground, fontWeight: FontWeight.w500),
             ),
           ),
+          if (onEdit != null)
+            Tooltip(
+              message: strings.viewerEdit,
+              child: InkWell(
+                onTap: onEdit,
+                borderRadius: context.shape.lgRadius,
+                child: SizedBox(width: 48, height: 48, child: Icon(Icons.edit_outlined, size: 16, color: colors.foregroundSubtle)),
+              ),
+            ),
           if (onClose != null)
             Tooltip(
               message: strings.viewerClose,

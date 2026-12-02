@@ -25,7 +25,7 @@ double treeRowHeight(BuildContext context) {
   return scaled > kTreeRowHeight ? scaled : kTreeRowHeight;
 }
 
-enum RowMenuAction { open, openWith, openInBrowser, reveal, copyAbsolutePath, copyRelativePath, addToChat }
+enum RowMenuAction { open, openWith, openInBrowser, reveal, copyAbsolutePath, copyRelativePath, addToChat, rename, delete, newFile, newFolder }
 
 /// One file-tree row (WorkspaceFileTreeRowView.tsx): 28px tall, 12px depth
 /// step + 8px base inset, hierarchy guide lines, chevron for directories (no
@@ -100,6 +100,15 @@ class FileTreeRowView extends StatelessWidget {
         item(RowMenuAction.copyRelativePath, strings.copyRelativePath),
         const PopupMenuDivider(height: 8),
         item(RowMenuAction.addToChat, strings.addToChat),
+        if (strings.edit != null) ...[
+          const PopupMenuDivider(height: 8),
+          if (row.isDirectory) ...[
+            item(RowMenuAction.newFile, strings.edit!.newFile),
+            item(RowMenuAction.newFolder, strings.edit!.newFolder),
+          ],
+          item(RowMenuAction.rename, strings.edit!.rename),
+          item(RowMenuAction.delete, strings.edit!.delete),
+        ],
       ],
     );
     if (v != null) onMenuAction?.call(row, v);

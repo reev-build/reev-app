@@ -362,7 +362,7 @@ pub fn build_production_agent(
     }
     let tools = AgentTools::new(
         reg,
-        ToolsConfig { extra_roots: vec![files_dir.to_path_buf(), cache_dir.to_path_buf()], ..Default::default() },
+        ToolsConfig { extra_roots: vec![files_dir.to_path_buf(), cache_dir.to_path_buf()], dyn_roots: Some(reev_agent_tools::runtime::DynRoots(crate::user_roots::source())), ..Default::default() },
     )
     // the agent's own harness config (ask/deny rules + custom tools); lives inside files_dir, a sandbox root
     .with_harness(reev_agent_tools::admin::Harness::load(files_dir.join("agent").join("harness.json")))

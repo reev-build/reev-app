@@ -10,8 +10,19 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard};
 use crate::admin::{CustomTool, Harness, ManageHarness, ManageProviders, ProviderAdmin};
 
+/// Live source of extra sandbox roots (user-chosen folders added at runtime). Read on every session creation.
+#[derive(Clone)]
+pub struct DynRoots(pub Arc<dyn Fn() -> Vec<PathBuf> + Send + Sync>);
+impl std::fmt::Debug for DynRoots {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("DynRoots(..)")
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ToolsConfig {
+    /// Roots added at runtime (e.g. user folders); merged with `extra_roots` for each new session.
+    pub dyn_roots: Option<DynRoots>,
     /// extra sandbox roots besides each session's cwd (e.g. app data dir, temp dir)
     pub extra_roots: Vec<PathBuf>,
     /// extra read-only roots (e.g. skill directories)
@@ -255,6 +266,9 @@ impl AgentTools {
     fn perms(&self, mode: Mode, cwd: &str) -> Permissions {
         let mut roots = vec![PathBuf::from(cwd)];
         roots.extend(self.cfg.extra_roots.clone());
+        if let Some(d) = &self.cfg.dyn_roots {
+            roots.extend((d.0)());
+        }
         let mut p = Permissions::new(mode, roots);
         p.read_roots = self.cfg.read_roots.iter().map(|r| crate::perm::real_path(r)).collect();
         self.apply_rules(&p);
@@ -587,6 +601,16 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn dyn_roots_extend_the_sandbox_of_new_sessions() {
+        let live = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
+        let l2 = live.clone();
+        let rt = AgentTools::builtin(ToolsConfig { dyn_roots: Some(DynRoots(Arc::new(move || l2.lock().unwrap().clone()))), ..Default::default() });
+        assert!(!rt.perms(Mode::Yolo, "/tmp/cwd-a").roots.contains(&PathBuf::from("/data/user-folder")));
+        live.lock().unwrap().push(PathBuf::from("/data/user-folder"));
+        assert!(rt.perms(Mode::Yolo, "/tmp/cwd-b").roots.contains(&PathBuf::from("/data/user-folder")));
+    }
 
     fn tctx(sid: &str, cwd: &str) -> ToolContext {
         ToolContext { turn_id: String::new(), session_id: sid.into(), cwd: cwd.into(), mode: reev_agent_core::types::Mode::Build, todos: Default::default(), input: None, subagents: None, session_kind: Default::default() }

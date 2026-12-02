@@ -9,6 +9,26 @@ use std::sync::Mutex;
 
 const SCHEMA_VERSION: i64 = 1;
 
+/// Endpoint edits must not force re-entering the key: when the saved overlay carries no `access.apiKey` (absent or null),
+/// keep the stored one. An explicit value (even an empty string) replaces it. No `access` at all keeps the stored `access`.
+fn merge_stored_api_key(next: &mut Value, stored: Option<&Value>) {
+    let Some(old_access) = stored.and_then(|c| c.get("access")).filter(|a| a.is_object()) else { return };
+    let Some(n) = next.as_object_mut() else { return };
+    match n.get_mut("access") {
+        None | Some(Value::Null) => {
+            n.insert("access".into(), old_access.clone());
+        }
+        Some(Value::Object(a)) => {
+            if a.get("apiKey").map_or(true, Value::is_null) {
+                if let Some(k) = old_access.get("apiKey").filter(|k| !k.is_null()) {
+                    a.insert("apiKey".into(), k.clone());
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 fn inv<T>(m: impl Into<String>) -> ServiceResult<T> {
     Err(ServiceError::Invalid(m.into()))
 }
@@ -263,7 +283,9 @@ impl ProviderConfigService {
             match existing {
                 Some(p) => {
                     let o = p.as_object_mut().unwrap();
-                    o.insert("config".into(), config.clone());
+                    let mut next = config.clone();
+                    merge_stored_api_key(&mut next, o.get("config"));
+                    o.insert("config".into(), next);
                     apply_meta(o, meta);
                 }
                 None => {

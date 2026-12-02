@@ -5,6 +5,13 @@
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
 <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>  <!-- runtime prompt on API 33+ -->
 
+<!-- All-files access (user-approved): the agent reads/writes the folders the user chooses, by path. API 30+ uses the special
+     access below (granted in system settings via ReevPlugin.requestAllFilesAccess); API 26-29 uses the legacy pair. -->
+<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
+<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
+<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
+<!-- API 29 only: add android:requestLegacyExternalStorage="true" on <application>. -->
+
 <service android:name="ai.reev.runtime.ReevRuntimeService"
          android:exported="false"
          android:foregroundServiceType="specialUse">

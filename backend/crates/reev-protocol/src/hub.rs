@@ -112,6 +112,8 @@ pub struct HubConfig {
     pub max_physical_frame_bytes: Option<usize>,
     /// Roots `reev/workspace/searchFiles` may index (canonicalized prefix match). Empty = deny all.
     pub allowed_roots: Vec<std::path::PathBuf>,
+    /// Roots added at runtime (user-chosen folders); checked in addition to `allowed_roots`.
+    pub dyn_allowed_roots: Option<Arc<dyn Fn() -> Vec<std::path::PathBuf> + Send + Sync>>,
     /// Plain-HTTP preview routes (`/api/v1/workspace-html`, `/api/v1/webview-proxy`); None = off.
     pub http: Option<crate::http_routes::HttpOptions>,
     /// Local workspaces served by `reev/workspace/list`. Empty = one default workspace
@@ -191,6 +193,7 @@ impl HubConfig {
             publisher: PublisherOptions::default(),
             max_physical_frame_bytes: None,
             allowed_roots: vec![],
+            dyn_allowed_roots: None,
             http: None,
             workspaces: vec![],
             projects: vec![],
@@ -919,7 +922,7 @@ impl Hub {
                 bw: HashMap::new(),
                 blobs: Default::default(),
             })),
-            uploads: Arc::default(),
+            uploads: Arc::new(Mutex::new(crate::attachments::UploadStore::from_env())),
             fsx: Arc::default(),
             cfg: cfg.clone(),
         };
@@ -1518,10 +1521,12 @@ impl Hub {
         };
         let canon = std::fs::canonicalize(root)
             .map_err(|_| err("fault.fs.rootNotAllowed", "root not accessible"))?;
+        let dynamic = self.cfg.dyn_allowed_roots.as_ref().map(|f| f()).unwrap_or_default();
         let allowed = self
             .cfg
             .allowed_roots
             .iter()
+            .chain(dynamic.iter())
             .filter_map(|r| std::fs::canonicalize(r).ok())
             .any(|r| canon.starts_with(&r));
         if !allowed {

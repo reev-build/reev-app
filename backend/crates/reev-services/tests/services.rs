@@ -313,3 +313,24 @@ fn doctor_reports_health_and_no_secrets() {
     assert!(!serde_json::to_string(&v).unwrap().contains("hunter2-super-secret-token"));
     assert!(matches!(s.call("doctor", "leak", &[]), Err(ServiceError::UnknownMethod(_))));
 }
+
+#[test]
+fn overlay_without_api_key_keeps_the_stored_key() {
+    let d = tempfile::tempdir().unwrap();
+    let s = svc(&d);
+    let r = s.call("provider-settings", "createPersonalProvider", &[json!({"providerName": "P", "initialConfig": {"access": {"apiKey": "sk-KEEP", "baseUrl": "https://old"}}})]).unwrap();
+    let pid = r["providerId"].as_str().unwrap().to_string();
+    let file = d.path().join(".zcode/v2/provider_config.json");
+    // endpoint edit, no apiKey: key stays
+    let v = s.call("provider-settings", "savePersonalProviderOverlay", &[json!(pid), json!({"access": {"baseUrl": "https://new"}})]).unwrap();
+    assert_eq!(v["providers"][0]["config"]["access"]["apiKeySet"], true);
+    let t = std::fs::read_to_string(&file).unwrap();
+    assert!(t.contains("sk-KEEP") && t.contains("https://new") && !t.contains("https://old"), "{t}");
+    // no access object at all: stored access kept
+    s.call("provider-settings", "savePersonalProviderOverlay", &[json!(pid), json!({})]).unwrap();
+    assert!(std::fs::read_to_string(&file).unwrap().contains("sk-KEEP"));
+    // explicit new key replaces
+    s.call("provider-settings", "savePersonalProviderOverlay", &[json!(pid), json!({"access": {"apiKey": "sk-NEW", "baseUrl": "https://new"}})]).unwrap();
+    let t = std::fs::read_to_string(&file).unwrap();
+    assert!(t.contains("sk-NEW") && !t.contains("sk-KEEP"), "{t}");
+}

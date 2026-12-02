@@ -5,6 +5,11 @@
         android:dataExtractionRules="@xml/reev_data_extraction_rules"
         android:usesCleartextTraffic="false"   (cleartext only for 127.0.0.1/localhost via network_security_config) -->
 <!-- 2) Every <activity>/<service>/<receiver>/<provider> except the launcher activity: android:exported="false". -->
-<!-- 3) MANAGE_EXTERNAL_STORAGE: do not declare. Use scoped storage / SAF; /sdcard binds in the guest are opt-in. -->
+<!-- 3) MANAGE_EXTERNAL_STORAGE: DECLARED (user decision: all-files access mode, so the agent can read/write the folders the user
+        picks by path). Supersedes the earlier "do not declare". Play: needs the All files access declaration (core
+        functionality: agent file work) for store distribution. Mitigations: the app never touches shared storage until the
+        user grants it in system settings (ReevPlugin.requestAllFilesAccess), and the agent is confined to the session cwd plus
+        folders the user added through hub channel `access` (persisted in files_dir/user-roots.json). Pre-API-30 devices use
+        READ/WRITE_EXTERNAL_STORAGE (maxSdkVersion 29). -->
 <!-- 4) FLAG_SECURE: set on any Activity/screen that shows keys or tokens (Flutter: a platform-channel call that
         runs window.setFlags(FLAG_SECURE, FLAG_SECURE)); also blanks the recents screenshot. -->

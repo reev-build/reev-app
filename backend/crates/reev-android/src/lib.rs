@@ -12,6 +12,7 @@ pub mod instr_glue;
 pub mod browser_bridge;
 pub mod notify_bridge;
 pub mod workflow_host;
+pub mod user_roots;
 pub mod browser_tool;
 pub mod memory_extract;
 pub mod skills_glue;
@@ -189,6 +190,16 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
         // the snapshot store (files_dir/snapshots) and the review reads agree. Set before any worker thread starts.
         std::env::set_var("ZCODE_DATA_BASE_DIR", &data_dir);
         Self::seed_builtin_skills(&data_dir);
+        // The Files panel lists the default workspace: it must exist before the first session.
+        fs::create_dir_all(&cfg.workspace).map_err(e)?;
+        // Prompt attachments survive a restart (UploadStore reads this at construction).
+        let attach = cfg.files_dir.join("attachments");
+        fs::create_dir_all(&attach).map_err(e)?;
+        if std::env::var_os("REEV_ATTACH_DIR").is_none() {
+            std::env::set_var("REEV_ATTACH_DIR", &attach);
+        }
+        // User-chosen folders (all-files access mode), persisted in files_dir/user-roots.json.
+        user_roots::init(&cfg.files_dir);
         let secret = load_secret(&data_dir.join(".zcode")).map_err(e)?;
         let token = random_hex(32).map_err(e)?;
         // OPENSSL_CONF target: neutral file so the Termux-built node never looks at com.termux paths (§26.7)
@@ -257,7 +268,7 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
         }));
         services.oauth.set_polling(reev_services::oauth::PollingConfig { http, env: env_map });
         reev_protocol::services::vault_secrets::install_vault_secret_resolver(services.credentials.clone());
-        let registry = if inproc_mode {
+        let mut registry = if inproc_mode {
             let (a, eng) = match model {
                 Some(m) => inproc::build_agent(&cfg.files_dir, &cfg.cache_dir, m),
                 None if mock => inproc::build_mock_agent(&cfg.files_dir, &cfg.cache_dir),
@@ -275,6 +286,16 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
             #[cfg(not(feature = "node"))]
             { unreachable!("inproc_mode is always true without the node feature") }
         };
+
+        // `access` channel: user-chosen folders (all-files access mode). Kotlin owns the permission; this owns the roots.
+        registry.register(Arc::new(reev_protocol::services_backend::FnChannel::new(
+            "access",
+            &["status", "listRoots", "addRoot", "removeRoot"],
+            Box::new(|c, a, _| {
+                let args = a.first().cloned().unwrap_or(serde_json::Value::Null);
+                user_roots::call(c, &args).map_err(reev_services::ServiceError::Project)
+            }),
+        )));
 
         // ext d22: the extensions registry tracks CLI runtime restarts + its slash-command catalog.
         // Bump the generation on every (re)spawn (initial start and crash recovery alike) and once now,
@@ -358,6 +379,7 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
                     }));
                     hc.http = Some(http_opts);
                     hc.allowed_roots = roots;
+                    hc.dyn_allowed_roots = Some(user_roots::source());
                     hc.index_provider = Some(Arc::new(move |ws: &str| stored_summaries(&idx_base, ws)));
                     let hc = hc.with_engine_executor();
                     let hub = Hub::new(hc);

@@ -8,6 +8,8 @@
 //   hasAllFilesAccess() -> true when the app may read/write all files (MANAGE_EXTERNAL_STORAGE on API 30+, WRITE_EXTERNAL_STORAGE below)
 //   requestAllFilesAccess() -> opens the system all-files-access screen (API 30+) or prompts (API 29-); returns the CURRENT state,
 //     so callers re-check hasAllFilesAccess() when the app resumes
+//   pickFolder() -> opens the system folder picker and returns {"path": "/storage/emulated/0/..."} or null if cancelled.
+//       Errors: UNSUPPORTED_FOLDER (provider folder with no filesystem path), NO_ACTIVITY, BUSY.
 //   setSecure(bool) -> FLAG_SECURE on the activity (screens that show keys; also blanks the recents thumbnail)
 // The token only travels over this in-process channel. Never log it or put it in an Intent, prefs or a notification.
 package ai.reev.runtime
@@ -16,7 +18,11 @@ import android.app.Activity
 import android.content.Intent
 import android.Manifest
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.provider.DocumentsContract
+import android.provider.Settings
 import android.view.WindowManager
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
@@ -35,22 +41,49 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
         pendingPerm?.success(res.isNotEmpty() && res[0] == PackageManager.PERMISSION_GRANTED); pendingPerm = null
         true
     }
+    private var pendingStorage: MethodChannel.Result? = null
+    private var pendingPick: MethodChannel.Result? = null
+    private val storageListener = io.flutter.plugin.common.PluginRegistry.RequestPermissionsResultListener { code, _, res ->
+        if (code != PERM_STORAGE) return@RequestPermissionsResultListener false
+        pendingStorage?.success(res.isNotEmpty() && res.all { it == PackageManager.PERMISSION_GRANTED }); pendingStorage = null
+        true
+    }
+    private val resultListener = io.flutter.plugin.common.PluginRegistry.ActivityResultListener { code, resultCode, data ->
+        if (code != PICK_REQ) return@ActivityResultListener false
+        val r = pendingPick; pendingPick = null
+        val uri = data?.data
+        if (r == null) return@ActivityResultListener true
+        if (resultCode != Activity.RESULT_OK || uri == null) { r.success(null); return@ActivityResultListener true }
+        val path = treeUriToPath(uri)
+        if (path == null) r.error("UNSUPPORTED_FOLDER", "This folder has no filesystem path. Pick a folder on internal storage or an SD card.", null)
+        else r.success(mapOf("path" to path))
+        true
+    }
+    /** content://com.android.externalstorage.documents/tree/primary%3ADocuments%2FX -> /storage/emulated/0/Documents/X */
+    private fun treeUriToPath(uri: Uri): String? {
+        if (uri.authority != "com.android.externalstorage.documents") return null
+        val id = try { DocumentsContract.getTreeDocumentId(uri) } catch (e: Exception) { return null }
+        val i = id.indexOf(':'); if (i < 0) return null
+        val vol = id.substring(0, i); val rel = id.substring(i + 1)
+        val base = if (vol == "primary") "/storage/emulated/0" else "/storage/$vol"
+        return if (rel.isEmpty()) base else "$base/$rel"
+    }
+    private fun allFilesGranted(): Boolean =
+        if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
+        else ctx!!.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED &&
+            ctx!!.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
     private fun notifGranted(): Boolean = Build.VERSION.SDK_INT < 33 ||
         ctx!!.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-
-    private fun allFilesGranted(): Boolean =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) android.os.Environment.isExternalStorageManager()
-        else ctx?.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
 
     override fun onAttachedToEngine(b: FlutterPlugin.FlutterPluginBinding) {
         ctx = b.applicationContext
         ch = MethodChannel(b.binaryMessenger, "reev/runtime"); ch.setMethodCallHandler(this)
     }
     override fun onDetachedFromEngine(b: FlutterPlugin.FlutterPluginBinding) { ch.setMethodCallHandler(null) }
-    override fun onAttachedToActivity(b: ActivityPluginBinding) { activity = b.activity; binding = b; b.addRequestPermissionsResultListener(permListener) }
-    override fun onDetachedFromActivity() { binding?.removeRequestPermissionsResultListener(permListener); binding = null; activity = null }
-    override fun onReattachedToActivityForConfigChanges(b: ActivityPluginBinding) { activity = b.activity; binding = b; b.addRequestPermissionsResultListener(permListener) }
-    override fun onDetachedFromActivityForConfigChanges() { binding?.removeRequestPermissionsResultListener(permListener); binding = null; activity = null }
+    override fun onAttachedToActivity(b: ActivityPluginBinding) { activity = b.activity; binding = b; b.addRequestPermissionsResultListener(permListener); b.addRequestPermissionsResultListener(storageListener); b.addActivityResultListener(resultListener) }
+    override fun onDetachedFromActivity() { binding?.removeRequestPermissionsResultListener(permListener); binding?.removeRequestPermissionsResultListener(storageListener); binding?.removeActivityResultListener(resultListener); binding = null; activity = null }
+    override fun onReattachedToActivityForConfigChanges(b: ActivityPluginBinding) { activity = b.activity; binding = b; b.addRequestPermissionsResultListener(permListener); b.addRequestPermissionsResultListener(storageListener); b.addActivityResultListener(resultListener) }
+    override fun onDetachedFromActivityForConfigChanges() { binding?.removeRequestPermissionsResultListener(permListener); binding?.removeRequestPermissionsResultListener(storageListener); binding?.removeActivityResultListener(resultListener); binding = null; activity = null }
 
     override fun onMethodCall(call: MethodCall, r: MethodChannel.Result) {
         when (call.method) {
@@ -85,8 +118,14 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
                     try { a.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, uri)) }
                     catch (e: Exception) { a.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
                     r.success(false)
-                } else if (pendingPerm != null) r.success(false)
-                else { pendingPerm = r; a.requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), PERM_REQ) }
+                } else if (pendingStorage != null) r.success(false)
+                else { pendingStorage = r; a.requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE), PERM_STORAGE) }
+            }
+            "pickFolder" -> {
+                val a = activity
+                if (a == null) r.error("NO_ACTIVITY", "no foreground activity", null)
+                else if (pendingPick != null) r.error("BUSY", "a folder picker is already open", null)
+                else { pendingPick = r; a.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_REQ) }
             }
             "setSecure" -> {
                 val on = call.argument<Boolean>("on") == true
@@ -99,5 +138,5 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
             else -> r.notImplemented()
         }
     }
-    companion object { private const val PERM_REQ = 7301 }
+    companion object { private const val PERM_REQ = 7301; private const val PERM_STORAGE = 7302; private const val PICK_REQ = 7303 }
 }

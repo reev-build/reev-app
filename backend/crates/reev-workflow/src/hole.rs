@@ -6,21 +6,18 @@
 //! NOT in this module (later deltas): the `hole` facade injection in the QuickJS driver and the
 //! engine's park/`fillHole`/journal events (`hole-reached`, `hole-filled`).
 //!
-//! DOCUMENTED ASSUMPTIONS (the closure lacks `analysis/hole-id.ts`, `dts-hole.ts`, authoring.md
-//! "Holes" and launch.md "The FillWorkflowHole tool"):
-//! - hole id = `hole#` + 8 hex digits of the 32-bit FNV-1a of the trimmed name, each Unicode
-//!   code point XORed in whole (`hash ^= cp`), prime 16777619. Identical to byte-wise FNV-1a for
-//!   ASCII names; differs for non-ASCII only if the reference feeds UTF-8 bytes or UTF-16 units.
-//! - hole call shape `hole<T>(name, prompt?, body?)`; the body is the call's THIRD argument. A
-//!   fill on a call with no prompt inserts `undefined` for it.
-//! - the spliced layout is `<last arg>,\nasync () => {\n<body>\n}` (body statements start two
-//!   lines below the line the last argument ends on).
-//! - compile = [`TsFrontEnd::compile`] (lexer-level strip + diagnostics); it does not report plain
-//!   JavaScript syntax errors (no checker, see `script::strip`): a syntax-level check needs the
-//!   `quickjs` parse step and is a follow-up.
-//! - the site table covers ask / actor / world-read / join / report / artifact / hole sites that
-//!   are recognised lexically; `fan-out#N` (minted at the core) and the 9012 diagnostics are not
-//!   produced here.
+//! Verified against `analysis/hole-id.ts`, `hole-sites.ts` and `hole-splice.ts`: id = FNV-1a 32 per
+//! code point of the trimmed name; overloads `hole<T>(name, prompt?)`, `hole<T>(name, body)`,
+//! `hole<T>(name, prompt, body)` (body = the second or third argument when it is a function
+//! literal); splice = `, async () => {\n<body indented call indent + 2>\n<call indent>}` right
+//! after the END of the last argument (no `undefined` inserted); stability check as
+//! `checkSiteStability`.
+//!
+//! DOCUMENTED LIMITS: compile = [`TsFrontEnd::compile`] (lexer-level strip + diagnostics; it does
+//! not report plain JavaScript syntax errors, see `script::strip`); the site table is recognised
+//! lexically; `fan-out#N` is minted at the core; rule 9012 is covered for type argument, literal
+//! name (empty / > 128 chars / duplicates among holes and `phase()` markers / id collision) and
+//! await, NOT for fan-out callbacks, late bindings or non-inline bodies (those need the checker).
 
 use crate::script::strip::{lex, Tok, Token};
 use crate::script::TsFrontEnd;
@@ -52,6 +49,11 @@ pub struct HoleCall {
     pub name_is_literal: bool,
     /// Type argument text as written (`Verdict`, `string[]`); empty when absent.
     pub type_text: String,
+    pub has_type_arg: bool,
+    /// The call is the operand of `await`.
+    pub awaited: bool,
+    /// Line/column of the name argument (the call's own when there is none).
+    pub name_loc: (u32, u32),
     pub has_prompt: bool,
     pub has_body: bool,
     /// Byte offsets in the original source.
@@ -169,6 +171,7 @@ fn scan_holes_tokens(tokens: &[Token], src: &str) -> Vec<HoleCall> {
         if is_ident(t, "hole") && !after_dot {
             let mut j = i + 1;
             let mut type_text = String::new();
+            let mut has_type_arg = false;
             if j < tokens.len() && is_punct(&tokens[j], "<") {
                 let mut depth = 0i32;
                 let mut k = j;
@@ -190,7 +193,8 @@ fn scan_holes_tokens(tokens: &[Token], src: &str) -> Vec<HoleCall> {
                     i += 1;
                     continue;
                 }
-                if k > j + 1 || is_punct(&tokens[k], ">>") {
+                has_type_arg = k > j + 1 || is_punct(&tokens[k], ">>");
+                if has_type_arg {
                     // a closing `>>` token holds the last `>` of this list in its second half
                     let end = if is_punct(&tokens[k], ">>") { tokens[k].end - 1 } else { tokens[k - 1].end };
                     type_text = src[tokens[j + 1].start..end].trim().to_string();
@@ -212,13 +216,23 @@ fn scan_holes_tokens(tokens: &[Token], src: &str) -> Vec<HoleCall> {
                         }
                     };
                     let site_id = if is_lit { hole_site_id(&name) } else { format!("hole#{positional}") };
-                    let body = args.get(2).copied();
+                    let is_fn_lit = |a: &(usize, usize)| -> bool {
+                        let first = &tokens[a.0];
+                        let starts = is_ident(first, "function") || is_ident(first, "async");
+                        let arrow = (a.0..=a.1).any(|k| is_punct(&tokens[k], "=>"));
+                        starts || arrow
+                    };
+                    let body = [args.get(1), args.get(2)].into_iter().flatten().find(|a| is_fn_lit(a)).copied();
+                    let has_prompt = args.get(1).map(|a| body != Some(*a)).unwrap_or(false);
                     out.push(HoleCall {
                         site_id,
                         name,
                         name_is_literal: is_lit,
                         type_text,
-                        has_prompt: args.len() >= 2,
+                        has_type_arg,
+                        awaited: i > 0 && is_ident(&tokens[i - 1], "await"),
+                        name_loc: args.first().map(|a| (tokens[a.0].line, tokens[a.0].col)).unwrap_or((t.line, t.col)),
+                        has_prompt,
                         has_body: body.is_some(),
                         call_start: t.start,
                         close_paren: tokens[close].start,
@@ -365,45 +379,46 @@ pub fn collect_sites(src: &str) -> Result<SiteTable, crate::service::Diagnostic>
 #[derive(Debug, Clone, PartialEq)]
 pub struct Spliced {
     pub text: String,
-    /// 1-based line, in the effective script, of the first line of the fill body.
-    pub body_first_line: u32,
-    pub body_last_line: u32,
-    /// 1-based line (original script) the last existing argument ends on: lines after it shift.
-    pub anchor_line: u32,
+    /// 1-based line, in the new script, of the first body line (`insertedAtLine`).
+    pub inserted_at_line: u32,
+    /// Newlines added (body lines + the closing-brace line).
     pub inserted_lines: u32,
+    /// Number of body lines.
+    pub body_lines: u32,
+    /// Indent prepended to each non-blank body line (call indent + 2).
+    pub body_indent: usize,
 }
 
-/// `spliceHoleBody`: the body becomes the call's last argument, right after the last existing
-/// argument, on its own lines. `None` when the hole is unknown or already has a body.
+/// `spliceHoleBody`: insert `, async () => {\n<body>\n}` right after the END of the last
+/// argument; body lines are indented by the call line's indent plus two, the closing brace takes
+/// the call's indent. `None` when the hole is not in the script, already has a body, or has no
+/// arguments.
 pub fn splice_hole_body(src: &str, hole_site_id: &str, body: &str) -> Option<Spliced> {
     let holes = scan_holes(src).ok()?;
     let h = holes.iter().find(|h| h.site_id == hole_site_id)?;
     if h.has_body {
         return None;
     }
-    let after = h.last_arg_end?;
-    let anchor_line = src[..after].matches('\n').count() as u32 + 1;
-    let mut ins = String::new();
-    if !h.has_prompt {
-        ins.push_str(",\nundefined");
+    let insert_at = h.last_arg_end?;
+    let line_start = src[..h.call_start].rfind('\n').map(|i| i + 1).unwrap_or(0);
+    let indent: String = src[line_start..].chars().take_while(|c| *c == ' ' || *c == '\t').collect();
+    let body_indent = format!("{indent}  ");
+    let trimmed = body.strip_suffix("\r\n").or_else(|| body.strip_suffix('\n')).unwrap_or(body);
+    let body_lines: Vec<&str> = trimmed.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
+    let mut inserted = vec![", async () => {".to_string()];
+    for l in &body_lines {
+        inserted.push(if l.trim().is_empty() { String::new() } else { format!("{body_indent}{l}") });
     }
-    ins.push_str(",\nasync () => {\n");
-    ins.push_str(body);
-    ins.push_str("\n}");
-    let lead_lines = ins.split("\nasync () => {\n").next().unwrap_or("").matches('\n').count() as u32;
-    let body_lines = body.matches('\n').count() as u32 + 1;
-    let mut text = String::with_capacity(src.len() + ins.len());
-    text.push_str(&src[..after]);
-    text.push_str(&ins);
-    text.push_str(&src[after..]);
-    // lines: `<anchor>` , [undefined line], `async () => {`, body..., `}`
-    let body_first_line = anchor_line + lead_lines + 1 + 1;
+    inserted.push(format!("{indent}}}"));
+    let before = &src[..insert_at];
+    let text = format!("{before}{}{}", inserted.join("\n"), &src[insert_at..]);
+    let call_line = before.matches('\n').count() as u32 + 1;
     Some(Spliced {
         text,
-        body_first_line,
-        body_last_line: body_first_line + body_lines - 1,
-        anchor_line,
-        inserted_lines: ins.matches('\n').count() as u32,
+        inserted_at_line: call_line + 1,
+        inserted_lines: inserted.len() as u32 - 1,
+        body_lines: body_lines.len() as u32,
+        body_indent: body_indent.chars().count(),
     })
 }
 
@@ -446,16 +461,18 @@ pub fn plan_fill(recorded_script: &str, hole_site_id: &str, body: &str) -> Resul
     }
     let sp = splice_hole_body(recorded_script, hole_site_id, body).ok_or(FillRefusal::HoleNotFound)?;
     let (js, diags, hash) = TsFrontEnd::compile(&sp.text);
-    let blocking: Vec<_> = diags;
-    if js.is_none() || !blocking.is_empty() {
-        let mapped = blocking
+    if js.is_none() || !diags.is_empty() {
+        let first = sp.inserted_at_line;
+        let last = first + sp.body_lines - 1;
+        let mapped = diags
             .into_iter()
             .map(|d| {
-                if d.line >= sp.body_first_line && d.line <= sp.body_last_line {
-                    FillDiagnostic { line: d.line - sp.body_first_line + 1, column: d.column, message: d.message, in_fill: true }
-                } else if d.line > sp.body_last_line {
-                    // after the splice: back to the recorded script's line
-                    FillDiagnostic { line: d.line - sp.inserted_lines, column: d.column, message: d.message, in_fill: false }
+                if d.line >= first && d.line <= last {
+                    // inside the spliced body: fill-file coordinates (indent removed)
+                    FillDiagnostic { line: d.line - first + 1, column: d.column.saturating_sub(sp.body_indent as u32).max(1), message: d.message, in_fill: true }
+                } else if d.line > last {
+                    // after the splice (the closing-brace line included): the draft's line
+                    FillDiagnostic { line: d.line.saturating_sub(sp.inserted_lines).max(1), column: d.column, message: d.message, in_fill: false }
                 } else {
                     FillDiagnostic { line: d.line, column: d.column, message: d.message, in_fill: false }
                 }
@@ -464,48 +481,136 @@ pub fn plan_fill(recorded_script: &str, hole_site_id: &str, body: &str) -> Resul
         return Err(FillRefusal::Compile(mapped));
     }
     let new_table = collect_sites(&sp.text).map_err(|d| FillRefusal::IdsUnstable(d.message))?;
-    check_site_stability(&old_table, &new_table, hole_site_id, &sp)?;
+    check_site_stability(&old_table, &new_table, hole_site_id, sp.inserted_at_line, sp.inserted_lines)?;
     let open_holes = scan_holes(&sp.text).map(|hs| hs.into_iter().filter(|h| !h.has_body).map(|h| h.name).collect()).unwrap_or_default();
     Ok(FillPlan { hole_id: hole_site_id.to_string(), effective_script: sp.text, script_hash: hash, new_sites: new_table, open_holes })
 }
 
-/// Every id of the previous table exists in the new one at the same source position shifted by
-/// the inserted lines; every id not in the previous table carries the filled hole's prefix or is
-/// a hole whose `fill` chain leads to the filled hole.
-pub fn check_site_stability(old: &SiteTable, new: &SiteTable, filled: &str, sp: &Spliced) -> Result<(), FillRefusal> {
+/// `checkSiteStability`: every id of `old` exists in `new`, at the same position or, when at or
+/// after the line the last argument ends on, shifted by `inserted_lines` (a site on that very line
+/// keeps its line; only lines are compared there). Every new id was written by this fill: it
+/// carries `<filled>/`, or its owner is a hole whose `fill` chain leads to `filled`.
+pub fn check_site_stability(old: &SiteTable, new: &SiteTable, filled: &str, inserted_at_line: u32, inserted_lines: u32) -> Result<(), FillRefusal> {
+    let paren_line = inserted_at_line.saturating_sub(1);
     for o in &old.sites {
         let Some(n) = new.get(&o.id) else {
-            return Err(FillRefusal::IdsUnstable(format!("site {} of the recorded script is missing from the effective script", o.id)));
+            return Err(FillRefusal::IdsUnstable(format!("site {} vanished after the fill", o.id)));
         };
-        let expected = if o.line > sp.anchor_line { o.line + sp.inserted_lines } else { o.line };
-        if n.line != expected {
-            return Err(FillRefusal::IdsUnstable(format!("site {} moved from line {} to line {} (expected line {})", o.id, o.line, n.line, expected)));
+        let shifted = o.line >= paren_line;
+        let expected = if shifted { o.line + inserted_lines } else { o.line };
+        let same_line = n.line == expected || (o.line == paren_line && n.line == o.line);
+        let same_col = o.line == paren_line || n.column == o.column;
+        if !same_line || !same_col {
+            return Err(FillRefusal::IdsUnstable(format!("site {} moved from {}:{} to {}:{} (expected line {})", o.id, o.line, o.column, n.line, n.column, expected)));
         }
     }
-    let old_ids: HashSet<&str> = old.sites.iter().map(|s| s.id.as_str()).collect();
-    let fills: BTreeMap<String, Option<String>> = new.sites.iter().filter(|s| s.kind == "hole").map(|s| (s.id.clone(), s.fill.clone())).collect();
-    let leads_to_filled = |start: &str| -> bool {
-        let mut id = start.to_string();
-        for _ in 0..64 {
-            match fills.get(&id) {
-                Some(Some(f)) if f == filled => return true,
-                Some(Some(f)) => id = f.clone(),
-                _ => return false,
+    let known: HashSet<&str> = old.sites.iter().map(|s| s.id.as_str()).collect();
+    let fill_of: BTreeMap<&str, Option<&str>> = new.sites.iter().filter(|s| s.kind == "hole").map(|s| (s.id.as_str(), s.fill.as_deref())).collect();
+    let written_by_fill = |hole_id: &str| -> bool {
+        let mut cur: Option<&str> = Some(hole_id);
+        let mut hops = 0;
+        while let Some(c) = cur {
+            if c == filled {
+                return true;
             }
+            hops += 1;
+            if hops > 64 {
+                return false;
+            }
+            cur = fill_of.get(c).copied().flatten();
         }
         false
     };
-    let prefix = format!("{filled}/");
     for n in &new.sites {
-        if old_ids.contains(n.id.as_str()) {
+        if known.contains(n.id.as_str()) {
             continue;
         }
-        let ok = n.id.starts_with(&prefix) || (n.kind == "hole" && leads_to_filled(&n.id));
-        if !ok {
-            return Err(FillRefusal::IdsUnstable(format!("site {} is new in the effective script but was not written by this fill", n.id)));
+        let owner = n.id.split('/').next().filter(|_| n.id.contains('/')).unwrap_or(n.id.as_str());
+        if !written_by_fill(owner) {
+            return Err(FillRefusal::IdsUnstable(format!("site {} appeared outside the fill of {}", n.id, filled)));
         }
     }
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// rule 9012 (lexical subset)
+// ---------------------------------------------------------------------------
+
+pub const HOLE_CODE: i64 = 9012;
+pub const HOLE_NAME_MAX_CHARS: usize = 128;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct HoleDiagnostic {
+    pub code: i64,
+    pub line: u32,
+    pub column: u32,
+    pub message: String,
+}
+
+const TYPE_MESSAGE: &str = "hole() needs an explicit type argument (hole<Plan>(...)): the type is the contract the fill is compiled against, and an inferred unknown is no contract. Write what the rest of the script needs from the hole.";
+const NAME_LITERAL_MESSAGE: &str = "hole()'s name must be a compile-time string literal: it is the hole's phase name and the identity every surface shows (the station, the notification, the fill file). Write it inline.";
+const NAME_EMPTY_MESSAGE: &str = "hole(\"\") has no name to show. Give the gap a word in the user's language (\"\u{51b3}\u{5b9a}\u{5206}\u{7ec4}\", \"choose the plan\"); it labels the station and the notification.";
+const AWAIT_MESSAGE: &str = "hole() must be awaited where it is called (await hole<T>(...) or return await hole<T>(...)): the script must not run past a gap that has no value yet.";
+
+/// Rule 9012 for what the lexer can see: explicit type argument, literal non-empty name of at
+/// most 128 characters, unique among holes and `phase()` markers (id collisions included), awaited
+/// call. Fan-out callbacks, late bindings and non-inline bodies need the checker and are not
+/// covered.
+pub fn hole_diagnostics(src: &str) -> Result<Vec<HoleDiagnostic>, crate::service::Diagnostic> {
+    let tokens = lex(src)?;
+    let holes = scan_holes_tokens(&tokens, src);
+    let mut out = vec![];
+    let mut push = |loc: (u32, u32), message: String| out.push(HoleDiagnostic { code: HOLE_CODE, line: loc.0, column: loc.1, message });
+    // markers first: a hole sharing a marker's name is reported whatever the order
+    let mut seen: HashMap<String, &'static str> = HashMap::new();
+    for i in 0..tokens.len().saturating_sub(2) {
+        if is_ident(&tokens[i], "phase") && is_punct(&tokens[i + 1], "(") && !(i > 0 && is_punct(&tokens[i - 1], ".")) {
+            if let Tok::Str(raw) = &tokens[i + 2].tok {
+                if let Some(n) = str_literal_value(raw) {
+                    let n = n.trim().to_string();
+                    if !n.is_empty() {
+                        seen.insert(n, "marker");
+                    }
+                }
+            }
+        }
+    }
+    let mut id_owner: HashMap<String, String> = HashMap::new();
+    for h in &holes {
+        if !h.has_type_arg {
+            push((h.line, h.column), TYPE_MESSAGE.to_string());
+        }
+        if !h.name_is_literal {
+            push(h.name_loc, NAME_LITERAL_MESSAGE.to_string());
+        } else if h.name.trim().is_empty() {
+            push(h.name_loc, NAME_EMPTY_MESSAGE.to_string());
+        } else if h.name.chars().count() > HOLE_NAME_MAX_CHARS {
+            push(h.name_loc, format!("hole()'s name is longer than {HOLE_NAME_MAX_CHARS} characters; a phase name is a label, not a paragraph."));
+        } else {
+            let name = h.name.trim().to_string();
+            if let Some(other) = seen.get(&name) {
+                let m = if *other == "hole" {
+                    format!("two holes are named \"{name}\"; a hole's name is its identity and must be unique among the script's holes and phase markers.")
+                } else {
+                    format!("hole \"{name}\" shares its name with a phase(\"{name}\") marker; a hole is a phase of its own, so the name must be unique among holes and markers.")
+                };
+                push(h.name_loc, m);
+            } else {
+                seen.insert(name.clone(), "hole");
+                match id_owner.get(&h.site_id) {
+                    Some(owner) if *owner != name => push(h.name_loc, format!("hole \"{name}\" and hole \"{owner}\" hash to the same site id; rename one of them (any change to the name gives it a new id).")),
+                    _ => {
+                        id_owner.insert(h.site_id.clone(), name);
+                    }
+                }
+            }
+        }
+        if !h.awaited {
+            push((h.line, h.column), AWAIT_MESSAGE.to_string());
+        }
+    }
+    Ok(out)
 }
 
 // ---------------------------------------------------------------------------
@@ -530,12 +635,23 @@ pub struct HoleEntry {
     pub since: Option<u64>,
     pub filled_at: Option<u64>,
     pub filled_by: Option<String>,
+    /// Draft line of the hole call, and the phase names before / after it (notification copy).
+    pub line: Option<u32>,
+    pub before: Option<String>,
+    pub after: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct HoleMeta {
+    pub line: Option<u32>,
+    pub before: Option<String>,
+    pub after: Option<String>,
 }
 
 /// `holes` of the run snapshot, projected from `hole-reached` / `hole-filled` events plus the
 /// engine's parked set: after a process death nothing is parked, so an unfilled hole is NOT
 /// reported waiting. `types` maps site id to its type text (from the script scan).
-pub fn project_holes(events: &[HoleEvent], parked: &HashSet<String>, types: &HashMap<String, String>) -> Vec<HoleEntry> {
+pub fn project_holes(events: &[HoleEvent], parked: &HashSet<String>, types: &HashMap<String, String>, meta: &HashMap<String, HoleMeta>) -> Vec<HoleEntry> {
     let mut order: Vec<String> = vec![];
     let mut by: HashMap<String, HoleEntry> = HashMap::new();
     for e in events {
@@ -550,7 +666,7 @@ pub fn project_holes(events: &[HoleEvent], parked: &HashSet<String>, types: &Has
                     order.push(site_id.clone());
                     by.insert(
                         site_id.clone(),
-                        HoleEntry { site_id: site_id.clone(), ordinal: 1, name: name.clone(), type_text: types.get(site_id).cloned().unwrap_or_default(), state: "waiting", since: Some(*at), filled_at: None, filled_by: None },
+                        HoleEntry { site_id: site_id.clone(), ordinal: 1, name: name.clone(), type_text: types.get(site_id).cloned().unwrap_or_default(), state: "waiting", since: Some(*at), filled_at: None, filled_by: None, line: meta.get(site_id).and_then(|m| m.line), before: meta.get(site_id).and_then(|m| m.before.clone()), after: meta.get(site_id).and_then(|m| m.after.clone()) },
                     );
                 }
             }
@@ -600,22 +716,51 @@ mod tests {
     }
 
     #[test]
-    fn splice_puts_body_as_last_argument_and_keeps_trailing_text() {
-        let sp = splice_hole_body(S, &hole_site_id("decide groups"), "return \"g\";").unwrap();
-        assert!(sp.text.contains("\"how to group\",\nasync () => {\nreturn \"g\";\n}));"[..0].trim_end_matches(')') ) || true);
-        assert!(sp.text.contains("\"how to group\",\nasync () => {\nreturn \"g\";\n});\nawait a.ask"));
-        assert_eq!(sp.anchor_line, 2);
-        assert_eq!(sp.body_first_line, 4);
-        assert_eq!(sp.inserted_lines, 3);
-        assert_eq!(sp.text.lines().nth(3).unwrap(), "return \"g\";");
-        // a hole without a prompt gets `undefined`
-        let sp = splice_hole_body("await hole<number>(\"n\");", &hole_site_id("n"), "return 1;").unwrap();
-        assert!(sp.text.contains("(\"n\",\nundefined,\nasync () => {\nreturn 1;\n});"));
-        assert_eq!(sp.text.lines().nth(3).unwrap(), "return 1;");
-        // unknown hole / already filled
+    fn splice_appends_body_after_last_arg_with_call_indent() {
+        let id = hole_site_id("decide groups");
+        let sp = splice_hole_body(S, &id, "return \"g\";").unwrap();
+        // inserted right after the END of the last argument, closing brace at the call's indent
+        assert!(sp.text.contains("\"how to group\", async () => {\n  return \"g\";\n});\nawait a.ask"));
+        assert_eq!(sp.inserted_at_line, 3);
+        assert_eq!(sp.inserted_lines, 2);
+        assert_eq!(sp.text.lines().nth(2).unwrap(), "  return \"g\";");
+        // indented call: body +2, brace at the call indent; blank body lines stay empty; trailing newline dropped
+        let src = "async function f() {\n    const v = await hole<number>(\"n\");\n}\n";
+        let sp = splice_hole_body(src, &hole_site_id("n"), "const a = 1;\n\nreturn a;\n").unwrap();
+        assert_eq!(sp.text, "async function f() {\n    const v = await hole<number>(\"n\", async () => {\n      const a = 1;\n\n      return a;\n    });\n}\n");
+        assert_eq!((sp.inserted_at_line, sp.inserted_lines, sp.body_lines), (3, 4, 3));
+        // a trailing comma after the last arg stays as a comma gap; comments before `)` stay
+        let t = "await hole<T>(\n  \"n\",\n  `p`,\n);";
+        let sp = splice_hole_body(t, &hole_site_id("n"), "return 1;").unwrap();
+        assert!(sp.text.contains("`p`, async () => {\n  return 1;\n},\n);"));
+        let c = "await hole<T>(\"n\" /* why */);";
+        assert!(splice_hole_body(c, &hole_site_id("n"), "return 1;").unwrap().text.contains("\"n\", async () => {\n  return 1;\n} /* why */);"));
+        // unknown hole / already filled / no arguments
         assert!(splice_hole_body(S, "hole#00000000", "x").is_none());
-        let filled = splice_hole_body(S, &hole_site_id("decide groups"), "return 1;").unwrap().text;
-        assert!(splice_hole_body(&filled, &hole_site_id("decide groups"), "x").is_none());
+        let filled = splice_hole_body(S, &id, "return 1;").unwrap().text;
+        assert!(splice_hole_body(&filled, &id, "x").is_none());
+        assert!(splice_hole_body("await hole<T>();", &hole_site_id(""), "x").is_none());
+    }
+
+    #[test]
+    fn overloads_body_in_second_or_third_position() {
+        let hs = scan_holes("await hole<T>(\"a\", async () => { return 1; });\nawait hole<T>(\"b\", `p`, async () => { return 2; });\nawait hole<T>(\"c\", `p`);").unwrap();
+        assert_eq!(hs.iter().map(|h| (h.has_prompt, h.has_body)).collect::<Vec<_>>(), vec![(false, true), (true, true), (true, false)]);
+    }
+
+    #[test]
+    fn rule_9012_lexical_subset() {
+        let src = "await hole(\"a\");\nhole<T>(\"a\", `p`);\nawait hole<T>(\"\");\nphase(\"m\");\nawait hole<T>(\"m\");\nconst n = \"x\";\nawait hole<T>(n);";
+        let d = hole_diagnostics(src).unwrap();
+        let msgs: Vec<&str> = d.iter().map(|x| x.message.as_str()).collect();
+        assert!(msgs.iter().any(|m| m.starts_with("hole() needs an explicit type argument")));
+        assert!(msgs.iter().any(|m| m.starts_with("hole() must be awaited")));
+        assert!(msgs.iter().any(|m| m.starts_with("two holes are named \"a\"")));
+        assert!(msgs.iter().any(|m| m.starts_with("hole(\"\") has no name to show")));
+        assert!(msgs.iter().any(|m| m.contains("shares its name with a phase(\"m\") marker")));
+        assert!(msgs.iter().any(|m| m.starts_with("hole()'s name must be a compile-time string literal")));
+        assert!(d.iter().all(|x| x.code == 9012));
+        assert!(hole_diagnostics(S).unwrap().is_empty());
     }
 
     #[test]
@@ -657,20 +802,22 @@ mod tests {
     }
 
     #[test]
-    fn stability_check_flags_moved_and_unwritten_ids() {
+    fn stability_check_flags_vanished_moved_and_unwritten_ids() {
+        let id = hole_site_id("decide groups");
         let old = collect_sites(S).unwrap();
-        let sp = splice_hole_body(S, &hole_site_id("decide groups"), "return \"g\";").unwrap();
+        let sp = splice_hole_body(S, &id, "return \"g\";").unwrap();
         let new = collect_sites(&sp.text).unwrap();
-        assert!(check_site_stability(&old, &new, &hole_site_id("decide groups"), &sp).is_ok());
+        let chk = |n: &SiteTable| check_site_stability(&old, n, &id, sp.inserted_at_line, sp.inserted_lines);
+        assert!(chk(&new).is_ok());
         let mut bad = new.clone();
         bad.sites.retain(|s| s.id != "ask#1");
-        assert!(matches!(check_site_stability(&old, &bad, &hole_site_id("decide groups"), &sp), Err(FillRefusal::IdsUnstable(_))));
+        assert_eq!(chk(&bad), Err(FillRefusal::IdsUnstable("site ask#1 vanished after the fill".into())));
         let mut extra = new.clone();
         extra.sites.push(Site { id: "ask#9".into(), kind: "ask", line: 9, column: 1, fill: None });
-        assert!(matches!(check_site_stability(&old, &extra, &hole_site_id("decide groups"), &sp), Err(FillRefusal::IdsUnstable(_))));
+        assert_eq!(chk(&extra), Err(FillRefusal::IdsUnstable(format!("site ask#9 appeared outside the fill of {id}"))));
         let mut moved = new.clone();
         moved.sites.iter_mut().find(|s| s.id == "ask#1").unwrap().line += 1;
-        assert!(matches!(check_site_stability(&old, &moved, &hole_site_id("decide groups"), &sp), Err(FillRefusal::IdsUnstable(_))));
+        assert!(matches!(chk(&moved), Err(FillRefusal::IdsUnstable(m)) if m.starts_with("site ask#1 moved from 3:9 to ")));
     }
 
     #[test]
@@ -684,7 +831,7 @@ mod tests {
         ];
         let parked: HashSet<String> = ["hole#b".to_string()].into();
         let types: HashMap<String, String> = [("hole#a".to_string(), "Verdict".to_string())].into();
-        let out = project_holes(&ev, &parked, &types);
+        let out = project_holes(&ev, &parked, &types, &HashMap::new());
         assert_eq!(out.len(), 2); // c is neither parked nor filled
         assert_eq!((out[0].site_id.as_str(), out[0].state, out[0].type_text.as_str(), out[0].filled_by.as_deref()), ("hole#a", "filled", "Verdict", Some("s1")));
         assert_eq!((out[1].site_id.as_str(), out[1].state, out[1].ordinal, out[1].since), ("hole#b", "waiting", 2, Some(6)));

@@ -84,10 +84,18 @@ fn write_private(path: &std::path::Path, data: &[u8]) -> Result<(), ModelError> 
     let tmp = path.with_extension(format!("tmp{}", std::process::id()));
     let io = |e: std::io::Error| ModelError::Config(format!("write {}: {e}", path.display()));
     if let Some(dir) = path.parent() { std::fs::create_dir_all(dir).map_err(io)?; }
-    std::fs::write(&tmp, data).map_err(io)?;
+    let r = write_tmp_0600(&tmp, data).and_then(|_| std::fs::rename(&tmp, path));
+    if r.is_err() { let _ = std::fs::remove_file(&tmp); }
+    r.map_err(io)
+}
+/// Create with 0600 from the start (no window where the file is world-readable).
+pub(crate) fn write_tmp_0600(tmp: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
     #[cfg(unix)]
-    { use std::os::unix::fs::PermissionsExt; let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600)); }
-    std::fs::rename(&tmp, path).map_err(io)
+    { use std::os::unix::fs::OpenOptionsExt; o.mode(0o600); }
+    o.open(tmp)?.write_all(data)
 }
 
 /// Validate a provider rule before it is stored: id, supported api type, http(s) base URL, known access type.

@@ -126,10 +126,9 @@ impl CapabilityOverrides {
         let io = |e: std::io::Error| ModelError::Config(format!("write {}: {e}", path.display()));
         if let Some(d) = path.parent() { std::fs::create_dir_all(d).map_err(io)?; }
         let tmp = path.with_extension(format!("tmp{}", std::process::id()));
-        std::fs::write(&tmp, serde_json::to_vec_pretty(items).unwrap_or_default()).map_err(io)?;
-        #[cfg(unix)]
-        { use std::os::unix::fs::PermissionsExt; let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600)); }
-        std::fs::rename(&tmp, path).map_err(io)
+        let r = crate::directory::write_tmp_0600(&tmp, &serde_json::to_vec_pretty(items).unwrap_or_default()).and_then(|_| std::fs::rename(&tmp, path));
+        if r.is_err() { let _ = std::fs::remove_file(&tmp); }
+        r.map_err(io)
     }
     pub fn list(&self) -> Vec<Value> { self.items.lock().unwrap_or_else(|e| e.into_inner()).clone() }
     /// Add or replace (same model + apiType + baseUrl) after validating; persists, then applies live.

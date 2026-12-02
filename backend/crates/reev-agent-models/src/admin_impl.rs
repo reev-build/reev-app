@@ -96,6 +96,7 @@ impl DirectoryProviderAdmin {
     }
     pub fn edit(&self, id: &str, patch: &Value) -> Result<Value, String> {
         self.managed(id)?;
+        if !patch.is_object() { return Err("patch must be an object".into()); }
         let r = to_rule(id, patch).map(|mut r| {
             // only fields present in the patch: drop defaults that to_rule fills in
             let o = patch.as_object().unwrap();

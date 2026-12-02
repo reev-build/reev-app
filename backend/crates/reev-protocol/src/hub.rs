@@ -24,14 +24,15 @@ use crate::publisher::{
     ExecResult, Profile, PublishError, PublisherOptions, Reservation, SessionSeed,
 };
 use crate::rpc::{self, method, Message};
-use crate::ws::{check_upgrade, dispatch, Handler, ServerConfig};
+use crate::ws::{check_upgrade_dev, dispatch, Handler, ServerConfig, Tier};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
-use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
+use std::sync::atomic::Ordering;
+use tokio::sync::mpsc::unbounded_channel;
 use tokio_tungstenite::tungstenite::Message as Ws;
 
 /// Supplies the initial projection of a session (the original cold-resume/hydration hook).
@@ -128,13 +129,54 @@ pub struct HubConfig {
     pub on_event: Option<Arc<dyn Fn(Value) + Send + Sync>>,
     /// Host service channels served as `host/<channel>/<command>`.
     pub services: crate::services::ServiceRegistry,
+    /// Server ping cadence (limits::WS_PING_INTERVAL_MS) and the silence after which a
+    /// connection is closed (limits::WS_PONG_TIMEOUT_MS). Overridable for tests and for a
+    /// slower cadence while a client is backgrounded.
+    pub keepalive_ping_ms: u64,
+    pub pong_timeout_ms: u64,
+    /// Host source for `v4/conversation/fileChanges`: `(sessionId, row)` -> the result object.
+    /// None = `fault.fileChanges.unsupported`.
+    pub file_changes: Option<FileChangesFn>,
+    /// Paired-device auth (remote mode). None = only the hub token is accepted and the
+    /// `/api/v1/pair/redeem` endpoint is off.
+    pub devices: Option<Arc<reev_services::device_auth::DeviceAuthStore>>,
+    /// Called (outside the hub lock) after the engine writes session metadata to the sessions
+    /// index, i.e. after a session write. Used for the debounced search re-sync.
+    pub on_session_write: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// Directory for per-session seq-log checkpoints (`<dir>/<session>.chk.json`). When set, the epoch
+    /// and seq log survive a hub restart if the reloaded session matches the checkpoint (resume
+    /// instead of a full snapshot). None = epochs are per process, as before.
+    pub log_dir: Option<std::path::PathBuf>,
+    /// Low-rate notifications (approval needed, run finished) for push relays (FCM / UnifiedPush) while
+    /// the app is backgrounded. Also pushed as `host/event` on channel `notifications` to connections
+    /// subscribed to it. Called under the hub lock: must not block or call back into the hub.
+    pub notifier: Option<Arc<dyn Fn(Value) + Send + Sync>>,
+    /// Max queued outbound bytes per connection before the queue is dropped and the client is
+    /// resynced with a snapshot (see `ConnTx`).
+    pub conn_queue_cap_bytes: usize,
 }
+
+/// Cap on retained events written per checkpoint (older ones fall off, raising the floor).
+const CHECKPOINT_MAX_BYTES: usize = 4 * 1024 * 1024;
+/// How long a closing connection may take to flush its close frame before the socket is dropped.
+const CLOSE_GRACE_MS: u64 = 1000;
+const CHECKPOINT_MIN_GAP: Duration = Duration::from_millis(1000);
+
+fn chk_path(dir: &std::path::Path, sid: &str) -> std::path::PathBuf {
+    let safe: String = sid.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+    dir.join(format!("{safe}.chk.json"))
+}
+
+pub type FileChangesFn = Arc<dyn Fn(&str, &crate::frame::Row) -> Result<Value, (String, String)> + Send + Sync>;
 
 impl HubConfig {
     /// Route v4 `sendText` / `stop` / `compact` / `resolveInteraction` to the engine behind
     /// `self.services` (call after `services` is set).
     pub fn with_engine_executor(mut self) -> Self {
-        self.executor = Arc::new(crate::engine_executor::EngineExecutor { services: self.services.clone() });
+        self.executor = Arc::new(crate::engine_executor::EngineExecutor {
+            services: self.services.clone(),
+            bridge: std::sync::Mutex::new(None),
+        });
         self
     }
 
@@ -156,6 +198,14 @@ impl HubConfig {
             sequential_epochs: false,
             on_event: None,
             services: crate::services::ServiceRegistry::with_defaults(),
+            keepalive_ping_ms: crate::limits::WS_PING_INTERVAL_MS,
+            pong_timeout_ms: crate::limits::WS_PONG_TIMEOUT_MS,
+            file_changes: None,
+            devices: None,
+            on_session_write: None,
+            log_dir: None,
+            notifier: None,
+            conn_queue_cap_bytes: 4 << 20,
         }
     }
 }
@@ -178,13 +228,106 @@ pub struct IngestOpts {
 }
 
 enum Out {
+    /// Event / frame text, counted against the queue cap.
     Text(String),
+    /// RPC response: control traffic, never dropped by a generation bump.
+    Reply(String),
+    /// Raw control frame (ping / pong).
+    Raw(Ws),
+    /// Everything after this is a deflate stream.
+    Compress,
     Close,
+}
+
+/// Per-connection outbound queue with a byte cap. A client that stops reading no longer grows hub
+/// memory without bound: past the cap the stale queue is dropped (generation bump) and the
+/// conversation subscription is forced to a fresh snapshot; a second overflow before the client
+/// drained below half the cap closes the connection.
+#[derive(Clone)]
+struct ConnTx {
+    tx: tokio::sync::mpsc::UnboundedSender<(u64, Out)>,
+    queued: Arc<std::sync::atomic::AtomicUsize>,
+    gen: Arc<std::sync::atomic::AtomicU64>,
+    strike: Arc<std::sync::atomic::AtomicBool>,
+    /// Fired on any close request. The read/keepalive loop watches it, so a close does not depend
+    /// on the (possibly stalled) write pump draining the queue.
+    kill: Arc<tokio::sync::Notify>,
+    cap: usize,
+}
+
+enum FrameSend {
+    Sent,
+    /// Queue was over the cap: stale frames dropped, caller must schedule a snapshot.
+    Resync,
+    /// Still over the cap after a resync: connection is being closed.
+    Close,
+}
+
+impl ConnTx {
+    fn new(cap: usize) -> (Self, tokio::sync::mpsc::UnboundedReceiver<(u64, Out)>) {
+        let (tx, rx) = unbounded_channel();
+        (
+            Self { tx, queued: Arc::default(), gen: Arc::default(), strike: Arc::default(), kill: Arc::default(), cap },
+            rx,
+        )
+    }
+    #[allow(dead_code)]
+    fn queued_bytes(&self) -> usize {
+        self.queued.load(Ordering::SeqCst)
+    }
+    /// Control and lossy events. Text is dropped while the queue is over the cap.
+    fn send(&self, out: Out) -> Result<(), ()> {
+        let g = self.gen.load(Ordering::SeqCst);
+        if let Out::Text(t) = &out {
+            let q = self.queued.load(Ordering::SeqCst);
+            if q > 0 && q + t.len() > self.cap {
+                return Ok(());
+            }
+            self.queued.fetch_add(t.len(), Ordering::SeqCst);
+        }
+        if matches!(out, Out::Close) {
+            self.kill.notify_one();
+        }
+        self.tx.send((g, out)).map_err(|_| ())
+    }
+    fn frames(&self, texts: Vec<String>, allow_resync: bool) -> FrameSend {
+        let total: usize = texts.iter().map(String::len).sum();
+        let q = self.queued.load(Ordering::SeqCst);
+        if q > 0 && q + total > self.cap {
+            if !allow_resync || self.strike.swap(true, Ordering::SeqCst) {
+                let _ = self.tx.send((self.gen.load(Ordering::SeqCst), Out::Close));
+                self.kill.notify_one();
+                return FrameSend::Close;
+            }
+            self.gen.fetch_add(1, Ordering::SeqCst);
+            self.queued.store(0, Ordering::SeqCst);
+            return FrameSend::Resync;
+        }
+        let g = self.gen.load(Ordering::SeqCst);
+        self.queued.fetch_add(total, Ordering::SeqCst);
+        for t in texts {
+            let _ = self.tx.send((g, Out::Text(t)));
+        }
+        FrameSend::Sent
+    }
+    /// Writer side: false = frame belongs to a dropped generation, skip it.
+    fn on_dequeue(&self, gen: u64, out: &Out) -> bool {
+        if matches!(out, Out::Text(_)) && gen < self.gen.load(Ordering::SeqCst) {
+            return false;
+        }
+        if let Out::Text(t) = out {
+            let _ = self.queued.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |q| Some(q.saturating_sub(t.len())));
+            if self.queued.load(Ordering::SeqCst) < self.cap / 2 {
+                self.strike.store(false, Ordering::SeqCst);
+            }
+        }
+        true
+    }
 }
 
 struct State {
     sessions: HashMap<String, ConversationPublisher>,
-    conns: HashMap<u64, UnboundedSender<Out>>,
+    conns: HashMap<u64, ConnTx>,
     subs: HashMap<u64, std::collections::HashSet<String>>,
     post: HashMap<u64, Vec<(String, Reservation)>>,
     index: HashMap<String, reev_index::SessionsIndexPublisher>,
@@ -193,9 +336,50 @@ struct State {
     session_ws: HashMap<String, String>,
     inbox: CommandInbox,
     epoch_n: u64,
+    chk_seq: HashMap<String, u64>,
+    chk_at: HashMap<String, Instant>,
     withhold: bool,
     refuse: bool,
+    /// Per-connection opt-in bandwidth features (negotiated by `reev/bandwidth/negotiate`).
+    bw: HashMap<u64, crate::bandwidth::Bw>,
+    blobs: crate::bandwidth::BlobStore,
 }
+
+/// (control.phase, pending interaction ids) of a session, for notification diffs.
+fn notify_probe(p: &ConversationPublisher) -> (String, Vec<String>) {
+    let phase = p.state_value("control").and_then(|c| c["phase"].as_str()).unwrap_or("").to_string();
+    let ids = p
+        .state_value("pendingInteractions")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(|i| i["interactionId"].as_str().map(str::to_string)).collect())
+        .unwrap_or_default();
+    (phase, ids)
+}
+
+/// Elide big tool outputs inside any frame/rows JSON for a lazy connection.
+fn elide_value(v: &mut Value, bw: &crate::bandwidth::Bw, store: &mut crate::bandwidth::BlobStore) {
+    match v {
+        Value::Object(o) => {
+            if o.contains_key("rowId") && o.get("output").map_or(false, |x| x.get("text").is_some()) {
+                crate::bandwidth::elide_row(v, bw.max_inline, bw.preview, store);
+                return;
+            }
+            for x in o.values_mut() {
+                elide_value(x, bw, store);
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(|x| elide_value(x, bw, store)),
+        _ => {}
+    }
+}
+
+/// Defaults: inline up to 2 KiB of tool output, 512 B head preview.
+pub const BANDWIDTH_NEGOTIATE: &str = "reev/bandwidth/negotiate";
+pub const BLOB_RANGE: &str = "reev/blob/range";
+
+/// Wakes the flush ticker when a publisher gains buffered work.
+static WAKE: tokio::sync::Notify = tokio::sync::Notify::const_new();
+const IDLE_TICK_MS: u64 = 250;
 
 #[derive(Clone)]
 pub struct Hub {
@@ -320,6 +504,7 @@ fn index_sync(st: &Arc<Mutex<State>>, cfg: &Arc<HubConfig>, sid: &str, read: &Va
         SessionPhase::Error => Some(reev_index::LastOutcome::Error),
         _ => None,
     };
+    WAKE.notify_one();
     if g.index.get_mut(&ws).unwrap().ingest_conversation(&facts, &extra) {
         g.flush_index(cfg);
     }
@@ -437,11 +622,40 @@ impl State {
             .ok_or_else(|| err("fault.subscribe.resumeFailed", "session unavailable"))?;
         self.epoch_n += 1;
         let epoch = new_epoch(cfg, self.epoch_n);
-        self.sessions.insert(
-            sid.into(),
-            ConversationPublisher::new(seed, epoch, cfg.publisher.clone()),
-        );
+        let mut p = ConversationPublisher::new(seed, epoch, cfg.publisher.clone());
+        if let Some(dir) = &cfg.log_dir {
+            let restored = std::fs::read_to_string(chk_path(dir, sid))
+                .ok()
+                .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                .map_or(false, |c| p.restore(&c));
+            if restored {
+                self.chk_seq.insert(sid.to_string(), p.seq());
+            }
+        }
+        self.sessions.insert(sid.into(), p);
         Ok(())
+    }
+
+    /// Write the checkpoint of any session whose seq moved since the last write (rate limited).
+    fn persist_checkpoints(&mut self, cfg: &HubConfig) {
+        let Some(dir) = &cfg.log_dir else { return };
+        let now = Instant::now();
+        for (sid, p) in &self.sessions {
+            if self.chk_seq.get(sid) == Some(&p.seq()) {
+                continue;
+            }
+            if self.chk_at.get(sid).map_or(false, |t| now.duration_since(*t) < CHECKPOINT_MIN_GAP) {
+                continue;
+            }
+            let body = p.checkpoint(CHECKPOINT_MAX_BYTES).to_string();
+            let _ = std::fs::create_dir_all(dir);
+            let path = chk_path(dir, sid);
+            let tmp = path.with_extension("tmp");
+            if std::fs::write(&tmp, body).is_ok() && std::fs::rename(&tmp, &path).is_ok() {
+                self.chk_seq.insert(sid.clone(), p.seq());
+            }
+            self.chk_at.insert(sid.clone(), now);
+        }
     }
 
     fn ensure_index(&mut self, cfg: &HubConfig, ws: &str) -> Result<(), (String, String)> {
@@ -499,12 +713,13 @@ impl State {
             },
         );
         let Ok(wires) = wires else { return };
-        for w in wires.iter() {
-            let _ = tx.send(Out::Text(
-                json!({"event": rpc::event::FRAME, "payload": w.to_value()}).to_string(),
-            ));
+        let texts: Vec<String> = wires
+            .iter()
+            .map(|w| json!({"event": rpc::event::FRAME, "payload": w.to_value()}).to_string())
+            .collect();
+        if let FrameSend::Sent = tx.frames(texts, false) {
+            p.commit(&r);
         }
-        p.commit(&r);
     }
 
     fn flush_index(&mut self, cfg: &HubConfig) {
@@ -532,6 +747,9 @@ impl State {
         if o.tamper == Some(Tamper::InvalidFrame) {
             frame["payload"] = json!({"kind": "deltas", "deltas": [{"op": "row.delta", "rowId": 1, "path": "bogus", "append": ""}]});
         }
+        if let Some(bw) = self.bw.get(&conn).copied().filter(|b| b.lazy) {
+            elide_value(&mut frame, &bw, &mut self.blobs);
+        }
         let max = o.max_physical_frame_bytes.or(cfg.max_physical_frame_bytes);
         let wires = encode_topic_wire_frames(
             &frame,
@@ -555,6 +773,7 @@ impl State {
             p.abort(&r);
             return;
         };
+        let mut texts: Vec<String> = Vec::new();
         for (i, w) in wires.iter().enumerate() {
             let mut v = w.to_value();
             if o.tamper == Some(Tamper::Corrupt) && i == 0 && v["kind"] == "fragment" {
@@ -562,11 +781,24 @@ impl State {
                 let flip = if d.starts_with('A') { "B" } else { "A" };
                 v["dataBase64"] = json!(format!("{flip}{}", d.get(1..).unwrap_or("")));
             }
-            let _ = tx.send(Out::Text(
-                json!({"event": rpc::event::FRAME, "payload": v}).to_string(),
-            ));
+            texts.push(json!({"event": rpc::event::FRAME, "payload": v}).to_string());
         }
-        p.commit(&r);
+        match tx.frames(texts, true) {
+            FrameSend::Sent => { p.commit(&r); }
+            send => {
+                // Slow consumer: a fresh snapshot replaces what was dropped. Observability for
+                // the stress harness; note the snapshot/Close share the stalled conn pipe, so
+                // the client may never observe either (see SOAK_PLAN scenario D).
+                if let Some(f) = &cfg.on_event {
+                    f(json!({
+                        "ev": "conn_queue_drop",
+                        "conn": conn,
+                        "kind": if matches!(&send, FrameSend::Resync) { "resync" } else { "close" },
+                    }));
+                }
+                p.abort(&r);
+            }
+        }
     }
 
     fn flush_session(
@@ -600,7 +832,57 @@ impl State {
         o: &IngestOpts,
     ) -> Result<(), (String, String)> {
         self.ensure_session(cfg, sid)?;
+        WAKE.notify_one();
         let now = Instant::now();
+        let before = cfg.notifier.as_ref().map(|_| notify_probe(&self.sessions[sid]));
+        let res = self.ingest_events(sid, events, o, now);
+        if let Some(before) = before {
+            self.notify_changes(cfg, sid, before);
+        }
+        res
+    }
+
+    fn notify_changes(&self, cfg: &HubConfig, sid: &str, before: (String, Vec<String>)) {
+        let Some(f) = &cfg.notifier else { return };
+        let Some(p) = self.sessions.get(sid) else { return };
+        let (phase, ids) = notify_probe(p);
+        let title = p.state_value("meta").and_then(|m| m["title"].as_str()).unwrap_or("").to_string();
+        let mut out: Vec<Value> = vec![];
+        if let Some(arr) = p.state_value("pendingInteractions").and_then(Value::as_array) {
+            for it in arr {
+                let id = it["interactionId"].as_str().unwrap_or("");
+                if !id.is_empty() && ids.iter().any(|x| x == id) && !before.1.iter().any(|x| x == id) {
+                    out.push(json!({"kind": "approvalNeeded", "sessionId": sid, "interactionId": id,
+                        "interactionKind": it["kind"], "toolName": it["toolName"], "title": title}));
+                }
+            }
+        }
+        let finished = |p: &str| matches!(p, "completedSuccess" | "completedInterrupted" | "error");
+        if before.0 == "running" && finished(&phase) {
+            out.push(json!({"kind": "runCompleted", "sessionId": sid, "phase": phase, "title": title}));
+        }
+        for n in out {
+            f(n.clone());
+            let text = rpc::Message::Event {
+                event: crate::services::HOST_EVENT.into(),
+                payload: json!({"channel": "notifications", "event": n["kind"], "data": n}),
+            }
+            .to_json();
+            for (conn, tx) in self.conns.iter() {
+                if self.subs.get(conn).map_or(false, |s| s.contains("notifications")) {
+                    let _ = tx.send(Out::Text(text.clone()));
+                }
+            }
+        }
+    }
+
+    fn ingest_events(
+        &mut self,
+        sid: &str,
+        events: Vec<Vec<Delta>>,
+        o: &IngestOpts,
+        now: Instant,
+    ) -> Result<(), (String, String)> {
         for ev in events {
             self.sessions
                 .get_mut(sid)
@@ -630,13 +912,20 @@ impl Hub {
                 session_ws: HashMap::new(),
                 inbox: CommandInbox::default(),
                 epoch_n: 0,
+                chk_seq: HashMap::new(),
+                chk_at: HashMap::new(),
                 withhold: false,
                 refuse: false,
+                bw: HashMap::new(),
+                blobs: Default::default(),
             })),
             uploads: Arc::default(),
             fsx: Arc::default(),
             cfg: cfg.clone(),
         };
+        // Let the executor hand sendText metadata (input source) to the bridge before
+        // engine events start flowing through the sink below.
+        hub.cfg.executor.set_v4_bridge(&bridge);
         let st = hub.st.clone();
         hub.cfg.services.set_event_sink(Arc::new(move |channel, event, data| {
             // Engine events also feed the v4 conversation publisher.
@@ -724,6 +1013,10 @@ impl Hub {
         st.ensure_index(&self.cfg, workspace_id)?;
         let r = f(st.index.get_mut(workspace_id).unwrap());
         st.flush_index(&self.cfg);
+        drop(st);
+        if let Some(h) = &self.cfg.on_session_write {
+            h();
+        }
         Ok(r)
     }
 
@@ -786,21 +1079,33 @@ impl Hub {
     fn start_ticker(&self) {
         let hub = self.clone();
         tokio::spawn(async move {
-            let mut iv = tokio::time::interval(Duration::from_millis(10));
             loop {
-                iv.tick().await;
-                let mut st = hub.st.lock().unwrap();
-                let sids: Vec<String> = st.sessions.keys().cloned().collect();
-                let now = Instant::now();
-                for sid in sids {
-                    st.flush_session(&hub.cfg, &sid, Some(now), &IngestOpts::default());
+                let next = {
+                    let mut st = hub.st.lock().unwrap();
+                    let sids: Vec<String> = st.sessions.keys().cloned().collect();
+                    let now = Instant::now();
+                    for sid in sids {
+                        st.flush_session(&hub.cfg, &sid, Some(now), &IngestOpts::default());
+                    }
+                    st.flush_index(&hub.cfg);
+                    st.persist_checkpoints(&hub.cfg);
+                    let now = Instant::now();
+                    st.sessions.values().filter_map(|p| p.next_flush_deadline(now)).min()
+                };
+                // Deadline-driven: sleep until the next flush is due, or until something wakes
+                // us. The idle cap only guards a missed wake.
+                let idle = Instant::now() + Duration::from_millis(IDLE_TICK_MS);
+                let until = next.map_or(idle, |d| d.max(Instant::now() + Duration::from_millis(1)));
+                tokio::select! {
+                    _ = WAKE.notified() => {}
+                    _ = tokio::time::sleep_until(tokio::time::Instant::from_std(until)) => {}
                 }
-                st.flush_index(&hub.cfg);
             }
         });
     }
 
     fn deliver_post(&self, conn: u64) {
+        WAKE.notify_one();
         let mut st = self.st.lock().unwrap();
         let items = st.post.remove(&conn).unwrap_or_default();
         for (sid, r) in items {
@@ -818,9 +1123,10 @@ impl Hub {
         self.start_ticker();
         let mut n = 0u64;
         loop {
-            let Ok((stream, _)) = listener.accept().await else {
+            let Ok((stream, peer_addr)) = listener.accept().await else {
                 continue;
             };
+            let peer = peer_addr.ip().to_string();
             if self.st.lock().unwrap().refuse {
                 drop(stream);
                 self.emit(json!({"ev": "refused"}));
@@ -828,11 +1134,16 @@ impl Hub {
             }
             n += 1;
             let (hub, conn) = (self.clone(), n);
-            tokio::spawn(async move { hub.serve_stream(stream, conn).await });
+            tokio::spawn(async move { hub.serve_stream(stream, conn, peer).await });
         }
     }
 
-    async fn serve_stream(&self, mut stream: tokio::net::TcpStream, conn: u64) {
+    async fn serve_stream(&self, mut stream: tokio::net::TcpStream, conn: u64, peer: String) {
+        if let Some(d) = &self.cfg.devices {
+            if crate::pairing::try_redeem(&mut stream, &self.cfg.server, d).await {
+                return;
+            }
+        }
         if let Some(o) = &self.cfg.http {
             if crate::http_routes::try_serve(&mut stream, &self.cfg.server, o).await {
                 return;
@@ -840,8 +1151,14 @@ impl Hub {
         }
         use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
         let cfg2 = self.cfg.server.clone();
-        let cb = move |req: &Request, resp: Response| match check_upgrade(req, &cfg2) {
-            Ok(()) => Ok(resp),
+        let devices = self.cfg.devices.clone();
+        let tier_slot = Arc::new(Mutex::new(Tier::Full));
+        let tier_w = tier_slot.clone();
+        let cb = move |req: &Request, resp: Response| match check_upgrade_dev(req, &cfg2, devices.as_deref(), &peer) {
+            Ok(t) => {
+                *tier_w.lock().unwrap() = t;
+                Ok(resp)
+            }
             Err(code) => {
                 let mut r = ErrorResponse::new(None);
                 *r.status_mut() = code;
@@ -853,51 +1170,108 @@ impl Hub {
             max_frame_size: Some(crate::limits::MAX_WS_MESSAGE_BYTES),
             ..Default::default()
         };
-        let Ok(mut ws) =
+        let Ok(ws) =
             tokio_tungstenite::accept_hdr_async_with_config(stream, cb, Some(wscfg)).await
         else {
             return;
         };
         self.emit(json!({"ev": "conn_open", "conn": conn}));
-        let (tx, mut rx) = unbounded_channel::<Out>();
+        let (tx, mut rx) = ConnTx::new(self.cfg.conn_queue_cap_bytes);
+        let wtx = tx.clone();
         self.st.lock().unwrap().conns.insert(conn, tx);
+        let tier = *tier_slot.lock().unwrap();
         let handler = ConnHandler {
             hub: self.clone(),
             conn,
+            tier,
         };
         let mut scope = ConnectionScope::new(
             format!("conn-{conn}"),
             ClientMode::WebRemoteReplayable,
             self.cfg.server.host_caps.clone(),
         );
+        let ping_every = Duration::from_millis(self.cfg.keepalive_ping_ms);
+        let pong_timeout = Duration::from_millis(self.cfg.pong_timeout_ms);
+        let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + ping_every, ping_every);
+        ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        // Write pump on its own task: a send that pends on a stalled client no longer parks the
+        // read / keepalive / close handling below.
+        let (mut sink, mut stream) = ws.split();
+        let pump_tx = wtx.clone();
+        let mut writer = tokio::spawn(async move {
+            let mut enc: Option<crate::bandwidth::StreamEncoder> = None;
+            while let Some((g, out)) = rx.recv().await {
+                if !pump_tx.on_dequeue(g, &out) {
+                    continue;
+                }
+                let r = match out {
+                    Out::Text(t) | Out::Reply(t) => sink.send(wire_msg(&mut enc, t)).await,
+                    Out::Raw(m) => sink.send(m).await,
+                    Out::Compress => {
+                        enc = Some(crate::bandwidth::StreamEncoder::new(crate::bandwidth::dict_bytes()));
+                        Ok(())
+                    }
+                    Out::Close => {
+                        let _ = sink.close().await;
+                        return;
+                    }
+                };
+                if r.is_err() {
+                    return;
+                }
+            }
+            let _ = sink.close().await;
+        });
+        let mut compress_on = false;
+        // Any inbound frame (data, ping or pong) proves the link is alive.
+        let mut last_seen = Instant::now();
         loop {
             tokio::select! {
-                m = ws.next() => {
+                _ = ping.tick() => {
+                    if last_seen.elapsed() >= pong_timeout {
+                        self.emit(json!({"ev": "keepalive_timeout", "conn": conn}));
+                        break
+                    }
+                    let _ = wtx.send(Out::Raw(Ws::Ping(Vec::new())));
+                }
+                _ = wtx.kill.notified() => break,
+                _ = &mut writer => break,
+                m = stream.next() => {
                     let Some(Ok(m)) = m else { break };
+                    last_seen = Instant::now();
                     match m {
                         Ws::Text(t) => match rpc::parse(&t) {
                             Ok(Message::Request { id, method, params }) => {
                                 let out = dispatch(&mut scope, &handler, id, &method, params, now_ms());
-                                if ws.send(Ws::text(out.to_json())).await.is_err() { break }
-                                // ACK is on the wire; only now may this request's frames follow.
+                                let _ = wtx.send(Out::Reply(out.to_json()));
+                                if !compress_on && self.st.lock().unwrap().bw.get(&conn).map_or(false, |b| b.compress) {
+                                    // the negotiate ack went out as text; everything after is a deflate stream
+                                    compress_on = true;
+                                    let _ = wtx.send(Out::Compress);
+                                }
+                                // ACK is queued first; only now may this request's frames follow.
                                 self.deliver_post(conn);
                             }
                             Ok(_) => {}
                             Err(e) => {
-                                let _ = ws.send(Ws::text(Message::error(0, "proto.invalidPayload", &e.to_string(), None).to_json())).await;
+                                let _ = wtx.send(Out::Reply(Message::error(0, "proto.invalidPayload", &e.to_string(), None).to_json()));
                                 break
                             }
                         },
-                        Ws::Ping(p) => { let _ = ws.send(Ws::Pong(p)).await; }
+                        Ws::Ping(p) => { let _ = wtx.send(Out::Raw(Ws::Pong(p))); }
                         Ws::Close(_) | Ws::Binary(_) => break,
                         _ => {}
                     }
                 }
-                o = rx.recv() => match o {
-                    None | Some(Out::Close) => { let _ = ws.close(None).await; break }
-                    Some(Out::Text(s)) => { if ws.send(Ws::text(s)).await.is_err() { break } }
-                }
             }
+        }
+        // Flush what the pump can still send (final error reply, close frame), but never wait on a
+        // stalled client: after the grace period the pump is aborted and the socket dropped, so the
+        // peer sees a reset instead of a zombie connection.
+        let _ = wtx.tx.send((u64::MAX, Out::Close));
+        if tokio::time::timeout(Duration::from_millis(CLOSE_GRACE_MS), &mut writer).await.is_err() {
+            writer.abort();
+            self.emit(json!({"ev": "conn_force_closed", "conn": conn}));
         }
         self.emit(json!({"ev": "conn_close", "conn": conn}));
         self.uploads.lock().unwrap().drop_connection(conn);
@@ -906,6 +1280,7 @@ impl Hub {
         st.subs.remove(&conn);
         st.post.remove(&conn);
         st.index_post.remove(&conn);
+        st.bw.remove(&conn);
         for p in st.sessions.values_mut() {
             p.drop_connection(conn);
         }
@@ -918,11 +1293,99 @@ impl Hub {
     }
 }
 
+/// Text frame, or a binary deflate-stream message once compression was negotiated.
+fn wire_msg(enc: &mut Option<crate::bandwidth::StreamEncoder>, s: String) -> Ws {
+    match enc {
+        Some(e) => Ws::Binary(e.encode(s.as_bytes())),
+        None => Ws::text(s),
+    }
+}
+
 fn fault(f: crate::attachments::Fault) -> (String, String) {
     (f.0.to_string(), f.1)
 }
 
 impl Hub {
+    /// Read-only row-target queries: `fileChanges`, `attachmentRead`, `attachmentStat` (original
+    /// `v4-gateway.ts` `fileChanges` / `conversationAttachmentRead` / `conversationAttachmentStat`).
+    pub fn read_query(&self, m: &str, p: &Value) -> HResult {
+        let o = p.as_object().ok_or_else(|| invalid("params"))?;
+        let sid = o.get("sessionId").and_then(Value::as_str).filter(|s| !s.is_empty()).ok_or_else(|| invalid("sessionId"))?;
+        let t = o.get("target").and_then(Value::as_object).ok_or_else(|| invalid("target"))?;
+        let rid = t.get("rowId").and_then(Value::as_u64).ok_or_else(|| invalid("target.rowId"))?;
+        let eid = t.get("entityId").and_then(Value::as_str).ok_or_else(|| invalid("target.entityId"))?;
+        let mut st = self.st.lock().unwrap();
+        st.ensure_session(&self.cfg, sid)?;
+        let pubr = &st.sessions[sid];
+        let row = pubr
+            .snapshot()
+            .rows
+            .window
+            .iter()
+            .find(|r| r.row_id == rid && r.entity_id.as_deref() == Some(eid))
+            .cloned();
+        if m == "v4/conversation/fileChanges" {
+            let rev = o.get("baseRevision").and_then(Value::as_u64).ok_or_else(|| invalid("baseRevision"))?;
+            let epoch = o.get("baseLogEpoch").and_then(Value::as_str).ok_or_else(|| invalid("baseLogEpoch"))?;
+            if epoch != pubr.log_epoch() {
+                return Err(err("proto.staleLogEpoch", "stale log epoch"));
+            }
+            if rev != pubr.revision() {
+                return Err(err("proto.staleRevision", "stale revision"));
+            }
+            let row = row.ok_or_else(|| err("proto.targetNotFound", "row target not found"))?;
+            drop(st);
+            let f = self.cfg.file_changes.as_ref().ok_or_else(|| err("fault.fileChanges.unsupported", "file changes unavailable"))?;
+            return f(sid, &row);
+        }
+        let authz = if m == "v4/conversation/attachmentStat" { "fault.attachment.shareStatNotAuthorized" } else { "fault.attachment.shareReadNotAuthorized" };
+        let row = row.filter(|r| r.kind == crate::frame::RowKind::UserInput).ok_or_else(|| err(authz, "not authorized"))?;
+        let idx = o.get("attachmentIndex").and_then(Value::as_u64).ok_or_else(|| invalid("attachmentIndex"))? as usize;
+        let rf = o.get("ref").and_then(Value::as_str).ok_or_else(|| invalid("ref"))?;
+        let att = row
+            .rest
+            .get("attachments")
+            .and_then(Value::as_array)
+            .and_then(|a| a.get(idx))
+            .filter(|a| a.get("ref").and_then(Value::as_str) == Some(rf) || a.get("previewRef").and_then(Value::as_str) == Some(rf))
+            .ok_or_else(|| err(authz, "not authorized"))?;
+        let _ = att;
+        drop(st);
+        let up = self.uploads.lock().unwrap();
+        let blob = up
+            .blob(rf)
+            .filter(|b| b.session_id == sid)
+            .ok_or_else(|| err("fault.attachment.notFound", "attachment not found"))?;
+        let total = blob.bytes.len() as u64;
+        if m == "v4/conversation/attachmentStat" {
+            return Ok(json!({"mediaType": blob.mime, "totalBytes": total}));
+        }
+        let off = o.get("offset").and_then(Value::as_u64).ok_or_else(|| invalid("offset"))?;
+        let lim = o
+            .get("limit")
+            .and_then(Value::as_u64)
+            .filter(|n| (1..=crate::limits::ATTACHMENT_CHUNK_MAX_BYTES as u64).contains(n))
+            .ok_or_else(|| invalid("limit"))?;
+        if off > total {
+            return Err(err("fault.attachment.previewRangeInvalid", "offset beyond end"));
+        }
+        let end = (off + lim).min(total);
+        use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+        Ok(json!({
+            "dataBase64": B64.encode(&blob.bytes[off as usize..end as usize]),
+            "mediaType": blob.mime,
+            "totalBytes": total,
+            "nextOffset": if end < total { json!(end) } else { Value::Null },
+        }))
+    }
+
+    /// `rowsRange` for in-process callers (the share bridge); same result as the wire query.
+    pub fn rows_range_of(&self, sid: &str, before: Option<u64>, limit: usize) -> HResult {
+        let mut st = self.st.lock().unwrap();
+        st.ensure_session(&self.cfg, sid)?;
+        Ok(st.sessions[sid].rows_range(before, limit))
+    }
+
     fn emit(&self, v: Value) {
         if let Some(f) = &self.cfg.on_event {
             f(v);
@@ -992,6 +1455,10 @@ impl Hub {
                 check_keys(o, &["connectionId", "uploadId", "sessionId"])?;
                 up.commit(conn, &req("uploadId")?, &req("sessionId")?, now)
                     .map_err(fault)
+            }
+            "v4/attachment/status" => {
+                check_keys(o, &["connectionId", "uploadId", "sessionId"])?;
+                up.status(conn, &req("uploadId")?, &req("sessionId")?).map_err(fault)
             }
             "v4/attachment/abort" => {
                 check_keys(o, &["connectionId", "uploadId", "sessionId"])?;
@@ -1118,10 +1585,38 @@ impl Hub {
 struct ConnHandler {
     hub: Hub,
     conn: u64,
+    tier: Tier,
+}
+
+/// What a `viewer` device may call: handshake, reading and subscribing, and the read-only
+/// queries. Everything that mutates (commands, uploads, host services, reev/*) is refused.
+pub fn viewer_allows(m: &str) -> bool {
+    matches!(
+        m,
+        "v4/hello"
+            | "v4/initialize"
+            | "v4/ping"
+            | "v4/conversation/subscribe"
+            | "v4/conversation/resync"
+            | "v4/conversation/unsubscribe"
+            | "v4/conversation/rowsRange"
+            | "v4/conversation/fileChanges"
+            | "v4/conversation/attachmentRead"
+            | "v4/conversation/attachmentStat"
+            | "v4/commands/query"
+            | "host/_methods"
+            | "host/_subscribe"
+            | "host/_unsubscribe"
+            | "reev/blob/range"
+            | "reev/bandwidth/negotiate"
+    )
 }
 
 impl Handler for ConnHandler {
     fn handle(&self, scope: &mut ConnectionScope, m: &str, p: Value) -> HResult {
+        if self.tier == Tier::Viewer && !viewer_allows(m) {
+            return Err(err("auth.forbidden", "viewer devices are read-only"));
+        }
         let hub = &self.hub;
         let cfg = &hub.cfg;
         let legacy = cfg.legacy_client_shapes;
@@ -1133,16 +1628,23 @@ impl Handler for ConnHandler {
             _ => "",
         };
         if !ev.is_empty() {
-            let mut e = json!({"ev": ev, "base": p.get("base").cloned().unwrap_or(Value::Null),
+            hub.emit(
+                json!({"ev": ev, "base": p.get("base").cloned().unwrap_or(Value::Null),
                 "force": p.get("forceSnapshot").and_then(Value::as_bool).unwrap_or(false),
-                "topic": p.get("topic").cloned().unwrap_or(Value::Null)});
-            if ev == "command" {
-                // Test-harness observability: the envelope's identity and payload.
-                e["commandId"] = p.get("commandId").cloned().unwrap_or(Value::Null);
-                e["type"] = p.get("type").cloned().unwrap_or(Value::Null);
-                e["payload"] = p.get("payload").cloned().unwrap_or(Value::Null);
+                "topic": p.get("topic").cloned().unwrap_or(Value::Null)}),
+            );
+        }
+        if matches!(
+            m,
+            "v4/conversation/fileChanges"
+                | "v4/conversation/attachmentRead"
+                | "v4/conversation/attachmentStat"
+                | "v4/attachment/read"
+        ) {
+            if let Err(f) = scope.require_ready() {
+                return Err(err(f.0, "handshake required"));
             }
-            hub.emit(e);
+            return hub.read_query(m, &p);
         }
         if m.starts_with("v4/attachment/") {
             return hub.attachment(self.conn, m, p);
@@ -1166,8 +1668,39 @@ impl Handler for ConnHandler {
             }
             return Ok(json!({"channels": set.iter().cloned().collect::<Vec<_>>()}));
         }
+        // Mutating automation calls from a WS client are the authenticated user's: the hub stamps the
+        // source itself and ignores whatever the client sent. Agent-originated calls never come in
+        // through here and are refused by the scheduler (approval required).
+        let mut p = p;
+        if matches!(m, "host/scheduler/save" | "host/scheduler/delete" | "host/scheduler/setEnabled" | "host/subagent-runs/stop" | "host/subagent-runs/compact" | "host/subagent-runs/handoff" | "host/subagent-runs/policySet") {
+            if let Some(o) = p.as_object_mut() {
+                o.insert("source".into(), json!("user"));
+            }
+        }
         if let Some(r) = cfg.services.dispatch(m, p.clone()) {
             return r;
+        }
+        if m == BANDWIDTH_NEGOTIATE || m == BLOB_RANGE {
+            if let Err(f) = scope.require_ready() {
+                return Err(err(f.0, "handshake required"));
+            }
+            let mut st = hub.st.lock().unwrap();
+            if m == BLOB_RANGE {
+                let id = p.get("id").and_then(Value::as_str).ok_or_else(|| invalid("id"))?;
+                let off = p.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
+                let len = p.get("length").and_then(Value::as_u64).ok_or_else(|| invalid("length"))?.min(crate::limits::MAX_WS_MESSAGE_BYTES as u64 / 2) as usize;
+                return match st.blobs.range(id, off, len) {
+                    Some((text, total)) => Ok(json!({"id": id, "offset": off, "text": text, "totalBytes": total})),
+                    None => Err(err("fault.blob.notFound", "blob not found or evicted")),
+                };
+            }
+            // opt-in parse + clamp lives in bandwidth::negotiate (property-tested)
+            let bw = crate::bandwidth::negotiate(&p);
+            let lazy = bw.lazy;
+            let compress = bw.compress;
+            st.bw.insert(self.conn, bw);
+            return Ok(json!({"lazyRows": lazy, "compression": if compress { json!("deflate-stream") } else { Value::Null },
+                "maxInline": bw.max_inline, "preview": bw.preview, "rangeMethod": BLOB_RANGE}));
         }
         if m == SEARCH_FILES {
             return hub.search_files(p);
@@ -1398,7 +1931,11 @@ impl Handler for ConnHandler {
                     None => return Err(invalid("limit")),
                 };
                 st.ensure_session(cfg, &sid)?;
-                Ok(st.sessions[&sid].rows_range(before, limit))
+                let mut out = st.sessions[&sid].rows_range(before, limit);
+                if let Some(bw) = st.bw.get(&self.conn).copied().filter(|b| b.lazy) {
+                    elide_value(&mut out, &bw, &mut st.blobs);
+                }
+                Ok(out)
             }
             method::COMMAND => {
                 let raw = match (&p, legacy) {
@@ -1432,7 +1969,17 @@ impl Handler for ConnHandler {
                     } = &mut *st;
                     let session = sid.as_deref().and_then(|s| sessions.get(s));
                     match inbox.admit(&raw, session) {
-                        Decision::Ack(a) => (a, None),
+                        Decision::Ack(a) => {
+                            // logcat marker: inbox-level decisions (reject/stale/duplicate)
+                            // never reach the executor, so the executor's markers miss them.
+                            log::info!(
+                                "REEV_V4_ACK cmd={} result={:?} reasonCode={}",
+                                raw.get("type").and_then(Value::as_str).unwrap_or("unknown"),
+                                a.status,
+                                a.reason_code.as_deref().unwrap_or("-")
+                            );
+                            (a, None)
+                        }
                         Decision::Execute(env, ack) => {
                             let esid = env.session_id.clone().unwrap_or_default();
                             let res: ExecResult = match sessions.get(&esid) {
@@ -1490,5 +2037,69 @@ impl Handler for ConnHandler {
             }
             _ => Err(err("fault.method.unknown", m)),
         }
+    }
+}
+
+#[cfg(test)]
+mod conn_queue_tests {
+    use super::*;
+
+    fn drain(rx: &mut tokio::sync::mpsc::UnboundedReceiver<(u64, Out)>, c: &ConnTx) -> Vec<String> {
+        let mut v = vec![];
+        while let Ok((g, o)) = rx.try_recv() {
+            if c.on_dequeue(g, &o) {
+                if let Out::Text(t) = o {
+                    v.push(t);
+                }
+            }
+        }
+        v
+    }
+
+    #[test]
+    fn stalled_client_is_resynced_then_closed_instead_of_growing_unbounded() {
+        let (c, mut rx) = ConnTx::new(1000);
+        let big = "x".repeat(400);
+        assert!(matches!(c.frames(vec![big.clone(), big.clone()], true), FrameSend::Sent));
+        assert_eq!(c.queued_bytes(), 800);
+        // client never reads: next frame overflows, stale queue dropped, resync requested
+        assert!(matches!(c.frames(vec![big.clone()], true), FrameSend::Resync));
+        assert_eq!(c.queued_bytes(), 0);
+        // the snapshot goes out clean, stale frames are skipped by the writer
+        assert!(matches!(c.frames(vec!["snap".into()], true), FrameSend::Sent));
+        assert_eq!(drain(&mut rx, &c), vec!["snap".to_string()]);
+    }
+
+    #[test]
+    fn second_overflow_without_draining_closes_the_connection() {
+        let (c, mut rx) = ConnTx::new(1000);
+        let big = "y".repeat(600);
+        assert!(matches!(c.frames(vec![big.clone()], true), FrameSend::Sent));
+        assert!(matches!(c.frames(vec![big.clone()], true), FrameSend::Resync));
+        assert!(matches!(c.frames(vec![big.clone()], true), FrameSend::Sent)); // snapshot
+        assert!(matches!(c.frames(vec![big.clone()], true), FrameSend::Close));
+        let mut saw_close = false;
+        while let Ok((_, o)) = rx.try_recv() {
+            saw_close |= matches!(o, Out::Close);
+        }
+        assert!(saw_close);
+    }
+
+    #[test]
+    fn draining_below_half_cap_clears_the_strike_and_events_drop_when_full() {
+        let (c, mut rx) = ConnTx::new(1000);
+        let big = "z".repeat(600);
+        c.frames(vec![big.clone()], true);
+        assert!(matches!(c.frames(vec![big.clone()], true), FrameSend::Resync));
+        c.frames(vec![big.clone()], true);
+        assert_eq!(drain(&mut rx, &c).len(), 1);
+        // reader caught up: a later overflow resyncs again rather than closing
+        c.frames(vec![big.clone()], true);
+        assert!(matches!(c.frames(vec![big.clone()], true), FrameSend::Resync));
+        // lossy host events are dropped while over the cap, not queued
+        c.frames(vec![big.clone()], true);
+        let before = c.queued_bytes();
+        let _ = c.send(Out::Text(big));
+        assert_eq!(c.queued_bytes(), before);
     }
 }

@@ -18,6 +18,10 @@ final allFilesAccessProvider = StateProvider<bool?>((ref) => null);
 
 const _promptedKey = 'reev.files.prompted.v1';
 
+/// Re-entrancy guard: bootstrap can call [maybePromptAllFiles] again (retry
+/// path) while the first call is still awaiting the channel or the dialog.
+bool _promptInFlight = false;
+
 Future<void> refreshAllFilesAccess(WidgetRef ref) async {
   ref.read(allFilesAccessProvider.notifier).state =
       await ReevRuntimeChannel().hasAllFilesAccess();
@@ -31,6 +35,10 @@ Future<void> requestAllFilesAccess(WidgetRef ref) async {
 /// First run only: ask once, explaining why. Settings > Files stays the
 /// place to change it later.
 Future<void> maybePromptAllFiles(WidgetRef ref) async {
+  // The persisted flag is set before the dialog shows, so any answer -
+  // including Cancel - is remembered and the prompt appears once per install.
+  if (_promptInFlight) return;
+  _promptInFlight = true;
   try {
     final kv = ref.read(kvStoreProvider);
     if (kv.getItem(_promptedKey) != null) return;
@@ -65,6 +73,8 @@ Future<void> maybePromptAllFiles(WidgetRef ref) async {
     if (go == true) await requestAllFilesAccess(ref);
   } catch (_) {
     // No kv (tests) or no plugin: nothing to ask.
+  } finally {
+    _promptInFlight = false;
   }
 }
 

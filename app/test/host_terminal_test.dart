@@ -65,6 +65,44 @@ void main() {
     });
   });
 
+  group('HostTerminal overlay-88 frames', () {
+    test('data frames with an offset key are base64-decoded (utf8)', () async {
+      final events = StreamController<rs.ReevEvent>.broadcast();
+      addTearDown(events.close);
+      final rpc = FakeRpc({
+        'host/terminal/create': {'id': '9', 'shell': '/bin/bash', 'mode': 'pty'},
+      });
+      final t = await HostTerminal.create(rpc.fn,
+          cols: 80, rows: 24, events: events.stream);
+      expect(t.id, '9');
+
+      final got = <String>[];
+      final sub = t.output.listen(got.add);
+      // 'echo hi\n' as base64, engine frame shape {id, offset, data}.
+      events.add(const rs.ReevEvent('host/event', {
+        'channel': 'terminal',
+        'event': 'data',
+        'data': {'id': '9', 'offset': 0, 'data': 'ZWNobyBoaQo='},
+      }));
+      // Multibyte utf8 survives the round trip: 'أهلا 👋\n'.
+      events.add(const rs.ReevEvent('host/event', {
+        'channel': 'terminal',
+        'event': 'data',
+        'data': {'id': '9', 'offset': 8, 'data': '2KPZh9mE2Kcg8J+Riwo='},
+      }));
+      // No offset key: raw string passes through unchanged.
+      events.add(const rs.ReevEvent('host/event', {
+        'channel': 'terminal',
+        'event': 'data',
+        'data': {'id': '9', 'data': 'raw '},
+      }));
+      await pumpEventQueue();
+      expect(got, ['echo hi\n', 'أهلا 👋\n', 'raw ']);
+      await sub.cancel();
+      await t.dispose();
+    });
+  });
+
   group('HostTerminal read-poll fallback (no event stream)', () {
     test('polls read, emits data and finishes on exit', () async {
       var reads = 0;

@@ -5578,11 +5578,11 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String get gitEmptyGitUnavailableTitle =>
-      'Git is not available in this environment';
+      'Git is not available on this device';
 
   @override
   String get gitEmptyGitUnavailableDescription =>
-      'Install Git first, or make sure the current runtime environment can execute the git command.';
+      'File review still works, but git operations are disabled.';
 
   @override
   String get gitEmptyNotRepositoryTitle =>

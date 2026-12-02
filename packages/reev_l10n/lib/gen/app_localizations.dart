@@ -9817,13 +9817,13 @@ abstract class ReevL10n {
   /// Source key: git.empty.gitUnavailableTitle
   ///
   /// In en, this message translates to:
-  /// **'Git is not available in this environment'**
+  /// **'Git is not available on this device'**
   String get gitEmptyGitUnavailableTitle;
 
   /// Source key: git.empty.gitUnavailableDescription
   ///
   /// In en, this message translates to:
-  /// **'Install Git first, or make sure the current runtime environment can execute the git command.'**
+  /// **'File review still works, but git operations are disabled.'**
   String get gitEmptyGitUnavailableDescription;
 
   /// Source key: git.empty.notRepositoryTitle

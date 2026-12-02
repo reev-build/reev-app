@@ -34,9 +34,9 @@ const gitStringsEn = <String, String>{
       'Reading Git status and changed files for the current workspace.',
   'git.error.title': 'Could not load Git changes',
   'git.error.description': 'Git returned an error: {message}',
-  'git.empty.gitUnavailableTitle': 'Git is not available in this environment',
+  'git.empty.gitUnavailableTitle': 'Git is not available on this device',
   'git.empty.gitUnavailableDescription':
-      'Install Git first, or make sure the current runtime environment can execute the git command.',
+      'File review still works, but git operations are disabled.',
   'git.empty.notRepositoryTitle':
       'This workspace is not inside a Git repository',
   'git.empty.notRepositoryDescription':
@@ -278,9 +278,9 @@ const gitStringsAr = <String, String>{
       'جارٍ قراءة حالة Git والملفات المتغيرة في مساحة العمل الحالية.',
   'git.error.title': 'تعذّر تحميل تغييرات Git',
   'git.error.description': 'أعاد Git خطأ: {message}',
-  'git.empty.gitUnavailableTitle': 'Git غير متاح في هذه البيئة',
+  'git.empty.gitUnavailableTitle': 'Git غير متاح على هذا الجهاز',
   'git.empty.gitUnavailableDescription':
-      'ثبّت Git أولًا، أو تأكد من أن بيئة التشغيل الحالية قادرة على تنفيذ الأمر git.',
+      'تظل مراجعة الملفات متاحة، لكن عمليات Git معطلة.',
   'git.empty.notRepositoryTitle': 'مساحة العمل هذه ليست داخل مستودع Git',
   'git.empty.notRepositoryDescription':
       'افتح مجلد مستودع Git وسيعرض هذا اللوح التغييرات ضمن مساحة العمل الحالية.',

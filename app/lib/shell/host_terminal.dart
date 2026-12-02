@@ -1,9 +1,15 @@
 import 'dart:async';
+import 'dart:convert' show base64Decode, utf8;
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reev_state/reev_state.dart' as rs;
 
 import 'host_services.dart';
+
+/// logcat diagnostics for the terminal blank-output trace (BE request):
+/// create/subscribe/write/event, one line each, no payload contents.
+void _tlog(String m) => debugPrint('[HostTerminal] $m');
 
 /// Push events from the hub (`{event:'host/event', payload:{channel,event,data}}`),
 /// exposed by the live WS client; null in tests and fixtures.
@@ -72,6 +78,8 @@ class HostTerminal {
     Stream<rs.ReevEvent>? events,
     Duration pollInterval = const Duration(milliseconds: 250),
   }) async {
+    _tlog('create request cols=$cols rows=$rows cwd=$cwd '
+        'mode=${events != null ? 'events' : 'poll'}');
     final res = await rpc('host/terminal/create', {
       'cols': cols,
       'rows': rows,
@@ -79,9 +87,12 @@ class HostTerminal {
     });
     final j = res is Map ? res.cast<String, dynamic>() : const <String, dynamic>{};
     final t = HostTerminal._(rpc, '${j['id']}', '${j['shell'] ?? ''}');
+    // Overlay 88: create also reports the spawn mode (pty|pipe).
+    _tlog('create ok id=${t.id} shell=${t.shell} mode=${j['mode'] ?? '?'}');
     final sub = events?.listen(t._onEvent);
     t._eventsSub = sub;
     if (sub == null) {
+      _tlog('id=${t.id} no event stream: polling read every ${pollInterval.inMilliseconds}ms');
       t._poll = Timer.periodic(pollInterval, (_) => t._readOnce());
     }
     return t;
@@ -97,10 +108,24 @@ class HostTerminal {
     if (data is! Map || '${data['id']}' != id) return;
     switch (p['event']) {
       case 'data':
-        final s = '${data['data'] ?? ''}';
+        // Overlay 88: frames carrying an 'offset' cursor send the chunk as
+        // base64 (binary-safe); older frames send the raw string.
+        final raw = '${data['data'] ?? ''}';
+        var s = raw;
+        if (data.containsKey('offset')) {
+          try {
+            s = utf8.decode(base64Decode(raw), allowMalformed: true);
+          } catch (_) {
+            _tlog('event data id=$id base64 decode failed, using raw');
+          }
+        }
+        _tlog('event data id=$id len=${s.length}');
         if (s.isNotEmpty && !_out.isClosed) _out.add(s);
       case 'exit':
+        _tlog('event exit id=$id code=${data['exitCode']}');
         _finish((data['exitCode'] as num?)?.toInt() ?? -1);
+      default:
+        _tlog('event ${p['event']} id=$id (unhandled)');
     }
   }
 
@@ -110,22 +135,33 @@ class HostTerminal {
       final res = await _rpc('host/terminal/read', {'id': id});
       final j = res is Map ? res.cast<String, dynamic>() : const <String, dynamic>{};
       final s = '${j['data'] ?? ''}';
+      _tlog('poll read id=$id len=${s.length} exited=${j['exited']}');
       if (s.isNotEmpty && !_out.isClosed) _out.add(s);
       if (j['exited'] == true) _finish((j['exitCode'] as num?)?.toInt() ?? -1);
-    } catch (_) {
+    } catch (err) {
       // A lost socket fails every pending request; the next tick retries.
+      _tlog('poll read id=$id failed: ${err.runtimeType}');
     }
   }
 
   void _finish(int code) {
+    _tlog('finish id=$id code=$code');
     if (!_exit.isCompleted) _exit.complete(code);
     _poll?.cancel();
     unawaited(_eventsSub?.cancel());
     if (!_out.isClosed) unawaited(_out.close());
   }
 
-  Future<void> write(String data) =>
-      _rpc('host/terminal/write', {'id': id, 'data': data});
+  Future<void> write(String data) async {
+    _tlog('write id=$id len=${data.length}');
+    try {
+      await _rpc('host/terminal/write', {'id': id, 'data': data});
+      _tlog('write ok id=$id');
+    } catch (err) {
+      _tlog('write failed id=$id: ${err.runtimeType}');
+      rethrow;
+    }
+  }
 
   Future<void> resize(int cols, int rows) =>
       _rpc('host/terminal/resize', {'id': id, 'cols': cols, 'rows': rows});
@@ -136,6 +172,7 @@ class HostTerminal {
     _disposed = true;
     _poll?.cancel();
     unawaited(_eventsSub?.cancel());
+    _tlog('dispose id=$id');
     try {
       await _rpc('host/terminal/dispose', {'id': id});
     } finally {
@@ -154,7 +191,10 @@ class HostTerminals {
   HostTerminals(this._rpc, this._events,
       {Stream<rs.ReevConnectionState>? connectionStates}) {
     _stateSub = connectionStates?.listen((s) {
-      if (s == rs.ReevConnectionState.ready && _live > 0) _subscribe();
+      if (s == rs.ReevConnectionState.ready && _live > 0) {
+        _tlog('connection ready again: resubscribe');
+        _subscribe();
+      }
     });
   }
 
@@ -163,9 +203,18 @@ class HostTerminals {
   StreamSubscription<rs.ReevConnectionState>? _stateSub;
   int _live = 0;
 
-  Future<void> _subscribe() => _rpc('host/_subscribe', {
+  Future<void> _subscribe() async {
+    _tlog('host/_subscribe channels=[terminal]');
+    try {
+      await _rpc('host/_subscribe', {
         'channels': ['terminal'],
       });
+      _tlog('subscribe ok');
+    } catch (err) {
+      _tlog('subscribe failed: ${err.runtimeType}');
+      rethrow;
+    }
+  }
 
   Future<HostTerminal> create({
     required int cols,
@@ -195,6 +244,7 @@ class HostTerminals {
 
   void _release() {
     if (--_live == 0 && _events != null) {
+      _tlog('host/_unsubscribe channels=[terminal]');
       unawaited(_rpc('host/_unsubscribe', {
         'channels': ['terminal'],
       }));

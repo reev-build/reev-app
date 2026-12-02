@@ -7304,11 +7304,11 @@
       }
     }
   },
-  "gitEmptyGitUnavailableTitle": "Git is not available in this environment",
+  "gitEmptyGitUnavailableTitle": "Git is not available on this device",
   "@gitEmptyGitUnavailableTitle": {
     "description": "Source key: git.empty.gitUnavailableTitle"
   },
-  "gitEmptyGitUnavailableDescription": "Install Git first, or make sure the current runtime environment can execute the git command.",
+  "gitEmptyGitUnavailableDescription": "File review still works, but git operations are disabled.",
   "@gitEmptyGitUnavailableDescription": {
     "description": "Source key: git.empty.gitUnavailableDescription"
   },

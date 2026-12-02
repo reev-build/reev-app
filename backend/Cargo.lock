@@ -2501,6 +2501,7 @@ dependencies = [
 name = "reev-supervisor"
 version = "0.0.0"
 dependencies = [
+ "reev-agent-tools",
  "reev-protocol",
  "serde_json",
  "sha2",

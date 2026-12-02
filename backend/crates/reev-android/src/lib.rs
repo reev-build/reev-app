@@ -277,7 +277,12 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
             sup.set_on_restart(std::sync::Arc::new(move || {
                 let _ = r.dispatch("host/agent-runtime/notifyRestarted", serde_json::json!({}));
             }));
-            let _ = registry.dispatch("host/agent-runtime/notifyRestarted", serde_json::json!({}));
+        }
+        let _ = registry.dispatch("host/agent-runtime/notifyRestarted", serde_json::json!({}));
+        if inproc_mode {
+            // The in-process engine advertises no runtime slash commands of its own (slash commands are resolved
+            // host-side by the extensions registry), so its catalog is explicitly empty rather than unset.
+            let _ = registry.dispatch("host/agent-runtime/setCommandCatalog", serde_json::json!({"commands": []}));
         }
 
         let (ready_tx, ready_rx) = mpsc::channel::<Result<u16, String>>();

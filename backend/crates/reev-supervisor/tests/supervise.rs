@@ -376,3 +376,18 @@ fn runtime_channel_pushes_events() {
         got.lock().unwrap()
     );
 }
+
+#[test]
+fn stop_terminates_the_whole_process_tree() {
+    let root = tmp("tree");
+    let pidfile = root.join("grandchild.pid");
+    let script = format!("#!/bin/sh\n/usr/bin/sleep 300 &\necho $! > {}\nwait\n", pidfile.display());
+    let cfg = fake_runtime(&root, &script);
+    let sup = Supervisor::new(cfg);
+    sup.start();
+    assert!(wait_for(|| std::fs::read_to_string(&pidfile).map(|t| !t.trim().is_empty()).unwrap_or(false), 10), "no grandchild pid");
+    let gpid: u32 = std::fs::read_to_string(&pidfile).unwrap().trim().parse().unwrap();
+    assert!(Path::new(&format!("/proc/{gpid}")).exists(), "state={:?} tail={:?}", sup.state(), sup.tail());
+    sup.stop();
+    assert!(wait_for(|| !Path::new(&format!("/proc/{gpid}")).exists(), 5), "grandchild {gpid} survived stop()");
+}

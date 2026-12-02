@@ -114,3 +114,13 @@ fn ws_selftest_passes_in_mock_mode() {
     eprintln!("SELFTEST {out}");
     rt.stop();
 }
+
+#[test]
+fn inproc_start_sets_runtime_generation_and_empty_catalog() {
+    let t = tempfile::tempdir().unwrap();
+    let mut rt = HubRuntime::start(cfg(t.path(), false)).unwrap();
+    let st = rt.registry().dispatch("host/agent-runtime/status", json!({})).unwrap().unwrap();
+    assert!(st["generation"].as_u64().unwrap() >= 1, "{st}");
+    assert_eq!(st["commandCount"], 0, "{st}");
+    rt.stop();
+}

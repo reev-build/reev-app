@@ -343,7 +343,7 @@ impl Supervisor {
         }
     }
 
-    /// Orderly stop: SIGTERM, 3s grace, then SIGKILL.
+    /// Orderly stop of the whole process tree: SIGTERM, 1.5s grace, then SIGKILL.
     pub fn stop(&self) {
         let child = {
             let mut i = self.inner.lock().unwrap();
@@ -354,20 +354,32 @@ impl Supervisor {
             i.child.take()
         };
         if let Some(mut c) = child {
-            let _ = Command::new("kill")
-                .args(["-TERM", &c.id().to_string()])
-                .status();
-            let deadline = Instant::now() + Duration::from_secs(3);
-            loop {
-                match c.try_wait() {
-                    Ok(Some(_)) => break,
-                    _ if Instant::now() >= deadline => {
-                        let _ = c.kill();
-                        let _ = c.wait();
-                        break;
+            // Whole tree (node spawns children): SIGTERM, SIGKILL after the grace, verified by process identity.
+            // A reaper thread collects the root's exit status meanwhile so it never lingers as a zombie that the
+            // waiter would still count as running.
+            let pid = c.id();
+            let reaper = thread::spawn(move || {
+                let end = Instant::now() + Duration::from_secs(5);
+                loop {
+                    match c.try_wait() {
+                        Ok(Some(_)) | Err(_) => return,
+                        _ if Instant::now() >= end => {
+                            let _ = c.kill();
+                            let _ = c.wait();
+                            return;
+                        }
+                        _ => thread::sleep(Duration::from_millis(20)),
                     }
-                    _ => thread::sleep(Duration::from_millis(25)),
                 }
+            });
+            let left = reev_agent_tools::process_tree::terminate_process_tree_and_wait(
+                pid,
+                false,
+                reev_agent_tools::process_tree::TerminateOptions { force_after_ms: 1500, wait_after_force_ms: 1500 },
+            );
+            let _ = reaper.join();
+            if !left.is_empty() {
+                self.append(&format!("node stop: {} process(es) survived SIGKILL", left.len()));
             }
         }
         self.append("node stopped");

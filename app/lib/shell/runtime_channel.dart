@@ -95,4 +95,12 @@ class ReevRuntimeChannel {
       return false;
     }
   }
+
+  /// System folder picker. Null = cancelled. Throws [PlatformException]
+  /// (UNSUPPORTED_FOLDER, BUSY, NO_ACTIVITY) or [MissingPluginException].
+  Future<String?> pickFolder() async {
+    final m = await _ch.invokeMapMethod<String, Object?>('pickFolder');
+    final p = m?['path'];
+    return p is String && p.isNotEmpty ? p : null;
+  }
 }

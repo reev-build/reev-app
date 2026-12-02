@@ -17,7 +17,6 @@ import 'l10n/app_localization.dart';
 import 'router.dart';
 import 'screens/connect_screen.dart';
 import 'screens/conversation_screen.dart' show activeComposerBaseProvider;
-import 'screens/folder_picker.dart';
 import 'shell/all_files_access.dart';
 import 'screens/home_screen.dart';
 import 'shell/access_mode.dart';
@@ -393,10 +392,10 @@ class _HomeHero extends ConsumerWidget {
             .split('/')
             .where((x) => x.isNotEmpty)
             .lastOrNull,
-        onBrowseFolder: () => showFolderPickerSheet(
+        onBrowseFolder: () => browseWorkspaceFolder(
           context: context,
           ref: ref,
-          onSelect: (path) =>
+          onPicked: (path) =>
               ref.read(activeComposerBaseProvider.notifier).state = (
             workspace: WorkspaceKey(path,
                 identity: base.workspace.identity,

@@ -107,9 +107,7 @@ Future<String?> createProvider(HostRpc rpc, ProviderDraft d) async {
   }
 }
 
-/// Save edits. The overlay replaces the whole config and the view never
-/// returns the key, so an unchanged key cannot be re-sent: when one is set
-/// and the field is empty only name changes are saved.
+/// Save edits. An empty key field keeps the stored key (hub merges).
 Future<String?> saveProvider(HostRpc rpc, String id, ProviderDraft d) async {
   try {
     final v = await _view(rpc);
@@ -119,25 +117,7 @@ Future<String?> saveProvider(HostRpc rpc, String id, ProviderDraft d) async {
       orElse: () => const {},
     );
     final prev = cur['config'] is Map ? cur['config'] as Map : const {};
-    final acc = prev['access'] is Map ? prev['access'] as Map : const {};
-    final keySet = acc['apiKeySet'] == true;
-    final api = prev['api'] is Map ? prev['api'] as Map : const {};
-    final changed = '${api['baseUrl'] ?? ''}' != d.baseUrl ||
-        '${api['type'] ?? ''}' != d.apiFormat;
-    if (keySet && d.apiKey.isEmpty && changed) {
-      return 'Re-enter the API key to change the endpoint.';
-    }
-    if (keySet && d.apiKey.isEmpty) {
-      // Name only: keep the stored config untouched.
-      await rpc('host/provider-settings/savePersonalProviderOverlay', {
-        'args': [
-          id,
-          {...Map<String, dynamic>.from(prev)},
-          {'providerName': d.name},
-        ],
-      });
-      return null;
-    }
+    // The hub keeps the stored key when `apiKey` is absent.
     await rpc('host/provider-settings/savePersonalProviderOverlay', {
       'args': [
         id,

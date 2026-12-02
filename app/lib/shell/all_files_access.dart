@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart' show MissingPluginException, PlatformException;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart'
@@ -8,6 +9,8 @@ import 'package:reev_state/reev_state.dart' show kvStoreProvider;
 
 import '../l10n/app_localization.dart';
 import '../router.dart' show rootKey;
+import '../screens/folder_picker.dart';
+import '../shell/host_services.dart';
 import 'runtime_channel.dart';
 
 /// Current all-files access (null until first checked).
@@ -63,4 +66,40 @@ Future<void> maybePromptAllFiles(WidgetRef ref) async {
   } catch (_) {
     // No kv (tests) or no plugin: nothing to ask.
   }
+}
+
+/// Folder flow: all-files access -> system picker -> access/addRoot ->
+/// [onPicked] (the caller makes it the workspace). Without the native picker
+/// (no plugin, provider folder) it falls back to the hub directory browser.
+Future<void> browseWorkspaceFolder({
+  required BuildContext context,
+  required WidgetRef ref,
+  required void Function(String path) onPicked,
+}) async {
+  final ch = ReevRuntimeChannel();
+  if (!await ch.hasAllFilesAccess()) {
+    await requestAllFilesAccess(ref); // opens system settings; user retries
+    return;
+  }
+  String? path;
+  try {
+    path = await ch.pickFolder();
+    if (path == null) return; // cancelled
+  } on MissingPluginException {
+    if (!context.mounted) return;
+    return showFolderPickerSheet(context: context, ref: ref, onSelect: onPicked);
+  } on PlatformException catch (e) {
+    if (e.code == 'UNSUPPORTED_FOLDER' && context.mounted) {
+      return showFolderPickerSheet(context: context, ref: ref, onSelect: onPicked);
+    }
+    return;
+  }
+  final rpc = ref.read(hostRpcProvider);
+  try {
+    await rpc?.call('host/access/addRoot', {'path': path});
+  } catch (_) {
+    // Root registration failed: still open the folder; the hub will refuse
+    // reads outside its roots and the file panel shows that.
+  }
+  onPicked(path);
 }

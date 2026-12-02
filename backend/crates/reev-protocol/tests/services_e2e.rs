@@ -1473,3 +1473,24 @@ fn git_commit_graph_cursor_merged_branch_equivalence() {
     assert_eq!(cur2["hasMore"], json!(true));
 }
 
+
+#[test]
+fn workspace_helpers_root_at_zcode_data_base_dir_then_home() {
+    let _env = ENV_LOCK.lock().unwrap();
+    let home = TempDir::new("whhome");
+    let data = TempDir::new("whdata");
+    std::env::set_var("HOME", home.path());
+    std::env::set_var("ZCODE_DATA_BASE_DIR", data.path());
+    let r = reg();
+    // Android shape: ZCODE_DATA_BASE_DIR (files_dir) wins, so the helpers land in the app sandbox.
+    let v = ok(&r, "host/file/ensureConversationWorkspace", json!({}));
+    assert_eq!(v["path"], json!(data.path().join(".zcode/workspace/default").to_string_lossy().as_ref()));
+    assert_eq!(v["created"], json!(true));
+    let v = ok(&r, "host/file/createDefaultWorkspace", json!({}));
+    assert_eq!(v["path"], json!(data.path().join("ZCodeProject").to_string_lossy().as_ref()));
+    // Desktop shape: no ZCODE_DATA_BASE_DIR, HOME is used.
+    std::env::remove_var("ZCODE_DATA_BASE_DIR");
+    let v = ok(&r, "host/file/ensureConversationWorkspace", json!({}));
+    assert_eq!(v["path"], json!(home.path().join(".zcode/workspace/default").to_string_lossy().as_ref()));
+    std::env::set_var("ZCODE_DATA_BASE_DIR", data.path());
+}

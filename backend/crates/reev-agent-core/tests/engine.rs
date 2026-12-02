@@ -1529,3 +1529,31 @@ fn compact_from_summarizes_before_the_chosen_message_and_validates() {
     // append-only: the UI still reads the full history
     assert_eq!(e.handle("session/messages", json!({"sessionId": id})).unwrap()["total"], 9);
 }
+
+#[test]
+fn session_create_without_cwd_uses_default_cwd() {
+    let m = Arc::new(ScriptedModel::new(vec![]));
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m, Arc::new(FakeTools));
+    cfg.default_cwd = Some("/default-ws".into());
+    let e = Engine::new(cfg);
+    // missing cwd -> default_cwd
+    let id = e.handle("session/create", json!({})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    let s = e.handle("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(s["session"]["cwd"], "/default-ws");
+    // empty cwd -> default_cwd
+    let id = e.handle("session/create", json!({"cwd": ""})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    let s = e.handle("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(s["session"]["cwd"], "/default-ws");
+    // explicit cwd still wins
+    let id = e.handle("session/create", json!({"cwd": "/explicit"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    let s = e.handle("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(s["session"]["cwd"], "/explicit");
+}
+
+#[test]
+fn session_create_without_cwd_and_no_default_keeps_dot() {
+    let (e, _) = engine_with(vec![], Arc::new(MemStore::new()));
+    let id = e.handle("session/create", json!({})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    let s = e.handle("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(s["session"]["cwd"], ".");
+}

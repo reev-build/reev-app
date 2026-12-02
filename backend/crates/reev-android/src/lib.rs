@@ -192,8 +192,10 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
         // the snapshot store (files_dir/snapshots) and the review reads agree. Set before any worker thread starts.
         std::env::set_var("ZCODE_DATA_BASE_DIR", &data_dir);
         Self::seed_builtin_skills(&data_dir);
-        // The Files panel lists the default workspace: it must exist before the first session.
-        fs::create_dir_all(&cfg.workspace).map_err(e)?;
+        // Default Android workspace root: Kotlin normally passes one; when it does not, fall back
+        // to <files>/workspace. The Files panel lists it, so it must exist before the first session.
+        let workspace = if cfg.workspace.as_os_str().is_empty() { cfg.files_dir.join("workspace") } else { cfg.workspace.clone() };
+        fs::create_dir_all(&workspace).map_err(e)?;
         // Prompt attachments survive a restart (UploadStore reads this at construction).
         let attach = cfg.files_dir.join("attachments");
         fs::create_dir_all(&attach).map_err(e)?;
@@ -202,6 +204,9 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
         }
         // User-chosen folders (all-files access mode), persisted in files_dir/user-roots.json.
         user_roots::init(&cfg.files_dir);
+        // First run: make the default workspace the active workspace so host/access/getActiveWorkspace,
+        // the Files panel and the agent tools' sandbox all agree on one root.
+        user_roots::ensure_active_default(&workspace);
         let secret = load_secret(&data_dir.join(".zcode")).map_err(e)?;
         let token = random_hex(32).map_err(e)?;
         // OPENSSL_CONF target: neutral file so the Termux-built node never looks at com.termux paths (§26.7)
@@ -217,7 +222,7 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
             files_dir: cfg.files_dir.clone(),
             cache_dir: cfg.cache_dir.clone(),
             native_dir: cfg.native_dir.clone(),
-            workspace: cfg.workspace.clone(),
+            workspace: workspace.clone(),
             ca_bundle: cfg.ca_bundle.clone(),
         };
         let sup_cfg = SupervisorConfig::new(paths, PowerMode::parse(&cfg.power_mode));
@@ -240,7 +245,7 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
         let mut inproc_agent = None;
         #[cfg_attr(not(feature = "node"), allow(unused_assignments))]
         let mut inproc_engine = None;
-        reev_hub::set_preview_roots(vec![cfg.workspace.clone()]);
+        reev_hub::set_preview_roots(vec![workspace.clone()]);
         let boot = |agent: Arc<dyn reev_extensions::plugin_management::AgentClient>| Bootstrap {
             home: cfg.files_dir.clone(),
             data_dir: data_dir.clone(),
@@ -272,9 +277,9 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
         reev_protocol::services::vault_secrets::install_vault_secret_resolver(services.credentials.clone());
         let mut registry = if inproc_mode {
             let (a, eng) = match model {
-                Some(m) => inproc::build_agent(&cfg.files_dir, &cfg.cache_dir, m),
-                None if mock => inproc::build_mock_agent(&cfg.files_dir, &cfg.cache_dir),
-                None => inproc::build_production_agent(&cfg.files_dir, &cfg.cache_dir, &data_dir, services.clone()),
+                Some(m) => inproc::build_agent(&cfg.files_dir, &cfg.cache_dir, &workspace, m),
+                None if mock => inproc::build_mock_agent(&cfg.files_dir, &cfg.cache_dir, &workspace),
+                None => inproc::build_production_agent(&cfg.files_dir, &cfg.cache_dir, &data_dir, &workspace, services.clone()),
             }
             .map_err(e)?;
             let core = a.core().clone();
@@ -301,7 +306,7 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
 
         // `files` channel: Files tab CRUD over workspace + files_dir + user-chosen roots.
         {
-            let static_roots = vec![cfg.workspace.clone(), cfg.files_dir.clone()];
+            let static_roots = vec![workspace.clone(), cfg.files_dir.clone()];
             registry.register(Arc::new(reev_protocol::services_backend::FnChannel::new(
                 "files",
                 files_channel::COMMANDS,
@@ -335,7 +340,7 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
         let reg2 = registry.clone();
         let tok = token.clone();
-        let roots = vec![cfg.workspace.clone()];
+        let roots = vec![workspace.clone()];
         let idx_base = data_dir.clone();
         let http_base = data_dir.clone();
         let devices = reev_hub::device_store(&data_dir);
@@ -601,7 +606,7 @@ mod sidebar_seed_tests {
     #[test]
     fn engine_sessions_seed_the_sidebar_after_restart() {
         let d = tempfile::tempdir().unwrap();
-        let (_a, eng) = inproc::build_mock_agent(d.path(), d.path()).unwrap();
+        let (_a, eng) = inproc::build_mock_agent(d.path(), d.path(), d.path()).unwrap();
         let ws = d.path().join("proj");
         std::fs::create_dir_all(&ws).unwrap();
         let wsp = ws.to_string_lossy().to_string();

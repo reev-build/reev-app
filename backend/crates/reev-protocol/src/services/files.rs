@@ -119,9 +119,12 @@ fn assert_editable_text(bytes: &[u8]) -> Result<(), String> {
 }
 
 fn home_dir() -> Result<PathBuf, String> {
-    std::env::var_os("HOME")
+    // On Android HOME is not the app sandbox; ZCODE_DATA_BASE_DIR (set to files_dir at boot) keeps the
+    // workspace helpers inside the app data dir, which is also a tool sandbox root. Desktop keeps HOME.
+    std::env::var_os("ZCODE_DATA_BASE_DIR")
         .map(PathBuf::from)
         .filter(|p| !p.as_os_str().is_empty())
+        .or_else(|| std::env::var_os("HOME").map(PathBuf::from).filter(|p| !p.as_os_str().is_empty()))
         .ok_or_else(|| "Home directory is unavailable.".to_string())
 }
 

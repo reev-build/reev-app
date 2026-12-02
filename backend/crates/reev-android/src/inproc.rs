@@ -57,31 +57,37 @@ impl reev_agent_core::ModelClient for NoModel {
 }
 
 /// The on-device agent: file-backed sessions under `files_dir/agent/sessions`, the built-in local tools
-/// (sandboxed to each session's cwd plus `files_dir` and `cache_dir`), and the given model client.
+/// (sandboxed to each session's cwd plus the workspace root, `files_dir` and `cache_dir`), and the given
+/// model client. `workspace` is the default Android workspace root: sessions created without a cwd land
+/// there and the tools sandbox always allows it.
 /// WebFetch/WebSearch/MCP are not registered until an HTTP client is injected.
 pub fn build_agent(
     files_dir: &std::path::Path,
     cache_dir: &std::path::Path,
+    workspace: &std::path::Path,
     model: Arc<dyn reev_agent_core::ModelClient>,
 ) -> std::io::Result<(Arc<InProcAgent>, reev_agent_core::Engine)> {
-    build_agent_allow(files_dir, cache_dir, model, vec![])
+    build_agent_allow(files_dir, cache_dir, workspace, model, vec![])
 }
 
 /// As `build_agent`, with permission allow-rules (e.g. `Bash(echo:*)`) so scripted turns need no prompt.
 pub fn build_agent_allow(
     files_dir: &std::path::Path,
     cache_dir: &std::path::Path,
+    workspace: &std::path::Path,
     model: Arc<dyn reev_agent_core::ModelClient>,
     allow: Vec<String>,
 ) -> std::io::Result<(Arc<InProcAgent>, reev_agent_core::Engine)> {
     use reev_agent_tools::runtime::{AgentTools, ToolsConfig};
     let store = reev_agent_core::FileStore::new(files_dir.join("agent").join("sessions"))?;
     let tools = AgentTools::builtin(ToolsConfig {
-        extra_roots: vec![files_dir.to_path_buf(), cache_dir.to_path_buf()],
+        extra_roots: vec![workspace.to_path_buf(), files_dir.to_path_buf(), cache_dir.to_path_buf()],
         allow,
         ..Default::default()
     });
-    let eng = reev_agent_core::Engine::new(reev_agent_core::EngineConfig::new(Arc::new(store), model, Arc::new(tools)));
+    let mut ecfg = reev_agent_core::EngineConfig::new(Arc::new(store), model, Arc::new(tools));
+    ecfg.default_cwd = Some(workspace.to_string_lossy().into_owned());
+    let eng = reev_agent_core::Engine::new(ecfg);
     // Scheduled automations: tick every 30 s over `<files>/.zcode/v2/scheduler.json` (the store the scheduler/* channel
     // edits; `home` of the extension channels is files_dir). Pushes go to stderr until the host notify channel is wired.
     let runner = reev_agent_core::AutomationRunner::new(
@@ -145,6 +151,7 @@ fn chatgpt_host_id(auth_dir: &std::path::Path) -> String {
 pub fn build_mock_agent(
     files_dir: &std::path::Path,
     cache_dir: &std::path::Path,
+    workspace: &std::path::Path,
 ) -> std::io::Result<(Arc<InProcAgent>, reev_agent_core::Engine)> {
     use reev_agent_core::{testing::ScriptedModel, ModelEvent, ToolCall};
     let read = files_dir.join("selftest.txt");
@@ -156,7 +163,7 @@ pub fn build_mock_agent(
         vec![ModelEvent::Text("tools done".into())],
     ];
     steps.extend((0..12).map(|_| vec![ModelEvent::Text("pong".into())]));
-    build_agent_allow(files_dir, cache_dir, Arc::new(ScriptedModel::new(steps)), vec!["Bash(echo:*)".into()])
+    build_agent_allow(files_dir, cache_dir, workspace, Arc::new(ScriptedModel::new(steps)), vec!["Bash(echo:*)".into()])
 }
 
 /// OAuth token source: subscription sign-ins and vault secrets (`AuthTokenSource`, reev-agent-auth) first, then the
@@ -222,6 +229,7 @@ pub fn build_production_agent(
     files_dir: &std::path::Path,
     cache_dir: &std::path::Path,
     data_dir: &std::path::Path,
+    workspace: &std::path::Path,
     tokens: Arc<reev_services::rpc::Services>,
 ) -> std::io::Result<(Arc<InProcAgent>, reev_agent_core::Engine)> {
     use reev_agent_models::{
@@ -411,7 +419,7 @@ pub fn build_production_agent(
     }
     let tools = AgentTools::new(
         reg,
-        ToolsConfig { extra_roots: vec![files_dir.to_path_buf(), cache_dir.to_path_buf()], dyn_roots: Some(reev_agent_tools::runtime::DynRoots(crate::user_roots::source())), ..Default::default() },
+        ToolsConfig { extra_roots: vec![workspace.to_path_buf(), files_dir.to_path_buf(), cache_dir.to_path_buf()], dyn_roots: Some(reev_agent_tools::runtime::DynRoots(crate::user_roots::source())), ..Default::default() },
     )
     // the agent's own harness config (ask/deny rules + custom tools); lives inside files_dir, a sandbox root
     .with_harness(reev_agent_tools::admin::Harness::load(files_dir.join("agent").join("harness.json")))
@@ -423,6 +431,8 @@ pub fn build_production_agent(
     reev_protocol::services::review_github::set_commit_message_gen(crate::commit_message::generator(model.clone()));
     let tools: Arc<dyn reev_agent_core::ToolRuntime> = Arc::new(crate::egress_approval::EgressApproval::new(Arc::new(tools), egress_policy).with_current_session(current_session));
     let mut ecfg = reev_agent_core::EngineConfig::new(Arc::new(store), model, tools);
+    // Sessions created without a cwd land in the default Android workspace root (tool cwd == workspace root).
+    ecfg.default_cwd = Some(workspace.to_string_lossy().into_owned());
     ecfg.catalog = catalog;
     // Live: re-read the directory on every snapshot so a later sign-in / API key adds its models without a restart.
     let live_catalog = core_client.clone();
@@ -654,7 +664,7 @@ mod tests {
             vec![E::ToolCall(ToolCall { id: "c1".into(), name: "Write".into(), input: json!({"file_path": file, "content": "hi\n"}) })],
             vec![E::Text("ok".into())],
         ];
-        let (a, eng) = build_agent(d.path(), d.path(), Arc::new(ScriptedModel::new(steps))).unwrap();
+        let (a, eng) = build_agent(d.path(), d.path(), d.path(), Arc::new(ScriptedModel::new(steps))).unwrap();
         let e2 = eng.clone();
         eng.set_request_handler(Arc::new(move |id, _m, _p| {
             let e3 = e2.clone();
@@ -670,7 +680,7 @@ mod tests {
     #[test]
     fn no_model_ends_turn_with_error_not_hang() {
         let d = tempfile::tempdir().unwrap();
-        let (a, eng) = build_agent(d.path(), d.path(), Arc::new(NoModel)).unwrap();
+        let (a, eng) = build_agent(d.path(), d.path(), d.path(), Arc::new(NoModel)).unwrap();
         let sid = sid_of(&a.request_hub("session/create", json!({"cwd": d.path()})).unwrap());
         a.request_hub("session/send", json!({"sessionId": sid, "text": "go"})).unwrap();
         assert!(eng.wait_idle(&sid, Duration::from_secs(5)));
@@ -681,7 +691,7 @@ mod tests {
     #[test]
     fn route_observe_is_wired_off_by_default_and_toggles_via_rpc() {
         let d = tempfile::tempdir().unwrap();
-        let _ = build_production_agent(d.path(), d.path(), d.path(), Arc::new(reev_services::rpc::Services::open(d.path(), reev_services::cipher::Cipher::from_secret("s"), vec![]))).unwrap();
+        let _ = build_production_agent(d.path(), d.path(), d.path(), d.path(), Arc::new(reev_services::rpc::Services::open(d.path(), reev_services::cipher::Cipher::from_secret("s"), vec![]))).unwrap();
         let o = ROUTE_OBSERVER.lock().unwrap().clone().expect("observer installed");
         assert!(!o.enabled(), "default OFF");
         assert!(d.path().join("agent").join("route_outcomes.db").is_file(), "store opened");
@@ -699,14 +709,42 @@ mod tests {
     fn production_agent_starts_fast_with_no_network() {
         let d = tempfile::tempdir().unwrap();
         let t = std::time::Instant::now();
-        let _ = build_production_agent(d.path(), d.path(), d.path(), Arc::new(reev_services::rpc::Services::open(d.path(), reev_services::cipher::Cipher::from_secret("s"), vec![]))).unwrap();
+        let _ = build_production_agent(d.path(), d.path(), d.path(), d.path(), Arc::new(reev_services::rpc::Services::open(d.path(), reev_services::cipher::Cipher::from_secret("s"), vec![]))).unwrap();
         assert!(t.elapsed() < Duration::from_secs(10), "startup took {:?}", t.elapsed());
+    }
+
+    /// The Android workspace fix: a session created with no cwd lands in the default workspace
+    /// root, and a relative write (the reported `hello.txt` case) goes there, not to the gen-ui
+    /// output dir, and passes the tools sandbox (workspace is always a sandbox root).
+    #[test]
+    fn session_without_cwd_lands_in_default_workspace_and_relative_write_works() {
+        use reev_agent_core::{ModelEvent as E, ToolCall};
+        let d = tempfile::tempdir().unwrap();
+        let ws = d.path().join("workspace");
+        std::fs::create_dir_all(&ws).unwrap();
+        let steps = vec![
+            vec![E::ToolCall(ToolCall { id: "c1".into(), name: "Write".into(), input: json!({"file_path": "hello.txt", "content": "hi\n"}) })],
+            vec![E::Text("ok".into())],
+        ];
+        let (a, eng) = build_agent(d.path(), d.path(), &ws, Arc::new(ScriptedModel::new(steps))).unwrap();
+        let e2 = eng.clone();
+        eng.set_request_handler(Arc::new(move |id, _m, _p| {
+            let e3 = e2.clone();
+            std::thread::spawn(move || e3.respond(&id, json!({"decision": "allow"})));
+        }));
+        let sid = sid_of(&a.request_hub("session/create", json!({})).unwrap());
+        let s = eng.handle("session/read", json!({"sessionId": sid})).unwrap();
+        assert_eq!(s["session"]["cwd"], json!(ws.to_string_lossy().as_ref()), "tool cwd == workspace root");
+        a.request_hub("session/send", json!({"sessionId": sid, "text": "go"})).unwrap();
+        assert!(eng.wait_idle(&sid, Duration::from_secs(20)));
+        assert_eq!(std::fs::read_to_string(ws.join("hello.txt")).unwrap(), "hi\n");
+        assert!(!d.path().join("gen-ui/widgets/hello.txt").exists(), "must not leak into the gen-ui output root");
     }
 
     #[test]
     fn production_agent_without_provider_fails_turn_cleanly() {
         let d = tempfile::tempdir().unwrap();
-        let (a, eng) = build_production_agent(d.path(), d.path(), d.path(), Arc::new(reev_services::rpc::Services::open(d.path(), reev_services::cipher::Cipher::from_secret("s"), vec![]))).unwrap();
+        let (a, eng) = build_production_agent(d.path(), d.path(), d.path(), d.path(), Arc::new(reev_services::rpc::Services::open(d.path(), reev_services::cipher::Cipher::from_secret("s"), vec![]))).unwrap();
         let sid = sid_of(&a.request_hub("session/create", json!({"cwd": d.path()})).unwrap());
         a.request_hub("session/send", json!({"sessionId": sid, "text": "go"})).unwrap();
         assert!(eng.wait_idle(&sid, Duration::from_secs(30)));

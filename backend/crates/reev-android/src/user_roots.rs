@@ -132,6 +132,16 @@ pub fn set_active(path: Option<&str>) -> Result<Option<PathBuf>, String> {
     Ok(v)
 }
 
+/// First-run default: when no active workspace was ever chosen, make `default` the active one.
+/// The default is NOT added to the user-chosen roots (it is already inside files_dir or passed by Kotlin).
+pub fn ensure_active_default(default: &Path) {
+    if active().is_none() {
+        if let Err(e) = set_active(Some(&default.to_string_lossy())) {
+            log::warn!("REEV default active workspace not set: {e}");
+        }
+    }
+}
+
 /// Backend of the `access` hub channel.
 pub fn call(cmd: &str, args: &Value) -> Result<Value, String> {
     let path = || args.get("path").and_then(Value::as_str).ok_or_else(|| "path required".to_string());
@@ -191,6 +201,20 @@ mod tests {
         assert!(list().is_empty());
         init(&files);
         assert!(list().is_empty());
+        // ensure_active_default: fills only an unset active workspace, persists, never overrides a choice
+        let ws = d.join("workspace");
+        let other = d.join("other");
+        std::fs::create_dir_all(&ws).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        assert!(active().is_none());
+        ensure_active_default(&ws);
+        assert_eq!(active(), Some(ws.clone()));
+        init(&files);
+        assert_eq!(active(), Some(ws.clone()), "default active workspace survives relaunch");
+        set_active(Some(other.to_str().unwrap())).unwrap();
+        ensure_active_default(&ws);
+        assert_eq!(active(), Some(other.clone()), "an explicit choice is never overridden");
+        set_active(None).unwrap();
         let _ = std::fs::remove_dir_all(&d);
     }
 }

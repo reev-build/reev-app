@@ -189,7 +189,7 @@ mod tests {
 
     fn setup() -> (tempfile::TempDir, DevicePort, Engine, String) {
         let t = tempfile::tempdir().unwrap();
-        let (_a, eng) = crate::inproc::build_mock_agent(&t.path().join("files"), &t.path().join("cache")).unwrap();
+        let (_a, eng) = crate::inproc::build_mock_agent(&t.path().join("files"), &t.path().join("cache"), &t.path().join("ws")).unwrap();
         let port = DevicePort::new(&t.path().join("files"));
         port.set_engine(eng.clone());
         let parent = eng.create_session_ex("/tmp", None, None, None, None, None, None, Some("sess_parent1".into()), None).unwrap()["sessionId"].as_str().unwrap().to_string();

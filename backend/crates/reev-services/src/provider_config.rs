@@ -269,7 +269,10 @@ impl ProviderConfigService {
             ord.push(id.clone());
             Ok(())
         })?;
-        Ok(json!({"providerId": id}))
+        // Reference facade shape: the creation result carries the full updated view so the
+        // settings page and the composer picker refresh from one response.
+        let view = self.get_view()?;
+        Ok(json!({"providerId": id, "view": view}))
     }
 
     pub fn save_personal_provider_overlay(&self, provider_id: &str, config: &Value, metadata: Option<&Value>) -> ServiceResult<Value> {

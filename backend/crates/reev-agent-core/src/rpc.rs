@@ -166,7 +166,10 @@ impl Engine {
                         w
                     })
                 });
-                let cwd = ws.as_ref().and_then(|w| w.get("workspacePath")).and_then(Value::as_str).or_else(|| s(&p, &["cwd", "workspacePath"])).unwrap_or(".").to_string();
+                let raw_cwd = ws.as_ref().and_then(|w| w.get("workspacePath")).and_then(Value::as_str).or_else(|| s(&p, &["cwd", "workspacePath"])).unwrap_or("").trim();
+                // No cwd from the caller: use the host's default workspace root when one is configured
+                // (Android); `"."` stays the fallback elsewhere.
+                let cwd = if raw_cwd.is_empty() { self.0.cfg.default_cwd.clone().unwrap_or_else(|| ".".to_string()) } else { raw_cwd.to_string() };
                 let (model, sel) = model_of(&p);
                 let imported = p.get("importedHistory").cloned().unwrap_or(Value::Null);
                 Engine::validate_imported_history(&imported)?;

@@ -102,7 +102,11 @@ impl Services {
                 }
             }
             ("provider-settings", m) if m != "getView" && m != "refresh" => {
-                self.emit("provider-settings", "onDidChange", r.clone());
+                // The event payload is always the full updated view (reference facade onDidChange
+                // semantics), independent of the individual mutation's own return value.
+                if let Ok(v) = self.providers.get_view() {
+                    self.emit("provider-settings", "onDidChange", v);
+                }
                 if let Ok(v) = self.providers.model_selection_view() {
                     self.emit("model-selection", "onDidChange", v);
                 }

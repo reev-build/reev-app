@@ -13,19 +13,26 @@ use serde_json::{Map, Value};
 use std::sync::Mutex;
 
 pub type StopReasonFn = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;
+pub type ScriptPathFn = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 pub struct WorkflowAmendAdapter<P: AmendPort + Send> {
     host: Mutex<P>,
     stop_reason: Option<StopReasonFn>,
+    script_path: Option<ScriptPathFn>,
 }
 
 impl<P: AmendPort + Send> WorkflowAmendAdapter<P> {
     pub fn new(host: P) -> Self {
-        Self { host: Mutex::new(host), stop_reason: None }
+        Self { host: Mutex::new(host), stop_reason: None, script_path: None }
     }
     /// Resolve a stopped run's real stop reason (`user` | `model` | `provider` | `interrupted` | `superseded`).
     pub fn with_stop_reason(mut self, f: StopReasonFn) -> Self {
         self.stop_reason = Some(f);
+        self
+    }
+    /// Resolve a run's draft path (the workflow snapshot carries none).
+    pub fn with_script_path(mut self, f: ScriptPathFn) -> Self {
+        self.script_path = Some(f);
         self
     }
     fn host(&self) -> std::sync::MutexGuard<'_, P> {
@@ -66,7 +73,7 @@ impl<P: AmendPort + Send> WorkflowAmendPort for WorkflowAmendAdapter<P> {
                 Some(Value::Object(m)) => Some(m),
                 Some(_) | None => None::<Map<String, Value>>,
             },
-            script_path: None,
+            script_path: self.script_path.as_ref().and_then(|f| f(run_id)),
         })
     }
     fn get_script(&self, run_id: &str) -> ScriptLookup {

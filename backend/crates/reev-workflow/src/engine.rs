@@ -349,6 +349,13 @@ impl Engine {
     pub fn into_journal(self) -> Box<dyn Journal> {
         self.journal
     }
+    pub fn run_id(&self) -> &str {
+        &self.run_id
+    }
+    /// The run's current ask-spec table (launch entries, lazily registered ones, and fill swaps).
+    pub fn ask_specs(&self) -> &HashMap<String, AskSpec> {
+        &self.ask_specs
+    }
     pub fn journal(&self) -> &dyn Journal {
         self.journal.as_ref()
     }

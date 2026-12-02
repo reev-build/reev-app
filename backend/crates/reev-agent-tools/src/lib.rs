@@ -40,6 +40,8 @@ pub mod ports;
 pub mod workflow_amend;
 pub mod workflow_create;
 pub mod fill_host;
+pub mod run_backend;
+pub mod workflow_amend_host;
 pub mod workflow_fill;
 pub mod workflow_ctl;
 pub mod workflow_eval_snippet;

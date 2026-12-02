@@ -8,7 +8,10 @@ import 'package:reev_state/reev_state.dart' show KvStore, kvStoreProvider;
 import '../l10n/app_localization.dart';
 import '../screens/conversation_screen.dart' show activeComposerBaseProvider;
 import 'demo.dart' show kReevDemo;
+import 'host_services.dart';
+import 'host_terminal.dart' show hostEventsProvider, hostConnectionStatesProvider;
 import 'notifications_center.dart';
+import 'notifications_feed.dart';
 import 'runtime_channel.dart';
 
 final reevRuntimeChannelProvider =
@@ -33,6 +36,7 @@ class BackgroundNotifier {
     required this.channel,
     required this.text,
     this.idleStopAfter,
+    this.busy,
     DateTime Function()? clock,
   }) : _now = clock ?? DateTime.now;
 
@@ -44,8 +48,25 @@ class BackgroundNotifier {
   final Duration? idleStopAfter;
   final DateTime Function() _now;
 
+  /// Any session with control.phase == "running" or a pending interaction.
+  /// Required for idle-stop; null means "unknown", which never stops.
+  final bool Function()? busy;
+  Timer? _idleTimer;
+
+  /// Starts the 1-minute idle check. No-op while [idleStopAfter] or [busy] is
+  /// null (idle-stop stays disabled until both are supplied).
+  void startIdleTimer() {
+    if (idleStopAfter == null || busy == null) return;
+    _idleTimer ??= Timer.periodic(const Duration(minutes: 1), (_) {
+      unawaited(tickIdle(busy: busy!()));
+    });
+  }
+
+  void dispose() => _idleTimer?.cancel();
+
   bool foreground = true;
   final Set<String> _seenApprovals = {};
+  final Set<String> _notified = {};
   DateTime? _idleSince;
   int _nextId = 2000;
   bool stoppedForIdle = false;
@@ -62,17 +83,41 @@ class BackgroundNotifier {
   /// All currently pending approval/input request ids. Unseen ids notify once
   /// while backgrounded; ids seen while foreground are marked without notifying.
   Future<void> onPendingApprovals(Set<String> ids) async {
-    final fresh = ids.difference(_seenApprovals);
+    final fresh = ids.difference(_seenApprovals).difference(_notified);
     _seenApprovals
       ..clear()
       ..addAll(ids);
+    _notified.removeWhere((i) => !ids.contains(i) && !_eventOnly.contains(i));
     if (foreground || fresh.isEmpty) return;
+    _notified.addAll(fresh);
     final t = text();
     // One notification per batch keeps the shade quiet.
     try {
       await channel.notify(ReevNotifyKind.approval,
           id: _nextId++, title: t.approvalTitle, text: t.approvalBody);
     } catch (_) {}
+  }
+
+  final Set<String> _eventOnly = {};
+
+  /// `approvalNeeded` hub event (or the JNI notifier callback). Deduped
+  /// against the pending-approvals path by interaction id.
+  Future<void> onApprovalEvent(String interactionId) async {
+    if (interactionId.isEmpty || !_notified.add(interactionId)) return;
+    _eventOnly.add(interactionId);
+    if (foreground) return;
+    final t = text();
+    try {
+      await channel.notify(ReevNotifyKind.approval,
+          id: _nextId++, title: t.approvalTitle, text: t.approvalBody);
+    } catch (_) {}
+  }
+
+  /// `runCompleted` hub event. Interrupted runs stay silent (the user stopped
+  /// them); success and error notify.
+  Future<void> onRunCompletedEvent(String phase) async {
+    if (phase == 'completedInterrupted') return;
+    await onTaskCompleted();
   }
 
   Future<void> onTaskCompleted() async {
@@ -111,6 +156,11 @@ class BackgroundNotifier {
   }
 }
 
+/// Idle-stop default once enabled (Main/integrator): 30 minutes with no
+/// running session and no pending interaction. Disabled for now.
+const kIdleStopAfter = Duration(minutes: 30);
+const kIdleStopEnabled = false;
+
 const notifPromptedKey = 'reev.notifications.prompted.v1';
 
 /// Wraps the app: lifecycle + pending approvals -> [BackgroundNotifier], and a
@@ -126,6 +176,7 @@ class ReevBackgroundHost extends ConsumerStatefulWidget {
 class _BgState extends ConsumerState<ReevBackgroundHost>
     with WidgetsBindingObserver {
   BackgroundNotifier? _n;
+  NotificationsFeed? _feed;
   bool get _active => !kReevDemo && Platform.isAndroid;
 
   @override
@@ -138,6 +189,8 @@ class _BgState extends ConsumerState<ReevBackgroundHost>
 
   @override
   void dispose() {
+    _n?.dispose();
+    unawaited(_feed?.dispose());
     if (_active) WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -160,6 +213,7 @@ class _BgState extends ConsumerState<ReevBackgroundHost>
   BackgroundNotifier _notifier(BuildContext context) =>
       _n ??= BackgroundNotifier(
         channel: ref.read(reevRuntimeChannelProvider),
+        idleStopAfter: kIdleStopEnabled ? kIdleStopAfter : null,
         text: () => BackgroundNotifyText(
           approvalTitle: context.r.notificationPermissionRequired,
           approvalBody: context.r.notificationTaskWaiting,
@@ -171,6 +225,18 @@ class _BgState extends ConsumerState<ReevBackgroundHost>
   @override
   Widget build(BuildContext context) {
     if (!_active) return widget.child;
+    final rpc = ref.watch(hostRpcProvider);
+    if (rpc != null && _feed == null) {
+      final n = _notifier(context);
+      _feed = NotificationsFeed(
+        rpc: rpc,
+        events: ref.read(hostEventsProvider),
+        connectionStates: ref.read(hostConnectionStatesProvider),
+        onApprovalNeeded: (e) => n.onApprovalEvent(e.interactionId),
+        onRunCompleted: (e) => n.onRunCompletedEvent(e.phase),
+      );
+      unawaited(_feed!.subscribe());
+    }
     final base = ref.watch(activeComposerBaseProvider);
     if (base != null) {
       ref.listen(notificationsCenterProvider(base.workspace), (_, next) {

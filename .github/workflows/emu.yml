@@ -83,6 +83,12 @@ jobs:
       - run: cp app/build/app/outputs/flutter-apk/app-debug.apk reev-${{ matrix.name }}-debug.apk && ls -la reev-*.apk
       - uses: actions/upload-artifact@v4
         with: { name: "reev-${{ matrix.name }}-debug", path: "reev-${{ matrix.name }}-debug.apk", retention-days: 7 }
+      - name: release APK
+        working-directory: app
+        run: flutter build apk --release --target-platform ${{ matrix.platform }} ${{ matrix.defines }}
+      - run: cp app/build/app/outputs/flutter-apk/app-release.apk reev-${{ matrix.name }}-release.apk && ls -la reev-*-release.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: "reev-${{ matrix.name }}-release", path: "reev-${{ matrix.name }}-release.apk", retention-days: 7 }
   apk-arm64:
     needs: [rust-arm64]
     runs-on: ubuntu-latest
@@ -111,3 +117,9 @@ jobs:
       - run: cp app/build/app/outputs/flutter-apk/app-debug.apk reev-${{ matrix.name }}-debug.apk && ls -la reev-*.apk
       - uses: actions/upload-artifact@v4
         with: { name: "reev-${{ matrix.name }}-debug", path: "reev-${{ matrix.name }}-debug.apk", retention-days: 7 }
+      - name: release APK
+        working-directory: app
+        run: flutter build apk --release --target-platform ${{ matrix.platform }} ${{ matrix.defines }}
+      - run: cp app/build/app/outputs/flutter-apk/app-release.apk reev-${{ matrix.name }}-release.apk && ls -la reev-*-release.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: "reev-${{ matrix.name }}-release", path: "reev-${{ matrix.name }}-release.apk", retention-days: 7 }

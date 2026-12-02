@@ -15,6 +15,7 @@ dependencies:
   material_ui: ^1.12.0
   flutter_riverpod: ^2.6.1
   path_provider: any
+  video_player: 2.14.0
   ffi: ^2.1.3
   go_router: ^17.0.0
   webview_flutter: ^4.14.1
@@ -26,6 +27,7 @@ dependencies:
   reev_session_pane: {path: ../packages/reev_session_pane}
   reev_state: {path: ../packages/reev_state}
   reev_l10n: {path: ../packages/reev_l10n}
+  reev_media_preview: {path: ../packages/reev_media_preview}
   reev_screens: {path: ../packages/reev_screens}
   reev_file_explorer: {path: ../packages/reev_file_explorer}
   reev_composer: {path: ../packages/reev_composer}

@@ -26920,6 +26920,15 @@ class ReevL10nEn extends ReevL10n {
       'How many levels of subagents may nest.';
 
   @override
+  String get mediaPreviewPlay => 'Play';
+
+  @override
+  String get mediaPreviewPause => 'Pause';
+
+  @override
+  String get mediaPreviewSeek => 'Playback position';
+
+  @override
   String get subagentsPageMaxConcurrentTitle => 'Max concurrent subagents';
 
   @override

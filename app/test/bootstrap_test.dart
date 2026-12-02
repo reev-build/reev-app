@@ -153,6 +153,18 @@ void main() {
       expect(p.options.map((o) => o.id), ['allow_once', 'deny']);
     });
 
+    test('dockDetail: short single line only, capped at 80', () {
+      expect(dockDetail('/work/a'), '/work/a');
+      expect(dockDetail('a\nb'), isNull);
+      expect(dockDetail('{"cmd":"x"}'), isNull);
+      expect(dockDetail('[1]'), isNull);
+      expect(dockDetail(null), isNull);
+      expect(dockDetail(List.filled(80, 'a').join()), hasLength(80));
+      final long = dockDetail(List.filled(81, 'a').join())!;
+      expect(long, hasLength(80));
+      expect(long.endsWith('\u2026'), isTrue);
+    });
+
     test('answer goes through resolveFn with the typed interaction', () async {
       String? gotOption;
       String? gotId;

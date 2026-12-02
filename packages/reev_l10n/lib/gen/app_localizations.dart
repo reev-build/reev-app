@@ -44269,6 +44269,24 @@ abstract class ReevL10n {
   /// **'How many levels of subagents may nest.'**
   String get subagentsPageMaxDepthHint;
 
+  /// No description provided for @mediaPreviewPlay.
+  ///
+  /// In en, this message translates to:
+  /// **'Play'**
+  String get mediaPreviewPlay;
+
+  /// No description provided for @mediaPreviewPause.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause'**
+  String get mediaPreviewPause;
+
+  /// No description provided for @mediaPreviewSeek.
+  ///
+  /// In en, this message translates to:
+  /// **'Playback position'**
+  String get mediaPreviewSeek;
+
   /// No description provided for @subagentsPageMaxConcurrentTitle.
   ///
   /// In en, this message translates to:

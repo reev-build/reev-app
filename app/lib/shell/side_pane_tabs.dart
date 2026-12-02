@@ -11,6 +11,7 @@ import 'plan_pane.dart';
 import 'package:reev_state/reev_state.dart' as rs;
 import 'app_state.dart';
 import 'host_services.dart';
+import 'media_preview_host.dart';
 import 'hub_error_text.dart';
 import 'host_watcher.dart';
 import 'terminal_view.dart';
@@ -315,6 +316,13 @@ class _FilesState extends ConsumerState<_Files> {
   /// applied client-side. A "more" indicator for truncated files needs an
   /// explorer affordance (reported); binary files get the binary state.
   Future<void> _openViewer(ViewerSource src) async {
+    // Video/audio files open the media preview dialog (media-preview channel)
+    // instead of the text viewer, like the original PreviewPane.
+    if (src.kind == ViewerKind.file &&
+        await openMediaPreview(context, ref, src.path, src.title)) {
+      return;
+    }
+    if (!mounted) return;
     setState(() {
       _source = src;
       _content = const ViewerContent.loading();

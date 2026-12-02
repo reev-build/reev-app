@@ -27515,6 +27515,15 @@ class ReevL10nAr extends ReevL10n {
   String get subagentsPageMaxDepthHint => 'عدد مستويات الوكلاء داخل بعضها.';
 
   @override
+  String get mediaPreviewPlay => 'تشغيل';
+
+  @override
+  String get mediaPreviewPause => 'إيقاف مؤقت';
+
+  @override
+  String get mediaPreviewSeek => 'موضع التشغيل';
+
+  @override
   String get subagentsPageMaxConcurrentTitle =>
       'أقصى عدد للوكلاء الفرعيين المتزامنين';
 

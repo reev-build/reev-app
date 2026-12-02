@@ -14,6 +14,16 @@ import '../shell/access_mode.dart';
 /// row goes through [rawRow] + reev_timeline_rows in the pane's rowBuilder,
 /// and the composer through reev_composer in composerBuilder. So this class
 /// only owns state mapping and the few commands the pane itself triggers.
+/// The dock renders detail verbatim as a one-line meta row: keep only short
+/// single-line text (cap 80, ellipsis when longer); drop multi-line / JSON-ish.
+String? dockDetail(Object? raw) {
+  if (raw is! String) return null;
+  final t = raw.trim();
+  if (t.isEmpty || t.contains('\n') || t.contains('\r')) return null;
+  if (t.startsWith('{') || t.startsWith('[')) return null;
+  return t.length <= 80 ? t : '${t.substring(0, 79)}\u2026';
+}
+
 class StateSessionController implements pane.SessionPaneController {
   StateSessionController({
     required this.sessionId,
@@ -375,7 +385,7 @@ class StateSessionController implements pane.SessionPaneController {
               (reasonTitle.isNotEmpty ? reasonTitle : null) ??
               i.toolName ??
               '',
-          detail: d is String ? d : reasonDetail,
+          detail: dockDetail(d is String ? d : reasonDetail),
           risk: switch (i.riskLevel) {
             'high' => pane.PermissionRisk.high,
             'low' => pane.PermissionRisk.low,

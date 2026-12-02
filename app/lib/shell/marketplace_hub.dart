@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 
+import 'package:reev_design/reev_design.dart' show ReevRunStatus, ReevAutomationRun;
+
 import 'host_services.dart';
 
 class InstalledPlugin {
@@ -29,18 +31,219 @@ final installedPluginsProvider = FutureProvider<List<InstalledPlugin>?>((
   ];
 });
 
-/// The hub has no scheduler channel yet: the list is honestly empty and
-/// edits are refused instead of being silently dropped.
+/// Automations over the hub `scheduler` channel (one JSON object per call).
 class HubAutomationsSource implements AutomationsSource {
+  HubAutomationsSource(this._rpc, this._workspace, {int Function()? nowMs})
+      : _now = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch);
+  final HostRpc? Function() _rpc;
+  final String? Function() _workspace;
+  final int Function() _now;
+
+  /// Raw schedule + permission profile per id, kept so an edit that does not
+  /// touch them (cron, runAt, interval, other profiles) is sent back as is.
+  final _rawSchedule = <String, Map<String, dynamic>>{};
+  final _rawProfile = <String, String>{};
+  final _rawWorkspace = <String, String>{};
+
+  Future<Map<String, dynamic>> _call(String cmd, Map<String, dynamic> p) async {
+    final rpc = _rpc();
+    if (rpc == null) throw StateError('scheduler unavailable');
+    final r = await rpc('host/scheduler/$cmd', p);
+    return r is Map ? r.cast<String, dynamic>() : const {};
+  }
+
+  static DateTime? _ms(Object? v) =>
+      v is num ? DateTime.fromMillisecondsSinceEpoch(v.toInt()) : null;
+
+  static ReevRunStatus? _status(Object? s) => switch ('$s') {
+        'ok' => ReevRunStatus.success,
+        'failed' => ReevRunStatus.failed,
+        'running' => ReevRunStatus.running,
+        'missed' || 'cancelled' => ReevRunStatus.skipped,
+        _ => null,
+      };
+
+  static AutomationSchedule scheduleFrom(Map? sch) {
+    final rule = sch?['rule'];
+    if (rule is Map) {
+      final h = (rule['hour'] as num?)?.toInt() ?? 0;
+      final m = (rule['minute'] as num?)?.toInt() ?? 0;
+      switch ('${rule['unit']}') {
+        case 'hourly':
+          return AutomationSchedule(ScheduleKind.hourly, hour: h, minute: m);
+        case 'daily':
+          return AutomationSchedule(ScheduleKind.daily, hour: h, minute: m);
+        case 'weekly':
+          final d = [
+            for (final x in (rule['weekdays'] as List? ?? const []))
+              if (x is num) x.toInt(),
+          ]..sort();
+          if (d.join(',') == '1,2,3,4,5') {
+            return AutomationSchedule(ScheduleKind.weekdays, hour: h, minute: m);
+          }
+          final w = d.isEmpty ? 1 : d.first;
+          return AutomationSchedule(ScheduleKind.weekly,
+              hour: h, minute: m, weekday: w == 0 ? DateTime.sunday : w);
+      }
+    }
+    return const AutomationSchedule(ScheduleKind.daily);
+  }
+
+  Map<String, dynamic> scheduleTo(AutomationSchedule s) {
+    Map<String, dynamic> rule(String unit, {List<int>? days, int hour = 0}) => {
+          'rule': {
+            'unit': unit,
+            'interval': 1,
+            'hour': hour,
+            'minute': s.minute,
+            'anchorAt': _now(),
+            if (days != null) 'weekdays': days,
+          },
+          'tzOffsetMin': DateTime.now().timeZoneOffset.inMinutes,
+        };
+    return switch (s.kind) {
+      ScheduleKind.hourly => rule('hourly'),
+      ScheduleKind.daily => rule('daily', hour: s.hour),
+      ScheduleKind.weekdays => rule('weekly', days: [1, 2, 3, 4, 5], hour: s.hour),
+      ScheduleKind.weekly => rule('weekly', days: [s.weekday % 7], hour: s.hour),
+    };
+  }
+
+  static bool _same(AutomationSchedule a, AutomationSchedule b) =>
+      a.kind == b.kind &&
+      a.minute == b.minute &&
+      (a.kind == ScheduleKind.hourly || a.hour == b.hour) &&
+      (a.kind != ScheduleKind.weekly || a.weekday == b.weekday);
+
   @override
-  Future<AutomationsData> load() async => const AutomationsData();
-  Never _no() => throw StateError('scheduler unavailable');
+  Future<AutomationsData> load() async {
+    final now = _now();
+    final l = await _call('list', {'nowMs': now});
+    final rows = l['automations'] is List ? l['automations'] as List : const [];
+    final byId = <String, Automation>{};
+    final list = <Automation>[];
+    for (final e in rows.whereType<Map>()) {
+      final id = '${e['id']}';
+      final sch = e['schedule'] is Map ? (e['schedule'] as Map).cast<String, dynamic>() : null;
+      if (sch != null) _rawSchedule[id] = sch;
+      _rawProfile[id] = '${e['permissionProfile'] ?? 'readonly'}';
+      _rawWorkspace[id] = '${e['workspace'] ?? ''}';
+      final b = e['budget'] is Map ? e['budget'] as Map : const {};
+      final last = e['lastRun'] is Map ? e['lastRun'] as Map : const {};
+      final a = Automation(
+        id: id,
+        name: '${e['name'] ?? ''}',
+        prompt: '${e['prompt'] ?? ''}',
+        schedule: scheduleFrom(sch),
+        enabled: e['enabled'] != false,
+        budgetUsd: (b['maxUsd'] as num?)?.toDouble() ?? 1,
+        profile: _rawProfile[id] == 'readonly' ? 'default' : _rawProfile[id]!,
+        lastRunAt: _ms(e['lastRunMs']),
+        lastStatus: _status(last['status']),
+        nextRunAt: _ms(e['nextRunMs']),
+      );
+      byId[id] = a;
+      list.add(a);
+    }
+    final rr = await _call('runs', {'limit': 50});
+    final runs = rr['runs'] is List ? rr['runs'] as List : const [];
+    final missed = <String, int>{};
+    final hist = <(Automation, ReevAutomationRun)>[];
+    final inbox = <InboxItem>[];
+    for (final r in runs.whereType<Map>()) {
+      final a = byId['${r['automationId']}'];
+      if (a == null) continue;
+      final st = '${r['status']}';
+      if (st == 'missed') missed['${a.id}'] = (missed['${a.id}'] ?? 0) + 1;
+      final at = _ms(r['finishedMs']) ?? _ms(r['startedMs']) ?? _ms(r['scheduledMs']) ?? DateTime.fromMillisecondsSinceEpoch(now);
+      final rs = _status(st);
+      if (rs != null) {
+        final dur = (r['durationMs'] as num?)?.toInt();
+        hist.add((
+          a,
+          ReevAutomationRun(
+            status: rs,
+            timeLabel: at.toLocal().toString().substring(0, 16),
+            durationLabel: dur == null ? '' : '${(dur / 1000).round()}s',
+            summary: '${r['summary'] ?? ''}',
+          ),
+        ));
+      }
+      // needs_approval stays out of the inbox: the approve/deny command is
+      // not wired yet, so showing it would offer a dead button.
+      if (st == 'ok' || st == 'failed') {
+        inbox.add(InboxItem(
+          id: '${r['runId']}',
+          automationName: a.name,
+          kind: st == 'ok' ? InboxKind.result : InboxKind.failure,
+          at: at,
+          body: '${r['summary'] ?? ''}',
+          read: r['read'] == true,
+        ));
+      }
+    }
+    return AutomationsData(
+      automations: [
+        for (final a in list)
+          Automation(
+            id: a.id,
+            name: a.name,
+            prompt: a.prompt,
+            schedule: a.schedule,
+            enabled: a.enabled,
+            budgetUsd: a.budgetUsd,
+            profile: a.profile,
+            lastRunAt: a.lastRunAt,
+            lastStatus: a.lastStatus,
+            nextRunAt: a.nextRunAt,
+            missedRuns: missed[a.id] ?? 0,
+          ),
+      ],
+      inbox: inbox,
+      runs: hist,
+    );
+  }
+
   @override
-  Future<void> save(Automation a) async => _no();
+  Future<void> save(Automation a) async {
+    final raw = _rawSchedule[a.id];
+    final keepRaw = raw != null && _same(scheduleFrom(raw), a.schedule);
+    final ws = _rawWorkspace[a.id]?.isNotEmpty == true
+        ? _rawWorkspace[a.id]
+        : _workspace();
+    if (ws == null || ws.isEmpty) throw StateError('no workspace');
+    final isNew = a.id.startsWith('new-');
+    final profile = a.profile == 'default' ? null : a.profile;
+    await _call('save', {
+      'automation': {
+        if (!isNew) 'id': a.id,
+        'name': a.name,
+        'prompt': a.prompt,
+        'workspace': ws,
+        'schedule': keepRaw ? raw : scheduleTo(a.schedule),
+        // The editor only exposes the USD cap; turns/tokens use fixed caps.
+        'budget': {'maxTurns': 50, 'maxTokens': 2000000, 'maxUsd': a.budgetUsd},
+        if (profile != null && profile != 'bypassPermissions')
+          'permissionProfile': profile,
+        'enabled': a.enabled,
+      },
+      'source': 'user',
+    });
+  }
+
   @override
-  Future<void> setEnabled(String id, bool enabled) async => _no();
+  Future<void> setEnabled(String id, bool enabled) async {
+    await _call('setEnabled', {'id': id, 'enabled': enabled});
+  }
+
   @override
-  Future<void> markRead(String inboxId) async {}
+  Future<void> markRead(String inboxId) async {
+    try {
+      await _call('markRead', {'runIds': [inboxId]});
+    } catch (_) {}
+  }
+
   @override
-  Future<void> decide(String inboxId, {required bool approve}) async => _no();
+  Future<void> decide(String inboxId, {required bool approve}) async =>
+      throw StateError('approval unavailable');
 }

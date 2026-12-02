@@ -13,6 +13,7 @@ import 'screens/session_screen.dart';
 import 'screens/sign_in_screen.dart';
 import 'screens/subagents_screen.dart';
 import 'screens/settings_screen.dart';
+import 'shell/host_services.dart' show hostRpcProvider;
 import 'shell/marketplace_hub.dart' show HubAutomationsSource;
 import 'shell/notifications_center.dart';
 import 'shell/slots.dart';
@@ -95,7 +96,15 @@ GoRouter buildRouter({String initialLocation = Routes.home}) => GoRouter(
             ),
             GoRoute(
               path: Routes.automations,
-              builder: (c, s) => AutomationsScreen(source: HubAutomationsSource()),
+              builder: (c, s) {
+                final cont = ProviderScope.containerOf(c);
+                return AutomationsScreen(
+                  source: HubAutomationsSource(
+                    () => cont.read(hostRpcProvider),
+                    () => cont.read(activeComposerBaseProvider)?.workspace.path,
+                  ),
+                );
+              },
             ),
             GoRoute(
               path: Routes.subagents,

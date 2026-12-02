@@ -1,0 +1,62 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:reev_session_pane/reev_session_pane.dart';
+import 'package:reev_app/shell/marketplace_hub.dart';
+
+void main() {
+  test('scheduler list/save/toggle map to the pane model and the wire shape', () async {
+    final calls = <String, Map<String, dynamic>>{};
+    Future<Object?> rpc(String m, Map<String, dynamic> p) async {
+      calls[m] = p;
+      return switch (m) {
+        'host/scheduler/list' => {
+            'automations': [
+              {
+                'id': 'a1',
+                'name': 'Nightly',
+                'prompt': 'run tests',
+                'workspace': '/w',
+                'schedule': {
+                  'rule': {'unit': 'weekly', 'interval': 1, 'hour': 9, 'minute': 30, 'anchorAt': 1, 'weekdays': [1, 2, 3, 4, 5]},
+                  'tzOffsetMin': 120,
+                },
+                'budget': {'maxTurns': 9, 'maxTokens': 9, 'maxUsd': 2},
+                'enabled': true,
+                'nextRunMs': 1000,
+                'lastRun': {'status': 'ok'},
+              },
+              {'id': 'c1', 'name': 'Cron', 'prompt': 'p', 'workspace': '/w', 'schedule': {'cron': '0 9 * * *', 'tzOffsetMin': 120}, 'budget': {'maxUsd': 1}},
+            ],
+          },
+        'host/scheduler/runs' => {
+            'runs': [
+              {'runId': 'r1', 'automationId': 'a1', 'status': 'missed', 'scheduledMs': 5},
+              {'runId': 'r2', 'automationId': 'a1', 'status': 'ok', 'finishedMs': 9, 'summary': 'done', 'read': false},
+            ],
+            'unread': 1,
+          },
+        _ => {},
+      };
+    }
+
+    final s = HubAutomationsSource(() => rpc, () => '/ws', nowMs: () => 42);
+    final d = await s.load();
+    expect(calls['host/scheduler/list'], {'nowMs': 42});
+    expect(d.automations.first.schedule.kind, ScheduleKind.weekdays);
+    expect(d.automations.first.schedule.hour, 9);
+    expect(d.automations.first.missedRuns, 1);
+    expect(d.inbox.single.kind, InboxKind.result);
+    // untouched cron schedule is sent back unchanged
+    await s.save(d.automations[1]);
+    expect((calls['host/scheduler/save']!['automation'] as Map)['schedule'], {'cron': '0 9 * * *', 'tzOffsetMin': 120});
+    // new automation with a daily preset
+    await s.save(const Automation(id: 'new-1', name: 'n', prompt: 'p', schedule: AutomationSchedule(ScheduleKind.daily, hour: 7, minute: 15)));
+    final a = calls['host/scheduler/save']!['automation'] as Map;
+    expect(a.containsKey('id'), isFalse);
+    expect(a['workspace'], '/ws');
+    expect((a['schedule']['rule'] as Map)['unit'], 'daily');
+    expect((a['schedule']['rule'] as Map)['anchorAt'], 42);
+    expect(a['budget']['maxUsd'], 1.0);
+    await s.setEnabled('a1', false);
+    expect(calls['host/scheduler/setEnabled'], {'id': 'a1', 'enabled': false});
+  });
+}

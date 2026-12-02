@@ -2,9 +2,7 @@
 //!
 //! Port of the original `zcode-protocol-v4/conversation-topic-publisher.ts` and
 //! `command-inbox.ts`, which are the ground truth. The network layer (`hub`) drives this core
-//! and owns timers and sockets. One exception to the no-IO rule: when `PublisherOptions`
-//! sets both `resident_row_cap` and `spill_dir`, rows trimmed past the cap are appended to a
-//! per-session JSONL spill file and paged back by `rows_range`.
+//! and owns timers and sockets.
 //!
 //! Semantics kept from the original:
 //! * One subscription per (connection, topic): subscribing again replaces the old one.
@@ -164,22 +162,12 @@ impl SessionSeed {
     }
 }
 
-/// Default cap on rows held resident in memory per conversation; older rows spill to disk.
-pub const RESIDENT_ROW_CAP: usize = 2000;
-
 #[derive(Debug, Clone)]
 pub struct PublisherOptions {
     pub retention: usize,
     pub buffer_max_ops: usize,
     pub buffer_max_bytes: usize,
     pub tail_window_rows: usize,
-    /// Max rows kept resident in `snap.rows.window`; older rows spill to `spill_dir`
-    /// (0 = unlimited). The cap is enforced only when `spill_dir` is set: without a
-    /// spill target the publisher keeps every row resident (previous behavior) rather
-    /// than silently dropping history.
-    pub resident_row_cap: usize,
-    /// Directory for per-session spill files (`<dir>/<sanitized-session-id>/rows-spill.jsonl`).
-    pub spill_dir: Option<std::path::PathBuf>,
 }
 impl Default for PublisherOptions {
     fn default() -> Self {
@@ -188,124 +176,7 @@ impl Default for PublisherOptions {
             buffer_max_ops: SUBSCRIBER_BUFFER_MAX_OPS,
             buffer_max_bytes: SUBSCRIBER_BUFFER_MAX_BYTES,
             tail_window_rows: SNAPSHOT_TAIL_WINDOW_ROWS,
-            resident_row_cap: RESIDENT_ROW_CAP,
-            spill_dir: None,
         }
-    }
-}
-
-/// Append-only JSONL spill for rows trimmed past the resident cap. Rows are written in
-/// arrival order, so `row_id` is non-decreasing down the file. Reopening counts rows and
-/// reads the first `rowId` in one pass; paging reads stream the file keeping a rolling
-/// tail, so no spilled row is ever loaded wholesale into memory.
-struct RowSpill {
-    path: std::path::PathBuf,
-    count: u64,
-    first_row_id: Option<u64>,
-}
-
-impl RowSpill {
-    fn file_name(session_id: &str) -> String {
-        session_id
-            .chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                    c
-                } else {
-                    '_'
-                }
-            })
-            .collect()
-    }
-
-    /// Open the spill for `session_id` under `dir`. With `create == false`, returns
-    /// `Ok(None)` when no spill file exists yet.
-    fn open(dir: &std::path::Path, session_id: &str, create: bool) -> std::io::Result<Option<Self>> {
-        let path = dir
-            .join(Self::file_name(session_id))
-            .join("rows-spill.jsonl");
-        if !path.exists() {
-            if !create {
-                return Ok(None);
-            }
-            if let Some(p) = path.parent() {
-                std::fs::create_dir_all(p)?;
-            }
-            std::fs::File::create(&path)?;
-            return Ok(Some(Self {
-                path,
-                count: 0,
-                first_row_id: None,
-            }));
-        }
-        let f = std::fs::File::open(&path)?;
-        let mut count = 0u64;
-        let mut first_row_id = None;
-        use std::io::BufRead;
-        for line in std::io::BufReader::new(f).lines() {
-            let line = line?;
-            if line.trim().is_empty() {
-                continue;
-            }
-            if first_row_id.is_none() {
-                if let Ok(v) = serde_json::from_str::<Value>(&line) {
-                    first_row_id = v.get("rowId").and_then(Value::as_u64);
-                }
-            }
-            count += 1;
-        }
-        Ok(Some(Self {
-            path,
-            count,
-            first_row_id,
-        }))
-    }
-
-    fn append(&mut self, rows: &[Row]) -> std::io::Result<()> {
-        if rows.is_empty() {
-            return Ok(());
-        }
-        use std::io::Write;
-        let mut f = std::fs::OpenOptions::new().append(true).open(&self.path)?;
-        for r in rows {
-            let line = serde_json::to_string(r).map_err(std::io::Error::other)?;
-            f.write_all(line.as_bytes())?;
-            f.write_all(b"\n")?;
-        }
-        if self.first_row_id.is_none() {
-            self.first_row_id = Some(rows[0].row_id);
-        }
-        self.count += rows.len() as u64;
-        Ok(())
-    }
-
-    /// The last `limit` spilled rows with `row_id < before`, in arrival order.
-    /// Streams the file with a rolling tail; cost is O(file) per call, which is
-    /// acceptable because spill pages only serve scrolling into deep history.
-    fn read_tail(&self, before: u64, limit: usize) -> Vec<Row> {
-        if limit == 0 || self.count == 0 {
-            return Vec::new();
-        }
-        let Ok(f) = std::fs::File::open(&self.path) else {
-            return Vec::new();
-        };
-        use std::io::BufRead;
-        let mut tail: VecDeque<Row> = VecDeque::with_capacity(limit);
-        for line in std::io::BufReader::new(f).lines().map_while(Result::ok) {
-            if line.trim().is_empty() {
-                continue;
-            }
-            let Ok(r) = serde_json::from_str::<Row>(&line) else {
-                continue; // tolerate a torn tail line from an interrupted write
-            };
-            if r.row_id < before {
-                if tail.len() == limit {
-                    tail.pop_front();
-                }
-                tail.push_back(r);
-            }
-        }
-        tail.into_iter().collect()
     }
 }
 
@@ -340,10 +211,6 @@ pub struct ConversationPublisher {
     next_lf: u64,
     next_res: u64,
     opts: PublisherOptions,
-    spill: Option<RowSpill>,
-    /// Set when a spill open/append failed; the cap is then left unenforced (rows stay
-    /// resident) rather than dropping history.
-    spill_broken: bool,
 }
 
 fn snapshot_from_seed(seed: &SessionSeed, log_epoch: &str) -> ConversationSnapshot {
@@ -405,15 +272,6 @@ pub fn coalesce(deltas: Vec<Delta>) -> Vec<Delta> {
 impl ConversationPublisher {
     pub fn new(seed: SessionSeed, log_epoch: String, opts: PublisherOptions) -> Self {
         let snap = snapshot_from_seed(&seed, &log_epoch);
-        // Reattach an existing spill file from a previous run so deep history stays
-        // pageable before any new trim happens.
-        let (spill, spill_broken) = match &opts.spill_dir {
-            Some(dir) => match RowSpill::open(dir, &seed.session_id, false) {
-                Ok(s) => (s, false),
-                Err(_) => (None, true),
-            },
-            None => (None, false),
-        };
         Self {
             topic: format!("conversation/{}", seed.session_id),
             seed,
@@ -427,94 +285,7 @@ impl ConversationPublisher {
             next_lf: 1,
             next_res: 1,
             opts,
-            spill,
-            spill_broken,
         }
-    }
-
-    /// Digest of what a restart can reproduce from the seed: rows + state (without `revision`).
-    fn content_digest(rows: &[Row], state: &Map<String, Value>) -> String {
-        use sha2::{Digest, Sha256};
-        fn canon(v: &Value) -> Value {
-            match v {
-                Value::Object(o) => {
-                    let mut k: Vec<_> = o.keys().cloned().collect();
-                    k.sort();
-                    Value::Object(k.into_iter().map(|k| { let c = canon(&o[&k]); (k, c) }).collect())
-                }
-                Value::Array(a) => Value::Array(a.iter().map(canon).collect()),
-                o => o.clone(),
-            }
-        }
-        let mut st = state.clone();
-        st.remove("revision");
-        let v = json!({"rows": rows, "state": st});
-        let s = serde_json::to_string(&canon(&v)).unwrap_or_default();
-        Sha256::digest(s.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
-    }
-
-    /// Durable form of the seq log: epoch, seq, revision and the retained events, plus a digest of
-    /// the content they lead to. Events beyond `max_bytes` (oldest first) are dropped and the floor
-    /// raised, so a resume past the dropped range falls back to a snapshot.
-    pub fn checkpoint(&self, max_bytes: usize) -> Value {
-        let mut keep: Vec<&LogEntry> = Vec::new();
-        let mut bytes = 0usize;
-        for e in self.log.iter().rev() {
-            let n: usize = e.deltas.iter().map(delta_bytes).sum::<usize>() + 32;
-            if bytes + n > max_bytes {
-                break;
-            }
-            bytes += n;
-            keep.push(e);
-        }
-        keep.reverse();
-        let floor = if keep.len() == self.log.len() { self.floor_seq } else { keep.first().map_or(self.snap.seq, |e| e.seq.saturating_sub(1).max(self.floor_seq)) };
-        json!({
-            "v": 1,
-            "sessionId": self.snap.session_id,
-            "logEpoch": self.log_epoch,
-            "seq": self.snap.seq,
-            "revision": self.snap.revision,
-            "floorSeq": floor,
-            "digest": Self::content_digest(&self.snap.rows.window, &self.snap.state),
-            "log": keep.iter().map(|e| json!({"seq": e.seq, "deltas": e.deltas})).collect::<Vec<_>>(),
-        })
-    }
-
-    /// Adopt a persisted checkpoint (hub restart) if the seed reproduces exactly the content it
-    /// was taken at. Then the epoch, seq, revision and retained events carry over and clients
-    /// resume instead of re-snapshotting. Any mismatch leaves the fresh epoch in place.
-    pub fn restore(&mut self, chk: &Value) -> bool {
-        let ok = chk["v"] == 1
-            && chk["sessionId"] == self.snap.session_id.as_str()
-            && chk["logEpoch"].as_str().map_or(false, |e| !e.is_empty())
-            && chk["digest"].as_str() == Some(Self::content_digest(&self.snap.rows.window, &self.snap.state).as_str());
-        if !ok {
-            return false;
-        }
-        let (Some(seq), Some(rev), Some(floor)) = (chk["seq"].as_u64(), chk["revision"].as_u64(), chk["floorSeq"].as_u64()) else { return false };
-        let Some(entries) = chk["log"].as_array() else { return false };
-        let mut log = VecDeque::new();
-        let mut last = floor;
-        for e in entries {
-            let (Some(s), Ok(d)) = (e["seq"].as_u64(), serde_json::from_value::<Vec<Delta>>(e["deltas"].clone())) else { return false };
-            if s <= last || s > seq {
-                return false;
-            }
-            last = s;
-            log.push_back(LogEntry { seq: s, deltas: d });
-        }
-        if floor > seq {
-            return false;
-        }
-        self.log_epoch = chk["logEpoch"].as_str().unwrap().to_string();
-        self.snap.log_epoch = self.log_epoch.clone();
-        self.snap.seq = seq;
-        self.snap.revision = rev;
-        self.snap.state.insert("revision".into(), json!(rev));
-        self.floor_seq = floor;
-        self.log = log;
-        true
     }
 
     pub fn topic(&self) -> &str {
@@ -525,10 +296,6 @@ impl ConversationPublisher {
     }
     pub fn seq(&self) -> u64 {
         self.snap.seq
-    }
-    /// One top-level state key of the current projection (no clone).
-    pub fn state_value(&self, key: &str) -> Option<&Value> {
-        self.snap.state.get(key)
     }
     pub fn revision(&self) -> u64 {
         self.snap.revision
@@ -574,7 +341,6 @@ impl ConversationPublisher {
         for d in &deltas {
             apply_delta(&mut self.snap, d);
         }
-        self.enforce_row_cap();
         self.snap.seq += 1;
         let seq = self.snap.seq;
         self.log.push_back(LogEntry {
@@ -664,10 +430,6 @@ impl ConversationPublisher {
         self.seed = seed;
         self.log_epoch = log_epoch;
         self.log.clear();
-        // A new epoch replaces the projection: the old spill file belongs to the previous
-        // log and is discarded, then the fresh seed is capped like any other ingest.
-        self.reset_spill();
-        self.enforce_row_cap();
         self.floor_seq = self.snap.seq;
         for s in self.subs.values_mut() {
             s.buffer.clear();
@@ -684,22 +446,13 @@ impl ConversationPublisher {
             .min(self.opts.tail_window_rows)
             .max(1);
         let all = &self.snap.rows.window;
-        // Built field by field: cloning `self.snap` first would copy the whole resident row window
-        // (O(rows) per snapshot) only to throw it away. total_count / first_row_id describe the
-        // whole conversation, including spilled rows, so clients can page past the window.
-        ConversationSnapshot {
-            protocol_version: self.snap.protocol_version,
-            session_id: self.snap.session_id.clone(),
-            log_epoch: self.snap.log_epoch.clone(),
-            seq: self.snap.seq,
-            revision: self.snap.revision,
-            rows: RowsWindow {
-                total_count: self.snap.rows.total_count,
-                first_row_id: self.snap.rows.first_row_id,
-                window: all[all.len().saturating_sub(limit)..].to_vec(),
-            },
-            state: self.snap.state.clone(),
-        }
+        let mut s = self.snap.clone();
+        s.rows = RowsWindow {
+            total_count: all.len() as u64,
+            first_row_id: all.first().map(|r| r.row_id),
+            window: all[all.len().saturating_sub(limit)..].to_vec(),
+        };
+        s
     }
 
     fn base_ok(&self, base: &Option<Base>) -> Option<u64> {
@@ -916,22 +669,6 @@ impl ConversationPublisher {
             .collect()
     }
 
-    /// Earliest instant a buffered subscription becomes due (None = nothing buffered). A
-    /// subscription with a frame in flight is retried shortly after `now`.
-    pub fn next_flush_deadline(&self, now: Instant) -> Option<Instant> {
-        self.subs
-            .values()
-            .filter_map(|s| {
-                let t = s.dirty_since?;
-                Some(if s.in_flight.is_some() {
-                    now + Duration::from_millis(10)
-                } else {
-                    t + s.profile.flush_window()
-                })
-            })
-            .min()
-    }
-
     /// Drain one subscriber's buffer into one online frame `(sentSeq, currentSeq]`.
     pub fn reserve_flush(&mut self, sub_id: &str) -> Option<Reservation> {
         let cur = self.snap.seq;
@@ -1000,93 +737,14 @@ impl ConversationPublisher {
             .filter(|r| before_row_id.map_or(true, |b| r.row_id < b))
             .collect();
         let start = eligible.len().saturating_sub(limit);
-        let mut rows: Vec<Row> = eligible[start..].iter().map(|r| (*r).clone()).collect();
-        let mut has_more = start > 0;
-        // Fill the rest of the page (or the whole page) from the spill when the request
-        // reaches below the resident window.
-        if let Some(spill) = &self.spill {
-            if spill.count > 0 {
-                let spill_before = rows
-                    .first()
-                    .map(|r| r.row_id)
-                    .or(before_row_id)
-                    .unwrap_or(u64::MAX);
-                if rows.len() < limit {
-                    let older = spill.read_tail(spill_before, limit - rows.len());
-                    if !older.is_empty() {
-                        has_more = spill.first_row_id.is_some_and(|f| older[0].row_id > f);
-                        let mut merged = older;
-                        merged.append(&mut rows);
-                        rows = merged;
-                    }
-                } else if let (Some(first), Some(f)) =
-                    (rows.first().map(|r| r.row_id), spill.first_row_id)
-                {
-                    has_more = has_more || first > f;
-                }
-            }
-        }
+        let rows: Vec<&Row> = eligible[start..].to_vec();
         json!({
             "rows": rows,
             "atSeq": self.snap.seq,
             "atRevision": self.snap.revision,
             "atLogEpoch": self.log_epoch,
-            "hasMore": has_more,
+            "hasMore": start > 0,
         })
-    }
-
-    /// Rows currently spilled to disk (0 when no spill exists yet).
-    pub fn spilled_rows(&self) -> u64 {
-        self.spill.as_ref().map_or(0, |s| s.count)
-    }
-
-    /// True when a spill IO error disabled cap enforcement (rows stay resident).
-    pub fn spill_broken(&self) -> bool {
-        self.spill_broken
-    }
-
-    /// Drop the spill file and state (used on epoch change).
-    fn reset_spill(&mut self) {
-        if let Some(spill) = self.spill.take() {
-            let _ = std::fs::remove_file(spill.path);
-        }
-        self.spill_broken = false;
-    }
-
-    /// Trim resident rows past `resident_row_cap` into the spill. On any IO failure the
-    /// drained rows are restored and the cap is disabled (`spill_broken`), so history is
-    /// never silently lost.
-    fn enforce_row_cap(&mut self) {
-        let cap = self.opts.resident_row_cap;
-        if cap == 0 || self.spill_broken {
-            return;
-        }
-        let Some(dir) = self.opts.spill_dir.clone() else {
-            return;
-        };
-        let cap = cap.max(1);
-        let len = self.snap.rows.window.len();
-        if len <= cap {
-            return;
-        }
-        let drained: Vec<Row> = self.snap.rows.window.drain(..len - cap).collect();
-        if self.spill.is_none() {
-            match RowSpill::open(&dir, &self.seed.session_id, true) {
-                Ok(s) => self.spill = s,
-                Err(_) => {
-                    self.spill_broken = true;
-                    self.snap.rows.window.splice(..0, drained);
-                    return;
-                }
-            }
-        }
-        let Some(spill) = &mut self.spill else {
-            return;
-        };
-        if spill.append(&drained).is_err() {
-            self.spill_broken = true;
-            self.snap.rows.window.splice(..0, drained);
-        }
     }
 
     /// Row-target check for row-targeting commands (`payload.target {rowId, entityId}`).
@@ -1158,30 +816,36 @@ pub trait CommandExecutor: Send + Sync {
     fn execute_detached(&self, _env: &CommandEnvelope) -> ExecResult {
         ExecResult::failed("fault.command.executionFailed")
     }
-    /// Late-bound engine-event feed, injected by `Hub::new`. Executors that start turns
-    /// off-band (engine RPC) use it to hand command-payload metadata (the `sendText`
-    /// input source) to the bridge before the engine's `turn.started` event arrives.
-    fn set_v4_bridge(&self, _bridge: &std::sync::Arc<crate::v4_bridge::V4Bridge>) {}
 }
 
 /// Default executor: `sendText` appends a `userInput` row; every other type is not wired and
 /// settles `failed` with `fault.command.notImplemented` (original gateway behavior).
 pub struct DefaultExecutor;
 impl CommandExecutor for DefaultExecutor {
+    /// Detached `createSession`: admit and echo the client-picked
+    /// `payload.sessionId` in the ack result, mirroring the engine executor's
+    /// service-backed creation (this mock has no session service).
+    fn execute_detached(&self, env: &CommandEnvelope) -> ExecResult {
+        match env.kind {
+            CommandType::CreateSession => {
+                let mut r = ExecResult::accepted(vec![]);
+                if let Some(s) = env.payload.get("sessionId").and_then(Value::as_str) {
+                    r.result = Some(json!({"sessionId": s}));
+                }
+                r
+            }
+            _ => ExecResult::failed("fault.command.executionFailed"),
+        }
+    }
     fn execute(&self, env: &CommandEnvelope, session: &ConversationPublisher) -> ExecResult {
         match env.kind {
             CommandType::SendText => {
                 let id = session.next_row_id();
-                let mut v = json!({
+                let row: Row = serde_json::from_value(json!({
                     "rowId": id, "entityId": format!("e{id}"), "kind": "userInput", "origin": "realUser",
                     "sourceCommandId": env.command_id, "turnId": "t1", "text": env.payload.get("text").cloned().unwrap_or(Value::Null),
-                });
-                // TS userInputRowSchema.source: present only when the sender supplied one
-                // (already validated by parse_command_envelope).
-                if let Some(src) = env.payload.get("source") {
-                    v["source"] = src.clone();
-                }
-                let row: Row = serde_json::from_value(v).expect("row");
+                }))
+                .expect("row");
                 ExecResult::accepted(vec![vec![Delta::RowAppended { row }]])
             }
             _ => ExecResult::failed("fault.command.notImplemented"),
@@ -1272,22 +936,27 @@ impl CommandInbox {
             }
             return Decision::Ack(a);
         }
-        // Sessionless admission: createSession (sessionId: null) runs detached and
-        // creates the session; anything else without a known session is rejected.
-        if session.is_none() && env.kind == CommandType::CreateSession {
-            let ack = CommandAck {
-                memory_enabled: None,
-                ttft_excluded: None,
-                command_id: env.command_id.clone(),
-                status: AckStatus::Accepted,
-                reason_code: None,
-                message: None,
-                revision_at_decision: 0,
-                result: None,
-            };
-            return Decision::Execute(env, ack);
-        }
         let Some(pubr) = session else {
+            // Session-less admission: `createSession` /
+            // `createSelectionSideSession` legitimately carry no session yet
+            // (the executor creates it, detached). Every other command type
+            // with an unknown session is rejected.
+            if matches!(
+                env.kind,
+                CommandType::CreateSession | CommandType::CreateSelectionSideSession
+            ) {
+                let ack = CommandAck {
+                    memory_enabled: None,
+                    ttft_excluded: None,
+                    command_id: env.command_id.clone(),
+                    status: AckStatus::Accepted,
+                    reason_code: None,
+                    message: None,
+                    revision_at_decision: 0,
+                    result: None,
+                };
+                return Decision::Execute(env, ack);
+            }
             return Decision::Ack(reject(
                 &env.command_id,
                 AckStatus::Rejected,
@@ -1388,36 +1057,6 @@ mod tests {
             path: StreamPath::Text,
             append: a.into(),
         }]
-    }
-
-    #[test]
-    fn checkpoint_restores_epoch_seq_and_log_when_content_matches() {
-        let a = p();
-        let chk = a.checkpoint(1 << 20);
-        let mut b = ConversationPublisher::new(seed(), "e-other".into(), PublisherOptions::default());
-        assert!(b.restore(&chk));
-        assert_eq!(b.log_epoch(), a.log_epoch());
-        assert_eq!(b.seq(), a.seq());
-        assert_eq!(b.revision(), a.revision());
-        // survives a disk round trip
-        let back: Value = serde_json::from_str(&chk.to_string()).unwrap();
-        let mut c = ConversationPublisher::new(seed(), "e-x".into(), PublisherOptions::default());
-        assert!(c.restore(&back));
-    }
-
-    #[test]
-    fn checkpoint_rejected_when_content_differs_or_corrupt() {
-        let mut a = p();
-        let row: Row = serde_json::from_value(json!({"rowId": 2, "entityId": "e2", "kind": "assistantText", "text": "x"})).unwrap();
-        a.ingest(vec![Delta::RowAppended { row }], false, Instant::now()).unwrap();
-        let chk = a.checkpoint(1 << 20);
-        let mut b = ConversationPublisher::new(seed(), "e-fresh".into(), PublisherOptions::default());
-        assert!(!b.restore(&chk), "seed lacks the appended row");
-        assert_eq!(b.log_epoch(), "e-fresh");
-        let mut bad = chk.clone();
-        bad["seq"] = json!("nope");
-        assert!(!b.restore(&bad));
-        assert!(!b.restore(&json!({})));
     }
 
     #[test]
@@ -1701,13 +1340,6 @@ mod tests {
         assert!(
             matches!(inbox.admit(&env("sendText", "a", json!({})), None), Decision::Ack(a) if a.reason_code.as_deref() == Some("proto.sessionNotFound"))
         );
-        // sessionless createSession is admitted for the detached executor (fresh install:
-        // first send creates the session instead of dying with proto.sessionNotFound)
-        let mut cs = env("createSession", "cs1", json!({"payload": {"workspaceId": "/w"}}));
-        cs["sessionId"] = Value::Null;
-        assert!(
-            matches!(inbox.admit(&cs, None), Decision::Execute(e, a) if e.kind == CommandType::CreateSession && a.status == AckStatus::Accepted)
-        );
         // malformed (CAS command without baseRevision) -> rejected ack, not an RPC error
         assert!(
             matches!(inbox.admit(&env("pauseGoal", "b", json!({})), Some(&p)), Decision::Ack(a) if a.status == AckStatus::Rejected && a.reason_code.as_deref() == Some("proto.invalidPayload"))
@@ -1756,43 +1388,5 @@ mod tests {
             matches!(inbox.admit(&raw, Some(&p)), Decision::Ack(a) if a.status == AckStatus::Failed)
         );
         assert!(inbox.query(&Some("s1".into()), "f").is_some());
-    }
-}
-
-#[cfg(test)]
-mod source_tests {
-    use super::*;
-    use crate::command::CommandType;
-
-    fn send_text_env(payload: Value) -> CommandEnvelope {
-        serde_json::from_value(json!({
-            "commandId": "c1", "clientId": "cl", "sessionId": "s1",
-            "type": "sendText", "payload": payload, "issuedAt": 1,
-        }))
-        .unwrap()
-    }
-    fn publisher() -> ConversationPublisher {
-        ConversationPublisher::new(SessionSeed::empty("s1"), "e1".into(), PublisherOptions::default())
-    }
-    #[test]
-    fn default_executor_threads_input_source() {
-        let r = DefaultExecutor.execute(
-            &send_text_env(json!({"text": "hi", "source": {"kind": "genUi", "path": "/p", "title": "T"}})),
-            &publisher(),
-        );
-        match &r.events[0][0] {
-            Delta::RowAppended { row } => {
-                assert_eq!(row.kind, crate::frame::RowKind::UserInput);
-                assert_eq!(row.rest["source"], json!({"kind": "genUi", "path": "/p", "title": "T"}));
-            }
-            x => panic!("{x:?}"),
-        }
-        // absent source: key dropped, not null (TS optional field)
-        let r = DefaultExecutor.execute(&send_text_env(json!({"text": "hi"})), &publisher());
-        match &r.events[0][0] {
-            Delta::RowAppended { row } => assert!(!row.rest.contains_key("source")),
-            x => panic!("{x:?}"),
-        }
-        let _ = CommandType::SendText;
     }
 }

@@ -229,8 +229,11 @@ class ReevWsClient {
 
   void _onMessage(int serial, String text) {
     if (serial != connectionSerial) return;
+    // delta-46 triage (REMOVE after diagnosis): conversation frames are
+    // logged in full — the reducer bug hides in the deltas, past any prefix.
+    final cap = text.contains('v4/conversation/frame') ? 6000 : 220;
     // ignore: avoid_print
-    print('reev.ws inbound ${text.length > 220 ? text.substring(0, 220) : text}');
+    print('reev.ws inbound ${text.length > cap ? text.substring(0, cap) : text}');
     final Object? m;
     try {
       m = jsonDecode(text);

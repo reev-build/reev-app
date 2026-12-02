@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart' hide Row;
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart';
@@ -340,6 +341,10 @@ class _HomeHero extends ConsumerWidget {
       final draftSid = ref.watch(draftSessionProvider).valueOrNull;
       return HomeScreen(
         composerKey: ComposerKey(base.workspace, base.scope, draftSid),
+        // Original mobile flow: first send from home opens the new task.
+        onSent: (sid) {
+          if (sid != null) context.push(Routes.session(sid));
+        },
         workspaceLabel: base.workspace.path
             .split('/')
             .where((x) => x.isNotEmpty)

@@ -17,8 +17,14 @@ class HomeScreen extends StatelessWidget {
     this.accessControl,
     this.onBrowseFolder,
     this.workspaceLabel,
+    this.onSent,
   });
   final ComposerKey composerKey;
+
+  /// Original mobile flow: an accepted send from the home composer opens the
+  /// task. Called with the composer's session id (null when the draft send
+  /// went out without a prewarmed id).
+  final void Function(String? sessionId)? onSent;
 
   /// Access-mode selector control (user ruling 7:34): anchored dropdown,
   /// wired on the draft path too.
@@ -55,6 +61,7 @@ class HomeScreen extends StatelessWidget {
               onAttach: () =>
                   pickComposerAttachment(context, ref, composerKey),
               onClientAction: (a) => handleClientAction(a),
+              onSent: onSent,
               accessControl: accessControl,
             // Original mobile home: the project/folder selector is the
             // composer card's header row (design-kit header slot).

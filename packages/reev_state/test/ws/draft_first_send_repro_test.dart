@@ -1,0 +1,62 @@
+@Timeout(Duration(seconds: 60))
+library;
+
+import 'package:reev_state/reev_state.dart';
+import 'package:test/test.dart';
+
+import 'harness.dart';
+
+/// Field repro (2026-12-02 emulator, merged build): prewarm a draft session,
+/// subscribe, first sendText. The ack is accepted and the online frame
+/// arrives, but the emulator shows no user bubble and a resync fires ~2s
+/// later. This test pins the expected healthy behavior.
+void main() {
+  if (RustServer.binary == null) {
+    test('set REEV_E2E_SERVER', () => fail('REEV_E2E_SERVER unset'));
+    return;
+  }
+  late RustServer server;
+  late Rig rig;
+  late ReevComposerCommands cmds;
+
+  setUp(() async {
+    server = await RustServer.start();
+    rig = Rig(server, 'draft-repro-1');
+    await rig.repo.connect();
+    await waitFor(() => rig.repo.state.snapshot, what: 'snapshot');
+    cmds = ReevComposerCommands(rig.transport,
+        attachments: (id) => throw UnimplementedError());
+  });
+  tearDown(() async {
+    await rig.dispose();
+    await server.stop();
+  });
+
+  test('prewarmed draft session: first sendText projects the user row, no resync', () async {
+    // Prewarm: createSession with the client-picked id, no firstInput.
+    final sid = await cmds.prewarmSession(
+        workspaceId: '/w', sessionId: 'draft-repro-1');
+    expect(sid, 'draft-repro-1');
+
+    final id = cmds.newId();
+    rig.repo.markCommandPending(OptimisticCommand(id, 'sendText', 0));
+    final o = await cmds.sendText(
+        commandId: id, sessionId: 'draft-repro-1', text: 'first');
+    expect(o.outcome, WireSendOutcome.accepted);
+
+    // The user row must project from the online frame.
+    await waitFor(() {
+      final s = rig.repo.state.snapshot;
+      if (s == null) return null;
+      for (final r in s.rows.window) {
+        if (r['kind'] == 'userInput' && r['text'] == 'first') return true;
+      }
+      return null;
+    }, what: 'user row projected');
+
+    // No gap / resync may fire on a healthy first-frame path.
+    await Future<void>.delayed(const Duration(milliseconds: 2500));
+    expect(server.events('resync'), isEmpty,
+        reason: 'resync after a healthy online frame means the gap check misfired');
+  });
+}

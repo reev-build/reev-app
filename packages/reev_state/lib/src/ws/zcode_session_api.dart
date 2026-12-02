@@ -78,6 +78,39 @@ class ZcodeSessionApi {
   Future<Object?> _cmd(String cmd, Map<String, Object?> params) =>
       _client.request('host/zcode-session/$cmd', params);
 
+  /// Create a session on a workspace (the original session-creation RPC; the
+  /// v4/command `createSession` type is NOT a creation path: its envelope
+  /// carries no sessionId, so the hub's command inbox rejects it with
+  /// `proto.sessionNotFound`). The client may pick the id via [sessionId];
+  /// [deferred] maps to `persistence:'deferred'` for draft prewarm. Returns
+  /// the session snapshot; the canonical id is at `['session']['sessionId']`.
+  Future<Map<String, Object?>> createSession({
+    required String workspacePath,
+    String? workspaceIdentity,
+    String? sessionId,
+    String? mode,
+    bool deferred = false,
+  }) async {
+    final r = await _cmd('createSession', {
+      'workspacePath': workspacePath,
+      if (workspaceIdentity != null && workspaceIdentity.trim().isNotEmpty)
+        'workspaceIdentity': workspaceIdentity,
+      if (sessionId != null) 'sessionId': sessionId,
+      if (mode != null) 'mode': mode,
+      if (deferred) 'persistence': 'deferred',
+    });
+    return (r as Map).cast<String, Object?>();
+  }
+
+  /// The session id out of a [createSession] snapshot, or null when absent.
+  static String? sessionIdOf(Map<String, Object?> snapshot) {
+    final s = snapshot['session'];
+    if (s is Map && s['sessionId'] is String && (s['sessionId'] as String).isNotEmpty) {
+      return s['sessionId'] as String;
+    }
+    return null;
+  }
+
   /// Turn entry: send a user message into the session.
   Future<Object?> sendMessage({required String sessionId, required String content}) =>
       _cmd('sendMessage', {'sessionId': sessionId, 'content': content});

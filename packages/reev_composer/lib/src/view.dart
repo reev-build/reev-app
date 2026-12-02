@@ -60,6 +60,7 @@ class ReevComposerView extends ConsumerStatefulWidget {
     this.accessControl,
     this.header,
     this.onClientAction,
+    this.onSent,
   });
   final ComposerKey composerKey;
   final ComposerLabels labels;
@@ -81,6 +82,12 @@ class ReevComposerView extends ConsumerStatefulWidget {
   /// ({type: 'openReview'|'openModelPicker', ...}) after a UI-owned slash
   /// command is submitted. Unknown types must be ignored by the handler.
   final void Function(Map<String, dynamic> action)? onClientAction;
+
+  /// Invoked after a submit is ACCEPTED, with the composer's session id
+  /// (null when the draft send went out as createSession without a prewarmed
+  /// id). Owning surfaces use it for post-send navigation (original mobile:
+  /// home opens the new task on first send).
+  final void Function(String? sessionId)? onSent;
 
   @override
   ConsumerState<ReevComposerView> createState() => _State();
@@ -318,7 +325,13 @@ class _State extends ConsumerState<ReevComposerView> {
       attachLabel: l.attach,
       running: showStop,
       onSend: flow.canSend
-          ? () => unawaited(flow.submit(text: serializeComposerMarkdown(_c)))
+          ? () => unawaited(flow
+              .submit(text: serializeComposerMarkdown(_c))
+              .then((r) {
+            if (r == SubmitResult.sent) {
+              widget.onSent?.call(widget.composerKey.sessionId);
+            }
+          }))
           : null,
       onStop: showStop ? () => unawaited(flow.stop()) : null,
       onAttach: widget.onAttach,

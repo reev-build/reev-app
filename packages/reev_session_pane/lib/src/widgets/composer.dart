@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'min_hit_target.dart';
 import '../interfaces/controller.dart';
 import '../l10n/strings.dart';
 import '../logic/mention_routing.dart';
@@ -13,6 +14,7 @@ import 'mention_panel.dart';
 import 'min_hit_target.dart';
 import 'pane_glass.dart';
 import 'pane_header.dart';
+import 'access_mode_menu.dart';
 
 /// Composer. Chips live in a strip ABOVE the text field (not inline spans), so
 /// IME composing regions (Arabic/Gboard predictions) are never rewritten.
@@ -25,7 +27,7 @@ class Composer extends StatefulWidget {
     required this.mode,
     required this.onSend,
     required this.onStop,
-    required this.onModeTap,
+    required this.onModeChanged,
     this.modelLabel,
     this.contextUsage,
     this.chipSource,
@@ -62,7 +64,7 @@ class Composer extends StatefulWidget {
   final ApprovalMode mode;
   final Future<void> Function(String text, List<ComposerChip> chips) onSend;
   final VoidCallback onStop;
-  final VoidCallback onModeTap;
+  final ValueChanged<ApprovalMode> onModeChanged;
   final String? modelLabel;
   final double? contextUsage;
   final ChipSource? chipSource;
@@ -481,9 +483,10 @@ class ComposerState extends State<Composer> {
   }
 
   String _modeLabel(PaneStrings s) => switch (widget.mode) {
-        ApprovalMode.careful => s.t('careful'),
-        ApprovalMode.normal => s.t('normal'),
-        ApprovalMode.auto => s.t('auto'),
+        ApprovalMode.normal => s.t('default'),
+        ApprovalMode.guarded => s.t('guarded'),
+        ApprovalMode.plan => s.t('plan'),
+        ApprovalMode.twop => s.t('twop'),
         ApprovalMode.yolo => s.t('yolo'),
       };
 
@@ -591,45 +594,37 @@ class ComposerState extends State<Composer> {
                   child: Align(
                     widthFactor: compact ? 1 : null,
                     alignment: AlignmentDirectional.centerStart,
-                    child: MinHitTarget(
-                      child: Semantics(
-                          button: true,
-                          enabled: widget.enabled,
-                          label: '${s.t('mode')}: ${_modeLabel(s)}',
-                          excludeSemantics: true,
-                          onTap: widget.enabled ? widget.onModeTap : null,
-                          child: InkWell(
-                            key: const Key('mode-chip'),
-                            borderRadius: BorderRadius.circular(8),
-                            onTap: widget.enabled ? widget.onModeTap : null,
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(minHeight: 44),
-                              child: Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 8),
-                                child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Semantics(
-                                          label: _modeLabel(s),
-                                          child: PaneGlyphIcon(PaneGlyph.hand,
-                                              size: 17, color: fg)),
-                                      if (!compact) ...[
-                                        const SizedBox(width: 6),
-                                        Flexible(
-                                          child: Text(_modeLabel(s),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                  fontSize: 13, color: fg)),
-                                        ),
-                                        Icon(Icons.expand_more,
-                                            size: 16, color: fg),
-                                      ],
-                                    ]),
+                    child: AccessModeDropdown(
+                      key: const Key('mode-chip'),
+                      current: widget.mode,
+                      onSelected: widget.onModeChanged,
+                      enabled: widget.enabled,
+                      tooltip: s.t('mode'),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                            minWidth: 44,
+                            minHeight:
+                                44), // row is already 44 tall (send button)
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            Semantics(
+                                label: _modeLabel(s),
+                                child: PaneGlyphIcon(PaneGlyph.hand,
+                                    size: 17, color: fg)),
+                            if (!compact) ...[
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(_modeLabel(s),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 13, color: fg)),
                               ),
-                            ),
-                          )),
+                              Icon(Icons.expand_more, size: 16, color: fg),
+                            ],
+                          ]),
+                        ),
+                      ),
                     ),
                   ),
                 ),

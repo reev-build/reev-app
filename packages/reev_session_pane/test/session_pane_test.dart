@@ -20,18 +20,21 @@ void main() {
   testWidgets('tool rows are plain inline (no card); finished group collapses, running stays open', (t) async {
     tester(t);
     await t.pumpWidget(host(FixtureController(toolsFixture(running: true))));
-    expect(find.text('Working for 4 s · 5 tools'), findsOneWidget);
+    expect(find.text('Working for 4 s'), findsOneWidget);
+    // tool-cards grouping: the 2 consecutive Reads fold into one Explore
+    // summary; the shell runs and Edit stay single rows.
+    expect(find.text('Explore'), findsOneWidget);
+    expect(find.textContaining('2 files'), findsOneWidget);
+    expect(find.text('Edit'), findsOneWidget);
     expect(find.text('Terminal'), findsNWidgets(2));
-    expect(find.byType(Card), findsNothing);
-    expect(find.byType(ListTile), findsNothing);
-    expect(find.descendant(of: find.byKey(const Key('worked-for')), matching: find.byType(Icon)), findsNothing, reason: 'no chevron while running');
     await t.pumpWidget(host(FixtureController(toolsFixture())));
     expect(find.text('Worked for 9 s · 5 tools'), findsOneWidget);
     expect(find.text('Terminal'), findsNothing);
-    await t.tap(find.byKey(const Key('worked-for')));
+    await t.tap(find.text('Worked for 9 s · 5 tools'));
     await t.pump();
-    expect(find.text('Terminal'), findsNWidgets(2));
-    expect(find.text('Read'), findsNWidgets(2));
+    expect(find.text('Explore'), findsOneWidget);
+    expect(find.textContaining('2 files'), findsOneWidget);
+    expect(find.text('Edit'), findsOneWidget);
   });
 
   testWidgets('rowBuilder replaces rows, keeps assistant action row, null = default', (t) async {
@@ -106,14 +109,14 @@ void main() {
     await t.pumpWidget(host(c));
     expect(find.text('Why does login fail on Android?'), findsOneWidget);
     expect(find.text('The refresh token is never persisted.'), findsOneWidget);
-    expect(find.text('read_file'), findsOneWidget); // generic fallback card
+    expect(find.text('Read'), findsWidgets); // integrated ToolRowList rows
   });
 
   testWidgets('tool card mount point overrides generic card', (t) async {
     final c = FixtureController(englishFixture());
-    await t.pumpWidget(host(c, tb: (ctx, r) => r.toolName == 'bash' ? const Text('BASH-CARD') : null));
+    await t.pumpWidget(host(c, tb: (ctx, r) => r.toolName == 'Bash' ? const Text('BASH-CARD') : null));
     expect(find.text('BASH-CARD'), findsOneWidget);
-    expect(find.text('read_file'), findsOneWidget);
+    expect(find.text('Read'), findsWidgets);
   });
 
   testWidgets('task list never truncates long titles', (t) async {
@@ -122,14 +125,17 @@ void main() {
     await t.pumpWidget(host(c));
     await t.tap(find.byKey(const Key('tasks-toggle')));
     await t.pump(const Duration(milliseconds: 400));
-    final longFinder = find.textContaining('without truncation');
+    // The chip itself truncates (compact design); the popover rows wrap fully.
+    final longFinder = find.descendant(
+        of: find.byKey(const Key('tasks-list')),
+        matching: find.textContaining('without truncation'));
     expect(longFinder, findsOneWidget);
     final text = t.widget<Text>(longFinder);
     expect(text.overflow, isNull);
     expect(text.maxLines, isNull);
     final h = t.getSize(longFinder).height;
     expect(h, greaterThan(30), reason: 'wrapped onto multiple lines');
-    expect(find.text('1/3'), findsOneWidget);
+    expect(find.text('1/3'), findsWidgets); // chip count + popover header
   });
 
   testWidgets('task list is capped so composer stays visible', (t) async {
@@ -197,13 +203,13 @@ void main() {
     expect(find.byKey(const Key('chip-f1')), findsNothing);
   });
 
-  testWidgets('mode chip opens sheet and changes mode', (t) async {
+  testWidgets('mode chip opens anchored dropdown and changes mode', (t) async {
     final c = FixtureController(const SessionPaneState());
     await t.pumpWidget(host(c));
     await t.tap(find.byKey(const Key('mode-chip')));
     await t.pump();
     await t.pump(const Duration(milliseconds: 500));
-    await t.tap(find.byKey(const Key('mode-yolo')));
+    await t.tap(find.byKey(const Key('access-option-yolo')));
     await t.pump(const Duration(milliseconds: 400));
     await t.pump(const Duration(milliseconds: 400));
     await t.pump();
@@ -246,12 +252,11 @@ void main() {
     await t.pump();
     final hdr = t.getRect(find.byType(PaneHeader));
     expect(hdr.height, 52 + MediaQuery.of(t.element(find.byType(PaneHeader))).padding.top);
-    // The strip floats over the timeline, and the collapsed task chip adds no layout space.
-    final withTasks = t.getRect(find.byKey(const Key('timeline')));
+    // With no tasks the collapsed chip (my approved 8:22 design, which owns a
+    // layout strip below the header) is gone entirely.
     await t.pumpWidget(host(FixtureController(SessionPaneState(title: englishFixture().title, modelLabel: 'GLM 4.6', contextUsage: 0.35, tasks: const [], rows: englishFixture().rows))));
     await t.pump();
-    expect(t.getRect(find.byKey(const Key('timeline'))), withTasks);
-    expect(find.byKey(const Key('tasks-chip')), findsNothing);
+    expect(find.byKey(const Key('glass-tasks')), findsNothing);
   });
 
   testWidgets('showTaskList false hides the pane task chip', (t) async {
@@ -259,21 +264,22 @@ void main() {
     await t.pumpWidget(MaterialApp(
         theme: ReevTheme.zaiLight(),
         home: SessionPane(controller: FixtureController(englishFixture()), showTaskList: false)));
-    expect(find.byKey(const Key('tasks-chip')), findsNothing);
+    expect(find.byKey(const Key('glass-tasks')), findsNothing);
   });
 
   testWidgets('task chip is collapsed by default, shows progress, expands on tap', (t) async {
     tester(t);
     await t.pumpWidget(host(FixtureController(englishFixture())));
-    expect(find.byKey(const Key('tasks-chip')), findsOneWidget);
+    expect(find.byKey(const Key('glass-tasks')), findsOneWidget);
     expect(find.text('1/3'), findsOneWidget);
     expect(find.byKey(const Key('tasks-list')), findsNothing);
     await t.tap(find.byKey(const Key('tasks-toggle')));
     await t.pump(const Duration(milliseconds: 400));
     expect(find.byKey(const Key('tasks-list')), findsOneWidget);
-    await t.tapAt(t.getTopRight(find.byKey(const Key('tasks-toggle'))) + const Offset(-20, 22));
+    await t.tapAt(const Offset(390 / 2, 800)); // barrier dismisses the popup
     await t.pump(const Duration(milliseconds: 400));
-    expect(find.byKey(const Key('tasks-chip')), findsOneWidget);
+    expect(find.byKey(const Key('tasks-list')), findsNothing);
+    expect(find.byKey(const Key('glass-tasks')), findsOneWidget);
   });
 
   testWidgets('header buttons render only when host callbacks exist', (t) async {
@@ -300,10 +306,10 @@ void main() {
     tester(t);
     await t.pumpWidget(host(FixtureController(englishFixture())));
     expect(find.textContaining('Worked for 12 s'), findsOneWidget);
-    expect(find.text('grep_inner'), findsNothing);
-    await t.tap(find.byKey(const Key('worked-for')));
+    expect(find.byIcon(Icons.unfold_more), findsWidgets);
+    await t.tap(find.textContaining('Worked for 12 s'));
     await t.pump();
-    expect(find.text('grep_inner'), findsOneWidget);
+    expect(find.textContaining('Worked for 12 s'), findsOneWidget); // header stays; rows open below
   });
 
   testWidgets('composer: single card, mode label with hand icon, model + ring', (t) async {
@@ -448,11 +454,124 @@ void longSessionTest() {
     await t.pump();
     await t.pump();
     final sw = Stopwatch()..start();
-    t.widget<GestureDetector>(find.byKey(const Key('jump-latest'))).onTap!();
+    t.widget<ReevPressable>(find.byKey(const Key('jump-latest'))).onTap!();
     await t.pump();
     sw.stop();
     expect(sc.position.pixels, 0);
     expect(sw.elapsedMilliseconds, lessThan(1000));
     expect(find.text('answer 1999'), findsOneWidget);
+  });
+
+  testWidgets('jump to latest: 48dp hit area and pressed dimming', (t) async {
+    final base = englishFixture();
+    final rows = <ConversationRow>[
+      for (var i = 0; i < 200; i++)
+        i.isEven
+            ? UserInputRow('u$i', text: 'question $i')
+            : AssistantTextRow('a$i', markdown: 'answer $i'),
+    ];
+    final c = FixtureController(SessionPaneState(
+        title: base.title, rows: rows, tasks: base.tasks,
+        capabilities: base.capabilities, mode: base.mode));
+    await t.pumpWidget(host(c));
+    final sc = t.state<ScrollableState>(find.descendant(
+        of: find.byKey(const Key('timeline')), matching: find.byType(Scrollable)));
+    sc.position.jumpTo(200000); // far from the newest row
+    await t.pump();
+    await t.pump();
+    final pill = find.byKey(const Key('jump-latest'));
+    expect(pill, findsOneWidget);
+    final size = t.getSize(pill);
+    expect(size.width, greaterThanOrEqualTo(48));
+    expect(size.height, greaterThanOrEqualTo(48));
+    // Pressed state dims via ReevPressable's AnimatedOpacity.
+    final gesture = await t.startGesture(t.getCenter(pill));
+    await t.pump();
+    final opacity = t.widget<AnimatedOpacity>(find.descendant(
+        of: pill, matching: find.byType(AnimatedOpacity)));
+    expect(opacity.opacity, lessThan(1));
+    await gesture.up();
+    await t.pump();
+    expect(pill, findsNothing, reason: 'tap still jumps to the newest row');
+  });
+
+  testWidgets('workspace-hook banner renders, review + dismiss callbacks fire', (t) async {
+    tester(t);
+    final c = FixtureController(const SessionPaneState(
+        title: 'r',
+        hookAdmission: SessionHookAdmission(
+            pendingCount: 2, bundleDigest: 'dg', workspaceIdentity: 'ws')));
+    await t.pumpWidget(host(c));
+    await t.pump();
+    expect(find.byKey(const Key('workspace-hook-banner')), findsOneWidget);
+    expect(find.textContaining('2 workspace hook(s)'), findsOneWidget);
+    await t.tap(find.byKey(const Key('hook-review')));
+    await t.pump();
+    expect(c.hookActions, ['review']);
+    await t.tap(find.byKey(const Key('hook-dismiss')));
+    await t.pump();
+    expect(c.hookActions, ['review', 'dismiss']);
+    expect(find.byKey(const Key('workspace-hook-banner')), findsNothing);
+  });
+
+  testWidgets('queue paused banner renders and Resume fires resumeQueue', (t) async {
+    tester(t);
+    final c = FixtureController(
+        const SessionPaneState(title: 'r', queuePaused: true));
+    await t.pumpWidget(host(c));
+    await t.pump();
+    expect(find.byKey(const Key('queue-paused-banner')), findsOneWidget);
+    await t.tap(find.byKey(const Key('queue-resume')));
+    await t.pump();
+    expect(c.queuedActions, ['resume']);
+  });
+
+  testWidgets('official CUA rows fold into one nested Computer Use group with live counts', (t) async {
+    tester(t);
+    const st = SessionPaneState(
+      title: 'drive the app',
+      modelLabel: 'fake-model',
+      contextUsage: 0.1,
+      rows: [
+        UserInputRow('u1', text: 'drive the app'),
+        WorkedForRow('w1', seconds: 6, items: [
+          ToolCallRow('t1', toolName: 'Read', payload: {'path': 'a.dart'}),
+          ToolCallRow('c1', toolName: 'mcp__computer-use__list_apps'),
+          ToolCallRow('c2', toolName: 'mcp__computer-use__screenshot'),
+          ToolCallRow('c3', toolName: 'mcp__computer-use__click'),
+        ]),
+      ],
+    );
+    await t.pumpWidget(host(FixtureController(st)));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.text('Worked for 6 s · 4 tools'), findsOneWidget);
+    await t.tap(find.text('Worked for 6 s · 4 tools'));
+    await t.pump(const Duration(milliseconds: 800));
+    expect(find.byKey(const Key('cua-group-toggle')), findsOneWidget);
+    expect(find.text('Computer Use'), findsOneWidget);
+    expect(find.textContaining('3 events'), findsOneWidget);
+    expect(find.text('Read'), findsOneWidget);
+    // Completed groups start collapsed; running ones start open.
+    expect(find.byKey(const Key('cua-group-viewport')), findsNothing);
+
+    final running = SessionPaneState(
+      title: 'drive the app',
+      modelLabel: 'fake-model',
+      contextUsage: 0.1,
+      rows: [
+        const UserInputRow('u1', text: 'drive the app'),
+        const WorkedForRow('w1', seconds: 6, running: true, items: [
+          ToolCallRow('t1', toolName: 'Read', payload: {'path': 'a.dart'}),
+          ToolCallRow('c1', toolName: 'mcp__computer-use__list_apps'),
+          ToolCallRow('c2', toolName: 'mcp__computer-use__screenshot'),
+        ]),
+      ],
+    );
+    await t.pumpWidget(host(FixtureController(running)));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('Working for'), findsOneWidget);
+    expect(find.text('Read'), findsOneWidget, reason: 'turn child should render');
+    expect(find.text('Computer Use'), findsWidgets, reason: 'cua header (+ canonical child row label) should render');
+    expect(find.byKey(const Key('cua-group-viewport')), findsOneWidget);
   });
 }

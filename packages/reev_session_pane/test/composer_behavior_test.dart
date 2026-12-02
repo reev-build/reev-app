@@ -49,7 +49,7 @@ Composer _composer(_Sent s,
         s.chips.add(c);
       },
       onStop: () {},
-      onModeTap: () {},
+      onModeChanged: (_) {},
       chipSource: src,
       onPickAttachments: pick,
       onRetryAttachment: retry,

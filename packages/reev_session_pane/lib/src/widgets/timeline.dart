@@ -183,14 +183,13 @@ class _TimelineViewState extends State<TimelineView> {
               child: Semantics(
                 button: true,
                 label: s.t('jumpLatest'),
-                child: GestureDetector(
+                child: ReevPressable(
                   key: const Key('jump-latest'),
                   onTap: _jumpLatest,
-                  behavior: HitTestBehavior.opaque,
-                  // 44px touch target around the 32px circle
+                  // 48dp touch target around the 32px circle
                   child: SizedBox(
-                    width: 44,
-                    height: 44,
+                    width: 48,
+                    height: 48,
                     child: Center(
                       child: DecoratedBox(
                         decoration: BoxDecoration(

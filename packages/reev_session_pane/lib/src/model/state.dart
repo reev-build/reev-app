@@ -9,9 +9,12 @@ class TaskItem {
   final TaskStatus status;
 }
 
-/// Approval mode chip (two-axis permissions, P0). Only the label/mode lives
-/// here; the policy engine is elsewhere.
-enum ApprovalMode { careful, normal, auto, yolo }
+/// Composer access modes (original GLM set, user ruling 7:34): Plan
+/// (read-only planning, no mutating hooks), Ask before changes (default),
+/// Autonomous (guarded), 2P (read-only remote DB analysis; original shows it
+/// only with a DB profile), Full access (yolo). Hooks follow the mode; no
+/// review gate. Order matches the rendered reference mode menu.
+enum ApprovalMode { plan, normal, guarded, twop, yolo }
 
 /// Computed once (decomposition risk 3): runtimeReady && !readOnly && ...
 class SessionCapabilities {
@@ -26,12 +29,26 @@ class SessionCapabilities {
   bool get canSend => runtimeReady && !readOnly;
 }
 
+/// Workspace hooks pending review (original: soft-gate banner, D4).
+class SessionHookAdmission {
+  const SessionHookAdmission({
+    required this.pendingCount,
+    required this.bundleDigest,
+    this.workspaceIdentity,
+  });
+  final int pendingCount;
+  final String bundleDigest;
+  final String? workspaceIdentity;
+}
+
 class SessionBanner {
   const SessionBanner(this.id, this.message,
       {this.actionLabel,
       this.isError = false,
       this.details,
-      this.retryable = false});
+      this.retryable = false,
+      this.dismissible = true,
+      this.iconDismiss = false});
 
   /// Raw error detail (trace id, provider message). Shown behind a Copy
   /// details action; never rendered inline.
@@ -43,6 +60,14 @@ class SessionBanner {
   final String id;
   final String message;
   final String? actionLabel;
+
+  /// Engine payload banners (session.updated detail.banner): when false, no
+  /// dismiss affordance renders at all.
+  final bool dismissible;
+
+  /// Engine payload banners dismiss via ReevBanner's end-edge close button
+  /// (onDismiss + localized tooltip) instead of the action-row label.
+  final bool iconDismiss;
 }
 
 /// One choice in the permission dock (original: 5 numbered options).
@@ -67,7 +92,6 @@ class PermissionOption {
   final bool freeText;
 }
 
-/// A pending approval, docked in the composer slot.
 enum PermissionRisk { low, medium, high }
 
 class PermissionPrompt {
@@ -88,6 +112,7 @@ class PermissionPrompt {
   final String? detail;
   final List<PermissionOption> options;
 }
+
 
 /// One choice of an ask-user question.
 class QuestionOption {
@@ -131,6 +156,7 @@ class QuestionAnswer {
   final String? otherText;
 }
 
+
 /// Link to the relay. Offline/reconnecting drive the connection bar.
 enum ConnectionStatus { online, reconnecting, offline }
 
@@ -156,8 +182,10 @@ class SessionPaneState {
     this.modelLabel,
     this.contextUsage,
     this.permission,
+    this.hookAdmission,
     this.question,
     this.queuePaused = false,
+    this.quotaBanner,
   });
   final ConnectionStatus connection;
   final ApiRetryInfo? apiRetry;
@@ -176,10 +204,21 @@ class SessionPaneState {
   /// 0..1 context window usage ring (null hides it).
   final double? contextUsage;
   final PermissionPrompt? permission;
-  final QuestionPrompt? question;
-
-  /// Queued messages are held (e.g. after a failure) until the user resumes.
+  /// Queue autoDrain == false: paused banner with a Resume action above the
+  /// composer (original ConversationQueuePanel paused banner).
   final bool queuePaused;
+
+  /// Original ConversationQuotaBanner: low-quota / provider-limit card above
+  /// the composer. Null hides it. The host pre-resolves [message] (l10n) and
+  /// decides the optional action; dismissal is renderer-local per
+  /// [dismissKey] (original: sessionQuotaBannerDismissalStore).
+  final QuotaBannerInfo? quotaBanner;
+  /// Non-null while the snapshot reports workspace hooks awaiting review and
+  /// the host has not dismissed the banner for this session + bundle digest.
+  final SessionHookAdmission? hookAdmission;
+
+  /// Pending ask-user questionnaire, docked in the composer slot.
+  final QuestionPrompt? question;
 }
 
 /// A chip attached to the composer (file, mention, image). Rendered in a strip
@@ -213,4 +252,20 @@ class ComposerChip {
 
   /// Upload failed: strip shows an error chip; tap retries, x removes.
   final bool failed;
+}
+
+/// Quota banner content (original SessionQuotaBannerState, pre-resolved).
+class QuotaBannerInfo {
+  const QuotaBannerInfo({
+    required this.message,
+    required this.dismissKey,
+    this.actionLabel,
+    this.dismissible = true,
+  });
+  final String message;
+
+  /// Stable key for renderer-local dismissal (session + bucket/reminder).
+  final String dismissKey;
+  final String? actionLabel;
+  final bool dismissible;
 }

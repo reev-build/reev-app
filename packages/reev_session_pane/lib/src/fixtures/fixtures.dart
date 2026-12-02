@@ -1,11 +1,18 @@
-import '../widgets/pane_markdown.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import '../interfaces/controller.dart';
 import '../model/rows.dart';
 import '../model/state.dart';
+import '../widgets/pane_markdown.dart';
 
 class FixtureController implements SessionPaneController {
+  final questionAnswers = <String>[];
+  @override
+  Future<void> answerQuestion(String promptId, List<QuestionAnswer> answers) async {
+    questionAnswers.add('$promptId:${answers.map((a) => '${a.itemId}=${a.selected.join('+')}${a.otherText ?? ''}').join(',')}');
+    _s.value = _rebuild(clearQuestion: true);
+  }
+
   FixtureController(SessionPaneState initial) : _s = ValueNotifier(initial);
   final ValueNotifier<SessionPaneState> _s;
   final sent = <String>[];
@@ -36,7 +43,8 @@ class FixtureController implements SessionPaneController {
   @override
   Future<void> sendQueued(String rowId) async => queuedActions.add('send:$rowId');
   @override
-  Future<void> editQueued(String rowId, String text) async => queuedActions.add('edit:$rowId:$text');
+  Future<void> editQueued(String rowId, String newText) async =>
+      queuedActions.add('edit:$rowId:$newText');
   @override
   Future<void> moveQueued(String rowId, int delta) async => queuedActions.add('move:$rowId:$delta');
   final retried = <String>[];
@@ -56,23 +64,31 @@ class FixtureController implements SessionPaneController {
   Future<void> resumeQueue() async => queuedActions.add('resume');
 
   @override
+  void dismissQuotaBanner() => queuedActions.add('quota-dismiss');
+
+  @override
+  void quotaBannerAction() => queuedActions.add('quota-action');
+
+  final hookActions = <String>[];
+  @override
+  Future<void> reviewWorkspaceHooks() async => hookActions.add('review');
+  @override
+  Future<void> dismissWorkspaceHooks() async {
+    hookActions.add('dismiss');
+    _s.value = _rebuild(clearHookAdmission: true);
+  }
+
+  @override
   Future<void> answerPermission(String promptId, String optionId, {String? text}) async {
     answers.add('$promptId:$optionId:${text ?? ''}');
     _s.value = _rebuild(clearPermission: true);
   }
-  final questionAnswers = <String>[];
-  @override
-  Future<void> answerQuestion(String promptId, List<QuestionAnswer> answers) async {
-    questionAnswers.add('$promptId:${answers.map((a) => '${a.itemId}=${a.selected.join('+')}${a.otherText ?? ''}').join(',')}');
-    _s.value = _rebuild(clearQuestion: true);
-  }
-
   @override
   void dismissBanner(String id) => _s.value = _rebuild(
       banners: _s.value.banners.where((b) => b.id != id).toList());
 
   SessionPaneState _rebuild(
-          {List<ConversationRow>? rows, ApprovalMode? mode, List<SessionBanner>? banners, bool clearPermission = false, bool clearQuestion = false}) =>
+          {List<ConversationRow>? rows, ApprovalMode? mode, List<SessionBanner>? banners, bool clearPermission = false, bool clearHookAdmission = false, bool clearQuestion = false}) =>
       SessionPaneState(
         connection: _s.value.connection,
         apiRetry: _s.value.apiRetry,
@@ -86,6 +102,7 @@ class FixtureController implements SessionPaneController {
         modelLabel: _s.value.modelLabel,
         contextUsage: _s.value.contextUsage,
         permission: clearPermission ? null : _s.value.permission,
+        hookAdmission: clearHookAdmission ? null : _s.value.hookAdmission,
         question: clearQuestion ? null : _s.value.question,
       );
 }
@@ -107,12 +124,12 @@ SessionPaneState englishFixture() => const SessionPaneState(
         UserInputRow('u1', text: 'Why does login fail on Android?'),
         ReasoningRow('r1', text: 'Checking the token refresh path.'),
         WorkedForRow('w1', seconds: 12, items: [
-          ToolCallRow('c0', toolName: 'grep_inner'),
+          ToolCallRow('c0', toolName: 'Grep'),
         ]),
-        ToolCallRow('c1', toolName: 'read_file', payload: {'path': 'auth.dart'}),
+        ToolCallRow('c1', toolName: 'Read', payload: {'path': 'auth.dart'}),
         AssistantTextRow('a1', markdown: 'The refresh token is never persisted.'),
         TimelineMarkerRow('m1', type: MarkerType.modelChange, label: 'Model changed'),
-        ToolCallRow('c2', toolName: 'bash', running: true),
+        ToolCallRow('c2', toolName: 'Bash', running: true),
         UnknownRow('x1', 'futureKind'),
       ],
     );
@@ -131,7 +148,7 @@ SessionPaneState arabicFixture() => const SessionPaneState(
       rows: [
         TurnHeaderRow('h1', turnIndex: 1),
         UserInputRow('u1', text: 'لماذا يفشل تسجيل الدخول على أندرويد؟'),
-        ToolCallRow('c1', toolName: 'read_file'),
+        ToolCallRow('c1', toolName: 'Read'),
         AssistantTextRow('a1', markdown: 'رمز التحديث لا يتم حفظه أبدا.'),
       ],
     );
@@ -208,26 +225,29 @@ SessionPaneState transcriptFixture({bool rtl = false}) => SessionPaneState(
         const TurnHeaderRow('h1', turnIndex: 1),
         UserInputRow('u1', text: rtl ? 'أرني استدعاء أداة فاشل من فضلك' : 'Please show an error tool call'),
         const WorkedForRow('w1', seconds: 2, items: [
-          ToolCallRow('c1', toolName: 'Terminal', payload: {'command': 'ls -la && cat README.md'}),
+          ToolCallRow('c1', toolName: 'Bash', payload: {'command': 'ls -la && cat README.md'}),
           ToolCallRow('c2', toolName: 'Read', payload: {'path': '/tmp/ws/demo/app.py'}),
         ]),
         AssistantTextRow('a0', markdown: rtl ? 'سأفحص المشروع أولاً.' : "I'll inspect the project first."),
-        const ToolCallRow('c3', toolName: 'Terminal', payload: {'command': 'ls -la && cat README.md'}),
+        const ToolCallRow('c3', toolName: 'Bash', payload: {'command': 'ls -la && cat README.md'}),
         const ToolCallRow('c4', toolName: 'Read', payload: {'path': '/tmp/ws/demo/app.py'}),
         AssistantTextRow('a1', markdown: rtl ? _mdAr : _mdEn, timeLabel: '05:15 PM'),
       ],
     );
+
+/// Golden markdown: the pane's built-in renderer (real markdown + math).
+Widget fixtureMarkdown(BuildContext context, String md, bool streaming) => PaneMarkdown(md);
 
 /// Tool-heavy turn. Finished: everything (intro text + tools) is inside the
 /// collapsed "Worked for N s" group, then the answer. Running: group is open
 /// ("Working for N s") with tool rows visible and no answer yet.
 SessionPaneState toolsFixture({bool rtl = false, bool running = false, bool beforeStyle = false}) {
   const tools = [
-    ToolCallRow('t1', toolName: 'Terminal', payload: {'command': 'ls -la'}),
+    ToolCallRow('t1', toolName: 'Bash', payload: {'command': 'ls -la'}),
     ToolCallRow('t2', toolName: 'Read', payload: {'path': 'app.py'}),
     ToolCallRow('t3', toolName: 'Read', payload: {'path': 'README.md'}),
     ToolCallRow('t4', toolName: 'Edit', payload: {'path': 'app.py'}),
-    ToolCallRow('t5', toolName: 'Terminal', payload: {'command': 'python app.py'}),
+    ToolCallRow('t5', toolName: 'Bash', payload: {'command': 'python app.py'}),
   ];
   final intro = AssistantTextRow('a0', markdown: rtl ? 'سأفحص المشروع أولاً.' : "I'll inspect the project first.");
   return SessionPaneState(
@@ -246,9 +266,6 @@ SessionPaneState toolsFixture({bool rtl = false, bool running = false, bool befo
     ],
   );
 }
-
-/// Golden markdown: the pane's built-in renderer.
-Widget fixtureMarkdown(BuildContext context, String md, bool streaming) => PaneMarkdown(md);
 
 /// Ask-user questionnaire: a single-select and a multi-select question.
 const fixtureQuestionEn = QuestionPrompt('q1', items: [

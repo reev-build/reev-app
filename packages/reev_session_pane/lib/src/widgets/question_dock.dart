@@ -19,7 +19,7 @@ class QuestionDock extends StatelessWidget {
       padding: EdgeInsets.fromLTRB(10, 4, 10, MediaQuery.paddingOf(context).bottom + 12),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
-        child: ReevQuestionPanel(
+        child: SingleChildScrollView(child: ReevQuestionPanel(
           questions: [
             for (final it in prompt.items)
               ReevQuestionData(
@@ -50,7 +50,7 @@ class QuestionDock extends StatelessWidget {
               QuestionAnswer(prompt.items[i].id, answers[i].selected.toList(),
                   otherText: answers[i].other.trim().isEmpty ? null : answers[i].other.trim()),
           ]),
-        ),
+        )),
       ),
     );
   }

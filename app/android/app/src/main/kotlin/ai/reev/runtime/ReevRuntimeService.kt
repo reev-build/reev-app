@@ -49,7 +49,8 @@ class ReevRuntimeService : Service() {
                 .put("nativeDir", applicationInfo.nativeLibraryDir).put("workspace", File(filesDir, "workspace").absolutePath)
                 .put("caBundle", ca?.absolutePath ?: JSONObject.NULL)
                 .put("powerMode", "balanced")
-            val res = JSONObject(ReevNative.start(cfg.toString()))
+            // missing/unlinked libreev_android.so must not crash the service: stop quietly, Dart falls back to the connect screen
+            val res = try { JSONObject(ReevNative.start(cfg.toString())) } catch (_: Throwable) { stopSelf(); return@execute }
             if (res.optBoolean("ok")) {
                 // Token stays in memory + the same process. Never log it, never put it in an Intent extra or notification.
                 endpoint.set(Endpoint(res.getInt("port"), res.getString("token")))
@@ -76,7 +77,7 @@ class ReevRuntimeService : Service() {
     // Android 15+: only dataSync/mediaProcessing time out, specialUse does not. Keep onTimeout for safety.
     override fun onTimeout(startId: Int, fgsType: Int) { stopSelf() }
     override fun onBind(i: Intent?): IBinder = binder
-    override fun onDestroy() { endpoint.set(null); ReevNative.browserAttach(null); runCatching { ReevNative.setNotifier(null) }; ReevNative.stop(); io.shutdownNow(); super.onDestroy() }
+    override fun onDestroy() { endpoint.set(null); runCatching { ReevNative.browserAttach(null) }; runCatching { ReevNative.setNotifier(null) }; runCatching { ReevNative.stop() }; io.shutdownNow(); super.onDestroy() }
 }
 
 /** Called by the hub's event hook (JNI callback or a localhost subscriber) when an approval or completion occurs while backgrounded. */

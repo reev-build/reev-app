@@ -14,6 +14,12 @@ pub trait MobileBrowserBridge: Send + Sync {
     fn write_request(&self, payload: &str);
     /// Register the response handler; the returned closure unsubscribes.
     fn on_response(&self, handler: Arc<dyn Fn(&str) + Send + Sync>) -> Box<dyn FnOnce() + Send>;
+    /// Whether a host is attached right now. Default true (the stdio peer's presence is
+    /// unknown until it answers); the in-process Android bridge overrides this so a command
+    /// with no WebView host fails fast instead of burning the full timeout.
+    fn is_attached(&self) -> bool {
+        true
+    }
 }
 
 pub trait MobileBrowserLogger: Send + Sync {
@@ -203,6 +209,9 @@ impl MobileBrowserExecutor {
     pub fn request(&self, command: Value, context: &MobileBrowserRequestContext) -> Result<Value, String> {
         if *self.disposed.lock().unwrap() {
             return Err("mobile browser executor disposed".into());
+        }
+        if !self.bridge.is_attached() {
+            return Err("browser backend unavailable: no WebView host is attached (the app has not opened the in-app browser)".into());
         }
         let id = super::uuid_v4();
         let slot = Arc::new((Mutex::new(None), Condvar::new()));

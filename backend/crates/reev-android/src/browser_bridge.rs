@@ -46,6 +46,10 @@ impl MobileBrowserBridge for CallbackBridge {
         }
     }
 
+    fn is_attached(&self) -> bool {
+        self.sink.lock().unwrap().is_some()
+    }
+
     fn on_response(&self, handler: Arc<dyn Fn(&str) + Send + Sync>) -> Box<dyn FnOnce() + Send> {
         let id = {
             let mut n = self.next.lock().unwrap();
@@ -91,11 +95,14 @@ mod tests {
     }
 
     #[test]
-    fn no_host_means_timeout_not_hang() {
+    fn no_host_fails_fast_not_timeout() {
         let bridge = CallbackBridge::new();
         let ex = MobileBrowserExecutor::new(Arc::new(bridge), Some(100), None);
         let ctx = MobileBrowserRequestContext { request_id: "r".into(), session_id: "s".into(), workspace_key: "w".into(), workspace_path: "/w".into(), client_mode: "desktop-continuous".into(), session_context: "live".into(), ..Default::default() };
-        assert!(ex.execute(json!({"method": "list"}), &ctx).is_err());
+        let started = std::time::Instant::now();
+        let e = ex.execute(json!({"method": "navigate", "url": "https://example.com"}), &ctx).unwrap_err();
+        assert!(e.contains("no WebView host is attached"), "{e}");
+        assert!(started.elapsed() < std::time::Duration::from_millis(100), "must fail fast, not after the command timeout");
         assert!(ex.list(&ctx).is_empty());
     }
 }

@@ -201,7 +201,7 @@ final archivedSessionsProvider = Provider<List<ArchivedSessionRow>>((ref) {
     for (final s0 in ref.watch(sessionsIndexProvider(k)).ordered) {
       final s = withFlagOverrides(ov, s0);
       if (s['archived'] != true) continue;
-      out.add(ArchivedSessionRow('${s['sessionId']}', '${s['title'] ?? ''}',
+      out.add(ArchivedSessionRow('${s['sessionId']}', sanitizeSessionTitle('${s['title'] ?? ''}'),
           (s['lastActivityAt'] as num?)?.toInt()));
     }
   }
@@ -253,7 +253,7 @@ SidebarTask taskOf(Map<String, dynamic> s, BuildContext context,
   final running = s['status'] == 'running';
   return SidebarTask(
     id: '${s['sessionId']}',
-    title: '${s['title'] ?? ''}',
+    title: sanitizeSessionTitle('${s['title'] ?? ''}'),
     running: running,
     pinned: s['pinned'] == true,
     archived: s['archived'] == true,

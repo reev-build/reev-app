@@ -1,7 +1,28 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
 import '../l10n/app_localization.dart';
+
+/// Session titles arrive from the hub verbatim (derived engine-side from the
+/// first user text). When that text was raw JSON (a pasted tool call), the
+/// sidebar would show the blob; collapse it to empty so callers render the
+/// existing taskListUntitled label instead. Truncated or non-JSON text is
+/// kept as-is.
+String sanitizeSessionTitle(String raw) {
+  final t = raw.trim();
+  if (t.startsWith('{') || t.startsWith('[')) {
+    try {
+      jsonDecode(t);
+      return '';
+    } on FormatException {
+      // Not complete JSON: keep the text as-is.
+    }
+  }
+  return raw;
+}
+
 
 /// One row of the task list.
 class SidebarTask {

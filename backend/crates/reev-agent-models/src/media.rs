@@ -125,6 +125,13 @@ pub fn caps_for(api: ApiType, base_url: &str, supports_image: bool) -> MediaCaps
     MediaCaps { image: supports_image, pdf: first_party, video: false }
 }
 
+/// Ruling A4: PDF needs the model's `supportsPdf` flag (missing = unsupported) AND a first-party host. Video stays off (A3).
+pub fn caps_for_model(api: ApiType, base_url: &str, supports_image: bool, supports_pdf: Option<bool>) -> MediaCaps {
+    let mut c = caps_for(api, base_url, supports_image);
+    c.pdf = c.pdf && supports_pdf.unwrap_or(false);
+    c
+}
+
 fn note(m: &Marker, why: &str) -> Value {
     json!({"type":"text","text":format!("[Attachment ({}): {} was not sent to the model: {}]", m.kind.as_str(), m.name, why)})
 }
@@ -157,8 +164,12 @@ pub fn resolve_attachments(wire: &mut [Value], api: ApiType, caps: MediaCaps, r:
                     None => note(&m, "no readable location was given"),
                     Some(rf) => match r.resolve(rf, max) {
                         Err(e) => note(&m, &e),
-                        Ok(media) => {
-                            let ok = match m.kind { Kind::Pdf => media.mime == "application/pdf", _ => ["image/png", "image/jpeg", "image/gif", "image/webp"].contains(&media.mime.as_str()) };
+                        Ok(mut media) => {
+                            // Ruling A2: images are judged by their bytes; the sniffed type is what gets sent (a host's declared type is not trusted).
+                            if m.kind == Kind::Image {
+                                if let Some(t) = crate::media_parts::detect_image_media_type(&media.bytes) { media.mime = t.to_string(); }
+                            }
+                            let ok = match m.kind { Kind::Pdf => media.mime == "application/pdf", _ => ["image/png", "image/jpeg", "image/gif", "image/webp"].contains(&media.mime.as_str()) && crate::media_parts::detect_image_media_type(&media.bytes) == Some(media.mime.as_str()) };
                             if !ok { note(&m, &format!("unsupported file type {}", media.mime)) }
                             else if media.bytes.len() > max { note(&m, &format!("larger than {} MB", max / 1024 / 1024)) }
                             else { sent += 1; block(api, &m, &media) }

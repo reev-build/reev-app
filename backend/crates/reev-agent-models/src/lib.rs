@@ -26,6 +26,7 @@ pub mod cache_harness;
 pub mod breaker;
 pub mod capabilities;
 pub mod media;
+pub mod media_parts;
 pub mod runtime;
 pub mod provisioning;
 pub mod builtin_release;

@@ -204,7 +204,9 @@ impl CoreModelClient {
             {
                 let host = self.media_resolver.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 let resolver = crate::media::LocalResolver { inner: host };
-                crate::media::resolve_attachments(&mut w, client.endpoint.api_type, crate::media::caps_for(client.endpoint.api_type, &client.endpoint.base_url, info.supports_image), &resolver);
+                crate::media::resolve_attachments(&mut w, client.endpoint.api_type, crate::media::caps_for_model(client.endpoint.api_type, &client.endpoint.base_url, info.supports_image, info.supports_pdf), &resolver);
+                // typed tool-result media (native parts or textify + deferred user message); no-op for string / text-only results
+                crate::media_parts::project_wire(&mut w, &crate::media_parts::MediaPolicy::for_endpoint(client.endpoint.api_type, &client.endpoint.base_url, info.supports_image, info.supports_pdf, info.supports_video));
             }
             if req.tools.is_empty() { flatten_tool_blocks(w) } else { w }
         });

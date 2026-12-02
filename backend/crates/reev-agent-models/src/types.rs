@@ -218,5 +218,8 @@ pub struct ModelInfo {
     pub max_output_tokens: Option<u64>,
     pub supports_tool_call: bool,
     pub supports_image: bool,
+    /// `inputFormat.supportsPdf` / `supportsVideo` as declared by the rule; `None` = not declared = unsupported.
+    pub supports_pdf: Option<bool>,
+    pub supports_video: Option<bool>,
     pub reasoning_levels: Vec<String>,
 }

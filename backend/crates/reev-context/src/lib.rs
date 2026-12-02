@@ -758,4 +758,20 @@ mod tests {
         let o2 = slim_tools(&[json!({"name":"X","description":long_prose})], 220);
         assert!(o2[0]["description"].as_str().unwrap().chars().count() <= 221);
     }
+
+    #[test]
+    fn build_request_preserves_array_tool_result_content() {
+        // media-part tool results (text + image blocks) must reach the provider projection unchanged
+        let blocks = json!([{"type":"text","text":"shot"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AAAA"}}]);
+        let msgs = vec![
+            json!({"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Read","input":{}}]}),
+            json!({"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":blocks.clone()}]}),
+        ];
+        for cache in [false, true] {
+            let r = build_request("sys", &[], &msgs, "st", cache);
+            let m = r["messages"].as_array().unwrap();
+            assert_eq!(m[1]["content"][0]["content"], blocks, "cache={cache}");
+            assert_eq!(m[1]["content"][0]["tool_use_id"], "t1");
+        }
+    }
 }

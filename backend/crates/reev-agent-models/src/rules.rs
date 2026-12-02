@@ -128,6 +128,8 @@ impl ModelRules {
             max_output_tokens: spec["maxOutputTokens"]["max"].as_u64(),
             supports_tool_call: p["supportsToolCall"].as_bool().unwrap_or(true),
             supports_image: p["inputFormat"]["supportsImage"].as_bool().unwrap_or(false),
+            supports_pdf: p["inputFormat"]["supportsPdf"].as_bool(),
+            supports_video: p["inputFormat"]["supportsVideo"].as_bool(),
             reasoning_levels: spec["reasoningLevel"]["values"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default(),
         };
         Ok(ResolvedModel { config: cfg, info, maps })

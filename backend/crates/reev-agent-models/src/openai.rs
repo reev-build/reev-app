@@ -43,6 +43,17 @@ fn tool_result_text(b: &Value) -> String {
         o => o.to_string(),
     }
 }
+/// Responses `function_call_output.output`: a string, or (native tool-result media, see media_parts) an array of
+/// input_text / input_image / input_file items. Wire shape of the array form not verified live.
+fn tool_result_output(b: &Value) -> Value {
+    let Some(a) = b["content"].as_array().filter(|a| a.iter().any(|x| matches!(x["type"].as_str(), Some("image") | Some("document")))) else { return json!(tool_result_text(b)) };
+    json!(a.iter().filter_map(|x| match x["type"].as_str() {
+        Some("text") => Some(json!({"type":"input_text","text":x["text"]})),
+        Some("image") => image_url(x).map(|u| json!({"type":"input_image","image_url":u})),
+        Some("document") => image_url(x).map(|u| json!({"type":"input_file","filename":x["title"].as_str().unwrap_or("document.pdf"),"file_data":u})),
+        _ => None,
+    }).collect::<Vec<_>>())
+}
 fn system_text(sys: &Value) -> String {
     match sys {
         Value::String(s) => s.clone(),
@@ -113,7 +124,7 @@ pub fn build_responses_body(model: &str, req: &TurnRequest) -> Value {
             match (role, b["type"].as_str().unwrap_or("")) {
                 ("assistant", "text") => input.push(json!({"role":"assistant","content":[{"type":"output_text","text":b["text"]}]})),
                 ("assistant", "tool_use") => input.push(json!({"type":"function_call","call_id":b["id"],"name":b["name"],"arguments":tool_args_string(&b["input"])})),
-                (_, "tool_result") => input.push(json!({"type":"function_call_output","call_id":b["tool_use_id"],"output":tool_result_text(&b)})),
+                (_, "tool_result") => input.push(json!({"type":"function_call_output","call_id":b["tool_use_id"],"output":tool_result_output(&b)})),
                 (_, "text") => input.push(json!({"role":"user","content":[{"type":"input_text","text":b["text"]}]})),
                 (_, "document") => if let Some(u) = image_url(&b) { input.push(json!({"role":"user","content":[{"type":"input_file","filename":b["title"].as_str().unwrap_or("document.pdf"),"file_data":u}]})) },
                 (_, "image") => if let Some(u) = image_url(&b) { input.push(json!({"role":"user","content":[{"type":"input_image","image_url":u}]})) },
@@ -319,5 +330,17 @@ mod tests {
         assert_eq!(b["tools"][0]["function"]["parameters"]["type"], "object");
         assert!(!b.to_string().contains("cache_control"));
         assert_eq!(b["stream_options"]["include_usage"], true);
+    }
+}
+
+#[cfg(test)]
+mod media_tool_result_tests {
+    use super::*;
+    #[test]
+    fn responses_tool_output_is_an_array_only_when_it_carries_media() {
+        let b = json!({"content":[{"type":"text","text":"ok"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"QQ=="}},{"type":"document","title":"a.pdf","source":{"type":"base64","media_type":"application/pdf","data":"QQ=="}}]});
+        assert_eq!(tool_result_output(&b), json!([{"type":"input_text","text":"ok"},{"type":"input_image","image_url":"data:image/png;base64,QQ=="},{"type":"input_file","filename":"a.pdf","file_data":"data:application/pdf;base64,QQ=="}]));
+        assert_eq!(tool_result_output(&json!({"content":"plain"})), json!("plain"));
+        assert_eq!(tool_result_output(&json!({"content":[{"type":"text","text":"a"}]})), json!("a"));
     }
 }

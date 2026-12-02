@@ -1,0 +1,15 @@
+[package]
+name = "reev-agent-auth"
+version = "0.1.0"
+edition = "2021"
+description = "Subscription / account sign-in (ChatGPT, Copilot, Qwen, xAI) for REEV agent models. No tokio, no openssl: ureq(rustls/ring) + ring."
+license = "MIT"
+
+[dependencies]
+ureq = { version = "2", default-features = false, features = ["tls"] }
+ring = "0.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+
+[dev-dependencies]

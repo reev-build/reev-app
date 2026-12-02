@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'content_diff.dart';
+import 'diff_list.dart';
 import 'diff_style.dart';
 import 'lightweight_diff_preview.dart';
 import 'patch_parser.dart';
@@ -22,6 +23,7 @@ class ReevDiffViewer extends StatelessWidget {
     this.style = ReevDiffStyle.original,
     this.labels = const ReevDiffLabels(),
     this.spanBuilder,
+    this.onRowLongPress,
   })  : before = null,
         after = null,
         path = null;
@@ -38,6 +40,7 @@ class ReevDiffViewer extends StatelessWidget {
     this.style = ReevDiffStyle.original,
     this.labels = const ReevDiffLabels(),
     this.spanBuilder,
+    this.onRowLongPress,
   }) : patch = null;
 
   final String? patch;
@@ -51,6 +54,7 @@ class ReevDiffViewer extends StatelessWidget {
   final ReevDiffStyle style;
   final ReevDiffLabels labels;
   final ReevDiffSpanBuilder? spanBuilder;
+  final ReevDiffRowLongPress? onRowLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -66,6 +70,7 @@ class ReevDiffViewer extends StatelessWidget {
           style: style,
           labels: labels,
           spanBuilder: spanBuilder,
+          onRowLongPress: onRowLongPress,
         );
       }
       return ReevRichDiffView.file(
@@ -77,6 +82,7 @@ class ReevDiffViewer extends StatelessWidget {
         style: style,
         labels: labels,
         spanBuilder: spanBuilder,
+        onRowLongPress: onRowLongPress,
       );
     }
     return ReevRichDiffView.contents(
@@ -88,6 +94,7 @@ class ReevDiffViewer extends StatelessWidget {
       style: style,
       labels: labels,
       spanBuilder: spanBuilder,
+      onRowLongPress: onRowLongPress,
     );
   }
 }

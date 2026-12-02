@@ -10,7 +10,6 @@ void main() {
       (t) async {
     late ToolCardColors dark, light;
     Widget app(ThemeData th, void Function(ToolCardColors) f) => MaterialApp(
-      debugShowCheckedModeBanner: false,
         theme: th,
         home: Builder(builder: (ctx) {
           f(ToolCardTheme.of(ctx));

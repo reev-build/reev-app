@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart' hide Row;
 import 'package:reev_composer/reev_composer.dart';
+import 'package:reev_design/reev_design.dart'
+    show ReevToaster, ReevToastKind, ReevTextField, ReevContext;
 import 'package:reev_markdown/reev_markdown.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 import 'package:reev_state/reev_state.dart' as rs;
@@ -10,9 +12,15 @@ import 'package:reev_timeline_rows/reev_timeline_rows.dart';
 import 'package:reev_tool_cards/reev_tool_cards.dart' as tc;
 
 import '../l10n/app_localization.dart';
+import 'quota_text.dart';
 import '../router.dart';
-import '../shell/services.dart';
 import '../shell/app_state.dart';
+import '../shell/followup_sync.dart';
+import '../shell/hub_error_text.dart';
+import '../shell/gen_ui_host.dart';
+import '../shell/host_services.dart';
+import '../shell/services.dart';
+import '../shell/side_pane_tabs.dart';
 import '../shell/markdown_context.dart';
 import 'conversation_screen.dart' show activeComposerBaseProvider;
 import 'home_screen.dart' show composerLabels;
@@ -22,9 +30,22 @@ import 'user_input_card.dart';
 /// Session route body: the pane's chrome (header, task list, permission dock)
 /// over reev_state data, rows rendered by reev_timeline_rows with the real
 /// markdown renderer, composer from reev_composer.
+/// The session the side pane's selection side-chat binds to (original: the
+/// focused SessionPane registers the opener for its session). Set by the
+/// full-screen session route; embedded panes never touch it.
+final activeSessionIdProvider = StateProvider<String?>((_) => null);
+
 class SessionScreen extends ConsumerStatefulWidget {
-  const SessionScreen({super.key, required this.sessionId});
+  const SessionScreen({
+    super.key,
+    required this.sessionId,
+    this.embedded = false,
+  });
   final String sessionId;
+
+  /// Hosted in a side-pane tab (selection side chat): bare SessionPane, no
+  /// shell chrome callbacks.
+  final bool embedded;
   @override
   ConsumerState<SessionScreen> createState() => _SessionScreenState();
 }
@@ -32,51 +53,173 @@ class SessionScreen extends ConsumerStatefulWidget {
 class _SessionScreenState extends ConsumerState<SessionScreen> {
   late final StateSessionController _c;
   ProviderSubscription<rs.ConversationState>? _sub;
+  StateController<String?>? _activeSession;
   final _tools = tc.ToolRendererRegistry();
   MdContext get _md => markdownContextFor(
-      Localizations.localeOf(context).languageCode, ref.read(tableSaverProvider));
+    Localizations.localeOf(context).languageCode,
+    ref.read(tableSaverProvider),
+  );
 
   @override
   void initState() {
     super.initState();
     final id = widget.sessionId;
+    if (!widget.embedded) {
+      _activeSession = ref.read(activeSessionIdProvider.notifier);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _activeSession?.state = id;
+      });
+    }
     _c = StateSessionController(
       sessionId: id,
-      loadOlderFn: () => ref.read(rs.conversationProvider(id).notifier).loadOlder(),
+      quotaTextFn: (b) => !mounted
+          ? null
+          : quotaBannerText(context.r, Localizations.localeOf(context), b),
+      quotaActionLabelFn: (b) =>
+          !mounted ? null : quotaBannerActionLabel(context.r, b),
+      loadOlderFn: () =>
+          ref.read(rs.conversationProvider(id).notifier).loadOlder(),
       stopFn: () => ref.read(composerPortProvider).stop(id),
-      resolveFn: ref.read(rs.conversationTransportProvider) is rs.ReevWsConversationTransport
+      resolveFn:
+          ref.read(rs.conversationTransportProvider)
+              is rs.ReevWsConversationTransport
           ? (i, optionId, text) async {
-              final t = ref.read(rs.conversationTransportProvider) as rs.ReevWsConversationTransport;
-              await rs.ReevInteractionCommands(t)
-                  .resolvePermission(id, i, optionId, freeText: text);
+              final t =
+                  ref.read(rs.conversationTransportProvider)
+                      as rs.ReevWsConversationTransport;
+              await rs.ReevInteractionCommands(
+                t,
+              ).resolvePermission(id, i, optionId, freeText: text);
             }
           : null,
-      resolveUserInputFn: ref.read(rs.conversationTransportProvider) is rs.ReevWsConversationTransport
+      resolveUserInputFn:
+          ref.read(rs.conversationTransportProvider)
+              is rs.ReevWsConversationTransport
           ? (i, action, {content, optionId, freeText}) async {
-              final t = ref.read(rs.conversationTransportProvider) as rs.ReevWsConversationTransport;
-              await rs.ReevInteractionCommands(t).resolveUserInput(id, i,
-                  action: action, content: content, optionId: optionId, freeText: freeText);
+              final t =
+                  ref.read(rs.conversationTransportProvider)
+                      as rs.ReevWsConversationTransport;
+              await rs.ReevInteractionCommands(t).resolveUserInput(
+                id,
+                i,
+                action: action,
+                content: content,
+                optionId: optionId,
+                freeText: freeText,
+              );
             }
           : null,
-      queueCommandFn: ref.read(rs.conversationTransportProvider) is rs.ReevWsConversationTransport
-          ? (type, queueItemId, baseRevision) async {
-              final t = ref.read(rs.conversationTransportProvider) as rs.ReevWsConversationTransport;
+      queueCommandFn:
+          ref.read(rs.conversationTransportProvider)
+              is rs.ReevWsConversationTransport
+          ? (
+              type,
+              queueItemId,
+              baseRevision, {
+              newText,
+              beforeQueueItemId,
+            }) async {
+              final t =
+                  ref.read(rs.conversationTransportProvider)
+                      as rs.ReevWsConversationTransport;
               final ack = await t.sendCommand(
                 type: type,
                 sessionId: id,
-                payload: {'queueItemId': queueItemId},
+                payload: {
+                  'queueItemId': queueItemId,
+                  if (newText != null) 'newText': newText,
+                  // reorderQueueItem accepts null = move to end.
+                  'beforeQueueItemId': ?beforeQueueItemId,
+                },
                 baseRevision: baseRevision,
                 commandId: rs.newCommandId(),
               );
               if (!ack.isAdmitted && ack.status != 'noop') {
-                throw rs.TransportError(rs.TransportErrorKind.other,
-                    '$type ${ack.status} ${ack.reasonCode ?? ''}');
+                throw rs.TransportError(
+                  rs.TransportErrorKind.other,
+                  '$type ${ack.status} ${ack.reasonCode ?? ''}',
+                );
               }
             }
           : null,
-      hookCommandFn: ref.read(rs.conversationTransportProvider) is rs.ReevWsConversationTransport
+      editUserQueryFn:
+          ref.read(rs.conversationTransportProvider)
+              is rs.ReevWsConversationTransport
+          ? (rowId, entityId, newText, baseRevision) async {
+              final t =
+                  ref.read(rs.conversationTransportProvider)
+                      as rs.ReevWsConversationTransport;
+              final ack = await t.sendCommand(
+                type: 'editUserQuery',
+                sessionId: id,
+                payload: {
+                  'target': {'rowId': rowId, 'entityId': entityId},
+                  'newText': newText,
+                },
+                baseRevision: baseRevision,
+                commandId: rs.newCommandId(),
+              );
+              if (!ack.isAdmitted && ack.status != 'noop') {
+                throw rs.TransportError(
+                  rs.TransportErrorKind.other,
+                  'editUserQuery ${ack.status} ${ack.reasonCode ?? ''}',
+                );
+              }
+            }
+          : null,
+      retryTurnFn:
+          ref.read(rs.conversationTransportProvider)
+              is rs.ReevWsConversationTransport
+          ? (rowId, entityId, baseRevision) async {
+              final t =
+                  ref.read(rs.conversationTransportProvider)
+                      as rs.ReevWsConversationTransport;
+              final ack = await t.sendCommand(
+                type: 'retryTurn',
+                sessionId: id,
+                payload: {
+                  'target': {'rowId': rowId, 'entityId': entityId},
+                },
+                baseRevision: baseRevision,
+                commandId: rs.newCommandId(),
+              );
+              if (!ack.isAdmitted && ack.status != 'noop') {
+                throw rs.TransportError(
+                  rs.TransportErrorKind.other,
+                  'retryTurn ${ack.status} ${ack.reasonCode ?? ''}',
+                );
+              }
+            }
+          : null,
+      setAutoDrainFn:
+          ref.read(rs.conversationTransportProvider)
+              is rs.ReevWsConversationTransport
+          ? (autoDrain, baseRevision) async {
+              final t =
+                  ref.read(rs.conversationTransportProvider)
+                      as rs.ReevWsConversationTransport;
+              final ack = await t.sendCommand(
+                type: 'setAutoDrain',
+                sessionId: id,
+                payload: {'autoDrain': autoDrain},
+                baseRevision: baseRevision,
+                commandId: rs.newCommandId(),
+              );
+              if (!ack.isAdmitted && ack.status != 'noop') {
+                throw rs.TransportError(
+                  rs.TransportErrorKind.other,
+                  'setAutoDrain ${ack.status} ${ack.reasonCode ?? ''}',
+                );
+              }
+            }
+          : null,
+      hookCommandFn:
+          ref.read(rs.conversationTransportProvider)
+              is rs.ReevWsConversationTransport
           ? (type, payload) async {
-              final t = ref.read(rs.conversationTransportProvider) as rs.ReevWsConversationTransport;
+              final t =
+                  ref.read(rs.conversationTransportProvider)
+                      as rs.ReevWsConversationTransport;
               final ack = await t.sendCommand(
                 type: type,
                 sessionId: id,
@@ -84,14 +227,20 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                 commandId: rs.newCommandId(),
               );
               if (!ack.isAdmitted && ack.status != 'noop') {
-                throw rs.TransportError(rs.TransportErrorKind.other,
-                    '$type ${ack.status} ${ack.reasonCode ?? ''}');
+                throw rs.TransportError(
+                  rs.TransportErrorKind.other,
+                  '$type ${ack.status} ${ack.reasonCode ?? ''}',
+                );
               }
             }
           : null,
-      modeCommandFn: ref.read(rs.conversationTransportProvider) is rs.ReevWsConversationTransport
+      modeCommandFn:
+          ref.read(rs.conversationTransportProvider)
+              is rs.ReevWsConversationTransport
           ? (modeId, baseRevision) async {
-              final t = ref.read(rs.conversationTransportProvider) as rs.ReevWsConversationTransport;
+              final t =
+                  ref.read(rs.conversationTransportProvider)
+                      as rs.ReevWsConversationTransport;
               final ack = await t.sendCommand(
                 type: 'switchCollaborationMode',
                 sessionId: id,
@@ -100,22 +249,85 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                 commandId: rs.newCommandId(),
               );
               if (!ack.isAdmitted && ack.status != 'noop') {
-                throw rs.TransportError(rs.TransportErrorKind.other,
-                    'switchCollaborationMode ${ack.status} ${ack.reasonCode ?? ''}');
+                throw rs.TransportError(
+                  rs.TransportErrorKind.other,
+                  'switchCollaborationMode ${ack.status} ${ack.reasonCode ?? ''}',
+                );
               }
             }
           : null,
       hookGateEnabled: ref.read(hookReviewGateProvider),
     );
-    _sub = ref.listenManual(rs.conversationProvider(id), (_, n) => _c.update(n),
-        fireImmediately: true);
+    _sub = ref.listenManual(rs.conversationProvider(id), (_, n) {
+      _c.update(n);
+      _syncFollowupMode(n);
+    }, fireImmediately: true);
+  }
+
+  /// Original SessionPane followupMode sync effect: when the app setting and
+  /// the projected session mode disagree, re-issue CAS setFollowupMode (once
+  /// per revision, so a stale ack cannot loop).
+  String? _followupSyncKey;
+  void _syncFollowupMode(rs.ConversationState n) {
+    final snap = n.snapshot;
+    if (snap == null) return;
+    final q = snap.rest['queue'];
+    if (q is! Map) return;
+    final projected = q['followupMode'];
+    final desired = ref.read(followupModeProvider);
+    if (projected == desired) return;
+    final rev = snap.revision;
+    if (rev == null) return;
+    final key = '${widget.sessionId}:$desired:$rev';
+    if (_followupSyncKey == key) return;
+    _followupSyncKey = key;
+    pushFollowupMode(ref, sessionId: widget.sessionId);
   }
 
   @override
   void dispose() {
+    if (!widget.embedded && _activeSession?.state == widget.sessionId) {
+      _activeSession?.state = null;
+    }
     _sub?.close();
     _c.dispose();
     super.dispose();
+  }
+
+  /// GenUiHost over the hub gen-ui channel; null until a WS transport is
+  /// connected (tests/fixtures have none, and the pane hides gen-ui cards'
+  /// live shell then).
+  GenUiHost? _genUiHost() {
+    try {
+      final rpc = ref.watch(hostRpcProvider);
+      if (rpc == null) return null;
+      final t = ref.watch(rs.conversationTransportProvider);
+      final events = t is rs.ReevWsConversationTransport
+          ? t.client.events.map((e) => (name: e.name, payload: e.payload))
+          : null;
+      return RpcGenUiHost(
+        rpc: rpc,
+        events: events,
+        workspacePath:
+            ref.read(activeComposerBaseProvider)?.workspace.path ?? '',
+        sessionId: widget.sessionId,
+        canSend: () => _c.state.value.capabilities.canSend,
+        online: () => _c.state.value.connection == ConnectionStatus.online,
+        sendUserMessage: (prompt, source) async {
+          final cmds = ref.read(composerCommandsProvider);
+          // v4 sendText: top-level `source` next to `text`
+          // ({"kind":"genUi","path":...,"title"?}).
+          await cmds.sendText(
+            commandId: cmds.newId(),
+            sessionId: widget.sessionId,
+            text: prompt,
+            source: source,
+          );
+        },
+      );
+    } on UnimplementedError {
+      return null;
+    }
   }
 
   Widget? _row(BuildContext context, ConversationRow row, Widget def) {
@@ -123,15 +335,50 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     if (raw == null) return null;
     return ReevConversationRowView(
       row: raw,
-      toolRenderer: (ctx, v) => tc.ToolCard(
-        key: ValueKey('tool.${row.id}'),
-        id: row.id,
-        spec: _tools.build(
-            tc.ToolCallRow.fromJson(Map<String, Object?>.from(raw)),
-            tc.ToolContext(
-                workspacePath: ref.read(activeComposerBaseProvider)?.workspace.path ?? '',
-                l10n: tc.ToolStrings(Localizations.localeOf(ctx).languageCode))),
-      ),
+      toolRenderer: (ctx, v) {
+        final call = tc.ToolCallRow.fromJson(Map<String, Object?>.from(raw));
+        final tctx = tc.ToolContext(
+          workspacePath:
+              ref.read(activeComposerBaseProvider)?.workspace.path ?? '',
+          l10n: tc.ToolStrings(Localizations.localeOf(ctx).languageCode),
+        );
+        final spec = _tools.build(call, tctx);
+        // Plan / exit-plan cards use the original switch-mode card; "View
+        // full plan" opens the plan-detail side-pane tab (original
+        // PlanDetailSidePane).
+        if (tc.familyOf(call.toolName) == tc.ToolFamily.planGuidance) {
+          final md = spec.bodyText?.isNotEmpty == true
+              ? spec.bodyText!
+              : spec.primaryText;
+          if (md.isNotEmpty) {
+            return tc.PlanCard(
+              key: ValueKey('tool.${row.id}'),
+              markdown: md,
+              l10n: tctx.l10n,
+              onOpenDetail: () {
+                ref
+                    .read(paneTabsProvider.notifier)
+                    .open(
+                      PaneTab(
+                        'plan.${row.id}',
+                        PaneTabKind.plan,
+                        tctx.l10n.t('plan'),
+                        sessionId: widget.sessionId,
+                        toolCallId: row.id,
+                        initialMarkdown: md,
+                      ),
+                    );
+                ref.read(chromeProvider.notifier).openSidePane();
+              },
+            );
+          }
+        }
+        return tc.ToolCard(
+          key: ValueKey('tool.${row.id}'),
+          id: row.id,
+          spec: spec,
+        );
+      },
       assistantTextBuilder: (ctx, md, streaming) =>
           MarkdownView(text: md, streaming: streaming, context: _md),
     );
@@ -145,8 +392,13 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         child: UserInputCard(
           key: ValueKey(ask.interactionId),
           interaction: ask,
-          onAnswer: (a) async => _c.resolveUserInputFn?.call(ask, a.action,
-              content: a.content, optionId: a.optionId, freeText: a.freeText),
+          onAnswer: (a) async => _c.resolveUserInputFn?.call(
+            ask,
+            a.action,
+            content: a.content,
+            optionId: a.optionId,
+            freeText: a.freeText,
+          ),
         ),
       );
     }
@@ -160,12 +412,96 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         accessControl: AccessModeDropdown(
           key: const Key('access-mode'),
           current: slot.state.mode,
-          onSelected: slot.controller.setMode,
+          onSelected: (m) => _onModeSelected(context, slot.controller, m),
           tooltip: PaneStrings.of(context).t('mode'),
           child: AccessModeTrigger(
-              semanticLabel: PaneStrings.of(context).t('mode')),
+            semanticLabel: PaneStrings.of(context).t('mode'),
+          ),
         ),
       ),
+    );
+  }
+
+  /// The local choice is optimistic; a rejected command (e.g. a hub that has
+  /// not implemented switchCollaborationMode yet) surfaces as a toast, never
+  /// an unhandled async error.
+  void _onModeSelected(
+    BuildContext context,
+    SessionPaneController controller,
+    ApprovalMode m,
+  ) {
+    controller.setMode(m).catchError((Object e) {
+      if (context.mounted) {
+        ReevToaster.show(
+          context,
+          message: hubErrorText(context, e,
+              fallback: context.r.cmdNotSupportedYet),
+          kind: ReevToastKind.warning,
+        );
+      }
+    });
+  }
+
+  /// User-row edit (editUserQuery). The original opens an inline editor with
+  /// attachments/quotes; on the phone shell this is a pre-filled dialog
+  /// (icon-approximation flag). CAS rejection surfaces as a toast.
+  Future<void> _editUserMessage(BuildContext context, String rowId) async {
+    final raw = _c.rawRow(rowId);
+    if (raw == null) return;
+    final r = context.r;
+    final initial = '${raw['text'] ?? ''}';
+    final controller = TextEditingController(text: initial);
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) {
+        var busy = false;
+        return StatefulBuilder(
+          builder: (ctx, setState) {
+            Future<void> confirm() async {
+              final v = controller.text.trim();
+              if (busy || v.isEmpty || v == initial.trim()) {
+                Navigator.of(ctx).pop();
+                return;
+              }
+              setState(() => busy = true);
+              try {
+                await _c.editUser(rowId, v);
+                if (ctx.mounted) Navigator.of(ctx).pop();
+              } catch (e) {
+                if (ctx.mounted) {
+                  setState(() => busy = false);
+                  ReevToaster.show(
+                    ctx,
+                    message: hubErrorText(ctx, e,
+                        fallback: r.cmdNotSupportedYet),
+                    kind: ReevToastKind.warning,
+                  );
+                }
+              }
+            }
+
+            return AlertDialog(
+              backgroundColor: ctx.colors.menu,
+              title: Text(r.chatMessageEdit, style: ctx.typography.lg),
+              content: ReevTextField(
+                controller: controller,
+                maxLines: null,
+                onSubmitted: (_) => confirm(),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: busy ? null : () => Navigator.of(ctx).pop(),
+                  child: Text(r.commonCancel),
+                ),
+                FilledButton(
+                  onPressed: busy ? null : () => confirm(),
+                  child: Text(r.commonSave),
+                ),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 
@@ -190,18 +526,28 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     _c.headerTitle = _headerTitle();
     return SessionPane(
       controller: _c,
+      genUiHost: _genUiHost(),
+      genUiWorkspacePath:
+          ref.read(activeComposerBaseProvider)?.workspace.path ?? '',
+      genUiSessionId: widget.sessionId,
       rowBuilder: _row,
       composerBuilder: _composer,
+      embedded: widget.embedded,
       markdownBuilder: (ctx, md, streaming) =>
           MarkdownView(text: md, streaming: streaming, context: _md),
-      host: SessionPaneHost(
-        onToggleSidebar: chrome.toggleSidebar,
-        onNewTask: () {
-          chrome.closeOverlays();
-          context.go(Routes.home);
-        },
-        onToggleSidePane: chrome.toggleSidePane,
-      ),
+      host: widget.embedded
+          ? const SessionPaneHost()
+          : SessionPaneHost(
+              onToggleSidebar: chrome.toggleSidebar,
+              onNewTask: () {
+                chrome.closeOverlays();
+                context.go(Routes.home);
+              },
+              onToggleSidePane: chrome.toggleSidePane,
+              onEditUserMessage: _c.editUserQueryFn == null
+                  ? null
+                  : (rowId) => _editUserMessage(context, rowId),
+            ),
     );
   }
 }

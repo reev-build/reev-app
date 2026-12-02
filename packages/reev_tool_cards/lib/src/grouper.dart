@@ -1,7 +1,7 @@
 import 'identity.dart';
 import 'model.dart';
 
-enum GroupKind { execute, explore, changes }
+enum GroupKind { execute, explore, changes, cua }
 
 sealed class RowOrGroup {}
 
@@ -61,6 +61,8 @@ GroupKind? _kindOf(ToolCallRow r) {
       return ok ? GroupKind.explore : GroupKind.execute;
     case ToolFamily.fileWrite:
       return GroupKind.changes;
+    case ToolFamily.cua:
+      return GroupKind.cua;
     default:
       return null;
   }
@@ -70,6 +72,7 @@ bool _enabled(GroupKind k, GroupSettings s) => switch (k) {
       GroupKind.explore => s.explore,
       GroupKind.execute => s.execute,
       GroupKind.changes => s.changes,
+      GroupKind.cua => true,
     };
 
 /// A parent exists only for 2+ consecutive compatible rows. In progress while it
@@ -92,7 +95,8 @@ List<RowOrGroup> groupRows(List<ToolCallRow> rows,
       j++;
     }
     final run = rows.sublist(i, j);
-    if (run.length >= 2) {
+    // Computer Use groups even a single call (conversationCuaGroups.ts).
+    if (run.length >= 2 || k == GroupKind.cua) {
       out.add(RowGroup(k, run, segmentRunning && j == rows.length));
     } else {
       out.add(SingleRow(run.first));

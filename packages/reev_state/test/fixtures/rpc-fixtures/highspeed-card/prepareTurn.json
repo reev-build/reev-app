@@ -1,0 +1,64 @@
+{
+  "channel": "highspeed-card",
+  "method": "prepareTurn",
+  "request": {
+    "params": [
+      {
+        "taskId": "t1",
+        "providerId": "account:zai-individual-coding-plan",
+        "model": "glm-x",
+        "reasoningLevel": "high"
+      }
+    ]
+  },
+  "result": {
+    "kind": "accelerated",
+    "card": {
+      "cardId": "hsc_mock_1700000000000",
+      "taskId": "t1",
+      "provider": "builtin:zai-coding-plan",
+      "model": "glm-x",
+      "issuedAt": 1700000000000,
+      "expiresAt": 1700000300000
+    },
+    "nextDrawAt": 1700000120000,
+    "execution": {
+      "modelSelection": {
+        "providerId": "account:zai-highspeed-card",
+        "modelId": "glm-x",
+        "options": {
+          "reasoningLevel": "high"
+        }
+      },
+      "requestAuth": {
+        "apiKey": "mock-zcode-jwt",
+        "headers": {
+          "Authorization": "Bearer mock-zcode-jwt",
+          "X-Bigmodel-Authorization": "Bearer mock-coding-plan-jwt",
+          "Bigmodel-Target-Type": "PERSONAL",
+          "X-Highspeed-Card-ID": "hsc_mock_1700000000000"
+        }
+      },
+      "selectionFallback": {
+        "providerId": "account:zai-highspeed-card",
+        "rules": [
+          {
+            "reason": "highspeed_card_expired",
+            "providerErrorCode": "3402"
+          },
+          {
+            "reason": "highspeed_request_failed"
+          }
+        ],
+        "target": {
+          "providerId": "account:zai-individual-coding-plan",
+          "modelId": "glm-x",
+          "options": {
+            "reasoningLevel": "high"
+          }
+        }
+      }
+    }
+  },
+  "schema": "reev-rpc-fixture/1"
+}

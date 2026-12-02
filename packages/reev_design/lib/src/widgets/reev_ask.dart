@@ -1,10 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../tokens/reev_motion.dart';
 import '../theme/reev_theme.dart';
 import '../tokens/reev_bidi_text.dart';
+import '../tokens/reev_legible.dart';
 import '../tokens/reev_spacing.dart';
 import 'reev_button.dart';
 import 'reev_focus.dart';
+import 'reev_motion_widgets.dart';
 
 /// How risky the requested action is. Drives the accent colour and icon.
 enum ReevApprovalRisk { low, medium, high }
@@ -13,7 +16,12 @@ Color _riskColor(BuildContext context, ReevApprovalRisk r) {
   final c = context.colors;
   return switch (r) {
     ReevApprovalRisk.low => c.iconBlue,
-    ReevApprovalRisk.medium => c.warning,
+    ReevApprovalRisk.medium => reevLegibleOn(
+      c.warning,
+      c.popover,
+      c.foreground,
+      min: 3.0,
+    ),
     ReevApprovalRisk.high => c.destructive,
   };
 }
@@ -125,7 +133,16 @@ class ReevApprovalDock extends StatelessWidget {
                             color: accent.withValues(alpha: 0.14),
                             borderRadius: context.shape.mdRadius,
                           ),
-                          child: Icon(_riskIcon(risk), size: 16, color: accent),
+                          child: Icon(
+                            _riskIcon(risk),
+                            size: 16,
+                            color: reevLegibleOn(
+                              accent,
+                              c.popover,
+                              c.foreground,
+                              min: 3,
+                            ),
+                          ),
                         ),
                         const SizedBox(width: ReevSpacing.s3),
                         Expanded(
@@ -140,14 +157,28 @@ class ReevApprovalDock extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: ReevSpacing.s2),
-                        _RiskBadge(label: riskLabel, color: accent),
+                        _RiskBadge(
+                          label: riskLabel,
+                          color: accent,
+                          textColor: reevLegibleOn(
+                            accent,
+                            c.popover,
+                            c.foreground,
+                          ),
+                        ),
                       ],
                     ),
                     if (description != null) ...[
                       const SizedBox(height: ReevSpacing.s2),
                       BidiText(
                         description!,
-                        style: t.sm.copyWith(color: c.foregroundSubtle),
+                        style: t.sm.copyWith(
+                          color: reevLegibleText(
+                            c.foregroundSubtle,
+                            c.background,
+                            c.foreground,
+                          ),
+                        ),
                       ),
                     ],
                     if (command != null) ...[
@@ -203,9 +234,14 @@ class ReevApprovalMeta {
 }
 
 class _RiskBadge extends StatelessWidget {
-  const _RiskBadge({required this.label, required this.color});
+  const _RiskBadge({
+    required this.label,
+    required this.color,
+    required this.textColor,
+  });
   final String label;
   final Color color;
+  final Color textColor;
   @override
   Widget build(BuildContext context) {
     final t = context.typography;
@@ -218,7 +254,7 @@ class _RiskBadge extends StatelessWidget {
       child: BidiText(
         label,
         maxLines: 1,
-        style: t.xs.copyWith(color: color, fontWeight: FontWeight.w600),
+        style: t.xs.copyWith(color: textColor, fontWeight: FontWeight.w600),
       ),
     );
   }
@@ -249,7 +285,13 @@ class _CommandBlock extends StatelessWidget {
               children: [
                 TextSpan(
                   text: r'$ ',
-                  style: t.monoBase.copyWith(color: c.foregroundSubtlest),
+                  style: t.monoBase.copyWith(
+                    color: reevLegibleText(
+                      c.foregroundSubtlest,
+                      c.background,
+                      c.foreground,
+                    ),
+                  ),
                 ),
                 TextSpan(
                   text: command,
@@ -291,7 +333,13 @@ class _MetaChip extends StatelessWidget {
               m.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: t.xs.copyWith(color: c.foregroundSubtle),
+              style: t.xs.copyWith(
+                color: reevLegibleText(
+                  c.foregroundSubtle,
+                  c.background,
+                  c.foreground,
+                ),
+              ),
             ),
           ),
         ],
@@ -320,6 +368,14 @@ class _Actions extends StatelessWidget {
   final VoidCallback? onDeny;
   final VoidCallback? onAlways;
 
+  /// Allow / Deny / Always are confirmed decisions: medium thump.
+  static VoidCallback? _confirm(VoidCallback? f) => f == null
+      ? null
+      : () {
+          ReevHaptics.fire(ReevHapticKind.medium);
+          f();
+        };
+
   @override
   Widget build(BuildContext context) {
     const size = ReevButtonSize.compact;
@@ -328,7 +384,7 @@ class _Actions extends StatelessWidget {
       variant: ReevButtonVariant.secondary,
       size: size,
       expand: true,
-      onPressed: onDeny,
+      onPressed: _confirm(onDeny),
     );
     final always = alwaysLabel == null
         ? null
@@ -337,14 +393,14 @@ class _Actions extends StatelessWidget {
             variant: ReevButtonVariant.ghost,
             size: size,
             expand: true,
-            onPressed: onAlways,
+            onPressed: _confirm(onAlways),
           );
     final allow = ReevButton(
       label: pendingLabel ?? allowLabel,
       variant: ReevButtonVariant.primary,
       size: size,
       expand: true,
-      onPressed: pendingLabel == null ? onAllow : null,
+      onPressed: pendingLabel == null ? _confirm(onAllow) : null,
     );
     // One row: Deny, (Always), Allow. Allow is the only filled button.
     // Slots are sized from the label widths so every label shows in full when
@@ -556,26 +612,42 @@ class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
               ],
               Row(
                 children: [
-                  Container(
-                    padding: const EdgeInsetsDirectional.fromSTEB(8, 2, 8, 2),
-                    decoration: BoxDecoration(
-                      color: c.interactionAskSurface,
-                      borderRadius: context.shape.fullRadius,
-                    ),
-                    child: BidiText(
-                      q.header,
-                      maxLines: 1,
-                      style: t.xs.copyWith(
-                        color: c.interactionAskForeground,
-                        fontWeight: FontWeight.w600,
+                  Expanded(
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Container(
+                        padding: const EdgeInsetsDirectional.fromSTEB(
+                          8,
+                          2,
+                          8,
+                          2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: c.interactionAskSurface,
+                          borderRadius: context.shape.fullRadius,
+                        ),
+                        child: BidiText(
+                          q.header,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.xs.copyWith(
+                            color: c.interactionAskForeground,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                  const Spacer(),
                   if (total > 1)
                     BidiText(
                       l.stepOf(_i + 1, total),
-                      style: t.xs.copyWith(color: c.foregroundSubtle),
+                      style: t.xs.copyWith(
+                        color: reevLegibleText(
+                          c.foregroundSubtle,
+                          c.background,
+                          c.foreground,
+                        ),
+                      ),
                     ),
                 ],
               ),
@@ -591,7 +663,13 @@ class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
                 const SizedBox(height: 2),
                 BidiText(
                   l.multiHint,
-                  style: t.sm.copyWith(color: c.foregroundSubtle),
+                  style: t.sm.copyWith(
+                    color: reevLegibleText(
+                      c.foregroundSubtle,
+                      c.background,
+                      c.foreground,
+                    ),
+                  ),
                 ),
               ],
               const SizedBox(height: ReevSpacing.s3),
@@ -614,12 +692,7 @@ class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
                   leadingIcon: Icons.edit_outlined,
                   onTap: _toggleOther,
                 ),
-                AnimatedSize(
-                  duration: context.motion.reduceMotion
-                      ? Duration.zero
-                      : const Duration(milliseconds: 180),
-                  curve: Curves.easeOutCubic,
-                  alignment: AlignmentDirectional.topStart,
+                ReevAnimatedSize(
                   child: _otherOn[_i]
                       ? Padding(
                           padding: const EdgeInsets.only(top: ReevSpacing.s2),
@@ -633,7 +706,11 @@ class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
                             decoration: InputDecoration(
                               hintText: l.otherHint,
                               hintStyle: t.base.copyWith(
-                                color: c.foregroundSubtlest,
+                                color: reevLegibleText(
+                                  c.foregroundSubtlest,
+                                  c.input,
+                                  c.foreground,
+                                ),
                               ),
                               filled: true,
                               fillColor: c.input,
@@ -753,7 +830,7 @@ class _OptionCard extends StatelessWidget {
     final t = context.typography;
     final r = context.shape.xlRadius;
     final indicator = AnimatedContainer(
-      duration: const Duration(milliseconds: 120),
+      duration: context.motion.effective(ReevMotion.fastD),
       width: 22,
       height: 22,
       decoration: BoxDecoration(
@@ -845,7 +922,13 @@ class _OptionCard extends StatelessWidget {
                             const SizedBox(height: 2),
                             BidiText(
                               description!,
-                              style: t.sm.copyWith(color: c.foregroundSubtle),
+                              style: t.sm.copyWith(
+                                color: reevLegibleText(
+                                  c.foregroundSubtle,
+                                  c.background,
+                                  c.foreground,
+                                ),
+                              ),
                             ),
                           ],
                         ],
@@ -934,7 +1017,17 @@ class _ExtraOption extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: t.sm.copyWith(
-                      color: elevated ? c.destructive : c.foregroundSubtle,
+                      color: elevated
+                          ? reevLegibleOn(
+                              c.destructive,
+                              c.popover,
+                              c.foreground,
+                            )
+                          : reevLegibleText(
+                              c.foregroundSubtle,
+                              c.popover,
+                              c.foreground,
+                            ),
                       fontWeight: FontWeight.w500,
                     ),
                   ),
@@ -1015,7 +1108,13 @@ class _FreeTextState extends State<_FreeText> {
             style: t.sm.copyWith(color: c.foreground),
             decoration: InputDecoration(
               hintText: widget.hint,
-              hintStyle: t.sm.copyWith(color: c.foregroundSubtlest),
+              hintStyle: t.sm.copyWith(
+                color: reevLegibleText(
+                  c.foregroundSubtlest,
+                  c.input,
+                  c.foreground,
+                ),
+              ),
               filled: true,
               fillColor: c.input,
               isDense: true,

@@ -326,9 +326,8 @@ class _Btn extends StatelessWidget {
                 color: primary ? c.primary.withValues(alpha: enabled ? 1 : 0.4) : c.secondary,
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: SizedBox(
-                height: 36,
-                width: double.infinity,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 36, minWidth: double.infinity),
                 child: Center(
                   child: Text(label,
                       style: context.typography.sm.copyWith(

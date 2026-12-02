@@ -24,7 +24,12 @@ void main() {
     testWidgets('graph a11y guidelines at ${scale}x', (t) async {
       useSize(t, const Size(430, 932));
       final h = t.ensureSemantics();
-      final gc = GitGraphController(service: FakeGit(), workspacePath: ws, strings: GitStrings.en, toast: (_) {});
+      final gc = GitGraphController(
+        service: FakeGit(),
+        workspacePath: ws,
+        strings: GitStrings.en,
+        toast: (_) {},
+      );
       await gc.loadInitial();
       gc.select('c3');
       await t.pumpWidget(host(GitGraphPane(controller: gc), scale: scale));
@@ -37,10 +42,30 @@ void main() {
     testWidgets('branch picker a11y at ${scale}x', (t) async {
       useSize(t);
       final h = t.ensureSemantics();
-      await t.pumpWidget(host(Center(child: GitBranchSwitcher(service: FakeGit(), workspacePath: ws, summary: summary, dirtyFileCount: 3, onRefreshGit: () {}, onOpenGraph: () {})), scale: scale));
+      await t.pumpWidget(
+        host(
+          Center(
+            child: GitBranchSwitcher(
+              service: FakeGit(),
+              workspacePath: ws,
+              summary: summary,
+              dirtyFileCount: 3,
+              onRefreshGit: () {},
+              onOpenGraph: () {},
+            ),
+          ),
+          scale: scale,
+        ),
+      );
       await t.tap(find.byType(GitBranchSwitcher));
       await t.pumpAndSettle();
-      expect(t.getSemantics(find.byType(ReevPillRow).at(1)).flagsCollection.isSelected, isNotNull);
+      expect(
+        t
+            .getSemantics(find.byType(ReevPillRow).at(1))
+            .flagsCollection
+            .isSelected,
+        isNotNull,
+      );
       await expectLater(t, meetsGuideline(androidTapTargetGuideline));
       await expectLater(t, meetsGuideline(labeledTapTargetGuideline));
       h.dispose();
@@ -53,11 +78,31 @@ void main() {
       final h = t.ensureSemantics();
       final g = FakeGit()..pushError = 'remote: permission denied';
       late GitActionController ac;
-      await t.pumpWidget(host(Builder(builder: (ctx) {
-        ac = GitActionController(service: g, workspacePath: ws, strings: GitStrings.of(ctx), onRefreshGit: () {}, toast: (_) {});
-        ac.updateSummary(summary);
-        return Center(child: GitActionButton(controller: ac, service: g, workspacePath: ws, onRefreshGit: () {}));
-      }), scale: scale));
+      await t.pumpWidget(
+        host(
+          Builder(
+            builder: (ctx) {
+              ac = GitActionController(
+                service: g,
+                workspacePath: ws,
+                strings: GitStrings.of(ctx),
+                onRefreshGit: () {},
+                toast: (_) {},
+              );
+              ac.updateSummary(summary);
+              return Center(
+                child: GitActionButton(
+                  controller: ac,
+                  service: g,
+                  workspacePath: ws,
+                  onRefreshGit: () {},
+                ),
+              );
+            },
+          ),
+          scale: scale,
+        ),
+      );
       await ac.primaryPressed();
       await t.pumpAndSettle();
       expect(find.byType(GitCommitDialog), findsOneWidget);
@@ -71,11 +116,31 @@ void main() {
       final h = t.ensureSemantics();
       final g = FakeGit()..pushError = 'remote: permission denied';
       late GitActionController ac;
-      await t.pumpWidget(host(Builder(builder: (ctx) {
-        ac = GitActionController(service: g, workspacePath: ws, strings: GitStrings.of(ctx), onRefreshGit: () {}, toast: (_) {});
-        ac.updateSummary(summary);
-        return Center(child: GitActionButton(controller: ac, service: g, workspacePath: ws, onRefreshGit: () {}));
-      }), scale: scale));
+      await t.pumpWidget(
+        host(
+          Builder(
+            builder: (ctx) {
+              ac = GitActionController(
+                service: g,
+                workspacePath: ws,
+                strings: GitStrings.of(ctx),
+                onRefreshGit: () {},
+                toast: (_) {},
+              );
+              ac.updateSummary(summary);
+              return Center(
+                child: GitActionButton(
+                  controller: ac,
+                  service: g,
+                  workspacePath: ws,
+                  onRefreshGit: () {},
+                ),
+              );
+            },
+          ),
+          scale: scale,
+        ),
+      );
       ac.openPushDialog();
       await t.pumpAndSettle();
       await ac.submitPush();
@@ -89,8 +154,26 @@ void main() {
     testWidgets('graph dialog a11y at ${scale}x', (t) async {
       useSize(t, const Size(430, 932));
       final h = t.ensureSemantics();
-      final gc = GitGraphController(service: FakeGit(), workspacePath: ws, strings: GitStrings.en, toast: (_) {});
-      await t.pumpWidget(host(Builder(builder: (ctx) => Center(child: ReevButton(label: 'open', onPressed: () => showGitGraphDialog(context: ctx, controller: gc)))), scale: scale));
+      final gc = GitGraphController(
+        service: FakeGit(),
+        workspacePath: ws,
+        strings: GitStrings.en,
+        toast: (_) {},
+      );
+      await t.pumpWidget(
+        host(
+          Builder(
+            builder: (ctx) => Center(
+              child: ReevButton(
+                label: 'open',
+                onPressed: () =>
+                    showGitGraphDialog(context: ctx, controller: gc),
+              ),
+            ),
+          ),
+          scale: scale,
+        ),
+      );
       await t.tap(find.text('open'));
       await t.pumpAndSettle();
       expect(find.byType(GitGraphPane), findsOneWidget);

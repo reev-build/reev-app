@@ -17,6 +17,10 @@ enum ToolFamily {
   planGuidance,
   switchMode,
   mcp,
+  cua,
+  submitResult,
+  workflowQuestion,
+  escalate,
   toolSearch,
   automation,
   unknown,
@@ -59,8 +63,12 @@ const _names = <String, ToolFamily>{
   'listworkflowruns': ToolFamily.workflow,
   'evalworkflowsnippet': ToolFamily.workflow,
   'resumeworkflowrun': ToolFamily.workflow,
-  'resolveworkflowquestion': ToolFamily.workflow,
   'listmodels': ToolFamily.workflow,
+  'submitresult': ToolFamily.submitResult,
+  'submit_result': ToolFamily.submitResult,
+  'resolveworkflowquestion': ToolFamily.workflowQuestion,
+  'escalate': ToolFamily.escalate,
+  'cua': ToolFamily.cua,
   'js': ToolFamily.nodeRepl,
   'js_reset': ToolFamily.nodeRepl,
   'js_add_node_module_dir': ToolFamily.nodeRepl,
@@ -74,12 +82,19 @@ const _names = <String, ToolFamily>{
 };
 
 ToolFamily familyOf(String toolName) {
+  final cn = toolName.toLowerCase().replaceAll('-', '_');
+  if (cn.startsWith('mcp__') && cn.contains('computer_use'))
+    return ToolFamily.cua;
   if (toolName.startsWith('mcp__')) {
     return toolName.startsWith('mcp__node_repl__')
         ? ToolFamily.nodeRepl
         : ToolFamily.mcp;
   }
-  return _names[toolName.toLowerCase()] ?? ToolFamily.unknown;
+  final l = toolName.toLowerCase();
+  if (l.startsWith('cua_') || l.startsWith('cua-')) return ToolFamily.cua;
+  return _names[l] ??
+      _names[l.replaceAll(RegExp(r'[^a-z0-9]'), '')] ??
+      ToolFamily.unknown;
 }
 
 /// Splits `mcp__server__tool` -> (server, tool).

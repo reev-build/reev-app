@@ -43,3 +43,14 @@ Arabic text must not use arrows (U+2190..21FF), dingbats (check marks) or simila
 - gitGraph.subtitle and gitGraph.subtitle.hasMore are now templates `{commits} across {lanes}` (String placeholders). Build the parts with gitGraphSubtitleCommits / gitGraphSubtitleLatestCommits (hasMore) and gitGraphSubtitleLanes (each an int-count plural), then pass them in. roundtrip.py skips these overrides on purpose.
 - Composer: dedicated keys composerRemove ({name}), composerAttachmentFailed ({name}), composerAttach, composerModel, composerHeldTitle/Clear/Keep, composerSendFailed, composerBlocked. Reuse original ids for the rest: send=chat.send, stop=chat.stop, cancel=common.cancel, provider=chat.toolbar.combined.provider, thought=chat.reasoning.thinking, hint=chat.placeholder.newTask / newTaskMobile / followUpAsk. The original queue dialog is chat.queue.sendConfirm.title/.clear/.keep ("Send message?", "Clear queue", "Send message"); the composer's heldTitle/Clear/Keep text differs, so both exist.
 - git.changeContext.openFile: new key ("Open file").
+
+## Phase2 Arabic
+All 413 deferred (phase2) keys (remote, ssh, titleBar, developerTools, tokenDebug, docker, wsl, desktopMenu, debugInfo) now have machine-drafted Arabic and are on the review list. They stay deferred: their namespaces are NOT in requiredNamespaces, so CI never requires them, but the ratchet protects the Arabic from being lost. `check_i18n.py --all-phases` also passes.
+
+## Terminology audit (7218 keys)
+One Arabic term per English term: Directory/Folder = مجلد, System prompt = تعليمات النظام, Workflow = مسار العمل, Plan mode = الخطة, Diff tab = الفروقات, Pending = معلّق, Continue = متابعة, Reev Agent = وكيل Reev. Other differences found were gender/definiteness variants and were kept.
+
+## New keys: worked-for row and tasks chip
+- `chatRowToolCount(int count)`: ICU plural, six Arabic categories ("tool/tools").
+- `chatRowWorkedForTools(String seconds, String tools)`: pass `tools = l10n.chatRowToolCount(n)`; seconds is a plain number string.
+- `chatRowTasksChip(String done, String total)`: "Tasks 1/3".

@@ -115,3 +115,15 @@ Rule: pass `package: 'reev_design'` only together with a `fontFamily`. A
 TextStyle with `package:` and a null family resolves to the nonexistent family
 `packages/reev_design/null` and renders tofu. To restyle, `copyWith` a style
 from `context.typography` instead of building a TextStyle from scratch.
+
+## Motion and haptics
+
+`reev_motion_widgets.dart`, tuned for mid-range phones:
+
+- `ReevStreamingText`: one `Text` for the whole string; only the appended tail fades (180 ms). Appends during a fade extend the tail, so a fast token stream never stacks animations. Static under reduced motion.
+- `ReevExpandable`: clipped `SizeTransition` plus a fade while moving. The body is not built when collapsed, and there is no opacity layer when settled. Optional light haptic.
+- `ReevPageSlideRoute`: transform-only slide (22% width) from the reading-direction end, so it flips in RTL. Fade only under reduced motion.
+- `reevReorderProxy(context)`, `reevReorderLift()`, `reevReorderStep()`: 1.02 scale with an outside shadow, medium haptic on lift, selection tick per slot.
+- `ReevHaptics.enabled` is a global switch (wire it to a setting); `ReevHaptics.sink` is injectable for tests.
+
+Rules: no blur, no saveLayer-heavy effects, and RepaintBoundary around animated content. All of it honors `MediaQuery.disableAnimations`.

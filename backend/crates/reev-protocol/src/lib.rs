@@ -1,0 +1,57 @@
+//! REEV v4 conversation protocol (Rust).
+//!
+//! Layers, bottom to top:
+//! * [`binary`]    crc32 + strict base64 (byte-compatible with the reference TS)
+//! * [`wire`]      physical wire frames (`complete` / `fragment`), wire version 3
+//! * [`codec`]     encoder: size-measured complete-or-fragment split
+//! * [`assembler`] incremental reassembly state machine with all fault codes
+//! * [`frame`]     logical topic frames, snapshot, rows, delta ops
+//! * [`apply`]     client apply algorithm (snapshot replace, gap -> resync)
+//! * [`command`]   command envelope, CAS rules, ack
+//! * [`handshake`] explicit version handshake + per-connection scope
+//! * [`rpc`]       JSON-over-WebSocket message framing
+//! * `ws`          tokio-tungstenite server/client glue with token + Origin checks
+
+#![allow(
+    clippy::unnecessary_map_or,
+    clippy::int_plus_one,
+    clippy::manual_is_multiple_of
+)]
+
+#[cfg(feature = "ws")]
+pub mod pairing;
+pub mod bandwidth;
+pub mod preview_origin;
+pub mod apply;
+pub mod assembler;
+pub mod attachments;
+pub mod backoff;
+pub mod binary;
+pub mod cli_bridge;
+pub mod codec;
+pub mod command;
+pub mod frame;
+pub mod fsearch;
+pub mod handshake;
+#[cfg(feature = "ws")]
+pub mod http_routes;
+#[cfg(feature = "ws")]
+pub mod hub;
+pub mod limits;
+pub mod publisher;
+pub mod rpc;
+pub mod services;
+pub mod services_backend;
+pub mod services_remote;
+pub mod services_taskgroups;
+pub mod services_settings;
+pub mod v4_bridge;
+pub mod engine_executor;
+pub mod wire;
+#[cfg(feature = "ws")]
+pub mod ws;
+
+/// V4 wire protocol version. Hello / clientHello carry exactly this value.
+pub const PROTOCOL_VERSION: u32 = 3;
+/// Versions this build can speak. Exactly one today; the handshake reports the list on mismatch.
+pub const SUPPORTED_VERSIONS: &[u32] = &[PROTOCOL_VERSION];

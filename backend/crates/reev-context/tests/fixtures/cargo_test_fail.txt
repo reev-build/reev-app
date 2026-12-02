@@ -1,0 +1,92 @@
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/reev-android/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+32 ~ tempfile = "3"
+33 + [lints]
+34 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+32 ~ tempfile = "3"
+33 + [lints]
+   |
+warning: `reev-android` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/reev-agent-auth/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+15 ~ [dev-dependencies]
+16 + [lints]
+17 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+15 ~ [dev-dependencies]
+16 + [lints]
+   |
+warning: `reev-agent-auth` (manifest) generated 1 warning
+   Compiling reev-context v0.1.0 (/tmp/w/reev-hub-merged-19/crates/reev-context)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.38s
+     Running unittests src/lib.rs (target/debug/build/reev-context/15a0872af6d30e65/out/reev_context-15a0872af6d30e65)
+
+running 39 tests
+test cscontext::tests::clearing_write_inputs_is_deterministic_and_recallable ... ok
+test cscontext::tests::forced_clear_near_window ... ok
+test cscontext::tests::gate_cold_cache_always_clears ... ok
+test cscontext::tests::gate_warm_cache_needs_payback ... ok
+test cscontext::tests::log_clear_and_recall ... ok
+test cscontext::tests::provider_prefix_billing ... ok
+test cscontext::tests::recall_roundtrip_and_prefix ... FAILED
+test cscontext::tests::replay_is_deterministic_and_ordered ... ok
+test cscontext::tests::short_horizon_does_not_clear ... ok
+test cscontext::tests::tombstone_deterministic_and_small ... ok
+test router::tests::edit_oscillation_detected ... ok
+test router::tests::error_streak_alone_is_weak ... ok
+test router::tests::repeated_call_escalates_then_returns ... ok
+test router::tests::repeated_error_escalates ... ok
+test router::tests::simulation_deterministic_and_sane ... ok
+test router::tests::single_failure_does_not_escalate ... ok
+test router::tests::stuck_cheaper_than_strong_on_average ... ok
+test tests::arabic_costs_more_per_char ... ok
+test tests::cache_markers ... ok
+test tests::clear_old_keeps_recent_and_structure ... ok
+test tests::collapse_and_ansi ... ok
+test tests::compact_never_splits_tool_pair_and_shrinks ... ok
+test tests::compact_noop_below_trigger ... ok
+test tests::diff_matches_naive_on_random_edits_and_handles_huge_files ... ok
+test tests::diff_smaller_than_file ... ok
+test tests::edit_result_caps_large_diffs ... ok
+test tests::read_dedupe_and_invalidate ... ok
+test tests::request_prefix_stable_across_turns ... ok
+test tests::slim_tools_deterministic_and_smaller ... ok
+test tests::system_prompt_has_arabic_section_and_is_stable ... ok
+test tests::trim_keeps_head_tail_and_marker ... ok
+test tests::trim_noop_when_small ... ok
+test tests::usage_levels ... ok
+test trace::tests::calibration_ratio ... ok
+test trace::tests::parses_messages_calls_and_usage ... ok
+test trace::tests::rejects_garbage ... ok
+test trace::tests::replay_short_and_long_trace ... ok
+test trace::tests::reref_is_counted_when_cleared_result_is_read_again ... ok
+test trace::tests::router_sees_repeats_in_real_events ... ok
+
+failures:
+
+---- cscontext::tests::recall_roundtrip_and_prefix stdout ----
+
+thread 'cscontext::tests::recall_roundtrip_and_prefix' (17763) panicked at crates/reev-context/src/cscontext.rs:536:9:
+assertion `left == right` failed: deliberate failure for truncation study
+  left: 1
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    cscontext::tests::recall_roundtrip_and_prefix
+
+test result: FAILED. 38 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.35s
+
+error: test failed, to rerun pass `-p reev-context --lib`

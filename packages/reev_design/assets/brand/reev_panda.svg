@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <title>REEV panda mascot</title>
+  <circle cx="27" cy="27" r="13" fill="#1A1D21"/>
+  <circle cx="69" cy="27" r="13" fill="#1A1D21"/>
+  <circle cx="48" cy="54" r="30" fill="#F7F8FA"/>
+  <ellipse cx="36.5" cy="52" rx="7.5" ry="9.5" fill="#1A1D21" transform="rotate(-18 36.5 52)"/>
+  <ellipse cx="59.5" cy="52" rx="7.5" ry="9.5" fill="#1A1D21" transform="rotate(18 59.5 52)"/>
+  <circle cx="37.5" cy="50" r="2.8" fill="#F7F8FA"/>
+  <circle cx="58.5" cy="50" r="2.8" fill="#F7F8FA"/>
+  <ellipse cx="48" cy="63" rx="4.4" ry="3.2" fill="#1A1D21"/>
+  <path d="M48 66.5 q-1.2 4 -6 4.2 M48 66.5 q1.2 4 6 4.2" stroke="#1A1D21" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+</svg>

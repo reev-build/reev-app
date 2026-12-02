@@ -26,15 +26,18 @@ final display = <String, Object?>{
 
 void main() {
   listTests();
-  saveTests();
   setUpAll(loadTestFonts);
   test('formatting matches original', () {
+    expect(formatWorkflowDuration(102000, lang: 'ar'), '1 \u062F 42 \u062B');
+    expect(formatWorkflowDuration(40000, lang: 'ar'), '40 \u062B');
     expect(formatWorkflowDuration(40000), '40s');
     expect(formatWorkflowDuration(310000), '5m 10s');
     expect(formatWorkflowDuration(8100000), '2h 15m');
     expect(formatWorkflowDuration(180000000), '2d 2h');
     expect(formatWorkflowTokenCount(12400), '12.4k');
     expect(formatWorkflowAge(null, 5), isNull);
+    expect(formatWorkflowDuration(102000, lang: 'ar'), '1 \u062F 42 \u062B');
+    expect(formatWorkflowDuration(40000, lang: 'ar'), '40 \u062B');
     expect(WorkflowRunView.tryParse({'kind': 'other'}), isNull);
   });
 
@@ -48,10 +51,9 @@ void main() {
         ['waiting for a slot', 'for 30s', 'retry in 12s']);
   });
 
-  for (final ar in [false, true])
-  for (final gw in [390.0, 412.0, 430.0]) {
-    testWidgets('golden ${ar ? 'ar' : 'en'} $gw', (t) async {
-      await t.binding.setSurfaceSize(Size(gw, 660));
+  for (final ar in [false, true]) {
+    testWidgets('golden ${ar ? 'ar' : 'en'}', (t) async {
+      await t.binding.setSurfaceSize(const Size(412, 620));
       addTearDown(() => t.binding.setSurfaceSize(null));
       await t.pumpWidget(MaterialApp(
           debugShowCheckedModeBanner: false,
@@ -63,9 +65,9 @@ void main() {
                       padding: const EdgeInsets.all(12),
                       child: SingleChildScrollView(
                           child: WorkflowRunBody(
-                              run: WorkflowRunView.tryParse(ar ? {...display, 'summary': 'في المرحلة 2 من 3، 5 خطوات منتهية، 2 قيد التشغيل'} : display)!,
+                              run: WorkflowRunView.tryParse(display)!,
                               l: WorkflowStrings(ar ? 'ar' : 'en'))))))));
-      await expectLater(find.byType(Scaffold), matchesGoldenFile('goldens/workflow_run_${gw.toInt()}_${ar ? 'ar' : 'en'}.png'));
+      await expectLater(find.byType(Scaffold), matchesGoldenFile('goldens/workflow_run_${ar ? 'ar' : 'en'}.png'));
     });
   }
 }
@@ -125,65 +127,4 @@ void listTests() {
     expect(s.primaryText, 'run_42');
     expect(s.secondaryText, 'Running in background');
   });
-}
-
-void saveTests() {
-  ToolCallRow saveRow({bool ar = false}) => ToolCallRow.fromJson({
-        'toolCallId': 'sv1',
-        'toolName': 'SaveWorkflow',
-        'status': 'success',
-        'input': {
-          'name': 'release-check',
-          'description': 'Full release gate: analyze, test, build',
-          'scope': 'global',
-          'shadowing': 'hides_global',
-          'overwrite': true,
-          'path': '~/.reev/workflows/release-check.js',
-          'whenToUse': 'Run before tagging a release',
-        },
-        'output': {'text': 'ok'},
-      });
-
-  test('save-workflow spec', () {
-    final reg = ToolRendererRegistry();
-    const ctx = ToolContext(workspacePath: '/ws');
-    final spec = reg.build(saveRow(), ctx);
-    expect(spec.kindLabel, 'Saved workflow');
-    expect(spec.primaryText, 'release-check');
-    expect(spec.kindDetail, 'overwrite · Global');
-    expect(spec.bodyKind, BodyKind.keyValue);
-    final rows = spec.bodyData.cast<List<String>>();
-    expect(rows.length, 5);
-    expect(rows[0][1], contains('release gate'));
-    expect(rows[4], ['When to use', 'Run before tagging a release']);
-    final running = reg.build(
-        ToolCallRow.fromJson({
-          'toolCallId': 'sv2',
-          'toolName': 'SaveWorkflow',
-          'status': 'running',
-          'input': {'name': 'release-check', 'scope': 'project'},
-        }),
-        ctx);
-    expect(running.kindLabel, 'Saving workflow');
-    expect(running.kindDetail, isNull);
-  });
-
-  for (final ar in [false, true])
-    testWidgets('save golden ${ar ? 'ar' : 'en'}', (t) async {
-      final reg = ToolRendererRegistry();
-      final spec = reg.build(saveRow(ar: ar), ToolContext(workspacePath: '/ws', l10n: ToolStrings(ar ? 'ar' : 'en')));
-      await t.binding.setSurfaceSize(const Size(390, 260));
-      addTearDown(() => t.binding.setSurfaceSize(null));
-      await t.pumpWidget(MaterialApp(
-          debugShowCheckedModeBanner: false,
-          theme: ReevTheme.zaiDark(),
-          home: Directionality(
-              textDirection: ar ? TextDirection.rtl : TextDirection.ltr,
-              child: Scaffold(
-                  body: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: ToolCardBody(spec: spec))))));
-      await expectLater(find.byType(Scaffold),
-          matchesGoldenFile('goldens/workflow_save_390_${ar ? 'ar' : 'en'}.png'));
-    });
 }

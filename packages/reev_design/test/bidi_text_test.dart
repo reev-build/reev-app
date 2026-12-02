@@ -50,4 +50,23 @@ void main() {
     expect(find.bySemanticsLabel('مرحبا file.json'), findsOneWidget);
     h.dispose();
   });
+
+  test('firstStrongDirection skips weak/neutral Arabic-block characters', () {
+    expect(
+      firstStrongDirection('\u0661\u0662\u0663 issues'),
+      TextDirection.ltr,
+    );
+    expect(
+      firstStrongDirection('\u0661\u0662\u0663 \u0645\u0634\u0643\u0644\u0629'),
+      TextDirection.rtl,
+    );
+    expect(firstStrongDirection('\u06F1\u06F2 abc'), TextDirection.ltr);
+    expect(firstStrongDirection('\u061F\u060C\u061B abc'), TextDirection.ltr);
+    expect(
+      firstStrongDirection('\u061F \u0645\u0631\u062D\u0628\u0627'),
+      TextDirection.rtl,
+    );
+    expect(firstStrongDirection('\u0661\u0662\u0663'), isNull);
+    expect(firstStrongDirection('abc \u0645'), TextDirection.ltr);
+  });
 }

@@ -1,0 +1,257 @@
+//! Seams between tracks. Track B (providers) implements `ModelClient`; track C (tools) implements
+//! `ToolRuntime`; the host (hub) talks to the engine through `AgentClient`.
+use crate::types::*;
+use serde_json::Value;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelRequest {
+    pub model: Option<String>,
+    /// Full protocol modelSelection ({providerId, modelId, options:{reasoningLevel}}) when known.
+    pub model_selection: Option<Value>,
+    pub thought_level: Option<String>,
+    pub system: Option<String>,
+    /// Shared, append-friendly history: the engine reuses one allocation across steps (see `engine::ViewCache`).
+    pub messages: std::sync::Arc<Vec<Message>>,
+    pub tools: Vec<ToolSpec>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ModelEvent {
+    Text(String),
+    Reasoning(String),
+    /// A fully assembled tool call (providers assemble streamed argument fragments).
+    ToolCall(ToolCall),
+    Usage(Usage),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StopReason {
+    EndTurn,
+    ToolUse,
+    MaxTokens,
+    Cancelled,
+}
+
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+#[error("model error ({kind}): {message}")]
+pub struct ModelError {
+    pub kind: String,
+    pub message: String,
+    pub retryable: bool,
+}
+
+pub trait ModelClient: Send + Sync {
+    /// Stream one model step. Must poll `cancel` and return `StopReason::Cancelled` when set.
+    /// Retry / failover belong to the implementation.
+    fn stream(
+        &self,
+        req: &ModelRequest,
+        cancel: &Cancel,
+        emit: &mut dyn FnMut(ModelEvent),
+    ) -> Result<StopReason, ModelError>;
+    /// `(connect_ms, ttfb_ms)` of the most recent real call, when the client measures it (feeds the usage recorder).
+    fn last_call_timings(&self) -> Option<(u64, u64)> { None }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum PermissionNeed {
+    Allow,
+    /// `edit`: a file mutation (auto-allowed in edit mode). `dangerous`: still asks in guarded/auto
+    /// (Autonomous) modes; yolo and twop never ask. Plan mode denies `is_mutating` calls.
+    Ask { title: String, detail: String, edit: bool, dangerous: bool },
+    Deny(String),
+}
+
+/// Question a tool asks the user mid-turn (AskUserQuestion-style). Mirrors the CLI's
+/// `interaction/requestUserInput` params.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct UserInputRequest {
+    pub tool_call_id: Option<String>,
+    pub tool_name: Option<String>,
+    pub prompt: String,
+    /// CLI `questions` array, passed through verbatim.
+    pub questions: Option<Value>,
+}
+
+/// Host answer: `accept` (with `content`), `decline` or `cancel`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UserInputResponse {
+    pub action: String,
+    pub content: Option<Value>,
+    pub reason: Option<String>,
+}
+
+type InputFn = std::sync::Arc<dyn Fn(UserInputRequest) -> UserInputResponse + Send + Sync>;
+
+/// Handle a tool uses to block on the user's answer (the engine owns the host round trip).
+#[derive(Clone)]
+pub struct InputBroker(pub InputFn);
+impl std::fmt::Debug for InputBroker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("InputBroker")
+    }
+}
+
+/// Run a child agent (the `Agent` tool): own history, same workspace, parent's mode.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SubagentRequest {
+    pub description: String,
+    pub prompt: String,
+    pub agent_type: String,
+}
+
+type SubFn = std::sync::Arc<dyn Fn(SubagentRequest) -> Result<String, String> + Send + Sync>;
+
+/// Blocks until the child finishes and returns its final text; honours the parent's interrupt.
+#[derive(Clone)]
+pub struct SubagentBroker(pub SubFn);
+impl std::fmt::Debug for SubagentBroker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SubagentBroker")
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ToolContext {
+    pub subagents: Option<SubagentBroker>,
+    /// `None` when no host is attached.
+    pub input: Option<InputBroker>,
+    pub session_id: String,
+    /// User turn this call belongs to (stamped into the tools' `CallInfo`); empty outside a turn.
+    pub turn_id: String,
+    pub cwd: String,
+    /// Live session mode at call time (the 2P database tools gate on `Mode::Twop`).
+    pub mode: Mode,
+    /// Session todo list; the todo tool replaces its contents.
+    pub todos: TodoHandle,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToolOutput {
+    pub content: String,
+    pub is_error: bool,
+}
+
+pub trait ToolRuntime: Send + Sync {
+    fn specs(&self) -> Vec<ToolSpec>;
+    /// Does the call need user permission? `mutating` calls are denied in plan mode.
+    fn permission(&self, call: &ToolCall, ctx: &ToolContext) -> PermissionNeed;
+    fn is_mutating(&self, call: &ToolCall) -> bool;
+    /// Read-only, side-effect-free calls that may run concurrently with their neighbours.
+    fn is_parallel_safe(&self, _call: &ToolCall) -> bool {
+        false
+    }
+    /// Paths the tool layer predicts the model will read next, mined from a completed call
+    /// (speculative prefetch, delta L). Default: no hints.
+    fn prefetch_hints(&self, _call: &ToolCall, _out: &ToolOutput) -> Vec<String> {
+        vec![]
+    }
+    /// Warm the read cache for these paths; best-effort and off the turn's critical path.
+    /// Default: no-op.
+    fn prefetch(&self, _paths: Vec<String>, _ctx: &ToolContext) {}
+    /// Scheduling/prefetch counters for benchmarks; shape is implementation-defined.
+    /// Default: null.
+    fn sched_stats(&self, _session_id: &str) -> Value {
+        Value::Null
+    }
+    fn execute(&self, call: &ToolCall, ctx: &ToolContext, cancel: &Cancel) -> ToolOutput;
+    /// The session was stopped: kill its background processes (state is kept). Default: nothing.
+    fn stop_session(&self, _session_id: &str) {}
+    /// The session was closed: drop per-session state and kill its processes. Default: nothing.
+    fn forget(&self, _session_id: &str) {}
+}
+
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum AgentError {
+    #[error("{0}")]
+    Rpc(RpcError),
+    #[error("closed: {0}")]
+    Closed(String),
+}
+
+pub type NotifyFn = std::sync::Arc<dyn Fn(&str, Value) + Send + Sync>;
+/// `(request id, method, params)`, same shape as `CliClient`'s `on_request`.
+pub type HostRequestFn = std::sync::Arc<dyn Fn(Value, &str, Value) + Send + Sync>;
+
+/// What the hub depends on. Both the stdio `CliClient` (via a thin adapter) and the in-process
+/// engine satisfy it, so the Node CLI can be switched off without touching callers.
+pub trait AgentClient: Send + Sync {
+    fn request(&self, method: &str, params: Value) -> Result<Value, AgentError>;
+    fn respond(&self, id: &Value, result: Value);
+    fn respond_error(&self, id: &Value, code: i64, message: &str);
+    fn set_notification_handler(&self, f: NotifyFn);
+    fn set_request_handler(&self, f: HostRequestFn);
+    fn close(&self);
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum HookEvent {
+    UserPromptSubmit { prompt: String },
+    PreToolUse { call: ToolCall },
+    PostToolUse { call: ToolCall, output: String, is_error: bool },
+    /// The model finished with no tool calls.
+    Stop,
+    SessionStart { source: String },
+    SessionEnd { reason: String },
+    PreCompact { trigger: String },
+    Notification { message: String },
+    SubagentStop { description: String },
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct HookOutcome {
+    /// PreToolUse: refuse the call with this reason. Stop: keep going, feeding this to the model.
+    pub block: Option<String>,
+    /// Extra text for the model (prompt context / appended to the tool result).
+    pub context: Option<String>,
+}
+
+/// Hooks run in every mode with NO approval/admission gate (user decision). `read_only` is true in
+/// plan mode: the runner must skip hooks that mutate.
+pub trait HookRunner: Send + Sync {
+    fn run(&self, ev: &HookEvent, mode: Mode, read_only: bool, session_id: &str, cwd: &str) -> HookOutcome;
+}
+
+/// Background compaction handle (implemented by `reev_agent_models::compaction::BackgroundCompactor`).
+/// When configured on the engine it replaces the blocking threshold compaction: the summary is
+/// precomputed at a soft threshold and applied only at the hard threshold or when the provider
+/// cache is cold, so the cache-miss a compaction always costs is paid once, off the critical path.
+pub trait TurnCompactor: Send + Sync {
+    /// Record user/model activity (called before each model request).
+    fn note_activity(&self, now_ms: u64);
+    /// Drive the compactor with the current model view; returns the `compactSummary` message to
+    /// append when a compaction is due and its summary is ready.
+    fn poll(&self, view: &[Message], prompt_tokens: u64, window: u64, now_ms: u64) -> Option<Message>;
+    /// Request shape of the session's own turns (system, frozen tools, model selection, thinking level; messages empty).
+    /// A background summary call reuses it so it hits the same provider cache prefix. Default: ignored.
+    fn set_request_template(&self, _template: ModelRequest) {}
+    /// Drop any pending job (session closed or history rewritten).
+    fn reset(&self);
+}
+
+/// Handles into the model middleware stack (warming, metering) the engine can act on without
+/// knowing the concrete wrappers from `reev-agent-models`.
+pub trait ModelMiddleware: Send + Sync {
+    /// A model request is about to be sent for a session.
+    fn note_activity(&self, _now_ms: u64) {}
+    /// Session closed/dropped; drop middleware state keyed by its first message id.
+    fn forget_session(&self, _first_message_id: &str) {}
+    /// Latest measured provider cache hit rate, for the context meter (`latestHitRate`).
+    fn latest_hit_rate(&self) -> Option<f64> {
+        None
+    }
+}
+
+/// Brackets each turn for the snapshot store's bash-change detection (`begin_turn` / `end_turn`).
+/// Calls are best-effort: an error never fails the turn.
+pub trait TurnObserver: Send + Sync {
+    fn turn_started(&self, session_id: &str, turn_id: &str, workspace_root: &str);
+    fn turn_finished(&self, session_id: &str, turn_id: &str);
+}
+
+/// Restores workspace files recorded by the edit tools (backed by the snapshot store).
+/// `from_turn_id` and every later turn of the session are rewound, newest first.
+/// Returns `{applied, preview:{canApply, safeFiles, unsafeFiles, ignoredFiles}, response}`.
+pub trait FileRewinder: Send + Sync {
+    fn rewind(&self, session_id: &str, from_turn_id: &str, dry_run: bool) -> Result<serde_json::Value, String>;
+}

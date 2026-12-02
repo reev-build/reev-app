@@ -1,0 +1,147 @@
+// GenUiCard: content / error / offline states against a fake host and a
+// fake WebView (no platform WebView in tests), plus the row projection of
+// pending/invalid directives and the confirm sheets.
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:reev_design/reev_design.dart';
+import 'package:reev_session_pane/reev_session_pane.dart';
+
+class _FakeHost implements GenUiHost {
+  _FakeHost({this.online = true, this.fragment = '<div>app</div>'});
+  final String fragment;
+  @override
+  final bool online;
+  int reads = 0;
+  Object? error;
+  final List<String> followUps = [];
+  final List<String> opened = [];
+  final List<GenUiWidgetState> saved = [];
+  @override
+  Future<({String path, String html})> readDocument(
+      GenUiStateTarget target) async {
+    reads++;
+    if (error != null) throw error!;
+    return (path: target.path, html: fragment);
+  }
+
+  @override
+  Future<Object?> getState(GenUiStateTarget target) async => null;
+  @override
+  Future<void> setState(GenUiStateTarget target, GenUiWidgetState state) async =>
+      saved.add(state);
+  @override
+  Stream<GenUiWidgetState?> onStateChanged(GenUiStateTarget target) =>
+      const Stream.empty();
+  @override
+  bool get canSendFollowUp => true;
+  @override
+  Future<void> sendFollowUp(
+      GenUiStateTarget target, String prompt, String? title) async =>
+      followUps.add(prompt);
+  @override
+  Future<void> openExternal(String url) async => opened.add(url);
+}
+
+class _FakeWebView extends GenUiWebViewHandle {
+  final List<String> js = [];
+  bool disposed = false;
+  @override
+  Widget build(BuildContext context) =>
+      Container(key: const Key('fake-webview'), height: 200, color: const Color(0xFF00FF00));
+  @override
+  void runJavaScript(String statement) => js.add(statement);
+  @override
+  void dispose() => disposed = true;
+}
+
+Widget _app(Widget child, {bool rtl = false}) => MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: ReevTheme.zaiLight(),
+      locale: Locale(rtl ? 'ar' : 'en'),
+      supportedLocales: const [Locale('en'), Locale('ar')],
+      localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
+      home: Scaffold(body: Center(child: SizedBox(width: 380, child: child))),
+    );
+
+GenUiCard _card(_FakeHost host) => GenUiCard(
+      reference: const GenUiReference(path: '/w/chart.html', title: 'Chart'),
+      target: const GenUiStateTarget(
+          workspacePath: '/w', sessionId: 's1', path: '/w/chart.html'),
+      host: host,
+      webViewFactory: ({required html, required onGuestMessage, required onCrash, required onTouch, required onNavigationBlocked}) =>
+          _FakeWebView(),
+    );
+
+void main() {
+  testWidgets('content state mounts the WebView with the title', (t) async {
+    final host = _FakeHost();
+    await t.pumpWidget(_app(_card(host)));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('fake-webview')), findsOneWidget);
+    expect(find.text('Chart'), findsOneWidget);
+    expect(host.reads, 1);
+  });
+
+  testWidgets('error state shows the detail and retry reloads', (t) async {
+    final host = _FakeHost()..error = 'boom';
+    await t.pumpWidget(_app(_card(host)));
+    await t.pumpAndSettle();
+    expect(find.text('Could not load the generated UI'), findsOneWidget);
+    expect(find.text('boom'), findsOneWidget);
+    host.error = null;
+    await t.tap(find.text('Retry'));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('fake-webview')), findsOneWidget);
+    expect(host.reads, 2);
+  });
+
+  testWidgets('offline shows the library-missing state', (t) async {
+    final host = _FakeHost(online: false);
+    await t.pumpWidget(_app(_card(host)));
+    await t.pumpAndSettle();
+    expect(find.text('Interface library unavailable'), findsOneWidget);
+    expect(find.byKey(const Key('fake-webview')), findsNothing);
+  });
+
+  testWidgets('row projection: pending and invalid notices, real card', (t) async {
+    final host = _FakeHost();
+    Widget pane(String markdown, {bool streaming = false}) => MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: ReevTheme.zaiLight(),
+          localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
+          home: Scaffold(
+            body: RowRenderContext(
+              genUiHost: host,
+              genUiWorkspacePath: '/w',
+              genUiSessionId: 's1',
+              child: RowView(AssistantTextRow('r1',
+                  markdown: markdown,
+                  streaming: streaming,
+                  timeLabel: '12:00')),
+            ),
+          ),
+        );
+    Future<void> pumpN() async {
+      for (var i = 0; i < 5; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    // Pending: unclosed directive while streaming (the caret animates, so no
+    // pumpAndSettle).
+    await t.pumpWidget(pane('intro\n\n::visualize{', streaming: true));
+    await pumpN();
+    expect(find.byKey(const Key('gen-ui-pending')), findsOneWidget);
+    // Invalid: bad path after completion.
+    await t.pumpWidget(pane('::visualize{"path":""}'));
+    await pumpN();
+    expect(find.byKey(const Key('gen-ui-invalid')), findsOneWidget);
+    // Valid: card mounts.
+    await t.pumpWidget(
+        pane('text before\n\n::visualize{"path":"/w/chart.html","title":"Chart"}'));
+    await pumpN();
+    // RowRenderContext does not carry a factory: the card mounts with the
+    // default platform factory, which reports an error frame on the test VM.
+    expect(find.byType(GenUiCard), findsOneWidget);
+  });
+}

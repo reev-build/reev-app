@@ -1,0 +1,384 @@
+{
+ "schema": [
+  {
+   "type": "index",
+   "name": "input_history_project_time_idx",
+   "tbl_name": "input_history",
+   "sql": "CREATE INDEX input_history_project_time_idx\n        on input_history(project_id, time_created desc, id desc)"
+  },
+  {
+   "type": "index",
+   "name": "input_history_time_idx",
+   "tbl_name": "input_history",
+   "sql": "CREATE INDEX input_history_time_idx\n        on input_history(time_created desc, id desc)"
+  },
+  {
+   "type": "index",
+   "name": "local_setting_namespace_key_idx",
+   "tbl_name": "local_setting",
+   "sql": "CREATE INDEX local_setting_namespace_key_idx\n        on local_setting(namespace, key)"
+  },
+  {
+   "type": "index",
+   "name": "local_setting_scope_idx",
+   "tbl_name": "local_setting",
+   "sql": "CREATE INDEX local_setting_scope_idx\n        on local_setting(scope, scope_id)"
+  },
+  {
+   "type": "index",
+   "name": "message_session_time_created_id_idx",
+   "tbl_name": "message",
+   "sql": "CREATE INDEX message_session_time_created_id_idx\n        on message(session_id, time_created, id)"
+  },
+  {
+   "type": "index",
+   "name": "part_message_id_id_idx",
+   "tbl_name": "part",
+   "sql": "CREATE INDEX part_message_id_id_idx on part(message_id, id)"
+  },
+  {
+   "type": "index",
+   "name": "part_session_idx",
+   "tbl_name": "part",
+   "sql": "CREATE INDEX part_session_idx on part(session_id)"
+  },
+  {
+   "type": "index",
+   "name": "session_entry_session_idx",
+   "tbl_name": "session_entry",
+   "sql": "CREATE INDEX session_entry_session_idx on session_entry(session_id)"
+  },
+  {
+   "type": "index",
+   "name": "session_entry_session_type_idx",
+   "tbl_name": "session_entry",
+   "sql": "CREATE INDEX session_entry_session_type_idx on session_entry(session_id, type)"
+  },
+  {
+   "type": "index",
+   "name": "session_entry_time_created_idx",
+   "tbl_name": "session_entry",
+   "sql": "CREATE INDEX session_entry_time_created_idx on session_entry(time_created)"
+  },
+  {
+   "type": "index",
+   "name": "session_parent_idx",
+   "tbl_name": "session",
+   "sql": "CREATE INDEX session_parent_idx on session(parent_id)"
+  },
+  {
+   "type": "index",
+   "name": "session_project_idx",
+   "tbl_name": "session",
+   "sql": "CREATE INDEX session_project_idx on session(project_id)"
+  },
+  {
+   "type": "index",
+   "name": "session_workspace_idx",
+   "tbl_name": "session",
+   "sql": "CREATE INDEX session_workspace_idx on session(workspace_id)"
+  },
+  {
+   "type": "index",
+   "name": "todo_session_idx",
+   "tbl_name": "todo",
+   "sql": "CREATE INDEX todo_session_idx on todo(session_id)"
+  },
+  {
+   "type": "table",
+   "name": "input_history",
+   "tbl_name": "input_history",
+   "sql": "CREATE TABLE input_history (\n        id text primary key,\n        project_id text not null,\n        session_id text,\n        text text not null,\n        kind text not null,\n        time_created integer not null\n      , attachments text)"
+  },
+  {
+   "type": "table",
+   "name": "local_setting",
+   "tbl_name": "local_setting",
+   "sql": "CREATE TABLE local_setting (\n        scope text not null,\n        scope_id text not null,\n        namespace text not null,\n        key text not null,\n        value text not null,\n        schema_version integer not null,\n        time_created integer not null,\n        time_updated integer not null,\n        primary key(scope, scope_id, namespace, key)\n      )"
+  },
+  {
+   "type": "table",
+   "name": "message",
+   "tbl_name": "message",
+   "sql": "CREATE TABLE message (\n        id text primary key,\n        session_id text not null references session(id) on delete cascade,\n        time_created integer not null,\n        time_updated integer not null,\n        data text not null\n      )"
+  },
+  {
+   "type": "table",
+   "name": "part",
+   "tbl_name": "part",
+   "sql": "CREATE TABLE part (\n        id text primary key,\n        message_id text not null references message(id) on delete cascade,\n        session_id text not null,\n        time_created integer not null,\n        time_updated integer not null,\n        data text not null\n      )"
+  },
+  {
+   "type": "table",
+   "name": "permission",
+   "tbl_name": "permission",
+   "sql": "CREATE TABLE permission (\n        project_id text primary key,\n        time_created integer not null,\n        time_updated integer not null,\n        data text not null\n      )"
+  },
+  {
+   "type": "table",
+   "name": "schema_migration",
+   "tbl_name": "schema_migration",
+   "sql": "CREATE TABLE \"schema_migration\" (id text primary key, checksum text not null, app_version text, \"time_applied\" integer not null)"
+  },
+  {
+   "type": "table",
+   "name": "session",
+   "tbl_name": "session",
+   "sql": "CREATE TABLE session (\n        id text primary key,\n        project_id text not null,\n        workspace_id text,\n        parent_id text,\n        slug text not null,\n        directory text not null,\n        path text,\n        title text not null,\n        version text not null,\n        share_url text,\n        summary_additions integer,\n        summary_deletions integer,\n        summary_files integer,\n        summary_diffs text,\n        revert text,\n        permission text,\n        time_created integer not null,\n        time_updated integer not null,\n        time_compacting integer,\n        time_archived integer\n      )"
+  },
+  {
+   "type": "table",
+   "name": "session_entry",
+   "tbl_name": "session_entry",
+   "sql": "CREATE TABLE session_entry (\n        id text primary key,\n        session_id text not null references session(id) on delete cascade,\n        type text not null,\n        time_created integer not null,\n        time_updated integer not null,\n        data text not null\n      )"
+  },
+  {
+   "type": "table",
+   "name": "session_target",
+   "tbl_name": "session_target",
+   "sql": "CREATE TABLE \"session_target\" (\n        session_id text primary key references session(id) on delete cascade,\n        target_id text not null,\n        objective text not null,\n        status text not null check(status in ('active', 'paused', 'budget_limited', 'complete')),\n        token_budget integer,\n        tokens_used integer not null default 0,\n        time_used_seconds integer not null default 0,\n        time_created integer not null,\n        time_updated integer not null\n      )"
+  },
+  {
+   "type": "table",
+   "name": "todo",
+   "tbl_name": "todo",
+   "sql": "CREATE TABLE todo (\n        session_id text not null references session(id) on delete cascade,\n        content text not null,\n        status text not null,\n        priority text not null,\n        position integer not null,\n        time_created integer not null,\n        time_updated integer not null,\n        primary key(session_id, position)\n      )"
+  }
+ ],
+ "tables": {
+  "input_history": [],
+  "local_setting": [
+   {
+    "scope": "project",
+    "scope_id": "prj_1",
+    "namespace": "permission",
+    "key": "ruleset",
+    "value": "{\"allow\":[\"bash\"],\"x\":1}",
+    "schema_version": 1,
+    "time_created": 1,
+    "time_updated": 1
+   }
+  ],
+  "message": [
+   {
+    "id": "msg_1",
+    "session_id": "ses_a",
+    "time_created": 1001,
+    "time_updated": 1001,
+    "data": "{\"role\":\"user\",\"unknownFieldX\":{\"keep\":[1,2,3]}}"
+   },
+   {
+    "id": "msg_2",
+    "session_id": "ses_a",
+    "time_created": 1002,
+    "time_updated": 1002,
+    "data": "{\"role\":\"assistant\",\"future\":\"preserve me\"}"
+   },
+   {
+    "id": "msg_3",
+    "session_id": "ses_b",
+    "time_created": 1501,
+    "time_updated": 1501,
+    "data": "{\"role\":\"user\",\"text\":\"مرحبا\"}"
+   }
+  ],
+  "part": [
+   {
+    "id": "prt_1",
+    "message_id": "msg_1",
+    "session_id": "ses_a",
+    "time_created": 1001,
+    "time_updated": 1001,
+    "data": "{\"type\":\"text\",\"text\":\"hello\",\"extra\":null}"
+   },
+   {
+    "id": "prt_2",
+    "message_id": "msg_2",
+    "session_id": "ses_a",
+    "time_created": 1002,
+    "time_updated": 1002,
+    "data": "{\"type\":\"tool\",\"tool\":\"bash\",\"state\":{\"status\":\"done\"}}"
+   },
+   {
+    "id": "prt_3",
+    "message_id": "msg_2",
+    "session_id": "ses_a",
+    "time_created": 1003,
+    "time_updated": 1003,
+    "data": "{\"type\":\"text\",\"text\":\"bye\"}"
+   },
+   {
+    "id": "prt_4",
+    "message_id": "msg_3",
+    "session_id": "ses_b",
+    "time_created": 1501,
+    "time_updated": 1501,
+    "data": "{\"type\":\"text\",\"text\":\"مرحبا\"}"
+   }
+  ],
+  "permission": [
+   {
+    "project_id": "prj_1",
+    "time_created": 1,
+    "time_updated": 1,
+    "data": "{\"allow\":[\"bash\"],\"x\":1}"
+   }
+  ],
+  "schema_migration": [
+   {
+    "id": "0001_base_session_store",
+    "checksum": "60e2d6a38ab36f31417c4f92c02690c96c7dcaaa0b6abe1741117d62a55c6462",
+    "app_version": "0.2.0",
+    "time_applied": 1700000000000
+   },
+   {
+    "id": "0002_local_setting",
+    "checksum": "22a6ada9325c9ad55a00a1f0ecf72332c63c1e89fc3d91fec8d155bb0058b465",
+    "app_version": "0.2.0",
+    "time_applied": 1700000000000
+   },
+   {
+    "id": "0003_backfill_permission_local_setting",
+    "checksum": "bd880375ba7b948c8bcda847e7eb52bc568d065bcba48190f6c3bfb14d11b7dc",
+    "app_version": "0.2.0",
+    "time_applied": 1700000000000
+   },
+   {
+    "id": "0004_session_target",
+    "checksum": "df670752991c78e38e2f25b0a003abc0e9689bc8d4894351358f2f83335a3ae1",
+    "app_version": "0.7.0",
+    "time_applied": 1700000000000
+   },
+   {
+    "id": "0005_session_target_accounting",
+    "checksum": "6138ed4562dfdd5b571d39d3b62266c55dd9eb8f2f41948e046441a0e4a954cc",
+    "app_version": "0.7.0",
+    "time_applied": 1700000000000
+   },
+   {
+    "id": "0006_input_history_attachments",
+    "checksum": "a2eab98649d738e15bdae27de7c5c114713f7777c55aa4111b19e03ee5ced54f",
+    "app_version": "0.11.0",
+    "time_applied": 1700000000000
+   }
+  ],
+  "session": [
+   {
+    "id": "ses_a",
+    "project_id": "prj_1",
+    "workspace_id": "ws1",
+    "parent_id": null,
+    "slug": "slug-a",
+    "directory": "/work/a",
+    "path": null,
+    "title": "Alpha",
+    "version": "0.2.0",
+    "share_url": null,
+    "summary_additions": null,
+    "summary_deletions": null,
+    "summary_files": null,
+    "summary_diffs": null,
+    "revert": null,
+    "permission": null,
+    "time_created": 1000,
+    "time_updated": 2000,
+    "time_compacting": null,
+    "time_archived": null
+   },
+   {
+    "id": "ses_b",
+    "project_id": "prj_1",
+    "workspace_id": null,
+    "parent_id": null,
+    "slug": "slug-b",
+    "directory": "/work/b",
+    "path": null,
+    "title": "بيتا عربي",
+    "version": "0.2.0",
+    "share_url": null,
+    "summary_additions": null,
+    "summary_deletions": null,
+    "summary_files": null,
+    "summary_diffs": null,
+    "revert": null,
+    "permission": null,
+    "time_created": 1500,
+    "time_updated": 2500,
+    "time_compacting": null,
+    "time_archived": null
+   }
+  ],
+  "session_entry": [
+   {
+    "id": "ent_1",
+    "session_id": "ses_a",
+    "type": "note",
+    "time_created": 1,
+    "time_updated": 1,
+    "data": "{\"k\":\"v\",\"unknown\":true}"
+   }
+  ],
+  "session_target": [],
+  "todo": [
+   {
+    "session_id": "ses_a",
+    "content": "ship",
+    "status": "pending",
+    "priority": "low",
+    "position": 1,
+    "time_created": 1,
+    "time_updated": 1
+   },
+   {
+    "session_id": "ses_a",
+    "content": "write tests",
+    "status": "pending",
+    "priority": "high",
+    "position": 0,
+    "time_created": 1,
+    "time_updated": 1
+   }
+  ]
+ },
+ "ledgers": {
+  "schema_migration": [
+   {
+    "id": "0001_base_session_store",
+    "checksum": "60e2d6a38ab36f31417c4f92c02690c96c7dcaaa0b6abe1741117d62a55c6462",
+    "app_version": "0.2.0",
+    "time_applied": 1700000000000
+   },
+   {
+    "id": "0002_local_setting",
+    "checksum": "22a6ada9325c9ad55a00a1f0ecf72332c63c1e89fc3d91fec8d155bb0058b465",
+    "app_version": "0.2.0",
+    "time_applied": 1700000000000
+   },
+   {
+    "id": "0003_backfill_permission_local_setting",
+    "checksum": "bd880375ba7b948c8bcda847e7eb52bc568d065bcba48190f6c3bfb14d11b7dc",
+    "app_version": "0.2.0",
+    "time_applied": 1700000000000
+   },
+   {
+    "id": "0004_session_target",
+    "checksum": "df670752991c78e38e2f25b0a003abc0e9689bc8d4894351358f2f83335a3ae1",
+    "app_version": "0.7.0",
+    "time_applied": 1700000000000
+   },
+   {
+    "id": "0005_session_target_accounting",
+    "checksum": "6138ed4562dfdd5b571d39d3b62266c55dd9eb8f2f41948e046441a0e4a954cc",
+    "app_version": "0.7.0",
+    "time_applied": 1700000000000
+   },
+   {
+    "id": "0006_input_history_attachments",
+    "checksum": "a2eab98649d738e15bdae27de7c5c114713f7777c55aa4111b19e03ee5ced54f",
+    "app_version": "0.11.0",
+    "time_applied": 1700000000000
+   }
+  ]
+ },
+ "userVersion": 0
+}

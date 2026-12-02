@@ -69,6 +69,9 @@ class ReevComposerCommands {
     String? delivery, // startNow | queue | guide
     String? heldQueueDisposition,
     List<String>? expectedHeldQueueItemIds,
+    /// v4 sendText origin tag (top-level payload key next to `text`):
+    /// {"kind":"genUi","path":...,"title"?} or {"kind":"pluginUi","pluginId":...,"toolCallId":...}.
+    Map<String, dynamic>? source,
     Map<String, dynamic> extraPayload = const {},
   }) async {
     final atts = [
@@ -93,6 +96,7 @@ class ReevComposerCommands {
         if (heldQueueDisposition != null) 'heldQueueDisposition': heldQueueDisposition,
         if (expectedHeldQueueItemIds != null) 'expectedHeldQueueItemIds': expectedHeldQueueItemIds,
         'inputOrigin': inputOrigin,
+        if (source != null) 'source': source,
       });
     }
     payload.addAll(extraPayload);

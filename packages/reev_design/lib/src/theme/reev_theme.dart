@@ -1,3 +1,4 @@
+import '../tokens/reev_high_contrast.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../tokens/reev_colors.dart';
@@ -23,18 +24,28 @@ abstract final class ReevTheme {
   /// values are normalised to zai-light/zai-dark, system picks by OS mode.
   static const persistenceKey = 'zcode-theme';
 
-  static ThemeData zaiLight({double uiFontSize = 13}) => _build(
+  static ThemeData zaiLight({
+    double uiFontSize = 13,
+    bool highContrast = false,
+  }) => _build(
     brightness: Brightness.light,
-    colors: ReevColors.zaiLight,
+    colors: highContrast
+        ? ReevColors.zaiLight.highContrast(dark: false)
+        : ReevColors.zaiLight,
     domain: ReevDomainColors.zaiLight,
     terminal: ReevTerminalColors.zaiLight,
     uiFontSize: uiFontSize,
     glass: ReevGlass.zaiLight,
   );
 
-  static ThemeData zaiDark({double uiFontSize = 13}) => _build(
+  static ThemeData zaiDark({
+    double uiFontSize = 13,
+    bool highContrast = false,
+  }) => _build(
     brightness: Brightness.dark,
-    colors: ReevColors.zaiDark,
+    colors: highContrast
+        ? ReevColors.zaiDark.highContrast(dark: true)
+        : ReevColors.zaiDark,
     domain: ReevDomainColors.zaiDark,
     terminal: ReevTerminalColors.zaiDark,
     uiFontSize: uiFontSize,

@@ -1,0 +1,206 @@
+//! TodoWrite / TodoRead (CLI contract: content, status, priority) and EnterPlanMode / ExitPlanMode.
+use crate::perm::Mode;
+use crate::perm::Answer;
+use crate::{str_arg, TodoItem, Tool, ToolCtx, ToolError, ToolKind, ToolOutput, ToolResult};
+use serde_json::{json, Value};
+use std::sync::Arc;
+
+pub fn tools() -> Vec<Arc<dyn Tool>> {
+    vec![Arc::new(TodoWrite), Arc::new(TodoRead), Arc::new(EnterPlanMode), Arc::new(ExitPlanMode)]
+}
+
+fn item_json(t: &TodoItem) -> Value {
+    json!({"content":t.content,"status":t.status,"priority":t.priority})
+}
+
+fn summary(todos: &[TodoItem]) -> Value {
+    let c = |s: &str| todos.iter().filter(|t| t.status == s).count();
+    json!({"total":todos.len(),"pending":c("pending"),"inProgress":c("in_progress"),"completed":c("completed")})
+}
+
+pub struct TodoWrite;
+impl Tool for TodoWrite {
+    fn name(&self) -> &str {
+        "TodoWrite"
+    }
+    fn description(&self) -> String {
+        "Create and update a task list for the current session. Each todo has `content`, `status` (\"pending\" | \"in_progress\" | \"completed\"), and `priority` (\"high\" | \"medium\" | \"low\"). Send the full list each call; it replaces the previous one. Prefer one in_progress at a time.".into()
+    }
+    fn input_schema(&self) -> Value {
+        json!({"type":"object","properties":{"todos":{"type":"array","description":"The complete updated todo list.","items":{"type":"object","properties":{
+            "content":{"type":"string","minLength":1},
+            "status":{"type":"string","enum":["pending","in_progress","completed"]},
+            "priority":{"type":"string","enum":["high","medium","low"]}
+        },"required":["content","status","priority"]}}},"required":["todos"],"additionalProperties":false})
+    }
+    fn kind(&self) -> ToolKind {
+        ToolKind::Session
+    }
+    fn permission_target(&self, _: &Value) -> Option<String> {
+        None
+    }
+    fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
+        let arr = input.get("todos").and_then(Value::as_array).ok_or_else(|| ToolError::InvalidInput("`todos` (array) is required".into()))?;
+        let mut new = vec![];
+        for (i, t) in arr.iter().enumerate() {
+            let content = str_arg(t, "content")?.trim().to_string();
+            if content.is_empty() {
+                return Err(ToolError::InvalidInput(format!("todo #{}: content must not be empty", i + 1)));
+            }
+            let status = str_arg(t, "status")?.to_string();
+            if !["pending", "in_progress", "completed"].contains(&status.as_str()) {
+                return Err(ToolError::InvalidInput(format!("todo #{}: invalid status `{status}`", i + 1)));
+            }
+            let priority = t.get("priority").and_then(Value::as_str).unwrap_or("medium").to_string();
+            if !["high", "medium", "low"].contains(&priority.as_str()) {
+                return Err(ToolError::InvalidInput(format!("todo #{}: invalid priority `{priority}`", i + 1)));
+            }
+            new.push(TodoItem { content, status, priority });
+        }
+        let old = std::mem::replace(&mut *ctx.todos.lock().unwrap(), new.clone());
+        Ok(ToolOutput::ok("Todos have been modified successfully. Ensure that you continue to use the todo list to track your progress.")
+            .with_meta(json!({"oldTodos":old.iter().map(item_json).collect::<Vec<_>>(),"todos":new.iter().map(item_json).collect::<Vec<_>>(),"summary":summary(&new)})))
+    }
+}
+
+pub struct TodoRead;
+impl Tool for TodoRead {
+    fn name(&self) -> &str {
+        "TodoRead"
+    }
+    fn description(&self) -> String {
+        "Read the current session todo list".into()
+    }
+    fn input_schema(&self) -> Value {
+        json!({"type":"object","properties":{},"additionalProperties":false})
+    }
+    fn kind(&self) -> ToolKind {
+        ToolKind::Session
+    }
+    fn permission_target(&self, _: &Value) -> Option<String> {
+        None
+    }
+    fn call(&self, ctx: &ToolCtx, _input: Value) -> ToolResult {
+        let todos = ctx.todos.lock().unwrap().clone();
+        let text = if todos.is_empty() {
+            "No todos.".to_string()
+        } else {
+            todos.iter().enumerate().map(|(i, t)| format!("{}. [{}] ({}) {}", i + 1, t.status, t.priority, t.content)).collect::<Vec<_>>().join("\n")
+        };
+        Ok(ToolOutput::ok(text).with_meta(json!({"todos":todos.iter().map(item_json).collect::<Vec<_>>()})))
+    }
+}
+
+pub struct EnterPlanMode;
+impl Tool for EnterPlanMode {
+    fn name(&self) -> &str {
+        "EnterPlanMode"
+    }
+    fn description(&self) -> String {
+        "Enter plan mode: read-only investigation, no edits or mutating commands, until a plan is approved with ExitPlanMode.".into()
+    }
+    fn input_schema(&self) -> Value {
+        json!({"type":"object","properties":{},"additionalProperties":false})
+    }
+    fn kind(&self) -> ToolKind {
+        ToolKind::Session
+    }
+    fn permission_target(&self, _: &Value) -> Option<String> {
+        None
+    }
+    fn call(&self, ctx: &ToolCtx, _input: Value) -> ToolResult {
+        let prev = ctx.perms.mode();
+        if ctx.manage_mode {
+            *ctx.prev_mode.lock().unwrap() = Some(prev);
+            ctx.perms.set_mode(Mode::Plan);
+        }
+        Ok(ToolOutput::ok("Entered plan mode. Explore read-only, then call ExitPlanMode with your plan.")
+            .with_meta(json!({"previousMode":prev.as_str(),"mode":"plan"})))
+    }
+}
+
+pub struct ExitPlanMode;
+impl Tool for ExitPlanMode {
+    fn name(&self) -> &str {
+        "ExitPlanMode"
+    }
+    fn description(&self) -> String {
+        "Present the implementation plan to the user for approval and leave plan mode when approved.".into()
+    }
+    fn input_schema(&self) -> Value {
+        json!({"type":"object","properties":{
+            "plan":{"type":"string","minLength":1,"maxLength":20000,"description":"The implementation plan to present to the user for approval."},
+            "allowedPrompts":{"type":"array","items":{"type":"object","properties":{"tool":{"type":"string","enum":["Bash"]},"prompt":{"type":"string"}},"required":["tool","prompt"]}}
+        },"required":["plan"]})
+    }
+    fn kind(&self) -> ToolKind {
+        ToolKind::Session
+    }
+    fn permission_target(&self, _: &Value) -> Option<String> {
+        None
+    }
+    fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
+        let plan = str_arg(&input, "plan")?;
+        if plan.trim().is_empty() || plan.chars().count() > 20_000 {
+            return Err(ToolError::InvalidInput("plan must be 1-20000 characters".into()));
+        }
+        if ctx.manage_mode {
+            if ctx.asker.ask("ExitPlanMode", plan) == Answer::Deny {
+                return Ok(ToolOutput::err("The user did not approve the plan. Stay in plan mode and revise it."));
+            }
+            let back = ctx.prev_mode.lock().unwrap().take().filter(|m| *m != Mode::Plan).unwrap_or(Mode::Edit);
+            ctx.perms.set_mode(back);
+        }
+        *ctx.plan.lock().unwrap() = Some(plan.to_string());
+        Ok(ToolOutput::ok("Plan approved. You can now start implementing it.").with_meta(json!({"plan":plan,"allowedPrompts":input.get("allowedPrompts").cloned().unwrap_or(Value::Null)})))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::perm::{FixedAsker, Permissions};
+    use crate::Registry;
+
+    #[test]
+    fn todo_roundtrip() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = crate::ctx_for_tests(d.path());
+        let r = Registry::with_builtin();
+        let o = r.execute(&ctx, "TodoWrite", json!({"todos":[{"content":"اكتب الاختبارات","status":"in_progress","priority":"high"},{"content":"b","status":"pending"}]}));
+        assert!(!o.is_error, "{}", o.text);
+        assert_eq!(o.meta["summary"]["inProgress"], 1);
+        let o = r.execute(&ctx, "TodoRead", json!({}));
+        assert!(o.text.contains("[in_progress] (high) اكتب الاختبارات") && o.text.contains("(medium) b"), "{}", o.text);
+        let o = r.execute(&ctx, "TodoWrite", json!({"todos":[{"content":"x","status":"bogus","priority":"low"}]}));
+        assert!(o.is_error);
+        assert_eq!(ctx.todos.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn plan_mode_blocks_then_approves() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = crate::ToolCtx::new(d.path(), Permissions::new(Mode::Edit, vec![d.path().to_path_buf()]), Arc::new(FixedAsker(Answer::Allow)));
+        let r = Registry::with_builtin();
+        let w = json!({"file_path":d.path().join("f.txt").to_str().unwrap(),"content":"x"});
+        r.execute(&ctx, "EnterPlanMode", json!({}));
+        let o = r.execute(&ctx, "Write", w.clone());
+        assert!(o.is_error && o.text.contains("plan mode"), "{}", o.text);
+        let o = r.execute(&ctx, "ExitPlanMode", json!({"plan":"1. write f"}));
+        assert!(!o.is_error, "{}", o.text);
+        assert_eq!(ctx.perms.mode(), Mode::Edit);
+        assert!(!r.execute(&ctx, "Write", w).is_error);
+        assert_eq!(ctx.plan.lock().unwrap().as_deref(), Some("1. write f"));
+    }
+
+    #[test]
+    fn plan_rejected_stays_in_plan() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = crate::ToolCtx::new(d.path(), Permissions::new(Mode::Build, vec![d.path().to_path_buf()]), Arc::new(FixedAsker(Answer::Deny)));
+        let r = Registry::with_builtin();
+        r.execute(&ctx, "EnterPlanMode", json!({}));
+        let o = r.execute(&ctx, "ExitPlanMode", json!({"plan":"p"}));
+        assert!(o.is_error);
+        assert_eq!(ctx.perms.mode(), Mode::Plan);
+    }
+}

@@ -4,8 +4,13 @@ import 'package:reev_design/reev_design.dart';
 import 'package:reev_file_explorer/reev_file_explorer.dart';
 
 import '../screens/git_screen.dart';
+import '../screens/session_screen.dart';
+import 'browser_pane.dart';
+import 'plan_pane.dart';
+import 'package:reev_state/reev_state.dart' as rs;
 import 'app_state.dart';
 import 'host_services.dart';
+import 'hub_error_text.dart';
 import 'host_watcher.dart';
 import 'terminal_view.dart';
 import 'services.dart';
@@ -18,14 +23,22 @@ import 'slots.dart';
 /// trajectory, plugin market, developer tools, web view, browser-use,
 /// bash output, subagent, selection chat, plan detail, plugin UI and
 /// workflow tabs: those open a labelled placeholder until their tracks land.
-enum PaneTabKind { files, review, terminal, diff, browser, other }
+enum PaneTabKind { files, review, terminal, diff, browser, plan, selectionChat, other }
 
 class PaneTab {
-  const PaneTab(this.id, this.kind, this.title, {this.path});
+  const PaneTab(this.id, this.kind, this.title,
+      {this.path, this.sessionId, this.toolCallId, this.initialMarkdown});
   final String id;
   final PaneTabKind kind;
   final String title;
   final String? path;
+
+  /// Plan-detail tabs: the owning conversation and its plan tool call
+  /// (original PlanDetailSidePaneTab). [initialMarkdown] is the fallback
+  /// shown until the live snapshot resolves.
+  final String? sessionId;
+  final String? toolCallId;
+  final String? initialMarkdown;
 
   SidePaneTab toStrip() => SidePaneTab(
         id: id,
@@ -247,7 +260,17 @@ class _Body extends ConsumerWidget {
       case PaneTabKind.diff:
         return slots.diff?.call(context, tab.path ?? '') ??
             _Stub(tab.path ?? '');
+      case PaneTabKind.selectionChat:
+        return SessionScreen(sessionId: tab.sessionId ?? '', embedded: true);
+      case PaneTabKind.plan:
+        return PlanDetailPane(
+          sessionId: tab.sessionId ?? '',
+          toolCallId: tab.toolCallId ?? '',
+          initialMarkdown: tab.initialMarkdown,
+        );
       case PaneTabKind.browser:
+        return BrowserPane(
+            initialUrl: tab.path == null || tab.path!.isEmpty ? null : tab.path);
       case PaneTabKind.other:
         return tab.title.isEmpty
             ? _NewTab(strings: strings, ar: ar)
@@ -311,42 +334,84 @@ class _NewTab extends ConsumerWidget {
   final ExplorerStrings strings;
   final bool ar;
 
+  /// Original SessionPane.handleOpenSelectionSideConversation: create the
+  /// child session on the ACTIVE conversation's topic, then open its tab.
+  Future<void> _openSelectionSideChat(BuildContext context, WidgetRef ref) async {
+    final n = ref.read(paneTabsProvider.notifier);
+    final sid = ref.read(activeSessionIdProvider);
+    final t = ref.read(rs.conversationTransportProvider);
+    if (sid == null || t is! rs.ReevWsConversationTransport) return;
+    final title = context.r.sidePaneSelectionChat;
+    try {
+      final ack = await t.sendCommand(
+        type: 'createSelectionSideSession',
+        sessionId: sid,
+        payload: const {},
+        commandId: rs.newCommandId(),
+      );
+      final res = ack.result;
+      final child = res is Map ? res['sessionId'] as String? : null;
+      if ((!ack.isAdmitted && ack.status != 'noop') || child == null) {
+        throw StateError('rejected');
+      }
+      n.open(PaneTab('selchat.$child', PaneTabKind.selectionChat, title,
+          sessionId: child));
+    } catch (e) {
+      if (context.mounted) {
+        ReevToaster.show(context,
+            message: hubErrorText(context, e,
+                fallback: context.r.cmdNotSupportedYet),
+            kind: ReevToastKind.warning);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final n = ref.read(paneTabsProvider.notifier);
+    final sideChatReady = ref.watch(activeSessionIdProvider) != null &&
+        ref.watch(rs.conversationTransportProvider)
+            is rs.ReevWsConversationTransport;
     final items = [
-      (Icons.folder_open, strings.fileManagerTitle,
+      (Icons.folder_open, strings.fileManagerTitle, true,
           () => n.open(const PaneTab('files', PaneTabKind.files, ''))),
-      (Icons.difference_outlined, strings.tabReview,
+      (Icons.difference_outlined, strings.tabReview, true,
           () => n.open(PaneTab('review', PaneTabKind.review, strings.tabReview))),
-      (Icons.terminal, ar ? 'الطرفية' : 'Terminal',
+      (Icons.terminal, ar ? 'الطرفية' : 'Terminal', true,
           () => n.open(PaneTab('terminal', PaneTabKind.terminal, ar ? 'الطرفية' : 'Terminal'))),
+      (Icons.language, context.r.sidePaneWebViewTitle, true,
+          () => n.open(PaneTab('browser', PaneTabKind.browser, context.r.sidePaneWebViewTitle))),
+      (Icons.chat_bubble_outline, context.r.sidePaneSelectionChat, sideChatReady,
+          () => _openSelectionSideChat(context, ref)),
     ];
     final colors = context.colors;
     final t = context.typography;
     return ListView(padding: const EdgeInsets.all(12), children: [
-      for (final (icon, label, onTap) in items)
+      for (final (icon, label, enabled, onTap) in items)
         Padding(
           padding: const EdgeInsets.only(bottom: 6),
-          child: Material(
-            color: colors.foreground.withValues(alpha: 0.05),
-            borderRadius: BorderRadius.circular(12),
-            child: InkWell(
+          child: Opacity(
+            opacity: enabled ? 1 : 0.5,
+            child: Material(
+              color: colors.foreground.withValues(alpha: 0.05),
               borderRadius: BorderRadius.circular(12),
-              onTap: onTap,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 12, vertical: 8),
-                  child: Row(children: [
-                    Icon(icon, size: 18, color: colors.foregroundSubtle),
-                    const SizedBox(width: 12),
-                    Expanded(
-                        child: Text(label,
-                            style: t.base
-                                .copyWith(color: colors.foreground))),
-                  ]),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: enabled ? onTap : null,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.symmetric(
+                        horizontal: 12, vertical: 8),
+                    child: Row(children: [
+                      Icon(icon, size: 18, color: colors.foregroundSubtle),
+                      const SizedBox(width: 12),
+                      Expanded(
+                          child: Text(label,
+                              style: t.base
+                                  .copyWith(color: colors.foreground))),
+                    ]),
+                  ),
                 ),
               ),
             ),

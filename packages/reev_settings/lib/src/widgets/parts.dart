@@ -253,9 +253,8 @@ class SettingsTitleBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     return Container(
-      height: 24,
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 8),
-      alignment: AlignmentDirectional.center,
+      constraints: const BoxConstraints(minHeight: 24), // grows with text scale (was fixed 24)
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         borderRadius: context.shape.mdRadius,
         border: Border.all(color: c.border),
@@ -758,10 +757,7 @@ class SettingsResourceRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.typography;
-    return Semantics(
-      button: onTap != null,
-      enabled: onTap != null,
-      child: InkWell(
+    return InkWell(
       onTap: onTap,
       child: ConstrainedBox(
         constraints: const BoxConstraints(
@@ -830,7 +826,6 @@ class SettingsResourceRow extends StatelessWidget {
             ],
           ),
         ),
-      ),
       ),
     );
   }

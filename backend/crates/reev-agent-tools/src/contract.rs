@@ -1,0 +1,445 @@
+//! Verbatim zcode CLI tool contracts (names, descriptions, modelInstructions, input/output JSON
+//! schemas, permission specs, result budgets, timeouts, capability lines), dumped from the original
+//! `zcode.cjs` `builtInTools` table into `contract/tools.json` by a Node dump hook (tooling only;
+//! nothing Node ships). Tool handlers use these instead of hand-copied schemas so the provider-
+//! visible contract stays letter-for-letter identical to the reference.
+//!
+//! Also home of the strict JSON-schema subset validator that replaces the zod `.strict()` parse
+//! each original handler started with.
+
+use serde_json::Value;
+use std::sync::OnceLock;
+
+/// One tool's contract, exactly as dumped.
+#[derive(Debug, Clone)]
+pub struct Contract {
+    pub name: String,
+    pub capability: String,
+    /// Raw `meta` object: description, modelInstructions, and the flags
+    /// (readOnly/destructive/concurrentSafe/allowedInPlanMode/shouldDefer/needsApproval/
+    /// requiresUserInteraction/timeoutMs/maxOutputBytes/sideEffectScope/riskLevel/stopTurnOnSuccess).
+    pub meta: Value,
+    pub input_schema: Value,
+    pub output_schema: Value,
+    pub permission: Value,
+    pub result_budget: Value,
+    pub timeout: Value,
+}
+
+impl Contract {
+    pub fn flag(&self, key: &str) -> bool {
+        self.meta.get(key).and_then(Value::as_bool).unwrap_or(false)
+    }
+    /// `meta.maxOutputBytes` (the model-face byte budget), when declared.
+    pub fn max_output_bytes(&self) -> Option<usize> {
+        self.meta.get("maxOutputBytes").and_then(Value::as_u64).map(|n| n as usize)
+    }
+    /// Provider-visible description, composed exactly like the reference registry's
+    /// `toolDescriptionForProvider`: description + "\n\nUsage:\n- <instruction line>...".
+    pub fn provider_description(&self) -> String {
+        let description = self.meta.get("description").and_then(Value::as_str).unwrap_or("");
+        let instructions: Vec<&str> = self
+            .meta
+            .get("modelInstructions")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).collect())
+            .unwrap_or_default();
+        if instructions.is_empty() {
+            return description.to_string();
+        }
+        let mut usage = String::from("Usage:");
+        for line in instructions {
+            usage.push_str("\n- ");
+            usage.push_str(line);
+        }
+        if description.is_empty() {
+            usage
+        } else {
+            format!("{description}\n\n{usage}")
+        }
+    }
+}
+
+static CONTRACTS: OnceLock<Vec<Contract>> = OnceLock::new();
+
+/// Every dumped built-in tool contract (51 tools).
+pub fn all() -> &'static [Contract] {
+    CONTRACTS.get_or_init(|| {
+        let raw: Vec<Value> = serde_json::from_str(include_str!("contract/tools.json")).expect("contract/tools.json is valid JSON");
+        raw.into_iter()
+            .map(|v| Contract {
+                name: v["name"].as_str().unwrap_or_default().to_string(),
+                capability: v["capability"].as_str().unwrap_or_default().to_string(),
+                meta: v["meta"].clone(),
+                input_schema: v["inputSchema"].clone(),
+                output_schema: v["outputSchema"].clone(),
+                permission: v["permission"].clone(),
+                result_budget: v["resultBudget"].clone(),
+                timeout: v["timeout"].clone(),
+            })
+            .collect()
+    })
+}
+
+pub fn get(name: &str) -> Option<&'static Contract> {
+    all().iter().find(|c| c.name == name)
+}
+
+/// One schema violation, shaped like the workflow submit violations (`<path>: expected <expected>, got <got>`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Violation {
+    pub path: String,
+    pub expected: String,
+    pub got: String,
+}
+
+impl std::fmt::Display for Violation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.path.is_empty() {
+            write!(f, "expected {}, got {}", self.expected, self.got)
+        } else {
+            write!(f, "{}: expected {}, got {}", self.path, self.expected, self.got)
+        }
+    }
+}
+
+pub fn format_violations(header: &str, violations: &[Violation]) -> String {
+    if violations.is_empty() {
+        return format!("{header}\n(no details provided)");
+    }
+    let mut out = String::from(header);
+    for v in violations {
+        out.push('\n');
+        out.push_str(&v.to_string());
+    }
+    out
+}
+
+/// Validate `value` against the (subset of) JSON Schema the zcode contracts use.
+/// Mirrors zod semantics where they differ from draft 2020-12:
+/// - string lengths count UTF-16 code units (JS `String.length`), so Arabic BMP text counts one
+///   per character and astral characters count two;
+/// - `.strict()` objects reject unknown keys (additionalProperties: false).
+pub fn validate(schema: &Value, value: &Value) -> Result<(), Vec<Violation>> {
+    let mut out = Vec::new();
+    validate_into(schema, value, "", &mut out);
+    if out.is_empty() {
+        Ok(())
+    } else {
+        Err(out)
+    }
+}
+
+fn json_type(v: &Value) -> &'static str {
+    match v {
+        Value::Null => "null",
+        Value::Bool(_) => "boolean",
+        Value::Number(n) => {
+            if n.as_f64().map(|f| f.fract() == 0.0).unwrap_or(false) {
+                "integer"
+            } else {
+                "number"
+            }
+        }
+        Value::String(_) => "string",
+        Value::Array(_) => "array",
+        Value::Object(_) => "object",
+    }
+}
+
+fn utf16_len(s: &str) -> usize {
+    s.encode_utf16().count()
+}
+
+fn type_matches(want: &str, v: &Value) -> bool {
+    match want {
+        "integer" => matches!(v, Value::Number(n) if n.as_f64().map(|f| f.fract() == 0.0).unwrap_or(false)),
+        "number" => v.is_number(),
+        "string" => v.is_string(),
+        "boolean" => v.is_boolean(),
+        "object" => v.is_object(),
+        "array" => v.is_array(),
+        "null" => v.is_null(),
+        _ => true,
+    }
+}
+
+fn num(v: &Value) -> Option<f64> {
+    v.as_f64()
+}
+
+fn push(out: &mut Vec<Violation>, path: &str, expected: impl Into<String>, got: impl Into<String>) {
+    out.push(Violation { path: path.to_string(), expected: expected.into(), got: got.into() });
+}
+
+fn join_path(base: &str, key: &str) -> String {
+    if base.is_empty() {
+        key.to_string()
+    } else {
+        format!("{base}.{key}")
+    }
+}
+
+fn validate_into(schema: &Value, value: &Value, path: &str, out: &mut Vec<Violation>) {
+    let Some(obj) = schema.as_object() else { return };
+
+    // combinators first (they wrap their own type checks)
+    if let Some(one_of) = obj.get("oneOf").and_then(Value::as_array) {
+        let matches = one_of.iter().filter(|s| validate(s, value).is_ok()).count();
+        if matches != 1 {
+            push(out, path, "exactly one matching variant", format!("{matches} matches"));
+            return;
+        }
+        // fall through to any sibling keywords, as JSON Schema does
+    }
+    if let Some(any_of) = obj.get("anyOf").and_then(Value::as_array) {
+        if !any_of.iter().any(|s| validate(s, value).is_ok()) {
+            push(out, path, "at least one matching variant", "0 matches");
+            return;
+        }
+    }
+    if let Some(all_of) = obj.get("allOf").and_then(Value::as_array) {
+        for s in all_of {
+            validate_into(s, value, path, out);
+        }
+    }
+    if let Some(not) = obj.get("not") {
+        if validate(not, value).is_ok() {
+            push(out, path, "value not matching the `not` schema", "a match");
+        }
+    }
+
+    if let Some(c) = obj.get("const") {
+        if c != value {
+            push(out, path, format!("{}", c), format!("{value}"));
+            return;
+        }
+    }
+    if let Some(variants) = obj.get("enum").and_then(Value::as_array) {
+        if !variants.iter().any(|v| v == value) {
+            let list = variants.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(", ");
+            push(out, path, format!("one of {list}"), value.to_string());
+            return;
+        }
+    }
+
+    if let Some(t) = obj.get("type") {
+        let ok = match t {
+            Value::String(s) => type_matches(s, value),
+            Value::Array(kinds) => kinds.iter().filter_map(Value::as_str).any(|k| type_matches(k, value)),
+            _ => true,
+        };
+        if !ok {
+            let want = match t {
+                Value::String(s) => s.clone(),
+                Value::Array(kinds) => kinds.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" | "),
+                _ => "unknown".to_string(),
+            };
+            push(out, path, want, json_type(value));
+            return; // deeper checks assume the type
+        }
+    }
+
+    match value {
+        Value::String(s) => {
+            let len = utf16_len(s);
+            if let Some(min) = obj.get("minLength").and_then(Value::as_u64) {
+                if (len as u64) < min {
+                    push(out, path, format!("string with at least {min} character(s)"), format!("{len} character(s)"));
+                }
+            }
+            if let Some(max) = obj.get("maxLength").and_then(Value::as_u64) {
+                if (len as u64) > max {
+                    push(out, path, format!("string with at most {max} character(s)"), format!("{len} character(s)"));
+                }
+            }
+            if let Some(pattern) = obj.get("pattern").and_then(Value::as_str) {
+                if let Ok(re) = regex::Regex::new(pattern) {
+                    if !re.is_match(s) {
+                        let got: String = s.chars().take(80).collect();
+                        push(out, path, format!("string matching /{pattern}/"), format!("{got:?}"));
+                    }
+                }
+            }
+        }
+        Value::Number(_) => {
+            let n = num(value).unwrap();
+            if let Some(min) = obj.get("minimum").and_then(Value::as_f64) {
+                if n < min {
+                    push(out, path, format!("number >= {min}"), format!("{n}"));
+                }
+            }
+            if let Some(max) = obj.get("maximum").and_then(Value::as_f64) {
+                if n > max {
+                    push(out, path, format!("number <= {max}"), format!("{n}"));
+                }
+            }
+            if let Some(min) = obj.get("exclusiveMinimum").and_then(Value::as_f64) {
+                if n <= min {
+                    push(out, path, format!("number > {min}"), format!("{n}"));
+                }
+            }
+            if let Some(max) = obj.get("exclusiveMaximum").and_then(Value::as_f64) {
+                if n >= max {
+                    push(out, path, format!("number < {max}"), format!("{n}"));
+                }
+            }
+        }
+        Value::Array(items) => {
+            if let Some(min) = obj.get("minItems").and_then(Value::as_u64) {
+                if (items.len() as u64) < min {
+                    push(out, path, format!("array with at least {min} item(s)"), format!("{} item(s)", items.len()));
+                }
+            }
+            if let Some(max) = obj.get("maxItems").and_then(Value::as_u64) {
+                if (items.len() as u64) > max {
+                    push(out, path, format!("array with at most {max} item(s)"), format!("{} item(s)", items.len()));
+                }
+            }
+            match obj.get("items") {
+                Some(item_schema @ Value::Object(_)) => {
+                    for (i, item) in items.iter().enumerate() {
+                        validate_into(item_schema, item, &join_path(path, &i.to_string()), out);
+                    }
+                }
+                Some(Value::Array(tuple)) => {
+                    for (i, (s, item)) in tuple.iter().zip(items.iter()).enumerate() {
+                        validate_into(s, item, &join_path(path, &i.to_string()), out);
+                    }
+                }
+                _ => {}
+            }
+        }
+        Value::Object(map) => {
+            let properties = obj.get("properties").and_then(Value::as_object);
+            if let Some(required) = obj.get("required").and_then(Value::as_array) {
+                for key in required.iter().filter_map(Value::as_str) {
+                    if !map.contains_key(key) {
+                        push(out, &join_path(path, key), "required", "missing");
+                    }
+                }
+            }
+            if let Some(pn) = obj.get("propertyNames") {
+                for key in map.keys() {
+                    validate_into(pn, &Value::String(key.clone()), &join_path(path, key), out);
+                }
+            }
+            if let Some(properties) = properties {
+                for (key, sub) in properties {
+                    if let Some(v) = map.get(key) {
+                        validate_into(sub, v, &join_path(path, key), out);
+                    }
+                }
+                match obj.get("additionalProperties") {
+                    Some(Value::Bool(false)) => {
+                        for key in map.keys() {
+                            if !properties.contains_key(key) {
+                                push(out, &join_path(path, key), "recognized property", "unrecognized");
+                            }
+                        }
+                    }
+                    Some(extra @ Value::Object(_)) => {
+                        for (key, v) in map {
+                            if !properties.contains_key(key) {
+                                validate_into(extra, v, &join_path(path, key), out);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            } else if let Some(extra @ Value::Object(_)) = obj.get("additionalProperties") {
+                for (key, v) in map {
+                    validate_into(extra, v, &join_path(path, key), out);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn contracts_loaded_verbatim() {
+        let c = get("SendMessage").expect("SendMessage contract");
+        assert_eq!(c.capability, "Send a short message to a local agent");
+        assert_eq!(c.input_schema["required"], json!(["to", "summary", "message"]));
+        assert_eq!(c.input_schema["additionalProperties"], json!(false));
+        assert_eq!(c.meta["timeoutMs"], json!(10000));
+        assert!(c.flag("shouldDefer"));
+        assert!(c.flag("concurrentSafe"));
+        assert!(!c.flag("needsApproval"));
+        assert_eq!(c.max_output_bytes(), Some(4096));
+        assert!(get("ListModels").is_some());
+        assert_eq!(all().len(), 52);
+        assert!(get("Nope").is_none());
+    }
+
+    #[test]
+    fn provider_description_appends_usage_block() {
+        let c = get("RespondToCoordinator").unwrap();
+        let d = c.provider_description();
+        assert!(d.starts_with("Respond to the coordinator that owns this subagent."));
+        assert!(d.contains("\n\nUsage:\n- When you receive"));
+        // no modelInstructions -> bare description
+        let c = get("SendMessage").unwrap();
+        assert_eq!(c.provider_description(), c.meta["description"].as_str().unwrap());
+    }
+
+    #[test]
+    fn validate_send_message_input() {
+        let c = get("SendMessage").unwrap();
+        let ok = json!({"to": "agent_1", "summary": "assign task 1", "message": "start"});
+        assert!(validate(&c.input_schema, &ok).is_ok());
+
+        let missing = json!({"to": "agent_1", "summary": "s"});
+        let err = validate(&c.input_schema, &missing).unwrap_err();
+        assert_eq!(err.len(), 1);
+        assert_eq!(err[0].path, "message");
+
+        let extra = json!({"to": "a", "summary": "s", "message": "m", "extra": 1});
+        let err = validate(&c.input_schema, &extra).unwrap_err();
+        assert_eq!(err.len(), 1);
+        assert_eq!(err[0].path, "extra");
+
+        let wrong_type = json!({"to": 1, "summary": "s", "message": "m"});
+        let err = validate(&c.input_schema, &wrong_type).unwrap_err();
+        assert_eq!(err[0].to_string(), "to: expected string, got integer");
+
+        let empty = json!({"to": "", "summary": "s", "message": "m"});
+        let err = validate(&c.input_schema, &empty).unwrap_err();
+        assert!(err[0].to_string().contains("at least 1"));
+    }
+
+    #[test]
+    fn string_lengths_count_utf16_units_like_zod() {
+        let c = get("SendMessage").unwrap();
+        // Arabic BMP text: one unit per character, matching JS String.length.
+        let arabic: String = std::iter::repeat('م').take(200).collect();
+        let v = json!({"to": arabic, "summary": "s", "message": "m"});
+        assert!(validate(&c.input_schema, &v).is_ok());
+        let arabic_long: String = std::iter::repeat('م').take(201).collect();
+        let v = json!({"to": arabic_long, "summary": "s", "message": "m"});
+        assert!(validate(&c.input_schema, &v).is_err());
+        // Astral char counts 2 (JS semantics): 101 emoji = 202 units > 200.
+        let emoji: String = std::iter::repeat('😀').take(101).collect();
+        let v = json!({"to": emoji, "summary": "s", "message": "m"});
+        assert!(validate(&c.input_schema, &v).is_err());
+    }
+
+    #[test]
+    fn nested_and_combinator_validation() {
+        let c = get("TodoWrite").unwrap();
+        let ok = json!({"todos": [{"content": "x", "status": "pending", "priority": "high"}]});
+        assert!(validate(&c.input_schema, &ok).is_ok());
+        let bad_status = json!({"todos": [{"content": "x", "status": "nope", "priority": "high"}]});
+        let err = validate(&c.input_schema, &bad_status).unwrap_err();
+        assert!(err.iter().any(|v| v.path == "todos.0.status"));
+        let bad_nested_extra = json!({"todos": [{"content": "x", "status": "pending", "priority": "high", "zzz": 1}]});
+        let err = validate(&c.input_schema, &bad_nested_extra).unwrap_err();
+        assert!(err.iter().any(|v| v.path == "todos.0.zzz"));
+    }
+}

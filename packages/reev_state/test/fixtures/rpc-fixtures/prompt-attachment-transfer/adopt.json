@@ -1,0 +1,11 @@
+{
+  "channel": "prompt-attachment-transfer",
+  "method": "adopt",
+  "request": {
+    "params": [
+      "op1"
+    ]
+  },
+  "result": null,
+  "schema": "reev-rpc-fixture/1"
+}

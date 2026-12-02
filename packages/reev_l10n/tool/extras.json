@@ -391,6 +391,14 @@
   "git.changeContext.openFile": {
    "en": "Open file",
    "ar": "فتح الملف"
+  },
+  "chat.row.tasksChip": {
+   "en": "Tasks {done}/{total}",
+   "ar": "المهام {done}/{total}"
+  },
+  "chat.row.workedForTools": {
+   "en": "Worked for {seconds} s · {tools}",
+   "ar": "عمل لمدة {seconds} ث · {tools}"
   }
  },
  "plural": {
@@ -488,6 +496,18 @@
     "few": "{count} مسارات",
     "many": "{count} مسارًا",
     "other": "{count} مسارًا"
+   }
+  },
+  "chat.row.toolCount": {
+   "one": "{count} tool",
+   "other": "{count} tools",
+   "ar": {
+    "zero": "لا أدوات",
+    "one": "أداة واحدة",
+    "two": "أداتان",
+    "few": "{count} أدوات",
+    "many": "{count} أداة",
+    "other": "{count} أداة"
    }
   }
  },

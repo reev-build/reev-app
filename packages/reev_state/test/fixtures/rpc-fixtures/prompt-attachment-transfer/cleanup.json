@@ -1,0 +1,16 @@
+{
+  "channel": "prompt-attachment-transfer",
+  "method": "cleanup",
+  "request": {
+    "params": [
+      {
+        "sessionId": "s1"
+      }
+    ]
+  },
+  "error": {
+    "code": "proto.invalidPayload",
+    "message": "argument 0 must be a string"
+  },
+  "schema": "reev-rpc-fixture/1"
+}

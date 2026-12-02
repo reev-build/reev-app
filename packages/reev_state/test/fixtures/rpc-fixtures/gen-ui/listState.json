@@ -1,0 +1,14 @@
+{
+  "channel": "gen-ui",
+  "method": "listState",
+  "request": {
+    "params": [
+      {
+        "workspacePath": "/ws/demo",
+        "sessionId": "s1"
+      }
+    ]
+  },
+  "result": [],
+  "schema": "reev-rpc-fixture/1"
+}

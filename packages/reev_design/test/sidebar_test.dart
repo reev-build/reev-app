@@ -21,7 +21,7 @@ Widget _app(TextDirection dir, bool ar, {String? name}) => MaterialApp(
                   title: ar
                       ? 'إصلاح login-fix في src/app.ts'
                       : 'Fix login-fix in src/app.ts',
-                  time: ar ? '٢ د' : '2m',
+                  time: ar ? '2 د' : '2m',
                   status: const Color(0xFF4099FF),
                   pinned: true,
                   selected: true,
@@ -31,7 +31,7 @@ Widget _app(TextDirection dir, bool ar, {String? name}) => MaterialApp(
                   title: ar
                       ? 'مراجعة الشيفرة'
                       : 'Review the migration plan for the release branch tomorrow morning',
-                  time: ar ? '١ س' : '1h',
+                  time: ar ? '1 س' : '1h',
                   unread: true,
                   onTap: () {},
                 ),

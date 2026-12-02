@@ -1,0 +1,17 @@
+[package]
+name = "reev-agent-core"
+version = "0.1.0"
+edition = "2021"
+description = "REEV agent core: in-process port of the zcode CLI session engine and agent loop (no Node, no child process)"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+thiserror = "1"
+reev-context = { path = "../reev-context" }
+
+[dev-dependencies]
+tempfile = "3"

@@ -26,12 +26,24 @@ void main() {
   group('strings', () {
     test('western digits in arabic (product ruling)', () {
       expect(GitStrings.ar.number(120), '120');
-      expect(GitStrings.ar.commitTime(1764586800000), matches(RegExp('^\u2066[0-9/: ]+\u2069\$')));
+      expect(
+        GitStrings.ar.commitTime(1764586800000),
+        matches(RegExp('^\u2066[0-9/: ]+\u2069\$')),
+      );
     });
     test('first strong direction', () {
-      expect(gitFirstStrongDirection('Fix bug', fallback: TextDirection.rtl), TextDirection.ltr);
-      expect(gitFirstStrongDirection('تقرير.pdf', fallback: TextDirection.ltr), TextDirection.rtl);
-      expect(gitFirstStrongDirection('123 ', fallback: TextDirection.rtl), TextDirection.rtl);
+      expect(
+        gitFirstStrongDirection('Fix bug', fallback: TextDirection.rtl),
+        TextDirection.ltr,
+      );
+      expect(
+        gitFirstStrongDirection('تقرير.pdf', fallback: TextDirection.ltr),
+        TextDirection.rtl,
+      );
+      expect(
+        gitFirstStrongDirection('123 ', fallback: TextDirection.rtl),
+        TextDirection.rtl,
+      );
     });
     test('arabic plurals', () {
       expect(GitStrings.ar.files(1), isNot(contains('١')));
@@ -58,9 +70,31 @@ void main() {
   group('display helpers', () {
     test('push only when ahead or untracked', () {
       expect(canPushGitBranch(summary), isTrue);
-      expect(canPushGitBranch(const GitRepositorySummary(workspacePath: ws, branchName: 'm', trackingBranchName: 'o/m')), isFalse);
-      expect(canPushGitBranch(const GitRepositorySummary(workspacePath: ws, branchName: 'm')), isTrue);
-      expect(canPushGitBranch(const GitRepositorySummary(workspacePath: ws, headRefType: GitHeadRefType.detached)), isFalse);
+      expect(
+        canPushGitBranch(
+          const GitRepositorySummary(
+            workspacePath: ws,
+            branchName: 'm',
+            trackingBranchName: 'o/m',
+          ),
+        ),
+        isFalse,
+      );
+      expect(
+        canPushGitBranch(
+          const GitRepositorySummary(workspacePath: ws, branchName: 'm'),
+        ),
+        isTrue,
+      );
+      expect(
+        canPushGitBranch(
+          const GitRepositorySummary(
+            workspacePath: ws,
+            headRefType: GitHeadRefType.detached,
+          ),
+        ),
+        isFalse,
+      );
     });
     test('branch search', () {
       expect(matchesGitBranchSearch('Feature/X', 'feat'), isTrue);
@@ -81,17 +115,32 @@ void main() {
     test('commit then push flow', () async {
       final g = FakeGit();
       final toasts = <String>[];
-      final c = GitActionController(service: g, workspacePath: ws, strings: GitStrings.en, onRefreshGit: () {}, toast: toasts.add);
+      final c = GitActionController(
+        service: g,
+        workspacePath: ws,
+        strings: GitStrings.en,
+        onRefreshGit: () {},
+        toast: toasts.add,
+      );
       c.updateSummary(summary);
       await c.openCommitDialog();
       expect(c.commitState, isNotNull);
       c.setCommitMessage('feat: x');
       await c.commitAction(pushAfterCommit: true);
-      expect(g.calls, containsAllInOrder(['stage:4', 'commit:feat: x', 'push']));
+      expect(
+        g.calls,
+        containsAllInOrder(['stage:4', 'commit:feat: x', 'push']),
+      );
     });
     test('push failure keeps dialog with error', () async {
       final g = FakeGit()..pushError = 'remote rejected';
-      final c = GitActionController(service: g, workspacePath: ws, strings: GitStrings.en, onRefreshGit: () {}, toast: (_) {});
+      final c = GitActionController(
+        service: g,
+        workspacePath: ws,
+        strings: GitStrings.en,
+        onRefreshGit: () {},
+        toast: (_) {},
+      );
       c.updateSummary(summary);
       c.openPushDialog();
       await c.submitPush();
@@ -99,7 +148,13 @@ void main() {
       expect(c.pushError, contains('remote rejected'));
     });
     test('generate bumps tick and sets message', () async {
-      final c = GitActionController(service: FakeGit(), workspacePath: ws, strings: GitStrings.en, onRefreshGit: () {}, toast: (_) {});
+      final c = GitActionController(
+        service: FakeGit(),
+        workspacePath: ws,
+        strings: GitStrings.en,
+        onRefreshGit: () {},
+        toast: (_) {},
+      );
       c.updateSummary(summary);
       await c.openCommitDialog();
       final t = c.messageGeneratedTick;
@@ -109,13 +164,24 @@ void main() {
     });
     test('branch switch and create', () async {
       final g = FakeGit();
-      final c = GitBranchSwitcherController(service: g, workspacePath: ws, strings: GitStrings.en, onRefreshGit: () {}, toast: (_) {});
+      final c = GitBranchSwitcherController(
+        service: g,
+        workspacePath: ws,
+        strings: GitStrings.en,
+        onRefreshGit: () {},
+        toast: (_) {},
+      );
       await c.switchBranch('main');
       await c.createBranchAndSwitch();
       expect(g.calls.first, 'switch:main');
     });
     test('graph controller loads', () async {
-      final c = GitGraphController(service: FakeGit(), workspacePath: ws, strings: GitStrings.en, toast: (_) {});
+      final c = GitGraphController(
+        service: FakeGit(),
+        workspacePath: ws,
+        strings: GitStrings.en,
+        toast: (_) {},
+      );
       await c.loadInitial();
       expect(c.commits.length, 4);
       c.select('a1');

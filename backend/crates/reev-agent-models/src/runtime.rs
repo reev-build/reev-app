@@ -1,0 +1,91 @@
+//! `ProviderRuntime`: in-process assembly of the provider directory and an optional refreshable account source.
+//! Account providers (`account:*`, zhipu-account / chatgpt-account) are fail-closed: until a source says an account is
+//! connected, their rules carry `config.access.entitled=false` and can be neither listed nor selected.
+use crate::directory::ProviderDirectory;
+use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+pub fn is_account_rule(rule: &Value) -> bool {
+    rule["providerId"].as_str().is_some_and(|i| i.starts_with("account:"))
+        || matches!(rule["config"]["access"]["type"].as_str(), Some("zhipu-account") | Some("chatgpt-account"))
+}
+
+/// The same rules with every account provider marked not entitled. Idempotent; other providers are untouched.
+pub fn fail_closed_account_rules(rules: &[Value]) -> Vec<Value> {
+    rules.iter().filter(|r| is_account_rule(r)).map(|r| { let mut r = r.clone(); r["config"]["access"]["entitled"] = json!(false); r }).collect()
+}
+
+/// Publishes account provider rules (with `entitled=true` for connected accounts).
+pub trait AccountSource: Send + Sync {
+    fn snapshot(&self) -> Result<Vec<Value>, String>;
+    fn refresh(&self, _reason: &str) -> Result<Vec<Value>, String> { self.snapshot() }
+}
+
+/// No account sign-in: the built-in account providers, all fail-closed.
+pub struct EmptyAccountSource { builtin: Vec<Value> }
+impl EmptyAccountSource {
+    pub fn new(dir: &ProviderDirectory) -> Self { Self { builtin: dir.builtin_account_rules() } }
+}
+impl AccountSource for EmptyAccountSource {
+    fn snapshot(&self) -> Result<Vec<Value>, String> { Ok(fail_closed_account_rules(&self.builtin)) }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RefreshInfo { pub reason: String, pub at_ms: u64, pub accounts: usize, pub entitled: usize, pub error: Option<String> }
+
+pub struct ProviderRuntime {
+    pub directory: Arc<ProviderDirectory>,
+    source: Mutex<Arc<dyn AccountSource>>,
+    started: AtomicBool,
+    last: Mutex<Option<RefreshInfo>>,
+}
+
+fn now_ms() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0) }
+
+impl ProviderRuntime {
+    pub fn new(directory: Arc<ProviderDirectory>, source: Option<Arc<dyn AccountSource>>) -> Self {
+        let source = source.unwrap_or_else(|| Arc::new(EmptyAccountSource::new(&directory)));
+        Self { directory, source: Mutex::new(source), started: AtomicBool::new(false), last: Mutex::new(None) }
+    }
+    pub fn set_account_source(&self, s: Arc<dyn AccountSource>) { *self.source.lock().unwrap_or_else(|e| e.into_inner()) = s; }
+    pub fn started(&self) -> bool { self.started.load(Ordering::SeqCst) }
+    pub fn last_refresh(&self) -> Option<RefreshInfo> { self.last.lock().unwrap_or_else(|e| e.into_inner()).clone() }
+
+    /// Idempotent: the first call publishes the account snapshot.
+    pub fn start(&self) -> RefreshInfo {
+        if self.started.swap(true, Ordering::SeqCst) { if let Some(l) = self.last_refresh() { return l; } }
+        self.refresh("start")
+    }
+    /// Re-read the account source and mirror it into the directory. A source error never leaves stale entitlements:
+    /// the account providers fall back to fail-closed.
+    pub fn refresh(&self, reason: &str) -> RefreshInfo {
+        self.started.store(true, Ordering::SeqCst);
+        let src = self.source.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let (rules, error) = match src.refresh(reason) {
+            Ok(r) => (r, None),
+            Err(e) => (fail_closed_account_rules(&self.directory.builtin_account_rules()), Some(e)),
+        };
+        // only account providers may come from the account source
+        let rules: Vec<Value> = rules.into_iter().filter(is_account_rule).collect();
+        let entitled = rules.iter().filter(|r| r["config"]["access"]["entitled"] != false).count();
+        let accounts = rules.len();
+        self.directory.set_external_accounts(rules);
+        let info = RefreshInfo { reason: reason.into(), at_ms: now_ms(), accounts, entitled, error };
+        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(info.clone());
+        info
+    }
+    pub fn status(&self) -> Value {
+        let l = self.last_refresh();
+        json!({"started": self.started(), "generation": self.directory.generation(),
+               "lastRefresh": l.map(|l| json!({"reason":l.reason,"atMs":l.at_ms,"accounts":l.accounts,"entitled":l.entitled,"error":l.error}))})
+    }
+    /// RPC: `provider.runtime.status`, `provider.runtime.refresh {reason?}`.
+    pub fn call(&self, method: &str, args: &Value) -> Result<Value, String> {
+        match method {
+            "provider.runtime.status" => Ok(self.status()),
+            "provider.runtime.refresh" => { self.refresh(args["reason"].as_str().filter(|r| !r.is_empty()).unwrap_or("rpc")); Ok(self.status()) }
+            _ => Err(format!("unknown method {method}")),
+        }
+    }
+}

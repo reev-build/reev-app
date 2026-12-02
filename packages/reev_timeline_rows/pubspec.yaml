@@ -8,6 +8,7 @@ dependencies:
   flutter:
     sdk: flutter
   material_ui: ^1.12.0
+  reev_l10n: {path: ../reev_l10n}
   reev_design:
     path: ../reev_design
 dev_dependencies:

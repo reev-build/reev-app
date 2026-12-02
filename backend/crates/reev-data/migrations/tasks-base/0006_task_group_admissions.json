@@ -1,0 +1,1 @@
+["\nCREATE TABLE IF NOT EXISTS task_group_admissions (\n  workspace_key TEXT NOT NULL,\n  task_id TEXT NOT NULL,\n  system_kind TEXT,\n  user_organized INTEGER NOT NULL DEFAULT 0,\n  creation_id TEXT,\n  PRIMARY KEY (workspace_key, task_id)\n);"]

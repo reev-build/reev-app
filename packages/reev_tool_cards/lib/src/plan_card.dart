@@ -88,7 +88,9 @@ class _PlanCardState extends State<PlanCard> {
           }
           return KeyEventResult.ignored;
         },
-        child: GestureDetector(
+        child: Semantics(
+          button: widget.onOpenDetail != null,
+          child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onOpenDetail,
           child: ReevFakeGlass(
@@ -161,6 +163,7 @@ class _PlanCardState extends State<PlanCard> {
               ]),
             ]),
           ),
+        ),
         ),
       ),
     );

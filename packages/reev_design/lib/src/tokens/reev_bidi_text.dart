@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'reev_bidi.dart';
+import 'reev_legible.dart';
 
 /// Mixed Arabic/English text helpers shared by markdown, the session pane and
 /// tool cards. Flutter resolves bidi per paragraph (UAX #9); spans do not
@@ -67,7 +68,7 @@ class BidiText extends StatelessWidget {
       textDirection: dir,
       child: Text(
         iso ? isolateLtrTokens(text) : text,
-        style: style,
+        style: reevSafeStyle(context, style),
         maxLines: maxLines,
         overflow: overflow,
         textAlign: TextAlign.start,

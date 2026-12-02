@@ -1,0 +1,37 @@
+//! reev-agent-core: session engine + agent loop of the zcode CLI, ported to Rust.
+//!
+//! Layout: `types` (messages, events, errors), `traits` (ModelClient / ToolRuntime / AgentClient:
+//! the seams other tracks implement), `store` (session persistence), `engine` (turns, queue,
+//! interrupts, permissions, event stream), `rpc` (JSON-RPC method surface of `app-server --stdio`).
+//! Everything is synchronous + threads (no async runtime) so it links cleanly into Android builds.
+pub mod automation;
+pub mod banner;
+pub mod coalesce;
+pub mod engine;
+pub mod filechanges;
+pub mod genui;
+pub mod histctx;
+pub mod hooks;
+pub mod loopguard;
+pub mod microcompact;
+pub mod offpeak;
+pub mod rpc;
+pub mod store;
+pub mod taskindex;
+pub mod testing;
+pub mod text;
+pub mod traits;
+pub mod types;
+pub mod wire;
+
+pub use histctx::{HistoryTrigger, HistoryContextCfg, HistoryContextProvider, HistoryContextQuery};
+pub use coalesce::{CoalesceCfg, StreamCoalescer};
+pub use hooks::CommandHookRunner;
+pub use loopguard::{LoopGuard, LoopGuardConfig};
+pub use engine::BudgetHook;
+pub use automation::{AutomationPort, AutomationRunner, Budget, UnattendedRun};
+pub use microcompact::{CfgFor, MicroCfg, RecallBackend, RecallStore};
+pub use engine::{Engine, EngineConfig, InProcessClient};
+pub use store::{FileStore, MemStore, SessionStore};
+pub use traits::*;
+pub use types::*;

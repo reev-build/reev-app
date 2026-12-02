@@ -4,6 +4,7 @@ import 'package:cupertino_ui/cupertino_ui.dart'
     show GlobalCupertinoLocalizations;
 import 'package:flutter/widgets.dart';
 import 'package:reev_l10n/reev_l10n.dart';
+import 'package:reev_screens/reev_screens.dart';
 import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;
 
 /// SINGLE entry point for app localization. When reev_l10n lands, replace the
@@ -24,6 +25,7 @@ class AppL10n {
   static const List<LocalizationsDelegate<dynamic>> delegates = [
     delegate,
     ReevL10n.delegate,
+    ScreensL10n.delegate,
     GlobalMaterialLocalizations.delegate,
     GlobalWidgetsLocalizations.delegate,
     GlobalCupertinoLocalizations.delegate,

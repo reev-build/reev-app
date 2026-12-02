@@ -1,0 +1,337 @@
+//! CronCreate/CronList/CronUpdate/CronDelete + OffPeakCreate/OffPeakList, ported from
+//! `cron.ts` and `off-peak.ts`. The ports own persistence and dispatch; these handlers own
+//! validation, the turn gates, the output projection and the model wording.
+
+use crate::contract;
+use crate::messaging::{budget_tokens, call_info, parse_input};
+use crate::ports::{AutomationPort, OffPeakCreateOutcome, OffPeakPort};
+use crate::{Tool, ToolCtx, ToolError, ToolKind, ToolOutput, ToolResult};
+use serde_json::{json, Value};
+use std::sync::Arc;
+
+/// TS `toModelAutomation`: the projection the tools return (scheduleRule included — the reference
+/// once dropped it here and the UI showed wrong intervals).
+fn to_model_automation(a: &Value) -> Value {
+    let mut out = json!({});
+    for key in [
+        "automationId",
+        "title",
+        "cronExpr",
+        "prompt",
+        "enabled",
+        "lifecycleStatus",
+        "nextRunAt",
+        "lastRunAt",
+        "runCount",
+        "recurring",
+        "maxRuns",
+        "scheduleRule",
+    ] {
+        if let Some(v) = a.get(key) {
+            out[key] = v.clone();
+        }
+    }
+    out
+}
+
+/// Second layer of defense after the provider denylist: a cron write inside an automation turn is
+/// refused on the executor's own fact, without touching the port (TS `assertNotAutomationTurn`).
+fn assert_not_automation_turn(ctx: &ToolCtx, tool: &str) -> Result<(), ToolError> {
+    if !call_info(ctx).automation_turn {
+        return Ok(());
+    }
+    Err(ToolError::PermissionDenied(format!(
+        "{tool} is not allowed while running a scheduled automation."
+    )))
+}
+
+/// TS `assertNotOffPeakTurn` (the hint/recoverable options are only used by the workflow family).
+fn assert_not_off_peak_turn(ctx: &ToolCtx, tool: &str) -> Result<(), ToolError> {
+    if !call_info(ctx).off_peak_turn {
+        return Ok(());
+    }
+    Err(ToolError::PermissionDenied(format!(
+        "{tool} is not allowed while running an idle-time task."
+    )))
+}
+
+macro_rules! cron_tool {
+    ($struct:ident, $name:literal, $kind:expr, $body:expr) => {
+        pub struct $struct {
+            pub port: Arc<dyn AutomationPort>,
+        }
+        impl Tool for $struct {
+            fn name(&self) -> &str {
+                $name
+            }
+            fn description(&self) -> String {
+                contract::get($name).unwrap().provider_description()
+            }
+            fn input_schema(&self) -> Value {
+                contract::get($name).unwrap().input_schema.clone()
+            }
+            fn kind(&self) -> ToolKind {
+                $kind
+            }
+            fn max_output_tokens(&self) -> Option<usize> {
+                budget_tokens(contract::get($name).unwrap())
+            }
+            fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
+                let c = contract::get($name).unwrap();
+                let body: fn(&Self, &ToolCtx, Value) -> ToolResult = $body;
+                let _ = c;
+                body(self, ctx, input)
+            }
+        }
+    };
+}
+
+fn pretty(output: &Value) -> String {
+    // No formatModelContent in the reference for cron/off-peak: the executor's default object
+    // rendering is JSON.stringify(output, null, 2).
+    serde_json::to_string_pretty(output).unwrap_or_default()
+}
+
+cron_tool!(CronCreateTool, "CronCreate", ToolKind::Admin, |this: &CronCreateTool, ctx: &ToolCtx, input: Value| {
+    assert_not_automation_turn(ctx, "CronCreate")?;
+    let c = contract::get("CronCreate").unwrap();
+    parse_input(c, &input)?;
+    let info = call_info(ctx);
+    let automation = this.port.create(input, &info.session_id, info.model.clone()).map_err(ToolError::Failed)?;
+    let id = automation["automationId"].as_str().unwrap_or_default().to_string();
+    let output = json!({"automation": to_model_automation(&automation), "message": format!("Created automation {id}.")});
+    Ok(ToolOutput::ok(pretty(&output)).with_meta(output))
+});
+
+cron_tool!(CronListTool, "CronList", ToolKind::Read, |this: &CronListTool, _ctx: &ToolCtx, input: Value| {
+    let c = contract::get("CronList").unwrap();
+    parse_input(c, &input)?;
+    let automations: Vec<Value> = this.port.list().map_err(ToolError::Failed)?.iter().map(to_model_automation).collect();
+    let output = json!({"automations": automations});
+    Ok(ToolOutput::ok(pretty(&output)).with_meta(output))
+});
+
+cron_tool!(CronUpdateTool, "CronUpdate", ToolKind::Admin, |this: &CronUpdateTool, ctx: &ToolCtx, input: Value| {
+    assert_not_automation_turn(ctx, "CronUpdate")?;
+    let c = contract::get("CronUpdate").unwrap();
+    parse_input(c, &input)?;
+    let automation = this.port.update(input).map_err(ToolError::Failed)?;
+    let id = automation["automationId"].as_str().unwrap_or_default().to_string();
+    let output = json!({"automation": to_model_automation(&automation), "message": format!("Updated automation {id}.")});
+    Ok(ToolOutput::ok(pretty(&output)).with_meta(output))
+});
+
+cron_tool!(CronDeleteTool, "CronDelete", ToolKind::Admin, |this: &CronDeleteTool, ctx: &ToolCtx, input: Value| {
+    assert_not_automation_turn(ctx, "CronDelete")?;
+    let c = contract::get("CronDelete").unwrap();
+    parse_input(c, &input)?;
+    let id = input["id"].as_str().unwrap_or_default().to_string();
+    let deleted = this.port.delete(&id).map_err(ToolError::Failed)?;
+    let message = if deleted {
+        format!("Deleted automation {id}.")
+    } else {
+        format!("Automation {id} was not found in the current workspace.")
+    };
+    let output = json!({"deleted": deleted, "id": id, "message": message});
+    Ok(ToolOutput::ok(pretty(&output)).with_meta(output))
+});
+
+// ---------------------------------------------------------------------------
+// Off-peak
+// ---------------------------------------------------------------------------
+
+/// TS `throwOffPeakCreateFailure`: business failures become ToolExecutionFailed with wording the
+/// model can relay; classification drives the text, never the message.
+fn off_peak_create_failure(outcome: &(String, String, String)) -> ToolError {
+    let (failure_stage, error_category, error_code) = outcome;
+    let detail = match error_category.as_str() {
+        "quota_3103" => "The idle-time task quota is used up for now. Tell the user the free quota is exhausted and they can retry later or review tasks in Automations.".to_string(),
+        "eligibility_3101" => "The current account has no eligible Coding Plan connection for idle-time tasks. Tell the user to select a ZAI/BigModel Coding Plan connection first.".to_string(),
+        "client_validation" => match error_code.as_str() {
+            "model_not_allowed" => "The requested model is not in the idle-time allowed model list. Omit the model field to use the default allowed model.".to_string(),
+            "session_bound" => "This session already has a pending idle-time task. Tell the user to wait for it to finish or cancel it in Automations before creating another one here.".to_string(),
+            "offpeak_disabled" => "Idle-time tasks are not enabled for this account right now. Tell the user the feature is unavailable; do not retry with different parameters.".to_string(),
+            _ => "The idle-time task input was rejected by validation.".to_string(),
+        },
+        "network" => "The idle-time ticket service is unreachable. Tell the user to retry later.".to_string(),
+        _ => "Creating the idle-time task failed. Tell the user to retry from the Automations page.".to_string(),
+    };
+    let _ = failure_stage; // context field in the reference's CoreError, not part of the message
+    ToolError::Failed(detail)
+}
+
+pub struct OffPeakCreateTool {
+    pub port: Arc<dyn OffPeakPort>,
+}
+
+impl Tool for OffPeakCreateTool {
+    fn name(&self) -> &str {
+        "OffPeakCreate"
+    }
+    fn description(&self) -> String {
+        contract::get("OffPeakCreate").unwrap().provider_description()
+    }
+    fn input_schema(&self) -> Value {
+        contract::get("OffPeakCreate").unwrap().input_schema.clone()
+    }
+    fn kind(&self) -> ToolKind {
+        ToolKind::Admin
+    }
+    fn max_output_tokens(&self) -> Option<usize> {
+        budget_tokens(contract::get("OffPeakCreate").unwrap())
+    }
+
+    fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
+        assert_not_off_peak_turn(ctx, "OffPeakCreate")?;
+        let c = contract::get("OffPeakCreate").unwrap();
+        parse_input(c, &input)?;
+        let info = call_info(ctx);
+        match self.port.create(input, &info.session_id).map_err(ToolError::Failed)? {
+            OffPeakCreateOutcome::Ok { task } => {
+                let id = task["offPeakTaskId"].as_str().unwrap_or_default();
+                let message = match task["queuePosition"].as_i64() {
+                    Some(n) => format!("Created idle-time task {id} (#{n} in queue)."),
+                    None => format!("Created idle-time task {id}."),
+                };
+                let output = json!({"task": task, "message": message});
+                Ok(ToolOutput::ok(pretty(&output)).with_meta(output))
+            }
+            OffPeakCreateOutcome::Err { failure_stage, error_category, error_code } => {
+                Err(off_peak_create_failure(&(failure_stage, error_category, error_code)))
+            }
+        }
+    }
+}
+
+pub struct OffPeakListTool {
+    pub port: Arc<dyn OffPeakPort>,
+}
+
+impl Tool for OffPeakListTool {
+    fn name(&self) -> &str {
+        "OffPeakList"
+    }
+    fn description(&self) -> String {
+        contract::get("OffPeakList").unwrap().provider_description()
+    }
+    fn input_schema(&self) -> Value {
+        contract::get("OffPeakList").unwrap().input_schema.clone()
+    }
+    fn kind(&self) -> ToolKind {
+        ToolKind::Read
+    }
+    fn max_output_tokens(&self) -> Option<usize> {
+        budget_tokens(contract::get("OffPeakList").unwrap())
+    }
+
+    fn call(&self, _ctx: &ToolCtx, input: Value) -> ToolResult {
+        let c = contract::get("OffPeakList").unwrap();
+        parse_input(c, &input)?;
+        let tasks = self.port.list().map_err(ToolError::Failed)?;
+        let output = json!({"tasks": tasks});
+        Ok(ToolOutput::ok(pretty(&output)).with_meta(output))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::perm::{DenyAsker, Permissions};
+    use crate::ports::fakes::*;
+    use serde_json::json;
+    use std::sync::Mutex;
+
+    fn tctx() -> ToolCtx {
+        ToolCtx::new("/tmp", Permissions::new(crate::perm::Mode::Yolo, vec![]), Arc::new(DenyAsker))
+    }
+
+    #[test]
+    fn cron_create_list_update_delete() {
+        let port = Arc::new(FakeAutomation::default());
+        let ctx = tctx();
+        ctx.call.lock().unwrap().session_id = "s1".into();
+        ctx.call.lock().unwrap().model = Some("zai/glm-5".into());
+
+        let create = CronCreateTool { port: port.clone() };
+        let out = create
+            .call(&ctx, json!({"title": "every 20 minutes", "prompt": "check mail", "cron": "*/20 * * * *", "recurring": true}))
+            .unwrap();
+        assert!(out.meta["message"].as_str().unwrap().starts_with("Created automation auto_1."));
+        let (req, sid, model) = &port.created_with.lock().unwrap()[0];
+        assert_eq!(req["title"], "every 20 minutes");
+        assert_eq!(sid, "s1");
+        assert_eq!(model.as_deref(), Some("zai/glm-5"));
+
+        let list = CronListTool { port: port.clone() };
+        let out = list.call(&ctx, json!({})).unwrap();
+        assert_eq!(out.meta["automations"].as_array().unwrap().len(), 1);
+
+        let update = CronUpdateTool { port: port.clone() };
+        let out = update.call(&ctx, json!({"id": "auto_1", "title": "every 6 minutes"})).unwrap();
+        assert!(out.meta["message"].as_str().unwrap().contains("Updated automation auto_1."));
+
+        let delete = CronDeleteTool { port: port.clone() };
+        let out = delete.call(&ctx, json!({"id": "auto_1"})).unwrap();
+        assert_eq!(out.meta["deleted"], json!(true));
+        assert_eq!(out.meta["message"], json!("Deleted automation auto_1."));
+        let out = delete.call(&ctx, json!({"id": "auto_1"})).unwrap();
+        assert_eq!(out.meta["deleted"], json!(false));
+        assert_eq!(out.meta["message"], json!("Automation auto_1 was not found in the current workspace."));
+    }
+
+    #[test]
+    fn cron_writes_denied_inside_automation_turn() {
+        let port = Arc::new(FakeAutomation::default());
+        let ctx = tctx();
+        ctx.call.lock().unwrap().automation_turn = true;
+        let create = CronCreateTool { port: port.clone() };
+        let e = create
+            .call(&ctx, json!({"title": "t", "prompt": "p", "cron": "0 9 * * *", "recurring": true}))
+            .unwrap_err();
+        assert_eq!(e.to_string(), "permission denied: CronCreate is not allowed while running a scheduled automation.");
+        assert!(port.created_with.lock().unwrap().is_empty()); // port never touched
+        // reads stay allowed
+        let list = CronListTool { port: port.clone() };
+        assert!(list.call(&ctx, json!({})).is_ok());
+    }
+
+    #[test]
+    fn off_peak_create_outcomes() {
+        let port = Arc::new(FakeOffPeak {
+            outcome: Mutex::new(OffPeakCreateOutcome::Ok { task: json!({"offPeakTaskId": "op_1", "queuePosition": 3}) }),
+        });
+        let ctx = tctx();
+        let create = OffPeakCreateTool { port: port.clone() };
+        let out = create.call(&ctx, json!({"title": "t", "prompt": "p"})).unwrap();
+        assert_eq!(out.meta["message"], json!("Created idle-time task op_1 (#3 in queue)."));
+
+        *port.outcome.lock().unwrap() = OffPeakCreateOutcome::Ok { task: json!({"offPeakTaskId": "op_2"}) };
+        let out = create.call(&ctx, json!({"title": "t", "prompt": "p"})).unwrap();
+        assert_eq!(out.meta["message"], json!("Created idle-time task op_2."));
+
+        for (cat, code, expect) in [
+            ("quota_3103", "", "quota is used up"),
+            ("eligibility_3101", "", "no eligible Coding Plan connection"),
+            ("client_validation", "model_not_allowed", "not in the idle-time allowed model list"),
+            ("client_validation", "session_bound", "already has a pending idle-time task"),
+            ("client_validation", "offpeak_disabled", "not enabled for this account"),
+            ("client_validation", "other", "rejected by validation"),
+            ("network", "", "unreachable"),
+            ("surprise", "", "failed. Tell the user to retry from the Automations page."),
+        ] {
+            *port.outcome.lock().unwrap() = OffPeakCreateOutcome::Err {
+                failure_stage: "create".into(),
+                error_category: cat.into(),
+                error_code: code.into(),
+            };
+            let e = create.call(&ctx, json!({"title": "t", "prompt": "p"})).unwrap_err();
+            assert!(e.to_string().contains(expect), "{cat}/{code}: {e}");
+        }
+
+        // off-peak turn gate
+        ctx.call.lock().unwrap().off_peak_turn = true;
+        *port.outcome.lock().unwrap() = OffPeakCreateOutcome::Ok { task: json!({"offPeakTaskId": "op_9"}) };
+        let e = create.call(&ctx, json!({"title": "t", "prompt": "p"})).unwrap_err();
+        assert_eq!(e.to_string(), "permission denied: OffPeakCreate is not allowed while running an idle-time task.");
+    }
+}

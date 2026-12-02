@@ -1,0 +1,468 @@
+//! Session operations beyond send/stop: rename, held/queued messages, follow-up mode, retry / edit of a
+//! user turn, goals, assistant feedback, shared-context discard. Semantics follow the reference's v4
+//! command handlers (queue.ts, goal-compact.ts, retry/edit rewind) on top of this engine's queue.
+use super::*;
+
+const GOAL_MAX_ITERATIONS: u32 = 25;
+const GOAL_DONE_MARKER: &str = "GOAL_COMPLETE";
+
+fn not_found(what: &str, id: &str) -> RpcError {
+    RpcError::new(RpcError::NOT_FOUND, format!("{what} not found: {id}"))
+}
+
+impl Engine {
+    pub(crate) fn emit_queue(&self, s: &Arc<Session>) {
+        let items: Vec<Value> = s.queue.lock().unwrap_or_else(|e| e.into_inner()).items.iter().map(|i| json!({"queueItemId": i.id, "text": i.text})).collect();
+        self.emit(s, "queue.updated", json!({"length": items.len(), "items": items}));
+    }
+
+    pub fn queue_list(&self, id: &str) -> Result<Value, RpcError> {
+        let s = self.get(id)?;
+        let (items, running) = {
+            let q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
+            (q.items.iter().map(|i| json!({"queueItemId": i.id, "text": i.text})).collect::<Vec<_>>(), q.running)
+        };
+        let m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(json!({"items": items, "running": running, "followupMode": if m.followup_mode == "queue" { "queue" } else { "guide" }, "autoDrain": !m.auto_drain_off}))
+    }
+
+    // ---------- rename ----------
+
+    pub fn rename_session(&self, id: &str, title: &str) -> Result<Value, RpcError> {
+        let t = title.trim();
+        if t.is_empty() {
+            return Err(RpcError::invalid("title must not be empty"));
+        }
+        let s = self.get(id)?;
+        let prev = {
+            let mut m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+            let prev = std::mem::replace(&mut m.title, t.to_string());
+            m.title_is_auto = false;
+            m.updated_at = now_ms();
+            prev
+        };
+        self.persist_meta(&s);
+        self.emit(&s, "title.updated", json!({"previousTitle": prev, "source": "custom", "title": t}));
+        let meta = s.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        Ok(json!({"sessionId": id, "title": t, "session": crate::rpc::info(&meta, *s.status.lock().unwrap_or_else(|e| e.into_inner()))}))
+    }
+
+    // ---------- queued messages ----------
+
+    pub fn set_followup_mode(&self, id: &str, mode: &str) -> Result<Value, RpcError> {
+        if mode != "queue" && mode != "guide" {
+            return Err(RpcError::invalid("mode must be queue or guide"));
+        }
+        let s = self.get(id)?;
+        s.meta.lock().unwrap_or_else(|e| e.into_inner()).followup_mode = mode.to_string();
+        self.persist_meta(&s);
+        Ok(json!({"mode": mode}))
+    }
+
+    pub fn set_auto_drain(&self, id: &str, auto: bool) -> Result<Value, RpcError> {
+        let s = self.get(id)?;
+        s.meta.lock().unwrap_or_else(|e| e.into_inner()).auto_drain_off = !auto;
+        self.persist_meta(&s);
+        if auto {
+            self.start_held(&s);
+        }
+        Ok(json!({"autoDrain": auto}))
+    }
+
+    /// Idle session with held items: start the head item as a new turn.
+    fn start_held(&self, s: &Arc<Session>) {
+        let start = {
+            let mut q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
+            if !q.running && !q.items.is_empty() && *s.status.lock().unwrap_or_else(|e| e.into_inner()) != Status::Closed {
+                q.running = true;
+                true
+            } else {
+                false
+            }
+        };
+        if start {
+            let _ = self.spawn_turn(s);
+        }
+    }
+
+    pub fn edit_queue_item(&self, id: &str, item: &str, new_text: &str) -> Result<Value, RpcError> {
+        if new_text.trim().is_empty() {
+            return Err(RpcError::invalid("empty input"));
+        }
+        let s = self.get(id)?;
+        {
+            let mut q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
+            let it = q.items.iter_mut().find(|i| i.id == item).ok_or_else(|| not_found("Queue item", item))?;
+            it.text = new_text.to_string();
+        }
+        self.emit_queue(&s);
+        Ok(json!({"queueItemId": item}))
+    }
+
+    /// `before = None` moves the item to the end.
+    pub fn reorder_queue_item(&self, id: &str, item: &str, before: Option<&str>) -> Result<Value, RpcError> {
+        let s = self.get(id)?;
+        {
+            let mut q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
+            let from = q.items.iter().position(|i| i.id == item).ok_or_else(|| not_found("Queue item", item))?;
+            if let Some(b) = before {
+                if b != item && !q.items.iter().any(|i| i.id == b) {
+                    return Err(not_found("Queue item", b));
+                }
+            }
+            let it = q.items.remove(from).unwrap();
+            match before.and_then(|b| q.items.iter().position(|i| i.id == b)) {
+                Some(to) => q.items.insert(to, it),
+                None => q.items.push_back(it),
+            }
+        }
+        self.emit_queue(&s);
+        Ok(json!({"queueItemId": item}))
+    }
+
+    pub fn delete_queue_item(&self, id: &str, item: &str) -> Result<Value, RpcError> {
+        let s = self.get(id)?;
+        {
+            let mut q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
+            let from = q.items.iter().position(|i| i.id == item).ok_or_else(|| not_found("Queue item", item))?;
+            q.items.remove(from);
+        }
+        self.emit_queue(&s);
+        Ok(json!({"queueItemId": item}))
+    }
+
+    /// Promote a queued item: idle -> start it now; running + guide -> it leads the next injection;
+    /// running + queue mode -> interrupt the turn and run it next.
+    pub fn send_queued_now(&self, id: &str, item: &str) -> Result<Value, RpcError> {
+        let s = self.get(id)?;
+        let guide = guide_now(&s);
+        let running = {
+            let mut q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
+            let from = q.items.iter().position(|i| i.id == item).ok_or_else(|| not_found("Queue item", item))?;
+            let it = q.items.remove(from).unwrap();
+            q.items.push_front(QItem { forced: true, ..it });
+            if q.running && !guide {
+                q.chain = true;
+            }
+            if !q.running {
+                q.running = true;
+                drop(q);
+                self.emit_queue(&s);
+                let tid = self.spawn_turn(&s)?;
+                return Ok(json!({"queueItemId": item, "delivery": "startNow", "turnId": tid}));
+            }
+            true
+        };
+        if running && !guide {
+            s.cancel.lock().unwrap_or_else(|e| e.into_inner()).store(true, Ordering::SeqCst);
+        }
+        self.emit_queue(&s);
+        Ok(json!({"queueItemId": item, "delivery": if guide { "guide" } else { "queue" }}))
+    }
+
+    // ---------- retry / edit a user turn ----------
+
+    /// Index of the user message a row target refers to (a user message, or an assistant message whose
+    /// turn started at the previous user message). `None` target = the last user message.
+    pub(super) fn user_index(msgs: &[Message], target: Option<&str>) -> Result<usize, RpcError> {
+        let real_user = |m: &Message| m.role == Role::User && m.kind.is_none();
+        match target {
+            None => msgs.iter().rposition(real_user).ok_or_else(|| RpcError::invalid("no user message to retry")),
+            Some(t) => {
+                let i = msgs.iter().position(|m| m.id == t).ok_or_else(|| not_found("Message", t))?;
+                if real_user(&msgs[i]) {
+                    Ok(i)
+                } else {
+                    msgs[..i].iter().rposition(real_user).ok_or_else(|| RpcError::invalid("message has no user turn"))
+                }
+            }
+        }
+    }
+
+    /// `retryTurn`: drop the turn that started at `target` and run its user text again.
+    pub fn retry_turn(&self, id: &str, target: Option<&str>) -> Result<Value, RpcError> {
+        self.edit_user_query_ex(id, target, EditArgs::default())
+    }
+
+    /// `editUserQuery`: rewind the conversation to just before the target user message (files are not
+    /// touched) and send `new_text` (or the original text) as a new turn. A running turn blocks it.
+    pub fn edit_user_query(&self, id: &str, target: Option<&str>, new_text: Option<&str>) -> Result<Value, RpcError> {
+        self.edit_user_query_ex(id, target, EditArgs { new_text: new_text.map(String::from), ..Default::default() })
+    }
+
+    pub fn set_turn_observer(&self, o: Arc<dyn TurnObserver>) {
+        *self.0.turn_observer.lock().unwrap_or_else(|e| e.into_inner()) = Some(o);
+    }
+
+    pub fn set_file_rewinder(&self, r: Arc<dyn FileRewinder>) {
+        *self.0.rewinder.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
+    }
+
+    /// `applyFileRewind` / the `workspaceMode: rewind` step of `editUserQuery`: restore the files
+    /// edited from `turn_id` on. A running turn is refused so edits cannot race the restore.
+    pub fn apply_file_rewind(&self, id: &str, turn_id: Option<&str>, dry_run: bool) -> Result<Value, RpcError> {
+        let s = self.get(id)?;
+        let turn = turn_id.ok_or_else(|| RpcError::invalid("turnId required"))?;
+        if s.queue.lock().unwrap_or_else(|e| e.into_inner()).running {
+            return Err(RpcError::new(RpcError::BUSY, "Cannot rewind files while a prompt is running"));
+        }
+        let r = self.0.rewinder.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let Some(r) = r else {
+            return Ok(json!({"applied": false, "preview": {"canApply": false, "ignoredFiles": [], "safeFiles": [], "unsafeFiles": []},
+                "response": "File rewind was not applied because the file-system adapter is unavailable."}));
+        };
+        r.rewind(id, turn, dry_run).map_err(|e| RpcError::new(RpcError::INTERNAL, e))
+    }
+
+    /// `setHighspeedMetrics`: attach the client-measured highspeed numbers to a user message.
+    pub fn set_highspeed_metrics(&self, id: &str, message_id: Option<&str>, metrics: Value) -> Result<Value, RpcError> {
+        let s = self.get(id)?;
+        let mid = message_id.ok_or_else(|| RpcError::invalid("target required"))?;
+        if !self.any_message(&s, |m| m.id == mid && m.role == Role::User) {
+            return Err(not_found("User message", mid));
+        }
+        let num = |k: &str| metrics.get(k).and_then(Value::as_f64);
+        let ok = num("regularTps").map_or(false, |v| v > 0.0)
+            && num("highspeedTps").map_or(false, |v| v > 0.0)
+            && num("durationMs").map_or(false, |v| v >= 0.0)
+            && num("savedDurationMs").map_or(false, |v| v >= 0.0)
+            && metrics.get("outputTokens").and_then(Value::as_u64).is_some();
+        if !ok {
+            return Err(RpcError::invalid("invalid highspeed metrics"));
+        }
+        for k in ["modelDurationMs", "toolDurationMs", "otherDurationMs"] {
+            if metrics.get(k).map_or(false, |v| !v.as_f64().map_or(false, |n| n >= 0.0)) {
+                return Err(RpcError::invalid("invalid highspeed metrics"));
+            }
+        }
+        s.meta.lock().unwrap_or_else(|e| e.into_inner()).highspeed_metrics.insert(mid.to_string(), metrics);
+        self.persist_meta(&s);
+        Ok(json!({"messageId": mid}))
+    }
+
+    // ---------- feedback / shared context ----------
+
+    pub fn set_assistant_feedback(&self, id: &str, message_id: &str, feedback: Option<&str>) -> Result<Value, RpcError> {
+        let s = self.get(id)?;
+        if !self.any_message(&s, |m| m.id == message_id && m.role == Role::Assistant) {
+            return Err(not_found("Assistant message", message_id));
+        }
+        match feedback {
+            Some(f) if f == "like" || f == "dislike" => {
+                s.meta.lock().unwrap_or_else(|e| e.into_inner()).feedback.insert(message_id.to_string(), f.to_string());
+            }
+            None => {
+                s.meta.lock().unwrap_or_else(|e| e.into_inner()).feedback.remove(message_id);
+            }
+            Some(_) => return Err(RpcError::invalid("feedback must be like, dislike or null")),
+        }
+        self.persist_meta(&s);
+        Ok(json!({"messageId": message_id, "feedback": feedback}))
+    }
+
+    /// Remove a shared-context attachment (messages tagged `sharedContext:<id>`) from the conversation.
+    pub fn discard_shared_context(&self, id: &str, context_id: &str) -> Result<Value, RpcError> {
+        let cid = context_id.trim();
+        if cid.is_empty() {
+            return Err(RpcError::invalid("contextId required"));
+        }
+        let s = self.get(id)?;
+        let tag = format!("sharedContext:{cid}");
+        self.unspill(&s);
+        let removed = {
+            let mut msgs = s.messages.lock().unwrap_or_else(|e| e.into_inner());
+            let before = msgs.len();
+            msgs.retain(|m| m.kind.as_deref() != Some(tag.as_str()));
+            s.view_dirty();
+            let removed = before - msgs.len();
+            if removed > 0 {
+                self.0.cfg.store.replace_messages(id, &msgs).map_err(io_err)?;
+                s.meta.lock().unwrap_or_else(|e| e.into_inner()).message_count = msgs.len();
+            }
+            removed
+        };
+        {
+            let mut m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+            if !m.discarded_contexts.iter().any(|c| c == cid) {
+                m.discarded_contexts.push(cid.to_string());
+            }
+        }
+        self.persist_meta(&s);
+        Ok(json!({"contextId": cid, "removedMessages": removed}))
+    }
+
+    // ---------- goals ----------
+
+    fn goal_prompt(objective: &str) -> String {
+        format!("Goal: {objective}\n\nWork toward this goal. When it is fully achieved, reply with {GOAL_DONE_MARKER} on its own line followed by a short summary.")
+    }
+
+    fn set_goal_status(&self, s: &Arc<Session>, status: &str) {
+        let mut m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(g) = m.goal.as_mut() {
+            g["status"] = json!(status);
+            g["updatedAt"] = json!(now_ms());
+            g["activeRunStartedAtMs"] = Value::Null;
+        }
+    }
+
+    /// Write the active goal record (replacing any existing one) without starting a turn.
+    pub fn set_goal_record(&self, s: &Arc<Session>, id: &str, objective: &str) {
+        let now = now_ms();
+        {
+            let mut m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+            let created = m.goal.as_ref().and_then(|g| g["createdAt"].as_u64()).unwrap_or(now);
+            m.goal = Some(json!({"sessionId": id, "targetId": new_id("goal"), "objective": objective, "summaryTitle": Value::Null, "status": "active",
+                "tokenBudget": Value::Null, "tokensUsed": 0, "timeUsedSeconds": 0, "activeInputId": Value::Null, "activeRunStartedAtMs": now, "activeRunLastSeenAtMs": now,
+                "createdAt": created, "updatedAt": now}));
+            m.goal_iterations = 0;
+        }
+        self.persist_meta(s);
+        self.emit(s, "goal.updated", json!({"status": "active", "objective": objective}));
+    }
+
+    /// Drop the goal; false when there was none.
+    pub fn clear_goal(&self, id: &str) -> Result<bool, RpcError> {
+        let s = self.get(id)?;
+        let had = s.meta.lock().unwrap_or_else(|e| e.into_inner()).goal.take().is_some();
+        if had {
+            s.queue.lock().unwrap_or_else(|e| e.into_inner()).items.retain(|i| !i.forced);
+            self.persist_meta(&s);
+            self.emit(&s, "goal.updated", json!({"status": "cleared"}));
+        }
+        Ok(had)
+    }
+
+    /// Start the goal-continuation turn (the prompt `resumeGoal` uses).
+    pub fn continue_goal_turn(&self, id: &str, objective: &str) -> Result<Value, RpcError> {
+        self.send(id, &format!("Continue working toward the goal: {objective}. When it is fully achieved, reply with {GOAL_DONE_MARKER} on its own line followed by a short summary."))
+    }
+
+    /// Mark the goal active again without checking the previous status; true when a goal exists.
+    pub fn activate_goal(&self, id: &str) -> Result<Option<Value>, RpcError> {
+        let s = self.get(id)?;
+        if s.meta.lock().unwrap_or_else(|e| e.into_inner()).goal.is_none() {
+            return Ok(None);
+        }
+        self.set_goal_status(&s, "active");
+        s.meta.lock().unwrap_or_else(|e| e.into_inner()).goal_iterations = 0;
+        self.persist_meta(&s);
+        self.emit(&s, "goal.updated", json!({"status": "active"}));
+        let g = s.meta.lock().unwrap_or_else(|e| e.into_inner()).goal.clone();
+        Ok(g)
+    }
+
+    pub fn turn_running(&self, id: &str) -> bool {
+        self.get(id).map(|s| s.queue.lock().unwrap_or_else(|e| e.into_inner()).running).unwrap_or(false)
+    }
+
+    /// `sendGoalCommand`: set (or replace) the goal and start working on it. Plan mode and a running
+    /// turn reject it, like the reference.
+    pub fn send_goal(&self, id: &str, text: &str, display: Option<&str>) -> Result<Value, RpcError> {
+        let objective = text.trim();
+        if objective.is_empty() {
+            return Err(RpcError::invalid("emptyObjective: goal objective must not be empty"));
+        }
+        let s = self.get(id)?;
+        {
+            let m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+            if m.mode == Mode::Plan || m.plan_enabled {
+                return Err(RpcError::invalid("guard.planGoalMutuallyExclusive: goals cannot run in plan mode"));
+            }
+        }
+        if s.queue.lock().unwrap_or_else(|e| e.into_inner()).running {
+            return Err(RpcError::new(RpcError::BUSY, "activeTurn: a turn is running"));
+        }
+        self.set_goal_record(&s, id, objective);
+        let shown = display.filter(|d| !d.trim().is_empty()).unwrap_or(objective);
+        let _ = shown; // the model gets the full goal prompt; hosts show `displayText` themselves
+        self.send(id, &Self::goal_prompt(objective))
+    }
+
+    pub fn pause_goal(&self, id: &str) -> Result<Value, RpcError> {
+        let s = self.get(id)?;
+        if s.meta.lock().unwrap_or_else(|e| e.into_inner()).goal.is_none() {
+            return Err(RpcError::invalid("no goal"));
+        }
+        self.set_goal_status(&s, "paused");
+        // drop a pending continuation and stop the current goal turn
+        s.queue.lock().unwrap_or_else(|e| e.into_inner()).items.retain(|i| !i.forced);
+        s.cancel.lock().unwrap_or_else(|e| e.into_inner()).store(true, Ordering::SeqCst);
+        self.persist_meta(&s);
+        self.emit(&s, "goal.updated", json!({"status": "paused"}));
+        Ok(json!({"status": "paused"}))
+    }
+
+    pub fn resume_goal(&self, id: &str) -> Result<Value, RpcError> {
+        let s = self.get(id)?;
+        let objective = {
+            let m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+            match &m.goal {
+                Some(g) if g["status"] == "paused" || g["status"] == "budget_limited" => g["objective"].as_str().unwrap_or("").to_string(),
+                Some(_) => return Err(RpcError::invalid("goal is not paused")),
+                None => return Err(RpcError::invalid("no goal")),
+            }
+        };
+        if s.queue.lock().unwrap_or_else(|e| e.into_inner()).running {
+            return Err(RpcError::new(RpcError::BUSY, "activeTurn: a turn is running"));
+        }
+        self.set_goal_status(&s, "active");
+        s.meta.lock().unwrap_or_else(|e| e.into_inner()).goal_iterations = 0;
+        self.persist_meta(&s);
+        self.emit(&s, "goal.updated", json!({"status": "active"}));
+        self.send(id, &format!("Continue working toward the goal: {objective}. When it is fully achieved, reply with {GOAL_DONE_MARKER} on its own line followed by a short summary."))
+    }
+
+    /// Called at the end of every turn: account usage, then complete / pause / continue the goal.
+    pub(crate) fn goal_after_turn(&self, s: &Arc<Session>, outcome: &str, usage: &Usage) {
+        let (objective, status, started) = {
+            let m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(g) = &m.goal else { return };
+            (g["objective"].as_str().unwrap_or("").to_string(), g["status"].as_str().unwrap_or("").to_string(), g["activeRunStartedAtMs"].as_u64())
+        };
+        if status != "active" {
+            return;
+        }
+        let now = now_ms();
+        {
+            let mut m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(g) = m.goal.as_mut() {
+                g["tokensUsed"] = json!(g["tokensUsed"].as_u64().unwrap_or(0) + usage.input_tokens + usage.output_tokens);
+                if let Some(st) = started {
+                    g["timeUsedSeconds"] = json!(g["timeUsedSeconds"].as_u64().unwrap_or(0) + now.saturating_sub(st) / 1000);
+                }
+                g["activeRunStartedAtMs"] = json!(now);
+                g["updatedAt"] = json!(now);
+            }
+            m.goal_iterations += 1;
+        }
+        if outcome != "completed" {
+            // user interrupt / error: park the goal instead of looping
+            self.set_goal_status(s, "paused");
+            self.emit(s, "goal.updated", json!({"status": "paused"}));
+            self.persist_meta(s);
+            return;
+        }
+        let last = s.messages.lock().unwrap_or_else(|e| e.into_inner()).iter().rev().find(|m| m.role == Role::Assistant).map(|m| m.text()).unwrap_or_default();
+        let iterations = s.meta.lock().unwrap_or_else(|e| e.into_inner()).goal_iterations;
+        if last.contains(GOAL_DONE_MARKER) {
+            self.set_goal_status(s, "complete");
+            self.emit(s, "goal.updated", json!({"status": "complete"}));
+        } else if iterations >= GOAL_MAX_ITERATIONS {
+            self.set_goal_status(s, "budget_limited");
+            self.emit(s, "goal.updated", json!({"status": "budget_limited"}));
+        } else {
+            let mut q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
+            if q.items.is_empty() {
+                q.items.push_back(QItem {
+                    id: new_id("q"),
+                    text: format!("Continue working toward the goal: {objective}. When it is fully achieved, reply with {GOAL_DONE_MARKER} on its own line followed by a short summary."),
+                    forced: true,
+                    intent: None,
+                    exec: None,
+                });
+            }
+        }
+        self.persist_meta(s);
+    }
+}

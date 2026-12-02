@@ -1,9 +1,13 @@
+import '../tokens/reev_bidi.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../tokens/reev_motion.dart';
 import '../theme/reev_theme.dart';
 import '../tokens/reev_bidi_text.dart';
 import '../tokens/reev_spacing.dart';
 import 'reev_focus.dart';
+import 'reev_motion_widgets.dart';
+import '../tokens/reev_legible.dart';
 
 /// Section heading in the sidebar task list (original: `h3` px-2.5 py-1,
 /// medium weight, subtlest color; uppercase + tracking on mobile).
@@ -25,9 +29,13 @@ class ReevSidebarHeading extends StatelessWidget {
         child: Text(
           upper ? label.toUpperCase() : label,
           style: (upper ? t.xs : t.sm).copyWith(
-            color: c.foregroundSubtlest,
+            color: reevLegibleText(
+              c.foregroundSubtlest,
+              c.sidebar,
+              c.foreground,
+            ),
             fontWeight: upper ? FontWeight.w600 : FontWeight.w500,
-            letterSpacing: upper ? 0.6 : 0,
+            letterSpacing: upper && !hasCursiveLetters(label) ? 0.6 : 0,
           ),
         ),
       ),
@@ -50,6 +58,7 @@ class ReevSidebarTaskRow extends StatelessWidget {
     this.unread = false,
     this.selected = false,
     this.onTap,
+    this.onLongPress,
     this.semanticLabel,
     this.projectName,
   });
@@ -66,6 +75,9 @@ class ReevSidebarTaskRow extends StatelessWidget {
   final bool unread;
   final bool selected;
   final VoidCallback? onTap;
+
+  /// Optional long press (e.g. open the row's context menu).
+  final VoidCallback? onLongPress;
   final String? semanticLabel;
 
   @override
@@ -88,6 +100,7 @@ class ReevSidebarTaskRow extends StatelessWidget {
           type: MaterialType.transparency,
           child: InkWell(
             onTap: onTap,
+            onLongPress: onLongPress,
             borderRadius: r,
             hoverColor: c.menuHover,
             child: Container(
@@ -172,7 +185,11 @@ class ReevSidebarTaskRow extends StatelessWidget {
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: t.xs.copyWith(
-                                          color: c.foregroundSubtlest,
+                                          color: reevLegibleText(
+                                            c.foregroundSubtlest,
+                                            c.sidebar,
+                                            c.foreground,
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -194,7 +211,13 @@ class ReevSidebarTaskRow extends StatelessWidget {
                         const SizedBox(width: ReevSpacing.s2),
                         Text(
                           time!,
-                          style: t.xs.copyWith(color: c.foregroundSubtlest),
+                          style: t.xs.copyWith(
+                            color: reevLegibleText(
+                              c.foregroundSubtlest,
+                              c.sidebar,
+                              c.foreground,
+                            ),
+                          ),
                         ),
                       ],
                       if (unread) ...[
@@ -326,7 +349,13 @@ class ReevSidebarProjectHeader extends StatelessWidget {
                               hostTag!,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: t.xs.copyWith(color: c.foregroundSubtlest),
+                              style: t.xs.copyWith(
+                                color: reevLegibleText(
+                                  c.foregroundSubtlest,
+                                  c.sidebar,
+                                  c.foreground,
+                                ),
+                              ),
                             ),
                           ),
                         ],
@@ -361,7 +390,13 @@ class ReevSidebarProjectHeader extends StatelessWidget {
                           ),
                           child: Text(
                             '$count',
-                            style: t.xs.copyWith(color: c.foregroundSubtle),
+                            style: t.xs.copyWith(
+                              color: reevLegibleText(
+                                c.foregroundSubtle,
+                                c.sidebar,
+                                c.foreground,
+                              ),
+                            ),
                           ),
                         ),
                         const SizedBox(width: ReevSpacing.s1),
@@ -369,7 +404,7 @@ class ReevSidebarProjectHeader extends StatelessWidget {
                           turns: expanded ? 0 : -0.25,
                           duration: context.motion.reduceMotion
                               ? Duration.zero
-                              : const Duration(milliseconds: 160),
+                              : ReevMotion.baseD,
                           child: Icon(
                             Icons.expand_more,
                             size: 16,
@@ -406,38 +441,33 @@ class ReevSidebarProjectSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final reduce = context.motion.reduceMotion;
+    final Widget body = expanded
+        ? Padding(
+            padding: const EdgeInsetsDirectional.only(start: 14),
+            child: DecoratedBox(
+              // Thin guide line ties the tasks to their project.
+              decoration: BoxDecoration(
+                border: BorderDirectional(
+                  start: BorderSide(
+                    color: context.colors.border.withValues(alpha: 0.6),
+                  ),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(start: 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: children,
+                ),
+              ),
+            ),
+          )
+        : const SizedBox(width: double.infinity);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         header,
-        AnimatedSize(
-          duration: reduce ? Duration.zero : const Duration(milliseconds: 180),
-          alignment: AlignmentDirectional.topStart,
-          curve: Curves.easeOutCubic,
-          child: expanded
-              ? Padding(
-                  padding: const EdgeInsetsDirectional.only(start: 14),
-                  child: DecoratedBox(
-                    // Thin guide line ties the tasks to their project.
-                    decoration: BoxDecoration(
-                      border: BorderDirectional(
-                        start: BorderSide(
-                          color: context.colors.border.withValues(alpha: 0.6),
-                        ),
-                      ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.only(start: 6),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: children,
-                      ),
-                    ),
-                  ),
-                )
-              : const SizedBox(width: double.infinity),
-        ),
+        ReevAnimatedSize(child: body),
       ],
     );
   }
@@ -578,7 +608,13 @@ class ReevSidebarFooter extends StatelessWidget {
                             if (e.shortcut != null)
                               Text(
                                 e.shortcut!,
-                                style: t.xs.copyWith(color: c.foregroundSubtle),
+                                style: t.xs.copyWith(
+                                  color: reevLegibleText(
+                                    c.foregroundSubtle,
+                                    c.sidebar,
+                                    c.foreground,
+                                  ),
+                                ),
                               ),
                           ],
                         ),
@@ -695,6 +731,7 @@ class ReevSidebarGroupedList extends StatefulWidget {
     required this.chatsLabel,
     this.selectedTaskId,
     this.onSelectTask,
+    this.onTaskLongPress,
     this.onNewChat,
     this.onMore,
     this.newChatLabel = '',
@@ -709,6 +746,7 @@ class ReevSidebarGroupedList extends StatefulWidget {
   final String chatsLabel;
   final String? selectedTaskId;
   final ValueChanged<String>? onSelectTask;
+  final ValueChanged<String>? onTaskLongPress;
   final ValueChanged<String>? onNewChat;
   final ValueChanged<String>? onMore;
   final String newChatLabel;
@@ -733,6 +771,9 @@ class _ReevSidebarGroupedListState extends State<ReevSidebarGroupedList> {
     onTap: widget.onSelectTask == null
         ? null
         : () => widget.onSelectTask!(t.id),
+    onLongPress: widget.onTaskLongPress == null
+        ? null
+        : () => widget.onTaskLongPress!(t.id),
   );
 
   @override

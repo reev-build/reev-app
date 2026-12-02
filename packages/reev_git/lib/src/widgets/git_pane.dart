@@ -5,9 +5,11 @@ import 'package:reev_design/reev_design.dart';
 import '../controllers.dart';
 import '../display.dart';
 import '../models.dart';
+import '../review_notes.dart';
 import '../strings.dart';
 import 'common.dart';
 import 'diff_view.dart';
+import 'mobile_extras.dart';
 
 /// Per-file actions of the card's context menu. A null callback disables the
 /// entry (the original disables "open in file manager" when unsupported and
@@ -19,7 +21,12 @@ class GitFileActions {
     this.revealInFileManager,
     this.revealInFileTree,
     this.onOpenFile,
+    this.onStageToggle,
   });
+
+  /// Mobile extra (not in the original): swipe a collapsed row to stage it
+  /// (unstaged source) or unstage it (staged source). Null disables swiping.
+  final void Function(GitFileChange change, bool stage)? onStageToggle;
 
   /// Diff-header "open file": the shell wires this to the side pane.
   final void Function(GitFileChange change)? onOpenFile;
@@ -39,8 +46,9 @@ class GitFileActions {
   }) {
     String abs(GitFileChange c) {
       final p = c.path.replaceAll('\\', '/');
-      if (p.startsWith('/') || RegExp(r'^[A-Za-z]:/').hasMatch(p))
+      if (p.startsWith('/') || RegExp(r'^[A-Za-z]:/').hasMatch(p)) {
         return c.path;
+      }
       final base = workspacePath.replaceFirst(RegExp(r'[\\/]+$'), '');
       return '$base/$p';
     }
@@ -71,11 +79,15 @@ class GitPane extends StatefulWidget {
     required this.controller,
     this.actions = const GitFileActions(),
     this.onFileLongPressExtra,
+    this.reviewNotes,
   });
 
   final GitRepositoryController controller;
   final GitFileActions actions;
   final void Function(GitFileChange change)? onFileLongPressExtra;
+
+  /// Review-note sketch: enables the "Add note" entry on diff lines.
+  final GitReviewNotesController? reviewNotes;
 
   @override
   State<GitPane> createState() => _GitPaneState();
@@ -154,6 +166,7 @@ class _GitPaneState extends State<GitPane> {
                         expandedPath: _expandedPath,
                         actions: widget.actions,
                         onToggle: _toggle,
+                        reviewNotes: widget.reviewNotes,
                       ),
               ),
             ],
@@ -196,34 +209,36 @@ class _Header extends StatelessWidget {
             button: true,
             enabled: !controller.loading,
             label: strings.t('git.action.refresh'),
-            child: InkWell(
-              borderRadius: context.shape.lgRadius,
-              onTap: controller.loading ? null : controller.refresh,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(
-                  minHeight: ReevSpacing.minTouchTarget,
-                  minWidth: ReevSpacing.minTouchTarget,
-                ),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: 10,
+            child: ReevFocusRing(
+              child: InkWell(
+                borderRadius: context.shape.fullRadius,
+                onTap: controller.loading ? null : controller.refresh,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minHeight: ReevSpacing.minTouchTarget,
+                    minWidth: ReevSpacing.minTouchTarget,
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      controller.loading
-                          ? const GitSpinner(size: 14)
-                          : Icon(
-                              Icons.refresh,
-                              size: 16,
-                              color: colors.foreground,
-                            ),
-                      const SizedBox(width: 6),
-                      Text(
-                        strings.t('git.action.refresh'),
-                        style: t.base.copyWith(color: colors.foreground),
-                      ),
-                    ],
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.symmetric(
+                      horizontal: 10,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        controller.loading
+                            ? const GitSpinner(size: 14)
+                            : Icon(
+                                Icons.refresh,
+                                size: 16,
+                                color: colors.foreground,
+                              ),
+                        const SizedBox(width: 6),
+                        Text(
+                          strings.t('git.action.refresh'),
+                          style: t.base.copyWith(color: colors.foreground),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -258,59 +273,63 @@ class GitSourceSelect extends StatelessWidget {
     return Semantics(
       button: true,
       label: label,
-      child: InkWell(
-        borderRadius: context.shape.lgRadius,
-        onTap: () async {
-          final picked = await showReevSheet<GitChangeSourceId>(
-            context: context,
-            builder: (ctx) => ReevSheet(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final o in options)
-                    _SourceRow(
-                      option: o,
-                      selected: o.id == value,
-                      strings: strings,
-                      onTap: o.disabled
-                          ? null
-                          : () => Navigator.of(ctx).pop(o.id),
-                    ),
-                ],
-              ),
-            ),
-          );
-          if (picked != null) onChanged(picked);
-        },
-        child: Container(
-          constraints: const BoxConstraints(
-            minHeight: ReevSpacing.minTouchTarget,
-          ),
-          padding: const EdgeInsetsDirectional.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: colors.input,
-            borderRadius: context.shape.lgRadius,
-            border: Border.all(color: colors.inputBorder),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.base.copyWith(color: colors.foreground),
+      child: ReevFocusRing(
+        child: InkWell(
+          borderRadius: context.shape.fullRadius,
+          onTap: () async {
+            final picked = await showReevSheet<GitChangeSourceId>(
+              context: context,
+              builder: (ctx) => ReevSheet(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final o in options)
+                      _SourceRow(
+                        option: o,
+                        selected: o.id == value,
+                        strings: strings,
+                        onTap: o.disabled
+                            ? null
+                            : () => Navigator.of(ctx).pop(o.id),
+                      ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 6),
-              Icon(
-                Icons.keyboard_arrow_down,
-                size: 18,
-                color: colors.foregroundSubtle,
-              ),
-            ],
+            );
+            if (picked != null) onChanged(picked);
+          },
+          child: Container(
+            constraints: const BoxConstraints(
+              minHeight: ReevSpacing.minTouchTarget,
+            ),
+            padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: ReevSpacing.s3,
+            ),
+            decoration: BoxDecoration(
+              color: colors.input,
+              borderRadius: context.shape.fullRadius,
+              border: Border.all(color: colors.inputBorder),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.base.copyWith(color: colors.foreground),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Icon(
+                  Icons.keyboard_arrow_down,
+                  size: 18,
+                  color: colors.foregroundSubtle,
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -393,6 +412,7 @@ class _ChangeList extends StatelessWidget {
     required this.expandedPath,
     required this.actions,
     required this.onToggle,
+    this.reviewNotes,
   });
   final GitRepositoryController controller;
   final GitStrings strings;
@@ -400,15 +420,27 @@ class _ChangeList extends StatelessWidget {
   final String? expandedPath;
   final GitFileActions actions;
   final ValueChanged<GitPaneFileChange> onToggle;
+  final GitReviewNotesController? reviewNotes;
 
-  Widget _row(BuildContext context, GitPaneFileChange ch, bool expanded) =>
-      GitChangeHeader(
-        change: ch.change,
-        expanded: expanded,
-        strings: strings,
-        actions: actions,
-        onTap: () => onToggle(ch),
-      );
+  Widget _row(BuildContext context, GitPaneFileChange ch, bool expanded) {
+    final header = GitChangeHeader(
+      change: ch.change,
+      expanded: expanded,
+      strings: strings,
+      actions: actions,
+      onTap: () => onToggle(ch),
+    );
+    final toggle = actions.onStageToggle;
+    if (expanded || toggle == null) return header;
+    final stage = controller.currentDataset.id != GitChangeSourceId.staged;
+    return GitSwipeActionRow(
+      id: ch.path,
+      label: strings.t(stage ? 'git.mobile.stage' : 'git.mobile.unstage'),
+      icon: stage ? Icons.add_circle_outline : Icons.remove_circle_outline,
+      onTrigger: () => toggle(ch.change, stage),
+      child: header,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -453,6 +485,7 @@ class _ChangeList extends StatelessWidget {
                     diff: diff,
                     loading: loading,
                     strings: strings,
+                    notes: reviewNotes,
                   ),
                 ),
               ),
@@ -512,64 +545,66 @@ class GitChangeHeader extends StatelessWidget {
       expanded: expanded,
       child: Material(
         color: expanded ? colors.surfaceHover : colors.background,
-        child: InkWell(
-          onTap: onTap,
-          onLongPress: () => showGitFileContextMenu(
-            context,
-            change: change,
-            strings: strings,
-            actions: actions,
-          ),
-          onSecondaryTap: () => showGitFileContextMenu(
-            context,
-            change: change,
-            strings: strings,
-            actions: actions,
-          ),
-          child: SizedBox(
-            height: gitChangeRowHeight,
-            child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(horizontal: 12),
-              child: Row(
-                children: [
-                  // Counts live in a fixed-width start-side slot (reserved for
-                  // the largest case) so the file-name offset never moves.
-                  _StatsSlot(change: change, strings: strings),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: GitFileLabel(path: change.workspaceRelativePath),
-                  ),
-                  if (expanded && actions.onOpenFile != null)
-                    Semantics(
-                      button: true,
-                      label: strings.t('git.changeContext.openFile'),
-                      child: InkWell(
-                        borderRadius: context.shape.lgRadius,
-                        onTap: () => actions.onOpenFile!(change),
-                        child: SizedBox(
-                          width: ReevSpacing.minTouchTarget,
-                          height: ReevSpacing.minTouchTarget,
-                          child: Icon(
-                            Icons.open_in_new,
-                            size: 18,
-                            color: colors.foregroundSubtle,
+        child: ReevFocusRing(
+          child: InkWell(
+            onTap: onTap,
+            onLongPress: () => showGitFileContextMenu(
+              context,
+              change: change,
+              strings: strings,
+              actions: actions,
+            ),
+            onSecondaryTap: () => showGitFileContextMenu(
+              context,
+              change: change,
+              strings: strings,
+              actions: actions,
+            ),
+            child: SizedBox(
+              height: gitChangeRowHeight,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: ReevSpacing.s3,
+                ),
+                child: Row(
+                  children: [
+                    // Counts live in a fixed-width start-side slot (reserved for
+                    // the largest case) so the file-name offset never moves.
+                    _StatsSlot(change: change, strings: strings),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: GitFileLabel(path: change.workspaceRelativePath),
+                    ),
+                    if (expanded && actions.onOpenFile != null)
+                      Semantics(
+                        button: true,
+                        label: strings.t('git.changeContext.openFile'),
+                        child: InkWell(
+                          borderRadius: context.shape.lgRadius,
+                          onTap: () => actions.onOpenFile!(change),
+                          child: SizedBox(
+                            width: ReevSpacing.minTouchTarget,
+                            height: ReevSpacing.minTouchTarget,
+                            child: Icon(
+                              Icons.open_in_new,
+                              size: 18,
+                              color: colors.foregroundSubtle,
+                            ),
                           ),
                         ),
                       ),
+                    const SizedBox(width: 4),
+                    AnimatedRotation(
+                      turns: expanded ? 0.5 : 0,
+                      duration: context.motion.effective(context.motion.fast),
+                      child: Icon(
+                        Icons.keyboard_arrow_down,
+                        size: 18,
+                        color: colors.foregroundSubtle,
+                      ),
                     ),
-                  const SizedBox(width: 4),
-                  AnimatedRotation(
-                    turns: expanded ? 0.5 : 0,
-                    duration: context.motion.reduceMotion
-                        ? Duration.zero
-                        : const Duration(milliseconds: 150),
-                    child: Icon(
-                      Icons.keyboard_arrow_down,
-                      size: 18,
-                      color: colors.foregroundSubtle,
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -596,43 +631,45 @@ Future<void> showGitFileContextMenu(
     return Semantics(
       button: true,
       enabled: enabled,
-      child: InkWell(
-        onTap: enabled
-            ? () {
-                Navigator.of(ctx).pop();
-                cb(change);
-              }
-            : null,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            minHeight: ReevSpacing.minTouchTarget,
-          ),
-          child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 12,
-              vertical: 8,
+      child: ReevFocusRing(
+        child: InkWell(
+          onTap: enabled
+              ? () {
+                  Navigator.of(ctx).pop();
+                  cb(change);
+                }
+              : null,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: ReevSpacing.minTouchTarget,
             ),
-            child: Row(
-              children: [
-                Icon(
-                  icon,
-                  size: 18,
-                  color: enabled
-                      ? colors.foreground
-                      : colors.foregroundSubtlest,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    label,
-                    style: ctx.typography.base.copyWith(
-                      color: enabled
-                          ? colors.foreground
-                          : colors.foregroundSubtlest,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: 12,
+                vertical: 8,
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    icon,
+                    size: 18,
+                    color: enabled
+                        ? colors.foreground
+                        : colors.foregroundSubtlest,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: ctx.typography.base.copyWith(
+                        color: enabled
+                            ? colors.foreground
+                            : colors.foregroundSubtlest,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

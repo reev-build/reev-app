@@ -1,0 +1,14 @@
+<!-- DELTA vs android/MANIFEST_SNIPPET.xml. Not compiled. -->
+<uses-permission android:name="android.permission.INTERNET"/>
+<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>  <!-- runtime prompt on API 33+ -->
+
+<service android:name="ai.reev.runtime.ReevRuntimeService"
+         android:exported="false"
+         android:foregroundServiceType="specialUse">
+  <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+            android:value="Runs the user's self-hosted coding agent runtime (local WebSocket hub) while an agent run is active, so long runs are not killed when the app is backgrounded."/>
+</service>
+<!-- Do NOT add REQUEST_IGNORE_BATTERY_OPTIMIZATIONS by default (Play policy); offer a settings link instead. -->

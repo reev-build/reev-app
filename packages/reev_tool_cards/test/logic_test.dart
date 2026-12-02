@@ -108,11 +108,9 @@ void main() {
     });
     test('edit diff', () {
       final s = reg.build(rows['edit']!, ctx);
-      expect(s.primaryText, 'counter.dart');
-      expect(s.diffCount, '+8 -4');
-      expect((s.bodyData.first as DiffHunk).lines.length, 18);
-      expect((s.bodyData.first as DiffHunk).lines[5].substring(1), startsWith('\tvoid increment'));
-      expect(s.bodyData.length, 2);
+      expect(s.primaryText, 'a.dart');
+      expect(s.diffCount, '+2 -1');
+      expect((s.bodyData.first as DiffHunk).lines.length, 4);
     });
     test('todo count', () {
       final s = reg.build(rows['todo']!, ctx);

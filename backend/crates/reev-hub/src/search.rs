@@ -1,0 +1,199 @@
+//! `search`, `export` and `backup` channels over `reev_fts::hub::Hub` (docs/hub-search-api.md).
+//! One Hub per process, owned by a worker thread; every call goes through it so SQLite work never
+//! runs on the WS runtime. Errors keep the Hub's `{code,message,details?}` (code in the error code,
+//! the JSON in the message). `search.sync` after session writes is debounced.
+use reev_fts::hub::{Hub, HubConfig, METHODS};
+use reev_protocol::services::{Service, SvcResult};
+use serde_json::{json, Value};
+use std::sync::mpsc::{channel, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+type Job = (String, Value, Sender<Result<Value, Value>>);
+
+#[derive(Clone)]
+pub struct SearchWorker {
+    tx: Arc<Mutex<Sender<Job>>>,
+    last_sync: Arc<Mutex<Option<Instant>>>,
+}
+
+impl SearchWorker {
+    pub fn start(cfg: HubConfig) -> Result<Self, Value> {
+        let (tx, rx) = channel::<Job>();
+        let (ready_tx, ready_rx) = channel::<Result<(), Value>>();
+        std::thread::Builder::new()
+            .name("reev-search".into())
+            .spawn(move || {
+                let mut hub = match Hub::open(cfg) {
+                    Ok(h) => {
+                        let _ = ready_tx.send(Ok(()));
+                        h
+                    }
+                    Err(e) => {
+                        let _ = ready_tx.send(Err(e.to_json()));
+                        return;
+                    }
+                };
+                while let Ok((m, p, reply)) = rx.recv() {
+                    let out = if m == "search.messages" { messages_adaptive(&mut hub, &p) } else { hub.call(&m, &p).map_err(|e| e.to_json()) };
+                    let _ = reply.send(out);
+                }
+            })
+            .map_err(|e| json!({"code": "internal", "message": e.to_string()}))?;
+        ready_rx.recv().map_err(|_| json!({"code": "internal", "message": "search worker died"}))??;
+        Ok(Self { tx: Arc::new(Mutex::new(tx)), last_sync: Arc::default() })
+    }
+
+    pub fn call(&self, method: &str, params: Value) -> Result<Value, Value> {
+        let (rtx, rrx) = channel();
+        self.tx
+            .lock()
+            .unwrap()
+            .send((method.to_string(), params, rtx))
+            .map_err(|_| json!({"code": "internal", "message": "search worker stopped"}))?;
+        rrx.recv().map_err(|_| json!({"code": "internal", "message": "search worker stopped"}))?
+    }
+
+    /// Call after session writes: runs `search.sync` on the worker at most once per `min_gap`.
+    pub fn request_sync(&self, min_gap: Duration) -> bool {
+        {
+            let mut l = self.last_sync.lock().unwrap();
+            if l.map_or(false, |t| t.elapsed() < min_gap) {
+                return false;
+            }
+            *l = Some(Instant::now());
+        }
+        let w = self.clone();
+        std::thread::spawn(move || {
+            let _ = w.call("search.sync", json!({}));
+        });
+        true
+    }
+}
+
+/// Matches above this many messages are served newest-first instead of ranked (UI: "showing recent matches").
+pub const ADAPTIVE_CAP: usize = 20_000;
+
+fn bad(m: &str) -> Value {
+    json!({"code": "bad_params", "message": m})
+}
+
+/// `search.messages` via `FtsIndex::search_adaptive(cap 20000)`: exact relevance when the query matches
+/// at most the cap, otherwise the newest matches, with `degraded: true`. A caller that sets `rank` or
+/// `scanCap` itself gets the Hub's own behavior (`degraded: false`).
+fn messages_adaptive(hub: &mut Hub, p: &Value) -> Result<Value, Value> {
+    if p.get("rank").is_some() || p.get("scanCap").is_some() {
+        let mut r = hub.call("search.messages", p).map_err(|e| e.to_json())?;
+        r["degraded"] = json!(false);
+        return Ok(r);
+    }
+    let get_s = |k: &str| match p.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.clone())),
+        _ => Err(bad(&format!("{k} must be a string"))),
+    };
+    let get_i = |k: &str| match p.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v.as_i64().map(Some).ok_or_else(|| bad(&format!("{k} must be an integer"))),
+    };
+    let get_b = |k: &str| match p.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(b)) => Ok(Some(*b)),
+        _ => Err(bad(&format!("{k} must be a boolean"))),
+    };
+    if !p.is_object() {
+        return Err(bad("params must be an object"));
+    }
+    let query = get_s("query")?.ok_or_else(|| bad("query is required"))?;
+    let o = reev_fts::SearchOptions {
+        session_id: get_s("sessionId")?,
+        project: get_s("projectId")?,
+        role: get_s("role")?,
+        since: get_i("since")?,
+        until: get_i("until")?,
+        limit: get_i("limit")?.unwrap_or(20).clamp(1, 100) as usize,
+        offset: get_i("offset")?.unwrap_or(0).clamp(0, 100_000) as usize,
+        prefix_last: get_b("prefixLast")?.unwrap_or(true),
+        best_per_session: get_b("bestPerSession")?.unwrap_or(false),
+        rank: reev_fts::Rank::Relevance,
+        scan_cap: None,
+    };
+    let (hits, degraded) = hub
+        .index()
+        .search_adaptive(&query, &o, ADAPTIVE_CAP)
+        .map_err(|e| json!({"code": "internal", "message": e.to_string()}))?;
+    Ok(json!({"degraded": degraded, "hits": hits.iter().map(|h| json!({
+        "messageId": h.message_id, "sessionId": h.session_id, "sessionTitle": h.session_title,
+        "seq": h.seq, "role": h.role, "ts": h.ts, "score": h.score, "snippet": h.snippet,
+        "highlights": h.highlights.iter().map(|(a, b)| json!([a, b])).collect::<Vec<_>>() })).collect::<Vec<_>>()}))
+}
+
+pub struct SearchChannel {
+    worker: SearchWorker,
+    channel: &'static str,
+    commands: &'static [&'static str],
+}
+
+impl Service for SearchChannel {
+    fn channel(&self) -> &'static str {
+        self.channel
+    }
+    fn commands(&self) -> &'static [&'static str] {
+        self.commands
+    }
+    fn call(&self, c: &str, p: Value) -> SvcResult {
+        let method = format!("{}.{}", self.channel, c);
+        if !METHODS.iter().any(|m| m.name == method) {
+            return Err(("fault.service.unknownCommand".into(), method));
+        }
+        self.worker.call(&method, p).map_err(|e| {
+            let code = e.get("code").and_then(Value::as_str).unwrap_or("internal");
+            (format!("search.{code}"), e.to_string())
+        })
+    }
+}
+
+/// Register `search`, `export` and `backup`. Returns the worker for debounced `request_sync`.
+pub fn register_search(r: &mut reev_protocol::services::ServiceRegistry, cfg: HubConfig) -> Result<SearchWorker, Value> {
+    let worker = SearchWorker::start(cfg)?;
+    r.register(Arc::new(SearchChannel { worker: worker.clone(), channel: "search", commands: &["messages", "sessions", "findInSession", "sync", "status"] }));
+    r.register(Arc::new(SearchChannel { worker: worker.clone(), channel: "export", commands: &["create", "import", "list"] }));
+    r.register(Arc::new(SearchChannel { worker: worker.clone(), channel: "backup", commands: &["create"] }));
+    Ok(worker)
+}
+
+/// Where the search index and its export/backup files live. Dirs are created on demand.
+#[derive(Clone, Debug)]
+pub struct SearchPaths {
+    pub fts_db: std::path::PathBuf,
+    /// CLI db.sqlite for `search.sync` (read-only); None disables sync.
+    pub cli_db: Option<std::path::PathBuf>,
+    pub export_dir: std::path::PathBuf,
+    pub backup_dir: std::path::PathBuf,
+}
+
+impl SearchPaths {
+    pub fn into_config(self) -> HubConfig {
+        let _ = std::fs::create_dir_all(&self.export_dir);
+        let _ = std::fs::create_dir_all(&self.backup_dir);
+        if let Some(p) = self.fts_db.parent() {
+            let _ = std::fs::create_dir_all(p);
+        }
+        HubConfig { fts_db: self.fts_db, cli_db: self.cli_db, export_dir: self.export_dir, backup_dir: self.backup_dir }
+    }
+}
+
+static GLOBAL: std::sync::OnceLock<SearchWorker> = std::sync::OnceLock::new();
+
+pub fn set_global(w: SearchWorker) {
+    let _ = GLOBAL.set(w);
+}
+
+/// Hook for `HubConfig::on_session_write`: debounced (30 s) `search.sync`; no-op when search is off.
+pub fn sync_hook() -> Arc<dyn Fn() + Send + Sync> {
+    Arc::new(|| {
+        if let Some(w) = GLOBAL.get() {
+            w.request_sync(Duration::from_secs(30));
+        }
+    })
+}

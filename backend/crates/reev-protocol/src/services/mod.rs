@@ -1,0 +1,960 @@
+//! Host service channels (the original `ChannelServer` services) exposed over the JSON-RPC hub.
+//!
+//! Naming: original `channel` + `command` become the method `host/<channel>/<command>`
+//! (e.g. `host/zcode-session/createSession`). Params and results are the original
+//! TS shapes (`packages/services/src/<svc>/*.ts`). Errors use `fault.service.*`.
+//! `host/_methods` lists every registered method (coverage probe).
+use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+pub type SvcResult = Result<Value, (String, String)>;
+pub const PREFIX: &str = "host/";
+
+
+/// Required string param; `proto.invalidPayload` when missing or not a string.
+pub fn req_str(o: &Map<String, Value>, key: &str) -> Result<String, (String, String)> {
+    o.get(key)
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .ok_or_else(|| invalid(key))
+}
+
+pub fn svc_err(code: &str, msg: &str) -> (String, String) {
+    (code.to_string(), msg.to_string())
+}
+fn invalid(msg: &str) -> (String, String) {
+    svc_err("proto.invalidPayload", msg)
+}
+
+/// Push channel from services to connected clients: `(channel, event, data)`.
+/// The hub delivers it as `{"event":"host/event","payload":{channel,event,data}}` to every
+/// connection that called `host/_subscribe {channels:[..]}` for that channel.
+pub type EventSink = Arc<dyn Fn(&str, &str, Value) + Send + Sync>;
+pub const HOST_EVENT: &str = "host/event";
+
+/// One original service channel.
+pub trait Service: Send + Sync {
+    /// Called once by the hub before serving; services that push keep the sink.
+    fn set_event_sink(&self, _sink: EventSink) {}
+    fn channel(&self) -> &'static str;
+    fn commands(&self) -> &'static [&'static str];
+    fn call(&self, command: &str, params: Value) -> SvcResult;
+}
+
+#[derive(Default, Clone)]
+pub struct ServiceRegistry {
+    by_channel: BTreeMap<&'static str, Arc<dyn Service>>,
+}
+
+impl ServiceRegistry {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn register(&mut self, s: Arc<dyn Service>) {
+        self.by_channel.insert(s.channel(), s);
+    }
+    /// Registry with the built-in services this crate implements.
+    pub fn with_defaults() -> Self {
+        let mut r = Self::new();
+        r.register(Arc::new(ZCodeSessionService::default()));
+        r.register(Arc::new(files::FileService::new()));
+        r.register(Arc::new(media_preview::MediaPreviewService::new()));
+        r.register(Arc::new(memory::MemoryService::new()));
+        r.register(Arc::new(system::SystemService::new()));
+        r.register(Arc::new(onboarding_record::OnboardingRecordService::new()));
+        r.register(Arc::new(feedback::FeedbackService::new()));
+        r.register(Arc::new(client_config::ClientConfigService::new()));
+        r.register(Arc::new(git::GitService::new()));
+        r.register(Arc::new(git_checkpoint::GitCheckpointService::new()));
+        r.register(Arc::new(terminal::TerminalService::new()));
+        r.register(Arc::new(highlight::HighlightService::new()));
+        r.register(Arc::new(review::ReviewService::new()));
+        r.register(Arc::new(watcher::WatcherService::new()));
+        r
+    }
+    pub fn set_event_sink(&self, sink: EventSink) {
+        for s in self.by_channel.values() {
+            s.set_event_sink(sink.clone());
+        }
+    }
+    pub fn methods(&self) -> Vec<String> {
+        self.by_channel
+            .values()
+            .flat_map(|s| {
+                s.commands()
+                    .iter()
+                    .map(move |c| format!("{PREFIX}{}/{c}", s.channel()))
+            })
+            .collect()
+    }
+    /// `None` if `method` is not a host method at all.
+    pub fn dispatch(&self, method: &str, params: Value) -> Option<SvcResult> {
+        let rest = method.strip_prefix(PREFIX)?;
+        if rest == "_methods" {
+            return Some(Ok(json!({"methods": self.methods()})));
+        }
+        let (ch, cmd) = rest.split_once('/')?;
+        let Some(s) = self.by_channel.get(ch) else {
+            return Some(Err(svc_err("fault.service.unknownChannel", ch)));
+        };
+        if !s.commands().contains(&cmd) {
+            return Some(Err(svc_err(
+                "fault.service.unknownCommand",
+                &format!("{ch}/{cmd}"),
+            )));
+        }
+        Some(s.call(cmd, params))
+    }
+}
+
+// ---------------------------------------------------------------- zcode-session
+
+const MODES: &[&str] = &["plan", "build", "edit", "yolo", "guarded", "auto", "twop"];
+
+struct Sess {
+    info: Map<String, Value>,
+    deferred: bool,
+    thought: Option<String>,
+    revision: u64,
+    messages: Vec<Value>,
+    events: Vec<Value>,
+}
+
+#[derive(Default)]
+struct Inner {
+    next: u64,
+    sessions: BTreeMap<String, Sess>,
+}
+
+/// In-memory `IZCodeSessionService` (channel `zcode-session`). Persistence and the live CLI
+/// runtime are layered behind it later; shapes and CAS rules mirror the original.
+#[derive(Default)]
+pub struct ZCodeSessionService {
+    st: Mutex<Inner>,
+    backend: Option<Arc<dyn SessionBackend>>,
+}
+
+/// Live runtime behind `zcode-session`: forwards a CLI protocol method (`session/create`, ...).
+pub trait SessionBackend: Send + Sync {
+    fn forward(&self, method: &str, params: Value) -> SvcResult;
+    /// Called once with the hub's push sink; backends that receive agent notifications and
+    /// host requests (permission, user input) keep it and push `{sessionId, event}` payloads.
+    fn attach(&self, _sink: EventSink) {}
+    /// Answer a pending permission / user-input interaction (`resolveInteraction`).
+    fn resolve_interaction(&self, _params: Value) -> SvcResult {
+        Err(svc_err("fault.session.unsupported", "resolveInteraction"))
+    }
+}
+
+/// session-service command -> CLI protocol method (`zcodeProtocolMethods`).
+pub fn cli_method_for(cmd: &str) -> Option<&'static str> {
+    Some(match cmd {
+        "createSession" => "session/create",
+        "createSelectionSideSession" => "session/createSelectionSideSession",
+        "resumeSession" => "session/resume",
+        "listSessions" => "session/list",
+        "readSession" => "session/read",
+        "readSessionMessages" => "session/messages",
+        "readSessionEvents" => "session/events",
+        "closeSession" => "session/close",
+        "setModel" => "session/setModel",
+        "setThoughtLevel" => "session/setThoughtLevel",
+        "setMode" => "session/setMode",
+        // turn entry + control (not in the original service interface, which used v4 commands)
+        "sendMessage" => "session/send",
+        "stopSession" => "session/stop",
+        "compactSession" => "session/compact",
+        "forkSession" => "session/fork",
+        "setPlanEnabled" => "session/setPlanEnabled",
+        "cancelBackgroundTask" => "session/cancelBackgroundTask",
+        "readSessionUsage" => "session/usage",
+        "readSessionTodos" => "session/todos",
+        "listSubagents" => "session/subagents",
+        "readWorkspacePresentation" => "workspace/readPresentation",
+        "renameSession" => "session/rename",
+        "queueList" => "session/queue",
+        "sendQueuedNow" => "session/sendQueuedNow",
+        "editQueueItem" => "session/editQueueItem",
+        "reorderQueueItem" => "session/reorderQueueItem",
+        "deleteQueueItem" => "session/deleteQueueItem",
+        "setAutoDrain" => "session/setAutoDrain",
+        "setFollowupMode" => "session/setFollowupMode",
+        "retryTurn" => "session/retryTurn",
+        "editUserQuery" => "session/editUserQuery",
+        "sendGoalCommand" => "session/sendGoalCommand",
+        "pauseGoal" => "session/pauseGoal",
+        "resumeGoal" => "session/resumeGoal",
+        "discardSharedContext" => "session/discardSharedContext",
+        "setAssistantFeedback" => "session/setAssistantFeedback",
+        "setHighspeedMetrics" => "session/setHighspeedMetrics",
+        "applyFileRewind" => "session/applyFileRewind",
+        _ => return None,
+    })
+}
+
+/// The CLI wraps lists in objects; the service interface (`IZCodeSessionService`) returns bare
+/// arrays and `void`. Snapshots pass through unchanged.
+fn unwrap_cli_result(cmd: &str, v: Value) -> Value {
+    let take = |k: &str, v: &Value| v.get(k).cloned().unwrap_or(Value::Array(vec![]));
+    match cmd {
+        "listSessions" => take("sessions", &v),
+        "readSessionMessages" => take("messages", &v),
+        "readSessionEvents" => take("events", &v),
+        "closeSession" => Value::Null,
+        _ => v,
+    }
+}
+
+impl ZCodeSessionService {
+    /// Session service backed by the live CLI instead of the in-memory store.
+    pub fn with_backend(b: Arc<dyn SessionBackend>) -> Self {
+        Self { st: Mutex::default(), backend: Some(b) }
+    }
+}
+
+impl SessionBackend for crate::cli_bridge::CliClient {
+    fn forward(&self, method: &str, params: Value) -> SvcResult {
+        use crate::cli_bridge::{CliError, DEFAULT_REQUEST_TIMEOUT};
+        self.request(method, params, DEFAULT_REQUEST_TIMEOUT).map_err(|e| match e {
+            CliError::Remote { code, message, .. } => svc_err("fault.cli.remote", &format!("{code}: {message}")),
+            CliError::Timeout(m) => svc_err("fault.cli.timeout", &m),
+            CliError::Closed(m) => svc_err("fault.cli.closed", &m),
+            CliError::Io(m) => svc_err("fault.cli.io", &m),
+        })
+    }
+}
+
+/// Any `reev_agent_core::AgentClient` (in-process engine or a `CliClient` adapter) as the session
+/// backend. This is the hub switch: `ZCodeSessionService::with_backend(Arc::new(AgentBackend::new(client)))`.
+///
+/// Push events (channel `zcode-session`, event `event`, data `{sessionId, event}`), same union as the
+/// original `ZCodeSessionServiceEvent`: `permission.request`, `userInput.request`, `state.updated`.
+/// The UI answers with the `resolveInteraction` command.
+pub struct AgentBackend {
+    pub agent: Arc<dyn reev_agent_core::AgentClient>,
+    pending: Arc<Mutex<BTreeMap<String, PendingInteraction>>>,
+}
+
+struct PendingInteraction {
+    protocol_id: Value,
+    permission_options: Vec<Value>,
+}
+
+impl AgentBackend {
+    pub fn new(agent: Arc<dyn reev_agent_core::AgentClient>) -> Self {
+        Self { agent, pending: Arc::default() }
+    }
+}
+
+impl SessionBackend for AgentBackend {
+    fn forward(&self, method: &str, params: Value) -> SvcResult {
+        use reev_agent_core::AgentError;
+        self.agent.request(method, params).map_err(|e| match e {
+            AgentError::Rpc(r) => svc_err("fault.cli.remote", &format!("{}: {}", r.code, r.message)),
+            AgentError::Closed(m) => svc_err("fault.cli.closed", &m),
+        })
+    }
+
+    fn attach(&self, sink: EventSink) {
+        let s1 = sink.clone();
+        self.agent.set_notification_handler(Arc::new(move |m: &str, p: Value| {
+            if m == "session/event" {
+                // CLI event envelope, already converted by the engine
+                let sid = p.get("sessionId").cloned().unwrap_or(Value::Null);
+                s1("zcode-session", "event", json!({"sessionId": sid, "event": {"type": "session.event", "event": p["event"]}}));
+            } else if m == "session/telemetry" {
+                // ephemeral v4 facts (hookInvocation, model.request.status)
+                let sid = p.get("sessionId").cloned().unwrap_or(Value::Null);
+                s1("zcode-session", "telemetry", json!({"sessionId": sid, "fact": p["fact"]}));
+            } else if m == "state.updated" {
+                let sid = p.get("sessionId").cloned().unwrap_or(Value::Null);
+                s1("zcode-session", "event", json!({"sessionId": sid, "event": {"type": "state.updated", "notification": p}}));
+            }
+        }));
+        let pending = self.pending.clone();
+        self.agent.set_request_handler(Arc::new(move |id: Value, m: &str, p: Value| {
+            let kind = match m {
+                "interaction/requestPermission" => "permission.request",
+                "interaction/requestUserInput" => "userInput.request",
+                _ => return,
+            };
+            let rid = p.get("requestId").and_then(Value::as_str).unwrap_or("").to_string();
+            let options = p.get("options").and_then(Value::as_array).cloned().unwrap_or_default();
+            pending.lock().unwrap().insert(rid, PendingInteraction { protocol_id: id, permission_options: options });
+            let sid = p.get("sessionId").cloned().unwrap_or(Value::Null);
+            sink("zcode-session", "event", json!({"sessionId": sid, "event": {"type": kind, "request": p}}));
+        }));
+    }
+
+    /// `{requestId, answer:{optionId}}` for permissions (also accepts top-level `optionId`), or
+    /// `{requestId, answer:{action:"accept"|"decline"|"cancel", content?, reason?}}` for user input.
+    fn resolve_interaction(&self, p: Value) -> SvcResult {
+        let rid = p.get("requestId").or_else(|| p.get("interactionId")).and_then(Value::as_str).ok_or_else(|| invalid("requestId"))?.to_string();
+        let ans = p.get("answer").cloned().unwrap_or_else(|| p.clone());
+        let pend = self.pending.lock().unwrap().remove(&rid).ok_or_else(|| svc_err("fault.session.interactionNotPending", &rid))?;
+        let result = if let Some(opt) = ans.get("optionId").and_then(Value::as_str) {
+            let o = pend.permission_options.iter().find(|o| o.get("optionId").and_then(Value::as_str) == Some(opt));
+            let Some(o) = o else {
+                self.pending.lock().unwrap().insert(rid.clone(), pend);
+                return Err(invalid("optionId"));
+            };
+            let mut r = o.get("response").cloned().unwrap_or_else(|| json!({"decision": "deny"}));
+            r["optionId"] = json!(opt);
+            r
+        } else {
+            let action = ans.get("action").and_then(Value::as_str).unwrap_or("cancel");
+            let mut r = json!({"action": action});
+            if let Some(c) = ans.get("content") {
+                r["content"] = c.clone();
+            }
+            if let Some(x) = ans.get("reason") {
+                r["reason"] = x.clone();
+            }
+            r
+        };
+        self.agent.respond(&pend.protocol_id, result);
+        Ok(json!({}))
+    }
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn target(p: &Value) -> Result<(String, Option<String>, String), (String, String)> {
+    let o = p.as_object().ok_or_else(|| invalid("params"))?;
+    let path = o
+        .get("workspacePath")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| invalid("workspacePath"))?;
+    let ident = o
+        .get("workspaceIdentity")
+        .and_then(Value::as_str)
+        .map(String::from);
+    let key = ident.clone().unwrap_or_else(|| path.to_string());
+    Ok((path.to_string(), ident, key))
+}
+fn sid(p: &Value) -> Result<String, (String, String)> {
+    p.get("sessionId")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .ok_or_else(|| invalid("sessionId"))
+}
+fn check_mode(m: &Value) -> Result<String, (String, String)> {
+    m.as_str()
+        .filter(|s| MODES.contains(s))
+        .map(String::from)
+        .ok_or_else(|| invalid("mode"))
+}
+
+impl ZCodeSessionService {
+    fn snapshot(s: &Sess, message_limit: Option<usize>) -> Value {
+        let info = Value::Object(s.info.clone());
+        let mode = s.info["mode"].clone();
+        let status = s.info["status"].clone();
+        let id = s.info["sessionId"].clone();
+        let msgs: Vec<Value> = match message_limit {
+            Some(n) if s.messages.len() > n => s.messages[s.messages.len() - n..].to_vec(),
+            _ => s.messages.clone(),
+        };
+        let mut model = Map::new();
+        model.insert("available".into(), json!([]));
+        if let Some(m) = s.info.get("model") {
+            model.insert("current".into(), m.clone());
+        }
+        let mut thought = json!({"enabled": s.thought.is_some(), "available": []});
+        if let Some(t) = &s.thought {
+            thought["current"] = json!(t);
+        }
+        json!({
+            "protocol": {"name": "ZCode Protocol", "version": 1},
+            "session": info,
+            "settings": {"model": model, "thoughtLevel": thought, "mode": {"current": mode.clone()}},
+            "projection": {"sessionId": id, "status": status, "mode": mode,
+                "turnCount": 0, "totalTokenCount": 0, "contextUsed": 0, "contextWindow": 0,
+                "pendingPermissions": [], "activeToolCalls": [], "backgroundJobs": []},
+            "runtime": {"eventSeq": s.events.len(), "stateRevision": s.revision, "pendingRequestIds": []},
+            "messages": msgs,
+        })
+    }
+
+    fn with_session<R>(
+        &self,
+        p: &Value,
+        f: impl FnOnce(&mut Sess) -> Result<R, (String, String)>,
+    ) -> Result<R, (String, String)> {
+        let id = sid(p)?;
+        let mut st = self.st.lock().unwrap();
+        let s = st
+            .sessions
+            .get_mut(&id)
+            .ok_or_else(|| svc_err("fault.session.notFound", &id))?;
+        f(s)
+    }
+
+    fn cas(s: &Sess, p: &Value) -> Result<(), (String, String)> {
+        if let Some(e) = p.get("expectedRevision").and_then(Value::as_u64) {
+            if e != s.revision {
+                return Err(svc_err(
+                    "fault.session.revisionConflict",
+                    &format!("expected {e}, current {}", s.revision),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Service for ZCodeSessionService {
+    fn channel(&self) -> &'static str {
+        "zcode-session"
+    }
+    fn commands(&self) -> &'static [&'static str] {
+        &[
+            "initializeWorkspace",
+            "getWorkspaceRuntimeIdentity",
+            "readWorkspacePresentation",
+            "createSession",
+            "createSelectionSideSession",
+            "resumeSession",
+            "listSessions",
+            "readSession",
+            "readSessionMessages",
+            "readSessionEvents",
+            "promoteDeferredDraftSession",
+            "closeSession",
+            "closeDeferredDraftSession",
+            "setModel",
+            "setThoughtLevel",
+            "setMode",
+            "respondProviderRuntimeHeaders",
+            "resolveInteraction",
+            "sendMessage",
+            "stopSession",
+            "compactSession",
+            "forkSession",
+            "setPlanEnabled",
+            "cancelBackgroundTask",
+            "readSessionUsage",
+            "readSessionTodos",
+            "listSubagents",
+            "renameSession",
+            "queueList",
+            "sendQueuedNow",
+            "editQueueItem",
+            "reorderQueueItem",
+            "deleteQueueItem",
+            "setAutoDrain",
+            "setFollowupMode",
+            "retryTurn",
+            "editUserQuery",
+            "sendGoalCommand",
+            "pauseGoal",
+            "resumeGoal",
+            "discardSharedContext",
+            "setAssistantFeedback",
+            "setHighspeedMetrics",
+            "applyFileRewind",
+        ]
+    }
+
+    fn set_event_sink(&self, sink: EventSink) {
+        if let Some(b) = &self.backend {
+            b.attach(sink);
+        }
+    }
+
+    fn call(&self, cmd: &str, p: Value) -> SvcResult {
+        if cmd == "resolveInteraction" {
+            return match &self.backend {
+                Some(b) => b.resolve_interaction(p),
+                None => Err(svc_err("fault.session.unsupported", "resolveInteraction")),
+            };
+        }
+        if let (Some(b), Some(m)) = (&self.backend, cli_method_for(cmd)) {
+            let r = b.forward(m, p.clone());
+            // the engine has no workspace presentation; fall back to the local one
+            let local_fallback = cmd == "readWorkspacePresentation" && r.is_err();
+            if !local_fallback {
+                return r.map(|v| unwrap_cli_result(cmd, v));
+            }
+        }
+        match cmd {
+            "initializeWorkspace" => {
+                let (_, _, key) = target(&p)?;
+                Ok(json!({"available": true, "workspaceKey": key,
+                    "protocolName": "ZCode Protocol", "protocolVersion": 1, "transportKind": "websocket"}))
+            }
+            "getWorkspaceRuntimeIdentity" => {
+                let (_, _, key) = target(&p)?;
+                Ok(json!({"generation": 1, "identity": format!("hub:{key}"), "workspaceKey": key}))
+            }
+            "readWorkspacePresentation" => {
+                let (path, ident, key) = target(&p)?;
+                let name = path.rsplit('/').find(|s| !s.is_empty()).unwrap_or(&path);
+                Ok(json!({"workspacePath": path, "workspaceIdentity": ident,
+                    "workspaceKey": key, "label": name}))
+            }
+            "createSession" => {
+                let (path, ident, key) = target(&p)?;
+                let mode = match p.get("mode") {
+                    None | Some(Value::Null) => "build".to_string(),
+                    Some(m) => check_mode(m)?,
+                };
+                let deferred = p.get("persistence").and_then(Value::as_str) == Some("deferred");
+                let mut st = self.st.lock().unwrap();
+                let id = match p.get("sessionId").and_then(Value::as_str) {
+                    Some(i) if !i.is_empty() => i.to_string(),
+                    _ => {
+                        st.next += 1;
+                        format!("sess-{:x}-{}", now_ms(), st.next)
+                    }
+                };
+                if st.sessions.contains_key(&id) {
+                    return Err(svc_err("fault.session.exists", &id));
+                }
+                let now = now_ms();
+                let mut ws = json!({"workspacePath": path, "workspaceKey": key});
+                if let Some(i) = ident {
+                    ws["workspaceIdentity"] = json!(i);
+                }
+                let mut info = Map::new();
+                info.insert("sessionId".into(), json!(id));
+                info.insert("workspace".into(), ws);
+                if let Some(v) = p.get("parentSessionId") {
+                    info.insert("parentSessionId".into(), v.clone());
+                }
+                info.insert("sessionKind".into(), json!("interactive"));
+                info.insert("title".into(), json!(""));
+                info.insert("titleSource".into(), json!("default"));
+                info.insert("mode".into(), json!(mode));
+                info.insert("status".into(), json!("idle"));
+                if let Some(m) = p.get("model") {
+                    info.insert("model".into(), m.clone());
+                }
+                info.insert("createdAt".into(), json!(now));
+                info.insert("updatedAt".into(), json!(now));
+                let s = Sess {
+                    info,
+                    deferred,
+                    thought: p
+                        .get("thoughtLevel")
+                        .and_then(Value::as_str)
+                        .map(String::from),
+                    revision: 0,
+                    messages: vec![],
+                    events: vec![],
+                };
+                let snap = Self::snapshot(&s, None);
+                st.sessions.insert(id, s);
+                Ok(snap)
+            }
+            // Selection side chat (original SessionPane createSelectionSideSession): a child
+            // session on the parent's workspace, inheriting model/mode/thought, linked via
+            // parentSessionId. Params carry only the parent `sessionId`; delegates to the
+            // createSession arm with synthesized params.
+            "createSelectionSideSession" => {
+                let parent_id = p
+                    .get("sessionId")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| invalid("sessionId"))?;
+                let (ws, mode, model, thought) = {
+                    let st = self.st.lock().unwrap();
+                    let s = st
+                        .sessions
+                        .get(parent_id)
+                        .ok_or_else(|| svc_err("fault.session.notFound", parent_id))?;
+                    (
+                        s.info.get("workspace").cloned().unwrap_or_else(|| json!({})),
+                        s.info.get("mode").cloned(),
+                        s.info.get("model").cloned(),
+                        s.thought.clone(),
+                    )
+                };
+                let mut synth = json!({
+                    "workspacePath": ws.get("workspacePath").cloned().unwrap_or(Value::Null),
+                    "workspaceKey": ws.get("workspaceKey").cloned().unwrap_or(Value::Null),
+                    "parentSessionId": parent_id,
+                });
+                if let Some(i) = ws.get("workspaceIdentity") {
+                    synth["workspaceIdentity"] = i.clone();
+                }
+                if let Some(m) = mode {
+                    synth["mode"] = m;
+                }
+                if let Some(m) = model {
+                    synth["model"] = m;
+                }
+                if let Some(t) = thought {
+                    synth["thoughtLevel"] = json!(t);
+                }
+                self.call("createSession", synth)
+            }
+            "resumeSession" | "readSession" => {
+                target(&p)?;
+                let limit = p
+                    .get("messageLimit")
+                    .and_then(Value::as_u64)
+                    .map(|n| n as usize);
+                self.with_session(&p, |s| {
+                    if cmd == "resumeSession" {
+                        if let Some(m) = p.get("model") {
+                            s.info.insert("model".into(), m.clone());
+                        }
+                        if let Some(t) = p.get("thoughtLevel").and_then(Value::as_str) {
+                            s.thought = Some(t.into());
+                        }
+                    }
+                    Ok(Self::snapshot(s, limit))
+                })
+            }
+            "listSessions" => {
+                let (_, _, key) = target(&p)?;
+                let limit = p.get("limit").and_then(Value::as_u64).unwrap_or(u64::MAX) as usize;
+                let st = self.st.lock().unwrap();
+                let mut v: Vec<&Sess> = st
+                    .sessions
+                    .values()
+                    .filter(|s| !s.deferred && s.info["workspace"]["workspaceKey"] == json!(key))
+                    .collect();
+                v.sort_by_key(|s| std::cmp::Reverse(s.info["updatedAt"].as_u64().unwrap_or(0)));
+                Ok(Value::Array(
+                    v.into_iter()
+                        .take(limit)
+                        .map(|s| Value::Object(s.info.clone()))
+                        .collect(),
+                ))
+            }
+            "readSessionMessages" => {
+                target(&p)?;
+                let after = p.get("afterMessageId").and_then(Value::as_str);
+                let limit = p.get("limit").and_then(Value::as_u64).unwrap_or(u64::MAX) as usize;
+                self.with_session(&p, |s| {
+                    let start = match after {
+                        None => 0,
+                        Some(a) => s
+                            .messages
+                            .iter()
+                            .position(|m| m["info"]["id"] == json!(a) || m["id"] == json!(a))
+                            .map(|i| i + 1)
+                            .unwrap_or(0),
+                    };
+                    Ok(Value::Array(
+                        s.messages.iter().skip(start).take(limit).cloned().collect(),
+                    ))
+                })
+            }
+            "readSessionEvents" => {
+                target(&p)?;
+                let after = p.get("afterSeq").and_then(Value::as_u64).unwrap_or(0) as usize;
+                let limit = p.get("limit").and_then(Value::as_u64).unwrap_or(u64::MAX) as usize;
+                self.with_session(&p, |s| {
+                    Ok(Value::Array(
+                        s.events.iter().skip(after).take(limit).cloned().collect(),
+                    ))
+                })
+            }
+            "promoteDeferredDraftSession" => {
+                target(&p)?;
+                self.with_session(&p, |s| {
+                    s.deferred = false;
+                    Ok(Value::Null)
+                })
+            }
+            "closeSession" => {
+                target(&p)?;
+                let id = sid(&p)?;
+                self.st.lock().unwrap().sessions.remove(&id);
+                Ok(Value::Null)
+            }
+            "closeDeferredDraftSession" => {
+                target(&p)?;
+                let id = sid(&p)?;
+                let mut st = self.st.lock().unwrap();
+                let is_draft = st.sessions.get(&id).map(|s| s.deferred).unwrap_or(false);
+                if is_draft {
+                    st.sessions.remove(&id);
+                }
+                Ok(json!(is_draft))
+            }
+            "setModel" => {
+                target(&p)?;
+                let m = p.get("model").cloned().ok_or_else(|| invalid("model"))?;
+                if !m.is_object() {
+                    return Err(invalid("model"));
+                }
+                self.with_session(&p, |s| {
+                    Self::cas(s, &p)?;
+                    s.info.insert("model".into(), m);
+                    s.revision += 1;
+                    s.info.insert("updatedAt".into(), json!(now_ms()));
+                    Ok(Self::snapshot(s, None))
+                })
+            }
+            "setThoughtLevel" => {
+                target(&p)?;
+                self.with_session(&p, |s| {
+                    Self::cas(s, &p)?;
+                    s.thought = p
+                        .get("thoughtLevel")
+                        .and_then(Value::as_str)
+                        .map(String::from);
+                    s.revision += 1;
+                    Ok(Self::snapshot(s, None))
+                })
+            }
+            "setMode" => {
+                target(&p)?;
+                let m = check_mode(p.get("mode").unwrap_or(&Value::Null))?;
+                self.with_session(&p, |s| {
+                    Self::cas(s, &p)?;
+                    s.info.insert("mode".into(), json!(m));
+                    s.revision += 1;
+                    Ok(Self::snapshot(s, None))
+                })
+            }
+            "respondProviderRuntimeHeaders" => {
+                target(&p)?;
+                p.get("requestId")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| invalid("requestId"))?;
+                self.with_session(&p, |_| Ok(Value::Null))
+            }
+            _ => Err(svc_err("fault.service.unknownCommand", cmd)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn ws() -> Value {
+        json!({"workspacePath": "/w"})
+    }
+    fn with(extra: Value) -> Value {
+        let mut o = ws();
+        for (k, v) in extra.as_object().unwrap() {
+            o[k] = v.clone();
+        }
+        o
+    }
+    fn call(r: &ServiceRegistry, c: &str, p: Value) -> SvcResult {
+        r.dispatch(&format!("host/zcode-session/{c}"), p).unwrap()
+    }
+
+    #[test]
+    fn non_host_method_is_not_handled() {
+        assert!(ServiceRegistry::with_defaults()
+            .dispatch("v4/ping", json!({}))
+            .is_none());
+    }
+    #[test]
+    fn methods_probe_lists_all_registered() {
+        let r = ServiceRegistry::with_defaults();
+        let v = r.dispatch("host/_methods", json!({})).unwrap().unwrap();
+        let methods: Vec<&str> = v["methods"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m.as_str().unwrap())
+            .collect();
+        // zcode-session (44) + file, git, terminal, file-watcher + the
+        // memory/system/media-preview/onboarding-record/feedback channels.
+        assert_eq!(methods.len(), 162);
+        for m in [
+            "host/file/readdir",
+            "host/git/getRepositorySummary",
+            "host/terminal/create",
+            "host/file-watcher/watch",
+            "host/memory/loadMemory",
+            "host/system/info",
+            "host/media-preview/prepare",
+            "host/onboarding-record/shouldOnboard",
+            "host/feedback/getDeviceSnapshot",
+        ] {
+            assert!(methods.contains(&m), "missing {m}");
+        }
+    }
+    #[test]
+    fn unknown_channel_and_command() {
+        let r = ServiceRegistry::with_defaults();
+        assert_eq!(
+            r.dispatch("host/nope/x", json!({})).unwrap().unwrap_err().0,
+            "fault.service.unknownChannel"
+        );
+        assert_eq!(
+            call(&r, "bogus", ws()).unwrap_err().0,
+            "fault.service.unknownCommand"
+        );
+    }
+    #[test]
+    fn create_list_read_close() {
+        let r = ServiceRegistry::with_defaults();
+        let s = call(&r, "createSession", with(json!({"mode": "plan"}))).unwrap();
+        let id = s["session"]["sessionId"].as_str().unwrap().to_string();
+        assert_eq!(s["protocol"]["version"], 1);
+        assert_eq!(s["session"]["mode"], "plan");
+        let l = call(&r, "listSessions", ws()).unwrap();
+        assert_eq!(l.as_array().unwrap().len(), 1);
+        let rd = call(&r, "readSession", with(json!({"sessionId": id}))).unwrap();
+        assert_eq!(rd["session"]["sessionId"], json!(id));
+        call(&r, "closeSession", with(json!({"sessionId": id}))).unwrap();
+        assert_eq!(
+            call(&r, "readSession", with(json!({"sessionId": id})))
+                .unwrap_err()
+                .0,
+            "fault.session.notFound"
+        );
+    }
+    #[test]
+    fn selection_side_session_inherits_parent() {
+        let r = ServiceRegistry::with_defaults();
+        let s = call(&r, "createSession", with(json!({"mode": "plan"}))).unwrap();
+        let pid = s["session"]["sessionId"].as_str().unwrap().to_string();
+        let child = call(&r, "createSelectionSideSession", json!({"sessionId": pid})).unwrap();
+        let cid = child["session"]["sessionId"].as_str().unwrap().to_string();
+        assert_ne!(cid, pid);
+        assert_eq!(child["session"]["mode"], "plan");
+        assert_eq!(child["session"]["parentSessionId"], json!(pid));
+        assert_eq!(
+            child["session"]["workspace"]["workspaceKey"],
+            s["session"]["workspace"]["workspaceKey"]
+        );
+        // Unknown parent is rejected.
+        assert_eq!(
+            call(&r, "createSelectionSideSession", json!({"sessionId": "nope"}))
+                .unwrap_err()
+                .0,
+            "fault.session.notFound"
+        );
+        // The child shows up in the same workspace listing.
+        let l = call(&r, "listSessions", ws()).unwrap();
+        assert_eq!(l.as_array().unwrap().len(), 2);
+    }
+    #[test]
+    fn cas_and_validation() {
+        let r = ServiceRegistry::with_defaults();
+        let s = call(&r, "createSession", ws()).unwrap();
+        let id = s["session"]["sessionId"].clone();
+        let ok = call(
+            &r,
+            "setMode",
+            with(json!({"sessionId": id, "mode": "yolo", "expectedRevision": 0})),
+        )
+        .unwrap();
+        assert_eq!(ok["settings"]["mode"]["current"], "yolo");
+        assert_eq!(ok["runtime"]["stateRevision"], 1);
+        let e = call(
+            &r,
+            "setMode",
+            with(json!({"sessionId": id, "mode": "plan", "expectedRevision": 0})),
+        )
+        .unwrap_err();
+        assert_eq!(e.0, "fault.session.revisionConflict");
+        assert_eq!(
+            call(&r, "setMode", with(json!({"sessionId": id, "mode": "zzz"})))
+                .unwrap_err()
+                .0,
+            "proto.invalidPayload"
+        );
+        assert_eq!(
+            call(&r, "createSession", json!({})).unwrap_err().0,
+            "proto.invalidPayload"
+        );
+    }
+    #[test]
+    fn deferred_drafts_hidden_until_promoted() {
+        let r = ServiceRegistry::with_defaults();
+        let s = call(
+            &r,
+            "createSession",
+            with(json!({"persistence": "deferred"})),
+        )
+        .unwrap();
+        let id = s["session"]["sessionId"].clone();
+        assert!(call(&r, "listSessions", ws())
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .is_empty());
+        call(
+            &r,
+            "promoteDeferredDraftSession",
+            with(json!({"sessionId": id})),
+        )
+        .unwrap();
+        assert_eq!(
+            call(&r, "listSessions", ws())
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        let d = call(
+            &r,
+            "createSession",
+            with(json!({"persistence": "deferred"})),
+        )
+        .unwrap();
+        let did = d["session"]["sessionId"].clone();
+        assert_eq!(
+            call(
+                &r,
+                "closeDeferredDraftSession",
+                with(json!({"sessionId": did}))
+            )
+            .unwrap(),
+            json!(true)
+        );
+    }
+    #[test]
+    fn model_and_workspace_calls() {
+        let r = ServiceRegistry::with_defaults();
+        let s = call(&r, "createSession", ws()).unwrap();
+        let id = s["session"]["sessionId"].clone();
+        let m = call(
+            &r,
+            "setModel",
+            with(json!({"sessionId": id, "model": {"providerId":"p","modelId":"m"}})),
+        )
+        .unwrap();
+        assert_eq!(m["settings"]["model"]["current"]["modelId"], "m");
+        let i = call(&r, "initializeWorkspace", ws()).unwrap();
+        assert_eq!(i["available"], true);
+        assert_eq!(i["workspaceKey"], "/w");
+        assert_eq!(
+            call(&r, "readWorkspacePresentation", ws()).unwrap()["label"],
+            "w"
+        );
+    }
+}
+
+pub mod client_config;
+pub mod feedback;
+mod feedback_privacy;
+pub mod files;
+pub mod git;
+pub mod git_checkpoint;
+pub mod git_blame_worktree;
+pub mod git_conflict;
+pub mod gitutil;
+pub mod highlight;
+pub mod media_preview;
+pub mod memory;
+pub mod onboarding_record;
+pub mod review;
+pub mod review_write;
+pub mod review_write2;
+pub mod review_github;
+pub mod system;
+pub mod terminal;
+pub mod terminal_ring;
+pub mod watcher;

@@ -88,7 +88,11 @@ class _SettingsPageState extends State<SettingsPage> {
     );
     final def = visible.firstWhere((s) => s.id == active);
     final c = context.colors;
-    return ColoredBox(
+    final mq = MediaQuery.of(context);
+    final k = mq.textScaler.scale(100) / 100;
+    return MediaQuery(
+      data: mq.copyWith(textScaler: TextScaler.linear(k)),
+      child: ColoredBox(
         color: c.background,
         child: LayoutBuilder(
           builder: (context, box) {
@@ -181,7 +185,8 @@ class _SettingsPageState extends State<SettingsPage> {
             );
           },
         ),
-      );
+      ),
+    );
   }
 
   Widget _buildSection(SettingsSectionId id, SectionScope s) => switch (id) {
@@ -604,21 +609,25 @@ class _PhoneHeader extends StatelessWidget {
             Expanded(
               child: ReevFakeGlass(
                 borderRadius: BorderRadius.circular(24),
-                child: SizedBox(
-                  height: 48,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
                   child: Padding(
                     padding: const EdgeInsetsDirectional.symmetric(
                       horizontal: 18,
+                      vertical: 6,
                     ),
                     child: Align(
                       alignment: AlignmentDirectional.centerStart,
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.typography.lg.copyWith(
-                          color: c.foreground,
-                          fontWeight: FontWeight.w600,
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          title,
+                          maxLines: 2, // wraps at large text instead of clipping
+                          overflow: TextOverflow.ellipsis,
+                          style: context.typography.lg.copyWith(
+                            color: c.foreground,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ),

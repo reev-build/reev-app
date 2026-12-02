@@ -96,6 +96,9 @@ class ReevTypography extends ThemeExtension<ReevTypography> {
       fontWeight: weight,
       fontFamilyFallback: sansFallback,
       leadingDistribution: TextLeadingDistribution.even,
+      // Explicit 0: ThemeData merges M3 default tracking (0.15-0.5) into any
+      // null slot, and nonzero letterSpacing disables Arabic letter joining.
+      letterSpacing: 0,
     );
     return ReevTypography(
       uiFontSize: uiFontSize,
@@ -128,6 +131,7 @@ class ReevTypography extends ThemeExtension<ReevTypography> {
       monoBase: TextStyle(
         fontSize: uiFontSize,
         height: 1.45,
+        letterSpacing: 0,
         fontFamily: monoFamily,
         package: package,
         fontFamilyFallback: monoFallback,

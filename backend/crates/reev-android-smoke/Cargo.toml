@@ -1,0 +1,22 @@
+[package]
+name = "reev-android-smoke"
+version.workspace = true
+edition.workspace = true
+description = "On-device smoke test for the data layer: a cdylib with one JNI entry point (and a C ABI twin) that runs FTS5, snapshots, highlight, export/import, WAL and recovery checks inside a directory the app gives it, and returns a JSON report"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+reev-fts = { path = "../reev-fts" }
+reev-highlight = { path = "../reev-highlight" }
+reev-snapshots = { path = "../reev-snapshots" }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde_json = "1"
+jni = "0.21"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints.rust]
+unsafe_code = "allow"

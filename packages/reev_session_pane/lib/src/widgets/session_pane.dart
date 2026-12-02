@@ -1,9 +1,15 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import '../interfaces/controller.dart';
+import '../model/rows.dart';
+import 'streaming_announcer.dart';
 import '../l10n/strings.dart';
 import '../model/state.dart';
 import 'composer.dart';
+import 'min_hit_target.dart';
 import 'package:reev_design/reev_design.dart';
+import 'gen_ui_card.dart';
 import 'row_view.dart';
 import 'task_list.dart';
 import 'pane_header.dart';
@@ -21,9 +27,16 @@ class SessionPane extends StatelessWidget {
     this.markdownBuilder,
     this.host = const SessionPaneHost(),
     this.chipSource,
+    this.mentionSource,
+    this.slashSource,
+    this.onWhiteboardMentionSelected,
     this.rowBuilder,
     this.composerBuilder,
     this.showTaskList = true,
+    this.embedded = false,
+    this.genUiHost,
+    this.genUiWorkspacePath,
+    this.genUiSessionId,
   });
   final RowBuilder? rowBuilder;
   final ComposerBuilder? composerBuilder;
@@ -36,6 +49,25 @@ class SessionPane extends StatelessWidget {
   /// Set false when the shell owns the task chip/popover.
   final bool showTaskList;
 
+  /// Embedded inside another surface (side-pane tab): no floating header,
+  /// no safe-area inset (original SelectionSideChatPane hosts a bare
+  /// SessionPane inside the pane's own tab chrome).
+  final bool embedded;
+  /// @ / # / $ mention provider (composer). Null: [chipSource] legacy panel.
+  final ComposerMentionSource? mentionSource;
+
+  /// `/` slash picker provider. Null disables the slash trigger.
+  final ComposerSlashSource? slashSource;
+
+  /// Whiteboard picks open the board in the host instead of adding a chip.
+  final void Function(String boardId)? onWhiteboardMentionSelected;
+
+  /// Gen-ui sandbox host + scope. Without these, ::visualize directives
+  /// render as plain markdown (inert).
+  final GenUiHost? genUiHost;
+  final String? genUiWorkspacePath;
+  final String? genUiSessionId;
+
   @override
   Widget build(BuildContext context) {
     return RowRenderContext(
@@ -44,19 +76,43 @@ class SessionPane extends StatelessWidget {
       markdownBuilder: markdownBuilder,
       host: host,
       rowBuilder: rowBuilder,
+      genUiHost: genUiHost,
+      genUiWorkspacePath: genUiWorkspacePath,
+      genUiSessionId: genUiSessionId,
       child: ValueListenableBuilder<SessionPaneState>(
         valueListenable: controller.state,
-        builder: (context, st, _) =>
-            _Body(controller: controller, st: st, chipSource: chipSource, composerBuilder: composerBuilder, showTaskList: showTaskList),
+        builder: (context, st, _) => _Body(
+            controller: controller,
+            st: st,
+            chipSource: chipSource,
+            composerBuilder: composerBuilder,
+            showTaskList: showTaskList,
+            mentionSource: mentionSource,
+            slashSource: slashSource,
+            onWhiteboardMentionSelected: onWhiteboardMentionSelected,
+            embedded: embedded),
       ),
     );
   }
 }
 
 class _Body extends StatefulWidget {
-  const _Body({required this.controller, required this.st, this.chipSource, this.composerBuilder, this.showTaskList = true});
+  const _Body(
+      {required this.controller,
+      required this.st,
+      this.chipSource,
+      this.composerBuilder,
+      this.showTaskList = true,
+      this.embedded = false,
+      this.mentionSource,
+      this.slashSource,
+      this.onWhiteboardMentionSelected});
   final bool showTaskList;
+  final bool embedded;
   final ComposerBuilder? composerBuilder;
+  final ComposerMentionSource? mentionSource;
+  final ComposerSlashSource? slashSource;
+  final void Function(String boardId)? onWhiteboardMentionSelected;
   final SessionPaneController controller;
   final SessionPaneState st;
   final ChipSource? chipSource;
@@ -65,6 +121,43 @@ class _Body extends StatefulWidget {
 }
 
 class _BodyState extends State<_Body> {
+  final _announcer = StreamingAnnouncer();
+
+  static bool _streaming(SessionPaneState st) =>
+      st.rows.any((r) => r is AssistantTextRow && r.streaming);
+  static bool _toolFailed(ConversationRow r) =>
+      r is ToolCallRow &&
+      !r.running &&
+      (r.payload['error'] != null ||
+          r.payload['status'] == 'error' ||
+          r.payload['status'] == 'failed');
+
+  @override
+  void didUpdateWidget(_Body old) {
+    super.didUpdateWidget(old);
+    final a = old.st, b = widget.st;
+    final s = PaneStrings.of(context);
+    final labels = {
+      StreamPhase.started: s.t('a11yResponding'),
+      StreamPhase.finished: s.t('a11yComplete'),
+      StreamPhase.failed: s.t('a11yFailed'),
+    };
+    // Phases only, never the streamed text itself (screen readers would read every chunk).
+    if (b.permission != null && a.permission == null) {
+      SemanticsService.sendAnnouncement(
+          View.of(context), s.t('permission'), Directionality.of(context),
+          assertiveness: Assertiveness.assertive);
+    } else if (b.banners
+            .any((x) => x.isError && !a.banners.any((y) => y.id == x.id)) ||
+        (b.rows.where(_toolFailed).length > a.rows.where(_toolFailed).length)) {
+      _announcer.phase(context, StreamPhase.failed, labels: labels);
+    } else if (!_streaming(a) && _streaming(b)) {
+      _announcer.reset();
+      _announcer.phase(context, StreamPhase.started, labels: labels);
+    } else if (_streaming(a) && !_streaming(b)) {
+      _announcer.phase(context, StreamPhase.finished, labels: labels);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -72,73 +165,156 @@ class _BodyState extends State<_Body> {
     final st = widget.st;
     final c = widget.controller;
     final host = RowRenderContext.of(context).host;
-    final headerH = MediaQuery.viewPaddingOf(context).top + PaneHeader.stripHeight;
+    final headerH = widget.embedded
+        ? 0.0
+        : MediaQuery.viewPaddingOf(context).top + PaneHeader.stripHeight;
     return Scaffold(
       backgroundColor: context.colors.background,
       resizeToAvoidBottomInset: true,
       body: Column(children: [
         Expanded(
           child: Stack(children: [
-            Column(children: [
+            Semantics(container: true, sortKey: const OrdinalSortKey(1), child: Column(children: [
               if (st.tasks.isNotEmpty && widget.showTaskList) ...[
                 SizedBox(height: headerH),
-                TaskListPanel(tasks: st.tasks),
+                Semantics(container: true, sortKey: const OrdinalSortKey(0.5), child: TaskListPanel(tasks: st.tasks)),
               ],
               Expanded(
                 child: TimelineView(
                   rows: st.rows,
                   hasOlder: st.hasOlder,
                   onLoadOlder: c.loadOlder,
-                  padding: EdgeInsets.only(top: (st.tasks.isEmpty || !widget.showTaskList) ? headerH + 37 : 8, bottom: 8),
+                  padding: EdgeInsets.only(
+                      top: widget.embedded
+                          ? 8
+                          : ((st.tasks.isEmpty || !widget.showTaskList)
+                              ? headerH + 37
+                              : 8),
+                      bottom: 8),
                 ),
               ),
-            ]),
+            ])),
             // Scrolled content fades out under the floating header so text
             // never collides with the round buttons or the title.
-            PositionedDirectional(
-              top: 0,
-              start: 0,
-              end: 0,
-              height: headerH,
-              child: IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: AlignmentDirectional.topCenter,
-                      end: AlignmentDirectional.bottomCenter,
-                      colors: [
-                        context.colors.background,
-                        context.colors.background,
-                        context.colors.background.withValues(alpha: 0),
-                      ],
-                      // Solid through the header strip, fading only at its
-                      // very bottom so the tasks chip below the header is
-                      // never washed out (user bug 8:27).
-                      stops: const [0, 0.75, 1],
+            if (!widget.embedded)
+              PositionedDirectional(
+                top: 0,
+                start: 0,
+                end: 0,
+                height: headerH,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: AlignmentDirectional.topCenter,
+                        end: AlignmentDirectional.bottomCenter,
+                        colors: [
+                          context.colors.background,
+                          context.colors.background,
+                          context.colors.background.withValues(alpha: 0),
+                        ],
+                        // Solid through the header strip, fading only at its
+                        // very bottom so the tasks chip below the header is
+                        // never washed out (user bug 8:27).
+                        stops: const [0, 0.75, 1],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
             // Floating header: content scrolls under the round buttons.
-            PositionedDirectional(
-              top: 0,
-              start: 0,
-              end: 0,
-              child: PaneHeader(title: st.title, host: host, busy: st.connecting),
-            ),
+            if (!widget.embedded)
+              PositionedDirectional(
+                top: 0,
+                start: 0,
+                end: 0,
+                child: Semantics(
+                    container: true,
+                    sortKey: const OrdinalSortKey(0),
+                    child: PaneHeader(
+                        title: st.title, host: host, busy: st.connecting)),
+              ),
           ]),
         ),
+        if (st.connection != ConnectionStatus.online)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+            child: Semantics(
+              key: const Key('connection-bar'),
+              liveRegion: true,
+              child: ReevBanner(
+                kind: st.connection == ConnectionStatus.offline
+                    ? ReevBannerKind.warning
+                    : ReevBannerKind.progress,
+                message: st.connection == ConnectionStatus.offline
+                    ? s.t('offlineMsg')
+                    : s.t('reconnectingMsg'),
+                action: st.connection == ConnectionStatus.offline
+                    ? MinHitTarget(
+                        child: TextButton(
+                          key: const Key('reconnect'),
+                          style: TextButton.styleFrom(
+                              minimumSize: const Size(44, 44),
+                              visualDensity: VisualDensity.compact),
+                          onPressed: c.reconnect,
+                          child: Text(s.t('reconnect')),
+                        ),
+                      )
+                    : null,
+              ),
+            ),
+          ),
         for (final b in st.banners)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-            child: ReevBanner(
-              key: Key('banner-${b.id}'),
-              kind: b.isError ? ReevBannerKind.destructive : ReevBannerKind.info,
-              message: b.message,
-              action: TextButton(
-                  onPressed: () => c.dismissBanner(b.id),
-                  child: Text(b.actionLabel ?? s.t('dismiss'))),
+            child: Semantics(
+              liveRegion: b.isError,
+              child: ReevBanner(
+                key: Key('banner-${b.id}'),
+                kind: b.isError
+                    ? ReevBannerKind.destructive
+                    : ReevBannerKind.info,
+                message: b.message,
+                action: Wrap(
+                  alignment: WrapAlignment.end,
+                  children: [
+                    if (b.retryable)
+                      _BannerAction(
+                          key: Key('banner-retry-${b.id}'),
+                          label: s.t('retry'),
+                          onPressed: c.retry),
+                    if (b.details != null)
+                      _BannerAction(
+                          key: Key('banner-copy-${b.id}'),
+                          label: s.t('copyDetails'),
+                          onPressed: () {
+                            Clipboard.setData(ClipboardData(text: b.details!));
+                            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                                SnackBar(content: Text(s.t('detailsCopied'))));
+                          }),
+                    _BannerAction(
+                        key: Key('banner-dismiss-${b.id}'),
+                        label: b.actionLabel ?? s.t('dismiss'),
+                        onPressed: () => c.dismissBanner(b.id)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        if (st.apiRetry != null)
+          Padding(
+            key: const Key('api-retry'),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: Semantics(
+              liveRegion: true,
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(
+                  s.retrying(st.apiRetry!.attempt, st.apiRetry!.maxRetries),
+                  style: TextStyle(
+                      fontSize: 13, color: context.colors.foregroundSubtle),
+                ),
+              ),
             ),
           ),
         if (st.hookAdmission != null)
@@ -152,27 +328,96 @@ class _BodyState extends State<_Body> {
                 TextButton(
                   key: const Key('hook-review'),
                   style: TextButton.styleFrom(
-                      minimumSize: const Size(44, 44),
-                      visualDensity: VisualDensity.compact),
+                    minimumSize: const Size(44, 44),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                  ),
                   onPressed: c.reviewWorkspaceHooks,
                   child: Text(s.t('reviewHooks')),
                 ),
                 TextButton(
                   key: const Key('hook-dismiss'),
                   style: TextButton.styleFrom(
-                      minimumSize: const Size(44, 44),
-                      visualDensity: VisualDensity.compact),
+                    minimumSize: const Size(44, 44),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                  ),
                   onPressed: c.dismissWorkspaceHooks,
                   child: Text(s.t('dismiss')),
                 ),
               ]),
             ),
           ),
+        if (st.quotaBanner != null)
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(10, 2, 10, 4),
+            child: Container(
+              key: const Key('quota-banner'),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: context.colors.card,
+                border: Border.all(color: context.colors.border),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(children: [
+                Icon(Icons.info_outline,
+                    size: 16, color: context.colors.foreground),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(st.quotaBanner!.message,
+                      style: TextStyle(
+                          fontSize: 12.5, color: context.colors.foreground)),
+                ),
+                if (st.quotaBanner!.actionLabel != null)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(start: 8),
+                    child: FilledButton.icon(
+                      key: const Key('quota-banner-action'),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(44, 44),
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                      ),
+                      onPressed: c.quotaBannerAction,
+                      icon: const Icon(Icons.rocket_launch_outlined, size: 16),
+                      label: Text(st.quotaBanner!.actionLabel!),
+                    ),
+                  ),
+                if (st.quotaBanner!.dismissible)
+                  IconButton(
+                    key: const Key('quota-banner-dismiss'),
+                    tooltip: s.t('dismiss'),
+                    onPressed: c.dismissQuotaBanner,
+                    icon: Icon(Icons.close,
+                        size: 16, color: context.colors.foregroundSubtle),
+                  ),
+              ]),
+            ),
+          ),
+        if (st.queuePaused)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+            child: Semantics(
+                key: const Key('queue-paused-banner'),
+                container: true,
+                liveRegion: true,
+                child: ReevBanner(
+                  kind: ReevBannerKind.warning,
+                  message: s.t('queuePaused'),
+                  action: MinHitTarget(
+                      child: TextButton(
+                    key: const Key('queue-resume'),
+                    style: TextButton.styleFrom(
+                        minimumSize: const Size(44, 44),
+                        visualDensity: VisualDensity.compact),
+                    onPressed: c.resumeQueue,
+                    child: Text(s.t('resume')),
+                  )),
+                )),
+          ),
         if (st.permission != null)
           PermissionDock(
             key: ValueKey('perm-${st.permission!.id}'),
             prompt: st.permission!,
-            onAnswer: (o, text) => c.answerPermission(st.permission!.id, o, text: text),
+            onAnswer: (o, text) =>
+                c.answerPermission(st.permission!.id, o, text: text),
           )
         else if (st.question != null)
           QuestionDock(
@@ -186,20 +431,47 @@ class _BodyState extends State<_Body> {
               ComposerSlot(
                   state: st,
                   controller: c,
-                  chipSource: widget.chipSource))
+                  chipSource: widget.chipSource,
+                  mentionSource: widget.mentionSource,
+                  slashSource: widget.slashSource,
+                  onWhiteboardMentionSelected:
+                      widget.onWhiteboardMentionSelected))
         else
-        Composer(
-          enabled: st.capabilities.canSend,
-          running: st.capabilities.canStop,
-          mode: st.mode,
-          modelLabel: st.modelLabel,
-          contextUsage: st.contextUsage,
-          chipSource: widget.chipSource,
-          onSend: c.sendText,
-          onStop: c.stop,
-          onModeChanged: c.setMode,
-        ),
+          Composer(
+            enabled: st.capabilities.canSend,
+            running: st.capabilities.canStop,
+            mode: st.mode,
+            modelLabel: st.modelLabel,
+            contextUsage: st.contextUsage,
+            chipSource: widget.chipSource,
+            mentionSource: widget.mentionSource,
+            slashSource: widget.slashSource,
+            onWhiteboardMentionSelected: widget.onWhiteboardMentionSelected,
+            onPickAttachments: c.pickAttachments,
+            onRetryAttachment: c.retryAttachment,
+            onSend: c.sendText,
+            onStop: c.stop,
+            onModeChanged: c.setMode,
+          ),
       ]),
     );
   }
+}
+
+/// 44px text action used inside banners.
+class _BannerAction extends StatelessWidget {
+  const _BannerAction(
+      {super.key, required this.label, required this.onPressed});
+  final String label;
+  final VoidCallback onPressed;
+  @override
+  Widget build(BuildContext context) => MinHitTarget(
+        child: TextButton(
+          style: TextButton.styleFrom(
+              minimumSize: const Size(44, 44),
+              visualDensity: VisualDensity.compact),
+          onPressed: onPressed,
+          child: Text(label),
+        ),
+      );
 }

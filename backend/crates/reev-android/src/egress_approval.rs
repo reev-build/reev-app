@@ -1,0 +1,148 @@
+//! Threat model F2: the egress guard is default-deny, so something must add a host once the user
+//! approved it. `EgressApproval` wraps the tool runtime: a web tool call whose host is not on the
+//! allowlist becomes an exact-host `Ask`; when the call then executes (approved, or a mode that never
+//! asks) the host is added to the policy and the call proceeds. Hosts stay allowed for this process.
+use reev_agent_core::traits::{PermissionNeed, ToolContext, ToolOutput, ToolRuntime};
+use reev_agent_core::types::{Cancel, ToolCall, ToolSpec};
+use reev_agent_tools::egress::{EgressDeny, EgressPolicy};
+use serde_json::Value;
+use std::sync::Arc;
+
+pub struct EgressApproval {
+    inner: Arc<dyn ToolRuntime>,
+    policy: Arc<EgressPolicy>,
+    /// SessionSearch `scope: "this"` handle: set to the calling session before every tool executes.
+    current_session: Option<Arc<std::sync::Mutex<Option<String>>>>,
+}
+
+impl EgressApproval {
+    pub fn new(inner: Arc<dyn ToolRuntime>, policy: Arc<EgressPolicy>) -> Self {
+        Self { inner, policy, current_session: None }
+    }
+
+    pub fn with_current_session(mut self, h: Arc<std::sync::Mutex<Option<String>>>) -> Self {
+        self.current_session = Some(h);
+        self
+    }
+
+    /// The unknown host a web-fetch call would contact, if any.
+    fn unknown_host(&self, call: &ToolCall) -> Option<String> {
+        if call.name != "WebFetch" {
+            return None;
+        }
+        let url = call.input.get("url").and_then(Value::as_str)?;
+        match self.policy.check_url(url) {
+            Err(EgressDeny::UnknownHost(h)) => Some(h),
+            _ => None,
+        }
+    }
+}
+
+impl ToolRuntime for EgressApproval {
+    fn specs(&self) -> Vec<ToolSpec> {
+        self.inner.specs()
+    }
+    fn permission(&self, call: &ToolCall, ctx: &ToolContext) -> PermissionNeed {
+        match self.inner.permission(call, ctx) {
+            PermissionNeed::Allow => match self.unknown_host(call) {
+                Some(h) => PermissionNeed::Ask {
+                    title: format!("Allow network access to {h}?"),
+                    detail: format!("The agent wants to fetch from {h}, which is not on the allowlist yet."),
+                    edit: false,
+                    dangerous: false,
+                },
+                None => PermissionNeed::Allow,
+            },
+            other => other,
+        }
+    }
+    fn is_mutating(&self, call: &ToolCall) -> bool {
+        self.inner.is_mutating(call)
+    }
+    fn is_parallel_safe(&self, call: &ToolCall) -> bool {
+        self.inner.is_parallel_safe(call)
+    }
+    fn prefetch_hints(&self, call: &ToolCall, out: &ToolOutput) -> Vec<String> {
+        self.inner.prefetch_hints(call, out)
+    }
+    fn prefetch(&self, paths: Vec<String>, ctx: &ToolContext) {
+        self.inner.prefetch(paths, ctx)
+    }
+    fn sched_stats(&self, session_id: &str) -> Value {
+        self.inner.sched_stats(session_id)
+    }
+    fn execute(&self, call: &ToolCall, ctx: &ToolContext, cancel: &Cancel) -> ToolOutput {
+        if let Some(h) = &self.current_session {
+            *h.lock().unwrap_or_else(|e| e.into_inner()) = Some(ctx.session_id.clone());
+        }
+        // reaching execute means the engine's approval flow said yes (or the mode never asks)
+        if let Some(h) = self.unknown_host(call) {
+            self.policy.allow_host(&h);
+        }
+        self.inner.execute(call, ctx, cancel)
+    }
+    fn stop_session(&self, session_id: &str) {
+        self.inner.stop_session(session_id)
+    }
+    fn forget(&self, session_id: &str) {
+        self.inner.forget(session_id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::sync::atomic::AtomicBool;
+
+    struct Fake;
+    impl ToolRuntime for Fake {
+        fn specs(&self) -> Vec<ToolSpec> { vec![] }
+        fn permission(&self, _c: &ToolCall, _x: &ToolContext) -> PermissionNeed { PermissionNeed::Allow }
+        fn is_mutating(&self, _c: &ToolCall) -> bool { false }
+        fn execute(&self, _c: &ToolCall, _x: &ToolContext, _k: &Cancel) -> ToolOutput { ToolOutput { content: "ok".into(), is_error: false } }
+    }
+
+    fn ctx() -> ToolContext {
+        ToolContext { subagents: None, input: None, session_id: "s".into(), turn_id: String::new(), cwd: "/".into(), mode: reev_agent_core::types::Mode::parse("build").unwrap(), todos: Default::default() }
+    }
+
+    fn call(url: &str) -> ToolCall { ToolCall { id: "1".into(), name: "WebFetch".into(), input: json!({"url": url}) } }
+
+    #[test]
+    fn unknown_host_asks_then_is_allowed_after_execute() {
+        let policy = Arc::new(EgressPolicy::new());
+        let t = EgressApproval::new(Arc::new(Fake), policy.clone());
+        let ctx = ctx();
+        let c = call("https://docs.example.org/page");
+        match t.permission(&c, &ctx) {
+            PermissionNeed::Ask { title, .. } => assert!(title.contains("docs.example.org")),
+            other => panic!("expected Ask, got {other:?}"),
+        }
+        let flag = Arc::new(AtomicBool::new(false));
+        t.execute(&c, &ctx, &flag);
+        assert!(policy.is_allowed_host("docs.example.org"));
+        assert!(matches!(t.permission(&c, &ctx), PermissionNeed::Allow), "no second prompt for the same host");
+    }
+
+    #[test]
+    fn current_session_handle_follows_the_calling_session() {
+        let h = Arc::new(std::sync::Mutex::new(None));
+        let t = EgressApproval::new(Arc::new(Fake), Arc::new(EgressPolicy::new())).with_current_session(h.clone());
+        let flag = Arc::new(AtomicBool::new(false));
+        t.execute(&ToolCall { id: "1".into(), name: "SessionSearch".into(), input: json!({}) }, &ctx(), &flag);
+        assert_eq!(h.lock().unwrap().as_deref(), Some("s"));
+    }
+
+    #[test]
+    fn other_tools_and_other_hosts_are_untouched() {
+        let policy = Arc::new(EgressPolicy::new());
+        let t = EgressApproval::new(Arc::new(Fake), policy.clone());
+        let ctx = ctx();
+        let other = ToolCall { id: "2".into(), name: "Read".into(), input: json!({"url": "https://x.org"}) };
+        assert!(matches!(t.permission(&other, &ctx), PermissionNeed::Allow));
+        assert!(!policy.is_allowed_host("evil.example.net"));
+        assert!(matches!(t.permission(&call("https://evil.example.net/"), &ctx), PermissionNeed::Ask { .. }));
+        assert!(!policy.is_allowed_host("evil.example.net"), "asking alone never allows");
+    }
+}

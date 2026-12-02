@@ -15,7 +15,9 @@ void main() {
   setUpAll(loadReevTestFonts);
 
   Future<List<String>> mount(WidgetTester t, String lang, double w, double h,
-      {double scale = 1, bool dark = true}) async {
+      {double scale = 1,
+      bool dark = true,
+      List<SidebarProject> projects = const []}) async {
     t.view.physicalSize = Size(w * 3, h * 3);
     t.view.devicePixelRatio = 3;
     addTearDown(t.view.reset);
@@ -35,12 +37,14 @@ void main() {
           width: w * 0.86,
           child: ReevSidebar(
             tasks: _tasks,
+            projects: projects,
             selectedId: 'a',
             accountLabel: 'ahmed@example.com',
             onNewTask: () => calls.add('new'),
             onAutomations: () => calls.add('auto'),
             onMarketplace: () => calls.add('market'),
             onOpenTask: (id) => calls.add('task:$id'),
+            onNewTaskInProject: (pid) => calls.add('newIn:$pid'),
             onSettings: () => calls.add('settings'),
             onSearch: () => calls.add('search'),
           ),
@@ -96,4 +100,44 @@ void main() {
       });
     }
   }
+
+  group('grouped by project', () {
+    const grouped = [
+      SidebarProject(id: 'p1', name: 'reev-app', pinned: true, tasks: [
+        SidebarTask(id: 'a', title: 'Fix the login redirect bug on mobile', running: true, time: '2m'),
+        SidebarTask(id: 'b', title: 'Review the migration plan', time: '1h', unread: true),
+      ]),
+      SidebarProject(id: 'ws:w2', name: 'otlobx-backend', hostTag: 'work-mac', tasks: [
+        SidebarTask(id: 'd', title: 'Deploy v2.1', time: '3h'),
+      ]),
+    ];
+
+    testWidgets('renders project headers and tasks, no TASK LIST band', (t) async {
+      await mount(t, 'en', 390, 844, projects: grouped);
+      expect(t.takeException(), isNull);
+      expect(find.text('reev-app'), findsWidgets);
+      expect(find.text('otlobx-backend'), findsOneWidget);
+      expect(find.text('Deploy v2.1'), findsOneWidget);
+      expect(find.text('TASK LIST'), findsNothing);
+    });
+
+    testWidgets('task tap opens the session', (t) async {
+      final calls = await mount(t, 'en', 390, 844, projects: grouped);
+      await t.tap(find.text('Deploy v2.1'));
+      expect(calls, contains('task:d'));
+    });
+
+    for (final l in ['ar', 'en']) {
+      testWidgets('golden grouped $l', (t) async {
+        await mount(t, l, 390, 844, projects: grouped);
+        expect(t.takeException(), isNull);
+        await expectLater(find.byType(ReevSidebar),
+            matchesGoldenFile('goldens/sidebar_grouped_$l.png'));
+      });
+      testWidgets('no overflow grouped $l at 2.0x', (t) async {
+        await mount(t, l, 390, 844, projects: grouped, scale: 2);
+        expect(t.takeException(), isNull);
+      });
+    }
+  });
 }

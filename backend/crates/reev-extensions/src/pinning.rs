@@ -1,0 +1,82 @@
+//! MCP tool pinning: a sha256 of (name, description, input schema) is recorded when the user approves a server.
+//! A tool that is new or whose hash changed stays disabled until re-approved (rug-pull defense).
+use crate::mcp::write_text_atomic;
+use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
+use std::{fs, path::{Path, PathBuf}};
+
+fn canon(v: &Value) -> String {
+    match v {
+        Value::Object(m) => {
+            let mut keys: Vec<_> = m.keys().collect();
+            keys.sort();
+            format!("{{{}}}", keys.iter().map(|k| format!("{}:{}", serde_json::to_string(k).unwrap(), canon(&m[*k]))).collect::<Vec<_>>().join(","))
+        }
+        Value::Array(a) => format!("[{}]", a.iter().map(canon).collect::<Vec<_>>().join(",")),
+        o => o.to_string(),
+    }
+}
+
+pub fn tool_hash(name: &str, description: &str, schema: &Value) -> String {
+    let mut h = Sha256::new();
+    h.update(canon(&json!({"name": name, "description": description, "schema": schema})).as_bytes());
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn hash_of(t: &Value) -> (String, String) {
+    let name = t["name"].as_str().unwrap_or("").to_string();
+    let h = tool_hash(&name, t["description"].as_str().unwrap_or(""), t.get("inputSchema").unwrap_or(&Value::Null));
+    (name, h)
+}
+
+#[derive(Debug, PartialEq, Clone, Copy)]
+pub enum Status { Approved, New, Changed }
+
+pub struct Pins { pub path: PathBuf }
+impl Pins {
+    pub fn new(dir: &Path) -> Self { Pins { path: dir.join("mcp-pins.json") } }
+    fn load(&self) -> Map<String, Value> {
+        fs::read_to_string(&self.path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    }
+    fn save(&self, m: &Map<String, Value>) -> std::io::Result<()> {
+        if let Some(p) = self.path.parent() { fs::create_dir_all(p)?; }
+        write_text_atomic(&self.path, &serde_json::to_string_pretty(m)?)
+    }
+    /// Status per tool (`tools` = [{name, description, inputSchema}]). A server with no pins has every tool New.
+    pub fn check(&self, server: &str, tools: &[Value]) -> Vec<(String, Status)> {
+        let all = self.load();
+        let pinned = all.get(server).and_then(|v| v.get("tools")).and_then(|v| v.as_object());
+        tools.iter().map(|t| {
+            let (n, h) = hash_of(t);
+            let st = match pinned.and_then(|p| p.get(&n)).and_then(|v| v.as_str()) {
+                None => Status::New,
+                Some(x) if x == h => Status::Approved,
+                Some(_) => Status::Changed,
+            };
+            (n, st)
+        }).collect()
+    }
+    /// Approve the given tool names (None = all) at their current hashes; other pins stay as they are.
+    pub fn approve(&self, server: &str, tools: &[Value], only: Option<&[String]>) -> std::io::Result<usize> {
+        let mut all = self.load();
+        let entry = all.entry(server.to_string()).or_insert_with(|| json!({"tools": {}}));
+        let mut n = 0;
+        for t in tools {
+            let (name, h) = hash_of(t);
+            if only.map(|o| o.contains(&name)).unwrap_or(true) { entry["tools"][&name] = json!(h); n += 1; }
+        }
+        self.save(&all)?;
+        Ok(n)
+    }
+    pub fn revoke(&self, server: &str) -> std::io::Result<bool> {
+        let mut all = self.load();
+        let had = all.remove(server).is_some();
+        self.save(&all)?;
+        Ok(had)
+    }
+    /// Only the tools that match their pin; everything else is withheld from the model.
+    pub fn filter_approved(&self, server: &str, tools: &[Value]) -> Vec<Value> {
+        let st = self.check(server, tools);
+        tools.iter().zip(st).filter(|(_, (_, s))| *s == Status::Approved).map(|(t, _)| t.clone()).collect()
+    }
+}

@@ -34,6 +34,9 @@ class UserInputView extends RowBase {
       : text = _s(r['text']),
         origin = _s(r['origin'], 'realUser'),
         guided = r['guided'] == true,
+        source = r['source'] is Map
+            ? (r['source'] as Map).cast<String, Object?>()
+            : null,
         epilogueStart = _i(r['epilogueStart']),
         attachments = [
           for (final a in _l(r['attachments']))
@@ -42,6 +45,7 @@ class UserInputView extends RowBase {
   final String text;
   final String origin;
   final bool guided;
+  final Map<String, Object?>? source;
   final int? epilogueStart;
   final List<String> attachments;
 

@@ -6,22 +6,51 @@ import '../l10n/app_localization.dart';
 /// One row of the task list.
 class SidebarTask {
   const SidebarTask(
-      {required this.id, required this.title, this.running = false, this.unread = false, this.error = false});
+      {required this.id,
+      required this.title,
+      this.running = false,
+      this.unread = false,
+      this.error = false,
+      this.time,
+      this.statusColor});
   final String id;
   final String title;
   final bool running;
   final bool unread;
   final bool error;
+
+  /// Preformatted relative-time label (original formatTaskRelativeTime).
+  final String? time;
+
+  /// Status dot color (brand while running, destructive on error).
+  final Color? statusColor;
 }
 
 /// A project node with its tasks (original "by project" view).
 class SidebarProject {
-  const SidebarProject({required this.id, required this.name, required this.tasks, this.pinned = false});
+  const SidebarProject(
+      {required this.id,
+      required this.name,
+      required this.tasks,
+      this.pinned = false,
+      this.hostTag});
   final String id;
   final String name;
   final List<SidebarTask> tasks;
   final bool pinned;
+
+  /// Host label chip on workspace groups (original "work-mac" tag).
+  final String? hostTag;
 }
+
+/// SidebarTask -> design-package row data for the grouped list.
+ReevSidebarTaskData _groupTask(SidebarTask t) => ReevSidebarTaskData(
+      id: t.id,
+      title: t.title,
+      time: t.time,
+      status: t.statusColor,
+      unread: t.unread,
+    );
 
 /// Original MobileProjectSidebar composition, top to bottom:
 /// navigation (px12, pt8+safe, pb8): New task button (bordered, secondary
@@ -48,6 +77,7 @@ class ReevSidebar extends StatelessWidget {
     this.onViewMenu,
     this.onClose,
     this.onNewTaskInProject,
+    this.onTaskAction,
     this.accountLabel,
     this.loading = false,
   });
@@ -63,6 +93,9 @@ class ReevSidebar extends StatelessWidget {
   final VoidCallback? onViewMenu;
   final VoidCallback? onClose;
   final void Function(String projectId)? onNewTaskInProject;
+
+  /// Long-press context menu on a task row (original mobile affordance).
+  final void Function(String taskId)? onTaskAction;
   final String? accountLabel;
   final bool loading;
 
@@ -106,18 +139,22 @@ class ReevSidebar extends StatelessWidget {
                 Expanded(
                   child: Padding(
                     padding: const EdgeInsetsDirectional.only(start: 4),
-                    child: Semantics(
-                      container: true,
-                      header: true,
-                      child: Text(
-                        r.taskListTitle.toUpperCase(),
-                        style: context.typography.xs.copyWith(
-                          color: colors.foregroundSubtle,
-                          fontWeight: FontWeight.w500,
-                          letterSpacing: 1.4,
-                        ),
-                      ),
-                    ),
+                    // Grouped view: the list renders its own PROJECTS / CHATS
+                    // section labels, so the band title drops out (original).
+                    child: projects.isEmpty
+                        ? Semantics(
+                            container: true,
+                            header: true,
+                            child: Text(
+                              r.taskListTitle.toUpperCase(),
+                              style: context.typography.xs.copyWith(
+                                color: colors.foregroundSubtle,
+                                fontWeight: FontWeight.w500,
+                                letterSpacing: 1.4,
+                              ),
+                            ),
+                          )
+                        : const SizedBox.shrink(),
                   ),
                 ),
                 if (onSearch != null)
@@ -152,15 +189,27 @@ class ReevSidebar extends StatelessWidget {
                     child: const SizedBox(height: 40),
                   )
                 else if (projects.isNotEmpty)
-                  for (final p in projects)
-                    _ProjectNode(
-                      project: p,
-                      selectedId: selectedId,
-                      onOpenTask: onOpenTask,
-                      onNewTask: onNewTaskInProject,
-                      untitled: r.taskListUntitled,
-                      newTaskLabel: r.sidebarNewTask,
-                    )
+                  ReevSidebarGroupedList(
+                    projects: [
+                      for (final p in projects)
+                        ReevSidebarProjectData(
+                          id: p.id,
+                          name: p.name,
+                          hostTag: p.hostTag,
+                          pinned: p.pinned,
+                          tasks: [for (final t in p.tasks) _groupTask(t)],
+                        ),
+                    ],
+                    looseTasks: const [],
+                    projectsLabel: r.sidebarProjects,
+                    chatsLabel: r.sidebarChats,
+                    selectedTaskId: selectedId,
+                    onSelectTask: onOpenTask,
+                    onTaskLongPress: onTaskAction,
+                    onNewChat: onNewTaskInProject,
+                    newChatLabel: r.sidebarNewTask,
+                    moreLabel: r.commonMore,
+                  )
                 else
                   for (final t in tasks)
                     _TaskCard(
@@ -169,6 +218,9 @@ class ReevSidebar extends StatelessWidget {
                       title: t.title.isEmpty ? r.taskListUntitled : t.title,
                       selected: t.id == selectedId,
                       onTap: () => onOpenTask(t.id),
+                      onLongPress: onTaskAction == null
+                          ? null
+                          : () => onTaskAction!(t.id),
                     ),
               ],
             ),
@@ -302,11 +354,12 @@ class _NavRow extends StatelessWidget {
 /// fill with border; 16px status slot (unread blue dot, error dot, spinner),
 /// title fades at the end instead of an ellipsis.
 class _TaskCard extends StatelessWidget {
-  const _TaskCard({super.key, required this.task, required this.title, required this.selected, required this.onTap});
+  const _TaskCard({super.key, required this.task, required this.title, required this.selected, required this.onTap, this.onLongPress});
   final SidebarTask task;
   final String title;
   final bool selected;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
@@ -336,6 +389,7 @@ class _TaskCard extends StatelessWidget {
       excludeSemantics: true,
       child: GestureDetector(
         onTap: onTap,
+        onLongPress: onLongPress,
         behavior: HitTestBehavior.opaque,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 48),
@@ -373,92 +427,6 @@ class _TaskCard extends StatelessWidget {
   }
 }
 
-/// Project node: 48dp row (original max-md h-11), folder icon, subtle name,
-/// add-task icon; tasks indented below when expanded.
-class _ProjectNode extends StatefulWidget {
-  const _ProjectNode({
-    required this.project,
-    required this.selectedId,
-    required this.onOpenTask,
-    required this.onNewTask,
-    required this.untitled,
-    required this.newTaskLabel,
-  });
-  final SidebarProject project;
-  final String? selectedId;
-  final void Function(String) onOpenTask;
-  final void Function(String)? onNewTask;
-  final String untitled;
-  final String newTaskLabel;
-  @override
-  State<_ProjectNode> createState() => _ProjectNodeState();
-}
-
-class _ProjectNodeState extends State<_ProjectNode> {
-  bool _open = true;
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final p = widget.project;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      SizedBox(
-        height: 48,
-        child: Row(children: [
-          Expanded(
-            child: Semantics(
-              container: true,
-              button: true,
-              expanded: _open,
-              label: p.name,
-              excludeSemantics: true,
-              child: GestureDetector(
-                key: ValueKey('sb.project.${p.id}'),
-                onTap: () => setState(() => _open = !_open),
-                behavior: HitTestBehavior.opaque,
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.only(start: 12),
-                  child: Row(children: [
-                    Icon(_open ? Icons.folder_open_outlined : Icons.folder_outlined,
-                        size: 16, color: c.foregroundSubtle),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(p.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: context.typography.base.copyWith(color: c.foregroundSubtle)),
-                    ),
-                  ]),
-                ),
-              ),
-            ),
-          ),
-          if (widget.onNewTask != null)
-            _IconTap(
-                key: ValueKey('sb.project.${p.id}.new'),
-                label: widget.newTaskLabel,
-                icon: Icons.add_comment_outlined,
-                onTap: () => widget.onNewTask!(p.id)),
-        ]),
-      ),
-      if (_open)
-        Padding(
-          padding: const EdgeInsetsDirectional.only(start: 8, top: 2),
-          child: Column(children: [
-            for (final t in p.tasks)
-              _TaskCard(
-                key: ValueKey('sb.task.${t.id}'),
-                task: t,
-                title: t.title.isEmpty ? widget.untitled : t.title,
-                selected: t.id == widget.selectedId,
-                onTap: () => widget.onOpenTask(t.id),
-              ),
-          ]),
-        ),
-    ]);
-  }
-}
-
-/// 48dp hit area, 36px visual, 12px radius feedback shape.
 class _IconTap extends StatelessWidget {
   const _IconTap({super.key, required this.label, required this.icon, required this.onTap});
   final String label;

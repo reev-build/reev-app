@@ -5,6 +5,8 @@ import '../tokens/reev_bidi_text.dart';
 import '../tokens/reev_spacing.dart';
 import 'reev_focus.dart';
 import 'reev_glass.dart';
+import 'reev_motion_widgets.dart';
+import '../tokens/reev_legible.dart';
 
 /// Pill-strip tokens (compact density): every option is its own
 /// fully rounded strip, no card with dividers, and the pitch between options
@@ -129,7 +131,11 @@ class ReevPillRow extends StatelessWidget {
                       BidiText(
                         subtitle!,
                         style: type.sm.copyWith(
-                          color: colors.foregroundSubtle,
+                          color: reevLegibleText(
+                            colors.foregroundSubtle,
+                            colors.background,
+                            colors.foreground,
+                          ),
                           height: 1.3,
                         ),
                       ),
@@ -158,8 +164,7 @@ class ReevPillRow extends StatelessWidget {
       label: semanticLabel,
       child: ReevFocusRing(
         borderRadius: radius,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
+        child: ReevPressable(
           onTap: onTap,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: ReevPill.hitHeight),
@@ -199,7 +204,11 @@ class ReevPillList extends StatelessWidget {
               child: Text(
                 label!,
                 style: context.typography.sm.copyWith(
-                  color: colors.foregroundSubtle,
+                  color: reevLegibleText(
+                    colors.foregroundSubtle,
+                    colors.background,
+                    colors.foreground,
+                  ),
                   fontWeight: FontWeight.w600,
                 ),
               ),

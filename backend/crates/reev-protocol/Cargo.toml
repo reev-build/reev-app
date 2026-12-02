@@ -1,0 +1,51 @@
+[package]
+name = "reev-protocol"
+version.workspace = true
+edition.workspace = true
+description = "REEV v4 conversation protocol: typed, versioned, wire assembler, JSON-over-WebSocket framing"
+
+[lints]
+workspace = true
+
+[features]
+debug-secrets = []
+default = ["ws"]
+ws = ["dep:tokio", "dep:tokio-tungstenite", "dep:futures-util"]
+
+[dependencies]
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+thiserror = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "time", "sync"], optional = true }
+tokio-tungstenite = { version = "0.24", optional = true }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"], optional = true }
+
+base64 = "0.22"
+ignore = "0.4"
+notify = "6"
+reev-services = { path = "../reev-services" }
+reev-agent-core = { path = "../reev-agent-core" }
+reev-index = { path = "../reev-index" }
+reev-data = { path = "../reev-data" }
+rusqlite = { version = "0.32", features = ["bundled", "backup"] }
+
+portable-pty = "0.8"
+reev-highlight = { path = "../reev-highlight" }
+reev-snapshots = { path = "../reev-snapshots" }
+ureq = "2"
+regex = "1"
+url = "2"
+zip = { version = "0.6", default-features = false }
+
+[dev-dependencies]
+tempfile = "3"
+socket2 = "0.6"
+zip = { version = "0.6", default-features = false }
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "time", "sync"] }
+
+[[example]]
+name = "dart_e2e_server"
+required-features = ["ws"]

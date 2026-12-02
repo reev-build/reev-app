@@ -1,0 +1,6 @@
+# Paths (substring match) the token lint skips. Token definitions and the
+# theme library hold the raw values by design.
+/lib/src/tokens/
+/lib/src/theme/
+# Panda mascot brand colors: fixed by assets/brand/reev_panda.svg, not themed.
+lib/src/widgets/reev_panda.dart

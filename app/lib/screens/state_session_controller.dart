@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:reev_session_pane/reev_session_pane.dart' as pane;
 import 'package:reev_state/reev_state.dart' as rs;
@@ -21,16 +23,25 @@ class StateSessionController implements pane.SessionPaneController {
     this.queueCommandFn,
     this.hookCommandFn,
     this.modeCommandFn,
+    this.editUserQueryFn,
+    this.retryTurnFn,
+    this.setAutoDrainFn,
+    this.quotaTextFn,
+    this.quotaActionLabelFn,
+    this.quotaActionFn,
     this.hookGateEnabled = false,
-  });
+    DateTime Function()? now,
+  }) : _now = now ?? DateTime.now;
+  final DateTime Function() _now;
   final String sessionId;
   final Future<void> Function() loadOlderFn;
   final Future<void> Function() stopFn;
 
-  /// Sends a queue command (deleteQueueItem / sendQueuedNow) with the current
-  /// snapshot revision as CAS base. Null when the transport is not the WS one.
-  final Future<void> Function(String type, String queueItemId, int? baseRevision)?
-      queueCommandFn;
+  /// Sends a queue command (deleteQueueItem / sendQueuedNow / editQueueItem /
+  /// reorderQueueItem) with the current snapshot revision as CAS base. Null
+  /// when the transport is not the WS one.
+  final Future<void> Function(String type, String queueItemId, int? baseRevision,
+      {String? newText, String? beforeQueueItemId})? queueCommandFn;
 
   /// Sends a workspace-hook command (requestWorkspaceHookReview). No CAS
   /// baseRevision (not in commandsRequiringBaseRevision). Null when the
@@ -41,6 +52,73 @@ class StateSessionController implements pane.SessionPaneController {
   /// Sends switchCollaborationMode (CAS: baseRevision). Payload {mode: id}.
   final Future<void> Function(String modeId, int? baseRevision)?
       modeCommandFn;
+
+  /// Sends editUserQuery (CAS: baseRevision). Payload
+  /// {target: {rowId, entityId}, newText}. Null when not the WS transport.
+  final Future<void> Function(String rowId, String entityId, String newText,
+      int? baseRevision)? editUserQueryFn;
+
+  /// Sends retryTurn (CAS: baseRevision). Payload {target: {rowId, entityId}}.
+  /// Protocol capability only: the original product UI renders no retry row
+  /// action, so nothing calls this yet. Null when not the WS transport.
+  final Future<void> Function(String rowId, String entityId, int? baseRevision)?
+      retryTurnFn;
+
+  /// Sends setAutoDrain (CAS: baseRevision). Payload {autoDrain}.
+  final Future<void> Function(bool autoDrain, int? baseRevision)?
+      setAutoDrainFn;
+
+  /// Quota banner (original ConversationQuotaBanner). The hub publishes an
+  /// optional snapshot key `quotaBanner` {kind, dismissKey?, dismissible?,
+  /// modelName?, mcpServerName?, remainingTokens?, remainingPercent?,
+  /// message?}; the host resolves l10n text (chatQuota* keys) and the action
+  /// label. No quota data is on the wire today, so the banner stays hidden.
+  final String? Function(Map<String, dynamic> banner)? quotaTextFn;
+  final String? Function(Map<String, dynamic> banner)? quotaActionLabelFn;
+  final void Function(Map<String, dynamic> banner)? quotaActionFn;
+  final Set<String> _quotaDismissed = {};
+  Map<String, dynamic>? _quotaRaw;
+
+  pane.QuotaBannerInfo? _quotaInfo(Object? raw) {
+    if (raw is! Map || quotaTextFn == null) {
+      _quotaRaw = null;
+      return null;
+    }
+    final m = Map<String, dynamic>.from(raw);
+    final key = '${m['dismissKey'] ?? m['kind'] ?? ''}';
+    if (key.isEmpty || _quotaDismissed.contains(key)) {
+      _quotaRaw = null;
+      return null;
+    }
+    final text = quotaTextFn!(m);
+    if (text == null || text.isEmpty) {
+      _quotaRaw = null;
+      return null;
+    }
+    _quotaRaw = m;
+    return pane.QuotaBannerInfo(
+      message: text,
+      dismissKey: key,
+      actionLabel: quotaActionLabelFn?.call(m),
+      dismissible: m['dismissible'] != false,
+    );
+  }
+
+  @override
+  void dismissQuotaBanner() {
+    final m = _quotaRaw;
+    if (m == null) return;
+    _quotaDismissed.add('${m['dismissKey'] ?? m['kind'] ?? ''}');
+    _quotaRaw = null;
+    final last = _lastConv;
+    if (last != null) update(last);
+  }
+
+  @override
+  void quotaBannerAction() {
+    final m = _quotaRaw;
+    if (m != null) quotaActionFn?.call(m);
+  }
 
   /// User ruling 7:34: no hook review gate by default; the v35 banner stays
   /// dormant unless the host enables it.
@@ -137,6 +215,7 @@ class StateSessionController implements pane.SessionPaneController {
   final _state = ValueNotifier<pane.SessionPaneState>(
       const pane.SessionPaneState(connecting: true));
   final Map<String, rs.Row> _raw = {};
+  List<String> _queueOrder = const [];
 
   @override
   ValueListenable<pane.SessionPaneState> get state => _state;
@@ -145,11 +224,18 @@ class StateSessionController implements pane.SessionPaneController {
   rs.Row? rawRow(String id) => _raw[id];
 
   /// Called on every conversation state change.
+  rs.ConversationState? _lastConv;
+
   void update(rs.ConversationState st) {
+    _lastConv = st;
     final snap = st.snapshot;
     _revision = snap?.revision ?? _revision;
     _hookAdmission = _mapHookAdmission(snap);
     final rows = snap?.rows.window ?? const <rs.Row>[];
+    _queueOrder = [
+      for (final q in snap?.queueItems ?? const <Map<String, dynamic>>[])
+        '${q['queueItemId']}'
+    ];
     _raw
       ..clear()
       ..addEntries(rows.map((r) => MapEntry('${r['rowId']}', r)));
@@ -165,7 +251,7 @@ class StateSessionController implements pane.SessionPaneController {
       ),
       mode: _mode,
       rows: [
-        for (final r in rows) skeleton(r),
+        ..._groupedRows(rows),
         // Queued (not yet sent) user messages render as cards after the
         // timeline rows, like the original bottom-dock queue panel.
         for (final q in snap?.queueItems ?? const <Map<String, dynamic>>[])
@@ -175,6 +261,11 @@ class StateSessionController implements pane.SessionPaneController {
       permission: permissionPrompt(snap?.pendingInteractions ?? const []),
       question: questionPrompt(),
       hookAdmission: _hookAdmission,
+      // Original queue panel: paused banner only while items wait.
+      queuePaused: (snap?.rest['queue'] is Map &&
+              (snap!.rest['queue'] as Map)['autoDrain'] == false) &&
+          (snap.queueItems.isNotEmpty),
+      quotaBanner: _quotaInfo(snap?.rest['quotaBanner']),
     );
   }
 
@@ -233,6 +324,83 @@ class StateSessionController implements pane.SessionPaneController {
     ]);
   }
 
+  // Per-turn work-group timing (client-side; the wire carries no turn
+  // timestamps). _turnStartMs records when a turn's group first appears;
+  // _turnFrozenSec freezes the elapsed seconds once the turn stops running.
+  final Map<String, int> _turnStartMs = {};
+  final Map<String, int> _turnFrozenSec = {};
+
+  static const _workKinds = {'toolCall', 'reasoning', 'assistantText'};
+
+  bool _hasToolLater(List<rs.Row> rows, int i) {
+    final turn = '${rows[i]['turnId']}';
+    for (var j = i + 1; j < rows.length; j++) {
+      if ('${rows[j]['turnId']}' != turn) return false;
+      final k = rows[j]['kind'];
+      if (k == 'toolCall') return true;
+      if (k == 'userInput' || k == 'turnHeader') return false;
+    }
+    return false;
+  }
+
+  int _turnSeconds(String turn, bool running) {
+    final nowMs = _now().millisecondsSinceEpoch;
+    final start = _turnStartMs.putIfAbsent(turn, () => nowMs);
+    if (running) return ((nowMs - start) / 1000).floor();
+    return _turnFrozenSec.putIfAbsent(
+        turn, () => ((nowMs - start) / 1000).floor());
+  }
+
+  /// Original behavior (user ruling 8:44/8:46): ONE work group per reply. The
+  /// assistant's intro text, reasoning and tool rows of a turn collapse into a
+  /// single WorkedForRow; the turn's final assistant text stays outside as
+  /// the answer. Turns with no tool calls are never grouped.
+  List<pane.ConversationRow> _groupedRows(List<rs.Row> rows) {
+    final out = <pane.ConversationRow>[];
+    var i = 0;
+    while (i < rows.length) {
+      final r = rows[i];
+      final kind = r['kind'];
+      final startsGroup = kind == 'toolCall' ||
+          (kind == 'assistantText' && _hasToolLater(rows, i));
+      if (!startsGroup) {
+        out.add(skeleton(r));
+        i++;
+        continue;
+      }
+      final turn = '${r['turnId']}';
+      final items = <pane.ConversationRow>[];
+      var running = false;
+      var j = i;
+      for (; j < rows.length; j++) {
+        final rj = rows[j];
+        if ('${rj['turnId']}' != turn) break;
+        final k = rj['kind'];
+        if (k == 'userInput' || k == 'turnHeader') break;
+        if (k == 'assistantText') {
+          final lastOfTurn =
+              j + 1 >= rows.length || '${rows[j + 1]['turnId']}' != turn;
+          if (lastOfTurn && rj['state'] != 'streaming') {
+            break; // the final answer stays outside the group
+          }
+        }
+        if (!_workKinds.contains(k)) break;
+        items.add(skeleton(rj));
+        if (k == 'toolCall' &&
+            (rj['status'] == 'running' || rj['status'] == 'pending')) {
+          running = true;
+        }
+        if (rj['state'] == 'streaming') running = true;
+      }
+      out.add(pane.WorkedForRow('worked:$turn',
+          seconds: _turnSeconds(turn, running),
+          running: running,
+          items: items));
+      i = j;
+    }
+    return out;
+  }
+
   static pane.ConversationRow skeleton(rs.Row r) {
     final id = '${r['rowId']}';
     final text = '${r['text'] ?? ''}';
@@ -247,7 +415,17 @@ class StateSessionController implements pane.SessionPaneController {
       case 'reasoning':
         return pane.ReasoningRow(id, text: text);
       case 'toolCall':
-        return pane.ToolCallRow(id, toolName: '${r['toolName'] ?? r['name'] ?? ''}');
+        final input = r['input'];
+        return pane.ToolCallRow(id,
+            toolName: '${r['toolName'] ?? r['name'] ?? ''}',
+            running: r['status'] == 'running' || r['status'] == 'pending',
+            payload: {
+              // tool-cards builders parse inputText as (partial) JSON.
+              if (input != null) 'input': jsonEncode(input),
+              if (r['output'] != null) 'output': '${r['output']}',
+              if (r['error'] != null) 'error': '${r['error']}',
+              if (r['outputPreview'] != null) 'preview': '${r['outputPreview']}',
+            });
       default:
         return pane.UnknownRow(id, '${r['kind']}');
     }
@@ -327,11 +505,101 @@ class StateSessionController implements pane.SessionPaneController {
   @override
   Future<void> sendQueued(String rowId) => _queueCommand('sendQueuedNow', rowId);
 
-  Future<void> _queueCommand(String type, String rowId) async {
+  /// Queue-panel inline edit: sends the trimmed new text when it changed.
+  @override
+  Future<void> editQueued(String rowId, String newText) =>
+      _queueCommand('editQueueItem', rowId, newText: newText);
+
+  /// Drag-reorder on mobile: up = before the item above; down = after the
+  /// next item (i.e. before the one two below, or the end of the queue).
+  @override
+  Future<void> moveQueued(String rowId, int direction) async {
+    if (!rowId.startsWith('queue:')) return;
+    final id = rowId.substring('queue:'.length);
+    final i = _queueOrder.indexOf(id);
+    if (i < 0) return;
+    if (direction < 0) {
+      if (i == 0) return;
+      await _queueCommand('reorderQueueItem', rowId,
+          beforeQueueItemId: _queueOrder[i - 1]);
+    } else {
+      if (i >= _queueOrder.length - 1) return;
+      await _queueCommand('reorderQueueItem', rowId,
+          beforeQueueItemId:
+              i + 2 < _queueOrder.length ? _queueOrder[i + 2] : null);
+    }
+  }
+
+  /// User-row edit: CAS editUserQuery with the trimmed replacement text.
+  /// No-op on empty text, unknown row, or a missing entityId.
+  Future<void> editUser(String rowId, String newText) async {
+    final f = editUserQueryFn;
+    final text = newText.trim();
+    if (f == null || text.isEmpty) return;
+    final entityId = '${_raw[rowId]?['entityId'] ?? ''}';
+    if (entityId.isEmpty) return;
+    await f(rowId, entityId, text, _revision);
+  }
+
+  /// Queue paused-banner Resume action: setAutoDrain(true). No-op without
+  /// the WS transport.
+  @override
+  Future<void> resumeQueue() async {
+    final f = setAutoDrainFn;
+    if (f == null) return;
+    await f(true, _revision);
+  }
+
+  /// Protocol-capable retryTurn. Not surfaced in the UI (the original
+  /// renders no retry entry) but kept command-ready.
+  Future<void> retryTurn(String rowId) async {
+    final f = retryTurnFn;
+    if (f == null) return;
+    final entityId = '${_raw[rowId]?['entityId'] ?? ''}';
+    if (entityId.isEmpty) return;
+    await f(rowId, entityId, _revision);
+  }
+
+  Future<void> _queueCommand(String type, String rowId,
+      {String? newText, String? beforeQueueItemId}) async {
     final f = queueCommandFn;
     if (f == null || !rowId.startsWith('queue:')) return;
-    await f(type, rowId.substring('queue:'.length), _revision);
+    await f(type, rowId.substring('queue:'.length), _revision,
+        newText: newText, beforeQueueItemId: beforeQueueItemId);
   }
+  @override
+  Future<void> retrySend(String rowId) => retryTurn(rowId);
+
+  @override
+  Future<void> retry() async {
+    // Error-banner retry: retry the most recent failed turn if one is known.
+    final f = retryTurnFn;
+    if (f == null) return;
+    String? rowId;
+    String? entityId;
+    _raw.forEach((k, v) {
+      if (v['error'] != null) {
+        rowId = k;
+        entityId = '${v['entityId'] ?? ''}';
+      }
+    });
+    if (rowId == null || entityId == null || entityId!.isEmpty) return;
+    await f(rowId!, entityId!, _revision);
+  }
+
+  @override
+  Future<void> reconnect() async {
+    // TODO(hub): needs a transport reconnect hook; the WS transport owns the
+    // relay link. No-op until the transport exposes reconnect here.
+  }
+
+  @override
+  Future<List<pane.ComposerChip>> pickAttachments() async =>
+      const []; // TODO(hub): route through the composer AttachImageButton gateway.
+
+  @override
+  Future<void> retryAttachment(String chipId) async {}
+
   @override
   void dismissBanner(String id) {}
 

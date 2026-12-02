@@ -1,0 +1,10 @@
+name: reev_pseudo_l10n
+publish_to: none
+environment: { sdk: ">=3.5.0 <4.0.0", flutter: ">=3.24.0" }
+dependencies:
+  flutter: { sdk: flutter }
+  flutter_localizations: { sdk: flutter }
+  intl: any
+dev_dependencies:
+  flutter_test: { sdk: flutter }
+flutter: { generate: true }

@@ -8,6 +8,7 @@ export 'src/patch_planner.dart';
 export 'src/word_diff.dart';
 export 'src/content_diff.dart';
 export 'src/diff_style.dart';
+export 'src/diff_list.dart';
 export 'src/lightweight_diff_preview.dart';
 export 'src/rich_diff_view.dart';
 export 'src/reev_diff_viewer.dart';

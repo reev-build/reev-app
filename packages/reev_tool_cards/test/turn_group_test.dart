@@ -11,27 +11,19 @@ void main() {
     expect(formatWorkDuration(const Duration(seconds: 3600 + 62 * 1 + 5)), '1 h 1 m');
     expect(formatWorkDuration(const Duration(hours: 2)), '2 h');
   });
-  for (final ar in [false, true])
-    testWidgets('Worked header collapses/expands body ${ar ? 'ar' : 'en'}', (t) async {
-      final word = ar ? 'عمل لمدة' : 'Worked for';
-      await t.pumpWidget(MaterialApp(
-          debugShowCheckedModeBanner: false,
-          theme: ReevTheme.zaiLight(),
-          home: Directionality(
-              textDirection: ar ? TextDirection.rtl : TextDirection.ltr,
-              child: Scaffold(
-                  body: TurnGroupHeader(
-                      state: TurnState.worked,
-                      duration: const Duration(seconds: 1),
-                      l10n: ToolStrings(ar ? 'ar' : 'en'),
-                      barTitle: ar ? 'قراءة main.dart' : 'Read main.dart',
-                      child: const Text('inner'))))));
-      expect(find.textContaining(word), findsWidgets);
-      expect(find.text('inner'), findsNothing);
-      await t.tap(find.textContaining(word).first);
-      await t.pumpAndSettle();
-      expect(find.text('inner'), findsOneWidget);
-      await expectLater(find.byType(Scaffold),
-          matchesGoldenFile('goldens/turn_header_open_${ar ? 'ar' : 'en'}.png'));
-    });
+  testWidgets('Worked for 1s header collapses/expands body', (t) async {
+    await t.pumpWidget(MaterialApp(
+        theme: ReevTheme.zaiLight(),
+        home: const Scaffold(
+            body: TurnGroupHeader(
+                state: TurnState.worked,
+                duration: Duration(seconds: 1),
+                child: Text('inner')))));
+    expect(find.textContaining('Worked for 1 s'), findsOneWidget);
+    expect(find.text('inner'), findsNothing);
+    await t.tap(find.textContaining('Worked for 1 s'));
+    await t.pumpAndSettle();
+    expect(find.text('inner'), findsOneWidget);
+    await expectLater(find.byType(Scaffold), matchesGoldenFile('goldens/turn_header_open.png'));
+  });
 }

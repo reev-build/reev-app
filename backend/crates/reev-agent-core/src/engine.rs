@@ -1,0 +1,2191 @@
+//! Session engine + agent loop (port of core/runtime turn.ts, steering.ts, command-queue.ts,
+//! turn-model-step.ts, events.ts, message-persistence.ts, permission broker flow).
+use crate::store::SessionStore;
+use crate::text;
+use crate::traits::*;
+use crate::types::*;
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use reev_context::recorder::{Recorder, RequestRec, ToolRec};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
+
+const EVENT_RETENTION: usize = 5000;
+
+/// `session/fork` history target (shared/src/zcode-protocol/index.ts zcodeSessionHistoryTargetSchema).
+pub enum ForkTarget {
+    /// Fork from the latest checkpoint; without workspace checkpoints this is the full history.
+    LatestCheckpoint,
+    /// Fork after this message (inclusive).
+    Message(String),
+    /// Fork at a checkpoint. Checkpoint ids are `cp_<assistantMessageId>` (one per assistant
+    /// message) until workspace checkpoints are ported with the tools lane.
+    Checkpoint(String),
+}
+
+pub struct EngineConfig {
+    pub store: Arc<dyn SessionStore>,
+    pub model: Arc<dyn ModelClient>,
+    pub tools: Arc<dyn ToolRuntime>,
+    pub default_model: Option<String>,
+    pub system_prompt: Option<String>,
+    /// Safety cap on model steps per turn.
+    pub max_steps: usize,
+    /// None = wait for the host forever (until interrupted).
+    pub permission_timeout: Option<Duration>,
+    /// Model context window in tokens; enables auto-compaction.
+    pub context_window: Option<usize>,
+    /// Auto-compact when the estimated context reaches this percent of the window.
+    pub compact_threshold_pct: usize,
+    /// Number of most recent user-turn groups kept verbatim after a compaction.
+    pub compact_keep_turns: usize,
+    pub hooks: Option<Arc<dyn HookRunner>>,
+    /// Background compactor (reev-agent-models); replaces the blocking threshold compaction when set.
+    pub compactor: Option<Arc<dyn TurnCompactor>>,
+    /// Model middleware handles (warming/metering): activity, session forget, cache hit rate.
+    pub middleware: Vec<Arc<dyn ModelMiddleware>>,
+    /// Model catalog in `settings.model.available` shape (levels drive setThoughtLevel validation).
+    pub catalog: Vec<Value>,
+    /// Ask the model for a short title after the first turn (replaces the first-input title).
+    pub generate_titles: bool,
+    /// Content-free performance log (reev-context recorder). Off unless the user turned it on in settings.
+    pub perf_log_consent: bool,
+    /// Provider cache TTL plus a safety margin (ms). A changed tool set is applied only once the session has been idle this long.
+    pub cache_ttl_ms: u64,
+    /// Cost-gated clearing of old tool results / Write inputs (see `microcompact`). None: off.
+    pub microcompact: Option<crate::microcompact::MicroCfg>,
+    /// USD of a usage figure for the session's model (budget caps of automation runs). None: maxUsd is not enforceable.
+    pub automation_cost: Option<crate::automation::CostFn>,
+    /// resolves an attachment artifact ref to a data URL (editUserQuery attachments)
+    /// Called after every completed turn with `(sessionId, turnId, messages of the turn)`, unless the turn was
+    /// submitted with `modelExecution.memoryExtraction: "skip"`. Runs with no engine lock held.
+    /// Opt-in: retrieved older history appended (request-only) once the history outgrew the window. Default off.
+    pub history_context: Option<crate::histctx::HistoryContextCfg>,
+    /// Opt-in: merge live `model.streaming` pushes per frame (see `coalesce`). Default off; the event log is never merged.
+    pub stream_coalesce: Option<crate::coalesce::CoalesceCfg>,
+    /// Opt-in gen-ui (option B): one state-context append on user send, stripped for display, plus the prompt block.
+    pub gen_ui: Option<crate::genui::GenUiCfg>,
+    pub memory_extractor: Option<Arc<dyn Fn(&str, &str, &[Message]) + Send + Sync>>,
+    pub artifact_reader: Option<Arc<dyn Fn(&str) -> Option<String> + Send + Sync>>,
+}
+
+impl EngineConfig {
+    pub fn new(store: Arc<dyn SessionStore>, model: Arc<dyn ModelClient>, tools: Arc<dyn ToolRuntime>) -> Self {
+        Self { store, model, tools, default_model: None, system_prompt: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 80, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, gen_ui: None }
+    }
+}
+
+pub type BudgetHook = Arc<dyn Fn(&str, u64, u64, f64) -> Option<String> + Send + Sync>;
+
+#[derive(Clone, Debug)]
+pub(crate) struct QItem {
+    pub id: String,
+    pub text: String,
+    /// goal continuation: starts even when auto-drain is off
+    pub forced: bool,
+    /// editUserQuery: attachments / quotes / highspeed card carried onto the user message
+    pub intent: Option<Value>,
+    pub exec: Option<Arc<ExecCfg>>,
+}
+
+/// Parallel-batch counters for one turn (delta L); reported on the turn-completed event.
+#[derive(Default)]
+struct BatchStats {
+    /// Batches of 2+ parallel-safe calls executed concurrently.
+    batches: usize,
+    /// Calls that ran inside such batches.
+    calls: usize,
+}
+
+#[derive(Default)]
+struct Queue {
+    items: VecDeque<QItem>,
+    running: bool,
+    /// start the next queued item right after this turn, even if it was interrupted (sendQueuedNow)
+    chain: bool,
+}
+
+/// The few meta fields the per-step hot path reads; cloning the whole `SessionMeta` (maps of intents,
+/// feedback, todos...) on every step and every event costs more as the session grows.
+struct MetaLite {
+    model: Option<String>,
+    model_selection: Option<Value>,
+    thought_level: Option<String>,
+    cwd: String,
+    mode: Mode,
+}
+impl MetaLite {
+    fn of(s: &Arc<Session>) -> Self {
+        let m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+        Self { model: m.model.clone(), model_selection: m.model_selection.clone(), thought_level: m.thought_level.clone(), cwd: m.cwd.clone(), mode: m.mode }
+    }
+}
+mod ops;
+mod edit;
+mod spill;
+mod viewcache;
+pub use edit::{map_attachments, EditArgs, ExecCfg, EDIT_QUEUE_FALLBACK_REASON};
+
+pub struct Session {
+    pub wire: Mutex<crate::wire::WireConv>,
+    pub meta: Mutex<SessionMeta>,
+    pub messages: Mutex<Vec<Message>>,
+    pub events: Mutex<Vec<Event>>,
+    next_seq: AtomicU64,
+    queue: Mutex<Queue>,
+    idle_cv: Condvar,
+    /// held for a whole turn incl. its tail, so the next turn never overlaps the previous one's finish
+    turn_lock: Mutex<()>,
+    pub status: Mutex<Status>,
+    pub phase: Mutex<TurnPhase>,
+    cancel: Mutex<Cancel>,
+    allow: Mutex<HashSet<String>>,
+    pub pending_perms: Mutex<Vec<String>>,
+    pub todos: crate::types::TodoHandle,
+    /// background shell tasks seen in tool results (`ZCodeBackgroundTaskInfo` objects)
+    pub bg: Mutex<Vec<Value>>,
+    /// Lazily opened content-free performance log (recorder.jsonl in the session dir).
+    pub recorder: Mutex<Option<Recorder<std::fs::File>>>,
+    /// `session/debug` network entries (model request lifecycle), newest last, capped.
+    pub debug_net: Mutex<std::collections::VecDeque<Value>>,
+    /// Tool block frozen at the session's first model step: later tool changes (MCP connect, new skills)
+    /// must not move the cached prefix; they are reachable through tool_search instead.
+    pub tool_snapshot: Mutex<Option<Vec<ToolSpec>>>,
+    /// Names in the live tool set that are not in the frozen block yet (held until the cache is cold).
+    pub pending_tool_names: Mutex<HashSet<String>>,
+    /// A compaction summary was appended: the history prefix is rewritten anyway, so a held tool-set change applies now.
+    pub tools_reset: AtomicBool,
+    /// Wall time (ms) of the last model request of this session; drives the cache-cold test.
+    pub last_req_ms: AtomicU64,
+    /// Taint rule (threat model P0-2): set once the current turn consumed untrusted external content.
+    pub tainted: AtomicBool,
+    /// persisted messages before `messages[0]` (see engine/spill.rs)
+    pub(crate) spilled: std::sync::atomic::AtomicUsize,
+    /// id of the session's first message (middleware cache key), kept after it spilled
+    pub(crate) head_id: Mutex<Option<String>>,
+    /// set when a store write failed: nothing may leave memory then
+    pub(crate) no_spill: AtomicBool,
+    pub(crate) view: Mutex<viewcache::ViewCache>,
+    pub(crate) view_gen: AtomicU64,
+    /// per-execution model constraints of the running turn (editUserQuery modelExecution); memory only
+    pub(crate) turn_exec: Mutex<Option<Arc<ExecCfg>>>,
+    /// Set for unattended automation runs (budget caps, permission parking, forced taint rule).
+    pub unattended: Mutex<Option<crate::automation::UnattendedRun>>,
+}
+
+pub(crate) struct Inner {
+    pub cfg: EngineConfig,
+    pub sessions: Mutex<HashMap<String, Arc<Session>>>,
+    notify: Mutex<Option<NotifyFn>>,
+    coalescer: Mutex<Option<Arc<crate::coalesce::StreamCoalescer>>>,
+    host: Mutex<Option<HostRequestFn>>,
+    pending: Mutex<HashMap<String, Sender<Result<Value, (i64, String)>>>>,
+    next_req: AtomicU64,
+    pub ext: Mutex<Vec<crate::rpc::ExtHandler>>,
+    pub rewinder: Mutex<Option<Arc<dyn crate::traits::FileRewinder>>>,
+    pub turn_observer: Mutex<Option<Arc<dyn crate::traits::TurnObserver>>>,
+    pub budget_hook: Mutex<Option<BudgetHook>>,
+    pub unattended_listener: Mutex<Option<crate::automation::UnattendedPermFn>>,
+}
+
+/// Window assumed for auto-compaction when `EngineConfig.context_window` is unset.
+pub const DEFAULT_WINDOW: usize = 200_000;
+
+#[derive(Clone)]
+pub struct Engine(pub(crate) Arc<Inner>);
+
+enum Decision {
+    Allow,
+    Deny(String),
+}
+
+impl Engine {
+    pub fn new(mut cfg: EngineConfig) -> Self {
+        if let Some(g) = &cfg.gen_ui {
+            let b = crate::genui::prompt_block(g.output_root.as_deref());
+            cfg.system_prompt = Some(match cfg.system_prompt.take() {
+                Some(s) if !s.is_empty() => format!("{s}\n\n{b}"),
+                _ => b,
+            });
+        }
+        Engine(Arc::new(Inner {
+            cfg,
+            sessions: Mutex::default(),
+            notify: Mutex::default(),
+            coalescer: Mutex::default(),
+            host: Mutex::default(),
+            pending: Mutex::default(),
+            next_req: AtomicU64::new(1),
+            ext: Mutex::default(),
+            rewinder: Mutex::default(),
+            turn_observer: Mutex::default(),
+            budget_hook: Mutex::default(),
+            unattended_listener: Mutex::default(),
+        }))
+    }
+
+    pub fn set_notification_handler(&self, f: NotifyFn) {
+        // the coalescer captured the previous notifier: flush it and let the next event rebuild it
+        if let Some(c) = self.0.coalescer.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            c.flush();
+            c.dispose();
+        }
+        *self.0.notify.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+    pub fn set_request_handler(&self, f: HostRequestFn) {
+        *self.0.host.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    /// Answer a host request the engine issued (e.g. `interaction/requestPermission`).
+    pub fn respond(&self, id: &Value, result: Value) {
+        if let Some(tx) = self.0.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&id_key(id)) {
+            let _ = tx.send(Ok(result));
+        }
+    }
+    pub fn respond_error(&self, id: &Value, code: i64, message: &str) {
+        if let Some(tx) = self.0.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&id_key(id)) {
+            let _ = tx.send(Err((code, message.to_string())));
+        }
+    }
+
+    // ---------- session lifecycle ----------
+
+    pub fn create_session(&self, cwd: &str, model: Option<String>, mode: Option<Mode>, thought: Option<String>, title: Option<String>) -> Result<Value, RpcError> {
+        self.create_session_ex(cwd, model, None, None, mode, thought, title, None, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_session_ex(&self, cwd: &str, model: Option<String>, selection: Option<Value>, workspace: Option<Value>, mode: Option<Mode>, thought: Option<String>, title: Option<String>, session_id: Option<String>, parent: Option<String>) -> Result<Value, RpcError> {
+        let now = now_ms();
+        let meta = SessionMeta {
+            session_id: session_id.unwrap_or_else(|| new_id("ses")),
+            title: title.clone().unwrap_or_default(),
+            cwd: cwd.to_string(),
+            model: model.or_else(|| self.0.cfg.default_model.clone()),
+            model_selection: selection,
+            workspace,
+            thought_level: thought,
+            mode: mode.unwrap_or(Mode::Build),
+            created_at: now,
+            updated_at: now,
+            message_count: 0,
+            turn_count: 0,
+            usage: Usage::default(),
+            parent_session_id: parent,
+            title_is_auto: title.is_none(),
+            plan_enabled: false,
+            todos: vec![],
+            background_tasks: vec![],
+            followup_mode: String::new(),
+            auto_drain_off: false,
+            goal: None,
+            goal_iterations: 0,
+            feedback: Default::default(),
+            highspeed_metrics: Default::default(),
+            intents: Default::default(),
+            discarded_contexts: vec![],
+        };
+        if self.0.sessions.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&meta.session_id) || self.0.cfg.store.load(&meta.session_id).map_err(io_err)?.is_some() {
+            return Err(RpcError::new(RpcError::BUSY, format!("session exists: {}", meta.session_id)));
+        }
+        self.0.cfg.store.save_meta(&meta).map_err(io_err)?;
+        let s = Arc::new(Session::new(meta.clone(), vec![], vec![]));
+        self.0.sessions.lock().unwrap_or_else(|e| e.into_inner()).insert(meta.session_id.clone(), s.clone());
+        if meta.parent_session_id.is_none() {
+            self.hook(&s, &HookEvent::SessionStart { source: "startup".into() }, meta.mode);
+        }
+        Ok(json!({"sessionId": meta.session_id, "session": crate::rpc::info(&meta, Status::Idle)}))
+    }
+
+    pub(crate) fn get(&self, id: &str) -> Result<Arc<Session>, RpcError> {
+        if let Some(s) = self.0.sessions.lock().unwrap_or_else(|e| e.into_inner()).get(id) {
+            return Ok(s.clone());
+        }
+        self.load(id)
+    }
+
+    fn load(&self, id: &str) -> Result<Arc<Session>, RpcError> {
+        let l = self.0.cfg.store.load(id).map_err(io_err)?.ok_or_else(|| RpcError::new(RpcError::NOT_FOUND, format!("session not found: {id}")))?;
+        let s = Arc::new(Session::new(l.meta, l.messages, l.events));
+        self.spill_check(&s);
+        let mut g = self.0.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(g.entry(id.to_string()).or_insert(s).clone())
+    }
+
+    pub fn resume_session(&self, id: &str) -> Result<Value, RpcError> {
+        let s = self.get(id)?;
+        let mut st = s.status.lock().unwrap_or_else(|e| e.into_inner());
+        if *st == Status::Closed {
+            *st = Status::Idle;
+        }
+        drop(st);
+        let (is_root, mode) = {
+            let m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+            (m.parent_session_id.is_none(), m.mode)
+        };
+        if is_root {
+            self.hook(&s, &HookEvent::SessionStart { source: "resume".into() }, mode);
+        }
+        Ok(self.snapshot(&s))
+    }
+
+    pub fn close_session(&self, id: &str) -> Result<Value, RpcError> {
+        let s = self.get(id)?;
+        s.cancel.lock().unwrap_or_else(|e| e.into_inner()).store(true, Ordering::SeqCst);
+        s.queue.lock().unwrap_or_else(|e| e.into_inner()).items.clear();
+        self.kill_background(&s);
+        self.0.cfg.tools.stop_session(id);
+        let (is_root, mode) = {
+            let m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+            (m.parent_session_id.is_none(), m.mode)
+        };
+        if is_root {
+            self.hook(&s, &HookEvent::SessionEnd { reason: "other".into() }, mode);
+        }
+        *s.status.lock().unwrap_or_else(|e| e.into_inner()) = Status::Closed;
+        self.emit_state(&s);
+        // flush meta, drop from memory (a running turn keeps its Arc until it ends)
+        self.persist_meta(&s);
+        if let Some(c) = &self.0.cfg.compactor {
+            c.reset();
+        }
+        let head = s.head_id.lock().unwrap_or_else(|e| e.into_inner()).clone().or_else(|| s.messages.lock().unwrap_or_else(|e| e.into_inner()).first().map(|m| m.id.clone()));
+        if let Some(first) = head {
+            for mw in &self.0.cfg.middleware {
+                mw.forget_session(&first);
+            }
+        }
+        self.0.sessions.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+        self.0.cfg.tools.forget(id);
+        Ok(json!({"sessionId": id, "status": "closed"}))
+    }
+
+    pub(crate) fn snapshot(&self, s: &Arc<Session>) -> Value {
+        let meta = s.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
+        let st = *s.status.lock().unwrap_or_else(|e| e.into_inner());
+        json!({
+            "sessionId": meta.session_id,
+            "session": crate::rpc::info(&meta, st),
+            "status": st,
+            "phase": *s.phase.lock().unwrap_or_else(|e| e.into_inner()),
+            "queue": q.items.iter().map(|i| json!({"queueItemId": i.id, "text": i.text})).collect::<Vec<_>>(),
+            "pendingPermissions": *s.pending_perms.lock().unwrap_or_else(|e| e.into_inner()),
+            "lastSeq": s.next_seq.load(Ordering::SeqCst).saturating_sub(1),
+        })
+    }
+
+    /// Full protocol snapshot for a session (wire.rs shape, including the context meter).
+    pub fn wire_snapshot(&self, id: &str) -> Result<Value, RpcError> {
+        let s = self.get(id)?;
+        Ok(crate::wire::snapshot(self, &s))
+    }
+
+    pub fn fork_session(&self, id: &str, target: ForkTarget, expected_revision: Option<u64>) -> Result<Value, RpcError> {
+        let src = self.get(id)?;
+        // Original: ensureNoActiveTurn(record, "Cannot fork while a prompt is running").
+        if *src.status.lock().unwrap_or_else(|e| e.into_inner()) != Status::Idle {
+            return Err(RpcError::new(RpcError::BUSY, "Cannot fork while a prompt is running"));
+        }
+        // A turn that starts right after the status check must not run while we copy the history: hold the turn lock
+        // (a new turn waits for it in run_turn, so the copy is one consistent point).
+        let _tl = Self::idle_turn_lock(&src).ok_or_else(|| RpcError::new(RpcError::BUSY, "Cannot fork while a prompt is running"))?;
+        if src.queue.lock().unwrap_or_else(|e| e.into_inner()).running {
+            return Err(RpcError::new(RpcError::BUSY, "Cannot fork while a prompt is running"));
+        }
+        // Original: assertExpectedRevision → -32009 "Session state revision mismatch".
+        if let Some(exp) = expected_revision {
+            let actual = crate::wire::revision(&src);
+            if exp != actual {
+                let mut e = RpcError::new(RpcError::REVISION_CONFLICT, "Session state revision mismatch");
+                e.data = Some(json!({"actualRevision": actual, "expectedRevision": exp}));
+                return Err(e);
+            }
+        }
+        let msgs = self.all_messages(&src);
+        let (cut, target_message_id, target_checkpoint_id) = match target {
+            ForkTarget::LatestCheckpoint => {
+                // latestCheckpoint resolves to {} upstream: the fork lands on the last
+                // checkpointed (assistant) message; with no assistant messages, full history.
+                match msgs.iter().rposition(|m| m.role == Role::Assistant) {
+                    Some(i) => (i + 1, Some(msgs[i].id.clone()), Some(format!("cp_{}", msgs[i].id))),
+                    None => (msgs.len(), None, None),
+                }
+            }
+            ForkTarget::Message(mid) => {
+                let i = msgs.iter().position(|x| x.id == mid).ok_or_else(|| RpcError::invalid("target.messageId not found"))?;
+                (i + 1, Some(mid), None)
+            }
+            ForkTarget::Checkpoint(cid) => {
+                let mid = cid.strip_prefix("cp_").ok_or_else(|| RpcError::invalid("unknown checkpointId"))?;
+                let i = msgs
+                    .iter()
+                    .position(|x| x.id == mid && x.role == Role::Assistant)
+                    .ok_or_else(|| RpcError::invalid("target.checkpointId not found"))?;
+                (i + 1, None, Some(cid))
+            }
+        };
+        let mut meta = src.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let now = now_ms();
+        meta.session_id = new_id("ses");
+        meta.parent_session_id = Some(id.to_string());
+        meta.created_at = now;
+        meta.updated_at = now;
+        meta.message_count = cut;
+        meta.usage = Usage::default();
+        meta.turn_count = 0;
+        self.0.cfg.store.save_meta(&meta).map_err(io_err)?;
+        for m in &msgs[..cut] {
+            self.0.cfg.store.append_message(&meta.session_id, m).map_err(io_err)?;
+        }
+        let s = Arc::new(Session::new(meta.clone(), msgs[..cut].to_vec(), vec![]));
+        self.0.sessions.lock().unwrap_or_else(|e| e.into_inner()).insert(meta.session_id.clone(), s.clone());
+        // Response wording mirrors methods/workspace-fork.ts (no workspace restore in this lane).
+        let response = match &target_message_id {
+            Some(mid) => format!("Forked session {} from message {}: copied {} messages and restored 0 files to the fork point.", meta.session_id, mid, cut),
+            None => format!("Forked session {}: copied {} messages to the fork point.", meta.session_id, cut),
+        };
+        let mut out = json!({
+            "forkedSessionId": meta.session_id,
+            "parentSessionId": id,
+            "response": response,
+            "snapshot": crate::wire::snapshot(self, &s),
+        });
+        if let Some(m) = target_message_id {
+            out["targetMessageId"] = json!(m);
+        }
+        if let Some(c) = target_checkpoint_id {
+            out["targetCheckpointId"] = json!(c);
+        }
+        Ok(out)
+    }
+
+    // ---------- config setters ----------
+
+    pub fn set_config(&self, id: &str, model: Option<String>, thought: Option<String>, mode: Option<Mode>) -> Result<Value, RpcError> {
+        self.set_config_ex(id, model, None, thought, mode)
+    }
+
+    pub fn set_config_ex(&self, id: &str, model: Option<String>, selection: Option<Value>, thought: Option<String>, mode: Option<Mode>) -> Result<Value, RpcError> {
+        self.set_config_plan(id, model, selection, thought, mode, None)
+    }
+
+    pub fn set_config_plan(&self, id: &str, model: Option<String>, selection: Option<Value>, thought: Option<String>, mode: Option<Mode>, plan: Option<bool>) -> Result<Value, RpcError> {
+        let s = self.get(id)?;
+        {
+            let mut m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+            if model.is_some() {
+                m.model = model;
+            }
+            if selection.is_some() {
+                m.model_selection = selection;
+            }
+            if thought.is_some() {
+                m.thought_level = thought;
+            }
+            if let Some(md) = mode {
+                m.mode = md;
+            }
+            if let Some(pe) = plan {
+                m.plan_enabled = pe;
+            }
+            m.updated_at = now_ms();
+        }
+        self.persist_meta(&s);
+        let meta = s.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        self.emit(&s, "config.changed", json!({"model": meta.model, "thoughtLevel": meta.thought_level, "mode": meta.mode}));
+        self.emit_state(&s);
+        Ok(json!({"session": crate::rpc::info(&meta, *s.status.lock().unwrap_or_else(|e| e.into_inner()))}))
+    }
+
+    // ---------- send / interrupt ----------
+
+    /// Start a turn, or queue the input if one is running (steering: it is injected before the next
+    /// model step of the running turn).
+    pub fn send(&self, id: &str, text: &str) -> Result<Value, RpcError> {
+        self.send_item(id, text, None, None)
+    }
+
+    pub(crate) fn send_item(&self, id: &str, text: &str, intent: Option<Value>, exec: Option<Arc<ExecCfg>>) -> Result<Value, RpcError> {
+        let has_extra = intent.as_ref().map_or(false, |i| ["attachments", "conversationQuotes"].iter().any(|k| i[*k].as_array().map_or(false, |a| !a.is_empty())));
+        if text.trim().is_empty() && !has_extra {
+            return Err(RpcError::invalid("empty input"));
+        }
+        let s = self.get(id)?;
+        if *s.status.lock().unwrap_or_else(|e| e.into_inner()) == Status::Closed {
+            return Err(RpcError::new(RpcError::BUSY, "session is closed"));
+        }
+        // the one place the widget state is appended; everything shown to the user strips it again
+        let text = &self.with_gen_ui_state(&s, text);
+        let item = QItem { id: new_id("q"), text: text.to_string(), forced: false, intent, exec };
+        let mut q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
+        if q.running {
+            q.items.push_back(item.clone());
+            let n = q.items.len();
+            drop(q);
+            self.emit_queue(&s);
+            return Ok(json!({"queued": true, "queueLength": n, "queueItemId": item.id}));
+        }
+        q.running = true;
+        q.items.push_back(item);
+        drop(q);
+        let turn_id = self.spawn_turn(&s)?;
+        Ok(json!({"turnId": turn_id, "queued": false}))
+    }
+
+    /// Start a turn thread for a session whose queue.running is already set.
+    pub(crate) fn spawn_turn(&self, s: &Arc<Session>) -> Result<String, RpcError> {
+        *s.cancel.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(AtomicBool::new(false));
+        let turn_id = new_id("turn");
+        let id = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
+        let (eng, sess, tid) = (self.clone(), s.clone(), turn_id.clone());
+        std::thread::Builder::new()
+            .name(format!("agent-turn-{id}"))
+            .spawn(move || {
+                let obs = eng.0.turn_observer.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let (sid, cwd) = {
+                    let m = sess.meta.lock().unwrap_or_else(|e| e.into_inner());
+                    (m.session_id.clone(), m.cwd.clone())
+                };
+                // observer calls run outside every engine lock
+                if let Some(o) = &obs {
+                    o.turn_started(&sid, &tid, &cwd);
+                }
+                eng.run_turn(&sess, &tid);
+            })
+            .map_err(|e| {
+                s.queue.lock().unwrap_or_else(|e| e.into_inner()).running = false;
+                RpcError::new(RpcError::INTERNAL, e.to_string())
+            })?;
+        Ok(turn_id)
+    }
+
+    pub fn stop(&self, id: &str, clear_queue: bool) -> Result<Value, RpcError> {
+        let s = self.get(id)?;
+        if clear_queue {
+            s.queue.lock().unwrap_or_else(|e| e.into_inner()).items.clear();
+        }
+        s.cancel.lock().unwrap_or_else(|e| e.into_inner()).store(true, Ordering::SeqCst);
+        let running = s.queue.lock().unwrap_or_else(|e| e.into_inner()).running;
+        self.kill_background(&s);
+        self.0.cfg.tools.stop_session(id);
+        Ok(json!({"stopped": running}))
+    }
+
+    /// Block until the session is idle (tests / headless callers).
+    pub fn wait_idle(&self, id: &str, timeout: Duration) -> bool {
+        let Ok(s) = self.get(id) else { return true };
+        let end = std::time::Instant::now() + timeout;
+        loop {
+            {
+                let mut q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
+                while q.running {
+                    let now = std::time::Instant::now();
+                    if now >= end {
+                        return false;
+                    }
+                    q = s.idle_cv.wait_timeout(q, end - now).unwrap().0;
+                }
+            }
+            // the finishing turn still holds turn_lock until its tail (events, status) is done
+            drop(s.turn_lock.lock().unwrap_or_else(|e| e.into_inner()));
+            if !s.queue.lock().unwrap_or_else(|e| e.into_inner()).running {
+                return true;
+            }
+        }
+    }
+
+    // ---------- the agent loop ----------
+
+    fn set_phase(&self, s: &Arc<Session>, next: TurnPhase) {
+        let mut p = s.phase.lock().unwrap_or_else(|e| e.into_inner());
+        debug_assert!(*p == next || p.can_transition_to(next), "bad phase {:?} -> {:?}", *p, next);
+        *p = next;
+        drop(p);
+        self.emit_state(s);
+    }
+
+    fn run_turn(&self, s: &Arc<Session>, turn_id: &str) {
+        let _turn_guard = s.turn_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let sid = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
+        let cancel = s.cancel.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        *s.status.lock().unwrap_or_else(|e| e.into_inner()) = Status::Running;
+        self.emit(s, "turn.started", json!({"turnId": turn_id}));
+        self.set_phase(s, TurnPhase::ProcessingInput);
+        let mut turn_usage = Usage::default();
+        let mut steps = 0usize;
+        let mut outcome = "completed";
+        let mut err_msg: Option<String> = None;
+        let mut first = true;
+        s.tainted.store(false, Ordering::SeqCst); // taint is per user turn (threat model P0-2)
+        let mut stop_hook_used = false;
+        // delta L: runaway-loop guard (per turn) and parallel-batch counters
+        let mut loop_guard = crate::loopguard::LoopGuard::default();
+        let mut sched = BatchStats::default();
+        // Reasoning effort is chosen once per user turn: changing it mid-turn invalidates the message cache.
+        let mut turn_thought: Option<Option<String>> = None;
+        // retrieved history block: asked once per user turn, kept identical across its steps
+        let mut hist_block: Option<Option<String>> = None;
+
+        'turn: loop {
+            // steering: inject queued inputs before each model step
+            let guide = s.meta.lock().unwrap_or_else(|e| e.into_inner()).followup_mode != "queue";
+            let drained: Vec<QItem> = {
+                let mut q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
+                if guide {
+                    q.items.drain(..).collect()
+                } else if steps == 0 {
+                    q.items.pop_front().into_iter().collect()
+                } else {
+                    vec![]
+                }
+            };
+            if !drained.is_empty() {
+                self.emit_queue(s);
+            }
+            for item in drained {
+                let t = item.text.clone();
+                let mode = s.meta.lock().unwrap_or_else(|e| e.into_inner()).mode;
+                let h = self.hook(s, &HookEvent::UserPromptSubmit { prompt: t.clone() }, mode);
+                if let Some(r) = h.block {
+                    // a blocking prompt hook drops the input and tells the user
+                    self.emit(s, "input.blocked", json!({"turnId": turn_id, "reason": r}));
+                    continue;
+                }
+                if steps == 0 {
+                    *s.turn_exec.lock().unwrap_or_else(|e| e.into_inner()) = item.exec.clone();
+                }
+                let mut um = Message::user(&t, Some(turn_id.to_string()));
+                if let Some(mut intent) = item.intent.clone() {
+                    let refs = intent["attachments"].as_array().cloned().unwrap_or_default();
+                    if !refs.is_empty() {
+                        let rd = self.0.cfg.artifact_reader.clone();
+                        let mapped = edit::map_attachments(&refs, rd.as_deref().map(|f| f as &dyn Fn(&str) -> Option<String>));
+                        um.parts.extend(edit::attachment_parts(&mapped));
+                        intent["mapped"] = json!(mapped);
+                    }
+                    s.meta.lock().unwrap_or_else(|e| e.into_inner()).intents.insert(um.id.clone(), intent);
+                }
+                self.append_message(s, um);
+                if !t.trim().is_empty() {
+                    self.maybe_auto_title(s, crate::genui::strip_model_context(&t));
+                }
+                if let Some(c) = h.context {
+                    let mut m = Message::user(&c, Some(turn_id.to_string()));
+                    m.kind = Some("hookContext".into());
+                    self.append_message(s, m);
+                }
+                if !first {
+                    self.emit(s, "input.steered", json!({"turnId": turn_id}));
+                }
+                first = false;
+            }
+            if cancel.load(Ordering::SeqCst) {
+                outcome = "interrupted";
+                break;
+            }
+            if steps >= self.0.cfg.max_steps {
+                outcome = "error";
+                err_msg = Some(format!("step limit {} reached", self.0.cfg.max_steps));
+                break;
+            }
+            if let Some(why) = self.budget_exceeded(s, &turn_usage) {
+                outcome = "error";
+                err_msg = Some(why);
+                break;
+            }
+            steps += 1;
+            self.set_phase_loose(s, TurnPhase::AwaitingModelResponse);
+
+            let now_step = now_ms();
+            for mw in &self.0.cfg.middleware {
+                mw.note_activity(now_step);
+            }
+            if let Some(c) = self.0.cfg.compactor.clone() {
+                // Background compactor: poll before each step; apply only when due and ready.
+                let win = self.0.cfg.context_window.unwrap_or(DEFAULT_WINDOW);
+                let view = self.view_arc(s);
+                let est = estimate_tokens(&view);
+                c.note_activity(now_step);
+                {
+                    let meta = MetaLite::of(s);
+                    let tools = s.tool_snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
+                    c.set_request_template(ModelRequest { model: meta.model.clone(), model_selection: meta.model_selection.clone(), thought_level: meta.thought_level.clone(), system: self.0.cfg.system_prompt.clone(), messages: Default::default(), tools });
+                }
+                if let Some(m) = c.poll(&view, est as u64, win as u64, now_step) {
+                    self.emit(s, "compact.started", json!({"turnId": turn_id, "reason": "auto", "estimatedTokens": est}));
+                    self.append_message(s, m);
+                    let after = estimate_tokens(&model_view(&s.messages.lock().unwrap_or_else(|e| e.into_inner())));
+                    self.emit(s, "compact.completed", json!({"compacted": true, "background": true, "estimatedTokensBefore": est, "estimatedTokensAfter": after}));
+                }
+            } else if let Some(win) = Some(self.0.cfg.context_window.unwrap_or(DEFAULT_WINDOW)) {
+                // no configured window: still compact against the default one, or the whole history stays resident
+                // and is sent to the model (measured 35 KB RSS/turn in the tool-heavy soak)
+                let est = estimate_tokens(&self.view_arc(s));
+                if est * 100 >= win * self.0.cfg.compact_threshold_pct {
+                    self.emit(s, "compact.started", json!({"turnId": turn_id, "reason": "auto", "estimatedTokens": est}));
+                    match self.compact_inner(s, &cancel) {
+                        Ok(v) => self.emit(s, "compact.completed", v),
+                        Err(m) => self.emit(s, "compact.failed", json!({"message": m})),
+                    }
+                }
+            }
+            self.micro_step(s, &turn_id);
+            let meta = MetaLite::of(s);
+            let thought = turn_thought.get_or_insert_with(|| meta.thought_level.clone()).clone();
+            // window nearly full (same 90% line as the forced microcompact): correctness beats cache cost
+            let forced = self.0.cfg.context_window.map_or(false, |w| estimate_tokens(&self.view_arc(s)) * 100 >= w * 90);
+            let tools = self.effective_tools(s, forced);
+            let exec = s.turn_exec.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let mut view = self.view_arc(s);
+            if let (Some(h), Some(win)) = (self.0.cfg.history_context.clone(), self.0.cfg.context_window) {
+                if hist_block.is_none() {
+                    let outgrew = self.spilled(s) > 0 || estimate_tokens(&view) >= win || s.messages.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|m| m.kind.as_deref() == Some("compactSummary"));
+                    let query = view.iter().rev().find(|m| m.role == Role::User && m.kind.is_none()).map(|m| m.text()).unwrap_or_default();
+                    hist_block = Some(if outgrew && h.wants(&sid, &query) {
+                        let q = crate::histctx::HistoryContextQuery { session_id: sid.clone(), query, max_bytes: win * 4 * h.budget_pct / 100, recent: h.recent };
+                        h.provider.history_context(&q).filter(|b| !b.trim().is_empty()).map(|b| {
+                            let mut b = b;
+                            if b.len() > q.max_bytes {
+                                let mut cut = q.max_bytes;
+                                while !b.is_char_boundary(cut) {
+                                    cut -= 1;
+                                }
+                                b.truncate(cut);
+                            }
+                            b
+                        })
+                    } else {
+                        None
+                    });
+                    if let Some(Some(b)) = &hist_block {
+                        self.emit(s, "history.context", json!({"turnId": turn_id, "bytes": b.len(), "banner": crate::banner::history_context(turn_id, b.len() as u64)}));
+                    }
+                }
+                if let Some(Some(b)) = &hist_block {
+                    let mut m = Message::user(&format!("[Earlier history, retrieved]\n{b}"), Some(turn_id.to_string()));
+                    m.kind = Some("historyContext".into());
+                    let mut v = (*view).clone();
+                    v.push(m);
+                    view = Arc::new(v);
+                }
+            }
+            let req = ModelRequest {
+                model: meta.model.clone(),
+                model_selection: exec.as_ref().and_then(|x| x.effective(&meta.model_selection)).or_else(|| meta.model_selection.clone()),
+                thought_level: thought,
+                system: self.0.cfg.system_prompt.clone(),
+                messages: view,
+                tools,
+            };
+            let step_msg_id = new_id("msg");
+            let (mut text_buf, mut reason_buf, mut calls) = (String::new(), String::new(), Vec::<ToolCall>::new());
+            let mut streaming = false;
+            let rec_t0 = now_ms();
+            let mut first_chunk_ms = 0u64; // time of the first streamed event: ttfb for the recorder
+            let mut step_usage = Usage::default();
+            let n_events = std::cell::Cell::new(0u32);
+            let res = {
+                let mut emit = |ev: ModelEvent| {
+                    n_events.set(n_events.get() + 1);
+                    if first_chunk_ms == 0 && !matches!(ev, ModelEvent::Usage(_)) {
+                        first_chunk_ms = now_ms();
+                    }
+                    if !streaming {
+                        streaming = true;
+                        self.set_phase_loose(s, TurnPhase::Streaming);
+                    }
+                    match ev {
+                        ModelEvent::Text(t) => {
+                            self.emit(s, "text.delta", json!({"turnId": turn_id, "text": t, "messageId": step_msg_id}));
+                            text_buf.push_str(&t);
+                        }
+                        ModelEvent::Reasoning(t) => {
+                            self.emit(s, "reasoning.delta", json!({"turnId": turn_id, "text": t, "messageId": step_msg_id}));
+                            reason_buf.push_str(&t);
+                        }
+                        ModelEvent::ToolCall(c) => {
+                            self.emit(s, "tool.call", json!({"turnId": turn_id, "messageId": step_msg_id, "id": c.id, "name": c.name, "input": c.input}));
+                            calls.push(c);
+                        }
+                        ModelEvent::Usage(u) => {
+                            turn_usage.add(&u);
+                            step_usage.add(&u);
+                            self.emit(s, "usage", json!({"turnId": turn_id, "messageId": step_msg_id, "usage": u}));
+                        }
+                    }
+                };
+                let rid = new_id("req");
+                let (prov, mid) = match &req.model_selection {
+                    Some(sel) => (sel["providerId"].as_str().unwrap_or("").to_string(), sel["modelId"].as_str().unwrap_or("").to_string()),
+                    None => (String::new(), meta.model.clone().unwrap_or_default()),
+                };
+                let t0 = now_ms();
+                let fact = |status: &str, extra: Value| {
+                    let mut f = json!({"kind": "model.request.status", "requestId": rid, "status": status, "providerId": prov, "modelId": mid, "transport": "http", "attempt": 1, "maxAttempts": 1, "turnId": turn_id});
+                    for (k, v) in extra.as_object().cloned().unwrap_or_default() {
+                        f[k] = v;
+                    }
+                    f
+                };
+                self.telemetry(&sid, fact("model_request_started", json!({})));
+                let mut r = self.0.cfg.model.stream(&req, &cancel, &mut emit);
+                // execution selection failed before anything streamed: same turn continues on the original model
+                if let (Err(e), Some(x)) = (&r, &exec) {
+                    if n_events.get() == 0 && !cancel.load(Ordering::SeqCst) {
+                        if let Some((reason, target)) = x.fallback_for(e, &meta.model_selection) {
+                            x.fell_back.store(true, Ordering::SeqCst);
+                            self.emit(s, "model.selection.fallback", json!({"turnId": turn_id, "reason": reason, "from": {"providerId": prov, "modelId": mid}, "to": target}));
+                            let mut req2 = req.clone();
+                            req2.model_selection = Some(target);
+                            r = self.0.cfg.model.stream(&req2, &cancel, &mut emit);
+                        }
+                    }
+                }
+                match &r {
+                    Ok(_) => self.telemetry(&sid, fact("model_request_completed", json!({"durationMs": now_ms() - t0}))),
+                    Err(e) => self.telemetry(&sid, fact("model_request_failed", json!({"durationMs": now_ms() - t0, "reason": e.message, "retryable": e.retryable}))),
+                }
+                r
+            };
+            let step_t = self.0.cfg.model.last_call_timings();
+            self.with_recorder(s, |rec| {
+                let tv = serde_json::to_value(&req.tools).unwrap_or(Value::Null);
+                let th = rec.hash_args(&reev_context::canonical(&tv));
+                let sh = rec.hash_args(req.system.as_deref().unwrap_or(""));
+                rec.request(&RequestRec { connect_ms: step_t.map(|t| t.0).unwrap_or(0), ttfb_ms: match step_t { Some((_, t)) if t > 0 => t, _ => if first_chunk_ms > 0 { first_chunk_ms.saturating_sub(rec_t0) } else { 0 } },
+                    start_ms: rec_t0,
+                    end_ms: now_ms(),
+                    model: req.model_selection.as_ref().and_then(|sel| sel["modelId"].as_str()).map(str::to_string).or_else(|| req.model.clone()).unwrap_or_default(),
+                    effort: req.thought_level.clone().unwrap_or_default(),
+                    input_tokens: step_usage.input_tokens,
+                    cache_read_tokens: step_usage.cache_read_tokens,
+                    cache_creation_tokens: step_usage.cache_creation,
+                    output_tokens: step_usage.output_tokens,
+                    message_count: req.messages.len() as u32,
+                    tool_count: req.tools.len() as u32,
+                    tools_hash: th,
+                    system_hash: sh,
+                    side_request: false,
+                });
+            });
+
+            // persist assistant message (even partial)
+            let mut parts = vec![];
+            if !reason_buf.is_empty() {
+                parts.push(Part::Reasoning { text: reason_buf });
+            }
+            if !text_buf.is_empty() {
+                parts.push(Part::Text { text: text_buf });
+            }
+            for c in &calls {
+                parts.push(Part::ToolCall { id: c.id.clone(), name: c.name.clone(), input: c.input.clone() });
+            }
+            if !parts.is_empty() {
+                let m = Message { id: step_msg_id.clone(), role: Role::Assistant, parts, ts: now_ms(), turn_id: Some(turn_id.to_string()), kind: None, keep_from: None };
+                let mid = m.id.clone();
+                self.append_message(s, m);
+                self.emit(s, "message.completed", json!({"turnId": turn_id, "messageId": mid}));
+            }
+
+            let stop = match res {
+                Ok(st) => st,
+                Err(e) => {
+                    outcome = "error";
+                    err_msg = Some(e.to_string());
+                    self.emit(s, "model.error", json!({"turnId": turn_id, "kind": e.kind, "message": e.message, "retryable": e.retryable}));
+                    // keep history valid: unanswered calls get error results
+                    self.fill_missing_results(s, &calls, "model error before tool execution", turn_id);
+                    break;
+                }
+            };
+
+            if cancel.load(Ordering::SeqCst) || stop == StopReason::Cancelled {
+                self.fill_missing_results(s, &calls, "interrupted by user", turn_id);
+                outcome = "interrupted";
+                break;
+            }
+
+            if calls.is_empty() {
+                self.set_phase_loose(s, TurnPhase::AggregatingResults);
+                if !stop_hook_used {
+                    let mode = s.meta.lock().unwrap_or_else(|e| e.into_inner()).mode;
+                    if let Some(r) = self.hook(s, &HookEvent::Stop, mode).block {
+                        stop_hook_used = true;
+                        let mut m = Message::user(&r, Some(turn_id.to_string()));
+                        m.kind = Some("hookContext".into());
+                        self.append_message(s, m);
+                        continue;
+                    }
+                }
+                // end of turn unless more steering input arrived meanwhile
+                let q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
+                if q.items.is_empty() || !guide_now(s) {
+                    drop(q);
+                    break 'turn;
+                }
+                continue;
+            }
+
+            // tools: permissions are decided in call order; consecutive allowed, parallel-safe calls
+            // run concurrently, results are always recorded in call order.
+            self.set_phase_loose(s, TurnPhase::SchedulingTools);
+            let mut ctx = ToolContext { subagents: Some(self.subagent_broker(s, &cancel)), input: self.input_broker(s, &cancel, turn_id), turn_id: turn_id.to_string(), session_id: sid.clone(), cwd: meta.cwd.clone(), mode: meta.mode, todos: s.todos.clone() };
+            let mut batch: Vec<&ToolCall> = vec![];
+            for (i, call) in calls.iter().enumerate() {
+                if cancel.load(Ordering::SeqCst) {
+                    self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched);
+                    self.fill_missing_results(s, &calls[i..], "interrupted by user", turn_id);
+                    outcome = "interrupted";
+                    break 'turn;
+                }
+                if s.pending_tool_names.lock().unwrap_or_else(|e| e.into_inner()).contains(&call.name) {
+                    self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched);
+                    self.record_tool(s, call, ToolOutput { content: "tool not available yet".into(), is_error: true }, turn_id, now_ms());
+                    continue;
+                }
+                // truncated / unparsable arguments (providers set `_arguments_error`): never execute, tell the model
+                if let Some(msg) = call.input.get("_arguments_error").and_then(Value::as_str) {
+                    self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched);
+                    self.record_tool(s, call, ToolOutput { content: msg.to_string(), is_error: true }, turn_id, now_ms());
+                    continue;
+                }
+                // runaway-loop early stop (delta L): refuse the call, keep history valid
+                if let Some(reason) = loop_guard.check(call) {
+                    self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched);
+                    self.emit(s, "loop_guard.blocked", json!({"turnId": turn_id, "id": call.id, "name": call.name, "reason": reason.clone()}));
+                    self.record_tool(s, call, ToolOutput { content: reason, is_error: true }, turn_id, now_ms());
+                    continue;
+                }
+                let par = self.0.cfg.tools.is_parallel_safe(call);
+                if !par {
+                    self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched);
+                }
+                let mode = s.meta.lock().unwrap_or_else(|e| e.into_inner()).mode;
+                ctx.mode = mode;
+                match self.decide(s, call, &ctx, mode, &cancel, turn_id) {
+                    Decision::Allow if par => batch.push(call),
+                    Decision::Allow => {
+                        self.set_phase_loose(s, TurnPhase::ExecutingTools);
+                        self.emit(s, "tool.started", json!({"turnId": turn_id, "id": call.id, "name": call.name}));
+                        let t0 = now_ms();
+                        let out = self.0.cfg.tools.execute(call, &ctx, &cancel);
+                        self.maybe_prefetch(call, &out, &ctx);
+                        self.record_tool(s, call, out, turn_id, t0);
+                    }
+                    Decision::Deny(r) => {
+                        self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched);
+                        self.record_tool(s, call, ToolOutput { content: format!("Permission denied: {r}"), is_error: true }, turn_id, now_ms());
+                    }
+                }
+            }
+            self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched);
+            self.sync_todos(s);
+            self.set_phase_loose(s, TurnPhase::AggregatingResults);
+        }
+
+        // ---- finish ----
+        // the turn's file changes are final: close the snapshot window before the session can go idle
+        if let Some(o) = self.0.turn_observer.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            let sid = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
+            o.turn_finished(&sid, turn_id);
+        }
+        if let Some(u) = s.unattended.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            u.outcome = Some(outcome.to_string());
+            u.error = err_msg.clone();
+        }
+        self.goal_after_turn(s, outcome, &turn_usage);
+        let chain = {
+            let (guide, auto) = {
+                let m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+                (m.followup_mode != "queue", !m.auto_drain_off)
+            };
+            let mut q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
+            let flag = std::mem::take(&mut q.chain);
+            if outcome != "completed" && !flag && guide {
+                q.items.clear();
+            }
+            let forced = q.items.front().map(|i| i.forced).unwrap_or(false);
+            let chain = !q.items.is_empty() && (outcome == "completed" || flag) && (guide || auto || flag || forced);
+            if !chain {
+                q.running = false;
+            }
+            chain
+        };
+        s.idle_cv.notify_all();
+        self.set_phase_loose(s, if outcome == "error" { TurnPhase::Error } else { TurnPhase::Completing });
+        {
+            let mut m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+            m.turn_count += 1;
+            m.usage.add(&turn_usage);
+            m.updated_at = now_ms();
+        }
+        self.persist_meta(s);
+        let ev = match outcome {
+            "interrupted" => "turn.interrupted",
+            "error" => "turn.error",
+            _ => "turn.completed",
+        };
+        let mut done = json!({"turnId": turn_id, "usage": turn_usage, "steps": steps, "error": err_msg,
+            "batches": sched.batches, "batchedCalls": sched.calls, "sched": self.0.cfg.tools.sched_stats(&sid)});
+        if let Some(x) = s.turn_exec.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            // execution constraints the host needs after the turn: memory extractor skips, off-peak ticket echo
+            if x.memory_skip {
+                done["memoryExtraction"] = json!("skip");
+            }
+            if let Some(o) = &x.off_peak {
+                done["offPeak"] = o.clone();
+            }
+        }
+        self.emit(s, ev, done);
+        if ev == "turn.completed" {
+            let skip = s.turn_exec.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(false, |x| x.memory_skip);
+            if let (false, Some(f)) = (skip, self.0.cfg.memory_extractor.clone()) {
+                let turn: Vec<Message> = s.messages.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|m| m.turn_id.as_deref() == Some(turn_id)).cloned().collect();
+                f(&sid, turn_id, &turn);
+            }
+        }
+        if ev == "turn.completed" && self.0.cfg.generate_titles {
+            self.generate_title(s);
+        }
+        self.set_phase_loose(s, TurnPhase::Idle);
+        let mut st = s.status.lock().unwrap_or_else(|e| e.into_inner());
+        if *st != Status::Closed {
+            *st = Status::Idle;
+        }
+        drop(st);
+        self.emit_state(s);
+        if chain {
+            let _ = self.spawn_turn(s);
+        }
+    }
+
+    /// Phase update that tolerates repeats / skipped optional hops (state is advisory for the UI).
+    fn set_phase_loose(&self, s: &Arc<Session>, next: TurnPhase) {
+        let mut p = s.phase.lock().unwrap_or_else(|e| e.into_inner());
+        if *p == next {
+            return;
+        }
+        *p = next;
+        drop(p);
+        self.emit_state(s);
+    }
+
+    /// Speculative prefetch trigger (delta L): mine the completed call for likely next reads
+    /// and warm the tool layer's read cache off the critical path.
+    fn maybe_prefetch(&self, call: &ToolCall, out: &ToolOutput, ctx: &ToolContext) {
+        if out.content.starts_with("Permission denied") || out.content.starts_with("[loop guard]") {
+            return;
+        }
+        let hints = self.0.cfg.tools.prefetch_hints(call, out);
+        if !hints.is_empty() {
+            self.0.cfg.tools.prefetch(hints, ctx);
+        }
+    }
+
+    fn flush_batch(&self, s: &Arc<Session>, batch: &mut Vec<&ToolCall>, ctx: &ToolContext, cancel: &Cancel, turn_id: &str, sched: &mut BatchStats) {
+        if batch.is_empty() {
+            return;
+        }
+        if batch.len() > 1 {
+            sched.batches += 1;
+            sched.calls += batch.len();
+            self.emit(s, "sched.batch", json!({"turnId": turn_id, "size": batch.len()}));
+        }
+        self.set_phase_loose(s, TurnPhase::ExecutingTools);
+        for c in batch.iter() {
+            self.emit(s, "tool.started", json!({"turnId": turn_id, "id": c.id, "name": c.name}));
+        }
+        let tools = &self.0.cfg.tools;
+        let bt0 = now_ms();
+        let outs: Vec<ToolOutput> = if batch.len() == 1 {
+            vec![tools.execute(batch[0], ctx, cancel)]
+        } else {
+            std::thread::scope(|sc| {
+                let hs: Vec<_> = batch.iter().map(|c| sc.spawn(move || tools.execute(c, ctx, cancel))).collect();
+                hs.into_iter().map(|h| h.join().unwrap_or(ToolOutput { content: "tool panicked".into(), is_error: true })).collect()
+            })
+        };
+        for (c, o) in batch.drain(..).zip(outs) {
+            self.maybe_prefetch(c, &o, ctx);
+            self.record_tool(s, c, o, turn_id, bt0);
+        }
+    }
+
+    /// Run `f` with the session's content-free performance recorder, opening it on first use.
+    /// Writes nothing unless the user turned the log on (`perf_log_consent`).
+    fn with_recorder(&self, s: &Arc<Session>, f: impl FnOnce(&mut Recorder<std::fs::File>)) {
+        if !self.0.cfg.perf_log_consent {
+            return;
+        }
+        let mut guard = s.recorder.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.is_none() {
+            let sid = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
+            let (Some(path), Some(salt_path)) = (self.0.cfg.store.recorder_path(&sid), self.0.cfg.store.recorder_salt_path()) else {
+                return;
+            };
+            let Ok(salt) = reev_context::recorder::load_or_create_salt(&salt_path) else { return };
+            let Ok(file) = std::fs::OpenOptions::new().create(true).append(true).open(path) else { return };
+            *guard = Some(Recorder::new(file, true, salt));
+        }
+        if let Some(r) = guard.as_mut() {
+            f(r);
+        }
+    }
+
+    /// A cache keep-alive ping touched the provider cache for this session: the cache-cold test (tool set,
+    /// microcompact gate) measures idle time from here.
+    pub fn note_cache_touch(&self, session_id: &str) {
+        if let Ok(s) = self.get(session_id) {
+            s.last_req_ms.store(now_ms(), Ordering::SeqCst);
+        }
+    }
+
+    /// Same, keyed by the first message of the model view (what a warming layer sees in its requests).
+    pub fn note_cache_touch_head(&self, first_message_id: &str) {
+        let list: Vec<Arc<Session>> = self.0.sessions.lock().unwrap_or_else(|e| e.into_inner()).values().cloned().collect();
+        for s in list {
+            let head = model_view(&s.messages.lock().unwrap_or_else(|e| e.into_inner())).first().map(|m| m.id.clone());
+            if head.as_deref() == Some(first_message_id) {
+                s.last_req_ms.store(now_ms(), Ordering::SeqCst);
+            }
+        }
+    }
+
+    // ---------- unattended automation runs ----------
+
+    pub fn set_unattended_listener(&self, f: crate::automation::UnattendedPermFn) {
+        *self.0.unattended_listener.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    /// Scheduler-side budget check `(runId, turns, tokens, usd) -> exceeded cap` run before every step of an unattended run.
+    pub fn set_budget_hook(&self, h: BudgetHook) {
+        *self.0.budget_hook.lock().unwrap_or_else(|e| e.into_inner()) = Some(h);
+    }
+
+    /// Tag a session as an unattended run: budget caps, parked permissions, forced taint rule.
+    pub fn mark_unattended(&self, session_id: &str, run: crate::automation::UnattendedRun) {
+        if let Ok(s) = self.get(session_id) {
+            *s.unattended.lock().unwrap_or_else(|e| e.into_inner()) = Some(run);
+        }
+    }
+
+    pub fn pending_permission_ids(&self, session_id: &str) -> Vec<String> {
+        self.get(session_id).map(|s| s.pending_perms.lock().unwrap_or_else(|e| e.into_inner()).clone()).unwrap_or_default()
+    }
+
+    /// `None` when the session is not an unattended run. `done` once its turn finished.
+    pub fn unattended_snapshot(&self, session_id: &str) -> Option<crate::automation::RunSnapshot> {
+        let s = self.get(session_id).ok()?;
+        let u = s.unattended.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
+        let running = s.queue.lock().unwrap_or_else(|e| e.into_inner()).running;
+        let msgs = s.messages.lock().unwrap_or_else(|e| e.into_inner());
+        let last_text = msgs.iter().rev().find(|m| m.role == Role::Assistant && !m.text().trim().is_empty()).map(|m| m.text()).unwrap_or_default();
+        let files = crate::automation::changed_files(&msgs);
+        drop(msgs);
+        let m = s.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let cost = self.0.cfg.automation_cost.as_ref().and_then(|f| f(m.model_selection.as_ref(), m.model.as_deref(), &m.usage)).unwrap_or(0.0);
+        Some(crate::automation::RunSnapshot { done: !running && u.outcome.is_some(), outcome: u.outcome.unwrap_or_default(), error: u.error, last_text, changed_files: files, cost_usd: cost })
+    }
+
+    /// Budget check before each model step of an unattended run; counts the step it allows.
+    fn budget_exceeded(&self, s: &Arc<Session>, turn_usage: &Usage) -> Option<String> {
+        let (run_id, budget, steps) = {
+            let g = s.unattended.lock().unwrap_or_else(|e| e.into_inner());
+            let u = g.as_ref()?;
+            (u.run_id.clone(), u.budget.clone(), u.steps)
+        };
+        if budget.max_turns > 0 && steps >= budget.max_turns {
+            return Some(format!("budget exceeded: {} model steps", budget.max_turns));
+        }
+        let (mut usage, sel, model) = {
+            let m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+            (m.usage.clone(), m.model_selection.clone(), m.model.clone())
+        };
+        usage.add(turn_usage);
+        let tokens = usage.input_tokens + usage.output_tokens + usage.cache_creation;
+        if budget.max_tokens > 0 && tokens >= budget.max_tokens {
+            return Some(format!("budget exceeded: {} tokens", budget.max_tokens));
+        }
+        let cost = self.0.cfg.automation_cost.as_ref().and_then(|f| f(sel.as_ref(), model.as_deref(), &usage));
+        if budget.max_usd > 0.0 {
+            if let Some(c) = cost {
+                if c >= budget.max_usd {
+                    return Some(format!("budget exceeded: ${:.2}", budget.max_usd));
+                }
+            }
+        }
+        // the scheduler's own budget (it can be edited while the run lives); called with no engine lock held
+        let hook = self.0.budget_hook.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(cap) = hook.and_then(|h| h(&run_id, steps, tokens, cost.unwrap_or(0.0))) {
+            return Some(format!("budget exceeded: scheduler {cap}"));
+        }
+        if let Some(u) = s.unattended.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            u.steps += 1;
+        }
+        None
+    }
+
+    /// Before each model step: clear old tool results / big tool inputs when the cost gate says it pays.
+    /// Must run before `effective_tools`, which stamps `last_req_ms`.
+    fn micro_step(&self, s: &Arc<Session>, turn_id: &str) {
+        let Some(mc) = self.0.cfg.microcompact.clone() else { return };
+        let (sid, sel, model) = {
+            let m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+            (m.session_id.clone(), m.model_selection.clone(), m.model.clone())
+        };
+        let Some(mut cfg) = (mc.cfg_for)(sel.as_ref(), model.as_deref()) else { return };
+        if let Some(w) = self.0.cfg.context_window {
+            cfg.window = w;
+        }
+        let last = s.last_req_ms.load(Ordering::SeqCst);
+        let expired = last != 0 && now_ms().saturating_sub(last) >= self.0.cfg.cache_ttl_ms;
+        let (plan, all) = {
+            let mut msgs = s.messages.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(p) = crate::microcompact::plan(&msgs, &sid, &cfg, expired, &mc.store) else { return };
+            *msgs = p.messages.clone();
+            s.view_dirty();
+            (p, msgs.clone())
+        };
+        let _ = self.persist_resident(s, &all);
+        self.with_recorder(s, |rec| {
+            for i in &plan.infos {
+                rec.clear(&reev_context::recorder::ClearRec { name: i.name.clone(), args_hash: rec.hash_args(&i.input_json), tokens: i.tokens as u64, age_requests: i.age_requests });
+            }
+        });
+        let reason = if plan.forced { "window" } else if plan.cold { "cacheCold" } else { "savingsBeatRewrite" };
+        let banner = crate::banner::context_cleared(turn_id, plan.cleared as u64, plan.tokens_removed as u64, reason);
+        self.emit(s, "context.cleared", json!({"turnId": turn_id, "cleared": plan.cleared, "tokensRemoved": plan.tokens_removed, "reason": reason, "netValue": plan.net_value, "banner": banner}));
+    }
+
+    /// Tool block for the next request. The set is frozen per session so the cached prefix stays byte-stable.
+    /// A changed set is held back until the provider cache is cold (idle >= `cache_ttl_ms`); a removed tool
+    /// (permission revoked) is applied at once. New tools stay callable-as-error ("not available yet") while held.
+    pub(crate) fn effective_tools(&self, s: &Arc<Session>, forced: bool) -> Vec<ToolSpec> {
+        let reset = s.tools_reset.swap(false, Ordering::SeqCst);
+        let live = self.0.cfg.tools.specs();
+        let now = now_ms();
+        let last = s.last_req_ms.swap(now, Ordering::SeqCst);
+        let mut snap = s.tool_snapshot.lock().unwrap_or_else(|e| e.into_inner());
+        let mut pending = s.pending_tool_names.lock().unwrap_or_else(|e| e.into_inner());
+        match snap.as_ref() {
+            None => {
+                pending.clear();
+                *snap = Some(live);
+            }
+            Some(cur) if *cur != live => {
+                let live_names: HashSet<&str> = live.iter().map(|t| t.name.as_str()).collect();
+                let removed = cur.iter().any(|t| !live_names.contains(t.name.as_str()));
+                let cold = last != 0 && now.saturating_sub(last) >= self.0.cfg.cache_ttl_ms;
+                if removed || cold || forced || reset {
+                    pending.clear();
+                    *snap = Some(live);
+                } else {
+                    let have: HashSet<&str> = cur.iter().map(|t| t.name.as_str()).collect();
+                    *pending = live.iter().filter(|t| !have.contains(t.name.as_str())).map(|t| t.name.clone()).collect();
+                }
+            }
+            Some(_) => pending.clear(),
+        }
+        snap.clone().unwrap_or_default()
+    }
+
+    fn record_tool(&self, s: &Arc<Session>, call: &ToolCall, mut out: ToolOutput, turn_id: &str, started_ms: u64) {
+        if !out.is_error && is_untrusted_ingest(&call.name) {
+            s.tainted.store(true, Ordering::SeqCst);
+        }
+        self.with_recorder(s, |rec| {
+            let args_json = serde_json::to_string(&call.input).unwrap_or_default();
+            let ah = rec.hash_args(&args_json);
+            rec.tool(&ToolRec { name: call.name.clone(), start_ms: started_ms, end_ms: now_ms(), args_bytes: args_json.len() as u64, result_bytes: out.content.len() as u64, is_error: out.is_error, args_hash: ah });
+        });
+        if self.0.cfg.hooks.is_some() && !out.content.starts_with("Permission denied") {
+            let mode = s.meta.lock().unwrap_or_else(|e| e.into_inner()).mode;
+            let h = self.hook(s, &HookEvent::PostToolUse { call: call.clone(), output: out.content.clone(), is_error: out.is_error }, mode);
+            if let Some(c) = h.context {
+                out.content.push_str(&format!("\n[hook] {c}"));
+            }
+        }
+        // The engine owns the permission mode (tools run with manage_mode=false), so mode-switching tools must be applied here.
+        if !out.is_error && (call.name == "ExitPlanMode" || call.name == "EnterPlanMode") {
+            let cur = s.meta.lock().unwrap_or_else(|e| e.into_inner()).mode;
+            let target = if call.name == "EnterPlanMode" { Some(Mode::Plan) } else if cur == Mode::Plan { Some(Mode::Edit) } else { None };
+            if let Some(t) = target {
+                if t != cur {
+                    let sid = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
+                    let _ = self.set_config_plan(&sid, None, None, None, Some(t), None);
+                }
+            }
+        }
+        self.track_background(s, call, &out);
+        self.emit(s, "tool.result", json!({"turnId": turn_id, "id": call.id, "name": call.name, "isError": out.is_error, "output": out.content}));
+        self.append_message(
+            s,
+            Message {
+                id: new_id("msg"),
+                role: Role::Tool,
+                parts: vec![Part::ToolResult { id: call.id.clone(), name: call.name.clone(), output: out.content, is_error: out.is_error }],
+                ts: now_ms(),
+                turn_id: Some(turn_id.to_string()),
+                kind: None,
+                keep_from: None,
+            },
+        );
+    }
+
+    /// Mirror the tools' background-task protocol (Bash run_in_background / TaskOutput / TaskStop) into
+    /// `session.bg`, which backs the projection's `backgroundJobs` and `session/cancelBackgroundTask`.
+    pub(crate) fn track_background(&self, s: &Arc<Session>, call: &ToolCall, out: &ToolOutput) {
+        let mut bg = s.bg.lock().unwrap_or_else(|e| e.into_inner());
+        let tid = call.input["task_id"].as_str().unwrap_or("");
+        match call.name.as_str() {
+            "Bash" if !out.is_error => {
+                if let Some(rest) = out.content.split("running in background with id ").nth(1) {
+                    let id = rest.split(|c: char| c.is_whitespace()).next().unwrap_or("").trim_end_matches('.');
+                    if !id.is_empty() {
+                        let cmd = call.input["command"].as_str().unwrap_or("");
+                        bg.retain(|t| t["taskId"] != id);
+                        bg.push(json!({"taskId": id, "toolCallId": call.id, "toolName": "Bash", "taskKind": "bash", "command": cmd, "description": call.input["description"].as_str().unwrap_or(cmd),
+                            "status": "running", "cancellable": true, "startedAt": now_ms()}));
+                    }
+                }
+            }
+            "TaskOutput" if !out.is_error => {
+                if let Some(t) = bg.iter_mut().find(|t| t["taskId"] == tid) {
+                    let head = out.content.lines().next().unwrap_or("");
+                    let st = if head.starts_with("[completed]") {
+                        "completed"
+                    } else if head.starts_with("[failed") {
+                        "failed"
+                    } else {
+                        "running"
+                    };
+                    t["status"] = json!(st);
+                    if st != "running" {
+                        t["completedAt"] = json!(now_ms());
+                        t["cancellable"] = json!(false);
+                    }
+                    let tail: String = out.content.chars().rev().take(2000).collect::<Vec<_>>().into_iter().rev().collect();
+                    t["outputTail"] = json!(tail);
+                    t["outputBytes"] = json!(out.content.len());
+                }
+            }
+            "TaskStop" if !out.is_error => {
+                if let Some(t) = bg.iter_mut().find(|t| t["taskId"] == tid) {
+                    if t["status"] == "running" {
+                        t["status"] = json!(if out.content.contains("already finished") { "completed" } else { "cancelled" });
+                        t["completedAt"] = json!(now_ms());
+                        t["cancellable"] = json!(false);
+                    }
+                }
+            }
+            _ => {}
+        }
+        let snap = bg.clone();
+        drop(bg);
+        let changed = {
+            let mut m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+            if m.background_tasks != snap {
+                m.background_tasks = snap;
+                true
+            } else {
+                false
+            }
+        };
+        if changed {
+            self.persist_meta(s);
+        }
+    }
+
+    /// Kill every running background task of the session (session stop / close).
+    pub(crate) fn kill_background(&self, s: &Arc<Session>) {
+        let ids: Vec<String> = s.bg.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|t| t["status"] == "running").filter_map(|t| t["taskId"].as_str().map(String::from)).collect();
+        for id in ids {
+            let _ = self.cancel_background_task(s, &id);
+        }
+    }
+
+    /// `session/cancelBackgroundTask`: stop the task through the tool runtime (TaskStop).
+    pub(crate) fn cancel_background_task(&self, s: &Arc<Session>, task_id: &str) -> Result<Value, RpcError> {
+        let known = s.bg.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|t| t["taskId"] == task_id).cloned();
+        let Some(t) = known else { return Err(RpcError::new(RpcError::NOT_FOUND, format!("Background task not found: {task_id}"))) };
+        if t["status"] != "running" {
+            return Ok(json!({"cancelled": false, "reason": format!("Task is not running ({})", t["status"].as_str().unwrap_or("")), "snapshot": t, "status": t["status"], "taskId": task_id}));
+        }
+        let meta = s.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let ctx = ToolContext { subagents: None, input: None, turn_id: String::new(), session_id: meta.session_id.clone(), cwd: meta.cwd.clone(), mode: meta.mode, todos: s.todos.clone() };
+        let call = ToolCall { id: new_id("call"), name: "TaskStop".into(), input: json!({"task_id": task_id}) };
+        let out = self.0.cfg.tools.execute(&call, &ctx, &Arc::new(AtomicBool::new(false)));
+        self.track_background(s, &call, &out);
+        let t = s.bg.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|t| t["taskId"] == task_id).cloned().unwrap_or(t);
+        let cancelled = !out.is_error && t["status"] == "cancelled";
+        let mut r = json!({"cancelled": cancelled, "snapshot": t, "status": t["status"], "taskId": task_id});
+        if !cancelled {
+            r["reason"] = json!(if out.is_error { out.content.clone() } else { "Task already finished".to_string() });
+        }
+        self.emit_state(s);
+        Ok(r)
+    }
+
+    /// Persist todos if a tool changed them and tell subscribers.
+    pub(crate) fn sync_todos(&self, s: &Arc<Session>) {
+        let cur = s.todos.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let changed = {
+            let mut m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+            if m.todos != cur {
+                m.todos = cur.clone();
+                true
+            } else {
+                false
+            }
+        };
+        if changed {
+            self.persist_meta(s);
+            self.emit(s, "todos.updated", json!({"todos": cur}));
+        }
+    }
+
+    fn fill_missing_results(&self, s: &Arc<Session>, calls: &[ToolCall], why: &str, turn_id: &str) {
+        for c in calls {
+            let answered = s.messages.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|m| m.parts.iter().any(|p| matches!(p, Part::ToolResult { id, .. } if *id == c.id)));
+            if answered {
+                continue;
+            }
+            self.append_message(
+                s,
+                Message {
+                    id: new_id("msg"),
+                    role: Role::Tool,
+                    parts: vec![Part::ToolResult { id: c.id.clone(), name: c.name.clone(), output: why.to_string(), is_error: true }],
+                    ts: now_ms(),
+                    turn_id: Some(turn_id.to_string()),
+                    kind: None,
+                    keep_from: None,
+                },
+            );
+        }
+    }
+
+    fn decide(&self, s: &Arc<Session>, call: &ToolCall, ctx: &ToolContext, mode: Mode, cancel: &Cancel, turn_id: &str) -> Decision {
+        let tools = &self.0.cfg.tools;
+        // PreToolUse hooks run in every mode (no admission gate); plan mode only tells them to stay read-only.
+        if let Some(r) = self.hook(s, &HookEvent::PreToolUse { call: call.clone() }, mode).block {
+            return Decision::Deny(format!("blocked by hook: {r}"));
+        }
+        let plan = mode == Mode::Plan || s.meta.lock().unwrap_or_else(|e| e.into_inner()).plan_enabled;
+        if plan && tools.is_mutating(call) {
+            return Decision::Deny("plan mode is read-only".into());
+        }
+        let mut need = tools.permission(call, ctx);
+        // taint rule: after untrusted content entered this turn, external-send tools always need approval
+        // (yolo/twop never ask by design; the tainted flag is cleared when the next user turn starts).
+        // Unattended automation runs get the rule in every mode: nobody is watching them.
+        let unattended = s.unattended.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+        let mut forced_ask = false;
+        if matches!(need, PermissionNeed::Allow) && is_send_class(&call.name) && s.tainted.load(Ordering::SeqCst) && (unattended || !matches!(mode, Mode::Yolo | Mode::Twop)) {
+            forced_ask = true;
+            need = PermissionNeed::Ask {
+                title: format!("Allow {} after reading untrusted content?", call.name),
+                detail: "This turn read content from outside the workspace (web or MCP). Sending data out needs your approval.".into(),
+                edit: false,
+                dangerous: true,
+            };
+            s.allow.lock().unwrap_or_else(|e| e.into_inner()).remove(&call.name);
+        }
+        match need {
+            PermissionNeed::Allow => Decision::Allow,
+            PermissionNeed::Deny(r) => Decision::Deny(r),
+            PermissionNeed::Ask { title, detail, edit, dangerous } => {
+                let skip = match mode {
+                    // Full access and 2P: never ask (2P's only restriction is read-only DB, enforced by its tools)
+                    Mode::Yolo | Mode::Twop => !forced_ask,
+                    // Autonomous (and legacy guarded): run freely, ask only for dangerous calls
+                    Mode::Guarded | Mode::Auto => !dangerous,
+                    Mode::Edit => edit,
+                    Mode::Build | Mode::Plan => false,
+                };
+                if skip || s.allow.lock().unwrap_or_else(|e| e.into_inner()).contains(&call.name) {
+                    return Decision::Allow;
+                }
+                self.ask_host(s, call, &title, &detail, dangerous, cancel, turn_id)
+            }
+        }
+    }
+
+    fn hook(&self, s: &Arc<Session>, ev: &HookEvent, mode: Mode) -> HookOutcome {
+        let Some(h) = &self.0.cfg.hooks else { return HookOutcome::default() };
+        let (sid, cwd) = {
+            let m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+            (m.session_id.clone(), m.cwd.clone())
+        };
+        let plan = mode == Mode::Plan || s.meta.lock().unwrap_or_else(|e| e.into_inner()).plan_enabled;
+        let started = now_ms();
+        let out = h.run(ev, mode, plan, &sid, &cwd);
+        let ended = now_ms();
+        self.telemetry(&sid, json!({"kind": "hookInvocation", "hookInvocationId": new_id("hook"), "hookEventName": hook_event_name(ev), "state": "completed",
+            "startedAt": started, "endedAt": ended, "durationMs": ended - started, "blocked": out.block.is_some(), "hasContext": out.context.is_some(),
+            "anchorToolCallId": match ev { HookEvent::PreToolUse { call } | HookEvent::PostToolUse { call, .. } => json!(call.id), _ => Value::Null }}));
+        if out.block.is_some() || out.context.is_some() {
+            self.emit(s, "hook.result", json!({"blocked": out.block, "hasContext": out.context.is_some()}));
+        }
+        out
+    }
+
+        fn ask_host(&self, s: &Arc<Session>, call: &ToolCall, title: &str, detail: &str, dangerous: bool, cancel: &Cancel, turn_id: &str) -> Decision {
+        let host = self.0.host.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let unattended = s.unattended.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+        if host.is_none() && !unattended {
+            return Decision::Deny("no host available to approve".into());
+        }
+        let mode0 = s.meta.lock().unwrap_or_else(|e| e.into_inner()).mode;
+        self.hook(s, &HookEvent::Notification { message: format!("{} needs permission: {title}", call.name) }, mode0);
+        let sid = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
+        let rid = format!("perm-{}", self.0.next_req.fetch_add(1, Ordering::SeqCst));
+        let (tx, rx) = channel();
+        self.0.pending.lock().unwrap_or_else(|e| e.into_inner()).insert(rid.clone(), tx);
+        s.pending_perms.lock().unwrap_or_else(|e| e.into_inner()).push(rid.clone());
+        *s.status.lock().unwrap_or_else(|e| e.into_inner()) = Status::WaitingPermission;
+        self.set_phase_loose(s, TurnPhase::AwaitingPermission);
+        // CLI `ZCodePermissionRequestParams` (strict): host answers with the chosen option's `response`.
+        let params = json!({"requestId": rid, "sessionId": sid, "turnId": turn_id, "toolCallId": call.id, "toolName": call.name, "input": call.input,
+            "reason": if detail.is_empty() { title.to_string() } else { format!("{title}: {detail}") },
+            "riskLevel": if dangerous { "high" } else { "medium" },
+            "options": [
+                {"optionId": "allow_once", "kind": "allow_once", "name": "Allow once", "response": {"decision": "allow", "reason": "Approved once"}},
+                {"optionId": "allow_session", "kind": "allow_always", "name": "Always allow in this session", "description": "Do not ask again for this tool in this session", "response": {"decision": "allow", "reason": "Approved for this session"}},
+                {"optionId": "deny", "kind": "deny", "name": "Deny", "response": {"decision": "deny", "reason": "Denied by user"}}
+            ]});
+        self.emit(s, "permission.requested", json!({"requestId": rid, "toolCallId": call.id, "toolName": call.name, "title": title, "detail": detail}));
+        if let Some(host) = host {
+            host(Value::String(rid.clone()), "interaction/requestPermission", params);
+        }
+        if unattended {
+            let what: String = format!("{}: {}", call.name, if detail.is_empty() { title } else { detail }).chars().take(200).collect();
+            let l = self.0.unattended_listener.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if let Some(l) = l {
+                l(&sid, &what);
+            }
+        }
+        let started = std::time::Instant::now();
+        let result = loop {
+            match rx.recv_timeout(Duration::from_millis(50)) {
+                Ok(r) => break Some(r),
+                Err(RecvTimeoutError::Timeout) => {
+                    if cancel.load(Ordering::SeqCst) {
+                        break None;
+                    }
+                    if let Some(t) = self.0.cfg.permission_timeout {
+                        if started.elapsed() > t {
+                            break None;
+                        }
+                    }
+                }
+                Err(RecvTimeoutError::Disconnected) => break None,
+            }
+        };
+        self.0.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&rid);
+        s.pending_perms.lock().unwrap_or_else(|e| e.into_inner()).retain(|x| *x != rid);
+        *s.status.lock().unwrap_or_else(|e| e.into_inner()) = Status::Running;
+        self.set_phase_loose(s, TurnPhase::ExecutingTools);
+        let (dec, label) = match result {
+            Some(Ok(v)) => {
+                let d = v.get("decision").or_else(|| v.get("optionId")).or_else(|| v.get("outcome")).and_then(Value::as_str).unwrap_or("deny");
+                let always = v.get("optionId").and_then(Value::as_str) == Some("allow_session") || v.get("permissionUpdates").and_then(Value::as_array).map_or(false, |a| !a.is_empty());
+                match if always && d == "allow" { "allowAlways" } else { d } {
+                    "allow" | "allowOnce" | "approved" | "selected" => (Decision::Allow, "allow"),
+                    "allowAlways" | "always" => {
+                        s.allow.lock().unwrap_or_else(|e| e.into_inner()).insert(call.name.clone());
+                        (Decision::Allow, "allowAlways")
+                    }
+                    _ => (Decision::Deny("denied by user".into()), "deny"),
+                }
+            }
+            Some(Err((_, m))) => (Decision::Deny(m), "deny"),
+            None => (Decision::Deny("permission request cancelled".into()), "cancelled"),
+        };
+        self.emit(s, "permission.resolved", json!({"requestId": rid, "toolCallId": call.id, "decision": label}));
+        dec
+    }
+
+    /// Child sessions: created with `parent_session_id`, run as a normal turn on a worker thread, and
+    /// stopped together with the parent turn. Depth is capped (a child cannot spawn grandchildren).
+    fn subagent_broker(&self, s: &Arc<Session>, cancel: &Cancel) -> SubagentBroker {
+        let (eng, parent, cancel) = (self.clone(), s.clone(), cancel.clone());
+        SubagentBroker(Arc::new(move |req| {
+            let pm = parent.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if pm.parent_session_id.is_some() {
+                return Err("subagents cannot spawn subagents".into());
+            }
+            let title = if req.description.is_empty() { req.agent_type.clone() } else { req.description.clone() };
+            let v = eng
+                .create_session_ex(&pm.cwd, pm.model.clone(), pm.model_selection.clone(), pm.workspace.clone(), Some(pm.mode), pm.thought_level.clone(), Some(title), None, Some(pm.session_id.clone()))
+                .map_err(|e| e.message)?;
+            let cid = v["sessionId"].as_str().or_else(|| v.pointer("/session/sessionId").and_then(Value::as_str)).ok_or("no child id")?.to_string();
+            let child = eng.get(&cid).map_err(|e| e.message)?;
+            child.meta.lock().unwrap_or_else(|e| e.into_inner()).plan_enabled = pm.plan_enabled;
+            eng.emit(&parent, "subagent.started", json!({"childSessionId": cid, "agentType": req.agent_type, "description": req.description}));
+            let inherit = parent.turn_exec.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|x| x.subagents_inherit());
+            eng.send_item(&cid, &req.prompt, None, inherit).map_err(|e| e.message)?;
+            loop {
+                if eng.wait_idle(&cid, Duration::from_millis(50)) {
+                    break;
+                }
+                if cancel.load(Ordering::SeqCst) {
+                    let _ = eng.stop(&cid, true);
+                    eng.wait_idle(&cid, Duration::from_secs(5));
+                    eng.emit(&parent, "subagent.finished", json!({"childSessionId": cid, "ok": false}));
+                    return Err("interrupted".into());
+                }
+            }
+            let out = child.messages.lock().unwrap_or_else(|e| e.into_inner()).iter().rev().find(|m| m.role == Role::Assistant).map(|m| m.text()).unwrap_or_default();
+            eng.emit(&parent, "subagent.finished", json!({"childSessionId": cid, "ok": true}));
+            eng.hook(&parent, &HookEvent::SubagentStop { description: req.description.clone() }, pm.mode);
+            Ok(out)
+        }))
+    }
+
+    /// Broker for `interaction/requestUserInput`: emits userInput.requested, asks the host, blocks the
+    /// calling tool until answered (or the turn is interrupted), then emits userInput.resolved.
+    fn input_broker(&self, s: &Arc<Session>, cancel: &Cancel, turn_id: &str) -> Option<InputBroker> {
+        self.0.host.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?;
+        let (eng, sess, cancel, turn) = (self.clone(), s.clone(), cancel.clone(), turn_id.to_string());
+        Some(InputBroker(Arc::new(move |req| eng.request_user_input(&sess, &cancel, &turn, req))))
+    }
+
+    fn request_user_input(&self, s: &Arc<Session>, cancel: &Cancel, turn_id: &str, req: UserInputRequest) -> UserInputResponse {
+        let cancelled = |why: &str| UserInputResponse { action: "cancel".into(), content: None, reason: Some(why.into()) };
+        let Some(host) = self.0.host.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return cancelled("no host available") };
+        let sid = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
+        let rid = format!("input-{}", self.0.next_req.fetch_add(1, Ordering::SeqCst));
+        let (tx, rx) = channel();
+        self.0.pending.lock().unwrap_or_else(|e| e.into_inner()).insert(rid.clone(), tx);
+        *s.status.lock().unwrap_or_else(|e| e.into_inner()) = Status::WaitingPermission;
+        let mut params = json!({"requestId": rid, "sessionId": sid, "turnId": turn_id, "prompt": req.prompt});
+        if let Some(t) = &req.tool_call_id {
+            params["toolCallId"] = json!(t);
+        }
+        if let Some(t) = &req.tool_name {
+            params["toolName"] = json!(t);
+        }
+        if let Some(q) = &req.questions {
+            params["questions"] = q.clone();
+        }
+        self.emit(s, "userInput.requested", json!({"requestId": rid, "prompt": req.prompt, "questions": req.questions}));
+        host(Value::String(rid.clone()), "interaction/requestUserInput", params);
+        let started = std::time::Instant::now();
+        let result = loop {
+            match rx.recv_timeout(Duration::from_millis(50)) {
+                Ok(r) => break Some(r),
+                Err(RecvTimeoutError::Timeout) => {
+                    if cancel.load(Ordering::SeqCst) || self.0.cfg.permission_timeout.map_or(false, |t| started.elapsed() > t) {
+                        break None;
+                    }
+                }
+                Err(RecvTimeoutError::Disconnected) => break None,
+            }
+        };
+        self.0.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&rid);
+        {
+            let mut st = s.status.lock().unwrap_or_else(|e| e.into_inner());
+            if *st == Status::WaitingPermission {
+                *st = Status::Running;
+            }
+        }
+        let resp = match result {
+            Some(Ok(v)) => UserInputResponse {
+                action: v.get("action").and_then(Value::as_str).unwrap_or("cancel").to_string(),
+                content: v.get("content").cloned(),
+                reason: v.get("reason").and_then(Value::as_str).map(String::from),
+            },
+            Some(Err((_, m))) => cancelled(&m),
+            None => cancelled("interrupted"),
+        };
+        self.emit(s, "userInput.resolved", json!({"requestId": rid, "value": resp.content, "action": resp.action, "cancelled": resp.action != "accept"}));
+        resp
+    }
+
+    // ---------- compaction ----------
+
+    /// `session/compact`: summarize older history with the model; recent turns stay verbatim.
+    /// The turn lock of a session that is not running a turn. A turn that just ended may still hold it for its
+    /// tail (events, status), so retry briefly while nothing is queued as running; None = really busy.
+    fn idle_turn_lock(s: &Arc<Session>) -> Option<std::sync::MutexGuard<'_, ()>> {
+        for _ in 0..100 {
+            match s.turn_lock.try_lock() {
+                Ok(g) => return Some(g),
+                Err(std::sync::TryLockError::Poisoned(p)) => return Some(p.into_inner()),
+                Err(std::sync::TryLockError::WouldBlock) => {
+                    if s.queue.lock().unwrap_or_else(|e| e.into_inner()).running {
+                        return None;
+                    }
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+            }
+        }
+        None
+    }
+
+    pub fn compact(&self, id: &str) -> Result<Value, RpcError> {
+        let s = self.get(id)?;
+        if s.queue.lock().unwrap_or_else(|e| e.into_inner()).running {
+            return Err(RpcError::new(RpcError::BUSY, "a turn is running"));
+        }
+        // One compaction at a time, and no turn starts under it: hold the turn lock for the whole rewrite.
+        let _tl = Self::idle_turn_lock(&s).ok_or_else(|| RpcError::new(RpcError::BUSY, "a turn or another compaction is running"))?;
+        if s.queue.lock().unwrap_or_else(|e| e.into_inner()).running {
+            return Err(RpcError::new(RpcError::BUSY, "a turn is running"));
+        }
+        let cancel: Cancel = Arc::new(AtomicBool::new(false));
+        self.emit(&s, "compact.started", json!({"reason": "manual"}));
+        match self.compact_inner(&s, &cancel) {
+            Ok(v) => {
+                self.emit(&s, "compact.completed", v.clone());
+                Ok(v)
+            }
+            Err(m) => {
+                self.emit(&s, "compact.failed", json!({"message": m}));
+                Err(RpcError::new(RpcError::INTERNAL, m))
+            }
+        }
+    }
+
+    fn compact_inner(&self, s: &Arc<Session>, cancel: &Cancel) -> Result<Value, String> {
+        let trig = if s.queue.lock().unwrap_or_else(|e| e.into_inner()).running { "auto" } else { "manual" };
+        let mode = s.meta.lock().unwrap_or_else(|e| e.into_inner()).mode;
+        self.hook(s, &HookEvent::PreCompact { trigger: trig.into() }, mode);
+        let view = model_view(&s.messages.lock().unwrap_or_else(|e| e.into_inner()));
+        // keep the last N groups starting at a user message (never split a tool-call/result pair)
+        let user_idx: Vec<usize> = view.iter().enumerate().filter(|(_, m)| m.role == Role::User && m.kind.is_none()).map(|(i, _)| i).collect();
+        let keep_n = self.0.cfg.compact_keep_turns.max(1);
+        if user_idx.len() <= keep_n {
+            return Err("nothing to compact".into());
+        }
+        let cut = user_idx[user_idx.len() - keep_n];
+        let (old, keep_from_id) = (&view[..cut], view[cut].id.clone());
+        let mut msgs = old.to_vec();
+        msgs.push(Message::user(COMPACT_PROMPT, None));
+        let meta = s.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        // Reuse the cached prefix: same frozen tool block, system, thinking level and model selection as the turn
+        // requests; the summary instruction is the last user message and `toolChoice: none` forbids tool calls.
+        let tools = s.tool_snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
+        let req = ModelRequest { model: meta.model.clone(), model_selection: with_tool_choice_none(meta.model_selection.clone()), thought_level: meta.thought_level.clone(), system: self.0.cfg.system_prompt.clone(), messages: msgs.into(), tools };
+        let mut summary = String::new();
+        let mut usage = Usage::default();
+        let t0 = now_ms();
+        {
+            let mut emit = |ev: ModelEvent| match ev {
+                ModelEvent::Text(t) => summary.push_str(&t),
+                ModelEvent::Usage(u) => usage.add(&u),
+                _ => {}
+            };
+            self.0.cfg.model.stream(&req, cancel, &mut emit).map_err(|e| e.to_string())?;
+        }
+        s.last_req_ms.store(now_ms(), Ordering::SeqCst); // the call touched the provider cache
+        let side_t = self.0.cfg.model.last_call_timings();
+        self.with_recorder(s, |rec| {
+            let sh = rec.hash_args(req.system.as_deref().unwrap_or(""));
+            rec.request(&RequestRec { connect_ms: side_t.map(|t| t.0).unwrap_or(0), ttfb_ms: side_t.map(|t| t.1).unwrap_or(0), start_ms: t0, end_ms: now_ms(), model: req.model.clone().unwrap_or_default(), effort: String::new(), input_tokens: usage.input_tokens, cache_read_tokens: usage.cache_read_tokens, cache_creation_tokens: 0, output_tokens: usage.output_tokens, message_count: req.messages.len() as u32, tool_count: 0, tools_hash: 0, system_hash: sh, side_request: true });
+        });
+        let summary = summary.trim().to_string();
+        if summary.is_empty() {
+            return Err("empty summary".into());
+        }
+        let before = estimate_tokens(&view);
+        let mut m = Message::user(&format!("[Conversation summary]\n{summary}"), None);
+        m.kind = Some("compactSummary".into());
+        m.keep_from = Some(keep_from_id);
+        self.append_message(s, m);
+        let after = estimate_tokens(&model_view(&s.messages.lock().unwrap_or_else(|e| e.into_inner())));
+        s.meta.lock().unwrap_or_else(|e| e.into_inner()).usage.add(&usage);
+        self.persist_meta(s);
+        Ok(json!({"compacted": true, "summarizedMessages": cut, "estimatedTokensBefore": before, "estimatedTokensAfter": after, "usage": usage}))
+    }
+
+    // ---------- plumbing ----------
+
+    fn append_message(&self, s: &Arc<Session>, m: Message) {
+        let id = {
+            let mut meta = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+            meta.message_count += 1;
+            meta.updated_at = now_ms();
+            meta.session_id.clone()
+        };
+        if self.0.cfg.store.append_message(&id, &m).is_err() {
+            s.no_spill.store(true, Ordering::SeqCst);
+        }
+        if m.role == Role::User {
+            self.emit(s, "message.added", json!({"messageId": m.id, "role": "user", "text": crate::genui::strip_model_context(&m.text())}));
+        }
+        if m.kind.as_deref() == Some("compactSummary") {
+            s.tools_reset.store(true, Ordering::SeqCst);
+        }
+        s.messages.lock().unwrap_or_else(|e| e.into_inner()).push(m);
+        self.spill_check(s);
+    }
+
+    fn with_gen_ui_state(&self, s: &Arc<Session>, text: &str) -> String {
+        let Some(p) = self.0.cfg.gen_ui.as_ref().and_then(|g| g.state.clone()) else { return text.to_string() };
+        let (sid, cwd) = {
+            let m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+            (m.session_id.clone(), m.cwd.clone())
+        };
+        crate::genui::append_model_context(text, &p.entries(&sid, &cwd))
+    }
+
+    fn maybe_auto_title(&self, s: &Arc<Session>, t: &str) {
+        let mut m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+        if m.title_is_auto && m.title.is_empty() {
+            m.title = text::make_title(t, 60);
+        }
+    }
+
+    /// Model-written title (same language as the user, so Arabic prompts get Arabic titles).
+    /// Runs once, after the first completed turn; failures keep the first-input title.
+    fn generate_title(&self, s: &Arc<Session>) {
+        let (first_user, first_reply, meta) = {
+            let m = s.messages.lock().unwrap_or_else(|e| e.into_inner());
+            let u = m.iter().find(|x| x.role == Role::User && x.kind.is_none()).map(|x| x.text());
+            let a = m.iter().find(|x| x.role == Role::Assistant).map(|x| x.text());
+            (u, a, s.meta.lock().unwrap_or_else(|e| e.into_inner()).clone())
+        };
+        if !meta.title_is_auto || meta.turn_count != 1 {
+            return;
+        }
+        let Some(u) = first_user else { return };
+        let prompt = format!("Write a title of at most 6 words for this conversation, in the same language as the user (Arabic stays Arabic). Output only the title, no quotes.\n\nUser: {}\nAssistant: {}", text::make_title(&u, 400), text::make_title(&first_reply.unwrap_or_default(), 400));
+        let req = ModelRequest { model: meta.model.clone(), model_selection: meta.model_selection.clone(), thought_level: None, system: None, messages: vec![Message::user(&prompt, None)].into(), tools: vec![] };
+        let mut out = String::new();
+        let mut usage = Usage::default();
+        let cancel: Cancel = Arc::new(AtomicBool::new(false));
+        let t0 = now_ms();
+        {
+            let mut emit = |ev: ModelEvent| match ev {
+                ModelEvent::Text(t) => out.push_str(&t),
+                ModelEvent::Usage(u) => usage.add(&u),
+                _ => {}
+            };
+            if self.0.cfg.model.stream(&req, &cancel, &mut emit).is_err() {
+                return;
+            }
+        }
+        let side_t = self.0.cfg.model.last_call_timings();
+        self.with_recorder(s, |rec| {
+            rec.request(&RequestRec { connect_ms: side_t.map(|t| t.0).unwrap_or(0), ttfb_ms: side_t.map(|t| t.1).unwrap_or(0), start_ms: t0, end_ms: now_ms(), model: req.model.clone().unwrap_or_default(), effort: String::new(), input_tokens: usage.input_tokens, cache_read_tokens: usage.cache_read_tokens, cache_creation_tokens: 0, output_tokens: usage.output_tokens, message_count: req.messages.len() as u32, tool_count: 0, tools_hash: 0, system_hash: 0, side_request: true });
+        });
+        let t = out.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").trim_matches(|c: char| matches!(c, '"' | '\'' | '«' | '»' | '*' | '#' | '`')).trim().to_string();
+        if t.is_empty() {
+            return;
+        }
+        let t = text::make_title(&t, 60);
+        let prev = {
+            let mut m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+            let p = m.title.clone();
+            m.title = t.clone();
+            p
+        };
+        self.persist_meta(s);
+        self.emit(s, "title.updated", json!({"previousTitle": prev, "source": "model", "title": t}));
+    }
+
+    fn persist_meta(&self, s: &Arc<Session>) {
+        let m = s.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let _ = self.0.cfg.store.save_meta(&m);
+    }
+
+    pub(crate) fn emit(&self, s: &Arc<Session>, kind: &str, data: Value) {
+        let seq = s.next_seq.fetch_add(1, Ordering::SeqCst);
+        let ev = Event { seq, ts: now_ms(), kind: kind.to_string(), data };
+        let sid = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
+        if !kind.ends_with(".delta") {
+            let _ = self.0.cfg.store.append_event(&sid, &ev);
+        }
+        {
+            let mut v = s.events.lock().unwrap_or_else(|e| e.into_inner());
+            v.push(ev.clone());
+            if v.len() > EVENT_RETENTION {
+                let drop_n = v.len() - EVENT_RETENTION;
+                v.drain(..drop_n);
+            }
+        }
+        let auto_title = s.meta.lock().unwrap_or_else(|e| e.into_inner()).title_is_auto;
+        let listening = self.0.notify.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+        let (fresh, spill) = {
+            let mut w = s.wire.lock().unwrap_or_else(|e| e.into_inner());
+            w.quiet = !listening;
+            let f = w.feed_auto(&ev, auto_title);
+            (f, w.take_spill())
+        };
+        if !spill.is_empty() {
+            let _ = self.0.cfg.store.append_wire(&sid, &spill);
+        }
+        if let Some(n) = self.0.notify.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            let co = self.0.cfg.stream_coalesce.clone().map(|cfg| {
+                let mut g = self.0.coalescer.lock().unwrap_or_else(|e| e.into_inner());
+                g.get_or_insert_with(|| {
+                    let n2 = n.clone();
+                    crate::coalesce::StreamCoalescer::new(cfg, Arc::new(move |w: Value| {
+                        let sid = w["sessionId"].as_str().unwrap_or("").to_string();
+                        n2("session/event", json!({"sessionId": sid, "event": w}));
+                    }))
+                })
+                .clone()
+            });
+            for w in fresh {
+                match &co {
+                    Some(c) => c.accept(w),
+                    None => n("session/event", json!({"sessionId": sid, "event": w})),
+                }
+            }
+        }
+    }
+
+    /// Ephemeral telemetry fact (v4 `hookInvocation` / `model.request.status` shapes), pushed as `session/telemetry`.
+    pub(crate) fn telemetry(&self, sid: &str, fact: Value) {
+        if fact["kind"] == "model.request.status" {
+            if let Ok(s) = self.get(sid) {
+                let st = fact["status"].as_str().unwrap_or("");
+                let rid = fact["requestId"].as_str().unwrap_or("");
+                let mut e = json!({"eventKey": format!("{rid}:{st}"), "traceId": fact["turnId"].as_str().unwrap_or(sid), "recordedAt": now_ms(), "statusType": st,
+                    "requestId": rid, "requestHeaders": {}, "responseHeaders": {}, "requestHeaderCount": 0, "responseHeaderCount": 0});
+                for k in ["providerId", "modelId", "transport", "attempt", "maxAttempts", "durationMs", "reason", "message", "retryable", "statusCode", "delayMs", "idleMs", "timeoutMs", "nextAttempt", "providerKind", "baseURL"] {
+                    if !fact[k].is_null() {
+                        e[k] = fact[k].clone();
+                    }
+                }
+                let mut q = s.debug_net.lock().unwrap_or_else(|e| e.into_inner());
+                q.push_back(e);
+                while q.len() > 100 {
+                    q.pop_front();
+                }
+            }
+        }
+        if let Some(n) = self.0.notify.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            n("session/telemetry", json!({"sessionId": sid, "fact": fact}));
+        }
+    }
+
+    fn emit_state(&self, s: &Arc<Session>) {
+        let (sid, mode, model) = {
+            let m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+            (m.session_id.clone(), m.mode, m.model.clone())
+        };
+        let payload = json!({"sessionId": sid, "status": *s.status.lock().unwrap_or_else(|e| e.into_inner()), "phase": *s.phase.lock().unwrap_or_else(|e| e.into_inner()), "mode": mode, "model": model, "queueLength": s.queue.lock().unwrap_or_else(|e| e.into_inner()).items.len()});
+        if let Some(n) = self.0.notify.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            n("state/updated", payload);
+        }
+    }
+
+    pub fn events_after(&self, id: &str, after: u64, limit: usize) -> Result<Value, RpcError> {
+        let s = self.get(id)?;
+        let v = s.events.lock().unwrap_or_else(|e| e.into_inner());
+        let evs: Vec<&Event> = v.iter().filter(|e| e.seq > after).take(limit).collect();
+        let truncated = v.first().map(|e| e.seq > after + 1 && after > 0).unwrap_or(false);
+        Ok(json!({"events": evs, "lastSeq": s.next_seq.load(Ordering::SeqCst).saturating_sub(1), "gap": truncated}))
+    }
+
+    pub fn messages(&self, id: &str, offset: usize, limit: usize) -> Result<Value, RpcError> {
+        let s = self.get(id)?;
+        let v = self.all_messages(&s);
+        let page: Vec<Value> = v
+            .iter()
+            .skip(offset)
+            .take(limit)
+            .map(|m| {
+                let mut j = serde_json::to_value(m).unwrap_or(Value::Null);
+                if self.0.cfg.gen_ui.is_some() && m.role == Role::User {
+                    if let Some(parts) = j["parts"].as_array_mut() {
+                        for p in parts {
+                            if let Some(t) = p["text"].as_str().map(|t| crate::genui::strip_model_context(t).to_string()) {
+                                p["text"] = Value::String(t);
+                            }
+                        }
+                    }
+                }
+                j
+            })
+            .collect();
+        Ok(json!({"messages": page, "total": v.len()}))
+    }
+}
+
+impl Session {
+    fn new(meta: SessionMeta, messages: Vec<Message>, events: Vec<Event>) -> Self {
+        let todos0 = meta.todos.clone();
+        // background processes die with the app: whatever was still running is now lost
+        let bg0: Vec<Value> = meta
+            .background_tasks
+            .iter()
+            .cloned()
+            .map(|mut t| {
+                if t["status"] == "running" {
+                    t["status"] = json!("lost");
+                    t["cancellable"] = json!(false);
+                    t["completedAt"] = json!(now_ms());
+                }
+                t
+            })
+            .collect();
+        let mut meta = meta;
+        meta.background_tasks = bg0.clone();
+        let next = events.last().map(|e| e.seq + 1).unwrap_or(1);
+        let mut conv = crate::wire::WireConv::new(&meta.session_id);
+        for e in &events {
+            conv.feed(e, &meta);
+        }
+        Session {
+            wire: Mutex::new(conv),
+            meta: Mutex::new(meta),
+            messages: Mutex::new(messages),
+            events: Mutex::new(events),
+            next_seq: AtomicU64::new(next),
+            queue: Mutex::default(),
+            idle_cv: Condvar::new(),
+            turn_lock: Mutex::new(()),
+            status: Mutex::new(Status::Idle),
+            phase: Mutex::new(TurnPhase::Idle),
+            cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
+            allow: Mutex::default(),
+            pending_perms: Mutex::default(),
+            todos: Arc::new(Mutex::new(todos0)),
+            bg: Mutex::new(bg0),
+            recorder: Mutex::new(None),
+            debug_net: Mutex::new(Default::default()),
+            tool_snapshot: Mutex::new(None),
+            pending_tool_names: Mutex::default(),
+            tools_reset: AtomicBool::new(false),
+            last_req_ms: AtomicU64::new(0),
+            tainted: AtomicBool::new(false),
+            spilled: std::sync::atomic::AtomicUsize::new(0),
+            head_id: Mutex::new(None),
+            no_spill: AtomicBool::new(false),
+            view: Mutex::new(Default::default()),
+            view_gen: AtomicU64::new(0),
+            turn_exec: Mutex::new(None),
+            unattended: Mutex::new(None),
+        }
+    }
+}
+
+/// Tools whose output comes from outside the workspace and may carry injected instructions.
+pub(crate) fn is_untrusted_ingest(name: &str) -> bool {
+    matches!(name, "WebFetch" | "WebSearch") || name.starts_with("mcp__") || name.starts_with("mcp_")
+}
+
+/// Tools that send data out of the device. WebFetch is excluded: the egress guard asks per new host.
+pub(crate) fn is_send_class(name: &str) -> bool {
+    if matches!(name, "SendMessage" | "RespondToCoordinator") {
+        return true;
+    }
+    let l = name.to_lowercase();
+    ["send", "post", "email", "mail", "publish", "upload", "webhook", "tweet", "slack", "push"].iter().any(|k| l.contains(k)) && !l.starts_with("push_body")
+}
+
+const COMPACT_PROMPT: &str = "Summarize the conversation so far so work can continue from the summary alone. Keep: the user's goals, decisions, file paths, commands run, errors and open tasks. Reply in the language the user used (for example Arabic). Output only the summary.";
+
+/// `modelSelection` with `options.toolChoice = "none"` (other options kept). `None` stays `None`: without a
+/// selection the host picks the model and the tool block is not sent on a side call anyway.
+fn with_tool_choice_none(sel: Option<Value>) -> Option<Value> {
+    let mut v = sel.filter(|v| v.is_object())?;
+    if !v.get("options").map_or(false, Value::is_object) {
+        v["options"] = json!({});
+    }
+    v["options"]["toolChoice"] = json!("none");
+    Some(v)
+}
+
+/// What the model sees: the last compaction summary, the retained tail it points at, then newer messages.
+pub fn model_view(all: &[Message]) -> Vec<Message> {
+    let Some(b) = all.iter().rposition(|m| m.kind.as_deref() == Some("compactSummary")) else { return all.to_vec() };
+    let k = all[b].keep_from.as_ref().and_then(|id| all.iter().position(|m| m.id == *id)).filter(|k| *k < b).unwrap_or(b);
+    let mut v = vec![all[b].clone()];
+    v.extend(all[k..b].iter().cloned());
+    v.extend(all[b + 1..].iter().cloned());
+    v
+}
+
+/// Cheap token estimate (chars/3 is conservative for Arabic and code; ASCII prose is ~4).
+fn hook_event_name(ev: &HookEvent) -> &'static str {
+    match ev {
+        HookEvent::UserPromptSubmit { .. } => "UserPromptSubmit",
+        HookEvent::PreToolUse { .. } => "PreToolUse",
+        HookEvent::PostToolUse { .. } => "PostToolUse",
+        HookEvent::Stop => "Stop",
+        HookEvent::SessionStart { .. } => "SessionStart",
+        HookEvent::SessionEnd { .. } => "SessionEnd",
+        HookEvent::PreCompact { .. } => "PreCompact",
+        HookEvent::Notification { .. } => "Notification",
+        HookEvent::SubagentStop { .. } => "SubagentStop",
+    }
+}
+
+fn guide_now(s: &Arc<Session>) -> bool {
+    s.meta.lock().unwrap_or_else(|e| e.into_inner()).followup_mode != "queue"
+}
+
+pub fn estimate_tokens(msgs: &[Message]) -> usize {
+    msgs.iter()
+        .map(|m| {
+            m.parts
+                .iter()
+                .map(|p| match p {
+                    Part::Text { text } | Part::Reasoning { text } => text.chars().count(),
+                    Part::ToolCall { input, name, .. } => input.to_string().chars().count() + name.len(),
+                    Part::ToolResult { output, .. } => output.chars().count(),
+                })
+                .sum::<usize>()
+        })
+        .sum::<usize>()
+        / 3
+}
+
+fn id_key(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        o => o.to_string(),
+    }
+}
+pub(crate) fn io_err(e: std::io::Error) -> RpcError {
+    RpcError::new(RpcError::INTERNAL, e.to_string())
+}
+
+/// Direct in-process `AgentClient`: same method surface as the Node CLI, zero child processes.
+pub struct InProcessClient {
+    engine: Engine,
+}
+impl InProcessClient {
+    pub fn new(engine: Engine) -> Self {
+        Self { engine }
+    }
+    pub fn engine(&self) -> &Engine {
+        &self.engine
+    }
+}
+impl AgentClient for InProcessClient {
+    fn request(&self, method: &str, params: Value) -> Result<Value, AgentError> {
+        self.engine.handle_wire(method, params).map_err(AgentError::Rpc)
+    }
+    fn respond(&self, id: &Value, result: Value) {
+        self.engine.respond(id, result)
+    }
+    fn respond_error(&self, id: &Value, code: i64, message: &str) {
+        self.engine.respond_error(id, code, message)
+    }
+    fn set_notification_handler(&self, f: NotifyFn) {
+        // CLI names: `state/updated` becomes `state.updated` with the CLI patch shape.
+        self.engine.set_notification_handler(Arc::new(move |m: &str, p: Value| match crate::wire::notification(m, &p) {
+            Some((m2, p2)) => f(&m2, p2),
+            None => f(m, p),
+        }))
+    }
+    fn set_request_handler(&self, f: HostRequestFn) {
+        self.engine.set_request_handler(f)
+    }
+    fn close(&self) {
+        let ids: Vec<String> = self.engine.0.sessions.lock().unwrap_or_else(|e| e.into_inner()).keys().cloned().collect();
+        for id in ids {
+            let _ = self.engine.close_session(&id);
+        }
+    }
+}

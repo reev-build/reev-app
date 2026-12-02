@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/reev_theme.dart';
+import '../tokens/reev_legible.dart';
 import '../tokens/reev_spacing.dart';
 
 enum ReevBadgeStatus { success, warning, destructive, progress, idle }
@@ -45,6 +46,15 @@ class ReevBadge extends StatelessWidget {
         Icons.pause_circle,
       ),
     };
+    // Badge text must reach WCAG AA on its own surface: the light-theme idle
+    // pair (idleTask on idleTaskSurface) is only about 3:1. Correct toward
+    // the page foreground; pairs that already pass are returned unchanged.
+    final effectiveBg = Color.lerp(colors.background, bg, bg.a)!;
+    final legibleFg = reevLegibleOn(
+      Color.lerp(bg, fg, fg.a)!,
+      effectiveBg,
+      colors.foreground,
+    );
     return Semantics(
       label: label,
       child: Container(
@@ -59,10 +69,13 @@ class ReevBadge extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 12, color: fg),
+            Icon(icon, size: 12, color: legibleFg),
             const SizedBox(width: ReevSpacing.s1),
             Flexible(
-              child: Text(label, style: typography.sm.copyWith(color: fg)),
+              child: Text(
+                label,
+                style: typography.sm.copyWith(color: legibleFg),
+              ),
             ),
           ],
         ),

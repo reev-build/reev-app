@@ -91,8 +91,7 @@ class SidePaneTabBar extends StatelessWidget {
     final colors = context.colors;
     final h = _tabHeight(context);
     return Container(
-      // 48dp hit rows (Android a11y); the visual pill height is unchanged.
-      height: h + 32,
+      height: h + 12,
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
       decoration: BoxDecoration(border: Border(bottom: BorderSide(color: colors.border))),
       child: Row(
@@ -220,13 +219,7 @@ class _BarBtn extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           borderRadius: context.shape.lgRadius,
-          child: SizedBox(
-            width: 48,
-            height: 48,
-            child: Center(
-              child: SizedBox(width: 28, height: 28, child: Icon(icon, size: 16, color: c.foregroundSubtle)),
-            ),
-          ),
+          child: SizedBox(width: 28, height: 28, child: Icon(icon, size: 16, color: c.foregroundSubtle)),
         ),
       ),
     );
@@ -356,60 +349,47 @@ class _SidePaneTabTriggerState extends State<SidePaneTabTrigger> {
           selected: widget.active,
           button: true,
           label: title,
-          excludeSemantics: true,
+          // GestureDetector exposes onLongPress but not onLongPressStart: without this the
+          // tab menu (close, etc.) is unreachable with TalkBack/VoiceOver.
+          onLongPress: () {
+            final box = context.findRenderObject() as RenderBox?;
+            if (box != null) _menu(box.localToGlobal(box.size.center(Offset.zero)));
+          },
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 72, maxWidth: 156),
+            constraints: const BoxConstraints(minWidth: 60, maxWidth: 156),
             child: IntrinsicWidth(
               child: Material(
-                color: const Color(0x00000000),
+                color: widget.active ? colors.selected : (_hover ? colors.hover : const Color(0x00000000)),
                 borderRadius: context.shape.lgRadius,
                 child: InkWell(
                   borderRadius: context.shape.lgRadius,
                   onTap: widget.onActivate,
                   child: SizedBox(
-                    height: 48,
-                    child: Center(
-                      child: Material(
-                        color: widget.active ? colors.selected : (_hover ? colors.hover : const Color(0x00000000)),
-                        borderRadius: context.shape.lgRadius,
-                        child: SizedBox(
                     height: h,
                     child: Stack(
-                      clipBehavior: Clip.none,
                       alignment: AlignmentDirectional.centerStart,
                       children: [
                         Padding(
-                          padding: EdgeInsetsDirectional.only(start: 6, end: showClose ? 48 : 8),
+                          padding: EdgeInsetsDirectional.only(start: 6, end: showClose ? 26 : 8),
                           child: content,
                         ),
                         if (showClose)
                           PositionedDirectional(
-                            end: 0,
-                            top: -10,
-                            bottom: -10,
+                            end: 4,
                             child: Tooltip(
                               message: s.tabClose,
                               child: InkWell(
                                 onTap: widget.onClose,
                                 borderRadius: context.shape.mdRadius,
                                 child: SizedBox(
-                                  width: 48,
-                                  height: 48,
-                                  child: Center(
-                                    child: SizedBox(
-                                      width: 20,
-                                      height: 20,
-                                      child: Icon(Icons.close, size: 12, color: colors.foregroundSubtle),
-                                    ),
-                                  ),
+                                  width: 20,
+                                  height: 20,
+                                  child: Icon(Icons.close, size: 12, color: colors.foregroundSubtle),
                                 ),
                               ),
                             ),
                           ),
                       ],
-                    ),
-                        ),
-                      ),
                     ),
                   ),
                 ),

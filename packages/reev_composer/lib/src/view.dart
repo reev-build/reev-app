@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
+import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_state/reev_state.dart' hide Row;
 
 import 'catalog.dart';
@@ -57,6 +58,7 @@ class ReevComposerView extends ConsumerStatefulWidget {
     this.onAttach,
     this.focusNode,
     this.accessControl,
+    this.header,
   });
   final ComposerKey composerKey;
   final ComposerLabels labels;
@@ -65,6 +67,9 @@ class ReevComposerView extends ConsumerStatefulWidget {
   /// surface: an anchored dropdown, not a sheet. Rendered at the start of the
   /// toolbar row when non-null.
   final Widget? accessControl;
+
+  /// Row above the field inside the composer card (project selector).
+  final Widget? header;
 
   /// Opens the platform picker; the app then calls
   /// `composerFlowProvider(key).notifier.addAttachment(id, name)`.
@@ -88,20 +93,23 @@ class _State extends ConsumerState<ReevComposerView> {
   void initState() {
     super.initState();
     _draftN = ref.read(composerDraftProvider(_k.scope).notifier);
-    _c = FlowComposerController(text: ref.read(composerDraftProvider(_k.scope)).text);
+    _c = FlowComposerController(
+      text: ref.read(composerDraftProvider(_k.scope)).text,
+    );
     _c.addListener(_onText);
     _src = _newSource();
     _bus = ref.read(composerCommandBusProvider).inserts.listen(_onInsert);
   }
 
   ComposerSuggestionSource _newSource() => ComposerSuggestionSource(
-        workspacePath: _k.workspace.path,
-        port: ref.read(composerPortProvider),
-        commands: () => slashCommandsFrom(ref.read(workspaceConfigProvider(_k.workspace))),
-        onChanged: _c.refresh,
-        titles: widget.labels.titles,
-        catalog: () => ref.read(mentionCatalogProvider),
-      );
+    workspacePath: _k.workspace.path,
+    port: ref.read(composerPortProvider),
+    commands: () =>
+        slashCommandsFrom(ref.read(workspaceConfigProvider(_k.workspace))),
+    onChanged: _c.refresh,
+    titles: widget.labels.titles,
+    catalog: () => ref.read(mentionCatalogProvider),
+  );
 
   @override
   void didUpdateWidget(ReevComposerView old) {
@@ -138,7 +146,10 @@ class _State extends ConsumerState<ReevComposerView> {
   void _setControllerText(String t) {
     if (_c.plainText == t) return;
     _syncing = true;
-    _c.value = TextEditingValue(text: t, selection: TextSelection.collapsed(offset: t.length));
+    _c.value = TextEditingValue(
+      text: t,
+      selection: TextSelection.collapsed(offset: t.length),
+    );
     _syncing = false;
   }
 
@@ -169,7 +180,8 @@ class _State extends ConsumerState<ReevComposerView> {
     // Draft changed under us (cleared by send, restored on failure, loaded).
     if (draft.text != _c.plainText) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _setControllerText(ref.read(composerDraftProvider(_k.scope)).text);
+        if (mounted)
+          _setControllerText(ref.read(composerDraftProvider(_k.scope)).text);
       });
     }
 
@@ -177,7 +189,11 @@ class _State extends ConsumerState<ReevComposerView> {
     final draftN = ref.read(composerDraftProvider(_k.scope).notifier);
     final usage = _k.sessionId == null
         ? null
-        : ref.watch(taskRuntimeProvider(TaskKey(_k.workspace, _k.sessionId!)).select((r) => r.usage));
+        : ref.watch(
+            taskRuntimeProvider(
+              TaskKey(_k.workspace, _k.sessionId!),
+            ).select((r) => r.usage),
+          );
     final items = <Widget>[
       ComposerContextUsage(
         usage: usage,
@@ -186,45 +202,69 @@ class _State extends ConsumerState<ReevComposerView> {
         semanticLabel: l.contextUsage,
       ),
       if (sel != null)
-        Builder(builder: (_) {
-          final multi = catalog.providers.length > 1;
-          String prov(String id) => catalog.providers.firstWhere((p) => p.id == id).label;
-          final cur = catalog.modelsOf(sel.providerId).firstWhere((m) => m.id == sel.modelId);
-          final all = [for (final p in catalog.providers) ...catalog.modelsOf(p.id)];
-          return ComposerPillMenu<String>(
-            semanticLabel: l.model,
-            selected: '${sel.providerId}|${sel.modelId}',
-            triggerLabel: cur.label,
-            options: [
-              for (final m in all)
-                ReevOption(
+        Builder(
+          builder: (_) {
+            final multi = catalog.providers.length > 1;
+            String prov(String id) =>
+                catalog.providers.firstWhere((p) => p.id == id).label;
+            final cur = catalog
+                .modelsOf(sel.providerId)
+                .firstWhere((m) => m.id == sel.modelId);
+            final all = [
+              for (final p in catalog.providers) ...catalog.modelsOf(p.id),
+            ];
+            return ComposerPillMenu<String>(
+              semanticLabel: l.model,
+              selected: '${sel.providerId}|${sel.modelId}',
+              triggerLabel: cur.label,
+              options: [
+                for (final m in all)
+                  ReevOption(
                     value: '${m.providerId}|${m.id}',
-                    label: multi ? '${m.label} · ${prov(m.providerId)}' : m.label),
-            ],
-            onSelected: (v) => draftN.selectModel(catalog, all.firstWhere((m) => '${m.providerId}|${m.id}' == v)),
-          );
-        }),
+                    label: multi
+                        ? '${m.label} · ${prov(m.providerId)}'
+                        : m.label,
+                  ),
+              ],
+              onSelected: (v) => draftN.selectModel(
+                catalog,
+                all.firstWhere((m) => '${m.providerId}|${m.id}' == v),
+              ),
+            );
+          },
+        ),
       if (sel != null)
-        Builder(builder: (_) {
-          final m = catalog.modelsOf(sel.providerId).firstWhere((m) => m.id == sel.modelId);
-          if (m.thoughtLevels.length < 2) return const SizedBox.shrink();
-          return ComposerPillMenu<int>(
-            semanticLabel: l.thought,
-            selected: sel.thoughtIndex,
-            options: [for (var i = 0; i < m.thoughtLevels.length; i++) ReevOption(value: i, label: m.thoughtLevels[i])],
-            onSelected: (i) => draftN.selectThought(sel, i),
-          );
-        }),
+        Builder(
+          builder: (_) {
+            final m = catalog
+                .modelsOf(sel.providerId)
+                .firstWhere((m) => m.id == sel.modelId);
+            if (m.thoughtLevels.length < 2) return const SizedBox.shrink();
+            return ComposerPillMenu<int>(
+              semanticLabel: l.thought,
+              selected: sel.thoughtIndex,
+              options: [
+                for (var i = 0; i < m.thoughtLevels.length; i++)
+                  ReevOption(value: i, label: m.thoughtLevels[i]),
+              ],
+              onSelected: (i) => draftN.selectThought(sel, i),
+            );
+          },
+        ),
     ];
     // One compact row: ring (fixed) | model (3) | thought (2); long names
     // ellipsize inside their pill instead of wrapping to a second row.
     final toolbar = <Widget>[
-      Row(mainAxisSize: MainAxisSize.min, children: [
-        if (widget.accessControl != null) widget.accessControl!,
-        items[0],
-        for (var i = 1; i < items.length; i++)
-          if (items[i] is! SizedBox) Flexible(flex: i == 1 ? 3 : 2, child: items[i]),
-      ]),
+      Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (widget.accessControl != null) widget.accessControl!,
+          items[0],
+          for (var i = 1; i < items.length; i++)
+            if (items[i] is! SizedBox)
+              Flexible(flex: i == 1 ? 3 : 2, child: items[i]),
+        ],
+      ),
     ];
 
     // Attachments live OUTSIDE/above the composer card in one horizontal
@@ -241,14 +281,20 @@ class _State extends ConsumerState<ReevComposerView> {
                 ReevAttachment(
                   id: u.id,
                   name: u.name,
-                  isImage: RegExp(r'\.(png|jpe?g|gif|webp)$', caseSensitive: false).hasMatch(u.name),
-                  uploading: u.status == UploadStatus.queued || u.status == UploadStatus.uploading,
+                  isImage: RegExp(
+                    r'\.(png|jpe?g|gif|webp)$',
+                    caseSensitive: false,
+                  ).hasMatch(u.name),
+                  uploading:
+                      u.status == UploadStatus.queued ||
+                      u.status == UploadStatus.uploading,
                   failed: u.status == UploadStatus.failed,
                 ),
             ],
           );
 
     final showStop = flow.showStop;
+    final l10n = Localizations.of<ReevL10n>(context, ReevL10n);
     final composer = ReevComposer(
       controller: _c,
       focusNode: widget.focusNode,
@@ -257,39 +303,66 @@ class _State extends ConsumerState<ReevComposerView> {
       stopLabel: l.stop,
       attachLabel: l.attach,
       running: showStop,
-      onSend: flow.canSend ? () => unawaited(flow.submit(text: serializeComposerMarkdown(_c))) : null,
+      onSend: flow.canSend
+          ? () => unawaited(flow.submit(text: serializeComposerMarkdown(_c)))
+          : null,
       onStop: showStop ? () => unawaited(flow.stop()) : null,
       onAttach: widget.onAttach,
       suggestionsFor: _src.suggestionsFor,
       toolbar: toolbar,
+      header: widget.header,
+      // Trigger hints + search note under the suggestion popup (original
+      // composer shortcuts row), from the canonical l10n catalog. English
+      // literals stand in when no ReevL10n delegate is above (bare tests).
+      footerHints: [
+        ReevSuggestionHint(
+            trigger: '@',
+            label: l10n?.chatComposerContextShortcut ?? 'Add context'),
+        ReevSuggestionHint(
+            trigger: '/',
+            label: l10n?.chatComposerCapabilityShortcut ??
+                'Choose capabilities'),
+        ReevSuggestionHint(
+            trigger: r'$',
+            label: l10n?.chatComposerSkillShortcut ?? 'Choose skills'),
+      ],
+      footerNote:
+          l10n?.chatComposerContextSearchHint ??
+              'Type to search plugins, files, and chats',
     );
 
     return CallbackShortcuts(
       bindings: {
         // Esc stops generation (not while a dialog/suggestion owns Escape).
         const SingleActivator(LogicalKeyboardKey.escape): () {
-          if (flow.showStop && ModalRoute.of(context)?.isCurrent != false) unawaited(flow.stop());
+          if (flow.showStop && ModalRoute.of(context)?.isCurrent != false)
+            unawaited(flow.stop());
         },
       },
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (flowState.held != null) _Held(l: l, flow: flow, markdown: () => serializeComposerMarkdown(_c)),
+          if (flowState.held != null)
+            _Held(
+              l: l,
+              flow: flow,
+              markdown: () => serializeComposerMarkdown(_c),
+            ),
           if (flowState.error != null)
             Padding(
               padding: const EdgeInsetsDirectional.only(bottom: ReevSpacing.s2),
               child: Text(
                 flowState.error == 'blocked' ? l.blocked : l.sendFailed,
                 key: const ValueKey('composer-error'),
-                style: context.typography.sm.copyWith(color: context.colors.destructive),
+                style: context.typography.sm.copyWith(
+                  color: context.colors.destructive,
+                ),
               ),
             ),
           if (strip != null)
             Padding(
-              padding: const EdgeInsetsDirectional.only(
-                bottom: ReevSpacing.s2,
-              ),
+              padding: const EdgeInsetsDirectional.only(bottom: ReevSpacing.s2),
               child: strip,
             ),
           composer,
@@ -315,19 +388,44 @@ class _Held extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(l.heldTitle, style: context.typography.sm.copyWith(color: context.colors.foreground)),
+            Text(
+              l.heldTitle,
+              style: context.typography.sm.copyWith(
+                color: context.colors.foreground,
+              ),
+            ),
             const SizedBox(height: ReevSpacing.s2),
-            Wrap(spacing: ReevSpacing.s2, runSpacing: ReevSpacing.s2, children: [
-              ReevButton(
+            Wrap(
+              spacing: ReevSpacing.s2,
+              runSpacing: ReevSpacing.s2,
+              children: [
+                ReevButton(
                   label: l.heldClear,
                   variant: ReevButtonVariant.destructive,
-                  onPressed: () => unawaited(flow.confirmHeld(HeldDisposition.clearQueueAndSend, text: markdown()))),
-              ReevButton(
+                  onPressed: () => unawaited(
+                    flow.confirmHeld(
+                      HeldDisposition.clearQueueAndSend,
+                      text: markdown(),
+                    ),
+                  ),
+                ),
+                ReevButton(
                   label: l.heldKeep,
                   variant: ReevButtonVariant.secondary,
-                  onPressed: () => unawaited(flow.confirmHeld(HeldDisposition.keepQueueAndSend, text: markdown()))),
-              ReevButton(label: l.heldCancel, variant: ReevButtonVariant.ghost, onPressed: flow.dismissHeld),
-            ]),
+                  onPressed: () => unawaited(
+                    flow.confirmHeld(
+                      HeldDisposition.keepQueueAndSend,
+                      text: markdown(),
+                    ),
+                  ),
+                ),
+                ReevButton(
+                  label: l.heldCancel,
+                  variant: ReevButtonVariant.ghost,
+                  onPressed: flow.dismissHeld,
+                ),
+              ],
+            ),
           ],
         ),
       ),

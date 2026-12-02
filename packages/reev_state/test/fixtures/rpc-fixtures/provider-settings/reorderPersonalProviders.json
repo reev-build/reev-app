@@ -1,0 +1,14 @@
+{
+  "channel": "provider-settings",
+  "method": "reorderPersonalProviders",
+  "request": {
+    "params": [
+      []
+    ]
+  },
+  "result": {
+    "providers": [],
+    "defaultModelSelection": null
+  },
+  "schema": "reev-rpc-fixture/1"
+}

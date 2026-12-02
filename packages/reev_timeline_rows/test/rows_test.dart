@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:reev_design/reev_design.dart';
+import 'package:reev_design/reev_design.dart' hide ReevQuotaBanner;
 import 'package:reev_timeline_rows/reev_timeline_rows.dart';
 
 Widget app(Widget child, {required bool rtl, bool dark = false, double scale = 1, double width = 390}) {

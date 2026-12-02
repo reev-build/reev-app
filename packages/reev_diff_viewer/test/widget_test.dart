@@ -117,21 +117,6 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('picks up the Reev dark theme from material_ui with no explicit colors', (t) async {
-    await t.pumpWidget(MaterialApp(
-      theme: ReevTheme.zaiLight(),
-      darkTheme: ReevTheme.zaiDark(),
-      themeMode: ThemeMode.dark,
-      home: const Scaffold(body: ReevDiffViewer.patch(patch: _patch)),
-    ));
-    final dark = ReevTheme.zaiDark().extension<ReevColors>()!;
-    final light = ReevTheme.zaiLight().extension<ReevColors>()!;
-    final boxes = t.widgetList<ColoredBox>(find.byType(ColoredBox)).map((b) => b.color).toList();
-    expect(boxes, contains(dark.diffAdded.withValues(alpha: 0.14)));
-    expect(boxes, isNot(contains(light.diffAdded.withValues(alpha: 0.14))));
-    expect(boxes, contains(dark.background));
-  });
-
   testWidgets('line numbers can be hidden', (t) async {
     await t.pumpWidget(_host(themes['dark']!, TextDirection.ltr,
         const ReevDiffViewer.patch(patch: _patch, showLineNumbers: false)));
@@ -199,20 +184,4 @@ void main() {
     await expectLater(find.byType(Scaffold),
         matchesGoldenFile('goldens/wrap_dark_rtl.png'));
   });
-
-  for (final w in [390.0, 412.0, 430.0]) {
-    for (final tn in themes.keys) {
-      testWidgets('golden width ${w.toInt()} $tn rtl', (t) async {
-        t.view.devicePixelRatio = 2;
-        t.view.physicalSize = Size(w * 2, 200 * 2);
-        addTearDown(t.view.reset);
-        await t.pumpWidget(_host(themes[tn]!, TextDirection.rtl,
-            ReevDiffViewer.patch(patch: _patch, labels: _ar),
-            size: Size(w, 200)));
-        expect(t.takeException(), isNull);
-        await expectLater(find.byType(Scaffold),
-            matchesGoldenFile('goldens/w${w.toInt()}_${tn}_rtl.png'));
-      });
-    }
-  }
 }

@@ -1,0 +1,366 @@
+//! In-process host for the device: hub (WS) + `runtime` supervisor channel.
+//! Safe core in `HubRuntime`; `ffi` is the thin C ABI; `jni_glue` (android only) maps to Kotlin.
+mod ffi;
+pub mod commit_message;
+pub mod micro;
+pub mod egress_approval;
+pub mod inproc;
+pub mod selftest;
+#[cfg(target_os = "android")]
+mod jni_glue;
+
+use reev_hub::{build_registry, Bootstrap, LazyCliAgent};
+use reev_protocol::handshake::HelloMessage;
+use reev_protocol::hub::{Hub, HubConfig};
+use reev_protocol::services::ServiceRegistry;
+use reev_protocol::ws::{bind_loopback, ServerConfig};
+use reev_services::cipher::Cipher;
+use reev_supervisor::{PowerMode, RuntimePaths, Supervisor, SupervisorConfig};
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{mpsc, Arc};
+
+/// Input from Kotlin (JSON).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartConfig {
+    pub files_dir: PathBuf,
+    pub cache_dir: PathBuf,
+    pub native_dir: PathBuf,
+    pub workspace: PathBuf,
+    #[serde(default)]
+    pub ca_bundle: Option<PathBuf>,
+    #[serde(default)]
+    pub power_mode: String,
+    /// Start the Node server/CLI supervisor too (false = hub only).
+    #[serde(default = "yes")]
+    pub start_node: bool,
+    #[serde(default = "node_port")]
+    pub node_port: u16,
+    /// Agent backend: "inproc" (Rust engine, no child process) or "cli" (legacy Node CLI over stdio).
+    #[serde(default = "default_agent")]
+    pub agent_mode: String,
+}
+fn default_agent() -> String {
+    "cli".into()
+}
+fn yes() -> bool {
+    true
+}
+fn node_port() -> u16 {
+    3030
+}
+
+/// Output to Kotlin/Dart (JSON).
+#[derive(Debug, Clone, Serialize)]
+pub struct StartInfo {
+    pub port: u16,
+    pub token: String,
+}
+
+pub struct HubRuntime {
+    pub info: StartInfo,
+    registry: ServiceRegistry,
+    supervisor: Option<Supervisor>,
+    agent: Option<Arc<LazyCliAgent>>,
+    inproc: Option<Arc<inproc::InProcAgent>>,
+    engine: Option<reev_agent_core::Engine>,
+    mock: bool,
+    files_dir: PathBuf,
+    start_ms: u64,
+    shutdown: Option<mpsc::Sender<()>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+/// 32 random bytes, hex. Android: /dev/urandom is the kernel CSPRNG.
+fn random_hex(n: usize) -> std::io::Result<String> {
+    use std::io::Read;
+    let mut b = vec![0u8; n];
+    fs::File::open("/dev/urandom")?.read_exact(&mut b)?;
+    Ok(b.iter().map(|x| format!("{x:02x}")).collect())
+}
+
+/// Persistent cipher secret (0600). TODO: wrap with Android Keystore from Kotlin.
+fn load_secret(dir: &Path) -> std::io::Result<String> {
+    fs::create_dir_all(dir)?;
+    let p = dir.join("hub-secret");
+    if let Ok(s) = fs::read_to_string(&p) {
+        if s.len() >= 64 {
+            return Ok(s.trim().to_string());
+        }
+    }
+    let s = random_hex(32)?;
+    fs::write(&p, &s)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(s)
+}
+
+impl HubRuntime {
+    pub fn start(cfg: StartConfig) -> Result<Self, String> {
+        Self::start_with_model(cfg, None)
+    }
+
+    /// `model` None = real provider client; Some = injected one (tests). Only used when `agent_mode == "inproc"`.
+    pub fn start_with_model(cfg: StartConfig, model: Option<Arc<dyn reev_agent_core::ModelClient>>) -> Result<Self, String> {
+        let t_start = std::time::Instant::now();
+        let e = |x: std::io::Error| x.to_string();
+        let data_dir = cfg.files_dir.clone();
+        // Review/memory/checkpoint services resolve <ZCODE_DATA_BASE_DIR>/...; keep it equal to files_dir so
+        // the snapshot store (files_dir/snapshots) and the review reads agree. Set before any worker thread starts.
+        std::env::set_var("ZCODE_DATA_BASE_DIR", &data_dir);
+        let secret = load_secret(&data_dir.join(".zcode")).map_err(e)?;
+        let token = random_hex(32).map_err(e)?;
+        // OPENSSL_CONF target: neutral file so the Termux-built node never looks at com.termux paths (§26.7)
+        let conf = cfg.files_dir.join("empty-openssl.cnf");
+        if !conf.is_file() || fs::metadata(&conf).map(|m| m.len()).unwrap_or(0) == 0 {
+            fs::create_dir_all(&cfg.files_dir).map_err(e)?;
+            fs::write(&conf, "# Reev: neutral OpenSSL config (no termux paths)\n").map_err(e)?;
+        }
+
+        let paths = RuntimePaths {
+            files_dir: cfg.files_dir.clone(),
+            cache_dir: cfg.cache_dir.clone(),
+            native_dir: cfg.native_dir.clone(),
+            workspace: cfg.workspace.clone(),
+            ca_bundle: cfg.ca_bundle.clone(),
+        };
+        let sup_cfg = SupervisorConfig::new(paths, PowerMode::parse(&cfg.power_mode));
+        let agent = LazyCliAgent::from_supervisor(&sup_cfg);
+        let sup = Supervisor::new(sup_cfg);
+        let mock = cfg.agent_mode == "inproc-mock";
+        let inproc_mode = cfg.agent_mode == "inproc" || mock;
+        let mut inproc_agent = None;
+        let mut inproc_engine = None;
+        reev_hub::set_preview_roots(vec![cfg.workspace.clone()]);
+        let boot = |agent: Arc<dyn reev_extensions::plugin_management::AgentClient>| Bootstrap {
+            home: cfg.files_dir.clone(),
+            data_dir: data_dir.clone(),
+            cipher: Cipher::from_secret(&secret),
+            oauth_adapters: vec![],
+            runtime: Some((sup.clone(), cfg.node_port)),
+            agent: Some(agent),
+            search: Some(reev_hub::search::SearchPaths {
+                fts_db: data_dir.join("search").join("fts.db"),
+                cli_db: None,
+                export_dir: data_dir.join("search").join("export"),
+                backup_dir: data_dir.join("search").join("backup"),
+            }),
+        };
+        // Z.AI / BigModel OAuth adapters over a rustls (ureq) client; env overrides come from the process environment.
+        let env_map: std::collections::HashMap<String, String> = std::env::vars().collect();
+        let http: Arc<dyn reev_services::oauth_providers::HttpClient> = Arc::new(reev_services::http_ureq::UreqClient::new());
+        let adapters = reev_services::oauth_providers::default_adapters(&env_map, http.clone()).unwrap_or_default();
+        let services = Arc::new(reev_services::rpc::Services::open(&data_dir, Cipher::from_secret(&secret), adapters));
+        services.oauth.set_polling(reev_services::oauth::PollingConfig { http, env: env_map });
+        let registry = if inproc_mode {
+            let (a, eng) = match model {
+                Some(m) => inproc::build_agent(&cfg.files_dir, &cfg.cache_dir, m),
+                None if mock => inproc::build_mock_agent(&cfg.files_dir, &cfg.cache_dir),
+                None => inproc::build_production_agent(&cfg.files_dir, &cfg.cache_dir, &data_dir, services.clone()),
+            }
+            .map_err(e)?;
+            let core = a.core().clone();
+            let r = reev_hub::build_registry_with_agent_shared(boot(a.clone()), core, Some(services.clone()));
+            inproc_agent = Some(a);
+            inproc_engine = Some(eng);
+            r
+        } else {
+            build_registry(boot(agent.clone()))
+        };
+
+        let (ready_tx, ready_rx) = mpsc::channel::<Result<u16, String>>();
+        let (stop_tx, stop_rx) = mpsc::channel::<()>();
+        let reg2 = registry.clone();
+        let tok = token.clone();
+        let roots = vec![cfg.workspace.clone()];
+        let idx_base = data_dir.clone();
+        let http_base = data_dir.clone();
+        let devices = reev_hub::device_store(&data_dir);
+        let seqlog_dir = data_dir.join("seqlog");
+        let spill_dir = data_dir.join("rows-spill");
+        let thread = std::thread::Builder::new()
+            .name("reev-hub".into())
+            .spawn(move || {
+                let rt = match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
+                    Ok(r) => r,
+                    Err(x) => {
+                        let _ = ready_tx.send(Err(x.to_string()));
+                        return;
+                    }
+                };
+                rt.block_on(async {
+                    let (l, addr) = match bind_loopback().await {
+                        Ok(v) => v,
+                        Err(x) => {
+                            let _ = ready_tx.send(Err(x.to_string()));
+                            return;
+                        }
+                    };
+                    let server = ServerConfig {
+                        token: Arc::new(tok),
+                        allowed_origins: vec![
+                            "https://reev.local".into(),
+                            format!("http://127.0.0.1:{}", addr.port()),
+                        ],
+                        allow_missing_origin: true,
+                        allowed_hosts: vec![
+                            format!("127.0.0.1:{}", addr.port()),
+                            format!("localhost:{}", addr.port()),
+                        ],
+                        host_caps: HelloMessage::mobile_default_capabilities(),
+                    };
+                    let mut hc = HubConfig::new(server);
+                    hc.services = reg2;
+                    hc.devices = Some(devices);
+                    hc.log_dir = Some(seqlog_dir);
+                    hc.publisher.spill_dir = Some(spill_dir);
+                    let mut http_roots = vec![http_base.join(".zcode").join("workspace"), http_base.join(".zcode")];
+                    http_roots.extend(roots.iter().cloned());
+                    if let Ok(h) = std::env::var("REEV_EXEC_HOME") {
+                        if !h.trim().is_empty() {
+                            http_roots.push(std::path::PathBuf::from(h.trim()));
+                        }
+                    }
+                    hc.http = Some(reev_protocol::http_routes::HttpOptions { roots: http_roots, cache_dir: Some(http_base.join(".zcode")), allow_private_hosts: false });
+                    hc.allowed_roots = roots;
+                    hc.index_provider = Some(Arc::new(move |ws: &str| stored_summaries(&idx_base, ws)));
+                    let hc = hc.with_engine_executor();
+                    let hub = Hub::new(hc);
+                    reev_hub::conversation_share::bind_hub(&hub);
+                    let _ = ready_tx.send(Ok(addr.port()));
+                    tokio::select! {
+                        _ = hub.serve(l) => {}
+                        _ = tokio::task::spawn_blocking(move || { let _ = stop_rx.recv(); }) => {}
+                    }
+                });
+                rt.shutdown_background();
+            })
+            .map_err(|x| x.to_string())?;
+        let port = ready_rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .map_err(|x| x.to_string())??;
+        // Optional direct-TLS front for LAN/remote clients: off unless REEV_DIRECT_TLS_BIND=<ip:port> is set.
+        if let Some(bind) = std::env::var("REEV_DIRECT_TLS_BIND").ok().and_then(|v| v.trim().parse::<std::net::SocketAddr>().ok()) {
+            let names: Vec<String> = std::env::var("REEV_DIRECT_TLS_NAMES")
+                .map(|v| v.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect())
+                .unwrap_or_default();
+            let names = if names.is_empty() { vec!["localhost".to_string()] } else { names };
+            let upstream = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+            let store = reev_hub::device_store(&data_dir);
+            match reev_services::tls_front::start_direct_tls(&data_dir.join("tls"), &names, bind, upstream, &store) {
+                Ok(a) => eprintln!("reev: direct TLS listening on {a}"),
+                Err(e) => eprintln!("reev: direct TLS disabled: {e}"),
+            }
+        }
+        if cfg.start_node {
+            sup.start();
+        }
+        Ok(Self {
+            info: StartInfo { port, token },
+            registry,
+            supervisor: Some(sup),
+            agent: if inproc_mode { None } else { Some(agent) },
+            inproc: inproc_agent,
+            engine: inproc_engine,
+            mock,
+            files_dir: cfg.files_dir.clone(),
+            start_ms: t_start.elapsed().as_millis() as u64,
+            shutdown: Some(stop_tx),
+            thread: Some(thread),
+        })
+    }
+
+    /// Real WebSocket client against this runtime's own port (see `selftest`).
+    pub fn selftest(&self) -> String {
+        selftest::run(self.info.port, &self.info.token, self.engine.clone(), self.mock, &self.files_dir, self.start_ms)
+    }
+
+    pub fn registry(&self) -> &ServiceRegistry {
+        &self.registry
+    }
+
+    pub fn stop(&mut self) {
+        if let Some(a) = self.agent.take() {
+            a.shutdown();
+        }
+        if let Some(a) = self.inproc.take() {
+            a.shutdown();
+        }
+        if let Some(s) = self.supervisor.take() {
+            s.stop();
+        }
+        if let Some(tx) = self.shutdown.take() {
+            let _ = tx.send(());
+        }
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+impl Drop for HubRuntime {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// Stored sessions of one workspace from the CLI session store (read-only), as sessions-index
+/// summaries. `None` when the store does not exist yet; an empty list for a known-empty workspace.
+fn stored_summaries(base: &std::path::Path, ws: &str) -> Option<Vec<reev_index::SessionSummary>> {
+    use reev_index::{SessionPhase, SessionSummary, TitleSource, LastOutcome};
+    let paths = reev_data::db::DataPaths { data_base: base.to_path_buf() };
+    let db_path = paths.cli_store();
+    if !db_path.exists() {
+        return Some(vec![]);
+    }
+    let conn = reev_data::db::open_cli_store_read_only(&db_path).ok()?;
+    let rows = reev_data::clistore::list_sessions(
+        &conn,
+        &reev_data::clistore::ListSessionsInput { workspace_id: Some(Some(ws.to_string())), ..Default::default() },
+    )
+    .ok()?;
+    Some(
+        rows.iter()
+            .filter_map(|r| {
+                let outcome = match r["lastOutcome"].as_str() {
+                    Some("completed") | Some("success") => Some(LastOutcome::Completed),
+                    Some("error") => Some(LastOutcome::Error),
+                    Some("interrupted") => Some(LastOutcome::Interrupted),
+                    _ => None,
+                };
+                Some(SessionSummary {
+                    session_id: r["id"].as_str()?.to_string(),
+                    workspace_id: ws.to_string(),
+                    parent_session_id: r["parentID"].as_str().map(str::to_string),
+                    title: r["title"].as_str().unwrap_or("").to_string(),
+                    title_source: Some(match r["titleSource"].as_str() {
+                        Some("custom") => TitleSource::Custom,
+                        Some("generated") => TitleSource::Generated,
+                        _ => TitleSource::Default,
+                    }),
+                    last_outcome: outcome,
+                    phase: match outcome {
+                        Some(LastOutcome::Completed) => SessionPhase::CompletedSuccess,
+                        Some(LastOutcome::Interrupted) => SessionPhase::CompletedInterrupted,
+                        Some(LastOutcome::Error) => SessionPhase::Error,
+                        None => SessionPhase::Draft,
+                    },
+                    session_ended: false,
+                    has_background_work: false,
+                    workflow_activity: None,
+                    pending_interaction: None,
+                    pending_interaction_summary: None,
+                    goal_status: None,
+                    last_activity_at: r["time"]["updated"].as_i64()?.into(),
+                    last_assistant_preview: None,
+                    created_at: r["time"]["created"].as_i64()?.into(),
+                })
+            })
+            .collect(),
+    )
+}

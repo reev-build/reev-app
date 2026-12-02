@@ -1,0 +1,217 @@
+{
+ "@@locale": "en",
+ "screensRetry": "Retry",
+ "@screensRetry": {},
+ "screensCancel": "Cancel",
+ "@screensCancel": {},
+ "screensEdit": "Edit",
+ "@screensEdit": {},
+ "screensOffline": "Offline - showing cached data",
+ "@screensOffline": {},
+ "screensExpand": "Expand",
+ "@screensExpand": {},
+ "screensCollapse": "Collapse",
+ "@screensCollapse": {},
+ "automationsEmptyTitle": "No automations yet",
+ "@automationsEmptyTitle": {},
+ "automationsErrorTitle": "Could not load automations",
+ "@automationsErrorTitle": {},
+ "automationsHistory": "Run history",
+ "@automationsHistory": {},
+ "automationsEditTooltip": "Edit {name}",
+ "@automationsEditTooltip": {
+  "placeholders": {
+   "name": {
+    "type": "String"
+   }
+  }
+ },
+ "automationsRunSuccess": "Success",
+ "@automationsRunSuccess": {},
+ "automationsRunFailed": "Failed",
+ "@automationsRunFailed": {},
+ "automationsRunRunning": "Running",
+ "@automationsRunRunning": {},
+ "automationsRunSkipped": "Skipped",
+ "@automationsRunSkipped": {},
+ "automationsScheduleNext": "{schedule} - {next}",
+ "@automationsScheduleNext": {
+  "placeholders": {
+   "schedule": {
+    "type": "String"
+   },
+   "next": {
+    "type": "String"
+   }
+  }
+ },
+ "rewindEmptyTitle": "Nothing to rewind",
+ "@rewindEmptyTitle": {},
+ "rewindErrorTitle": "Could not load turns",
+ "@rewindErrorTitle": {},
+ "rewindTurn": "Turn {n}",
+ "@rewindTurn": {
+  "placeholders": {
+   "n": {
+    "type": "int"
+   }
+  }
+ },
+ "rewindTurnDone": "Done",
+ "@rewindTurnDone": {},
+ "rewindTurnCurrent": "Current",
+ "@rewindTurnCurrent": {},
+ "rewindTurnUpcoming": "Upcoming",
+ "@rewindTurnUpcoming": {},
+ "rewindTurnFailed": "Failed",
+ "@rewindTurnFailed": {},
+ "rewindTurnSelected": "Selected",
+ "@rewindTurnSelected": {},
+ "rewindConflictTitle": "Newer local changes",
+ "@rewindConflictTitle": {},
+ "rewindConflictKeep": "Keep both",
+ "@rewindConflictKeep": {},
+ "rewindConflictOverwrite": "Overwrite local",
+ "@rewindConflictOverwrite": {},
+ "rewindChangeAdded": "Added",
+ "@rewindChangeAdded": {},
+ "rewindChangeModified": "Modified",
+ "@rewindChangeModified": {},
+ "rewindChangeDeleted": "Deleted",
+ "@rewindChangeDeleted": {},
+ "rewindLines": "+{added} -{removed}",
+ "@rewindLines": {
+  "placeholders": {
+   "added": {
+    "type": "int"
+   },
+   "removed": {
+    "type": "int"
+   }
+  }
+ },
+ "rewindFilesWillChange": "{count, plural, one{{count} file will be restored} other{{count} files will be restored}}",
+ "@rewindFilesWillChange": {
+  "placeholders": {
+   "count": {
+    "type": "int"
+   }
+  }
+ },
+ "subagentsEmptyTitle": "No subagents running",
+ "@subagentsEmptyTitle": {},
+ "subagentsErrorTitle": "Could not load subagents",
+ "@subagentsErrorTitle": {},
+ "subagentsCancelTooltip": "Cancel {name}",
+ "@subagentsCancelTooltip": {
+  "placeholders": {
+   "name": {
+    "type": "String"
+   }
+  }
+ },
+ "subagentQueued": "Queued",
+ "@subagentQueued": {},
+ "subagentRunning": "Running",
+ "@subagentRunning": {},
+ "subagentDone": "Done",
+ "@subagentDone": {},
+ "subagentFailed": "Failed",
+ "@subagentFailed": {},
+ "subagentCanceled": "Canceled",
+ "@subagentCanceled": {},
+ "usageEmptyTitle": "No usage yet",
+ "@usageEmptyTitle": {},
+ "usageErrorTitle": "Could not load usage",
+ "@usageErrorTitle": {},
+ "usageSectionDaily": "Daily",
+ "@usageSectionDaily": {},
+ "usageSectionSession": "Session metrics",
+ "@usageSectionSession": {},
+ "usageChartDailyCost": "Daily cost",
+ "@usageChartDailyCost": {},
+ "usageStatTokens": "Tokens",
+ "@usageStatTokens": {},
+ "usageStatCost": "Cost",
+ "@usageStatCost": {},
+ "usageStatSessions": "Sessions",
+ "@usageStatSessions": {},
+ "usageStatRequests": "Requests",
+ "@usageStatRequests": {},
+ "notificationsSystem": "System",
+ "@notificationsSystem": {},
+ "notificationsPermissions": "Permissions",
+ "@notificationsPermissions": {},
+ "notificationsEmptyTitle": "No notifications",
+ "@notificationsEmptyTitle": {},
+ "notificationsErrorTitle": "Could not load notifications",
+ "@notificationsErrorTitle": {},
+ "integrationsConnect": "Connect",
+ "@integrationsConnect": {},
+ "integrationsDisconnect": "Disconnect",
+ "@integrationsDisconnect": {},
+ "integrationsConnected": "Connected",
+ "@integrationsConnected": {},
+ "integrationsConnecting": "Connecting",
+ "@integrationsConnecting": {},
+ "integrationsFailed": "Failed",
+ "@integrationsFailed": {},
+ "integrationsDisconnected": "Disconnected",
+ "@integrationsDisconnected": {},
+ "integrationsEmptyTitle": "Nothing here yet",
+ "@integrationsEmptyTitle": {},
+ "integrationsErrorTitle": "Could not load",
+ "@integrationsErrorTitle": {},
+ "integrationsToolsCount": "{count, plural, one{{count} tool} other{{count} tools}}",
+ "@integrationsToolsCount": {
+  "placeholders": {
+   "count": {
+    "type": "int"
+   }
+  }
+ },
+ "hubErrorOauthFlowExpired": "Login expired. Please try again.",
+ "@hubErrorOauthFlowExpired": {},
+ "hubErrorOauthFlowSuperseded": "Replaced by a newer login request.",
+ "@hubErrorOauthFlowSuperseded": {},
+ "hubErrorOauthNoActiveProvider": "No login provider is available.",
+ "@hubErrorOauthNoActiveProvider": {},
+ "hubErrorNotSignedIn": "You are not signed in.",
+ "@hubErrorNotSignedIn": {},
+ "hubErrorOauthNoRefreshToken": "Please sign in again.",
+ "@hubErrorOauthNoRefreshToken": {},
+ "hubErrorOauthInitInvalid": "Could not start login. Please try again.",
+ "@hubErrorOauthInitInvalid": {},
+ "hubErrorOauthCallbackInvalid": "The login response is incomplete. Please try again.",
+ "@hubErrorOauthCallbackInvalid": {},
+ "hubErrorOauthRefreshUnsupported": "{displayName} cannot be refreshed. Please sign in again.",
+ "@hubErrorOauthRefreshUnsupported": {
+  "placeholders": {
+   "displayName": {
+    "type": "String"
+   }
+  }
+ },
+ "hubErrorTokenExchangeFailed": "Could not complete sign-in with the provider.",
+ "@hubErrorTokenExchangeFailed": {},
+ "hubErrorBigmodelExchangeFailed": "Could not complete sign-in with the provider (code {code}).",
+ "@hubErrorBigmodelExchangeFailed": {
+  "placeholders": {
+   "code": {
+    "type": "String"
+   }
+  }
+ },
+ "hubErrorAccountSettingsChanged": "Account settings changed. Please try again.",
+ "@hubErrorAccountSettingsChanged": {},
+ "hubErrorDeviceNameLength": "The device name must be 1 to 80 characters.",
+ "@hubErrorDeviceNameLength": {},
+ "hubErrorWidgetStateInvalid": "The widget state is not valid.",
+ "@hubErrorWidgetStateInvalid": {},
+ "hubErrorInternal": "Something went wrong. Please try again later.",
+ "@hubErrorInternal": {},
+ "hubErrorZaiOauthRequired": "Sign in to Z.ai first.",
+ "@hubErrorZaiOauthRequired": {},
+ "hubErrorNoBigmodelApiKey": "Add a BigModel API key first.",
+ "@hubErrorNoBigmodelApiKey": {}
+}

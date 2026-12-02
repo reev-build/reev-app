@@ -131,8 +131,8 @@ class _SidePaneDrawerState extends ConsumerState<SidePaneDrawer>
           onHorizontalDragUpdate: (d) => _dragUpdate(d, rtl),
           onHorizontalDragEnd: (d) => _dragEnd(d, rtl),
           child: Semantics(
-            container: true,
-            label: r.sidePaneTogglePanel,
+            label: 'side pane',
+            onDismiss: widget.onClose, // swipe-to-close has no assistive-tech equivalent otherwise
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: colors.background,
@@ -156,7 +156,7 @@ class _SidePaneDrawerState extends ConsumerState<SidePaneDrawer>
                     PaneRoundButton(
                       k: 'paneFullscreen',
                       icon: full ? Icons.close_fullscreen : Icons.open_in_full,
-                      label: full ? r.sidePaneFullViewExit : r.sidePaneFullViewEnter,
+                      label: full ? r.sidePaneCollapse : r.sidePaneExpand,
                       onTap: () => ref
                           .read(paneFullscreenProvider.notifier)
                           .state = !full,
@@ -164,7 +164,7 @@ class _SidePaneDrawerState extends ConsumerState<SidePaneDrawer>
                     PaneRoundButton(
                       k: 'paneClose',
                       icon: Icons.close,
-                      label: r.commonClose,
+                      label: r.sidePaneCollapse,
                       onTap: widget.onClose,
                     ),
                   ]),
@@ -179,7 +179,7 @@ class _SidePaneDrawerState extends ConsumerState<SidePaneDrawer>
   }
 }
 
-/// 32px visible round button, 48px hit area (original: 32px, border,
+/// 32px visible round button, 44px hit area (original: 32px, border,
 /// bg-background/75, backdrop-blur-md; blur dropped per the blur budget, so
 /// it uses the glass underlay alpha instead).
 class PaneRoundButton extends StatelessWidget {

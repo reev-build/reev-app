@@ -1,0 +1,210 @@
+//! Single bootstrap for the hub's host service channels.
+//!
+//! `build_registry` = built-ins (zcode-session, file, git, terminal, file-watcher)
+//! + settings family (setting, credential, provider-settings, model-selection, oauth)
+//! + extensions (skills, subagents, commands, hooks, output-style, mcp-sync, plugins, mention-catalog)
+//! + optional `runtime` (Node CLI supervisor).
+use reev_protocol::services::ServiceRegistry;
+use reev_extensions::plugin_management::{AgentClient, PluginManagementSvc};
+use reev_protocol::cli_bridge::{CliClient, CliError, SpawnOptions, DEFAULT_REQUEST_TIMEOUT};
+use reev_services::cipher::Cipher;
+use reev_services::oauth::OAuthProviderAdapter;
+use reev_supervisor::channel::RuntimeService;
+use std::path::PathBuf;
+pub mod account_backend;
+pub mod vault_glue;
+pub mod ports_glue;
+pub mod jobs;
+pub mod rewind;
+pub mod search;
+pub mod rows_bridge;
+pub mod conversation_share;
+use std::sync::{Arc, Mutex};
+
+pub struct Bootstrap {
+    /// User home for extension discovery (`~/.zcode`, `~/.claude`, ...).
+    pub home: PathBuf,
+    /// Base dir for settings/credentials (`{base}/.zcode/v2`).
+    pub data_dir: PathBuf,
+    pub cipher: Cipher,
+    pub oauth_adapters: Vec<Box<dyn OAuthProviderAdapter>>,
+    /// `(supervisor, port)`; None leaves the `runtime` channel unregistered.
+    pub runtime: Option<(reev_supervisor::Supervisor, u16)>,
+    /// CLI agent JSON-RPC; None leaves `plugin-management` unregistered.
+    pub agent: Option<Arc<dyn AgentClient>>,
+    /// Search/export/backup channels over reev-fts; None leaves them unregistered.
+    pub search: Option<search::SearchPaths>,
+}
+
+type CliCmd = (String, Vec<String>, String, Vec<(String, String)>);
+
+/// `AgentClient` over a lazily spawned Node CLI (`app-server --stdio`) that respawns after it dies.
+pub struct LazyCliAgent {
+    cmd: CliCmd,
+    cur: Mutex<Option<Arc<CliClient>>>,
+}
+
+impl LazyCliAgent {
+    pub fn new(cmd: CliCmd) -> Arc<Self> {
+        Arc::new(Self { cmd, cur: Mutex::new(None) })
+    }
+    pub fn from_supervisor(cfg: &reev_supervisor::SupervisorConfig) -> Arc<Self> {
+        Self::new(cfg.cli_command())
+    }
+    /// The single shared CLI process (spawned on first use, respawned after it dies).
+    pub fn client(&self) -> Result<Arc<CliClient>, (String, String)> {
+        let mut g = self.cur.lock().unwrap();
+        if let Some(c) = g.as_ref() {
+            if !c.is_closed() {
+                return Ok(c.clone());
+            }
+        }
+        let mut o = SpawnOptions::new(&self.cmd.0, &[]);
+        o.args = self.cmd.1.clone();
+        o.cwd = Some(self.cmd.2.clone());
+        o.env = self.cmd.3.clone();
+        let c = CliClient::spawn(o).map_err(|e| ("fault.agent.spawn".to_string(), e.to_string()))?;
+        *g = Some(c.clone());
+        Ok(c)
+    }
+    pub fn shutdown(&self) {
+        if let Some(c) = self.cur.lock().unwrap().take() {
+            c.kill();
+        }
+    }
+}
+
+impl AgentClient for LazyCliAgent {
+    fn request(&self, method: &str, params: serde_json::Value) -> Result<serde_json::Value, (String, String)> {
+        self.client()?.request(method, params, DEFAULT_REQUEST_TIMEOUT).map_err(|e| match e {
+            CliError::Remote { code, message, .. } => (format!("fault.agent.{code}"), message),
+            CliError::Timeout(m) => ("fault.agent.timeout".into(), m),
+            CliError::Closed(m) => ("fault.agent.closed".into(), m),
+            CliError::Io(m) => ("fault.agent.io".into(), m),
+        })
+    }
+}
+
+/// Like `build_registry`, but `zcode-session` is served by `agent` (e.g. the in-process
+/// `reev_agent_core::InProcessClient`), so no Node child process is needed.
+pub fn build_registry_with_agent(b: Bootstrap, agent: Arc<dyn reev_agent_core::AgentClient>) -> ServiceRegistry {
+    build_registry_with_agent_shared(b, agent, None)
+}
+
+/// As `build_registry_with_agent`, with an externally held settings `Services` (so the agent's model client can use
+/// the same OAuth/credential state instance as the settings channels).
+pub fn build_registry_with_agent_shared(
+    b: Bootstrap,
+    agent: Arc<dyn reev_agent_core::AgentClient>,
+    services: Option<Arc<reev_services::rpc::Services>>,
+) -> ServiceRegistry {
+    let mut r = build_registry_shared(b, services);
+    r.register(Arc::new(reev_protocol::services::ZCodeSessionService::with_backend(Arc::new(
+        reev_protocol::services::AgentBackend::new(agent),
+    ))));
+    r
+}
+
+pub fn build_registry(b: Bootstrap) -> ServiceRegistry {
+    build_registry_shared(b, None)
+}
+
+/// `services`: Some = register the settings channels over that instance (b.cipher/oauth_adapters unused);
+/// None = open a private instance under `b.data_dir`.
+pub fn build_registry_shared(b: Bootstrap, services: Option<Arc<reev_services::rpc::Services>>) -> ServiceRegistry {
+    let shared = services.clone();
+    // Keep the credential store for channels that resolve auth from it (highspeed-card).
+    let (mut r, credentials, share_services) = match services {
+        Some(s) => {
+            let mut r = ServiceRegistry::with_defaults();
+            r.register_settings(s.clone());
+            (r, s.credentials.clone(), s)
+        }
+        None => {
+            // Same as `ServiceRegistry::with_settings`, keeping the Services handle.
+            let s = Arc::new(reev_services::rpc::Services::open(&b.data_dir, b.cipher, b.oauth_adapters));
+            let mut r = ServiceRegistry::with_defaults();
+            r.register_settings(s.clone());
+            (r, s.credentials.clone(), s)
+        }
+    };
+    reev_protocol::services_settings::register_project(&mut r, &b.data_dir).expect("project service");
+    reev_protocol::services_remote::register_remote_projects(&mut r, &b.data_dir);
+    reev_protocol::services_remote::register_highspeed(&mut r, credentials.clone(), std::env::vars().collect());
+    match shared {
+        Some(s) => {
+            let auth = reev_services::account_auth::AccountUsageAuth::new(
+                reev_services::account_auth::AccountRequestAuthService::new(Arc::new(account_backend::OAuthStoreBackend::new(s))),
+                std::env::vars().collect(),
+            );
+            let svc = reev_services::usage_stats::UsageStatsService::new(Arc::new(reev_services::http_ureq::UreqClient::default()), Arc::new(auth), std::env::vars().collect());
+            r.register(Arc::new(reev_protocol::services_settings::UsageStatsChannel(Arc::new(svc))));
+        }
+        None => reev_protocol::services_settings::register_usage_stats(&mut r),
+    }
+    conversation_share::register_conversation_share(&mut r, &share_services, &std::env::vars().collect::<std::collections::HashMap<_, _>>(), &b.data_dir);
+    reev_protocol::services_backend::register_backend(&mut r, Arc::new(reev_services::http_ureq::UreqClient::default()), std::env::vars().collect());
+    reev_protocol::services_taskgroups::register_task_groups(&mut r, &b.data_dir).expect("task-groups");
+    reev_protocol::services_taskgroups::register_cloud_content(&mut r);
+    reev_protocol::services_taskgroups::register_coding_plan(&mut r, credentials.clone(), Arc::new(reev_services::http_ureq::UreqClient::default()), std::env::vars().collect());
+    reev_protocol::services_taskgroups::register_pairing(&mut r, device_store(&b.data_dir));
+    // `usage` channel (session/summary/export/quota/alerts/budget/purge/wipe): forwards to the in-process
+    // agent's UsageStore once the host installs it with `set_usage_handler`.
+    r.register(Arc::new(reev_protocol::services_backend::FnChannel::new("usage", USAGE_COMMANDS, Box::new(|c, a, _| {
+        let h = USAGE_HANDLER.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let Some(h) = h else { return Err(reev_services::ServiceError::Project("usage store unavailable".into())) };
+        let args = a.first().cloned().unwrap_or(serde_json::Value::Null);
+        h(&format!("usage.{c}"), &args).map_err(reev_services::ServiceError::Project)
+    }))));
+    {
+        // Separate tokenless preview origin (F5): capability URLs for workspace html files only.
+        let mut roots = vec![b.data_dir.join(".zcode").join("workspace"), b.data_dir.join(".zcode")];
+        roots.extend(PREVIEW_ROOTS.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned());
+        let opts = reev_protocol::http_routes::HttpOptions { roots, cache_dir: Some(b.data_dir.join(".zcode")), allow_private_hosts: false };
+        match reev_protocol::preview_origin::PreviewOrigin::start(0, opts.clone()) {
+            Ok(origin) => reev_protocol::services_taskgroups::register_preview(&mut r, origin, opts),
+            Err(e) => eprintln!("preview origin disabled: {e}"),
+        }
+    }
+    let _vault = vault_glue::install(credentials.clone());
+    reev_extensions::rpc::register_all(&mut r, b.home);
+    r.register(Arc::new(jobs::JobsService::shared()));
+    if let Some(sp) = b.search.clone() {
+        match search::register_search(&mut r, sp.into_config()) {
+            Ok(w) => search::set_global(w),
+            Err(e) => eprintln!("search disabled: {e}"),
+        }
+    }
+    if let Some(a) = b.agent {
+        r.register(Arc::new(PluginManagementSvc(a)));
+    }
+    if let Some((sup, port)) = b.runtime {
+        r.register(Arc::new(RuntimeService::new(sup, port)));
+    }
+    r
+}
+
+/// Process-wide pairing store for `data_dir` (`REEV_DEVICES_FILE` overrides the path). The pairing RPC channel and
+/// the WS hub (`HubConfig.devices`) must share one instance so redeemed device tokens are seen by `check_upgrade`.
+pub fn device_store(data_dir: &std::path::Path) -> Arc<reev_services::device_auth::DeviceAuthStore> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static STORES: OnceLock<Mutex<HashMap<PathBuf, Arc<reev_services::device_auth::DeviceAuthStore>>>> = OnceLock::new();
+    let file: PathBuf = std::env::var_os("REEV_DEVICES_FILE").map(Into::into).unwrap_or_else(|| data_dir.join("devices.json"));
+    let mut m = STORES.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    m.entry(file.clone()).or_insert_with(|| Arc::new(reev_services::device_auth::DeviceAuthStore::open(file))).clone()
+}
+
+static PREVIEW_ROOTS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+/// Extra workspace roots the preview origin may serve html from. Call before `build_registry*`.
+pub fn set_preview_roots(roots: Vec<PathBuf>) {
+    *PREVIEW_ROOTS.lock().unwrap_or_else(|e| e.into_inner()) = roots;
+}
+
+const USAGE_COMMANDS: &[&str] = &["session", "summary", "export", "quota", "alerts", "budget.get", "budget.set", "budget.approve", "purge", "wipe"];
+pub type UsageHandler = Arc<dyn Fn(&str, &serde_json::Value) -> Result<serde_json::Value, String> + Send + Sync>;
+static USAGE_HANDLER: std::sync::Mutex<Option<UsageHandler>> = std::sync::Mutex::new(None);
+/// Install the usage RPC backend (`UsageStore::call`). Safe to call before or after `build_registry*`.
+pub fn set_usage_handler(h: UsageHandler) {
+    *USAGE_HANDLER.lock().unwrap_or_else(|e| e.into_inner()) = Some(h);
+}

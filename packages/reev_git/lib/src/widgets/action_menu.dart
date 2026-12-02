@@ -115,50 +115,56 @@ class _GitActionButtonState extends State<GitActionButton> {
           button: true,
           enabled: !disabled,
           label: label,
-          child: InkWell(
-            borderRadius: context.shape.lgRadius,
-            onTap: disabled ? null : c.primaryPressed,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minHeight: ReevSpacing.minTouchTarget,
-                minWidth: ReevSpacing.minTouchTarget,
-                maxWidth: widget.statusRow ? double.infinity : 220,
-              ),
-              child: Center(
-                child: Container(
-                  height: 36,
-                  padding: const EdgeInsetsDirectional.symmetric(horizontal: 8),
-                  decoration: BoxDecoration(
-                    color: widget.statusRow ? null : colors.input,
-                    borderRadius: context.shape.lgRadius,
-                    border: widget.statusRow
-                        ? null
-                        : Border.all(color: colors.border),
-                  ),
-                  child: Row(
-                    mainAxisSize: widget.statusRow
-                        ? MainAxisSize.max
-                        : MainAxisSize.min,
-                    children: [
-                      pending
-                          ? const GitSpinner()
-                          : Icon(
-                              push ? Icons.arrow_upward : Icons.commit_outlined,
-                              size: 18,
-                              color: fg,
+          child: ReevFocusRing(
+            child: InkWell(
+              borderRadius: context.shape.fullRadius,
+              onTap: disabled ? null : c.primaryPressed,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: ReevSpacing.minTouchTarget,
+                  minWidth: ReevSpacing.minTouchTarget,
+                  maxWidth: widget.statusRow ? double.infinity : 220,
+                ),
+                child: Center(
+                  child: Container(
+                    height: 32,
+                    padding: const EdgeInsetsDirectional.symmetric(
+                      horizontal: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: widget.statusRow ? null : colors.input,
+                      borderRadius: context.shape.fullRadius,
+                      border: widget.statusRow
+                          ? null
+                          : Border.all(color: colors.border),
+                    ),
+                    child: Row(
+                      mainAxisSize: widget.statusRow
+                          ? MainAxisSize.max
+                          : MainAxisSize.min,
+                      children: [
+                        pending
+                            ? const GitSpinner()
+                            : Icon(
+                                push
+                                    ? Icons.arrow_upward
+                                    : Icons.commit_outlined,
+                                size: 18,
+                                color: fg,
+                              ),
+                        if (!widget.iconOnly) ...[
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.base.copyWith(color: fg),
                             ),
-                      if (!widget.iconOnly) ...[
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: t.base.copyWith(color: fg),
                           ),
-                        ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -195,41 +201,45 @@ class GitHeaderCapsule extends StatelessWidget {
           button: true,
           selected: active,
           label: 'Git',
-          child: InkWell(
-            borderRadius: context.shape.lgRadius,
-            onTap: onPressed,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                minHeight: ReevSpacing.minTouchTarget,
-                minWidth: ReevSpacing.minTouchTarget,
-              ),
-              child: Center(
-                child: Container(
-                  height: 36,
-                  padding: const EdgeInsetsDirectional.symmetric(horizontal: 8),
-                  decoration: BoxDecoration(
-                    color: active ? colors.selected : colors.input,
-                    borderRadius: context.shape.lgRadius,
-                    border: Border.all(color: colors.border),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.account_tree_outlined,
-                        size: 18,
-                        color: colors.foreground,
-                      ),
-                      if (show) ...[
-                        const SizedBox(width: 6),
-                        GitStats(
-                          added: tot.added,
-                          removed: tot.removed,
-                          strings: strings,
-                          mono: false,
+          child: ReevFocusRing(
+            child: InkWell(
+              borderRadius: context.shape.fullRadius,
+              onTap: onPressed,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minHeight: ReevSpacing.minTouchTarget,
+                  minWidth: ReevSpacing.minTouchTarget,
+                ),
+                child: Center(
+                  child: Container(
+                    height: 32,
+                    padding: const EdgeInsetsDirectional.symmetric(
+                      horizontal: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: active ? colors.selected : colors.input,
+                      borderRadius: context.shape.fullRadius,
+                      border: Border.all(color: colors.border),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.account_tree_outlined,
+                          size: 18,
+                          color: colors.foreground,
                         ),
+                        if (show) ...[
+                          const SizedBox(width: 6),
+                          GitStats(
+                            added: tot.added,
+                            removed: tot.removed,
+                            strings: strings,
+                            mono: false,
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -436,7 +446,12 @@ class _GitCommitDialogState extends State<GitCommitDialog> {
               ),
             ),
             Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 8),
+              padding: const EdgeInsetsDirectional.fromSTEB(
+                ReevSpacing.s4,
+                0,
+                ReevSpacing.s4,
+                ReevSpacing.s2,
+              ),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 112),
                 child: Stack(
@@ -481,22 +496,24 @@ class _GitCommitDialogState extends State<GitCommitDialog> {
                         button: true,
                         enabled: !generateDisabled,
                         label: genLabel,
-                        child: InkWell(
-                          borderRadius: context.shape.lgRadius,
-                          onTap: generateDisabled ? null : c.generateMessage,
-                          child: SizedBox(
-                            width: ReevSpacing.minTouchTarget,
-                            height: ReevSpacing.minTouchTarget,
-                            child: Center(
-                              child: c.generationPending
-                                  ? const GitSpinner()
-                                  : Icon(
-                                      Icons.auto_awesome_outlined,
-                                      size: 18,
-                                      color: generateDisabled
-                                          ? colors.foregroundSubtlest
-                                          : colors.foregroundSubtle,
-                                    ),
+                        child: ReevFocusRing(
+                          child: InkWell(
+                            borderRadius: context.shape.lgRadius,
+                            onTap: generateDisabled ? null : c.generateMessage,
+                            child: SizedBox(
+                              width: ReevSpacing.minTouchTarget,
+                              height: ReevSpacing.minTouchTarget,
+                              child: Center(
+                                child: c.generationPending
+                                    ? const GitSpinner()
+                                    : Icon(
+                                        Icons.auto_awesome_outlined,
+                                        size: 18,
+                                        color: generateDisabled
+                                            ? colors.foregroundSubtlest
+                                            : colors.foregroundSubtle,
+                                      ),
+                              ),
                             ),
                           ),
                         ),
@@ -507,51 +524,58 @@ class _GitCommitDialogState extends State<GitCommitDialog> {
               ),
             ),
             Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(10, 0, 10, 8),
+              padding: const EdgeInsetsDirectional.fromSTEB(
+                10,
+                0,
+                10,
+                ReevSpacing.s2,
+              ),
               child: Semantics(
                 checked: c.includeUnstaged,
                 enabled: !(pending || !hasUnstaged),
-                child: InkWell(
-                  borderRadius: context.shape.lgRadius,
-                  onTap: (pending || !hasUnstaged)
-                      ? null
-                      : () => c.setIncludeUnstaged(!c.includeUnstaged),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minHeight: ReevSpacing.minTouchTarget,
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.symmetric(
-                        horizontal: 8,
+                child: ReevFocusRing(
+                  child: InkWell(
+                    borderRadius: context.shape.lgRadius,
+                    onTap: (pending || !hasUnstaged)
+                        ? null
+                        : () => c.setIncludeUnstaged(!c.includeUnstaged),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minHeight: ReevSpacing.minTouchTarget,
                       ),
-                      child: Row(
-                        children: [
-                          _CheckGlyph(checked: c.includeUnstaged),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.symmetric(
+                          horizontal: 8,
+                        ),
+                        child: Row(
+                          children: [
+                            _CheckGlyph(checked: c.includeUnstaged),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                strings.t(
+                                  'git.actionMenu.commitDialog.includeUnstaged',
+                                ),
+                                style: t.base.copyWith(
+                                  color: (pending || !hasUnstaged)
+                                      ? colors.foregroundSubtle
+                                      : colors.foreground,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
                               strings.t(
-                                'git.actionMenu.commitDialog.includeUnstaged',
+                                'git.actionMenu.commitDialog.changesValue',
+                                {'files': strings.files(totals.fileCount)},
                               ),
                               style: t.base.copyWith(
-                                color: (pending || !hasUnstaged)
-                                    ? colors.foregroundSubtle
-                                    : colors.foreground,
-                                fontWeight: FontWeight.w500,
+                                color: colors.foregroundSubtle,
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            strings.t(
-                              'git.actionMenu.commitDialog.changesValue',
-                              {'files': strings.files(totals.fileCount)},
-                            ),
-                            style: t.base.copyWith(
-                              color: colors.foregroundSubtle,
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -574,7 +598,9 @@ class _GitCommitDialogState extends State<GitCommitDialog> {
                   children: [
                     if (!hasIdentity)
                       Padding(
-                        padding: const EdgeInsetsDirectional.only(bottom: 6),
+                        padding: const EdgeInsetsDirectional.only(
+                          bottom: ReevSpacing.s1,
+                        ),
                         child: GitNotice(
                           message: strings.t(
                             'git.actionMenu.commitDialog.identityMissing',
@@ -589,7 +615,13 @@ class _GitCommitDialogState extends State<GitCommitDialog> {
                         ),
                         child: Text(
                           c.commitError!,
-                          style: t.base.copyWith(color: colors.destructive),
+                          style: t.base.copyWith(
+                            color: reevLegibleOn(
+                              colors.destructive,
+                              colors.surface,
+                              colors.foreground,
+                            ),
+                          ),
                         ),
                       ),
                     for (final a in actions)
@@ -739,7 +771,9 @@ class _GitPushDialogState extends State<GitPushDialog> {
     }
     if (!mounted) return;
     setState(() => _copied = true);
-    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    await Future<void>.delayed(
+      const Duration(milliseconds: 1500), // token-ok: copy feedback delay
+    );
     if (mounted) setState(() => _copied = false);
   }
 
@@ -770,7 +804,7 @@ class _GitPushDialogState extends State<GitPushDialog> {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsetsDirectional.all(24),
+                  padding: const EdgeInsetsDirectional.all(ReevSpacing.s6),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -934,7 +968,9 @@ class _GitPushDialogState extends State<GitPushDialog> {
                         const SizedBox(height: 8),
                         Container(
                           constraints: const BoxConstraints(minHeight: 120),
-                          padding: const EdgeInsetsDirectional.all(12),
+                          padding: const EdgeInsetsDirectional.all(
+                            ReevSpacing.s3,
+                          ),
                           decoration: BoxDecoration(
                             color: colors.background.withValues(alpha: 0.5),
                             borderRadius: context.shape.lgRadius,

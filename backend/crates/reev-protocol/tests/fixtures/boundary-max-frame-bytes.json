@@ -1,0 +1,8 @@
+{
+ "hardMax": 1048576,
+ "firstAppendLengthOverMax": 1048149,
+ "atBoundaryBytes": 1048576,
+ "overBoundaryBytes": 1048577,
+ "encodeAtBoundaryWireCount": 1,
+ "encodeOverBoundaryWireCount": 2
+}

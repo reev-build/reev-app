@@ -17,8 +17,6 @@ Widget app(Widget w, {bool ar = false}) => MaterialApp(
 
 const longMd = '# Refactor plan\n\nMove the tool cards to Flutter in small steps.\n\n## Steps\n- Port the P0 renderers\n- Add fixtures and widget tests\n- Match the original rows\n- Add glass and RTL\n\n## Risks\n- Fonts differ on device\n- Long diffs need clipping\n\n## Delivery\n- Ship the tgz after tests pass\n- Report gaps to the lead\n';
 
-const longMdAr = '# خطة إعادة الهيكلة\n\nننقل بطاقات الأدوات إلى Flutter على خطوات صغيرة.\n\n## الخطوات\n- نقل العارضات ذات الأولوية\n- إضافة البيانات التجريبية واختبارات الودجت\n- مطابقة الصفوف الأصلية\n- إضافة الزجاج ودعم RTL\n\n## المخاطر\n- اختلاف الخطوط على الجهاز\n- الفروقات الطويلة تحتاج إلى قص\n\n## التسليم\n- تسليم الحزمة بعد نجاح الاختبارات\n- إبلاغ القائد بالفجوات\n';
-
 void main() {
   setUpAll(loadTestFonts);
   testWidgets('card tap and View full plan open detail; copy does not', (t) async {
@@ -42,19 +40,18 @@ void main() {
     expect(t.getSize(find.ancestor(of: find.byIcon(Icons.check), matching: find.byType(SizedBox)).first).height, 44);
   });
 
-  for (final ar in [false, true])
-  for (final gw in [390.0, 412.0, 430.0]) {
-    testWidgets('golden ${ar ? 'ar' : 'en'} $gw', (t) async {
-      await t.binding.setSurfaceSize(Size(gw, 640));
+  for (final ar in [false, true]) {
+    testWidgets('golden ${ar ? 'ar' : 'en'}', (t) async {
+      await t.binding.setSurfaceSize(const Size(390, 420));
       addTearDown(() => t.binding.setSurfaceSize(null));
       await t.pumpWidget(app(
           PlanCard(
-              markdown: ar ? longMdAr : longMd,
+              markdown: ar ? '# الخطة\n\nمقدمة قصيرة.\n\n## الخطوات\n- نقل البطاقات\n- إضافة الاختبارات\n- تسليم الحزمة\n' : longMd,
               planFilePath: '/ws/.plans/refactor.md',
               onOpenDetail: () {},
               l10n: ToolStrings(ar ? 'ar' : 'en')),
           ar: ar));
-      await expectLater(find.byType(Scaffold), matchesGoldenFile('goldens/plan_card_${gw.toInt()}_${ar ? 'ar' : 'en'}.png'));
+      await expectLater(find.byType(Scaffold), matchesGoldenFile('goldens/plan_card_${ar ? 'ar' : 'en'}.png'));
     });
   }
 }

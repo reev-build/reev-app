@@ -1,0 +1,1209 @@
+{
+ "wireCount": 67,
+ "wires": [
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 0,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "eyJ0b3BpYyI6ImNvbnZlcnNhdGlvbi9zZXNzaW9uLXdpcmUiLCJzdWJzY3JpcHRpb25JZCI6InN1Yi13aXJlIiwiZnJvbVNlcSI6MTAsInRvU2VxIjoxMSwic2Vu"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 1,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "dEF0IjoxNzAwMDAwMDAwMDAwLCJwYXlsb2FkIjp7ImtpbmQiOiJkZWx0YXMiLCJkZWx0YXMiOlt7Im9wIjoicm93LmRlbHRhIiwicm93SWQiOjEsInBhdGgiOiJ0"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 2,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "ZXh0IiwiYXBwZW5kIjoib3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9m"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 3,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 4,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVy"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 5,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "b3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9y"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 6,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "ZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9m"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 7,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 8,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVy"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 9,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "b3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9y"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 10,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "ZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9m"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 11,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 12,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVy"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 13,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "b3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9y"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 14,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "ZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9m"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 15,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 16,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVy"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 17,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "b3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9y"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 18,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "ZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9m"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 19,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 20,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVy"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 21,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "b3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9y"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 22,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "ZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9m"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 23,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 24,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVy"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 25,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "b3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9y"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 26,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "ZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9m"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 27,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 28,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVy"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 29,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "b3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9y"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 30,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "ZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9m"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 31,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 32,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVy"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 33,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "b3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9y"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 34,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "ZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9m"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 35,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 36,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVy"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 37,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "b3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9y"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 38,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "ZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9m"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 39,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 40,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVy"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 41,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "b3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9y"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 42,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "ZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9m"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 43,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 44,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVy"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 45,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "b3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9y"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 46,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "ZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9m"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 47,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 48,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVy"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 49,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "b3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9y"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 50,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "ZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9m"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 51,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 52,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVy"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 53,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "b3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9y"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 54,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "ZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9m"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 55,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 56,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVy"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 57,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "b3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9y"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 58,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "ZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9m"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 59,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 60,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVy"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 61,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "b3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9y"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 62,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "ZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9m"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 63,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 64,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVy"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 65,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "b3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9y"
+  },
+  {
+   "wireVersion": 3,
+   "kind": "fragment",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-wire",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "fragmentIndex": 66,
+   "fragmentCount": 67,
+   "logicalBytes": 6206,
+   "checksum": {
+    "algorithm": "crc32",
+    "value": "d03f1386"
+   },
+   "dataBase64": "ZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyb3V0LW9mLW9yZGVyIn1dfX0="
+  }
+ ],
+ "cases": {
+  "inOrder": {
+   "kind": "complete",
+   "frame": {
+    "topic": "conversation/session-wire",
+    "subscriptionId": "sub-wire",
+    "fromSeq": 10,
+    "toSeq": 11,
+    "sentAt": 1700000000000,
+    "payload": {
+     "kind": "deltas",
+     "deltas": [
+      {
+       "op": "row.delta",
+       "rowId": 1,
+       "path": "text",
+       "append": "out-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-order"
+      }
+     ]
+    }
+   },
+   "deliveryKind": "online"
+  },
+  "reversedWithDuplicate": {
+   "kind": "complete",
+   "frame": {
+    "topic": "conversation/session-wire",
+    "subscriptionId": "sub-wire",
+    "fromSeq": 10,
+    "toSeq": 11,
+    "sentAt": 1700000000000,
+    "payload": {
+     "kind": "deltas",
+     "deltas": [
+      {
+       "op": "row.delta",
+       "rowId": 1,
+       "path": "text",
+       "append": "out-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-orderout-of-order"
+      }
+     ]
+    }
+   },
+   "deliveryKind": "online"
+  },
+  "missingIndex1": {
+   "kind": "incomplete",
+   "logicalFrameId": "logical-wire",
+   "missingIndexes": [
+    1
+   ]
+  },
+  "checksumTampered": {
+   "kind": "rejected",
+   "reasonCode": "proto.frameAssemblyChecksumMismatch"
+  },
+  "logicalBytesTampered": {
+   "kind": "rejected",
+   "reasonCode": "proto.frameAssemblyLengthMismatch"
+  },
+  "empty": {
+   "kind": "rejected",
+   "reasonCode": "proto.frameAssemblyEmpty"
+  }
+ }
+}

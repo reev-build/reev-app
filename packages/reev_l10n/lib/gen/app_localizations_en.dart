@@ -8957,6 +8957,15 @@ class ReevL10nEn extends ReevL10n {
   String get taskListRenameFailed => 'Could not rename task';
 
   @override
+  String get cmdNotSupportedYet => "This server doesn't support that command yet. Update the server or try again later.";
+  @override
+  String get sidebarProjects => 'Projects';
+  @override
+  String get sidebarChats => 'Chats';
+  @override
+  String get taskListDeleteFailed => 'Could not delete task';
+
+  @override
   String get taskListPinFailed => 'Could not update pinned state';
 
   @override
@@ -24720,6 +24729,16 @@ class ReevL10nEn extends ReevL10n {
   String get gitChangeContextOpenFile => 'Open file';
 
   @override
+  String chatRowTasksChip(String done, num total) {
+    return 'Tasks $done/$total';
+  }
+
+  @override
+  String chatRowWorkedForTools(num seconds, String tools) {
+    return 'Worked for $seconds s · $tools';
+  }
+
+  @override
   String botsBoundGroupsCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -25190,6 +25209,17 @@ class ReevL10nEn extends ReevL10n {
       locale: localeName,
       other: '$count lanes',
       one: '$count lane',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatRowToolCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count tools',
+      one: '$count tool',
     );
     return '$_temp0';
   }

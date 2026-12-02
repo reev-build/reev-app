@@ -2,12 +2,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 import 'package:reev_state/reev_state.dart';
+import 'package:reev_design/reev_design.dart';
+
+import '../l10n/app_localization.dart';
 
 import '../router.dart';
 import '../screens/conversation_screen.dart' show activeComposerBaseProvider;
 import '../shell/app_state.dart';
 import '../shell/services.dart';
 import 'sidebar.dart';
+import 'task_context_menu.dart';
+import 'task_search_sheet.dart';
 
 /// Sidebar bound to the sessions index of the active workspace and the router.
 class ConnectedSidebar extends ConsumerWidget {
@@ -17,6 +22,7 @@ class ConnectedSidebar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final base = ref.watch(activeComposerBaseProvider);
     final chrome = ref.read(chromeProvider.notifier);
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
     var tasks = const <SidebarTask>[];
     var loading = false;
     var groups = const <SidebarProject>[];
@@ -29,14 +35,29 @@ class ConnectedSidebar extends ConsumerWidget {
             identity: w.workspaceIdentity ?? '', authority: w.host)));
         loading = loading || idx.status == SessionsIndexStatus.connecting;
         byKey[w.workspaceKey] = [
-          for (final s in idx.ordered) taskOf(s),
+          for (final s in idx.ordered) taskOf(s, context, nowMs: nowMs),
         ];
       }
-      groups = groupSidebarProjects(projects, workspaces, (k) => byKey[k] ?? const []);
+      groups = groupSidebarProjects(projects, workspaces,
+          (k) => [for (final s in byKey[k] ?? const <SidebarTask>[]) s]);
+      groups = [
+        for (final p in groups)
+          SidebarProject(
+              id: p.id,
+              name: p.name,
+              tasks: p.tasks,
+              pinned: p.pinned,
+              hostTag: p.id.startsWith('ws:')
+                  ? workspaces
+                      .where((w) => 'ws:${w.workspaceKey}' == p.id)
+                      .firstOrNull
+                      ?.host
+                  : null),
+      ];
     } else if (base != null) {
       final idx = ref.watch(sessionsIndexProvider(base.workspace));
       loading = idx.status == SessionsIndexStatus.connecting;
-      tasks = [for (final s in idx.ordered) taskOf(s)];
+      tasks = [for (final s in idx.ordered) taskOf(s, context, nowMs: nowMs)];
     }
     final loc = GoRouterState.of(context).uri.path;
     final selected = loc.startsWith('/session/') ? loc.substring(9) : null;
@@ -70,15 +91,93 @@ class ConnectedSidebar extends ConsumerWidget {
       onMarketplace: () => context.push(Routes.settings),
       onOpenTask: (id) => go(Routes.session(id)),
       onSettings: () => context.push(Routes.settings),
+      onSearch: () => showTaskSearchSheet(
+            context: context,
+            projects: groups,
+            looseTasks: tasks,
+            onOpenTask: (id) => go(Routes.session(id)),
+          ),
+      onTaskAction: (id) {
+        final all = [for (final p in groups) ...p.tasks, ...tasks];
+        final t = all.where((x) => x.id == id).firstOrNull;
+        showTaskActionsSheet(
+          context: context,
+          taskId: id,
+          title: t?.title ?? '',
+          onRename: (newTitle) => _renameSession(ref, id, newTitle),
+          onDelete: () => _deleteSession(ref, id),
+        );
+      },
     );
   }
 }
 
-SidebarTask taskOf(Map<String, dynamic> s) => SidebarTask(
-      id: '${s['sessionId']}',
-      title: '${s['title'] ?? ''}',
-      running: s['status'] == 'running',
-    );
+/// renameSession is not a CAS command (merged-18 command.rs). A rejected ack
+/// throws so the dialog can show the failure toast.
+Future<void> _renameSession(WidgetRef ref, String sessionId, String title) async {
+  final t = ref.read(conversationTransportProvider);
+  if (t is! ReevWsConversationTransport) {
+    throw StateError('rename requires the WS transport');
+  }
+  final ack = await t.sendCommand(
+    type: 'renameSession',
+    sessionId: sessionId,
+    payload: {'title': title},
+    commandId: newCommandId(),
+  );
+  if (!ack.isAdmitted && ack.status != 'noop') {
+    throw StateError('renameSession ${ack.status} ${ack.reasonCode ?? ''}');
+  }
+}
+
+Future<void> _deleteSession(WidgetRef ref, String sessionId) async {
+  final t = ref.read(conversationTransportProvider);
+  if (t is! ReevWsConversationTransport) {
+    throw StateError('delete requires the WS transport');
+  }
+  final ack = await t.sendCommand(
+    type: 'deleteSession',
+    sessionId: sessionId,
+    payload: const {},
+    commandId: newCommandId(),
+  );
+  if (!ack.isAdmitted && ack.status != 'noop') {
+    throw StateError('deleteSession ${ack.status} ${ack.reasonCode ?? ''}');
+  }
+}
+
+SidebarTask taskOf(Map<String, dynamic> s, BuildContext context,
+    {int? nowMs}) {
+  final running = s['status'] == 'running';
+  return SidebarTask(
+    id: '${s['sessionId']}',
+    title: '${s['title'] ?? ''}',
+    running: running,
+    time: relativeTaskTime(
+        (s['lastActivityAt'] as num?)?.toInt(), context,
+        nowMs: nowMs),
+    statusColor: running
+        ? context.colors.brand
+        : s['status'] == 'error'
+            ? context.colors.destructive
+            : null,
+  );
+}
+
+/// Original formatTaskRelativeTime: now / {m}m / {h}h / {d}d from the
+/// session's lastActivityAt epoch millis. Null when the stamp is missing.
+String? relativeTaskTime(int? lastActivityAt, BuildContext context,
+    {int? nowMs}) {
+  if (lastActivityAt == null || lastActivityAt <= 0) return null;
+  final now = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+  final r = context.r;
+  final minutes = ((now - lastActivityAt) / 60000).floor();
+  if (minutes < 1) return r.taskListJustNow;
+  if (minutes < 60) return r.taskListMinutesAgo(minutes);
+  final hours = (minutes / 60).floor();
+  if (hours < 24) return r.taskListHoursAgo('$hours');
+  return r.taskListDaysAgo((hours / 24).floor());
+}
 
 /// Groups tasks by project: a workspace belongs to the project that lists its
 /// path as a root. Workspaces in no project become their own group (named by

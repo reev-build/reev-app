@@ -9,11 +9,15 @@ components, `docs/git/ui-shell.md`, `docs/ui/header-git-branch-switcher.md`).
 - `GitBranchSwitcher` (picker, create dialog, blocked and commit switch-assist dialogs)
 - `GitGraphPane`, `showGitGraphDialog` (lane layout port of layoutAlgorithm.ts, CustomPainter, RTL mirrored)
 - `GitHeaderCapsule` (+/- totals, opens the pane)
+- `GitConflictList` / `GitConflictFileView` + `GitConflictController`; `GitConflictChannelService` is the wire adapter for GIT_CONFLICT_API v1 (docs/GIT_CONFLICT_API.md). Stale files reload and show `git.conflict.reloaded`.
+- `GitHistoryView` (commit list + detail), `GitBlameView` + `GitBlameController` + `GitBlameService`, `showGitWorktreeSheet` / `GitWorktreeSheetBody` + `GitWorktreeController` + `GitWorktreeService` (contract in docs/GIT_BLAME_WORKTREE_API.md)
+- Graph paging: skip by default. `GitGraphController(useCursor: true)` pages by `afterHash` when the service implements `GitGraphCursorService` (linear or main lane only; a bad cursor falls back to skip).
+- `GitLargePatch` (virtualized diff for patches over `largePatchChars`), `getCommitGraphViaChannel` / `parseGitCommitGraph` (wire adapter for `getCommitGraph`, page size `gitGraphPageSize` = 200 = backend cap)
 - Controllers: `GitRepositoryController`, `GitActionController`, `GitBranchSwitcherController`, `GitGraphController`
 
 ## Integration
 - Implement `GitService` over the REEV protocol (the only I/O surface).
-- Strings: `GitStrings` holds 138 keys named after the original message ids (`tool/git_en.json`, `tool/git_ar.json`); map to ARB. Arabic is machine drafted and needs native review.
+- Strings: `GitStrings` holds 185 keys named after the original message ids (`tool/git_en.json`, `tool/git_ar.json`); map to ARB. Arabic is machine drafted and needs native review.
 - Last-turn source: call `GitRepositoryController.setLastTurnDataset`.
 - Diff-header "open file": `GitFileActions` takes the callback; wiring to the side pane is the host's.
 - Syntax highlighting: pass `spanBuilder` to `ReevDiffViewer` once a highlighter exists (not part of this package).
@@ -57,3 +61,37 @@ components, `docs/git/ui-shell.md`, `docs/ui/header-git-branch-switcher.md`).
 - Graph row height 44 (full-row hit area, node is painted inside the row). a11y guideline tests (tap target, labeled target) for graph and branch picker at 1x and 2x, selected state asserted on picker rows. Spinner already respects disableAnimations.
 - Guideline tests also cover commit dialog, push error dialog and graph dialog at 1x and 2x.
 - test/theme_test.dart: GitPane picks up the app's Reev dark theme (themeMode dark, no explicit theme). Package imports only material_ui, never flutter/material.
+
+## Revision 10
+- Source select and refresh are fully rounded pills; graph commit detail rows are denser (all five rows fit without scrolling at 430x932).
+
+## Revision 11
+- Primary action buttons and header capsule: 32 visual, fully rounded, 48 hit area. ReevFocusRing (keyboard-only 2dp ring) around every InkWell control. Footer actions in the branch picker carry button semantics with label. Tests: motion_focus_test (static spinner under disableAnimations, focus rings present and tab traversal clean).
+
+## Revision 12
+- GitGraphCommitDetail now mirrors the original: surface panel, Subject block (label, wrapped subject with short-hash fallback, ref chips with branch/tag icon, head/tag borders), then 2-column grid commit/author, date/parents (short hashes joined by comma, '-' when empty). Fixed a bug where surface.withValues(alpha) turned the translucent surface token into a gray bar in dark mode (pane header and detail). New goldens graph_detail_refs_{ltr,rtl}.
+
+## Revision 14 (mobile extras, opt-in, not in the original)
+- GitFileActions.onStageToggle: swipe a collapsed row toward the end edge to stage (unstaged source) or unstage (staged source); mirrors in RTL; screen readers get a custom action; row stays in the list.
+- GitCheckpointTimeline + GitCheckpoint model: pill strip per checkpoint, restore on tap (confirmation is the host's). Pure UI; the host maps the git-checkpoint service onto GitCheckpoint.
+- Word-level diff already exists in reev_diff_viewer (wordDiff intra-line highlight). Conflict resolution not built: no service API and not in the original.
+
+## Revision 15
+- Conflict resolution UI (new, not in the original): GitConflictService contract in lib/src/conflict.dart and docs/GIT_CONFLICT_API.md, GitConflictController, GitConflictList (pill per file), GitConflictFileView (ours/theirs blocks per hunk, use ours/theirs/both/edit, mark resolved).
+- GitHistoryView: commit list (pill per commit, ref chip, tap opens detail sheet, load more) over GitGraphController.
+- Branch switcher already is a bottom sheet with search on phones; no change.
+
+## Tokens and conventions
+- Colors: `context.colors` only. Diff text and lines use `diffAddedText/diffRemovedText/diffAddedLine/diffRemovedLine` (ReevCodeColors). Small status text goes through `reevLegibleOn`.
+- Type and spacing: `context.typography`, `ReevSpacing` (44 = `minTouchTarget`). Durations and curves: `context.motion` wrapped in `motion.effective`.
+- Blur only on header and bottom nav; everything else is flat or fake glass.
+- RTL: directional APIs only; code, paths and hashes use `GitCode` (LTR isolate), commit subjects use `GitBidiText`. Western digits everywhere. Arabic strings are machine drafts.
+- Not built on purpose: merge, rebase, stash, cherry-pick, revert.
+
+## Tests
+Run from this package (`export PATH=$PATH:~/flutter/bin`):
+- `flutter test` (viewport 390x844)
+- `flutter test --dart-define=GOLDEN_W=412 --dart-define=GOLDEN_H=915` and `--dart-define=GOLDEN_W=430 --dart-define=GOLDEN_H=932` (goldens get a `_<w>` suffix)
+- Regenerate: add `--update-goldens`. Sheet goldens capture `find.byType(MaterialApp)`.
+- Lints: `dart run ../reev_design/tool/check_tokens.dart --warn lib` and `bash ../reev_design/tool/check_rtl.sh lib`
+- Suites: widget, a11y (iOS 44 guideline), keyboard, states (error/empty/offline), perf (10k graph, 5k-line diff, 200 files), graph_wire (50k paging), conflict, blame/worktree, branch polish.

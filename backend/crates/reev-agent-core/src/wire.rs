@@ -1,0 +1,873 @@
+//! Wire compatibility layer: the CLI's `app-server` JSON shapes (snapshot, `{info,parts}` messages,
+//! event envelopes, usage, error texts), recorded from the real zcode.cjs 0.17.0 (see tests/golden).
+//!
+//! Internal events and messages stay flat; this module projects them lazily on read, so there is
+//! one source of truth and no dual bookkeeping.
+use crate::engine::{estimate_tokens, Engine, Session};
+use crate::types::*;
+use serde_json::{json, Map, Value};
+use std::sync::Arc;
+
+/// Deterministic uuid-shaped id (v4 layout) from a seed string.
+pub fn uuid_from(seed: &str) -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    let mut out = [0u8; 16];
+    for (i, o) in out.iter_mut().enumerate() {
+        for b in seed.bytes().chain(std::iter::once(i as u8)) {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        *o = (h >> 24) as u8;
+    }
+    out[6] = (out[6] & 0x0f) | 0x40;
+    out[8] = (out[8] & 0x3f) | 0x80;
+    // one allocation: hex digits straight into the output, dashes at the uuid positions
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut o = String::with_capacity(36);
+    for (i, b) in out.iter().enumerate() {
+        if matches!(i, 4 | 6 | 8 | 10) {
+            o.push('-');
+        }
+        o.push(HEX[(b >> 4) as usize] as char);
+        o.push(HEX[(b & 15) as usize] as char);
+    }
+    o
+}
+
+pub fn new_session_id() -> String {
+    format!("sess_{}", uuid_from(&new_id("s")))
+}
+
+fn trace_id(sid: &str) -> String {
+    uuid_from(&format!("trace:{sid}"))
+}
+
+fn status_str(st: Status) -> &'static str {
+    match st {
+        Status::Idle => "idle",
+        Status::Running => "running",
+        Status::WaitingPermission => "waiting_permission",
+        Status::Closed => "completed",
+    }
+}
+
+fn model_obj(m: &SessionMeta, with_options: bool) -> Value {
+    let (p, id) = match &m.model_selection {
+        Some(sel) => (
+            sel.get("providerId").and_then(Value::as_str).unwrap_or("").to_string(),
+            sel.get("modelId").and_then(Value::as_str).map(String::from).or_else(|| m.model.clone()).unwrap_or_default(),
+        ),
+        None => (String::new(), m.model.clone().unwrap_or_default()),
+    };
+    let mut v = json!({"providerId": p, "modelId": id});
+    if with_options {
+        if let Some(l) = &m.thought_level {
+            v["options"] = json!({"reasoningLevel": l});
+        }
+    }
+    v
+}
+
+fn levels(e: &Engine, m: &SessionMeta) -> Vec<Value> {
+    let model = m.model.clone().unwrap_or_default();
+    for c in &e.0.cfg.catalog {
+        if c.pointer("/ref/modelId").and_then(Value::as_str) == Some(model.as_str()) {
+            if let Some(l) = c.pointer("/reasoning/levels").and_then(Value::as_array) {
+                return l.clone();
+            }
+        }
+    }
+    vec![json!({"value": "disabled", "label": "disabled"}), json!({"value": "enabled", "label": "enabled"})]
+}
+
+pub fn level_allowed(e: &Engine, m: &SessionMeta, level: &str) -> bool {
+    levels(e, m).iter().any(|l| l.get("value").and_then(Value::as_str) == Some(level))
+}
+
+fn workspace(m: &SessionMeta) -> Value {
+    m.workspace.clone().unwrap_or_else(|| json!({"workspacePath": m.cwd, "workspaceKey": m.cwd}))
+}
+
+fn session_obj(m: &SessionMeta, st: Status) -> Value {
+    let mut v = json!({
+        "createdAt": m.created_at, "mode": m.mode.as_str(), "model": model_obj(m, m.thought_level.is_some()),
+        "traceId": trace_id(&m.session_id), "sessionId": m.session_id,
+        "sessionKind": if m.parent_session_id.is_some() { "fork" } else { "interactive" },
+        "status": status_str(st), "target": Value::Null, "title": m.title, "updatedAt": m.updated_at,
+        "workspace": workspace(m),
+    });
+    if !m.title.is_empty() {
+        v["titleSource"] = json!(if m.title_is_auto { "first_input" } else { "custom" });
+    }
+    if let Some(p) = &m.parent_session_id {
+        v["parentSessionId"] = json!(p);
+    }
+    v
+}
+
+pub fn list_item(m: &SessionMeta, st: Status) -> Value {
+    let mut v = session_obj(m, st);
+    v["titleSource"] = json!(if m.title.is_empty() { "default" } else if m.title_is_auto { "first_input" } else { "custom" });
+    v.as_object_mut().unwrap().remove("model");
+    v.as_object_mut().unwrap().remove("target");
+    v
+}
+
+// ---------------------------------------------------------------- messages
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Style {
+    /// `session/read`: messageId / sessionId.
+    Read,
+    /// `session/messages`: id / sessionID.
+    Messages,
+}
+
+fn part_id(mid: &str, i: usize) -> String {
+    format!("part_{}_{}", mid.trim_start_matches("msg_"), i)
+}
+
+fn ids(style: Style, sid: &str, mid: &str, pid: &str) -> Map<String, Value> {
+    let mut o = Map::new();
+    match style {
+        Style::Read => {
+            o.insert("messageId".into(), json!(mid));
+            o.insert("partId".into(), json!(pid));
+            o.insert("sessionId".into(), json!(sid));
+        }
+        Style::Messages => {
+            o.insert("id".into(), json!(pid));
+            o.insert("messageID".into(), json!(mid));
+            o.insert("sessionID".into(), json!(sid));
+        }
+    }
+    o
+}
+
+fn sem(origin: &str, kind: &str, ui: &str, prov: &str) -> Value {
+    json!({"origin": origin, "kind": kind, "uiVisibility": ui, "providerVisibility": prov, "transcriptVisibility": if ui == "visible" { "visible" } else { "hidden" }})
+}
+
+/// Project internal messages to the CLI `{info, parts}` list. Tool-role messages fold into the
+/// assistant message that issued the call.
+/// Per-assistant-message token usage, from the persisted `usage` events (keyed by message id).
+pub fn step_usages(events: &[Event]) -> std::collections::HashMap<String, Usage> {
+    let mut m: std::collections::HashMap<String, Usage> = Default::default();
+    for e in events {
+        if e.kind == "usage" {
+            if let (Some(id), Ok(u)) = (e.data["messageId"].as_str(), serde_json::from_value::<Usage>(e.data["usage"].clone())) {
+                m.entry(id.to_string()).or_default().add(&u);
+            }
+        }
+    }
+    m
+}
+
+fn tok(u: &Usage) -> Value {
+    json!({"total": u.input_tokens + u.output_tokens, "input": u.input_tokens, "output": u.output_tokens, "reasoning": u.reasoning_tokens, "cache": {"read": u.cache_read_tokens, "write": u.cache_creation}})
+}
+
+pub fn messages(meta: &SessionMeta, msgs: &[Message], style: Style) -> Vec<Value> {
+    messages_u(meta, msgs, style, &Default::default())
+}
+
+pub fn messages_u(meta: &SessionMeta, msgs: &[Message], style: Style, usages: &std::collections::HashMap<String, Usage>) -> Vec<Value> {
+    let sid = meta.session_id.as_str();
+    let model = model_obj(meta, false);
+    let model_o = model_obj(meta, true);
+    let cwd = meta.cwd.as_str();
+    let mut out: Vec<Value> = vec![];
+    let mut last_user: Option<String> = None;
+    for (idx, m) in msgs.iter().enumerate() {
+        match m.role {
+            Role::Tool => continue,
+            Role::User => {
+                last_user = Some(m.id.clone());
+                let compact = m.kind.as_deref() == Some("compactSummary");
+                let semantics = if compact { sem("agent_runtime", "compact_summary", "visible", "visible") } else { sem("real_user", "user_prompt", "visible", "visible") };
+                let mut info = json!({"agent": "zcode-agent", "role": "user", "semantics": semantics, "time": {"created": m.ts}});
+                let io = info.as_object_mut().unwrap();
+                match style {
+                    Style::Read => {
+                        io.insert("messageId".into(), json!(m.id));
+                        io.insert("sessionId".into(), json!(sid));
+                        io.insert("model".into(), model_o.clone());
+                    }
+                    Style::Messages => {
+                        io.insert("id".into(), json!(m.id));
+                        io.insert("sessionID".into(), json!(sid));
+                        io.insert("modelId".into(), model["modelId"].clone());
+                        io.insert("providerId".into(), model["providerId"].clone());
+                        io.insert("modelSelection".into(), model_o.clone());
+                        io.insert("mode".into(), json!(meta.mode.as_str()));
+                        io.insert("planEnabled".into(), json!(meta.plan_enabled));
+                    }
+                }
+                let pid = part_id(&m.id, 0);
+                let mut p = ids(style, sid, &m.id, &pid);
+                p.insert("type".into(), json!("text"));
+                p.insert("text".into(), json!(m.text()));
+                if style == Style::Messages {
+                    p.insert("time".into(), json!({"start": m.ts, "end": m.ts}));
+                }
+                out.push(json!({"info": info, "parts": [Value::Object(p)]}));
+            }
+            Role::Assistant => {
+                let mut parts: Vec<Value> = vec![];
+                let mut n = 0usize;
+                let mut mk = |extra: Value, parts: &mut Vec<Value>| {
+                    let mut p = ids(style, sid, &m.id, &part_id(&m.id, n));
+                    n += 1;
+                    for (k, v) in extra.as_object().unwrap() {
+                        p.insert(k.clone(), v.clone());
+                    }
+                    parts.push(Value::Object(p));
+                };
+                mk(json!({"type": "step-start"}), &mut parts);
+                let mut has_tool = false;
+                for (i, part) in m.parts.iter().enumerate() {
+                    match part {
+                        Part::Reasoning { text } => {
+                            let t = json!({"type": "reasoning", "text": text, "time": {"start": m.ts, "end": m.ts}});
+                            mk(t, &mut parts)
+                        }
+                        Part::Text { text } => {
+                            let t = json!({"type": "text", "text": text, "time": {"start": m.ts, "end": m.ts}});
+                            mk(t, &mut parts)
+                        }
+                        Part::ToolCall { id, name, input } => {
+                            has_tool = true;
+                            let res = msgs[idx + 1..].iter().flat_map(|x| x.parts.iter()).find_map(|p| match p {
+                                Part::ToolResult { id: rid, output, is_error, .. } if rid == id => Some((output.clone(), *is_error)),
+                                _ => None,
+                            });
+                            let state = match res {
+                                Some((o, err)) => json!({"status": if err { "error" } else { "completed" }, "input": input, "output": o, "title": name, "metadata": {}, "time": {"start": m.ts, "end": m.ts}, "startedAt": m.ts, "completedAt": m.ts}),
+                                None => json!({"status": "pending", "input": input, "title": name, "metadata": {}}),
+                            };
+                            let t = json!({"type": "tool", "callId": id, "callID": id, "declarationIndex": i, "tool": name, "metadata": {}, "state": state});
+                            mk(t, &mut parts)
+                        }
+                        Part::ToolResult { .. } => {}
+                    }
+                }
+                let step_tok = tok(&usages.get(&m.id).cloned().unwrap_or_default());
+                mk(json!({"type": "step-finish", "reason": if has_tool { "tool-calls" } else { "stop" }, "cost": 0, "tokens": step_tok}), &mut parts);
+                let parent = last_user.clone().unwrap_or_default();
+                let finish = if has_tool { "tool-calls" } else { "stop" };
+                let semantics = sem("agent_runtime", "assistant_response", "visible", "visible");
+                let mut info = json!({
+                    "role": "assistant", "agent": "zcode-agent", "cost": 0, "finish": finish, "semantics": semantics,
+                    "time": {"created": m.ts, "completed": m.ts}, "path": {"cwd": cwd, "root": cwd},
+                    "tokens": step_tok,
+                });
+                let io = info.as_object_mut().unwrap();
+                if let Some(f) = meta.feedback.get(&m.id) {
+                    io.insert("feedback".into(), json!(f));
+                }
+                match style {
+                    Style::Read => {
+                        io.insert("messageId".into(), json!(m.id));
+                        io.insert("sessionId".into(), json!(sid));
+                        io.insert("parentMessageId".into(), json!(parent));
+                        io.insert("model".into(), model.clone());
+                    }
+                    Style::Messages => {
+                        io.insert("id".into(), json!(m.id));
+                        io.insert("sessionID".into(), json!(sid));
+                        io.insert("parentID".into(), json!(parent));
+                        io.insert("modelId".into(), model["modelId"].clone());
+                        io.insert("providerId".into(), model["providerId"].clone());
+                        io.insert("mode".into(), json!(meta.mode.as_str()));
+                        io.insert("planEnabled".into(), json!(meta.plan_enabled));
+                    }
+                }
+                out.push(json!({"info": info, "parts": parts}));
+            }
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------- snapshot
+
+pub fn snapshot(e: &Engine, s: &Arc<Session>) -> Value {
+    let meta = s.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let st = *s.status.lock().unwrap_or_else(|e| e.into_inner());
+    let msgs = e.all_messages(s);
+    let events = events(s);
+    let window = e.0.cfg.context_window.unwrap_or(200_000);
+    let used = estimate_tokens(&msgs);
+    let cur_turn = events.iter().rev().find(|x| x["type"] == "turn.started").and_then(|x| x["turnId"].as_str().map(String::from));
+    let mut projection = json!({
+        "activeToolCalls": [], "backgroundJobs": s.bg.lock().unwrap_or_else(|e| e.into_inner()).clone(), "contextUsed": used, "contextWindow": window, "mode": meta.mode.as_str(),
+        "pendingPermissions": [], "sessionId": meta.session_id, "status": status_str(st), "target": meta.goal.clone().unwrap_or(Value::Null),
+        "totalTokenCount": meta.usage.input_tokens + meta.usage.output_tokens, "turnCount": meta.turn_count,
+    });
+    if let Some(t) = cur_turn {
+        projection["currentTurnId"] = json!(t);
+    }
+    let lv = levels(e, &meta);
+    let cur_level = meta.thought_level.clone();
+    let model = model_obj(&meta, cur_level.is_some());
+    let mut avail: Vec<Value> = e.0.cfg.catalog.clone();
+    if avail.is_empty() && meta.model.is_some() {
+        let m0 = model_obj(&meta, false);
+        avail.push(json!({
+            "ref": m0, "label": meta.model, "providerLabel": m0["providerId"], "contextWindow": window, "maxOutputTokens": 4096,
+            "reasoning": {"levels": lv, "defaultLevel": "enabled"},
+            "properties": {"inputFormat": {"supportsText": true, "supportsImage": false, "supportsVideo": false, "supportsAudio": false, "supportsPdf": false}, "outputFormat": {"supportsText": true}},
+        }));
+    }
+    let hit = e.0.cfg.middleware.iter().find_map(|m| m.latest_hit_rate());
+    let todos = s.todos.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    json!({
+        "messages": messages_u(&meta, &msgs, Style::Read, &step_usages(&s.events.lock().unwrap_or_else(|e| e.into_inner()))),
+        "projection": projection,
+        "protocol": {"name": "ZCode Protocol", "version": 1},
+        "runtime": {
+            "eventSeq": s.wire.lock().unwrap_or_else(|e| e.into_inner()).total(), "pendingRequestIds": [], "goalVerifications": [], "goalVerificationTimeline": [],
+            "stateRevision": revision(s),
+            "contextUsage": {"cache": {"inputTokens": meta.usage.input_tokens, "cacheReadTokens": meta.usage.cache_read_tokens, "cacheWriteTokens": meta.usage.cache_creation, "latestHitRate": hit.unwrap_or(0.0), "hitRate": hit.unwrap_or(0.0), "hitRateRequestCount": meta.turn_count, "totalInputTokens": meta.usage.input_tokens, "totalCacheReadTokens": meta.usage.cache_read_tokens, "totalCacheWriteTokens": meta.usage.cache_creation}, "cost": Value::Null, "size": window, "used": used},
+        },
+        "session": session_obj(&meta, st),
+        "settings": {
+            "mode": {"current": meta.mode.as_str(), "planEnabled": meta.plan_enabled},
+            "model": {"available": avail, "current": model.clone(), "lastUsed": model_obj(&meta, false)},
+            "permission": {"mode": meta.mode.as_str()},
+            "thoughtLevel": {"available": lv, "enabled": cur_level.as_deref().map_or(true, |l| l != "disabled"), "current": cur_level.clone().unwrap_or_else(|| "enabled".into())},
+        },
+        "slashCommands": [
+            {"name": "compact", "description": "Compact the current conversation with optional instructions.", "inputHint": "/compact [instructions]", "source": "builtin"},
+        ],
+        "todos": todos,
+        "todoGroups": [],
+    })
+}
+
+pub fn revision(s: &Arc<Session>) -> u64 {
+    s.events.lock().unwrap_or_else(|e| e.into_inner()).len() as u64 + s.messages.lock().unwrap_or_else(|e| e.into_inner()).len() as u64 + s.spilled.load(std::sync::atomic::Ordering::SeqCst) as u64
+}
+
+// ---------------------------------------------------------------- events
+
+fn tok_usage(u: &Usage, requests: u64) -> Value {
+    json!({"source": "provider", "modelRequestCount": requests, "inputTokens": u.input_tokens, "outputTokens": u.output_tokens,
+           "totalTokens": u.input_tokens + u.output_tokens, "cacheReadTokens": u.cache_read_tokens, "cacheWriteTokens": u.cache_creation,
+           "reasoningTokens": u.reasoning_tokens, "webFetchRequests": 0, "webSearchRequests": 0})
+}
+
+/// Resident wire rows per session; older rows spill to the store and are read back on demand.
+const WIRE_RETENTION: usize = 2_000;
+
+/// Incremental converter: internal flat events in, CLI event envelopes out (seq is 1-based, stable).
+/// Live pushes and `session/events` replays come from the same converter, so they cannot disagree.
+#[derive(Default)]
+pub struct WireConv {
+    sid: String,
+    /// `trace_id(sid)`, computed once
+    trace: String,
+    /// false: nobody is listening live, so `feed` skips the per-row clone it would return
+    pub quiet: bool,
+    seq: u64,
+    pub out: Vec<Value>,
+    turn_no: i64,
+    turn_id: Option<String>,
+    turn_ts: u64,
+    tool_calls: u64,
+    requests: u64,
+    turn_text: String,
+    step_text: String,
+    batch: Vec<(String, bool)>,
+    call_ts: std::collections::HashMap<String, u64>,
+    /// turn.started waits for the first message.added (it carries the input text and message id)
+    pending_turn: Option<Event>,
+    /// rows evicted from `out`, waiting for the engine to write them to the store
+    spill: Vec<Value>,
+}
+
+impl WireConv {
+    #[doc(hidden)]
+    pub fn debug_sizes(&self) -> Value {
+        json!({"out": self.out.len(), "out_cap": self.out.capacity(), "out_bytes": self.out.iter().map(|v| v.to_string().len()).sum::<usize>(), "spill": self.spill.len(), "call_ts": self.call_ts.len(), "turn_text": self.turn_text.len(), "step_text": self.step_text.len(), "batch": self.batch.len()})
+    }
+    /// Evicted rows to persist (taken, so each row is written once).
+    pub fn take_spill(&mut self) -> Vec<Value> {
+        std::mem::take(&mut self.spill)
+    }
+    /// Total wire events produced so far (resident or spilled).
+    pub fn total(&self) -> u64 {
+        self.seq
+    }
+    pub fn new(sid: &str) -> Self {
+        Self { sid: sid.to_string(), trace: trace_id(sid), turn_no: -1, ..Default::default() }
+    }
+
+    fn push(&mut self, ts: u64, ty: &str, payload: Value, fresh: &mut Vec<Value>) {
+        self.seq += 1;
+        let ev = json!({
+            "eventId": uuid_from(&format!("{}:{}", self.sid, self.seq)), "seq": self.seq, "sessionId": self.sid, "timestamp": ts,
+            "traceId": self.trace, "turnId": self.turn_id, "type": ty, "payload": payload,
+        });
+        if !self.quiet {
+            fresh.push(ev.clone());
+        }
+        self.out.push(ev);
+        if self.out.len() > WIRE_RETENTION {
+            self.spill.extend(self.out.drain(..WIRE_RETENTION / 4));
+        }
+    }
+
+    fn flush_batch(&mut self, ts: u64, fresh: &mut Vec<Value>) {
+        if self.batch.is_empty() {
+            return;
+        }
+        let b = std::mem::take(&mut self.batch);
+        let ok = b.iter().filter(|x| !x.1).count();
+        let ids: Vec<&str> = b.iter().map(|x| x.0.as_str()).collect();
+        self.push(ts, "tool.updated", json!({"toolCallIds": ids, "successCount": ok, "errorCount": b.len() - ok, "kind": "batch"}), fresh);
+    }
+
+    /// Convert one internal event; `meta` supplies the title state for the first turn.
+    pub fn feed(&mut self, ev: &Event, meta: &SessionMeta) -> Vec<Value> {
+        self.feed_auto(ev, meta.title_is_auto)
+    }
+
+    /// `feed` with only what it reads from the session meta (no whole-meta clone per event).
+    pub fn feed_auto(&mut self, ev: &Event, title_is_auto: bool) -> Vec<Value> {
+        let mut fresh = vec![];
+        if !matches!(ev.kind.as_str(), "tool.result" | "tool.started") {
+            self.flush_batch(ev.ts, &mut fresh);
+        }
+        let asst = ev.data["messageId"].as_str().unwrap_or("").to_string();
+        match ev.kind.as_str() {
+            "turn.started" => {
+                self.turn_no += 1;
+                self.turn_id = ev.data["turnId"].as_str().map(String::from);
+                self.turn_ts = ev.ts;
+                self.tool_calls = 0;
+                self.requests = 0;
+                self.turn_text.clear();
+                self.step_text.clear();
+                self.pending_turn = Some(ev.clone());
+            }
+            "message.added" => {
+                if let Some(t) = self.pending_turn.take() {
+                    let input = ev.data["text"].as_str().unwrap_or("").to_string();
+                    let n = self.turn_no;
+                    if n == 0 && title_is_auto {
+                        let first = crate::text::make_title(&input, 60);
+                        self.push(t.ts, "session.titleUpdated", json!({"previousTitle": "", "source": "first_input", "title": first}), &mut fresh);
+                    }
+                    let q = format!("query_{}", uuid_from(&format!("{}:q{n}", self.sid)));
+                    self.push(t.ts, "turn.started", json!({"executionStartedAt": t.ts as f64, "turnNumber": n, "input": input, "messageId": ev.data["messageId"], "foregroundExecutionId": format!("runtime_command_{}", n + 1), "queryId": q}), &mut fresh);
+                }
+            }
+            "text.delta" | "reasoning.delta" => {
+                if ev.kind == "text.delta" {
+                    let t = ev.data["text"].as_str().unwrap_or("");
+                    self.turn_text.push_str(t);
+                    self.step_text.push_str(t);
+                }
+                let kind = if ev.kind == "text.delta" { "text_delta" } else { "reasoning_delta" };
+                self.push(ev.ts, "model.streaming", json!({"assistantMessageId": asst, "delta": ev.data["text"], "done": false, "kind": kind}), &mut fresh);
+            }
+            "tool.call" => {
+                self.tool_calls += 1;
+                let (id, name, input) = (ev.data["id"].clone(), ev.data["name"].clone(), ev.data["input"].clone());
+                let raw = input.to_string();
+                for (kind, extra) in [
+                    ("tool_input_start", json!({"toolCallId": id, "toolName": name})),
+                    ("tool_input_delta", json!({"toolCallId": id, "delta": raw})),
+                    ("tool_input_end", json!({"toolCallId": id})),
+                    ("tool_call", json!({"toolCallId": id, "toolName": name, "input": input})),
+                ] {
+                    let mut p = json!({"assistantMessageId": asst, "delta": "", "done": false, "kind": kind});
+                    for (k, v) in extra.as_object().unwrap() {
+                        p[k] = v.clone();
+                    }
+                    self.push(ev.ts, "model.streaming", p, &mut fresh);
+                }
+                self.push(ev.ts, "tool.updated", json!({"toolCallId": id, "assistantMessageId": asst, "toolName": name, "dependencies": [], "parallelGroupIndex": 0, "canRunParallel": true,
+                    "schedule": {"parallelGroups": [[id]], "executionOrder": [id]}, "kind": "scheduled", "inputByteLength": raw.len(), "inputOmitted": true, "inputRef": "model_stream"}), &mut fresh);
+            }
+            "tool.started" => {
+                self.call_ts.insert(ev.data["id"].as_str().unwrap_or("").to_string(), ev.ts);
+                self.push(ev.ts, "tool.updated", json!({"toolCallId": ev.data["id"], "toolName": ev.data["name"], "startedAt": ev.ts, "readOnly": false, "sideEffectScope": "workspace", "kind": "started"}), &mut fresh);
+            }
+            "tool.result" => {
+                let id = ev.data["id"].as_str().unwrap_or("").to_string();
+                let err = ev.data["isError"].as_bool().unwrap_or(false);
+                let content = ev.data["output"].as_str().unwrap_or("");
+                let dur = ev.ts.saturating_sub(self.call_ts.remove(&id).unwrap_or(ev.ts));
+                self.push(ev.ts, "tool.updated", json!({"toolCallId": id, "result": {"success": !err, "content": content, "perf": {"totalMs": dur, "permissionWaitMs": 0}, "truncated": false, "originalBytes": content.len(), "returnedBytes": content.len(), "budgetStrategy": "truncate"}, "duration": dur, "kind": "result"}), &mut fresh);
+                self.batch.push((id, err));
+                self.turn_text.clear();
+            }
+            "message.completed" => {
+                self.requests += 1;
+                let content = std::mem::take(&mut self.step_text);
+                self.push(ev.ts, "session.updated", json!({"content": content, "contextWindow": 200_000, "querySource": "main_turn", "stopReason": "stop", "toolCallCount": 0}), &mut fresh);
+            }
+            "permission.requested" => {
+                let reason = ev.data["detail"].as_str().or(ev.data["title"].as_str()).unwrap_or("").to_string();
+                self.push(ev.ts, "permission.requested", json!({
+                    "requestId": ev.data["requestId"], "toolCallId": ev.data["toolCallId"], "toolName": ev.data["toolName"],
+                    "riskLevel": "medium", "reason": reason, "input": ev.data.get("input").cloned().unwrap_or(Value::Null), "approvalMode": "user-once",
+                    "options": [
+                        {"optionId": "allow_once", "kind": "allow_once", "name": "Allow once", "response": {"decision": "allow"}},
+                        {"optionId": "allow_session", "kind": "allow_always", "name": "Always allow in this session", "response": {"decision": "allow"}},
+                        {"optionId": "deny", "kind": "deny", "name": "Deny", "response": {"decision": "deny"}}],
+                }), &mut fresh);
+            }
+            "title.updated" => {
+                self.push(ev.ts, "session.titleUpdated", json!({"previousTitle": ev.data["previousTitle"], "source": ev.data["source"], "title": ev.data["title"]}), &mut fresh);
+            }
+            "userInput.requested" => {
+                self.push(ev.ts, "userInput.requested", json!({"requestId": ev.data["requestId"], "prompt": ev.data["prompt"]}), &mut fresh);
+            }
+            "userInput.resolved" => {
+                self.push(ev.ts, "userInput.resolved", json!({"requestId": ev.data["requestId"], "value": ev.data["value"], "cancelled": ev.data["cancelled"]}), &mut fresh);
+            }
+            "permission.resolved" => {
+                self.push(ev.ts, "permission.resolved", json!({"requestId": ev.data["requestId"], "toolCallId": ev.data["toolCallId"], "decision": ev.data["decision"]}), &mut fresh);
+            }
+            "turn.completed" | "turn.interrupted" | "turn.error" => {
+                let u: Usage = serde_json::from_value(ev.data["usage"].clone()).unwrap_or_default();
+                let steps = ev.data["steps"].as_u64().unwrap_or(self.requests);
+                if ev.kind == "turn.error" {
+                    self.push(ev.ts, "turn.failed", json!({"error": {"type": "execution_error", "message": ev.data["error"].as_str().unwrap_or("turn failed"), "retryable": false}, "turnPhase": "awaiting_model_response"}), &mut fresh);
+                } else {
+                    let result = if ev.kind == "turn.interrupted" { "cancelled" } else { "success" };
+                    let response = self.turn_text.clone();
+                    let (calls, dur) = (self.tool_calls, ev.ts.saturating_sub(self.turn_ts));
+                    self.push(ev.ts, "turn.completed", json!({"response": response, "tokenCount": u.input_tokens + u.output_tokens, "usage": tok_usage(&u, steps),
+                        "toolCallCount": calls, "historyRoundCount": steps, "duration": dur, "resultType": result,
+                        "cacheStats": {"totalMessages": 0, "cachedMessages": 0, "lastCacheHit": false}}), &mut fresh);
+                }
+            }
+            "todos.updated" | "context.cleared" | "history.context" | "compact.completed" | "compact.failed" | "queue.updated" | "input.steered" | "input.blocked" | "hook.result" | "model.error" | "subagent.started" | "subagent.finished" => {
+                let kind = ev.kind.replace('.', "_");
+                self.push(ev.ts, "session.updated", json!({"kind": kind, "detail": ev.data}), &mut fresh);
+            }
+            _ => {}
+        }
+        fresh
+    }
+}
+
+/// All retained wire events of the session.
+pub fn events(s: &Arc<Session>) -> Vec<Value> {
+    s.wire.lock().unwrap_or_else(|e| e.into_inner()).out.clone()
+}
+
+// ---------------------------------------------------------------- dispatch
+
+fn s_of<'a>(p: &'a Value) -> Result<&'a str, RpcError> {
+    p.get("sessionId").or_else(|| p.get("id")).and_then(Value::as_str).ok_or_else(|| RpcError::invalid("sessionId is required"))
+}
+
+fn fix_err(mut e: RpcError, sid: Option<&str>) -> RpcError {
+    if e.code == RpcError::NOT_FOUND {
+        e.message = format!("Session is not active: {}", sid.unwrap_or(""));
+    }
+    e
+}
+
+impl Engine {
+    /// The CLI-compatible surface. Same method names as `handle`, CLI result shapes.
+    pub fn handle_wire(&self, method: &str, p: Value) -> Result<Value, RpcError> {
+        let sid = p.get("sessionId").or_else(|| p.get("id")).and_then(Value::as_str).map(String::from);
+        let snap = |this: &Engine, id: &str| -> Result<Value, RpcError> { Ok(snapshot(this, &this.get(id)?)) };
+        let r = (|| -> Result<Value, RpcError> {
+            match method {
+                "session/create" => {
+                    let mut p2 = p.clone();
+                    if p2.get("sessionId").is_none() {
+                        p2["sessionId"] = json!(new_session_id());
+                    }
+                    if let Some(l) = p2.pointer("/model/options/reasoningLevel").and_then(Value::as_str) {
+                        p2["thoughtLevel"] = json!(l);
+                    }
+                    let v = self.handle(method, p2)?;
+                    let id = v.get("sessionId").and_then(Value::as_str).map(String::from).or_else(|| v.pointer("/session/sessionId").and_then(Value::as_str).map(String::from)).ok_or_else(|| RpcError::new(RpcError::INTERNAL, "no session id"))?;
+                    snap(self, &id)
+                }
+                "session/resume" | "session/read" => {
+                    if method == "session/resume" {
+                        self.handle(method, p.clone()).map_err(|e| fix_err(e, sid.as_deref()))?;
+                    }
+                    snap(self, s_of(&p)?)
+                }
+                "session/setModel" | "session/setMode" | "session/setPlanEnabled" | "session/setThoughtLevel" => {
+                    if method == "session/setThoughtLevel" {
+                        let s = self.get(s_of(&p)?)?;
+                        let l = p.get("thoughtLevel").or_else(|| p.get("level")).and_then(Value::as_str).unwrap_or("");
+                        let m = s.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                        if !level_allowed(self, &m, l) {
+                            return Err(RpcError::invalid(format!("Unsupported reasoning level: {l}")));
+                        }
+                    }
+                    self.handle(method, p.clone())?;
+                    snap(self, s_of(&p)?)
+                }
+                "session/goal" => goal_session(self, &p),
+                "session/debug" => session_debug(self, &p),
+                "session/requestRuntimePreferences" => runtime_preferences(self, &p),
+                "session/send" => {
+                    let h = self.handle(method, p.clone())?;
+                    let s = self.get(s_of(&p)?)?;
+                    let mut out = json!({"accepted": true, "sessionId": s_of(&p)?, "stateRevision": revision(&s)});
+                    for k in ["queued", "queueItemId", "turnId"] {
+                        if let Some(v) = h.get(k) {
+                            out[k] = v.clone();
+                        }
+                    }
+                    Ok(out)
+                }
+                "session/stop" => {
+                    self.handle(method, p.clone())?;
+                    Ok(json!({}))
+                }
+                "session/close" => {
+                    self.handle(method, p.clone())?;
+                    Ok(json!({"closed": true}))
+                }
+                "session/messages" => {
+                    let s = self.get(s_of(&p)?)?;
+                    let meta = s.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    let msgs = self.all_messages(&s);
+                    Ok(json!({"messages": messages_u(&meta, &msgs, Style::Messages, &step_usages(&s.events.lock().unwrap_or_else(|e| e.into_inner())))}))
+                }
+                "session/events" | "session/event" | "session/subscribe" => {
+                    let s = self.get(s_of(&p)?)?;
+                    let after = p.get("afterSeq").and_then(Value::as_u64).unwrap_or(0);
+                    let limit = p.get("limit").and_then(Value::as_u64).unwrap_or(1000) as usize;
+                    let resident = events(&s);
+                    let first = resident.first().and_then(|e| e["seq"].as_u64()).unwrap_or(0);
+                    let mut v: Vec<Value> = vec![];
+                    if first > after + 1 {
+                        // the window starts later than asked for: read the evicted rows back from the store
+                        let sid = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
+                        v = self.0.cfg.store.read_wire(&sid, after, limit).unwrap_or_default();
+                    }
+                    let want = limit.saturating_sub(v.len());
+                    let last = v.last().and_then(|e| e["seq"].as_u64()).unwrap_or(after);
+                    v.extend(resident.into_iter().filter(|e| e["seq"].as_u64().unwrap_or(0) > last).take(want));
+                    Ok(json!({"events": v}))
+                }
+                "session/usage" => {
+                    let s = self.get(s_of(&p)?)?;
+                    let m = s.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    let reqs = s.events.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|e| e.kind == "message.completed").count();
+                    Ok(json!({"sessionId": m.session_id, "totalTokens": m.usage.input_tokens + m.usage.output_tokens, "inputTokens": m.usage.input_tokens,
+                        "outputTokens": m.usage.output_tokens, "reasoningTokens": m.usage.reasoning_tokens, "cacheCreationTokens": m.usage.cache_creation,
+                        "cacheReadTokens": m.usage.cache_read_tokens, "modelRequestCount": reqs, "modelErrorCount": 0,
+                        "inputBaselineBySource": {"main_turn": m.usage.input_tokens}}))
+                }
+                "session/list" => {
+                    let v = self.handle(method, p.clone())?;
+                    let items: Vec<Value> = v["sessions"].as_array().cloned().unwrap_or_default().iter().map(|x| {
+                        let id = x["sessionId"].as_str().unwrap_or("");
+                        match self.get(id) {
+                            Ok(s) => {
+                                let m = s.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                                let st = *s.status.lock().unwrap_or_else(|e| e.into_inner());
+                                list_item(&m, st)
+                            }
+                            Err(_) => x.clone(),
+                        }
+                    }).collect();
+                    Ok(json!({"sessions": items}))
+                }
+                "session/fork" => {
+                    // v4 result already carries {forkedSessionId, ..., snapshot}; pass it through.
+                    let v = self.handle(method, p.clone())?;
+                    Ok(v)
+                }
+                _ => self.handle(method, p.clone()),
+            }
+        })();
+        r.map_err(|e| {
+            let mut e = fix_err(e, sid.as_deref());
+            if e.code == RpcError::METHOD_NOT_FOUND {
+                e.message = format!("Method not found: {method}");
+            }
+            e
+        })
+    }
+}
+
+/// Translate an engine notification to the CLI's notification name/shape.
+pub fn notification(method: &str, params: &Value) -> Option<(String, Value)> {
+    match method {
+        "state/updated" => {
+            let sid = params["sessionId"].clone();
+            let st = match params["status"].as_str() {
+                Some("waitingPermission") => "waiting_permission",
+                Some("running") => "running",
+                _ => "idle",
+            };
+            Some(("state.updated".into(), json!({"patch": {"status": st}, "reason": if st == "running" { "prompt_started" } else { "turn_finished" }, "revision": now_ms(), "scope": "session", "sessionId": sid,
+                "type": "state.updated", "workspace": Value::Null})))
+        }
+        _ => None,
+    }
+}
+
+// ---------------------------------------------------------------- session/goal
+
+fn format_goal_changed(title: &str, g: &Value) -> String {
+    let mut lines = vec![title.to_string(), format!("Objective: {}", g["objective"].as_str().unwrap_or(""))];
+    if g.get("tokensUsed").map_or(false, |v| !v.is_null()) || g.get("tokenBudget").map_or(false, |v| !v.is_null()) {
+        let budget = g["tokenBudget"].as_u64().map(|b| b.to_string()).unwrap_or_else(|| "none".into());
+        lines.push(format!("Usage: {} tokens / {}", g["tokensUsed"].as_u64().unwrap_or(0), budget));
+    }
+    if let Some(t) = g.get("timeUsedSeconds").filter(|v| !v.is_null()) {
+        lines.push(format!("Time: {} seconds", t.as_u64().map(|n| n.to_string()).unwrap_or_else(|| t.to_string())));
+    }
+    lines.join("\n")
+}
+
+fn format_goal_summary(g: Option<&Value>) -> String {
+    match g {
+        None => "No goal is set. Use /goal <objective> to set one.".into(),
+        Some(g) => format_goal_changed(&format!("Goal {}", g["status"].as_str().unwrap_or("")), g),
+    }
+}
+
+const PLAN_GOAL_NOTE: &str = "Plan mode \u{4e0b}\u{5df2}\u{8bb0}\u{5f55} goal\u{ff0c}\u{4f46}\u{4e0d}\u{4f1a}\u{81ea}\u{52a8}\u{7ee7}\u{7eed}\u{3002}";
+
+/// `session/goal` (reference `goalSession`): show / set / replace / pause / resume / clear.
+fn goal_session(e: &Engine, p: &Value) -> Result<Value, RpcError> {
+    let o = p.as_object().ok_or_else(|| RpcError::invalid("params must be an object"))?;
+    for k in o.keys() {
+        if !["sessionId", "inputId", "action", "objective", "expectedRevision"].contains(&k.as_str()) {
+            return Err(RpcError::invalid(format!("Unrecognized key: {k}")));
+        }
+    }
+    let id = s_of(p)?.to_string();
+    let action = o.get("action").and_then(Value::as_str).ok_or_else(|| RpcError::invalid("action is required"))?;
+    if !["show", "set", "replace", "pause", "resume", "clear"].contains(&action) {
+        return Err(RpcError::invalid(format!("Invalid action: {action}")));
+    }
+    if o.get("objective").map_or(false, |v| !v.is_string()) || o.get("expectedRevision").map_or(false, |v| v.as_u64().is_none()) {
+        return Err(RpcError::invalid("objective must be a string and expectedRevision a non-negative integer"));
+    }
+    let s = e.get(&id).map_err(|x| fix_err(x, Some(&id)))?;
+    if let Some(exp) = o.get("expectedRevision").and_then(Value::as_u64) {
+        let actual = revision(&s);
+        if exp != actual {
+            let mut er = RpcError::new(-32009, "Session state revision mismatch");
+            er.data = Some(json!({"actualRevision": actual, "expectedRevision": exp}));
+            return Err(er);
+        }
+    }
+    if action != "pause" && e.turn_running(&id) {
+        return Err(RpcError::new(-32010, "Cannot manage goals while a prompt is running"));
+    }
+    let goal = |s: &Arc<Session>| s.meta.lock().unwrap_or_else(|e| e.into_inner()).goal.clone();
+    let done = |e: &Engine, response: String, started: bool| -> Result<Value, RpcError> {
+        Ok(json!({"response": response, "snapshot": snapshot(e, &e.get(&id)?), "startedTurn": started}))
+    };
+    match action {
+        "show" => done(e, format_goal_summary(goal(&s).as_ref()), false),
+        "pause" => {
+            if goal(&s).is_none() {
+                return done(e, "No goal to pause.".into(), false);
+            }
+            e.pause_goal(&id)?;
+            done(e, String::new(), false)
+        }
+        "resume" => {
+            if goal(&s).is_none() {
+                return done(e, "No goal to resume.".into(), false);
+            }
+            let plan = { let m = s.meta.lock().unwrap_or_else(|e| e.into_inner()); m.mode == crate::types::Mode::Plan || m.plan_enabled };
+            let g = e.activate_goal(&id)?.unwrap_or(Value::Null);
+            let mut resp = format_goal_changed("Goal resumed", &g);
+            if plan {
+                resp = format!("{resp}\n\n{PLAN_GOAL_NOTE}");
+                return done(e, resp, false);
+            }
+            e.continue_goal_turn(&id, g["objective"].as_str().unwrap_or(""))?;
+            done(e, resp, true)
+        }
+        "clear" => {
+            let cleared = e.clear_goal(&id)?;
+            done(e, if cleared { "Goal cleared." } else { "No goal to clear." }.into(), false)
+        }
+        _ => {
+            let objective = o.get("objective").and_then(Value::as_str).unwrap_or("").trim().to_string();
+            if objective.is_empty() {
+                let msg = if action == "replace" { "Usage: /goal replace <objective>" } else { "Usage: /goal <objective>" };
+                return done(e, msg.into(), false);
+            }
+            let plan = { let m = s.meta.lock().unwrap_or_else(|e| e.into_inner()); m.mode == crate::types::Mode::Plan || m.plan_enabled };
+            e.set_goal_record(&s, &id, &objective);
+            let g = goal(&s).unwrap_or(Value::Null);
+            let mut resp = format_goal_changed("Goal active", &g);
+            if plan {
+                resp = format!("{resp}\n\n{PLAN_GOAL_NOTE}");
+                return done(e, resp, false);
+            }
+            e.continue_goal_turn(&id, &objective)?;
+            done(e, resp, true)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- session/debug, runtime preferences
+
+/// `session/debug` (`sessionDebugSnapshotSchema`): per-request usage rounds, the model request
+/// lifecycle entries and the aggregate cache hit rate. Unknown timings stay null.
+fn session_debug(e: &Engine, p: &Value) -> Result<Value, RpcError> {
+    let o = p.as_object().ok_or_else(|| RpcError::invalid("params must be an object"))?;
+    if o.keys().any(|k| k != "sessionId") || o.get("sessionId").and_then(Value::as_str).map_or(true, str::is_empty) {
+        return Err(RpcError::invalid("Invalid session debug params"));
+    }
+    let id = s_of(p)?.to_string();
+    let s = e.get(&id).map_err(|x| fix_err(x, Some(&id)))?;
+    let mut rounds = vec![];
+    let (mut req_count, mut total_in, mut total_cache) = (0u64, 0u64, 0u64);
+    for ev in s.events.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|ev| ev.kind == "usage") {
+        let Ok(u) = serde_json::from_value::<Usage>(ev.data["usage"].clone()) else { continue };
+        let hit = (u.input_tokens > 0).then(|| u.cache_read_tokens as f64 / u.input_tokens as f64);
+        if hit.is_some() {
+            req_count += 1;
+            total_in += u.input_tokens;
+            total_cache += u.cache_read_tokens;
+        }
+        let rid = ev.data["messageId"].as_str().unwrap_or("").to_string();
+        rounds.push(json!({"eventKey": format!("usage:{}", ev.seq), "requestId": rid, "requestIndex": rounds.len(), "recordedAt": ev.ts,
+            "usage": {"inputTokens": u.input_tokens, "outputTokens": u.output_tokens, "totalTokens": u.input_tokens + u.output_tokens,
+                      "reasoningTokens": u.reasoning_tokens, "cachedInputTokens": u.cache_read_tokens},
+            "hitRate": hit, "generationDurationMs": Value::Null, "tokensPerSecond": Value::Null}));
+    }
+    let skip = rounds.len().saturating_sub(200);
+    let rounds: Vec<Value> = rounds.into_iter().skip(skip).collect();
+    let net: Vec<Value> = s.debug_net.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect();
+    let cache = if req_count > 0 {
+        json!({"hitRateRequestCount": req_count, "totalInputTokens": total_in, "totalCacheReadTokens": total_cache,
+               "hitRate": if total_in > 0 { json!(total_cache as f64 / total_in as f64) } else { Value::Null }})
+    } else {
+        Value::Null
+    };
+    Ok(json!({"sessionId": id, "rounds": rounds, "networkEntries": net, "cache": cache}))
+}
+
+/// `session/requestRuntimePreferences` (host-answered in the reference). Strict params, result
+/// with the schema defaults applied.
+fn runtime_preferences(e: &Engine, p: &Value) -> Result<Value, RpcError> {
+    let bad = || RpcError::invalid("Invalid session runtime preferences request params");
+    let o = p.as_object().ok_or_else(bad)?;
+    let scope = o.get("scope").and_then(Value::as_str).ok_or_else(bad)?;
+    let sid = o.get("sessionId").and_then(Value::as_str).filter(|x| !x.is_empty()).ok_or_else(bad)?;
+    if o.keys().any(|k| k != "scope" && k != "sessionId") || !["runtime-materialization", "user-execution"].contains(&scope) {
+        return Err(bad());
+    }
+    e.get(sid).map_err(|x| fix_err(x, Some(sid)))?;
+    let r = json!({"askUserQuestionAutoResolutionEnabled": true, "nativeSearchEnhancementsEnabled": true, "memoryEnabled": true,
+        "toolSearchMode": "off", "modelContextBudgetStrategy": "preflight-v1", "subagentRuntimeConfigEnabled": false});
+    Ok(r)
+}

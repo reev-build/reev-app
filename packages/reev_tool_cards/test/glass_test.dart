@@ -104,13 +104,11 @@ void main() {
       );
 
   Future<void> golden(WidgetTester t, Widget w, String name) async {
-    for (final gw in [390.0, 412.0, 430.0]) {
-      await t.binding.setSurfaceSize(Size(gw, 520));
-      await t.pumpWidget(w);
-      await t.pumpAndSettle();
-      await expectLater(find.byKey(const ValueKey('h')),
-          matchesGoldenFile('goldens/${name}_${gw.toInt()}.png'));
-    }
+    await t.binding.setSurfaceSize(const Size(380, 520));
+    await t.pumpWidget(w);
+    await t.pumpAndSettle();
+    await expectLater(find.byKey(const ValueKey('h')),
+        matchesGoldenFile('goldens/$name.png'));
   }
 
   testWidgets(

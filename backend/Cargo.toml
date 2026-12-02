@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+[workspace.package]
+edition = "2021"
+version = "0.0.0"
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+# On-device size budget (delta M, see PERF_BUDGET.md): the cdylib ships inside the Flutter APK.
+# panic=unwind is kept deliberately: engine flush_batch catches tool panics via JoinHandle.
+[profile.release]
+opt-level = "z"
+lto = "thin"
+codegen-units = 1
+strip = true

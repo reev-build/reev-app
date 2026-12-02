@@ -1,0 +1,30 @@
+[package]
+name = "reev-snapshots"
+version.workspace = true
+edition.workspace = true
+description = "REEV rewind snapshot store: content-addressed file objects, per-turn snapshots, restore, 30-day retention and size cap"
+
+[dependencies]
+reev-data = { path = "../reev-data" }
+rusqlite = { version = "0.32", features = ["bundled"] }
+sha2 = "0.10"
+hex = "0.4"
+thiserror = "1"
+similar = "2"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+gix = { version = "0.91", default-features = false, features = ["index", "excludes", "blob-diff", "sha1"], optional = true }
+
+[features]
+default = []
+# Pure-Rust git (no git binary needed, e.g. Android). Needs rustc >= 1.95.
+gix = ["dep:gix"]
+
+[dev-dependencies]
+reev-fts = { path = "../reev-fts" }
+tempfile = "3"
+
+[lints]
+workspace = true

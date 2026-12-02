@@ -305,3 +305,29 @@ class RpcGitService implements GitService {
     );
   }
 }
+
+/// DirectoryBrowser backend over host/file/readdir + host/system/info.
+class RpcDirectoryService implements fx.DirectoryService {
+  RpcDirectoryService(this.rpc);
+  final HostRpc rpc;
+
+  @override
+  Future<String> homeDir() async =>
+      '${_map(await rpc('host/system/info', const {}))['homedir'] ?? '/'}';
+
+  @override
+  Future<List<fx.DirEntry>> readDirectory(String path,
+      {bool includeHidden = false}) async {
+    final res = await rpc(
+        'host/file/readdir', {'path': path, if (includeHidden) 'includeHidden': true});
+    return fx.filterDirectoryBrowserEntries([
+      for (final e in _list(res))
+        fx.DirEntry(
+          path: '${e['path']}',
+          name: '${e['name']}',
+          type: e['type'] == 'directory' ? fx.EntryType.directory : fx.EntryType.file,
+          isSymbolicLink: e['isSymbolicLink'] == true,
+        ),
+    ]);
+  }
+}

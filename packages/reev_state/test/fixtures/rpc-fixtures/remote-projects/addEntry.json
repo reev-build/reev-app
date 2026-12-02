@@ -1,0 +1,17 @@
+{
+  "channel": "remote-projects",
+  "method": "addEntry",
+  "request": {
+    "params": [
+      {
+        "hostId": "h1",
+        "directory": "/srv/demo"
+      }
+    ]
+  },
+  "error": {
+    "code": "remote-project.controller-only",
+    "message": "remote-project.controller-only"
+  },
+  "schema": "reev-rpc-fixture/1"
+}

@@ -1,0 +1,479 @@
+//! Grep (ripgrep-compatible surface on the `regex` + `ignore` crates), Glob, LS.
+use crate::{bool_arg, glob, num_arg, str_arg, Tool, ToolCtx, ToolError, ToolKind, ToolOutput, ToolResult};
+use regex::RegexBuilder;
+use serde_json::{json, Value};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::SystemTime;
+
+pub fn tools() -> Vec<Arc<dyn Tool>> {
+    vec![Arc::new(Grep), Arc::new(Glob), Arc::new(Ls), Arc::new(crate::semantic::CodeSearch::new())]
+}
+
+const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
+const GLOB_LIMIT: usize = 100;
+
+fn root_of(ctx: &ToolCtx, input: &Value) -> PathBuf {
+    match input.get("path").and_then(Value::as_str).filter(|s| !s.is_empty() && *s != "undefined" && *s != "null") {
+        Some(p) => ctx.resolve(p),
+        None => ctx.cwd(),
+    }
+}
+
+pub(crate) fn walker(root: &Path) -> ignore::WalkBuilder {
+    let mut b = ignore::WalkBuilder::new(root);
+    b.require_git(false).sort_by_file_path(|a, b| a.cmp(b));
+    b.filter_entry(|e| e.file_name() != ".git");
+    b
+}
+
+pub(crate) fn type_globs(t: &str) -> Option<&'static [&'static str]> {
+    Some(match t {
+        "js" => &["*.js", "*.jsx", "*.mjs", "*.cjs"],
+        "ts" => &["*.ts", "*.tsx", "*.mts", "*.cts"],
+        "py" => &["*.py", "*.pyi"],
+        "rust" | "rs" => &["*.rs"],
+        "go" => &["*.go"],
+        "java" => &["*.java"],
+        "kotlin" | "kt" => &["*.kt", "*.kts"],
+        "c" => &["*.c", "*.h"],
+        "cpp" => &["*.cpp", "*.cc", "*.cxx", "*.hpp", "*.hh", "*.h"],
+        "md" | "markdown" => &["*.md", "*.markdown"],
+        "json" => &["*.json"],
+        "yaml" | "yml" => &["*.yaml", "*.yml"],
+        "toml" => &["*.toml"],
+        "html" => &["*.html", "*.htm"],
+        "css" => &["*.css", "*.scss"],
+        "sh" => &["*.sh", "*.bash", "*.zsh"],
+        "swift" => &["*.swift"],
+        "rb" | "ruby" => &["*.rb"],
+        _ => return None,
+    })
+}
+
+// ---------------------------------------------------------------- Grep
+pub struct Grep;
+impl Tool for Grep {
+    fn name(&self) -> &str {
+        "Grep"
+    }
+    fn description(&self) -> String {
+        "Search file contents with a regular expression (ripgrep-compatible options). Respects .gitignore, skips hidden and binary files. output_mode: files_with_matches (default), content, count. head_limit defaults to 250 (0 = unlimited).".into()
+    }
+    fn input_schema(&self) -> Value {
+        json!({"type":"object","properties":{
+            "pattern":{"type":"string","description":"The regular expression pattern to search for in file contents"},
+            "path":{"type":"string","description":"File or directory to search in. Defaults to current working directory."},
+            "glob":{"type":"string","description":"Glob pattern to filter files (e.g. \"*.js\", \"*.{ts,tsx}\")"},
+            "output_mode":{"type":"string","enum":["content","files_with_matches","count"]},
+            "-B":{"type":"number"},"-A":{"type":"number"},"-C":{"type":"number"},"context":{"type":"number"},
+            "-n":{"type":"boolean","description":"Show line numbers (content mode). Defaults to true."},
+            "-i":{"type":"boolean"},"-o":{"type":"boolean","description":"Only matching parts (content mode)"},
+            "type":{"type":"string","description":"File type (js, ts, py, rust, go, java, ...)"},
+            "head_limit":{"type":"number"},"offset":{"type":"number"},
+            "multiline":{"type":"boolean"}
+        },"required":["pattern"],"additionalProperties":false})
+    }
+    fn kind(&self) -> ToolKind {
+        ToolKind::Read
+    }
+    fn permission_target(&self, input: &Value) -> Option<String> {
+        input.get("path").and_then(Value::as_str).map(str::to_string)
+    }
+    fn paths(&self, ctx: &ToolCtx, input: &Value) -> Vec<PathBuf> {
+        vec![root_of(ctx, input)]
+    }
+    fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
+        let pat = str_arg(&input, "pattern")?;
+        let multiline = bool_arg(&input, "multiline").unwrap_or(false);
+        let re = RegexBuilder::new(pat)
+            .case_insensitive(bool_arg(&input, "-i").unwrap_or(false))
+            .multi_line(true)
+            .dot_matches_new_line(multiline)
+            .size_limit(20 << 20)
+            .build()
+            .map_err(|e| ToolError::InvalidInput(format!("invalid regex: {e}")))?;
+        let mode = input.get("output_mode").and_then(Value::as_str).unwrap_or("files_with_matches").to_string();
+        let ctx_n = num_arg(&input, "context").or_else(|| num_arg(&input, "-C"));
+        let before = num_arg(&input, "-B").or(ctx_n).unwrap_or(0).max(0) as usize;
+        let after = num_arg(&input, "-A").or(ctx_n).unwrap_or(0).max(0) as usize;
+        let show_n = bool_arg(&input, "-n").unwrap_or(true);
+        let only = bool_arg(&input, "-o").unwrap_or(false);
+        let head = num_arg(&input, "head_limit").unwrap_or(250).max(0) as usize;
+        let offset = num_arg(&input, "offset").unwrap_or(0).max(0) as usize;
+        let gl = input.get("glob").and_then(Value::as_str).map(str::to_string);
+        let ty = match input.get("type").and_then(Value::as_str) {
+            Some(t) => Some(type_globs(t).ok_or_else(|| ToolError::InvalidInput(format!("unknown file type: {t}")))?),
+            None => None,
+        };
+        let root = root_of(ctx, &input);
+        if !root.exists() {
+            return Err(ToolError::NotFound(format!("Path does not exist: {}", root.display())));
+        }
+        let files: Vec<PathBuf> = if root.is_file() {
+            vec![root.clone()]
+        } else {
+            walker(&root)
+                .build()
+                .filter_map(Result::ok)
+                .filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false))
+                .map(|e| e.into_path())
+                .collect()
+        };
+        let mut entries: Vec<String> = vec![];
+        let want = if head == 0 { usize::MAX } else { offset.saturating_add(head).saturating_add(1) };
+        for f in files {
+            if ctx.cancelled() {
+                return Err(ToolError::Cancelled);
+            }
+            if entries.len() >= want {
+                break;
+            }
+            let rel = f.strip_prefix(&root).unwrap_or(&f).to_string_lossy().replace('\\', "/");
+            if root.is_dir() {
+                if let Some(g) = &gl {
+                    if !glob::matches_path(g, &rel) {
+                        continue;
+                    }
+                }
+                if let Some(tg) = ty {
+                    if !tg.iter().any(|g| glob::matches_path(g, &rel)) {
+                        continue;
+                    }
+                }
+            }
+            let Ok(meta) = fs::metadata(&f) else { continue };
+            if meta.len() > MAX_FILE_BYTES {
+                continue;
+            }
+            let Ok(bytes) = fs::read(&f) else { continue };
+            if bytes[..bytes.len().min(8000)].contains(&0) {
+                continue;
+            }
+            let text = String::from_utf8_lossy(&bytes);
+            let shown = f.to_string_lossy().to_string();
+            match mode.as_str() {
+                "files_with_matches" => {
+                    if re.is_match(&text) {
+                        entries.push(shown);
+                    }
+                }
+                "count" => {
+                    let n = if multiline { re.find_iter(&text).count() } else { text.lines().filter(|l| re.is_match(l)).count() };
+                    if n > 0 {
+                        entries.push(format!("{shown}:{n}"));
+                    }
+                }
+                "content" => {
+                    let lines: Vec<&str> = text.lines().collect();
+                    // line numbers (0-based) that match
+                    let mut hits: Vec<(usize, Vec<String>)> = vec![];
+                    if multiline {
+                        let mut starts = vec![0usize];
+                        for (i, b) in text.bytes().enumerate() {
+                            if b == b'\n' {
+                                starts.push(i + 1);
+                            }
+                        }
+                        for m in re.find_iter(&text) {
+                            let ln = starts.partition_point(|s| *s <= m.start()) - 1;
+                            hits.push((ln, vec![m.as_str().to_string()]));
+                        }
+                    } else {
+                        for (i, l) in lines.iter().enumerate() {
+                            if re.is_match(l) {
+                                hits.push((i, re.find_iter(l).map(|m| m.as_str().to_string()).collect()));
+                            }
+                        }
+                    }
+                    if hits.is_empty() {
+                        continue;
+                    }
+                    if only {
+                        for (ln, ms) in &hits {
+                            for m in ms.iter().filter(|m| !m.is_empty()) {
+                                entries.push(if show_n { format!("{shown}:{}:{m}", ln + 1) } else { format!("{shown}:{m}") });
+                            }
+                        }
+                        continue;
+                    }
+                    // merge context windows
+                    let mut last_end: Option<usize> = None;
+                    let hit_set: std::collections::HashSet<usize> = hits.iter().map(|h| h.0).collect();
+                    for (ln, _) in &hits {
+                        let s = ln.saturating_sub(before);
+                        let e = (ln + after).min(lines.len().saturating_sub(1));
+                        let from = match last_end {
+                            Some(le) if s <= le + 1 => le + 1,
+                            Some(_) => {
+                                entries.push("--".into());
+                                s
+                            }
+                            None => s,
+                        };
+                        if last_end.map(|le| e <= le).unwrap_or(false) {
+                            continue;
+                        }
+                        for i in from..=e {
+                            let sep = if hit_set.contains(&i) { ':' } else { '-' };
+                            entries.push(if show_n { format!("{shown}{sep}{}{sep}{}", i + 1, lines[i]) } else { format!("{shown}{sep}{}", lines[i]) });
+                        }
+                        last_end = Some(e);
+                    }
+                }
+                other => return Err(ToolError::InvalidInput(format!("unknown output_mode: {other}"))),
+            }
+        }
+        let total = entries.len();
+        let page: Vec<String> = entries.into_iter().skip(offset).take(if head == 0 { usize::MAX } else { head }).collect();
+        let truncated = head != 0 && total > offset + head;
+        let mut text = if page.is_empty() { "No matches found".to_string() } else { page.join("\n") };
+        if page.is_empty() && !bool_arg(&input, "-i").unwrap_or(false) {
+            text.push_str(&ci_hint(&root, pat, multiline, gl.as_deref(), ty));
+        }
+        if truncated {
+            text.push_str(&format!("\n[results truncated at head_limit={head}; use offset={} to continue]", offset + head));
+        }
+        Ok(ToolOutput::ok(text).with_meta(json!({"mode":mode,"numEntries":page.len(),"truncated":truncated})))
+    }
+}
+
+/// Zero results with a case-sensitive pattern: say so when a case-insensitive search would have found something.
+fn ci_hint(root: &Path, pat: &str, multiline: bool, gl: Option<&str>, ty: Option<&'static [&'static str]>) -> String {
+    let Ok(re) = RegexBuilder::new(pat).case_insensitive(true).multi_line(true).dot_matches_new_line(multiline).size_limit(20 << 20).build() else { return String::new() };
+    let files: Vec<PathBuf> = if root.is_file() { vec![root.to_path_buf()] } else { walker(root).build().filter_map(Result::ok).filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false)).map(|e| e.into_path()).collect() };
+    let mut found = vec![];
+    for f in files {
+        let rel = f.strip_prefix(root).unwrap_or(&f).to_string_lossy().replace('\\', "/");
+        if root.is_dir() && (gl.map(|g| !glob::matches_path(g, &rel)).unwrap_or(false) || ty.map(|tg| !tg.iter().any(|g| glob::matches_path(g, &rel))).unwrap_or(false)) {
+            continue;
+        }
+        let Ok(meta) = fs::metadata(&f) else { continue };
+        if meta.len() > MAX_FILE_BYTES {
+            continue;
+        }
+        let Ok(bytes) = fs::read(&f) else { continue };
+        if bytes[..bytes.len().min(8000)].contains(&0) {
+            continue;
+        }
+        if re.is_match(&String::from_utf8_lossy(&bytes)) {
+            found.push(rel);
+            if found.len() >= 3 {
+                break;
+            }
+        }
+    }
+    if found.is_empty() {
+        String::new()
+    } else {
+        format!("\n[hint: no case-sensitive match, but {} case-insensitively (e.g. {}). Retry with -i, or try CodeSearch for a meaning-based search.]", if found.len() >= 3 { "3+ files match" } else { "some files match" }, found.join(", "))
+    }
+}
+
+// ---------------------------------------------------------------- Glob
+pub struct Glob;
+impl Tool for Glob {
+    fn name(&self) -> &str {
+        "Glob"
+    }
+    fn description(&self) -> String {
+        "Fast file pattern matching (e.g. \"**/*.rs\", \"src/**/*.{ts,tsx}\"). Returns absolute paths sorted by modification time (newest first), max 100. Respects .gitignore.".into()
+    }
+    fn input_schema(&self) -> Value {
+        json!({"type":"object","properties":{
+            "pattern":{"type":"string","description":"The glob pattern to match files against"},
+            "path":{"type":"string","description":"The directory to search in. Omit for the current working directory."}
+        },"required":["pattern"],"additionalProperties":false})
+    }
+    fn kind(&self) -> ToolKind {
+        ToolKind::Read
+    }
+    fn permission_target(&self, input: &Value) -> Option<String> {
+        input.get("path").and_then(Value::as_str).map(str::to_string)
+    }
+    fn paths(&self, ctx: &ToolCtx, input: &Value) -> Vec<PathBuf> {
+        vec![root_of(ctx, input)]
+    }
+    fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
+        let started = std::time::Instant::now();
+        let mut pat = str_arg(&input, "pattern")?.to_string();
+        let mut root = root_of(ctx, &input);
+        let mut anchored = false;
+        if Path::new(&pat).is_absolute() {
+            let pb = PathBuf::from(&pat);
+            // split at the first glob metachar
+            let comps: Vec<_> = pb.components().collect();
+            let mut base = PathBuf::new();
+            let mut rest = vec![];
+            for (i, c) in comps.iter().enumerate() {
+                let s = c.as_os_str().to_string_lossy();
+                if s.contains(['*', '?', '[', '{']) {
+                    rest = comps[i..].iter().map(|c| c.as_os_str().to_string_lossy().to_string()).collect();
+                    break;
+                }
+                base.push(c.as_os_str());
+            }
+            root = ctx.resolve(&base.to_string_lossy());
+            anchored = true;
+            pat = rest.join("/");
+            if pat.is_empty() {
+                pat = "*".into();
+            }
+        }
+        if !root.is_dir() {
+            return Err(ToolError::NotFound(format!("Directory does not exist: {}", root.display())));
+        }
+        let re = glob::to_regex(&pat).ok_or_else(|| ToolError::InvalidInput("invalid glob pattern".into()))?;
+        let mut found: Vec<(SystemTime, String)> = vec![];
+        let mut b = walker(&root);
+        b.hidden(false);
+        for e in b.build().filter_map(Result::ok) {
+            if ctx.cancelled() {
+                return Err(ToolError::Cancelled);
+            }
+            if !e.file_type().map(|t| t.is_file()).unwrap_or(false) {
+                continue;
+            }
+            let rel = e.path().strip_prefix(&root).unwrap_or(e.path()).to_string_lossy().replace('\\', "/");
+            let ok = if pat.contains('/') || anchored { re.is_match(&rel) } else { glob::matches(&pat, rel.rsplit('/').next().unwrap_or(&rel)) };
+            if ok {
+                let mt = e.metadata().ok().and_then(|m| m.modified().ok()).unwrap_or(SystemTime::UNIX_EPOCH);
+                found.push((mt, e.path().to_string_lossy().to_string()));
+            }
+        }
+        found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        let truncated = found.len() > GLOB_LIMIT;
+        let names: Vec<String> = found.into_iter().take(GLOB_LIMIT).map(|x| x.1).collect();
+        let mut text = if names.is_empty() { "No files found".to_string() } else { names.join("\n") };
+        if truncated {
+            text.push_str("\n(Results are truncated. Consider using a more specific path or pattern.)");
+        }
+        Ok(ToolOutput::ok(text).with_meta(json!({"durationMs":started.elapsed().as_millis() as u64,"numFiles":names.len(),"filenames":names,"truncated":truncated})))
+    }
+}
+
+// ---------------------------------------------------------------- LS
+pub struct Ls;
+impl Tool for Ls {
+    fn name(&self) -> &str {
+        "LS"
+    }
+    fn description(&self) -> String {
+        "Lists files and directories in a given absolute path as a tree (max 1000 entries, hidden files skipped). Optional `ignore` is a list of glob patterns to skip.".into()
+    }
+    fn input_schema(&self) -> Value {
+        json!({"type":"object","properties":{
+            "path":{"type":"string","description":"The absolute path to the directory to list"},
+            "ignore":{"type":"array","items":{"type":"string"},"description":"List of glob patterns to ignore"}
+        },"required":["path"],"additionalProperties":false})
+    }
+    fn kind(&self) -> ToolKind {
+        ToolKind::Read
+    }
+    fn permission_target(&self, input: &Value) -> Option<String> {
+        input.get("path").and_then(Value::as_str).map(str::to_string)
+    }
+    fn paths(&self, ctx: &ToolCtx, input: &Value) -> Vec<PathBuf> {
+        vec![root_of(ctx, input)]
+    }
+    fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
+        let root = ctx.resolve(str_arg(&input, "path")?);
+        if !root.is_dir() {
+            return Err(ToolError::NotFound(format!("Not a directory: {}", root.display())));
+        }
+        let ignores: Vec<String> = input.get("ignore").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
+        let mut out = vec![format!("- {}/", root.display())];
+        let mut count = 0usize;
+        fn walk(dir: &Path, depth: usize, ign: &[String], out: &mut Vec<String>, count: &mut usize, cancel: &dyn Fn() -> bool) {
+            let Ok(rd) = fs::read_dir(dir) else { return };
+            let mut es: Vec<_> = rd.filter_map(Result::ok).collect();
+            es.sort_by_key(|e| e.file_name());
+            for e in es {
+                if *count >= 1000 || cancel() {
+                    return;
+                }
+                let name = e.file_name().to_string_lossy().to_string();
+                if name.starts_with('.') || name == "node_modules" || ign.iter().any(|g| glob::matches_path(g, &name)) {
+                    continue;
+                }
+                let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
+                *count += 1;
+                out.push(format!("{}- {}{}", "  ".repeat(depth), name, if is_dir { "/" } else { "" }));
+                if is_dir {
+                    walk(&e.path(), depth + 1, ign, out, count, cancel);
+                }
+            }
+        }
+        walk(&root, 1, &ignores, &mut out, &mut count, &|| ctx.cancelled());
+        if count >= 1000 {
+            out.push("(truncated at 1000 entries; list a subdirectory for more)".into());
+        }
+        Ok(ToolOutput::ok(out.join("\n")).with_meta(json!({"numEntries":count})))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ctx_for_tests, Registry};
+
+    fn setup() -> (tempfile::TempDir, ToolCtx, Registry) {
+        let d = tempfile::tempdir().unwrap();
+        fs::create_dir_all(d.path().join("src/deep")).unwrap();
+        fs::write(d.path().join("src/a.rs"), "fn main() {}\n// TODO: أصلح هذا\nlet x = 1;\n").unwrap();
+        fs::write(d.path().join("src/deep/b.rs"), "// todo later\nfn b() {}\n").unwrap();
+        fs::write(d.path().join("README.md"), "hello\n").unwrap();
+        fs::write(d.path().join(".gitignore"), "ignored.txt\n").unwrap();
+        fs::write(d.path().join("ignored.txt"), "TODO hidden\n").unwrap();
+        fs::write(d.path().join("bin.dat"), b"TODO\0\0").unwrap();
+        let ctx = ctx_for_tests(d.path());
+        (d, ctx, Registry::with_builtin())
+    }
+
+    #[test]
+    fn grep_zero_results_hints_case_insensitive_match() {
+        let (_d, ctx, r) = setup();
+        let o = r.execute(&ctx, "Grep", json!({"pattern":"Todo LATER"}));
+        assert!(o.text.starts_with("No matches found") && o.text.contains("case-insensitively") && o.text.contains("b.rs"), "{}", o.text);
+        let o = r.execute(&ctx, "Grep", json!({"pattern":"zzzznotthere"}));
+        assert_eq!(o.text, "No matches found");
+    }
+
+    #[test]
+    fn grep_modes() {
+        let (d, ctx, r) = setup();
+        let o = r.execute(&ctx, "Grep", json!({"pattern":"TODO","-i":true}));
+        let lines: Vec<&str> = o.text.lines().collect();
+        assert_eq!(lines.len(), 2, "{}", o.text);
+        assert!(!o.text.contains("ignored.txt") && !o.text.contains("bin.dat"));
+        let o = r.execute(&ctx, "Grep", json!({"pattern":"TODO: (\\S+)","output_mode":"content","-o":true}));
+        assert!(o.text.contains(":2:TODO: أصلح"), "{}", o.text);
+        let o = r.execute(&ctx, "Grep", json!({"pattern":"fn main","output_mode":"content","-C":1}));
+        assert!(o.text.contains(":1:fn main") && o.text.contains("-2-// TODO"), "{}", o.text);
+        let o = r.execute(&ctx, "Grep", json!({"pattern":"fn","output_mode":"count","glob":"*.rs"}));
+        assert!(o.text.contains("a.rs:1") && o.text.contains("b.rs:1"), "{}", o.text);
+        let o = r.execute(&ctx, "Grep", json!({"pattern":"fn","type":"md"}));
+        assert_eq!(o.text, "No matches found");
+        let o = r.execute(&ctx, "Grep", json!({"pattern":"main\\(\\) \\{\\}\\n//","multiline":true,"output_mode":"content"}));
+        assert!(o.text.contains("fn main"), "{}", o.text);
+        let o = r.execute(&ctx, "Grep", json!({"pattern":"fn","head_limit":1}));
+        assert!(o.text.contains("truncated"), "{}", o.text);
+        let o = r.execute(&ctx, "Grep", json!({"pattern":"(","path":d.path().to_str().unwrap()}));
+        assert!(o.is_error);
+    }
+
+    #[test]
+    fn glob_and_ls() {
+        let (d, ctx, r) = setup();
+        let o = r.execute(&ctx, "Glob", json!({"pattern":"**/*.rs"}));
+        assert_eq!(o.text.lines().count(), 2, "{}", o.text);
+        let o = r.execute(&ctx, "Glob", json!({"pattern":"*.md","path":d.path().to_str().unwrap()}));
+        assert!(o.text.ends_with("README.md"), "{}", o.text);
+        let abs = format!("{}/src/*.rs", d.path().display());
+        let o = r.execute(&ctx, "Glob", json!({"pattern":abs}));
+        assert!(o.text.ends_with("a.rs") && o.text.lines().count() == 1, "{}", o.text);
+        let o = r.execute(&ctx, "LS", json!({"path":d.path().to_str().unwrap(),"ignore":["*.md"]}));
+        assert!(o.text.contains("- src/") && o.text.contains("  - a.rs") && !o.text.contains("README"), "{}", o.text);
+    }
+}

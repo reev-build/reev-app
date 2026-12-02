@@ -42,7 +42,18 @@ class SessionHookAdmission {
 }
 
 class SessionBanner {
-  const SessionBanner(this.id, this.message, {this.actionLabel, this.isError = false});
+  const SessionBanner(this.id, this.message,
+      {this.actionLabel,
+      this.isError = false,
+      this.details,
+      this.retryable = false});
+
+  /// Raw error detail (trace id, provider message). Shown behind a Copy
+  /// details action; never rendered inline.
+  final String? details;
+
+  /// Error banner shows a Retry action that calls [SessionPaneController.retry].
+  final bool retryable;
   final bool isError;
   final String id;
   final String message;
@@ -51,7 +62,11 @@ class SessionBanner {
 
 /// One choice in the permission dock (original: 5 numbered options).
 class PermissionOption {
-  const PermissionOption(this.id, this.label, {this.description, this.freeText = false, this.destructive = false, this.elevated = false});
+  const PermissionOption(this.id, this.label,
+      {this.description,
+      this.freeText = false,
+      this.destructive = false,
+      this.elevated = false});
 
   /// Broad risky grant (Full access): drawn as an elevated warning tile.
   final bool elevated;
@@ -69,9 +84,30 @@ class PermissionOption {
 
 enum PermissionRisk { low, medium, high }
 
+class PermissionPrompt {
+  const PermissionPrompt(this.id,
+      {required this.subject,
+      this.detail,
+      required this.options,
+      this.risk = PermissionRisk.medium,
+      this.command});
+  final PermissionRisk risk;
+
+  /// Optional shell command shown in the design-system dock (always LTR).
+  final String? command;
+  final String id;
+
+  /// e.g. the file name. [detail] is the dim directory / diff counts text.
+  final String subject;
+  final String? detail;
+  final List<PermissionOption> options;
+}
+
+
 /// One choice of an ask-user question.
 class QuestionOption {
-  const QuestionOption(this.id, this.label, {this.description, this.recommended = false});
+  const QuestionOption(this.id, this.label,
+      {this.description, this.recommended = false});
   final bool recommended;
   final String id;
   final String label;
@@ -81,7 +117,10 @@ class QuestionOption {
 /// One question: single or multi select, optional free-text "Other".
 class QuestionItem {
   const QuestionItem(this.id, this.question,
-      {this.header, required this.options, this.multiSelect = false, this.allowOther = true});
+      {this.header,
+      required this.options,
+      this.multiSelect = false,
+      this.allowOther = true});
   final String id;
   final String question;
 
@@ -107,24 +146,21 @@ class QuestionAnswer {
   final String? otherText;
 }
 
-/// A pending approval, docked in the composer slot.
-class PermissionPrompt {
-  const PermissionPrompt(this.id,
-      {required this.subject, this.detail, required this.options, this.risk = PermissionRisk.medium, this.command});
-  final PermissionRisk risk;
 
-  /// Optional shell command shown in the design-system dock (always LTR).
-  final String? command;
-  final String id;
+/// Link to the relay. Offline/reconnecting drive the connection bar.
+enum ConnectionStatus { online, reconnecting, offline }
 
-  /// e.g. the file name. [detail] is the dim directory / diff counts text.
-  final String subject;
-  final String? detail;
-  final List<PermissionOption> options;
+/// Provider retry in flight (original: chat.apiRetryStatus, attempt of max).
+class ApiRetryInfo {
+  const ApiRetryInfo(this.attempt, this.maxRetries);
+  final int attempt;
+  final int maxRetries;
 }
 
 class SessionPaneState {
   const SessionPaneState({
+    this.connection = ConnectionStatus.online,
+    this.apiRetry,
     this.title = '',
     this.rows = const [],
     this.tasks = const [],
@@ -138,7 +174,11 @@ class SessionPaneState {
     this.permission,
     this.hookAdmission,
     this.question,
+    this.queuePaused = false,
+    this.quotaBanner,
   });
+  final ConnectionStatus connection;
+  final ApiRetryInfo? apiRetry;
   final String title;
   final List<ConversationRow> rows;
   final List<TaskItem> tasks;
@@ -147,11 +187,22 @@ class SessionPaneState {
   final List<SessionBanner> banners;
   final bool connecting;
   final bool hasOlder;
+
   /// Model button label in the composer toolbar (null hides it).
   final String? modelLabel;
+
   /// 0..1 context window usage ring (null hides it).
   final double? contextUsage;
   final PermissionPrompt? permission;
+  /// Queue autoDrain == false: paused banner with a Resume action above the
+  /// composer (original ConversationQueuePanel paused banner).
+  final bool queuePaused;
+
+  /// Original ConversationQuotaBanner: low-quota / provider-limit card above
+  /// the composer. Null hides it. The host pre-resolves [message] (l10n) and
+  /// decides the optional action; dismissal is renderer-local per
+  /// [dismissKey] (original: sessionQuotaBannerDismissalStore).
+  final QuotaBannerInfo? quotaBanner;
   /// Non-null while the snapshot reports workspace hooks awaiting review and
   /// the host has not dismissed the banner for this session + bundle digest.
   final SessionHookAdmission? hookAdmission;
@@ -163,8 +214,48 @@ class SessionPaneState {
 /// A chip attached to the composer (file, mention, image). Rendered in a strip
 /// next to the text field, never inside it, so IME composition is untouched.
 class ComposerChip {
-  const ComposerChip(this.id, this.label, {this.kind = 'file'});
+  const ComposerChip(this.id, this.label,
+      {this.kind = 'file',
+      this.uploading = false,
+      this.failed = false,
+      this.description,
+      this.value,
+      this.markdown});
+
+  /// Second line in the suggestion list (path, skill summary).
+  final String? description;
   final String id;
   final String label;
+
+  /// 'file' | 'directory' | 'image' | 'skill' | 'command' | 'session' |
+  /// 'subagent' | 'plugin' | 'whiteboard' | 'attachment'.
   final String kind;
+
+  /// Canonical value of a picked mention (path, slug, session id, plugin id).
+  final String? value;
+
+  /// Canonical markdown carrier written on send (buildMentionMarkdown).
+  final String? markdown;
+
+  /// Attachment still uploading: send is held until it finishes.
+  final bool uploading;
+
+  /// Upload failed: strip shows an error chip; tap retries, x removes.
+  final bool failed;
+}
+
+/// Quota banner content (original SessionQuotaBannerState, pre-resolved).
+class QuotaBannerInfo {
+  const QuotaBannerInfo({
+    required this.message,
+    required this.dismissKey,
+    this.actionLabel,
+    this.dismissible = true,
+  });
+  final String message;
+
+  /// Stable key for renderer-local dismissal (session + bucket/reminder).
+  final String dismissKey;
+  final String? actionLabel;
+  final bool dismissible;
 }

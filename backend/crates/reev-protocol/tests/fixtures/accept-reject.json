@@ -1,0 +1,285 @@
+[
+ {
+  "schema": "hello",
+  "label": "valid v3",
+  "input": {
+   "kind": "hello",
+   "protocolVersion": 3,
+   "connectionId": "connection-1",
+   "clientMode": "desktop-continuous",
+   "deliveryProfile": "continuous",
+   "serverTime": 1,
+   "capabilities": {
+    "nativeDialogs": true,
+    "localTerminal": true,
+    "binaryFrames": false,
+    "compression": "none"
+   },
+   "auth": {}
+  },
+  "accepted": true
+ },
+ {
+  "schema": "hello",
+  "label": "protocolVersion 1",
+  "input": {
+   "kind": "hello",
+   "protocolVersion": 1,
+   "connectionId": "connection-1",
+   "clientMode": "desktop-continuous",
+   "deliveryProfile": "continuous",
+   "serverTime": 1,
+   "capabilities": {
+    "nativeDialogs": true,
+    "localTerminal": true,
+    "binaryFrames": false,
+    "compression": "none"
+   },
+   "auth": {}
+  },
+  "accepted": false,
+  "issues": [
+   {
+    "code": "invalid_value",
+    "path": [
+     "protocolVersion"
+    ]
+   }
+  ]
+ },
+ {
+  "schema": "hello",
+  "label": "deliveryProfile replayable",
+  "input": {
+   "kind": "hello",
+   "protocolVersion": 3,
+   "connectionId": "connection-1",
+   "clientMode": "desktop-continuous",
+   "deliveryProfile": "replayable",
+   "serverTime": 1,
+   "capabilities": {
+    "nativeDialogs": true,
+    "localTerminal": true,
+    "binaryFrames": false,
+    "compression": "none"
+   },
+   "auth": {}
+  },
+  "accepted": false,
+  "issues": [
+   {
+    "code": "custom",
+    "path": [
+     "deliveryProfile"
+    ]
+   }
+  ]
+ },
+ {
+  "schema": "hello",
+  "label": "extra capability key",
+  "input": {
+   "kind": "hello",
+   "protocolVersion": 3,
+   "connectionId": "connection-1",
+   "clientMode": "desktop-continuous",
+   "deliveryProfile": "continuous",
+   "serverTime": 1,
+   "capabilities": {
+    "nativeDialogs": true,
+    "localTerminal": true,
+    "binaryFrames": false,
+    "compression": "none",
+    "extra": 1
+   },
+   "auth": {}
+  },
+  "accepted": true
+ },
+ {
+  "schema": "clientHello",
+  "label": "valid",
+  "input": {
+   "kind": "clientHello",
+   "protocolVersion": 3,
+   "clientId": "client-1",
+   "clientKind": "desktop",
+   "appVersion": "4.0.0"
+  },
+  "accepted": true
+ },
+ {
+  "schema": "clientHello",
+  "label": "clientMode instead of clientKind",
+  "input": {
+   "kind": "clientHello",
+   "protocolVersion": 3,
+   "clientId": "client-1",
+   "appVersion": "4.0.0",
+   "clientMode": "mobileRemote"
+  },
+  "accepted": false,
+  "issues": [
+   {
+    "code": "unrecognized_keys",
+    "path": []
+   }
+  ]
+ },
+ {
+  "schema": "clientHello",
+  "label": "extra capabilities key",
+  "input": {
+   "kind": "clientHello",
+   "protocolVersion": 3,
+   "clientId": "client-1",
+   "clientKind": "desktop",
+   "appVersion": "4.0.0",
+   "capabilities": {
+    "nope": true
+   }
+  },
+  "accepted": false,
+  "issues": [
+   {
+    "code": "unrecognized_keys",
+    "path": [
+     "capabilities"
+    ]
+   }
+  ]
+ },
+ {
+  "schema": "toolCallRow",
+  "label": "task_output display",
+  "input": {
+   "rowId": 1,
+   "turnId": "turn-1",
+   "createdAt": 1,
+   "createdAtSeq": 1,
+   "kind": "toolCall",
+   "toolCallId": "call-1",
+   "toolName": "TaskOutput",
+   "status": "success",
+   "inputText": "{}",
+   "display": {
+    "kind": "task_output",
+    "retrievalStatus": "success",
+    "taskStatus": "completed",
+    "output": "done"
+   }
+  },
+  "accepted": true
+ },
+ {
+  "schema": "toolCallRow",
+  "label": "respond_to_coordinator",
+  "input": {
+   "rowId": 1,
+   "turnId": "turn-1",
+   "createdAt": 1,
+   "createdAtSeq": 1,
+   "kind": "toolCall",
+   "toolCallId": "call-1",
+   "toolName": "TaskOutput",
+   "status": "success",
+   "inputText": "{}",
+   "display": {
+    "kind": "respond_to_coordinator",
+    "status": "success"
+   }
+  },
+  "accepted": true
+ },
+ {
+  "schema": "toolCallRow",
+  "label": "cuaApp ok",
+  "input": {
+   "rowId": 1,
+   "turnId": "turn-1",
+   "createdAt": 1,
+   "createdAtSeq": 1,
+   "kind": "toolCall",
+   "toolCallId": "call-1",
+   "toolName": "mcp__computer-use__key",
+   "status": "running",
+   "inputText": "{}",
+   "cuaApp": {
+    "pid": 42,
+    "name": "Zed",
+    "bundleId": "dev.zed.Zed"
+   }
+  },
+  "accepted": true
+ },
+ {
+  "schema": "toolCallRow",
+  "label": "cuaApp pid 0",
+  "input": {
+   "rowId": 1,
+   "turnId": "turn-1",
+   "createdAt": 1,
+   "createdAtSeq": 1,
+   "kind": "toolCall",
+   "toolCallId": "call-1",
+   "toolName": "TaskOutput",
+   "status": "success",
+   "inputText": "{}",
+   "cuaApp": {
+    "pid": 0,
+    "name": "Zed"
+   }
+  },
+  "accepted": false,
+  "issues": [
+   {
+    "code": "too_small",
+    "path": [
+     "cuaApp",
+     "pid"
+    ]
+   }
+  ]
+ },
+ {
+  "schema": "toolCallRow",
+  "label": "file_diff display (dropped, not rejected)",
+  "input": {
+   "rowId": 1,
+   "turnId": "turn-1",
+   "createdAt": 1,
+   "createdAtSeq": 1,
+   "kind": "toolCall",
+   "toolCallId": "call-1",
+   "toolName": "Edit",
+   "status": "success",
+   "inputText": "{}",
+   "display": {
+    "kind": "file_diff",
+    "filePath": "/workspace/app.ts"
+   }
+  },
+  "accepted": true
+ },
+ {
+  "schema": "toolOutput",
+  "label": "mcp_tool display",
+  "input": {
+   "text": "done",
+   "display": {
+    "kind": "mcp_tool",
+    "serverName": "browser",
+    "toolName": "open"
+   }
+  },
+  "accepted": true
+ },
+ {
+  "schema": "toolOutput",
+  "label": "plain",
+  "input": {
+   "text": "done"
+  },
+  "accepted": true
+ }
+]

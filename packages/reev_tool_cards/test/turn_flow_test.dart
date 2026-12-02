@@ -31,8 +31,8 @@ void main() {
     testWidgets('turn flow $l', (t) async {
       await t.binding.setSurfaceSize(const Size(390, 330));
       addTearDown(() => t.binding.setSurfaceSize(null));
-      for (final step in ['running_bar', 'running_open', 'done', 'done_open']) {
-        final running = step.startsWith('running');
+      for (final step in ['running', 'finished', 'finished_open']) {
+        final running = step == 'running';
         await t.pumpWidget(host(Align(
             alignment: Alignment.topCenter,
             child: ToolRowList(
@@ -42,7 +42,7 @@ void main() {
                 ctx: ctx,
                 segmentRunning: running,
                 turn: TurnInfo(running ? TurnState.working : TurnState.worked,
-                    duration: const Duration(seconds: 42), defaultOpen: step.endsWith('_open'))))));
+                    duration: const Duration(seconds: 42), defaultOpen: running || step == 'finished_open')))));
         await t.pump(const Duration(milliseconds: 300));
         await expectLater(find.byType(Scaffold), matchesGoldenFile('goldens/flow_${step}_390_$l.png'));
       }

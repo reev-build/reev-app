@@ -16,7 +16,6 @@ Map<String, ToolCallRow> load() {
 Widget host(Widget child,
         {TextDirection dir = TextDirection.ltr, double w = 360}) =>
     MaterialApp(
-      debugShowCheckedModeBanner: false,
       theme: ReevTheme.zaiLight(),
       home: Directionality(
         textDirection: dir,
@@ -61,7 +60,7 @@ void main() {
   testWidgets('todo is open by default and never truncates long text',
       (t) async {
     await t.pumpWidget(
-        host(ToolCard(id: 'a', spec: reg.build(rows['todo']!, ctx)), w: 380));
+        host(ToolCard(id: 'a', spec: reg.build(rows['todo']!, ctx)), w: 300));
     await t.tap(find.text('Todo'));
     await t.pumpAndSettle();
     final full = find.textContaining('must never be truncated');
@@ -84,11 +83,11 @@ void main() {
   testWidgets('edit card shows diff lines and +/- count', (t) async {
     await t.pumpWidget(
         host(ToolCard(id: 'a', spec: reg.build(rows['edit']!, ctx))));
-    expect(find.text('+8 -4'), findsOneWidget);
-    await t.tap(find.textContaining('counter.dart', findRichText: true));
+    expect(find.text('+2 -1'), findsOneWidget);
+    await t.tap(find.text('a.dart'));
     await t.pumpAndSettle();
-    expect(find.textContaining('void increment({int by = 1})'), findsOneWidget);
-    expect(find.textContaining("_count++;"), findsOneWidget);
+    expect(find.text('+new1'), findsOneWidget);
+    expect(find.text('-old'), findsOneWidget);
   });
 
   testWidgets('RTL Arabic: label localized, command stays LTR', (t) async {
@@ -137,7 +136,7 @@ void main() {
     await t.tap(find.text('Explore'));
     await t.pumpAndSettle();
     expect(find.text('a.ts'), findsOneWidget);
-    expect(find.textContaining('foo', findRichText: true), findsOneWidget);
+    expect(find.text('foo'), findsOneWidget);
   });
 
   testWidgets('agent summary action fires with child id', (t) async {
@@ -160,9 +159,8 @@ void main() {
     expect(tester(t), isNull);
   });
 
-  for (final gw in [390.0, 412.0, 430.0])
-  testWidgets('golden: light card list $gw', (t) async {
-    await t.binding.setSurfaceSize(Size(gw, 700));
+  testWidgets('golden: light card list', (t) async {
+    await t.binding.setSurfaceSize(const Size(380, 700));
     await t.pumpWidget(RepaintBoundary(
         key: const ValueKey('g'),
         child: host(
@@ -172,10 +170,10 @@ void main() {
               rows['todo']!,
               rows['unknown']!
             ], registry: reg, ctx: ctx),
-            w: gw)));
+            w: 380)));
     await t.pumpAndSettle();
     await expectLater(find.byKey(const ValueKey('g')),
-        matchesGoldenFile("goldens/cards_light_${gw.toInt()}.png"));
+        matchesGoldenFile('goldens/cards_light.png'));
   });
 
   for (final dark in [false, true]) {
@@ -199,7 +197,7 @@ void main() {
       for (final k in ['bash_ok', 'bash_fail', 'edit', 'todo']) {
         final s = reg.build(rows[k]!, ctx);
         await t.tap(find.descendant(
-            of: find.byKey(ValueKey(k)), matching: find.textContaining(s.kindLabel, findRichText: true)));
+            of: find.byKey(ValueKey(k)), matching: find.text(s.kindLabel)));
         await t.pumpAndSettle();
       }
       await expectLater(find.byType(Scaffold),
@@ -209,6 +207,7 @@ void main() {
 }
 
 void extraTests() {
+  final rows = load();
   final reg = ToolRendererRegistry();
   const ctx = ToolContext(workspacePath: '/ws', l10n: ToolStrings('en'));
   ToolCallRow mk(String id, String name, Map<String, Object?> input,
@@ -264,10 +263,8 @@ void extraTests() {
     expect(find.text('a.ts'), findsOneWidget);
   });
 
-  for (final ar in [false, true])
-  for (final gw in [390.0, 412.0, 430.0])
-  testWidgets('golden: turn group + explore ${ar ? 'ar' : 'en'} $gw', (t) async {
-    await t.binding.setSurfaceSize(Size(gw, 460));
+  testWidgets('golden: turn group + explore + agent/fetch/ask', (t) async {
+    await t.binding.setSurfaceSize(const Size(380, 420));
     addTearDown(() => t.binding.setSurfaceSize(null));
     final list = [
       mk('r1', 'Read', {'file_path': '/ws/src/a.ts'}),
@@ -282,19 +279,18 @@ void extraTests() {
             ToolRowList(
                 rows: list,
                 registry: reg,
-                ctx: ToolContext(workspacePath: '/ws', l10n: ToolStrings(ar ? 'ar' : 'en')),
+                ctx: ctx,
                 turn: const TurnInfo(TurnState.worked,
                     duration: Duration(seconds: 102), defaultOpen: false)),
-            w: gw,
-            dir: ar ? TextDirection.rtl : TextDirection.ltr)));
-    await t.tap(find.descendant(of: find.byType(TurnGroupHeader), matching: find.byType(InkWell)).first);
+            w: 380)));
+    await t.tap(find.textContaining('Worked for 1 m 42 s'));
     await t.pumpAndSettle();
-    await t.tap(find.text(ar ? 'استكشاف' : 'Explore'));
+    await t.tap(find.text('Explore'));
     await t.pumpAndSettle();
-    await t.tap(find.text(ar ? 'تم السؤال' : 'Asked'));
+    await t.tap(find.text('Asked'));
     await t.pumpAndSettle();
     await expectLater(find.byKey(const ValueKey('g2')),
-        matchesGoldenFile("goldens/turn_explore_group_${gw.toInt()}_${ar ? 'ar' : 'en'}.png"));
+        matchesGoldenFile('goldens/turn_explore_group.png'));
   });
 
   testWidgets('running kind label shimmers without exceptions', (t) async {

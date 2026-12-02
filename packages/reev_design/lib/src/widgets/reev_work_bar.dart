@@ -2,10 +2,13 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../tokens/reev_motion.dart';
 import '../theme/reev_theme.dart';
 import '../tokens/reev_bidi_text.dart';
 import '../tokens/reev_spacing.dart';
 import 'reev_focus.dart';
+import 'reev_motion_widgets.dart';
+import '../tokens/reev_legible.dart';
 
 /// Default behaviour of an agent work group (the tools/steps of one response).
 /// auto: a live status bar while working; when the answer arrives the bar goes
@@ -52,13 +55,13 @@ class _ReevWorkBarState extends State<ReevWorkBar>
     with TickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1500),
+    duration: ReevMotion.breatheD,
   );
 
   /// Slow flow of the glow gradient along the edge.
   late final AnimationController _flow = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 3600),
+    duration: ReevMotion.flowD,
   );
 
   void _sync() {
@@ -209,7 +212,7 @@ class _ReevWorkBarState extends State<ReevWorkBar>
                       child: AnimatedSwitcher(
                         duration: context.motion.reduceMotion
                             ? Duration.zero
-                            : const Duration(milliseconds: 220),
+                            : ReevMotion.baseD,
                         transitionBuilder: (child, a) => FadeTransition(
                           opacity: a,
                           child: SlideTransition(
@@ -255,11 +258,7 @@ class _ReevWorkBarState extends State<ReevWorkBar>
       child: ReevFocusRing(
         borderRadius: r,
         child: RepaintBoundary(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onTap,
-            child: bar,
-          ),
+          child: ReevPressable(onTap: widget.onTap, child: bar),
         ),
       ),
     );
@@ -359,7 +358,11 @@ class ReevWorkingLine extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: t.sm.copyWith(
-                        color: c.foregroundSubtle,
+                        color: reevLegibleText(
+                          c.foregroundSubtle,
+                          c.background,
+                          c.foreground,
+                        ),
                         fontWeight: FontWeight.w500,
                       ),
                     ),
@@ -369,7 +372,7 @@ class ReevWorkingLine extends StatelessWidget {
                     turns: expanded ? 0.5 : 0,
                     duration: context.motion.reduceMotion
                         ? Duration.zero
-                        : const Duration(milliseconds: 160),
+                        : ReevMotion.baseD,
                     child: Icon(
                       Icons.expand_more,
                       size: 16,
@@ -454,7 +457,6 @@ class _ReevWorkGroupState extends State<ReevWorkGroup> {
       );
     }
     final open = _expanded;
-    final reduce = context.motion.reduceMotion;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -465,10 +467,7 @@ class _ReevWorkGroupState extends State<ReevWorkGroup> {
           onToggle: _toggle,
           running: widget.running,
         ),
-        AnimatedSize(
-          duration: reduce ? Duration.zero : const Duration(milliseconds: 200),
-          alignment: AlignmentDirectional.topStart,
-          curve: Curves.easeOutCubic,
+        ReevAnimatedSize(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

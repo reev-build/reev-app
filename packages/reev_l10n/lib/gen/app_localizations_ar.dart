@@ -532,332 +532,332 @@ class ReevL10nAr extends ReevL10n {
       'حذف كل سجلات الاتصالات غير المكتملة. تبقى الأجهزة التي اتصلت سابقًا.';
 
   @override
-  String get remoteChooseLater => 'Choose later';
+  String get remoteChooseLater => 'اختر لاحقًا';
 
   @override
-  String get remoteConversationUnavailable => 'Reconnect to continue working.';
+  String get remoteConversationUnavailable => 'أعد الاتصال لمواصلة العمل.';
 
   @override
   String get remoteConversationTasksContinue =>
-      'Tasks already running on the device will continue.';
+      'المهام الجارية على الجهاز ستستمر.';
 
   @override
-  String get remoteConversationReconnect => 'Reconnect';
+  String get remoteConversationReconnect => 'إعادة الاتصال';
 
   @override
   String get remoteConversationPlaceholder =>
-      'Device disconnected. Reconnect to continue this conversation.';
+      'انقطع اتصال الجهاز. أعد الاتصال لمواصلة هذه المحادثة.';
 
   @override
   String get remoteConversationSendUnavailable =>
-      'Device disconnected. Sending is unavailable.';
+      'انقطع اتصال الجهاز. الإرسال غير متاح.';
 
   @override
-  String get remoteConversationDraft => 'Unsent draft';
+  String get remoteConversationDraft => 'مسودة غير مرسلة';
 
   @override
-  String get remoteStatusOnline => 'Connected';
+  String get remoteStatusOnline => 'متصل';
 
   @override
-  String get remoteStatusConnecting => 'Connecting';
+  String get remoteStatusConnecting => 'جارٍ الاتصال';
 
   @override
-  String get remoteStatusOffline => 'Not connected';
+  String get remoteStatusOffline => 'غير متصل';
 
   @override
-  String get remoteStatusPending => 'Needs attention';
+  String get remoteStatusPending => 'يحتاج إلى انتباه';
 
   @override
-  String get remoteStatusFailed => 'Connection failed';
+  String get remoteStatusFailed => 'فشل الاتصال';
 
   @override
-  String get remoteStatusUpdating => 'Updating';
+  String get remoteStatusUpdating => 'جارٍ التحديث';
 
   @override
-  String get remoteStatusNeedsInstall => 'Installation required';
+  String get remoteStatusNeedsInstall => 'يلزم التثبيت';
 
   @override
-  String get remoteStatusNeedsUpdate => 'Update required';
+  String get remoteStatusNeedsUpdate => 'يلزم التحديث';
 
   @override
-  String get remoteStatusNeedsIdentity => 'Confirm new device';
+  String get remoteStatusNeedsIdentity => 'تأكيد الجهاز الجديد';
 
   @override
-  String get remoteStatusNeedsCredentials => 'Password required';
+  String get remoteStatusNeedsCredentials => 'كلمة المرور مطلوبة';
 
   @override
-  String get remoteActionConnect => 'Connect';
+  String get remoteActionConnect => 'اتصال';
 
   @override
-  String get remoteActionDisconnect => 'Disconnect';
+  String get remoteActionDisconnect => 'قطع الاتصال';
 
   @override
-  String get remoteActionCancel => 'Cancel connection';
+  String get remoteActionCancel => 'إلغاء الاتصال';
 
   @override
-  String get remoteActionUpdateServer => 'Update remote device';
+  String get remoteActionUpdateServer => 'تحديث الجهاز البعيد';
 
   @override
-  String get remoteActionUpdateDesktop => 'Update desktop app';
+  String get remoteActionUpdateDesktop => 'تحديث تطبيق سطح المكتب';
 
   @override
-  String get remoteActionInstall => 'Install and connect';
+  String get remoteActionInstall => 'تثبيت واتصال';
 
   @override
-  String get remoteActionConfirmIdentity => 'Use as a new device';
+  String get remoteActionConfirmIdentity => 'استخدامه كجهاز جديد';
 
   @override
   String remoteReusedConnection(String connection) {
-    return 'This device is already connected through $connection. The existing connection is now in use.';
+    return 'هذا الجهاز متصل بالفعل عبر ⁨$connection⁩. يُستخدم الاتصال الحالي الآن.';
   }
 
   @override
-  String get remoteConnectionCancelled => 'Cancelled';
+  String get remoteConnectionCancelled => 'أُلغي';
 
   @override
-  String get remoteCancelConnection => 'Cancel connection';
+  String get remoteCancelConnection => 'إلغاء الاتصال';
 
   @override
-  String get remoteActionCredentials => 'Enter password';
+  String get remoteActionCredentials => 'إدخال كلمة المرور';
 
   @override
-  String get remoteActionEditAuth => 'Edit password or key';
+  String get remoteActionEditAuth => 'تعديل كلمة المرور أو المفتاح';
 
   @override
-  String get remoteActionEditHost => 'Edit host';
+  String get remoteActionEditHost => 'تعديل المضيف';
 
   @override
-  String get remoteActionSecurity => 'View security information';
+  String get remoteActionSecurity => 'عرض معلومات الأمان';
 
   @override
-  String get remoteActionDetails => 'View details';
+  String get remoteActionDetails => 'عرض التفاصيل';
 
   @override
-  String get remoteActionRetry => 'Retry';
+  String get remoteActionRetry => 'إعادة المحاولة';
 
   @override
   String get remoteActionNone => '';
 
   @override
-  String get remoteErrorAuthentication => 'SSH authentication failed';
+  String get remoteErrorAuthentication => 'فشلت مصادقة SSH';
 
   @override
-  String get remoteErrorDetails => 'Details';
+  String get remoteErrorDetails => 'التفاصيل';
 
   @override
   String get remoteErrorHostUnreachableReason =>
-      'Check the device address and port, and make sure it is running and reachable.';
+      'تحقق من عنوان الجهاز والمنفذ، وتأكد من أنه يعمل ويمكن الوصول إليه.';
 
   @override
   String get remoteErrorConnectionTimeoutReason =>
-      'The device did not respond in time. Check your connection and retry.';
+      'لم يستجب الجهاز في الوقت المناسب. تحقق من اتصالك وأعد المحاولة.';
 
   @override
   String get remoteErrorHostNotFoundReason =>
-      'Check the hostname or try an IP address.';
+      'تحقق من اسم المضيف أو جرّب عنوان IP.';
 
   @override
   String get remoteErrorHostKeyChangedReason =>
-      'The device identity differs from the saved record. Verify it with your administrator before updating your known hosts.';
+      'هوية الجهاز تختلف عن السجل المحفوظ. تحقق منها مع المسؤول قبل تحديث المضيفين المعروفين.';
 
   @override
   String get remoteErrorDownloadFailedReason =>
-      'The installation package could not be downloaded. Check your connection and retry.';
+      'تعذّر تنزيل حزمة التثبيت. تحقق من اتصالك وأعد المحاولة.';
 
   @override
   String get remoteErrorUploadFailedReason =>
-      'The installation package could not be sent to the device. Check your connection and retry.';
+      'تعذّر إرسال حزمة التثبيت إلى الجهاز. تحقق من اتصالك وأعد المحاولة.';
 
   @override
   String get remoteErrorPreflightFailedReason =>
-      'The device does not meet the installation requirements. View details.';
+      'الجهاز لا يستوفي متطلبات التثبيت. اعرض التفاصيل.';
 
   @override
   String get remoteErrorInstallFailedReason =>
-      'Installation did not complete. View details and retry.';
+      'لم يكتمل التثبيت. اعرض التفاصيل وأعد المحاولة.';
 
   @override
   String get remoteErrorSpaceInsufficientReason =>
-      'Free up disk space on the device and retry.';
+      'حرّر مساحة على قرص الجهاز وأعد المحاولة.';
 
   @override
   String get remoteErrorPermissionDeniedReason =>
-      'The current user cannot write to the installation directory. Check its permissions.';
+      'لا يستطيع المستخدم الحالي الكتابة في مجلد التثبيت. تحقق من صلاحياته.';
 
   @override
   String get remoteErrorConnectionCanceledReason =>
-      'The connection was canceled. You can reconnect at any time.';
+      'أُلغي الاتصال. يمكنك إعادة الاتصال في أي وقت.';
 
   @override
   String get remoteErrorCredentialsRequiredReason =>
-      'Enter the password or key passphrase for this connection.';
+      'أدخل كلمة المرور أو عبارة مرور المفتاح لهذا الاتصال.';
 
   @override
   String get remoteErrorAuthenticationReason =>
-      'Check your SSH username, password or private key and retry.';
+      'تحقق من اسم مستخدم SSH وكلمة المرور أو المفتاح الخاص وأعد المحاولة.';
 
   @override
   String get remoteErrorUnknownReason =>
-      'Unable to connect. Retry or view details.';
+      'تعذّر الاتصال. أعد المحاولة أو اعرض التفاصيل.';
 
   @override
-  String get remoteErrorHostUnreachableWsl => 'Cannot access WSL distribution';
+  String get remoteErrorHostUnreachableWsl => 'تعذّر الوصول إلى توزيعة WSL';
 
   @override
   String get remoteErrorHostUnreachableWslReason =>
-      'Make sure the distribution is installed and can start.';
+      'تأكد من تثبيت التوزيعة وقدرتها على العمل.';
 
   @override
-  String get remoteErrorHostUnreachableDocker => 'Cannot access container';
+  String get remoteErrorHostUnreachableDocker => 'تعذّر الوصول إلى الحاوية';
 
   @override
   String get remoteErrorHostUnreachableDockerReason =>
-      'Make sure the container exists and is running.';
+      'تأكد من وجود الحاوية وأنها قيد التشغيل.';
 
   @override
-  String get remoteErrorConnectionTimeoutWsl => 'WSL connection timed out';
+  String get remoteErrorConnectionTimeoutWsl => 'انتهت مهلة الاتصال بـ WSL';
 
   @override
   String get remoteErrorConnectionTimeoutWslReason =>
-      'Make sure the distribution is installed and can start.';
+      'تأكد من تثبيت التوزيعة وقدرتها على العمل.';
 
   @override
   String get remoteErrorConnectionTimeoutDocker =>
-      'Container connection timed out';
+      'انتهت مهلة الاتصال بالحاوية';
 
   @override
   String get remoteErrorConnectionTimeoutDockerReason =>
-      'Make sure the container exists and is running.';
+      'تأكد من وجود الحاوية وأنها قيد التشغيل.';
 
   @override
-  String get remoteErrorHostNotFoundWsl => 'Distribution not found';
+  String get remoteErrorHostNotFoundWsl => 'التوزيعة غير موجودة';
 
   @override
   String get remoteErrorHostNotFoundWslReason =>
-      'Make sure the distribution is installed and can start.';
+      'تأكد من تثبيت التوزيعة وقدرتها على العمل.';
 
   @override
-  String get remoteErrorHostNotFoundDocker => 'Container not found';
+  String get remoteErrorHostNotFoundDocker => 'الحاوية غير موجودة';
 
   @override
   String get remoteErrorHostNotFoundDockerReason =>
-      'Make sure the container exists and is running.';
+      'تأكد من وجود الحاوية وأنها قيد التشغيل.';
 
   @override
-  String get remoteErrorPreflightFailedWsl =>
-      'Distribution environment check failed';
+  String get remoteErrorPreflightFailedWsl => 'فشل فحص بيئة التوزيعة';
 
   @override
   String get remoteErrorPreflightFailedWslReason =>
-      'Make sure the distribution is installed and can start.';
+      'تأكد من تثبيت التوزيعة وقدرتها على العمل.';
 
   @override
-  String get remoteErrorPreflightFailedDocker =>
-      'Container environment check failed';
+  String get remoteErrorPreflightFailedDocker => 'فشل فحص بيئة الحاوية';
 
   @override
   String get remoteErrorPreflightFailedDockerReason =>
-      'Make sure the container exists and is running.';
+      'تأكد من وجود الحاوية وأنها قيد التشغيل.';
 
   @override
-  String get remoteErrorInstallFailedWsl => 'Distribution installation failed';
+  String get remoteErrorInstallFailedWsl => 'فشل التثبيت في التوزيعة';
 
   @override
   String get remoteErrorInstallFailedWslReason =>
-      'Make sure the distribution is installed and can start.';
+      'تأكد من تثبيت التوزيعة وقدرتها على العمل.';
 
   @override
-  String get remoteErrorInstallFailedDocker => 'Container installation failed';
+  String get remoteErrorInstallFailedDocker => 'فشل التثبيت في الحاوية';
 
   @override
   String get remoteErrorInstallFailedDockerReason =>
-      'Make sure the container exists and is running.';
+      'تأكد من وجود الحاوية وأنها قيد التشغيل.';
 
   @override
-  String get remoteErrorSpaceInsufficientWsl => 'Distribution is out of space';
+  String get remoteErrorSpaceInsufficientWsl =>
+      'لا توجد مساحة كافية في التوزيعة';
 
   @override
   String get remoteErrorSpaceInsufficientWslReason =>
-      'Make sure the distribution is installed and can start.';
+      'تأكد من تثبيت التوزيعة وقدرتها على العمل.';
 
   @override
-  String get remoteErrorSpaceInsufficientDocker => 'Container is out of space';
+  String get remoteErrorSpaceInsufficientDocker =>
+      'لا توجد مساحة كافية في الحاوية';
 
   @override
   String get remoteErrorSpaceInsufficientDockerReason =>
-      'Make sure the container exists and is running.';
+      'تأكد من وجود الحاوية وأنها قيد التشغيل.';
 
   @override
   String get remoteErrorPermissionDeniedWsl =>
-      'No write permission in distribution';
+      'لا توجد صلاحية كتابة في التوزيعة';
 
   @override
   String get remoteErrorPermissionDeniedWslReason =>
-      'Make sure the distribution is installed and can start.';
+      'تأكد من تثبيت التوزيعة وقدرتها على العمل.';
 
   @override
   String get remoteErrorPermissionDeniedDocker =>
-      'No write permission in container';
+      'لا توجد صلاحية كتابة في الحاوية';
 
   @override
   String get remoteErrorPermissionDeniedDockerReason =>
-      'Make sure the container exists and is running.';
+      'تأكد من وجود الحاوية وأنها قيد التشغيل.';
 
   @override
   String get remoteErrorSourceServerInstallRequiredReason =>
-      'View details, follow the instructions, and retry.';
+      'عرض التفاصيل واتباع التعليمات ثم إعادة المحاولة.';
 
   @override
   String get remoteErrorSourceServerIdentityChangePendingReason =>
-      'View details, follow the instructions, and retry.';
+      'عرض التفاصيل واتباع التعليمات ثم إعادة المحاولة.';
 
   @override
   String get remoteErrorSourceServerUpgradeRequiredReason =>
-      'View details, follow the instructions, and retry.';
+      'عرض التفاصيل واتباع التعليمات ثم إعادة المحاولة.';
 
   @override
   String get remoteErrorSourceServerRunningTasksReason =>
-      'View details, follow the instructions, and retry.';
+      'عرض التفاصيل واتباع التعليمات ثم إعادة المحاولة.';
 
   @override
   String get remoteErrorWorkspaceTaskIdentityConflictReason =>
-      'View details, follow the instructions, and retry.';
+      'عرض التفاصيل واتباع التعليمات ثم إعادة المحاولة.';
 
   @override
   String get remoteErrorWorkspaceConfigConflictReason =>
-      'View details, follow the instructions, and retry.';
+      'عرض التفاصيل واتباع التعليمات ثم إعادة المحاولة.';
 
   @override
   String get remoteErrorBindCanceledReason =>
-      'View details, follow the instructions, and retry.';
+      'عرض التفاصيل واتباع التعليمات ثم إعادة المحاولة.';
 
   @override
   String get remoteErrorBindSessionMissingReason =>
-      'View details, follow the instructions, and retry.';
+      'عرض التفاصيل واتباع التعليمات ثم إعادة المحاولة.';
 
   @override
   String get remoteErrorWorkspaceDirectoryUnavailableReason =>
-      'View details, follow the instructions, and retry.';
+      'عرض التفاصيل واتباع التعليمات ثم إعادة المحاولة.';
 
   @override
   String get remoteErrorRecoveryBudgetExhaustedReason =>
-      'View details, follow the instructions, and retry.';
+      'عرض التفاصيل واتباع التعليمات ثم إعادة المحاولة.';
 
   @override
   String get remoteErrorWorkspaceMigrationPlanDivergedReason =>
-      'View details, follow the instructions, and retry.';
+      'عرض التفاصيل واتباع التعليمات ثم إعادة المحاولة.';
 
   @override
   String get remoteErrorWorkspaceSessionGenerationChangedReason =>
-      'View details, follow the instructions, and retry.';
+      'عرض التفاصيل واتباع التعليمات ثم إعادة المحاولة.';
 
   @override
   String get remoteErrorRetryableHintReason =>
-      'View details, follow the instructions, and retry.';
+      'عرض التفاصيل واتباع التعليمات ثم إعادة المحاولة.';
 
   @override
   String get remoteErrorConnectionClosedReason =>
-      'View details, follow the instructions, and retry.';
+      'عرض التفاصيل واتباع التعليمات ثم إعادة المحاولة.';
 
   @override
   String get settingsSourceErrorSourceServerRemoveCallbackMissingReason =>
@@ -872,59 +872,59 @@ class ReevL10nAr extends ReevL10n {
       'اعرض التفاصيل واتبع التعليمات ثم أعد المحاولة.';
 
   @override
-  String get remoteContinueInBackground => 'Continue in background';
+  String get remoteContinueInBackground => 'المتابعة في الخلفية';
 
   @override
-  String get remoteCopyLog => 'Copy logs';
+  String get remoteCopyLog => 'نسخ السجلات';
 
   @override
-  String get remotePhaseSubDownloading => 'Downloading installation package';
+  String get remotePhaseSubDownloading => 'جارٍ تنزيل حزمة التثبيت';
 
   @override
-  String get remoteRenameSaved => 'Saved';
+  String get remoteRenameSaved => 'تم الحفظ';
 
   @override
-  String get remoteRenameFailed => 'Could not save. Try again.';
+  String get remoteRenameFailed => 'تعذّر الحفظ. حاول مرة أخرى.';
 
   @override
   String get remoteBoundaryHint =>
-      'Remote tasks keep running when this computer is offline.';
+      'تستمر المهام البعيدة في العمل عندما يكون هذا الحاسوب غير متصل.';
 
   @override
-  String get remoteDismissBoundaryHint => 'Dismiss hint';
+  String get remoteDismissBoundaryHint => 'تجاهل التلميح';
 
   @override
-  String get remoteRecentDirectories => 'Recent';
+  String get remoteRecentDirectories => 'الأخيرة';
 
   @override
-  String get remoteStatusConnected => 'Connected';
+  String get remoteStatusConnected => 'متصل';
 
   @override
-  String get remoteInfoUnavailable => 'Unavailable';
+  String get remoteInfoUnavailable => 'غير متاح';
 
   @override
-  String get remoteInstallSize => 'Installation package size';
+  String get remoteInstallSize => 'حجم حزمة التثبيت';
 
   @override
   String get remoteRunningTasksUnavailable =>
-      'The device did not provide a task list. Forcing the update will interrupt running tasks.';
+      'لم يوفّر الجهاز قائمة المهام. فرض التحديث سيقاطع المهام الجارية.';
 
   @override
-  String get remoteTransferTimeUnknown => 'Estimating remaining time';
+  String get remoteTransferTimeUnknown => 'جارٍ تقدير الوقت المتبقي';
 
   @override
   String remoteTransferTimeRemaining(num seconds) {
-    return 'About $seconds s remaining';
+    return 'يتبقى نحو $seconds ث';
   }
 
   @override
-  String get remotePhaseChannelSsh => 'Connecting to SSH host';
+  String get remotePhaseChannelSsh => 'جارٍ الاتصال بمضيف SSH';
 
   @override
-  String get remotePhaseChannelWsl => 'Starting and connecting to distribution';
+  String get remotePhaseChannelWsl => 'جارٍ تشغيل التوزيعة والاتصال بها';
 
   @override
-  String get remotePhaseChannelDocker => 'Connecting to container';
+  String get remotePhaseChannelDocker => 'جارٍ الاتصال بالحاوية';
 
   @override
   String startPlanRecommendationSubagentDescription(String model) {
@@ -4213,7 +4213,7 @@ class ReevL10nAr extends ReevL10n {
   String get loginOauthButtonBigmodel => 'الاتصال بـ BigModel';
 
   @override
-  String get loginOauthRegionTagZai => 'عالمي';
+  String get loginOauthRegionTagZai => 'عام';
 
   @override
   String get loginOauthRegionTagBigmodel => 'CN';
@@ -4347,7 +4347,7 @@ class ReevL10nAr extends ReevL10n {
   String get sidebarProfileUserIdCopyFailed => 'فشل النسخ. حاول مرة أخرى';
 
   @override
-  String get sidebarProfileNotLoggedIn => 'Reev Agent';
+  String get sidebarProfileNotLoggedIn => 'وكيل Reev';
 
   @override
   String get appSelectFile => 'اختر ملفًا للبدء';
@@ -6545,71 +6545,70 @@ class ReevL10nAr extends ReevL10n {
   String get workspaceHeaderHelpDocs => 'وثائق المنتج';
 
   @override
-  String get titleBarMenuFile => 'File';
+  String get titleBarMenuFile => 'ملف';
 
   @override
-  String get titleBarMenuView => 'View';
+  String get titleBarMenuView => 'عرض';
 
   @override
-  String get titleBarMenuHelp => 'Help';
+  String get titleBarMenuHelp => 'مساعدة';
 
   @override
-  String get titleBarMenuFileNewTask => 'New task';
+  String get titleBarMenuFileNewTask => 'مهمة جديدة';
 
   @override
-  String get titleBarMenuFileOpenWorkspace => 'Open workspace';
+  String get titleBarMenuFileOpenWorkspace => 'فتح مساحة العمل';
 
   @override
-  String get titleBarMenuFileCloseWindow => 'Close window';
+  String get titleBarMenuFileCloseWindow => 'إغلاق النافذة';
 
   @override
-  String get titleBarWindowMenu => 'Window menu';
+  String get titleBarWindowMenu => 'قائمة النافذة';
 
   @override
-  String get titleBarWindowMinimize => 'Minimize window';
+  String get titleBarWindowMinimize => 'تصغير النافذة';
 
   @override
-  String get titleBarWindowToggleMaximize => 'Maximize or restore window';
+  String get titleBarWindowToggleMaximize => 'تكبير النافذة أو استعادتها';
 
   @override
-  String get titleBarMenuViewToggleFullScreen => 'Toggle full screen';
+  String get titleBarMenuViewToggleFullScreen => 'تبديل ملء الشاشة';
 
   @override
-  String get titleBarMenuViewActualSize => 'Actual size';
+  String get titleBarMenuViewActualSize => 'الحجم الفعلي';
 
   @override
-  String get titleBarMenuViewZoomIn => 'Zoom in';
+  String get titleBarMenuViewZoomIn => 'تكبير';
 
   @override
-  String get titleBarMenuViewZoomOut => 'Zoom out';
+  String get titleBarMenuViewZoomOut => 'تصغير';
 
   @override
-  String get titleBarMenuHelpAbout => 'About Reev';
+  String get titleBarMenuHelpAbout => 'حول Reev';
 
   @override
-  String get titleBarMenuHelpCheckForUpdates => 'Check for updates';
+  String get titleBarMenuHelpCheckForUpdates => 'التحقق من التحديثات';
 
   @override
-  String get titleBarMenuHelpFeedback => 'Feedback';
+  String get titleBarMenuHelpFeedback => 'ملاحظات';
 
   @override
   String get sidebarMenuCommunity => 'المجتمع';
 
   @override
-  String get titleBarMenuHelpExportLogs => 'Export logs';
+  String get titleBarMenuHelpExportLogs => 'تصدير السجلات';
 
   @override
-  String get titleBarMenuHelpToggleDevTools => 'Toggle developer tools';
+  String get titleBarMenuHelpToggleDevTools => 'تبديل أدوات المطوّر';
 
   @override
-  String get titleBarMenuHelpResourceManager => 'Resource manager';
+  String get titleBarMenuHelpResourceManager => 'مدير الموارد';
 
   @override
-  String get titleBarMenuHelpToggleReevStdioTap =>
-      'Capture agent stdio traffic';
+  String get titleBarMenuHelpToggleReevStdioTap => 'التقاط حركة stdio للوكيل';
 
   @override
-  String get titleBarMenuHelpClearAllData => 'Clear all data';
+  String get titleBarMenuHelpClearAllData => 'مسح كل البيانات';
 
   @override
   String get directoryBrowserErrorUnavailable =>
@@ -6617,11 +6616,11 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String remoteDirectoryWillOpen(String path) {
-    return 'Will open $path';
+    return 'سيتم فتح ⁨$path⁩';
   }
 
   @override
-  String get directoryBrowserTitle => 'اختيار الدليل';
+  String get directoryBrowserTitle => 'اختيار مجلد';
 
   @override
   String get directoryBrowserPathPlaceholder => 'أدخل المسار';
@@ -6798,29 +6797,29 @@ class ReevL10nAr extends ReevL10n {
   String get forceUpdateActionReload => 'إعادة تحميل الصفحة';
 
   @override
-  String get desktopMenuHelpCheckingForUpdates => 'Checking for updates...';
+  String get desktopMenuHelpCheckingForUpdates => 'جارٍ التحقق من التحديثات...';
 
   @override
   String desktopMenuHelpUpdateAvailableVersion(String version) {
-    return 'Update available $version';
+    return 'تحديث متاح ⁨$version⁩';
   }
 
   @override
   String desktopMenuHelpDownloadingUpdateVersion(String version) {
-    return 'Downloading update $version...';
+    return 'جارٍ تنزيل التحديث ⁨$version⁩...';
   }
 
   @override
   String desktopMenuHelpDownloadingUpdateProgress(String progress) {
-    return 'Downloading update... $progress';
+    return 'جارٍ تنزيل التحديث... ⁨$progress⁩';
   }
 
   @override
-  String get desktopMenuHelpRestartUpdateAction => 'Restart to update';
+  String get desktopMenuHelpRestartUpdateAction => 'إعادة التشغيل للتحديث';
 
   @override
   String desktopMenuHelpRestartToUpdate(String version) {
-    return 'Restart to update ($version)';
+    return 'إعادة التشغيل للتحديث (⁨$version⁩)';
   }
 
   @override
@@ -7026,102 +7025,101 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get remoteErrorSourceServerInstallRequired =>
-      'The remote device is not installed. Confirm installation to continue.';
+      'الجهاز البعيد غير مثبّت. أكّد التثبيت للمتابعة.';
 
   @override
   String get remoteErrorSourceServerIdentityChangePending =>
-      'The connection target identity has changed. Confirm whether to use it as a new device.';
+      'تغيّرت هوية هدف الاتصال. أكّد ما إذا كنت تريد استخدامه كجهاز جديد.';
 
   @override
   String get remoteErrorCredentialsRequired =>
-      'No usable SSH password or private-key credential is available. Return to settings to add one.';
+      'لا توجد بيانات اعتماد SSH صالحة (كلمة مرور أو مفتاح خاص). ارجع إلى الإعدادات لإضافتها.';
 
   @override
   String get remoteErrorSourceServerUpgradeRequired =>
-      'remote device is incompatible with this Reev Desktop version and must be upgraded.';
+      'الجهاز البعيد غير متوافق مع إصدار Reev لسطح المكتب هذا ويجب ترقيته.';
 
   @override
   String get remoteErrorSourceServerRunningTasks =>
-      'remote device still has running tasks. Wait for them to finish or confirm a forced update.';
+      'ما زالت هناك مهام قيد التشغيل على الجهاز البعيد. انتظر انتهاءها أو أكّد التحديث القسري.';
 
   @override
   String get remoteErrorWorkspaceTaskIdentityConflict =>
-      'This remote directory contains task identity conflicts that cannot be merged automatically.';
+      'يحتوي هذا المجلد البعيد على تعارضات في هوية المهام لا يمكن دمجها تلقائيًا.';
 
   @override
   String get remoteErrorWorkspaceConfigConflict =>
-      'This remote directory contains configuration conflicts that cannot be merged automatically.';
+      'يحتوي هذا المجلد البعيد على تعارضات في الإعدادات لا يمكن دمجها تلقائيًا.';
 
   @override
-  String get remoteErrorBindCanceled =>
-      'The remote workspace attachment was canceled.';
+  String get remoteErrorBindCanceled => 'أُلغي ربط مساحة العمل البعيدة.';
 
   @override
   String get remoteErrorBindSessionMissing =>
-      'The remote workspace session is no longer available. Reconnect and try again.';
+      'جلسة مساحة العمل البعيدة لم تعد متاحة. أعد الاتصال وحاول مرة أخرى.';
 
   @override
   String get remoteErrorWorkspaceDirectoryUnavailable =>
-      'The remote project directory is missing, is not a folder, or cannot be accessed. Check the directory and permissions, then try again.';
+      'مجلد المشروع البعيد غير موجود أو ليس مجلدًا أو يتعذّر الوصول إليه. تحقق من المجلد والصلاحيات ثم حاول مرة أخرى.';
 
   @override
   String remoteErrorRecoveryBudgetExhausted(String attempt, num limit) {
-    return 'Automatic recovery stopped after $attempt/$limit attempts. Reconnect manually to try again.';
+    return 'توقفت الاستعادة التلقائية بعد ⁨$attempt⁩/$limit محاولات. أعد الاتصال يدويًا للمحاولة مرة أخرى.';
   }
 
   @override
   String get remoteErrorWorkspaceMigrationPlanDiverged =>
-      'A new workspace identity appeared while migration was paused. Review the migration report before retrying.';
+      'ظهرت هوية جديدة لمساحة عمل أثناء إيقاف النقل مؤقتًا. راجع تقرير النقل قبل إعادة المحاولة.';
 
   @override
   String get remoteErrorWorkspaceSessionGenerationChanged =>
-      'The session database changed while migration was paused. Restore the recorded generation before retrying.';
+      'تغيّرت قاعدة بيانات الجلسات أثناء إيقاف النقل مؤقتًا. استعد الجيل المسجّل قبل إعادة المحاولة.';
 
   @override
-  String get remoteErrorHostUnreachable => 'Unable to connect to host';
+  String get remoteErrorHostUnreachable => 'تعذّر الاتصال بالمضيف';
 
   @override
-  String get remoteErrorConnectionTimeout => 'Connection timed out';
+  String get remoteErrorConnectionTimeout => 'انتهت مهلة الاتصال';
 
   @override
-  String get remoteErrorHostNotFound => 'Host not found';
+  String get remoteErrorHostNotFound => 'المضيف غير موجود';
 
   @override
-  String get remoteErrorHostKeyChanged => 'Host identity has changed';
+  String get remoteErrorHostKeyChanged => 'تغيّرت هوية المضيف';
 
   @override
-  String get remoteErrorDownloadFailed => 'Download failed';
+  String get remoteErrorDownloadFailed => 'فشل التنزيل';
 
   @override
-  String get remoteErrorUploadFailed => 'Upload failed';
+  String get remoteErrorUploadFailed => 'فشل الرفع';
 
   @override
-  String get remoteErrorPreflightFailed => 'Remote environment check failed';
+  String get remoteErrorPreflightFailed => 'فشل فحص البيئة البعيدة';
 
   @override
-  String get remoteErrorInstallFailed => 'Remote installation failed';
+  String get remoteErrorInstallFailed => 'فشل التثبيت عن بُعد';
 
   @override
   String get remoteErrorSpaceInsufficient =>
-      'Not enough space on remote device';
+      'لا توجد مساحة كافية على الجهاز البعيد';
 
   @override
-  String get remoteErrorPermissionDenied => 'Remote write permission denied';
+  String get remoteErrorPermissionDenied => 'رُفضت صلاحية الكتابة عن بُعد';
 
   @override
-  String get remoteErrorConnectionCanceled => 'Connection canceled';
+  String get remoteErrorConnectionCanceled => 'أُلغي الاتصال';
 
   @override
-  String get remoteErrorUnknown => 'Connection failed';
+  String get remoteErrorUnknown => 'فشل الاتصال';
 
   @override
   String get settingsSourceRecentLog => 'عرض السجلات الأخيرة';
 
   @override
-  String get remoteErrorRetryableHint => 'You can try again later.';
+  String get remoteErrorRetryableHint => 'يمكنك المحاولة مرة أخرى لاحقًا.';
 
   @override
-  String get remoteErrorConnectionClosed => 'The remote connection was closed';
+  String get remoteErrorConnectionClosed => 'أُغلق الاتصال البعيد';
 
   @override
   String get workspaceSidebarUnavailableLocalDirectory =>
@@ -7185,142 +7183,141 @@ class ReevL10nAr extends ReevL10n {
   String get workspaceFileTreeGitStatusIgnored => 'متجاهَل';
 
   @override
-  String get sshTrigger => 'SSH Connection';
+  String get sshTrigger => 'اتصال SSH';
 
   @override
-  String get sshTitle => 'SSH Remote connection';
+  String get sshTitle => 'اتصال SSH عن بُعد';
 
   @override
-  String get sshHost => 'Host';
+  String get sshHost => 'المضيف';
 
   @override
-  String get sshHostPlaceholder =>
-      'Enter host address or IP, e.g. 192.168.1.100';
+  String get sshHostPlaceholder => 'أدخل عنوان المضيف أو IP، مثل 192.168.1.100';
 
   @override
-  String get sshPort => 'Port';
+  String get sshPort => 'المنفذ';
 
   @override
-  String get sshUsername => 'Username';
+  String get sshUsername => 'اسم المستخدم';
 
   @override
-  String get sshUsernamePlaceholder => 'Enter username, e.g. root';
+  String get sshUsernamePlaceholder => 'أدخل اسم المستخدم، مثل root';
 
   @override
-  String get sshAuthMethod => 'Authentication method';
+  String get sshAuthMethod => 'طريقة المصادقة';
 
   @override
-  String get sshAuthPassword => 'Password';
+  String get sshAuthPassword => 'كلمة المرور';
 
   @override
-  String get sshAuthPrivateKey => 'Private key';
+  String get sshAuthPrivateKey => 'المفتاح الخاص';
 
   @override
-  String get sshAssetInstallMode => 'Resource download method';
+  String get sshAssetInstallMode => 'طريقة تنزيل الموارد';
 
   @override
-  String get sshAdvancedOptions => 'Advanced options';
+  String get sshAdvancedOptions => 'خيارات متقدمة';
 
   @override
   String get sshAssetInstallModeLocalDownloadUpload =>
-      'Download locally, then upload';
+      'التنزيل محليًا ثم الرفع';
 
   @override
-  String get sshAssetInstallModeRemoteDownload => 'Download on remote server';
+  String get sshAssetInstallModeRemoteDownload => 'التنزيل على الخادم البعيد';
 
   @override
   String get sshAssetInstallModeDescription =>
-      'Remote server download reduces upload waiting, but the server must reach the Reev CDN and have download, extract, and checksum tools.';
+      'التنزيل على الخادم البعيد يقلل انتظار الرفع، لكن يجب أن يصل الخادم إلى شبكة توزيع Reev (CDN) وأن تتوفر عليه أدوات التنزيل وفك الضغط والتحقق من المجموع الاختباري.';
 
   @override
-  String get sshPassword => 'Password';
+  String get sshPassword => 'كلمة المرور';
 
   @override
-  String get sshPasswordPlaceholder => 'Enter your SSH password';
+  String get sshPasswordPlaceholder => 'أدخل كلمة مرور SSH';
 
   @override
-  String get sshPrivateKey => 'Private key';
+  String get sshPrivateKey => 'المفتاح الخاص';
 
   @override
-  String get sshPrivateKeyPlaceholder =>
-      'Select or enter a private key file path';
+  String get sshPrivateKeyPlaceholder => 'اختر مسار ملف المفتاح الخاص أو أدخله';
 
   @override
-  String get sshPrivateKeyPassphrase => 'Private key passphrase (optional)';
+  String get sshPrivateKeyPassphrase => 'عبارة مرور المفتاح الخاص (اختياري)';
 
   @override
   String get sshPrivateKeyPassphrasePlaceholder =>
-      'Enter your private key passphrase';
+      'أدخل عبارة مرور المفتاح الخاص';
 
   @override
-  String get sshPrivateKeySelect => 'Choose private key file';
+  String get sshPrivateKeySelect => 'اختيار ملف المفتاح الخاص';
 
   @override
-  String get sshConfigAlias => 'SSH config alias (optional)';
+  String get sshConfigAlias => 'اسم مستعار في إعدادات SSH (اختياري)';
 
   @override
-  String get sshConfigAliasPlaceholder => 'No alias selected';
+  String get sshConfigAliasPlaceholder => 'لم يُختر اسم مستعار';
 
   @override
-  String get sshConfigAliasSearchPlaceholder => 'Search SSH config alias';
+  String get sshConfigAliasSearchPlaceholder =>
+      'ابحث عن اسم مستعار في إعدادات SSH';
 
   @override
   String get sshConfigAliasEmpty =>
-      'No SSH config aliases available on this machine.';
+      'لا توجد أسماء مستعارة لإعدادات SSH على هذا الجهاز.';
 
   @override
   String get sshConfigAliasLoadFailed =>
-      'Failed to load SSH config aliases. You can still enter connection info manually.';
+      'تعذّر تحميل الأسماء المستعارة لإعدادات SSH. ما زال بإمكانك إدخال بيانات الاتصال يدويًا.';
 
   @override
   String get sshConfigAliasDescription =>
-      'Prefilled host, port, username, and private key from ~/.ssh/config; editing any field detaches the alias.';
+      'تُعبَّأ مسبقًا قيم المضيف والمنفذ واسم المستخدم والمفتاح الخاص من ~/.ssh/config، وتعديل أي حقل يفصل الاسم المستعار.';
 
   @override
-  String get sshConnect => 'Connect';
+  String get sshConnect => 'اتصال';
 
   @override
-  String get sshCancel => 'Cancel';
+  String get sshCancel => 'إلغاء';
 
   @override
-  String get sshConnecting => 'Connecting...';
+  String get sshConnecting => 'جارٍ الاتصال...';
 
   @override
-  String get sshSuccess => 'Connected. Opened in a new window.';
+  String get sshSuccess => 'تم الاتصال. فُتح في نافذة جديدة.';
 
   @override
-  String get sshValidationHostRequired => 'Enter a host';
+  String get sshValidationHostRequired => 'أدخل المضيف';
 
   @override
-  String get sshValidationUsernameRequired => 'Enter a username';
+  String get sshValidationUsernameRequired => 'أدخل اسم المستخدم';
 
   @override
-  String get sshImportFromConfig => 'Import from SSH config';
+  String get sshImportFromConfig => 'الاستيراد من إعدادات SSH';
 
   @override
-  String get sshImportEmpty => 'No SSH config hosts found';
+  String get sshImportEmpty => 'لم يُعثر على مضيفين في إعدادات SSH';
 
   @override
   String sshConfigAliasLinked(String alias) {
-    return 'Linked to Host $alias';
+    return 'مرتبط بالمضيف ⁨$alias⁩';
   }
 
   @override
-  String get sshConfigAliasUnlink => 'Unlink';
+  String get sshConfigAliasUnlink => 'فك الارتباط';
 
   @override
-  String get sshConfigAliasLinkedHint => 'Editing any field unlinks it';
+  String get sshConfigAliasLinkedHint => 'تعديل أي حقل يفك الارتباط';
 
   @override
   String sshPasteRecognized(String target) {
-    return 'Recognized $target';
+    return 'تم التعرّف على ⁨$target⁩';
   }
 
   @override
-  String get sshValidationPasswordRequired => 'Password is required';
+  String get sshValidationPasswordRequired => 'كلمة المرور مطلوبة';
 
   @override
-  String get sshValidationPrivateKeyRequired => 'Private key path is required';
+  String get sshValidationPrivateKeyRequired => 'مسار المفتاح الخاص مطلوب';
 
   @override
   String get commonBack => 'رجوع';
@@ -7329,369 +7326,363 @@ class ReevL10nAr extends ReevL10n {
   String get commonNext => 'التالي';
 
   @override
-  String get remoteSelectionStep => 'Select device';
+  String get remoteSelectionStep => 'اختيار الجهاز';
 
   @override
-  String get remoteSelectionConnect => 'Connect';
+  String get remoteSelectionConnect => 'اتصال';
 
   @override
-  String get remoteSelectionSearch => 'Search devices, Hosts or containers';
+  String get remoteSelectionSearch => 'ابحث عن أجهزة أو مضيفين أو حاويات';
 
   @override
-  String get remoteSelectionSaved => 'Saved devices';
+  String get remoteSelectionSaved => 'الأجهزة المحفوظة';
 
   @override
-  String get remoteSelectionAliases => 'Hosts from SSH config';
+  String get remoteSelectionAliases => 'مضيفون من إعدادات SSH';
 
   @override
-  String get remoteSelectionWsl => 'WSL distributions';
+  String get remoteSelectionWsl => 'توزيعات WSL';
 
   @override
-  String get remoteSelectionDocker => 'Running containers';
+  String get remoteSelectionDocker => 'الحاويات قيد التشغيل';
 
   @override
   String get remoteSelectionEmpty =>
-      'No matching devices. Create a connection below.';
+      'لا توجد أجهزة مطابقة. أنشئ اتصالًا أدناه.';
 
   @override
-  String get remoteSelectionNewSsh => 'New SSH connection';
+  String get remoteSelectionNewSsh => 'اتصال SSH جديد';
 
   @override
-  String get remoteSelectionNewWsl => 'Enter WSL manually';
+  String get remoteSelectionNewWsl => 'إدخال WSL يدويًا';
 
   @override
-  String get remoteSelectionNewDocker => 'Enter Docker manually';
+  String get remoteSelectionNewDocker => 'إدخال Docker يدويًا';
 
   @override
-  String get remoteSelectionNewServer => 'Development Server';
+  String get remoteSelectionNewServer => 'خادم التطوير';
 
   @override
   String get remoteSelectionKeyboard =>
-      'Tab / ↑↓ to select · Enter to connect · Click a recent directory to open';
+      'Tab أو مفاتيح الأسهم للتحديد · Enter للاتصال · انقر على مجلد حديث لفتحه';
 
   @override
-  String get remoteSelectionBack => 'Back to list';
+  String get remoteSelectionBack => 'العودة إلى القائمة';
 
   @override
-  String get remoteBackgroundReady => 'Connection complete';
+  String get remoteBackgroundReady => 'اكتمل الاتصال';
 
   @override
-  String get remoteBackgroundContinue => 'Continue';
+  String get remoteBackgroundContinue => 'متابعة';
 
   @override
-  String get remoteBackgroundReview => 'View or resolve';
+  String get remoteBackgroundReview => 'عرض أو حل';
 
   @override
-  String get remoteBackgroundCancel => 'Cancel connection';
+  String get remoteBackgroundCancel => 'إلغاء الاتصال';
 
   @override
-  String get remoteMinimizedDevice => 'Continue choosing a device';
+  String get remoteMinimizedDevice => 'متابعة اختيار الجهاز';
 
   @override
-  String get remoteMinimizedKind => 'Continue choosing a device';
+  String get remoteMinimizedKind => 'متابعة اختيار الجهاز';
 
   @override
-  String get remoteMinimizedSettings => 'Continue setting up the connection';
+  String get remoteMinimizedSettings => 'متابعة إعداد الاتصال';
 
   @override
   String remoteMinimizedDirectory(String device) {
-    return 'Choose a directory on $device';
+    return 'اختر مجلدًا على ⁨$device⁩';
   }
 
   @override
-  String get remoteMinimizedResume => 'Click to resume the connection wizard';
+  String get remoteMinimizedResume => 'انقر لاستئناف معالج الاتصال';
 
   @override
   String remoteMinimizedConnecting(String device) {
-    return 'Connecting to $device…';
+    return 'جارٍ الاتصال بـ ⁨$device⁩…';
   }
 
   @override
   String remoteMinimizedFailed(String device) {
-    return 'Connection to $device failed';
+    return 'فشل الاتصال بـ ⁨$device⁩';
   }
 
   @override
-  String get remoteMinimizedWaiting =>
-      'Waiting for confirmation or information';
+  String get remoteMinimizedWaiting => 'بانتظار التأكيد أو المعلومات';
 
   @override
-  String get sshValidationPort => 'Port must be an integer from 1 to 65535';
+  String get sshValidationPort =>
+      'يجب أن يكون المنفذ عددًا صحيحًا من 1 إلى 65535';
 
   @override
-  String get sshShowPassword => 'Show password';
+  String get sshShowPassword => 'إظهار كلمة المرور';
 
   @override
-  String get sshHidePassword => 'Hide password';
+  String get sshHidePassword => 'إخفاء كلمة المرور';
 
   @override
-  String get dockerInputModeSelect => 'Select a running container';
+  String get dockerInputModeSelect => 'اختيار حاوية قيد التشغيل';
 
   @override
-  String get dockerInputModeManual => 'Enter a container manually';
+  String get dockerInputModeManual => 'إدخال حاوية يدويًا';
 
   @override
-  String get remoteTrigger => 'Remote connection';
+  String get remoteTrigger => 'اتصال عن بُعد';
 
   @override
-  String get remoteWizard => 'Remote connect';
+  String get remoteWizard => 'اتصال عن بُعد';
 
   @override
   String get remoteConnectionFeedback => 'ملاحظات';
 
   @override
-  String get remoteStepDirectory => 'Choose directory';
+  String get remoteStepDirectory => 'اختيار المجلد';
 
   @override
-  String get remoteDeviceStepTitle => 'Connect remotely';
+  String get remoteDeviceStepTitle => 'الاتصال عن بُعد';
 
   @override
   String get remoteDeviceStepDescription =>
-      'Choose a saved connection, or add a new one.';
+      'اختر اتصالًا محفوظًا أو أضف اتصالًا جديدًا.';
 
   @override
-  String get remoteDeviceChat => 'Chat on this device';
+  String get remoteDeviceChat => 'المحادثة على هذا الجهاز';
 
   @override
-  String get remoteDeviceConnectChat => 'Connect and chat';
+  String get remoteDeviceConnectChat => 'اتصال ومحادثة';
 
   @override
-  String get remoteDeviceReconnect => 'Connect';
+  String get remoteDeviceReconnect => 'اتصال';
 
   @override
-  String get remoteDeviceReinstall => 'Reinstall and connect';
+  String get remoteDeviceReinstall => 'إعادة التثبيت والاتصال';
 
   @override
-  String get remoteDeviceIdentify => 'Connect';
+  String get remoteDeviceIdentify => 'اتصال';
 
   @override
-  String get remoteDirectServer => 'Direct server';
+  String get remoteDirectServer => 'خادم مباشر';
 
   @override
-  String get remoteManage => 'Manage';
+  String get remoteManage => 'إدارة';
 
   @override
-  String get remoteSettingsStepTitle => 'New connection';
+  String get remoteSettingsStepTitle => 'اتصال جديد';
 
   @override
-  String get remoteHistoryEmpty => 'No matching saved connections';
+  String get remoteHistoryEmpty => 'لا توجد اتصالات محفوظة مطابقة';
 
   @override
-  String get remoteConnectingStepTitle => 'Establish link';
+  String get remoteConnectingStepTitle => 'إنشاء الرابط';
 
   @override
   String remoteConnectingStepDescription(String method) {
-    return 'Connecting through $method…';
+    return 'جارٍ الاتصال عبر ⁨$method⁩…';
   }
 
   @override
   String remoteConnectingSubtitleConnected(String device) {
-    return 'Connected to $device · ready to choose a directory';
+    return 'متصل بـ ⁨$device⁩ · جاهز لاختيار مجلد';
   }
 
   @override
-  String get remoteConnectingSubtitleUpdating => 'Updating the remote server';
+  String get remoteConnectingSubtitleUpdating => 'جارٍ تحديث الخادم البعيد';
 
   @override
-  String get remotePhaseSubUploading => 'Uploading the archive';
+  String get remotePhaseSubUploading => 'جارٍ رفع الأرشيف';
 
   @override
-  String get remotePhaseSubExtracting => 'Extracting server files';
+  String get remotePhaseSubExtracting => 'جارٍ فك ضغط ملفات الخادم';
 
   @override
-  String get remotePhaseSubVerifyingArchive => 'Verifying the archive';
+  String get remotePhaseSubVerifyingArchive => 'جارٍ التحقق من الأرشيف';
 
   @override
-  String get remotePhaseSubVerifyingFiles => 'Verifying server files';
+  String get remotePhaseSubVerifyingFiles => 'جارٍ التحقق من ملفات الخادم';
 
   @override
-  String get remotePhaseSubRestarting => 'Restarting the remote server';
+  String get remotePhaseSubRestarting => 'جارٍ إعادة تشغيل الخادم البعيد';
 
   @override
   String get remoteConnectingSubtitleFailed =>
-      'Connection failed · retry, or adjust the configuration and try again';
+      'فشل الاتصال · أعد المحاولة أو عدّل الإعدادات وحاول مرة أخرى';
 
   @override
-  String get remotePhaseChannel => 'Connect to device';
+  String get remotePhaseChannel => 'الاتصال بالجهاز';
 
   @override
-  String get remotePhaseIdentify => 'Identify device';
+  String get remotePhaseIdentify => 'تحديد هوية الجهاز';
 
   @override
-  String get remotePhaseDeploy => 'Install Reev Server';
+  String get remotePhaseDeploy => 'تثبيت خادم Reev';
 
   @override
-  String get remotePhaseHandshake => 'Start and check compatibility';
+  String get remotePhaseHandshake => 'التشغيل وفحص التوافق';
 
   @override
   String remoteProgressStep(String current, num total) {
-    return 'Step $current/$total';
+    return 'الخطوة ⁨$current⁩/$total';
   }
 
   @override
   String remoteProgressElapsedSeconds(num seconds) {
-    return '${seconds}s elapsed';
+    return 'مضت $seconds ث';
   }
 
   @override
   String remoteProgressElapsedMinutesSeconds(num minutes, num seconds) {
-    return '${minutes}m ${seconds}s elapsed';
+    return 'مضت $minutes د $seconds ث';
   }
 
   @override
-  String get remoteProgressCopyError => 'Copy error details';
+  String get remoteProgressCopyError => 'نسخ تفاصيل الخطأ';
 
   @override
-  String get remoteProgressCopied => 'Copied';
+  String get remoteProgressCopied => 'تم النسخ';
 
   @override
-  String get remoteLinkLocal => 'This device';
+  String get remoteLinkLocal => 'هذا الجهاز';
 
   @override
   String remoteLinkLocalVersion(String version) {
-    return 'Reev v$version';
+    return 'Reev v⁨$version⁩';
   }
 
   @override
-  String get remoteLinkDeviceHint => 'Device details appear after connecting';
+  String get remoteLinkDeviceHint => 'تظهر تفاصيل الجهاز بعد الاتصال';
 
   @override
-  String get remoteLinkDevicePending => 'Remote device';
+  String get remoteLinkDevicePending => 'الجهاز البعيد';
 
   @override
   String remoteRecognizedDevice(String device) {
-    return 'Connected to device $device';
+    return 'متصل بالجهاز ⁨$device⁩';
   }
 
   @override
   String remoteRecognizedDeviceBody(String profile) {
-    return 'This connection ($profile) is ready; task and workspace history stays unchanged.';
+    return 'هذا الاتصال (⁨$profile⁩) جاهز، ويبقى سجل المهام ومساحات العمل دون تغيير.';
   }
 
   @override
   String remoteConnectedBanner(String device, String profile, String version) {
-    return 'Connected $device · $profile · $version';
+    return 'متصل ⁨$device⁩ · ⁨$profile⁩ · ⁨$version⁩';
   }
 
   @override
   String remoteConnectedSummary(String device) {
-    return 'Connection ready: $device';
+    return 'الاتصال جاهز: ⁨$device⁩';
   }
 
   @override
-  String get remoteRemoteRecord => 'Remote record';
+  String get remoteRemoteRecord => 'السجل البعيد';
 
   @override
   String get remoteQuickOpenWithHistory =>
-      'Quick open — recent and known remote workspaces';
+      'فتح سريع: مساحات العمل البعيدة الأخيرة والمعروفة';
 
   @override
-  String get remoteSyncAll => 'Sync all';
+  String get remoteSyncAll => 'مزامنة الكل';
 
   @override
-  String get remoteSyncSkills => 'Sync skills to this device';
+  String get remoteSyncSkills => 'مزامنة المهارات إلى هذا الجهاز';
 
   @override
-  String get remoteSyncMcp => 'Sync MCP config';
+  String get remoteSyncMcp => 'مزامنة إعدادات MCP';
 
   @override
-  String get remoteSyncPlugins => 'Sync plugins';
+  String get remoteSyncPlugins => 'مزامنة الإضافات';
 
   @override
-  String get remoteCollapseContinues =>
-      'Connection continues in the background when collapsed';
+  String get remoteCollapseContinues => 'يستمر الاتصال في الخلفية عند الطي';
 
   @override
-  String get remoteGoToDirectory => 'Go to choose directory';
+  String get remoteGoToDirectory => 'الانتقال إلى اختيار المجلد';
 
   @override
-  String get remoteOpenWorkspaceHere => 'Open workspace here';
+  String get remoteOpenWorkspaceHere => 'فتح مساحة العمل هنا';
 
   @override
-  String get remoteUseRemoteDownload => 'Download directly on the device';
+  String get remoteUseRemoteDownload => 'التنزيل مباشرة على الجهاز';
 
   @override
-  String get remoteErrorRetry => 'Retry';
+  String get remoteErrorRetry => 'إعادة المحاولة';
 
   @override
-  String get remoteRenameDevice => 'Device name';
+  String get remoteRenameDevice => 'اسم الجهاز';
 
   @override
   String get remoteRenameDeviceHint =>
-      'Give it a memorable name on first connect; change it anytime in Settings · Remote devices';
+      'امنحه اسمًا يسهل تذكره عند أول اتصال، ويمكنك تغييره في أي وقت من الإعدادات ثم الأجهزة البعيدة';
 
   @override
-  String get remoteQuickOpen => 'Quick open';
+  String get remoteQuickOpen => 'فتح سريع';
 
   @override
   String remoteConnectionLogLines(num count) {
-    return '$count line(s)';
+    return '$count سطر';
   }
 
   @override
-  String get remoteErrorPanelUploadFailedTitle => 'Asset upload failed';
+  String get remoteErrorPanelUploadFailedTitle => 'فشل رفع الموارد';
 
   @override
   String get remoteErrorPanelUploadFailedHint =>
-      'If the target server has internet access, \"Download on remote server\" is usually faster.';
+      'إذا كان للخادم الهدف وصول إلى الإنترنت، فعادةً يكون «التنزيل على الخادم البعيد» أسرع.';
 
   @override
-  String get remotePhaseSubChannelEstablishedSsh => 'Connected to the SSH host';
+  String get remotePhaseSubChannelEstablishedSsh => 'تم الاتصال بمضيف SSH';
 
   @override
-  String get remotePhaseSubChannelEstablishedWsl =>
-      'Connected to the distribution';
+  String get remotePhaseSubChannelEstablishedWsl => 'تم الاتصال بالتوزيعة';
 
   @override
-  String get remotePhaseSubChannelEstablishedDocker =>
-      'Connected to the container';
+  String get remotePhaseSubChannelEstablishedDocker => 'تم الاتصال بالحاوية';
 
   @override
-  String get remotePhaseSubChannelEstablished => 'Connected to device';
+  String get remotePhaseSubChannelEstablished => 'تم الاتصال بالجهاز';
 
   @override
   String remotePhaseSubIdentifyExisting(String device) {
-    return 'Connected to device $device';
+    return 'تم الاتصال بالجهاز ⁨$device⁩';
   }
 
   @override
-  String get remotePhaseSubIdentifyNew =>
-      'New device · Reev Server not installed';
+  String get remotePhaseSubIdentifyNew => 'جهاز جديد · خادم Reev غير مثبّت';
 
   @override
   String remotePhaseSubDeploySkipped(String version) {
-    return 'Remote already on v$version · deployment skipped';
+    return 'الجهاز البعيد على v⁨$version⁩ بالفعل · تم تخطي النشر';
   }
 
   @override
-  String get remotePhaseSubDeployWaitingConfirm =>
-      'Waiting for install confirmation…';
+  String get remotePhaseSubDeployWaitingConfirm => 'بانتظار تأكيد التثبيت…';
 
   @override
   String remotePhaseSubDeployUploading(String file, String sent, num total) {
-    return 'Uploading $file · $sent / $total';
+    return 'جارٍ رفع ⁨$file⁩ · ⁨$sent⁩ / $total';
   }
 
   @override
-  String get remotePhaseSubInstalled => 'Installed; starting the connection';
+  String get remotePhaseSubInstalled => 'تم التثبيت؛ جارٍ بدء الاتصال';
 
   @override
   String remotePhaseSubUploadFailed(String reason) {
-    return 'Installation failed: $reason';
+    return 'فشل التثبيت: ⁨$reason⁩';
   }
 
   @override
   String remotePhaseSubHandshakeDone(String port) {
-    return 'systemd --user · port $port';
+    return 'systemd --user · المنفذ ⁨$port⁩';
   }
 
   @override
-  String get remotePhaseSubReadyOnline =>
-      'Device online; workspace history ready';
+  String get remotePhaseSubReadyOnline => 'الجهاز متصل؛ سجل مساحات العمل جاهز';
 
   @override
   String get remoteSourceServerInstallCancelled =>
-      'Installation cancelled. You can retry when ready.';
+      'أُلغي التثبيت. يمكنك إعادة المحاولة عندما تكون جاهزًا.';
 
   @override
   String get webRemoteControlTrigger => 'التحكم عن بُعد من الجوال';
@@ -8001,30 +7992,30 @@ class ReevL10nAr extends ReevL10n {
   }
 
   @override
-  String get remoteSelectDirectoryTitle => 'Choose directory';
+  String get remoteSelectDirectoryTitle => 'اختيار المجلد';
 
   @override
   String remoteSelectDirectoryDescription(String method) {
-    return 'Choose a directory on $method as the workspace.';
+    return 'اختر مجلدًا على ⁨$method⁩ ليكون مساحة العمل.';
   }
 
   @override
-  String get remoteBackToConnection => 'Back to configuration';
+  String get remoteBackToConnection => 'العودة إلى الإعدادات';
 
   @override
-  String get remoteSelectedMethod => 'Selected method';
+  String get remoteSelectedMethod => 'الطريقة المختارة';
 
   @override
-  String get remoteMethods => 'Connection method';
+  String get remoteMethods => 'طريقة الاتصال';
 
   @override
-  String get remoteConnectionType => 'Connection type';
+  String get remoteConnectionType => 'نوع الاتصال';
 
   @override
   String get remoteKindSsh => 'SSH';
 
   @override
-  String get remoteKindServer => 'Server';
+  String get remoteKindServer => 'خادم';
 
   @override
   String get remoteKindWsl => 'WSL';
@@ -8034,82 +8025,81 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get remoteKindServerNote =>
-      'Server (direct connection to a running Reev service) is shown only in development builds.';
+      'الخادم (اتصال مباشر بخدمة Reev قيد التشغيل) يظهر في إصدارات التطوير فقط.';
 
   @override
-  String get remoteAddAndConnect => 'Add and connect';
+  String get remoteAddAndConnect => 'إضافة واتصال';
 
   @override
-  String get remoteConnect => 'Connect';
+  String get remoteConnect => 'اتصال';
 
   @override
-  String get remoteConnecting => 'Connecting...';
+  String get remoteConnecting => 'جارٍ الاتصال...';
 
   @override
-  String get remoteMinimize => 'Collapse — connection will continue';
+  String get remoteMinimize => 'طي: سيستمر الاتصال';
 
   @override
-  String get remoteStartConnection => 'Establish link';
+  String get remoteStartConnection => 'إنشاء الرابط';
 
   @override
-  String get remoteRetryConnection => 'Retry connection';
+  String get remoteRetryConnection => 'إعادة محاولة الاتصال';
 
   @override
   String remoteConnectingHint(String method) {
-    return 'Connecting with $method.';
+    return 'جارٍ الاتصال عبر ⁨$method⁩.';
   }
 
   @override
-  String get remoteConnectionLog => 'Connection log';
+  String get remoteConnectionLog => 'سجل الاتصال';
 
   @override
-  String get remoteConnectionLogEmpty => 'waiting for connection output...';
+  String get remoteConnectionLogEmpty => 'بانتظار مخرجات الاتصال...';
 
   @override
-  String get remoteConnectingConfirmTitle => 'Stop the current connection?';
+  String get remoteConnectingConfirmTitle => 'إيقاف الاتصال الحالي؟';
 
   @override
-  String get remoteSourceServerInstallTitle =>
-      'Reev Server installation required';
+  String get remoteSourceServerInstallTitle => 'يلزم تثبيت خادم Reev';
 
   @override
   String get remoteSourceServerInstallDescription =>
-      'Reev will upload the matching release, install it under ~/.zcode/server, and start the background daemon. Existing legacy remote files will be preserved.';
+      'سيرفع Reev الإصدار المطابق ويثبّته ضمن ~/.zcode/server ويشغّل الخدمة في الخلفية. ستُحفظ ملفات الجهاز البعيد القديمة الموجودة.';
 
   @override
-  String get remoteSourceServerInstallConfirm => 'Install and continue';
+  String get remoteSourceServerInstallConfirm => 'تثبيت ومتابعة';
 
   @override
-  String get remoteInstallTarget => 'Target account';
+  String get remoteInstallTarget => 'الحساب الهدف';
 
   @override
-  String get remoteInstallVersion => 'Install version';
+  String get remoteInstallVersion => 'إصدار التثبيت';
 
   @override
-  String get remoteInstallLocation => 'Install location';
+  String get remoteInstallLocation => 'موقع التثبيت';
 
   @override
   String get remoteSourceServerBoundaryTitle =>
-      'Local offline, tasks keep running';
+      'المحلي غير متصل والمهام مستمرة';
 
   @override
   String get remoteSourceServerBoundaryDescription =>
-      'Remote tasks keep running, even when you close Reev or put your computer to sleep.';
+      'تستمر المهام البعيدة في العمل حتى عند إغلاق Reev أو إسبات الحاسوب.';
 
   @override
-  String get remoteSourceServerBoundaryEyebrow => 'New remote connection';
+  String get remoteSourceServerBoundaryEyebrow => 'اتصال بعيد جديد';
 
   @override
-  String get remoteSourceServerBoundaryLocalDevice => 'This computer';
+  String get remoteSourceServerBoundaryLocalDevice => 'هذا الحاسوب';
 
   @override
-  String get remoteSourceServerBoundaryLocalStatus => 'Sleeping / closed';
+  String get remoteSourceServerBoundaryLocalStatus => 'في وضع السكون / مغلق';
 
   @override
-  String get remoteSourceServerBoundaryRemoteTask => 'Remote tasks';
+  String get remoteSourceServerBoundaryRemoteTask => 'المهام البعيدة';
 
   @override
-  String get remoteSourceServerBoundaryRemoteStatus => 'Still running';
+  String get remoteSourceServerBoundaryRemoteStatus => 'ما زالت تعمل';
 
   @override
   String get settingsSourceLabel => 'المصدر';
@@ -8694,46 +8684,46 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get remoteConnectingConfirmDescription =>
-      'The remote connection is still in progress. If you go back or close this window now, the current connection attempt will be cancelled.';
+      'الاتصال البعيد ما زال جاريًا. إذا رجعت أو أغلقت هذه النافذة الآن فسيُلغى طلب الاتصال الحالي.';
 
   @override
-  String get remoteStopConnecting => 'Stop connecting';
+  String get remoteStopConnecting => 'إيقاف الاتصال';
 
   @override
-  String get remoteConnectedConfirmTitle => 'Leave this connected session?';
+  String get remoteConnectedConfirmTitle => 'مغادرة هذه الجلسة المتصلة؟';
 
   @override
   String get remoteConnectedConfirmDescription =>
-      'The remote connection is ready, but no directory has been opened yet. If you go back or close this window now, the current remote session will be discarded.';
+      'الاتصال البعيد جاهز لكن لم يُفتح أي مجلد بعد. إذا رجعت أو أغلقت هذه النافذة الآن فستُتجاهل الجلسة البعيدة الحالية.';
 
   @override
-  String get remoteLeaveConnectedSession => 'Leave session';
+  String get remoteLeaveConnectedSession => 'مغادرة الجلسة';
 
   @override
   String get remoteOptionsLoadFailed =>
-      'Failed to load local runtime options. You can still enter values manually.';
+      'تعذّر تحميل خيارات بيئة التشغيل المحلية. ما زال بإمكانك إدخال القيم يدويًا.';
 
   @override
   String get remoteLogPrepare =>
-      'Wizard parameters validated. Preparing the connection request.';
+      'تم التحقق من معاملات المعالج. جارٍ تجهيز طلب الاتصال.';
 
   @override
   String remoteLogSshTarget(String host, String port, String username) {
-    return 'SSH target: $username@$host:$port';
+    return 'هدف SSH: ⁨$username⁩@⁨$host⁩:⁨$port⁩';
   }
 
   @override
   String remoteLogDockerTarget(String container) {
-    return 'Docker container target: $container';
+    return 'هدف حاوية Docker: ⁨$container⁩';
   }
 
   @override
   String get remoteLogRequestingSession =>
-      'Requesting the host process to create a remote session...';
+      'جارٍ طلب إنشاء جلسة بعيدة من عملية المضيف...';
 
   @override
   String get remoteLogSessionReady =>
-      'Remote session created successfully. You can choose a directory next.';
+      'تم إنشاء الجلسة البعيدة بنجاح. يمكنك اختيار مجلد الآن.';
 
   @override
   String get serverDescription => 'اتصل بخادم Reev يعمل بالفعل.';
@@ -8773,66 +8763,66 @@ class ReevL10nAr extends ReevL10n {
   String get serverValidationInvalidUrl => 'عنوان URL للخادم غير صالح';
 
   @override
-  String get wslDistro => 'Distribution';
+  String get wslDistro => 'التوزيعة';
 
   @override
-  String get wslDefaultDistro => 'Default distribution';
+  String get wslDefaultDistro => 'التوزيعة الافتراضية';
 
   @override
-  String get wslUser => 'Linux user';
+  String get wslUser => 'مستخدم Linux';
 
   @override
-  String get wslDefaultUser => 'Default user';
+  String get wslDefaultUser => 'المستخدم الافتراضي';
 
   @override
   String get wslUserDescription =>
-      'Leave empty to use the distribution default user. Enter root or another existing Linux user to run WSL commands as that user.';
+      'اتركه فارغًا لاستخدام المستخدم الافتراضي للتوزيعة. أدخل root أو مستخدم Linux آخر موجود لتشغيل أوامر WSL بصفته.';
 
   @override
   String get wslRootWarning =>
-      'Root mode runs the remote host, agent, and terminal as root. Files created during the session may be owned by root.';
+      'وضع root يشغّل المضيف البعيد والوكيل والطرفية بصلاحيات root. قد تكون الملفات المنشأة أثناء الجلسة مملوكة لـ root.';
 
   @override
   String get wslValidationInvalidUser =>
-      'Linux user names cannot contain control characters, colons, slashes, or backslashes, and must be 64 characters or fewer.';
+      'لا يجوز أن تحتوي أسماء مستخدمي Linux على أحرف تحكم أو نقطتين رأسيتين أو شرطات مائلة، ويجب ألا تتجاوز 64 حرفًا.';
 
   @override
-  String get wslLoading => 'Detecting WSL distribution...';
+  String get wslLoading => 'جارٍ رصد توزيعات WSL...';
 
   @override
   String wslDetectedCount(num count) {
-    return '$count distribution detected on this device.';
+    return 'تم رصد $count توزيعة على هذا الجهاز.';
   }
 
   @override
   String get wslNoDistros =>
-      'No WSL distribution were detected. You can still connect to the default distribution if WSL is installed.';
+      'لم يتم رصد أي توزيعة WSL. ما زال بإمكانك الاتصال بالتوزيعة الافتراضية إذا كان WSL مثبّتًا.';
 
   @override
-  String get dockerContainer => 'Container';
+  String get dockerContainer => 'الحاوية';
 
   @override
   String get dockerContainerPlaceholder =>
-      'Enter container name or ID, e.g. my-container';
+      'أدخل اسم الحاوية أو معرّفها، مثل my-container';
 
   @override
   String get dockerManualContainerHint =>
-      'If the running container list is incomplete, enter a container name or ID manually to connect.';
+      'إذا كانت قائمة الحاويات العاملة غير مكتملة، فأدخل اسم الحاوية أو معرّفها يدويًا للاتصال.';
 
   @override
-  String get dockerSelectContainer => 'Choose a running container';
+  String get dockerSelectContainer => 'اختيار حاوية قيد التشغيل';
 
   @override
-  String get dockerLoading => 'Detecting running containers...';
+  String get dockerLoading => 'جارٍ رصد الحاويات العاملة...';
 
   @override
-  String get dockerUnavailable => 'Docker is unavailable';
+  String get dockerUnavailable => 'Docker غير متاح';
 
   @override
-  String get dockerNoContainers => 'No running containers';
+  String get dockerNoContainers => 'لا توجد حاويات قيد التشغيل';
 
   @override
-  String get dockerValidationRequired => 'Container name or ID is required';
+  String get dockerValidationRequired => 'اسم الحاوية أو معرّفها مطلوب';
 
   @override
   String get localeSwitchLanguage => 'تغيير اللغة';
@@ -8952,6 +8942,15 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get taskListRenameFailed => 'تعذّرت إعادة تسمية المهمة';
+
+  @override
+  String get cmdNotSupportedYet => 'هذا الخادم لا يدعم هذا الأمر بعد. حدّث الخادم أو حاول لاحقًا.';
+  @override
+  String get sidebarProjects => 'المشاريع';
+  @override
+  String get sidebarChats => 'محادثات بدون مشروع';
+  @override
+  String get taskListDeleteFailed => 'تعذّر حذف المهمة';
 
   @override
   String get taskListPinFailed => 'تعذّر تحديث حالة التثبيت';
@@ -15645,7 +15644,7 @@ class ReevL10nAr extends ReevL10n {
       'مستودع GitHub أو عنوان git أو ملف أو دليل';
 
   @override
-  String get settingsPluginsMarketplacesChooseDirectory => 'اختيار دليل';
+  String get settingsPluginsMarketplacesChooseDirectory => 'اختيار مجلد';
 
   @override
   String get settingsPluginsMarketplacesDropHint =>
@@ -16613,7 +16612,7 @@ class ReevL10nAr extends ReevL10n {
   String get settingsSyncAgentAugment => 'Augment';
 
   @override
-  String get settingsSyncAgentContinue => 'Continue';
+  String get settingsSyncAgentContinue => 'متابعة';
 
   @override
   String get settingsSyncAgentGoose => 'Goose';
@@ -16682,7 +16681,7 @@ class ReevL10nAr extends ReevL10n {
   String get settingsSyncSelectionClearAll => 'مسح الكل';
 
   @override
-  String get settingsSyncStatusPending => 'قيد الانتظار';
+  String get settingsSyncStatusPending => 'معلّق';
 
   @override
   String get settingsSyncStatusRunning => 'جارٍ الاستيراد';
@@ -17546,7 +17545,7 @@ class ReevL10nAr extends ReevL10n {
   String get chatContextUsageBreakdownMessages => 'الرسائل';
 
   @override
-  String get chatContextUsageBreakdownSystemPrompt => 'طلب النظام';
+  String get chatContextUsageBreakdownSystemPrompt => 'تعليمات النظام';
 
   @override
   String get chatContextUsageBreakdownMetaUserContext => 'السياق الوصفي';
@@ -17572,119 +17571,119 @@ class ReevL10nAr extends ReevL10n {
   }
 
   @override
-  String get tokenDebugOpen => 'Open token debug';
+  String get tokenDebugOpen => 'فتح تصحيح الرموز';
 
   @override
-  String get tokenDebugColumnTps => 'TPS (tokens/s)';
+  String get tokenDebugColumnTps => 'TPS (رمز/ث)';
 
   @override
   String get tokenDebugTpsDescription =>
-      'Output tokens ÷ seconds from first output token to request completion';
+      'رموز المخرجات ÷ الثواني من أول رمز مخرجات حتى اكتمال الطلب';
 
   @override
   String get developerToolsLoadError =>
-      'Unable to read debug data. Retrying; previous records may be stale.';
+      'تعذّرت قراءة بيانات التصحيح. جارٍ إعادة المحاولة؛ وقد تكون السجلات السابقة قديمة.';
 
   @override
-  String get tokenDebugTitle => 'Token debug';
+  String get tokenDebugTitle => 'تصحيح الرموز';
 
   @override
-  String get tokenDebugSummaryRequests => 'Main requests';
+  String get tokenDebugSummaryRequests => 'الطلبات الرئيسية';
 
   @override
-  String get tokenDebugSummaryAverage => 'Average hit';
+  String get tokenDebugSummaryAverage => 'متوسط الإصابة';
 
   @override
-  String get tokenDebugSummaryInput => 'Total input';
+  String get tokenDebugSummaryInput => 'إجمالي المدخلات';
 
   @override
-  String get tokenDebugSummaryCacheRead => 'Total cache read';
+  String get tokenDebugSummaryCacheRead => 'إجمالي قراءة الذاكرة المؤقتة';
 
   @override
-  String get tokenDebugColumnRound => 'Round';
+  String get tokenDebugColumnRound => 'الجولة';
 
   @override
-  String get tokenDebugColumnInput => 'Input';
+  String get tokenDebugColumnInput => 'المدخلات';
 
   @override
-  String get tokenDebugColumnOutput => 'Output';
+  String get tokenDebugColumnOutput => 'المخرجات';
 
   @override
-  String get tokenDebugColumnTotal => 'Total';
+  String get tokenDebugColumnTotal => 'الإجمالي';
 
   @override
-  String get tokenDebugColumnReasoning => 'Reasoning';
+  String get tokenDebugColumnReasoning => 'التفكير';
 
   @override
-  String get tokenDebugColumnCacheRead => 'Cache read';
+  String get tokenDebugColumnCacheRead => 'قراءة الذاكرة المؤقتة';
 
   @override
-  String get tokenDebugColumnCacheWrite => 'Cache write';
+  String get tokenDebugColumnCacheWrite => 'كتابة الذاكرة المؤقتة';
 
   @override
-  String get tokenDebugColumnHitRate => 'Hit rate';
+  String get tokenDebugColumnHitRate => 'معدل الإصابة';
 
   @override
-  String get tokenDebugEmpty => 'No main session token records yet';
+  String get tokenDebugEmpty => 'لا توجد سجلات رموز للجلسة الرئيسية بعد';
 
   @override
-  String get developerToolsTitle => 'Developer tools';
+  String get developerToolsTitle => 'أدوات المطوّر';
 
   @override
-  String get developerToolsTokenSection => 'Token debug';
+  String get developerToolsTokenSection => 'تصحيح الرموز';
 
   @override
-  String get developerToolsNetworkSection => 'Network status';
+  String get developerToolsNetworkSection => 'حالة الشبكة';
 
   @override
   String get developerToolsNetworkEmpty =>
-      'No model network status records yet';
+      'لا توجد سجلات لحالة شبكة النماذج بعد';
 
   @override
-  String get developerToolsNetworkModel => 'Model';
+  String get developerToolsNetworkModel => 'النموذج';
 
   @override
-  String get developerToolsNetworkProvider => 'Provider';
+  String get developerToolsNetworkProvider => 'المزوّد';
 
   @override
-  String get developerToolsNetworkAttempt => 'Attempt';
+  String get developerToolsNetworkAttempt => 'المحاولة';
 
   @override
   String get developerToolsNetworkHttp => 'HTTP';
 
   @override
-  String get developerToolsNetworkDuration => 'Duration';
+  String get developerToolsNetworkDuration => 'المدة';
 
   @override
-  String get developerToolsNetworkRetryDelay => 'Retry delay';
+  String get developerToolsNetworkRetryDelay => 'تأخير إعادة المحاولة';
 
   @override
   String developerToolsNetworkRequestHeaders(num count) {
-    return 'Request headers ($count)';
+    return 'ترويسات الطلب ($count)';
   }
 
   @override
   String developerToolsNetworkResponseHeaders(num count) {
-    return 'Response headers ($count)';
+    return 'ترويسات الاستجابة ($count)';
   }
 
   @override
-  String get developerToolsNetworkNoHeaders => 'No headers recorded';
+  String get developerToolsNetworkNoHeaders => 'لم تُسجَّل أي ترويسات';
 
   @override
-  String get developerToolsNetworkStatusStarted => 'Request started';
+  String get developerToolsNetworkStatusStarted => 'بدأ الطلب';
 
   @override
-  String get developerToolsNetworkStatusCompleted => 'Request completed';
+  String get developerToolsNetworkStatusCompleted => 'اكتمل الطلب';
 
   @override
-  String get developerToolsNetworkStatusFailed => 'Request failed';
+  String get developerToolsNetworkStatusFailed => 'فشل الطلب';
 
   @override
-  String get developerToolsNetworkStatusRetry => 'Retry scheduled';
+  String get developerToolsNetworkStatusRetry => 'تمت جدولة إعادة المحاولة';
 
   @override
-  String get developerToolsNetworkStatusStalled => 'Stream stalled';
+  String get developerToolsNetworkStatusStalled => 'توقف التدفق';
 
   @override
   String get chatContextCompactionStarted => 'جارٍ ضغط السياق';
@@ -21416,7 +21415,7 @@ class ReevL10nAr extends ReevL10n {
   String get modeDefault => 'افتراضي';
 
   @override
-  String get modePlan => 'تخطيط';
+  String get modePlan => 'الخطة';
 
   @override
   String get modeAcceptEdits => 'قبول التعديلات';
@@ -21625,19 +21624,19 @@ class ReevL10nAr extends ReevL10n {
       'ترسل الطلبات بسرعة كبيرة. حاول لاحقًا.';
 
   @override
-  String get debugInfoTaskId => 'Task ID';
+  String get debugInfoTaskId => 'معرّف المهمة';
 
   @override
-  String get debugInfoTraceId => 'Trace ID';
+  String get debugInfoTraceId => 'معرّف التتبع';
 
   @override
-  String get debugInfoSessionId => 'Session ID';
+  String get debugInfoSessionId => 'معرّف الجلسة';
 
   @override
-  String get debugInfoProvider => 'Provider';
+  String get debugInfoProvider => 'المزوّد';
 
   @override
-  String get debugInfoCopied => 'Copied';
+  String get debugInfoCopied => 'تم النسخ';
 
   @override
   String get resourceManagerTitle => 'مدير الموارد';
@@ -24397,7 +24396,7 @@ class ReevL10nAr extends ReevL10n {
   String get chatRowOriginSynthetic => 'النظام';
 
   @override
-  String get chatRowOriginWorkflowLaunch => 'سير العمل';
+  String get chatRowOriginWorkflowLaunch => 'مسار العمل';
 
   @override
   String get chatRowStateInterrupted => 'متوقف';
@@ -24606,7 +24605,7 @@ class ReevL10nAr extends ReevL10n {
   String get explorerTabCodeViewer => 'عارض الشيفرة';
 
   @override
-  String get explorerTabDiff => 'فرق';
+  String get explorerTabDiff => 'الفروقات';
 
   @override
   String get explorerViewerClose => 'إغلاق عارض الشيفرة';
@@ -24672,6 +24671,16 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get gitChangeContextOpenFile => 'فتح الملف';
+
+  @override
+  String chatRowTasksChip(String done, num total) {
+    return 'المهام ⁨$done⁩/$total';
+  }
+
+  @override
+  String chatRowWorkedForTools(num seconds, String tools) {
+    return 'عمل لمدة $seconds ث · ⁨$tools⁩';
+  }
 
   @override
   String botsBoundGroupsCount(int count) {
@@ -25319,6 +25328,21 @@ class ReevL10nAr extends ReevL10n {
       two: 'مساران',
       one: 'مسار واحد',
       zero: '$count مسارًا',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatRowToolCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count أداة',
+      many: '$count أداة',
+      few: '$count أدوات',
+      two: 'أداتان',
+      one: 'أداة واحدة',
+      zero: 'لا أدوات',
     );
     return '$_temp0';
   }

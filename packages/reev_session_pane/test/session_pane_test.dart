@@ -454,12 +454,45 @@ void longSessionTest() {
     await t.pump();
     await t.pump();
     final sw = Stopwatch()..start();
-    t.widget<GestureDetector>(find.byKey(const Key('jump-latest'))).onTap!();
+    t.widget<ReevPressable>(find.byKey(const Key('jump-latest'))).onTap!();
     await t.pump();
     sw.stop();
     expect(sc.position.pixels, 0);
     expect(sw.elapsedMilliseconds, lessThan(1000));
     expect(find.text('answer 1999'), findsOneWidget);
+  });
+
+  testWidgets('jump to latest: 48dp hit area and pressed dimming', (t) async {
+    final base = englishFixture();
+    final rows = <ConversationRow>[
+      for (var i = 0; i < 200; i++)
+        i.isEven
+            ? UserInputRow('u$i', text: 'question $i')
+            : AssistantTextRow('a$i', markdown: 'answer $i'),
+    ];
+    final c = FixtureController(SessionPaneState(
+        title: base.title, rows: rows, tasks: base.tasks,
+        capabilities: base.capabilities, mode: base.mode));
+    await t.pumpWidget(host(c));
+    final sc = t.state<ScrollableState>(find.descendant(
+        of: find.byKey(const Key('timeline')), matching: find.byType(Scrollable)));
+    sc.position.jumpTo(200000); // far from the newest row
+    await t.pump();
+    await t.pump();
+    final pill = find.byKey(const Key('jump-latest'));
+    expect(pill, findsOneWidget);
+    final size = t.getSize(pill);
+    expect(size.width, greaterThanOrEqualTo(48));
+    expect(size.height, greaterThanOrEqualTo(48));
+    // Pressed state dims via ReevPressable's AnimatedOpacity.
+    final gesture = await t.startGesture(t.getCenter(pill));
+    await t.pump();
+    final opacity = t.widget<AnimatedOpacity>(find.descendant(
+        of: pill, matching: find.byType(AnimatedOpacity)));
+    expect(opacity.opacity, lessThan(1));
+    await gesture.up();
+    await t.pump();
+    expect(pill, findsNothing, reason: 'tap still jumps to the newest row');
   });
 
   testWidgets('workspace-hook banner renders, review + dismiss callbacks fire', (t) async {
@@ -479,6 +512,18 @@ void longSessionTest() {
     await t.pump();
     expect(c.hookActions, ['review', 'dismiss']);
     expect(find.byKey(const Key('workspace-hook-banner')), findsNothing);
+  });
+
+  testWidgets('queue paused banner renders and Resume fires resumeQueue', (t) async {
+    tester(t);
+    final c = FixtureController(
+        const SessionPaneState(title: 'r', queuePaused: true));
+    await t.pumpWidget(host(c));
+    await t.pump();
+    expect(find.byKey(const Key('queue-paused-banner')), findsOneWidget);
+    await t.tap(find.byKey(const Key('queue-resume')));
+    await t.pump();
+    expect(c.queuedActions, ['resume']);
   });
 
   testWidgets('official CUA rows fold into one nested Computer Use group with live counts', (t) async {
@@ -526,7 +571,7 @@ void longSessionTest() {
     await t.pump(const Duration(milliseconds: 300));
     expect(find.textContaining('Working for'), findsOneWidget);
     expect(find.text('Read'), findsOneWidget, reason: 'turn child should render');
-    expect(find.text('Computer Use'), findsOneWidget, reason: 'cua header should render');
+    expect(find.text('Computer Use'), findsWidgets, reason: 'cua header (+ canonical child row label) should render');
     expect(find.byKey(const Key('cua-group-viewport')), findsOneWidget);
   });
 }

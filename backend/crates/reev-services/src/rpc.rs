@@ -1,0 +1,240 @@
+//! Channel dispatch for the hub's WS RPC layer: `Services::call(channel, method, args)`.
+//! `args` is the positional argument list of the original RPC call. Channels:
+//! setting, credential, provider-settings, model-selection, oauth, gen-ui.
+use crate::cipher::Cipher;
+use crate::gen_ui::{GenUiService, GenUiStateStore};
+use crate::credential::CredentialService;
+use crate::oauth::{OAuthProviderAdapter, OAuthService};
+use crate::provider_config::ProviderConfigService;
+use crate::settings::{ExpectedAccountSettings, SettingService};
+use crate::{paths, ServiceError, ServiceResult};
+use serde_json::{json, Value};
+use std::path::Path;
+use std::sync::Arc;
+
+/// Push sink: `(channel, event, data)`.
+pub type EventSink = Arc<dyn Fn(&str, &str, Value) + Send + Sync>;
+
+pub struct Services {
+    sink: std::sync::Mutex<Option<EventSink>>,
+    pub settings: SettingService,
+    pub credentials: Arc<CredentialService>,
+    pub providers: ProviderConfigService,
+    pub oauth: OAuthService,
+    gen_ui: Option<GenUiService>,
+    gen_ui_output_root: Option<std::path::PathBuf>,
+}
+
+fn arg<'a>(a: &'a [Value], i: usize) -> ServiceResult<&'a Value> {
+    a.get(i).ok_or_else(|| ServiceError::Invalid(format!("missing argument {i}")))
+}
+fn s<'a>(a: &'a [Value], i: usize) -> ServiceResult<&'a str> {
+    arg(a, i)?.as_str().ok_or_else(|| ServiceError::Invalid(format!("argument {i} must be a string")))
+}
+fn opt_s(a: &[Value], i: usize) -> Option<&str> {
+    a.get(i).and_then(|v| v.as_str())
+}
+fn strs(a: &[Value], i: usize) -> ServiceResult<Vec<String>> {
+    arg(a, i)?
+        .as_array()
+        .ok_or_else(|| ServiceError::Invalid(format!("argument {i} must be an array")))?
+        .iter()
+        .map(|x| x.as_str().map(String::from).ok_or_else(|| ServiceError::Invalid("array of strings expected".into())))
+        .collect()
+}
+
+impl Services {
+    /// Wire everything under `{base}/.zcode/v2` with the original file names.
+    pub fn open(base: &Path, cipher: Cipher, adapters: Vec<Box<dyn OAuthProviderAdapter>>) -> Self {
+        let credentials = Arc::new(CredentialService::new(paths::credentials_file(base), cipher));
+        Self {
+            sink: std::sync::Mutex::new(None),
+            settings: SettingService::new(paths::settings_file(base)),
+            providers: ProviderConfigService::new(paths::personal_provider_file(base)),
+            oauth: OAuthService::new(credentials.clone(), adapters),
+            credentials,
+            gen_ui: None,
+            gen_ui_output_root: None,
+        }
+    }
+
+    /// Attach the gen-ui state store (reev-data owns persistence). Without it the channel
+    /// answers `unavailable`.
+    pub fn enable_gen_ui(&mut self, store: Arc<dyn GenUiStateStore>) {
+        self.gen_ui = Some(GenUiService::new(store));
+    }
+
+    /// Attach the Host-owned gen-ui output root for `gen-ui readDocument` (files.ts
+    /// readGenUiDocument). Without it the method answers `unavailable`.
+    pub fn enable_gen_ui_documents(&mut self, output_root: std::path::PathBuf) {
+        self.gen_ui_output_root = Some(output_root);
+    }
+
+    pub fn set_event_sink(&self, sink: EventSink) {
+        *self.sink.lock().unwrap_or_else(|e| e.into_inner()) = Some(sink);
+    }
+    fn emit(&self, channel: &str, event: &str, data: Value) {
+        let sink = self.sink.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(f) = sink {
+            f(channel, event, data);
+        }
+    }
+    /// Dispatch, then publish the matching change events after a successful mutation.
+    pub fn call(&self, channel: &str, method: &str, a: &[Value]) -> ServiceResult<Value> {
+        let r = self.dispatch(channel, method, a)?;
+        match (channel, method) {
+            ("setting", "update") => {
+                if let Ok(v) = self.settings.get() {
+                    self.emit("setting", "onDidChange", v);
+                }
+            }
+            ("provider-settings", m) if m != "getView" && m != "refresh" => {
+                self.emit("provider-settings", "onDidChange", r.clone());
+                if let Ok(v) = self.providers.model_selection_view() {
+                    self.emit("model-selection", "onDidChange", v);
+                }
+            }
+            ("model-selection", "setDefault") => self.emit("model-selection", "onDidChange", r.clone()),
+            ("oauth", "handleCallback") | ("oauth", "pollPendingOAuth") if !r.is_null() => self.emit("oauth", "onDidChangeSession", json!("signed-in")),
+            ("oauth", "logout") | ("oauth", "logoutAll") => self.emit("oauth", "onDidChangeSession", json!("signed-out")),
+            _ => {}
+        }
+        Ok(r)
+    }
+
+    fn dispatch(&self, channel: &str, method: &str, a: &[Value]) -> ServiceResult<Value> {
+        match channel {
+            "setting" => self.setting(method, a),
+            "credential" => match method {
+                "load" => Ok(self.credentials.load(s(a, 0)?)?.map(Value::String).unwrap_or(Value::Null)),
+                "save" => self.credentials.save(s(a, 0)?, s(a, 1)?).map(|_| Value::Null),
+                "delete" => self.credentials.delete(s(a, 0)?).map(|_| Value::Null),
+                m => Err(ServiceError::UnknownMethod(format!("credential.{m}"))),
+            },
+            "provider-settings" => self.provider_settings(method, a),
+            "model-selection" => match method {
+                "getView" => self.providers.model_selection_view(),
+                "setDefault" => self.providers.set_default_model_selection(a.first().filter(|v| !v.is_null())),
+                m => Err(ServiceError::UnknownMethod(format!("model-selection.{m}"))),
+            },
+            "oauth" => self.oauth_call(method, a),
+            "doctor" => match method {
+                "check" => Ok(self.doctor()),
+                m => Err(ServiceError::UnknownMethod(format!("doctor.{m}"))),
+            },
+            "gen-ui" => {
+                let Some(g) = &self.gen_ui else {
+                    return Err(ServiceError::ui("reev.error.GEN_UI_STORE_NOT_CONFIGURED", "gen-ui state store not configured"));
+                };
+                let r = match method {
+                    "listState" => g.list_state(arg(a, 0)?)?,
+                    "getState" => g.get_state(arg(a, 0)?)?,
+                    "setState" => {
+                        let input = arg(a, 0)?;
+                        let change = g.set_state(input.get("target").unwrap_or(&Value::Null), input.get("state").unwrap_or(&Value::Null))?;
+                        // void to the caller; the change is the onStateChanged event payload
+                        self.emit("gen-ui", "onStateChanged", change);
+                        return Ok(Value::Null);
+                    }
+                    "readDocument" => {
+                        let Some(root) = &self.gen_ui_output_root else {
+                            return Err(ServiceError::ui("reev.error.GEN_UI_DOC_ROOT_NOT_CONFIGURED", "gen-ui document root not configured"));
+                        };
+                        let doc = crate::gen_ui_files::read_gen_ui_document(arg(a, 0)?, &root.to_string_lossy())?;
+                        serde_json::to_value(doc)?
+                    }
+                    m => return Err(ServiceError::UnknownMethod(format!("gen-ui.{m}"))),
+                };
+                Ok(r)
+            }
+            c => Err(ServiceError::UnknownMethod(format!("{c}.{method}"))),
+        }
+    }
+
+    /// Diagnostic self-check for the settings UI: probes each service and reports
+    /// health/config-completeness as counts and booleans only. No secret material:
+    /// the credential probe uses a sentinel key, never real tokens.
+    pub fn doctor(&self) -> Value {
+        let mut services: Vec<Value> = Vec::new();
+        let mut push = |name: &str, ok: bool, details: Value| {
+            services.push(json!({"name": name, "ok": ok, "details": details}));
+        };
+        let setting_ok = self.settings.get().is_ok();
+        push("setting", setting_ok, json!({"readable": setting_ok}));
+        let probe = self.credentials.load("__reev_doctor_probe__").is_ok();
+        push("credential", probe, json!({"storeReadable": probe}));
+        match self.providers.get_view() {
+            Ok(v) => push("provider-settings", true, json!({
+                "customCount": v["customProviders"].as_array().map(|a| a.len()).unwrap_or(0),
+                "overriddenOfficialCount": v["officialOverrides"].as_object().map(|m| m.len()).unwrap_or(0),
+            })),
+            Err(_) => push("provider-settings", false, json!({})),
+        }
+        match self.providers.model_selection_view() {
+            Ok(v) => push("model-selection", true, json!({
+                "rulesCount": v["modelTypeRules"].as_array().map(|a| a.len()).unwrap_or(0),
+                "defaultSelected": !v["defaultModel"].is_null(),
+            })),
+            Err(_) => push("model-selection", false, json!({})),
+        }
+        push("oauth", true, json!({
+            "providerCount": self.oauth.get_providers().as_array().map(|a| a.len()).unwrap_or(0),
+            "hasActiveProvider": self.oauth.get_active_provider().ok().flatten().is_some(),
+        }));
+        push("gen-ui", true, json!({
+            "storeConfigured": self.gen_ui.is_some(),
+            "documentRootConfigured": self.gen_ui_output_root.is_some(),
+        }));
+        let ok = services.iter().all(|s| s["ok"].as_bool().unwrap_or(false));
+        json!({"services": services, "ok": ok})
+    }
+
+    fn setting(&self, m: &str, a: &[Value]) -> ServiceResult<Value> {
+        match m {
+            "get" => self.settings.get(),
+            "update" => {
+                let exp = a.get(1).filter(|v| v.is_object()).map(ExpectedAccountSettings::from_value);
+                self.settings.update(arg(a, 0)?, exp.as_ref()).map(|_| Value::Null)
+            }
+            m => Err(ServiceError::UnknownMethod(format!("setting.{m}"))),
+        }
+    }
+
+    fn provider_settings(&self, m: &str, a: &[Value]) -> ServiceResult<Value> {
+        let p = &self.providers;
+        match m {
+            "getView" | "refresh" => p.get_view(),
+            "createPersonalProvider" => p.create_personal_provider(a.first().unwrap_or(&json!({}))),
+            "savePersonalProviderOverlay" => p.save_personal_provider_overlay(s(a, 0)?, arg(a, 1)?, a.get(2)),
+            "deletePersonalProvider" => p.delete_personal_provider(s(a, 0)?),
+            "reorderPersonalProviders" => p.reorder_personal_providers(&strs(a, 0)?),
+            "reorderPersonalModels" => p.reorder_personal_models(s(a, 0)?, &strs(a, 1)?),
+            "addPersonalModel" => p.add_personal_model(s(a, 0)?, s(a, 1)?, arg(a, 2)?),
+            "renamePersonalModel" => p.rename_personal_model(s(a, 0)?, s(a, 1)?, s(a, 2)?),
+            "deletePersonalModel" => p.delete_personal_model(s(a, 0)?, s(a, 1)?),
+            "setPersonalModelEnabled" => p.set_personal_model_enabled(s(a, 0)?, s(a, 1)?, arg(a, 2)?.as_bool().ok_or_else(|| ServiceError::Invalid("enabled must be boolean".into()))?),
+            m => Err(ServiceError::UnknownMethod(format!("provider-settings.{m}"))),
+        }
+    }
+
+    fn oauth_call(&self, m: &str, a: &[Value]) -> ServiceResult<Value> {
+        let o = &self.oauth;
+        match m {
+            "getProviders" => Ok(o.get_providers()),
+            "getActiveProvider" => Ok(o.get_active_provider()?.map(Value::String).unwrap_or(Value::Null)),
+            "restoreCachedSession" => Ok(o.restore_cached_session()?.unwrap_or(Value::Null)),
+            "startOAuth" => o.start_oauth(s(a, 0)?),
+            "startOAuthWithPolling" => o.start_oauth_with_polling(s(a, 0)?),
+            "pollPendingOAuth" => Ok(o.poll_pending_oauth()?.unwrap_or(Value::Null)),
+            "handleCallback" => Ok(o.handle_callback(s(a, 0)?)?.unwrap_or(Value::Null)),
+            "refreshToken" => o.refresh_token(opt_s(a, 0)).map(|_| Value::Null),
+            "logout" => o.logout(opt_s(a, 0)).map(|_| Value::Null),
+            "logoutAll" => o.logout_all().map(|_| Value::Null),
+            "cancelPending" => {
+                o.cancel_pending();
+                Ok(Value::Null)
+            }
+            m => Err(ServiceError::UnknownMethod(format!("oauth.{m}"))),
+        }
+    }
+}

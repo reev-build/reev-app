@@ -1,0 +1,6 @@
+analyzer:
+  exclude:
+    - build/**
+include: package:flutter_lints/flutter.yaml
+# RTL rules from design-system-foundations section 6 are enforced by tool/check_rtl.sh
+# (EdgeInsets.only left/right, Alignment.centerLeft/Right, Positioned left/right are banned).

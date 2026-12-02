@@ -1,3 +1,4 @@
 analyzer:
   exclude:
     - lib/gen/**
+    - build/**

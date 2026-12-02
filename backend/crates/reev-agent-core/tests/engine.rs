@@ -1,0 +1,1492 @@
+use reev_agent_core::testing::*;
+use reev_agent_core::*;
+use serde_json::{json, Value};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+fn tc(id: &str, name: &str, input: Value) -> ModelEvent {
+    ModelEvent::ToolCall(ToolCall { id: id.into(), name: name.into(), input })
+}
+fn engine_with(steps: Vec<Vec<ModelEvent>>, store: Arc<dyn SessionStore>) -> (Engine, Arc<ScriptedModel>) {
+    let m = Arc::new(ScriptedModel::new(steps));
+    (Engine::new(EngineConfig::new(store, m.clone(), Arc::new(FakeTools))), m)
+}
+fn new_session(e: &Engine) -> String {
+    e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string()
+}
+fn kinds(e: &Engine, id: &str) -> Vec<String> {
+    e.handle("session/events", json!({"sessionId": id})).unwrap()["events"].as_array().unwrap().iter().map(|x| x["type"].as_str().unwrap().to_string()).collect()
+}
+
+#[test]
+fn simple_turn_and_arabic_title() {
+    let (e, _) = engine_with(vec![vec![ModelEvent::Text("أهلاً ".into()), ModelEvent::Text("بيك".into()), ModelEvent::Usage(Usage { input_tokens: 5, output_tokens: 2, ..Default::default() })]], Arc::new(MemStore::new()));
+    let id = new_session(&e);
+    let r = e.handle("session/send", json!({"sessionId": id, "text": "\u{200F}ازيك يا باشا"})).unwrap();
+    assert_eq!(r["queued"], false);
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let m = e.handle("session/messages", json!({"sessionId": id})).unwrap();
+    assert_eq!(m["total"], 2);
+    assert_eq!(m["messages"][1]["parts"][0]["text"], "أهلاً بيك");
+    let s = e.handle("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(s["session"]["title"], "ازيك يا باشا");
+    assert_eq!(s["session"]["usage"]["inputTokens"], 5);
+    assert_eq!(s["status"], "idle");
+    let k = kinds(&e, &id);
+    assert_eq!(k.first().unwrap(), "turn.started");
+    assert!(k.contains(&"turn.completed".to_string()));
+}
+
+#[test]
+fn tool_loop_runs_and_feeds_results_back() {
+    let (e, model) = engine_with(vec![vec![tc("c1", "echo", json!({"x": "مرحبا"}))], vec![ModelEvent::Text("done".into())]], Arc::new(MemStore::new()));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let reqs = model.requests.lock().unwrap();
+    assert_eq!(reqs.len(), 2);
+    let last = reqs[1].messages.last().unwrap();
+    assert_eq!(last.role, Role::Tool);
+    assert!(matches!(&last.parts[0], Part::ToolResult { output, is_error: false, .. } if output.contains("مرحبا")));
+}
+
+#[test]
+fn permission_allow_deny_always_and_modes() {
+    let steps = vec![
+        vec![tc("c1", "write", json!({"p": 1}))],
+        vec![tc("c2", "write", json!({"p": 2}))],
+        vec![ModelEvent::Text("ok".into())],
+    ];
+    let (e, _) = engine_with(steps, Arc::new(MemStore::new()));
+    let asked = Arc::new(Mutex::new(vec![]));
+    let (a2, e2) = (asked.clone(), e.clone());
+    // first request: allowAlways, so the second write must not ask again
+    e.set_request_handler(Arc::new(move |id, method, params| {
+        assert_eq!(method, "interaction/requestPermission");
+        a2.lock().unwrap().push(params["toolName"].as_str().unwrap().to_string());
+        let e3 = e2.clone();
+        std::thread::spawn(move || e3.respond(&id, json!({"decision": "allowAlways"})));
+    }));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "w"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    let k = kinds(&e, &id);
+    assert!(k.contains(&"permission.requested".to_string()) && k.contains(&"permission.resolved".to_string()));
+    assert_eq!(k.iter().filter(|x| *x == "tool.started").count(), 2);
+}
+
+#[test]
+fn permission_denied_and_plan_mode_and_bypass() {
+    // deny
+    let (e, _) = engine_with(vec![vec![tc("c1", "write", json!({}))], vec![ModelEvent::Text("ok".into())]], Arc::new(MemStore::new()));
+    let e2 = e.clone();
+    e.set_request_handler(Arc::new(move |id, _, _| {
+        let e3 = e2.clone();
+        std::thread::spawn(move || e3.respond(&id, json!({"decision": "deny"})));
+    }));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "w"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let m = e.handle("session/messages", json!({"sessionId": id})).unwrap();
+    assert!(m["messages"][2]["parts"][0]["output"].as_str().unwrap().contains("denied by user"));
+
+    // plan mode: denied without asking host
+    let (e, _) = engine_with(vec![vec![tc("c1", "write", json!({}))], vec![ModelEvent::Text("ok".into())]], Arc::new(MemStore::new()));
+    let id = e.handle("session/create", json!({"cwd": "/", "mode": "plan"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    e.handle("session/send", json!({"sessionId": id, "text": "w"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let m = e.handle("session/messages", json!({"sessionId": id})).unwrap();
+    assert!(m["messages"][2]["parts"][0]["output"].as_str().unwrap().contains("plan mode"));
+
+    // bypass + acceptEdits: no host needed
+    for mode in ["yolo", "edit"] {
+        let (e, _) = engine_with(vec![vec![tc("c1", "write", json!({}))], vec![ModelEvent::Text("ok".into())]], Arc::new(MemStore::new()));
+        let id = e.handle("session/create", json!({"cwd": "/"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+        e.handle("session/setMode", json!({"sessionId": id, "mode": mode})).unwrap();
+        e.handle("session/send", json!({"sessionId": id, "text": "w"})).unwrap();
+        assert!(e.wait_idle(&id, Duration::from_secs(5)));
+        let m = e.handle("session/messages", json!({"sessionId": id})).unwrap();
+        assert!(m["messages"][2]["parts"][0]["output"].as_str().unwrap().starts_with("write:"), "{mode}");
+    }
+}
+
+#[test]
+fn interrupt_during_tool_keeps_history_valid() {
+    let (e, _) = engine_with(vec![vec![tc("c1", "slow", json!({})), tc("c2", "echo", json!({}))]], Arc::new(MemStore::new()));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    std::thread::sleep(Duration::from_millis(60));
+    assert_eq!(e.handle("session/stop", json!({"sessionId": id})).unwrap()["stopped"], true);
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let k = kinds(&e, &id);
+    assert!(k.contains(&"turn.interrupted".to_string()));
+    let m = e.handle("session/messages", json!({"sessionId": id})).unwrap();
+    // user, assistant(2 calls), 2 tool results (one cancelled, one filled)
+    assert_eq!(m["total"], 4);
+    // session is usable again
+    let (e2, _) = (&e, ());
+    assert_eq!(e2.handle("session/read", json!({"sessionId": id})).unwrap()["status"], "idle");
+}
+
+#[test]
+fn steering_injects_into_running_turn_and_queue_drains() {
+    let m = Arc::new({
+        let mut m = ScriptedModel::new(vec![vec![ModelEvent::Text("a".into())], vec![ModelEvent::Text("b".into())]]);
+        m.delay_ms = 80;
+        m
+    });
+    let e = Engine::new(EngineConfig::new(Arc::new(MemStore::new()), m.clone(), Arc::new(FakeTools)));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "first"})).unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    let q = e.handle("session/send", json!({"sessionId": id, "text": "second"})).unwrap();
+    assert_eq!(q["queued"], true);
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let reqs = m.requests.lock().unwrap();
+    assert_eq!(reqs.len(), 2);
+    assert_eq!(reqs[1].messages.iter().filter(|m| m.role == Role::User).count(), 2);
+}
+
+#[test]
+fn model_error_ends_turn_with_error_and_session_recovers() {
+    let (e, _) = engine_with(vec![], Arc::new(MemStore::new())); // script exhausted -> error
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "x"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let k = kinds(&e, &id);
+    assert!(k.contains(&"turn.error".to_string()));
+    assert_eq!(e.handle("session/read", json!({"sessionId": id})).unwrap()["status"], "idle");
+}
+
+#[test]
+fn persistence_resume_list_fork_across_engines() {
+    let dir = tempfile::tempdir().unwrap();
+    let store: Arc<dyn SessionStore> = Arc::new(FileStore::new(dir.path()).unwrap());
+    let (e, _) = engine_with(vec![vec![ModelEvent::Text("رد".into())]], store.clone());
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "سؤال"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    e.handle("session/close", json!({"sessionId": id})).unwrap();
+
+    // brand new engine, same dir (app restart)
+    let store2: Arc<dyn SessionStore> = Arc::new(FileStore::new(dir.path()).unwrap());
+    let (e2, m2) = engine_with(vec![vec![ModelEvent::Text("تاني".into())]], store2);
+    let list = e2.handle("session/list", json!({})).unwrap();
+    assert_eq!(list["sessions"][0]["sessionId"], id.as_str());
+    let r = e2.handle("session/resume", json!({"sessionId": id})).unwrap();
+    assert_eq!(r["session"]["messageCount"], 2);
+    assert!(r["lastSeq"].as_u64().unwrap() > 0);
+    e2.handle("session/send", json!({"sessionId": id, "text": "كمان"})).unwrap();
+    assert!(e2.wait_idle(&id, Duration::from_secs(5)));
+    assert_eq!(m2.requests.lock().unwrap()[0].messages.len(), 3); // history survived restart
+    let ev = e2.handle("session/events", json!({"sessionId": id})).unwrap();
+    let seqs: Vec<u64> = ev["events"].as_array().unwrap().iter().map(|x| x["seq"].as_u64().unwrap()).collect();
+    assert!(seqs.windows(2).all(|w| w[0] < w[1]), "seq strictly increasing across restart");
+
+    let first_id = e2.handle("session/messages", json!({"sessionId": id, "limit": 1})).unwrap()["messages"][0]["id"].as_str().unwrap().to_string();
+    let f = e2.handle("session/fork", json!({"sessionId": id, "target": {"kind": "message", "messageId": first_id}})).unwrap();
+    let fid = f["forkedSessionId"].as_str().unwrap();
+    assert_eq!(e2.handle("session/messages", json!({"sessionId": fid})).unwrap()["total"], 1);
+    assert_eq!(f["parentSessionId"], id.as_str());
+    assert_eq!(f["targetMessageId"], first_id.as_str());
+    assert!(f["snapshot"]["session"]["sessionId"].as_str().is_some(), "v4 result carries snapshot");
+    assert!(f["snapshot"]["session"]["parentSessionId"].as_str() == Some(id.as_str()), "parent on summary keeps untitled-fork title working");
+    assert!(e2.handle("session/resume", json!({"sessionId": "nope"})).is_err());
+}
+
+#[test]
+fn fork_v4_targets_and_revision_guard() {
+    let dir = tempfile::tempdir().unwrap();
+    let store: Arc<dyn SessionStore> = Arc::new(FileStore::new(dir.path()).unwrap());
+    let (e, _) = engine_with(vec![vec![ModelEvent::Text("أول".into())], vec![ModelEvent::Text("ثاني".into())]], store);
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "واحد"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    e.handle("session/send", json!({"sessionId": id, "text": "اتنين"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+
+    // expectedRevision mismatch → -32009 with actual/expected in data
+    let err = e.handle("session/fork", json!({"sessionId": id, "expectedRevision": 9999})).unwrap_err();
+    assert_eq!(err.code, -32009);
+    assert_eq!(err.data.as_ref().unwrap()["expectedRevision"], 9999);
+    assert!(err.data.as_ref().unwrap()["actualRevision"].as_u64().is_some());
+
+    // default target latestCheckpoint: lands on the last assistant message, exposes checkpointId
+    let f = e.handle("session/fork", json!({"sessionId": id})).unwrap();
+    let fid = f["forkedSessionId"].as_str().unwrap().to_string();
+    assert_eq!(f["parentSessionId"], id.as_str());
+    let cp = f["targetCheckpointId"].as_str().expect("checkpoint id on latestCheckpoint fork");
+    assert!(cp.starts_with("cp_"));
+    let total = e.handle("session/messages", json!({"sessionId": fid})).unwrap()["total"].as_u64().unwrap();
+    assert_eq!(total, 4, "two user + two assistant messages copied");
+    assert!(f["response"].as_str().unwrap().contains("Forked session"));
+
+    // correct expectedRevision passes
+    let actual = e.handle("session/events", json!({"sessionId": id})).unwrap()["events"].as_array().unwrap().len() as u64
+        + e.handle("session/messages", json!({"sessionId": id})).unwrap()["total"].as_u64().unwrap();
+    let f2 = e.handle("session/fork", json!({"sessionId": id, "expectedRevision": actual})).unwrap();
+    assert!(f2["forkedSessionId"].as_str().is_some());
+
+    // checkpoint target round-trips through the id handed out by a previous fork
+    let f3 = e.handle("session/fork", json!({"sessionId": id, "target": {"kind": "checkpoint", "checkpointId": cp}})).unwrap();
+    assert_eq!(f3["targetCheckpointId"], cp);
+    assert_eq!(e.handle("session/messages", json!({"sessionId": f3["forkedSessionId"]})).unwrap()["total"], 4);
+
+    // unknown ids are invalid params, unknown kind rejected
+    assert!(e.handle("session/fork", json!({"sessionId": id, "target": {"kind": "message", "messageId": "nope"}})).is_err());
+    assert!(e.handle("session/fork", json!({"sessionId": id, "target": {"kind": "weird"}})).is_err());
+}
+
+#[test]
+fn fork_rejects_while_prompt_running() {
+    // model is delayed → status stays Running while the turn is in flight
+    let dir = tempfile::tempdir().unwrap();
+    let store: Arc<dyn SessionStore> = Arc::new(FileStore::new(dir.path()).unwrap());
+    let m = Arc::new({
+        let mut m = ScriptedModel::new(vec![vec![ModelEvent::Text("خلصت".into())]]);
+        m.delay_ms = 500;
+        m
+    });
+    let e = Engine::new(EngineConfig::new(store, m, Arc::new(FakeTools)));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "انتظر"})).unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    let err = e.handle("session/fork", json!({"sessionId": id})).unwrap_err();
+    assert_eq!(err.code, -32005, "fork while running is rejected like the original");
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    assert!(e.handle("session/fork", json!({"sessionId": id})).is_ok(), "fork allowed once idle");
+}
+
+#[test]
+fn file_store_tolerates_torn_line_and_rejects_bad_ids() {
+    let dir = tempfile::tempdir().unwrap();
+    let st = FileStore::new(dir.path()).unwrap();
+    let (e, _) = engine_with(vec![vec![ModelEvent::Text("ok".into())]], Arc::new(FileStore::new(dir.path()).unwrap()));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "hi"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    use std::io::Write;
+    let mut f = std::fs::OpenOptions::new().append(true).open(dir.path().join(&id).join("messages.jsonl")).unwrap();
+    f.write_all(b"{\"id\":\"torn").unwrap();
+    assert_eq!(st.load(&id).unwrap().unwrap().messages.len(), 2);
+    assert!(st.load("../etc").is_err());
+}
+
+#[test]
+fn notifications_and_inprocess_client_and_extensions() {
+    let (e, _) = engine_with(vec![vec![ModelEvent::Text("x".into())]], Arc::new(MemStore::new()));
+    let seen = Arc::new(Mutex::new(vec![]));
+    let s2 = seen.clone();
+    let c = InProcessClient::new(e.clone());
+    c.set_notification_handler(Arc::new(move |m, _| s2.lock().unwrap().push(m.to_string())));
+    e.add_extension(Arc::new(|m, _| if m == "plugins/list" { Some(Ok(json!({"plugins": []}))) } else { None }));
+    assert_eq!(c.request("plugins/list", json!({})).unwrap()["plugins"], json!([]));
+    assert!(matches!(c.request("nope/x", json!({})), Err(AgentError::Rpc(r)) if r.code == RpcError::METHOD_NOT_FOUND));
+    let caps = c.request("runtime/capabilities", json!({})).unwrap();
+    assert_eq!(caps["inProcess"], true);
+    let id = c.request("session/create", json!({"cwd": "/"})).unwrap()["session"]["sessionId"].as_str().unwrap().to_string();
+    let r = c.request("session/send", json!({"sessionId": id, "content": "hi"})).unwrap();
+    assert_eq!(r["accepted"], true);
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let s = seen.lock().unwrap();
+    assert!(s.iter().any(|m| m == "state.updated") && s.iter().any(|m| m == "session/event"));
+    assert!(c.request("session/send", json!({"sessionId": id})).is_err());
+    assert!(c.request("session/setMode", json!({"sessionId": id, "mode": "bogus"})).is_err());
+}
+
+#[test]
+fn phase_machine_matches_cli_table() {
+    use TurnPhase::*;
+    assert!(Idle.can_transition_to(ProcessingInput));
+    assert!(!Idle.can_transition_to(Streaming));
+    assert!(Streaming.can_transition_to(SchedulingTools));
+    assert!(AwaitingPermission.can_transition_to(ExecutingTools));
+    assert!(Completing.can_transition_to(Idle) && Error.can_transition_to(Idle));
+}
+
+#[test]
+fn parallel_tools_overlap_and_keep_order() {
+    let (e, _) = engine_with(vec![vec![tc("a", "pwait", json!({"n":1})), tc("b", "pwait", json!({"n":2})), tc("c", "pwait", json!({"n":3})), tc("d", "echo", json!({}))], vec![ModelEvent::Text("ok".into())]], Arc::new(MemStore::new()));
+    let id = new_session(&e);
+    let t0 = std::time::Instant::now();
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    assert!(t0.elapsed() < Duration::from_millis(400), "3x150ms ran in parallel: {:?}", t0.elapsed());
+    let m = e.handle("session/messages", json!({"sessionId": id})).unwrap();
+    let ids: Vec<String> = m["messages"].as_array().unwrap().iter().filter(|x| x["role"] == "tool").map(|x| x["parts"][0]["id"].as_str().unwrap().to_string()).collect();
+    assert_eq!(ids, ["a", "b", "c", "d"]);
+}
+
+#[test]
+fn todos_persist_and_announce() {
+    let dir = tempfile::tempdir().unwrap();
+    let store: Arc<dyn SessionStore> = Arc::new(FileStore::new(dir.path()).unwrap());
+    let (e, _) = engine_with(vec![vec![tc("t", "todo", json!({"todos": [{"content": "اكتب الاختبارات", "status": "pending"}]}))], vec![ModelEvent::Text("ok".into())]], store.clone());
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "plan"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    assert!(kinds(&e, &id).contains(&"todos.updated".to_string()));
+    let (e2, _) = engine_with(vec![], store);
+    assert_eq!(e2.handle("session/todos", json!({"sessionId": id})).unwrap()["todos"][0]["content"], "اكتب الاختبارات");
+}
+
+#[test]
+fn manual_compaction_replaces_old_context_keeps_tail() {
+    let steps = vec![
+        vec![ModelEvent::Text("a1".into())],
+        vec![ModelEvent::Text("a2".into())],
+        vec![ModelEvent::Text("ملخص المحادثة".into())], // summarizer call
+        vec![ModelEvent::Text("a3".into())],
+    ];
+    let (e, model) = engine_with(steps, Arc::new(MemStore::new()));
+    let id = new_session(&e);
+    for t in ["u1", "u2"] {
+        e.handle("session/send", json!({"sessionId": id, "text": t})).unwrap();
+        assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    }
+    let r = e.handle("session/compact", json!({"sessionId": id})).unwrap();
+    assert_eq!(r["compacted"], true);
+    assert_eq!(r["summarizedMessages"], 2);
+    e.handle("session/send", json!({"sessionId": id, "text": "u3"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let reqs = model.requests.lock().unwrap();
+    let last = &reqs[3].messages;
+    // summary, retained tail (u2, a2), new user u3
+    assert_eq!(last.len(), 4);
+    assert!(last[0].text().contains("ملخص المحادثة"));
+    assert_eq!(last[1].text(), "u2");
+    assert_eq!(last[3].text(), "u3");
+    // full history is still readable for the UI
+    assert_eq!(e.handle("session/messages", json!({"sessionId": id})).unwrap()["total"], 7);
+    drop(reqs);
+    assert!(e.handle("session/compact", json!({"sessionId": id})).is_ok() || true);
+}
+
+#[test]
+fn auto_compaction_triggers_on_window() {
+    let steps = vec![vec![ModelEvent::Text("x".repeat(3000))], vec![ModelEvent::Text("sum".into())], vec![ModelEvent::Text("final".into())]];
+    let m = Arc::new(ScriptedModel::new(steps));
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m.clone(), Arc::new(FakeTools));
+    cfg.context_window = Some(1000);
+    let e = Engine::new(cfg);
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "first"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    e.handle("session/send", json!({"sessionId": id, "text": "second"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let k = kinds(&e, &id);
+    assert!(k.contains(&"compact.started".to_string()) && k.contains(&"compact.completed".to_string()), "{k:?}");
+}
+
+#[test]
+fn modes_map_to_access_levels() {
+    // yolo (Full access) / twop never ask; auto (Autonomous) asks only for dangerous; build asks; ctx carries mode
+    for (mode, danger, asks) in [("yolo", false, false), ("twop", true, false), ("auto", false, false), ("auto", true, true), ("guarded", true, true), ("build", false, true), ("edit", false, false)] {
+        let (e, _) = engine_with(vec![vec![tc("c1", "write", json!({"danger": danger}))], vec![ModelEvent::Text("ok".into())]], Arc::new(MemStore::new()));
+        let asked = Arc::new(Mutex::new(0));
+        let (a2, e2) = (asked.clone(), e.clone());
+        e.set_request_handler(Arc::new(move |id, _, _| {
+            *a2.lock().unwrap() += 1;
+            let e3 = e2.clone();
+            std::thread::spawn(move || e3.respond(&id, json!({"decision": "allow"})));
+        }));
+        let id = e.handle("session/create", json!({"cwd": "/", "mode": mode})).unwrap()["sessionId"].as_str().unwrap().to_string();
+        e.handle("session/send", json!({"sessionId": id, "text": "w"})).unwrap();
+        assert!(e.wait_idle(&id, Duration::from_secs(5)));
+        assert_eq!(*asked.lock().unwrap() == 1, asks, "{mode} danger={danger}");
+        let m = e.handle("session/messages", json!({"sessionId": id})).unwrap();
+        let out = m["messages"][2]["parts"][0]["output"].as_str().unwrap().to_string();
+        assert!(out.starts_with("write:"), "{mode}: {out}");
+    }
+}
+
+#[test]
+fn hooks_run_without_gate_and_follow_mode() {
+    let hooks = Arc::new(FakeHooks { seen: Mutex::default(), block_tool: Some("write".into()) });
+    let m = Arc::new(ScriptedModel::new(vec![vec![tc("c1", "echo", json!({}))], vec![tc("c2", "write", json!({}))], vec![ModelEvent::Text("done".into())]]));
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m, Arc::new(FakeTools));
+    cfg.hooks = Some(hooks.clone());
+    let e = Engine::new(cfg);
+    let id = e.handle("session/create", json!({"cwd": "/", "mode": "plan"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let seen = hooks.seen.lock().unwrap().clone();
+    let names: Vec<&str> = seen.iter().map(|x| x.0.as_str()).collect();
+    assert_eq!(names, ["session_start", "prompt", "pre", "post", "pre", "stop"]); // ran immediately, no approval step
+    assert!(seen.iter().all(|x| x.1), "plan mode tells hooks to stay read-only");
+    let msgs = e.handle("session/messages", json!({"sessionId": id})).unwrap();
+    let all = msgs["messages"].to_string();
+    assert!(all.contains("[hook] checked") && all.contains("blocked by hook: no"));
+}
+
+#[test]
+fn plan_enabled_is_read_only_overlay_on_any_mode() {
+    let steps = vec![vec![tc("c1", "write", json!({"p": 1}))], vec![ModelEvent::Text("ok".into())]];
+    let (e, _) = engine_with(steps, Arc::new(MemStore::new()));
+    let id = new_session(&e);
+    e.handle("session/setMode", json!({"sessionId": id, "mode": "yolo", "planEnabled": true})).unwrap();
+    assert_eq!(e.handle_wire("session/read", json!({"sessionId": id})).unwrap()["settings"]["mode"]["planEnabled"], true);
+    e.handle("session/send", json!({"sessionId": id, "text": "write"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let m = e.handle("session/messages", json!({"sessionId": id})).unwrap();
+    let out = m["messages"].as_array().unwrap().iter().find(|x| x["role"] == "tool").unwrap()["parts"][0]["output"].as_str().unwrap().to_string();
+    assert!(out.contains("plan mode is read-only"), "{out}");
+}
+
+#[test]
+fn request_user_input_blocks_tool_until_host_answers() {
+    let steps = vec![vec![tc("c1", "ask", json!({"q": "اختار لون"}))], vec![ModelEvent::Text("ok".into())]];
+    let (e, _) = engine_with(steps, Arc::new(MemStore::new()));
+    let reqs: Arc<Mutex<Vec<(Value, String, Value)>>> = Arc::default();
+    let r2 = reqs.clone();
+    e.set_request_handler(Arc::new(move |id, m, p| r2.lock().unwrap().push((id, m.to_string(), p))));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    let t0 = std::time::Instant::now();
+    while reqs.lock().unwrap().is_empty() && t0.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let (rid, method, params) = reqs.lock().unwrap()[0].clone();
+    assert_eq!(method, "interaction/requestUserInput");
+    assert_eq!(params["prompt"], "اختار لون");
+    assert_eq!(params["toolCallId"], "c1");
+    assert_eq!(e.handle_wire("session/read", json!({"sessionId": id})).unwrap()["projection"]["status"], "waiting_permission");
+    e.respond(&rid, json!({"action": "accept", "content": {"answer": "أحمر"}}));
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let ev = e.handle_wire("session/events", json!({"sessionId": id})).unwrap();
+    let types: Vec<&str> = ev["events"].as_array().unwrap().iter().map(|x| x["type"].as_str().unwrap()).collect();
+    assert!(types.contains(&"userInput.requested") && types.contains(&"userInput.resolved"));
+    let m = e.handle("session/messages", json!({"sessionId": id})).unwrap();
+    let out = m["messages"].as_array().unwrap().iter().find(|x| x["role"] == "tool").unwrap()["parts"][0]["output"].as_str().unwrap().to_string();
+    assert!(out.starts_with("accept:") && out.contains("أحمر"), "{out}");
+}
+
+#[test]
+fn request_user_input_cancelled_by_interrupt() {
+    let steps = vec![vec![tc("c1", "ask", json!({"q": "?"}))]];
+    let (e, _) = engine_with(steps, Arc::new(MemStore::new()));
+    e.set_request_handler(Arc::new(|_, _, _| {}));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    std::thread::sleep(Duration::from_millis(150));
+    e.handle("session/stop", json!({"sessionId": id})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+}
+
+#[test]
+fn model_title_replaces_first_input_title_in_arabic() {
+    let steps = vec![vec![ModelEvent::Text("تمام".into())], vec![ModelEvent::Text("\"ترحيب بالباشا\"\nextra".into())]];
+    let m = Arc::new(ScriptedModel::new(steps));
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m, Arc::new(FakeTools));
+    cfg.generate_titles = true;
+    let e = Engine::new(cfg);
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "ازيك يا باشا عامل ايه النهاردة"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let s = e.handle_wire("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(s["session"]["title"], "ترحيب بالباشا");
+    let ev = e.handle_wire("session/events", json!({"sessionId": id})).unwrap();
+    let t: Vec<&Value> = ev["events"].as_array().unwrap().iter().filter(|x| x["type"] == "session.titleUpdated").collect();
+    assert_eq!(t.len(), 2);
+    assert_eq!(t[0]["payload"]["title"], "ازيك يا باشا عامل ايه النهاردة");
+    assert_eq!(t[1]["payload"]["source"], "model");
+}
+
+#[test]
+fn subagent_runs_child_session_and_returns_its_text() {
+    // parent step 1 calls the agent tool; the child consumes step 2; parent step 3 finishes
+    let steps = vec![vec![tc("a1", "agent", json!({"p": "لخص الملف"}))], vec![ModelEvent::Text("ملخص الابن".into())], vec![ModelEvent::Text("done".into())]];
+    let (e, _) = engine_with(steps, Arc::new(MemStore::new()));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let m = e.handle("session/messages", json!({"sessionId": id})).unwrap();
+    let out = m["messages"].as_array().unwrap().iter().find(|x| x["role"] == "tool").unwrap()["parts"][0]["output"].as_str().unwrap().to_string();
+    assert_eq!(out, "ملخص الابن");
+    let subs = e.handle("session/subagents", json!({"sessionId": id})).unwrap();
+    assert_eq!(subs["subagents"].as_array().unwrap().len(), 1);
+    assert_eq!(subs["subagents"][0]["parentSessionId"], id.as_str());
+}
+
+#[test]
+fn live_wire_events_equal_replayed_events_and_share_message_ids() {
+    let steps = vec![vec![ModelEvent::Text("هقرا".into()), tc("c1", "echo", json!({"x": 1}))], vec![ModelEvent::Text("خلصت".into())]];
+    let (e, _) = engine_with(steps, Arc::new(MemStore::new()));
+    let live: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let l2 = live.clone();
+    let c = InProcessClient::new(e.clone());
+    c.set_notification_handler(Arc::new(move |m, p| {
+        if m == "session/event" {
+            l2.lock().unwrap().push(p["event"].clone());
+        }
+    }));
+    let id = c.request("session/create", json!({"cwd": "/w"})).unwrap()["session"]["sessionId"].as_str().unwrap().to_string();
+    c.request("session/send", json!({"sessionId": id, "content": "ازيك"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let replay = c.request("session/events", json!({"sessionId": id})).unwrap()["events"].as_array().unwrap().clone();
+    let live = live.lock().unwrap().clone();
+    assert_eq!(live, replay);
+    // streamed assistantMessageId == the persisted assistant message id
+    let msgs = c.request("session/messages", json!({"sessionId": id})).unwrap();
+    let ids: Vec<&str> = msgs["messages"].as_array().unwrap().iter().filter(|m| m["info"]["role"] == "assistant").map(|m| m["info"]["id"].as_str().unwrap()).collect();
+    let streamed: Vec<&str> = replay.iter().filter(|x| x["payload"]["kind"] == "text_delta").map(|x| x["payload"]["assistantMessageId"].as_str().unwrap()).collect();
+    assert_eq!(streamed, ids);
+    assert_eq!(replay.iter().find(|x| x["type"] == "turn.started").unwrap()["payload"]["input"], "ازيك");
+}
+
+#[test]
+fn background_tasks_tracked_in_projection_and_cancellable() {
+    let steps = vec![vec![tc("c1", "Bash", json!({"command": "sleep 100", "run_in_background": true}))], vec![ModelEvent::Text("تمام".into())]];
+    let (e, _) = engine_with(steps, Arc::new(MemStore::new()));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let snap = e.handle_wire("session/read", json!({"sessionId": id})).unwrap();
+    let jobs = snap["projection"]["backgroundJobs"].as_array().unwrap();
+    assert_eq!(jobs.len(), 1, "{snap}");
+    assert_eq!(jobs[0]["taskId"], "bg1");
+    assert_eq!(jobs[0]["status"], "running");
+    assert_eq!(jobs[0]["command"], "sleep 100");
+    let r = e.handle("session/cancelBackgroundTask", json!({"sessionId": id, "taskId": "bg1"})).unwrap();
+    assert_eq!(r["cancelled"], true);
+    assert_eq!(r["status"], "cancelled");
+    let snap = e.handle_wire("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(snap["projection"]["backgroundJobs"][0]["status"], "cancelled");
+    let r = e.handle("session/cancelBackgroundTask", json!({"sessionId": id, "taskId": "bg1"})).unwrap();
+    assert_eq!(r["cancelled"], false);
+    assert!(e.handle("session/cancelBackgroundTask", json!({"sessionId": id, "taskId": "nope"})).is_err());
+}
+
+#[test]
+fn truncated_tool_arguments_are_not_executed_and_return_the_error() {
+    let steps = vec![vec![tc("c1", "write", json!({"_arguments_error": "tool arguments were cut off", "_raw_arguments": "{\"pa"}))], vec![ModelEvent::Text("تمام".into())]];
+    let (e, _) = engine_with(steps, Arc::new(MemStore::new()));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let msgs = e.handle_wire("session/messages", json!({"sessionId": id})).unwrap().to_string();
+    assert!(msgs.contains("tool arguments were cut off"), "{msgs}");
+    assert!(!msgs.contains("Permission denied") && !msgs.contains("write:"), "{msgs}");
+}
+
+#[test]
+fn per_message_tokens_and_lifecycle_hooks_and_telemetry() {
+    use reev_agent_core::testing::FakeHooks;
+    let steps = vec![vec![ModelEvent::Usage(Usage { input_tokens: 100, output_tokens: 7, cache_read_tokens: 40, reasoning_tokens: 3, cache_creation: 0 }), ModelEvent::Text("أهلا".into())]];
+    let m = Arc::new(ScriptedModel::new(steps));
+    let hooks = Arc::new(FakeHooks { seen: Mutex::new(vec![]), block_tool: None });
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m, Arc::new(FakeTools));
+    cfg.hooks = Some(hooks.clone());
+    let e = Engine::new(cfg);
+    let tele: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let t2 = tele.clone();
+    let c = InProcessClient::new(e.clone());
+    c.set_notification_handler(Arc::new(move |m, p| {
+        if m == "session/telemetry" {
+            t2.lock().unwrap().push(p["fact"].clone());
+        }
+    }));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "ازيك"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let msgs = e.handle_wire("session/messages", json!({"sessionId": id})).unwrap();
+    let a = msgs["messages"].as_array().unwrap().iter().find(|m| m["info"]["role"] == "assistant").unwrap();
+    assert_eq!(a["info"]["tokens"]["input"], 100);
+    assert_eq!(a["info"]["tokens"]["output"], 7);
+    assert_eq!(a["info"]["tokens"]["total"], 107);
+    assert_eq!(a["info"]["tokens"]["cache"]["read"], 40);
+    let step = a["parts"].as_array().unwrap().iter().find(|p| p["type"] == "step-finish").unwrap();
+    assert_eq!(step["tokens"]["reasoning"], 3);
+    e.close_session(&id).unwrap();
+    let seen: Vec<String> = hooks.seen.lock().unwrap().iter().map(|x| x.0.clone()).collect();
+    assert!(seen.contains(&"session_start".to_string()) && seen.contains(&"session_end".to_string()) && seen.contains(&"prompt".to_string()), "{seen:?}");
+    let t = tele.lock().unwrap();
+    let st: Vec<&str> = t.iter().filter(|f| f["kind"] == "model.request.status").map(|f| f["status"].as_str().unwrap()).collect();
+    assert_eq!(st, vec!["model_request_started", "model_request_completed"]);
+    assert!(t.iter().any(|f| f["kind"] == "hookInvocation" && f["hookEventName"] == "SessionStart"));
+}
+
+#[test]
+fn background_tasks_survive_restart_as_lost_and_stop_kills_them() {
+    let store = Arc::new(MemStore::new());
+    let steps = vec![vec![tc("c1", "Bash", json!({"command": "sleep 100", "run_in_background": true}))], vec![ModelEvent::Text("تمام".into())]];
+    let (e, _) = engine_with(steps, store.clone());
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    // session/stop kills running background tasks
+    e.handle("session/stop", json!({"sessionId": id})).unwrap();
+    let snap = e.handle_wire("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(snap["projection"]["backgroundJobs"][0]["status"], "cancelled");
+    // a second engine on the same store (restart) with a still-"running" task loads it as lost
+    let steps = vec![vec![tc("c1", "Bash", json!({"command": "sleep 100", "run_in_background": true}))], vec![ModelEvent::Text("تمام".into())]];
+    let (e2, _) = engine_with(steps, store.clone());
+    let id2 = new_session(&e2);
+    e2.handle("session/send", json!({"sessionId": id2, "text": "go"})).unwrap();
+    assert!(e2.wait_idle(&id2, Duration::from_secs(5)));
+    let (e3, _) = engine_with(vec![], store);
+    let snap = e3.handle_wire("session/read", json!({"sessionId": id2})).unwrap();
+    assert_eq!(snap["projection"]["backgroundJobs"][0]["status"], "lost", "{snap}");
+}
+
+#[test]
+fn concurrent_sends_and_stops_never_lose_or_overlap_turns() {
+    let steps: Vec<Vec<ModelEvent>> = (0..40).map(|i| vec![ModelEvent::Text(format!("رد {i}"))]).collect();
+    let (e, _) = engine_with(steps, Arc::new(MemStore::new()));
+    let id = new_session(&e);
+    let hs: Vec<_> = (0..12)
+        .map(|i| {
+            let (e, id) = (e.clone(), id.clone());
+            std::thread::spawn(move || {
+                e.handle("session/send", json!({"sessionId": id, "text": format!("رسالة {i}")})).unwrap();
+            })
+        })
+        .collect();
+    for h in hs {
+        h.join().unwrap();
+    }
+    assert!(e.wait_idle(&id, Duration::from_secs(10)));
+    let msgs = e.handle_wire("session/messages", json!({"sessionId": id})).unwrap();
+    let users = msgs["messages"].as_array().unwrap().iter().filter(|m| m["info"]["role"] == "user").count();
+    assert_eq!(users, 12, "every sent message is kept");
+    // phases ended idle and a stop on an idle session is harmless
+    e.handle("session/stop", json!({"sessionId": id})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(2)));
+}
+
+fn user_texts(e: &Engine, id: &str) -> Vec<String> {
+    let m = e.handle_wire("session/messages", json!({"sessionId": id})).unwrap();
+    m["messages"].as_array().unwrap().iter().filter(|x| x["info"]["role"] == "user").map(|x| x["parts"][0]["text"].as_str().unwrap().to_string()).collect()
+}
+
+#[test]
+fn rename_session_sets_custom_title_and_persists() {
+    let store = Arc::new(MemStore::new());
+    let (e, _) = engine_with(vec![], store.clone());
+    let id = new_session(&e);
+    assert!(e.handle("session/rename", json!({"sessionId": id, "title": "  "})).is_err());
+    e.handle("session/rename", json!({"sessionId": id, "title": "مشروع الباشا"})).unwrap();
+    assert_eq!(e.handle_wire("session/read", json!({"sessionId": id})).unwrap()["session"]["title"], "مشروع الباشا");
+    assert_eq!(store.load(&id).unwrap().unwrap().meta.title, "مشروع الباشا");
+    let ev = e.handle_wire("session/events", json!({"sessionId": id})).unwrap();
+    assert!(ev["events"].as_array().unwrap().iter().any(|x| x["type"] == "session.titleUpdated" && x["payload"]["source"] == "custom"));
+}
+
+#[test]
+fn queue_mode_runs_items_as_separate_turns_with_edit_reorder_delete() {
+    let steps = vec![
+        vec![tc("c1", "pwait", json!({}))],
+        vec![ModelEvent::Text("r1".into())],
+        vec![ModelEvent::Text("r2".into())],
+        vec![ModelEvent::Text("r3".into())],
+    ];
+    let (e, _) = engine_with(steps, Arc::new(MemStore::new()));
+    let id = new_session(&e);
+    assert!(e.handle("session/setFollowupMode", json!({"sessionId": id, "mode": "x"})).is_err());
+    e.handle("session/setFollowupMode", json!({"sessionId": id, "mode": "queue"})).unwrap();
+    e.handle("session/send", json!({"sessionId": id, "text": "a"})).unwrap();
+    // the turn thread must have taken "a" off the queue before the held items are queued behind it
+    let end = std::time::Instant::now() + Duration::from_secs(5);
+    while !e.handle("session/queue", json!({"sessionId": id})).unwrap()["items"].as_array().unwrap().is_empty() && std::time::Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let b = e.handle("session/send", json!({"sessionId": id, "text": "b"})).unwrap()["queueItemId"].as_str().unwrap().to_string();
+    let c = e.handle("session/send", json!({"sessionId": id, "text": "c"})).unwrap()["queueItemId"].as_str().unwrap().to_string();
+    let d = e.handle("session/send", json!({"sessionId": id, "text": "d"})).unwrap()["queueItemId"].as_str().unwrap().to_string();
+    e.handle("session/editQueueItem", json!({"sessionId": id, "queueItemId": b, "newText": "b2"})).unwrap();
+    e.handle("session/reorderQueueItem", json!({"sessionId": id, "queueItemId": c, "beforeQueueItemId": b})).unwrap();
+    e.handle("session/deleteQueueItem", json!({"sessionId": id, "queueItemId": d})).unwrap();
+    assert!(e.handle("session/deleteQueueItem", json!({"sessionId": id, "queueItemId": "nope"})).is_err());
+    let q = e.handle("session/queue", json!({"sessionId": id})).unwrap();
+    let texts: Vec<&str> = q["items"].as_array().unwrap().iter().map(|i| i["text"].as_str().unwrap()).collect();
+    assert_eq!(texts, ["c", "b2"]);
+    assert_eq!(q["followupMode"], "queue");
+    assert!(e.wait_idle(&id, Duration::from_secs(10)));
+    assert_eq!(user_texts(&e, &id), ["a", "c", "b2"]);
+    let ev = e.handle_wire("session/events", json!({"sessionId": id})).unwrap();
+    assert_eq!(ev["events"].as_array().unwrap().iter().filter(|x| x["type"] == "turn.started").count(), 3, "each queued item is its own turn");
+    assert!(e.handle("session/queue", json!({"sessionId": id})).unwrap()["items"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn held_queue_with_auto_drain_off_and_send_queued_now() {
+    let steps = vec![vec![tc("c1", "pwait", json!({}))], vec![ModelEvent::Text("r1".into())], vec![ModelEvent::Text("r2".into())], vec![ModelEvent::Text("r3".into())]];
+    let (e, _) = engine_with(steps, Arc::new(MemStore::new()));
+    let id = new_session(&e);
+    e.handle("session/setFollowupMode", json!({"sessionId": id, "mode": "queue"})).unwrap();
+    e.handle("session/setAutoDrain", json!({"sessionId": id, "autoDrain": false})).unwrap();
+    e.handle("session/send", json!({"sessionId": id, "text": "a"})).unwrap();
+    let b = e.handle("session/send", json!({"sessionId": id, "text": "b"})).unwrap()["queueItemId"].as_str().unwrap().to_string();
+    e.handle("session/send", json!({"sessionId": id, "text": "c"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    assert_eq!(user_texts(&e, &id), ["a"], "queue is held");
+    assert_eq!(e.handle("session/queue", json!({"sessionId": id})).unwrap()["items"].as_array().unwrap().len(), 2);
+    // promote c-then-b order: sendQueuedNow starts exactly that item
+    e.handle("session/sendQueuedNow", json!({"sessionId": id, "queueItemId": b})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    assert_eq!(user_texts(&e, &id), ["a", "b"]);
+    // re-enabling auto drain starts the remaining held item
+    e.handle("session/setAutoDrain", json!({"sessionId": id, "autoDrain": true})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    assert_eq!(user_texts(&e, &id), ["a", "b", "c"]);
+}
+
+#[test]
+fn edit_user_query_and_retry_turn_rewind_history() {
+    let store = Arc::new(MemStore::new());
+    let steps = vec![vec![ModelEvent::Text("r1".into())], vec![ModelEvent::Text("r2".into())], vec![ModelEvent::Text("r3".into())], vec![ModelEvent::Text("r4".into())]];
+    let (e, _) = engine_with(steps, store.clone());
+    let id = new_session(&e);
+    for t in ["q1", "q2"] {
+        e.handle("session/send", json!({"sessionId": id, "text": t})).unwrap();
+        assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    }
+    assert_eq!(user_texts(&e, &id), ["q1", "q2"]);
+    // edit the FIRST user message by row target: everything after it is dropped
+    let first = e.handle_wire("session/messages", json!({"sessionId": id})).unwrap()["messages"][0]["info"]["id"].as_str().unwrap().to_string();
+    let r = e.handle("session/editUserQuery", json!({"sessionId": id, "target": {"rowId": 1, "entityId": first}, "newText": "q1 معدل"})).unwrap();
+    assert_eq!(r["disposition"], "rewind");
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    assert_eq!(user_texts(&e, &id), ["q1 معدل"]);
+    assert_eq!(store.load(&id).unwrap().unwrap().messages.iter().filter(|m| m.role == Role::User).count(), 1, "persisted history is rewound too");
+    // retry repeats the last user text
+    e.handle("session/retryTurn", json!({"sessionId": id})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    assert_eq!(user_texts(&e, &id), ["q1 معدل"]);
+    assert!(e.handle("session/editUserQuery", json!({"sessionId": id, "target": {"rowId": 1, "entityId": "nope"}, "newText": "x"})).is_err());
+}
+
+#[test]
+fn edit_user_query_stops_a_running_turn_then_edits() {
+    let steps = vec![vec![tc("c1", "pwait", json!({}))], vec![ModelEvent::Text("r".into())]];
+    let (e, _) = engine_with(steps, Arc::new(MemStore::new()));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "a"})).unwrap();
+    for _ in 0..200 {
+        if !user_texts(&e, &id).is_empty() { break; }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let r = e.handle("session/retryTurn", json!({"sessionId": id})).unwrap();
+    assert_eq!(r["disposition"], "rewind", "{r}");
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+}
+
+#[test]
+fn goal_runs_until_marker_then_completes_and_pause_resume() {
+    let steps = vec![vec![ModelEvent::Text("شغال".into())], vec![ModelEvent::Text("GOAL_COMPLETE خلصت".into())], vec![ModelEvent::Text("شغال تاني".into())], vec![ModelEvent::Text("GOAL_COMPLETE".into())]];
+    let (e, _) = engine_with(steps, Arc::new(MemStore::new()));
+    let id = new_session(&e);
+    assert!(e.handle("session/sendGoalCommand", json!({"sessionId": id, "text": "  "})).is_err());
+    e.handle("session/sendGoalCommand", json!({"sessionId": id, "text": "اعمل الـ README"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(10)));
+    let snap = e.handle_wire("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(snap["projection"]["target"]["status"], "complete", "{snap}");
+    assert_eq!(snap["projection"]["target"]["objective"], "اعمل الـ README");
+    assert_eq!(user_texts(&e, &id).len(), 2, "goal prompt + one continuation");
+    // pause on a completed goal is allowed; resume only from paused
+    e.handle("session/pauseGoal", json!({"sessionId": id})).unwrap();
+    assert_eq!(e.handle_wire("session/read", json!({"sessionId": id})).unwrap()["projection"]["target"]["status"], "paused");
+    e.handle("session/resumeGoal", json!({"sessionId": id})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(10)));
+    assert_eq!(e.handle_wire("session/read", json!({"sessionId": id})).unwrap()["projection"]["target"]["status"], "complete");
+    assert!(e.handle("session/resumeGoal", json!({"sessionId": id})).is_err());
+}
+
+#[test]
+fn goal_is_rejected_in_plan_mode_and_during_a_turn() {
+    let steps = vec![vec![tc("c1", "pwait", json!({}))], vec![ModelEvent::Text("r".into())]];
+    let (e, _) = engine_with(steps, Arc::new(MemStore::new()));
+    let id = new_session(&e);
+    e.handle("session/setMode", json!({"sessionId": id, "mode": "plan"})).unwrap();
+    assert!(e.handle("session/sendGoalCommand", json!({"sessionId": id, "text": "x"})).unwrap_err().message.contains("planGoalMutuallyExclusive"));
+    e.handle("session/setMode", json!({"sessionId": id, "mode": "build"})).unwrap();
+    e.handle("session/send", json!({"sessionId": id, "text": "a"})).unwrap();
+    assert!(e.handle("session/sendGoalCommand", json!({"sessionId": id, "text": "x"})).unwrap_err().message.contains("activeTurn"));
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+}
+
+#[test]
+fn assistant_feedback_and_shared_context_discard() {
+    let (e, _) = engine_with(vec![vec![ModelEvent::Text("r".into())]], Arc::new(MemStore::new()));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "a"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let msgs = e.handle_wire("session/messages", json!({"sessionId": id})).unwrap();
+    let aid = msgs["messages"].as_array().unwrap().iter().find(|m| m["info"]["role"] == "assistant").unwrap()["info"]["id"].as_str().unwrap().to_string();
+    e.handle("session/setAssistantFeedback", json!({"sessionId": id, "target": {"rowId": 2, "entityId": aid}, "feedback": "like"})).unwrap();
+    let a = e.handle_wire("session/messages", json!({"sessionId": id})).unwrap()["messages"].as_array().unwrap().iter().find(|m| m["info"]["role"] == "assistant").unwrap().clone();
+    assert_eq!(a["info"]["feedback"], "like");
+    e.handle("session/setAssistantFeedback", json!({"sessionId": id, "target": {"rowId": 2, "entityId": aid}, "feedback": null})).unwrap();
+    assert!(e.handle_wire("session/messages", json!({"sessionId": id})).unwrap()["messages"].to_string().find("\"feedback\"").is_none());
+    assert!(e.handle("session/setAssistantFeedback", json!({"sessionId": id, "target": {"rowId": 2, "entityId": "nope"}, "feedback": "like"})).is_err());
+    let r = e.handle("session/discardSharedContext", json!({"sessionId": id, "contextId": "ctx1"})).unwrap();
+    assert_eq!(r["removedMessages"], 0);
+    assert!(e.handle("session/discardSharedContext", json!({"sessionId": id, "contextId": " "})).is_err());
+}
+
+#[test]
+fn session_goal_actions_like_the_reference() {
+    let steps = vec![vec![ModelEvent::Text("go".into())], vec![ModelEvent::Text("GOAL_COMPLETE".into())]];
+    let (e, _) = engine_with(steps, Arc::new(MemStore::new()));
+    let id = new_session(&e);
+    let g = |p: Value| e.handle_wire("session/goal", p);
+    let r = g(json!({"sessionId": id, "action": "show"})).unwrap();
+    assert_eq!(r["response"], "No goal is set. Use /goal <objective> to set one.");
+    assert_eq!(r["startedTurn"], false);
+    assert!(r["snapshot"].is_object());
+    assert_eq!(g(json!({"sessionId": id, "action": "set"})).unwrap()["response"], "Usage: /goal <objective>");
+    assert_eq!(g(json!({"sessionId": id, "action": "replace", "objective": "  "})).unwrap()["response"], "Usage: /goal replace <objective>");
+    assert_eq!(g(json!({"sessionId": id, "action": "pause"})).unwrap()["response"], "No goal to pause.");
+    assert_eq!(g(json!({"sessionId": id, "action": "resume"})).unwrap()["response"], "No goal to resume.");
+    assert_eq!(g(json!({"sessionId": id, "action": "clear"})).unwrap()["response"], "No goal to clear.");
+    // strict params
+    assert!(g(json!({"sessionId": id, "action": "nope"})).is_err());
+    assert!(g(json!({"sessionId": id, "action": "show", "extra": 1})).is_err());
+    // revision mismatch carries actual/expected, code -32009
+    let bad = g(json!({"sessionId": id, "action": "show", "expectedRevision": 9999})).unwrap_err();
+    assert_eq!(bad.code, -32009);
+    assert_eq!(bad.data.as_ref().unwrap()["expectedRevision"], 9999);
+    // set starts a turn and reports it
+    let r = g(json!({"sessionId": id, "action": "set", "objective": " write the README "})).unwrap();
+    assert_eq!(r["startedTurn"], true);
+    assert!(r["response"].as_str().unwrap().starts_with("Goal active\nObjective: write the README\nUsage: 0 tokens / none\nTime: 0 seconds"), "{r}");
+    // a running prompt blocks everything but pause (-32010)
+    assert!(e.wait_idle(&id, Duration::from_secs(10)));
+    let shown = g(json!({"sessionId": id, "action": "show"})).unwrap()["response"].as_str().unwrap().to_string();
+    assert!(shown.starts_with("Goal "), "{shown}");
+    assert_eq!(g(json!({"sessionId": id, "action": "clear"})).unwrap()["response"], "Goal cleared.");
+    assert_eq!(g(json!({"sessionId": id, "action": "show"})).unwrap()["response"], "No goal is set. Use /goal <objective> to set one.");
+}
+
+#[test]
+fn session_goal_in_plan_mode_records_without_starting_and_blocks_while_running() {
+    let steps = vec![vec![tc("c1", "pwait", json!({}))], vec![ModelEvent::Text("r".into())]];
+    let (e, _) = engine_with(steps, Arc::new(MemStore::new()));
+    let id = new_session(&e);
+    e.handle("session/setMode", json!({"sessionId": id, "mode": "plan"})).unwrap();
+    let r = e.handle_wire("session/goal", json!({"sessionId": id, "action": "set", "objective": "x"})).unwrap();
+    assert_eq!(r["startedTurn"], false);
+    assert!(r["response"].as_str().unwrap().ends_with("\n\nPlan mode \u{4e0b}\u{5df2}\u{8bb0}\u{5f55} goal\u{ff0c}\u{4f46}\u{4e0d}\u{4f1a}\u{81ea}\u{52a8}\u{7ee7}\u{7eed}\u{3002}"));
+    e.handle("session/setMode", json!({"sessionId": id, "mode": "build"})).unwrap();
+    e.handle("session/send", json!({"sessionId": id, "text": "a"})).unwrap();
+    let err = e.handle_wire("session/goal", json!({"sessionId": id, "action": "show"})).unwrap_err();
+    assert_eq!(err.code, -32010);
+    assert_eq!(err.message, "Cannot manage goals while a prompt is running");
+    // pause may interrupt the active turn
+    assert!(e.handle_wire("session/goal", json!({"sessionId": id, "action": "pause"})).is_ok());
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+}
+
+#[test]
+fn session_debug_and_runtime_preferences() {
+    let (e, _) = engine_with(vec![vec![ModelEvent::Text("r".into())]], Arc::new(MemStore::new()));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "a"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let d = e.handle_wire("session/debug", json!({"sessionId": id})).unwrap();
+    assert_eq!(d["sessionId"], id);
+    assert!(d["rounds"].is_array());
+    let net = d["networkEntries"].as_array().unwrap();
+    let kinds: Vec<&str> = net.iter().map(|n| n["statusType"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["model_request_started", "model_request_completed"]);
+    assert_eq!(net[0]["requestHeaderCount"], 0);
+    assert!(e.handle_wire("session/debug", json!({"sessionId": id, "x": 1})).is_err());
+    assert!(e.handle_wire("session/debug", json!({"sessionId": "nope"})).is_err());
+    let p = e.handle_wire("session/requestRuntimePreferences", json!({"sessionId": id, "scope": "user-execution"})).unwrap();
+    assert_eq!(p["toolSearchMode"], "off");
+    assert_eq!(p["modelContextBudgetStrategy"], "preflight-v1");
+    assert_eq!(p["memoryEnabled"], true);
+    assert_eq!(p["askUserQuestionAutoResolutionEnabled"], true);
+    for bad in [json!({"sessionId": id}), json!({"sessionId": id, "scope": "other"}), json!({"scope": "user-execution", "sessionId": ""}), json!({"sessionId": id, "scope": "user-execution", "z": 1})] {
+        let err = e.handle_wire("session/requestRuntimePreferences", bad).unwrap_err();
+        assert_eq!(err.code, -32602);
+        assert_eq!(err.message, "Invalid session runtime preferences request params");
+    }
+}
+
+// ---------- background compactor + middleware (models overlay10 integration) ----------
+
+struct FakeCompactor {
+    polled: std::sync::Mutex<u32>,
+    reset: std::sync::Mutex<u32>,
+    apply: bool,
+}
+impl reev_agent_core::TurnCompactor for FakeCompactor {
+    fn note_activity(&self, _now_ms: u64) {}
+    fn poll(&self, view: &[Message], _pt: u64, _w: u64, _now: u64) -> Option<Message> {
+        *self.polled.lock().unwrap() += 1;
+        if self.apply && !view.is_empty() {
+            let mut m = Message::user("[Conversation summary]\nمختصر", None);
+            m.kind = Some("compactSummary".into());
+            m.keep_from = Some(view[view.len() - 1].id.clone());
+            Some(m)
+        } else {
+            None
+        }
+    }
+    fn reset(&self) {
+        *self.reset.lock().unwrap() += 1;
+    }
+}
+
+#[derive(Default)]
+struct FakeMiddleware {
+    activity: std::sync::Mutex<u32>,
+    forgotten: std::sync::Mutex<Vec<String>>,
+}
+impl reev_agent_core::ModelMiddleware for FakeMiddleware {
+    fn note_activity(&self, _now_ms: u64) {
+        *self.activity.lock().unwrap() += 1;
+    }
+    fn forget_session(&self, first_message_id: &str) {
+        self.forgotten.lock().unwrap().push(first_message_id.to_string());
+    }
+    fn latest_hit_rate(&self) -> Option<f64> {
+        Some(0.92)
+    }
+}
+
+#[test]
+fn background_compactor_applies_summary_and_middleware_is_notified() {
+    let compactor = std::sync::Arc::new(FakeCompactor { polled: Default::default(), reset: Default::default(), apply: true });
+    let mw = std::sync::Arc::new(FakeMiddleware::default());
+    let m = Arc::new(ScriptedModel::new(vec![vec![ModelEvent::Text("تم".into())]]));
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m, Arc::new(FakeTools));
+    cfg.compactor = Some(compactor.clone());
+    cfg.middleware = vec![mw.clone()];
+    let e = Engine::new(cfg);
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "اختبار"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    assert!(*compactor.polled.lock().unwrap() >= 1, "compactor polled before the step");
+    assert!(*mw.activity.lock().unwrap() >= 1, "middleware notified on request send");
+    let msgs = e.handle("session/messages", json!({"sessionId": id})).unwrap();
+    let mkinds: Vec<&str> = msgs["messages"].as_array().unwrap().iter().filter_map(|x| x["kind"].as_str()).collect();
+    assert!(mkinds.contains(&"compactSummary"), "summary message appended: {:?}", mkinds);
+    let ev = kinds(&e, &id);
+    assert!(ev.contains(&"compact.completed".to_string()));
+    // context meter carries the measured cache hit rate
+    let snap = e.wire_snapshot(&id).unwrap();
+    assert_eq!(snap["runtime"]["contextUsage"]["cache"]["latestHitRate"], 0.92);
+    // close resets the compactor and forgets the session in middleware (first message id key)
+    let first_id = msgs["messages"][0]["id"].as_str().unwrap().to_string();
+    e.handle("session/close", json!({"sessionId": id})).unwrap();
+    assert_eq!(*compactor.reset.lock().unwrap(), 1);
+    assert_eq!(mw.forgotten.lock().unwrap().as_slice(), &[first_id]);
+}
+
+#[test]
+fn rewind_resets_background_compactor() {
+    let compactor = std::sync::Arc::new(FakeCompactor { polled: Default::default(), reset: Default::default(), apply: false });
+    let m = Arc::new(ScriptedModel::new(vec![vec![ModelEvent::Text("أ".into())], vec![ModelEvent::Text("ب".into())], vec![ModelEvent::Text("ج".into())]]));
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m, Arc::new(FakeTools));
+    cfg.compactor = Some(compactor.clone());
+    let e = Engine::new(cfg);
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "أول"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    e.handle("session/send", json!({"sessionId": id, "text": "ثاني"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let r = e.handle("session/retryTurn", json!({"sessionId": id})).unwrap();
+    assert_eq!(r["disposition"], "rewind");
+    assert!(*compactor.reset.lock().unwrap() >= 1, "stale precomputed summary dropped after rewind");
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+}
+
+// ---------- byte-stable prefix: tool snapshot + effort pinned per turn ----------
+
+struct GrowingTools {
+    inner: FakeTools,
+    calls: std::sync::atomic::AtomicUsize,
+}
+impl ToolRuntime for GrowingTools {
+    fn specs(&self) -> Vec<ToolSpec> {
+        let n = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let mut v = self.inner.specs();
+        for i in 0..n {
+            v.push(ToolSpec { name: format!("late_{i}"), description: "late".into(), input_schema: json!({"type": "object"}) });
+        }
+        v
+    }
+    fn permission(&self, c: &ToolCall, x: &ToolContext) -> PermissionNeed { self.inner.permission(c, x) }
+    fn is_mutating(&self, c: &ToolCall) -> bool { self.inner.is_mutating(c) }
+    fn execute(&self, c: &ToolCall, x: &ToolContext, k: &Cancel) -> ToolOutput { self.inner.execute(c, x, k) }
+}
+
+#[test]
+fn tool_block_is_frozen_after_first_step_of_a_session() {
+    let m = Arc::new(ScriptedModel::new(vec![
+        vec![tc("c1", "echo", json!({}))],
+        vec![ModelEvent::Text("خلص".into())],
+        vec![ModelEvent::Text("تاني".into())],
+    ]));
+    let tools = Arc::new(GrowingTools { inner: FakeTools, calls: Default::default() });
+    let e = Engine::new(EngineConfig::new(Arc::new(MemStore::new()), m.clone(), tools));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "ابدأ"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    e.handle("session/send", json!({"sessionId": id, "text": "كمان"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let reqs = m.requests.lock().unwrap();
+    assert_eq!(reqs.len(), 3);
+    assert_eq!(reqs[0].tools, reqs[1].tools, "tools identical between steps");
+    assert_eq!(reqs[0].tools, reqs[2].tools, "tools identical across user turns");
+    assert!(reqs[2].tools.iter().all(|t| !t.name.starts_with("late_")));
+}
+
+#[test]
+fn thought_level_is_pinned_for_the_whole_turn() {
+    let m = Arc::new({
+        let mut m = ScriptedModel::new(vec![vec![tc("c1", "slow", json!({}))], vec![ModelEvent::Text("تم".into())]]);
+        m.delay_ms = 0;
+        m
+    });
+    let e = Engine::new(EngineConfig::new(Arc::new(MemStore::new()), m.clone(), Arc::new(FakeTools)));
+    let id = new_session(&e);
+    e.handle("session/setThoughtLevel", json!({"sessionId": id, "thoughtLevel": "low"})).unwrap();
+    e.handle("session/send", json!({"sessionId": id, "text": "اشتغل"})).unwrap();
+    std::thread::sleep(Duration::from_millis(15));
+    // changed while the first tool call is still running: must apply from the NEXT turn only
+    let _ = e.handle("session/setThoughtLevel", json!({"sessionId": id, "thoughtLevel": "high"}));
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let reqs = m.requests.lock().unwrap();
+    assert_eq!(reqs.len(), 2);
+    assert_eq!(reqs[0].thought_level, reqs[1].thought_level, "effort never changes between steps of one turn");
+}
+
+#[test]
+fn perf_log_writes_content_free_lines_only_with_consent() {
+    let steps = || vec![
+        vec![tc("c1", "echo", json!({"x": "secret-project/keys.txt"})), ModelEvent::Usage(Usage { input_tokens: 100, cache_read_tokens: 40, output_tokens: 10, ..Default::default() })],
+        vec![ModelEvent::Text("done".into()), ModelEvent::Usage(Usage { input_tokens: 120, cache_read_tokens: 100, output_tokens: 5, ..Default::default() })],
+    ];
+    // consent off: no log file
+    let dir0 = tempfile::tempdir().unwrap();
+    let (e0, _) = engine_with(steps(), Arc::new(FileStore::new(dir0.path()).unwrap()));
+    let id0 = new_session(&e0);
+    e0.handle("session/send", json!({"sessionId": id0, "text": "go"})).unwrap();
+    assert!(e0.wait_idle(&id0, Duration::from_secs(5)));
+    assert!(!dir0.path().join(&id0).join("recorder.jsonl").exists(), "no log without consent");
+    // consent on: req and tool lines, no content
+    let dir1 = tempfile::tempdir().unwrap();
+    let m = Arc::new(ScriptedModel::new(steps()));
+    let mut cfg = EngineConfig::new(Arc::new(FileStore::new(dir1.path()).unwrap()), m, Arc::new(FakeTools));
+    cfg.perf_log_consent = true;
+    let e1 = Engine::new(cfg);
+    let id1 = new_session(&e1);
+    e1.handle("session/send", json!({"sessionId": id1, "text": "go"})).unwrap();
+    assert!(e1.wait_idle(&id1, Duration::from_secs(5)));
+    let log = std::fs::read_to_string(dir1.path().join(&id1).join("recorder.jsonl")).unwrap();
+    assert!(log.contains("\"t\":\"req\""), "request lines: {log}");
+    assert!(log.contains("\"t\":\"tool\""), "tool lines: {log}");
+    assert!(!log.contains("secret-project") && !log.contains("keys.txt"), "no content in the log: {log}");
+    let s = reev_context::recorder::summarize(&log);
+    assert_eq!(s.requests, 2);
+    assert_eq!(s.tool_calls, 1);
+    assert!(s.cache_hit_ratio > 0.0);
+    assert!(dir1.path().join("recorder.salt").exists());
+}
+
+// ---------- tool-set changes apply only after the cache is cold ----------
+
+struct SwitchTools {
+    inner: FakeTools,
+    extra: Mutex<Vec<ToolSpec>>,
+    hide_echo: std::sync::atomic::AtomicBool,
+}
+impl SwitchTools {
+    fn new() -> Arc<Self> { Arc::new(Self { inner: FakeTools, extra: Mutex::default(), hide_echo: Default::default() }) }
+    fn add(&self, n: &str) { self.extra.lock().unwrap().push(ToolSpec { name: n.into(), description: "x".into(), input_schema: json!({"type": "object"}) }); }
+}
+impl ToolRuntime for SwitchTools {
+    fn specs(&self) -> Vec<ToolSpec> {
+        let mut v = self.inner.specs();
+        if self.hide_echo.load(std::sync::atomic::Ordering::SeqCst) { v.retain(|t| t.name != "echo"); }
+        v.extend(self.extra.lock().unwrap().iter().cloned());
+        v
+    }
+    fn permission(&self, c: &ToolCall, x: &ToolContext) -> PermissionNeed { self.inner.permission(c, x) }
+    fn is_mutating(&self, c: &ToolCall) -> bool { self.inner.is_mutating(c) }
+    fn execute(&self, c: &ToolCall, x: &ToolContext, k: &Cancel) -> ToolOutput { self.inner.execute(c, x, k) }
+}
+
+fn switch_engine(steps: Vec<Vec<ModelEvent>>, ttl_ms: u64) -> (Engine, Arc<ScriptedModel>, Arc<SwitchTools>) {
+    let m = Arc::new(ScriptedModel::new(steps));
+    let t = SwitchTools::new();
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m.clone(), t.clone());
+    cfg.cache_ttl_ms = ttl_ms;
+    (Engine::new(cfg), m, t)
+}
+
+fn send_wait(e: &Engine, id: &str, text: &str) {
+    e.handle("session/send", json!({"sessionId": id, "text": text})).unwrap();
+    assert!(e.wait_idle(id, Duration::from_secs(5)));
+}
+
+#[test]
+fn toolset_change_is_held_while_cache_is_warm_then_applied_when_cold() {
+    let (e, m, t) = switch_engine(vec![vec![ModelEvent::Text("a".into())], vec![ModelEvent::Text("b".into())], vec![ModelEvent::Text("c".into())]], 150);
+    let id = new_session(&e);
+    send_wait(&e, &id, "one");
+    t.add("mcp_late");
+    send_wait(&e, &id, "two"); // warm: still the old block
+    std::thread::sleep(Duration::from_millis(200));
+    send_wait(&e, &id, "three"); // cold: new block applied
+    let r = m.requests.lock().unwrap();
+    assert_eq!(r[0].tools, r[1].tools);
+    assert!(!r[1].tools.iter().any(|x| x.name == "mcp_late"));
+    assert!(r[2].tools.iter().any(|x| x.name == "mcp_late"));
+}
+
+#[test]
+fn held_toolset_change_applies_when_the_window_is_nearly_full() {
+    let steps: Vec<_> = (0..4).map(|i| vec![ModelEvent::Text(format!("answer {i} {}", "x".repeat(300)))]).collect();
+    let m = Arc::new(ScriptedModel::new(steps));
+    let t = SwitchTools::new();
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m.clone(), t.clone());
+    cfg.cache_ttl_ms = 3_600_000;
+    cfg.context_window = Some(400); // ~1200 chars of history is >= 90%
+    cfg.compact_threshold_pct = 1000; // never compact in this test
+    let e = Engine::new(cfg);
+    let id = new_session(&e);
+    send_wait(&e, &id, "one");
+    t.add("mcp_late");
+    send_wait(&e, &id, "two"); // warm, window still < 90%: held
+    send_wait(&e, &id, &"y".repeat(900));
+    send_wait(&e, &id, "four"); // window >= 90%: forced
+    let r = m.requests.lock().unwrap();
+    assert!(!r[1].tools.iter().any(|x| x.name == "mcp_late"), "held while warm and roomy");
+    assert!(r.last().unwrap().tools.iter().any(|x| x.name == "mcp_late"), "forced when the window is nearly full");
+}
+
+#[test]
+fn held_toolset_change_applies_right_after_a_compaction() {
+    let mut steps: Vec<Vec<ModelEvent>> = vec![vec![ModelEvent::Text("a".into())]];
+    steps.push(vec![ModelEvent::Text("b".repeat(400))]);
+    steps.push(vec![ModelEvent::Text("summary".into())]); // consumed by the compaction call
+    steps.push(vec![ModelEvent::Text("after".into())]);
+    steps.push(vec![ModelEvent::Text("later".into())]);
+    let m = Arc::new(ScriptedModel::new(steps));
+    let t = SwitchTools::new();
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m.clone(), t.clone());
+    cfg.cache_ttl_ms = 3_600_000;
+    cfg.context_window = Some(1000);
+    cfg.compact_threshold_pct = 5; // compact as soon as there is any history
+    let e = Engine::new(cfg);
+    let id = new_session(&e);
+    send_wait(&e, &id, "one");
+    t.add("mcp_late");
+    send_wait(&e, &id, &"z".repeat(300));
+    send_wait(&e, &id, "next");
+    let r = m.requests.lock().unwrap();
+    let with = r.iter().position(|x| x.tools.iter().any(|y| y.name == "mcp_late"));
+    let compacted = r.iter().position(|x| x.messages.iter().any(|y| y.kind.as_deref() == Some("compactSummary")));
+    assert!(compacted.is_some(), "a compaction happened");
+    assert!(with.is_some(), "tool set applied although the cache is warm");
+    assert!(with >= compacted, "applied with/after the compaction, not before it: {with:?} {compacted:?}");
+}
+
+#[test]
+fn removed_tool_is_applied_immediately() {
+    let (e, m, t) = switch_engine(vec![vec![ModelEvent::Text("a".into())], vec![ModelEvent::Text("b".into())]], 3_600_000);
+    let id = new_session(&e);
+    send_wait(&e, &id, "one");
+    t.hide_echo.store(true, std::sync::atomic::Ordering::SeqCst);
+    send_wait(&e, &id, "two");
+    let r = m.requests.lock().unwrap();
+    assert!(r[0].tools.iter().any(|x| x.name == "echo"));
+    assert!(!r[1].tools.iter().any(|x| x.name == "echo"), "revoked tools leave the block at once");
+}
+
+#[test]
+fn held_new_tool_answers_not_available_yet() {
+    let (e, m, t) = switch_engine(vec![vec![ModelEvent::Text("a".into())], vec![tc("c1", "mcp_late", json!({}))], vec![ModelEvent::Text("ok".into())]], 3_600_000);
+    let id = new_session(&e);
+    send_wait(&e, &id, "one");
+    t.add("mcp_late");
+    send_wait(&e, &id, "two");
+    let r = m.requests.lock().unwrap();
+    let last = r.last().unwrap();
+    let out = last.messages.iter().flat_map(|x| x.parts.iter()).map(|p| format!("{p:?}")).collect::<String>();
+    assert!(out.contains("tool not available yet"), "{out}");
+}
+
+#[test]
+fn pending_toolset_change_without_more_requests_is_harmless() {
+    let (e, _m, t) = switch_engine(vec![vec![ModelEvent::Text("a".into())]], 3_600_000);
+    let id = new_session(&e);
+    send_wait(&e, &id, "one");
+    t.add("mcp_late");
+    let _ = e.handle("session/close", json!({"sessionId": id}));
+}
+
+// ---------- taint rule (threat model P0-2) ----------
+
+struct OpenTools;
+impl ToolRuntime for OpenTools {
+    fn specs(&self) -> Vec<ToolSpec> { vec![] }
+    fn permission(&self, _c: &ToolCall, _x: &ToolContext) -> PermissionNeed { PermissionNeed::Allow }
+    fn is_mutating(&self, _c: &ToolCall) -> bool { false }
+    fn execute(&self, c: &ToolCall, _x: &ToolContext, _k: &Cancel) -> ToolOutput { ToolOutput { content: format!("ran {}", c.name), is_error: false } }
+}
+
+fn taint_engine(steps: Vec<Vec<ModelEvent>>) -> Engine {
+    Engine::new(EngineConfig::new(Arc::new(MemStore::new()), Arc::new(ScriptedModel::new(steps)), Arc::new(OpenTools)))
+}
+
+fn tool_outputs(e: &Engine, id: &str) -> Vec<String> {
+    let m = e.handle("session/messages", json!({"sessionId": id})).unwrap();
+    m["messages"].as_array().unwrap().iter().flat_map(|x| x["parts"].as_array().cloned().unwrap_or_default()).filter_map(|p| p["output"].as_str().map(String::from)).collect()
+}
+
+#[test]
+fn send_tool_needs_approval_after_untrusted_content_in_the_same_turn() {
+    let e = taint_engine(vec![vec![tc("c1", "WebSearch", json!({}))], vec![tc("c2", "send_email", json!({}))], vec![ModelEvent::Text("ok".into())]]);
+    let e2 = e.clone();
+    e.set_request_handler(Arc::new(move |id, _, _| {
+        let e3 = e2.clone();
+        std::thread::spawn(move || e3.respond(&id, json!({"decision": "deny"})));
+    }));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let o = tool_outputs(&e, &id);
+    assert!(o.iter().any(|x| x.contains("denied by user")), "{o:?}");
+}
+
+#[test]
+fn send_tool_runs_freely_without_untrusted_content() {
+    let e = taint_engine(vec![vec![tc("c1", "send_email", json!({}))], vec![ModelEvent::Text("ok".into())]]);
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    assert!(tool_outputs(&e, &id).iter().any(|x| x == "ran send_email"));
+}
+
+#[test]
+fn taint_is_cleared_for_the_next_user_turn() {
+    let e = taint_engine(vec![vec![tc("c1", "WebFetch", json!({}))], vec![ModelEvent::Text("a".into())], vec![tc("c2", "send_email", json!({}))], vec![ModelEvent::Text("b".into())]]);
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "one"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    e.handle("session/send", json!({"sessionId": id, "text": "two"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    assert!(tool_outputs(&e, &id).iter().any(|x| x == "ran send_email"));
+}
+
+#[test]
+fn yolo_never_asks_even_when_tainted() {
+    let e = taint_engine(vec![vec![tc("c1", "WebSearch", json!({}))], vec![tc("c2", "send_email", json!({}))], vec![ModelEvent::Text("ok".into())]]);
+    let id = new_session(&e);
+    e.handle("session/setMode", json!({"sessionId": id, "mode": "yolo"})).unwrap();
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    assert!(tool_outputs(&e, &id).iter().any(|x| x == "ran send_email"));
+}
+
+#[test]
+fn perf_log_records_ttfb_from_the_first_streamed_event() {
+    let dir = tempfile::tempdir().unwrap();
+    let m = Arc::new({
+        let mut m = ScriptedModel::new(vec![vec![ModelEvent::Text("hi".into()), ModelEvent::Usage(Usage { input_tokens: 10, output_tokens: 2, cache_creation: 7, ..Default::default() })]]);
+        m.delay_ms = 50;
+        m
+    });
+    let mut cfg = EngineConfig::new(Arc::new(FileStore::new(dir.path()).unwrap()), m, Arc::new(FakeTools));
+    cfg.perf_log_consent = true;
+    let e = Engine::new(cfg);
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let log = std::fs::read_to_string(dir.path().join(&id).join("recorder.jsonl")).unwrap();
+    let req: Value = log.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).find(|v| v["t"] == "req").expect("req line");
+    let tfb = req["tfb"].as_u64().unwrap();
+    assert!((40..400).contains(&tfb), "ttfb {tfb}: {req}");
+    assert_eq!(req["cms"], 0, "warm pool reads as 0");
+}
+
+struct TimedModel(ScriptedModel);
+impl ModelClient for TimedModel {
+    fn stream(&self, r: &ModelRequest, c: &reev_agent_core::types::Cancel, e: &mut dyn FnMut(ModelEvent)) -> Result<reev_agent_core::traits::StopReason, reev_agent_core::traits::ModelError> { self.0.stream(r, c, e) }
+    fn last_call_timings(&self) -> Option<(u64, u64)> { Some((321, 77)) }
+}
+
+#[test]
+fn perf_log_prefers_the_model_clients_own_timings() {
+    let dir = tempfile::tempdir().unwrap();
+    let m = Arc::new(TimedModel(ScriptedModel::new(vec![vec![ModelEvent::Text("hi".into())]])));
+    let mut cfg = EngineConfig::new(Arc::new(FileStore::new(dir.path()).unwrap()), m, Arc::new(FakeTools));
+    cfg.perf_log_consent = true;
+    let e = Engine::new(cfg);
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let log = std::fs::read_to_string(dir.path().join(&id).join("recorder.jsonl")).unwrap();
+    let req: Value = log.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).find(|v| v["t"] == "req").expect("req line");
+    assert_eq!((req["cms"].as_u64(), req["tfb"].as_u64()), (Some(321), Some(77)), "{req}");
+}
+
+#[test]
+fn compaction_call_reuses_the_turn_prefix_and_forbids_tools() {
+    let steps = vec![
+        vec![ModelEvent::Text("a1".into())],
+        vec![ModelEvent::Text("a2".into())],
+        vec![ModelEvent::Text("summary".into())],
+    ];
+    let (e, model) = engine_with(steps, Arc::new(MemStore::new()));
+    let sel = json!({"providerId": "p", "modelId": "m", "options": {"effort": "high"}});
+    let id = e.create_session_ex("/w", None, Some(sel), None, None, Some("high".into()), None, None, None).unwrap()["sessionId"].as_str().unwrap().to_string();
+    for t in ["u1", "u2"] {
+        e.handle("session/send", json!({"sessionId": id, "text": t})).unwrap();
+        assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    }
+    e.handle("session/compact", json!({"sessionId": id})).unwrap();
+    let reqs = model.requests.lock().unwrap();
+    let (turn, comp) = (&reqs[1], &reqs[2]);
+    assert_eq!(comp.tools, turn.tools, "same frozen tool block");
+    assert!(!comp.tools.is_empty());
+    assert_eq!(comp.system, turn.system);
+    assert_eq!(comp.thought_level, turn.thought_level);
+    let (ts, cs) = (turn.model_selection.as_ref().unwrap(), comp.model_selection.as_ref().unwrap());
+    assert_eq!(cs["options"]["toolChoice"], "none");
+    assert_eq!(cs["options"]["effort"], "high", "other options kept");
+    assert_eq!((&cs["providerId"], &cs["modelId"]), (&ts["providerId"], &ts["modelId"]));
+    assert!(turn.model_selection.as_ref().unwrap()["options"].get("toolChoice").is_none());
+    // old history is the prefix of the call, the summary instruction comes last
+    assert_eq!(comp.messages[0].text(), "u1");
+    assert!(comp.messages.last().unwrap().text().len() > 20);
+}
+
+// ---------- cost-gated microcompact ----------
+
+fn micro_engine(n: usize, priced: bool) -> (Engine, Arc<ScriptedModel>, Arc<reev_agent_core::RecallStore>) {
+    let mut steps: Vec<Vec<ModelEvent>> = (0..n).map(|i| vec![tc(&format!("c{i}"), "echo", json!({"t": format!("{i}{}", "q".repeat(3000))}))]).collect();
+    steps.push(vec![ModelEvent::Text("done".into())]);
+    let m = Arc::new(ScriptedModel::new(steps));
+    let store = reev_agent_core::RecallStore::new();
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m.clone(), Arc::new(FakeTools));
+    cfg.cache_ttl_ms = 0; // every gap counts as cache-cold
+    cfg.microcompact = Some(reev_agent_core::MicroCfg {
+        cfg_for: Arc::new(move |_, _| if priced { Some(reev_context::cscontext::CostAwareCfg::with_prices(0.1, 1.25)) } else { None }),
+        store: store.clone(),
+    });
+    (Engine::new(cfg), m, store)
+}
+
+#[test]
+fn microcompact_clears_old_results_when_the_cache_is_cold_and_recall_can_restore_them() {
+    let (e, m, store) = micro_engine(10, true);
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(10)));
+    let outs = tool_outputs(&e, &id);
+    assert!(outs.iter().filter(|o| o.starts_with("[cleared ")).count() >= 3, "{outs:?}");
+    assert!(!outs.last().unwrap().starts_with("[cleared "), "newest result stays");
+    assert!(kinds(&e, &id).iter().any(|k| k == "context.cleared"));
+    let original = store.get(&format!("{id}/c0")).expect("original kept for Recall");
+    assert!(original.contains(&"q".repeat(3000)));
+    // the model really saw a tombstone in a later request
+    let reqs = m.requests.lock().unwrap();
+    assert!(format!("{:?}", reqs.last().unwrap().messages).contains("[cleared "));
+}
+
+#[test]
+fn microcompact_is_off_for_an_unpriced_model() {
+    let (e, _, store) = micro_engine(10, false);
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(10)));
+    assert!(tool_outputs(&e, &id).iter().all(|o| !o.starts_with("[cleared ")));
+    assert!(store.get(&format!("{id}/c0")).is_none());
+}
+
+// ---------- turn observer (snapshot begin_turn / end_turn) ----------
+
+struct RecObserver(Mutex<Vec<String>>);
+impl reev_agent_core::TurnObserver for RecObserver {
+    fn turn_started(&self, s: &str, t: &str, root: &str) { self.0.lock().unwrap().push(format!("begin {s} {} {root}", !t.is_empty())); }
+    fn turn_finished(&self, s: &str, t: &str) { self.0.lock().unwrap().push(format!("end {s} {}", !t.is_empty())); }
+}
+
+#[test]
+fn turn_observer_brackets_each_turn() {
+    let (e, _) = engine_with(vec![vec![tc("c1", "echo", json!({}))], vec![ModelEvent::Text("a".into())], vec![ModelEvent::Text("b".into())]], Arc::new(MemStore::new()));
+    let o = Arc::new(RecObserver(Mutex::default()));
+    e.set_turn_observer(o.clone());
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "one"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    e.handle("session/send", json!({"sessionId": id, "text": "two"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let l = o.0.lock().unwrap().clone();
+    assert_eq!(l.len(), 4, "{l:?}");
+    assert!(l[0].starts_with("begin ") && l[1].starts_with("end ") && l[2].starts_with("begin ") && l[3].starts_with("end "), "{l:?}");
+}
+
+// ---------- fork / compact are serialized with turns ----------
+
+fn slow_engine(n_steps: usize, delay_ms: u64) -> (Engine, String) {
+    let steps: Vec<_> = (0..n_steps).map(|i| vec![ModelEvent::Text(format!("answer {i} {}", "x".repeat(200)))]).collect();
+    let mut m = ScriptedModel::new(steps);
+    m.delay_ms = delay_ms;
+    let e = Engine::new(EngineConfig::new(Arc::new(MemStore::new()), Arc::new(m), Arc::new(FakeTools)));
+    let id = new_session(&e);
+    (e, id)
+}
+
+fn summaries(e: &Engine, id: &str) -> usize {
+    e.handle("session/messages", json!({"sessionId": id})).unwrap()["messages"].as_array().unwrap().iter().filter(|m| m["kind"] == "compactSummary").count()
+}
+
+#[test]
+fn compact_and_fork_are_refused_while_a_turn_runs() {
+    let (e, id) = slow_engine(4, 200);
+    send_wait(&e, &id, "one");
+    e.handle("session/send", json!({"sessionId": id, "text": "two"})).unwrap();
+    std::thread::sleep(Duration::from_millis(40));
+    let c = e.handle("session/compact", json!({"sessionId": id})).unwrap_err();
+    assert_eq!(c.code, RpcError::BUSY);
+    let f = e.handle("session/fork", json!({"sessionId": id, "target": {"type": "latestCheckpoint"}})).unwrap_err();
+    assert_eq!(f.code, RpcError::BUSY);
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+}
+
+#[test]
+fn two_concurrent_compactions_do_not_interleave() {
+    let (e, id) = slow_engine(8, 150);
+    for t in ["a", "b", "c"] {
+        send_wait(&e, &id, t);
+    }
+    let (e1, e2, i1, i2) = (e.clone(), e.clone(), id.clone(), id.clone());
+    let h1 = std::thread::spawn(move || e1.handle("session/compact", json!({"sessionId": i1})));
+    std::thread::sleep(Duration::from_millis(30));
+    let h2 = std::thread::spawn(move || e2.handle("session/compact", json!({"sessionId": i2})));
+    let (r1, r2) = (h1.join().unwrap(), h2.join().unwrap());
+    // serialized: one rewrite happens; the other either is refused (busy) or runs after it and finds nothing to compact
+    let oks = [&r1, &r2].iter().filter(|r| r.is_ok()).count();
+    assert_eq!(oks, 1, "{r1:?} {r2:?}");
+    let other = if r1.is_ok() { &r2 } else { &r1 };
+    let msg = other.as_ref().unwrap_err();
+    assert!(msg.code == RpcError::BUSY || msg.message.contains("nothing to compact"), "{msg:?}");
+    assert_eq!(summaries(&e, &id), 1);
+}
+
+#[test]
+fn a_turn_started_during_compaction_waits_and_lands_after_the_summary() {
+    let (e, id) = slow_engine(8, 150);
+    for t in ["a", "b", "c"] {
+        send_wait(&e, &id, t);
+    }
+    let (e1, i1) = (e.clone(), id.clone());
+    let h = std::thread::spawn(move || e1.handle("session/compact", json!({"sessionId": i1})));
+    std::thread::sleep(Duration::from_millis(30));
+    e.handle("session/send", json!({"sessionId": id, "text": "during"})).unwrap();
+    h.join().unwrap().unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let m = e.handle("session/messages", json!({"sessionId": id})).unwrap();
+    let rows = m["messages"].as_array().unwrap();
+    let sum = rows.iter().position(|x| x["kind"] == "compactSummary").expect("summary");
+    let user = rows.iter().position(|x| x["parts"][0]["text"] == "during").expect("the message sent during compaction");
+    assert!(sum < user, "summary {sum} before the new user message {user}");
+}

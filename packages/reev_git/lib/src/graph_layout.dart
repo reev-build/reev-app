@@ -32,11 +32,11 @@ class BranchLineSeed {
 class _LaneConnection {
   _LaneConnection(this.target, this.branch);
   final LayoutVertex target;
-  final _LayoutBranch branch;
+  final LayoutBranch branch;
 }
 
-class _LayoutBranch {
-  _LayoutBranch(this.colourIndex);
+class LayoutBranch {
+  LayoutBranch(this.colourIndex);
   final int colourIndex;
   final List<BranchLineSeed> lines = [];
   int endRowIndex = 0;
@@ -66,7 +66,7 @@ class LayoutVertex {
   final List<LayoutVertex> _parents = [];
   int _nextParentIndex = 0;
   int? _laneIndex;
-  _LayoutBranch? _branch;
+  LayoutBranch? _branch;
   int _nextLaneIndex = 0;
   final List<_LaneConnection?> _connections = [];
 
@@ -77,19 +77,19 @@ class LayoutVertex {
   bool isMerge() => _parents.length > 1;
   bool isNotOnBranch() => _branch == null || _laneIndex == null;
 
-  void addToBranch(_LayoutBranch branch, int laneIndex) {
+  void addToBranch(LayoutBranch branch, int laneIndex) {
     if (_branch == null) {
       _branch = branch;
       _laneIndex = laneIndex;
     }
   }
 
-  _LayoutBranch? getBranch() => _branch;
+  LayoutBranch? getBranch() => _branch;
   int getLaneIndex() => _laneIndex ?? 0;
   GraphPoint getPoint() => GraphPoint(getLaneIndex(), id);
   GraphPoint getNextPoint() => GraphPoint(_nextLaneIndex, id);
 
-  GraphPoint? getPointConnectingTo(LayoutVertex target, _LayoutBranch branch) {
+  GraphPoint? getPointConnectingTo(LayoutVertex target, LayoutBranch branch) {
     final i = _connections.indexWhere(
       (c) =>
           c != null &&
@@ -99,7 +99,7 @@ class LayoutVertex {
     return i >= 0 ? GraphPoint(i, id) : null;
   }
 
-  void reservePoint(int laneIndex, LayoutVertex target, _LayoutBranch branch) {
+  void reservePoint(int laneIndex, LayoutVertex target, LayoutBranch branch) {
     if (laneIndex == _nextLaneIndex) {
       while (_connections.length <= laneIndex) {
         _connections.add(null);
@@ -174,7 +174,7 @@ void _determineMergePath(
 void _determineNormalPath({
   required int startAt,
   required List<LayoutVertex> vertices,
-  required List<_LayoutBranch> branches,
+  required List<LayoutBranch> branches,
   required List<int> availableColours,
   required LayoutVertex missingParent,
 }) {
@@ -184,7 +184,7 @@ void _determineNormalPath({
   var lastPoint = vertex.isNotOnBranch()
       ? vertex.getNextPoint()
       : vertex.getPoint();
-  final branch = _LayoutBranch(_getAvailableColour(startAt, availableColours));
+  final branch = LayoutBranch(_getAvailableColour(startAt, availableColours));
   vertex.addToBranch(branch, lastPoint.laneIndex);
   vertex.reservePoint(lastPoint.laneIndex, vertex, branch);
 
@@ -227,7 +227,7 @@ void _determineNormalPath({
 void _determinePath({
   required int startAt,
   required List<LayoutVertex> vertices,
-  required List<_LayoutBranch> branches,
+  required List<LayoutBranch> branches,
   required List<int> availableColours,
   required LayoutVertex missingParent,
 }) {
@@ -264,7 +264,7 @@ GitGraphLayoutModel createGitGraphLayoutModel(
   List<GitCommitGraphCommit> commits,
 ) {
   final v = _createVertices(commits);
-  final branches = <_LayoutBranch>[];
+  final branches = <LayoutBranch>[];
   final available = <int>[];
   var index = 0;
   // Guard: the algorithm always advances (registerParentProcessed), the cap

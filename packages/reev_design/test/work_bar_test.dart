@@ -35,7 +35,7 @@ ReevWorkGroup _group(
   mode: mode,
   expanded: expanded,
   workingLabel: ar
-      ? (running ? 'يعمل منذ ١٢ ثانية' : 'عمل لمدة ٣٤ ثانية')
+      ? (running ? 'يعمل منذ 12 ثانية' : 'عمل لمدة 34 ثانية')
       : (running ? 'Working for 12s' : 'Worked for 34s'),
   barTitle: ar
       ? 'تخطيط تصميم واجهة محادثة الوكيل الذكي'

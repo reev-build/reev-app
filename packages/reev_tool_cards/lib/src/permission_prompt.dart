@@ -60,7 +60,8 @@ class _PermissionPromptState extends State<PermissionPrompt> {
   }
 
   void _move(int d) {
-    setState(() => _sel = (_sel + d) % _count < 0 ? _count - 1 : (_sel + d) % _count);
+    setState(() =>
+        _sel = (_sel + d) % _count < 0 ? _count - 1 : (_sel + d) % _count);
     if (_freeSelected) {
       _textFocus.requestFocus();
     } else {
@@ -77,12 +78,14 @@ class _PermissionPromptState extends State<PermissionPrompt> {
     if (e is! KeyDownEvent) return KeyEventResult.ignored;
     final k = e.logicalKey;
     if (k == LogicalKeyboardKey.arrowDown ||
-        (k == LogicalKeyboardKey.tab && !HardwareKeyboard.instance.isShiftPressed)) {
+        (k == LogicalKeyboardKey.tab &&
+            !HardwareKeyboard.instance.isShiftPressed)) {
       _move(1);
       return KeyEventResult.handled;
     }
     if (k == LogicalKeyboardKey.arrowUp ||
-        (k == LogicalKeyboardKey.tab && HardwareKeyboard.instance.isShiftPressed)) {
+        (k == LogicalKeyboardKey.tab &&
+            HardwareKeyboard.instance.isShiftPressed)) {
       _move(-1);
       return KeyEventResult.handled;
     }
@@ -112,7 +115,9 @@ class _PermissionPromptState extends State<PermissionPrompt> {
         inMutuallyExclusiveGroup: true,
         selected: selected,
         button: true,
-        label: free ? l.t('permTell') : '${i + 1}. ${o!.label}. ${o.description ?? ''}',
+        label: free
+            ? l.t('permTell')
+            : '${i + 1}. ${o!.label}. ${o.description ?? ''}',
         child: InkWell(
           borderRadius: BorderRadius.circular(18),
           onTap: () {
@@ -125,7 +130,8 @@ class _PermissionPromptState extends State<PermissionPrompt> {
             decoration: BoxDecoration(
                 color: selected ? c.foreground.withValues(alpha: 0.08) : null,
                 borderRadius: BorderRadius.circular(18)),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+            child:
+                Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
               SizedBox(
                   width: 24,
                   child: Text('${i + 1}.',
@@ -171,7 +177,8 @@ class _PermissionPromptState extends State<PermissionPrompt> {
         child: ReevFakeGlass(
           borderRadius: BorderRadius.circular(24),
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Semantics(
@@ -185,9 +192,11 @@ class _PermissionPromptState extends State<PermissionPrompt> {
                 child: Row(children: [
                   Icon(Icons.edit_outlined, size: 16, color: c.subtlest),
                   const SizedBox(width: 8),
-                  Text(l.t('permAwaiting'), style: TextStyle(color: c.subtlest)),
+                  Text(l.t('permAwaiting'),
+                      style: TextStyle(color: c.subtlest)),
                   const SizedBox(width: 8),
-                  Icon(Icons.insert_drive_file_outlined, size: 16, color: c.subtle),
+                  Icon(Icons.insert_drive_file_outlined,
+                      size: 16, color: c.subtle),
                   const SizedBox(width: 6),
                   Flexible(
                       child: Text(widget.fileName!,

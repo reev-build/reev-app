@@ -6,6 +6,9 @@ import 'reev_focus.dart';
 
 enum ReevButtonVariant { primary, secondary, ghost, destructive, glass }
 
+/// pill (default) or rounded (md-radius rectangle, original quick-action chips).
+enum ReevButtonShape { pill, rounded }
+
 /// compact: 32dp visual pill inside a 44dp tap box (original min-h-11 floor),
 /// for banners, row actions and dense toolbars.
 enum ReevButtonSize {
@@ -31,6 +34,7 @@ class ReevButton extends StatelessWidget {
     this.variant = ReevButtonVariant.primary,
     this.size = ReevButtonSize.regular,
     this.expand = false,
+    this.shape = ReevButtonShape.pill,
   });
 
   final String label;
@@ -38,6 +42,7 @@ class ReevButton extends StatelessWidget {
   final Widget? icon;
   final ReevButtonVariant variant;
   final ReevButtonSize size;
+  final ReevButtonShape shape;
 
   /// Fill the available width (use inside Expanded or a stretched column).
   final bool expand;
@@ -46,7 +51,10 @@ class ReevButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final typography = context.typography;
-    final shape = context.shape;
+    final tokens = context.shape;
+    final radius = shape == ReevButtonShape.pill
+        ? tokens.fullRadius
+        : tokens.mdRadius;
     final (Color bg, Color fg, Border? border) = switch (variant) {
       ReevButtonVariant.primary => (
         colors.primary,
@@ -91,7 +99,7 @@ class ReevButton extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: shape.fullRadius,
+        borderRadius: radius,
         border: border,
       ),
       child: Row(
@@ -114,10 +122,10 @@ class ReevButton extends StatelessWidget {
     final pill = ReevFocusRing(
       child: Material(
         color: const Color(0x00000000),
-        borderRadius: shape.fullRadius,
+        borderRadius: radius,
         child: InkWell(
           onTap: onPressed,
-          borderRadius: shape.fullRadius,
+          borderRadius: radius,
           hoverColor: colors.hover,
           focusColor: colors.selected,
           child: child,

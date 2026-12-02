@@ -7,6 +7,7 @@ import 'package:reev_state/reev_state.dart' show KvStore, kvStoreProvider;
 
 import '../router.dart';
 import '../shell/app_state.dart';
+import '../shell/followup_sync.dart';
 
 /// Settings route body: the phone hub from reev_settings, with appearance
 /// (theme, UI font size, language) mirrored into the app providers. Other
@@ -34,6 +35,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       lightVariant: ref.read(lightVariantProvider),
       uiFontSize: ref.read(uiFontSizeProvider),
       locale: lang == 'en' ? SettingsLocalePref.en : SettingsLocalePref.ar,
+      interactionBehavior: ref.read(followupModeProvider) == 'guide'
+          ? InteractionBehavior.guide
+          : InteractionBehavior.queue,
     );
   }
 
@@ -60,6 +64,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ref.read(darkVariantProvider.notifier).state = _c.darkVariant;
     ref.read(lightVariantProvider.notifier).state = _c.lightVariant;
     ref.read(uiFontSizeProvider.notifier).state = _c.uiFontSize;
+    final followup =
+        _c.interactionBehavior == InteractionBehavior.guide ? 'guide' : 'queue';
+    if (ref.read(followupModeProvider) != followup) {
+      ref.read(followupModeProvider.notifier).state = followup;
+      // Settings is the source of truth; push to the active session.
+      pushFollowupMode(ref);
+    }
     final kv = _kv();
     if (kv != null) {
       kv.setItem(AppearanceKeys.dark, _c.darkVariant);
@@ -67,6 +78,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       kv.setItem(AppearanceKeys.mode, ref.read(themeModeProvider).name);
       kv.setItem(AppearanceKeys.fontSize, '${_c.uiFontSize}');
       kv.setItem(AppearanceKeys.locale, _c.locale == SettingsLocalePref.en ? 'en' : 'ar');
+      kv.setItem(followupModeKey, followup);
     }
     // "system" keeps the Arabic default of this build.
     ref.read(localeProvider.notifier).state =

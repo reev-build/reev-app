@@ -91,9 +91,9 @@ void main() {
     test('Western digits policy', () {
       expect(formatCount(1234567), '1,234,567');
     });
-    test('untranslated Arabic key falls back to English', () async {
+    test('deferred (phase2) keys have a machine-drafted Arabic value', () async {
       final ar = await load('ar');
-      expect(ar.remoteChooseLater, 'Choose later');
+      expect(ar.remoteChooseLater.runes.any((r) => r >= 0x0600 && r <= 0x06FF), isTrue);
     });
   });
 }

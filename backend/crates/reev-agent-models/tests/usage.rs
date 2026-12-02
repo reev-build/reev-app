@@ -1,0 +1,168 @@
+use reev_agent_core::traits::{ModelClient, ModelError, ModelEvent, ModelRequest, StopReason};
+use reev_agent_core::types::{Cancel, Message, Usage};
+use reev_agent_models::usage::*;
+use serde_json::json;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
+
+struct Fake { usage: Mutex<Vec<Option<Usage>>>, fail: bool }
+impl ModelClient for Fake {
+    fn stream(&self, _r: &ModelRequest, _c: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
+        if self.fail { return Err(ModelError { kind: "unavailable".into(), message: "x".into(), retryable: true }); }
+        emit(ModelEvent::Text("مرحبا".into()));
+        if let Some(Some(u)) = self.usage.lock().unwrap().pop() { emit(ModelEvent::Usage(u)); }
+        Ok(StopReason::EndTurn)
+    }
+}
+fn req(sid: &str) -> ModelRequest {
+    let mut m = Message::user("hi", None); m.id = sid.into();
+    ModelRequest { model: None, model_selection: Some(json!({"providerId":"p","modelId":"m"})), thought_level: None, system: Some("s".into()), messages: vec![m].into(), tools: vec![] }
+}
+fn cancel() -> Cancel { Arc::new(AtomicBool::new(false)) }
+fn u(i: u64, o: u64, cr: u64) -> Usage { Usage { input_tokens: i, output_tokens: o, cache_read_tokens: cr, ..Default::default() } }
+fn price_table() -> PriceTable {
+    PriceTable::from_catalog(&json!({"p":{"models":{"m":{"cost":{"input":3.0,"output":15.0,"cache_read":0.3,"cache_write":3.75}}}}}), "snap1")
+}
+fn ev(ts: i64, status: &str, ms: i64) -> UsageEvent {
+    UsageEvent { ts, session_id: "s1".into(), provider_id: "p".into(), model_id: "m".into(), auth_kind: "api_key".into(), input_tokens: 100, output_tokens: 10, cache_read_tokens: 900,
+        total_ms: ms, status: status.into(), turn: 4, ..Default::default() }
+}
+
+#[test]
+fn records_prices_and_reports_session_card() {
+    let store = Arc::new(UsageStore::in_memory().unwrap());
+    store.set_prices(price_table()).unwrap();
+    let fake = Arc::new(Fake { usage: Mutex::new(vec![Some(u(1000, 100, 9000)), Some(u(500, 50, 0))]), fail: false });
+    let c = RecordingClient::new(fake, store.clone());
+    c.stream(&req("s1"), &cancel(), &mut |_| {}).unwrap();
+    c.stream(&req("s1"), &cancel(), &mut |_| {}).unwrap();
+    store.record_tool("s1", "read", 12, 300, true, "auto").unwrap();
+    store.record_conn("s1", 100, 2000, 1, 1, 0).unwrap();
+    let v = store.call("usage.session", &json!({"sessionId":"s1"})).unwrap();
+    assert_eq!(v["calls"], 2);
+    assert_eq!(v["toolCalls"], 1);
+    assert_eq!(v["toolTruncated"], 1);
+    assert_eq!(v["connection"]["reconnects"], 1);
+    // second call (popped first): 500 in, 50 out; first: 1000 in 100 out 9000 cached
+    let cost = v["costUsd"].as_f64().unwrap();
+    let want = (1500.0 * 3.0 + 150.0 * 15.0 + 9000.0 * 0.3) / 1e6;
+    assert!((cost - want).abs() < 1e-9, "{cost} vs {want}");
+    let hr = v["cacheHitRate"].as_f64().unwrap();
+    assert!((hr - 9000.0 / 10500.0).abs() < 1e-9);
+    assert!(v["bytesUp"].as_i64().unwrap() > 0 && v["bytesDown"].as_i64().unwrap() > 0);
+    assert_eq!(store.events(Some("s1"), 0, i64::MAX).unwrap()[0].price_snapshot.as_deref(), Some("snap1"));
+}
+
+#[test]
+fn plan_auth_has_no_dollars_and_missing_usage_is_estimated() {
+    let store = Arc::new(UsageStore::in_memory().unwrap());
+    store.set_prices(price_table()).unwrap();
+    let c = RecordingClient::new(Arc::new(Fake { usage: Mutex::new(vec![None]), fail: false }), store.clone())
+        .with_ctx(|r| CallCtx { auth_kind: "oauth_plan".into(), provider_id: "p".into(), model_id: "m".into(), session_id: r.messages[0].id.clone(), ..Default::default() });
+    c.stream(&req("s2"), &cancel(), &mut |_| {}).unwrap();
+    let e = &store.events(Some("s2"), 0, i64::MAX).unwrap()[0];
+    assert!(e.cost_usd.is_none() && e.estimated && e.input_tokens > 0);
+    let v = store.call("usage.session", &json!({"sessionId":"s2"})).unwrap();
+    assert_eq!(v["planCalls"], 1);
+    assert_eq!(v["costUsd"], 0.0);
+}
+
+#[test]
+fn errors_are_recorded_and_never_break_the_call() {
+    let store = Arc::new(UsageStore::in_memory().unwrap());
+    let c = RecordingClient::new(Arc::new(Fake { usage: Mutex::new(vec![]), fail: true }), store.clone());
+    let e = c.stream(&req("s3"), &cancel(), &mut |_| {}).unwrap_err();
+    assert_eq!(e.kind, "unavailable");
+    let r = &store.events(Some("s3"), 0, i64::MAX).unwrap()[0];
+    assert_eq!((r.status.as_str(), r.error_class.as_str()), ("error", "unavailable"));
+}
+
+#[test]
+fn budget_warns_at_80_stops_at_100_and_needs_approval() {
+    let store = Arc::new(UsageStore::in_memory().unwrap());
+    store.call("usage.budget.set", &json!({"session":{"tokens":1000}})).unwrap();
+    let fake = Arc::new(Fake { usage: Mutex::new(vec![Some(u(100, 10, 0)), Some(u(300, 10, 0)), Some(u(500, 10, 0))]), fail: false });
+    let c = RecordingClient::new(fake, store.clone());
+    let warned = Arc::new(Mutex::new(vec![]));
+    let w = warned.clone();
+    c.on_budget(move |b| w.lock().unwrap().push(b.level));
+    c.stream(&req("s4"), &cancel(), &mut |_| {}).unwrap(); // 510
+    c.stream(&req("s4"), &cancel(), &mut |_| {}).unwrap(); // 510+310 = 820 (checked before: 510 ok)
+    c.stream(&req("s4"), &cancel(), &mut |_| {}).unwrap(); // check sees 820 -> warn; adds 110 => 930... 
+    assert!(warned.lock().unwrap().contains(&Level::Warn));
+    // push usage over the limit
+    store.record(ev(now_ms(), "ok", 10).clone()).unwrap_or(());
+    let mut big = ev(now_ms(), "ok", 10); big.session_id = "s4".into(); big.input_tokens = 5000; store.record(big).unwrap();
+    let e = c.stream(&req("s4"), &cancel(), &mut |_| {}).unwrap_err();
+    assert_eq!(e.kind, "budget_exceeded");
+    assert!(!e.retryable);
+    assert_eq!(store.call("usage.budget.approve", &json!({"sessionId":"s4"})).unwrap()["approved"], 1);
+    c.stream(&req("s4"), &cancel(), &mut |_| {}).unwrap_or(StopReason::EndTurn);
+    // other sessions are unaffected
+    c.stream(&req("other"), &cancel(), &mut |_| {}).unwrap();
+}
+
+#[test]
+fn summary_groups_exports_csv_and_rolls_up_on_purge() {
+    let store = UsageStore::in_memory().unwrap();
+    let now = 100 * DAY_MS + 5_000;
+    for i in 0..4 { store.record(ev(now - 1000 * (i + 1), "ok", 100 + i * 10)).unwrap(); }
+    let mut err = ev(now - 500, "error", 5); err.session_id = "s2".into(); err.provider_id = "q".into(); store.record(err).unwrap();
+    let mut old = ev(now - 95 * DAY_MS, "ok", 50); old.session_id = "old".into(); store.record(old).unwrap();
+    let sm = store.call_at("usage.summary", &json!({"range":"week","groupBy":"provider"}), now).unwrap();
+    assert_eq!(sm["total"]["calls"], 5);
+    assert_eq!(sm["groups"].as_array().unwrap().len(), 2);
+    assert!((sm["total"]["cacheHitRate"].as_f64().unwrap() - 0.9).abs() < 1e-9);
+    let by_day = store.call_at("usage.summary", &json!({"range":"week","groupBy":"day"}), now).unwrap();
+    assert_eq!(by_day["groups"][0]["key"], "1970-04-11");
+    assert!(store.call_at("usage.summary", &json!({"groupBy":"nope"}), now).is_err());
+    let csv = store.call_at("usage.export", &json!({"format":"csv","range":"all"}), now).unwrap();
+    assert_eq!(csv["data"].as_str().unwrap().lines().count(), 7);
+    // purge keeps a rollup for the old day
+    assert_eq!(store.call_at("usage.purge", &json!({}), now).unwrap()["deleted"], 1);
+    let all = store.call_at("usage.summary", &json!({"range":"all","groupBy":"model"}), now).unwrap();
+    assert!(all["groups"].as_array().unwrap().iter().any(|g| g["rollup"] == true));
+    store.call("usage.wipe", &json!({})).unwrap();
+    assert_eq!(store.call_at("usage.export", &json!({"format":"json","range":"all"}), now).unwrap()["count"], 0);
+}
+
+#[test]
+fn alerts_low_cache_and_slow_responses_and_hit_rate_edge_cases() {
+    assert_eq!(hit_rate(0, 0, 0), 0.0);
+    let store = UsageStore::in_memory().unwrap();
+    let now = 50 * DAY_MS;
+    for t in 1..=4 { let mut e = ev(now - 4000 + t * 100, "ok", 100); e.turn = t; e.cache_read_tokens = 0; e.input_tokens = 1000; store.record(e).unwrap(); }
+    let v = store.call_at("usage.session", &json!({"sessionId":"s1"}), now).unwrap();
+    assert_eq!(v["alerts"][0]["kind"], "low_cache_hit");
+    for i in 0..12 { store.record(ev(now - 3 * DAY_MS + i * 10, "ok", 100)).unwrap(); }
+    for i in 0..6 { store.record(ev(now - 1000 + i, "ok", 1000)).unwrap(); }
+    let a = store.call_at("usage.alerts", &json!({}), now).unwrap();
+    assert!(a["alerts"].as_array().unwrap().iter().any(|x| x["kind"] == "slow_responses"));
+    // csv injection guard
+    let mut e = ev(now, "ok", 1); e.session_id = "=cmd".into(); store.record(e).unwrap();
+    let csv = store.call_at("usage.export", &json!({"format":"csv","range":"all"}), now + 1).unwrap();
+    assert!(csv["data"].as_str().unwrap().contains("'=cmd"));
+}
+
+#[test]
+fn quota_banner_set_on_plan_limit_error_and_cleared_on_success() {
+    struct Lim(Mutex<bool>);
+    impl ModelClient for Lim {
+        fn stream(&self, _r: &ModelRequest, _c: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
+            if *self.0.lock().unwrap() { return Err(ModelError { kind: "rate_limited".into(), message: "Usage limit reached for 5 hour. Your limit will reset at 2999-01-01 00:00:00".into(), retryable: false }); }
+            emit(ModelEvent::Text("ok".into()));
+            Ok(StopReason::EndTurn)
+        }
+    }
+    let store = Arc::new(UsageStore::in_memory().unwrap());
+    let lim = Arc::new(Lim(Mutex::new(true)));
+    let c = RecordingClient::new(lim.clone(), store.clone());
+    assert!(c.stream(&req("q"), &cancel(), &mut |_| {}).is_err());
+    let n = store.call("usage.quota", &json!({})).unwrap();
+    assert_eq!(n["notices"][0]["kind"], "plan_limit");
+    assert_eq!(n["notices"][0]["providerId"], "p");
+    assert!(n["notices"][0]["resetsAtMs"].as_i64().unwrap() > 32_000_000_000_000);
+    *lim.0.lock().unwrap() = false;
+    c.stream(&req("q"), &cancel(), &mut |_| {}).unwrap();
+    assert_eq!(store.call("usage.quota", &json!({})).unwrap()["notices"].as_array().unwrap().len(), 0);
+}

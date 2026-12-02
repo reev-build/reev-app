@@ -1,11 +1,16 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/reev_theme.dart';
+import '../tokens/reev_bidi.dart';
 import '../tokens/reev_spacing.dart';
 import 'reev_chip.dart';
 import 'reev_glass.dart';
+import 'reev_motion_widgets.dart';
 import 'reev_pill_list.dart';
+import '../tokens/reev_legible.dart';
 
 /// Atomic chip inside composer text.
 class ReevComposerChip {
@@ -134,6 +139,7 @@ class ReevSuggestion {
     this.subtitle,
     this.group,
     this.enabled = true,
+    this.leading,
   });
   final ReevComposerChip chip;
   final String? subtitle;
@@ -141,6 +147,18 @@ class ReevSuggestion {
   /// Section title (Plugins, Files, ...); consecutive items share a header.
   final String? group;
   final bool enabled;
+
+  /// Replaces the kind icon (e.g. a colored file-type glyph). Sized 16x16 by
+  /// the row and excluded from semantics; the label carries the meaning.
+  final Widget? leading;
+}
+
+/// One footer hint under the suggestion list: a trigger glyph ("@", "/",
+/// "\$") and its localized label. Strings come from the app (ScreensL10n).
+class ReevSuggestionHint {
+  const ReevSuggestionHint({required this.trigger, required this.label});
+  final String trigger;
+  final String label;
 }
 
 /// Composer (foundations 5.3): multiline field with inline atomic chips,
@@ -161,6 +179,9 @@ class ReevComposer extends StatefulWidget {
     this.running = false,
     this.suggestionsFor,
     this.toolbar = const [],
+    this.header,
+    this.footerHints = const [],
+    this.footerNote,
     this.focusNode,
     this.maxLines = 8,
     this.attachments,
@@ -189,6 +210,15 @@ class ReevComposer extends StatefulWidget {
 
   /// Extra toolbar widgets (model menu, effort selector...), before send.
   final List<Widget> toolbar;
+
+  /// Optional row above the field inside the card (project selector).
+  final Widget? header;
+
+  /// Hints shown under the suggestion list (trigger + localized label).
+  final List<ReevSuggestionHint> footerHints;
+
+  /// Localized line under the hints ("Type to search..."), with an info icon.
+  final String? footerNote;
   final FocusNode? focusNode;
   final int maxLines;
 
@@ -210,10 +240,15 @@ class _ReevComposerState extends State<ReevComposer> {
   List<ReevSuggestion> _sugg = const [];
   int _sel = 0;
 
+  /// Paragraph direction of the typed text (RTL rule 7): first strong
+  /// character wins; null = ambient (empty field keeps the hint aligned).
+  TextDirection? _dir;
+
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_onChanged);
+    _dir = _dirFor(widget.controller.text);
   }
 
   @override
@@ -231,7 +266,11 @@ class _ReevComposerState extends State<ReevComposer> {
     super.dispose();
   }
 
+  static TextDirection? _dirFor(String text) =>
+      text.isEmpty ? null : firstStrongDirection(text);
+
   void _onChanged() {
+    _dir = _dirFor(widget.controller.text);
     final tok = widget.controller.activeToken();
     final next = (tok == null || widget.suggestionsFor == null)
         ? const <ReevSuggestion>[]
@@ -292,6 +331,7 @@ class _ReevComposerState extends State<ReevComposer> {
       },
       child: TextField(
         controller: widget.controller,
+        textDirection: _dir,
         contentInsertionConfiguration: widget.onContentInserted == null
             ? null
             : ContentInsertionConfiguration(
@@ -310,7 +350,11 @@ class _ReevComposerState extends State<ReevComposer> {
           border: InputBorder.none,
           hintText: widget.hint,
           hintStyle: typography.mobileInputSafe.copyWith(
-            color: colors.foregroundSubtle,
+            color: reevLegibleText(
+              colors.foregroundSubtle,
+              colors.input,
+              colors.foreground,
+            ),
           ),
           constraints: const BoxConstraints(
             minHeight: ReevSpacing.minTouchTarget,
@@ -328,25 +372,49 @@ class _ReevComposerState extends State<ReevComposer> {
         if (_sugg.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: ReevSpacing.s2),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 220),
-              // One compact strip per suggestion, no card or dividers.
-              child: ListView(
-                shrinkWrap: true,
-                padding: EdgeInsets.zero,
-                children: [
-                  for (var i = 0; i < _sugg.length; i++) ...[
-                    if (_sugg[i].group != null &&
-                        (i == 0 || _sugg[i - 1].group != _sugg[i].group))
-                      ReevPillList(label: _sugg[i].group, children: const []),
-                    _SuggRow(
-                      s: _sugg[i],
-                      selected: i == _sel,
-                      onTap: _sugg[i].enabled ? () => _pick(_sugg[i]) : null,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Flexible(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      // Responsive cap: 380dp or 45% of the screen, scrollable.
+                      maxHeight: math.min(
+                        380.0,
+                        MediaQuery.sizeOf(context).height * 0.45,
+                      ),
                     ),
-                  ],
-                ],
-              ),
+                    // One compact strip per suggestion, no card or dividers.
+                    child: ListView(
+                      shrinkWrap: true,
+                      padding: EdgeInsets.zero,
+                      children: [
+                        for (var i = 0; i < _sugg.length; i++) ...[
+                          if (_sugg[i].group != null &&
+                              (i == 0 || _sugg[i - 1].group != _sugg[i].group))
+                            ReevPillList(
+                              label: _sugg[i].group,
+                              children: const [],
+                            ),
+                          _SuggRow(
+                            s: _sugg[i],
+                            selected: i == _sel,
+                            onTap: _sugg[i].enabled
+                                ? () => _pick(_sugg[i])
+                                : null,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                if (widget.footerHints.isNotEmpty || widget.footerNote != null)
+                  _SuggFooter(
+                    hints: widget.footerHints,
+                    note: widget.footerNote,
+                  ),
+              ],
             ),
           ),
         ReevFakeGlass(
@@ -360,6 +428,7 @@ class _ReevComposerState extends State<ReevComposer> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (widget.header != null) widget.header!,
               if (widget.attachments != null) widget.attachments!,
               fieldWidget,
               Row(
@@ -486,8 +555,7 @@ class _SuggRow extends StatelessWidget {
       selected: selected,
       label: s.chip.label,
       excludeSemantics: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: ReevPressable(
         onTap: onTap,
         child: ConstrainedBox(
           constraints: const BoxConstraints(
@@ -510,18 +578,29 @@ class _SuggRow extends StatelessWidget {
                     : null,
                 child: Row(
                   children: [
-                    Icon(
-                      _chipIcon(s.chip.kind),
-                      size: 16,
-                      color: colors.foregroundSubtle,
-                    ),
+                    s.leading != null
+                        ? ExcludeSemantics(
+                            child: SizedBox.square(
+                              dimension: 16,
+                              child: s.leading,
+                            ),
+                          )
+                        : Icon(
+                            _chipIcon(s.chip.kind),
+                            size: 16,
+                            color: colors.foregroundSubtle,
+                          ),
                     const SizedBox(width: ReevSpacing.s2),
                     Text(
                       s.chip.label,
                       maxLines: 1,
                       style: type.sm.copyWith(
                         color: onTap == null
-                            ? colors.foregroundSubtle
+                            ? reevLegibleText(
+                                colors.foregroundSubtle,
+                                colors.background,
+                                colors.foreground,
+                              )
                             : colors.foreground,
                         fontWeight: FontWeight.w600,
                       ),
@@ -534,7 +613,11 @@ class _SuggRow extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: type.sm.copyWith(
-                            color: colors.foregroundSubtle,
+                            color: reevLegibleText(
+                              colors.foregroundSubtle,
+                              colors.background,
+                              colors.foreground,
+                            ),
                           ),
                         ),
                       ),
@@ -546,6 +629,84 @@ class _SuggRow extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _SuggFooter extends StatelessWidget {
+  const _SuggFooter({required this.hints, required this.note});
+  final List<ReevSuggestionHint> hints;
+  final String? note;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final type = context.typography;
+    final muted = reevLegibleText(
+      colors.foregroundSubtle,
+      colors.background,
+      colors.foreground,
+    );
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(
+        start: ReevSpacing.s3,
+        end: ReevSpacing.s3,
+        top: ReevSpacing.s2,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: ReevSpacing.s4,
+            runSpacing: ReevSpacing.s1,
+            children: [
+              for (final h in hints)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 22,
+                      height: 22,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: colors.hover,
+                        borderRadius: context.shape.smRadius,
+                      ),
+                      // Trigger glyphs are ASCII: pinned LTR inside RTL.
+                      child: Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: Text(
+                          h.trigger,
+                          style: type.sm.copyWith(color: muted),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: ReevSpacing.s2),
+                    Flexible(
+                      child: Text(
+                        h.label,
+                        style: type.sm.copyWith(color: muted),
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+          if (note != null)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(top: ReevSpacing.s2),
+              child: Row(
+                children: [
+                  Icon(Icons.info_outline, size: 14, color: muted),
+                  const SizedBox(width: ReevSpacing.s2),
+                  Flexible(
+                    child: Text(note!, style: type.sm.copyWith(color: muted)),
+                  ),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }

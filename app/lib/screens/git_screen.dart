@@ -70,10 +70,12 @@ class GitScreen extends ConsumerStatefulWidget {
 class _GitScreenState extends ConsumerState<GitScreen> {
   late final GitRepositoryController _c = GitRepositoryController(
       service: widget.service, workspacePath: widget.workspacePath);
+  final GitReviewNotesController _notes = GitReviewNotesController();
 
   @override
   void dispose() {
     _c.dispose();
+    _notes.dispose();
     super.dispose();
   }
 
@@ -86,6 +88,7 @@ class _GitScreenState extends ConsumerState<GitScreen> {
         child: GitPane(
           controller: _c,
           actions: GitFileActions(onOpenFile: widget.onOpenFile),
+          reviewNotes: _notes,
         ));
   }
 }

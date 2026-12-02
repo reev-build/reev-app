@@ -1,0 +1,33 @@
+[package]
+name = "reev-android"
+version.workspace = true
+edition.workspace = true
+description = "On-device hub host: starts the REEV hub + Node supervisor in-process and exposes a C ABI / JNI surface"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+reev-protocol = { path = "../reev-protocol" }
+reev-services = { path = "../reev-services" }
+reev-hub = { path = "../reev-hub" }
+reev-data = { path = "../reev-data" }
+reev-index = { path = "../reev-index" }
+reev-agent-core = { path = "../reev-agent-core" }
+reev-context = { path = "../reev-context" }
+reev-agent-models = { path = "../reev-agent-models", features = ["auth"] }
+reev-agent-tools = { path = "../reev-agent-tools", features = ["session-hooks"] }
+reev-agent-auth = { path = "../reev-agent-auth" }
+reev-extensions = { path = "../reev-extensions" }
+reev-supervisor = { path = "../reev-supervisor", features = ["hub"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio-tungstenite = "0.24"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+
+[dev-dependencies]
+tempfile = "3"

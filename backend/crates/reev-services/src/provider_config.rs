@@ -1,0 +1,532 @@
+//! Personal provider config (`provider_config.json`, schemaVersion 1) + model selection default.
+//! Unknown leaf structure inside provider/model `config` objects is preserved verbatim; the rule envelopes
+//! (strict keys, unique ids, manual-vs-smart exclusivity, `account:` provider access guard) are validated.
+use crate::fsutil::{atomic_write, backup_corrupt, with_file_lock};
+use crate::{ServiceError, ServiceResult};
+use serde_json::{json, Map, Value};
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+const SCHEMA_VERSION: i64 = 1;
+
+fn inv<T>(m: impl Into<String>) -> ServiceResult<T> {
+    Err(ServiceError::Invalid(m.into()))
+}
+fn nonempty(label: &str, s: &str) -> ServiceResult<()> {
+    if s.trim().is_empty() { inv(format!("{label} must be non-empty")) } else { Ok(()) }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Doc {
+    pub provider_order: Option<Vec<String>>,
+    pub providers: Vec<Value>,
+    pub provider_model_rules: Vec<Value>,
+    pub manual_model_rules: Vec<Value>,
+    pub default_model_selection: Option<Value>,
+}
+impl Doc {
+    fn empty() -> Self {
+        Self { provider_order: None, providers: vec![], provider_model_rules: vec![], manual_model_rules: vec![], default_model_selection: None }
+    }
+    pub fn encode(&self) -> Value {
+        let mut cfg = Map::new();
+        if let Some(o) = &self.provider_order {
+            cfg.insert("providerOrder".into(), json!(o));
+        }
+        cfg.insert("providerConfigRules".into(), json!({"providerRules": self.providers}));
+        cfg.insert(
+            "modelConfigRules".into(),
+            json!({"providerModelRules": self.provider_model_rules, "manualProviderModelRules": self.manual_model_rules}),
+        );
+        if let Some(d) = &self.default_model_selection {
+            cfg.insert("defaultModelSelection".into(), d.clone());
+        }
+        json!({"schemaVersion": SCHEMA_VERSION, "config": cfg})
+    }
+    pub fn decode(v: &Value) -> ServiceResult<Self> {
+        let ver = v.get("schemaVersion").and_then(|x| x.as_i64());
+        match ver {
+            None => return inv("Provider Config missing schemaVersion"),
+            Some(n) if n > SCHEMA_VERSION => return inv(format!("Provider Config schemaVersion {n} is newer than supported {SCHEMA_VERSION}")),
+            Some(n) if n < SCHEMA_VERSION => return inv(format!("missing migration for schemaVersion {n}")),
+            _ => {}
+        }
+        let o = v.as_object().ok_or_else(|| ServiceError::Invalid("not an object".into()))?;
+        if o.keys().any(|k| k != "schemaVersion" && k != "config") {
+            return inv("unknown top-level key");
+        }
+        let cfg = o.get("config").and_then(|c| c.as_object()).ok_or_else(|| ServiceError::Invalid("config missing".into()))?;
+        for k in cfg.keys() {
+            if !["providerOrder", "providerConfigRules", "modelConfigRules", "defaultModelSelection"].contains(&k.as_str()) {
+                return inv(format!("unknown config key {k}"));
+            }
+        }
+        let provider_order = match cfg.get("providerOrder") {
+            None => None,
+            Some(Value::Array(a)) => Some(
+                a.iter()
+                    .map(|x| x.as_str().filter(|s| !s.is_empty()).map(String::from).ok_or_else(|| ServiceError::Invalid("providerOrder entries".into())))
+                    .collect::<ServiceResult<Vec<_>>>()?,
+            ),
+            _ => return inv("providerOrder must be an array"),
+        };
+        let providers = cfg
+            .get("providerConfigRules")
+            .and_then(|r| r.get("providerRules"))
+            .and_then(|a| a.as_array())
+            .cloned()
+            .ok_or_else(|| ServiceError::Invalid("providerConfigRules.providerRules missing".into()))?;
+        let mrules = cfg.get("modelConfigRules").and_then(|m| m.as_object()).ok_or_else(|| ServiceError::Invalid("modelConfigRules missing".into()))?;
+        let pm = mrules.get("providerModelRules").and_then(|a| a.as_array()).cloned().ok_or_else(|| ServiceError::Invalid("providerModelRules missing".into()))?;
+        let mm = mrules.get("manualProviderModelRules").and_then(|a| a.as_array()).cloned().ok_or_else(|| ServiceError::Invalid("manualProviderModelRules missing".into()))?;
+        let doc = Self {
+            provider_order,
+            providers,
+            provider_model_rules: pm,
+            manual_model_rules: mm,
+            default_model_selection: cfg.get("defaultModelSelection").cloned(),
+        };
+        doc.validate()?;
+        Ok(doc)
+    }
+    fn validate(&self) -> ServiceResult<()> {
+        let mut ids = std::collections::HashSet::new();
+        for p in &self.providers {
+            let o = p.as_object().ok_or_else(|| ServiceError::Invalid("provider rule must be an object".into()))?;
+            for k in o.keys() {
+                if !["providerId", "templateId", "providerName", "enabled", "config"].contains(&k.as_str()) {
+                    return inv(format!("unknown provider rule key {k}"));
+                }
+            }
+            let id = o.get("providerId").and_then(|x| x.as_str()).unwrap_or("");
+            nonempty("providerId", id)?;
+            if !ids.insert(id.to_string()) {
+                return inv(format!("duplicate providerId {id}"));
+            }
+            let cfg = o.get("config").and_then(|c| c.as_object()).ok_or_else(|| ServiceError::Invalid("provider config must be an object".into()))?;
+            if cfg.contains_key("builtinModelIds") {
+                return inv("personal provider config must not declare builtinModelIds");
+            }
+            if id.starts_with("account:") && cfg.contains_key("access") {
+                return inv("account provider access can only come from built-in config");
+            }
+        }
+        let mut smart = std::collections::HashSet::new();
+        for r in &self.provider_model_rules {
+            let (p, m) = rule_ids(r)?;
+            if !smart.insert((p, m)) {
+                return inv("duplicate provider model rule");
+            }
+        }
+        let mut manual = std::collections::HashSet::new();
+        for r in &self.manual_model_rules {
+            let (p, m) = rule_ids(r)?;
+            if smart.contains(&(p.clone(), m.clone())) {
+                return inv("model cannot have both smart and manual rules");
+            }
+            if !manual.insert((p, m)) {
+                return inv("duplicate manual model rule");
+            }
+        }
+        if let Some(d) = &self.default_model_selection {
+            validate_selection(d)?;
+        }
+        Ok(())
+    }
+}
+
+fn rule_ids(r: &Value) -> ServiceResult<(String, String)> {
+    let o = r.as_object().ok_or_else(|| ServiceError::Invalid("model rule must be an object".into()))?;
+    for k in o.keys() {
+        if !["providerId", "modelId", "config"].contains(&k.as_str()) {
+            return inv(format!("unknown model rule key {k}"));
+        }
+    }
+    let p = o.get("providerId").and_then(|x| x.as_str()).unwrap_or("");
+    let m = o.get("modelId").and_then(|x| x.as_str()).unwrap_or("");
+    nonempty("providerId", p)?;
+    nonempty("modelId", m)?;
+    if !o.get("config").is_some_and(|c| c.is_object()) {
+        return inv("model rule config must be an object");
+    }
+    Ok((p.into(), m.into()))
+}
+
+/// `{providerId, modelId, options?: {reasoningLevel?}}`, strict, trimmed non-empty.
+pub fn validate_selection(v: &Value) -> ServiceResult<()> {
+    let o = v.as_object().ok_or_else(|| ServiceError::Invalid("model selection must be an object".into()))?;
+    for k in o.keys() {
+        if !["providerId", "modelId", "options"].contains(&k.as_str()) {
+            return inv(format!("unknown model selection key {k}"));
+        }
+    }
+    for k in ["providerId", "modelId"] {
+        nonempty(k, o.get(k).and_then(|x| x.as_str()).unwrap_or(""))?;
+    }
+    if let Some(opt) = o.get("options") {
+        let oo = opt.as_object().ok_or_else(|| ServiceError::Invalid("options must be an object".into()))?;
+        if oo.keys().any(|k| k != "reasoningLevel") {
+            return inv("unknown option key");
+        }
+        if let Some(r) = oo.get("reasoningLevel") {
+            nonempty("reasoningLevel", r.as_str().unwrap_or(""))?;
+        }
+    }
+    Ok(())
+}
+
+pub struct ProviderConfigService {
+    file: PathBuf,
+    queue: Mutex<()>,
+}
+
+impl ProviderConfigService {
+    pub fn new(file: PathBuf) -> Self {
+        Self { file, queue: Mutex::new(()) }
+    }
+    fn read_doc(&self) -> ServiceResult<Doc> {
+        let raw = match std::fs::read_to_string(&self.file) {
+            Ok(r) => r,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Doc::empty()),
+            Err(e) => return Err(e.into()),
+        };
+        let parsed = serde_json::from_str::<Value>(&raw).map_err(ServiceError::from).and_then(|v| Doc::decode(&v));
+        match parsed {
+            Ok(d) => Ok(d),
+            Err(_) => {
+                // invalid file: keep evidence, start from empty (original recovers the same way)
+                backup_corrupt(&self.file);
+                Ok(Doc::empty())
+            }
+        }
+    }
+    fn write_doc(&self, d: &Doc) -> ServiceResult<()> {
+        d.validate()?;
+        atomic_write(&self.file, serde_json::to_string_pretty(&d.encode())?.as_bytes(), true)
+    }
+    fn update<T>(&self, f: impl FnOnce(&mut Doc) -> ServiceResult<T>) -> ServiceResult<T> {
+        let _g = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+        with_file_lock(&self.file, || {
+            let mut d = self.read_doc()?;
+            let r = f(&mut d)?;
+            self.write_doc(&d)?;
+            Ok(r)
+        })
+    }
+
+    /// Settings view: ordered providers, each with its models (personal ids, order, enabled flags).
+    pub fn get_view(&self) -> ServiceResult<Value> {
+        let _g = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+        let d = self.read_doc()?;
+        Ok(view(&d))
+    }
+
+    pub fn create_personal_provider(&self, input: &Value) -> ServiceResult<Value> {
+        let template = input.get("templateId").and_then(|x| x.as_str()).map(String::from);
+        let name = input.get("providerName").and_then(|x| x.as_str()).map(String::from);
+        let initial = input.get("initialConfig").cloned().unwrap_or_else(|| json!({}));
+        if !initial.is_object() {
+            return inv("initialConfig must be an object");
+        }
+        let id = format!(
+            "personal-{}-{:08x}",
+            template.as_deref().unwrap_or("custom"),
+            rand::random::<u32>()
+        );
+        self.update(|d| {
+            let mut rule = Map::new();
+            rule.insert("providerId".into(), json!(id));
+            if let Some(t) = &template {
+                rule.insert("templateId".into(), json!(t));
+            }
+            if let Some(n) = &name {
+                nonempty("providerName", n)?;
+                rule.insert("providerName".into(), json!(n));
+            }
+            rule.insert("config".into(), initial.clone());
+            d.providers.push(Value::Object(rule));
+            let ord = d.provider_order.get_or_insert_with(Vec::new);
+            ord.push(id.clone());
+            Ok(())
+        })?;
+        Ok(json!({"providerId": id}))
+    }
+
+    pub fn save_personal_provider_overlay(&self, provider_id: &str, config: &Value, metadata: Option<&Value>) -> ServiceResult<Value> {
+        nonempty("providerId", provider_id)?;
+        if !config.is_object() {
+            return inv("config must be an object");
+        }
+        self.update(|d| {
+            let existing = d.providers.iter_mut().find(|p| p["providerId"] == provider_id);
+            let meta = metadata.and_then(|m| m.as_object());
+            match existing {
+                Some(p) => {
+                    let o = p.as_object_mut().unwrap();
+                    o.insert("config".into(), config.clone());
+                    apply_meta(o, meta);
+                }
+                None => {
+                    let mut o = Map::new();
+                    o.insert("providerId".into(), json!(provider_id));
+                    o.insert("config".into(), config.clone());
+                    apply_meta(&mut o, meta);
+                    d.providers.push(Value::Object(o));
+                    d.provider_order.get_or_insert_with(Vec::new).push(provider_id.into());
+                }
+            }
+            Ok(())
+        })?;
+        self.get_view()
+    }
+
+    pub fn delete_personal_provider(&self, provider_id: &str) -> ServiceResult<Value> {
+        self.update(|d| {
+            let before = d.providers.len();
+            d.providers.retain(|p| p["providerId"] != provider_id);
+            if d.providers.len() == before {
+                return Err(ServiceError::NotFound(format!("provider {provider_id} not found")));
+            }
+            d.provider_model_rules.retain(|r| r["providerId"] != provider_id);
+            d.manual_model_rules.retain(|r| r["providerId"] != provider_id);
+            if let Some(o) = &mut d.provider_order {
+                o.retain(|i| i != provider_id);
+            }
+            if d.default_model_selection.as_ref().is_some_and(|s| s["providerId"] == provider_id) {
+                d.default_model_selection = None;
+            }
+            Ok(())
+        })?;
+        self.get_view()
+    }
+
+    pub fn reorder_personal_providers(&self, ids: &[String]) -> ServiceResult<Value> {
+        self.update(|d| {
+            let known: Vec<String> = d.providers.iter().filter_map(|p| p["providerId"].as_str().map(String::from)).collect();
+            let mut seen = std::collections::HashSet::new();
+            let mut next: Vec<String> = ids.iter().filter(|i| known.contains(i) && seen.insert((*i).clone())).cloned().collect();
+            for k in &known {
+                if !next.contains(k) {
+                    next.push(k.clone());
+                }
+            }
+            d.provider_order = Some(next);
+            Ok(())
+        })?;
+        self.get_view()
+    }
+
+    fn provider_mut<'a>(d: &'a mut Doc, id: &str) -> ServiceResult<&'a mut Map<String, Value>> {
+        d.providers
+            .iter_mut()
+            .find(|p| p["providerId"] == id)
+            .and_then(|p| p["config"].as_object_mut())
+            .ok_or_else(|| ServiceError::NotFound(format!("provider {id} not found")))
+    }
+    fn id_list(cfg: &Map<String, Value>, key: &str) -> Vec<String> {
+        cfg.get(key).and_then(|a| a.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()
+    }
+
+    pub fn reorder_personal_models(&self, provider_id: &str, ids: &[String]) -> ServiceResult<Value> {
+        self.update(|d| {
+            let cfg = Self::provider_mut(d, provider_id)?;
+            let members = Self::id_list(cfg, "personalModelIds");
+            let mut seen = std::collections::HashSet::new();
+            let mut next: Vec<String> = ids.iter().filter(|i| members.contains(i) && seen.insert((*i).clone())).cloned().collect();
+            for m in members {
+                if !next.contains(&m) {
+                    next.push(m);
+                }
+            }
+            cfg.insert("modelOrder".into(), json!(next));
+            Ok(())
+        })?;
+        self.get_view()
+    }
+
+    pub fn add_personal_model(&self, provider_id: &str, model_id: &str, config: &Value) -> ServiceResult<Value> {
+        nonempty("modelId", model_id)?;
+        self.update(|d| {
+            let cfg = Self::provider_mut(d, provider_id)?;
+            let mut ids = Self::id_list(cfg, "personalModelIds");
+            if ids.iter().any(|i| i == model_id) {
+                return Err(ServiceError::Conflict(format!("model {model_id} already exists")));
+            }
+            ids.push(model_id.into());
+            cfg.insert("personalModelIds".into(), json!(ids));
+            d.manual_model_rules.push(json!({"providerId": provider_id, "modelId": model_id, "config": config}));
+            Ok(())
+        })?;
+        self.get_view()
+    }
+
+    pub fn rename_personal_model(&self, provider_id: &str, current: &str, next: &str) -> ServiceResult<Value> {
+        nonempty("modelId", next)?;
+        self.update(|d| {
+            let cfg = Self::provider_mut(d, provider_id)?;
+            let mut ids = Self::id_list(cfg, "personalModelIds");
+            let pos = ids.iter().position(|i| i == current).ok_or_else(|| ServiceError::NotFound(format!("model {current} not found")))?;
+            if current != next && ids.iter().any(|i| i == next) {
+                return Err(ServiceError::Conflict(format!("model {next} already exists")));
+            }
+            ids[pos] = next.into();
+            cfg.insert("personalModelIds".into(), json!(ids));
+            let order = Self::id_list(cfg, "modelOrder");
+            if !order.is_empty() {
+                cfg.insert("modelOrder".into(), json!(order.iter().map(|i| if i == current { next.to_string() } else { i.clone() }).collect::<Vec<_>>()));
+            }
+            for r in d.manual_model_rules.iter_mut().chain(d.provider_model_rules.iter_mut()) {
+                if r["providerId"] == provider_id && r["modelId"] == current {
+                    r["modelId"] = json!(next);
+                }
+            }
+            if let Some(s) = d.default_model_selection.as_mut() {
+                if s["providerId"] == provider_id && s["modelId"] == current {
+                    s["modelId"] = json!(next);
+                }
+            }
+            Ok(())
+        })?;
+        self.get_view()
+    }
+
+    pub fn delete_personal_model(&self, provider_id: &str, model_id: &str) -> ServiceResult<Value> {
+        self.update(|d| {
+            let cfg = Self::provider_mut(d, provider_id)?;
+            let mut ids = Self::id_list(cfg, "personalModelIds");
+            let n = ids.len();
+            ids.retain(|i| i != model_id);
+            if ids.len() == n {
+                return Err(ServiceError::NotFound(format!("model {model_id} not found")));
+            }
+            cfg.insert("personalModelIds".into(), json!(ids));
+            let order = Self::id_list(cfg, "modelOrder");
+            if !order.is_empty() {
+                cfg.insert("modelOrder".into(), json!(order.into_iter().filter(|i| i != model_id).collect::<Vec<_>>()));
+            }
+            let keep = |r: &Value| !(r["providerId"] == provider_id && r["modelId"] == model_id);
+            d.manual_model_rules.retain(keep);
+            d.provider_model_rules.retain(keep);
+            if d.default_model_selection.as_ref().is_some_and(|s| s["providerId"] == provider_id && s["modelId"] == model_id) {
+                d.default_model_selection = None;
+            }
+            Ok(())
+        })?;
+        self.get_view()
+    }
+
+    pub fn set_personal_model_enabled(&self, provider_id: &str, model_id: &str, enabled: bool) -> ServiceResult<Value> {
+        self.update(|d| {
+            let rule = d.manual_model_rules.iter_mut().chain(d.provider_model_rules.iter_mut()).find(|r| r["providerId"] == provider_id && r["modelId"] == model_id);
+            match rule {
+                Some(r) => {
+                    r["config"]["enabled"] = json!(enabled);
+                }
+                None => {
+                    let known = d.providers.iter().any(|p| p["providerId"] == provider_id);
+                    if !known {
+                        return Err(ServiceError::NotFound(format!("provider {provider_id} not found")));
+                    }
+                    d.provider_model_rules.push(json!({"providerId": provider_id, "modelId": model_id, "config": {"enabled": enabled}}));
+                }
+            }
+            Ok(())
+        })?;
+        self.get_view()
+    }
+
+    pub fn set_default_model_selection(&self, selection: Option<&Value>) -> ServiceResult<Value> {
+        if let Some(s) = selection {
+            validate_selection(s)?;
+        }
+        self.update(|d| {
+            d.default_model_selection = selection.cloned();
+            Ok(())
+        })?;
+        self.model_selection_view()
+    }
+
+    /// Model-selection channel view: enabled models grouped by provider in display order + default.
+    pub fn model_selection_view(&self) -> ServiceResult<Value> {
+        let _g = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+        let d = self.read_doc()?;
+        let v = view(&d);
+        let providers: Vec<Value> = v["providers"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter(|p| p["enabled"] != json!(false))
+                    .map(|p| {
+                        let models: Vec<Value> = p["models"].as_array().map(|m| m.iter().filter(|x| x["enabled"] != json!(false)).cloned().collect()).unwrap_or_default();
+                        json!({"providerId": p["providerId"], "providerName": p["providerName"], "models": models})
+                    })
+                    .filter(|p| !p["models"].as_array().unwrap().is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(json!({"providers": providers, "defaultModelSelection": d.default_model_selection}))
+    }
+}
+
+fn apply_meta(o: &mut Map<String, Value>, meta: Option<&Map<String, Value>>) {
+    if let Some(m) = meta {
+        for k in ["templateId", "providerName", "enabled"] {
+            if let Some(v) = m.get(k) {
+                if v.is_null() { o.remove(k); } else { o.insert(k.into(), v.clone()); }
+            }
+        }
+    }
+}
+
+fn view(d: &Doc) -> Value {
+    let mut ids: Vec<String> = d.provider_order.clone().unwrap_or_default().into_iter().filter(|i| d.providers.iter().any(|p| p["providerId"] == *i)).collect();
+    for p in &d.providers {
+        let id = p["providerId"].as_str().unwrap_or("").to_string();
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    let providers: Vec<Value> = ids
+        .iter()
+        .filter_map(|id| d.providers.iter().find(|p| p["providerId"] == *id))
+        .map(|p| {
+            let cfg = p["config"].as_object().cloned().unwrap_or_default();
+            let members = ProviderConfigService::id_list(&cfg, "personalModelIds");
+            let order = ProviderConfigService::id_list(&cfg, "modelOrder");
+            let mut mids: Vec<String> = order.into_iter().filter(|i| members.contains(i)).collect();
+            for m in &members {
+                if !mids.contains(m) {
+                    mids.push(m.clone());
+                }
+            }
+            let pid = p["providerId"].as_str().unwrap_or("");
+            let models: Vec<Value> = mids
+                .iter()
+                .map(|m| {
+                    let rule = d.manual_model_rules.iter().chain(d.provider_model_rules.iter()).find(|r| r["providerId"] == pid && r["modelId"] == *m);
+                    let enabled = rule.and_then(|r| r["config"]["enabled"].as_bool()).unwrap_or(true);
+                    json!({"modelId": m, "enabled": enabled, "manual": d.manual_model_rules.iter().any(|r| r["providerId"] == pid && r["modelId"] == *m), "config": rule.map(|r| r["config"].clone()).unwrap_or(Value::Null)})
+                })
+                .collect();
+            json!({
+                "providerId": pid,
+                "templateId": p.get("templateId").cloned().unwrap_or(Value::Null),
+                "providerName": p.get("providerName").cloned().unwrap_or(Value::Null),
+                "enabled": p.get("enabled").and_then(|e| e.as_bool()).unwrap_or(true),
+                "config": Value::Object(redact_secrets(cfg)),
+                "models": models,
+            })
+        })
+        .collect();
+    json!({"providers": providers, "defaultModelSelection": d.default_model_selection})
+}
+
+/// The API key never leaves the host in a view: replaced by `apiKeySet: bool`.
+fn redact_secrets(mut cfg: Map<String, Value>) -> Map<String, Value> {
+    if let Some(Value::Object(a)) = cfg.get_mut("access") {
+        let set = a.get("apiKey").and_then(|k| k.as_str()).is_some_and(|s| !s.is_empty());
+        a.remove("apiKey");
+        a.insert("apiKeySet".into(), json!(set));
+    }
+    cfg
+}

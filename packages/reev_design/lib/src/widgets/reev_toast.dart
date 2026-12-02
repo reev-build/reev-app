@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../theme/reev_theme.dart';
 import '../tokens/reev_spacing.dart';
 import 'reev_glass.dart';
+import '../tokens/reev_legible.dart';
 
 enum ReevToastKind { info, success, warning, destructive }
 
@@ -33,7 +34,15 @@ class ReevToast extends StatelessWidget {
     final (Color accent, IconData icon) = switch (kind) {
       ReevToastKind.info => (colors.brand, Icons.info_outline),
       ReevToastKind.success => (colors.success, Icons.check_circle_outline),
-      ReevToastKind.warning => (colors.warning, Icons.warning_amber_rounded),
+      ReevToastKind.warning => (
+        reevLegibleOn(
+          colors.warning,
+          colors.toast,
+          colors.foreground,
+          min: 3.0,
+        ),
+        Icons.warning_amber_rounded,
+      ),
       ReevToastKind.destructive => (colors.destructive, Icons.error_outline),
     };
     return Semantics(

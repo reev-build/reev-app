@@ -1,0 +1,451 @@
+//! Provider directory (hot-reloadable): finds the provider rule (endpoint + access) and model id for a model string.
+//! Sources: the personal provider-config file written by `ProviderConfigService` (keeps API keys), merged with the
+//! built-in templates, plus the built-in account providers (`account:*`, OAuth).
+//! Model strings accepted: `providerId/modelId`, `providerId::modelId`, `providerId:modelId`, a bare model id
+//! (first provider that lists it), or `None` for the saved default selection.
+use crate::rules::deep_merge;
+use crate::types::{ApiType, ModelError};
+use serde_json::Value;
+use std::path::PathBuf;
+
+/// ChatGPT subscription via the Codex backend (Responses API). Model ids are defaults; the remote catalog should
+/// refresh them. Auth: OAuth session of provider `chatgpt` (reev-agent-auth) as bearer + chatgpt-account-id.
+pub const CHATGPT_PLAN: &str = r#"{"providerId":"account:chatgpt-plan","providerName":"ChatGPT plan","config":{"group":"standard-personal","builtinModelIds":["gpt-5-codex","gpt-5"],"access":{"type":"chatgpt-account","accountType":"chatgpt"},"api":{"type":"openai-responses","baseUrl":"https://chatgpt.com/backend-api/codex"}}}"#;
+pub const BUILTIN_PROVIDERS: &str = include_str!("builtin_providers.json");
+
+#[derive(Debug, Clone)]
+pub struct Found {
+    /// Effective provider rule: `{providerId, config:{api, access, ...}}` (template merged in).
+    pub rule: Value,
+    pub model_id: String,
+    pub reasoning_level: Option<String>,
+}
+
+/// Change notification for hot reload (settings UI refresh, cached clients).
+#[derive(Debug, Clone, PartialEq)]
+pub enum ChangeEvent {
+    ProviderUpserted(String),
+    ProviderRemoved(String),
+    CatalogRefreshed { providers: usize, rules: bool },
+    /// The external (registry) provider set was replaced.
+    ExternalSynced { providers: usize },
+}
+type Listener = Box<dyn Fn(&ChangeEvent) + Send + Sync>;
+
+#[derive(Default)]
+struct Dynamic {
+    /// Providers mirrored from an external registry (reev-agent-auth); replaced wholesale by `set_external`, never persisted here.
+    external: Vec<Value>,
+    /// Account provider rules from the runtime's account source (see `runtime`); kept apart from `external`.
+    accounts: Vec<Value>,
+    /// Providers added/edited at runtime (by the agent or settings UI): `agent-providers.json`.
+    managed: Vec<Value>,
+    /// Remote catalog cache: `provider-catalog-cache.json`.
+    remote_providers: Vec<Value>,
+    remote_templates: Vec<Value>,
+    remote_rules: Option<crate::rules::ModelRules>,
+    /// User capability overrides, already translated to site-rule JSON (see `capabilities`).
+    cap_overrides: Vec<Value>,
+    etag: Option<String>,
+    fetched_at_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fetched {
+    pub status: u16,
+    pub body: Vec<u8>,
+    pub etag: Option<String>,
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct RefreshSummary {
+    pub changed: bool,
+    pub providers: usize,
+    pub skipped_invalid: usize,
+    pub has_rules: bool,
+}
+
+/// Lookup order (first match wins): personal provider-config file, agent-managed, remote catalog, built-in.
+/// Everything is re-read per lookup or held behind a lock, so changes are live without restarting.
+pub struct ProviderDirectory {
+    file: Option<PathBuf>,
+    managed_file: Option<PathBuf>,
+    remote_file: Option<PathBuf>,
+    builtin: Value,
+    fixed: Option<(Vec<Value>, Option<Value>)>,
+    dynamic: std::sync::RwLock<Dynamic>,
+    generation: std::sync::atomic::AtomicU64,
+    listeners: std::sync::Mutex<Vec<Listener>>,
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+fn write_private(path: &std::path::Path, data: &[u8]) -> Result<(), ModelError> {
+    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    let io = |e: std::io::Error| ModelError::Config(format!("write {}: {e}", path.display()));
+    if let Some(dir) = path.parent() { std::fs::create_dir_all(dir).map_err(io)?; }
+    std::fs::write(&tmp, data).map_err(io)?;
+    #[cfg(unix)]
+    { use std::os::unix::fs::PermissionsExt; let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600)); }
+    std::fs::rename(&tmp, path).map_err(io)
+}
+
+/// Validate a provider rule before it is stored: id, supported api type, http(s) base URL, known access type.
+pub fn validate_rule(rule: &Value) -> Result<(), ModelError> {
+    let bad = |m: &str| Err(ModelError::Config(format!("invalid provider: {m}")));
+    let id = rule["providerId"].as_str().unwrap_or("").trim();
+    if id.is_empty() { return bad("providerId is required"); }
+    let cfg = &rule["config"];
+    if !cfg.is_object() { return bad("config must be an object"); }
+    if cfg["api"]["type"].as_str().and_then(ApiType::parse).is_none() { return bad("api.type must be anthropic-messages, openai-chat-completions or openai-responses"); }
+    let url = cfg["api"]["baseUrl"].as_str().unwrap_or("");
+    if !(url.starts_with("https://") || url.starts_with("http://")) || url.len() < 10 { return bad("api.baseUrl must be an http(s) URL"); }
+    match cfg["access"]["type"].as_str() {
+        Some("api-key") | Some("zhipu-coding-plan-api-key") | Some("zhipu-account") | Some("chatgpt-account") | Some("token-source") => {}
+        _ => return bad("access.type must be api-key, zhipu-coding-plan-api-key, zhipu-account, chatgpt-account or token-source"),
+    }
+    if cfg["builtinModelIds"].is_array() { return bad("builtinModelIds is reserved for built-in providers (use personalModelIds)"); }
+    Ok(())
+}
+fn redact(v: &Value) -> Value {
+    let mut v = v.clone();
+    if v["config"]["access"]["apiKey"].is_string() { v["config"]["access"]["apiKey"] = Value::String("***".into()); }
+    if let Some(h) = v["config"]["api"]["headers"].as_object_mut() { for x in h.values_mut() { *x = Value::String("***".into()); } }
+    v
+}
+
+impl ProviderDirectory {
+    fn base(file: Option<PathBuf>, fixed: Option<(Vec<Value>, Option<Value>)>) -> Self {
+        let dir = file.as_ref().and_then(|f| f.parent().map(|p| p.to_path_buf()));
+        let d = Self {
+            managed_file: dir.as_ref().map(|d| d.join("agent-providers.json")),
+            remote_file: dir.as_ref().map(|d| d.join("provider-catalog-cache.json")),
+            file,
+            builtin: if fixed.is_some() { Value::Null } else { serde_json::from_str(BUILTIN_PROVIDERS).unwrap_or(Value::Null) },
+            fixed,
+            dynamic: Default::default(),
+            generation: Default::default(),
+            listeners: Default::default(),
+        };
+        d.load_dynamic();
+        d
+    }
+    pub fn from_file(file: PathBuf) -> Self { Self::base(Some(file), None) }
+    /// Fixed provider rules + default selection (tests, headless embedding). Runtime edits stay in memory.
+    pub fn fixed(rules: Vec<Value>, default_selection: Option<Value>) -> Self { Self::base(None, Some((rules, default_selection))) }
+
+    fn load_dynamic(&self) {
+        let rd = |p: &Option<PathBuf>| p.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|r| serde_json::from_str::<Value>(&r).ok());
+        let mut dy = Dynamic::default();
+        if let Some(v) = rd(&self.managed_file) { dy.managed = v["providers"].as_array().cloned().unwrap_or_default().into_iter().filter(|p| validate_rule(p).is_ok()).collect(); }
+        if let Some(v) = rd(&self.remote_file) { Self::fill_remote(&mut dy, &v); }
+        *self.dynamic.write().unwrap_or_else(|e| e.into_inner()) = dy;
+    }
+    fn fill_remote(dy: &mut Dynamic, v: &Value) -> (usize, usize) {
+        let (mut ok, mut skipped) = (0, 0);
+        dy.remote_providers.clear();
+        for p in v["providers"].as_array().into_iter().flatten() {
+            if validate_rule_remote(p).is_ok() { dy.remote_providers.push(p.clone()); ok += 1 } else { skipped += 1 }
+        }
+        dy.remote_templates = v["templates"].as_array().cloned().unwrap_or_default();
+        dy.remote_rules = v["modelConfigRules"].is_object().then(|| crate::rules::ModelRules::from_json(&v["modelConfigRules"]).ok()).flatten();
+        dy.etag = v["_etag"].as_str().map(String::from);
+        dy.fetched_at_ms = v["_fetchedAtMs"].as_u64().unwrap_or(0);
+        (ok, skipped)
+    }
+    fn persist_managed(&self, managed: &[Value]) -> Result<(), ModelError> {
+        match &self.managed_file {
+            Some(p) => write_private(p, serde_json::to_string_pretty(&serde_json::json!({"version":1,"providers":managed})).unwrap().as_bytes()),
+            None => Ok(()),
+        }
+    }
+    fn notify(&self, ev: ChangeEvent) {
+        self.generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        for l in self.listeners.lock().unwrap_or_else(|e| e.into_inner()).iter() { l(&ev); }
+    }
+    /// Increments on every provider/catalog change; cached clients compare it to know when to rebuild.
+    /// Replace the account provider set published by the runtime's account source. Only account rules with a usable
+    /// api type and providerId are kept (they carry `builtinModelIds`, so `validate_rule` does not apply).
+    pub fn set_external_accounts(&self, rules: Vec<Value>) -> usize {
+        let ok: Vec<Value> = rules.into_iter().filter(|r| crate::runtime::is_account_rule(r) && r["providerId"].as_str().is_some_and(|i| !i.is_empty()) && r["config"]["api"]["type"].as_str().and_then(crate::types::ApiType::parse).is_some()).collect();
+        let n = ok.len();
+        self.dynamic.write().unwrap_or_else(|e| e.into_inner()).accounts = ok;
+        self.notify(ChangeEvent::ExternalSynced { providers: n });
+        n
+    }
+    /// Built-in account provider rules (`account:*`), unmodified. Source for the fail-closed snapshot.
+    pub fn builtin_account_rules(&self) -> Vec<Value> {
+        let chatgpt: Value = serde_json::from_str(CHATGPT_PLAN).unwrap();
+        self.builtin["providerRules"].as_array().into_iter().flatten().chain(std::iter::once(&chatgpt)).filter(|p| crate::runtime::is_account_rule(p)).cloned().collect()
+    }
+    pub fn generation(&self) -> u64 { self.generation.load(std::sync::atomic::Ordering::SeqCst) }
+    pub fn on_change(&self, f: impl Fn(&ChangeEvent) + Send + Sync + 'static) { self.listeners.lock().unwrap_or_else(|e| e.into_inner()).push(Box::new(f)); }
+
+    // ---- agent / UI managed providers (hot reload) ----
+    /// Add or replace a provider by `providerId`. IDs starting with `account:` are reserved for built-ins.
+    pub fn upsert_provider(&self, rule: Value) -> Result<(), ModelError> {
+        validate_rule(&rule)?;
+        let id = rule["providerId"].as_str().unwrap().trim().to_string();
+        if id.starts_with("account:") { return Err(ModelError::Config("provider ids starting with \"account:\" are reserved".into())); }
+        let mut rule = rule;
+        rule["providerId"] = Value::String(id.clone());
+        {
+            let mut dy = self.dynamic.write().unwrap_or_else(|e| e.into_inner());
+            let mut next = dy.managed.clone();
+            match next.iter_mut().find(|p| p["providerId"] == id.as_str()) { Some(p) => *p = rule, None => next.push(rule) }
+            self.persist_managed(&next)?;
+            dy.managed = next;
+        }
+        self.notify(ChangeEvent::ProviderUpserted(id));
+        Ok(())
+    }
+    /// Merge-patch an existing managed provider's `config` (null deletes a key). Re-validated before it is stored.
+    pub fn update_provider(&self, provider_id: &str, config_patch: &Value) -> Result<(), ModelError> {
+        let mut cur = self.dynamic.read().unwrap_or_else(|e| e.into_inner()).managed.iter().find(|p| p["providerId"] == provider_id).cloned()
+            .ok_or_else(|| ModelError::Config(format!("no agent-managed provider {provider_id:?}")))?;
+        deep_merge(&mut cur["config"], config_patch);
+        self.upsert_provider(cur)
+    }
+    pub fn remove_provider(&self, provider_id: &str) -> Result<bool, ModelError> {
+        let removed = {
+            let mut dy = self.dynamic.write().unwrap_or_else(|e| e.into_inner());
+            let next: Vec<Value> = dy.managed.iter().filter(|p| p["providerId"] != provider_id).cloned().collect();
+            let removed = next.len() != dy.managed.len();
+            if removed { self.persist_managed(&next)?; dy.managed = next; }
+            removed
+        };
+        if removed { self.notify(ChangeEvent::ProviderRemoved(provider_id.into())); }
+        Ok(removed)
+    }
+    /// Managed providers with API keys and header values masked (safe to show to the model or the UI).
+    pub fn list_managed(&self) -> Vec<Value> {
+        self.dynamic.read().unwrap_or_else(|e| e.into_inner()).managed.iter().map(redact).collect()
+    }
+
+    /// Replace the externally managed provider set (mirror of the auth registry). Invalid rules are skipped.
+    /// Returns how many were accepted. Not persisted: the registry owns its own storage.
+    pub fn set_external(&self, rules: Vec<Value>) -> usize {
+        let ok: Vec<Value> = rules.into_iter().filter(|r| validate_rule(r).is_ok()).collect();
+        let n = ok.len();
+        self.dynamic.write().unwrap_or_else(|e| e.into_inner()).external = ok;
+        self.notify(ChangeEvent::ExternalSynced { providers: n });
+        n
+    }
+
+    // ---- remote catalog ----
+    /// Apply a catalog document: `{providers:[rule..], templates:[..], modelConfigRules:{modelRules,modelApiRules,providerSiteRules}}`.
+    /// Invalid providers are skipped (counted). Persisted as the offline cache.
+    pub fn apply_catalog(&self, catalog: &Value, etag: Option<&str>) -> Result<RefreshSummary, ModelError> {
+        if !catalog.is_object() { return Err(ModelError::Config("catalog must be a JSON object".into())); }
+        let mut doc = catalog.clone();
+        doc["_etag"] = etag.map(|e| Value::String(e.into())).unwrap_or(Value::Null);
+        doc["_fetchedAtMs"] = Value::from(now_ms());
+        let mut next = Dynamic::default();
+        let (ok, skipped) = Self::fill_remote(&mut next, &doc);
+        if let Some(p) = &self.remote_file { write_private(p, serde_json::to_string(&doc).unwrap().as_bytes())?; }
+        let has_rules = next.remote_rules.is_some();
+        {
+            let mut dy = self.dynamic.write().unwrap_or_else(|e| e.into_inner());
+            dy.remote_providers = next.remote_providers; dy.remote_templates = next.remote_templates;
+            dy.remote_rules = next.remote_rules; dy.etag = next.etag; dy.fetched_at_ms = next.fetched_at_ms;
+        }
+        self.notify(ChangeEvent::CatalogRefreshed { providers: ok, rules: has_rules });
+        Ok(RefreshSummary { changed: true, providers: ok, skipped_invalid: skipped, has_rules })
+    }
+    /// Conditional refresh. `fetch(url, etag)` does the HTTP GET (see `transport::ureq_get`). 304 keeps the cache.
+    pub fn refresh_remote(&self, url: &str, fetch: &dyn Fn(&str, Option<&str>) -> Result<Fetched, String>) -> Result<RefreshSummary, ModelError> {
+        if !url.starts_with("https://") { return Err(ModelError::Config("catalog URL must be https".into())); }
+        let etag = self.dynamic.read().unwrap_or_else(|e| e.into_inner()).etag.clone();
+        let r = fetch(url, etag.as_deref()).map_err(ModelError::Network)?;
+        match r.status {
+            304 => Ok(RefreshSummary { changed: false, providers: 0, skipped_invalid: 0, has_rules: false }),
+            200 => {
+                let v: Value = serde_json::from_slice(&r.body).map_err(|e| ModelError::Config(format!("catalog is not valid JSON: {e}")))?;
+                self.apply_catalog(&v, r.etag.as_deref())
+            }
+            s => Err(ModelError::Unavailable { status: s, message: "catalog fetch failed".into(), retry_after: None }),
+        }
+    }
+    pub fn catalog_fetched_at_ms(&self) -> u64 { self.dynamic.read().unwrap_or_else(|e| e.into_inner()).fetched_at_ms }
+    /// Built-in model rules plus the remote catalog's rules (remote wins).
+    pub fn rules(&self) -> crate::rules::ModelRules {
+        let mut r = crate::rules::ModelRules::builtin();
+        let dy = self.dynamic.read().unwrap_or_else(|e| e.into_inner());
+        if let Some(x) = &dy.remote_rules { r.extend(x); }
+        if dy.cap_overrides.is_empty() { r } else { r.with_overrides(dy.cap_overrides.clone()) }
+    }
+    /// Install the user's capability overrides (site-rule JSON, applied last so they win). Live: bumps the generation.
+    pub fn set_capability_overrides(&self, rules: Vec<Value>) {
+        self.dynamic.write().unwrap_or_else(|e| e.into_inner()).cap_overrides = rules;
+        self.notify(ChangeEvent::CatalogRefreshed { providers: 0, rules: true });
+    }
+
+    fn with_template(&self, p: &Value, remote_templates: &[Value]) -> Value {
+        let mut cfg = serde_json::json!({});
+        if let Some(t) = p["templateId"].as_str() {
+            let tpl = remote_templates.iter().chain(self.builtin["templateRules"].as_array().into_iter().flatten()).find(|x| x["templateId"] == t);
+            if let Some(tpl) = tpl { deep_merge(&mut cfg, &tpl["config"]); }
+        }
+        deep_merge(&mut cfg, &p["config"]);
+        let mut r = p.clone();
+        r["config"] = cfg;
+        r
+    }
+    fn load(&self) -> (Vec<Value>, Option<Value>) {
+        if let Some(f) = &self.fixed {
+            let dy = self.dynamic.read().unwrap_or_else(|e| e.into_inner());
+            let mut v = f.0.clone();
+            v.extend(dy.external.iter().cloned());
+            v.extend(dy.managed.iter().cloned());
+            for a in &dy.accounts { if !v.iter().any(|r| r["providerId"] == a["providerId"]) { v.push(a.clone()); } }
+            return (v, f.1.clone());
+        }
+        let dy = self.dynamic.read().unwrap_or_else(|e| e.into_inner());
+        let mut rules: Vec<Value> = vec![];
+        let mut sel = None;
+        if let Some(file) = &self.file {
+            if let Ok(raw) = std::fs::read_to_string(file) {
+                if let Some(doc) = serde_json::from_str::<Value>(&raw).ok().and_then(|v| reev_services::provider_config::Doc::decode(&v).ok()) {
+                    for p in doc.providers {
+                        if p["enabled"] == false { continue; }
+                        rules.push(self.with_template(&p, &dy.remote_templates));
+                    }
+                    sel = doc.default_model_selection;
+                }
+            }
+        }
+        for p in dy.external.iter().chain(dy.managed.iter()).chain(dy.accounts.iter()).chain(dy.remote_providers.iter()) {
+            if p["enabled"] == false || rules.iter().any(|r| r["providerId"] == p["providerId"]) { continue; }
+            rules.push(self.with_template(p, &dy.remote_templates));
+        }
+        let chatgpt: Value = serde_json::from_str(CHATGPT_PLAN).unwrap();
+        for p in self.builtin["providerRules"].as_array().into_iter().flatten().chain(std::iter::once(&chatgpt)) {
+            if !rules.iter().any(|r| r["providerId"] == p["providerId"]) { rules.push(p.clone()); }
+        }
+        (rules, sel)
+    }
+    /// Models for `settings.model.available`: one entry per enabled provider model, ordered by provider then
+    /// `modelOrder`/declared order: `{ref:{providerId,modelId}, label, description, providerLabel,
+    /// reasoning:{levels:[{value,label}], defaultLevel}?, contextWindow, supportsImage}`.
+    pub fn catalog(&self, rules: &crate::rules::ModelRules) -> Vec<Value> {
+        let (providers, _) = self.load();
+        let mut out = vec![];
+        for p in providers {
+            let pid = p["providerId"].as_str().unwrap_or("");
+            let cfg = &p["config"];
+            let strs = |k: &str| -> Vec<String> { cfg[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() };
+            let mut ids = strs("builtinModelIds");
+            for m in strs("personalModelIds") { if !ids.contains(&m) { ids.push(m); } }
+            let order = strs("modelOrder");
+            ids.sort_by_key(|m| order.iter().position(|o| o == m).unwrap_or(usize::MAX));
+            let Some(api) = cfg["api"]["type"].as_str().and_then(crate::types::ApiType::parse) else { continue };
+            if cfg["access"]["entitled"] == false { continue; }
+            let base = cfg["api"]["baseUrl"].as_str().unwrap_or("");
+            let label = p["providerName"].as_str().unwrap_or(pid);
+            for m in ids {
+                let Ok(r) = rules.resolve(&m, api, base) else { continue };
+                if r.config["enabled"] == false { continue; }
+                let lv = &r.info.reasoning_levels;
+                let mut e = serde_json::json!({"ref":{"providerId":pid,"modelId":m},"label":m,"providerLabel":label,
+                    "contextWindow":r.info.context_window,"supportsImage":r.info.supports_image});
+                if !lv.is_empty() {
+                    let def = ["enabled", "high"].iter().find(|d| lv.iter().any(|x| x == *d)).map(|s| s.to_string()).unwrap_or_else(|| lv[0].clone());
+                    e["reasoning"] = serde_json::json!({"levels": lv.iter().map(|v| serde_json::json!({"value":v,"label":v})).collect::<Vec<_>>(), "defaultLevel": def});
+                }
+                out.push(e);
+            }
+        }
+        out
+    }
+    /// Resolve a protocol `modelSelection` (`{providerId, modelId, options:{reasoningLevel}}`) exactly.
+    pub fn find_selection(&self, sel: &Value) -> Result<Found, ModelError> {
+        let (rules, _) = self.load();
+        let pid = sel["providerId"].as_str().unwrap_or("");
+        let mid = sel["modelId"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| ModelError::Config("modelSelection.modelId missing".into()))?;
+        let rule = rules.into_iter().find(|r| r["providerId"] == pid).ok_or_else(|| ModelError::Config(format!("unknown provider {pid:?}")))?;
+        if rule["config"]["access"]["entitled"] == false { return Err(ModelError::Auth { status: 401, message: format!("account provider {pid:?} is not connected or not entitled") }); }
+        Ok(Found { rule, model_id: mid.into(), reasoning_level: sel["options"]["reasoningLevel"].as_str().map(String::from) })
+    }
+    /// All effective providers (built-in, remote, managed), secrets masked.
+    pub fn list_all(&self) -> Vec<Value> { self.load().0.iter().map(redact).collect() }
+    /// Effective rule (managed, remote or built-in) by provider id, secrets included. Internal use only.
+    pub fn find_raw(&self, id: &str) -> Option<Value> { self.load().0.into_iter().find(|r| r["providerId"] == id) }
+    pub fn find(&self, model: Option<&str>) -> Result<Found, ModelError> {
+        let (mut rules, sel) = self.load();
+        rules.retain(|r| r["config"]["access"]["entitled"] != false); // fail-closed account providers are not selectable
+        let by_id = |id: &str| rules.iter().find(|r| r["providerId"] == id).cloned();
+        let sel_found = |sel: &Value| -> Option<Found> {
+            Some(Found { rule: by_id(sel["providerId"].as_str()?)?, model_id: sel["modelId"].as_str()?.into(), reasoning_level: sel["options"]["reasoningLevel"].as_str().map(String::from) })
+        };
+        let Some(m) = model.map(str::trim).filter(|s| !s.is_empty()) else {
+            return sel.as_ref().and_then(sel_found).ok_or_else(|| ModelError::Config("no model selected and no usable default model selection".into()));
+        };
+        let mut ids: Vec<&str> = rules.iter().filter_map(|r| r["providerId"].as_str()).collect();
+        ids.sort_by_key(|i| std::cmp::Reverse(i.len()));
+        for id in ids {
+            for sep in ["::", "/", ":"] {
+                if let Some(rest) = m.strip_prefix(id).and_then(|r| r.strip_prefix(sep)).filter(|r| !r.is_empty()) {
+                    let level = sel.as_ref().filter(|s| s["providerId"] == id && s["modelId"] == rest).and_then(|s| s["options"]["reasoningLevel"].as_str().map(String::from));
+                    return Ok(Found { rule: by_id(id).unwrap(), model_id: rest.into(), reasoning_level: level });
+                }
+            }
+        }
+        // bare model id
+        if let Some(f) = sel.as_ref().filter(|s| s["modelId"].as_str().is_some_and(|x| x.eq_ignore_ascii_case(m))).and_then(sel_found) { return Ok(f); }
+        for r in &rules {
+            let lists = |k: &str| r["config"][k].as_array().is_some_and(|a| a.iter().any(|x| x.as_str().is_some_and(|x| x.eq_ignore_ascii_case(m))));
+            if lists("builtinModelIds") || lists("personalModelIds") {
+                return Ok(Found { rule: r.clone(), model_id: m.into(), reasoning_level: None });
+            }
+        }
+        Err(ModelError::Config(format!("model {m:?} is not offered by any configured provider")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn lookup_forms() {
+        let rules = vec![
+            json!({"providerId":"account:zai","config":{"builtinModelIds":["GLM-5.3"],"api":{"type":"anthropic-messages","baseUrl":"https://a"},"access":{"type":"zhipu-account","accountType":"zai"}}}),
+            json!({"providerId":"or","config":{"personalModelIds":["z-ai/glm-4.6"],"api":{"type":"openai-chat-completions","baseUrl":"https://b"},"access":{"type":"api-key","apiKey":"k"}}}),
+        ];
+        let d = ProviderDirectory::fixed(rules, Some(json!({"providerId":"or","modelId":"z-ai/glm-4.6","options":{"reasoningLevel":"high"}})));
+        let f = d.find(None).unwrap();
+        assert_eq!((f.model_id.as_str(), f.reasoning_level.as_deref()), ("z-ai/glm-4.6", Some("high")));
+        assert_eq!(d.find(Some("account:zai/GLM-5.3")).unwrap().model_id, "GLM-5.3");
+        assert_eq!(d.find(Some("or::z-ai/glm-4.6")).unwrap().rule["providerId"], "or");
+        assert_eq!(d.find(Some("glm-5.3")).unwrap().rule["providerId"], "account:zai");
+        assert!(d.find(Some("nope")).is_err());
+    }
+    #[test]
+    fn catalog_lists_models_with_reasoning() {
+        let d = ProviderDirectory::from_file("/nonexistent/p.json".into());
+        let c = d.catalog(&crate::rules::ModelRules::builtin());
+        let e = c.iter().find(|e| e["ref"]["providerId"] == "account:zai-individual-coding-plan" && e["ref"]["modelId"] == "GLM-5.3").expect("GLM-5.3 listed");
+        assert!(e["contextWindow"].as_u64().unwrap() >= 100_000);
+        assert!(e["reasoning"]["levels"].as_array().unwrap().len() >= 2);
+        assert!(e["reasoning"]["levels"].as_array().unwrap().iter().any(|l| l["value"] == e["reasoning"]["defaultLevel"]));
+    }
+    #[test]
+    fn builtin_account_providers_load() {
+        let d = ProviderDirectory::from_file("/nonexistent/providers.json".into());
+        let f = d.find(Some("account:zai-individual-coding-plan/GLM-5.3")).unwrap();
+        assert_eq!(f.rule["config"]["access"]["type"], "zhipu-account");
+    }
+}
+
+/// Remote catalogs may only describe providers that authenticate with a key/OAuth the user already has: the same
+/// checks as `validate_rule`, but they may not carry keys or custom headers, and may not take `account:` ids.
+fn validate_rule_remote(rule: &Value) -> Result<(), ModelError> {
+    let mut r = rule.clone();
+    if let Some(o) = r["config"].as_object_mut() { o.remove("builtinModelIds"); }
+    validate_rule(&r)?;
+    let id = rule["providerId"].as_str().unwrap_or("");
+    if id.starts_with("account:") || rule["config"]["access"]["apiKey"].is_string() || rule["config"]["api"]["headers"].is_object() {
+        return Err(ModelError::Config("remote catalog providers cannot carry keys, headers or reserved ids".into()));
+    }
+    Ok(())
+}

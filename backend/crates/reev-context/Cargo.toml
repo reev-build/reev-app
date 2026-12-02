@@ -1,0 +1,12 @@
+[package]
+name = "reev-context"
+version.workspace = true
+edition.workspace = true
+description = "REEV context engine: token estimate, tool-output trimming, read dedupe, history clearing/compaction, slim tools, cache-friendly request builder, usage indicator"
+
+[dependencies]
+serde_json = "1"
+sha2 = "0.10"
+
+[lints]
+workspace = true

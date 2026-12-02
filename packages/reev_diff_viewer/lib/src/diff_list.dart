@@ -11,6 +11,14 @@ sealed class DiffItem {
   const DiffItem();
 }
 
+/// Long-press on a rendered code row: the row, its 1-based index in [items]
+/// and the global press position (for menus).
+typedef ReevDiffRowLongPress = void Function(
+  BuildContext context,
+  DiffRowItem item,
+  Offset globalPosition,
+);
+
 class DiffRowItem extends DiffItem {
   const DiffRowItem({
     required this.kind,
@@ -56,6 +64,8 @@ class DiffListView extends StatefulWidget {
     this.style = ReevDiffStyle.original,
     this.spanBuilder,
     this.background,
+    this.onRowLongPress,
+    this.lineA11y,
   });
   final List<DiffItem> items;
   final double fontSize;
@@ -65,6 +75,8 @@ class DiffListView extends StatefulWidget {
   final ReevDiffStyle style;
   final ReevDiffSpanBuilder? spanBuilder;
   final Color? background;
+  final ReevDiffRowLongPress? onRowLongPress;
+  final String Function(DiffLineKind kind, String content)? lineA11y;
 
   @override
   State<DiffListView> createState() => _DiffListViewState();
@@ -118,7 +130,16 @@ class _DiffListViewState extends State<DiffListView> {
             wrap: widget.wrapLongLines,
             hc: widget.wrapLongLines ? null : _h,
             spanBuilder: widget.spanBuilder,
+            lineA11y: widget.lineA11y,
           );
+          final lp = widget.onRowLongPress;
+          if (lp != null) {
+            w = GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onLongPressStart: (d) => lp(ctx, it, d.globalPosition),
+              child: w,
+            );
+          }
         case DiffSeparatorItem():
           w = _Separator(item: it, base: base, style: st, dir: labelDir);
         case DiffSimpleSeparatorItem():
@@ -194,6 +215,7 @@ class _CodeRow extends StatelessWidget {
     required this.wrap,
     required this.hc,
     required this.spanBuilder,
+    required this.lineA11y,
   });
   final DiffRowItem item;
   final int index;
@@ -204,6 +226,7 @@ class _CodeRow extends StatelessWidget {
   final bool wrap;
   final ScrollController? hc;
   final ReevDiffSpanBuilder? spanBuilder;
+  final String Function(DiffLineKind kind, String content)? lineA11y;
 
   @override
   Widget build(BuildContext context) {
@@ -274,7 +297,11 @@ class _CodeRow extends StatelessWidget {
         ),
       );
     }
-    return Stack(
+    final a11y = lineA11y;
+    return Semantics(
+      label: a11y == null ? item.content : a11y(item.kind, item.content),
+      excludeSemantics: true,
+      child: Stack(
       children: [
         Positioned.fill(child: ColoredBox(color: rowBg ?? const Color(0x00000000))),
         content,
@@ -287,6 +314,7 @@ class _CodeRow extends StatelessWidget {
             child: ColoredBox(color: diff),
           ),
       ],
+      ),
     );
   }
 

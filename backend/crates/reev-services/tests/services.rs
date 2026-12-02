@@ -1,0 +1,305 @@
+use reev_services::cipher::Cipher;
+use reev_services::credential::CredentialService;
+use reev_services::oauth::*;
+use reev_services::rpc::Services;
+use reev_services::settings::ExpectedAccountSettings;
+use reev_services::{ServiceError, ServiceResult};
+use serde_json::{json, Value};
+
+struct Mock;
+impl OAuthProviderAdapter for Mock {
+    fn id(&self) -> &str { "zai" }
+    fn label(&self) -> &str { "Z.AI" }
+    fn authorize_url(&self, state: &str) -> String { format!("https://auth.example/authorize?state={state}") }
+    fn exchange_code(&self, code: &str) -> ServiceResult<(TokenSet, Value)> {
+        assert_eq!(code, "c0de");
+        Ok((TokenSet { access_token: "AT".into(), refresh_token: Some("RT".into()), zcode_jwt_token: Some("JWT".into()) }, json!({"id":"u1","username":"ahmed","displayName":"Ahmed"})))
+    }
+    fn refresh(&self, rt: &str) -> ServiceResult<TokenSet> {
+        assert_eq!(rt, "RT");
+        Ok(TokenSet { access_token: "AT2".into(), refresh_token: Some("RT2".into()), zcode_jwt_token: None })
+    }
+}
+fn svc(d: &tempfile::TempDir) -> Services {
+    Services::open(d.path(), Cipher::from_secret("s3cret"), vec![Box::new(Mock)])
+}
+
+#[test]
+fn cipher_roundtrip_and_format() {
+    let c = Cipher::from_secret("k");
+    let e = c.encrypt("hello مرحبا");
+    assert!(e.starts_with("enc:v1:"));
+    assert_eq!(e.matches('.').count(), 2);
+    assert_eq!(c.decrypt(&e).unwrap(), "hello مرحبا");
+    let empty = c.encrypt("");
+    assert!(empty.ends_with('.'));
+    assert_eq!(c.decrypt(&empty).unwrap(), "");
+    assert_eq!(c.decrypt("plain-legacy").unwrap(), "plain-legacy");
+    assert!(matches!(Cipher::from_secret("other").decrypt(&e), Err(ServiceError::Decrypt(_))));
+    assert!(matches!(c.decrypt("enc:v1:abc"), Err(ServiceError::Decrypt(_))));
+}
+
+/// Vector produced by the original Node implementation (aes-256-gcm, key=sha256("zcode-test"), iv=12 x 0x01).
+#[test]
+fn cipher_node_vector() {
+    // node: iv=Buffer.alloc(12,1); createCipheriv('aes-256-gcm', sha256('zcode-test'), iv) on "sk-123"
+    let v = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/node_vector.txt")).unwrap_or_default();
+    let v = v.trim();
+    if v.is_empty() { return; }
+    assert_eq!(Cipher::from_secret("zcode-test").decrypt(v).unwrap(), "sk-123");
+}
+
+#[test]
+fn credentials_persist_private_and_encrypted() {
+    let d = tempfile::tempdir().unwrap();
+    let s = svc(&d);
+    s.call("credential", "save", &[json!("oauth:x"), json!("TOPSECRET")]).unwrap();
+    assert_eq!(s.call("credential", "load", &[json!("oauth:x")]).unwrap(), json!("TOPSECRET"));
+    assert_eq!(s.call("credential", "load", &[json!("nope")]).unwrap(), Value::Null);
+    let file = d.path().join(".zcode/v2/credentials.json");
+    let raw = std::fs::read_to_string(&file).unwrap();
+    assert!(!raw.contains("TOPSECRET") && raw.contains("enc:v1:"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    s.call("credential", "delete", &[json!("oauth:x")]).unwrap();
+    assert_eq!(s.call("credential", "load", &[json!("oauth:x")]).unwrap(), Value::Null);
+    assert!(matches!(s.call("credential", "save", &[json!(" "), json!("v")]), Err(ServiceError::Invalid(_))));
+}
+
+#[test]
+fn corrupt_credentials_never_overwritten() {
+    let d = tempfile::tempdir().unwrap();
+    let f = d.path().join(".zcode/v2");
+    std::fs::create_dir_all(&f).unwrap();
+    std::fs::write(f.join("credentials.json"), "{not json").unwrap();
+    let s = svc(&d);
+    assert!(matches!(s.call("credential", "save", &[json!("a"), json!("b")]), Err(ServiceError::Corrupt(_))));
+    let backups = std::fs::read_dir(&f).unwrap().filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().contains("corrupt")).count();
+    assert_eq!(backups, 1);
+}
+
+#[test]
+fn concurrent_saves_do_not_lose_updates() {
+    let d = tempfile::tempdir().unwrap();
+    let c = std::sync::Arc::new(CredentialService::new(d.path().join("c.json"), Cipher::from_secret("k")));
+    let hs: Vec<_> = (0..16).map(|i| { let c = c.clone(); std::thread::spawn(move || c.save(&format!("k{i}"), &format!("v{i}")).unwrap()) }).collect();
+    for h in hs { h.join().unwrap(); }
+    for i in 0..16 { assert_eq!(c.load(&format!("k{i}")).unwrap().unwrap(), format!("v{i}")); }
+}
+
+#[test]
+fn settings_defaults_patch_normalize() {
+    let d = tempfile::tempdir().unwrap();
+    let s = svc(&d);
+    let v = s.call("setting", "get", &[]).unwrap();
+    assert_eq!(v["locale"], "en-US");
+    assert_eq!(v["localePreference"], "system");
+    assert_eq!(v["memoryEnabled"], true);
+    assert_eq!(v["taskAutoArchiveOlderThanDays"], 30);
+    assert!(v.get("httpProxy").is_none());
+    s.call("setting", "update", &[json!({"locale": "ar", "httpProxy": " http://p:1 ", "taskAutoDeleteAfterDays": 7})]).unwrap();
+    let v = s.call("setting", "get", &[]).unwrap();
+    assert_eq!(v["locale"], "ar");
+    assert_eq!(v["localePreference"], "ar"); // locale-only patch pins the preference
+    assert_eq!(v["httpProxy"], "http://p:1");
+    // empty string clears
+    s.call("setting", "update", &[json!({"httpProxy": ""})]).unwrap();
+    assert!(s.call("setting", "get", &[]).unwrap().get("httpProxy").is_none());
+    // explicit null "never"
+    s.call("setting", "update", &[json!({"taskAutoDeleteAfterDays": null})]).unwrap();
+    assert_eq!(s.call("setting", "get", &[]).unwrap()["taskAutoDeleteAfterDays"], Value::Null);
+    // validation
+    assert!(s.call("setting", "update", &[json!({"taskAutoArchiveOlderThanDays": 999})]).is_err());
+    assert!(s.call("setting", "update", &[json!({"bogus": 1})]).is_err());
+    // auto shell clears override
+    s.call("setting", "update", &[json!({"integratedTerminalShell": {"mode":"shell","id":" a ","label":"A","path":"/bin/sh"}})]).unwrap();
+    assert_eq!(s.call("setting", "get", &[]).unwrap()["integratedTerminalShell"]["id"], "a");
+    s.call("setting", "update", &[json!({"integratedTerminalShell": {"mode":"auto"}})]).unwrap();
+    assert!(s.call("setting", "get", &[]).unwrap().get("integratedTerminalShell").is_none());
+}
+
+#[test]
+fn settings_recent_projects_dedupe_cap() {
+    let d = tempfile::tempdir().unwrap();
+    let s = svc(&d);
+    let mut p: Vec<String> = (0..15).map(|i| format!("/p{i}")).collect();
+    p.insert(1, "/p0".into());
+    s.call("setting", "update", &[json!({"recentProjects": p})]).unwrap();
+    let v = s.call("setting", "get", &[]).unwrap();
+    let r = v["recentProjects"].as_array().unwrap();
+    assert_eq!(r.len(), 10);
+    assert_eq!(r[0], "/p0");
+    assert_eq!(r[1], "/p1");
+}
+
+#[test]
+fn settings_corrupt_file_quarantined_returns_defaults() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path().join(".zcode/v2");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("setting.json"), ":wq").unwrap();
+    let s = svc(&d);
+    assert_eq!(s.call("setting", "get", &[]).unwrap()["locale"], "en-US");
+    assert!(!dir.join("setting.json").exists() || std::fs::read_to_string(dir.join("setting.json")).unwrap().starts_with('{'));
+    assert!(std::fs::read_dir(&dir).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().contains("corrupt")));
+}
+
+#[test]
+fn settings_account_cas() {
+    let d = tempfile::tempdir().unwrap();
+    let s = svc(&d);
+    // connection write without CAS version is rejected
+    assert!(matches!(s.call("setting", "update", &[json!({"providerFamilyConnectionSelections": {"zai": {"kind":"x"}}})]), Err(ServiceError::Ui { code: "reev.error.ACCOUNT_CONNECTION_CAS_REQUIRED", .. })));
+    let exp = json!({"providerFamilyDomainUpdatedAt": 0, "providerFamilyConnectionSelections": {}});
+    // expected snapshot has no domain and ts 0 == current(0)
+    s.call("setting", "update", &[json!({"providerFamilyConnectionSelections": {"zai": {"kind":"x"}}}), exp.clone()]).unwrap();
+    let v = s.call("setting", "get", &[]).unwrap();
+    assert!(v["providerFamilyDomainUpdatedAt"].as_u64().unwrap() >= 1);
+    // stale snapshot now rejected
+    assert!(matches!(s.call("setting", "update", &[json!({"providerFamilyConnectionSelections": {}}), exp]), Err(ServiceError::Ui { code: "reev.error.ACCOUNT_CONNECTION_SETTINGS_CHANGED", .. })));
+    let _ = ExpectedAccountSettings::default();
+}
+
+#[test]
+fn settings_concurrent_updates_merge() {
+    let d = tempfile::tempdir().unwrap();
+    let s = std::sync::Arc::new(svc(&d));
+    let hs: Vec<_> = (0..8).map(|i| { let s = s.clone(); std::thread::spawn(move || {
+        let patch = if i % 2 == 0 { json!({"lastActiveTabIndex": i}) } else { json!({"keepAwakeWhileRunning": true}) };
+        s.call("setting", "update", &[patch]).unwrap();
+    }) }).collect();
+    for h in hs { h.join().unwrap(); }
+    let v = s.call("setting", "get", &[]).unwrap();
+    assert_eq!(v["keepAwakeWhileRunning"], true);
+    assert!(v["lastActiveTabIndex"].as_i64().unwrap() % 2 == 0);
+}
+
+#[test]
+fn providers_models_lifecycle() {
+    let d = tempfile::tempdir().unwrap();
+    let s = svc(&d);
+    let r = s.call("provider-settings", "createPersonalProvider", &[json!({"providerName": "My GLM", "initialConfig": {"access": {"apiKey": "sk-SECRET", "baseUrl": "https://x"}}})]).unwrap();
+    let pid = r["providerId"].as_str().unwrap().to_string();
+    let view = s.call("provider-settings", "addPersonalModel", &[json!(pid), json!("glm-5"), json!({"enabled": true})]).unwrap();
+    assert_eq!(view["providers"][0]["models"][0]["modelId"], "glm-5");
+    assert_eq!(view["providers"][0]["config"]["access"]["apiKeySet"], true);
+    assert!(!view.to_string().contains("sk-SECRET")); // key never leaves the host in a view
+    assert!(std::fs::read_to_string(d.path().join(".zcode/v2/provider_config.json")).unwrap().contains("schemaVersion"));
+    s.call("provider-settings", "addPersonalModel", &[json!(pid), json!("glm-4"), json!({"enabled": true})]).unwrap();
+    assert!(matches!(s.call("provider-settings", "addPersonalModel", &[json!(pid), json!("glm-4"), json!({})]), Err(ServiceError::Conflict(_))));
+    let v = s.call("provider-settings", "reorderPersonalModels", &[json!(pid), json!(["glm-4"])]).unwrap();
+    assert_eq!(v["providers"][0]["models"][0]["modelId"], "glm-4");
+    s.call("provider-settings", "setPersonalModelEnabled", &[json!(pid), json!("glm-4"), json!(false)]).unwrap();
+    let sel = s.call("model-selection", "getView", &[]).unwrap();
+    assert_eq!(sel["providers"][0]["models"].as_array().unwrap().len(), 1);
+    s.call("model-selection", "setDefault", &[json!({"providerId": pid, "modelId": "glm-5", "options": {"reasoningLevel": "high"}})]).unwrap();
+    assert!(s.call("model-selection", "setDefault", &[json!({"providerId": pid, "modelId": "glm-5", "x": 1})]).is_err());
+    let v = s.call("provider-settings", "renamePersonalModel", &[json!(pid), json!("glm-5"), json!("glm-5.1")]).unwrap();
+    assert_eq!(v["defaultModelSelection"]["modelId"], "glm-5.1");
+    let v = s.call("provider-settings", "deletePersonalModel", &[json!(pid), json!("glm-5.1")]).unwrap();
+    assert_eq!(v["defaultModelSelection"], Value::Null);
+    let v = s.call("provider-settings", "deletePersonalProvider", &[json!(pid)]).unwrap();
+    assert!(v["providers"].as_array().unwrap().is_empty());
+    assert!(matches!(s.call("provider-settings", "deletePersonalProvider", &[json!(pid)]), Err(ServiceError::NotFound(_))));
+}
+
+#[test]
+fn account_provider_access_rejected_and_corrupt_provider_file_recovers() {
+    let d = tempfile::tempdir().unwrap();
+    let s = svc(&d);
+    assert!(s.call("provider-settings", "savePersonalProviderOverlay", &[json!("account:zai"), json!({"access": {"apiKey": "x"}})]).is_err());
+    let dir = d.path().join(".zcode/v2");
+    std::fs::write(dir.join("provider_config.json"), r#"{"schemaVersion":9,"config":{}}"#).unwrap();
+    let v = s.call("provider-settings", "getView", &[]).unwrap();
+    assert!(v["providers"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn oauth_flow() {
+    let d = tempfile::tempdir().unwrap();
+    let s = svc(&d);
+    assert_eq!(s.call("oauth", "getProviders", &[]).unwrap()[0]["id"], "zai");
+    assert_eq!(s.call("oauth", "restoreCachedSession", &[]).unwrap(), Value::Null);
+    let st = s.call("oauth", "startOAuth", &[json!("zai")]).unwrap();
+    let state = st["state"].as_str().unwrap();
+    assert!(st["authorizeUrl"].as_str().unwrap().contains(state));
+    // wrong state ignored
+    assert_eq!(s.call("oauth", "handleCallback", &[json!("reev://cb?state=bad&code=c0de")]).unwrap(), Value::Null);
+    let r = s.call("oauth", "handleCallback", &[json!(format!("reev://cb?state={state}&code=c0de"))]).unwrap();
+    assert_eq!(r["provider"], "zai");
+    // state is single-use
+    assert_eq!(s.call("oauth", "handleCallback", &[json!(format!("reev://cb?state={state}&code=c0de"))]).unwrap(), Value::Null);
+    assert_eq!(s.call("oauth", "getActiveProvider", &[]).unwrap(), "zai");
+    assert_eq!(s.call("oauth", "restoreCachedSession", &[]).unwrap()["username"], "ahmed");
+    assert_eq!(s.call("credential", "load", &[json!("oauth:zai:access_token")]).unwrap(), "AT");
+    s.call("oauth", "refreshToken", &[]).unwrap();
+    assert_eq!(s.call("credential", "load", &[json!("oauth:zai:access_token")]).unwrap(), "AT2");
+    s.call("oauth", "logout", &[]).unwrap();
+    assert_eq!(s.call("oauth", "getActiveProvider", &[]).unwrap(), Value::Null);
+    assert_eq!(s.call("credential", "load", &[json!("oauth:zai:access_token")]).unwrap(), Value::Null);
+    // tokens never in plaintext on disk
+    s.call("oauth", "startOAuth", &[json!("zai")]).unwrap();
+    assert!(matches!(s.call("oauth", "startOAuth", &[json!("nope")]), Err(ServiceError::NotFound(_))));
+}
+
+#[test]
+fn oauth_pending_expires() {
+    let d = tempfile::tempdir().unwrap();
+    let creds = std::sync::Arc::new(CredentialService::new(d.path().join("c.json"), Cipher::from_secret("k")));
+    let o = OAuthService::new(creds, vec![Box::new(Mock)]).with_timeout(std::time::Duration::from_millis(1));
+    let st = o.start_oauth("zai").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(10));
+    assert_eq!(o.handle_callback(&format!("x://?state={}&code=c0de", st["state"].as_str().unwrap())).unwrap(), None);
+}
+
+#[test]
+fn unknown_channel_and_method() {
+    let d = tempfile::tempdir().unwrap();
+    let s = svc(&d);
+    assert!(matches!(s.call("nope", "x", &[]), Err(ServiceError::UnknownMethod(_))));
+    assert!(matches!(s.call("setting", "nope", &[]), Err(ServiceError::UnknownMethod(_))));
+}
+
+#[test]
+fn change_events_are_published() {
+    use std::sync::{Arc, Mutex};
+    let d = tempfile::tempdir().unwrap();
+    let s = svc(&d);
+    let log: Arc<Mutex<Vec<(String, String, Value)>>> = Default::default();
+    let l = log.clone();
+    s.set_event_sink(Arc::new(move |c, e, v| l.lock().unwrap().push((c.into(), e.into(), v))));
+    s.call("setting", "update", &[json!({"locale": "ar"})]).unwrap();
+    s.call("provider-settings", "createPersonalProvider", &[json!({})]).unwrap();
+    s.call("setting", "get", &[]).unwrap(); // reads publish nothing
+    let st = s.call("oauth", "startOAuth", &[json!("zai")]).unwrap();
+    s.call("oauth", "handleCallback", &[json!(format!("x://?state={}&code=c0de", st["state"].as_str().unwrap()))]).unwrap();
+    s.call("oauth", "logout", &[]).unwrap();
+    let got: Vec<(String, String)> = log.lock().unwrap().iter().map(|(c, e, _)| (c.clone(), e.clone())).collect();
+    assert_eq!(got, vec![
+        ("setting".into(), "onDidChange".into()),
+        ("provider-settings".into(), "onDidChange".into()),
+        ("model-selection".into(), "onDidChange".into()),
+        ("oauth".into(), "onDidChangeSession".into()),
+        ("oauth".into(), "onDidChangeSession".into()),
+    ]);
+    assert_eq!(log.lock().unwrap()[0].2["locale"], "ar");
+    assert_eq!(log.lock().unwrap()[3].2, "signed-in");
+}
+
+#[test]
+fn doctor_reports_health_and_no_secrets() {
+    let d = tempfile::tempdir().unwrap();
+    let s = svc(&d);
+    s.call("credential", "save", &[json!("oauth:zai"), json!("hunter2-super-secret-token")]).unwrap();
+    let v = s.call("doctor", "check", &[]).unwrap();
+    assert_eq!(v["ok"], true);
+    let names: Vec<&str> = v["services"].as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap()).collect();
+    assert_eq!(names, vec!["setting", "credential", "provider-settings", "model-selection", "oauth", "gen-ui"]);
+    assert_eq!(v["services"][4]["details"]["providerCount"], json!(1));
+    // the full payload must never contain saved secret material
+    assert!(!serde_json::to_string(&v).unwrap().contains("hunter2-super-secret-token"));
+    assert!(matches!(s.call("doctor", "leak", &[]), Err(ServiceError::UnknownMethod(_))));
+}

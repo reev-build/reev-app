@@ -5,6 +5,8 @@ import '../theme/reev_theme.dart';
 import '../tokens/reev_spacing.dart';
 import 'reev_feedback.dart';
 import 'reev_glass.dart';
+import 'reev_motion_widgets.dart';
+import '../tokens/reev_legible.dart';
 
 /// Lazy chat timeline (foundations 5.2). Row identity is the caller's row id
 /// (ValueKey + findItemIndexCallback keep state across inserts). Sticks to
@@ -184,7 +186,7 @@ class ReevJumpToLatest extends StatelessWidget {
       button: true,
       label: label,
       excludeSemantics: true,
-      child: GestureDetector(
+      child: ReevPressable(
         onTap: onPressed,
         child: ReevFakeGlass(
           borderRadius: BorderRadius.circular(context.shape.full),
@@ -326,7 +328,11 @@ class _ReevReasoningRowState extends State<ReevReasoningRow> {
                     child: Text(
                       widget.label,
                       style: typography.base.copyWith(
-                        color: colors.foregroundSubtle,
+                        color: reevLegibleText(
+                          colors.foregroundSubtle,
+                          colors.background,
+                          colors.foreground,
+                        ),
                       ),
                     ),
                   ),
@@ -347,7 +353,13 @@ class _ReevReasoningRowState extends State<ReevReasoningRow> {
             ),
             child: Text(
               widget.text,
-              style: typography.base.copyWith(color: colors.foregroundSubtle),
+              style: typography.base.copyWith(
+                color: reevLegibleText(
+                  colors.foregroundSubtle,
+                  colors.background,
+                  colors.foreground,
+                ),
+              ),
             ),
           ),
       ],
@@ -404,7 +416,11 @@ class _ReevTurnGroupState extends State<ReevTurnGroup> {
                     child: Text(
                       widget.summary,
                       style: context.typography.base.copyWith(
-                        color: colors.foregroundSubtle,
+                        color: reevLegibleText(
+                          colors.foregroundSubtle,
+                          colors.background,
+                          colors.foreground,
+                        ),
                         fontWeight: FontWeight.w500,
                       ),
                     ),

@@ -1,0 +1,312 @@
+//! JSON-RPC method surface (names and param spellings follow the CLI's `app-server` protocol).
+use crate::engine::{Engine, ForkTarget};
+use crate::types::*;
+use serde_json::{json, Value};
+use std::sync::Arc;
+
+/// Extension point for the other tracks (plugins/*, mcp/*, workflows/* ...): return `None` when the
+/// method is not yours. One registration line: `engine.add_extension(Arc::new(|m, p| ...))`.
+pub type ExtHandler = Arc<dyn Fn(&str, &Value) -> Option<Result<Value, RpcError>> + Send + Sync>;
+
+pub const METHODS: &[&str] = &[
+    "runtime/capabilities",
+    "session/create",
+    "session/createSelectionSideSession",
+    "session/resume",
+    "session/list",
+    "session/read",
+    "session/messages",
+    "session/events",
+    "session/event",
+    "session/subscribe",
+    "session/send",
+    "session/stop",
+    "session/close",
+    "session/fork",
+    "session/setModel",
+    "session/setThoughtLevel",
+    "session/setMode",
+    "session/setPlanEnabled",
+    "session/usage",
+    "session/compact",
+    "session/subagents",
+    "session/cancelBackgroundTask",
+    "session/todos",
+    "session/rename",
+    "session/queue",
+    "session/sendQueuedNow",
+    "session/editQueueItem",
+    "session/reorderQueueItem",
+    "session/deleteQueueItem",
+    "session/setAutoDrain",
+    "session/setFollowupMode",
+    "session/retryTurn",
+    "session/editUserQuery",
+    "session/sendGoalCommand",
+    "session/pauseGoal",
+    "session/goal",
+    "session/debug",
+    "session/requestRuntimePreferences",
+    "session/resumeGoal",
+    "session/discardSharedContext",
+    "session/setAssistantFeedback",
+    "session/setHighspeedMetrics",
+    "session/applyFileRewind",
+];
+
+/// Row target of the v4 commands: `{rowId, entityId}` (entityId = message id) or a plain `messageId`.
+fn target_of(p: &Value) -> Option<String> {
+    p.pointer("/target/entityId").or_else(|| p.get("messageId")).and_then(Value::as_str).map(String::from)
+}
+
+/// Protocol `ZCodeSessionInfo` plus a few engine extras (messageCount, turnCount, usage).
+pub fn info(m: &SessionMeta, st: Status) -> Value {
+    let ws = m.workspace.clone().unwrap_or_else(|| json!({"workspacePath": m.cwd, "workspaceKey": m.cwd}));
+    let status = match st {
+        Status::Idle => "idle",
+        Status::Running => "running",
+        Status::WaitingPermission => "waiting",
+        Status::Closed => "completed",
+    };
+    let mut v = json!({
+        "sessionId": m.session_id, "workspace": ws,
+        "sessionKind": if m.parent_session_id.is_some() { "fork" } else { "interactive" },
+        "title": m.title, "titleSource": if m.title.is_empty() { "default" } else if m.title_is_auto { "first_input" } else { "custom" },
+        "mode": m.mode.as_str(), "status": status, "cwd": m.cwd,
+        "createdAt": m.created_at, "updatedAt": m.updated_at,
+        "messageCount": m.message_count, "turnCount": m.turn_count, "usage": m.usage,
+    });
+    if let Some(p) = &m.parent_session_id {
+        v["parentSessionId"] = json!(p);
+    }
+    if let Some(sel) = &m.model_selection {
+        let mut sel = sel.clone();
+        if let (Some(l), Some(o)) = (&m.thought_level, sel.as_object_mut()) {
+            o.insert("options".into(), json!({"reasoningLevel": l}));
+        }
+        v["model"] = sel;
+    } else if let Some(x) = &m.model {
+        v["model"] = json!(x);
+    }
+    v
+}
+
+fn s<'a>(p: &'a Value, keys: &[&str]) -> Option<&'a str> {
+    keys.iter().find_map(|k| p.get(*k).and_then(Value::as_str))
+}
+fn sid(p: &Value) -> Result<&str, RpcError> {
+    s(p, &["sessionId", "id"]).ok_or_else(|| RpcError::invalid("sessionId required"))
+}
+/// `modelSelection`/`model` as `{providerId, modelId, options}` or a plain string.
+fn model_of(p: &Value) -> (Option<String>, Option<Value>) {
+    for k in ["modelSelection", "model"] {
+        match p.get(k) {
+            Some(Value::String(x)) => return (Some(x.clone()), None),
+            Some(o @ Value::Object(m)) => {
+                let id = m.get("modelId").and_then(Value::as_str).map(String::from);
+                return (id, Some(o.clone()));
+            }
+            _ => {}
+        }
+    }
+    (None, None)
+}
+fn u(p: &Value, k: &str, d: u64) -> u64 {
+    p.get(k).and_then(Value::as_u64).unwrap_or(d)
+}
+
+impl Engine {
+    pub fn add_extension(&self, h: ExtHandler) {
+        self.0.ext.lock().unwrap_or_else(|e| e.into_inner()).push(h);
+    }
+
+    pub fn handle(&self, method: &str, p: Value) -> Result<Value, RpcError> {
+        match method {
+            "runtime/capabilities" => Ok(json!({
+                "engine": "reev-agent-core", "inProcess": true, "protocolVersion": 4,
+                "methods": METHODS,
+                "features": {"queue": true, "interrupt": true, "permissions": true, "fork": true,
+                             "compact": true, "todos": true, "parallelTools": true, "subagents": false, "plugins": false, "mcp": false}
+            })),
+            "session/create" => {
+                let mode = match s(&p, &["mode"]) {
+                    Some(m) => Some(Mode::parse(m).ok_or_else(|| RpcError::invalid(format!("unknown mode {m}")))?),
+                    None => None,
+                };
+                let ws = p.get("workspace").cloned().or_else(|| {
+                    p.get("workspacePath").and_then(Value::as_str).map(|wp| {
+                        let mut w = json!({"workspacePath": wp, "workspaceKey": s(&p, &["workspaceKey"]).unwrap_or(wp)});
+                        if let Some(i) = p.get("workspaceIdentity").filter(|i| i.is_string()) {
+                            w["workspaceIdentity"] = i.clone();
+                        }
+                        w
+                    })
+                });
+                let cwd = ws.as_ref().and_then(|w| w.get("workspacePath")).and_then(Value::as_str).or_else(|| s(&p, &["cwd", "workspacePath"])).unwrap_or(".").to_string();
+                let (model, sel) = model_of(&p);
+                self.create_session_ex(&cwd, model, sel, ws, mode, s(&p, &["thoughtLevel"]).map(String::from), s(&p, &["title"]).map(String::from), s(&p, &["sessionId"]).map(String::from), s(&p, &["parentSessionId"]).map(String::from))
+            }
+            // Selection side chat: child session on the parent's workspace, inheriting
+            // model/mode/thought, linked via parentSessionId (original v4 command).
+            "session/createSelectionSideSession" => {
+                let parent_id = sid(&p)?;
+                let parent = self.get(&parent_id)?;
+                let (cwd, ws, model, sel, mode, thought) = {
+                    let m = parent.meta.lock().unwrap_or_else(|e| e.into_inner());
+                    (m.cwd.clone(), m.workspace.clone(), m.model.clone(), m.model_selection.clone(), m.mode, m.thought_level.clone())
+                };
+                self.create_session_ex(&cwd, model, sel, ws, Some(mode), thought, None, None, Some(parent_id.to_string()))
+            }
+            "session/resume" => self.resume_session(sid(&p)?),
+            "session/read" => {
+                let ses = self.get(sid(&p)?)?;
+                Ok(self.snapshot(&ses))
+            }
+            "session/list" => {
+                let mut by: std::collections::HashMap<String, SessionMeta> = Default::default();
+                for m in self.0.cfg.store.list().map_err(crate::engine::io_err)? {
+                    by.insert(m.session_id.clone(), m);
+                }
+                for (k, v) in self.0.sessions.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+                    by.insert(k.clone(), v.meta.lock().unwrap_or_else(|e| e.into_inner()).clone());
+                }
+                let cwd = p.get("workspace").and_then(|w| w.get("workspacePath")).and_then(Value::as_str).or_else(|| s(&p, &["cwd", "workspacePath"]));
+                let ids: Option<Vec<&str>> = p.get("sessionIds").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect());
+                let mut v: Vec<SessionMeta> = by.into_values().filter(|m| cwd.map_or(true, |c| m.cwd == c)).filter(|m| ids.as_ref().map_or(true, |i| i.contains(&m.session_id.as_str()))).collect();
+                v.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then(a.session_id.cmp(&b.session_id)));
+                v.truncate(u(&p, "limit", 200) as usize);
+                let live = self.0.sessions.lock().unwrap_or_else(|e| e.into_inner());
+                let out: Vec<Value> = v.iter().map(|m| info(m, live.get(&m.session_id).map(|x| *x.status.lock().unwrap_or_else(|e| e.into_inner())).unwrap_or(Status::Idle))).collect();
+                Ok(json!({"sessions": out}))
+            }
+            "session/messages" => {
+                let mut off = u(&p, "offset", 0) as usize;
+                if let Some(after) = s(&p, &["afterMessageId"]) {
+                    let ses = self.get(sid(&p)?)?;
+                    off = self.all_messages(&ses).iter().position(|m| m.id == after).map(|i| i + 1).ok_or_else(|| RpcError::invalid("afterMessageId not found"))?;
+                }
+                self.messages(sid(&p)?, off, u(&p, "limit", 500) as usize)
+            }
+            "session/events" | "session/event" | "session/subscribe" => {
+                self.events_after(sid(&p)?, u(&p, "afterSeq", 0), u(&p, "limit", 1000) as usize)
+            }
+            "session/send" => {
+                let t = s(&p, &["content", "text", "prompt", "input", "message"]).ok_or_else(|| RpcError::invalid("text required"))?;
+                self.send(sid(&p)?, t)
+            }
+            "session/stop" => self.stop(sid(&p)?, p.get("clearQueue").and_then(Value::as_bool).unwrap_or(false)),
+            "session/close" => self.close_session(sid(&p)?),
+            "session/fork" => {
+                // v4 shape: {sessionId, target?: {kind: latestCheckpoint|message|checkpoint, ...}, expectedRevision?}
+                // (shared/src/zcode-protocol/index.ts zcodeSessionForkParamsSchema). Legacy atMessageId/messageId alias kept.
+                let mut target = match p.get("target") {
+                    None => None,
+                    Some(t) => {
+                        let kind = t.get("kind").and_then(Value::as_str).unwrap_or("latestCheckpoint");
+                        match kind {
+                            "latestCheckpoint" => Some(ForkTarget::LatestCheckpoint),
+                            "message" => Some(ForkTarget::Message(
+                                t.get("messageId").and_then(Value::as_str).ok_or_else(|| RpcError::invalid("target.messageId required"))?.to_string(),
+                            )),
+                            "checkpoint" => Some(ForkTarget::Checkpoint(
+                                t.get("checkpointId").and_then(Value::as_str).ok_or_else(|| RpcError::invalid("target.checkpointId required"))?.to_string(),
+                            )),
+                            other => return Err(RpcError::invalid(format!("unknown target kind: {other}"))),
+                        }
+                    }
+                };
+                if target.is_none() {
+                    if let Some(m) = s(&p, &["atMessageId", "messageId"]) {
+                        target = Some(ForkTarget::Message(m.to_string()));
+                    }
+                }
+                let rev = p.get("expectedRevision").and_then(Value::as_u64);
+                self.fork_session(sid(&p)?, target.unwrap_or(ForkTarget::LatestCheckpoint), rev)
+            }
+            "session/setModel" => {
+                let (m, sel) = model_of(&p);
+                let m = m.or_else(|| s(&p, &["modelId"]).map(String::from)).ok_or_else(|| RpcError::invalid("model required"))?;
+                self.set_config_ex(sid(&p)?, Some(m), sel, None, None)
+            }
+            "session/setThoughtLevel" => {
+                self.set_config(sid(&p)?, None, Some(s(&p, &["thoughtLevel", "level"]).ok_or_else(|| RpcError::invalid("thoughtLevel required"))?.to_string()), None)
+            }
+            "session/setMode" | "session/setPlanEnabled" => {
+                let m = match s(&p, &["mode"]) {
+                    Some(x) => Some(Mode::parse(x).ok_or_else(|| RpcError::invalid(format!("unknown mode {x}")))?),
+                    None => None,
+                };
+                let pe = p.get("planEnabled").or_else(|| p.get("enabled")).and_then(Value::as_bool);
+                if m.is_none() && pe.is_none() {
+                    return Err(RpcError::invalid("mode or planEnabled required"));
+                }
+                self.set_config_plan(sid(&p)?, None, None, None, m, pe)
+            }
+            "session/subagents" => {
+                let parent = sid(&p)?.to_string();
+                let mut v: Vec<SessionMeta> = self.0.cfg.store.list().map_err(crate::engine::io_err)?.into_iter().filter(|m| m.parent_session_id.as_deref() == Some(parent.as_str())).collect();
+                for (k, x) in self.0.sessions.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+                    let m = x.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    if m.parent_session_id.as_deref() == Some(parent.as_str()) {
+                        v.retain(|y| y.session_id != *k);
+                        v.push(m);
+                    }
+                }
+                v.sort_by_key(|m| m.created_at);
+                Ok(json!({"subagents": v.iter().map(|m| info(m, Status::Idle)).collect::<Vec<_>>()}))
+            }
+            "session/compact" => self.compact(sid(&p)?),
+            "session/rename" => self.rename_session(sid(&p)?, s(&p, &["title"]).ok_or_else(|| RpcError::invalid("title required"))?),
+            "session/queue" => self.queue_list(sid(&p)?),
+            "session/sendQueuedNow" => self.send_queued_now(sid(&p)?, s(&p, &["queueItemId"]).ok_or_else(|| RpcError::invalid("queueItemId required"))?),
+            "session/editQueueItem" => self.edit_queue_item(sid(&p)?, s(&p, &["queueItemId"]).ok_or_else(|| RpcError::invalid("queueItemId required"))?, s(&p, &["newText", "text"]).ok_or_else(|| RpcError::invalid("newText required"))?),
+            "session/reorderQueueItem" => self.reorder_queue_item(sid(&p)?, s(&p, &["queueItemId"]).ok_or_else(|| RpcError::invalid("queueItemId required"))?, p.get("beforeQueueItemId").and_then(Value::as_str)),
+            "session/deleteQueueItem" => self.delete_queue_item(sid(&p)?, s(&p, &["queueItemId"]).ok_or_else(|| RpcError::invalid("queueItemId required"))?),
+            "session/setAutoDrain" => self.set_auto_drain(sid(&p)?, p.get("autoDrain").and_then(Value::as_bool).ok_or_else(|| RpcError::invalid("autoDrain required"))?),
+            "session/setFollowupMode" => self.set_followup_mode(sid(&p)?, s(&p, &["mode"]).ok_or_else(|| RpcError::invalid("mode required"))?),
+            "session/retryTurn" => self.retry_turn(sid(&p)?, target_of(&p).as_deref()),
+            "session/editUserQuery" => {
+                s(&p, &["newText", "text"]).ok_or_else(|| RpcError::invalid("newText required"))?;
+                self.edit_user_query_ex(sid(&p)?, target_of(&p).as_deref(), crate::engine::EditArgs::from_params(&p)?)
+            }
+            "session/sendGoalCommand" => self.send_goal(sid(&p)?, s(&p, &["text"]).ok_or_else(|| RpcError::invalid("text required"))?, s(&p, &["displayText"])),
+            "session/pauseGoal" => self.pause_goal(sid(&p)?),
+            "session/resumeGoal" => self.resume_goal(sid(&p)?),
+            "session/discardSharedContext" => self.discard_shared_context(sid(&p)?, s(&p, &["contextId"]).ok_or_else(|| RpcError::invalid("contextId required"))?),
+            "session/applyFileRewind" => self.apply_file_rewind(sid(&p)?, s(&p, &["turnId"]), p.get("dryRun").and_then(Value::as_bool).unwrap_or(false)),
+            "session/setHighspeedMetrics" => self.set_highspeed_metrics(sid(&p)?, target_of(&p).as_deref(), p.get("metrics").cloned().ok_or_else(|| RpcError::invalid("metrics required"))?),
+            "session/setAssistantFeedback" => {
+                let mid = target_of(&p).ok_or_else(|| RpcError::invalid("target required"))?;
+                self.set_assistant_feedback(sid(&p)?, &mid, p.get("feedback").and_then(Value::as_str))
+            }
+            "session/cancelBackgroundTask" => {
+                let ses = self.get(sid(&p)?)?;
+                let tid = s(&p, &["taskId"]).ok_or_else(|| RpcError::invalid("taskId is required"))?.to_string();
+                self.cancel_background_task(&ses, &tid)
+            }
+            "session/todos" => {
+                let ses = self.get(sid(&p)?)?;
+                if let Some(t) = p.get("todos").and_then(Value::as_array) {
+                    *ses.todos.lock().unwrap_or_else(|e| e.into_inner()) = t.clone();
+                    self.sync_todos(&ses);
+                }
+                let t = ses.todos.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                Ok(json!({"todos": t}))
+            }
+            "session/usage" => {
+                let ses = self.get(sid(&p)?)?;
+                let m = ses.meta.lock().unwrap_or_else(|e| e.into_inner());
+                Ok(json!({"usage": m.usage, "turnCount": m.turn_count, "messageCount": m.message_count}))
+            }
+            other => {
+                let hs: Vec<ExtHandler> = self.0.ext.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                for h in hs {
+                    if let Some(r) = h(other, &p) {
+                        return r;
+                    }
+                }
+                Err(RpcError::new(RpcError::METHOD_NOT_FOUND, format!("method not found: {other}")))
+            }
+        }
+    }
+}

@@ -1,0 +1,225 @@
+//! Adapter: `reev_agent_core::traits::ModelClient` backed by this crate. Resolves `ModelRequest.model` through the
+//! provider directory, converts core messages to wire messages, streams, maps events/errors back.
+use crate::auth::{self, TokenSource};
+use crate::client::HttpModelClient;
+use crate::directory::ProviderDirectory;
+use crate::retry::RetryPolicy;
+use crate::transport::HttpTransport;
+use crate::types as t;
+use reev_agent_core::traits as c;
+use reev_agent_core::types::{Cancel, Message, Part, Role, ToolSpec};
+use serde_json::{json, Value};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+
+pub struct CoreModelClient {
+    pub directory: Arc<ProviderDirectory>,
+    pub oauth: Option<Arc<dyn TokenSource>>,
+    pub transport: Arc<dyn HttpTransport>,
+    pub retry: RetryPolicy,
+    /// Upper bound for a single reply when the model declares no cap.
+    pub default_max_output: u64,
+    pub cache_policy: std::sync::Mutex<crate::cache_policy::CachePolicy>,
+    /// Demo repo root for the built-in `mock` provider (absolute path).
+    /// Called before every retry backoff: (attempt, delay, reason). The host shows it as an early provider error.
+    pub retry_listener: std::sync::Mutex<Option<Arc<dyn Fn(u32, std::time::Duration, &str) + Send + Sync>>>,
+    /// Gzip request bodies of at least this many bytes (opt-in, gateways that accept it).
+    pub gzip_min: std::sync::Mutex<Option<usize>>,
+    pub mock_root: std::sync::Mutex<String>,
+    /// Once-per-host TCP connect probe; its result is charged to the first request to that host.
+    pub connect_probe: crate::timing::ConnectProbe,
+    /// Timings of the last real (non-mock) call, for the request recorder.
+    pub last_timings: std::sync::Mutex<crate::timing::Timings>,
+    /// Probe connect time once per host (adds one TCP connect to the first request of a host). Off by default.
+    pub probe_enabled: std::sync::atomic::AtomicBool,
+    /// Host resolver for attachment refs beyond `data:` URIs and absolute paths (e.g. `artifact://`).
+    pub media_resolver: std::sync::Mutex<Option<Arc<dyn crate::media::MediaResolver>>>,
+}
+impl CoreModelClient {
+    pub fn new(directory: Arc<ProviderDirectory>, oauth: Option<Arc<dyn TokenSource>>, transport: Arc<dyn HttpTransport>) -> Self {
+        Self { directory, oauth, transport, retry: RetryPolicy::default(), default_max_output: 32_000, cache_policy: std::sync::Mutex::new(crate::cache_policy::CachePolicy::standard()), retry_listener: Default::default(), gzip_min: Default::default(), mock_root: std::sync::Mutex::new(std::env::var("REEV_DEMO_ROOT").unwrap_or_else(|_| "/data/local/tmp/reev-demo".into())), connect_probe: Default::default(), last_timings: Default::default(), probe_enabled: Default::default(), media_resolver: Default::default() }
+    }
+    #[cfg(feature = "net")]
+    pub fn with_defaults(directory: Arc<ProviderDirectory>, oauth: Option<Arc<dyn TokenSource>>) -> Self {
+        Self::new(directory, oauth, Arc::new(crate::transport::UreqTransport::new()))
+    }
+}
+
+/// Core history -> Anthropic-shaped messages. Reasoning parts are dropped (unsigned thinking is rejected by
+/// Anthropic-compatible APIs); consecutive tool-result messages are merged into one user turn.
+pub fn to_wire_messages(msgs: &[Message]) -> Vec<Value> {
+    let mut out: Vec<Value> = vec![];
+    for m in msgs {
+        let mut blocks: Vec<Value> = vec![];
+        for p in &m.parts {
+            match p {
+                Part::Text { text } => if !text.is_empty() { blocks.push(json!({"type":"text","text":text})) },
+                Part::Reasoning { .. } => {}
+                Part::ToolCall { id, name, input } => blocks.push(json!({"type":"tool_use","id":id,"name":name,"input":input})),
+                Part::ToolResult { id, output, is_error, .. } => {
+                    let mut b = json!({"type":"tool_result","tool_use_id":id,"content":output});
+                    if *is_error { b["is_error"] = json!(true); }
+                    blocks.push(b);
+                }
+            }
+        }
+        if blocks.is_empty() { continue; }
+        let has_result = blocks.iter().any(|b| b["type"] == "tool_result");
+        let role = if m.role == Role::Assistant { "assistant" } else { "user" };
+        if let Some(last) = out.last_mut() {
+            let last_results = last["content"].as_array().is_some_and(|a| a.iter().all(|b| b["type"] == "tool_result"));
+            if role == "user" && last["role"] == "user" && ((has_result && last_results) || (m.role == Role::Tool && last_results)) {
+                last["content"].as_array_mut().unwrap().extend(blocks);
+                continue;
+            }
+        }
+        out.push(json!({"role": role, "content": blocks}));
+    }
+    out
+}
+
+/// For tool-less requests (compaction summarizer): providers reject tool_use/tool_result blocks without tool
+/// definitions, so render them as plain text.
+pub fn flatten_tool_blocks(msgs: Vec<Value>) -> Vec<Value> {
+    let mut out: Vec<Value> = vec![];
+    for mut m in msgs {
+        let role = m["role"].clone();
+        let blocks: Vec<Value> = m["content"].as_array().cloned().unwrap_or_default().into_iter().map(|b| match b["type"].as_str() {
+            Some("tool_use") => json!({"type":"text","text":format!("[tool call {}: {}]", b["name"].as_str().unwrap_or(""), b["input"])}),
+            Some("tool_result") => json!({"type":"text","text":format!("[tool result{}: {}]", if b["is_error"] == true { " (error)" } else { "" }, b["content"].as_str().unwrap_or(""))}),
+            _ => b,
+        }).collect();
+        if let Some(last) = out.last_mut().filter(|l| l["role"] == role) {
+            last["content"].as_array_mut().unwrap().extend(blocks);
+        } else {
+            m["content"] = json!(blocks);
+            out.push(m);
+        }
+    }
+    out
+}
+
+fn tools_to_wire(tools: &[ToolSpec]) -> Vec<Value> {
+    crate::shape::stable_tools(tools).iter().map(|s| json!({"name":s.name,"description":s.description,"input_schema":s.input_schema})).collect()
+}
+
+fn map_err(e: t::ModelError) -> c::ModelError {
+    let mut message = e.to_string();
+    // The core error has no retry-after field: carry the provider's wait in the text so the breaker and the UI can read it.
+    if let Some(ra) = e.retry_after() { message += &format!(" (retry after {}s)", ra.as_secs_f64().ceil() as u64); }
+    c::ModelError { kind: e.code().into(), retryable: e.is_retryable(), message }
+}
+
+impl CoreModelClient {
+    /// Model catalog for `settings.model.available` (see `ProviderDirectory::catalog`).
+    pub fn catalog(&self) -> Vec<Value> { self.directory.catalog(&self.directory.rules()) }
+    /// Context window (tokens) of the model a request would use; feed it to `EngineConfig.context_window`.
+    pub fn context_window(&self, model: Option<&str>, selection: Option<&Value>) -> Option<u64> {
+        Some(self.model_info(model, selection).ok()?.context_window)
+    }
+    pub fn model_info(&self, model: Option<&str>, selection: Option<&Value>) -> Result<t::ModelInfo, t::ModelError> {
+        let found = match selection.filter(|v| v.is_object()) { Some(s) => self.directory.find_selection(s), None => self.directory.find(model) }?;
+        let (ep, _) = auth::from_provider_rule(&found.rule, &found.model_id, self.oauth.clone())?;
+        Ok(self.directory.rules().resolve(&ep.model_id, ep.api_type, &ep.base_url)?.info)
+    }
+}
+
+impl c::ModelClient for CoreModelClient {
+    fn last_call_timings(&self) -> Option<(u64, u64)> { let t = self.last_timings(); Some((t.connect_ms, t.ttfb_ms)) }
+    fn stream(&self, req: &c::ModelRequest, cancel: &Cancel, emit: &mut dyn FnMut(c::ModelEvent)) -> Result<c::StopReason, c::ModelError> {
+        self.stream_limited(req, cancel, emit, None)
+    }
+}
+fn lock_policy(m: &std::sync::Mutex<crate::cache_policy::CachePolicy>) -> crate::cache_policy::CachePolicy { m.lock().unwrap_or_else(|e| e.into_inner()).clone() }
+
+impl CoreModelClient {
+    pub fn on_retry(&self, f: impl Fn(u32, std::time::Duration, &str) + Send + Sync + 'static) { *self.retry_listener.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(f)); }
+    /// Enable the once-per-host connect probe (`Timings::connect_ms`).
+    pub fn set_connect_probe(&self, on: bool) { self.probe_enabled.store(on, Ordering::SeqCst); }
+    /// Timings of the last real call (ttfb of the winning attempt, connect cost if this was the first request to its host).
+    pub fn last_timings(&self) -> crate::timing::Timings { *self.last_timings.lock().unwrap_or_else(|e| e.into_inner()) }
+    pub fn set_media_resolver(&self, r: Option<Arc<dyn crate::media::MediaResolver>>) { *self.media_resolver.lock().unwrap_or_else(|e| e.into_inner()) = r; }
+    pub fn set_gzip(&self, min_bytes: Option<usize>) { *self.gzip_min.lock().unwrap_or_else(|e| e.into_inner()) = min_bytes; }
+    pub fn set_mock_root(&self, root: &str) { *self.mock_root.lock().unwrap_or_else(|e| e.into_inner()) = root.into(); }
+    pub fn set_cache_policy(&self, p: crate::cache_policy::CachePolicy) { *self.cache_policy.lock().unwrap_or_else(|e| e.into_inner()) = p; }
+    /// `stream` with an output-token cap (cache keepalive pings use a tiny cap; the prompt prefix stays identical).
+    pub fn stream_limited(&self, req: &c::ModelRequest, cancel: &Cancel, emit: &mut dyn FnMut(c::ModelEvent), max_out: Option<u64>) -> Result<c::StopReason, c::ModelError> {
+        if cancel.load(Ordering::SeqCst) { return Ok(c::StopReason::Cancelled); }
+        // `requestAuth` is per-request credential material: take it out of the selection first so nothing else sees it.
+        let mut sel_clean = req.model_selection.clone();
+        let request_auth = sel_clean.as_mut().and_then(crate::auth::RequestAuth::take);
+        let found = match sel_clean.as_ref().filter(|v| v.is_object()) {
+            Some(sel) => self.directory.find_selection(sel),
+            None => self.directory.find(req.model.as_deref()),
+        }
+        .map_err(map_err)?;
+        if crate::mock::is_mock(found.rule["providerId"].as_str().unwrap_or("")) {
+            let root = self.mock_root.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let mut r2 = req.clone();
+            r2.model_selection = Some(json!({"providerId":"mock","modelId":found.model_id}));
+            return c::ModelClient::stream(&crate::mock::MockModelClient::new(&root), &r2, cancel, emit);
+        }
+        let (endpoint, mut auth) = auth::from_provider_rule(&found.rule, &found.model_id, self.oauth.clone()).map_err(map_err)?;
+        let mut secrets: Vec<String> = vec![];
+        if let Some(spec) = &request_auth {
+            let ra = auth::RequestAuth::new(spec, auth.clone()).map_err(map_err)?;
+            secrets = ra.secrets();
+            auth = Arc::new(ra);
+        }
+        let connect_ms = if self.probe_enabled.load(Ordering::SeqCst) { self.connect_probe.probe_connect(&endpoint.base_url) } else { 0 };
+        let client = HttpModelClient::new(endpoint, auth, self.transport.clone(), &self.directory.rules()).map_err(map_err)?.with_retry(self.retry.clone()).with_connect_ms(connect_ms)
+            .with_cache_policy(lock_policy(&self.cache_policy), req.messages.first().map(|m| m.id.clone()));
+        let mut client = client;
+        if let Some(m) = *self.gzip_min.lock().unwrap_or_else(|e| e.into_inner()) { client = client.with_gzip(m); }
+        if let Some(f) = self.retry_listener.lock().unwrap_or_else(|e| e.into_inner()).clone() { client = client.on_retry(move |a, d, r| f(a, d, r)); }
+        let info = t::ModelProvider::model_info(&client);
+        let level = req.thought_level.clone().or(found.reasoning_level).filter(|l| info.reasoning_levels.is_empty() || info.reasoning_levels.contains(l))
+            .unwrap_or_else(|| {
+                let l = &info.reasoning_levels;
+                if l.is_empty() || l.iter().any(|x| x == "enabled") { "enabled".into() }
+                else if l.iter().any(|x| x == "high") { "high".into() } else { l[0].clone() }
+            });
+        let mut treq = t::TurnRequest::new(req.system.as_deref().unwrap_or(reev_context::SYSTEM_PROMPT), {
+            let mut w = to_wire_messages(&req.messages);
+            {
+                let host = self.media_resolver.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let resolver = crate::media::LocalResolver { inner: host };
+                crate::media::resolve_attachments(&mut w, client.endpoint.api_type, crate::media::caps_for(client.endpoint.api_type, &client.endpoint.base_url, info.supports_image), &resolver);
+            }
+            if req.tools.is_empty() { flatten_tool_blocks(w) } else { w }
+        });
+        treq.tools = tools_to_wire(&req.tools);
+        // `modelSelection.options.toolChoice` ("none" keeps the tools in the prompt for a cache-friendly compaction call)
+        if let Some(tc) = req.model_selection.as_ref().and_then(|s| s.pointer("/options/toolChoice")).and_then(t::ToolChoice::from_value) { treq.tool_choice = tc; }
+        treq.reasoning_level = level;
+        treq.max_output_tokens = info.max_output_tokens.unwrap_or(self.default_max_output).min(self.default_max_output.max(1));
+        if let Some(m) = max_out { treq.max_output_tokens = m.max(1).min(treq.max_output_tokens); }
+        let token = t::CancelToken::from_flag(cancel.clone());
+        let res = t::ModelProvider::stream_turn(&client, &treq, &token, &mut |ev| match ev {
+            t::StreamEvent::TextDelta(s) => emit(c::ModelEvent::Text(s)),
+            t::StreamEvent::ThinkingDelta(s) => emit(c::ModelEvent::Reasoning(s)),
+            t::StreamEvent::ToolCallDone { id, name, input } => emit(c::ModelEvent::ToolCall(reev_agent_core::types::ToolCall { id, name, input })),
+            _ => {}
+        });
+        *self.last_timings.lock().unwrap_or_else(|e| e.into_inner()) = client.last_timings();
+        let res = res.map_err(|e| if secrets.is_empty() { e } else { auth::redact_error(e, &secrets) });
+        match res {
+            Ok(r) => {
+                emit(c::ModelEvent::Usage(reev_agent_core::types::Usage {
+                    input_tokens: r.usage.input_tokens,
+                    output_tokens: r.usage.output_tokens,
+                    cache_read_tokens: r.usage.cache_read_tokens,
+                    reasoning_tokens: 0,
+                    cache_creation: r.usage.cache_creation_tokens,
+                }));
+                Ok(match r.stop_reason {
+                    t::StopReason::ToolUse => c::StopReason::ToolUse,
+                    t::StopReason::MaxTokens => c::StopReason::MaxTokens,
+                    _ => c::StopReason::EndTurn,
+                })
+            }
+            Err(t::ModelError::Cancelled) => Ok(c::StopReason::Cancelled),
+            Err(e) => Err(map_err(e)),
+        }
+    }
+}

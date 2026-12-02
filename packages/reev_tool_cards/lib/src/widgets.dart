@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'builders.dart';
+import 'cua.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_file_icons/reev_file_icons.dart';
 import 'grouper.dart';
@@ -12,8 +13,6 @@ import 'theme.dart';
 import 'identity.dart';
 import 'turn_group.dart';
 import 'workflow_run.dart';
-import 'cua.dart';
-import 'workflow_create.dart';
 
 /// Bounded LRU of expanded state keyed by toolCallId (no global ever-growing map).
 class OpenStateStore {
@@ -44,12 +43,16 @@ class ToolCard extends StatefulWidget {
   final String id;
   final OpenStateStore? store;
   final void Function(String)? onSummaryAction;
+
   /// Body for BodyKind.children (Explore/Execute/Changes groups).
   final Widget? childrenBody;
+
   /// Children inside Explore groups render without a leading icon (original showIcon=false).
   final bool showIcon;
+
   /// Icon + tool name only (user ruling 8:14 PM). Details live in the expanded body.
   final bool nameOnly;
+
   /// Row min height. 28 = tight list; the whole row is the tap target.
   final double rowHeight;
   const ToolCard(
@@ -71,8 +74,7 @@ class _ToolCardState extends State<ToolCard> {
   @override
   void initState() {
     super.initState();
-    _open = widget.store?.get(widget.id) ??
-        widget.spec.autoOpen;
+    _open = widget.store?.get(widget.id) ?? widget.spec.autoOpen;
   }
 
   @override
@@ -92,13 +94,16 @@ class _ToolCardState extends State<ToolCard> {
     widget.store?.set(widget.id, _open);
   }
 
+  Color _statusColor(ToolCardColors c) => switch (widget.spec.status) {
+        CardStatus.pending => c.warning,
+        CardStatus.running => c.progress,
+        CardStatus.done => c.success,
+        CardStatus.failed => c.destructive,
+        CardStatus.stopped => c.subtle,
+      };
 
-  // Container-width rule of the original (@max-[360px]): hide the kind label.
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-      builder: (context, bc) => _buildRow(context, bc.maxWidth < 360));
-
-  Widget _buildRow(BuildContext context, bool narrow) {
+  Widget build(BuildContext context) {
     final c = ToolCardTheme.of(context);
     final s = widget.spec;
     final ltr = s.forceLtr;
@@ -121,64 +126,70 @@ class _ToolCardState extends State<ToolCard> {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       textDirection: ltr ? TextDirection.ltr : firstStrongDirection(primaryStr),
-      style: TextStyle(color: tc(c.subtle)),
+      style: TextStyle(color: tc(s.fileChip ? c.subtle : c.subtlest)),
     );
     // Original ToolSummaryRow: plain inline row (icon + text), no background or
     // border. Running = shimmer sweeping the whole text; done = static.
     final lead = <Widget>[
-      if (s.kindLabel.isNotEmpty && (widget.nameOnly || !narrow))
-        ConstrainedBox(
-            constraints: BoxConstraints(minWidth: 0),
-            child: Text(s.kindLabel,
-                style: TextStyle(color: tc(c.subtle), fontWeight: FontWeight.w500))),
+      if (s.kindLabel.isNotEmpty)
+        Text(s.kindLabel,
+            style:
+                TextStyle(color: tc(c.subtlest), fontWeight: FontWeight.w500)),
       if (s.kindDetail != null) ...[
         const SizedBox(width: 8),
-        Text(s.kindDetail!, style: TextStyle(color: tc(c.subtle))),
+        Text(s.kindDetail!, style: TextStyle(color: tc(c.subtlest))),
       ],
       if (!widget.nameOnly && s.separator && primaryStr.isNotEmpty) ...[
         const SizedBox(width: 8),
-        Text('\u00b7', style: TextStyle(color: tc(c.subtle))),
+        Text('\u00b7', style: TextStyle(color: tc(c.subtlest))),
       ],
-      const SizedBox(width: 5),
+      const SizedBox(width: 8),
     ];
     final tail = <Widget>[
       if (!widget.nameOnly && primaryStr.isNotEmpty)
         Flexible(
           child: s.summaryActionId != null && widget.onSummaryAction != null
-              ? GestureDetector(
-                  onTap: () => widget.onSummaryAction!(s.summaryActionId!),
-                  child: primary)
+              ? Semantics(
+                  button: true,
+                  child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => widget.onSummaryAction!(s.summaryActionId!),
+                      child: primary))
               : primary,
         ),
+      if (!widget.nameOnly && s.primaryTag != null) ...[
+        const SizedBox(width: 6),
+        Flexible(
+            child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          decoration: BoxDecoration(
+              border: Border.all(color: c.border),
+              borderRadius: BorderRadius.circular(999)),
+          child: Text(s.primaryTag!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: tc(c.subtlest), fontSize: 12)),
+        )),
+      ],
       if (!widget.nameOnly && showSecondary) ...[
         const SizedBox(width: 8),
         Flexible(
             child: Text(s.secondaryText!,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                textDirection: s.secondaryMono || ltr
-                    ? TextDirection.ltr
-                    : firstStrongDirection(s.secondaryText!),
+                textDirection:
+                    s.secondaryMono || ltr
+                        ? TextDirection.ltr
+                        : firstStrongDirection(s.secondaryText!),
                 style: s.secondaryMono
                     ? mono(tc(c.subtlest), 12.5)
-                    : TextStyle(color: tc(c.subtle)))),
+                    : TextStyle(color: tc(c.subtlest)))),
       ],
     ];
     Widget seg(List<Widget> kids) => ShimmerMask(
         running: run,
         strong: c.foreground,
         child: Row(mainAxisSize: MainAxisSize.min, children: kids));
-    // Mixed app-label + LTR value ("قراءة src/app.ts"): one Text.rich, not a Row of Texts.
-    final mixedSingle = !widget.nameOnly &&
-        ltr &&
-        !s.fileChip &&
-        s.kindDetail == null &&
-        !s.separator &&
-        s.kindLabel.isNotEmpty &&
-        !narrow &&
-        primaryStr.isNotEmpty &&
-        !showSecondary &&
-        s.summaryActionId == null;
     final row = Row(mainAxisSize: MainAxisSize.min, children: [
       if (s.icon != null && widget.showIcon) ...[
         Icon(s.icon, size: 16, color: c.subtlest),
@@ -187,34 +198,13 @@ class _ToolCardState extends State<ToolCard> {
       if (!widget.nameOnly && s.fileChip && primaryStr.isNotEmpty) ...[
         seg(lead),
         FileExtIcon(name: primaryStr),
-        const SizedBox(width: 4),
+        const SizedBox(width: 6),
         Flexible(child: seg(tail)),
-      ] else if (mixedSingle)
-        Flexible(
-            child: ShimmerMask(
-                running: run,
-                strong: c.foreground,
-                child: Text.rich(
-                    TextSpan(children: [
-                      TextSpan(
-                          text: s.kindLabel,
-                          style: TextStyle(
-                              color: tc(c.subtlest), fontWeight: FontWeight.w500)),
-                      const TextSpan(text: '  '),
-                      // LTR island (LRI..PDI): never reversed by the surrounding RTL run.
-                      TextSpan(
-                          text: '\u2066$primaryStr\u2069',
-                          style: TextStyle(color: tc(c.subtlest))),
-                    ]),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis)))
-      else
+      ] else
         Flexible(child: seg([...lead, ...tail])),
       if (!widget.nameOnly && s.diffCount != null) ...[
         const SizedBox(width: 8),
-        ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 64),
-            child: Text.rich(
+        Text.rich(
             TextSpan(children: [
               for (final p in s.diffCount!.split(' '))
                 TextSpan(
@@ -223,28 +213,33 @@ class _ToolCardState extends State<ToolCard> {
                         color: p.startsWith('-') ? c.destructive : c.success)),
             ]),
             textDirection: TextDirection.ltr,
-            style: mono(c.success, 12.5))),
+            style: mono(c.success, 12.5)),
       ],
       if (s.showFailureStatus && s.status == CardStatus.failed) ...[
         const SizedBox(width: 8),
-        _FailedWord(label: s.statusLabel, error: s.errorText, color: c.subtle),
+        _FailedWord(
+            label: s.statusLabel, error: s.errorText, color: c.subtlest),
       ],
       if (s.hasBody) ...[
         const SizedBox(width: 4),
         AnimatedRotation(
-            // One mechanism only: Icons.chevron_right mirrors itself in RTL
-            // (points left when closed); open rotates it to point down in both.
-            turns: _open
-                ? (Directionality.of(context) == TextDirection.rtl ? -0.25 : 0.25)
-                : 0,
-            duration: const Duration(milliseconds: 200),
-            child: Icon(Icons.chevron_right, size: 16, color: c.subtlest)),
+            turns: _open ? 0.25 : 0,
+            duration:
+                context.motion.effective(const Duration(milliseconds: 200)),
+            child: Directionality.of(context) == TextDirection.rtl
+                ? Transform.flip(
+                    flipX: true,
+                    child:
+                        Icon(Icons.chevron_right, size: 16, color: c.subtlest))
+                : Icon(Icons.chevron_right, size: 16, color: c.subtlest)),
       ],
     ]);
     final header = Semantics(
+      // One focus stop per tool call (pane a11y contract): own node, never
+      // merged into the turn-group header above it.
+      container: true,
       button: s.hasBody,
-      label: '${s.kindLabel} ${s.primaryText} ${s.statusLabel}'
-          .replaceAll(RegExp('[\u200e\u200f\u202a-\u202e\u2066-\u2069]'), ''),
+      label: '${s.kindLabel} ${s.primaryText} ${s.statusLabel}',
       child: InkWell(
         onTap: s.hasBody
             ? _toggle
@@ -253,7 +248,8 @@ class _ToolCardState extends State<ToolCard> {
                 : null),
         child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: widget.rowHeight),
-            child: Align(alignment: AlignmentDirectional.centerStart, child: row)),
+            child:
+                Align(alignment: AlignmentDirectional.centerStart, child: row)),
       ),
     );
     return RepaintBoundary(
@@ -261,17 +257,21 @@ class _ToolCardState extends State<ToolCard> {
       style: context.typography.base.copyWith(fontSize: 13),
       child: Padding(
           padding: const EdgeInsetsDirectional.symmetric(vertical: 0),
-          child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                header,
-                ToolCollapsible(
-                  open: _open && s.hasBody,
-                  child: Padding(
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            header,
+            AnimatedSize(
+              duration:
+                  context.motion.effective(const Duration(milliseconds: 300)),
+              alignment: Alignment.topCenter,
+              child: _open && s.hasBody
+                  ? Padding(
                       padding: const EdgeInsets.only(top: 8),
-                      child: ToolCardBody(spec: s, children: widget.childrenBody)),
-                ),
-              ])),
+                      child:
+                          ToolCardBody(spec: s, children: widget.childrenBody))
+                  : const SizedBox(width: double.infinity),
+            ),
+          ])),
     ));
   }
 }
@@ -308,7 +308,8 @@ class ToolCardBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = ToolCardTheme.of(context);
-    final l = ToolStrings(Directionality.of(context) == TextDirection.rtl ? 'ar' : 'en');
+    final l = ToolStrings(
+        Directionality.of(context) == TextDirection.rtl ? 'ar' : 'en');
     TextStyle mono(Color col) => TextStyle(
         color: col,
         fontSize: 13,
@@ -318,56 +319,96 @@ class ToolCardBody extends StatelessWidget {
         fontFamilyFallback: ReevTypography.monoFallback);
     final kids = <Widget>[];
     switch (spec.bodyKind) {
+      case BodyKind.sections:
+        if (spec.bodyData.cast<List<String>>().any((s) =>
+            const {'kv', 'result', 'list', 'image', 'plain'}.contains(s[2]))) {
+          return _CuaSections(sections: spec.bodyData.cast<List<String>>());
+        }
+        return _TreeIndent(
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+              for (final s in spec.bodyData.cast<List<String>>())
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (s[0].isNotEmpty)
+                          Padding(
+                              padding: const EdgeInsets.only(bottom: 6),
+                              child: Text(s[0],
+                                  style: TextStyle(
+                                      color: c.subtlest,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500))),
+                        Container(
+                          width: double.infinity,
+                          constraints: BoxConstraints(
+                              maxHeight: s[2] == 'code' ? 288 : 400),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 12),
+                          decoration: BoxDecoration(
+                            color: s[2] == 'code' ? c.card : c.panel,
+                            borderRadius:
+                                BorderRadius.circular(s[2] == 'code' ? 12 : 8),
+                            border: Border.all(
+                                color: s[2] == 'error'
+                                    ? c.destructive.withValues(alpha: 0.4)
+                                    : c.border),
+                          ),
+                          child: SingleChildScrollView(
+                            child: SelectableText(s[1],
+                                textDirection:
+                                    (s[2] == 'mono' || s[2] == 'code')
+                                        ? TextDirection.ltr
+                                        : firstStrongDirection(s[1]),
+                                style: (s[2] == 'mono' || s[2] == 'code')
+                                    ? mono(s[2] == 'mono'
+                                        ? c.subtle
+                                        : c.foreground)
+                                    : TextStyle(
+                                        color: s[2] == 'subtle'
+                                            ? c.subtle
+                                            : c.foreground,
+                                        fontSize: 13,
+                                        height: 20 / 13)),
+                          ),
+                        ),
+                      ]),
+                ),
+            ]));
       case BodyKind.execute:
         return _ExecutePanel(spec: spec, l: l);
       case BodyKind.mcp:
         return McpBody(spec: spec, l: l);
       case BodyKind.workflowRuns:
         return WorkflowRunListBody(
-            list: spec.bodyData.first as WorkflowRunList, l: WorkflowStrings(l.locale));
+            list: spec.bodyData.first as WorkflowRunList,
+            l: WorkflowStrings(l.locale));
       case BodyKind.workflowRun:
         return WorkflowRunBody(
-            run: spec.bodyData.first as WorkflowRunView, l: WorkflowStrings(l.locale));
+            run: spec.bodyData.first as WorkflowRunView,
+            l: WorkflowStrings(l.locale));
       case BodyKind.children:
         return children ?? const SizedBox.shrink();
       case BodyKind.questions:
         return _TreeIndent(
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-              for (final q in spec.questions)
-                Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(q,
-                        style: TextStyle(
-                            color: c.foreground,
-                            fontWeight: FontWeight.w500,
-                            height: 20 / 13))),
-              if (spec.questions.isEmpty)
-                Text(l.t('noAnswer'), style: TextStyle(color: c.subtle)),
-            ]));
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (final q in spec.questions)
+            Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(q,
+                    style: TextStyle(
+                        color: c.foreground,
+                        fontWeight: FontWeight.w500,
+                        height: 20 / 13))),
+          if (spec.questions.isEmpty)
+            Text(l.t('noAnswer'), style: TextStyle(color: c.subtle)),
+        ]));
       case BodyKind.diff:
         kids.add(DiffView(hunks: spec.bodyData.cast<DiffHunk>()));
-      case BodyKind.workflowCreate:
-        kids.add(CreateWorkflowBody(
-            view: spec.bodyData.first as CreateWorkflowView,
-            l: WorkflowStrings(l.locale)));
-      case BodyKind.snippet:
-        kids.add(SnippetBody(
-            view: spec.bodyData.first as SnippetView,
-            l: WorkflowStrings(l.locale)));
-      case BodyKind.resolveQuestion:
-        kids.add(ResolveQuestionBody(
-            view: spec.bodyData.first as ResolveQuestionView,
-            l: WorkflowStrings(l.locale)));
-      case BodyKind.savedWorkflows:
-        kids.add(SavedWorkflowListBody(
-            view: spec.bodyData.first as SavedWorkflowListView,
-            l: WorkflowStrings(l.locale)));
-      case BodyKind.cuaDetails:
-        kids.add(CuaDetailsBody(
-            view: spec.bodyData.first as CuaDetailsView,
-            l: CuaStrings(l.locale)));
       case BodyKind.todo:
         return ReevFakeGlass(
           borderRadius: BorderRadius.circular(20),
@@ -398,8 +439,7 @@ class ToolCardBody extends StatelessWidget {
             color: c.destructive.withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(8)),
         child: SelectableText(spec.errorText!,
-            textDirection: TextDirection.ltr,
-            style: mono(c.destructive)),
+            textDirection: TextDirection.ltr, style: mono(c.destructive)),
       ));
     }
     return Column(
@@ -425,30 +465,33 @@ class _ExecutePanelState extends State<_ExecutePanel> {
     final cmd = s.bodyData.isNotEmpty ? s.bodyData.first as String : '';
     TextStyle mono(Color col) => TextStyle(
         color: col,
-        fontSize: 13,
-        height: 20 / 13,
+        fontSize: 14,
+        height: 20 / 14,
         fontFamily: ReevTypography.monoFamily,
         package: 'reev_design',
         fontFamilyFallback: ReevTypography.monoFallback);
     var out = s.bodyText ?? '';
-    if (out.length > kPreviewChars) out = out.substring(out.length - kPreviewChars);
+    if (out.length > kPreviewChars)
+      out = out.substring(out.length - kPreviewChars);
     final long = cmd.split('\n').length > 3 || cmd.length > 180;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: ReevFakeGlass(
-        borderRadius: BorderRadius.circular(14),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        borderRadius: BorderRadius.circular(20),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Directionality(
           textDirection: TextDirection.ltr,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (cmd.isNotEmpty)
               Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(r'$ ', style: mono(c.success).copyWith(fontWeight: FontWeight.w700)),
+                Text(r'$ ', style: mono(c.subtlest)),
                 Expanded(
                     child: ConstrainedBox(
                   constraints: BoxConstraints(maxHeight: _full ? 200 : 60),
                   child: SingleChildScrollView(
-                      physics: _full ? null : const NeverScrollableScrollPhysics(),
+                      physics:
+                          _full ? null : const NeverScrollableScrollPhysics(),
                       child: Text(cmd,
                           maxLines: _full ? null : 3,
                           overflow: _full ? null : TextOverflow.ellipsis,
@@ -456,35 +499,52 @@ class _ExecutePanelState extends State<_ExecutePanel> {
                 )),
               ]),
             if (long)
-              GestureDetector(
-                onTap: () => setState(() => _full = !_full),
-                child: Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(_full ? widget.l.t('collapse') : widget.l.t('showFullCommand'),
-                        style: TextStyle(color: c.subtlest, fontSize: 13))),
-              ),
-            const SizedBox(height: 8),
-            Divider(height: 1, thickness: 1, color: c.border.withValues(alpha: 0.25)),
-            const SizedBox(height: 8),
-            ShaderMask(
-              blendMode: BlendMode.dstIn,
-              shaderCallback: (r) => LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: const [Color(0xFFFFFFFF), Color(0xFFFFFFFF), Color(0x00FFFFFF)],
-                stops: [0, (1 - 24 / (r.height == 0 ? 1 : r.height)).clamp(0.0, 1.0), 1],
-              ).createShader(r),
-              child: ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 100),
-              child: SingleChildScrollView(
-                reverse: s.isRunning,
-                child: SizedBox(
-                  width: double.infinity,
-                  child: Text(out.isEmpty ? widget.l.t('noOutput') : out,
-                      style: mono(c.subtle).copyWith(fontSize: 12.5)),
+              Semantics(
+                button: true,
+                expanded: _full,
+                child: InkWell(
+                  onTap: () => setState(() => _full = !_full),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 44),
+                    child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Text(
+                            _full
+                                ? widget.l.t('collapse')
+                                : widget.l.t('showFullCommand'),
+                            style: TextStyle(color: c.subtlest, fontSize: 13))),
+                  ),
                 ),
               ),
-            )),
+            const SizedBox(height: 12),
+            ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (r) => LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: const [
+                        Color(0xFFFFFFFF),
+                        Color(0xFFFFFFFF),
+                        Color(0x00FFFFFF)
+                      ],
+                      stops: [
+                        0,
+                        (1 - 24 / (r.height == 0 ? 1 : r.height))
+                            .clamp(0.0, 1.0),
+                        1
+                      ],
+                    ).createShader(r),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 100),
+                  child: SingleChildScrollView(
+                    reverse: s.isRunning,
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: Text(out.isEmpty ? widget.l.t('noOutput') : out,
+                          style: mono(c.subtle).copyWith(fontSize: 14)),
+                    ),
+                  ),
+                )),
             if (s.truncated)
               Text(widget.l.t('truncated'),
                   style: TextStyle(color: c.warning, fontSize: 11)),
@@ -532,12 +592,13 @@ class _CappedTextState extends State<CappedText> {
       ),
       if (t.length > _limit)
         TextButton(
+            style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
             onPressed: () => setState(() => _limit += kPreviewChars),
             child: Text('${l.t('showMore')} (${t.length - _limit})')),
       Align(
         alignment: AlignmentDirectional.centerEnd,
         child: IconButton(
-          visualDensity: VisualDensity.compact,
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
           tooltip: l.t('copy'),
           icon: Icon(Icons.copy, size: 14, color: c.subtle),
           onPressed: () => Clipboard.setData(ClipboardData(text: t)),
@@ -550,132 +611,51 @@ class _CappedTextState extends State<CappedText> {
 class DiffView extends StatelessWidget {
   final List<DiffHunk> hunks;
   const DiffView({super.key, required this.hunks});
-
-  // Tabs render at a fixed width of 4 columns, matching the original app.
-  static String _expand(String s) => s.replaceAll('\t', '    ');
-
   @override
   Widget build(BuildContext context) {
     final c = ToolCardTheme.of(context);
-    final style = TextStyle(
-        color: c.foreground,
-        fontSize: 11.5,
-        height: 16.5 / 11.5,
-        fontFamily: ReevTypography.monoFamily,
-        package: 'reev_design',
-        fontFamilyFallback: ReevTypography.monoFallback);
-    final gutterStyle = style.copyWith(color: c.subtlest, fontSize: 10.5);
-    final headStyle = style.copyWith(color: c.subtle);
-
-    // Flatten hunks into rows: header, or content with old/new line numbers.
-    final rows = <(String?, String?, String, int?)>[]; // (oldNo, newNo, text, kind)
+    final lines = <(String, int?)>[];
     for (final h in hunks) {
-      rows.add((null, null, '@@ -${h.oldStart} +${h.newStart} @@', null));
-      var oldNo = h.oldStart, newNo = h.newStart;
+      lines.add(('@@ -${h.oldStart} +${h.newStart} @@', null));
       for (final l in h.lines) {
-        final body = _expand(l.substring(1));
-        if (l.startsWith('+')) {
-          rows.add((null, '${newNo++}', body, 1));
-        } else if (l.startsWith('-')) {
-          rows.add(('${oldNo++}', null, body, -1));
-        } else {
-          rows.add(('${oldNo++}', '${newNo++}', body, 0));
-        }
+        lines.add((l, 1));
       }
     }
-
-    // Gutter width from the largest line number; content width from the
-    // longest line, so one horizontal scroll fits every row.
-    var maxNo = 0;
-    for (final r in rows) {
-      for (final n in [r.$1, r.$2]) {
-        if (n != null && int.parse(n) > maxNo) maxNo = int.parse(n);
-      }
-    }
-    final tp = TextPainter(textDirection: TextDirection.ltr);
-    double w(TextStyle s, String t) {
-      tp.text = TextSpan(text: t, style: s);
-      tp.layout();
-      return tp.width;
-    }
-
-    final digits = maxNo.toString().length;
-    final gutterW = w(gutterStyle, '9' * digits) + 10;
-    var contentW = 0.0;
-    for (final r in rows) {
-      final cw = w(r.$4 == null ? headStyle : style, ' ${r.$3}');
-      if (cw > contentW) contentW = cw;
-    }
-
-    return LayoutBuilder(builder: (context, bc) {
-      final rowW = [bc.maxWidth, gutterW * 2 + contentW + 20]
-          .reduce((a, b) => a > b ? a : b);
-      return ReevFakeGlass(
-        borderRadius: BorderRadius.circular(14),
+    return ReevFakeGlass(
+      borderRadius: BorderRadius.circular(20),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 240),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(13),
+          borderRadius: BorderRadius.circular(19),
           child: Directionality(
             textDirection: TextDirection.ltr,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 260),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: SizedBox(
-                  width: rowW,
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: rows.length,
-                    itemBuilder: (_, i) {
-                      final (oldN, newN, text, kind) = rows[i];
-                      Color? bg;
-                      if (kind == 1) bg = c.diffAdd;
-                      if (kind == -1) bg = c.diffDel;
-                      if (kind == null) {
-                        return Container(
-                          color: c.border.withValues(alpha: 0.10),
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 1.5),
-                          child: Text(text, style: headStyle),
-                        );
-                      }
-                      final sign = kind == 1
-                          ? '+'
-                          : kind == -1
-                              ? '-'
-                              : ' ';
-                      return Container(
-                        color: bg,
-                        padding: const EdgeInsets.symmetric(vertical: 1.5),
-                        child: Row(children: [
-                          SizedBox(
-                              width: gutterW,
-                              child: Text(oldN ?? '',
-                                  textAlign: TextAlign.right,
-                                  style: gutterStyle)),
-                          const SizedBox(width: 6),
-                          SizedBox(
-                              width: gutterW,
-                              child: Text(newN ?? '',
-                                  textAlign: TextAlign.right,
-                                  style: gutterStyle)),
-                          Container(
-                              width: 1,
-                              height: 14,
-                              margin:
-                                  const EdgeInsets.symmetric(horizontal: 8),
-                              color: c.border.withValues(alpha: 0.25)),
-                          Text('$sign$text', softWrap: false, style: style),
-                        ]),
-                      );
-                    },
-                  ),
-                ),
-              ),
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: lines.length,
+              itemBuilder: (_, i) {
+                final (t, kind) = lines[i];
+                Color? bg;
+                if (kind != null && t.startsWith('+')) bg = c.diffAdd;
+                if (kind != null && t.startsWith('-')) bg = c.diffDel;
+                return Container(
+                  color: bg,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Text(t,
+                      softWrap: false,
+                      overflow: TextOverflow.clip,
+                      style: TextStyle(
+                          color: kind == null ? c.subtle : c.foreground,
+                          fontSize: 11.5,
+                          fontFamily: ReevTypography.monoFamily,
+                          package: 'reev_design',
+                          fontFamilyFallback: ReevTypography.monoFallback)),
+                );
+              },
             ),
           ),
         ),
-      );
-    });
+      ),
+    );
   }
 }
 
@@ -771,12 +751,11 @@ class _TreeIndent extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = ToolCardTheme.of(context);
     return Padding(
-      padding: const EdgeInsetsDirectional.only(start: 7, top: 2, bottom: 2),
+      padding: const EdgeInsetsDirectional.only(start: 8),
       child: Container(
-        padding: const EdgeInsetsDirectional.only(start: 12),
+        padding: const EdgeInsetsDirectional.only(start: 14),
         decoration: BoxDecoration(
-            border: BorderDirectional(
-                start: BorderSide(color: c.border.withValues(alpha: 0.5), width: 1))),
+            border: BorderDirectional(start: BorderSide(color: c.border))),
         child: child,
       ),
     );
@@ -796,15 +775,20 @@ class ShimmerMask extends StatefulWidget {
   final Color strong;
   final Widget child; // text drawn in any opaque colour
   const ShimmerMask(
-      {super.key, required this.running, required this.strong, required this.child});
+      {super.key,
+      required this.running,
+      required this.strong,
+      required this.child});
   @override
   State<ShimmerMask> createState() => _ShimmerMaskState();
 }
 
-class _ShimmerMaskState extends State<ShimmerMask> with SingleTickerProviderStateMixin {
+class _ShimmerMaskState extends State<ShimmerMask>
+    with SingleTickerProviderStateMixin {
   AnimationController? _ctl;
   bool get _on =>
-      widget.running && !(MediaQuery.maybeOf(context)?.disableAnimations ?? false);
+      widget.running &&
+      !(MediaQuery.maybeOf(context)?.disableAnimations ?? false);
   Duration get _dur {
     final w = MediaQuery.maybeOf(context)?.size.width ?? 1000;
     return Duration(seconds: w <= 767 ? 6 : 4);
@@ -858,9 +842,16 @@ class _ShimmerMaskState extends State<ShimmerMask> with SingleTickerProviderStat
         shaderCallback: (r) {
           final w = r.width;
           final pos = positionAt(ctl.value);
-          final rect = Rect.fromLTWH(r.left - 2 * w * pos, r.top, 3 * w, r.height);
+          final rect =
+              Rect.fromLTWH(r.left - 2 * w * pos, r.top, 3 * w, r.height);
           return LinearGradient(
-            colors: [widget.strong, widget.strong, soft, widget.strong, widget.strong],
+            colors: [
+              widget.strong,
+              widget.strong,
+              soft,
+              widget.strong,
+              widget.strong
+            ],
             stops: const [0, 0.34, 0.5, 0.66, 1],
           ).createShader(rect, textDirection: TextDirection.ltr);
         },
@@ -882,7 +873,8 @@ ExploreBucket exploreBucketOf(ToolCallRow r) {
   if (RegExp(r'(^|\s)(rg|grep|ripgrep|git\s+grep)(\s|$)').hasMatch(cmd) ||
       RegExp(r'(grep|search|fetch)').hasMatch(fp)) return ExploreBucket.search;
   if (RegExp(r'(^|\s)(ls|find|tree|dir)(\s|$)').hasMatch(cmd) ||
-      RegExp(r'(glob|find|list|tree|dir|ls)').hasMatch(fp)) return ExploreBucket.list;
+      RegExp(r'(glob|find|list|tree|dir|ls)').hasMatch(fp))
+    return ExploreBucket.list;
   return ExploreBucket.file;
 }
 
@@ -902,7 +894,7 @@ String exploreSummary(List<ToolCallRow> rows, ToolStrings l) {
     ])
       if (n[b]! > 0) '${n[b]} ${lbl(b, n[b]!)}'
   ];
-  return parts.isEmpty ? l.t('emptyExplore') : parts.join(l.locale == 'ar' ? '، ' : ', ');
+  return parts.isEmpty ? l.t('emptyExplore') : parts.join(', ');
 }
 
 class ToolGroupCard extends StatelessWidget {
@@ -926,6 +918,7 @@ class ToolGroupCard extends StatelessWidget {
     late final String label;
     late final String summary;
     String? collapsedRunning;
+    String? extra;
     IconData icon;
     switch (group.kind) {
       case GroupKind.explore:
@@ -935,13 +928,28 @@ class ToolGroupCard extends StatelessWidget {
         if (running) {
           // original: while running, collapsed row shows the latest child summary
           final cs = registry.build(group.rows.last, ctx);
-          final t = cs.primaryText.isNotEmpty ? cs.primaryText : (cs.secondaryText ?? '');
+          final t = cs.primaryText.isNotEmpty
+              ? cs.primaryText
+              : (cs.secondaryText ?? '');
           collapsedRunning = '${cs.kindLabel} $t'.trim();
         }
       case GroupKind.execute:
         label = l.t('terminal');
         summary = '${group.rows.length} ${l.t('commands')}';
         icon = Icons.terminal;
+      case GroupKind.cua:
+        final loc = l.locale;
+        final latest = group.rows.lastWhere(
+            (r) =>
+                r.status != ToolRowStatus.running &&
+                r.status != ToolRowStatus.inputStreaming,
+            orElse: () => group.rows.last);
+        final cs = cuaSummary(latest, loc);
+        label = running ? cs.appName : cuaT(loc, 'GroupCompletedLabel');
+        final n = group.rows.length;
+        summary = running ? cs.description : '';
+        extra = '\u00b7 ${cuaT(loc, 'GroupEvent', {'count': n})}';
+        icon = Icons.mouse_outlined;
       case GroupKind.changes:
         label = l.t('changes');
         summary = '${group.rows.length} ${l.t('files')}';
@@ -952,6 +960,7 @@ class ToolGroupCard extends StatelessWidget {
       kindLabel: label,
       primaryText: collapsedRunning ?? summary,
       expandedPrimaryText: summary,
+      secondaryText: extra,
       separator: group.kind == GroupKind.explore,
       status: st,
       statusLabel: statusLabel(st, l),
@@ -965,21 +974,17 @@ class ToolGroupCard extends StatelessWidget {
       id: group.key,
       spec: spec,
       store: store,
-      rowHeight: 32,
       childrenBody: _TreeIndent(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           for (final r in group.rows)
-            Builder(builder: (context) {
-              final cs = registry.build(r, ctx);
-              return ToolCard(
-                  key: ValueKey(r.toolCallId),
-                  id: r.toolCallId,
-                  spec: cs,
-                  store: store,
-                  showIcon: true, // one icon column keeps the labels aligned
-                  rowHeight: 32,
-                  onSummaryAction: onSummaryAction);
-            }),
+            ToolCard(
+                key: ValueKey(r.toolCallId),
+                id: r.toolCallId,
+                spec: registry.build(r, ctx),
+                store: store,
+                showIcon: group.kind == GroupKind.cua,
+                onSummaryAction: onSummaryAction),
         ]),
       ),
     );
@@ -995,8 +1000,10 @@ class ToolRowList extends StatelessWidget {
   final bool segmentRunning;
   final OpenStateStore? store;
   final void Function(String)? onSummaryAction;
+
   /// Host state for the "Worked for N s" wrapper. Null = no wrapper.
   final TurnInfo? turn;
+
   /// Plain compact rows: icon + tool name, 28px tall, no gaps.
   final bool nameOnly;
   const ToolRowList({
@@ -1042,23 +1049,9 @@ class ToolRowList extends StatelessWidget {
         duration: t.duration,
         defaultOpen: t.defaultOpen,
         toolCount: rows.length,
-        display: t.display ?? ToolDisplayMode.liveBar,
-        barTitle: _liveTitle(rows, registry, ctx),
         l10n: ctx.l10n,
         child: list);
   }
-}
-
-String? _liveTitle(List<ToolCallRow> rows, ToolRendererRegistry reg, ToolContext ctx) {
-  if (rows.isEmpty) return null;
-  final spec = rows.map((r) => reg.build(r, ctx)).lastWhere((s) => s.isRunning,
-      orElse: () => reg.build(rows.last, ctx));
-  return _barTitle(spec);
-}
-
-String? _barTitle(ToolCardSpec s) {
-  final t = '${s.kindLabel} ${s.primaryText}'.trim();
-  return t.isEmpty ? null : t;
 }
 
 /// Host-supplied state for the turn wrapper.
@@ -1066,9 +1059,7 @@ class TurnInfo {
   final TurnState state;
   final Duration? duration;
   final bool defaultOpen;
-  /// Tool display setting (default liveBar).
-  final ToolDisplayMode? display;
-  const TurnInfo(this.state, {this.duration, this.defaultOpen = false, this.display});
+  const TurnInfo(this.state, {this.duration, this.defaultOpen = false});
 }
 
 /// Original file-type icon (Material Icon Theme SVG, mapped by reev_file_icons).
@@ -1094,7 +1085,10 @@ bool _looksLikeJson(String v) {
 
 bool _isCompact(String v) {
   final t = v.trim();
-  return t.isNotEmpty && t.length <= 160 && !t.contains('\n') && !_looksLikeJson(t);
+  return t.isNotEmpty &&
+      t.length <= 160 &&
+      !t.contains('\n') &&
+      !_looksLikeJson(t);
 }
 
 /// Original McpToolCallBlock body: result first (compact text, or a "Result"
@@ -1133,13 +1127,15 @@ class _McpBodyState extends State<McpBody> {
         padding: EdgeInsets.zero,
         child: child);
     Widget heading(String t, Color col) => Text(t,
-        style: TextStyle(color: col, fontWeight: FontWeight.w500, fontSize: 12));
+        style:
+            TextStyle(color: col, fontWeight: FontWeight.w500, fontSize: 12));
 
     final kids = <Widget>[];
     if (err != null && err.isNotEmpty) {
       kids.add(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(l.t('mcpResult'),
-            style: TextStyle(color: c.destructive, fontWeight: FontWeight.w500)),
+            style:
+                TextStyle(color: c.destructive, fontWeight: FontWeight.w500)),
         const SizedBox(height: 6),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -1158,13 +1154,15 @@ class _McpBodyState extends State<McpBody> {
       if (_looksLikeJson(result)) {
         shown = const JsonEncoder.withIndent('  ').convert(jsonDecode(result));
       }
-      kids.add(panel(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      kids.add(panel(
+          Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Padding(
           padding: const EdgeInsetsDirectional.only(start: 12, end: 4),
           child: Row(children: [
             Expanded(
                 child: Text(l.t('mcpResult'),
-                    style: TextStyle(color: c.subtle, fontWeight: FontWeight.w500))),
+                    style: TextStyle(
+                        color: c.subtle, fontWeight: FontWeight.w500))),
             _IconHit(
                 icon: Icons.wrap_text,
                 label: l.t('mcpWrap'),
@@ -1224,23 +1222,20 @@ class _McpBodyState extends State<McpBody> {
         if (_details)
           Padding(
             padding: const EdgeInsets.only(top: 4),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               if (desc != null && desc.isNotEmpty) ...[
                 heading(l.t('mcpDesc'), c.subtlest),
                 const SizedBox(height: 6),
-                Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Text(desc,
-                        textDirection: firstStrongDirection(desc),
-                        textAlign: TextAlign.start,
-                        style: TextStyle(color: c.subtle))),
+                Text(desc, style: TextStyle(color: c.subtle)),
                 const SizedBox(height: 12),
               ],
               if (params != null) ...[
                 heading(l.t('mcpParams'), c.subtlest),
                 const SizedBox(height: 6),
                 panel(ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 288, minWidth: double.infinity),
+                  constraints: const BoxConstraints(
+                      maxHeight: 288, minWidth: double.infinity),
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(12),
                     child: Directionality(
@@ -1287,7 +1282,9 @@ class _IconHit extends StatelessWidget {
           child: Tooltip(
               message: label,
               child: SizedBox(
-                  width: 44, height: 44, child: Icon(icon, size: 14, color: color))),
+                  width: 44,
+                  height: 44,
+                  child: Icon(icon, size: 14, color: color))),
         ),
       );
 }
@@ -1297,55 +1294,147 @@ class ShimmerMaskProbe {
   static double position(double t) => _ShimmerMaskState.positionAt(t);
 }
 
-/// Smooth expand/collapse: ~200ms ease-out height + fade, content stays
-/// mounted until the close finishes (no jump). Instant under reduced motion.
-class ToolCollapsible extends StatefulWidget {
-  final bool open;
-  final Widget child;
-  const ToolCollapsible({super.key, required this.open, required this.child});
+class _CuaSections extends StatelessWidget {
+  final List<List<String>> sections;
+  const _CuaSections({required this.sections});
   @override
-  State<ToolCollapsible> createState() => _ToolCollapsibleState();
-}
-
-class _ToolCollapsibleState extends State<ToolCollapsible>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 200),
-      value: widget.open ? 1 : 0);
-  late final Animation<double> _curve =
-      CurvedAnimation(parent: _c, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
-
-  @override
-  void didUpdateWidget(ToolCollapsible old) {
-    super.didUpdateWidget(old);
-    if (old.open == widget.open) return;
-    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    if (reduce) {
-      _c.value = widget.open ? 1 : 0;
-    } else if (widget.open) {
-      _c.forward();
-    } else {
-      _c.reverse();
+  Widget build(BuildContext context) {
+    final c = ToolCardTheme.of(context);
+    TextStyle mono(Color col, double sz) => TextStyle(
+        color: col,
+        fontSize: sz,
+        fontFamily: ReevTypography.monoFamily,
+        package: 'reev_design',
+        fontFamilyFallback: ReevTypography.monoFallback);
+    Widget body(List<String> s) {
+      final lines = s[1].split('\n');
+      switch (s[2]) {
+        case 'kv':
+          return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final ln in lines)
+                  Builder(builder: (_) {
+                    final p = ln.split('\u0001');
+                    final ok = p.length > 3 ? p[3] : '';
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SizedBox(
+                                width: 96,
+                                child: Text(p[0],
+                                    style: TextStyle(
+                                        color: c.subtlest, fontSize: 13))),
+                            const SizedBox(width: 12),
+                            if (ok.isNotEmpty) ...[
+                              Icon(
+                                  ok == '+'
+                                      ? Icons.check_circle_outline
+                                      : Icons.cancel_outlined,
+                                  size: 14,
+                                  color: ok == '+' ? c.success : c.destructive),
+                              const SizedBox(width: 6),
+                            ],
+                            Expanded(
+                                child: Text(p.length > 1 ? p[1] : '',
+                                    textDirection: p.length > 2 && p[2] == 'c'
+                                        ? TextDirection.ltr
+                                        : null,
+                                    style: p.length > 2 && p[2] == 'c'
+                                        ? mono(c.foreground, 13)
+                                        : TextStyle(
+                                            color: c.foreground,
+                                            fontSize: 13))),
+                          ]),
+                    );
+                  }),
+              ]);
+        case 'result':
+          final p = s[1].split('\u0001');
+          final ok = p[0] == 'ok';
+          final col = ok ? c.foreground : c.destructive;
+          return Row(children: [
+            Icon(ok ? Icons.check_circle_outline : Icons.cancel_outlined,
+                size: 14, color: col),
+            const SizedBox(width: 8),
+            Expanded(
+                child: Text(p[1], style: TextStyle(color: col, fontSize: 13))),
+          ]);
+        case 'list':
+          return ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 256),
+              child: SingleChildScrollView(
+                  child: Column(children: [
+                for (final ln in lines)
+                  Builder(builder: (_) {
+                    final p = ln.split('\u0001');
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 6),
+                      child: Row(children: [
+                        Icon(Icons.web_asset, size: 16, color: c.subtle),
+                        const SizedBox(width: 8),
+                        Expanded(
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                              Text(p[0],
+                                  style: TextStyle(
+                                      color: c.foreground, fontSize: 13)),
+                              if (p.length > 1 && p[1].isNotEmpty)
+                                Text(p[1],
+                                    style: TextStyle(
+                                        color: c.subtle, fontSize: 13)),
+                            ])),
+                        if (p.length > 2 && p[2].isNotEmpty)
+                          Text(p[2],
+                              textDirection: TextDirection.ltr,
+                              style: mono(c.subtle, 13)),
+                      ]),
+                    );
+                  }),
+              ])));
+        case 'image':
+          return ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.memory(base64Decode(s[1]),
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, __, ___) =>
+                      Text('\u2014', style: TextStyle(color: c.subtle))));
+        default:
+          return Text(s[1],
+              style: TextStyle(color: c.foreground, fontSize: 13, height: 1.4));
+      }
     }
-  }
 
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
+    final kids = <Widget>[];
+    for (var i = 0; i < sections.length; i++) {
+      final s = sections[i];
+      if (i > 0) {
+        kids.add(Divider(height: 25, thickness: 1, color: c.border));
+      }
+      kids.add(
+          Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (s[0].isNotEmpty)
+          Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child:
+                  Text(s[0], style: TextStyle(color: c.subtle, fontSize: 13))),
+        body(s),
+      ]));
+    }
+    return _TreeIndent(
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+            color: c.panel,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: c.border)),
+        child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch, children: kids),
+      ),
+    );
   }
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-        animation: _c,
-        builder: (context, child) => _c.value == 0
-            ? const SizedBox(width: double.infinity)
-            : ClipRect(
-                child: SizeTransition(
-                    sizeFactor: _curve,
-                    axisAlignment: -1,
-                    child: FadeTransition(opacity: _curve, child: child))),
-        child: widget.child,
-      );
 }

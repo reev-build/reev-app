@@ -1,0 +1,16 @@
+{
+  "channel": "project",
+  "method": "prepareSession",
+  "request": {
+    "params": [
+      {
+        "projectId": "p-missing"
+      }
+    ]
+  },
+  "error": {
+    "code": "project.not-found",
+    "message": "project.not-found"
+  },
+  "schema": "reev-rpc-fixture/1"
+}

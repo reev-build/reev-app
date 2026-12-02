@@ -1,0 +1,12 @@
+{
+  "channel": "usage-stats",
+  "method": "getCodingPlanUsageSnapshot",
+  "request": {
+    "params": []
+  },
+  "error": {
+    "code": "proto.invalidPayload",
+    "message": "no_bigmodel_api_key"
+  },
+  "schema": "reev-rpc-fixture/1"
+}

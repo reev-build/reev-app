@@ -1,0 +1,464 @@
+//! Agent tools runtime. Tool names/input schemas follow the zcode CLI contract
+//! (`Bash`, `Read`, `Write`, `Edit`, `ApplyPatch`, `Grep`, `Glob`, `LS`, `TodoWrite`, `TodoRead`,
+//! `EnterPlanMode`, `ExitPlanMode`, `Skill`, `WebFetch`, `WebSearch`, `mcp__server__tool`).
+//! The `contract` module embeds the verbatim dumped contracts for the ported contract tools:
+//! `Agent`/`Task`, `SendMessage`, `RespondToCoordinator`, `submit_result`, `escalate`,
+//! `ResolveWorkflowQuestion`, `ToolSearch`, `ListModels`, `CronCreate/List/Update/Delete`,
+//! `OffPeakCreate/List`, `ReadSessionContext`.
+//!
+//! Synchronous by design (no async runtime, no Node): the agent core calls
+//! `Registry::execute` from a worker thread / `spawn_blocking`.
+pub mod admin;
+pub mod agent;
+pub mod automation;
+pub mod bash;
+pub mod catalog;
+pub mod browser;
+pub mod contract;
+pub mod egress;
+pub mod fs_tools;
+pub mod mailbox;
+pub mod messaging;
+pub mod ports;
+pub mod workflow_ctl;
+pub mod glob;
+pub mod mcp_client;
+pub mod mcp_remote;
+pub mod patch;
+pub mod repo_map;
+#[cfg(feature = "session-search")]
+pub mod session_search;
+pub mod perm;
+pub mod process_tree;
+pub mod runtime;
+pub mod scrub;
+pub mod prefetch;
+pub mod recall;
+pub mod doctor;
+pub mod search_tools;
+pub mod session_context;
+pub mod semantic;
+pub mod skill_tool;
+pub mod todo;
+pub mod web;
+
+use perm::{Asker, Decision, Permissions};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolKind {
+    /// read/search only
+    Read,
+    /// modifies files
+    Edit,
+    /// runs subprocesses
+    Exec,
+    /// network access
+    Network,
+    /// session-local state (todo, plan mode)
+    Session,
+    /// changes the agent's own configuration (providers, harness): plan denies, yolo allows, every other mode asks
+    Admin,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToolOutput {
+    pub text: String,
+    pub is_error: bool,
+    /// structured result (mirrors the CLI `outputSchema` of each tool)
+    pub meta: Value,
+}
+
+impl ToolOutput {
+    pub fn ok(text: impl Into<String>) -> Self {
+        Self { text: text.into(), is_error: false, meta: Value::Null }
+    }
+    pub fn with_meta(mut self, meta: Value) -> Self {
+        self.meta = meta;
+        self
+    }
+    pub fn err(text: impl Into<String>) -> Self {
+        Self { text: text.into(), is_error: true, meta: Value::Null }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ToolError {
+    InvalidInput(String),
+    PermissionDenied(String),
+    NotFound(String),
+    Io(String),
+    Cancelled,
+    /// Port / execution failure whose message is already final (mirrors the reference's CoreError
+    /// text reaching the error tool_result verbatim).
+    Failed(String),
+}
+
+impl std::fmt::Display for ToolError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ToolError::InvalidInput(s) => write!(f, "invalid input: {s}"),
+            ToolError::PermissionDenied(s) => write!(f, "permission denied: {s}"),
+            ToolError::NotFound(s) => write!(f, "not found: {s}"),
+            ToolError::Io(s) => write!(f, "io error: {s}"),
+            ToolError::Cancelled => write!(f, "cancelled"),
+            ToolError::Failed(s) => write!(f, "{s}"),
+        }
+    }
+}
+impl std::error::Error for ToolError {}
+impl From<std::io::Error> for ToolError {
+    fn from(e: std::io::Error) -> Self {
+        ToolError::Io(e.to_string())
+    }
+}
+
+pub type ToolResult = Result<ToolOutput, ToolError>;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TodoItem {
+    pub content: String,
+    pub status: String,
+    pub priority: String,
+}
+
+/// Per-session mutable state shared by every tool call.
+pub struct ToolCtx {
+    cwd: Mutex<PathBuf>,
+    pub perms: Permissions,
+    pub read_cache: Mutex<reev_context::ReadCache>,
+    /// files read in this session (edit requires a prior read; value = content hash at read time)
+    pub read_files: Mutex<BTreeMap<String, u64>>,
+    pub todos: Mutex<Vec<TodoItem>>,
+    pub plan: Mutex<Option<String>>,
+    pub turn: AtomicU32,
+    pub cancel: Arc<AtomicBool>,
+    pub require_read_before_edit: bool,
+    pub asker: Arc<dyn Asker>,
+    /// session allow-list added by "always allow" answers
+    pub session_allow: Mutex<HashSet<String>>,
+    /// mode before EnterPlanMode
+    pub prev_mode: Mutex<Option<perm::Mode>>,
+    /// false when an external engine owns the permission mode (EnterPlanMode/ExitPlanMode then only record state)
+    pub manage_mode: bool,
+    /// cancel flag of the caller (engine), checked in addition to `cancel`
+    pub ext_cancel: Mutex<Option<Arc<AtomicBool>>>,
+    /// Per-call facts the engine stamps before `Registry::execute` (the Rust counterpart of the
+    /// reference handler's `ToolExecutionContext`: sessionId/turnId/toolCallId/trace/scope/flags).
+    /// speculative read prefetch cache (delta L); Read consults it, Write/Edit write through
+    pub prefetch: prefetch::Prefetch,
+    pub call: Mutex<CallInfo>,
+    /// rewind hook (snapshot before/after every file edit); None = no history
+    pub history: Mutex<Option<Arc<dyn ports::FileHistoryPort>>>,
+}
+
+/// Rust counterpart of the reference `ToolExecutionContext` fields the contract tools read.
+/// Fields the engine cannot supply stay empty; the ported handlers treat them exactly like the
+/// reference treats an absent optional context field.
+#[derive(Debug, Clone, Default)]
+pub struct CallInfo {
+    pub session_id: String,
+    pub turn_id: String,
+    pub tool_call_id: String,
+    pub trace_id: String,
+    pub span_id: String,
+    pub parent_span_id: String,
+    /// TS `runtimeScope`: "main" | "subagent". Empty when unknown (fails closed).
+    pub runtime_scope: String,
+    /// True while executing a scheduled automation turn (cron writes are denied there).
+    pub automation_turn: bool,
+    /// True while executing an idle-time (off-peak) dispatch turn.
+    pub off_peak_turn: bool,
+    /// Names of the tools visible to the caller (Agent's `callerCanReadOutputFile` probes it).
+    pub visible_tools: Vec<String>,
+    /// `providerId/modelId` of the session model.
+    pub model: Option<String>,
+    pub subagent_model_override: Option<String>,
+}
+
+impl CallInfo {
+    /// TS `resolveToolTraceContext(context)`.
+    pub fn trace(&self) -> Value {
+        json!({
+            "traceId": self.trace_id,
+            "spanId": self.span_id,
+            "parentSpanId": self.parent_span_id,
+            "sessionId": self.session_id,
+            "turnId": self.turn_id,
+        })
+    }
+    pub fn options(&self) -> ports::CallOptions {
+        ports::CallOptions { model: self.model.clone(), model_override: self.subagent_model_override.clone() }
+    }
+}
+
+impl ToolCtx {
+    pub fn new(cwd: impl Into<PathBuf>, perms: Permissions, asker: Arc<dyn Asker>) -> Self {
+        Self {
+            cwd: Mutex::new(cwd.into()),
+            perms,
+            read_cache: Mutex::new(reev_context::ReadCache::new()),
+            read_files: Mutex::new(BTreeMap::new()),
+            todos: Mutex::new(vec![]),
+            plan: Mutex::new(None),
+            turn: AtomicU32::new(0),
+            cancel: Arc::new(AtomicBool::new(false)),
+            require_read_before_edit: true,
+            asker,
+            session_allow: Mutex::new(HashSet::new()),
+            prev_mode: Mutex::new(None),
+            manage_mode: true,
+            ext_cancel: Mutex::new(None),
+            prefetch: prefetch::Prefetch::new(),
+            call: Mutex::new(CallInfo::default()),
+            history: Mutex::new(None),
+        }
+    }
+    /// Snapshot `paths` before they are edited (no-op without a history port; errors are ignored so an
+    /// edit is never blocked by the rewind store).
+    pub fn history_before(&self, paths: &[PathBuf]) {
+        let h = self.history.lock().unwrap().clone();
+        if let Some(h) = h {
+            let c = self.call.lock().unwrap().clone();
+            if !c.session_id.is_empty() {
+                let _ = h.before_edit(&c.session_id, &c.turn_id, &self.cwd(), paths);
+            }
+        }
+    }
+    /// Record the after-state of `paths` once the edit is written.
+    pub fn history_after(&self, paths: &[PathBuf]) {
+        let h = self.history.lock().unwrap().clone();
+        if let Some(h) = h {
+            let c = self.call.lock().unwrap().clone();
+            if !c.session_id.is_empty() {
+                let _ = h.after_edit(&c.session_id, &c.turn_id, &self.cwd(), paths);
+            }
+        }
+    }
+    pub fn cwd(&self) -> PathBuf {
+        self.cwd.lock().unwrap().clone()
+    }
+    pub fn set_cwd(&self, p: PathBuf) {
+        *self.cwd.lock().unwrap() = p;
+    }
+    pub fn next_turn(&self) -> u32 {
+        self.turn.fetch_add(1, Ordering::SeqCst) + 1
+    }
+    pub fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::SeqCst) || self.ext_cancel.lock().unwrap().as_ref().map(|c| c.load(Ordering::SeqCst)).unwrap_or(false)
+    }
+    /// Resolve a (possibly relative) path against the session cwd, lexically normalised.
+    pub fn resolve(&self, p: &str) -> PathBuf {
+        let pb = Path::new(p);
+        let joined = if pb.is_absolute() { pb.to_path_buf() } else { self.cwd().join(pb) };
+        perm::normalize(&joined)
+    }
+}
+
+pub trait Tool: Send + Sync {
+    /// The session behind `ctx` stopped or closed: release anything the tool started for it (background processes...).
+    fn on_session_close(&self, _ctx: &ToolCtx) {}
+    fn name(&self) -> &str;
+    fn description(&self) -> String;
+    /// JSON schema of the input (what is sent to the model).
+    fn input_schema(&self) -> Value;
+    fn kind(&self) -> ToolKind;
+    /// Kind for this particular call (e.g. `list` is a read, `add` is an admin change).
+    fn kind_for(&self, _input: &Value) -> ToolKind {
+        self.kind()
+    }
+    /// Text matched by permission rules: a command for Bash, a path for file tools, a URL for web.
+    fn permission_target(&self, input: &Value) -> Option<String> {
+        input.get("file_path").or_else(|| input.get("path")).and_then(Value::as_str).map(str::to_string)
+    }
+    /// Filesystem paths touched (checked against the sandbox roots).
+    fn paths(&self, _ctx: &ToolCtx, _input: &Value) -> Vec<PathBuf> {
+        vec![]
+    }
+    fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult;
+    /// Max output tokens before trimming; `None` uses the registry default.
+    fn max_output_tokens(&self) -> Option<usize> {
+        None
+    }
+    /// Whether the tool is advertised to the provider (TS `metadata.providerVisible`; false for
+    /// compat aliases such as `Task`, which stay callable but unlisted).
+    fn provider_visible(&self) -> bool {
+        true
+    }
+}
+
+pub struct Registry {
+    tools: BTreeMap<String, Arc<dyn Tool>>,
+    pub default_max_tokens: usize,
+}
+
+impl Default for Registry {
+    fn default() -> Self {
+        Self { tools: BTreeMap::new(), default_max_tokens: 8000 }
+    }
+}
+
+impl Registry {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    /// All local tools (no network, no MCP): the set that is always safe to expose on Android.
+    pub fn with_builtin() -> Self {
+        let mut r = Self::new();
+        for t in fs_tools::tools() {
+            r.register(t);
+        }
+        for t in search_tools::tools() {
+            r.register(t);
+        }
+        for t in repo_map::tools() {
+            r.register(t);
+        }
+        let b = bash::Bash::default();
+        for t in b.task_tools() {
+            r.register(t);
+        }
+        r.register(Arc::new(b));
+        r.register(Arc::new(patch::ApplyPatch));
+        for t in todo::tools() {
+            r.register(t);
+        }
+        r
+    }
+    pub fn register(&mut self, t: Arc<dyn Tool>) {
+        self.tools.insert(t.name().to_string(), t);
+    }
+    /// Tell every tool that the session behind `ctx` is over.
+    pub fn session_closed(&self, ctx: &ToolCtx) {
+        for t in self.tools.values() {
+            t.on_session_close(ctx);
+        }
+    }
+    pub fn unregister(&mut self, name: &str) {
+        self.tools.remove(name);
+    }
+    pub fn get(&self, name: &str) -> Option<&Arc<dyn Tool>> {
+        self.tools.get(name)
+    }
+    pub fn names(&self) -> Vec<String> {
+        self.tools.keys().cloned().collect()
+    }
+    /// Tool definitions for the model request (`[{name, description, input_schema}]`).
+    pub fn definitions(&self) -> Vec<Value> {
+        self.tools
+            .values()
+            .map(|t| json!({"name": t.name(), "description": t.description(), "input_schema": t.input_schema()}))
+            .collect()
+    }
+
+    /// Definitions of the provider-visible tools only (drops compat aliases such as `Task`).
+    pub fn provider_definitions(&self) -> Vec<Value> {
+        self.tools
+            .values()
+            .filter(|t| t.provider_visible())
+            .map(|t| json!({"name": t.name(), "description": t.description(), "input_schema": t.input_schema()}))
+            .collect()
+    }
+
+    /// Permission check + sandbox + call + output trimming. Never panics; errors become `is_error` outputs
+    /// so the model can read them.
+    pub fn execute(&self, ctx: &ToolCtx, name: &str, input: Value) -> ToolOutput {
+        let Some(tool) = self.tools.get(name) else {
+            return ToolOutput::err(format!("Unknown tool: {name}"));
+        };
+        if ctx.cancelled() {
+            return ToolOutput::err("cancelled");
+        }
+        match self.authorize(ctx, tool.as_ref(), &input) {
+            Ok(()) => {}
+            Err(e) => return ToolOutput::err(e.to_string()),
+        }
+        let max = tool.max_output_tokens().unwrap_or(self.default_max_tokens);
+        match tool.call(ctx, input) {
+            Ok(mut o) => {
+                let scrubbed = scrub::scrub(&o.text);
+                o.text = if name == "Bash" { reev_context::trim_command_output(&scrubbed, max) } else { trim_output(&scrubbed, max) };
+                scrub::scrub_value(&mut o.meta);
+                o
+            }
+            Err(e) => ToolOutput::err(scrub::scrub(&e.to_string())),
+        }
+    }
+
+    fn authorize(&self, ctx: &ToolCtx, tool: &dyn Tool, input: &Value) -> Result<(), ToolError> {
+        let target = tool.permission_target(input);
+        let paths = tool.paths(ctx, input);
+        let mut dec = ctx.perms.decide(tool.name(), tool.kind_for(input), target.as_deref(), &paths);
+        if dec == Decision::Ask {
+            let key = format!("{}:{}", tool.name(), target.clone().unwrap_or_default());
+            if ctx.session_allow.lock().unwrap().contains(&key) {
+                dec = Decision::Allow;
+            } else {
+                let summary = target.clone().unwrap_or_else(|| input.to_string());
+                match ctx.asker.ask(tool.name(), &summary) {
+                    perm::Answer::Allow => dec = Decision::Allow,
+                    perm::Answer::AllowAlways => {
+                        ctx.session_allow.lock().unwrap().insert(key);
+                        dec = Decision::Allow;
+                    }
+                    perm::Answer::Deny => dec = Decision::Deny("denied by user".into()),
+                }
+            }
+        }
+        match dec {
+            Decision::Allow => Ok(()),
+            Decision::Deny(why) => Err(ToolError::PermissionDenied(format!("{}: {why}", tool.name()))),
+            Decision::Ask => Err(ToolError::PermissionDenied(format!("{}: not approved", tool.name()))),
+        }
+    }
+}
+
+/// Head+tail trimming that never splits a UTF-8 (Arabic) character and keeps terminal output clean.
+pub fn trim_output(text: &str, max_tokens: usize) -> String {
+    reev_context::trim_tool_output(text, max_tokens, 0.6)
+}
+
+pub(crate) fn str_arg<'a>(v: &'a Value, k: &str) -> Result<&'a str, ToolError> {
+    v.get(k).and_then(Value::as_str).ok_or_else(|| ToolError::InvalidInput(format!("`{k}` (string) is required")))
+}
+
+/// Accept numbers and numeric strings ("semanticNumber" in the CLI contract).
+pub(crate) fn num_arg(v: &Value, k: &str) -> Option<i64> {
+    match v.get(k)? {
+        Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)),
+        Value::String(s) => s.trim().parse().ok(),
+        _ => None,
+    }
+}
+
+/// Accept bools and "true"/"1"/"yes" strings ("semanticBoolean" in the CLI contract).
+pub(crate) fn bool_arg(v: &Value, k: &str) -> Option<bool> {
+    match v.get(k)? {
+        Value::Bool(b) => Some(*b),
+        Value::String(s) => match s.trim().to_lowercase().as_str() {
+            "true" | "1" | "yes" | "y" | "on" => Some(true),
+            "false" | "0" | "no" | "n" | "off" => Some(false),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+pub(crate) fn hash64(s: &str) -> u64 {
+    // FNV-1a
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in s.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+/// Test/embedding helper: a context that allows everything inside `root`.
+pub fn ctx_for_tests(root: &Path) -> ToolCtx {
+    ToolCtx::new(root, Permissions::yolo(vec![root.to_path_buf()]), Arc::new(perm::DenyAsker))
+}

@@ -130,6 +130,15 @@ Widget _gallery(TextDirection dir) {
           kind: ReevBannerKind.progress,
           message: t('Syncing', 'جارٍ المزامنة'),
         ),
+        const SizedBox(height: 8),
+        // Engine session banners (context_cleared / history_context):
+        // dismissible per payload, Arabic text shown as-is.
+        ReevBanner(
+          kind: ReevBannerKind.info,
+          message: t('Context cleared', 'تم مسح السياق'),
+          onDismiss: () {},
+          dismissTooltip: t('Dismiss', 'إخفاء'),
+        ),
         SizedBox(
           height: 220,
           child: ReevEmptyState(
@@ -343,6 +352,43 @@ void main() {
     for (final k in ReevBannerKind.values) {
       expect(find.text('m-${k.name}'), findsOneWidget);
     }
+  });
+
+  testWidgets('banner dismiss button fires and carries its tooltip', (t) async {
+    var dismissed = 0;
+    await t.pumpWidget(
+      _app(
+        ReevTheme.zaiDark(),
+        TextDirection.rtl,
+        Scaffold(
+          body: ReevBanner(
+            kind: ReevBannerKind.info,
+            message: 'تم مسح السياق',
+            onDismiss: () => dismissed++,
+            dismissTooltip: 'إخفاء',
+          ),
+        ),
+      ),
+    );
+    expect(find.byTooltip('إخفاء'), findsOneWidget);
+    await t.tap(find.byTooltip('إخفاء'));
+    expect(dismissed, 1);
+  });
+
+  testWidgets('non-dismissible banner has no close button', (t) async {
+    await t.pumpWidget(
+      _app(
+        ReevTheme.zaiDark(),
+        TextDirection.ltr,
+        Scaffold(
+          body: const ReevBanner(
+            kind: ReevBannerKind.info,
+            message: 'context restored',
+          ),
+        ),
+      ),
+    );
+    expect(find.byIcon(Icons.close_rounded), findsNothing);
   });
 
   testWidgets('menu: opens, selects, 48dp rows, destructive item present', (

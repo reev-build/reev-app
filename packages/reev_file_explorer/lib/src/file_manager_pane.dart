@@ -145,10 +145,13 @@ class _FileManagerPaneState extends State<FileManagerPane> {
                     child: widget.source == null
                         ? Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 12),
-                            child: Text(s.fileManagerTitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: t.base.copyWith(color: colors.foregroundSubtle)),
+                            child: Semantics(
+                              header: true,
+                              child: Text(s.fileManagerTitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: t.base.copyWith(color: colors.foregroundSubtle)),
+                            ),
                           )
                         : const SizedBox.shrink(),
                   ),

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/reev_theme.dart';
 import '../tokens/reev_spacing.dart';
+import 'reev_motion_widgets.dart';
 
 /// Composer chip / mention pill kinds. Colors are the domain node colors
 /// (design-system-foundations 3.3). Icons never imply direction.
@@ -13,11 +14,19 @@ class ReevChip extends StatelessWidget {
     required this.kind,
     required this.label,
     this.onDeleted,
-  });
+    this.deleteTooltip,
+  }) : assert(
+         onDeleted == null || deleteTooltip != null,
+         'A deletable chip needs a deleteTooltip (localized) for semantics.',
+       );
 
   final ReevChipKind kind;
   final String label;
   final VoidCallback? onDeleted;
+
+  /// Localized tooltip/semantics label for the delete affordance. Required
+  /// when [onDeleted] is set (kit rule: no English fallback strings).
+  final String? deleteTooltip;
 
   @override
   Widget build(BuildContext context) {
@@ -83,9 +92,23 @@ class ReevChip extends StatelessWidget {
             ),
             if (onDeleted != null) ...[
               const SizedBox(width: ReevSpacing.s1),
-              GestureDetector(
-                onTap: onDeleted,
-                child: Icon(Icons.close, size: 14, color: fg),
+              // 28dp opaque hit box (largest that fits an inline chip), press
+              // dim, and a real button semantic with the localized tooltip.
+              Semantics(
+                button: true,
+                label: deleteTooltip,
+                child: Tooltip(
+                  message: deleteTooltip!,
+                  child: ReevPressable(
+                    onTap: onDeleted,
+                    child: SizedBox.square(
+                      dimension: 28,
+                      child: Center(
+                        child: Icon(Icons.close, size: 14, color: fg),
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ],
           ],

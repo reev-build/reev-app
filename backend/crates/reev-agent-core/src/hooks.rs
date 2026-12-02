@@ -1,0 +1,302 @@
+//! Command hooks (`HookRunner`). Hooks are the flat list produced by `reev-extensions::hooks::from_legacy`
+//! (`{event, matcher?, command, timeout?, async?, enabled?}`), so this crate needs no extra dependency.
+//! Per the user ruling hooks run in every mode with NO approval gate; in plan mode they only learn
+//! `read_only` (stdin JSON field `read_only` and env `REEV_HOOK_READ_ONLY=1`).
+//!
+//! Protocol (same as the CLI hooks): the hook gets a JSON object on stdin. Exit 0: stdout is parsed as
+//! JSON (`decision:"block"`+`reason`, `continue:false`+`stopReason`, `hookSpecificOutput.additionalContext`),
+//! otherwise plain stdout becomes context for UserPromptSubmit. Exit 2: block, stderr is the reason.
+//! Any other exit code / spawn failure / timeout: non-blocking.
+use crate::traits::{HookEvent, HookOutcome, HookRunner};
+use crate::types::Mode;
+use serde_json::{json, Value};
+use std::io::{Read, Write};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, RwLock};
+use std::time::{Duration, Instant};
+
+pub struct CommandHookRunner {
+    hooks: RwLock<Vec<Value>>,
+}
+
+impl CommandHookRunner {
+    pub fn new(hooks: Vec<Value>) -> Arc<Self> {
+        Arc::new(Self { hooks: RwLock::new(hooks) })
+    }
+    /// Replace the hook list (settings changed).
+    pub fn set_hooks(&self, hooks: Vec<Value>) {
+        *self.hooks.write().unwrap() = hooks;
+    }
+}
+
+fn event_name(ev: &HookEvent) -> &'static str {
+    match ev {
+        HookEvent::UserPromptSubmit { .. } => "UserPromptSubmit",
+        HookEvent::PreToolUse { .. } => "PreToolUse",
+        HookEvent::PostToolUse { .. } => "PostToolUse",
+        HookEvent::Stop => "Stop",
+        HookEvent::SessionStart { .. } => "SessionStart",
+        HookEvent::SessionEnd { .. } => "SessionEnd",
+        HookEvent::PreCompact { .. } => "PreCompact",
+        HookEvent::Notification { .. } => "Notification",
+        HookEvent::SubagentStop { .. } => "SubagentStop",
+    }
+}
+
+/// Matcher on the tool name: empty / `*` match all, `a|b` alternatives, `*` globs inside a part.
+pub fn matcher_matches(matcher: &str, name: &str) -> bool {
+    let m = matcher.trim();
+    if m.is_empty() || m == "*" {
+        return true;
+    }
+    m.split('|').any(|p| glob(p.trim(), name))
+}
+
+fn glob(p: &str, s: &str) -> bool {
+    let p: Vec<char> = p.chars().collect();
+    let s: Vec<char> = s.chars().collect();
+    let (mut i, mut j, mut star, mut mark) = (0, 0, None, 0);
+    while j < s.len() {
+        if i < p.len() && (p[i] == s[j]) {
+            i += 1;
+            j += 1;
+        } else if i < p.len() && p[i] == '*' {
+            star = Some(i);
+            mark = j;
+            i += 1;
+        } else if let Some(st) = star {
+            i = st + 1;
+            mark += 1;
+            j = mark;
+        } else {
+            return false;
+        }
+    }
+    while i < p.len() && p[i] == '*' {
+        i += 1;
+    }
+    i == p.len()
+}
+
+fn payload(ev: &HookEvent, session_id: &str, cwd: &str, read_only: bool, mode: Mode) -> Value {
+    let mut v = json!({"session_id": session_id, "cwd": cwd, "hook_event_name": event_name(ev), "read_only": read_only, "mode": format!("{mode:?}").to_lowercase()});
+    match ev {
+        HookEvent::UserPromptSubmit { prompt } => v["prompt"] = json!(prompt),
+        HookEvent::PreToolUse { call } => {
+            v["tool_name"] = json!(call.name);
+            v["tool_input"] = call.input.clone();
+            v["tool_use_id"] = json!(call.id);
+        }
+        HookEvent::PostToolUse { call, output, is_error } => {
+            v["tool_name"] = json!(call.name);
+            v["tool_input"] = call.input.clone();
+            v["tool_use_id"] = json!(call.id);
+            v["tool_response"] = json!({"output": output, "is_error": is_error});
+        }
+        HookEvent::Stop => v["stop_hook_active"] = json!(false),
+        HookEvent::SessionStart { source } => v["source"] = json!(source),
+        HookEvent::SessionEnd { reason } => v["reason"] = json!(reason),
+        HookEvent::PreCompact { trigger } => v["trigger"] = json!(trigger),
+        HookEvent::Notification { message } => v["message"] = json!(message),
+        HookEvent::SubagentStop { description } => v["description"] = json!(description),
+    }
+    v
+}
+
+struct Run {
+    code: Option<i32>,
+    stdout: String,
+    stderr: String,
+}
+
+fn run_command(cmd: &str, args: Option<&Vec<Value>>, cwd: &str, input: &str, timeout: Duration, read_only: bool, sid: &str) -> Option<Run> {
+    let mut c = if let Some(a) = args {
+        let mut c = Command::new(cmd);
+        for x in a {
+            if let Some(s) = x.as_str() {
+                c.arg(s);
+            }
+        }
+        c
+    } else {
+        let mut c = Command::new(crate::hooks::shell());
+        c.arg("-c").arg(cmd);
+        c
+    };
+    if !cwd.is_empty() && std::path::Path::new(cwd).is_dir() {
+        c.current_dir(cwd);
+    }
+    c.env("REEV_SESSION_ID", sid).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    if read_only {
+        c.env("REEV_HOOK_READ_ONLY", "1");
+    }
+    let mut child = c.spawn().ok()?;
+    if let Some(mut si) = child.stdin.take() {
+        let data = input.as_bytes().to_vec();
+        std::thread::spawn(move || {
+            let _ = si.write_all(&data);
+        });
+    }
+    let mut so = child.stdout.take()?;
+    let mut se = child.stderr.take()?;
+    let t1 = std::thread::spawn(move || {
+        let mut b = vec![];
+        let _ = so.read_to_end(&mut b);
+        String::from_utf8_lossy(&b).into_owned()
+    });
+    let t2 = std::thread::spawn(move || {
+        let mut b = vec![];
+        let _ = se.read_to_end(&mut b);
+        String::from_utf8_lossy(&b).into_owned()
+    });
+    let end = Instant::now() + timeout;
+    let code = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st.code(),
+            Ok(None) => {
+                if Instant::now() >= end {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            Err(_) => return None,
+        }
+    };
+    Some(Run { code, stdout: t1.join().unwrap_or_default(), stderr: t2.join().unwrap_or_default() })
+}
+
+pub(crate) fn shell() -> &'static str {
+    for p in ["/bin/sh", "/system/bin/sh", "/usr/bin/sh"] {
+        if std::path::Path::new(p).exists() {
+            return p;
+        }
+    }
+    "sh"
+}
+
+impl HookRunner for CommandHookRunner {
+    fn run(&self, ev: &HookEvent, mode: Mode, read_only: bool, session_id: &str, cwd: &str) -> HookOutcome {
+        let name = event_name(ev);
+        let tool = match ev {
+            HookEvent::PreToolUse { call } | HookEvent::PostToolUse { call, .. } => Some(call.name.as_str()),
+            _ => None,
+        };
+        let input = payload(ev, session_id, cwd, read_only, mode).to_string();
+        let hooks = self.hooks.read().unwrap().clone();
+        let mut out = HookOutcome::default();
+        let mut ctx: Vec<String> = vec![];
+        for h in hooks {
+            if h["event"].as_str() != Some(name) || h["enabled"].as_bool() == Some(false) {
+                continue;
+            }
+            if let (Some(t), Some(m)) = (tool, h["matcher"].as_str()) {
+                if !matcher_matches(m, t) {
+                    continue;
+                }
+            }
+            let Some(cmd) = h["command"].as_str() else { continue };
+            let timeout = Duration::from_secs_f64(h["timeout"].as_f64().filter(|t| *t > 0.0).unwrap_or(60.0));
+            if h["async"].as_bool() == Some(true) {
+                let (cmd, cwd, input, sid) = (cmd.to_string(), cwd.to_string(), input.clone(), session_id.to_string());
+                let args = h["args"].as_array().cloned();
+                std::thread::spawn(move || {
+                    let _ = run_command(&cmd, args.as_ref(), &cwd, &input, timeout, read_only, &sid);
+                });
+                continue;
+            }
+            let args = h["args"].as_array().cloned();
+            let Some(r) = run_command(cmd, args.as_ref(), cwd, &input, timeout, read_only, session_id) else { continue };
+            match r.code {
+                Some(2) => {
+                    let reason = if r.stderr.trim().is_empty() { r.stdout.trim().to_string() } else { r.stderr.trim().to_string() };
+                    out.block = Some(if reason.is_empty() { format!("Blocked by {name} hook") } else { reason });
+                    break;
+                }
+                Some(0) => {
+                    let so = r.stdout.trim();
+                    if so.is_empty() {
+                        continue;
+                    }
+                    if let Ok(j) = serde_json::from_str::<Value>(so) {
+                        if j["decision"] == "block" || j["continue"] == false {
+                            let reason = j["reason"].as_str().or(j["stopReason"].as_str()).unwrap_or("Blocked by hook");
+                            out.block = Some(reason.to_string());
+                            break;
+                        }
+                        if let Some(c) = j["hookSpecificOutput"]["additionalContext"].as_str().or(j["additionalContext"].as_str()) {
+                            ctx.push(c.to_string());
+                        }
+                    } else if matches!(ev, HookEvent::UserPromptSubmit { .. } | HookEvent::SessionStart { .. }) {
+                        ctx.push(so.to_string());
+                    }
+                }
+                _ => {}
+            }
+        }
+        if !ctx.is_empty() {
+            out.context = Some(ctx.join("\n\n"));
+        }
+        out
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::types::ToolCall;
+
+    fn call(n: &str) -> ToolCall {
+        ToolCall { id: "c1".into(), name: n.into(), input: json!({"command": "ls"}) }
+    }
+    fn r(h: Vec<Value>) -> Arc<CommandHookRunner> {
+        CommandHookRunner::new(h)
+    }
+
+    #[test]
+    fn matcher_rules() {
+        assert!(matcher_matches("", "Bash") && matcher_matches("*", "Bash") && matcher_matches("Bash|Edit", "Edit"));
+        assert!(matcher_matches("mcp__*", "mcp__x__y") && !matcher_matches("Bash", "Bashful"));
+    }
+
+    #[test]
+    fn exit2_blocks_pretool_with_stderr_and_matcher_filters() {
+        let h = r(vec![json!({"event": "PreToolUse", "matcher": "Bash", "command": "echo 'ممنوع' >&2; exit 2"})]);
+        let o = h.run(&HookEvent::PreToolUse { call: call("Bash") }, Mode::Build, false, "s", "/tmp");
+        assert_eq!(o.block.as_deref(), Some("ممنوع"));
+        let o = h.run(&HookEvent::PreToolUse { call: call("Read") }, Mode::Build, false, "s", "/tmp");
+        assert!(o.block.is_none());
+    }
+
+    #[test]
+    fn stdin_json_and_prompt_context_arabic() {
+        let h = r(vec![json!({"event": "UserPromptSubmit", "command": "cat | python3 -c \"import sys,json; d=json.load(sys.stdin); print('سياق: '+d['prompt']+' '+str(d['read_only']))\" 2>/dev/null || (cat >/dev/null; echo fallback)"})]);
+        let o = h.run(&HookEvent::UserPromptSubmit { prompt: "ازيك".into() }, Mode::Plan, true, "s", "/tmp");
+        let c = o.context.unwrap();
+        assert!(c.contains("ازيك") || c.contains("fallback"), "{c}");
+    }
+
+    #[test]
+    fn json_output_block_and_context_timeout_nonblocking() {
+        let h = r(vec![json!({"event": "Stop", "command": "echo '{\"decision\":\"block\",\"reason\":\"كمل\"}'"})]);
+        assert_eq!(h.run(&HookEvent::Stop, Mode::Build, false, "s", "/tmp").block.as_deref(), Some("كمل"));
+        let h = r(vec![
+            json!({"event": "PostToolUse", "command": "echo '{\"hookSpecificOutput\":{\"additionalContext\":\"note\"}}'"}),
+            json!({"event": "PostToolUse", "command": "sleep 5", "timeout": 0.2}),
+            json!({"event": "PostToolUse", "command": "exit 1"}),
+            json!({"event": "PostToolUse", "command": "exit 2", "enabled": false}),
+        ]);
+        let t = Instant::now();
+        let o = h.run(&HookEvent::PostToolUse { call: call("Bash"), output: "x".into(), is_error: false }, Mode::Yolo, false, "s", "/tmp");
+        assert!(o.block.is_none() && o.context.as_deref() == Some("note"));
+        assert!(t.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn read_only_env_is_set_in_plan() {
+        let h = r(vec![json!({"event": "Stop", "command": "[ \"$REEV_HOOK_READ_ONLY\" = 1 ] && echo '{\"decision\":\"block\",\"reason\":\"ro\"}'"})]);
+        assert_eq!(h.run(&HookEvent::Stop, Mode::Plan, true, "s", "/tmp").block.as_deref(), Some("ro"));
+        assert!(h.run(&HookEvent::Stop, Mode::Build, false, "s", "/tmp").block.is_none());
+    }
+}

@@ -128,12 +128,13 @@ void main() {
   }
 
   test('queue commands carry the item id and the snapshot revision', () async {
-    final sent = <(String, String, int?)>[];
+    final sent = <(String, String, int?, String?, String?)>[];
     final c = StateSessionController(
       sessionId: 's1',
       loadOlderFn: () async {},
       stopFn: () async {},
-      queueCommandFn: (type, itemId, rev) async => sent.add((type, itemId, rev)),
+      queueCommandFn: (type, itemId, rev, {newText, beforeQueueItemId}) async =>
+          sent.add((type, itemId, rev, newText, beforeQueueItemId)),
     );
     c.update(ConversationState(
       status: ConversationStatus.live,
@@ -152,8 +153,125 @@ void main() {
     await c.cancelQueued('queue:q1');
     await c.sendQueued('queue:q2');
     expect(sent, [
-      ('deleteQueueItem', 'q1', 7),
-      ('sendQueuedNow', 'q2', 7),
+      ('deleteQueueItem', 'q1', 7, null, null),
+      ('sendQueuedNow', 'q2', 7, null, null),
+    ]);
+    c.dispose();
+  });
+
+  test('queuePaused maps from queue.autoDrain; resumeQueue sends setAutoDrain',
+      () async {
+    final sent = <(bool, int?)>[];
+    final c = StateSessionController(
+      sessionId: 's1',
+      loadOlderFn: () async {},
+      stopFn: () async {},
+      setAutoDrainFn: (autoDrain, rev) async => sent.add((autoDrain, rev)),
+    );
+    c.update(ConversationState(
+      status: ConversationStatus.live,
+      snapshot: ConversationSnapshot(
+          seq: 1,
+          queueItems: [
+            {'queueItemId': 'q1', 'text': 'a'},
+          ],
+          rest: const {
+            'revision': 4,
+            'queue': {'autoDrain': false},
+          }),
+    ));
+    expect(c.state.value.queuePaused, isTrue);
+    await c.resumeQueue();
+    expect(sent, [(true, 4)]);
+    // autoDrain true (or empty queue) hides the banner.
+    c.update(ConversationState(
+      status: ConversationStatus.live,
+      snapshot: ConversationSnapshot(
+          seq: 2,
+          queueItems: [
+            {'queueItemId': 'q1', 'text': 'a'},
+          ],
+          rest: const {
+            'revision': 5,
+            'queue': {'autoDrain': true},
+          }),
+    ));
+    expect(c.state.value.queuePaused, isFalse);
+    c.dispose();
+  });
+
+  test('editUser/retryTurn target the wire entity and trim; no-ops are quiet',
+      () async {
+    final sent = <(String, String, String, String?)>[];
+    final c = StateSessionController(
+      sessionId: 's1',
+      loadOlderFn: () async {},
+      stopFn: () async {},
+      editUserQueryFn: (rowId, entityId, newText, rev) async =>
+          sent.add(('editUserQuery', rowId, entityId, newText)),
+      retryTurnFn: (rowId, entityId, rev) async =>
+          sent.add(('retryTurn', rowId, entityId, null)),
+    );
+    c.update(ConversationState(
+      status: ConversationStatus.live,
+      snapshot: ConversationSnapshot(
+          seq: 1,
+          rows: RowsWindow(
+              window: const [
+                {'rowId': 1, 'entityId': 'e1', 'kind': 'userInput', 'text': 'hi', 'turnId': 't1'},
+                {'rowId': 2, 'entityId': 'e2', 'kind': 'assistantText', 'text': 'yo', 'turnId': 't1'},
+              ],
+              totalCount: 2,
+              firstRowId: 1),
+          rest: const {'revision': 9}),
+    ));
+    await c.editUser('1', '  hi again  ');
+    await c.retryTurn('2');
+    // No-ops: empty edit, unknown rows.
+    await c.editUser('1', '   ');
+    await c.editUser('99', 'x');
+    await c.retryTurn('99');
+    expect(sent, [
+      ('editUserQuery', '1', 'e1', 'hi again'),
+      ('retryTurn', '2', 'e2', null),
+    ]);
+    c.dispose();
+  });
+
+  test('editQueued sends the new text; moveQueued computes the neighbour',
+      () async {
+    final sent = <(String, String, String?, String?)>[];
+    final c = StateSessionController(
+      sessionId: 's1',
+      loadOlderFn: () async {},
+      stopFn: () async {},
+      queueCommandFn: (type, itemId, rev, {newText, beforeQueueItemId}) async =>
+          sent.add((type, itemId, newText, beforeQueueItemId)),
+    );
+    c.update(ConversationState(
+      status: ConversationStatus.live,
+      snapshot: ConversationSnapshot(
+          seq: 1,
+          queueItems: [
+            {'queueItemId': 'q1', 'text': 'a'},
+            {'queueItemId': 'q2', 'text': 'b'},
+            {'queueItemId': 'q3', 'text': 'c'},
+          ],
+          rest: const {'revision': 3}),
+    ));
+    await c.editQueued('queue:q2', 'b2');
+    // Up: q2 goes before q1.
+    await c.moveQueued('queue:q2', -1);
+    // Down: q1 goes before q3 (after q2).
+    await c.moveQueued('queue:q1', 1);
+    // No-ops: unknown id, already first/last.
+    await c.moveQueued('queue:nope', 1);
+    await c.moveQueued('queue:q1', -1);
+    await c.moveQueued('queue:q3', 1);
+    expect(sent, [
+      ('editQueueItem', 'q2', 'b2', null),
+      ('reorderQueueItem', 'q2', null, 'q1'),
+      ('reorderQueueItem', 'q1', null, 'q3'),
     ]);
     c.dispose();
   });

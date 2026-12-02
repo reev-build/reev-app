@@ -6,6 +6,7 @@ import '../display.dart';
 import '../git_service.dart';
 import '../models.dart';
 import '../strings.dart';
+import '../worktree.dart';
 import 'common.dart';
 
 /// Header branch trigger + picker + create / switch-assist dialogs.
@@ -149,38 +150,42 @@ class _GitBranchSwitcherState extends State<GitBranchSwitcher> {
       label: strings.t('git.branchSwitcher.trigger.ariaLabel', {
         'branch': label,
       }),
-      child: InkWell(
-        borderRadius: context.shape.lgRadius,
-        onTap: () => c.setOpen(true),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            minHeight: ReevSpacing.minTouchTarget,
-          ),
-          child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(horizontal: 8),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.call_split,
-                  size: 16,
-                  color: colors.foregroundSubtle,
-                ),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: GitCode(
-                    label,
-                    style: t.base.copyWith(fontWeight: FontWeight.w500),
-                    maxLines: 1,
+      child: ReevFocusRing(
+        child: InkWell(
+          borderRadius: context.shape.lgRadius,
+          onTap: () => c.setOpen(true),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: ReevSpacing.minTouchTarget,
+            ),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: ReevSpacing.s2,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.call_split,
+                    size: 16,
+                    color: colors.foregroundSubtle,
                   ),
-                ),
-                const SizedBox(width: 4),
-                Icon(
-                  Icons.expand_more,
-                  size: 16,
-                  color: colors.foregroundSubtle,
-                ),
-              ],
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: GitCode(
+                      label,
+                      style: t.base.copyWith(fontWeight: FontWeight.w500),
+                      maxLines: 1,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    Icons.expand_more,
+                    size: 16,
+                    color: colors.foregroundSubtle,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -228,12 +233,25 @@ class _PickerState extends State<_Picker> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 12, 4),
+              padding: const EdgeInsetsDirectional.fromSTEB(
+                ReevSpacing.s3,
+                ReevSpacing.s3,
+                ReevSpacing.s3,
+                ReevSpacing.s1,
+              ),
               child: TextField(
+                autocorrect: false,
+                enableSuggestions: false,
+                textInputAction: TextInputAction.search,
                 onChanged: (v) => setState(() => _q = v),
                 style: t.base.copyWith(color: colors.foreground),
                 decoration: InputDecoration(
                   isDense: true,
+                  constraints: const BoxConstraints(
+                    minHeight: ReevSpacing.minTouchTarget,
+                  ),
+                  labelText: strings.t('git.branchSwitcher.searchPlaceholder'),
+                  floatingLabelBehavior: FloatingLabelBehavior.never,
                   prefixIcon: Icon(
                     Icons.search,
                     size: 18,
@@ -245,7 +263,12 @@ class _PickerState extends State<_Picker> {
               ),
             ),
             Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 4),
+              padding: const EdgeInsetsDirectional.fromSTEB(
+                ReevSpacing.s4,
+                ReevSpacing.s2,
+                ReevSpacing.s4,
+                ReevSpacing.s1,
+              ),
               child: Text(
                 strings.t('git.branchSwitcher.section.branches'),
                 style: t.sm.copyWith(color: colors.foregroundSubtle),
@@ -254,12 +277,12 @@ class _PickerState extends State<_Picker> {
             Flexible(
               child: c.loadingBranches && all.isEmpty
                   ? const Padding(
-                      padding: EdgeInsets.all(24),
+                      padding: EdgeInsets.all(ReevSpacing.s6),
                       child: Center(child: GitSpinner(size: 20)),
                     )
                   : list.isEmpty
                   ? Padding(
-                      padding: const EdgeInsetsDirectional.all(24),
+                      padding: const EdgeInsetsDirectional.all(ReevSpacing.s6),
                       child: Center(
                         child: Text(
                           strings.t('git.branchSwitcher.empty'),
@@ -283,10 +306,9 @@ class _PickerState extends State<_Picker> {
                                 ? const Icon(Icons.check)
                                 : null,
                             subtitle: b.isCurrent && widget.dirty > 0
-                                ? strings.t(
-                                    'git.branchSwitcher.currentDirty',
-                                    {'files': strings.files(widget.dirty)},
-                                  )
+                                ? strings.t('git.branchSwitcher.currentDirty', {
+                                    'files': strings.files(widget.dirty),
+                                  })
                                 : null,
                           ),
                       ],
@@ -333,27 +355,36 @@ class _FooterAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return InkWell(
-      onTap: onTap,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(
-          minHeight: ReevSpacing.minTouchTarget,
-        ),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
-          child: Row(
-            children: [
-              Icon(icon, size: 18, color: colors.foregroundSubtle),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  label,
-                  style: context.typography.base.copyWith(
-                    color: colors.foreground,
-                  ),
-                ),
+    return Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      child: ReevFocusRing(
+        child: InkWell(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: ReevSpacing.minTouchTarget,
+            ),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: ReevSpacing.s4,
               ),
-            ],
+              child: Row(
+                children: [
+                  Icon(icon, size: 18, color: colors.foregroundSubtle),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: context.typography.base.copyWith(
+                        color: colors.foreground,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -375,11 +406,14 @@ class GitBranchCreateDialog extends StatelessWidget {
       builder: (context, _) {
         if (!c.createDialogOpen && Navigator.of(context).canPop()) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (context.mounted && (ModalRoute.of(context)?.isCurrent ?? false))
+            if (context.mounted &&
+                (ModalRoute.of(context)?.isCurrent ?? false)) {
               Navigator.of(context).pop();
+            }
           });
         }
         final name = c.createBranchName.trim();
+        final nameOk = GitWorktreeController.validBranch(name);
         return GitDialog(
           child: SingleChildScrollView(
             child: Column(
@@ -393,7 +427,7 @@ class GitBranchCreateDialog extends StatelessWidget {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsetsDirectional.all(24),
+                  padding: const EdgeInsetsDirectional.all(ReevSpacing.s6),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -407,17 +441,25 @@ class GitBranchCreateDialog extends StatelessWidget {
                       const SizedBox(height: 8),
                       TextField(
                         autofocus: true,
+                        autocorrect: false,
+                        enableSuggestions: false,
                         textDirection: TextDirection.ltr,
                         onChanged: c.setCreateBranchName,
                         onSubmitted: (_) {
-                          if (name.isNotEmpty && !c.mutationPending)
+                          if (nameOk && !c.mutationPending) {
                             c.createBranchAndSwitch();
+                          }
                         },
                         style: t.monoBase.copyWith(color: colors.foreground),
                         decoration: InputDecoration(
                           hintText: strings.t(
                             'git.branchSwitcher.createDialog.placeholder',
                           ),
+                          errorText: name.isNotEmpty && !nameOk
+                              ? strings.t(
+                                  'git.branchSwitcher.error.invalidBranchName',
+                                )
+                              : null,
                           border: OutlineInputBorder(
                             borderRadius: context.shape.lgRadius,
                             borderSide: BorderSide(color: colors.inputBorder),
@@ -443,7 +485,7 @@ class GitBranchCreateDialog extends StatelessWidget {
                               'git.branchSwitcher.createDialog.confirm',
                             ),
                             icon: c.mutationPending ? const GitSpinner() : null,
-                            onPressed: (name.isEmpty || c.mutationPending)
+                            onPressed: (!nameOk || c.mutationPending)
                                 ? null
                                 : c.createBranchAndSwitch,
                           ),
@@ -493,8 +535,10 @@ class _AssistState extends State<GitBranchAssistDialog> {
         if (st == null || step == null) {
           WidgetBuilder? _;
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (context.mounted && (ModalRoute.of(context)?.isCurrent ?? false))
+            if (context.mounted &&
+                (ModalRoute.of(context)?.isCurrent ?? false)) {
               Navigator.of(context).pop();
+            }
           });
           return const SizedBox.shrink();
         }
@@ -528,7 +572,7 @@ class _AssistState extends State<GitBranchAssistDialog> {
                         ),
                 ),
                 Padding(
-                  padding: const EdgeInsetsDirectional.all(24),
+                  padding: const EdgeInsetsDirectional.all(ReevSpacing.s6),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -620,7 +664,13 @@ class _AssistState extends State<GitBranchAssistDialog> {
                           const SizedBox(height: 8),
                           Text(
                             c.commitError!,
-                            style: t.base.copyWith(color: colors.destructive),
+                            style: t.base.copyWith(
+                              color: reevLegibleOn(
+                                colors.destructive,
+                                colors.surface,
+                                colors.foreground,
+                              ),
+                            ),
                           ),
                         ],
                       ],

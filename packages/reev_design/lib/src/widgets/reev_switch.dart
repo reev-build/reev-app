@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/reev_theme.dart';
 import '../tokens/reev_spacing.dart';
+import 'reev_motion_widgets.dart';
 
 /// Switch with a 48dp touch target, label slot, on/off semantics, and a
 /// visible focus ring. The thumb carries a check/dash glyph so state is not
@@ -68,7 +69,13 @@ class ReevSwitch extends StatelessWidget {
       child: Opacity(
         opacity: enabled ? 1 : 0.5,
         child: InkWell(
-          onTap: enabled ? () => onChanged!(!value) : null,
+          onTap: enabled
+              ? () {
+                  // Toggles tick (ReevHapticKind doctrine).
+                  ReevHaptics.fire(ReevHapticKind.selection);
+                  onChanged!(!value);
+                }
+              : null,
           borderRadius: context.shape.lgRadius,
           focusColor: colors.brand.withValues(alpha: 0.2),
           child: ConstrainedBox(

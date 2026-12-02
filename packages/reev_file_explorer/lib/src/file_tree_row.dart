@@ -142,6 +142,11 @@ class FileTreeRowView extends StatelessWidget {
       selected: selected,
       expanded: row.isDirectory ? row.expanded : null,
       label: row.name,
+      // Context menu was long-press-start only, which assistive tech cannot trigger.
+      onLongPress: () {
+        final box = context.findRenderObject() as RenderBox?;
+        if (box != null) _menu(context, box.localToGlobal(box.size.center(Offset.zero)));
+      },
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: _tap,

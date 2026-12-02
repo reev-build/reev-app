@@ -1,3 +1,4 @@
+import '../tokens/reev_high_contrast.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../tokens/reev_colors.dart';
@@ -520,16 +521,24 @@ abstract final class ReevThemes {
   );
 
   /// Build a [ThemeData] for [spec].
-  static ThemeData build(ReevThemeSpec spec, {double uiFontSize = 13}) =>
-      ReevTheme.buildFrom(
-        brightness: spec.brightness,
-        colors: spec.colors,
-        domain: spec.domain,
-        terminal: spec.terminal,
-        glass: spec.glass,
-        uiFontSize: uiFontSize,
-      );
+  static ThemeData build(
+    ReevThemeSpec spec, {
+    double uiFontSize = 13,
+    bool highContrast = false,
+  }) => ReevTheme.buildFrom(
+    brightness: spec.brightness,
+    colors: highContrast
+        ? spec.colors.highContrast(dark: spec.dark)
+        : spec.colors,
+    domain: spec.domain,
+    terminal: spec.terminal,
+    glass: spec.glass,
+    uiFontSize: uiFontSize,
+  );
 
-  static ThemeData byIdTheme(String? id, {double uiFontSize = 13}) =>
-      build(byId(id), uiFontSize: uiFontSize);
+  static ThemeData byIdTheme(
+    String? id, {
+    double uiFontSize = 13,
+    bool highContrast = false,
+  }) => build(byId(id), uiFontSize: uiFontSize, highContrast: highContrast);
 }

@@ -1,0 +1,60 @@
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/reev-android/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+32 ~ tempfile = "3"
+33 + [lints]
+34 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+32 ~ tempfile = "3"
+33 + [lints]
+   |
+warning: `reev-android` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/reev-agent-auth/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+15 ~ [dev-dependencies]
+16 + [lints]
+17 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+15 ~ [dev-dependencies]
+16 + [lints]
+   |
+warning: `reev-agent-auth` (manifest) generated 1 warning
+   Compiling reev-context v0.1.0 (/tmp/w/reev-hub-merged-19/crates/reev-context)
+error[E0308]: mismatched types
+   --> crates/reev-context/src/cscontext.rs:546:25
+    |
+546 |         let _x: usize = 5u64;
+    |                 -----   ^^^^ expected `usize`, found `u64`
+    |                 |
+    |                 expected due to this
+    |
+help: change the type of the numeric literal from `u64` to `usize`
+    |
+546 -         let _x: usize = 5u64;
+546 +         let _x: usize = 5usize;
+    |
+
+error[E0308]: mismatched types
+   --> crates/reev-context/src/cscontext.rs:547:26
+    |
+547 |         let _y: String = 3;
+    |                 ------   ^ expected `String`, found integer
+    |                 |
+    |                 expected due to this
+    |
+help: try using a conversion method
+    |
+547 |         let _y: String = 3.to_string();
+    |                           ++++++++++++
+
+For more information about this error, try `rustc --explain E0308`.
+error: could not compile `reev-context` (lib test) due to 2 previous errors

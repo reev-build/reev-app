@@ -37,6 +37,7 @@ class ReevLightweightDiffPreview extends StatelessWidget {
     this.labels = const ReevDiffLabels(),
     this.spanBuilder,
     this.background,
+    this.onRowLongPress,
   });
   final List<String> lines;
   final double fontSize;
@@ -47,6 +48,7 @@ class ReevLightweightDiffPreview extends StatelessWidget {
   final ReevDiffLabels labels;
   final ReevDiffSpanBuilder? spanBuilder;
   final Color? background;
+  final ReevDiffRowLongPress? onRowLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -69,6 +71,8 @@ class ReevLightweightDiffPreview extends StatelessWidget {
       style: style,
       spanBuilder: spanBuilder,
       background: background,
+      onRowLongPress: onRowLongPress,
+      lineA11y: labels.lineA11y,
     );
   }
 }

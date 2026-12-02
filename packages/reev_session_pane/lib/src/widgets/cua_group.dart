@@ -82,15 +82,14 @@ class _CuaGroupViewState extends State<CuaGroupView> {
     final type = context.typography;
     final s = PaneStrings.of(context);
     final locale = Localizations.localeOf(context).languageCode;
-    final cs = tc.CuaStrings(locale);
     final last = widget.rows.last;
     final summary = widget.running
-        ? tc.buildCuaSummary(_adapt(last), cs)
+        ? tc.cuaSummary(_adapt(last), locale)
         : null;
     final n = widget.rows.length;
-    final events = cs.t(n == 1 ? 'group.event.one' : 'group.event.other', {'count': n});
+    final events = tc.cuaT(locale, 'GroupEvent', {'count': n});
     final title = widget.running
-        ? (summary == null || summary.genericApp
+        ? (summary == null || summary.generic
             ? s.t('cuaGroupLabel')
             : '${summary.appName} · ${summary.description}')
         : s.t('cuaGroupLabel');

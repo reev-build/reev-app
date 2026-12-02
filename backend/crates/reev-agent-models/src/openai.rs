@@ -1,0 +1,323 @@
+//! OpenAI-compatible wire formats: Chat Completions (Z.AI/BigModel paas/v4, OpenRouter, DeepSeek, Qwen, ...) and Responses.
+use crate::decode::*;
+use crate::sse::SseEvent;
+use crate::types::*;
+use serde_json::{json, Map, Value};
+
+pub fn chat_url(base: &str) -> String {
+    let b = base.trim_end_matches('/');
+    if b.ends_with("/chat/completions") { b.into() } else { format!("{b}/chat/completions") }
+}
+pub fn responses_url(base: &str) -> String {
+    let b = base.trim_end_matches('/');
+    if b.ends_with("/responses") { b.into() } else { format!("{b}/responses") }
+}
+
+fn strip_cc(v: &mut Value) {
+    match v {
+        Value::Object(o) => { o.remove("cache_control"); o.values_mut().for_each(strip_cc); }
+        Value::Array(a) => a.iter_mut().for_each(strip_cc),
+        _ => {}
+    }
+}
+fn blocks(c: &Value) -> Vec<Value> {
+    match c {
+        Value::String(s) => vec![json!({"type":"text","text":s})],
+        Value::Array(a) => a.clone(),
+        _ => vec![],
+    }
+}
+fn image_url(b: &Value) -> Option<String> {
+    let s = &b["source"];
+    match s["type"].as_str() {
+        Some("base64") => Some(format!("data:{};base64,{}", s["media_type"].as_str().unwrap_or("image/png"), s["data"].as_str().unwrap_or(""))),
+        Some("url") => s["url"].as_str().map(String::from),
+        _ => None,
+    }
+}
+fn tool_result_text(b: &Value) -> String {
+    match &b["content"] {
+        Value::String(s) => s.clone(),
+        Value::Array(a) => a.iter().filter_map(|x| x["text"].as_str()).collect::<Vec<_>>().join("\n"),
+        Value::Null => String::new(),
+        o => o.to_string(),
+    }
+}
+fn system_text(sys: &Value) -> String {
+    match sys {
+        Value::String(s) => s.clone(),
+        Value::Array(a) => a.iter().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n\n"),
+        _ => String::new(),
+    }
+}
+fn tool_args_string(input: &Value) -> String { if input.is_null() { "{}".into() } else { input.to_string() } }
+
+/// Anthropic-shaped internal request -> Chat Completions body (before option maps).
+pub fn build_chat_body(model: &str, req: &TurnRequest) -> Value {
+    let mut base = crate::base_request(req, false);
+    strip_cc(&mut base);
+    let mut out: Vec<Value> = vec![json!({"role":"system","content":system_text(&base["system"])})];
+    for m in base["messages"].as_array().cloned().unwrap_or_default() {
+        let role = m["role"].as_str().unwrap_or("user");
+        let bl = blocks(&m["content"]);
+        if role == "assistant" {
+            let text: String = bl.iter().filter(|b| b["type"] == "text").filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("");
+            let calls: Vec<Value> = bl.iter().filter(|b| b["type"] == "tool_use").map(|b| json!({
+                "id": b["id"], "type": "function", "function": {"name": b["name"], "arguments": tool_args_string(&b["input"])}})).collect();
+            let mut msg = json!({"role":"assistant","content": if text.is_empty() && !calls.is_empty() { Value::Null } else { json!(text) }});
+            if !calls.is_empty() { msg["tool_calls"] = json!(calls); }
+            out.push(msg);
+        } else {
+            // tool results become role:"tool" messages (must directly follow the assistant tool_calls), rest is a user message
+            let mut parts: Vec<Value> = vec![];
+            for b in &bl {
+                match b["type"].as_str().unwrap_or("") {
+                    "tool_result" => out.push(json!({"role":"tool","tool_call_id": b["tool_use_id"], "content": tool_result_text(b)})),
+                    "text" => parts.push(json!({"type":"text","text": b["text"]})),
+                    "image" => if let Some(u) = image_url(b) { parts.push(json!({"type":"image_url","image_url":{"url":u}})) },
+                    "document" => if let Some(u) = image_url(b) { parts.push(json!({"type":"file","file":{"filename":b["title"].as_str().unwrap_or("document.pdf"),"file_data":u}})) },
+                    _ => {}
+                }
+            }
+            if !parts.is_empty() {
+                if parts.iter().all(|p| p["type"] == "text") {
+                    let t: Vec<&str> = parts.iter().filter_map(|p| p["text"].as_str()).collect();
+                    out.push(json!({"role":"user","content": t.join("\n")}));
+                } else {
+                    out.push(json!({"role":"user","content": parts}));
+                }
+            }
+        }
+    }
+    let mut body = Map::new();
+    body.insert("model".into(), json!(model));
+    body.insert("messages".into(), json!(out));
+    body.insert("stream".into(), json!(true));
+    body.insert("stream_options".into(), json!({"include_usage": true}));
+    let tools: Vec<Value> = base["tools"].as_array().cloned().unwrap_or_default().into_iter().map(|t| json!({
+        "type":"function","function":{"name":t["name"],"description":t["description"],"parameters": t.get("input_schema").cloned().unwrap_or(json!({"type":"object","properties":{}}))}})).collect();
+    if !tools.is_empty() { body.insert("tools".into(), json!(tools)); body.insert("tool_choice".into(), match &req.tool_choice {
+        ToolChoice::Auto => json!("auto"), ToolChoice::None => json!("none"), ToolChoice::Required => json!("required"),
+        ToolChoice::Tool(n) => json!({"type":"function","function":{"name":n}}) }); }
+    Value::Object(body)
+}
+
+/// Anthropic-shaped internal request -> Responses API body (before option maps).
+pub fn build_responses_body(model: &str, req: &TurnRequest) -> Value {
+    let mut base = crate::base_request(req, false);
+    strip_cc(&mut base);
+    let mut input: Vec<Value> = vec![];
+    for m in base["messages"].as_array().cloned().unwrap_or_default() {
+        let role = m["role"].as_str().unwrap_or("user");
+        for b in blocks(&m["content"]) {
+            match (role, b["type"].as_str().unwrap_or("")) {
+                ("assistant", "text") => input.push(json!({"role":"assistant","content":[{"type":"output_text","text":b["text"]}]})),
+                ("assistant", "tool_use") => input.push(json!({"type":"function_call","call_id":b["id"],"name":b["name"],"arguments":tool_args_string(&b["input"])})),
+                (_, "tool_result") => input.push(json!({"type":"function_call_output","call_id":b["tool_use_id"],"output":tool_result_text(&b)})),
+                (_, "text") => input.push(json!({"role":"user","content":[{"type":"input_text","text":b["text"]}]})),
+                (_, "document") => if let Some(u) = image_url(&b) { input.push(json!({"role":"user","content":[{"type":"input_file","filename":b["title"].as_str().unwrap_or("document.pdf"),"file_data":u}]})) },
+                (_, "image") => if let Some(u) = image_url(&b) { input.push(json!({"role":"user","content":[{"type":"input_image","image_url":u}]})) },
+                _ => {}
+            }
+        }
+    }
+    let tools: Vec<Value> = base["tools"].as_array().cloned().unwrap_or_default().into_iter().map(|t| json!({
+        "type":"function","name":t["name"],"description":t["description"],"parameters":t.get("input_schema").cloned().unwrap_or(json!({"type":"object","properties":{}}))})).collect();
+    let mut body = json!({"model":model,"instructions":system_text(&base["system"]),"input":input,"stream":true,"store":false});
+    if !tools.is_empty() {
+        body["tools"] = json!(tools);
+        match &req.tool_choice {
+            ToolChoice::Auto => {}
+            ToolChoice::None => body["tool_choice"] = json!("none"),
+            ToolChoice::Required => body["tool_choice"] = json!("required"),
+            ToolChoice::Tool(n) => body["tool_choice"] = json!({"type":"function","name":n}),
+        }
+    }
+    body
+}
+
+fn chat_usage(u: &Value) -> Usage {
+    let g = |v: &Value| v.as_u64().unwrap_or(0);
+    let prompt = g(&u["prompt_tokens"]);
+    let cached = g(&u["prompt_tokens_details"]["cached_tokens"]).max(g(&u["prompt_cache_hit_tokens"])).max(g(&u["cached_tokens"]));
+    // Kimi reports cache writes separately; they are part of prompt_tokens, so keep prompt_total() unchanged.
+    let written = g(&u["prompt_tokens_details"]["cache_write_tokens"]);
+    Usage { input_tokens: prompt.saturating_sub(cached).saturating_sub(written), output_tokens: g(&u["completion_tokens"]), cache_read_tokens: cached, cache_creation_tokens: written }
+}
+
+#[cfg(test)]
+mod usage_norm_tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn chat_usage_normalizes_openai_deepseek_kimi() {
+        let o = chat_usage(&json!({"prompt_tokens":1000,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":600}}));
+        assert_eq!((o.input_tokens, o.cache_read_tokens, o.cache_creation_tokens), (400, 600, 0));
+        let d = chat_usage(&json!({"prompt_tokens":1000,"completion_tokens":5,"prompt_cache_hit_tokens":900,"prompt_cache_miss_tokens":100}));
+        assert_eq!((d.input_tokens, d.cache_read_tokens), (100, 900));
+        let k = chat_usage(&json!({"prompt_tokens":1000,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":300,"cache_write_tokens":200}}));
+        assert_eq!((k.input_tokens, k.cache_read_tokens, k.cache_creation_tokens, k.prompt_total()), (500, 300, 200, 1000));
+    }
+}
+
+pub struct ChatDecoder {
+    a: Assembler,
+    /// OpenAI tool_call index -> assembler block index.
+    tools: Vec<(u64, usize)>,
+    text_open: bool,
+    finished: bool,
+    done_marker: bool,
+}
+impl ChatDecoder {
+    pub fn new() -> Self { Self { a: Assembler::default(), tools: vec![], text_open: false, finished: false, done_marker: false } }
+}
+impl Default for ChatDecoder { fn default() -> Self { Self::new() } }
+
+impl Decoder for ChatDecoder {
+    fn feed(&mut self, ev: &SseEvent, sink: &mut dyn FnMut(StreamEvent)) -> Result<bool, ModelError> {
+        let d = ev.data.trim();
+        if d.is_empty() { return Ok(false); }
+        if d == "[DONE]" { self.done_marker = true; return Ok(true); }
+        let v: Value = serde_json::from_str(d).map_err(|e| ModelError::Stream(format!("bad SSE json: {e}")))?;
+        if v.get("error").is_some_and(|e| !e.is_null()) {
+            let msg = v["error"]["message"].as_str().or(v["error"].as_str()).unwrap_or("stream error");
+            let code = v["error"]["code"].as_u64().unwrap_or(0) as u16;
+            return Err(if code >= 400 { crate::retry::classify_http(code, msg, None) } else { ModelError::Stream(msg.into()) });
+        }
+        if v["usage"].is_object() {
+            self.a.usage.merge_max(chat_usage(&v["usage"]));
+            sink(StreamEvent::Usage(self.a.usage));
+        }
+        for ch in v["choices"].as_array().into_iter().flatten() {
+            let delta = &ch["delta"];
+            // reasoning first: some gateways interleave it before content
+            for k in ["reasoning_content", "reasoning"] {
+                if let Some(t) = delta[k].as_str() { if !t.is_empty() { self.text_open = false; self.a.thinking(t, sink); break; } }
+            }
+            if let Some(t) = delta["content"].as_str() { if !t.is_empty() { self.a.text(t, sink); self.text_open = true; } }
+            for tc in delta["tool_calls"].as_array().into_iter().flatten() {
+                let i = tc["index"].as_u64().unwrap_or(0);
+                let k = match self.tools.iter().find(|(x, _)| *x == i) {
+                    Some((_, k)) => *k,
+                    None => {
+                        let id = tc["id"].as_str().map(String::from).unwrap_or_else(|| format!("call_{i}"));
+                        let k = self.a.tool_start(&id, tc["function"]["name"].as_str().unwrap_or(""), sink);
+                        self.tools.push((i, k));
+                        k
+                    }
+                };
+                // late-arriving name (some gateways send it in a later chunk)
+                if let (Some(n), Some(Block::Tool { name, .. })) = (tc["function"]["name"].as_str(), self.a.blocks.get_mut(k)) {
+                    if name.is_empty() { *name = n.into(); }
+                }
+                if let Some(a) = tc["function"]["arguments"].as_str() { self.a.tool_args(k, a, sink); }
+            }
+            if let Some(fr) = ch["finish_reason"].as_str() {
+                self.finished = true;
+                self.a.stop = Some(match fr {
+                    "stop" | "end_turn" => StopReason::EndTurn,
+                    "tool_calls" | "function_call" => StopReason::ToolUse,
+                    "length" => StopReason::MaxTokens,
+                    "content_filter" | "sensitive" => StopReason::Refusal,
+                    o => StopReason::Other(o.into()),
+                });
+            }
+        }
+        Ok(false)
+    }
+    fn finish(&mut self, sink: &mut dyn FnMut(StreamEvent)) -> Result<TurnResult, ModelError> {
+        if !self.finished && !self.done_marker { return Err(ModelError::Stream("stream ended without finish_reason".into())); }
+        self.a.finish_open_tools(sink);
+        Ok(std::mem::take(&mut self.a).into_result())
+    }
+    fn emitted(&self) -> bool { self.a.emitted }
+}
+
+pub struct ResponsesDecoder {
+    a: Assembler,
+    items: Vec<(String, usize)>,
+    done: bool,
+    saw_tool: bool,
+}
+impl ResponsesDecoder {
+    pub fn new() -> Self { Self { a: Assembler::default(), items: vec![], done: false, saw_tool: false } }
+}
+impl Default for ResponsesDecoder { fn default() -> Self { Self::new() } }
+
+impl Decoder for ResponsesDecoder {
+    fn feed(&mut self, ev: &SseEvent, sink: &mut dyn FnMut(StreamEvent)) -> Result<bool, ModelError> {
+        let d = ev.data.trim();
+        if d.is_empty() || d == "[DONE]" { return Ok(self.done); }
+        let v: Value = serde_json::from_str(d).map_err(|e| ModelError::Stream(format!("bad SSE json: {e}")))?;
+        let ty = v["type"].as_str().or(ev.event.as_deref()).unwrap_or("");
+        match ty {
+            "response.output_text.delta" => self.a.text(v["delta"].as_str().unwrap_or(""), sink),
+            "response.reasoning_summary_text.delta" | "response.reasoning_text.delta" => self.a.thinking(v["delta"].as_str().unwrap_or(""), sink),
+            "response.output_item.added" if v["item"]["type"] == "function_call" => {
+                let it = &v["item"];
+                let id = it["call_id"].as_str().or(it["id"].as_str()).unwrap_or("");
+                let k = self.a.tool_start(id, it["name"].as_str().unwrap_or(""), sink);
+                self.items.push((it["id"].as_str().unwrap_or(id).to_string(), k));
+                self.saw_tool = true;
+            }
+            "response.function_call_arguments.delta" => {
+                let iid = v["item_id"].as_str().unwrap_or("");
+                if let Some((_, k)) = self.items.iter().find(|(x, _)| x == iid).cloned() { self.a.tool_args(k, v["delta"].as_str().unwrap_or(""), sink); }
+            }
+            "response.output_item.done" if v["item"]["type"] == "function_call" => {
+                let iid = v["item"]["id"].as_str().unwrap_or("");
+                if let Some((_, k)) = self.items.iter().find(|(x, _)| x == iid).cloned() {
+                    // authoritative final arguments
+                    if let Some(Block::Tool { args, .. }) = self.a.blocks.get_mut(k) {
+                        if let Some(f) = v["item"]["arguments"].as_str() { *args = f.to_string(); }
+                    }
+                    self.a.tool_done(k, sink);
+                }
+            }
+            "response.completed" | "response.incomplete" => {
+                let u = &v["response"]["usage"];
+                let g = |x: &Value| x.as_u64().unwrap_or(0);
+                let cached = g(&u["input_tokens_details"]["cached_tokens"]);
+                self.a.usage.merge_max(Usage { input_tokens: g(&u["input_tokens"]).saturating_sub(cached), output_tokens: g(&u["output_tokens"]), cache_read_tokens: cached, cache_creation_tokens: 0 });
+                sink(StreamEvent::Usage(self.a.usage));
+                self.a.stop = Some(if ty == "response.incomplete" { StopReason::MaxTokens } else if self.saw_tool { StopReason::ToolUse } else { StopReason::EndTurn });
+                self.done = true;
+            }
+            "response.failed" | "error" => {
+                let msg = v["response"]["error"]["message"].as_str().or(v["message"].as_str()).unwrap_or("response failed");
+                return Err(ModelError::Stream(msg.into()));
+            }
+            _ => {}
+        }
+        Ok(self.done)
+    }
+    fn finish(&mut self, sink: &mut dyn FnMut(StreamEvent)) -> Result<TurnResult, ModelError> {
+        if !self.done { return Err(ModelError::Stream("stream ended before response.completed".into())); }
+        self.a.finish_open_tools(sink);
+        Ok(std::mem::take(&mut self.a).into_result())
+    }
+    fn emitted(&self) -> bool { self.a.emitted }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn chat_conversion_tool_roundtrip() {
+        let mut r = TurnRequest::new("sys", vec![
+            json!({"role":"user","content":"افتح الملف"}),
+            json!({"role":"assistant","content":[{"type":"text","text":"ok"},{"type":"tool_use","id":"t1","name":"read","input":{"path":"a.rs"}}]}),
+            json!({"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"fn main(){}"}]}),
+        ]);
+        r.tools = vec![json!({"name":"read","description":"Read","input_schema":{"type":"object"}})];
+        let b = build_chat_body("glm-5", &r);
+        let m = b["messages"].as_array().unwrap();
+        assert_eq!(m[0]["role"], "system");
+        assert_eq!(m[2]["tool_calls"][0]["function"]["arguments"], "{\"path\":\"a.rs\"}");
+        assert_eq!(m[3]["role"], "tool");
+        assert_eq!(m[3]["tool_call_id"], "t1");
+        assert_eq!(b["tools"][0]["function"]["parameters"]["type"], "object");
+        assert!(!b.to_string().contains("cache_control"));
+        assert_eq!(b["stream_options"]["include_usage"], true);
+    }
+}

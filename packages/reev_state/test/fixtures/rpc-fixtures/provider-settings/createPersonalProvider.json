@@ -1,0 +1,16 @@
+{
+  "channel": "provider-settings",
+  "method": "createPersonalProvider",
+  "request": {
+    "params": [
+      {
+        "initialConfig": 42
+      }
+    ]
+  },
+  "error": {
+    "code": "proto.invalidPayload",
+    "message": "initialConfig must be an object"
+  },
+  "schema": "reev-rpc-fixture/1"
+}

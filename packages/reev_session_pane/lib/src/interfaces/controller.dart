@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import '../logic/mention_routing.dart';
+import '../logic/mention_types.dart';
 import '../model/rows.dart';
 import '../model/state.dart';
 
@@ -17,23 +19,57 @@ abstract class SessionPaneController {
   /// Answer a docked permission prompt. [text] is set for free-text options.
   /// Queued (not yet sent) user message card: cancel / send now.
   Future<void> cancelQueued(String rowId) async {}
+
+  /// Resume a paused queue (setAutoDrain(true)). No-op by default.
+  Future<void> resumeQueue() async {}
+
+  /// Dismiss the quota banner (renderer-local). No-op by default.
+  void dismissQuotaBanner() {}
+
+  /// Optional quota-banner action (upgrade / switch model). Null hides it.
+  void quotaBannerAction() {}
   Future<void> sendQueued(String rowId) async {}
+
+  /// Edit the text of a queued message (original queue panel inline edit).
+  Future<void> editQueued(String rowId, String newText) async {}
+
+  /// Move a queued message one step ([direction] -1 up / +1 down)
+  /// (original queue panel drag reorder).
+  Future<void> moveQueued(String rowId, int direction) async {}
 
   /// Workspace hooks pending review: review sends the
   /// `requestWorkspaceHookReview` command; dismiss hides the banner for this
   /// session + bundle digest (host-local, not persisted).
   Future<void> reviewWorkspaceHooks() async {}
   Future<void> dismissWorkspaceHooks() async {}
+  /// Re-send a user message whose send failed.
+  Future<void> retrySend(String rowId) async {}
 
-  Future<void> answerPermission(String promptId, String optionId, {String? text}) async {}
+  /// Retry the failed turn (error banner Retry).
+  Future<void> retry() async {}
+
+  /// Re-open the relay link (offline bar Reconnect).
+  Future<void> reconnect() async {}
+
+  /// Pick attachments for the composer strip (null/empty: nothing picked).
+  /// Hosts return chips already marked uploading/failed as needed.
+  Future<List<ComposerChip>> pickAttachments() async => const [];
+
+  /// Retry a failed attachment upload.
+  Future<void> retryAttachment(String chipId) async {}
+
+  Future<void> answerPermission(String promptId, String optionId,
+      {String? text}) async {}
 
   /// Answer (or skip, with an empty list) a docked question prompt.
-  Future<void> answerQuestion(String promptId, List<QuestionAnswer> answers) async {}
+  Future<void> answerQuestion(
+      String promptId, List<QuestionAnswer> answers) async {}
 }
 
 /// Mount point for tool cards (built by the tool-renderer track). Return null
 /// to fall back to the generic card.
-typedef ToolCardBuilder = Widget? Function(BuildContext context, ToolCallRow row);
+typedef ToolCardBuilder = Widget? Function(
+    BuildContext context, ToolCallRow row);
 
 /// Mount point for assistant markdown (built by the markdown track).
 typedef MarkdownBuilder = Widget Function(
@@ -52,17 +88,84 @@ class ComposerSlot {
     required this.state,
     required this.controller,
     required this.chipSource,
+    this.mentionSource,
+    this.slashSource,
+    this.onWhiteboardMentionSelected,
   });
   final SessionPaneState state;
   final SessionPaneController controller;
   final ChipSource? chipSource;
+  final ComposerMentionSource? mentionSource;
+  final ComposerSlashSource? slashSource;
+  final void Function(String boardId)? onWhiteboardMentionSelected;
 }
 
-typedef ComposerBuilder = Widget Function(BuildContext context, ComposerSlot slot);
+typedef ComposerBuilder = Widget Function(
+    BuildContext context, ComposerSlot slot);
 
-/// Provides chip suggestions (files/mentions) for the composer.
+/// Provides chip suggestions (files/mentions) for the composer. Legacy
+/// single-group @ source; prefer [ComposerMentionSource].
 abstract class ChipSource {
   Future<List<ComposerChip>> suggest(String query);
+}
+
+/// Per-category mention provider behind the @ / # / $ panels. Mirrors the
+/// original provider hooks: the pane asks only for the groups the active
+/// trigger routes to, passes the raw query, and applies the shared fuzzy
+/// filter itself for every category except files (whose search is
+/// host-side, like fileService.searchWorkspaceFiles).
+abstract class ComposerMentionSource {
+  Future<List<MentionItem>> fetch(MentionRequest request);
+}
+
+class MentionRequest {
+  const MentionRequest({
+    required this.category,
+    required this.trigger,
+    required this.query,
+    required this.workspaceScope,
+  });
+  final MentionCategory category;
+
+  /// The trigger that opened the panel: '@' | '#' | '$'.
+  final String trigger;
+  final String query;
+
+  /// Sessions only: current-workspace for '@', same-authority for '#'.
+  final SessionMentionWorkspaceScope workspaceScope;
+}
+
+/// One row in the `/` panel. [group] order follows the original
+/// SlashCommandPlugin: commands first (CLI catalog, then app commands),
+/// then skills, then subagents.
+enum SlashSuggestionGroup { commands, skills, subagents }
+
+class SlashSuggestion {
+  const SlashSuggestion({
+    required this.id,
+    required this.label,
+    required this.value,
+    required this.group,
+    this.description = '',
+    this.keywords = const [],
+    this.onRun,
+  });
+  final String id;
+  final String label;
+  final String value;
+  final SlashSuggestionGroup group;
+  final String description;
+  final List<String> keywords;
+
+  /// App-layer commands run on select: the `/token` is removed from the
+  /// input and this callback fires; nothing is inserted or sent.
+  final VoidCallback? onRun;
+  bool get isAppCommand => onRun != null;
+}
+
+/// CLI catalog + skills + subagents behind the `/` panel.
+abstract class ComposerSlashSource {
+  Future<List<SlashSuggestion>> fetch(String query);
 }
 
 /// Host navigation callbacks (R13). Null means the feature is off and the UI

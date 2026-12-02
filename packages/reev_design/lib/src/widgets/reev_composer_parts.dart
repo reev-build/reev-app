@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../tokens/reev_motion.dart';
 import '../theme/reev_theme.dart';
 import '../tokens/reev_spacing.dart';
 import 'reev_feedback.dart';
+import '../tokens/reev_legible.dart';
 
 class ReevOption<T> {
   const ReevOption({
@@ -10,11 +12,15 @@ class ReevOption<T> {
     required this.label,
     this.subtitle,
     this.icon,
+    this.dividerBefore = false,
   });
   final T value;
   final String label;
   final String? subtitle;
   final IconData? icon;
+
+  /// Draws a divider above this row (group boundary). Ignored on the first row.
+  final bool dividerBefore;
 }
 
 /// Model / provider / effort menu button: current label + chevron, 48dp, opens
@@ -43,6 +49,105 @@ class ReevSelectMenu<T> extends StatelessWidget {
   /// normally the composer input's FocusNode. Null keeps the platform default.
   final FocusNode? restoreFocusTo;
 
+  static const double _menuMinW = 256;
+  static const double _menuMaxW = 320;
+  // PopupMenu vertical padding (8 top + 8 bottom) and PopupMenuItem
+  // horizontal padding (16 each side), icon slot 24, check 18 + gap 8.
+  static const double _menuPadV = 16;
+  static const double _itemPadH = 32;
+
+  /// Real popup height: each row is measured with the theme text styles at the
+  /// current text scale, wrapped at the menu width the popup will get.
+  double _menuHeight(BuildContext context) {
+    final typography = context.typography;
+    final scaler = MediaQuery.textScalerOf(context);
+    final dir = Directionality.of(context);
+    TextPainter tp(String t, TextStyle st, double w) => TextPainter(
+      text: TextSpan(text: t, style: st),
+      textDirection: dir,
+      textScaler: scaler,
+    )..layout(maxWidth: w);
+    double chrome(ReevOption<T> o) =>
+        _itemPadH + 24 + (o.value == selected ? 8 + 18 : 0);
+    // Menu width = widest unwrapped row, clamped to the constraints.
+    var want = _menuMinW;
+    for (final o in options) {
+      var w = tp(o.label, typography.base, double.infinity).width;
+      if (o.subtitle != null) {
+        final sw = tp(o.subtitle!, typography.sm, double.infinity).width;
+        if (sw > w) w = sw;
+      }
+      final t = w + chrome(o);
+      if (t > want) want = t;
+    }
+    final menuW = want.clamp(_menuMinW, _menuMaxW).toDouble();
+    var h = _menuPadV;
+    for (var i = 0; i < options.length; i++) {
+      final o = options[i];
+      final w = menuW - chrome(o);
+      var rowH = tp(o.label, typography.base, w).height;
+      if (o.subtitle != null) rowH += tp(o.subtitle!, typography.sm, w).height;
+      h += rowH < ReevSpacing.minTouchTarget
+          ? ReevSpacing.minTouchTarget
+          : rowH;
+      if (i > 0 && o.dividerBefore) h += 1;
+    }
+    return h;
+  }
+
+  PopupMenuEntry<T> _item(BuildContext context, ReevOption<T> o) {
+    final colors = context.colors;
+    final typography = context.typography;
+    return PopupMenuItem<T>(
+      value: o.value,
+      height: ReevSpacing.minTouchTarget,
+      child: Row(
+        children: [
+          SizedBox(
+            width: 24,
+            child: o.icon != null
+                ? Icon(o.icon, size: 18, color: colors.foregroundSubtle)
+                : null,
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  o.label,
+                  style: typography.base.copyWith(
+                    color: colors.foreground,
+                    fontWeight: o.value == selected
+                        ? FontWeight.w500
+                        : FontWeight.w400,
+                  ),
+                ),
+                if (o.subtitle != null)
+                  Text(
+                    o.subtitle!,
+                    style: typography.sm.copyWith(
+                      color: reevLegibleText(
+                        colors.foregroundSubtle,
+                        colors.background,
+                        colors.foreground,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          // Trailing check on the selected row (original mode menu);
+          // selection is never conveyed by color or weight alone.
+          if (o.value == selected) ...[
+            const SizedBox(width: ReevSpacing.s2),
+            Icon(Icons.check, size: 18, color: colors.brand),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
@@ -65,47 +170,21 @@ class ReevSelectMenu<T> extends StatelessWidget {
         borderRadius: context.shape.xlRadius,
         side: BorderSide(color: context.glass.surfaceBorder),
       ),
-      constraints: const BoxConstraints(minWidth: 200, maxWidth: 320),
+      constraints: const BoxConstraints(
+        minWidth: _menuMinW,
+        maxWidth: _menuMaxW,
+      ),
+      // Composer controls sit at the bottom: open the menu upward (as the
+      // original does). The offset is the measured menu height (real text
+      // metrics at the current text scale), so it hugs the button at any
+      // font size; Flutter clamps it on screen when there is no room.
+      offset: Offset(0, -_menuHeight(context)),
       itemBuilder: (_) => [
-        for (final o in options)
-          PopupMenuItem<T>(
-            value: o.value,
-            height: ReevSpacing.minTouchTarget,
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 24,
-                  child: o.value == selected
-                      ? Icon(Icons.check, size: 18, color: colors.brand)
-                      : null,
-                ),
-                Flexible(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        o.label,
-                        style: typography.base.copyWith(
-                          color: colors.foreground,
-                          fontWeight: o.value == selected
-                              ? FontWeight.w700
-                              : FontWeight.w400,
-                        ),
-                      ),
-                      if (o.subtitle != null)
-                        Text(
-                          o.subtitle!,
-                          style: typography.sm.copyWith(
-                            color: colors.foregroundSubtle,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
+        for (var i = 0; i < options.length; i++) ...[
+          if (i > 0 && options[i].dividerBefore)
+            const PopupMenuDivider(height: 1),
+          _item(context, options[i]),
+        ],
       ],
       child: Semantics(
         button: true,
@@ -132,7 +211,11 @@ class ReevSelectMenu<T> extends StatelessWidget {
                     current.label,
                     overflow: TextOverflow.ellipsis,
                     style: typography.base.copyWith(
-                      color: colors.foregroundSubtle,
+                      color: reevLegibleText(
+                        colors.foregroundSubtle,
+                        colors.background,
+                        colors.foreground,
+                      ),
                       fontWeight: FontWeight.w500,
                     ),
                   ),
@@ -509,7 +592,7 @@ class ReevBottomDock extends StatelessWidget {
     final switcher = AnimatedSwitcher(
       duration: d,
       switchInCurve: motion.curve,
-      switchOutCurve: Curves.easeIn,
+      switchOutCurve: ReevMotion.curveIn,
       layoutBuilder: (current, previous) => Stack(
         alignment: Alignment.bottomCenter,
         children: [...previous, ?current],

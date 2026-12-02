@@ -1,0 +1,30 @@
+[package]
+name = "reev-hub"
+version.workspace = true
+edition.workspace = true
+description = "REEV hub bootstrap: one place that registers every host service channel"
+
+[dependencies]
+serde_json = "1"
+serde = "1"
+reev-protocol = { path = "../reev-protocol" }
+reev-services = { path = "../reev-services" }
+reev-agent-core = { path = "../reev-agent-core" }
+reev-extensions = { path = "../reev-extensions" }
+reev-snapshots = { path = "../reev-snapshots" }
+reev-agent-tools = { path = "../reev-agent-tools" }
+reev-agent-auth = { path = "../reev-agent-auth" }
+reev-fts = { path = "../reev-fts" }
+reev-supervisor = { path = "../reev-supervisor", features = ["hub"] }
+
+[dev-dependencies]
+serde_json = "1"
+serde = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "time", "sync"] }
+tokio-tungstenite = "0.24"
+futures-util = "0.3"
+reev-protocol = { path = "../reev-protocol", features = ["ws"] }
+
+[lints]
+workspace = true

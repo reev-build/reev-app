@@ -1,0 +1,17 @@
+{
+  "channel": "broadcast",
+  "method": "tryClaim",
+  "request": {
+    "params": [
+      {
+        "channel": "chat",
+        "ownerId": "hub-2"
+      }
+    ]
+  },
+  "error": {
+    "code": "proto.invalidPayload",
+    "message": "argument 0 must be a string"
+  },
+  "schema": "reev-rpc-fixture/1"
+}

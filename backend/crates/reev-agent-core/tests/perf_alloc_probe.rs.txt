@@ -1,0 +1,87 @@
+//! Hot-loop bench: one turn of 200 steps with 5 tool calls each (1000 tool results).
+//! Prints bytes allocated, allocation count and wall time; asserts loose ceilings so regressions show.
+use reev_agent_core::testing::*;
+use reev_agent_core::*;
+use serde_json::json;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+thread_local! { static IN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+static SAMP: std::sync::Mutex<Vec<(String, u64)>> = std::sync::Mutex::new(Vec::new());
+struct Count;
+static HB: [AtomicU64; 40] = [const { AtomicU64::new(0) }; 40];
+static HC: [AtomicU64; 40] = [const { AtomicU64::new(0) }; 40];
+static BYTES: AtomicU64 = AtomicU64::new(0);
+static CALLS: AtomicU64 = AtomicU64::new(0);
+unsafe impl GlobalAlloc for Count {
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        BYTES.fetch_add(l.size() as u64, Ordering::Relaxed);
+        CALLS.fetch_add(1, Ordering::Relaxed);
+        let b = (usize::BITS - l.size().leading_zeros()) as usize; HB[b.min(39)].fetch_add(l.size() as u64, Ordering::Relaxed); HC[b.min(39)].fetch_add(1, Ordering::Relaxed);
+        if { let nb = BYTES.load(Ordering::Relaxed); nb / 1_000_000 != (nb - l.size() as u64) / 1_000_000 } {
+            IN.with(|f| {
+                if !f.get() {
+                    f.set(true);
+                    let bt = std::backtrace::Backtrace::force_capture().to_string();
+                    let mut key = String::new();
+                    let mut n = 0;
+                    for line in bt.lines() {
+                        let t = line.trim();
+                        if t.contains("reev_agent_core::") && !t.contains("perf_hot_loop") && !t.starts_with("at ") && !t.contains("{{closure}}") || t.contains("reev_agent_core::") && !t.starts_with("at ") {
+                            key.push_str(t.split(": ").last().unwrap_or(t));
+                            key.push_str(" < ");
+                            n += 1;
+                            if n == 4 { break; }
+                        }
+                    }
+                    SAMP.lock().unwrap().push((key, l.size() as u64));
+                    f.set(false);
+                }
+            });
+        }
+        System.alloc(l)
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        System.dealloc(p, l)
+    }
+}
+#[global_allocator]
+static A: Count = Count;
+
+static MARK: std::sync::Mutex<(Vec<u64>, u64)> = std::sync::Mutex::new((Vec::new(), 0));
+struct Looper;
+impl ModelClient for Looper {
+    fn stream(&self, req: &ModelRequest, _c: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
+        { let b = BYTES.load(Ordering::Relaxed); let mut g = MARK.lock().unwrap(); let last = g.1; g.1 = b; g.0.push(b - last); }
+        let step = req.messages.iter().filter(|m| m.role == Role::Assistant).count();
+        if step >= 200 {
+            emit(ModelEvent::Text("خلصت".into()));
+            return Ok(StopReason::EndTurn);
+        }
+        for k in 0..5 {
+            emit(ModelEvent::ToolCall(ToolCall { id: format!("c{step}_{k}"), name: "echo".into(), input: json!({"text": format!("نص {step} {k} {}", "س".repeat(100))}) }));
+        }
+        Ok(StopReason::ToolUse)
+    }
+}
+
+#[test]
+fn two_hundred_steps_one_thousand_tool_results() {
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::default()), Arc::new(Looper), Arc::new(FakeTools));
+    cfg.max_steps = 400;
+    let e = Engine::new(cfg);
+    let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    let (b0, c0, t0) = (BYTES.load(Ordering::Relaxed), CALLS.load(Ordering::Relaxed), Instant::now());
+    e.handle("session/send", json!({"sessionId": id, "text": "ابدأ"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(100)));
+    let (db, dc, dt) = (BYTES.load(Ordering::Relaxed) - b0, CALLS.load(Ordering::Relaxed) - c0, t0.elapsed());
+    let total = e.handle("session/messages", json!({"sessionId": id, "limit": 1})).unwrap()["total"].as_u64().unwrap();
+    eprintln!("PERF steps=200 results=1000 msgs={total} bytes={db} ({:.1} MB) allocs={dc} time={dt:?} per_step_kb={:.1}", db as f64 / 1e6, db as f64 / 200.0 / 1024.0);
+    { let g = MARK.lock().unwrap(); eprintln!("PERF per-step bytes: s10={} s50={} s100={} s150={} s199={} reqmsgs_last={}", g.0[10], g.0[50], g.0[100], g.0[150], g.0[199], total); }
+    for i in 0..40 { let b = HB[i].load(Ordering::Relaxed); if b > 2_000_000 { eprintln!("PERF bucket <2^{i}: {} MB in {} allocs", b / 1_000_000, HC[i].load(Ordering::Relaxed)); } }
+    { let g = SAMP.lock().unwrap(); let mut m: std::collections::HashMap<String,(u64,u64)> = Default::default(); for (k,b) in g.iter() { let e = m.entry(k.clone()).or_default(); e.0 += 1; e.1 += b; } let mut v: Vec<_> = m.into_iter().collect(); v.sort_by_key(|x| std::cmp::Reverse(x.1.0)); for (k,(n,b)) in v.iter().take(14) { eprintln!("PROF {n:5} {b:8} {k}"); } }
+    assert!(total >= 400);
+    assert!(dt < Duration::from_secs(30));
+}

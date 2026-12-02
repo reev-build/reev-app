@@ -121,7 +121,7 @@ String describeSchedule(AutomationSummary a, ToolStrings l) {
         .map((d) => int.tryParse(d))
         .whereType<int>()
         .map((d) => days[d % 7])
-        .join(l.locale == 'ar' ? '، ' : ', ');
+        .join(', ');
     if (names.isNotEmpty) {
       return n > 1
           ? _fill(l.t('schWeeks'), {'n': n, 'd': names, 't': t})
@@ -160,7 +160,8 @@ class AutomationCard extends StatelessWidget {
     final c = ToolCardTheme.of(context);
     final l = l10n;
     final title = summary.title ?? l.t(offPeak ? 'opDefault' : 'autoDefault');
-    final line = offPeak ? describeOffPeak(summary, l) : describeSchedule(summary, l);
+    final line =
+        offPeak ? describeOffPeak(summary, l) : describeSchedule(summary, l);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: ReevFakeGlass(
@@ -183,26 +184,31 @@ class AutomationCard extends StatelessWidget {
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: c.foreground, fontWeight: FontWeight.w500)),
-                const SizedBox(height: 2),
-                Text(line,
-                    maxLines: narrow ? 2 : 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: c.subtle)),
-              ]),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            color: c.foreground, fontWeight: FontWeight.w500)),
+                    const SizedBox(height: 2),
+                    Text(line,
+                        maxLines: narrow ? 2 : 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: c.subtle)),
+                  ]),
             ),
             if (!narrow) ...[const SizedBox(width: 8), button],
           ]);
           if (!narrow) return head;
-          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            head,
-            const SizedBox(height: 8),
-            Align(alignment: AlignmentDirectional.centerEnd, child: button),
-          ]);
+          return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                head,
+                const SizedBox(height: 8),
+                Align(alignment: AlignmentDirectional.centerEnd, child: button),
+              ]);
         }),
       ),
     );

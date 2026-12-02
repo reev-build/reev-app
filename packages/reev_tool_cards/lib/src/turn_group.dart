@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'spec.dart';
+import 'theme.dart';
 
 /// Port of lib/workDuration.ts: seconds rounded, min 1s, at most two non-zero
 /// parts among d/h/m/s, no separator between number and unit ("1m 42s").
@@ -20,32 +21,22 @@ String formatWorkDuration(Duration d, {String lang = 'en'}) {
     if (mins > 0) '$mins ${u['m']}',
     if (secs > 0 || (days + hours + mins) == 0) '$secs ${u['s']}',
   ];
-  final out = parts.take(2).join(' ');
-  return out;
+  return parts.take(2).join(' ');
 }
 
 enum TurnState { working, worked, workedNoDuration, stopped, interrupted }
 
-/// How a response's tool steps are shown (user setting).
-/// - liveBar (recommended default): while working, one live status bar shows
-///   what is happening now; when the answer is done the bar disappears and a
-///   "Worked for N s" line lets you expand the behind-the-scenes log. The log
-///   can also be expanded during work.
-/// - plain: no wrapper and no bar, plain tool rows as before.
-/// - expandedLog: the log is always open (no bar).
-enum ToolDisplayMode { liveBar, plain, expandedLog }
-
+/// Port of AssistantHistoryStatus: "Worked for 1s >" row with bottom border at
+/// 50% alpha, chevron (rotates 90deg when open), body below with pt-5.
 class TurnGroupHeader extends StatefulWidget {
   final TurnState state;
   final Duration? duration;
   final Widget child;
-  /// Legacy: true forces the log open.
   final bool defaultOpen;
+
+  /// When > 0 and the turn is finished, the label ends with "· N tools".
   final int toolCount;
   final ToolStrings l10n;
-  /// Live one-line status shown in the bar while working.
-  final String? barTitle;
-  final ToolDisplayMode display;
   const TurnGroupHeader({
     super.key,
     required this.state,
@@ -54,28 +45,13 @@ class TurnGroupHeader extends StatefulWidget {
     this.defaultOpen = false,
     this.toolCount = 0,
     this.l10n = const ToolStrings('en'),
-    this.barTitle,
-    this.display = ToolDisplayMode.liveBar,
   });
   @override
   State<TurnGroupHeader> createState() => _TurnGroupHeaderState();
 }
 
 class _TurnGroupHeaderState extends State<TurnGroupHeader> {
-  bool? _manual; // sticks until the display mode or running state changes
-
-  @override
-  void didUpdateWidget(TurnGroupHeader old) {
-    super.didUpdateWidget(old);
-    if (old.display != widget.display ||
-        (old.state == TurnState.working) != (widget.state == TurnState.working)) {
-      _manual = null;
-    }
-  }
-
-  bool get _open =>
-      _manual ?? (widget.defaultOpen || widget.display == ToolDisplayMode.expandedLog);
-
+  late bool _open = widget.defaultOpen;
   String _label() {
     final l = widget.l10n;
     final d = widget.duration == null
@@ -88,43 +64,54 @@ class _TurnGroupHeaderState extends State<TurnGroupHeader> {
       TurnState.stopped => l.t('stoppedWord'),
       TurnState.interrupted => l.t('interrupted'),
     };
-    if (widget.state == TurnState.working || widget.toolCount <= 0) return base;
+    final finished = widget.state != TurnState.working;
+    if (!finished || widget.toolCount <= 0) return base;
     return '$base \u00b7 ${l.f('toolsCount', widget.toolCount.toString())}';
   }
 
   @override
   Widget build(BuildContext context) {
-    if (widget.display == ToolDisplayMode.plain) return widget.child;
-    final running = widget.state == TurnState.working;
-    final open = _open;
-    void toggle() => setState(() => _manual = !open);
-    final showBar = !open &&
-        running &&
-        widget.display == ToolDisplayMode.liveBar;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ReevWorkingLine(
-            label: _label(), expanded: open, onToggle: toggle, running: running),
-        AnimatedSize(
-          duration: const Duration(milliseconds: 200),
-          alignment: AlignmentDirectional.topStart,
-          curve: Curves.easeOutCubic,
-          child: open
-              ? Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: SizedBox(width: double.infinity, child: widget.child))
-              : showBar
-                  ? SizedBox(
-                      width: double.infinity,
-                      child: ReevWorkBar(
-                          title: widget.barTitle ?? _label(),
-                          running: true,
-                          onTap: toggle))
-                  : const SizedBox(width: double.infinity),
+    final c = ToolCardTheme.of(context);
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    Widget chev = Icon(Icons.chevron_right, size: 16, color: c.subtlest);
+    if (rtl) chev = Transform.flip(flipX: true, child: chev);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Container(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Semantics(
+            button: true,
+            expanded: _open,
+            child: InkWell(
+              key: const Key('worked-for'),
+              onTap: () => setState(() => _open = !_open),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Flexible(
+                      child: Text(_label(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: c.subtle))),
+                  ...[
+                    const SizedBox(width: 8),
+                    Opacity(
+                        opacity: 0.7,
+                        child: AnimatedRotation(
+                            turns: _open ? 0.25 : 0,
+                            duration: context.motion
+                                .effective(const Duration(milliseconds: 200)),
+                            child: chev)),
+                  ],
+                ]),
+              ),
+            ),
+          ),
         ),
-      ],
-    );
+      ),
+      if (_open)
+        Padding(padding: const EdgeInsets.only(top: 4), child: widget.child),
+    ]);
   }
 }

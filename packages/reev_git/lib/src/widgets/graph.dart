@@ -1,4 +1,3 @@
-import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
@@ -27,7 +26,15 @@ class GitGraphPainter extends CustomPainter {
     required this.selectedHash,
     required this.hoveredHash,
     required this.background,
-  });
+    this.scroll,
+    this.viewport = double.infinity,
+  }) : super(repaint: scroll);
+
+  /// When set, only edges and nodes within [overscan] of the viewport are
+  /// painted, and the painter repaints on scroll.
+  final ScrollController? scroll;
+  final double viewport;
+  static const double overscan = 700;
   final GitGraphLayout layout;
   final List<Color> colors;
   final bool rtl;
@@ -39,7 +46,17 @@ class GitGraphPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final focus = hoveredHash ?? selectedHash;
+    var top = double.negativeInfinity, bottom = double.infinity;
+    final sc = scroll;
+    if (sc != null && sc.hasClients && viewport.isFinite) {
+      top = sc.offset - overscan;
+      bottom = sc.offset + viewport + overscan;
+    }
     for (final p in layout.paths) {
+      if ((p.fromY < p.toY ? p.toY : p.fromY) < top ||
+          (p.fromY < p.toY ? p.fromY : p.toY) > bottom) {
+        continue;
+      }
       final dim = focus != null && !p.relatedHashes.contains(focus);
       final paint = Paint()
         ..style = PaintingStyle.stroke
@@ -64,6 +81,7 @@ class GitGraphPainter extends CustomPainter {
       canvas.drawPath(path, paint);
     }
     for (final r in layout.rows) {
+      if (r.y < top || r.y > bottom) continue;
       final sel = r.commit.hash == selectedHash;
       final color = colors[r.laneIndex % colors.length];
       final c = Offset(_x(r.x, size), r.y);
@@ -95,6 +113,7 @@ class GitGraphPainter extends CustomPainter {
       o.selectedHash != selectedHash ||
       o.hoveredHash != hoveredHash ||
       o.rtl != rtl ||
+      o.viewport != viewport ||
       o.colors != colors;
 }
 
@@ -120,8 +139,9 @@ class _GitGraphPaneState extends State<GitGraphPane> {
       if (_scroll.hasClients &&
           _scroll.position.extentAfter < 96 &&
           c.hasMore &&
-          !c.loadingMore)
+          !c.loadingMore) {
         c.loadMore();
+      }
     });
   }
 
@@ -158,7 +178,7 @@ class _GitGraphPaneState extends State<GitGraphPane> {
         }
         if (c.errorMessage != null && c.commits.isEmpty) {
           return Padding(
-            padding: const EdgeInsetsDirectional.all(24),
+            padding: const EdgeInsetsDirectional.all(ReevSpacing.s6),
             child: GitNotice(message: c.errorMessage!, destructive: true),
           );
         }
@@ -226,29 +246,27 @@ class _GitGraphPaneState extends State<GitGraphPane> {
                                             selectedHash: c.selectedHash,
                                             hoveredHash: _hover,
                                             background: colors.background,
+                                            scroll: _scroll,
+                                            viewport: box.maxHeight,
                                           ),
                                         ),
                                       ),
                                     ),
-                                    for (final r in layout.rows)
-                                      PositionedDirectional(
-                                        start: 0,
-                                        end: 0,
-                                        top: r.y - layout.rowHeight / 2,
-                                        height: layout.rowHeight,
-                                        child: _row(
-                                          context,
-                                          strings,
-                                          r,
-                                          graphW,
-                                        ),
-                                      ),
+                                    _VisibleRows(
+                                      scroll: _scroll,
+                                      layout: layout,
+                                      viewport: box.maxHeight,
+                                      builder: (r) =>
+                                          _row(context, strings, r, graphW),
+                                    ),
                                   ],
                                 ),
                               ),
                               if (c.hasMore)
                                 Padding(
-                                  padding: const EdgeInsetsDirectional.all(8),
+                                  padding: const EdgeInsetsDirectional.all(
+                                    ReevSpacing.s2,
+                                  ),
                                   child: Center(
                                     child: ReevButton(
                                       label: strings.t(
@@ -286,9 +304,12 @@ class _GitGraphPaneState extends State<GitGraphPane> {
     final colors = context.colors;
     final t = context.typography;
     return Container(
-      padding: const EdgeInsetsDirectional.only(start: 12, end: 12),
+      padding: const EdgeInsetsDirectional.only(
+        start: ReevSpacing.s3,
+        end: ReevSpacing.s3,
+      ),
       decoration: BoxDecoration(
-        color: colors.surface.withValues(alpha: 0.4),
+        color: colors.surface,
         border: Border(bottom: BorderSide(color: colors.border)),
       ),
       child: Row(
@@ -311,20 +332,22 @@ class _GitGraphPaneState extends State<GitGraphPane> {
             label: strings.t('gitGraph.refresh'),
             child: Tooltip(
               message: strings.t('gitGraph.refresh'),
-              child: InkWell(
-                borderRadius: context.shape.lgRadius,
-                onTap: c.refreshing ? null : c.refresh,
-                child: SizedBox(
-                  width: ReevSpacing.minTouchTarget,
-                  height: ReevSpacing.minTouchTarget,
-                  child: Center(
-                    child: c.refreshing
-                        ? const GitSpinner()
-                        : Icon(
-                            Icons.refresh,
-                            size: 16,
-                            color: colors.foregroundSubtle,
-                          ),
+              child: ReevFocusRing(
+                child: InkWell(
+                  borderRadius: context.shape.lgRadius,
+                  onTap: c.refreshing ? null : c.refresh,
+                  child: SizedBox(
+                    width: ReevSpacing.minTouchTarget,
+                    height: ReevSpacing.minTouchTarget,
+                    child: Center(
+                      child: c.refreshing
+                          ? const GitSpinner()
+                          : Icon(
+                              Icons.refresh,
+                              size: 16,
+                              color: colors.foregroundSubtle,
+                            ),
+                    ),
                   ),
                 ),
               ),
@@ -345,7 +368,9 @@ class _GitGraphPaneState extends State<GitGraphPane> {
     Widget cell(double w, String k) => SizedBox(
       width: w,
       child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(horizontal: 12),
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: ReevSpacing.s3,
+        ),
         child: Text(strings.t(k), style: s, maxLines: 1),
       ),
     );
@@ -359,7 +384,9 @@ class _GitGraphPaneState extends State<GitGraphPane> {
           cell(_colW[0], 'gitGraph.column.graph'),
           Expanded(
             child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(horizontal: 12),
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: ReevSpacing.s3,
+              ),
               child: Text(strings.t('gitGraph.column.description'), style: s),
             ),
           ),
@@ -388,88 +415,102 @@ class _GitGraphPaneState extends State<GitGraphPane> {
       child: Semantics(
         button: true,
         selected: sel,
-        child: InkWell(
-          onTap: () => c.select(cm.hash),
-          child: Container(
-            color: sel ? colors.selected : null,
-            child: Row(
-              children: [
-                SizedBox(width: _colW[0]),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 12,
-                    ),
-                    child: Row(
-                      children: [
-                        if (cm.parents.length > 1)
-                          Padding(
-                            padding: const EdgeInsetsDirectional.only(end: 6),
-                            child: Icon(
-                              Icons.merge,
-                              size: 14,
-                              color: colors.foregroundSubtle,
+        excludeSemantics: true,
+        label: strings.t('gitGraph.rowA11y', {
+          'subject': cm.subject,
+          'author': cm.authorName ?? '',
+          'time': strings.commitTime(cm.authoredAtMs),
+          'hash': cm.hash.length > 7 ? cm.hash.substring(0, 7) : cm.hash,
+        }),
+        child: ReevFocusRing(
+          child: InkWell(
+            onTap: () => c.select(cm.hash),
+            child: Container(
+              color: sel ? colors.selected : null,
+              child: Row(
+                children: [
+                  SizedBox(width: _colW[0]),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.symmetric(
+                        horizontal: 12,
+                      ),
+                      child: Row(
+                        children: [
+                          if (cm.parents.length > 1)
+                            Padding(
+                              padding: const EdgeInsetsDirectional.only(
+                                end: ReevSpacing.s1,
+                              ),
+                              child: Icon(
+                                Icons.merge,
+                                size: 14,
+                                color: colors.foregroundSubtle,
+                              ),
+                            ),
+                          for (final ref in cm.refs.take(3))
+                            Padding(
+                              padding: const EdgeInsetsDirectional.only(
+                                end: ReevSpacing.s1,
+                              ),
+                              child: _RefChip(ref: ref),
+                            ),
+                          Expanded(
+                            child: GitBidiText(
+                              cm.subject,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.base.copyWith(color: colors.foreground),
                             ),
                           ),
-                        for (final ref in cm.refs.take(3))
-                          Padding(
-                            padding: const EdgeInsetsDirectional.only(end: 6),
-                            child: _RefChip(ref: ref),
-                          ),
-                        Expanded(
-                          child: GitBidiText(
-                            cm.subject,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: t.base.copyWith(color: colors.foreground),
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                SizedBox(
-                  width: _colW[1],
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 12,
-                    ),
-                    child: Text(
-                      strings.commitTime(cm.authoredAtMs),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: sub,
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: _colW[2],
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 12,
-                    ),
-                    child: Text(
-                      cm.authorName ?? '',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: sub,
+                  SizedBox(
+                    width: _colW[1],
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.symmetric(
+                        horizontal: 12,
+                      ),
+                      child: Text(
+                        strings.commitTime(cm.authoredAtMs),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: sub,
+                      ),
                     ),
                   ),
-                ),
-                SizedBox(
-                  width: _colW[3],
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 12,
-                    ),
-                    child: GitCode(
-                      cm.hash.length > 7 ? cm.hash.substring(0, 7) : cm.hash,
-                      maxLines: 1,
-                      style: sub,
+                  SizedBox(
+                    width: _colW[2],
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.symmetric(
+                        horizontal: 12,
+                      ),
+                      child: Text(
+                        cm.authorName ?? '',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: sub,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                  SizedBox(
+                    width: _colW[3],
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.symmetric(
+                        horizontal: 12,
+                      ),
+                      child: GitCode(
+                        cm.hash.length > 7 ? cm.hash.substring(0, 7) : cm.hash,
+                        maxLines: 1,
+                        style: sub,
+                        copyText: cm.hash,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -490,26 +531,33 @@ class _RefChip extends StatelessWidget {
       GitCommitGraphRefKind.remote => colors.gitRenamed,
       GitCommitGraphRefKind.tag => colors.gitModified,
     };
-    return Container(
-      constraints: const BoxConstraints(maxWidth: 120),
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: 6,
-        vertical: 1,
-      ),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: color.withValues(alpha: 0.4)),
-      ),
-      child: GitCode(
-        ref.name,
-        maxLines: 1,
-        style: context.typography.xs.copyWith(color: colors.foreground),
+    return Tooltip(
+      message: ref.name,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 120),
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: 6,
+          vertical: 1,
+        ),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: color.withValues(alpha: 0.4)),
+        ),
+        child: GitCode(
+          ref.name,
+          maxLines: 1,
+          style: context.typography.xs.copyWith(color: colors.foreground),
+        ),
       ),
     );
   }
 }
 
+/// Mirrors the original GitGraphCommitDetail: surface/45 panel, subject
+/// block (label, wrapped subject, ref chips) then a 2-column grid of
+/// commit / author / date / parents. The original stacks the two blocks
+/// below the md breakpoint, which is every phone width.
 class GitGraphCommitDetail extends StatelessWidget {
   const GitGraphCommitDetail({
     super.key,
@@ -518,62 +566,187 @@ class GitGraphCommitDetail extends StatelessWidget {
   });
   final GitCommitGraphCommit commit;
   final GitStrings strings;
+
+  String _short(String h) => h.length > 7 ? h.substring(0, 7) : h;
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final t = context.typography;
+    final label = t.base.copyWith(color: colors.foregroundSubtlest);
+    Widget cell(String key, Widget value) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(strings.t(key), style: label),
+        value,
+      ],
+    );
+    final valueStyle = t.base.copyWith(color: colors.foreground);
+    Widget text(String v) => Text(
+      v,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: valueStyle,
+    );
+    final time = strings.commitTime(commit.authoredAtMs);
     return Container(
       constraints: const BoxConstraints(maxHeight: 260),
       decoration: BoxDecoration(
+        color: colors.surface,
         border: Border(top: BorderSide(color: colors.border)),
       ),
-      padding: const EdgeInsetsDirectional.all(16),
+      padding: const EdgeInsetsDirectional.all(ReevSpacing.s3),
       child: SingleChildScrollView(
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            GitLabelValueRow(
-              label: strings.t('gitGraph.detail.subject'),
-              value: GitBidiText(
-                commit.subject,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                style: t.base.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: colors.foreground,
+            Semantics(
+              container: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(
+                      bottom: ReevSpacing.s1,
+                    ),
+                    child: Text(
+                      strings.t('gitGraph.detail.subject'),
+                      style: t.base.copyWith(
+                        color: colors.foregroundSubtle,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  GitBidiText(
+                    commit.subject.isEmpty
+                        ? _short(commit.hash)
+                        : commit.subject,
+                    style: valueStyle,
+                  ),
+                  if (commit.refs.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(
+                        top: ReevSpacing.s2,
+                      ),
+                      child: Wrap(
+                        spacing: 4,
+                        runSpacing: 4,
+                        children: [
+                          for (final r in commit.refs) GitDetailRefChip(ref: r),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      cell(
+                        'gitGraph.detail.commit',
+                        GitCode(
+                          commit.hash,
+                          maxLines: 1,
+                          style: valueStyle,
+                          copyText: commit.hash,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      cell(
+                        'gitGraph.detail.date',
+                        text(time.isEmpty ? '-' : time),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ),
-            GitLabelValueRow(
-              label: strings.t('gitGraph.detail.commit'),
-              value: GitCode(commit.hash, maxLines: 1),
-            ),
-            GitLabelValueRow(
-              label: strings.t('gitGraph.detail.author'),
-              value: Text(
-                commit.authorName ?? '',
-                style: t.base.copyWith(color: colors.foregroundSubtle),
-              ),
-            ),
-            GitLabelValueRow(
-              label: strings.t('gitGraph.detail.date'),
-              value: Text(
-                strings.commitTime(commit.authoredAtMs),
-                style: t.base.copyWith(color: colors.foregroundSubtle),
-              ),
-            ),
-            if (commit.parents.isNotEmpty)
-              GitLabelValueRow(
-                label: strings.t('gitGraph.detail.parents'),
-                value: GitCode(
-                  commit.parents
-                      .map((p) => p.length > 7 ? p.substring(0, 7) : p)
-                      .join(' '),
-                  maxLines: 2,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      cell(
+                        'gitGraph.detail.author',
+                        text(
+                          (commit.authorName ?? '').isEmpty
+                              ? '-'
+                              : commit.authorName!,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      cell(
+                        'gitGraph.detail.parents',
+                        commit.parents.isEmpty
+                            ? text('-')
+                            : GitCode(
+                                commit.parents.map(_short).join(', '),
+                                maxLines: 1,
+                                style: valueStyle,
+                              ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
+              ],
+            ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class GitDetailRefChip extends StatelessWidget {
+  const GitDetailRefChip({super.key, required this.ref});
+  final GitCommitGraphRef ref;
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final head = ref.kind == GitCommitGraphRefKind.head;
+    final tag = ref.kind == GitCommitGraphRefKind.tag;
+    return Container(
+      constraints: const BoxConstraints(minHeight: 20),
+      padding: const EdgeInsetsDirectional.symmetric(
+        horizontal: ReevSpacing.s1,
+      ),
+      decoration: BoxDecoration(
+        color: head ? colors.selected : colors.surface,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: head
+              ? colors.gitDescendant
+              : tag
+              ? colors.gitAdded
+              : colors.border,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            tag ? Icons.sell_outlined : Icons.call_split,
+            size: 10,
+            color: colors.foregroundSubtle,
+          ),
+          const SizedBox(width: 4),
+          Flexible(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 192),
+              child: GitCode(
+                ref.name,
+                maxLines: null,
+                style: context.typography.base.copyWith(
+                  color: head ? colors.foreground : colors.foregroundSubtle,
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -620,4 +793,62 @@ Future<void> showGitGraphDialog({
       ),
     ),
   );
+}
+
+/// Builds only the rows near the viewport (10k commits stay cheap). Rows are
+/// a fixed height, so the window is found by binary search on `y`.
+class _VisibleRows extends StatelessWidget {
+  const _VisibleRows({
+    required this.scroll,
+    required this.layout,
+    required this.viewport,
+    required this.builder,
+  });
+  final ScrollController scroll;
+  final GitGraphLayout layout;
+  final double viewport;
+  final Widget Function(GitGraphLayoutRow r) builder;
+
+  /// Rows built beyond each edge, in px (also covers the table header).
+  static const double overscan = 400;
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned.fill(
+      child: ListenableBuilder(
+        listenable: scroll,
+        builder: (context, _) {
+          final off = scroll.hasClients ? scroll.offset : 0.0;
+          final top = off - overscan;
+          final bottom = off + viewport + overscan;
+          final rows = layout.rows;
+          var lo = 0, hi = rows.length;
+          while (lo < hi) {
+            final mid = (lo + hi) >> 1;
+            if (rows[mid].y + layout.rowHeight / 2 < top) {
+              lo = mid + 1;
+            } else {
+              hi = mid;
+            }
+          }
+          final children = <Widget>[];
+          for (var i = lo; i < rows.length; i++) {
+            final r = rows[i];
+            if (r.y - layout.rowHeight / 2 > bottom) break;
+            children.add(
+              PositionedDirectional(
+                key: ValueKey(r.commit.hash),
+                start: 0,
+                end: 0,
+                top: r.y - layout.rowHeight / 2,
+                height: layout.rowHeight,
+                child: builder(r),
+              ),
+            );
+          }
+          return Stack(children: children);
+        },
+      ),
+    );
+  }
 }

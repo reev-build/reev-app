@@ -1,6 +1,8 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
+import '../review_notes.dart';
 import '../strings.dart';
 
 /// Shows the toast the original shows through `toast(...)`.
@@ -17,18 +19,22 @@ class GitCode extends StatelessWidget {
     this.style,
     this.maxLines = 1,
     this.mono = false,
+    this.copyText,
   });
   final String text;
   final TextStyle? style;
   final int? maxLines;
   final bool mono;
 
+  /// When set, long-press offers a copy menu with this value.
+  final String? copyText;
+
   @override
   Widget build(BuildContext context) {
     final base = mono
         ? context.typography.monoBase.copyWith(color: context.colors.foreground)
         : context.typography.base.copyWith(color: context.colors.foreground);
-    return Align(
+    final body = Align(
       alignment: AlignmentDirectional.centerStart,
       widthFactor: 1,
       heightFactor: 1,
@@ -40,6 +46,9 @@ class GitCode extends StatelessWidget {
         style: base.merge(style),
       ),
     );
+    final copy = copyText;
+    if (copy == null) return body;
+    return GitCopyable(text: copy, child: body);
   }
 }
 
@@ -68,12 +77,14 @@ class GitStats extends StatelessWidget {
         children: [
           Text(
             '+${strings.number(added)}',
-            style: style.copyWith(color: colors.diffAdded),
+            style: style.copyWith(color: colors.diffAddedText(colors.surface)),
           ),
           const SizedBox(width: 6),
           Text(
             '-${strings.number(removed)}',
-            style: style.copyWith(color: colors.diffRemoved),
+            style: style.copyWith(
+              color: colors.diffRemovedText(colors.surface),
+            ),
           ),
         ],
       ),
@@ -115,7 +126,10 @@ class GitLabelValueRow extends StatelessWidget {
     final colors = context.colors;
     final t = context.typography;
     return Container(
-      padding: const EdgeInsetsDirectional.all(ReevSpacing.s4),
+      padding: const EdgeInsetsDirectional.symmetric(
+        horizontal: ReevSpacing.s2,
+        vertical: ReevSpacing.s2,
+      ),
       decoration: BoxDecoration(
         border: border
             ? Border(
@@ -164,7 +178,10 @@ class GitDialog extends StatelessWidget {
     return Dialog(
       backgroundColor: const Color(0x00000000),
       elevation: 0,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      insetPadding: const EdgeInsets.symmetric(
+        horizontal: ReevSpacing.s4,
+        vertical: ReevSpacing.s6,
+      ),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxWidth),
         child: ReevOutsideShadow(
@@ -199,7 +216,12 @@ class GitDialogHeader extends StatelessWidget {
     final colors = context.colors;
     final t = context.typography;
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(24, 20, 24, 0),
+      padding: const EdgeInsetsDirectional.fromSTEB(
+        ReevSpacing.s6,
+        ReevSpacing.s5,
+        ReevSpacing.s6,
+        0,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -406,4 +428,128 @@ class GitBidiText extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Long-press menu for code bits (hashes, paths, diff lines): copy, plus
+/// "Add note" when [onAddNote] is set. RTL-safe: showMenu anchors at the
+/// global press position and the popup route inherits the app direction
+/// (Directionality is not captured from the LTR code isolate).
+Future<void> showGitLineMenu(
+  BuildContext context, {
+  required Offset globalPosition,
+  required String copyText,
+  VoidCallback? onAddNote,
+}) async {
+  final strings = GitStrings.of(context);
+  final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
+  final picked = await showMenu<String>(
+    context: context,
+    position: RelativeRect.fromRect(
+      globalPosition & const Size(1, 1),
+      Offset.zero & overlay.size,
+    ),
+    items: [
+      PopupMenuItem(value: 'copy', child: Text(strings.t('common.copy'))),
+      if (onAddNote != null)
+        PopupMenuItem(value: 'note', child: Text(strings.t('git.reviewNote.add'))),
+    ],
+  );
+  if (picked == 'copy') {
+    await Clipboard.setData(ClipboardData(text: copyText));
+    if (context.mounted) showGitToast(context, strings.t('common.copied'));
+  } else if (picked == 'note') {
+    onAddNote?.call();
+  }
+}
+
+class GitCopyable extends StatelessWidget {
+  const GitCopyable({
+    super.key,
+    required this.text,
+    required this.child,
+    this.onAddNote,
+  });
+  final String text;
+  final Widget child;
+  final VoidCallback? onAddNote;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onLongPressStart: (d) => showGitLineMenu(
+        context,
+        globalPosition: d.globalPosition,
+        copyText: text,
+        onAddNote: onAddNote,
+      ),
+      child: child,
+    );
+  }
+}
+
+/// Review-note entry sheet for a diff line: multiline field, save adds to
+/// [notes]. Read-only sketch scope: nothing leaves the controller.
+Future<void> showGitReviewNoteSheet(
+  BuildContext context, {
+  required GitReviewNotesController notes,
+  required String path,
+  int? lineNumber,
+  String? lineContent,
+}) {
+  final strings = GitStrings.of(context);
+  final controller = TextEditingController();
+  return showReevSheet<void>(
+    context: context,
+    builder: (ctx) => ReevSheet(
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(ctx).bottom,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              strings.t('git.reviewNote.title'),
+              style: ctx.typography.lg.copyWith(color: ctx.colors.foreground),
+            ),
+            const SizedBox(height: ReevSpacing.s2),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              minLines: 2,
+              maxLines: 6,
+              textDirection: gitFirstStrongDirection(
+                controller.text,
+                fallback: Directionality.of(ctx),
+              ),
+              style: ctx.typography.base.copyWith(
+                color: ctx.colors.foreground,
+              ),
+              decoration: InputDecoration(
+                hintText: strings.t('git.reviewNote.hint'),
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: ReevSpacing.s2),
+            ReevButton(
+              label: strings.t('git.reviewNote.save'),
+              onPressed: () {
+                final body = controller.text.trim();
+                if (body.isNotEmpty) {
+                  notes.add(
+                    path: path,
+                    body: body,
+                    lineNumber: lineNumber,
+                    lineContent: lineContent,
+                  );
+                }
+                Navigator.of(ctx).pop();
+              },
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }

@@ -1,0 +1,674 @@
+//! `terminal` channel: port of the original `terminal/terminalService.ts` on
+//! `portable-pty` (replacing node-pty), extended with the terminal-gaps items:
+//!
+//! - Item 1 (offset ring buffer): every byte of PTY output gets a monotonic
+//!   byte offset (`terminal_ring::Ring`). `subscribe {id, fromOffset}` replays
+//!   retained output from `fromOffset` and then pushes live frames
+//!   `{id, offset, data(base64)}`; `read {id, fromOffset}` is a non-destructive
+//!   poll over the same buffer. Offsets never move, so clients resume after a
+//!   disconnect without gaps or duplicates.
+//! - Item 2 (process registry): `list`/`attach`/`kill`. Terminals survive
+//!   client disconnects (the hub owns the PTY); exited processes keep their
+//!   exit code and a 512 KiB output tail for 24h. The same commands back the
+//!   agent's background-job tool (ids via `list`, tail via `read`/`attach`,
+//!   kill via `kill`).
+//! - Item 6 (Android): W^X means no exec from app data, so `resolve_shell`
+//!   tries `/system/bin/sh` first on Android (busybox/toybox ship via jniLibs;
+//!   product position: the remote hub is the primary terminal, the on-device
+//!   terminal is basic). See `terminal_ring::shell_candidates`.
+use super::terminal_ring::{shell_candidates, Ring};
+use super::{req_str, svc_err, Service, SvcResult};
+use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+/// Live-output ring capacity (terminal-gaps item 1: bounded scrollback hub-side).
+const LIVE_CAP: usize = 1_048_576; // 1 MiB
+/// Tail kept after exit (contract: 256 KB - 1 MiB).
+const EXIT_TAIL: usize = 512 * 1024;
+/// Exited processes stay in the registry for 24h.
+const EXIT_RETAIN_MS: u64 = 24 * 60 * 60 * 1000;
+/// Replay frames are chunked so a full tail replay is not one huge push.
+const REPLAY_CHUNK: usize = 64 * 1024;
+
+fn terr(msg: String) -> (String, String) {
+    svc_err("fault.terminal.failed", &msg)
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn is_executable(command: &str) -> bool {
+    if command.contains('/') || command.contains('\\') {
+        return Path::new(command).exists();
+    }
+    let Some(path_env) = std::env::var_os("PATH") else {
+        return false;
+    };
+    std::env::split_paths(&path_env).any(|dir| {
+        let p = dir.join(command);
+        p.exists() && p.is_file()
+    })
+}
+
+/// Original `resolveTerminalShell`: $SHELL when executable, then zsh/bash/sh.
+/// On Android the system shell leads (W^X; see `shell_candidates`).
+fn resolve_shell() -> Result<String, String> {
+    let shell_env = std::env::var("SHELL").ok();
+    for candidate in shell_candidates(cfg!(target_os = "android"), shell_env.as_deref()) {
+        if is_executable(&candidate) {
+            return Ok(candidate);
+        }
+    }
+    Err("No usable shell found for terminal startup".into())
+}
+
+fn is_missing_or_c_locale(value: Option<&str>) -> bool {
+    let n = value.unwrap_or("").trim().to_uppercase();
+    n.is_empty() || n == "C" || n == "POSIX"
+}
+
+/// Original `resolveTerminalEnv` (unix branch).
+fn resolve_terminal_env(cmd: &mut CommandBuilder) {
+    let mut term_env: HashMap<String, String> = std::env::vars().collect();
+    term_env.insert("TERM".into(), "xterm-256color".into());
+    let color = term_env.get("COLORTERM").cloned().unwrap_or_default();
+    term_env.insert(
+        "COLORTERM".into(),
+        if color.trim().is_empty() { "truecolor".into() } else { color },
+    );
+    if term_env.get("CI").map(String::as_str) == Some("1")
+        && std::env::var("TERM").map(|t| t == "dumb").unwrap_or(false)
+    {
+        term_env.remove("CI");
+    }
+    let fallback = ["LC_ALL", "LC_CTYPE", "LANG"]
+        .iter()
+        .filter_map(|k| term_env.get(*k))
+        .find(|v| v.to_lowercase().replace('-', "").contains("utf8"))
+        .cloned()
+        .unwrap_or_else(|| "C.UTF-8".into());
+    for key in ["LANG", "LC_CTYPE"] {
+        if is_missing_or_c_locale(term_env.get(key).map(String::as_str)) {
+            term_env.insert(key.into(), fallback.clone());
+        }
+    }
+    if let Some(v) = term_env.get("LC_ALL").cloned() {
+        if is_missing_or_c_locale(Some(&v)) {
+            term_env.insert("LC_ALL".into(), fallback.clone());
+        }
+    }
+    for (k, v) in term_env {
+        cmd.env(k, v);
+    }
+}
+
+struct ExitRec {
+    code: i32,
+    at_ms: u64,
+}
+
+struct Term {
+    writer: Mutex<Box<dyn Write + Send>>,
+    child: Mutex<Box<dyn Child + Send + Sync>>,
+    master: Mutex<Box<dyn MasterPty + Send>>,
+    /// Retained raw output with monotonic offsets.
+    ring: Mutex<Ring>,
+    /// Serializes live pushes against subscribe/attach replays so frames
+    /// arrive in offset order. Lock order: `push` before `ring`.
+    push: Mutex<()>,
+    subscribed: AtomicBool,
+    exited: Mutex<Option<ExitRec>>,
+    shell: String,
+    cwd: String,
+    cols: u16,
+    rows: u16,
+    created_ms: u64,
+}
+
+impl Term {
+    fn state(&self) -> (bool, Option<i32>) {
+        let e = self.exited.lock().unwrap();
+        (e.is_some(), e.as_ref().map(|x| x.code))
+    }
+}
+
+pub struct TerminalService {
+    sink: Arc<Mutex<Option<super::EventSink>>>,
+    next: Mutex<u64>,
+    terms: Mutex<HashMap<String, Arc<Term>>>,
+}
+
+impl TerminalService {
+    pub fn new() -> Self {
+        Self {
+            sink: Arc::new(Mutex::new(None)),
+            next: Mutex::new(0),
+            terms: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn get(&self, id: &str) -> Result<Arc<Term>, String> {
+        self.terms
+            .lock()
+            .unwrap()
+            .get(id)
+            .cloned()
+            .ok_or_else(|| format!("Terminal not found: {id}"))
+    }
+
+    /// Drop registry entries whose process exited more than 24h ago.
+    fn prune(&self) {
+        let cutoff = now_ms().saturating_sub(EXIT_RETAIN_MS);
+        self.terms
+            .lock()
+            .unwrap()
+            .retain(|_, t| t.exited.lock().unwrap().as_ref().map_or(true, |e| e.at_ms >= cutoff));
+    }
+
+    fn dispose(&self, id: &str) {
+        if let Some(t) = self.terms.lock().unwrap().remove(id) {
+            let _ = t.child.lock().unwrap().kill();
+        }
+    }
+
+    fn push_event(&self, event: &str, data: Value) {
+        if let Some(f) = self.sink.lock().unwrap().as_ref() {
+            f("terminal", event, data);
+        }
+    }
+
+    fn create(&self, p: &Value) -> Result<Value, String> {
+        self.prune();
+        let o = p.as_object().ok_or("params")?;
+        let cols = o.get("cols").and_then(Value::as_u64).ok_or("cols")?.max(2) as u16;
+        let rows = o.get("rows").and_then(Value::as_u64).ok_or("rows")?.max(2) as u16;
+        let cwd_param = o.get("cwd").and_then(Value::as_str);
+        let cwd = match cwd_param {
+            Some(c) if !c.is_empty() => {
+                if !Path::new(c).is_dir() {
+                    return Err(format!("Terminal workspace directory is unavailable: {c}"));
+                }
+                c.to_string()
+            }
+            _ => {
+                let home = std::env::var("HOME").unwrap_or_default();
+                if Path::new(&home).is_dir() {
+                    home
+                } else {
+                    return Err(format!("Terminal home directory is unavailable: {home}"));
+                }
+            }
+        };
+        let shell = resolve_shell()?;
+        let pty_system = native_pty_system();
+        let pair = pty_system
+            .openpty(PtySize {
+                rows,
+                cols,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .map_err(|e| e.to_string())?;
+        let mut cmd = CommandBuilder::new(&shell);
+        cmd.cwd(&cwd);
+        resolve_terminal_env(&mut cmd);
+        let child = pair
+            .slave
+            .spawn_command(cmd)
+            .map_err(|e| format!("Failed to start terminal with shell '{shell}' in '{cwd}': {e}"))?;
+        drop(pair.slave);
+        let master: Box<dyn MasterPty + Send> = pair.master;
+        let mut reader = master.try_clone_reader().map_err(|e| e.to_string())?;
+        let writer = master.take_writer().map_err(|e| e.to_string())?;
+
+        let id = {
+            let mut n = self.next.lock().unwrap();
+            let id = n.to_string();
+            *n += 1;
+            id
+        };
+        let term = Arc::new(Term {
+            writer: Mutex::new(writer),
+            child: Mutex::new(child),
+            master: Mutex::new(master),
+            ring: Mutex::new(Ring::new(LIVE_CAP)),
+            push: Mutex::new(()),
+            subscribed: AtomicBool::new(false),
+            exited: Mutex::new(None),
+            shell,
+            cwd,
+            cols,
+            rows,
+            created_ms: now_ms(),
+        });
+        self.terms.lock().unwrap().insert(id.clone(), term.clone());
+
+        // Reader thread: raw bytes into the offset ring; live frames push only
+        // while subscribed (the ring always keeps the bounded buffer).
+        let reader_term = term.clone();
+        let sink_r = self.sink.clone();
+        let id_r = id.clone();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 8192];
+            loop {
+                match reader.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        let chunk = &buf[..n];
+                        // Lock order push -> ring, matching subscribe/attach.
+                        let _g = reader_term.push.lock().unwrap();
+                        let offset = reader_term.ring.lock().unwrap().append(chunk);
+                        if reader_term.subscribed.load(Ordering::SeqCst) {
+                            if let Some(f) = sink_r.lock().unwrap().as_ref() {
+                                f(
+                                    "terminal",
+                                    "data",
+                                    json!({"id": id_r, "offset": offset, "data": B64.encode(chunk)}),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        // Exit watcher thread: records the exit, shrinks the ring to the tail.
+        let exit_term = term.clone();
+        let sink_e = self.sink.clone();
+        let id_e = id.clone();
+        std::thread::spawn(move || {
+            // try_wait loop so dispose()/kill can take the child lock.
+            let code = loop {
+                {
+                    let mut child = exit_term.child.lock().unwrap();
+                    match child.try_wait() {
+                        Ok(Some(status)) => break status.exit_code() as i32,
+                        Ok(None) => {}
+                        Err(_) => break -1,
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            };
+            let _g = exit_term.push.lock().unwrap();
+            exit_term.ring.lock().unwrap().set_cap(EXIT_TAIL);
+            *exit_term.exited.lock().unwrap() = Some(ExitRec {
+                code,
+                at_ms: now_ms(),
+            });
+            if let Some(f) = sink_e.lock().unwrap().as_ref() {
+                f("terminal", "exit", json!({"id": id_e, "exitCode": code}));
+            }
+        });
+
+        Ok(json!({
+            "id": id,
+            "shell": term.shell,
+            "fontFamily": "monospace",
+            "fontFamilySource": "fallback",
+        }))
+    }
+
+    /// Non-destructive poll: `read {id, fromOffset?}` ->
+    /// `{offset, data(base64), nextOffset, exited, exitCode}`. Default
+    /// `fromOffset` is the oldest retained byte (the full tail).
+    fn read(&self, p: &Value) -> Result<Value, String> {
+        let o = p.as_object().ok_or("params")?;
+        let id = req_str(o, "id").map_err(|e| e.1)?;
+        let from = o.get("fromOffset").and_then(Value::as_u64);
+        let t = self.get(&id)?;
+        let ring = t.ring.lock().unwrap();
+        let (start, bytes) = ring.read_from(from.unwrap_or_else(|| ring.base()));
+        let next = ring.next_offset();
+        drop(ring);
+        let (exited, exit_code) = t.state();
+        Ok(json!({
+            "offset": start,
+            "data": B64.encode(bytes),
+            "nextOffset": next,
+            "exited": exited,
+            "exitCode": exit_code,
+        }))
+    }
+
+    /// `subscribe {id, fromOffset?}`: replay retained output from `fromOffset`
+    /// (default: oldest retained) as `{offset, data}` frames, then push live
+    /// frames. `attach` is the same operation (registry/reattach wording).
+    fn subscribe(&self, p: &Value) -> Result<Value, String> {
+        self.prune();
+        let o = p.as_object().ok_or("params")?;
+        let id = req_str(o, "id").map_err(|e| e.1)?;
+        let from = o.get("fromOffset").and_then(Value::as_u64);
+        let t = self.get(&id)?;
+        // push -> ring lock order; subscribing under the push lock keeps the
+        // replay strictly older than any live frame.
+        let _g = t.push.lock().unwrap();
+        let (base, next, replay) = {
+            let ring = t.ring.lock().unwrap();
+            let (start, bytes) = ring.read_from(from.unwrap_or_else(|| ring.base()));
+            (ring.base(), ring.next_offset(), (start, bytes))
+        };
+        t.subscribed.store(true, Ordering::SeqCst);
+        let (start, bytes) = replay;
+        for (i, chunk) in bytes.chunks(REPLAY_CHUNK).enumerate() {
+            self.push_event(
+                "data",
+                json!({
+                    "id": id,
+                    "offset": start + (i * REPLAY_CHUNK) as u64,
+                    "data": B64.encode(chunk),
+                }),
+            );
+        }
+        let (exited, exit_code) = t.state();
+        Ok(json!({
+            "id": id,
+            "baseOffset": base,
+            "nextOffset": next,
+            "exited": exited,
+            "exitCode": exit_code,
+        }))
+    }
+
+    /// Registry listing (terminal-gaps item 2), including exited processes
+    /// retained for 24h. Shared with the agent's background-job tool.
+    fn list(&self) -> Value {
+        self.prune();
+        let terms = self.terms.lock().unwrap();
+        let mut out: Vec<Value> = terms
+            .iter()
+            .map(|(id, t)| {
+                let e = t.exited.lock().unwrap();
+                let (base, next) = {
+                    let ring = t.ring.lock().unwrap();
+                    (ring.base(), ring.next_offset())
+                };
+                json!({
+                    "id": id,
+                    "shell": t.shell,
+                    "cwd": t.cwd,
+                    "cols": t.cols,
+                    "rows": t.rows,
+                    "createdAt": t.created_ms,
+                    "exited": e.is_some(),
+                    "exitCode": e.as_ref().map(|x| x.code),
+                    "exitedAt": e.as_ref().map(|x| x.at_ms),
+                    "baseOffset": base,
+                    "nextOffset": next,
+                })
+            })
+            .collect();
+        out.sort_by_key(|t| t["id"].as_str().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0));
+        json!({ "terminals": out })
+    }
+}
+
+impl Service for TerminalService {
+    fn channel(&self) -> &'static str {
+        "terminal"
+    }
+
+    fn set_event_sink(&self, sink: super::EventSink) {
+        *self.sink.lock().unwrap() = Some(sink);
+    }
+
+    fn commands(&self) -> &'static [&'static str] {
+        &[
+            "create",
+            "write",
+            "resize",
+            "dispose",
+            "read",
+            "subscribe",
+            "unsubscribe",
+            "list",
+            "attach",
+            "kill",
+        ]
+    }
+
+    fn call(&self, cmd: &str, p: Value) -> SvcResult {
+        match self.call_inner(cmd, p) {
+            Ok(v) => Ok(v),
+            Err(e) => Err(terr(e)),
+        }
+    }
+}
+
+impl TerminalService {
+    fn call_inner(&self, cmd: &str, p: Value) -> Result<Value, String> {
+        match cmd {
+            "create" => self.create(&p),
+            "write" => {
+                let o = p.as_object().ok_or("params")?;
+                let id = req_str(o, "id").map_err(|e| e.1)?;
+                let data = req_str(o, "data").map_err(|e| e.1)?;
+                let t = self.get(&id)?;
+                let mut w = t.writer.lock().unwrap();
+                w.write_all(data.as_bytes()).map_err(|e| e.to_string())?;
+                w.flush().map_err(|e| e.to_string())?;
+                Ok(Value::Null)
+            }
+            "resize" => {
+                let o = p.as_object().ok_or("params")?;
+                let id = req_str(o, "id").map_err(|e| e.1)?;
+                let cols = o.get("cols").and_then(Value::as_u64).ok_or("cols")? as u16;
+                let rows = o.get("rows").and_then(Value::as_u64).ok_or("rows")? as u16;
+                let t = self.get(&id)?;
+                t.master
+                    .lock()
+                    .unwrap()
+                    .resize(PtySize {
+                        rows,
+                        cols,
+                        pixel_width: 0,
+                        pixel_height: 0,
+                    })
+                    .map_err(|e| e.to_string())?;
+                Ok(Value::Null)
+            }
+            "read" => self.read(&p),
+            "subscribe" | "attach" => self.subscribe(&p),
+            "unsubscribe" => {
+                let o = p.as_object().ok_or("params")?;
+                let id = req_str(o, "id").map_err(|e| e.1)?;
+                let t = self.get(&id)?;
+                t.subscribed.store(false, Ordering::SeqCst);
+                Ok(Value::Null)
+            }
+            "list" => Ok(self.list()),
+            // Kill the process but keep the registry entry, exit code and tail.
+            "kill" => {
+                let o = p.as_object().ok_or("params")?;
+                let id = req_str(o, "id").map_err(|e| e.1)?;
+                let t = self.get(&id)?;
+                // Already exited: nothing to kill (a reaped child errors ESRCH).
+                if t.state().0 {
+                    return Ok(Value::Null);
+                }
+                if let Err(e) = t.child.lock().unwrap().kill() {
+                    // Lost the race with the exit watcher: fine.
+                    if !t.state().0 {
+                        return Err(e.to_string());
+                    }
+                }
+                Ok(Value::Null)
+            }
+            // Remove the registry entry entirely (killing the process if alive).
+            "dispose" => {
+                let o = p.as_object().ok_or("params")?;
+                let id = req_str(o, "id").map_err(|e| e.1)?;
+                self.dispose(&id);
+                Ok(Value::Null)
+            }
+            _ => Err(format!("unknown command {cmd}")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex as StdMutex;
+
+    fn wait_for(mut f: impl FnMut() -> bool) -> bool {
+        for _ in 0..400 {
+            if f() {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        false
+    }
+
+    fn decode(v: &Value) -> Vec<u8> {
+        B64.decode(v["data"].as_str().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn offsets_read_subscribe_exit_registry() {
+        let svc = TerminalService::new();
+        let frames: Arc<StdMutex<Vec<Value>>> = Arc::new(StdMutex::new(vec![]));
+        let frames_c = frames.clone();
+        svc.set_event_sink(Arc::new(move |ch, ev, data| {
+            frames_c
+                .lock()
+                .unwrap()
+                .push(json!({"channel": ch, "event": ev, "data": data}));
+        }));
+
+        let r = svc
+            .call("create", json!({"cols": 80, "rows": 24}))
+            .expect("create");
+        let id = r["id"].as_str().unwrap().to_string();
+
+        let marker = "reev-term-marker-1";
+        svc.call("write", json!({"id": id, "data": format!("printf '{marker}\\n'\n")}))
+            .unwrap();
+
+        // Poll read until the marker shows up; read is non-destructive.
+        assert!(wait_for(|| {
+            svc.call("read", json!({"id": id}))
+                .map(|v| String::from_utf8_lossy(&decode(&v)).contains(marker))
+                .unwrap_or(false)
+        }));
+        let first = svc.call("read", json!({"id": id, "fromOffset": 0})).unwrap();
+        let second = svc.call("read", json!({"id": id, "fromOffset": 0})).unwrap();
+        assert_eq!(first["data"], second["data"], "read must be non-destructive");
+        assert_eq!(first["nextOffset"], second["nextOffset"]);
+
+        // Subscribe replays retained bytes with offsets, then live frames push.
+        let sub = svc.call("subscribe", json!({"id": id, "fromOffset": 0})).unwrap();
+        assert_eq!(sub["baseOffset"], 0);
+        assert!(wait_for(|| {
+            frames
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|f| f["event"] == "data")
+                .any(|f| String::from_utf8_lossy(&decode(&f["data"])).contains(marker))
+        }));
+        // Live frames push after subscribe.
+        let marker2 = "reev-term-marker-2";
+        svc.call("write", json!({"id": id, "data": format!("printf '{marker2}\\n'\n")}))
+            .unwrap();
+        assert!(wait_for(|| {
+            frames.lock().unwrap().iter().any(|f| {
+                f["event"] == "data" && String::from_utf8_lossy(&decode(&f["data"])).contains(marker2)
+            })
+        }));
+        // Frame offsets are monotonic.
+        let offsets: Vec<u64> = frames
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|f| f["event"] == "data")
+            .map(|f| f["data"]["offset"].as_u64().unwrap())
+            .collect();
+        assert!(offsets.windows(2).all(|w| w[0] <= w[1]));
+
+        // Exit: registry keeps exit code and tail.
+        svc.call("write", json!({"id": id, "data": "exit 7\n"})).unwrap();
+        assert!(wait_for(|| {
+            svc.call("list", Value::Null)
+                .map(|v| {
+                    v["terminals"].as_array().unwrap().iter().any(|t| {
+                        t["id"] == id && t["exited"] == true && t["exitCode"] == 7
+                    })
+                })
+                .unwrap_or(false)
+        }));
+        let att = svc.call("attach", json!({"id": id})).unwrap();
+        assert_eq!(att["exited"], true);
+        assert_eq!(att["exitCode"], 7);
+        assert!(wait_for(|| {
+            frames.lock().unwrap().iter().any(|f| {
+                f["event"] == "exit" && f["data"]["id"] == id && f["data"]["exitCode"] == 7
+            })
+        }));
+
+        // kill on an exited process is a no-op; dispose removes the entry.
+        svc.call("kill", json!({"id": id})).unwrap();
+        svc.call("dispose", json!({"id": id})).unwrap();
+        let list = svc.call("list", Value::Null).unwrap();
+        assert!(list["terminals"].as_array().unwrap().is_empty());
+        assert!(svc.call("read", json!({"id": id})).is_err());
+    }
+
+    #[test]
+    fn unsubscribe_stops_push_but_keeps_buffering() {
+        let svc = TerminalService::new();
+        let frames: Arc<StdMutex<Vec<Value>>> = Arc::new(StdMutex::new(vec![]));
+        let frames_c = frames.clone();
+        svc.set_event_sink(Arc::new(move |ch, ev, data| {
+            frames_c
+                .lock()
+                .unwrap()
+                .push(json!({"channel": ch, "event": ev, "data": data}));
+        }));
+        let r = svc.call("create", json!({"cols": 80, "rows": 24})).unwrap();
+        let id = r["id"].as_str().unwrap().to_string();
+        svc.call("subscribe", json!({"id": id})).unwrap();
+        svc.call("unsubscribe", json!({"id": id})).unwrap();
+
+        let marker = "reev-term-marker-3";
+        svc.call("write", json!({"id": id, "data": format!("printf '{marker}\\n'\n")}))
+            .unwrap();
+        // Buffered despite no subscription...
+        assert!(wait_for(|| {
+            svc.call("read", json!({"id": id}))
+                .map(|v| String::from_utf8_lossy(&decode(&v)).contains(marker))
+                .unwrap_or(false)
+        }));
+        // ...and never pushed.
+        assert!(!frames.lock().unwrap().iter().any(|f| {
+            f["event"] == "data" && String::from_utf8_lossy(&decode(&f["data"])).contains(marker)
+        }));
+
+        // Resubscribing from offset 0 replays what was buffered meanwhile.
+        svc.call("subscribe", json!({"id": id, "fromOffset": 0})).unwrap();
+        assert!(wait_for(|| {
+            frames.lock().unwrap().iter().any(|f| {
+                f["event"] == "data" && String::from_utf8_lossy(&decode(&f["data"])).contains(marker)
+            })
+        }));
+        svc.call("dispose", json!({"id": id})).unwrap();
+    }
+
+    #[test]
+    fn unknown_terminal_errors() {
+        let svc = TerminalService::new();
+        let (code, _) = svc.call("read", json!({"id": "nope"})).unwrap_err();
+        assert_eq!(code, "fault.terminal.failed");
+        assert!(svc.call("kill", json!({"id": "nope"})).is_err());
+        assert!(svc.call("subscribe", json!({"id": "nope"})).is_err());
+    }
+}

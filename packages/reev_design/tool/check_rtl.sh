@@ -3,7 +3,9 @@
 # Fails the build if any are found outside this allowlist comment.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-hits=$(grep -rnE 'EdgeInsets\.only\(([^)]*,\s*)?(left|right):|Alignment\.centerLeft|Alignment\.centerRight|Alignment\.topLeft|Alignment\.topRight|Alignment\.bottomLeft|Alignment\.bottomRight|Positioned\(([^)]*,\s*)?(left|right):|BorderRadius\.only\(([^)]*,\s*)?(topLeft|topRight|bottomLeft|bottomRight):|TextAlign\.(left|right)' lib/ || true)
+# Usage: tool/check_rtl.sh [DIR...] (default lib/). Other lanes pass their own lib dir.
+dirs=("$@"); [ ${#dirs[@]} -eq 0 ] && dirs=(lib/)
+hits=$(grep -rnE 'EdgeInsets\.only\(([^)]*,\s*)?(left|right):|Alignment\.centerLeft|Alignment\.centerRight|Alignment\.topLeft|Alignment\.topRight|Alignment\.bottomLeft|Alignment\.bottomRight|Positioned\(([^)]*,\s*)?(left|right):|BorderRadius\.only\(([^)]*,\s*)?(topLeft|topRight|bottomLeft|bottomRight):|TextAlign\.(left|right)' "${dirs[@]}" || true)
 if [ -n "$hits" ]; then
   echo "RTL-unsafe APIs found (use Directional variants):"; echo "$hits"; exit 1
 fi

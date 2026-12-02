@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+
+import 'sweep.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
@@ -334,7 +336,7 @@ void main() {
     },
   );
 
-  testWidgets('bottom dock animates (slide+fade) when motion is on', (
+  motionOnTestWidgets('bottom dock animates (slide+fade) when motion is on', (
     tester,
   ) async {
     Widget dock(String id) => _app(

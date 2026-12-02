@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_design/reev_design.dart';
 
 import 'strings.dart';
@@ -51,6 +52,25 @@ class _ReevUserInputRowState extends State<ReevUserInputRow> {
           Padding(
             padding: const EdgeInsetsDirectional.only(bottom: ReevSpacing.s1),
             child: Text([?tag, if (v.guided) t('chat.row.guided')].join(' · '), style: small),
+          ),
+        if (v.source?['kind'] == 'genUi')
+          Padding(
+            padding: const EdgeInsetsDirectional.only(top: ReevSpacing.s1),
+            child: Text(
+              // Canonical catalog ids (i18n): keep the bidi isolates.
+              ReevL10n.of(context).genUiFrom(
+                  v.source!['title'] is String ? v.source!['title'] as String : 'Gen UI'),
+              style: small.copyWith(color: colors.foregroundSubtlest),
+            ),
+          ),
+        if (v.source?['kind'] == 'pluginUi')
+          Padding(
+            padding: const EdgeInsetsDirectional.only(top: ReevSpacing.s1),
+            child: Text(
+              ReevL10n.of(context).pluginUiFromPlugin(
+                  v.source!['pluginId'] is String ? v.source!['pluginId'] as String : 'plugin'),
+              style: small.copyWith(color: colors.foregroundSubtlest),
+            ),
           ),
         ReevUserBubble(
           text: visible,

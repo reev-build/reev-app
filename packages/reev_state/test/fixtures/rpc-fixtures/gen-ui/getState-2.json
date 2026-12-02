@@ -1,0 +1,18 @@
+{
+  "channel": "gen-ui",
+  "method": "getState",
+  "request": {
+    "params": [
+      {
+        "workspacePath": "",
+        "sessionId": "s1",
+        "path": "x"
+      }
+    ]
+  },
+  "error": {
+    "code": "proto.invalidPayload",
+    "message": "workspacePath must be 1..=4096 characters"
+  },
+  "schema": "reev-rpc-fixture/1"
+}

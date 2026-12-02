@@ -1,0 +1,73 @@
+{
+ "name": "empty-append",
+ "logicalFrame": {
+  "topic": "conversation/session-wire",
+  "subscriptionId": "sub-wire",
+  "fromSeq": 10,
+  "toSeq": 11,
+  "sentAt": 1700000000000,
+  "payload": {
+   "kind": "deltas",
+   "deltas": [
+    {
+     "op": "row.delta",
+     "rowId": 1,
+     "path": "text",
+     "append": ""
+    }
+   ]
+  }
+ },
+ "logicalFrameBytes": 206,
+ "logicalFrameSha256": "f4bca3f2aa9b16e62278545a133c23ad312b6de1564de22c78c826c461aa9ad8",
+ "options": {
+  "logicalFrameId": "logical-empty-append",
+  "logicalFrameOrdinal": 1,
+  "deliveryKind": "online",
+  "maxPhysicalFrameBytes": null
+ },
+ "wireCount": 1,
+ "wires": [
+  {
+   "wireVersion": 3,
+   "kind": "complete",
+   "deliveryKind": "online",
+   "logicalFrameId": "logical-empty-append",
+   "logicalFrameOrdinal": 1,
+   "topic": "conversation/session-wire",
+   "subscriptionId": "sub-wire",
+   "frame": {
+    "topic": "conversation/session-wire",
+    "subscriptionId": "sub-wire",
+    "fromSeq": 10,
+    "toSeq": 11,
+    "sentAt": 1700000000000,
+    "payload": {
+     "kind": "deltas",
+     "deltas": [
+      {
+       "op": "row.delta",
+       "rowId": 1,
+       "path": "text",
+       "append": ""
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "wireSha256": [
+  "e0c047f278cd6730a32e931a327c44c5f8983a0d6b9bc94a6f24bf43e53a344a"
+ ],
+ "physical": [
+  {
+   "ndjsonBytes": 447,
+   "cliNdjsonBytes": 447,
+   "channelSocketBytes": 441,
+   "mobileRelayBytes": 1306,
+   "maxBytes": 1306
+  }
+ ],
+ "reassembledEqualsLogical": true,
+ "reassembledShape": "object"
+}

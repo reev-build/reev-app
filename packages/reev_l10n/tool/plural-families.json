@@ -171,6 +171,10 @@
   "one": "gitGraph.subtitleLanes.one",
   "plural": "gitGraph.subtitleLanes.other"
  },
+ "chat.row.toolCount": {
+  "one": "chat.row.toolCount.one",
+  "plural": "chat.row.toolCount.other"
+ },
  "settings.mcp.status.toolCount": {
   "one": "settings.mcp.status.toolCount.one",
   "plural": "settings.mcp.status.toolCount.other"

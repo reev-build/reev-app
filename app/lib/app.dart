@@ -8,6 +8,49 @@ import 'router.dart';
 import 'shell/app_state.dart';
 import 'shell/slots.dart';
 
+/// User ruling: every page transition is a horizontal slide, mirrored in RTL
+/// (Arabic). The builder reads Directionality and slides the incoming page in
+/// from the end edge while the outgoing page parallax-slides the other way.
+class ReevSlidePageTransitionsBuilder extends PageTransitionsBuilder {
+  const ReevSlidePageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final inBegin = Offset(rtl ? -1.0 : 1.0, 0);
+    final outEnd = Offset(rtl ? 0.5 : -0.5, 0);
+    final curved = CurvedAnimation(parent: animation, curve: Curves.easeOut);
+    final secondary =
+        CurvedAnimation(parent: secondaryAnimation, curve: Curves.easeOut);
+    return SlideTransition(
+      position: Tween<Offset>(begin: Offset.zero, end: outEnd)
+          .animate(secondary),
+      child: SlideTransition(
+        position: Tween<Offset>(begin: inBegin, end: Offset.zero)
+            .animate(curved),
+        child: child,
+      ),
+    );
+  }
+}
+
+const reevPageTransitions = PageTransitionsTheme(
+  builders: {
+    TargetPlatform.android: ReevSlidePageTransitionsBuilder(),
+    TargetPlatform.iOS: ReevSlidePageTransitionsBuilder(),
+    TargetPlatform.linux: ReevSlidePageTransitionsBuilder(),
+    TargetPlatform.macOS: ReevSlidePageTransitionsBuilder(),
+    TargetPlatform.windows: ReevSlidePageTransitionsBuilder(),
+    TargetPlatform.fuchsia: ReevSlidePageTransitionsBuilder(),
+  },
+);
+
 class ReevApp extends ConsumerStatefulWidget {
   const ReevApp({super.key, this.slots = const ReevSlots(), this.router});
   final ReevSlots slots;
@@ -27,8 +70,10 @@ class _ReevAppState extends ConsumerState<ReevApp> {
     final platform = MediaQuery.platformBrightnessOf(context);
     // Fonts come from ReevTheme (package-prefixed bundled Noto). No font
     // redeclaration here and no system fonts.
-    final light = ReevThemes.byIdTheme(ref.watch(lightVariantProvider), uiFontSize: size);
-    final dark = ReevThemes.byIdTheme(ref.watch(darkVariantProvider), uiFontSize: size);
+    final light = ReevThemes.byIdTheme(ref.watch(lightVariantProvider), uiFontSize: size)
+        .copyWith(pageTransitionsTheme: reevPageTransitions);
+    final dark = ReevThemes.byIdTheme(ref.watch(darkVariantProvider), uiFontSize: size)
+        .copyWith(pageTransitionsTheme: reevPageTransitions);
     final dim = mode == ReevThemeMode.system
         ? (platform == Brightness.dark ? ThemeMode.dark : ThemeMode.light)
         : (mode == ReevThemeMode.zaiDark ? ThemeMode.dark : ThemeMode.light);

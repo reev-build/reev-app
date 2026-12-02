@@ -1,0 +1,43 @@
+//! UI banner payloads for context events. The UI renders `text[lang]` (Arabic first) and keeps `code` and
+//! `params` for its own localisation. Shape (inside `session.updated.detail.banner`):
+//! `{"id", "level": "info", "code", "text": {"ar", "en"}, "params": {...}, "dismissible": true}`.
+use serde_json::{json, Value};
+
+fn reason_ar(reason: &str) -> &'static str {
+    match reason {
+        "window" => "لأن النافذة قربت تتملي",
+        "cacheCold" => "لأن الكاش بقى بارد",
+        _ => "لأن ده أوفر من إعادة الكتابة",
+    }
+}
+fn reason_en(reason: &str) -> &'static str {
+    match reason {
+        "window" => "the context window was nearly full",
+        "cacheCold" => "the prompt cache had gone cold",
+        _ => "it costs less than rewriting",
+    }
+}
+
+/// Old tool results were cleared from the model's view (`context.cleared`).
+pub fn context_cleared(turn_id: &str, cleared: u64, tokens_removed: u64, reason: &str) -> Value {
+    json!({
+        "id": format!("context.cleared:{turn_id}"), "level": "info", "code": "context_cleared", "dismissible": true,
+        "text": {
+            "ar": format!("تم مسح {cleared} نتيجة أداة قديمة (حوالي {tokens_removed} توكن) {}. المحادثة نفسها ما اتغيرتش.", reason_ar(reason)),
+            "en": format!("Cleared {cleared} old tool result(s) (about {tokens_removed} tokens) because {}. The conversation itself is unchanged.", reason_en(reason)),
+        },
+        "params": {"cleared": cleared, "tokensRemoved": tokens_removed, "reason": reason},
+    })
+}
+
+/// Older history was retrieved and added to this turn's request (`history.context`).
+pub fn history_context(turn_id: &str, bytes: u64) -> Value {
+    json!({
+        "id": format!("history.context:{turn_id}"), "level": "info", "code": "history_context", "dismissible": true,
+        "text": {
+            "ar": format!("اتضاف للطلب سياق قديم من المحادثة ({bytes} بايت) عشان المحادثة طويلة."),
+            "en": format!("Older conversation context ({bytes} bytes) was added to this request because the conversation is long."),
+        },
+        "params": {"bytes": bytes},
+    })
+}

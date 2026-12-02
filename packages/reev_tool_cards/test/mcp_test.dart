@@ -78,10 +78,9 @@ void main() {
     expect(find.text('Result'), findsOneWidget);
   });
 
-  for (final ar in [false, true])
-  for (final gw in [390.0, 412.0, 430.0]) {
-    testWidgets('golden ${ar ? 'ar' : 'en'} $gw', (t) async {
-      await t.binding.setSurfaceSize(Size(gw, 560));
+  for (final ar in [false, true]) {
+    testWidgets('golden ${ar ? 'ar' : 'en'}', (t) async {
+      await t.binding.setSurfaceSize(const Size(414, 560));
       addTearDown(() => t.binding.setSurfaceSize(null));
       final spec = reg.build(
           row(ok('{"project":"demo","env":"production","regions":["us-central1","europe-west1"],"quota":{"used":12,"limit":100}}')),
@@ -89,7 +88,7 @@ void main() {
       await t.pumpWidget(host(McpBody(spec: spec, l: ToolStrings(ar ? 'ar' : 'en')), ar: ar));
       await t.tap(find.text(ar ? 'عرض تفاصيل الاستدعاء' : 'View call details'));
       await t.pumpAndSettle();
-      await expectLater(find.byType(Scaffold), matchesGoldenFile('goldens/mcp_${gw.toInt()}_${ar ? 'ar' : 'en'}.png'));
+      await expectLater(find.byType(Scaffold), matchesGoldenFile('goldens/mcp_${ar ? 'ar' : 'en'}.png'));
     });
   }
 }

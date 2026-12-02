@@ -139,4 +139,40 @@ void focusRestoreTests() {
     await t.pumpAndSettle();
     expect(node.hasFocus, isTrue);
   });
+
+  testWidgets('select menu popup renders option icons and a trailing check', (
+    t,
+  ) async {
+    await t.pumpWidget(
+      MaterialApp(
+        theme: ReevTheme.zaiDark(),
+        home: Scaffold(
+          body: ReevSelectMenu<int>(
+            semanticLabel: 'Mode',
+            selected: 1,
+            onSelected: (_) {},
+            options: const [
+              ReevOption(value: 0, label: 'A', icon: Icons.lightbulb_outline),
+              ReevOption(
+                value: 1,
+                label: 'B',
+                subtitle: 'Second.',
+                icon: Icons.back_hand_outlined,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.byType(ReevSelectMenu<int>));
+    await t.pumpAndSettle();
+    // Option icons render in the popup (parity: original mode menu).
+    expect(find.byIcon(Icons.lightbulb_outline), findsOneWidget);
+    expect(find.byIcon(Icons.back_hand_outlined), findsWidgets);
+    // Selected row carries a check; selection is not weight/color alone.
+    expect(find.byIcon(Icons.check), findsOneWidget);
+    final checkLeft = t.getTopLeft(find.byIcon(Icons.check)).dx;
+    final labelLeft = t.getTopLeft(find.text('B').last).dx;
+    expect(checkLeft, greaterThan(labelLeft));
+  });
 }

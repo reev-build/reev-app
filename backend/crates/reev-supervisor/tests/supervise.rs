@@ -1,0 +1,378 @@
+use reev_supervisor::config::*;
+use reev_supervisor::policy::*;
+use reev_supervisor::rootfs::*;
+use reev_supervisor::tail::*;
+use reev_supervisor::{State, Supervisor};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+fn tmp(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("reev-sup-{}-{}", name, std::process::id()));
+    let _ = fs::remove_dir_all(&d);
+    fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn paths(root: &Path) -> RuntimePaths {
+    RuntimePaths {
+        files_dir: root.join("files"),
+        cache_dir: root.join("cache"),
+        native_dir: root.join("native"),
+        workspace: root.join("files/workspace"),
+        ca_bundle: Some(root.join("files/ca.pem")),
+    }
+}
+
+#[test]
+fn env_matches_original_contract() {
+    let p = paths(Path::new("/d"));
+    let cfg = SupervisorConfig::new(p, PowerMode::Saver);
+    let e = cfg.build_env();
+    assert_eq!(e["PORT"], "3030");
+    assert_eq!(e["ZCODE_SERVER_HOST"], "0.0.0.0");
+    assert_eq!(e["LD_LIBRARY_PATH"], "/d/native");
+    assert_eq!(e["PATH"], "/system/bin:/system/xbin");
+    assert_eq!(e["NODE_OPTIONS"], "--max-old-space-size=512 --expose-gc");
+    assert!(
+        !e.contains_key("ZCODE_MOBILE_WARM_BOOT"),
+        "saver disables warm boot"
+    );
+    assert_eq!(
+        e["ZCODE_AGENT_SERVER_ARGS_JSON"],
+        "[\"/d/files/node-assets/cli/zcode.cjs\",\"app-server\",\"--stdio\"]"
+    );
+    assert_eq!(e["ZCODE_AGENT_CA_CERT"], "/d/files/ca.pem");
+    assert_eq!(e["ZCODE_LOG_LEVEL"], "silent");
+    let b = SupervisorConfig::new(paths(Path::new("/d")), PowerMode::Balanced).build_env();
+    assert_eq!(b["ZCODE_MOBILE_WARM_BOOT"], "1");
+    assert_eq!(b["NODE_OPTIONS"], "--max-old-space-size=1024 --expose-gc");
+}
+
+#[test]
+fn argv_nice_prefix_by_power_mode() {
+    let p = paths(Path::new("/d"));
+    let a = SupervisorConfig::new(p.clone(), PowerMode::Performance).argv();
+    assert_eq!(&a[..3], ["nice", "-n", "-5"]);
+    assert_eq!(a[3], "/d/native/libnode.so");
+    assert_eq!(
+        SupervisorConfig::new(p.clone(), PowerMode::Saver).argv()[2],
+        "10"
+    );
+    assert_eq!(
+        SupervisorConfig::new(p, PowerMode::Balanced).argv()[0],
+        "/d/native/libnode.so"
+    );
+}
+
+#[test]
+fn restart_policy_linear_backoff_cap_and_reset() {
+    let mut p = RestartPolicy::default();
+    for n in 1..=3u32 {
+        assert_eq!(
+            p.on_unexpected_exit(),
+            RestartDecision::Restart {
+                attempt: n,
+                delay: Duration::from_millis(1000 * n as u64)
+            }
+        );
+    }
+    assert_eq!(
+        p.on_unexpected_exit(),
+        RestartDecision::GiveUp { attempts: 3 }
+    );
+    p.on_ready();
+    assert!(matches!(
+        p.on_unexpected_exit(),
+        RestartDecision::Restart { attempt: 1, .. }
+    ));
+}
+
+#[test]
+fn tail_is_bounded() {
+    let mut t = Tail::default();
+    for i in 0..300 {
+        t.push(&format!("l{i}"));
+    }
+    assert_eq!(t.len(), TAIL_LIMIT);
+    assert_eq!(t.snapshot()[0], "l100");
+    t.push(&"x".repeat(900));
+    assert_eq!(
+        t.snapshot().last().unwrap().chars().count(),
+        LOG_LINE_MAX + 1
+    );
+}
+
+struct FakeEx;
+impl Extractor for FakeEx {
+    fn extract(&self, _a: &Path, d: &Path) -> std::io::Result<()> {
+        for f in [
+            "bin/sh",
+            "bin/bash",
+            "etc/os-release",
+            "lib/ld-linux-aarch64.so.1",
+        ] {
+            let p = d.join(f);
+            fs::create_dir_all(p.parent().unwrap())?;
+            fs::write(p, b"x")?;
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn rootfs_verify_extract_commit_reuse_and_backup() {
+    let r = tmp("rootfs");
+    let archive = r.join("a.tar.xz");
+    fs::write(&archive, b"hello").unwrap();
+    let sha = sha256_file(&archive).unwrap();
+    let root = r.join("debian-rootfs");
+    // wrong checksum rejected
+    assert!(ensure_rootfs(&root, &archive, "v1", "00", &r.join("cand"), 1, &FakeEx).is_err());
+    assert!(!root.exists());
+    // good
+    assert!(ensure_rootfs(&root, &archive, "v1", &sha, &r.join("cand"), 2, &FakeEx).unwrap());
+    assert!(is_valid_rootfs(&root, "v1", &sha));
+    assert!(!r.join("cand").exists());
+    // reuse
+    assert!(!ensure_rootfs(&root, &archive, "v1", &sha, &r.join("cand"), 3, &FakeEx).unwrap());
+    // version bump: old tree preserved as backup, never deleted
+    fs::write(root.join("keep.txt"), b"user data").unwrap();
+    assert!(ensure_rootfs(&root, &archive, "v2", &sha, &r.join("cand"), 4, &FakeEx).unwrap());
+    assert_eq!(
+        fs::read(r.join("debian-rootfs.backup-4/keep.txt")).unwrap(),
+        b"user data"
+    );
+}
+
+#[test]
+fn rootfs_invalid_extraction_cleans_candidate() {
+    struct Bad;
+    impl Extractor for Bad {
+        fn extract(&self, _: &Path, _: &Path) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let r = tmp("badroot");
+    let archive = r.join("a");
+    fs::write(&archive, b"z").unwrap();
+    let sha = sha256_file(&archive).unwrap();
+    assert!(ensure_rootfs(&r.join("root"), &archive, "v", &sha, &r.join("c"), 1, &Bad).is_err());
+    assert!(!r.join("c").exists() && !r.join("root").exists());
+}
+
+/// Fake "node" is a shell script; supervised end-to-end against a real TCP server.
+fn fake_runtime(root: &Path, script: &str) -> SupervisorConfig {
+    let p = paths(root);
+    for d in [
+        "native",
+        "files/node-assets/server",
+        "files/node-assets/cli",
+        "files/node-assets/web",
+    ] {
+        fs::create_dir_all(root.join(d)).unwrap();
+    }
+    fs::write(p.server_entry(), b"//").unwrap();
+    fs::write(p.cli_entry(), b"//").unwrap();
+    let node = p.node_binary();
+    fs::write(&node, script).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&node, fs::Permissions::from_mode(0o755)).unwrap();
+    SupervisorConfig::new(p, PowerMode::Balanced)
+}
+
+fn wait_for(f: impl Fn() -> bool, secs: u64) -> bool {
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs(secs) {
+        if f() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    false
+}
+
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+#[test]
+fn spawns_reaches_ready_captures_output_and_stops() {
+    let root = tmp("ready");
+    let port = free_port();
+    // python http server answering 200 on any path
+    let script = "#!/bin/sh\necho booting\nexec /usr/bin/python3 -c \"\nimport http.server,os\nclass H(http.server.BaseHTTPRequestHandler):\n  def do_GET(s):\n    s.send_response(200);s.end_headers();s.wfile.write(b'{}')\nhttp.server.HTTPServer(('127.0.0.1',int(os.environ['PORT'])),H).serve_forever()\"\n";
+    let mut cfg = fake_runtime(&root, script);
+    cfg.port = port;
+    let sup = Supervisor::new(cfg);
+    sup.start();
+    assert!(
+        wait_for(|| sup.state() == State::Ready, 20),
+        "state={:?} tail={:?}",
+        sup.state(),
+        sup.tail()
+    );
+    assert!(sup.tail().iter().any(|l| l == "booting"));
+    let pid = sup.pid().unwrap();
+    sup.stop();
+    assert_eq!(sup.state(), State::Stopped);
+    assert!(wait_for(|| !Path::new(&format!("/proc/{pid}")).exists(), 5));
+}
+
+#[test]
+fn missing_runtime_file_fails_fast() {
+    let root = tmp("missing");
+    let cfg = SupervisorConfig::new(paths(&root), PowerMode::Balanced);
+    let sup = Supervisor::new(cfg);
+    sup.start();
+    assert!(wait_for(|| matches!(sup.state(), State::Crashed { .. }), 5));
+}
+
+#[test]
+fn crash_loop_gives_up_after_three_recoveries() {
+    let root = tmp("crash");
+    let mut cfg = fake_runtime(&root, "#!/bin/sh\necho dying\nexit 7\n");
+    cfg.port = free_port();
+    let sup = Supervisor::new(cfg).with_backoff_scale(0.01);
+    sup.start();
+    assert!(
+        wait_for(
+            || matches!(sup.state(), State::Crashed { ref detail, .. } if detail.contains("3 recovery attempts")),
+            15
+        ),
+        "state={:?}",
+        sup.state()
+    );
+    assert_eq!(
+        sup.tail()
+            .iter()
+            .filter(|l| l.contains("exited with code 7"))
+            .count(),
+        4
+    );
+}
+
+#[test]
+fn stop_cancels_pending_recovery() {
+    let root = tmp("stopcancel");
+    let mut cfg = fake_runtime(&root, "#!/bin/sh\nexit 1\n");
+    cfg.port = free_port();
+    let sup = Supervisor::new(cfg).with_backoff_scale(0.5);
+    sup.start();
+    assert!(wait_for(
+        || sup.tail().iter().any(|l| l.contains("recovery scheduled")),
+        5
+    ));
+    sup.stop();
+    std::thread::sleep(Duration::from_millis(2500));
+    assert_eq!(sup.state(), State::Stopped);
+    assert!(sup.pid().is_none());
+}
+
+#[test]
+fn ready_timeout_reports_crash() {
+    let root = tmp("timeout");
+    let mut cfg = fake_runtime(&root, "#!/bin/sh\nexec /bin/sleep 30\n");
+    cfg.port = free_port();
+    let sup = Supervisor::new(cfg).with_ready_timeout(Duration::from_millis(500));
+    sup.start();
+    assert!(
+        wait_for(
+            || matches!(sup.state(), State::Crashed { ref detail, .. } if detail.contains("timed out")),
+            5
+        ),
+        "state={:?} tail={:?}",
+        sup.state(),
+        sup.tail()
+    );
+    sup.stop();
+}
+
+#[cfg(feature = "hub")]
+#[test]
+fn runtime_channel_over_registry() {
+    use reev_protocol::services::ServiceRegistry;
+    use reev_supervisor::channel::RuntimeService;
+    use std::sync::Arc;
+    let root = tmp("chan");
+    let cfg = SupervisorConfig::new(paths(&root), PowerMode::Balanced);
+    let sup = Supervisor::new(cfg);
+    let mut reg = ServiceRegistry::with_defaults();
+    reg.register(Arc::new(RuntimeService::new(sup.clone(), 3030)));
+    assert!(reg.methods().contains(&"host/runtime/getState".to_string()));
+    let r = reg
+        .dispatch("host/runtime/getState", serde_json::json!({}))
+        .unwrap()
+        .unwrap();
+    assert_eq!(r["state"], "stopped");
+    reg.dispatch("host/runtime/start", serde_json::json!({}))
+        .unwrap()
+        .unwrap();
+    assert!(wait_for(
+        || reg
+            .dispatch("host/runtime/getState", serde_json::json!({}))
+            .unwrap()
+            .unwrap()["state"]
+            == "crashed",
+        5
+    ));
+    let t = reg
+        .dispatch("host/runtime/getTail", serde_json::json!({}))
+        .unwrap()
+        .unwrap();
+    assert!(t["lines"].is_array());
+    assert_eq!(
+        reg.dispatch("host/runtime/nope", serde_json::json!({}))
+            .unwrap()
+            .unwrap_err()
+            .0,
+        "fault.service.unknownCommand"
+    );
+}
+
+#[test]
+fn tail_since_tracks_sequence() {
+    let mut t = Tail::default();
+    for i in 0..250 {
+        t.push(&format!("l{i}"));
+    }
+    let (all, seq) = t.since(0);
+    assert_eq!(all.len(), 200);
+    assert_eq!(seq, 250);
+    t.push("new");
+    assert_eq!(t.since(seq), (vec!["new".to_string()], 251));
+    assert!(t.since(251).0.is_empty());
+}
+
+#[cfg(feature = "hub")]
+#[test]
+fn runtime_channel_pushes_events() {
+    use reev_protocol::services::{Service, ServiceRegistry};
+    use reev_supervisor::channel::RuntimeService;
+    use std::sync::{Arc, Mutex};
+    let root = tmp("events");
+    let sup = Supervisor::new(SupervisorConfig::new(paths(&root), PowerMode::Balanced));
+    let svc = RuntimeService::new(sup.clone(), 3030);
+    let got: Arc<Mutex<Vec<(String, String)>>> = Default::default();
+    let g = got.clone();
+    svc.set_event_sink(Arc::new(move |c, e, _d| {
+        g.lock().unwrap().push((c.into(), e.into()))
+    }));
+    let _ = ServiceRegistry::new();
+    sup.start();
+    assert!(
+        wait_for(
+            || {
+                let v = got.lock().unwrap();
+                v.iter().any(|(_, e)| e == "stateChanged") && v.iter().any(|(_, e)| e == "log")
+            },
+            5
+        ),
+        "{:?}",
+        got.lock().unwrap()
+    );
+}

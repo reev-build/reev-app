@@ -1,0 +1,327 @@
+//! MCP server config files. Mirrors mcpSyncService.ts (zcode `mcp.servers` in cli/config.json, agents `mcpServers` in mcp.json).
+use serde_json::{json, Map, Value};
+use std::collections::HashSet;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    Zcode,
+    Agents,
+}
+
+impl Source {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Source::Zcode => "zcode",
+            Source::Agents => "agents",
+        }
+    }
+    fn dir(self) -> &'static [&'static str] {
+        match self {
+            Source::Zcode => &[".zcode", "cli"],
+            Source::Agents => &[".agents"],
+        }
+    }
+    fn ws_dir(self) -> &'static [&'static str] {
+        match self {
+            Source::Zcode => &[".zcode"],
+            Source::Agents => &[".agents"],
+        }
+    }
+    fn file(self) -> &'static str {
+        match self {
+            Source::Zcode => "config.json",
+            Source::Agents => "mcp.json",
+        }
+    }
+}
+
+pub fn config_path(src: Source, home: &Path, workspace: Option<&Path>) -> PathBuf {
+    match workspace {
+        Some(w) => src
+            .ws_dir()
+            .iter()
+            .fold(w.to_path_buf(), |p, s| p.join(s))
+            .join(src.file()),
+        None => src
+            .dir()
+            .iter()
+            .fold(home.to_path_buf(), |p, s| p.join(s))
+            .join(src.file()),
+    }
+}
+
+fn read_obj(p: &Path) -> Option<Map<String, Value>> {
+    match serde_json::from_str::<Value>(&fs::read_to_string(p).ok()?).ok()? {
+        Value::Object(o) => Some(o),
+        _ => None,
+    }
+}
+
+fn server_map(root: &Map<String, Value>, src: Source) -> Map<String, Value> {
+    let v = match src {
+        Source::Zcode => root.get("mcp").and_then(|m| m.get("servers")),
+        Source::Agents => root.get("mcpServers"),
+    };
+    v.and_then(|v| v.as_object()).cloned().unwrap_or_default()
+}
+
+/// Legacy `enable` flag migrates to `enabled` (enabled=true is the default and not stored).
+pub fn normalize_enabled(cfg: &Value) -> Value {
+    let mut o = cfg.as_object().cloned().unwrap_or_default();
+    if let Some(legacy) = o.remove("enable") {
+        if !o.contains_key("enabled") && legacy == json!(false) {
+            o.insert("enabled".into(), json!(false));
+        }
+    }
+    Value::Object(o)
+}
+pub fn is_enabled(cfg: &Value) -> bool {
+    cfg.get("enabled") != Some(&json!(false))
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Record {
+    pub name: String,
+    pub config: Value,
+    pub enabled: bool,
+    pub source: Source,
+    pub path: PathBuf,
+}
+
+pub fn read_servers(src: Source, home: &Path, workspace: Option<&Path>) -> Vec<Record> {
+    let path = config_path(src, home, workspace);
+    let Some(root) = read_obj(&path) else {
+        return vec![];
+    };
+    server_map(&root, src)
+        .into_iter()
+        .filter(|(_, c)| c.is_object())
+        .map(|(name, c)| {
+            let config = normalize_enabled(&c);
+            Record {
+                name,
+                enabled: is_enabled(&config),
+                config,
+                source: src,
+                path: path.clone(),
+            }
+        })
+        .collect()
+}
+
+/// Effective user servers: zcode wins over agents on the same (case-insensitive) name; sorted by name.
+pub fn effective_user_servers(home: &Path) -> Vec<Record> {
+    let mut seen = HashSet::new();
+    let mut out = vec![];
+    for src in [Source::Zcode, Source::Agents] {
+        for r in read_servers(src, home, None) {
+            if seen.insert(r.name.trim().to_lowercase()) {
+                out.push(r);
+            }
+        }
+    }
+    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out
+}
+
+pub fn write_text_atomic(path: &Path, content: &str) -> std::io::Result<()> {
+    if let Some(d) = path.parent() {
+        fs::create_dir_all(d)?;
+    }
+    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let res = (|| {
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+        let mut f = opts.open(&tmp)?;
+        f.write_all(content.as_bytes())?;
+        f.sync_all()?;
+        fs::rename(&tmp, path)
+    })();
+    if res.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    res
+}
+
+/// Replace the server map in the zcode config, preserving every other key.
+pub fn write_servers(
+    src: Source,
+    home: &Path,
+    workspace: Option<&Path>,
+    servers: Map<String, Value>,
+) -> std::io::Result<()> {
+    let path = config_path(src, home, workspace);
+    let mut root = read_obj(&path).unwrap_or_default();
+    match src {
+        Source::Agents => {
+            root.insert("mcpServers".into(), Value::Object(servers));
+        }
+        Source::Zcode => {
+            let mut mcp = root
+                .get("mcp")
+                .and_then(|m| m.as_object())
+                .cloned()
+                .unwrap_or_default();
+            mcp.insert("servers".into(), Value::Object(servers));
+            root.insert("mcp".into(), Value::Object(mcp));
+        }
+    }
+    write_text_atomic(
+        &path,
+        &format!("{}\n", serde_json::to_string_pretty(&Value::Object(root))?),
+    )
+}
+
+pub fn set_enabled(
+    src: Source,
+    home: &Path,
+    workspace: Option<&Path>,
+    name: &str,
+    enabled: bool,
+) -> std::io::Result<bool> {
+    let path = config_path(src, home, workspace);
+    let Some(root) = read_obj(&path) else {
+        return Ok(false);
+    };
+    let mut map = server_map(&root, src);
+    let Some(cfg) = map.get(name).cloned() else {
+        return Ok(false);
+    };
+    let mut o = cfg.as_object().cloned().unwrap_or_default();
+    o.remove("enable");
+    o.remove("enabled");
+    if !enabled {
+        o.insert("enabled".into(), json!(false));
+    }
+    map.insert(name.to_string(), Value::Object(o));
+    write_servers(src, home, workspace, map)?;
+    Ok(true)
+}
+
+/// Remove a server by name.
+pub fn remove_server(
+    src: Source,
+    home: &Path,
+    workspace: Option<&Path>,
+    name: &str,
+) -> std::io::Result<bool> {
+    let path = config_path(src, home, workspace);
+    let Some(root) = read_obj(&path) else {
+        return Ok(false);
+    };
+    let mut map = server_map(&root, src);
+    if map.remove(name).is_none() {
+        return Ok(false);
+    }
+    write_servers(src, home, workspace, map)?;
+    Ok(true)
+}
+
+/// `saveMcpToUserDirectory`: upsert / delete / set-enabled on the zcode config (workspace when `project` is set).
+pub fn save(home: &Path, project: Option<&Path>, action: &str, name: &str, config: Option<&Value>, enabled: Option<bool>) -> Result<(), String> {
+    let ioe = |e: std::io::Error| e.to_string();
+    match action {
+        "set-enabled" => {
+            let en = enabled.ok_or("Missing enabled value for MCP set-enabled action")?;
+            set_enabled(Source::Zcode, home, project, name, en).map_err(ioe)?;
+            Ok(())
+        }
+        "upsert" | "delete" => {
+            let path = config_path(Source::Zcode, home, project);
+            let root = read_obj(&path).unwrap_or_default();
+            let mut map = server_map(&root, Source::Zcode);
+            if action == "upsert" {
+                map.insert(name.to_string(), config.filter(|c| c.is_object()).ok_or("Missing MCP config for upsert action")?.clone());
+            } else {
+                map.remove(name);
+            }
+            write_servers(Source::Zcode, home, project, map).map_err(ioe)
+        }
+        other => Err(format!("unknown action {other}")),
+    }
+}
+
+fn norm(p: &str) -> String { p.replace('\\', "/").trim_end_matches('/').to_string() }
+
+/// Relative path when `candidate` equals or lies within `base` (separator and case-insensitive on drive letters).
+pub fn relative_if_within(base: Option<&str>, candidate: &str) -> Option<String> {
+    let b = norm(base?.trim());
+    let c = norm(candidate);
+    if b.is_empty() { return None }
+    if c == b { return Some(String::new()) }
+    let prefix = format!("{b}/");
+    let (cl, pl) = (c.to_lowercase(), prefix.to_lowercase());
+    let win = b.as_bytes().get(1) == Some(&b':');
+    if (win && cl.starts_with(&pl)) || c.starts_with(&prefix) { Some(c[prefix.len()..].to_string()) } else { None }
+}
+
+fn join_remote(base: &str, rel: &str) -> String {
+    let win = base.as_bytes().get(1) == Some(&b':') || base.contains('\\');
+    let b = norm(base);
+    let j = if rel.is_empty() { b } else { format!("{b}/{rel}") };
+    if win { j.replace('/', "\\") } else { j }
+}
+
+pub fn is_filesystem_server(name: &str, cfg: &Value) -> bool {
+    let n = name.trim().to_lowercase();
+    if matches!(n.as_str(), "filesystem" | "file-system" | "fs") { return true }
+    let mut hay = vec![cfg.get("command").and_then(|c| c.as_str()).unwrap_or("").to_string()];
+    hay.extend(cfg.get("args").and_then(|a| a.as_array()).into_iter().flatten().filter_map(|a| a.as_str().map(String::from)));
+    let h = hay.join(" ").to_lowercase();
+    h.contains("@modelcontextprotocol/server-filesystem") || h.contains("mcp-server-filesystem")
+}
+
+fn is_stdio(cfg: &Value) -> bool {
+    let t = cfg.get("type").and_then(|t| t.as_str()).map(|s| s.trim().to_lowercase()).unwrap_or_default();
+    (t.is_empty() && cfg.get("command").and_then(|c| c.as_str()).is_some_and(|c| !c.trim().is_empty())) || t == "stdio"
+}
+
+pub struct RewritePaths<'a> { pub local_home: &'a str, pub local_ws: Option<&'a str>, pub remote_home: &'a str, pub remote_ws: Option<&'a str> }
+
+/// Rewrite filesystem-server path args from the local machine to the remote one.
+pub fn rewrite_filesystem_config(name: &str, cfg: &Value, p: &RewritePaths) -> Value {
+    if !is_stdio(cfg) || !is_filesystem_server(name, cfg) { return cfg.clone() }
+    let Some(args) = cfg.get("args").and_then(|a| a.as_array()) else { return cfg.clone() };
+    let new: Vec<Value> = args.iter().map(|a| {
+        let Some(s) = a.as_str() else { return a.clone() };
+        if let (Some(rel), Some(rw)) = (relative_if_within(p.local_ws, s), p.remote_ws.filter(|r| !r.trim().is_empty())) { return json!(join_remote(rw, &rel)) }
+        if let Some(rel) = relative_if_within(Some(p.local_home), s) { return json!(join_remote(p.remote_home, &rel)) }
+        a.clone()
+    }).collect();
+    let mut o = cfg.as_object().cloned().unwrap_or_default();
+    o.insert("args".into(), Value::Array(new));
+    Value::Object(o)
+}
+
+/// `importMcpServers`: add servers missing by name (case-insensitive); existing ones are skipped. Returns per-server results.
+pub fn import(home: &Path, servers: &[Value], local_home: &str, local_ws: Option<&str>, remote_ws: Option<&str>) -> std::io::Result<Vec<Value>> {
+    let target = config_path(Source::Zcode, home, None);
+    let mut map = read_obj(&target).map(|r| server_map(&r, Source::Zcode)).unwrap_or_default();
+    let mut existing: std::collections::HashMap<String, PathBuf> = effective_user_servers(home).into_iter().map(|r| (r.name.trim().to_lowercase(), r.path)).collect();
+    let home_s = home.to_string_lossy().to_string();
+    let mut out = vec![];
+    let mut changed = false;
+    for s in servers {
+        let name = s.get("name").and_then(|n| n.as_str()).unwrap_or("").to_string();
+        let p = target.to_string_lossy();
+        if name.is_empty() { out.push(json!({"name": name, "status": "failed", "path": p, "error": "missing name"})); continue }
+        if map.contains_key(&name) { out.push(json!({"name": name, "status": "skipped", "path": p})); continue }
+        if let Some(ep) = existing.get(&name.trim().to_lowercase()) { out.push(json!({"name": name, "status": "skipped", "path": ep.to_string_lossy()})); continue }
+        let Some(cfg) = s.get("config").filter(|c| c.is_object()) else { out.push(json!({"name": name, "status": "failed", "path": p, "error": "missing config"})); continue };
+        let mut cfg = normalize_enabled(cfg);
+        let en = s.get("enabled").and_then(|e| e.as_bool()).unwrap_or(true);
+        if let Some(o) = cfg.as_object_mut() { o.remove("enabled"); if !en { o.insert("enabled".into(), json!(false)); } }
+        let cfg = rewrite_filesystem_config(&name, &cfg, &RewritePaths { local_home, local_ws, remote_home: &home_s, remote_ws });
+        map.insert(name.clone(), cfg);
+        existing.insert(name.trim().to_lowercase(), target.clone());
+        out.push(json!({"name": name, "status": "synced", "path": p}));
+        changed = true;
+    }
+    if changed { write_servers(Source::Zcode, home, None, map)?; }
+    Ok(out)
+}

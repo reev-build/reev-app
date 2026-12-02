@@ -73,11 +73,24 @@ class GitStrings {
     };
   }
 
+  /// "2 notes" / "ملاحظتان" for the review-notes entry point.
+  String reviewNotes(int n) {
+    if (!isArabic) return n == 1 ? '1 note' : '${number(n)} notes';
+    return switch (_arCategory(n)) {
+      'zero' => 'لا ملاحظات',
+      'one' => 'ملاحظة واحدة',
+      'two' => 'ملاحظتان',
+      'few' => '${number(n)} ملاحظات',
+      _ => '${number(n)} ملاحظة',
+    };
+  }
+
   /// Mirrors ARB `gitPluralOmittedLines` (the host's generated ICU plural
   /// replaces these four helpers; texts and categories are identical).
   String omittedLines(int n) {
-    if (!isArabic)
+    if (!isArabic) {
       return n == 1 ? '1 line omitted' : '${number(n)} lines omitted';
+    }
     return switch (_arCategory(n)) {
       'zero' => 'تم حذف ${number(n)} سطرًا من العرض',
       'one' => 'تم حذف سطر واحد من العرض',

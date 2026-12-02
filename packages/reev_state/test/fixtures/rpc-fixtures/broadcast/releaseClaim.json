@@ -1,0 +1,17 @@
+{
+  "channel": "broadcast",
+  "method": "releaseClaim",
+  "request": {
+    "params": [
+      {
+        "channel": "chat",
+        "ownerId": "hub-1"
+      }
+    ]
+  },
+  "error": {
+    "code": "proto.invalidPayload",
+    "message": "lease.key required"
+  },
+  "schema": "reev-rpc-fixture/1"
+}

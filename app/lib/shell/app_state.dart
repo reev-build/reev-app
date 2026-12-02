@@ -22,6 +22,14 @@ abstract final class AppearanceKeys {
 final uiFontSizeProvider = StateProvider<double>((_) => 14);
 final localeProvider = StateProvider<Locale>((_) => const Locale('ar'));
 
+/// Interaction behavior (original: zcodeInteractionBehavior, the app-level
+/// source of truth): 'queue' (default) or 'guide'. The pane syncs it to the
+/// active session via CAS setFollowupMode.
+final followupModeProvider = StateProvider<String>((_) => 'queue');
+
+/// Kv key for [followupModeProvider].
+const followupModeKey = 'reev.followupMode.v1';
+
 /// Workspace chrome state (original: isSidebarVisible / isSidePaneOpen /
 /// isTerminalOpen). Sidebar and side pane are mutually exclusive overlays on
 /// mobile.
@@ -38,6 +46,8 @@ class ChromeNotifier extends Notifier<ChromeState> {
       state = ChromeState(sidebar: !state.sidebar, terminal: state.terminal);
   void toggleSidePane() =>
       state = ChromeState(sidePane: !state.sidePane, terminal: state.terminal);
+  void openSidePane() =>
+      state = ChromeState(sidePane: true, terminal: state.terminal);
   void toggleTerminal() => state = ChromeState(
       sidebar: state.sidebar,
       sidePane: state.sidePane,

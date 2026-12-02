@@ -1,0 +1,200 @@
+//! `Doctor`: harness self-diagnostics. Runs a set of checks and reports
+//! pass/fail with one-line details, so a user (or the agent itself, told
+//! "something feels slow/expensive") gets an answer in one call instead of
+//! a debugging session.
+//!
+//! Check model: each check is a `Probe` — an id, a title, and a closure
+//! returning ok/fail/skip with a detail line. Pure checks are built in
+//! (cache-layout stability); anything touching the network, the recorder,
+//! or engine state is injected by the host, so the tool is fully testable
+//! offline and the engine decides what is checkable in this build.
+//!
+//! Host wiring (engine lane): `Doctor::new()` gets the built-in pure
+//! checks; then `.with_probe(...)` for each of:
+//!   - "provider-reachable": HEAD/GET the provider base URL (UreqTransport::warm
+//!     already does the connection; wrap it and report latency).
+//!   - "recorder-consent": report the consent flag state (NOT "turn it on" —
+//!     the doctor informs, the user decides).
+//!   - "sessions-root-writable": try a temp file in the sessions dir.
+//! Not in `Registry::with_builtin`: the meaningful version needs host state.
+use crate::{Tool, ToolCtx, ToolKind, ToolOutput, ToolResult};
+use serde_json::{json, Value};
+use std::sync::Arc;
+
+pub enum ProbeStatus {
+    Ok,
+    Fail,
+    /// Check cannot run in this build (e.g. no network probe wired).
+    Skip,
+}
+
+pub struct ProbeResult {
+    pub status: ProbeStatus,
+    pub detail: String,
+}
+
+pub struct Probe {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub run: Arc<dyn Fn() -> ProbeResult + Send + Sync>,
+}
+
+impl Probe {
+    pub fn new(id: &'static str, title: &'static str, run: impl Fn() -> ProbeResult + Send + Sync + 'static) -> Self {
+        Probe { id, title, run: Arc::new(run) }
+    }
+}
+
+pub fn probe_ok(detail: impl Into<String>) -> ProbeResult {
+    ProbeResult { status: ProbeStatus::Ok, detail: detail.into() }
+}
+pub fn probe_fail(detail: impl Into<String>) -> ProbeResult {
+    ProbeResult { status: ProbeStatus::Fail, detail: detail.into() }
+}
+pub fn probe_skip(detail: impl Into<String>) -> ProbeResult {
+    ProbeResult { status: ProbeStatus::Skip, detail: detail.into() }
+}
+
+/// Cache-layout stability: assemble the same request twice (system, tools,
+/// history, dynamic state) and compare canonical bytes of the cache-relevant
+/// blocks (system + tools). A difference means every request rebuilds the
+/// provider's prompt cache from scratch — the single most expensive
+/// misconfiguration this harness can have. `perturb` simulates a mid-flight
+/// schema change for testing.
+pub fn cache_layout_stable(system: &str, tools: &[Value], perturb: bool) -> ProbeResult {
+    let msgs = vec![json!({"role":"user","content":"probe"})];
+    let a = reev_context::build_request(system, tools, &msgs, "doctor", true);
+    let mut tools2 = tools.to_vec();
+    if perturb {
+        tools2.push(json!({"name":"zz_late_tool","description":"arrived mid-session"}));
+    }
+    let b = reev_context::build_request(system, &tools2, &msgs, "doctor2", true);
+    let (ta, tb) = (&a["tools"], &b["tools"]);
+    let (sa, sb) = (&a["system"], &b["system"]);
+    if reev_context::canonical(sa) != reev_context::canonical(sb) {
+        return probe_fail("system block differs between identical builds");
+    }
+    if reev_context::canonical(ta) != reev_context::canonical(tb) {
+        return probe_fail("tools block differs: tool-set changed mid-session; hold changes until cache expiry (see engine spec)");
+    }
+    probe_ok("system and tools blocks byte-stable across builds; dynamic state stays trailing")
+}
+
+pub struct Doctor {
+    probes: Vec<Probe>,
+}
+
+impl Doctor {
+    /// Built-in pure checks only.
+    pub fn new(system_prompt: &str, tool_defs: &[Value]) -> Self {
+        let sys = system_prompt.to_string();
+        let tdefs = tool_defs.to_vec();
+        let mut d = Doctor { probes: vec![] };
+        d.probes.push(Probe::new("cache-layout", "cache layout stability", move || cache_layout_stable(&sys, &tdefs, false)));
+        d
+    }
+    pub fn with_probe(mut self, p: Probe) -> Self {
+        self.probes.push(p);
+        self
+    }
+}
+
+impl Tool for Doctor {
+    fn name(&self) -> &str {
+        "Doctor"
+    }
+    fn description(&self) -> String {
+        "Run harness self-diagnostics: cache layout stability, provider reachability, recorder consent state, storage checks. Returns one line per check (ok/fail/skip with detail). Use when the user reports slowness, high cost, or missing logs.".into()
+    }
+    fn input_schema(&self) -> Value {
+        json!({"type":"object","properties":{
+            "check":{"type":"string","description":"Run only this check id; default runs all."}
+        },"additionalProperties":false})
+    }
+    fn kind(&self) -> ToolKind {
+        ToolKind::Read
+    }
+    /// A check that hits the network is Network kind for that call.
+    fn kind_for(&self, input: &Value) -> ToolKind {
+        let only = input.get("check").and_then(Value::as_str);
+        let networky = |p: &Probe| p.id.contains("reachable") || p.id.contains("network");
+        match only {
+            Some(id) => self.probes.iter().find(|p| p.id == id).map(networky).unwrap_or(false),
+            None => self.probes.iter().any(networky),
+        }
+        .then_some(ToolKind::Network)
+        .unwrap_or(ToolKind::Read)
+    }
+    fn permission_target(&self, _: &Value) -> Option<String> {
+        None
+    }
+    fn call(&self, _ctx: &ToolCtx, input: Value) -> ToolResult {
+        let only = input.get("check").and_then(Value::as_str);
+        let mut out = String::new();
+        let mut fails = 0;
+        for p in &self.probes {
+            if let Some(id) = only {
+                if p.id != id {
+                    continue;
+                }
+            }
+            let r = (p.run)();
+            let (mark, detail) = match r.status {
+                ProbeStatus::Ok => ("ok", r.detail),
+                ProbeStatus::Fail => {
+                    fails += 1;
+                    ("FAIL", r.detail)
+                }
+                ProbeStatus::Skip => ("skip", r.detail),
+            };
+            out.push_str(&format!("{mark}  {}: {detail}\n", p.title));
+        }
+        if out.is_empty() {
+            out.push_str("skip: no such check id\n");
+        }
+        let summary = format!("{} check(s) failed", fails);
+        let mut o = ToolOutput::ok(format!("{out}{summary}"));
+        if fails > 0 {
+            o.is_error = true;
+        }
+        Ok(o)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn defs() -> Vec<Value> {
+        vec![json!({"name":"Read","description":"read a file"}), json!({"name":"Bash","description":"run"})]
+    }
+
+    #[test]
+    fn cache_layout_stable_on_static_tools() {
+        let r = cache_layout_stable("SYS", &defs(), false);
+        assert!(matches!(r.status, ProbeStatus::Ok), "{}", r.detail);
+    }
+
+    #[test]
+    fn cache_layout_catches_mid_session_tool_add() {
+        let r = cache_layout_stable("SYS", &defs(), true);
+        assert!(matches!(r.status, ProbeStatus::Fail));
+        assert!(r.detail.contains("tool-set changed"));
+    }
+
+    #[test]
+    fn doctor_runs_probes_and_marks_failures() {
+        let d = Doctor::new("SYS", &defs())
+            .with_probe(Probe::new("recorder-consent", "recorder consent", || probe_ok("on (user setting)")))
+            .with_probe(Probe::new("provider-reachable", "provider reachability", || probe_fail("connect timeout after 20s")));
+        let ctx = crate::ctx_for_tests(std::path::Path::new("/tmp"));
+        let out = d.call(&ctx, json!({})).unwrap();
+        assert!(out.is_error, "a failing probe marks the output as error");
+        assert!(out.text.contains("FAIL  provider reachability: connect timeout"));
+        assert!(out.text.contains("1 check(s) failed"));
+        assert_eq!(d.kind_for(&json!({"check":"provider-reachable"})), ToolKind::Network);
+        assert_eq!(d.kind_for(&json!({"check":"recorder-consent"})), ToolKind::Read);
+        let one = d.call(&ctx, json!({"check":"recorder-consent"})).unwrap();
+        assert!(!one.is_error && one.text.contains("ok  recorder consent"));
+    }
+}

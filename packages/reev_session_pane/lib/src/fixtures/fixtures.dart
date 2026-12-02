@@ -42,6 +42,32 @@ class FixtureController implements SessionPaneController {
 
   @override
   Future<void> sendQueued(String rowId) async => queuedActions.add('send:$rowId');
+  @override
+  Future<void> editQueued(String rowId, String newText) async =>
+      queuedActions.add('edit:$rowId:$newText');
+  @override
+  Future<void> moveQueued(String rowId, int delta) async => queuedActions.add('move:$rowId:$delta');
+  final retried = <String>[];
+  var retries = 0, reconnects = 0;
+  List<ComposerChip> picked = const [];
+  @override
+  Future<void> retrySend(String rowId) async => retried.add(rowId);
+  @override
+  Future<void> retry() async => retries++;
+  @override
+  Future<void> reconnect() async => reconnects++;
+  @override
+  Future<List<ComposerChip>> pickAttachments() async => picked;
+  @override
+  Future<void> retryAttachment(String chipId) async => retried.add('att:$chipId');
+  @override
+  Future<void> resumeQueue() async => queuedActions.add('resume');
+
+  @override
+  void dismissQuotaBanner() => queuedActions.add('quota-dismiss');
+
+  @override
+  void quotaBannerAction() => queuedActions.add('quota-action');
 
   final hookActions = <String>[];
   @override
@@ -64,6 +90,8 @@ class FixtureController implements SessionPaneController {
   SessionPaneState _rebuild(
           {List<ConversationRow>? rows, ApprovalMode? mode, List<SessionBanner>? banners, bool clearPermission = false, bool clearHookAdmission = false, bool clearQuestion = false}) =>
       SessionPaneState(
+        connection: _s.value.connection,
+        apiRetry: _s.value.apiRetry,
         title: _s.value.title,
         rows: rows ?? _s.value.rows,
         tasks: _s.value.tasks,

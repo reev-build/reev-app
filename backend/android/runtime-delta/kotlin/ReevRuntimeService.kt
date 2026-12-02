@@ -1,0 +1,75 @@
+// DELTA SKELETON, not compiled or run. Replaces android/kotlin/ReevRuntimeService.kt.
+package ai.reev.runtime
+
+import android.app.*
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Binder
+import android.os.Build
+import android.os.IBinder
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
+
+/** In-process hub (JNI, same process as Flutter): one runtime, one lifecycle. Service exists only to keep the process
+ *  foreground-priority while work is active. Start it from a user action (app in foreground). */
+class ReevRuntimeService : Service() {
+    data class Endpoint(val port: Int, val token: String)
+    companion object {
+        const val CH_RUN = "reev-run"            // ongoing, LOW
+        const val CH_APPROVAL = "reev-approval"  // HIGH: needs the user
+        const val CH_DONE = "reev-done"          // DEFAULT: run finished
+        const val ACTION_STOP = "ai.reev.STOP"
+        @Volatile var endpoint = AtomicReference<Endpoint?>(null)  // read by the Flutter plugin
+    }
+    private val io = Executors.newSingleThreadExecutor()
+    private val binder = object : Binder() { fun endpoint() = Companion.endpoint.get() }
+
+    override fun onCreate() {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CH_RUN, "Agent running", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(CH_APPROVAL, "Approval needed", NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(CH_DONE, "Run finished", NotificationManager.IMPORTANCE_DEFAULT))
+    }
+
+    override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
+        if (i?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
+        val stop = PendingIntent.getService(this, 0, Intent(this, javaClass).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
+        val n = Notification.Builder(this, CH_RUN).setContentTitle("Reev agent is running")
+            .setSmallIcon(android.R.drawable.stat_notify_sync).setOngoing(true)
+            .addAction(Notification.Action.Builder(null, "Stop", stop).build()).build()
+        if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(1, n)
+        io.execute {
+            val cfg = JSONObject().put("filesDir", filesDir.absolutePath).put("cacheDir", cacheDir.absolutePath)
+                .put("nativeDir", applicationInfo.nativeLibraryDir).put("workspace", File(filesDir, "workspace").absolutePath)
+                .put("powerMode", "balanced")
+            val res = JSONObject(ReevNative.start(cfg.toString()))
+            if (res.optBoolean("ok")) {
+                // Token stays in memory + the same process. Never log it, never put it in an Intent extra or notification.
+                endpoint.set(Endpoint(res.getInt("port"), res.getString("token")))
+                sendBroadcast(Intent("ai.reev.RUNTIME_READY").setPackage(packageName)) // no payload
+            } else stopSelf()
+        }
+        return START_NOT_STICKY  // restart only on user action; sticky restarts from background are blocked on API 31+ anyway
+    }
+
+    // Android 15+: only dataSync/mediaProcessing time out, specialUse does not. Keep onTimeout for safety.
+    override fun onTimeout(startId: Int, fgsType: Int) { stopSelf() }
+    override fun onBind(i: Intent?): IBinder = binder
+    override fun onDestroy() { endpoint.set(null); ReevNative.stop(); io.shutdownNow(); super.onDestroy() }
+}
+
+/** Called by the hub's event hook (JNI callback or a localhost subscriber) when an approval or completion occurs while backgrounded. */
+object ReevNotifier {
+    fun approval(c: Context, id: Int, text: String) = post(c, ReevRuntimeService.CH_APPROVAL, id, "Approval needed", text)
+    fun done(c: Context, id: Int, text: String) = post(c, ReevRuntimeService.CH_DONE, id, "Run finished", text)
+    private fun post(c: Context, ch: String, id: Int, title: String, text: String) {
+        val open = PendingIntent.getActivity(c, id, c.packageManager.getLaunchIntentForPackage(c.packageName), PendingIntent.FLAG_IMMUTABLE)
+        // Keep text generic ("Approval needed in project X"); never put command text, URLs or secrets on the lock screen.
+        c.getSystemService(NotificationManager::class.java).notify(id, Notification.Builder(c, ch)
+            .setSmallIcon(android.R.drawable.stat_notify_sync).setContentTitle(title).setContentText(text)
+            .setContentIntent(open).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build())
+    }
+}

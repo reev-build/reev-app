@@ -5,11 +5,26 @@ import 'package:material_ui/material_ui.dart';
 /// MediaQuery.disableAnimations and stopping tickers on AppLifecycleState.
 /// Design-system-foundations section 2.7.
 class ReevMotion extends ThemeExtension<ReevMotion> {
+  /// The only duration/curve literals in the design system. Widgets read
+  /// these (or the instance fields); the token lint flags raw ones.
+  static const fastD = Duration(milliseconds: 120);
+  static const baseD = Duration(milliseconds: 200);
+  static const slowD = Duration(milliseconds: 320);
+  static const pageD = Duration(milliseconds: 260);
+
+  /// Looping animations (stopped under reduced motion).
+  static const pulseD = Duration(milliseconds: 1200);
+  static const shimmerD = Duration(milliseconds: 1400);
+  static const breatheD = Duration(milliseconds: 1500);
+  static const flowD = Duration(milliseconds: 3600);
+  static const curveOut = Curves.easeOutCubic;
+  static const curveIn = Curves.easeInCubic;
+
   const ReevMotion({
-    this.fast = const Duration(milliseconds: 120),
-    this.base = const Duration(milliseconds: 200),
-    this.slow = const Duration(milliseconds: 320),
-    this.curve = Curves.easeOutCubic,
+    this.fast = fastD,
+    this.base = baseD,
+    this.slow = slowD,
+    this.curve = curveOut,
     this.reduceMotion = false,
   });
 

@@ -1,0 +1,12 @@
+{
+  "channel": "model-selection",
+  "method": "getView",
+  "request": {
+    "params": []
+  },
+  "result": {
+    "providers": [],
+    "defaultModelSelection": null
+  },
+  "schema": "reev-rpc-fixture/1"
+}

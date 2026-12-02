@@ -39,7 +39,8 @@ json.dump(ar,open(f'{b}/app_ar.arb','w'),ensure_ascii=False,indent=1)
 ns_total=collections.Counter(); ns_done=collections.Counter()
 for ck,key in [(c,en['@'+c]['description'].split('|')[0].replace('Source key: ','').strip()) for c in en if not c.startswith('@')]:
     ns=key.split('.')[0]; ns_total[ns]+=1; ns_done[ns]+= (ck in ar)
-full=sorted(n for n in ns_total if ns_total[n]==ns_done[n])
+DEF_NS={km_k.split('.')[0] for km_k,c in km.items() if c in status}
+full=sorted(n for n in ns_total if ns_total[n]==ns_done[n] and n not in DEF_NS)  # deferred (phase2) namespaces are never required by CI
 json.dump({'requiredNamespaces':full,'deferredKeysFile':'key-status.json','notes':'Fully translated namespaces must stay complete. Add a namespace here when its Arabic lands. --strict fails on every untranslated non-deferred key.'},open(f'{b}/ci-policy.json','w'),indent=1)
 json.dump(sorted(k for k in ar if not k.startswith('@')),open(f'{b}/ratchet.json','w'),indent=0)
 print('ar keys',len(ar)-1,'required namespaces',full)

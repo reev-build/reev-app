@@ -96,7 +96,7 @@ class _AccessModeEntry extends PopupMenuEntry<ApprovalMode> {
   static const double rowHeight = 52;
 
   @override
-  double get height => ApprovalMode.values.length * rowHeight + 12;
+  double get height => ApprovalMode.values.length * rowHeight + 13;
 
   @override
   bool represents(ApprovalMode? value) => value == current;
@@ -134,7 +134,10 @@ class _AccessModeEntryState extends State<_AccessModeEntry> {
           border: Border.all(color: colors.popoverBorder),
         ),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          for (final m in ApprovalMode.values)
+          for (final m in ApprovalMode.values) ...[
+            // Reference mode menu: divider after the first option (Plan).
+            if (m == ApprovalMode.values[1])
+              Divider(height: 1, thickness: 1, color: colors.popoverBorder),
             InkWell(
               key: Key('access-option-${m.name}'),
               onTap: () => Navigator.pop(context, m),
@@ -170,6 +173,7 @@ class _AccessModeEntryState extends State<_AccessModeEntry> {
                 ),
               ),
             ),
+          ],
         ]),
       ),
     );

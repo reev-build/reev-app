@@ -1,0 +1,30 @@
+[package]
+name = "reev-fts"
+version.workspace = true
+edition.workspace = true
+description = "REEV local full-text search over sessions and messages: SQLite FTS5, Arabic-aware search-only normalization, find-in-conversation, single-file export/import"
+
+[dependencies]
+zstd = "0.13"
+reev-data = { path = "../reev-data" }
+reev-snapshots = { path = "../reev-snapshots" }
+rusqlite = { version = "0.32", features = ["bundled", "backup"] }
+sha2 = "0.10"
+hex = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "1"
+tokio = { version = "1", features = ["rt"], optional = true }
+
+[features]
+default = []
+# SharedHub::call_async (runs the blocking call on tokio's blocking pool)
+async = ["dep:tokio"]
+
+[dev-dependencies]
+tempfile = "3"
+
+tokio = { version = "1", features = ["rt", "macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,433 @@
+//! Plain-HTTP routes served on the hub port next to the WebSocket upgrade:
+//! `GET /api/v1/workspace-html?path=` (agent-generated HTML previews) and
+//! `GET /api/v1/webview-proxy?u=` (frame-friendly proxy for the side WebView).
+//! Ported from the original server (`packages/server/src/http.ts`). Same auth as the upgrade:
+//! bearer token header, Origin and Host allow-lists. Anything that is not a GET to these two
+//! routes is refused. Connections that ask for a WebSocket upgrade are left untouched.
+use crate::ws::{check_upgrade, ServerConfig};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use std::net::{IpAddr, ToSocketAddrs};
+use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+
+pub const PROXY_TIMEOUT: Duration = Duration::from_secs(15);
+pub const PROXY_MAX_HTML_BYTES: usize = 5 * 1024 * 1024;
+pub const PROXY_MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_HTML_FILE_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_HEAD: usize = 16 * 1024;
+
+#[derive(Clone, Default)]
+pub struct HttpOptions {
+    /// Directories whose `.html` files may be served (workspace dirs, data root, generated
+    /// artifacts dir, exec home). `/sdcard/` and `/storage/` are always allowed.
+    pub roots: Vec<PathBuf>,
+    /// Holds the `artifact-cache/` directory (a copy of every served file, served as stale when
+    /// the original disappears). `None` disables the cache.
+    pub cache_dir: Option<PathBuf>,
+    /// Test hook: allow loopback/private upstreams in the proxy.
+    pub allow_private_hosts: bool,
+}
+
+pub struct Resp {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+}
+impl Resp {
+    fn json(status: u16, v: serde_json::Value) -> Self {
+        Self { status, headers: vec![("content-type".into(), "application/json".into())], body: v.to_string().into_bytes() }
+    }
+    fn err(status: u16, msg: &str) -> Self {
+        Self::json(status, json!({ "error": msg }))
+    }
+    fn html(body: Vec<u8>, extra: &[(&str, &str)]) -> Self {
+        let mut headers = vec![
+            ("content-type".to_string(), "text/html; charset=utf-8".to_string()),
+            ("cache-control".to_string(), "no-store".to_string()),
+        ];
+        headers.extend(extra.iter().map(|(a, b)| (a.to_string(), b.to_string())));
+        Self { status: 200, headers, body }
+    }
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+    }
+}
+
+fn status_text(c: u16) -> &'static str {
+    match c {
+        200 => "OK",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        502 => "Bad Gateway",
+        _ => "OK",
+    }
+}
+
+/// If the connection is a plain HTTP request, answer it and return `true`. A WebSocket upgrade
+/// (or anything unreadable) returns `false` with no bytes consumed.
+pub async fn try_serve(stream: &mut TcpStream, server: &ServerConfig, opts: &HttpOptions) -> bool {
+    let mut buf = vec![0u8; MAX_HEAD];
+    let mut end = None;
+    for _ in 0..500 {
+        let got = match stream.peek(&mut buf).await {
+            Ok(g) => g,
+            Err(_) => return false,
+        };
+        if let Some(p) = find(&buf[..got], b"\r\n\r\n") {
+            end = Some(p + 4);
+            break;
+        }
+        if got >= MAX_HEAD {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let Some(end) = end else { return false };
+    let head = String::from_utf8_lossy(&buf[..end]).to_string();
+    let lower = head.to_ascii_lowercase();
+    if lower.contains("upgrade: websocket") || lower.contains("upgrade:websocket") {
+        return false;
+    }
+    let mut consume = vec![0u8; end];
+    if stream.read_exact(&mut consume).await.is_err() {
+        return true;
+    }
+    let resp = handle_head(&head, server, opts).await;
+    let mut out = format!("HTTP/1.1 {} {}\r\n", resp.status, status_text(resp.status)).into_bytes();
+    for (k, v) in &resp.headers {
+        out.extend_from_slice(format!("{k}: {v}\r\n").as_bytes());
+    }
+    out.extend_from_slice(format!("content-length: {}\r\nconnection: close\r\n\r\n", resp.body.len()).as_bytes());
+    out.extend_from_slice(&resp.body);
+    let _ = stream.write_all(&out).await;
+    let _ = stream.shutdown().await;
+    true
+}
+
+fn find(h: &[u8], n: &[u8]) -> Option<usize> {
+    h.windows(n.len()).position(|w| w == n)
+}
+
+/// Route one parsed request head. Exposed for tests.
+pub async fn handle_head(head: &str, server: &ServerConfig, opts: &HttpOptions) -> Resp {
+    let mut lines = head.split("\r\n");
+    let first = lines.next().unwrap_or("");
+    let mut parts = first.split(' ');
+    let (method, target) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+    // same gate as the WebSocket upgrade
+    let mut rb = tokio_tungstenite::tungstenite::http::Request::builder().method("GET").uri("/");
+    for l in lines {
+        if let Some((k, v)) = l.split_once(':') {
+            rb = rb.header(k.trim(), v.trim());
+        }
+    }
+    let Ok(req) = rb.body(()) else { return Resp::err(400, "bad request") };
+    if let Err(code) = check_upgrade(&req, server) {
+        return Resp::err(code.as_u16(), code.canonical_reason().unwrap_or("denied"));
+    }
+    if method != "GET" {
+        return Resp::err(405, "method not allowed");
+    }
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let q = |k: &str| -> Option<String> {
+        url::form_urlencoded::parse(query.as_bytes()).find(|(a, _)| a == k).map(|(_, v)| v.into_owned())
+    };
+    match path {
+        "/api/v1/workspace-html" => {
+            let (p, o) = (q("path").unwrap_or_default().trim().to_string(), opts.clone());
+            tokio::task::spawn_blocking(move || workspace_html(&p, &o)).await.unwrap_or_else(|_| Resp::err(500, "internal"))
+        }
+        "/api/v1/webview-proxy" => {
+            let (u, o) = (q("u").unwrap_or_default().trim().to_string(), opts.clone());
+            let lang = req.headers().get("accept-language").and_then(|v| v.to_str().ok()).map(String::from);
+            tokio::task::spawn_blocking(move || webview_proxy(&u, lang, &o)).await.unwrap_or_else(|_| Resp::err(500, "internal"))
+        }
+        _ => Resp::err(404, "not found"),
+    }
+}
+
+/// Lexically resolve `.` and `..` so a missing file cannot escape a root through `..`.
+fn lexical(p: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::CurDir => {}
+            o => out.push(o.as_os_str()),
+        }
+    }
+    out
+}
+fn canon(p: &Path) -> PathBuf {
+    let l = lexical(p);
+    std::fs::canonicalize(&l).unwrap_or(l)
+}
+
+/// Removable-media roots always allowed next to the workspace roots.
+const REMOVABLE_ROOTS: [&str; 2] = ["/sdcard", "/storage"];
+
+fn is_removable(path: &str) -> bool {
+    let l = lexical(Path::new(path));
+    REMOVABLE_ROOTS.iter().any(|r| l.starts_with(r) && l != Path::new(r))
+}
+
+/// Canonical-target check: does `real` (already canonicalized) stay inside one of the bases?
+fn resolved_within(real: &Path, bases: &[&str]) -> bool {
+    bases.iter().any(|b| real.starts_with(canon(Path::new(b))))
+}
+
+pub fn is_allowed_html_path(path: &str, opts: &HttpOptions) -> bool {
+    if !path.to_ascii_lowercase().ends_with(".html") || !path.starts_with('/') {
+        return false;
+    }
+    let c = canon(Path::new(path));
+    if opts.roots.iter().any(|r| {
+        let r = canon(r);
+        c.starts_with(&r)
+    }) {
+        return true;
+    }
+    is_removable(path)
+}
+
+fn esc(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
+fn cache_path(requested: &str, opts: &HttpOptions) -> Option<PathBuf> {
+    let dir = opts.cache_dir.as_ref()?.join("artifact-cache");
+    let h = Sha256::digest(requested.as_bytes());
+    let hex: String = h.iter().map(|b| format!("{b:02x}")).collect();
+    let base = Path::new(requested).file_name().and_then(|s| s.to_str()).unwrap_or("index.html");
+    Some(dir.join(format!("{}-{}", &hex[..24], base)))
+}
+
+pub fn workspace_html(requested: &str, opts: &HttpOptions) -> Resp {
+    if requested.is_empty() {
+        return Resp::err(400, "path is required");
+    }
+    if !is_allowed_html_path(requested, opts) {
+        return Resp::err(403, "path outside workspace roots");
+    }
+    let real = canon(Path::new(requested));
+    // F9: the removable-media allowance above is lexical (canonical roots cannot cover
+    // Android's /sdcard -> /storage symlink chain in every environment). When the file
+    // exists, canonicalize resolved it; that target must still sit under a removable root,
+    // or a symlink inside /sdcard could point the read anywhere on disk.
+    let root_allowed = opts.roots.iter().any(|r| real.starts_with(canon(r)));
+    if !root_allowed && is_removable(requested) {
+        let lex = lexical(Path::new(requested));
+        if real != lex && !resolved_within(&real, &REMOVABLE_ROOTS) {
+            return Resp::err(403, "path outside workspace roots");
+        }
+    }
+    // Bounded read: the length limit is enforced while reading, not from metadata, so a
+    // swapped or still-growing file cannot exceed it (TOCTOU on metadata().len()).
+    use std::io::Read as _;
+    let read = std::fs::File::open(&real)
+        .map_err(|e| e.to_string())
+        .and_then(|f| {
+            let mut b = Vec::new();
+            f.take(MAX_HTML_FILE_BYTES + 1).read_to_end(&mut b).map_err(|e| e.to_string())?;
+            if b.len() as u64 > MAX_HTML_FILE_BYTES { Err("not a file or too large".to_string()) } else { Ok(b) }
+        });
+    match read {
+        Ok(bytes) => {
+            if let Some(c) = cache_path(requested, opts) {
+                if let Some(d) = c.parent() {
+                    let _ = std::fs::create_dir_all(d);
+                }
+                let _ = std::fs::write(c, &bytes);
+            }
+            // served as is (no script injection) but sandboxed: an opaque origin cannot reach hub routes (F5)
+            Resp::html(bytes, &[("content-security-policy", "sandbox allow-scripts allow-forms allow-popups"), ("x-content-type-options", "nosniff"), ("referrer-policy", "no-referrer")])
+        }
+        Err(reason) => {
+            if let Some(b) = cache_path(requested, opts).and_then(|c| std::fs::read(c).ok()) {
+                return Resp::html(b, &[("x-reev-artifact-stale", "1")]);
+            }
+            let reason: String = reason.chars().take(160).collect();
+            let page = format!(
+                "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Preview unavailable</title><style>body{{font-family:system-ui;margin:24px;color:#eee;background:#141414}}code{{display:block;margin:10px 0;padding:10px;border-radius:8px;background:#1f1f1f;font-size:12px;word-break:break-all;user-select:all}}p{{line-height:1.6}}</style></head><body><h2 style=\"margin-top:0\">Preview unavailable</h2><p>The file is no longer at its original path (temporary workspaces are recreated). Ask the agent to regenerate it, then open the new preview.</p><code>{}</code><p style=\"opacity:.65;font-size:12px\">{}</p></body></html>",
+                esc(requested),
+                esc(&reason)
+            );
+            Resp::html(page.into_bytes(), &[])
+        }
+    }
+}
+
+fn blocked_host(host: &str) -> bool {
+    reev_services::net_guard::blocked_host_literal(host)
+}
+fn private_ip(ip: IpAddr) -> bool {
+    reev_services::net_guard::is_blocked_ip(ip)
+}
+
+/// Reject a URL whose host (or any address it resolves to) is local or private.
+fn check_target(u: &url::Url, opts: &HttpOptions) -> Result<(), Resp> {
+    if opts.allow_private_hosts {
+        return Ok(());
+    }
+    let host = u.host_str().unwrap_or("");
+    if blocked_host(host) {
+        return Err(Resp::err(403, "blocked host"));
+    }
+    let port = u.port_or_known_default().unwrap_or(80);
+    if let Ok(addrs) = (host.trim_matches(|c| c == '[' || c == ']'), port).to_socket_addrs() {
+        if addrs.into_iter().any(|a| private_ip(a.ip())) {
+            return Err(Resp::err(403, "blocked host"));
+        }
+    }
+    Ok(())
+}
+
+struct Upstream {
+    content_type: String,
+    status: u16,
+    final_url: String,
+    body: Vec<u8>,
+}
+
+fn fetch(start: &url::Url, lang: &str, opts: &HttpOptions) -> Result<Upstream, Result<Resp, String>> {
+    // F4: connect only to addresses the guarded resolver verified (single lookup, no rebinding window).
+    let b = ureq::AgentBuilder::new().redirects(0).timeout(PROXY_TIMEOUT).resolver(reev_services::net_guard::GuardedResolver { allow_private: opts.allow_private_hosts, allow_local: vec![] });
+    let agent = b.build();
+    let mut cur = start.clone();
+    for _ in 0..=5 {
+        check_target(&cur, opts).map_err(Ok)?;
+        let r = agent
+            .get(cur.as_str())
+            .set("user-agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Mobile Safari/537.36")
+            .set("accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+            .set("accept-language", lang)
+            .call();
+        let resp = match r {
+            Ok(r) => r,
+            Err(ureq::Error::Status(_, r)) => r,
+            Err(e) => return Err(Err(e.to_string())),
+        };
+        let status = resp.status();
+        if (300..400).contains(&status) {
+            if let Some(loc) = resp.header("location") {
+                match cur.join(loc) {
+                    Ok(n) if matches!(n.scheme(), "http" | "https") => {
+                        cur = n;
+                        continue;
+                    }
+                    _ => return Err(Ok(Resp::err(502, "bad redirect"))),
+                }
+            }
+        }
+        let content_type = resp.header("content-type").unwrap_or("application/octet-stream").to_string();
+        let mut body = Vec::new();
+        use std::io::Read;
+        resp.into_reader().take(PROXY_MAX_RESPONSE_BYTES as u64 + 1).read_to_end(&mut body).map_err(|e| Err(e.to_string()))?;
+        if body.len() > PROXY_MAX_RESPONSE_BYTES {
+            return Err(Err("response too large".into()));
+        }
+        return Ok(Upstream { content_type, status, final_url: cur.to_string(), body });
+    }
+    Err(Err("too many redirects".into()))
+}
+
+pub fn webview_proxy(raw: &str, lang: Option<String>, opts: &HttpOptions) -> Resp {
+    let Ok(target) = url::Url::parse(raw) else { return Resp::err(400, "invalid url") };
+    if !matches!(target.scheme(), "http" | "https") {
+        return Resp::err(400, "only http/https");
+    }
+    if let Err(r) = check_target(&target, opts) {
+        return r;
+    }
+    let lang = lang.unwrap_or_else(|| "en-US,en;q=0.9,ar;q=0.8".into());
+    let up = match fetch(&target, &lang, opts) {
+        Ok(u) => u,
+        Err(Ok(r)) => return r,
+        Err(Err(detail)) => return Resp::json(502, json!({"error": "upstream fetch failed", "detail": detail})),
+    };
+    if !up.content_type.to_ascii_lowercase().contains("text/html") {
+        return Resp {
+            status: up.status,
+            headers: vec![("content-type".into(), up.content_type), ("cache-control".into(), "no-store".into())],
+            body: up.body,
+        };
+    }
+    let html = String::from_utf8_lossy(&up.body).to_string();
+    if html.len() > PROXY_MAX_HTML_BYTES {
+        return Resp::err(502, "page too large");
+    }
+    let final_url = if up.final_url.starts_with("http://") || up.final_url.starts_with("https://") { up.final_url.clone() } else { target.to_string() };
+    // 1) absolute <a>/href links go through the proxy (before <base> is injected)
+    let href = regex::Regex::new(r#"(?i)(\shref=)(["'])(https?://[^"'\s>]+)(["'])"#).unwrap();
+    let mut body = href
+        .replace_all(&html, |c: &regex::Captures| {
+            if c[2] != c[4] {
+                return c[0].to_string();
+            }
+            let enc: String = url::form_urlencoded::byte_serialize(c[3].as_bytes()).collect();
+            format!("{}{}/api/v1/webview-proxy?u={}{}", &c[1], &c[2], enc, &c[4])
+        })
+        .to_string();
+    // 2) <base> so relative resources load from the origin
+    let base = format!("<base href=\"{}\">", final_url.replace('"', "&quot;"));
+    let head = regex::Regex::new(r"(?i)<head[^>]*>").unwrap();
+    body = if let Some(m) = head.find(&body) {
+        format!("{}{}{}", &body[..m.end()], base, &body[m.end()..])
+    } else {
+        format!("{base}{body}")
+    };
+    // X-Frame-Options / CSP are not forwarded: the response is built from scratch.
+    Resp {
+        status: 200,
+        headers: vec![
+            ("content-type".into(), "text/html; charset=utf-8".into()),
+            ("cache-control".into(), "no-store".into()),
+            ("x-reev-proxy-final-url".into(), final_url),
+        ],
+        body: body.into_bytes(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolved_within_confines_canonical_targets() {
+        let t = tempfile::tempdir().unwrap();
+        let base = t.path().join("base");
+        let outside = t.path().join("outside");
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(base.join("ok.html"), "x").unwrap();
+        std::fs::write(outside.join("secret.html"), "y").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(outside.join("secret.html"), base.join("link.html")).unwrap();
+        let bases = [base.to_string_lossy().into_owned()];
+        // a real file inside the base resolves inside
+        assert!(resolved_within(&canon(&base.join("ok.html")), &bases.iter().map(String::as_str).collect::<Vec<_>>()));
+        // a symlink inside the base resolves OUTSIDE and is caught
+        #[cfg(unix)]
+        assert!(!resolved_within(&canon(&base.join("link.html")), &bases.iter().map(String::as_str).collect::<Vec<_>>()));
+    }
+
+    #[test]
+    fn is_removable_is_component_wise() {
+        assert!(is_removable("/sdcard/a.html"));
+        assert!(is_removable("/storage/x/y.html"));
+        assert!(!is_removable("/sdcard"));
+        assert!(!is_removable("/sdcardx/a.html"));
+        assert!(!is_removable("/work/sdcard/a.html"));
+        // lexical .. cannot escape the prefix check into a different root
+        assert!(is_removable("/sdcard/../sdcard/a.html"));
+        assert!(!is_removable("/sdcard/../etc/a.html"));
+    }
+}

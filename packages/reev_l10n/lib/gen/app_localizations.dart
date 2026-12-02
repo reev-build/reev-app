@@ -15657,6 +15657,11 @@ abstract class ReevL10n {
   /// **'Could not rename task'**
   String get taskListRenameFailed;
 
+  String get cmdNotSupportedYet;
+  String get sidebarProjects;
+  String get sidebarChats;
+  String get taskListDeleteFailed;
+
   /// Source key: taskList.pinFailed
   ///
   /// In en, this message translates to:
@@ -42558,6 +42563,18 @@ abstract class ReevL10n {
   /// **'Open file'**
   String get gitChangeContextOpenFile;
 
+  /// Source key: chat.row.tasksChip
+  ///
+  /// In en, this message translates to:
+  /// **'Tasks {done}/{total}'**
+  String chatRowTasksChip(String done, num total);
+
+  /// Source key: chat.row.workedForTools
+  ///
+  /// In en, this message translates to:
+  /// **'Worked for {seconds} s · {tools}'**
+  String chatRowWorkedForTools(num seconds, String tools);
+
   /// Source key: bots.boundGroups.count
   ///
   /// In en, this message translates to:
@@ -42815,6 +42832,12 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'{count, plural, one{{count} lane} other{{count} lanes}}'**
   String gitGraphSubtitleLanes(int count);
+
+  /// Source key: chat.row.toolCount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} tool} other{{count} tools}}'**
+  String chatRowToolCount(int count);
 
   /// Source key: settings.mcp.status.toolCount
   ///

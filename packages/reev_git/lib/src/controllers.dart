@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 
 import 'display.dart';
 import 'git_service.dart';
+import 'graph_wire.dart';
 import 'models.dart';
 import 'strings.dart';
 
@@ -867,7 +868,7 @@ class GitBranchSwitcherController extends ChangeNotifier {
 
 // ------------------------------------------------------------ graph
 
-const gitGraphPageSize = 50;
+const gitGraphPageSize = 200;
 
 class GitGraphController extends ChangeNotifier {
   GitGraphController({
@@ -875,12 +876,19 @@ class GitGraphController extends ChangeNotifier {
     required this.workspacePath,
     required this.strings,
     required this.toast,
+    this.useCursor = false,
   });
 
   final GitService service;
   final String workspacePath;
   GitStrings strings;
   final GitToast toast;
+
+  /// Page with `afterHash` (cheap, no O(skip) cost) when [service] is a
+  /// [GitGraphCursorService]. Exact only for a linear or main lane; keep the
+  /// default (skip) for exhaustive multi-ref history. A failed cursor page
+  /// falls back to skip once, then the cursor stays off for this controller.
+  bool useCursor;
 
   bool loading = false;
   bool loadingMore = false;
@@ -951,12 +959,33 @@ class GitGraphController extends ChangeNotifier {
     errorMessage = null;
     _notify();
     try {
-      final r = await service.getCommitGraph(
-        workspacePath,
-        maxCount: gitGraphPageSize,
-        skip: commits.length,
-      );
-      commits = [...commits, ...r.commits];
+      GitCommitGraphResult r;
+      final svc = service;
+      if (svc case GitGraphCursorService cursorSvc
+          when useCursor && isValidGitCursor(commits.lastOrNull?.hash)) {
+        try {
+          r = await cursorSvc.getCommitGraphAfter(
+            workspacePath,
+            afterHash: commits.last.hash,
+            maxCount: gitGraphPageSize,
+          );
+        } catch (_) {
+          useCursor = false; // unknown cursor: fall back to skip
+          r = await service.getCommitGraph(
+            workspacePath,
+            maxCount: gitGraphPageSize,
+            skip: commits.length,
+          );
+        }
+      } else {
+        r = await service.getCommitGraph(
+          workspacePath,
+          maxCount: gitGraphPageSize,
+          skip: commits.length,
+        );
+      }
+      final seen = {for (final c in commits) c.hash};
+      commits = [...commits, ...r.commits.where((c) => !seen.contains(c.hash))];
       hasMore = r.hasMore;
     } catch (e) {
       errorMessage = strings.t('gitGraph.error.requestFailed', {

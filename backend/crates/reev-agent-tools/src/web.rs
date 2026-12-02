@@ -1,0 +1,514 @@
+//! WebFetch / WebSearch. No HTTP stack is linked here (keeps the crate Android-safe and TLS-free): the host
+//! injects an `HttpClient` / `SearchProvider`. Includes SSRF guard and HTML -> text conversion.
+use crate::{str_arg, Tool, ToolCtx, ToolError, ToolKind, ToolOutput, ToolResult};
+use serde_json::{json, Value};
+use std::sync::Arc;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct HttpResponse {
+    pub status: u16,
+    pub final_url: String,
+    pub content_type: String,
+    pub body: Vec<u8>,
+    /// When the client honors `get_no_redirect`: the Location target of a 3xx response.
+    /// Clients that only follow redirects leave this None.
+    pub redirect_location: Option<String>,
+}
+
+pub trait HttpClient: Send + Sync {
+    /// GET following redirects; the implementation enforces `max_bytes` and a timeout.
+    fn get(&self, url: &str, max_bytes: usize) -> Result<HttpResponse, String>;
+    /// GET without following redirects; a 3xx response carries `redirect_location`.
+    /// Default falls back to `get` (redirects followed internally); the egress guard then
+    /// can only verify `final_url` after the fact and refuses disallowed content.
+    fn get_no_redirect(&self, url: &str, max_bytes: usize) -> Result<HttpResponse, String> {
+        self.get(url, max_bytes)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SearchHit {
+    pub title: String,
+    pub url: String,
+    pub snippet: String,
+}
+
+pub trait SearchProvider: Send + Sync {
+    fn search(&self, query: &str, allowed_domains: &[String], blocked_domains: &[String]) -> Result<Vec<SearchHit>, String>;
+}
+
+pub const MAX_FETCH_BYTES: usize = 5 * 1024 * 1024;
+pub const MAX_FETCH_CHARS: usize = 100_000;
+
+pub fn host_of(url: &str) -> String {
+    let rest = url.split("://").nth(1).unwrap_or(url);
+    let auth = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let auth = auth.rsplit('@').next().unwrap_or(auth);
+    if let Some(v6) = auth.strip_prefix('[') {
+        return v6.split(']').next().unwrap_or("").to_lowercase();
+    }
+    auth.split(':').next().unwrap_or("").to_lowercase()
+}
+
+/// Loopback, private, link-local, `.local`/`.internal` hosts.
+pub fn is_private_host(h: &str) -> bool {
+    if h.is_empty() || h == "localhost" || h.ends_with(".localhost") || h.ends_with(".local") || h.ends_with(".internal") {
+        return true;
+    }
+    if h == "::1" || h == "::" || h.starts_with("fe80:") || h.starts_with("fc") && h.contains(':') || h.starts_with("fd") && h.contains(':') {
+        return true;
+    }
+    if let Some(rest) = h.strip_prefix("::ffff:") {
+        return is_private_host(rest);
+    }
+    let p: Vec<&str> = h.split('.').collect();
+    if p.len() == 4 && p.iter().all(|x| x.parse::<u8>().is_ok()) {
+        let o: Vec<u8> = p.iter().map(|x| x.parse().unwrap()).collect();
+        return o[0] == 10
+            || o[0] == 127
+            || o[0] == 0
+            || (o[0] == 172 && (16..=31).contains(&o[1]))
+            || (o[0] == 192 && o[1] == 168)
+            || (o[0] == 169 && o[1] == 254)
+            || (o[0] == 100 && (64..=127).contains(&o[1]));
+    }
+    // decimal / hex integer IPs
+    if h.parse::<u64>().is_ok() || h.starts_with("0x") {
+        return true;
+    }
+    false
+}
+
+fn decode_entities(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        let tail = &rest[i..];
+        if let Some(j) = tail.find(';').filter(|j| *j <= 10) {
+            let ent = &tail[1..j];
+            let rep = match ent {
+                "amp" => Some("&".to_string()),
+                "lt" => Some("<".into()),
+                "gt" => Some(">".into()),
+                "quot" => Some("\"".into()),
+                "apos" | "#39" => Some("'".into()),
+                "nbsp" => Some(" ".into()),
+                e if e.starts_with("#x") || e.starts_with("#X") => u32::from_str_radix(&e[2..], 16).ok().and_then(char::from_u32).map(|c| c.to_string()),
+                e if e.starts_with('#') => e[1..].parse::<u32>().ok().and_then(char::from_u32).map(|c| c.to_string()),
+                _ => None,
+            };
+            if let Some(r) = rep {
+                out.push_str(&r);
+                rest = &tail[j + 1..];
+                continue;
+            }
+        }
+        out.push('&');
+        rest = &tail[1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Small HTML -> markdown-ish text: drops script/style/head, keeps headings, list items, links, paragraphs.
+pub fn html_to_text(html: &str) -> String {
+    let mut out = String::new();
+    let cs: Vec<char> = html.chars().collect();
+    let mut i = 0;
+    let mut skip: Option<String> = None;
+    let mut href_stack: Vec<Option<String>> = vec![];
+    while i < cs.len() {
+        if cs[i] == '<' {
+            // comment
+            if cs[i..].iter().take(4).collect::<String>() == "<!--" {
+                let rest: String = cs[i..].iter().collect();
+                i += rest.find("-->").map(|p| rest[..p].chars().count() + 3).unwrap_or(cs.len() - i);
+                continue;
+            }
+            let mut j = i + 1;
+            let mut q: Option<char> = None;
+            while j < cs.len() {
+                match (q, cs[j]) {
+                    (None, '>') => break,
+                    (None, c @ ('"' | '\'')) => q = Some(c),
+                    (Some(c), d) if c == d => q = None,
+                    _ => {}
+                }
+                j += 1;
+            }
+            let tag: String = cs[i + 1..j.min(cs.len())].iter().collect();
+            i = j + 1;
+            let closing = tag.starts_with('/');
+            let name: String = tag.trim_start_matches('/').chars().take_while(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+            if let Some(s) = &skip {
+                if closing && *s == name {
+                    skip = None;
+                }
+                continue;
+            }
+            if !closing && matches!(name.as_str(), "script" | "style" | "head" | "noscript" | "svg" | "template") && !tag.ends_with('/') {
+                skip = Some(name);
+                continue;
+            }
+            match (name.as_str(), closing) {
+                ("br", _) => out.push('\n'),
+                ("p" | "div" | "section" | "article" | "tr" | "ul" | "ol" | "table" | "blockquote" | "pre" | "header" | "footer" | "main" | "nav", _) => out.push_str("\n\n"),
+                ("h1" | "h2" | "h3" | "h4" | "h5" | "h6", false) => {
+                    out.push_str("\n\n");
+                    out.push_str(&"#".repeat(name[1..].parse().unwrap_or(1)));
+                    out.push(' ');
+                }
+                ("h1" | "h2" | "h3" | "h4" | "h5" | "h6", true) => out.push_str("\n\n"),
+                ("li", false) => out.push_str("\n- "),
+                ("a", false) => {
+                    let href = tag.split("href=").nth(1).and_then(|r| {
+                        let r = r.trim_start();
+                        let qc = r.chars().next()?;
+                        if qc == '"' || qc == '\'' {
+                            r[1..].split(qc).next().map(str::to_string)
+                        } else {
+                            r.split(|c: char| c.is_whitespace() || c == '>').next().map(str::to_string)
+                        }
+                    });
+                    href_stack.push(href);
+                    out.push('[');
+                }
+                ("a", true) => {
+                    out.push(']');
+                    if let Some(Some(h)) = href_stack.pop() {
+                        out.push_str(&format!("({})", decode_entities(&h)));
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if skip.is_none() {
+            let mut j = i;
+            while j < cs.len() && cs[j] != '<' {
+                j += 1;
+            }
+            let chunk: String = cs[i..j].iter().collect();
+            out.push_str(&decode_entities(&chunk));
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    // normalise whitespace per line, collapse blank runs
+    let mut lines: Vec<String> = vec![];
+    for l in out.lines() {
+        let l = l.split_whitespace().collect::<Vec<_>>().join(" ");
+        if l.is_empty() && lines.last().map(|x| x.is_empty()).unwrap_or(true) {
+            continue;
+        }
+        lines.push(l);
+    }
+    lines.join("\n").trim().to_string()
+}
+
+pub struct WebFetch {
+    pub http: Arc<dyn HttpClient>,
+    pub allow_private: bool,
+}
+
+impl Tool for WebFetch {
+    fn name(&self) -> &str {
+        "WebFetch"
+    }
+    fn description(&self) -> String {
+        "Fetches a URL and returns its content as readable text (HTML is converted to markdown-like text, up to 100k chars). `prompt` describes what to look for. Private/loopback addresses are blocked. If the URL redirects to another host the redirect URL is returned instead; call again with it.".into()
+    }
+    fn input_schema(&self) -> Value {
+        json!({"type":"object","properties":{
+            "url":{"type":"string","format":"uri","description":"The URL to fetch content from"},
+            "prompt":{"type":"string","description":"What information to extract from the page"}
+        },"required":["url"],"additionalProperties":false})
+    }
+    fn kind(&self) -> ToolKind {
+        ToolKind::Network
+    }
+    fn permission_target(&self, input: &Value) -> Option<String> {
+        input.get("url").and_then(Value::as_str).map(str::to_string)
+    }
+    fn call(&self, _ctx: &ToolCtx, input: Value) -> ToolResult {
+        let url = str_arg(&input, "url")?.trim();
+        if !(url.starts_with("http://") || url.starts_with("https://")) {
+            return Err(ToolError::InvalidInput("only http(s) URLs are supported".into()));
+        }
+        let host = host_of(url);
+        if !self.allow_private && is_private_host(&host) {
+            return Err(ToolError::PermissionDenied(format!("fetching private or local address `{host}` is blocked")));
+        }
+        let resp = self.http.get(url, MAX_FETCH_BYTES).map_err(|e| ToolError::Io(format!("fetch failed: {e}")))?;
+        let fhost = host_of(&resp.final_url);
+        if fhost != host && !fhost.is_empty() {
+            let strip = |h: &str| h.trim_start_matches("www.").to_string();
+            if strip(&fhost) != strip(&host) {
+                return Ok(ToolOutput::ok(format!("REDIRECT DETECTED: the URL redirected to a different host.\nOriginal: {url}\nRedirect: {}\nCall WebFetch again with the redirect URL to fetch its content.", resp.final_url))
+                    .with_meta(json!({"redirect":resp.final_url,"status":resp.status})));
+            }
+            if !self.allow_private && is_private_host(&fhost) {
+                return Err(ToolError::PermissionDenied(format!("redirect to private address `{fhost}` is blocked")));
+            }
+        }
+        if resp.status >= 400 {
+            return Ok(ToolOutput::err(format!("HTTP {} fetching {url}", resp.status)).with_meta(json!({"status":resp.status})));
+        }
+        let ct = resp.content_type.to_lowercase();
+        if !(ct.is_empty() || ct.starts_with("text/") || ct.contains("json") || ct.contains("xml") || ct.contains("javascript")) {
+            return Err(ToolError::InvalidInput(format!("unsupported content type: {}", resp.content_type)));
+        }
+        let raw = String::from_utf8_lossy(&resp.body).into_owned();
+        let mut text = if ct.contains("html") || (ct.is_empty() && raw.trim_start().starts_with('<')) { html_to_text(&raw) } else { raw };
+        let truncated = text.chars().count() > MAX_FETCH_CHARS;
+        if truncated {
+            text = text.chars().take(MAX_FETCH_CHARS).collect::<String>() + "\n[content truncated]";
+        }
+        let prompt = input.get("prompt").and_then(Value::as_str).unwrap_or("");
+        let head = if prompt.is_empty() { String::new() } else { format!("[Requested: {prompt}]\n\n") };
+        Ok(ToolOutput::ok(format!("{head}{text}")).with_meta(json!({"url":resp.final_url,"status":resp.status,"bytes":resp.body.len(),"truncated":truncated})))
+    }
+}
+
+const TRACKING: [&str; 10] = ["utm_", "fbclid", "gclid", "mc_", "ref", "ref_src", "igshid", "yclid", "_hsenc", "spm"];
+
+/// Canonical key for result dedupe: scheme/www/fragment/tracking params/trailing slash removed.
+pub fn url_key(url: &str) -> String {
+    let u = url.split('#').next().unwrap_or(url);
+    let rest = u.split("://").nth(1).unwrap_or(u);
+    let (path, query) = match rest.split_once('?') {
+        Some((p, q)) => (p, q),
+        None => (rest, ""),
+    };
+    let path = path.trim_end_matches('/');
+    let path = path.strip_prefix("www.").unwrap_or(path).to_lowercase();
+    let mut q: Vec<&str> = query.split('&').filter(|kv| !kv.is_empty() && !TRACKING.iter().any(|t| kv.to_lowercase().starts_with(t))).collect();
+    q.sort_unstable();
+    if q.is_empty() {
+        path
+    } else {
+        format!("{path}?{}", q.join("&"))
+    }
+}
+
+fn tidy(s: &str, max: usize) -> String {
+    let flat = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() <= max {
+        return flat;
+    }
+    let cut: String = flat.chars().take(max).collect();
+    let cut = match cut.rfind(' ') {
+        Some(i) if i > max / 2 => cut[..i].to_string(),
+        _ => cut,
+    };
+    format!("{}...", cut.trim_end_matches([',', ';', ':', '.', ' ']))
+}
+
+/// Dedupe by canonical URL (keeping the richer snippet), cap 3 results per domain, trim titles/snippets, and
+/// rerank by fusing the provider's order with lexical relevance of title+snippet to the query (Arabic aware).
+pub fn clean_hits(hits: Vec<SearchHit>, query: &str, max: usize) -> Vec<SearchHit> {
+    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut uniq: Vec<SearchHit> = vec![];
+    for h in hits {
+        if h.url.trim().is_empty() {
+            continue;
+        }
+        let key = url_key(&h.url);
+        match seen.get(&key) {
+            Some(i) => {
+                if h.snippet.len() > uniq[*i].snippet.len() {
+                    uniq[*i].snippet = h.snippet;
+                }
+            }
+            None => {
+                seen.insert(key, uniq.len());
+                uniq.push(h);
+            }
+        }
+    }
+    let q: std::collections::HashSet<String> = crate::semantic::tokenize(query).into_iter().collect();
+    let mut rel: Vec<(usize, f32)> = uniq
+        .iter()
+        .enumerate()
+        .map(|(i, h)| {
+            let t: std::collections::HashSet<String> = crate::semantic::tokenize(&h.title).into_iter().collect();
+            let s: std::collections::HashSet<String> = crate::semantic::tokenize(&h.snippet).into_iter().collect();
+            let score = q.iter().map(|w| (t.contains(w) as u8 as f32) * 2.0 + s.contains(w) as u8 as f32).sum::<f32>();
+            (i, score)
+        })
+        .collect();
+    rel.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    let mut rrf = vec![0f32; uniq.len()];
+    for (rank, (i, _)) in rel.iter().enumerate() {
+        rrf[*i] += 0.8 / (60.0 + rank as f32);
+    }
+    for (i, r) in rrf.iter_mut().enumerate() {
+        *r += 1.0 / (60.0 + i as f32);
+    }
+    let mut order: Vec<usize> = (0..uniq.len()).collect();
+    order.sort_by(|a, b| rrf[*b].total_cmp(&rrf[*a]).then(a.cmp(b)));
+    let mut per_domain: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut out = vec![];
+    for i in order {
+        let h = &uniq[i];
+        let d = host_of(&h.url);
+        let n = per_domain.entry(d).or_insert(0);
+        if *n >= 3 {
+            continue;
+        }
+        *n += 1;
+        out.push(SearchHit { title: tidy(&h.title, 120), url: h.url.clone(), snippet: tidy(&h.snippet, 280) });
+        if out.len() >= max {
+            break;
+        }
+    }
+    out
+}
+
+pub struct WebSearch {
+    pub provider: Arc<dyn SearchProvider>,
+}
+
+impl Tool for WebSearch {
+    fn name(&self) -> &str {
+        "WebSearch"
+    }
+    fn description(&self) -> String {
+        "Search the web and return result titles, URLs and snippets. Supports allowed_domains / blocked_domains filters.".into()
+    }
+    fn input_schema(&self) -> Value {
+        json!({"type":"object","properties":{
+            "query":{"type":"string","minLength":2},
+            "allowed_domains":{"type":"array","items":{"type":"string"}},
+            "blocked_domains":{"type":"array","items":{"type":"string"}}
+        },"required":["query"],"additionalProperties":false})
+    }
+    fn kind(&self) -> ToolKind {
+        ToolKind::Network
+    }
+    fn permission_target(&self, input: &Value) -> Option<String> {
+        input.get("query").and_then(Value::as_str).map(str::to_string)
+    }
+    fn call(&self, _ctx: &ToolCtx, input: Value) -> ToolResult {
+        let q = str_arg(&input, "query")?;
+        let list = |k: &str| -> Vec<String> {
+            input.get(k).and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(|s| s.to_lowercase())).collect()).unwrap_or_default()
+        };
+        let (allow, block) = (list("allowed_domains"), list("blocked_domains"));
+        let hits = self.provider.search(q, &allow, &block).map_err(|e| ToolError::Io(format!("search failed: {e}")))?;
+        let dom_ok = |h: &str, d: &String| h == d || h.ends_with(&format!(".{d}"));
+        let hits: Vec<SearchHit> = hits
+            .into_iter()
+            .filter(|s| {
+                let h = host_of(&s.url);
+                (allow.is_empty() || allow.iter().any(|d| dom_ok(&h, d))) && !block.iter().any(|d| dom_ok(&h, d))
+            })
+            .collect();
+        let hits = clean_hits(hits, q, 10);
+        if hits.is_empty() {
+            return Ok(ToolOutput::ok("No results found."));
+        }
+        let text = hits.iter().enumerate().map(|(i, h)| format!("{}. {}\n   {}\n   {}", i + 1, h.title, h.url, h.snippet)).collect::<Vec<_>>().join("\n");
+        Ok(ToolOutput::ok(text).with_meta(json!({"results":hits.iter().map(|h| json!({"title":h.title,"url":h.url,"snippet":h.snippet})).collect::<Vec<_>>()})))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ctx_for_tests, Registry};
+
+    struct Fake(&'static str, &'static str, &'static str);
+    impl HttpClient for Fake {
+        fn get(&self, url: &str, _: usize) -> Result<HttpResponse, String> {
+            Ok(HttpResponse { status: 200, final_url: if self.2.is_empty() { url.to_string() } else { self.2.to_string() }, content_type: self.1.into(), body: self.0.as_bytes().to_vec(), redirect_location: None })
+        }
+    }
+
+    #[test]
+    fn search_results_deduped_trimmed_and_reranked() {
+        let h = |t: &str, u: &str, s: &str| SearchHit { title: t.into(), url: u.into(), snippet: s.into() };
+        let long = "word ".repeat(100);
+        let hits = vec![
+            h("Unrelated page", "https://a.com/x", "nothing"),
+            h("Rust async book", "https://www.rust-lang.org/async/?utm_source=x#top", "short"),
+            h("Rust async book", "http://rust-lang.org/async", &long),
+            h("اختبار البحث في Rust", "https://b.com/1", "x"),
+            h("e1", "https://spam.com/1", ""),
+            h("e2", "https://spam.com/2", ""),
+            h("e3", "https://spam.com/3", ""),
+            h("e4", "https://spam.com/4", ""),
+        ];
+        let out = clean_hits(hits, "rust async", 10);
+        assert_eq!(out.iter().filter(|x| x.url.contains("rust-lang.org")).count(), 1, "{out:?}");
+        assert_eq!(out[0].url, "https://www.rust-lang.org/async/?utm_source=x#top", "{out:?}");
+        assert!(out.iter().find(|x| x.url.contains("rust-lang")).unwrap().snippet.chars().count() <= 283);
+        assert_eq!(out.iter().filter(|x| x.url.contains("spam.com")).count(), 3);
+        assert_eq!(url_key("https://www.X.com/a/?utm_x=1&b=2&a=1#f"), "x.com/a?a=1&b=2");
+    }
+
+    #[test]
+    fn html_conversion() {
+        let t = html_to_text("<html><head><title>x</title></head><body><script>var a=1;</script><h1>عنوان &amp; more</h1><p>Hello <a href=\"https://a.b/c?d=1&amp;e=2\">link</a></p><ul><li>one</li><li>two</li></ul><!-- c --><style>p{}</style></body></html>");
+        assert_eq!(t, "# عنوان & more\n\nHello [link](https://a.b/c?d=1&e=2)\n\n- one\n- two");
+    }
+
+    #[test]
+    fn private_hosts_blocked() {
+        for h in ["localhost", "127.0.0.1", "10.1.2.3", "192.168.0.1", "172.20.0.1", "169.254.169.254", "::1", "x.local", "2130706433", "::ffff:127.0.0.1"] {
+            assert!(is_private_host(h), "{h}");
+        }
+        for h in ["example.com", "8.8.8.8", "172.32.0.1"] {
+            assert!(!is_private_host(h), "{h}");
+        }
+        assert_eq!(host_of("http://user:pw@Example.com:8080/a"), "example.com");
+        assert_eq!(host_of("http://[::1]:80/"), "::1");
+    }
+
+    #[test]
+    fn fetch_flow() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = ctx_for_tests(d.path());
+        let mk = |f: Fake| {
+            let mut r = Registry::new();
+            r.register(Arc::new(WebFetch { http: Arc::new(f), allow_private: false }));
+            r
+        };
+        let r = mk(Fake("<p>hi</p>", "text/html", ""));
+        let o = r.execute(&ctx, "WebFetch", json!({"url":"https://example.com/x","prompt":"greeting"}));
+        assert!(o.text.contains("hi") && o.text.contains("[Requested: greeting]"), "{}", o.text);
+        let o = r.execute(&ctx, "WebFetch", json!({"url":"http://127.0.0.1:8080/"}));
+        assert!(o.is_error && o.text.contains("blocked"));
+        let o = r.execute(&ctx, "WebFetch", json!({"url":"file:///etc/passwd"}));
+        assert!(o.is_error);
+        let r = mk(Fake("x", "text/html", "https://other.org/y"));
+        let o = r.execute(&ctx, "WebFetch", json!({"url":"https://example.com/x"}));
+        assert!(o.text.contains("REDIRECT DETECTED") && o.text.contains("other.org"));
+        let r = mk(Fake("x", "text/html", "http://169.254.169.254/"));
+        let o = r.execute(&ctx, "WebFetch", json!({"url":"https://example.com/x"}));
+        assert!(o.text.contains("REDIRECT"), "redirect to other host is reported, not followed: {}", o.text);
+        let r = mk(Fake("\u{0}", "image/png", ""));
+        assert!(r.execute(&ctx, "WebFetch", json!({"url":"https://example.com/i"})).is_error);
+    }
+
+    #[test]
+    fn search_filters() {
+        struct P;
+        impl SearchProvider for P {
+            fn search(&self, _: &str, _: &[String], _: &[String]) -> Result<Vec<SearchHit>, String> {
+                Ok(vec![
+                    SearchHit { title: "A".into(), url: "https://docs.rs/x".into(), snippet: "s".into() },
+                    SearchHit { title: "B".into(), url: "https://spam.com/y".into(), snippet: "s".into() },
+                ])
+            }
+        }
+        let d = tempfile::tempdir().unwrap();
+        let ctx = ctx_for_tests(d.path());
+        let mut r = Registry::new();
+        r.register(Arc::new(WebSearch { provider: Arc::new(P) }));
+        let o = r.execute(&ctx, "WebSearch", json!({"query":"rust","blocked_domains":["spam.com"]}));
+        assert!(o.text.contains("docs.rs") && !o.text.contains("spam.com"), "{}", o.text);
+    }
+}

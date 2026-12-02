@@ -1,0 +1,117 @@
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/reev-android/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+32 ~ tempfile = "3"
+33 + [lints]
+34 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+32 ~ tempfile = "3"
+33 + [lints]
+   |
+warning: `reev-android` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> crates/reev-agent-auth/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+15 ~ [dev-dependencies]
+16 + [lints]
+17 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+15 ~ [dev-dependencies]
+16 + [lints]
+   |
+warning: `reev-agent-auth` (manifest) generated 1 warning
+warning: use of deprecated function `std::mem::uninitialized`: use `mem::MaybeUninit` instead
+   --> vendor/termios/src/lib.rs:175:41
+    |
+175 |         let mut termios = unsafe { mem::uninitialized() };
+    |                                         ^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: the type `Termios` does not permit being left uninitialized
+   --> vendor/termios/src/lib.rs:175:36
+    |
+175 |         let mut termios = unsafe { mem::uninitialized() };
+    |                                    ^^^^^^^^^^^^^^^^^^^^
+    |                                    |
+    |                                    this code causes undefined behavior when executed
+    |                                    help: use `MaybeUninit<T>` instead, and only call `assume_init` after initialization is done
+    |
+note: in this struct field
+   --> vendor/termios/src/lib.rs:167:5
+    |
+167 |     inner: ::os::target::termios
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: integers must be initialized (in this struct field)
+   --> vendor/termios/src/os/linux.rs:14:5
+    |
+ 14 |     pub c_iflag: tcflag_t,
+    |     ^^^^^^^^^^^^^^^^^^^^^
+    = note: `#[warn(invalid_value)]` on by default
+
+warning: `termios` (lib) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.13s
+     Running unittests src/lib.rs (target/debug/build/reev-protocol/9afa98b3f8064bc2/out/reev_protocol-9afa98b3f8064bc2)
+
+running 50 tests
+test attachments::tests::checksum_mismatch_and_zero_byte_upload ... ok
+test attachments::tests::happy_path_resume_and_idempotent_commit ... ok
+test attachments::tests::limits_concurrency_ttl_abort_and_connection_drop ... ok
+test attachments::tests::rejects_bad_inputs ... ok
+test attachments::tests::staged_budget_is_enforced ... ok
+test backoff::tests::conversation_schedule_is_bounded_250_1000_3000_8000 ... ok
+test backoff::tests::sessions_index_schedules ... ok
+test backoff::tests::topic_routing ... ok
+test bandwidth::tests::dict_helps_small_frames ... ok
+test bandwidth::tests::elide_and_range_fetch ... ok
+test bandwidth::tests::frame_roundtrip_with_and_without_dict ... ok
+test bandwidth::tests::short_keys_roundtrip_and_refuse_collision ... ok
+test bandwidth::tests::small_rows_untouched ... ok
+test bandwidth::tests::stream_roundtrip_many_messages ... ok
+test cli_bridge::agent_adapter_tests::cli_client_satisfies_agent_client ... ok
+test cli_bridge::tests::echo_preserves_arabic_and_line_separators ... ok
+test cli_bridge::tests::notifications_and_cli_requests_are_routed ... ok
+test cli_bridge::tests::remote_error_timeout_and_close ... ok
+test fsearch::tests::cache_ttl_and_refresh ... ok
+test fsearch::tests::scan_ignores_builtin_dirs_and_sorts_dirs_first ... ok
+test fsearch::tests::scorer_matches_original_tiers ... ok
+test fsearch::tests::search_ranks_caps_and_default_order ... ok
+test publisher::tests::buffer_overflow_degrades_to_online_snapshot ... ok
+test publisher::tests::hidden_delta_creates_a_client_visible_gap ... ok
+test publisher::tests::inbox_cas_idempotency_and_executor ... ok
+test publisher::tests::online_frames_are_contiguous_and_coalesced ... ok
+test publisher::tests::replayable_profile_drops_non_text_streams ... ok
+test publisher::tests::resubscribe_replaces_and_resync_is_owned_and_supersedes ... ok
+test publisher::tests::resume_within_retention_and_epoch_rules ... ok
+test publisher::tests::resync_resume_sends_empty_recovery_frame_when_nothing_missed ... ok
+test publisher::tests::retention_floor_forces_snapshot ... ok
+test publisher::tests::snapshot_tail_window_and_rows_range ... ok
+test publisher::tests::structural_delta_bumps_revision_with_state_updated ... ok
+test publisher::tests::subscribe_without_base_sends_snapshot_and_commit_moves_watermark ... ok
+test services::feedback_privacy::tests::diagnostic_extras ... ok
+test services::feedback_privacy::tests::json_objects_and_private_keys ... ok
+test services::feedback_privacy::tests::kv_and_headers ... ok
+test services::feedback_privacy::tests::urls_and_paths ... ok
+test services::tests::cas_and_validation ... ok
+test services::tests::create_list_read_close ... ok
+test services::tests::deferred_drafts_hidden_until_promoted ... ok
+test services::tests::methods_probe_lists_all_registered ... ok
+test services::tests::model_and_workspace_calls ... ok
+test services::tests::non_host_method_is_not_handled ... ok
+test services::tests::unknown_channel_and_command ... ok
+test v4_bridge::tests::hook_fact_and_background_patch ... ok
+test v4_bridge::tests::row_ids_follow_publisher ... ok
+test v4_bridge::tests::skips_echo_of_v4_send_text ... ok
+test v4_bridge::tests::streams_text_into_one_row ... ok
+test v4_bridge::tests::tool_lifecycle_and_interaction ... ok
+
+test result: ok. 50 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.43s
+

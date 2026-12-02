@@ -13,9 +13,11 @@ import 'l10n/app_localization.dart';
 import 'router.dart';
 import 'screens/connect_screen.dart';
 import 'screens/conversation_screen.dart' show activeComposerBaseProvider;
+import 'screens/folder_picker.dart';
 import 'screens/home_screen.dart';
 import 'shell/access_mode.dart';
 import 'shell/app_state.dart';
+import 'shell/hub_error_text.dart';
 import 'shell/connection.dart';
 import 'shell/connection_store.dart';
 import 'shell/demo.dart';
@@ -67,10 +69,18 @@ String? _activeWorkspaceId;
 /// clientId, host from the workspace) and mounts the app with the home hero.
 class ReevBootstrap extends StatefulWidget {
   const ReevBootstrap(
-      {super.key, required this.repo, required this.envFactory, this.tableSaver});
+      {super.key,
+      required this.repo,
+      required this.envFactory,
+      this.initialConnection,
+      this.tableSaver});
   final TableSaver? tableSaver;
   final ConnectionRepository repo;
   final EnvFactory envFactory;
+
+  /// In-process hub connection (Android embedded build). When set it wins
+  /// over the saved connection; it is per-launch and never persisted.
+  final HubConnection? initialConnection;
   @override
   State<ReevBootstrap> createState() => _ReevBootstrapState();
 }
@@ -82,7 +92,9 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
   @override
   void initState() {
     super.initState();
-    _use(kReevDemo ? demoConnection : widget.repo.load());
+    _use(kReevDemo
+        ? demoConnection
+        : (widget.initialConnection ?? widget.repo.load()));
   }
 
   void _use(HubConnection? c) {
@@ -127,6 +139,8 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
             (_) => double.tryParse(widget.repo.kv.getItem(AppearanceKeys.fontSize) ?? '') ?? 14),
         localeProvider.overrideWith(
             (_) => Locale(widget.repo.kv.getItem(AppearanceKeys.locale) ?? 'ar')),
+        followupModeProvider.overrideWith(
+            (_) => widget.repo.kv.getItem(followupModeKey) ?? 'queue'),
       ],
       child: _Connected(
         env: env,
@@ -258,7 +272,7 @@ class _HomeHero extends ConsumerWidget {
   /// Draft-path access mode (user ruling 7:34): keep the choice locally and
   /// send switchCollaborationMode on the prewarmed draft session once it
   /// reports a revision (CAS command).
-  void _applyDraftMode(WidgetRef ref, ApprovalMode m) {
+  void _applyDraftMode(BuildContext context, WidgetRef ref, ApprovalMode m) {
     ref.read(draftAccessModeProvider.notifier).state = m;
     final sid = ref.read(draftSessionProvider).valueOrNull;
     final t = ref.read(conversationTransportProvider);
@@ -271,7 +285,17 @@ class _HomeHero extends ConsumerWidget {
       payload: {'mode': accessModeId(m)},
       baseRevision: rev,
       commandId: newCommandId(),
-    ).ignore();
+    ).then((ack) {
+      // A hub that has not implemented the command yet rejects it: toast,
+      // keep the local (optimistic) choice, never an unhandled error.
+      if (!ack.isAdmitted && ack.status != 'noop' && context.mounted) {
+        ReevToaster.show(context,
+            message: hubErrorCodeText(
+                context, ack.reasonCode ?? ack.status,
+                fallback: context.r.cmdNotSupportedYet),
+            kind: ReevToastKind.warning);
+      }
+    }).ignore();
   }
 
   @override
@@ -281,10 +305,25 @@ class _HomeHero extends ConsumerWidget {
       final draftSid = ref.watch(draftSessionProvider).valueOrNull;
       return HomeScreen(
         composerKey: ComposerKey(base.workspace, base.scope, draftSid),
+        workspaceLabel: base.workspace.path
+            .split('/')
+            .where((x) => x.isNotEmpty)
+            .lastOrNull,
+        onBrowseFolder: () => showFolderPickerSheet(
+          context: context,
+          ref: ref,
+          onSelect: (path) =>
+              ref.read(activeComposerBaseProvider.notifier).state = (
+            workspace: WorkspaceKey(path,
+                identity: base.workspace.identity,
+                authority: base.workspace.authority),
+            scope: base.scope,
+          ),
+        ),
         accessControl: AccessModeDropdown(
           key: const Key('access-mode'),
           current: ref.watch(draftAccessModeProvider),
-          onSelected: (m) => _applyDraftMode(ref, m),
+          onSelected: (m) => _applyDraftMode(context, ref, m),
           tooltip: PaneStrings.of(context).t('mode'),
           child: AccessModeTrigger(
               semanticLabel: PaneStrings.of(context).t('mode')),

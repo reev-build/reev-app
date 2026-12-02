@@ -13,13 +13,13 @@ List<ReevSidebarProjectData> _projects(bool ar) => [
       ReevSidebarTaskData(
         id: 't1',
         title: ar ? 'إصلاح login-fix' : 'Fix login-fix',
-        time: ar ? '٢ د' : '2m',
+        time: ar ? '2 د' : '2m',
         status: _blue,
       ),
       ReevSidebarTaskData(
         id: 't2',
         title: ar ? 'مراجعة الشيفرة' : 'Review the migration plan',
-        time: ar ? '١ س' : '1h',
+        time: ar ? '1 س' : '1h',
         unread: true,
       ),
     ],
@@ -32,7 +32,7 @@ List<ReevSidebarProjectData> _projects(bool ar) => [
       ReevSidebarTaskData(
         id: 't3',
         title: ar ? 'نشر الإصدار v2.1' : 'Deploy v2.1',
-        time: ar ? '٣ س' : '3h',
+        time: ar ? '3 س' : '3h',
       ),
     ],
   ),
@@ -67,7 +67,7 @@ Widget _app(
             ReevSidebarTaskData(
               id: 'c1',
               title: ar ? 'سؤال سريع عن Dart' : 'Quick question about Dart',
-              time: ar ? '٥ د' : '5m',
+              time: ar ? '5 د' : '5m',
             ),
             ReevSidebarTaskData(
               id: 'c2',
@@ -136,5 +136,25 @@ void main() {
     await t.pump(const Duration(milliseconds: 300));
     expect(find.text('Review the migration plan'), findsNothing);
     expect(find.text('Deploy v2.1'), findsOneWidget);
+  });
+
+  testWidgets('long press on a row reports the task id', (t) async {
+    String? got;
+    await t.pumpWidget(
+      MaterialApp(
+        theme: ReevTheme.zaiDark(),
+        home: Scaffold(
+          body: ReevSidebarGroupedList(
+            projects: const [],
+            looseTasks: const [ReevSidebarTaskData(id: 'c1', title: 'Hello')],
+            projectsLabel: 'Projects',
+            chatsLabel: 'Chats',
+            onTaskLongPress: (id) => got = id,
+          ),
+        ),
+      ),
+    );
+    await t.longPress(find.text('Hello'));
+    expect(got, 'c1');
   });
 }

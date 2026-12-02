@@ -26,6 +26,7 @@ class ReevRichDiffView extends StatefulWidget {
     this.labels = const ReevDiffLabels(),
     this.spanBuilder,
     this.background,
+    this.onRowLongPress,
   }) : content = null;
 
   const ReevRichDiffView.contents({
@@ -40,6 +41,7 @@ class ReevRichDiffView extends StatefulWidget {
     this.labels = const ReevDiffLabels(),
     this.spanBuilder,
     this.background,
+    this.onRowLongPress,
   }) : file = null;
 
   final DiffFile? file;
@@ -53,6 +55,7 @@ class ReevRichDiffView extends StatefulWidget {
   final ReevDiffLabels labels;
   final ReevDiffSpanBuilder? spanBuilder;
   final Color? background;
+  final ReevDiffRowLongPress? onRowLongPress;
 
   @override
   State<ReevRichDiffView> createState() => _ReevRichDiffViewState();
@@ -167,5 +170,7 @@ class _ReevRichDiffViewState extends State<ReevRichDiffView> {
         style: widget.style,
         spanBuilder: widget.spanBuilder,
         background: widget.background,
+        onRowLongPress: widget.onRowLongPress,
+        lineA11y: widget.labels.lineA11y,
       );
 }

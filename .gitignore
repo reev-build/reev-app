@@ -1,0 +1,6 @@
+.gradle/
+local.properties
+build/
+.dart_tool/
+target/
+jniLibs/

@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+
+import 'diff_model.dart';
 import 'package:reev_design/reev_design.dart';
 
 /// Visual constants copied from lightweight-diff-preview.tsx:
@@ -41,9 +43,15 @@ class ReevDiffLabels {
   const ReevDiffLabels({
     this.truncatedLines = _truncated,
     this.unmodifiedLines = _unmodified,
+    this.lineA11y,
   });
   final String Function(int count) truncatedLines;
   final String Function(int count) unmodifiedLines;
+
+  /// Optional screen-reader label for a rendered line, given its kind and
+  /// content (without the +/-/space marker). When null the content itself
+  /// is the label.
+  final String Function(DiffLineKind kind, String content)? lineA11y;
   static String _truncated(int n) => '$n lines omitted';
   static String _unmodified(int n) => n == 1 ? '1 unmodified line' : '$n unmodified lines';
 }

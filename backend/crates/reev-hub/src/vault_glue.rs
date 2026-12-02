@@ -1,0 +1,59 @@
+//! One vault (`reev_services::vault::VaultSecrets`, the encrypted credential store) behind every
+//! `SecretResolver` trait in the workspace. Values are never logged; errors name only the reference.
+use reev_services::vault::VaultSecrets;
+
+#[derive(Clone)]
+pub struct HubVault(pub VaultSecrets);
+
+impl reev_protocol::services::review_github::SecretResolver for HubVault {
+    fn get(&self, key: &str) -> Result<Option<String>, String> {
+        self.0.get(key)
+    }
+}
+/// MCP remote headers: `${vault:NAME}`. A missing secret is an error, never a literal placeholder.
+impl reev_agent_tools::mcp_remote::SecretResolver for HubVault {
+    fn resolve(&self, name: &str) -> Result<String, String> {
+        self.0.get(name)?.ok_or_else(|| format!("secret `{name}` is not in the vault"))
+    }
+}
+/// Provider registry `secret_ref` names.
+impl reev_agent_auth::registry::SecretResolver for HubVault {
+    fn secret(&self, name: &str) -> Option<String> {
+        self.0.get(name).ok().flatten()
+    }
+}
+
+/// Registers the vault with the review_github hook; returns it for the MCP manager / provider registry.
+pub fn install(credentials: std::sync::Arc<reev_services::credential::CredentialService>) -> HubVault {
+    let v = HubVault(VaultSecrets(credentials));
+    reev_protocol::services::review_github::set_secret_resolver(std::sync::Arc::new(v.clone()));
+    v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use reev_services::{cipher::Cipher, credential::CredentialService};
+    use std::sync::Arc;
+
+    #[test]
+    fn one_vault_serves_all_resolvers() {
+        let d = tempfile::tempdir().unwrap();
+        let cs = Arc::new(CredentialService::new(d.path().join("c.json"), Cipher::from_secret("k")));
+        let v = install(cs);
+        v.0.set("github", "tok").unwrap();
+        assert_eq!(reev_agent_tools::mcp_remote::SecretResolver::resolve(&v, "github").unwrap(), "tok");
+        assert!(reev_agent_tools::mcp_remote::SecretResolver::resolve(&v, "nope").unwrap_err().contains("nope"));
+        assert_eq!(reev_agent_auth::registry::SecretResolver::secret(&v, "github").as_deref(), Some("tok"));
+        assert_eq!(reev_agent_auth::registry::SecretResolver::secret(&v, "nope"), None);
+        assert_eq!(reev_protocol::services::review_github::SecretResolver::get(&v, "github").unwrap().as_deref(), Some("tok"));
+    }
+}
+
+/// Connects the effective user MCP servers with `${vault:NAME}` references resolved through the vault.
+/// A missing secret skips that server (reason names only the reference); other servers still connect.
+/// Pin gating stays with the caller (`McpManager::tools_pinned`).
+pub fn build_mcp_manager(home: &std::path::Path, cwd: Option<&std::path::Path>, vault: &HubVault) -> reev_agent_tools::mcp_client::McpManager {
+    let records = reev_extensions::mcp::effective_user_servers(home);
+    reev_agent_tools::mcp_client::McpManager::from_records_with(&records, cwd, vault)
+}

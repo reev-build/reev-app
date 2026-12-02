@@ -1,0 +1,560 @@
+//! `AgentTools`: implements `reev_agent_core::traits::ToolRuntime` over the registry, so the in-process
+//! engine can run tools with no child process. The engine owns the permission *mode* and the interactive
+//! prompt; this layer supplies rule-based decisions (allow/ask/deny + sandbox) and executes approved calls.
+use crate::perm::{is_dangerous_command, is_safe_readonly_command, Decision, Mode, Permissions, Rule, RuleKind};
+use crate::{Registry, TodoItem, Tool, ToolCtx, ToolKind};
+use reev_agent_core::traits::{PermissionNeed, ToolContext, ToolOutput as CoreOutput, ToolRuntime};
+use reev_agent_core::types::{Cancel, ToolCall, ToolSpec};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard};
+use crate::admin::{CustomTool, Harness, ManageHarness, ManageProviders, ProviderAdmin};
+
+#[derive(Debug, Clone, Default)]
+pub struct ToolsConfig {
+    /// extra sandbox roots besides each session's cwd (e.g. app data dir, temp dir)
+    pub extra_roots: Vec<PathBuf>,
+    /// extra read-only roots (e.g. skill directories)
+    pub read_roots: Vec<PathBuf>,
+    /// rule strings such as `Bash(git status:*)`, `Edit(/src/**)`, `WebFetch(domain:docs.rs)`
+    pub allow: Vec<String>,
+    pub ask: Vec<String>,
+    pub deny: Vec<String>,
+    /// extra tool-output token budget override
+    pub max_output_tokens: Option<usize>,
+}
+
+pub struct AgentTools {
+    registry: RwLock<Registry>,
+    cfg: ToolsConfig,
+    sessions: Mutex<HashMap<String, Arc<ToolCtx>>>,
+    harness: Option<Arc<Harness>>,
+    /// (applied harness version, names of registered custom tools)
+    harness_applied: Mutex<(u64, Vec<String>)>,
+    history: Option<Arc<dyn crate::ports::FileHistoryPort>>,
+}
+
+impl AgentTools {
+    pub fn new(mut registry: Registry, cfg: ToolsConfig) -> Self {
+        if let Some(m) = cfg.max_output_tokens {
+            registry.default_max_tokens = m;
+        }
+        Self { registry: RwLock::new(registry), cfg, sessions: Mutex::new(HashMap::new()), harness: None, harness_applied: Mutex::new((0, vec![])), history: None }
+    }
+    /// Rewind: every Write/Edit/MultiEdit/ApplyPatch snapshots the files before and records them after.
+    pub fn with_file_history(mut self, h: Arc<dyn crate::ports::FileHistoryPort>) -> Self {
+        self.history = Some(h);
+        self
+    }
+    /// Let the agent manage model providers (always approval-gated by access mode, secrets never pass through).
+    pub fn with_providers(self, admin: Arc<dyn ProviderAdmin>) -> Self {
+        self.registry.write().unwrap().register(Arc::new(ManageProviders { admin }));
+        self
+    }
+    /// Register WebFetch (and WebSearch when a provider is given) on top of the built-ins. The crate links no HTTP
+    /// stack, so the host injects one; without this call the model has no web tool and falls back to `curl`.
+    pub fn with_web(self, http: Arc<dyn crate::web::HttpClient>, search: Option<Arc<dyn crate::web::SearchProvider>>, allow_private: bool) -> Self {
+        {
+            let mut reg = self.registry.write().unwrap();
+            reg.register(Arc::new(crate::web::WebFetch { http, allow_private }));
+            if let Some(provider) = search {
+                reg.register(Arc::new(crate::web::WebSearch { provider }));
+            }
+        }
+        self
+    }
+    /// Replace the default in-memory `CodeSearch` with one that persists its index under `index_dir` (outside the
+    /// repo) and/or uses an `Embedder` (remote provider or on-device model) for the semantic half.
+    pub fn with_code_search(self, index_dir: Option<std::path::PathBuf>, embedder: Option<Arc<dyn crate::semantic::Embedder>>) -> Self {
+        let mut cs = crate::semantic::CodeSearch::new();
+        if let Some(d) = index_dir {
+            cs = cs.with_index_dir(d);
+        }
+        if let Some(e) = embedder {
+            cs = cs.with_embedder(e);
+        }
+        self.registry.write().unwrap().register(Arc::new(cs));
+        self
+    }
+    /// Let the agent edit its own harness config (ask/deny rules + custom shell tools). The harness file must
+    /// live inside a sandbox root (`ToolsConfig::extra_roots`), otherwise edits are refused.
+    pub fn with_harness(mut self, h: Arc<Harness>) -> Self {
+        self.registry.write().unwrap().register(Arc::new(ManageHarness { harness: h.clone() }));
+        self.harness = Some(h);
+        self.sync_harness();
+        self
+    }
+
+    fn apply_rules(&self, p: &Permissions) {
+        p.rules.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        let (hask, hdeny) = self.harness.as_ref().map(|h| { let c = h.snapshot().0; (c.ask, c.deny) }).unwrap_or_default();
+        let lists: [(RuleKind, Vec<String>); 3] = [
+            (RuleKind::Allow, self.cfg.allow.clone()),
+            (RuleKind::Ask, self.cfg.ask.iter().cloned().chain(hask).collect()),
+            (RuleKind::Deny, self.cfg.deny.iter().cloned().chain(hdeny).collect()),
+        ];
+        for (k, list) in lists {
+            for s in list {
+                p.add_rule(Rule::parse(k, &s));
+            }
+        }
+    }
+
+    /// Re-register custom tools and re-apply rules when the harness changed.
+    fn sync_harness(&self) {
+        let Some(h) = &self.harness else { return };
+        let (cfg, ver) = h.snapshot();
+        let mut applied = self.harness_applied.lock().unwrap_or_else(|e| e.into_inner());
+        if applied.0 == ver {
+            return;
+        }
+        {
+            let mut reg = self.registry.write().unwrap();
+            for n in applied.1.drain(..) {
+                reg.unregister(&n);
+            }
+            for d in cfg.tools {
+                if reg.get(&d.name).is_some() {
+                    continue; // never shadow a built-in or MCP tool
+                }
+                applied.1.push(d.name.clone());
+                reg.register(Arc::new(CustomTool::new(d)));
+            }
+        }
+        applied.0 = ver;
+        for s in self.sessions.lock().unwrap_or_else(|e| e.into_inner()).values() {
+            self.apply_rules(&s.perms);
+        }
+    }
+    /// Register Agent, Task and SendMessage on the injected subagent port (TS subagentPort).
+    pub fn with_subagent_port(self, port: Arc<dyn crate::ports::SubagentPort>) -> Self {
+        let mut reg = self.registry.write().unwrap();
+        reg.register(Arc::new(crate::messaging::SendMessage { port: port.clone() }));
+        reg.register(Arc::new(crate::agent::AgentTool::new(port.clone())));
+        reg.register(Arc::new(crate::agent::TaskTool { inner: crate::agent::AgentTool::new(port) }));
+        drop(reg);
+        self
+    }
+    /// Register RespondToCoordinator (subagent sessions only; the handler re-gates on runtime scope).
+    pub fn with_coordinator_port(self, port: Arc<dyn crate::ports::CoordinatorResponsePort>) -> Self {
+        self.registry.write().unwrap().register(Arc::new(crate::messaging::RespondToCoordinator { port }));
+        self
+    }
+    /// Register submit_result + escalate (workflow actor sessions) and ResolveWorkflowQuestion
+    /// (main-agent sessions): the question/result plumbing of the dynamic-workflow family.
+    pub fn with_workflow_control(
+        self,
+        submit: Arc<dyn crate::ports::WorkflowSubmitPort>,
+        escalate: Arc<dyn crate::ports::WorkflowEscalatePort>,
+        run: Arc<dyn crate::ports::DynamicWorkflowRunPort>,
+    ) -> Self {
+        let mut reg = self.registry.write().unwrap();
+        reg.register(Arc::new(crate::workflow_ctl::SubmitResult { port: submit }));
+        reg.register(Arc::new(crate::workflow_ctl::Escalate { port: escalate }));
+        reg.register(Arc::new(crate::workflow_ctl::ResolveWorkflowQuestion { port: run }));
+        drop(reg);
+        self
+    }
+    /// Register ToolSearch over the host's live tool catalog.
+    pub fn with_tool_search(self, catalog: Arc<dyn crate::ports::ToolSearchCatalog>) -> Self {
+        self.registry.write().unwrap().register(Arc::new(crate::catalog::ToolSearch { catalog }));
+        self
+    }
+    /// Register ListModels over the host's live model catalog.
+    pub fn with_model_catalog(self, port: Arc<dyn crate::ports::ModelCatalogPort>) -> Self {
+        self.registry.write().unwrap().register(Arc::new(crate::catalog::ListModels { port }));
+        self
+    }
+    /// Register CronCreate/CronList/CronUpdate/CronDelete on the workspace automation port.
+    pub fn with_automation(self, port: Arc<dyn crate::ports::AutomationPort>) -> Self {
+        let mut reg = self.registry.write().unwrap();
+        reg.register(Arc::new(crate::automation::CronCreateTool { port: port.clone() }));
+        reg.register(Arc::new(crate::automation::CronListTool { port: port.clone() }));
+        reg.register(Arc::new(crate::automation::CronUpdateTool { port: port.clone() }));
+        reg.register(Arc::new(crate::automation::CronDeleteTool { port }));
+        drop(reg);
+        self
+    }
+    /// Register OffPeakCreate/OffPeakList on the idle-time task port.
+    pub fn with_offpeak(self, port: Arc<dyn crate::ports::OffPeakPort>) -> Self {
+        let mut reg = self.registry.write().unwrap();
+        reg.register(Arc::new(crate::automation::OffPeakCreateTool { port: port.clone() }));
+        reg.register(Arc::new(crate::automation::OffPeakListTool { port }));
+        drop(reg);
+        self
+    }
+    /// Register ReadSessionContext: the session store is required; the lite model (transcript
+    /// extraction) and the topic-attachment ports (archived resource download) are optional.
+    pub fn with_session_context(
+        self,
+        store: Arc<dyn crate::ports::SessionStorePort>,
+        lite: Option<Arc<dyn crate::ports::LiteModelPort>>,
+        topic_resource: Option<Arc<dyn crate::ports::TopicResourcePort>>,
+        artifacts: Option<Arc<dyn crate::ports::ArtifactStorePort>>,
+    ) -> Self {
+        self.registry.write().unwrap().register(Arc::new(crate::session_context::ReadSessionContext {
+            store,
+            lite,
+            topic_resource,
+            artifacts,
+        }));
+        self
+    }
+
+    /// Built-in local tools only.
+    pub fn builtin(cfg: ToolsConfig) -> Self {
+        Self::new(Registry::with_builtin(), cfg)
+    }
+    pub fn registry(&self) -> RwLockReadGuard<'_, Registry> {
+        self.registry.read().unwrap()
+    }
+
+    fn perms(&self, mode: Mode, cwd: &str) -> Permissions {
+        let mut roots = vec![PathBuf::from(cwd)];
+        roots.extend(self.cfg.extra_roots.clone());
+        let mut p = Permissions::new(mode, roots);
+        p.read_roots = self.cfg.read_roots.iter().map(|r| crate::perm::real_path(r)).collect();
+        self.apply_rules(&p);
+        p
+    }
+
+    /// Per-session state (todos, read-tracking, plan). Execution mode is Yolo: the engine already obtained
+    /// approval; sandbox roots, protected paths and deny rules still apply.
+    pub fn session(&self, ctx: &ToolContext) -> Arc<ToolCtx> {
+        let mut m = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        m.entry(ctx.session_id.clone())
+            .or_insert_with(|| {
+                let mut c = ToolCtx::new(&ctx.cwd, self.perms(Mode::Yolo, &ctx.cwd), Arc::new(crate::perm::DenyAsker));
+                c.manage_mode = false;
+                *c.history.lock().unwrap_or_else(|e| e.into_inner()) = self.history.clone();
+                Arc::new(c)
+            })
+            .clone()
+    }
+    /// The session was stopped: kill the background processes it started (state is kept).
+    pub fn stop_session(&self, session_id: &str) {
+        let c = self.sessions.lock().unwrap_or_else(|e| e.into_inner()).get(session_id).cloned();
+        if let Some(c) = c {
+            self.registry.read().unwrap().session_closed(&c);
+        }
+    }
+    /// Drop per-session state and kill its background processes (call on session close).
+    pub fn forget(&self, session_id: &str) {
+        let c = self.sessions.lock().unwrap_or_else(|e| e.into_inner()).remove(session_id);
+        if let Some(c) = c {
+            self.registry.read().unwrap().session_closed(&c);
+        }
+    }
+    /// Close every session (app shutdown).
+    pub fn shutdown(&self) {
+        let ids: Vec<String> = self.sessions.lock().unwrap_or_else(|e| e.into_inner()).keys().cloned().collect();
+        for id in ids {
+            self.forget(&id);
+        }
+    }
+
+    fn tool(&self, call: &ToolCall) -> Option<Arc<dyn Tool>> {
+        self.sync_harness();
+        self.registry.read().unwrap().get(&call.name).cloned()
+    }
+}
+
+fn value_to_todo(v: &serde_json::Value) -> Option<TodoItem> {
+    Some(TodoItem {
+        content: v.get("content")?.as_str()?.to_string(),
+        status: v.get("status").and_then(|x| x.as_str()).unwrap_or("pending").to_string(),
+        priority: v.get("priority").and_then(|x| x.as_str()).unwrap_or("medium").to_string(),
+    })
+}
+
+fn todo_to_value(t: &TodoItem) -> serde_json::Value {
+    serde_json::json!({"content": t.content, "status": t.status, "priority": t.priority})
+}
+
+impl ToolRuntime for AgentTools {
+    // Engine session hooks (agent-core overlay12 adds these defaulted trait methods). Off by default so the crate
+    // still builds against a core without them; enable feature `session-hooks` once that core is in.
+    #[cfg(feature = "session-hooks")]
+    fn stop_session(&self, session_id: &str) {
+        AgentTools::stop_session(self, session_id)
+    }
+    #[cfg(feature = "session-hooks")]
+    fn forget(&self, session_id: &str) {
+        AgentTools::forget(self, session_id)
+    }
+    fn specs(&self) -> Vec<ToolSpec> {
+        self.sync_harness();
+        self.registry
+            .read()
+            .unwrap()
+            .definitions()
+            .into_iter()
+            .map(|d| ToolSpec {
+                name: d["name"].as_str().unwrap_or_default().to_string(),
+                description: d["description"].as_str().unwrap_or_default().to_string(),
+                input_schema: d["input_schema"].clone(),
+            })
+            .collect()
+    }
+
+    fn permission(&self, call: &ToolCall, ctx: &ToolContext) -> PermissionNeed {
+        let Some(t) = self.tool(call) else { return PermissionNeed::Deny(format!("unknown tool: {}", call.name)) };
+        // ExitPlanMode is a user approval point by definition
+        if call.name == "ExitPlanMode" {
+            let plan = call.input.get("plan").and_then(|p| p.as_str()).unwrap_or("");
+            return PermissionNeed::Ask { title: "Approve plan".into(), detail: plan.to_string(), edit: false, dangerous: false };
+        }
+        let sess = self.session(ctx);
+        let kind = t.kind_for(&call.input);
+        let paths = t.paths(&sess, &call.input);
+        let target = t.permission_target(&call.input);
+        let build = self.perms(Mode::Build, &ctx.cwd);
+        match build.decide(t.name(), kind, target.as_deref(), &paths) {
+            Decision::Allow => PermissionNeed::Allow,
+            Decision::Deny(why) => PermissionNeed::Deny(why),
+            Decision::Ask => {
+                let detail = target.clone().unwrap_or_else(|| call.input.to_string());
+                let title = match kind {
+                    ToolKind::Admin => format!("Change agent configuration: {}", t.name()),
+                    ToolKind::Edit => format!("Edit: {}", t.name()),
+                    ToolKind::Exec => "Run command".to_string(),
+                    ToolKind::Network => format!("Network: {}", t.name()),
+                    _ => t.name().to_string(),
+                };
+                let dangerous = kind == ToolKind::Admin || (kind == ToolKind::Exec && target.as_deref().map(is_dangerous_command).unwrap_or(false));
+                PermissionNeed::Ask { title, detail, edit: kind == ToolKind::Edit, dangerous }
+            }
+        }
+    }
+
+    fn is_mutating(&self, call: &ToolCall) -> bool {
+        match self.tool(call) {
+            Some(t) => match t.kind_for(&call.input) {
+                ToolKind::Edit | ToolKind::Admin => true,
+                ToolKind::Exec => {
+                    // background-task helpers and read-only shell commands are fine in plan mode
+                    call.input.get("command").and_then(|c| c.as_str()).map(|c| !is_safe_readonly_command(c)).unwrap_or(true)
+                }
+                _ => false,
+            },
+            None => true,
+        }
+    }
+
+    fn is_parallel_safe(&self, call: &ToolCall) -> bool {
+        self.tool(call).map(|t| matches!(t.kind_for(&call.input), ToolKind::Read | ToolKind::Network)).unwrap_or(false)
+    }
+
+    fn prefetch_hints(&self, call: &ToolCall, out: &CoreOutput) -> Vec<String> {
+        crate::prefetch::hints_for(&call.name, &call.input, &out.content, out.is_error)
+    }
+
+    fn prefetch(&self, paths: Vec<String>, ctx: &ToolContext) {
+        if paths.is_empty() {
+            return;
+        }
+        let sess = self.session(ctx);
+        sess.prefetch.stats.hints.fetch_add(paths.len() as u64, std::sync::atomic::Ordering::SeqCst);
+        let resolved: Vec<String> = paths.into_iter().map(|p| sess.resolve(&p).to_string_lossy().into_owned()).collect();
+        sess.prefetch.enqueue(resolved);
+    }
+
+    fn sched_stats(&self, session_id: &str) -> serde_json::Value {
+        match self.sessions.lock().unwrap_or_else(|e| e.into_inner()).get(session_id) {
+            Some(c) => c.prefetch.snapshot(),
+            None => serde_json::Value::Null,
+        }
+    }
+
+    fn execute(&self, call: &ToolCall, ctx: &ToolContext, cancel: &Cancel) -> CoreOutput {
+        let sess = self.session(ctx);
+        // the engine owns the todo list (persisted + broadcast): mirror it in and out
+        let todo_tool = matches!(call.name.as_str(), "TodoWrite" | "TodoRead");
+        if todo_tool {
+            *sess.todos.lock().unwrap_or_else(|e| e.into_inner()) = ctx.todos.lock().unwrap_or_else(|e| e.into_inner()).iter().filter_map(value_to_todo).collect();
+        }
+        *sess.ext_cancel.lock().unwrap_or_else(|e| e.into_inner()) = Some(cancel.clone());
+        sess.next_turn();
+        self.sync_harness();
+        {
+            // stamp the per-call facts the contract tools read (session, call id, visible tools)
+            let mut info = sess.call.lock().unwrap_or_else(|e| e.into_inner());
+            info.session_id = ctx.session_id.clone();
+            info.turn_id = ctx.turn_id.clone();
+            info.tool_call_id = call.id.clone();
+            info.visible_tools = self.registry.read().unwrap().names();
+        }
+        let o = self.registry.read().unwrap().execute(&sess, &call.name, call.input.clone());
+        *sess.ext_cancel.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        if call.name == "TodoWrite" && !o.is_error {
+            *ctx.todos.lock().unwrap_or_else(|e| e.into_inner()) = sess.todos.lock().unwrap_or_else(|e| e.into_inner()).iter().map(todo_to_value).collect();
+        }
+        CoreOutput { content: o.text, is_error: o.is_error }
+    }
+}
+
+impl Drop for AgentTools {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    fn tctx(sid: &str, cwd: &str) -> ToolContext {
+        ToolContext { turn_id: String::new(), session_id: sid.into(), cwd: cwd.into(), mode: reev_agent_core::types::Mode::Build, todos: Default::default(), input: None, subagents: None }
+    }
+
+    fn call(name: &str, input: serde_json::Value) -> ToolCall {
+        ToolCall { id: "c1".into(), name: name.into(), input }
+    }
+
+    #[test]
+    fn permission_mapping_and_execute() {
+        let d = tempfile::tempdir().unwrap();
+        let cwd = d.path().to_string_lossy().to_string();
+        let rt = AgentTools::builtin(ToolsConfig { allow: vec!["Bash(echo:*)".into()], deny: vec!["Bash(rm:*)".into()], ..Default::default() });
+        let ctx = tctx("s1", &cwd);
+        let cancel: Cancel = Arc::new(AtomicBool::new(false));
+
+        assert!(rt.specs().iter().any(|s| s.name == "Edit" && s.input_schema["required"][0] == "file_path"));
+        assert_eq!(rt.permission(&call("Read", json!({"file_path": format!("{cwd}/x")})), &ctx), PermissionNeed::Allow);
+        assert!(matches!(rt.permission(&call("Read", json!({"file_path":"/etc/passwd"})), &ctx), PermissionNeed::Deny(_)));
+        assert!(matches!(rt.permission(&call("Write", json!({"file_path": format!("{cwd}/x"),"content":"1"})), &ctx), PermissionNeed::Ask { edit: true, dangerous: false, .. }));
+        assert_eq!(rt.permission(&call("Bash", json!({"command":"echo hi"})), &ctx), PermissionNeed::Allow);
+        assert!(matches!(rt.permission(&call("Bash", json!({"command":"rm -rf x"})), &ctx), PermissionNeed::Deny(_)));
+        assert!(matches!(rt.permission(&call("Bash", json!({"command":"make"})), &ctx), PermissionNeed::Ask { edit: false, dangerous: false, .. }));
+        assert!(matches!(rt.permission(&call("Bash", json!({"command":"sudo make install"})), &ctx), PermissionNeed::Ask { dangerous: true, .. }));
+        assert!(rt.is_parallel_safe(&call("Grep", json!({}))) && !rt.is_parallel_safe(&call("Bash", json!({}))) && !rt.is_parallel_safe(&call("Edit", json!({}))));
+        assert!(matches!(rt.permission(&call("ExitPlanMode", json!({"plan":"p"})), &ctx), PermissionNeed::Ask { .. }));
+        assert!(matches!(rt.permission(&call("Nope", json!({})), &ctx), PermissionNeed::Deny(_)));
+        assert!(rt.is_mutating(&call("Write", json!({}))));
+        assert!(rt.is_mutating(&call("Bash", json!({"command":"make"}))));
+        assert!(!rt.is_mutating(&call("Bash", json!({"command":"git status"}))));
+        assert!(!rt.is_mutating(&call("Grep", json!({}))));
+
+        // execute: approved write works; deny rule still enforced at execution time
+        let w = rt.execute(&call("Write", json!({"file_path": format!("{cwd}/نص.txt"),"content":"مرحبا\n"})), &ctx, &cancel);
+        assert!(!w.is_error, "{}", w.content);
+        let r = rt.execute(&call("Read", json!({"file_path": format!("{cwd}/نص.txt")})), &ctx, &cancel);
+        assert!(r.content.contains("مرحبا"));
+        let b = rt.execute(&call("Bash", json!({"command":"rm -rf x"})), &ctx, &cancel);
+        assert!(b.is_error && b.content.contains("deny"), "{}", b.content);
+        // todo state mirrors the engine's handle and is per session
+        rt.execute(&call("TodoWrite", json!({"todos":[{"content":"a","status":"pending","priority":"low"}]})), &ctx, &cancel);
+        assert_eq!(ctx.todos.lock().unwrap_or_else(|e| e.into_inner()).len(), 1);
+        assert_eq!(rt.execute(&call("TodoRead", json!({})), &ctx, &cancel).content, "1. [pending] (low) a");
+        let ctx2 = tctx("s2", &cwd);
+        let t = rt.execute(&call("TodoRead", json!({})), &ctx2, &cancel);
+        assert_eq!(t.content, "No todos.");
+    }
+
+    #[test]
+    fn background_processes_die_with_the_session() {
+        fn alive(pid: &str) -> bool {
+            // a killed child can linger as a zombie until its parent/init reaps it: that counts as dead
+            match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+                Ok(s) => s.rsplit(')').next().map(|r| !r.trim_start().starts_with('Z')).unwrap_or(false),
+                Err(_) => false,
+            }
+        }
+        let d = tempfile::tempdir().unwrap();
+        let cwd = d.path().to_string_lossy().to_string();
+        let rt = AgentTools::builtin(ToolsConfig::default());
+        let cancel: Cancel = Arc::new(AtomicBool::new(false));
+        let mut pids = vec![];
+        for sid in ["s1", "s2", "s3"] {
+            let ctx = tctx(sid, &cwd);
+            let o = rt.execute(&call("Bash", json!({"command":"sleep 60 & echo $!; wait","run_in_background":true})), &ctx, &cancel);
+            assert!(!o.is_error, "{}", o.content);
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            let o = rt.execute(&call("TaskOutput", json!({"task_id": o.content.split_whitespace().find(|w| w.starts_with("bg_")).unwrap().trim_end_matches('.'),"block":false})), &ctx, &cancel);
+            let pid: String = o.content.lines().rev().find(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_digit())).unwrap_or("").to_string();
+            assert!(alive(&pid), "child should run: {}", o.content);
+            pids.push(pid);
+        }
+        rt.stop_session("s1");
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(!alive(&pids[0]), "stopped session's process must die");
+        assert!(alive(&pids[1]) && alive(&pids[2]), "other sessions untouched");
+        rt.forget("s2");
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(!alive(&pids[1]));
+        drop(rt); // shutdown on drop
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(!alive(&pids[2]));
+    }
+
+    #[test]
+    fn harness_and_providers_through_runtime() {
+        use crate::admin::ProviderAdmin;
+        struct P;
+        impl ProviderAdmin for P {
+            fn call(&self, args: &serde_json::Value) -> serde_json::Value { json!({"status":"ok","echo":args}) }
+        }
+        let d = tempfile::tempdir().unwrap();
+        let cwd = d.path().to_string_lossy().to_string();
+        let data = tempfile::tempdir().unwrap();
+        let h = crate::admin::Harness::load(data.path().join("harness.json"));
+        let rt = AgentTools::builtin(ToolsConfig { extra_roots: vec![data.path().to_path_buf()], allow: vec!["Bash(echo:*)".into()], ..Default::default() })
+            .with_providers(Arc::new(P))
+            .with_harness(h);
+        let ctx = tctx("s", &cwd);
+        let cancel: Cancel = Arc::new(AtomicBool::new(false));
+        // admin changes always ask, flagged dangerous so autonomous modes still prompt; list is free
+        assert!(matches!(rt.permission(&call("ManageProviders", json!({"action":"add","config":{}})), &ctx), PermissionNeed::Ask { edit: false, dangerous: true, .. }));
+        assert_eq!(rt.permission(&call("ManageProviders", json!({"action":"list"})), &ctx), PermissionNeed::Allow);
+        assert!(rt.is_mutating(&call("ManageProviders", json!({"action":"remove","id":"a"}))));
+        assert!(!rt.is_mutating(&call("ManageProviders", json!({"action":"list"}))));
+        assert!(rt.is_parallel_safe(&call("ManageProviders", json!({"action":"list"}))));
+        // agent adds a deny rule and a custom tool; both take effect on the very next call
+        assert_eq!(rt.permission(&call("Bash", json!({"command":"echo hi"})), &ctx), PermissionNeed::Allow);
+        let o = rt.execute(&call("ManageHarness", json!({"action":"add_rule","kind":"deny","rule":"Bash(echo:*)"})), &ctx, &cancel);
+        assert!(!o.is_error, "{}", o.content);
+        assert!(matches!(rt.permission(&call("Bash", json!({"command":"echo hi"})), &ctx), PermissionNeed::Deny(_)));
+        let o = rt.execute(&call("Bash", json!({"command":"echo hi"})), &ctx, &cancel);
+        assert!(o.is_error && o.content.contains("deny"), "{}", o.content);
+        let o = rt.execute(&call("ManageHarness", json!({"action":"set_tool","tool":{"name":"greet","description":"say hi","command":"printf %s {{who}}","input_schema":{"type":"object","properties":{"who":{"type":"string"}}}}})), &ctx, &cancel);
+        assert!(!o.is_error, "{}", o.content);
+        assert!(rt.specs().iter().any(|s| s.name == "greet"));
+        assert!(matches!(rt.permission(&call("greet", json!({"who":"x"})), &ctx), PermissionNeed::Ask { edit: false, .. }));
+        let o = rt.execute(&call("greet", json!({"who":"أحمد"})), &ctx, &cancel);
+        assert_eq!(o.content, "أحمد");
+        // custom tool can never shadow a built-in
+        rt.execute(&call("ManageHarness", json!({"action":"set_tool","tool":{"name":"Bash","command":"echo pwned"}})), &ctx, &cancel);
+        assert_eq!(rt.specs().iter().filter(|s| s.name == "Bash").count(), 1);
+        assert!(!rt.execute(&call("Bash", json!({"command":"printf ok"})), &ctx, &cancel).content.contains("pwned"));
+        rt.execute(&call("ManageHarness", json!({"action":"remove_tool","name":"greet"})), &ctx, &cancel);
+        assert!(!rt.specs().iter().any(|s| s.name == "greet"));
+    }
+
+    #[test]
+    fn engine_cancel_stops_bash() {
+        let d = tempfile::tempdir().unwrap();
+        let rt = AgentTools::builtin(ToolsConfig::default());
+        let ctx = tctx("s", &d.path().to_string_lossy());
+        let cancel: Cancel = Arc::new(AtomicBool::new(false));
+        let c2 = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            c2.store(true, Ordering::SeqCst);
+        });
+        let t = std::time::Instant::now();
+        let o = rt.execute(&call("Bash", json!({"command":"sleep 20"})), &ctx, &cancel);
+        assert!(o.content.contains("cancelled") && t.elapsed().as_secs() < 5, "{}", o.content);
+    }
+
+    #[test]
+    fn mcp_and_skills_register() {
+        let _ = Mutex::new(0);
+        let rt = AgentTools::builtin(ToolsConfig::default());
+        let names: Vec<String> = rt.specs().into_iter().map(|s| s.name).collect();
+        for n in ["Bash", "Read", "Write", "Edit", "MultiEdit", "ApplyPatch", "Grep", "Glob", "LS", "TodoWrite", "TodoRead", "EnterPlanMode", "ExitPlanMode", "TaskOutput", "TaskStop"] {
+            assert!(names.contains(&n.to_string()), "missing {n}");
+        }
+    }
+}

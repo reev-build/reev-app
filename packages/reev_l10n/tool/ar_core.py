@@ -115,3 +115,7 @@ import ar_shortcuts as _sh
 for _k,_v in _sh.S.items(): AR['settings.shortcuts.'+_k]=_v
 for _b in _ex.get('plural_inplace',{}): AR.pop(_b,None)
 for _k,_v in _ex.get('overrides',{}).items(): AR[_k]=_v['ar']
+
+# terminology audit fixes (8 Dec 1): one Arabic term per English term
+AR.update({"directoryBrowser.title":"اختيار مجلد","settings.plugins.marketplaces.chooseDirectory":"اختيار مجلد","settingsSync.agent.continue":"متابعة","sidebar.profile.notLoggedIn":"وكيل Reev","chat.contextUsage.breakdown.systemPrompt":"تعليمات النظام","chat.row.origin.workflowLaunch":"مسار العمل","login.oauth.regionTag.zai":"عام","explorer.tabDiff":"الفروقات"})
+AR.update({"mode.plan":"الخطة","settingsSync.status.pending":"معلّق"})

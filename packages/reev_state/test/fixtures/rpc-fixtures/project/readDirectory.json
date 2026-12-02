@@ -1,0 +1,37 @@
+{
+  "channel": "project",
+  "method": "readDirectory",
+  "request": {
+    "params": []
+  },
+  "result": {
+    "path": "/home/sandbox",
+    "entries": [
+      {
+        "name": "ext18",
+        "path": "/home/sandbox/ext18",
+        "type": "directory",
+        "isSymbolicLink": false
+      },
+      {
+        "name": "hub2",
+        "path": "/home/sandbox/hub2",
+        "type": "directory",
+        "isSymbolicLink": false
+      },
+      {
+        "name": "reev-migration",
+        "path": "/home/sandbox/reev-migration",
+        "type": "directory",
+        "isSymbolicLink": false
+      },
+      {
+        "name": "stash",
+        "path": "/home/sandbox/stash",
+        "type": "directory",
+        "isSymbolicLink": false
+      }
+    ]
+  },
+  "schema": "reev-rpc-fixture/1"
+}

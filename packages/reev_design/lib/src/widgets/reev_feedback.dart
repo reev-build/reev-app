@@ -1,7 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../tokens/reev_motion.dart';
 import '../theme/reev_theme.dart';
+import '../tokens/reev_legible.dart';
 import '../tokens/reev_spacing.dart';
+import 'reev_button.dart';
 
 /// Linear progress. [value] null = indeterminate. Under reduced motion the
 /// indeterminate bar is a static partial bar (no looping animation).
@@ -53,7 +56,7 @@ class _ReevWorkingDotState extends State<ReevWorkingDot>
     with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1200),
+    duration: ReevMotion.pulseD,
   );
 
   @override
@@ -106,7 +109,7 @@ class _ReevSkeletonState extends State<ReevSkeleton>
     with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1400),
+    duration: ReevMotion.shimmerD,
   );
 
   @override
@@ -231,8 +234,12 @@ class ReevEmptyState extends StatelessWidget {
     required this.title,
     this.body,
     this.action,
+    this.illustration,
   });
   final IconData icon;
+
+  /// Custom artwork (for example the breathing ReevPanda). Replaces the icon.
+  final Widget? illustration;
   final String title;
   final String? body;
   final Widget? action;
@@ -253,8 +260,13 @@ class ReevEmptyState extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(icon, size: 40, color: colors.foregroundSubtle),
-                const SizedBox(height: ReevSpacing.s3),
+                illustration ??
+                    Icon(icon, size: 40, color: colors.foregroundSubtle),
+                SizedBox(
+                  height: illustration == null
+                      ? ReevSpacing.s3
+                      : ReevSpacing.s6,
+                ),
                 Text(
                   title,
                   textAlign: TextAlign.center,
@@ -269,7 +281,11 @@ class ReevEmptyState extends StatelessWidget {
                     body!,
                     textAlign: TextAlign.center,
                     style: typography.base.copyWith(
-                      color: colors.foregroundSubtle,
+                      color: reevLegibleText(
+                        colors.foregroundSubtle,
+                        colors.background,
+                        colors.foreground,
+                      ),
                     ),
                   ),
                 ],
@@ -296,11 +312,22 @@ class ReevBanner extends StatelessWidget {
     required this.message,
     this.title,
     this.action,
-  });
+    this.onDismiss,
+    this.dismissTooltip,
+  }) : assert(
+         onDismiss == null || dismissTooltip != null,
+         'a dismissible banner needs a localized dismissTooltip',
+       );
   final ReevBannerKind kind;
   final String message;
   final String? title;
   final Widget? action;
+
+  /// When set (engine payload banner.dismissible), a close button renders at
+  /// the banner's end edge. [dismissTooltip] carries the localized tooltip
+  /// (ScreensL10n); no English default ships into an Arabic UI.
+  final VoidCallback? onDismiss;
+  final String? dismissTooltip;
 
   @override
   Widget build(BuildContext context) {
@@ -363,8 +390,91 @@ class ReevBanner extends StatelessWidget {
                 ],
               ),
             ),
+            if (onDismiss != null)
+              IconButton(
+                tooltip: dismissTooltip,
+                constraints: const BoxConstraints(
+                  minWidth: ReevSpacing.minTapTarget,
+                  minHeight: ReevSpacing.minTapTarget,
+                ),
+                icon: Icon(Icons.close_rounded, size: 18, color: fg),
+                onPressed: onDismiss,
+              ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Slim banner shown above content when the app is offline: cached data may
+/// be stale and actions are deferred. Directional; icon + text, never color
+/// alone.
+class ReevOfflineBanner extends StatelessWidget {
+  const ReevOfflineBanner({
+    super.key,
+    required this.label,
+    this.onReconnect,
+    this.reconnectLabel,
+  }) : assert(
+         onReconnect == null || reconnectLabel != null,
+         'a reconnect action needs a localized reconnectLabel',
+       );
+
+  /// Reconnect action (ScreensL10n). Placed UNDER the message, never beside
+  /// it, so long Arabic text keeps the full width.
+  final VoidCallback? onReconnect;
+  final String? reconnectLabel;
+
+  /// Banner text (ScreensL10n.screensOffline). No default: an English
+  /// string must not ship into an Arabic UI by omission.
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final typography = context.typography;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsetsDirectional.symmetric(
+        horizontal: ReevSpacing.s4,
+        vertical: ReevSpacing.s2,
+      ),
+      color: colors.warning.withValues(alpha: 0.12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // The light-theme warning token is only about 2.5:1 on this 12%
+          // fill; correct the icon to WCAG non-text 3:1.
+          Icon(
+            Icons.cloud_off_outlined,
+            size: 16,
+            color: reevLegibleOn(
+              colors.warning,
+              Color.lerp(colors.background, colors.warning, 0.12)!,
+              colors.foreground,
+              min: 3.0,
+            ),
+          ),
+          const SizedBox(width: ReevSpacing.s2),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: typography.caption.copyWith(color: colors.foreground),
+                ),
+                if (onReconnect != null)
+                  ReevButton(
+                    label: reconnectLabel!,
+                    variant: ReevButtonVariant.ghost,
+                    onPressed: onReconnect,
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

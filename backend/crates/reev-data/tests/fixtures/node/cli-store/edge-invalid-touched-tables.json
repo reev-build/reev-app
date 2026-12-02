@@ -1,0 +1,17 @@
+{
+ "results": {
+  "empty": {
+   "name": "Error",
+   "message": "Migration 9000_x requires valid touchedTables"
+  },
+  "illegal": {
+   "name": "Error",
+   "message": "Migration 9000_x requires valid touchedTables"
+  },
+  "missing": {
+   "name": "Error",
+   "message": "Migration 9000_x requires valid touchedTables"
+  }
+ },
+ "ledgerTableCreated": 0
+}

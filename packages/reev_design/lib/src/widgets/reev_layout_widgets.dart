@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart' show KeyUpEvent, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
+import '../tokens/reev_legible.dart';
 import '../theme/reev_theme.dart';
 import '../tokens/reev_spacing.dart';
 
@@ -41,7 +42,9 @@ class ReevTooltip extends StatelessWidget {
     return Tooltip(
       message: message,
       triggerMode: TooltipTriggerMode.longPress,
-      waitDuration: const Duration(milliseconds: 500),
+      waitDuration: const Duration(
+        milliseconds: 500,
+      ), // token-ok: tooltip delay, not motion
       showDuration: const Duration(seconds: 3),
       decoration: BoxDecoration(
         color: colors.tooltip,
@@ -131,7 +134,7 @@ class ReevMenu<T> extends StatelessWidget {
                     i.label,
                     style: typography.base.copyWith(
                       color: i.destructive
-                          ? colors.destructive
+                          ? context.legibleStatus(colors.destructive)
                           : colors.foreground,
                     ),
                   ),

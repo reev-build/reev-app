@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'reev_legible.dart';
+
 /// Bidi and digit rules shared by every widget (RTL checklist rules 2-6).
 
 /// The original app's content heuristic (`isRtlText`): RTL when the count of
@@ -23,6 +25,19 @@ bool isRtlText(String text) {
   return rtl > latin;
 }
 
+/// Characters in the Arabic blocks that UAX#9 classes as weak or neutral
+/// (AN, EN, CS, ET, NSM, ON), so they never decide a paragraph direction.
+bool _isWeakArabicBlock(int r) =>
+    (r >= 0x0600 && r <= 0x0605) || // number signs (AN)
+    r == 0x060C || // Arabic comma (CS)
+    r == 0x061B || // Arabic semicolon (ON)
+    r == 0x061F || // Arabic question mark (ON)
+    (r >= 0x064B && r <= 0x065F) || // harakat (NSM)
+    (r >= 0x0660 && r <= 0x066C) || // Arabic-Indic digits, % and separators
+    r == 0x0670 ||
+    r == 0x06DD ||
+    (r >= 0x06F0 && r <= 0x06F9); // extended Arabic-Indic digits (EN)
+
 /// Direction of the first strong character (per-paragraph "plaintext"
 /// direction), or null when the text has no strong character.
 TextDirection? firstStrongDirection(String text) {
@@ -32,6 +47,7 @@ TextDirection? firstStrongDirection(String text) {
         (r >= 0xC0 && r <= 0x24F)) {
       return TextDirection.ltr;
     }
+    if (_isWeakArabicBlock(r)) continue;
     if ((r >= 0x0590 && r <= 0x08FF) ||
         (r >= 0xFB1D && r <= 0xFDFF) ||
         (r >= 0xFE70 && r <= 0xFEFF)) {
@@ -114,7 +130,7 @@ class ReevAutoText extends StatelessWidget {
         widthFactor: 1,
         child: Text(
           text,
-          style: style,
+          style: reevSafeStyle(context, style),
           maxLines: maxLines,
           overflow: overflow,
           textAlign: TextAlign.start,
@@ -142,4 +158,28 @@ class ReevDirectionalIcon extends StatelessWidget {
       applyTextScaling: false,
     ),
   );
+}
+
+/// True when [text] contains Arabic-script letters. Arabic is a cursive
+/// script: any nonzero letterSpacing disables letter joining and renders
+/// isolated forms, so tracking must never reach Arabic text.
+bool hasCursiveLetters(String text) {
+  for (final r in text.runes) {
+    if ((r >= 0x0620 && r <= 0x063F) || // Arabic letters
+        (r >= 0x0641 && r <= 0x064A) ||
+        (r >= 0x066E && r <= 0x066F) ||
+        (r >= 0x0671 && r <= 0x06D3) ||
+        r == 0x06D5 ||
+        (r >= 0x06EE && r <= 0x06EF) ||
+        (r >= 0x06FA && r <= 0x06FC) ||
+        (r >= 0x0750 && r <= 0x077F) || // Arabic Supplement
+        (r >= 0x08A0 && r <= 0x08FF) || // Arabic Extended-A
+        (r >= 0xFB50 && r <= 0xFDCF) || // Presentation Forms A (letters)
+        (r >= 0xFE70 && r <= 0xFE74) ||
+        (r >= 0xFE76 && r <= 0xFEFC)) {
+      // Presentation Forms B (letters)
+      return true;
+    }
+  }
+  return false;
 }

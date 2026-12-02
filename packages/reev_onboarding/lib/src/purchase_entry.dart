@@ -102,20 +102,26 @@ class ReevCodingPlanUpgradeDialogShell extends StatelessWidget {
           height: 640,
           child: Column(
             children: [
-              SizedBox(
-                height: 48,
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
                 child: Padding(
                   padding: const EdgeInsetsDirectional.symmetric(
                     horizontal: ReevSpacing.s4,
+                    vertical: 4,
                   ),
                   child: Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          title ?? s.purchaseDialogTitle,
-                          style: typography.base.copyWith(
-                            color: colors.foreground,
-                            fontWeight: FontWeight.w500,
+                        child: Semantics(
+                          header: true,
+                          child: Text(
+                            title ?? s.purchaseDialogTitle,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: typography.base.copyWith(
+                              color: colors.foreground,
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
                         ),
                       ),

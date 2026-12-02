@@ -2,6 +2,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../tokens/reev_legible.dart';
 import '../theme/reev_theme.dart';
 import '../tokens/reev_spacing.dart';
 import 'reev_glass.dart';
@@ -168,7 +169,9 @@ class _NavButton extends StatelessWidget {
                       child: Text(
                         '${item.badge}',
                         style: style.copyWith(
-                          color: context.colors.destructive,
+                          color: context.legibleStatus(
+                            context.colors.destructive,
+                          ),
                           fontWeight: FontWeight.w700,
                         ),
                       ),

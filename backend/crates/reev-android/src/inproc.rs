@@ -114,6 +114,34 @@ pub fn build_agent_allow(
     Ok((agent, eng))
 }
 
+/// Stable per-install host id for "Sign in with ChatGPT" (`ext_agent_host_id`).
+/// OpenAI accepts `urn:uuid:<v4>` (or a JWK thumbprint / `did:key`); a bare word
+/// like "android" is rejected with `invalid_authorize_request`. Generate once,
+/// persist next to the credentials and reuse: OpenAI ties plan usage to the host,
+/// so the same install must always send the same id.
+fn chatgpt_host_id(auth_dir: &std::path::Path) -> String {
+    let path = auth_dir.join("chatgpt-host-id");
+    if let Ok(s) = std::fs::read_to_string(&path) {
+        let s = s.trim();
+        if s.starts_with("urn:uuid:") {
+            return s.to_string();
+        }
+    }
+    let id = reev_agent_auth::util::new_host_id();
+    if std::fs::create_dir_all(auth_dir).is_ok() {
+        let tmp = path.with_extension("tmp");
+        if std::fs::write(&tmp, &id).is_ok() {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+            }
+            let _ = std::fs::rename(&tmp, &path);
+        }
+    }
+    id
+}
+
 /// Offline agent for the on-device smoke test: real tools and file store, scripted model that answers "pong".
 pub fn build_mock_agent(
     files_dir: &std::path::Path,
@@ -241,7 +269,7 @@ pub fn build_production_agent(
     {
         // "Sign in with ChatGPT" (models overlay25): fail-closed until a plan-scope token exists; RPCs are served
         // on host channel provider.auth.chatgpt via the join-channel installed in reev_hub.
-        let cfg = reev_agent_auth::chatgpt::ChatGptConfig::new("reev", "android");
+        let cfg = reev_agent_auth::chatgpt::ChatGptConfig::new("reev", &chatgpt_host_id(&auth_dir));
         let signin = Arc::new(reev_agent_models::chatgpt_signin::ChatGptSignIn::new(
             auth_mgr.clone(),
             Arc::new(reev_agent_auth::chatgpt::ChatGpt::new(cfg)),

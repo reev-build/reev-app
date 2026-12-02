@@ -225,3 +225,19 @@ pub struct ModelInfo {
     pub supports_video: Option<bool>,
     pub reasoning_levels: Vec<String>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bad_request_codes_map_402_to_billing_and_404_to_model_not_found() {
+        let e = |status| ModelError::BadRequest { status, message: "m".into() };
+        assert_eq!(e(402).code(), "billing");
+        assert_eq!(e(404).code(), "model_not_found");
+        assert_eq!(e(400).code(), "bad_request");
+        assert_eq!(e(422).code(), "bad_request");
+        // both permanent kinds are non-retryable, matching PERMANENT_ERROR_KINDS on the core side
+        assert!(!e(402).is_retryable() && !e(404).is_retryable());
+    }
+}

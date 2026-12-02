@@ -34,6 +34,14 @@ const Map<String, Map<String, String>> _pluralsEn = {
     'one': 'At most {count} subagent at once',
     'other': 'At most {count} subagents at once',
   },
+  'chatToolCallWorkflowCardPhases': {
+    'one': '{count} phase',
+    'other': '{count} phases',
+  },
+  'chatToolCallWorkflowCardHoles': {
+    'one': '{count} hole',
+    'other': '{count} holes',
+  },
 };
 
 const Map<String, Map<String, String>> _pluralsAr = {
@@ -68,6 +76,22 @@ const Map<String, Map<String, String>> _pluralsAr = {
     'few': '{count} وكلاء فرعيين آخرين · اعرضهم هنا',
     'many': '{count} وكيلًا فرعيًا آخر · اعرضهم هنا',
     'other': '{count} وكيلًا فرعيًا آخر · اعرضهم هنا',
+  },
+  'chatToolCallWorkflowCardPhases': {
+    'zero': 'لا مراحل',
+    'one': 'مرحلة واحدة',
+    'two': 'مرحلتان',
+    'few': '{count} مراحل',
+    'many': '{count} مرحلة',
+    'other': '{count} مرحلة',
+  },
+  'chatToolCallWorkflowCardHoles': {
+    'zero': 'لا فجوات',
+    'one': 'فجوة واحدة',
+    'two': 'فجوتان',
+    'few': '{count} فجوات',
+    'many': '{count} فجوة',
+    'other': '{count} فجوة',
   },
   'chatPermissionWorkflowMaxConcurrency': {
     'zero': '{count} وكيلًا فرعيًا كحد أقصى في الوقت نفسه',
@@ -205,6 +229,15 @@ class PaneStrings {
     'chatToolCallWorkflowCardStopped': 'Workflow stopped',
     'chatToolCallWorkflowCardEnded': 'Workflow ended',
     'chatToolCallWorkflowCardSuperseded': 'Workflow superseded',
+    'chatToolCallWorkflowCardPhase': '{count} phase',
+    'chatToolCallWorkflowCardHole': '{count} hole',
+    'chatToolCallWorkflowGraphLaneScript': 'Script',
+    'chatToolCallWorkflowGraphLaneUnresolved': 'Unresolved',
+    'chatToolCallWorkflowGraphLaneAnonymous': 'Anonymous Subagent',
+    'chatToolCallWorkflowGraphLaneAnonymousIndexed':
+        'Anonymous Subagent {index}',
+    'chatToolCallWorkflowGraphPhaseUnphased': 'Ungrouped',
+    'chatToolCallWorkflowGraphPhaseWorkflow': 'Workflow',
     'chatToolCallWorkflowRunStatusPending': 'Pending',
     'chatToolCallWorkflowRunStatusRunning': 'Running',
     'chatToolCallWorkflowRunStatusCompleted': 'Completed',
@@ -641,6 +674,15 @@ class PaneStrings {
     'chatToolCallWorkflowCardStopped': 'توقف مسار العمل',
     'chatToolCallWorkflowCardEnded': 'انتهى مسار العمل',
     'chatToolCallWorkflowCardSuperseded': 'حلّ محله مسار عمل آخر',
+    'chatToolCallWorkflowCardPhase': '{count} مرحلة',
+    'chatToolCallWorkflowCardHole': '{count} فجوة',
+    'chatToolCallWorkflowGraphLaneScript': 'السكربت',
+    'chatToolCallWorkflowGraphLaneUnresolved': 'غير محسوم',
+    'chatToolCallWorkflowGraphLaneAnonymous': 'وكيل فرعي مجهول',
+    'chatToolCallWorkflowGraphLaneAnonymousIndexed':
+        'وكيل فرعي مجهول \u2068{index}\u2069',
+    'chatToolCallWorkflowGraphPhaseUnphased': 'غير مجمّع',
+    'chatToolCallWorkflowGraphPhaseWorkflow': 'مسار العمل',
     'chatToolCallWorkflowRunStatusPending': 'معلّق',
     'chatToolCallWorkflowRunStatusRunning': 'قيد التشغيل',
     'chatToolCallWorkflowRunStatusCompleted': 'مكتمل',
@@ -1009,6 +1051,9 @@ class PaneStrings {
       _m['ofDone']!.replaceAll('{done}', '$d').replaceAll('{total}', '$t');
 
   /// CLDR pick over the ICU plural tables (en: one/other; ar: full six).
+  /// Public for formatMessage adapters whose original id is an ICU plural.
+  String plural(String key, int count) => _plural(key, count);
+
   String _plural(String key, int count) {
     final forms = (arabic ? _pluralsAr : _pluralsEn)[key]!;
     final mod100 = count % 100;

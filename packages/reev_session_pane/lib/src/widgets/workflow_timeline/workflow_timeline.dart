@@ -142,7 +142,7 @@ class _WorkflowTimelineState extends State<WorkflowTimeline> {
         for (final station in widget.model.stations)
           phaseDisplayName(
               WorkflowPhase(id: station.naming.id, name: station.naming.name),
-              (key) => s.tf(key)),
+              (key) => s.tf(paneMessageKey(key))),
       ];
 
   @override
@@ -392,7 +392,7 @@ class _WorkflowTimelineState extends State<WorkflowTimeline> {
         if (candidate.id == phaseId) {
           return phaseDisplayName(
               WorkflowPhase(id: candidate.naming.id, name: candidate.naming.name),
-              (key) => s.tf(key));
+              (key) => s.tf(paneMessageKey(key)));
         }
       }
       return phaseId;
@@ -401,7 +401,7 @@ class _WorkflowTimelineState extends State<WorkflowTimeline> {
     String stationTitle(TimelineStation station) {
       final name = phaseDisplayName(
           WorkflowPhase(id: station.naming.id, name: station.naming.name),
-          (key) => s.tf(key));
+          (key) => s.tf(paneMessageKey(key)));
       return station.onLoop && station.rounds > 0
           ? '$name · ${s.wfTimelineRounds(station.rounds)}'
           : name;
@@ -410,7 +410,7 @@ class _WorkflowTimelineState extends State<WorkflowTimeline> {
     Widget renderPill(TimelinePill pill) {
       final label = pill.runtimeName ??
           laneDisplayName(pill.lane,
-              (key, {values}) => s.tf(key, {
+              (key, {values}) => s.tf(paneMessageKey(key), {
                     for (final e in (values ?? const {}).entries)
                       e.key: '${e.value}'
                   }));

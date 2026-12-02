@@ -178,6 +178,7 @@ mod ops;
 pub mod subruns;
 mod instr;
 pub mod subwatch;
+pub mod actor;
 mod mentions;
 pub mod memwrite;
 mod brk;
@@ -258,6 +259,8 @@ pub struct Session {
     pub(crate) turn_exec: Mutex<Option<Arc<ExecCfg>>>,
     /// Set for unattended automation runs (budget caps, permission parking, forced taint rule).
     pub unattended: Mutex<Option<crate::automation::UnattendedRun>>,
+    /// Outcome of the last finished turn (written before the session goes idle); read by `run_actor_turn`.
+    pub(crate) last_turn: Mutex<Option<actor::LastTurn>>,
 }
 
 pub(crate) struct Inner {
@@ -1184,6 +1187,7 @@ impl Engine {
             let sid = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
             o.turn_finished(&sid, turn_id);
         }
+        *s.last_turn.lock().unwrap_or_else(|e| e.into_inner()) = Some(actor::LastTurn { turn_id: turn_id.to_string(), outcome: outcome.to_string(), error: err_msg.clone(), usage: turn_usage.clone(), steps: steps as u64 });
         if let Some(u) = s.unattended.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
             u.outcome = Some(outcome.to_string());
             u.error = err_msg.clone();
@@ -2633,6 +2637,7 @@ impl Session {
             view_gen: AtomicU64::new(0),
             turn_exec: Mutex::new(None),
             unattended: Mutex::new(None),
+            last_turn: Mutex::new(None),
         }
     }
 }

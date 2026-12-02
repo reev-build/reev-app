@@ -38,6 +38,7 @@ pub mod mailbox;
 pub mod messaging;
 pub mod ports;
 pub mod workflow_amend;
+pub mod workflow_amend_host;
 pub mod workflow_create;
 pub mod workflow_fill;
 pub mod workflow_ctl;

@@ -243,8 +243,19 @@ pub fn messages_u(meta: &SessionMeta, msgs: &[Message], style: Style, usages: &s
                                 Part::ToolResult { id: rid, output, is_error, .. } if rid == id => Some((output.clone(), *is_error)),
                                 _ => None,
                             });
+                            // tool images: descriptors only (fetch the bytes with `session/toolMedia`); base64 never rides the UI wire
+                            let media: Vec<Value> = msgs[idx + 1..].iter().flat_map(|x| x.parts.iter()).find_map(|p| match p {
+                                Part::ToolMedia { id: mid, images } if mid == id => Some(images.iter().enumerate().map(|(n, im)| json!({"id": format!("{id}:{n}"), "mediaType": im.media_type, "byteLength": crate::media_project::base64_len(&im.base64).unwrap_or(0)})).collect::<Vec<Value>>()),
+                                _ => None,
+                            }).unwrap_or_default();
                             let state = match res {
-                                Some((o, err)) => json!({"status": if err { "error" } else { "completed" }, "input": input, "output": o, "title": name, "metadata": {}, "time": {"start": m.ts, "end": m.ts}, "startedAt": m.ts, "completedAt": m.ts}),
+                                Some((o, err)) => {
+                                    let mut st = json!({"status": if err { "error" } else { "completed" }, "input": input, "output": o, "title": name, "metadata": {}, "time": {"start": m.ts, "end": m.ts}, "startedAt": m.ts, "completedAt": m.ts});
+                                    if !media.is_empty() {
+                                        st["media"] = json!(media);
+                                    }
+                                    st
+                                }
                                 None => json!({"status": "pending", "input": input, "title": name, "metadata": {}}),
                             };
                             let t = json!({"type": "tool", "callId": id, "callID": id, "declarationIndex": i, "tool": name, "metadata": {}, "state": state});

@@ -191,6 +191,7 @@ pub fn cli_method_for(cmd: &str) -> Option<&'static str> {
         "readSession" => "session/read",
         "readSessionMessages" => "session/messages",
         "readSessionEvents" => "session/events",
+        "readToolMedia" => "session/toolMedia",
         "closeSession" => "session/close",
         "setModel" => "session/setModel",
         "setThoughtLevel" => "session/setThoughtLevel",

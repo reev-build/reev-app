@@ -154,6 +154,11 @@ pub trait ToolRuntime: Send + Sync {
     /// Input-aware default critical list (destructive, spend/publish, scope change): `Some(reason)` forces the same
     /// user prompt as `always_ask`, in every mode. Deterministic rules, never model-judged. Default: none.
     fn critical_ask(&self, _call: &ToolCall) -> Option<String> { None }
+    /// Reference permission rule for alwaysAsk tools whose own resolved input proves the call is safe to run without a prompt
+    /// (AmendWorkflow on an owned, non-user-stopped run introducing no provider; FillWorkflowHole on an owned run). Only lifts
+    /// the tool's own `always_ask` flag: critical rules, taint-forced asks and ExitPlanMode are never exempt. The engine
+    /// registers the `allow_for_session` receipt itself. Default: never exempt.
+    fn ask_exempt(&self, _call: &ToolCall, _ctx: &ToolContext) -> bool { false }
     /// Tool-owned approval preview (delta-18 `resolve_tool_approval`). Called only after the decision is already `ask`. Default: none.
     fn approval_preview(&self, _call: &ToolCall) -> Option<ApprovalPreview> { None }
     /// Same hook with the live call context (cwd, session, mode), so a preview can resolve path / saved-name inputs the way

@@ -1870,7 +1870,15 @@ impl Engine {
         }
         // alwaysAsk tools (tools-lane contract `ToolRuntime::always_ask`): prompt even in yolo/twop, ignoring "always allow" memory
         let critical = if matches!(need, PermissionNeed::Deny(_)) { None } else { tools.critical_ask(call) };
-        let always = !matches!(need, PermissionNeed::Deny(_)) && (tools.always_ask(&call.name) || critical.is_some());
+        // the tool's own alwaysAsk flag can be lifted by the reference owner rule (resolved input proves it safe); the receipt
+        // the tools layer demands for alwaysAsk tools is registered here because no prompt will produce it
+        let tool_flag = !matches!(need, PermissionNeed::Deny(_)) && tools.always_ask(&call.name);
+        let exempt = tool_flag && critical.is_none() && !forced_ask && !exit_plan && tools.ask_exempt(call, ctx);
+        if exempt {
+            let sid = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
+            tools.allow_for_session(&sid, &call.name, None);
+        }
+        let always = !matches!(need, PermissionNeed::Deny(_)) && ((tool_flag && !exempt) || critical.is_some());
         if always {
             if let PermissionNeed::Ask { dangerous, .. } = &mut need { *dangerous = true; forced_ask = true; }
             else if matches!(need, PermissionNeed::Allow) {
@@ -1879,6 +1887,9 @@ impl Engine {
                 need = PermissionNeed::Ask { title: format!("Allow {}?", call.name), detail, edit: false, dangerous: true };
             }
             s.allow.lock().unwrap_or_else(|e| e.into_inner()).remove(&call.name);
+        }
+        if exempt && !matches!(need, PermissionNeed::Deny(_)) {
+            return Decision::Allow;
         }
         match need {
             PermissionNeed::Allow if exit_plan => self.ask_host(s, call, "Approve plan", &call.input.to_string(), false, cancel, turn_id, None),

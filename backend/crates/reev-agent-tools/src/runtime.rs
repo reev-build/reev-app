@@ -355,6 +355,30 @@ impl ToolRuntime for AgentTools {
     fn always_ask(&self, name: &str) -> bool {
         AgentTools::always_ask(self, name)
     }
+    /// Reference permission-layer exemption, read on the RESOLVED input (the run lookup happens in `resolve_input`).
+    /// A resolution failure is never an exemption: the ask stays.
+    #[cfg(feature = "always-ask-hooks")]
+    fn ask_exempt(&self, call: &ToolCall, ctx: &ToolContext) -> bool {
+        let amend = call.name == crate::workflow_amend::AMEND_WORKFLOW_TOOL_NAME;
+        let fill = call.name == crate::workflow_fill::FILL_WORKFLOW_HOLE_TOOL_NAME;
+        if !(amend || fill) {
+            return false;
+        }
+        let sess = self.session(ctx);
+        {
+            let mut info = sess.call.lock().unwrap_or_else(|e| e.into_inner());
+            info.session_id = ctx.session_id.clone();
+            info.turn_id = ctx.turn_id.clone();
+            info.tool_call_id = call.id.clone();
+            info.visible_tools = self.registry.read().unwrap().names();
+        }
+        let Ok(resolved) = self.registry.read().unwrap().prepare_input(&sess, &call.name, &call.input) else { return false };
+        if amend {
+            crate::workflow_amend::is_owned_predecessor(&resolved["predecessor"])
+        } else {
+            crate::workflow_fill::is_fill_workflow_hole_owned_run(&resolved["hole"])
+        }
+    }
     #[cfg(feature = "always-ask-hooks")]
     fn allow_for_session(&self, session_id: &str, tool_name: &str, target: Option<&str>) {
         AgentTools::allow_for_session(self, session_id, tool_name, target)

@@ -40,3 +40,21 @@ fn images_ride_next_to_the_result_and_errors_get_none() {
     let bad = parts.iter().find(|p| p["type"] == "toolResult" && p["id"] == "2").unwrap();
     assert!(!bad["output"].as_str().unwrap().contains("omitted"));
 }
+
+#[test]
+fn ui_projection_lists_media_descriptors_and_fetch_by_id_returns_the_bytes() {
+    let e = Engine::new(EngineConfig::new(Arc::new(MemStore::new()), Arc::new(ScriptedModel::new(vec![vec![tc("1", "shot")], vec![tc("2", "bad")], vec![ModelEvent::Text("ok".into())]])), Arc::new(T)));
+    let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let w = e.handle_wire("session/messages", json!({"sessionId": id})).unwrap();
+    assert!(!w.to_string().contains(PNG), "no inline base64 on the UI wire");
+    let tools: Vec<Value> = w["messages"].as_array().unwrap().iter().flat_map(|m| m["parts"].as_array().cloned().unwrap_or_default()).filter(|p| p["type"] == "tool").collect();
+    let shot = tools.iter().find(|t| t["callId"] == "1").unwrap();
+    assert_eq!(shot["state"]["media"], json!([{"id": "1:0", "mediaType": "image/png", "byteLength": 70}]));
+    assert!(tools.iter().find(|t| t["callId"] == "2").unwrap()["state"].get("media").is_none());
+    let got = e.handle_wire("session/toolMedia", json!({"sessionId": id, "mediaId": "1:0"})).unwrap();
+    assert_eq!((got["mediaType"].as_str(), got["base64"].as_str()), (Some("image/png"), Some(PNG)));
+    assert!(e.handle_wire("session/toolMedia", json!({"sessionId": id, "mediaId": "1:5"})).is_err());
+    assert!(e.handle_wire("session/toolMedia", json!({"sessionId": id, "mediaId": "nope"})).is_err());
+}

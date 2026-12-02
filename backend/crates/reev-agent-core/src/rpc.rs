@@ -16,6 +16,7 @@ pub const METHODS: &[&str] = &[
     "session/list",
     "session/read",
     "session/messages",
+    "session/toolMedia",
     "session/events",
     "session/event",
     "session/subscribe",
@@ -215,6 +216,18 @@ impl Engine {
                     off = self.all_messages(&ses).iter().position(|m| m.id == after).map(|i| i + 1).ok_or_else(|| RpcError::invalid("afterMessageId not found"))?;
                 }
                 self.messages(sid(&p)?, off, u(&p, "limit", 500) as usize)
+            }
+            // bytes of one tool image listed in a tool row's `state.media` (`<toolCallId>:<n>`)
+            "session/toolMedia" => {
+                let ses = self.get(sid(&p)?)?;
+                let mid = s(&p, &["mediaId", "id"]).ok_or_else(|| RpcError::invalid("mediaId required"))?;
+                let (call, n) = mid.rsplit_once(':').and_then(|(c, n)| Some((c.to_string(), n.parse::<usize>().ok()?))).ok_or_else(|| RpcError::invalid("bad mediaId"))?;
+                let found = self.all_messages(&ses).iter().flat_map(|m| m.parts.iter()).find_map(|part| match part {
+                    Part::ToolMedia { id, images } if *id == call => images.get(n).cloned(),
+                    _ => None,
+                });
+                let im = found.ok_or_else(|| RpcError::invalid("tool media not found (never produced, or cleared by microcompact)"))?;
+                Ok(json!({"mediaId": mid, "mediaType": im.media_type, "base64": im.base64}))
             }
             "session/events" | "session/event" | "session/subscribe" => {
                 self.events_after(sid(&p)?, u(&p, "afterSeq", 0), u(&p, "limit", 1000) as usize)

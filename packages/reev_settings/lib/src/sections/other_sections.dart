@@ -668,7 +668,9 @@ class ArchivesSection extends StatelessWidget {
                   ReevButton(
                     label: l.archivesUnarchiveAll,
                     variant: ReevButtonVariant.ghost,
-                    onPressed: null,
+                    onPressed: sc.onUnarchiveAll == null
+                        ? null
+                        : () => sc.onUnarchiveAll!(),
                   ),
               ],
             ),
@@ -703,7 +705,9 @@ class ArchivesSection extends StatelessWidget {
                             destructive: true,
                           ),
                         ],
-                        onSelected: (_) {},
+                        onSelected: (v) {
+                          if (v == 'unarchive') sc.onUnarchive?.call(a.id);
+                        },
                       ),
                     ),
                 ],

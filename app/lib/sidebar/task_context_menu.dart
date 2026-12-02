@@ -16,6 +16,9 @@ Future<void> showTaskActionsSheet({
   required String title,
   required Future<void> Function(String newTitle) onRename,
   required Future<void> Function() onDelete,
+  bool pinned = false,
+  Future<void> Function(bool pinned)? onPin,
+  Future<void> Function()? onArchive,
 }) {
   final r = context.r;
   final colors = context.colors;
@@ -48,6 +51,26 @@ Future<void> showTaskActionsSheet({
                   context: context, initial: title, onConfirm: onRename);
             },
           ),
+          if (onPin != null)
+            _ActionRow(
+              key: const ValueKey('taskctx.pin'),
+              icon: pinned ? Icons.push_pin : Icons.push_pin_outlined,
+              label: pinned ? r.taskListUnpin : r.taskListPin,
+              onTap: () {
+                Navigator.of(sheetCtx).pop();
+                onPin(!pinned).catchError((_) => notifyToast(r.cmdNotSupportedYet));
+              },
+            ),
+          if (onArchive != null)
+            _ActionRow(
+              key: const ValueKey('taskctx.archive'),
+              icon: Icons.archive_outlined,
+              label: r.taskListArchive,
+              onTap: () {
+                Navigator.of(sheetCtx).pop();
+                onArchive().catchError((_) => notifyToast(r.cmdNotSupportedYet));
+              },
+            ),
           _ActionRow(
             key: const ValueKey('taskctx.copySessionId'),
             icon: Icons.copy_outlined,

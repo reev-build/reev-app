@@ -7460,5 +7460,6 @@
   "filesAccessGranted": "تم منح الصلاحية",
   "filesAccessPromptTitle": "تسمح بالوصول لملفاتك؟",
   "filesAccessPromptBody": "Reev محتاج صلاحية الملفات عشان يشتغل على المجلدات اللي تختارها. تقدر تغيرها من الإعدادات في أي وقت.",
-  "modelRemovedPickAnother": "النموذج ده اتحذف. اختار نموذج تاني."
+  "modelRemovedPickAnother": "النموذج ده اتحذف. اختار نموذج تاني.",
+  "filesNewFile": "ملف جديد"
 }

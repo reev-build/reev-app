@@ -12,7 +12,10 @@ class SidebarTask {
       this.unread = false,
       this.error = false,
       this.time,
-      this.statusColor});
+      this.statusColor,
+      this.pinned = false,
+      this.archived = false});
+  final bool pinned, archived;
   final String id;
   final String title;
   final bool running;
@@ -420,6 +423,11 @@ class _TaskCard extends StatelessWidget {
                           overflow: TextOverflow.fade,
                           style: context.typography.base.copyWith(color: c.foreground)),
                     ),
+                    if (task.pinned)
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(start: 6),
+                        child: Icon(Icons.push_pin, size: 14, color: c.foregroundSubtle),
+                      ),
                   ]),
                 ),
               ),

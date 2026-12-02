@@ -27912,4 +27912,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get modelRemovedPickAnother => 'النموذج ده اتحذف. اختار نموذج تاني.';
+
+  @override
+  String get filesNewFile => 'ملف جديد';
 }

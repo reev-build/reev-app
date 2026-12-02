@@ -70,8 +70,7 @@ ExplorerStrings explorerStringsOf(ReevL10n r) => ExplorerStrings(
       edit: ExplorerEditLabels(
         rename: r.settingsSourceRenameSource,
         delete: r.commonDelete,
-        // PROPOSED, not in the arb yet (awaiting approval): "New file" / "ملف جديد".
-        newFile: _newFile(r),
+        newFile: r.filesNewFile,
         newFolder: r.sourcePickerNewFolder,
         save: r.commonSave,
         cancel: r.commonCancel,
@@ -107,5 +106,3 @@ MdLabels mdLabelsOf(Locale locale) {
     close: r.commonClose,
   );
 }
-
-String _newFile(ReevL10n r) => r.localeName.startsWith('ar') ? 'ملف جديد' : 'New file';

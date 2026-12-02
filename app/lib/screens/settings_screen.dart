@@ -8,6 +8,7 @@ import 'package:reev_settings/reev_settings.dart';
 import 'package:reev_state/reev_state.dart' show KvStore, kvStoreProvider;
 
 import '../l10n/app_localization.dart';
+import '../sidebar/connected_sidebar.dart' show archivedSessionsProvider, ArchivedSessionRow, setSessionFlag;
 import '../router.dart';
 import '../shell/app_state.dart';
 import '../shell/followup_sync.dart';
@@ -66,6 +67,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     _c.addListener(_sync);
     WidgetsBinding.instance.addObserver(this);
     _c.onRequestAllFiles = () => requestAllFilesAccess(ref);
+    _setArchived(ref.read(archivedSessionsProvider));
+    _c.onUnarchive =
+        (id) => setSessionFlag(ref, id, 'setSessionArchived', 'archived', false);
+    _c.onUnarchiveAll = () async {
+      for (final a in ref.read(archivedSessionsProvider)) {
+        try {
+          await setSessionFlag(ref, a.id, 'setSessionArchived', 'archived', false);
+        } catch (_) {}
+      }
+    };
     unawaited(refreshAllFilesAccess(ref));
     // Live skills (host/skills): the row updates locally on tap; the hub
     // command runs here and a failure reloads (reverting the toggle).
@@ -98,6 +109,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             kind: ReevToastKind.warning);
       }
     };
+  }
+
+  void _setArchived(List<ArchivedSessionRow> rows) {
+    String day(int? ms) => ms == null
+        ? ''
+        : DateTime.fromMillisecondsSinceEpoch(ms).toIso8601String().substring(0, 10);
+    final next = [
+      for (final a in rows)
+        ArchivedSession(id: a.id, title: a.title, archivedAt: day(a.lastActivityAt)),
+    ];
+    // After the frame: this runs from build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _c.update((s) => s.archived = next);
+    });
   }
 
   KvStore? _kv() {
@@ -161,6 +186,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       final items = next.valueOrNull;
       if (items != null) _c.update((s) => s.skills = items);
     });
+    ref.listen(archivedSessionsProvider, (_, rows) => _setArchived(rows));
     ref.listen(allFilesAccessProvider, (_, v) {
       if (_c.allFilesAccess != v) _c.update((s) => s.allFilesAccess = v);
     });

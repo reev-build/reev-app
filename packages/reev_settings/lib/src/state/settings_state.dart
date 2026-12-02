@@ -188,7 +188,8 @@ class UsageSnapshot {
 }
 
 class ArchivedSession {
-  const ArchivedSession({required this.title, required this.archivedAt});
+  const ArchivedSession({required this.title, required this.archivedAt, this.id = ''});
+  final String id;
   final String title;
   final String archivedAt;
 }
@@ -344,6 +345,10 @@ class SettingsController extends ChangeNotifier {
   /// All-files access: null hides the row (no plugin info yet).
   bool? allFilesAccess;
   Future<void> Function()? onRequestAllFiles;
+
+  /// Archives (app layer): unarchive one session by id / all of them.
+  Future<void> Function(String id)? onUnarchive;
+  Future<void> Function()? onUnarchiveAll;
 
   /// Max concurrent subagents (1..16). The app persists it and pushes it to
   /// the engine from [onSubagentMaxConcurrentChanged].

@@ -34916,5 +34916,7 @@
   "filesAccessPromptBody": "Reev needs all files access to work with the folders you pick. You can change this in Settings anytime.",
   "@filesAccessPromptBody": {"description": "Files access / model removal (approved 2026-12-02)"},
   "modelRemovedPickAnother": "This model was removed. Pick another.",
-  "@modelRemovedPickAnother": {"description": "Files access / model removal (approved 2026-12-02)"}
+  "@modelRemovedPickAnother": {"description": "Files access / model removal (approved 2026-12-02)"},
+  "filesNewFile": "New file",
+  "@filesNewFile": {"description": "Files panel (approved 2026-12-02)"}
 }

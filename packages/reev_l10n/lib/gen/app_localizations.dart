@@ -44964,6 +44964,12 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'This model was removed. Pick another.'**
   String get modelRemovedPickAnother;
+
+  /// Files panel (approved 2026-12-02)
+  ///
+  /// In en, this message translates to:
+  /// **'New file'**
+  String get filesNewFile;
 }
 
 class _ReevL10nDelegate extends LocalizationsDelegate<ReevL10n> {

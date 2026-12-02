@@ -27311,4 +27311,7 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String get modelRemovedPickAnother => 'This model was removed. Pick another.';
+
+  @override
+  String get filesNewFile => 'New file';
 }

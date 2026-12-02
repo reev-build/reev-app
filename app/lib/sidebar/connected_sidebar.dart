@@ -35,7 +35,9 @@ class ConnectedSidebar extends ConsumerWidget {
             identity: w.workspaceIdentity ?? '', authority: w.host)));
         loading = loading || idx.status == SessionsIndexStatus.connecting;
         byKey[w.workspaceKey] = [
-          for (final s in idx.ordered) taskOf(s, context, nowMs: nowMs),
+          ..._pinnedFirst([
+            for (final s in idx.ordered) taskOf(s, context, nowMs: nowMs),
+          ]),
         ];
       }
       groups = groupSidebarProjects(projects, workspaces,
@@ -57,7 +59,8 @@ class ConnectedSidebar extends ConsumerWidget {
     } else if (base != null) {
       final idx = ref.watch(sessionsIndexProvider(base.workspace));
       loading = idx.status == SessionsIndexStatus.connecting;
-      tasks = [for (final s in idx.ordered) taskOf(s, context, nowMs: nowMs)];
+      tasks = _pinnedFirst(
+          [for (final s in idx.ordered) taskOf(s, context, nowMs: nowMs)]);
     }
     final loc = GoRouterState.of(context).uri.path;
     final selected = loc.startsWith('/session/') ? loc.substring(9) : null;
@@ -118,10 +121,66 @@ class ConnectedSidebar extends ConsumerWidget {
           title: t?.title ?? '',
           onRename: (newTitle) => _renameSession(ref, id, newTitle),
           onDelete: () => _deleteSession(ref, id),
+          pinned: t?.pinned ?? false,
+          onPin: (v) => setSessionFlag(ref, id, 'setSessionPinned', 'pinned', v),
+          onArchive: () => setSessionFlag(ref, id, 'setSessionArchived', 'archived', true),
         );
       },
     );
   }
+}
+
+/// Archived sessions are hidden from the list; pinned ones come first
+/// (stable within each group, newest activity first as ordered).
+List<SidebarTask> _pinnedFirst(List<SidebarTask> all) {
+  final live = [for (final t in all) if (!t.archived) t];
+  return [...live.where((t) => t.pinned), ...live.where((t) => !t.pinned)];
+}
+
+/// setSessionPinned / setSessionArchived (hub session commands; BE-confirmed
+/// names). The index delta then flips the flag on the summary.
+Future<void> setSessionFlag(
+    WidgetRef ref, String sessionId, String type, String key, bool value) async {
+  final t = ref.read(conversationTransportProvider);
+  if (t is! ReevWsConversationTransport) {
+    throw StateError('$type requires the WS transport');
+  }
+  final ack = await t.sendCommand(
+    type: type,
+    sessionId: sessionId,
+    payload: {'sessionId': sessionId, key: value},
+    commandId: newCommandId(),
+  );
+  if (!ack.isAdmitted && ack.status != 'noop') {
+    throw StateError('$type ${ack.status} ${ack.reasonCode ?? ''}');
+  }
+}
+
+/// Archived sessions across the known workspaces (Settings > Archives).
+final archivedSessionsProvider = Provider<List<ArchivedSessionRow>>((ref) {
+  final workspaces = ref.watch(workspaceEntriesProvider);
+  final base = ref.watch(activeComposerBaseProvider);
+  final keys = [
+    for (final w in workspaces)
+      WorkspaceKey(w.workspacePath,
+          identity: w.workspaceIdentity ?? '', authority: w.host),
+    if (workspaces.isEmpty && base != null) base.workspace,
+  ];
+  final out = <ArchivedSessionRow>[];
+  for (final k in keys) {
+    for (final s in ref.watch(sessionsIndexProvider(k)).ordered) {
+      if (s['archived'] != true) continue;
+      out.add(ArchivedSessionRow('${s['sessionId']}', '${s['title'] ?? ''}',
+          (s['lastActivityAt'] as num?)?.toInt()));
+    }
+  }
+  return out;
+});
+
+class ArchivedSessionRow {
+  const ArchivedSessionRow(this.id, this.title, this.lastActivityAt);
+  final String id, title;
+  final int? lastActivityAt;
 }
 
 /// renameSession is not a CAS command (merged-18 command.rs). A rejected ack
@@ -165,6 +224,8 @@ SidebarTask taskOf(Map<String, dynamic> s, BuildContext context,
     id: '${s['sessionId']}',
     title: '${s['title'] ?? ''}',
     running: running,
+    pinned: s['pinned'] == true,
+    archived: s['archived'] == true,
     time: relativeTaskTime(
         (s['lastActivityAt'] as num?)?.toInt(), context,
         nowMs: nowMs),

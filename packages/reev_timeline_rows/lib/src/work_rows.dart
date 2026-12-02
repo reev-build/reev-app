@@ -38,7 +38,28 @@ class ReevToolCallRow extends StatefulWidget {
 }
 
 class _ReevToolCallRowState extends State<ReevToolCallRow> {
+  // Reference ToolLayout: auto-open while running, auto-collapse once on
+  // the running -> complete edge; manual toggles after that are kept.
   bool _open = false;
+  bool _wasRunning = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _wasRunning = widget.view.status == 'running';
+    _open = _wasRunning;
+  }
+
+  @override
+  void didUpdateWidget(ReevToolCallRow old) {
+    super.didUpdateWidget(old);
+    final running = widget.view.status == 'running';
+    if (_wasRunning && !running && _open) {
+      setState(() => _open = false);
+    }
+    _wasRunning = running;
+  }
+
   @override
   Widget build(BuildContext context) {
     final custom = widget.rendererFor?.call(context, widget.view);

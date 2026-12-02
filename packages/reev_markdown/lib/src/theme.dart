@@ -57,6 +57,9 @@ class MdTheme {
     fontFamily: bodyFamily,
     package: fontPackage,
     fontFamilyFallback: bodyFallback,
+    // Reply readability: body text renders slightly bolder (w500);
+    // bold spans still render w700 above this.
+    fontWeight: FontWeight.w500,
   );
   TextStyle get mono => TextStyle(
     color: text,

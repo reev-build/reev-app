@@ -114,7 +114,9 @@ class ReevAssistantTextRow extends StatelessWidget {
     final colors = context.colors;
     final t = ReevRowStrings.of(context);
     final body = textBuilder?.call(context, view.text, view.streaming) ??
-        SelectableText(view.text, style: context.typography.base.copyWith(color: colors.foreground));
+        SelectableText(view.text,
+            style: context.typography.base.copyWith(
+                color: colors.foreground, fontWeight: FontWeight.w500));
     final note = switch (view.state) {
       'interrupted' => t('chat.row.state.interrupted'),
       'failed' => t('chat.row.state.failed'),

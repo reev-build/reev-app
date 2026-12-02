@@ -275,6 +275,8 @@ class ReevUserBubble extends StatelessWidget {
                 textDirection: textDirection,
                 style: context.typography.base.copyWith(
                   color: colors.foreground,
+                  // Sent text slightly bolder (matches the reply body).
+                  fontWeight: FontWeight.w500,
                 ),
               ),
               if (actions != null) actions!,

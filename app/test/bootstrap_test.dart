@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart' hide Row;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reev_session_pane/reev_session_pane.dart' show PermissionRisk;
 import 'package:material_ui/material_ui.dart' hide Row;
 import 'package:reev_app/bootstrap.dart';
 import 'package:reev_app/screens/connect_screen.dart';
@@ -124,6 +125,32 @@ void main() {
       expect(p.id, 'i1');
       expect(p.subject, 'Edit app.py');
       expect(p.options.map((o) => o.id), ['allowOnce', 'deny', 'fullAccess']);
+    });
+
+    test('engine shape: riskLevel + "title: detail" reason, no allow_session', () {
+      final c = StateSessionController(
+          sessionId: 's', loadOlderFn: () async {}, stopFn: () async {});
+      final p = c.permissionPrompt([
+        {
+          'interactionId': 'perm-7',
+          'kind': 'permission',
+          'createdAt': 1,
+          'payload': {
+            'kind': 'permission',
+            'toolName': 'Bash',
+            'riskLevel': 'high',
+            'reason': 'Run command: rm -rf build',
+            'options': [
+              {'optionId': 'allow_once', 'label': 'Allow once', 'kind': 'allow_once'},
+              {'optionId': 'deny', 'label': 'Deny', 'kind': 'deny'},
+            ],
+          },
+        }
+      ])!;
+      expect(p.risk, PermissionRisk.high);
+      expect(p.subject, 'Run command');
+      expect(p.detail, 'rm -rf build');
+      expect(p.options.map((o) => o.id), ['allow_once', 'deny']);
     });
 
     test('answer goes through resolveFn with the typed interaction', () async {

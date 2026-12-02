@@ -56,6 +56,12 @@ class PendingInteraction {
   Object? get detail => payload['detail'];
   bool get allowsFreeText => payload['freeText'] == true;
 
+  /// Engine `riskLevel` ("high" | "medium" | "low"); null when absent.
+  String? get riskLevel => (payload['riskLevel'] ?? payload['risk']) as String?;
+
+  /// Engine `reason` ("title: detail"). Used when [summary] is absent.
+  String? get reason => payload['reason'] as String?;
+
   List<PermissionOption> get permissionOptions => [
         for (final o in (payload['options'] as List? ?? const []))
           if (o is Map && o['optionId'] is String)

@@ -365,9 +365,22 @@ class StateSessionController implements pane.SessionPaneController {
       }
       if (opts.isEmpty) continue;
       final d = i.detail;
+      // Engine reason is "title: detail"; summary/detail win when present.
+      final reason = i.reason ?? '';
+      final cut = reason.indexOf(': ');
+      final reasonTitle = cut > 0 ? reason.substring(0, cut) : reason;
+      final reasonDetail = cut > 0 ? reason.substring(cut + 2) : null;
       first = pane.PermissionPrompt(i.interactionId,
-          subject: i.summary ?? i.toolName ?? '',
-          detail: d is String ? d : null,
+          subject: i.summary ??
+              (reasonTitle.isNotEmpty ? reasonTitle : null) ??
+              i.toolName ??
+              '',
+          detail: d is String ? d : reasonDetail,
+          risk: switch (i.riskLevel) {
+            'high' => pane.PermissionRisk.high,
+            'low' => pane.PermissionRisk.low,
+            _ => pane.PermissionRisk.medium,
+          },
           options: opts);
     }
     return first;

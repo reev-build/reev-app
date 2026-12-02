@@ -83,6 +83,12 @@ const Map<String, Map<String, String>> _pluralsAr = {
   },
 };
 
+/// key-map convention: a dotted message id from the originals
+/// ('chat.toolCall.workflow.card.running') is stored in the maps under its
+/// camelCase key ('chatToolCallWorkflowCardRunning').
+String paneMessageKey(String dottedId) => dottedId.replaceAllMapped(
+    RegExp(r'\.([a-zA-Z0-9])'), (m) => m.group(1)!.toUpperCase());
+
 class PaneStrings {
   const PaneStrings._(this._m, {this.arabic = false});
   final Map<String, String> _m;
@@ -180,6 +186,28 @@ class PaneStrings {
     'errBiz3008': 'The system is busy. Please switch models, upgrade your account, or try again later.',
     'errBiz3009': 'The system is busy. Please switch models, upgrade your account, or try again later.',
     'errBiz3010': 'The system is busy. Please switch models, upgrade your account, or try again later.',
+    'chatToolCallWorkflowCardStarted': 'Workflow started',
+    'chatToolCallWorkflowCardRunning': 'Workflow running',
+    'chatToolCallWorkflowCardCompleted': 'Workflow completed',
+    'chatToolCallWorkflowCardErrored': 'Workflow errored',
+    'chatToolCallWorkflowCardStopped': 'Workflow stopped',
+    'chatToolCallWorkflowCardEnded': 'Workflow ended',
+    'chatToolCallWorkflowCardSuperseded': 'Workflow superseded',
+    'chatToolCallWorkflowRunStatusPending': 'Pending',
+    'chatToolCallWorkflowRunStatusRunning': 'Running',
+    'chatToolCallWorkflowRunStatusCompleted': 'Completed',
+    'chatToolCallWorkflowRunStatusErrored': 'Errored',
+    'chatToolCallWorkflowRunStatusStopped': 'Stopped',
+    'chatToolCallWorkflowRunResumable': 'resumable',
+    'chatToolCallWorkflowRunStopReasonUser': 'by you',
+    'chatToolCallWorkflowRunStopReasonModel': 'by the agent',
+    'chatToolCallWorkflowRunStopReasonProvider': 'model error',
+    'chatToolCallWorkflowRunStopReasonInterrupted': 'process exited',
+    'chatToolCallWorkflowRunStopReasonSuperseded': 'superseded',
+    'chatToolCallWorkflowOpenRunDetails': 'Open run details',
+    'chatToolCallWorkflowFallbackName': 'Workflow script',
+    'chatToolCallExpandDetails': 'Expand tool details',
+    'chatToolCallCollapseDetails': 'Collapse tool details',
     'modelTrajectoryTitle': 'Model trajectory',
     'modelTrajectoryEmpty': 'No model calls recorded (only Reev Agent writes model-io)',
     'modelTrajectorySearchPlaceholder': 'Search trajectory content\u2026',
@@ -573,6 +601,28 @@ class PaneStrings {
     'errBiz3008': 'النظام مشغول. بدّل النموذج، أو قم بترقية حسابك، أو حاول مرة أخرى لاحقًا.',
     'errBiz3009': 'النظام مشغول. بدّل النموذج، أو قم بترقية حسابك، أو حاول مرة أخرى لاحقًا.',
     'errBiz3010': 'النظام مشغول. بدّل النموذج، أو قم بترقية حسابك، أو حاول مرة أخرى لاحقًا.',
+    'chatToolCallWorkflowCardStarted': 'بدأ مسار العمل',
+    'chatToolCallWorkflowCardRunning': 'مسار العمل قيد التشغيل',
+    'chatToolCallWorkflowCardCompleted': 'اكتمل مسار العمل',
+    'chatToolCallWorkflowCardErrored': 'حدث خطأ في مسار العمل',
+    'chatToolCallWorkflowCardStopped': 'توقف مسار العمل',
+    'chatToolCallWorkflowCardEnded': 'انتهى مسار العمل',
+    'chatToolCallWorkflowCardSuperseded': 'حلّ محله مسار عمل آخر',
+    'chatToolCallWorkflowRunStatusPending': 'معلّق',
+    'chatToolCallWorkflowRunStatusRunning': 'قيد التشغيل',
+    'chatToolCallWorkflowRunStatusCompleted': 'مكتمل',
+    'chatToolCallWorkflowRunStatusErrored': 'خطأ',
+    'chatToolCallWorkflowRunStatusStopped': 'متوقف',
+    'chatToolCallWorkflowRunResumable': 'قابل للاستئناف',
+    'chatToolCallWorkflowRunStopReasonUser': 'بواسطتك',
+    'chatToolCallWorkflowRunStopReasonModel': 'بواسطة الوكيل',
+    'chatToolCallWorkflowRunStopReasonProvider': 'خطأ في النموذج',
+    'chatToolCallWorkflowRunStopReasonInterrupted': 'انتهت العملية',
+    'chatToolCallWorkflowRunStopReasonSuperseded': 'حلّ محله تشغيل آخر',
+    'chatToolCallWorkflowOpenRunDetails': 'فتح تفاصيل التشغيل',
+    'chatToolCallWorkflowFallbackName': 'سكربت مسار العمل',
+    'chatToolCallExpandDetails': 'توسيع تفاصيل الأداة',
+    'chatToolCallCollapseDetails': 'طيّ تفاصيل الأداة',
     'modelTrajectoryTitle': 'مسار النموذج',
     'modelTrajectoryEmpty': 'لا استدعاءات نماذج مسجلة (وكيل Reev وحده يكتب model-io)',
     'modelTrajectorySearchPlaceholder': 'ابحث في محتوى المسار\u2026',

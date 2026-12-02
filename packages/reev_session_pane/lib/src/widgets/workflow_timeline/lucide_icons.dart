@@ -14,6 +14,10 @@ enum LucideGlyph {
   repeat2,
   pen,
   chevronDown,
+  workflow,
+  maximize2,
+  list,
+  chevronRight,
 }
 
 class LucideGlyphPainter extends CustomPainter {
@@ -104,6 +108,44 @@ class LucideGlyphPainter extends CustomPainter {
         path.moveTo(6, 9);
         path.lineTo(12, 15);
         path.lineTo(18, 9);
+      case LucideGlyph.workflow:
+        path.addRRect(RRect.fromRectAndRadius(
+            const Rect.fromLTWH(3, 3, 8, 8), const Radius.circular(2)));
+        path.addRRect(RRect.fromRectAndRadius(
+            const Rect.fromLTWH(13, 13, 8, 8), const Radius.circular(2)));
+        path.moveTo(7, 11);
+        path.lineTo(7, 15);
+        path.arcToPoint(const Offset(9, 17),
+            radius: const Radius.circular(2), clockwise: false);
+        path.lineTo(13, 17);
+      case LucideGlyph.maximize2:
+        path.moveTo(15, 3);
+        path.lineTo(21, 3);
+        path.lineTo(21, 9);
+        path.moveTo(9, 21);
+        path.lineTo(3, 21);
+        path.lineTo(3, 15);
+        path.moveTo(21, 3);
+        path.lineTo(14, 10);
+        path.moveTo(3, 21);
+        path.lineTo(10, 14);
+      case LucideGlyph.list:
+        path.moveTo(3, 12);
+        path.lineTo(3.01, 12);
+        path.moveTo(3, 18);
+        path.lineTo(3.01, 18);
+        path.moveTo(3, 6);
+        path.lineTo(3.01, 6);
+        path.moveTo(8, 12);
+        path.lineTo(21, 12);
+        path.moveTo(8, 18);
+        path.lineTo(21, 18);
+        path.moveTo(8, 6);
+        path.lineTo(21, 6);
+      case LucideGlyph.chevronRight:
+        path.moveTo(9, 18);
+        path.lineTo(15, 12);
+        path.lineTo(9, 6);
     }
     canvas.drawPath(path, p);
   }

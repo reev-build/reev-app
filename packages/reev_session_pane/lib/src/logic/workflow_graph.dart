@@ -303,6 +303,7 @@ class WorkflowRun {
     this.concurrencyLimit,
     this.concurrencyCeiling,
     this.supersededBy,
+    this.resumable,
     this.spentTokens = 0,
     this.artifactCount = 0,
   });
@@ -325,6 +326,11 @@ class WorkflowRun {
   /// `run.concurrencyCeiling`: the default concurrency D (always sent at start).
   final int? concurrencyCeiling;
   final String? supersededBy;
+
+  /// `run.resumable`: a state BIT from the CLI; present-and-true means the
+  /// run can continue. Never derived from status (stopped does not imply
+  /// resumable). WorkflowCardChrome.tsx run param.
+  final bool? resumable;
 
   /// `run.usage.spentTokens`.
   final int spentTokens;

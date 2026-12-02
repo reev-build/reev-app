@@ -2,11 +2,13 @@
 //! `portable-pty` (replacing node-pty), extended with the terminal-gaps items:
 //!
 //! - Item 1 (offset ring buffer): every byte of PTY output gets a monotonic
-//!   byte offset (`terminal_ring::Ring`). `subscribe {id, fromOffset}` replays
-//!   retained output from `fromOffset` and then pushes live frames
-//!   `{id, offset, data(base64)}`; `read {id, fromOffset}` is a non-destructive
-//!   poll over the same buffer. Offsets never move, so clients resume after a
-//!   disconnect without gaps or duplicates.
+//!   byte offset (`terminal_ring::Ring`). Live frames `{id, offset, data(base64)}`
+//!   push from the start (the hub only delivers them to connections subscribed
+//!   to the `terminal` channel); `unsubscribe` stops pushing without losing
+//!   buffered output. `subscribe {id, fromOffset}` re-enables pushing and
+//!   replays retained output from `fromOffset`, so clients resume after a
+//!   disconnect without gaps or duplicates. `read {id, fromOffset}` is a
+//!   non-destructive poll over the same buffer.
 //! - Item 2 (process registry): `list`/`attach`/`kill`. Terminals survive
 //!   client disconnects (the hub owns the PTY); exited processes keep their
 //!   exit code and a 512 KiB output tail for 24h. The same commands back the
@@ -152,10 +154,56 @@ struct ExitRec {
     at_ms: u64,
 }
 
+enum ChildKind {
+    Pty(Box<dyn Child + Send + Sync>),
+    /// Fallback for environments where a pty cannot be opened or spawned (seen on
+    /// some Android targets): a plain piped `sh -i`. No pty, no resize, no process
+    /// group of its own.
+    Pipe(std::process::Child),
+}
+
+impl ChildKind {
+    /// None = still running; Some(code) = exited.
+    fn try_wait_code(&mut self) -> Option<i32> {
+        match self {
+            ChildKind::Pty(c) => match c.try_wait() {
+                Ok(Some(s)) => Some(s.exit_code() as i32),
+                Ok(None) => None,
+                Err(_) => Some(-1),
+            },
+            ChildKind::Pipe(c) => match c.try_wait() {
+                Ok(Some(s)) => Some(s.code().unwrap_or(-1)),
+                Ok(None) => None,
+                Err(_) => Some(-1),
+            },
+        }
+    }
+    fn kill(&mut self) {
+        match self {
+            ChildKind::Pty(c) => {
+                let _ = c.kill();
+            }
+            ChildKind::Pipe(c) => {
+                let _ = c.kill();
+            }
+        }
+    }
+    fn pid(&self) -> Option<u32> {
+        match self {
+            ChildKind::Pty(c) => c.process_id(),
+            ChildKind::Pipe(c) => Some(c.id()),
+        }
+    }
+    fn is_pty(&self) -> bool {
+        matches!(self, ChildKind::Pty(_))
+    }
+}
+
 struct Term {
     writer: Mutex<Box<dyn Write + Send>>,
-    child: Mutex<Box<dyn Child + Send + Sync>>,
-    master: Mutex<Box<dyn MasterPty + Send>>,
+    child: Mutex<ChildKind>,
+    /// None in pipe mode (no pty to resize).
+    master: Mutex<Option<Box<dyn MasterPty + Send>>>,
     /// Retained raw output with monotonic offsets.
     ring: Mutex<Ring>,
     /// Serializes live pushes against subscribe/attach replays so frames
@@ -230,17 +278,20 @@ impl TerminalService {
         }
     }
 
-    /// Kill the shell and its whole process group (it leads its own session on a PTY).
+    /// Kill the shell and, on a pty, its whole process group (it leads its own session there).
+    /// Pipe-mode children share our process group, so only the child itself is signalled.
     fn kill_tree(t: &Term) {
         let mut c = t.child.lock().unwrap();
         // the crate forbids unsafe, so signal the group through kill(1): `kill -KILL -- -<pgid>`
         #[cfg(unix)]
-        if let Some(pid) = c.process_id() {
-            if pid > 1 {
-                let _ = std::process::Command::new("kill").args(["-KILL", "--", &format!("-{pid}")]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+        if c.is_pty() {
+            if let Some(pid) = c.pid() {
+                if pid > 1 {
+                    let _ = std::process::Command::new("kill").args(["-KILL", "--", &format!("-{pid}")]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+                }
             }
         }
-        let _ = c.kill();
+        c.kill();
     }
 
     /// Drop registry entries whose process exited more than 24h ago.
@@ -266,6 +317,8 @@ impl TerminalService {
     fn push_event(&self, event: &str, data: Value) {
         if let Some(f) = self.sink.lock().unwrap().as_ref() {
             f("terminal", event, data);
+        } else {
+            log::debug!(target: "REEV", "terminal: no event sink; dropped {event} frame");
         }
     }
 
@@ -301,9 +354,23 @@ impl TerminalService {
         self.spawn_terminal(cols, rows, cwd, shell)
     }
 
-    /// Spawn `shell` on a pty in `cwd` and wire the reader/exit threads.
+    /// Spawn `shell` for a terminal in `cwd`. Preferred backend is a pty (portable-pty); when the pty
+    /// cannot be opened or the child dies at startup (seen on some Android targets), fall back to a
+    /// plain piped `sh -i` that still streams output through the same ring and event path.
     /// Split from `create` so tests can drive an explicit shell.
     fn spawn_terminal(&self, cols: u16, rows: u16, cwd: String, shell: String) -> Result<Value, String> {
+        log::info!(target: "REEV", "terminal: create shell='{shell}' cwd='{cwd}' cols={cols} rows={rows}");
+        match self.spawn_pty(cols, rows, &cwd, &shell) {
+            Ok(v) => Ok(v),
+            Err(e) => {
+                log::warn!(target: "REEV", "terminal: pty spawn of '{shell}' failed: {e}; trying piped fallback");
+                self.spawn_pipe(cols, rows, &cwd, &shell)
+                    .map_err(|e2| format!("pty: {e}; pipe fallback: {e2}"))
+            }
+        }
+    }
+
+    fn spawn_pty(&self, cols: u16, rows: u16, cwd: &str, shell: &str) -> Result<Value, String> {
         let pty_system = native_pty_system();
         let pair = pty_system
             .openpty(PtySize {
@@ -312,15 +379,18 @@ impl TerminalService {
                 pixel_width: 0,
                 pixel_height: 0,
             })
-            .map_err(|e| e.to_string())?;
-        let mut cmd = CommandBuilder::new(&shell);
-        cmd.cwd(&cwd);
+            .map_err(|e| {
+                log::warn!(target: "REEV", "terminal: openpty failed: {e}");
+                e.to_string()
+            })?;
+        let mut cmd = CommandBuilder::new(shell);
+        cmd.cwd(cwd);
         resolve_terminal_env(&mut cmd);
         // Without HOME a shell cannot expand ~ or find startup files; fall
         // back to the terminal's cwd (Android app processes often lack HOME).
         let home_ok = std::env::var("HOME").map(|h| Path::new(&h).is_dir()).unwrap_or(false);
         if !home_ok {
-            cmd.env("HOME", &cwd);
+            cmd.env("HOME", cwd);
         }
         let child = pair
             .slave
@@ -328,9 +398,62 @@ impl TerminalService {
             .map_err(|e| format!("Failed to start terminal with shell '{shell}' in '{cwd}': {e}"))?;
         drop(pair.slave);
         let master: Box<dyn MasterPty + Send> = pair.master;
-        let mut reader = master.try_clone_reader().map_err(|e| e.to_string())?;
+        let reader = master.try_clone_reader().map_err(|e| e.to_string())?;
         let writer = master.take_writer().map_err(|e| e.to_string())?;
+        self.wire_terminal(cols, rows, cwd, shell, writer, ChildKind::Pty(child), Some(master), vec![reader])
+    }
 
+    /// No-pty backend: `shell -i` with piped stdin/stdout/stderr. Output from both streams is merged
+    /// into the same offset ring; resize is a no-op in this mode.
+    fn spawn_pipe(&self, cols: u16, rows: u16, cwd: &str, shell: &str) -> Result<Value, String> {
+        let mut cmd = std::process::Command::new(shell);
+        cmd.arg("-i")
+            .current_dir(cwd)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        cmd.env_clear();
+        for (k, v) in terminal_env(std::env::vars()) {
+            cmd.env(k, v);
+        }
+        let home_ok = std::env::var("HOME").map(|h| Path::new(&h).is_dir()).unwrap_or(false);
+        if !home_ok {
+            cmd.env("HOME", cwd);
+        }
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("Failed to start piped shell '{shell}' in '{cwd}': {e}"))?;
+        let stdin = child.stdin.take().ok_or("piped shell has no stdin")?;
+        let stdout = child.stdout.take().ok_or("piped shell has no stdout")?;
+        let stderr = child.stderr.take().ok_or("piped shell has no stderr")?;
+        self.wire_terminal(
+            cols,
+            rows,
+            cwd,
+            shell,
+            Box::new(stdin),
+            ChildKind::Pipe(child),
+            None,
+            vec![Box::new(stdout), Box::new(stderr)],
+        )
+    }
+
+    /// Register the terminal, start the reader and exit-watcher threads, and fail fast when the shell
+    /// dies at startup (bad env, missing libs, W^X violations): report the exit code and whatever it
+    /// printed instead of leaving a silent dead terminal behind.
+    #[allow(clippy::too_many_arguments)]
+    fn wire_terminal(
+        &self,
+        cols: u16,
+        rows: u16,
+        cwd: &str,
+        shell: &str,
+        writer: Box<dyn Write + Send>,
+        child: ChildKind,
+        master: Option<Box<dyn MasterPty + Send>>,
+        readers: Vec<Box<dyn Read + Send>>,
+    ) -> Result<Value, String> {
+        let mode = if child.is_pty() { "pty" } else { "pipe" };
         let id = {
             let mut n = self.next.lock().unwrap();
             let id = n.to_string();
@@ -343,22 +466,78 @@ impl TerminalService {
             master: Mutex::new(master),
             ring: Mutex::new(Ring::new(LIVE_CAP)),
             push: Mutex::new(()),
-            subscribed: AtomicBool::new(false),
+            // Live frames push by default: the hub's sink already delivers only to connections
+            // subscribed to the `terminal` channel (the shell subscribes at the channel level and
+            // never calls terminal/subscribe). `unsubscribe` opts back out.
+            subscribed: AtomicBool::new(true),
             exited: Mutex::new(None),
             owner: Mutex::new(super::current_conn().map_or(Owner::Open, Owner::Conn)),
-            shell,
-            cwd,
+            shell: shell.to_string(),
+            cwd: cwd.to_string(),
             cols,
             rows,
             created_ms: now_ms(),
         });
         self.terms.lock().unwrap().insert(id.clone(), term.clone());
 
-        // Reader thread: raw bytes into the offset ring; live frames push only
+        // Reader threads: raw bytes into the offset ring; live frames push only
         // while subscribed (the ring always keeps the bounded buffer).
-        let reader_term = term.clone();
+        for reader in readers {
+            self.spawn_reader(reader, term.clone(), id.clone());
+        }
+        // Exit watcher thread: records the exit, shrinks the ring to the tail.
+        let exit_term = term.clone();
+        let sink_e = self.sink.clone();
+        let id_e = id.clone();
+        std::thread::spawn(move || {
+            // try_wait loop so dispose()/kill can take the child lock.
+            let code = loop {
+                {
+                    let mut child = exit_term.child.lock().unwrap();
+                    match child.try_wait_code() {
+                        Some(code) => break code,
+                        None => {}
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            };
+            let _g = exit_term.push.lock().unwrap();
+            exit_term.ring.lock().unwrap().set_cap(EXIT_TAIL);
+            *exit_term.exited.lock().unwrap() = Some(ExitRec {
+                code,
+                at_ms: now_ms(),
+            });
+            log::info!(target: "REEV", "terminal: id={id_e} exited code={code}");
+            if let Some(f) = sink_e.lock().unwrap().as_ref() {
+                f("terminal", "exit", json!({"id": id_e, "exitCode": code}));
+            }
+        });
+
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        if let Some(rec) = *term.exited.lock().unwrap() {
+            let tail = String::from_utf8_lossy(&term.ring.lock().unwrap().tail(512)).trim().to_string();
+            self.terms.lock().unwrap().remove(&id);
+            let err = if tail.is_empty() {
+                format!("Terminal shell '{shell}' exited immediately (code {})", rec.code)
+            } else {
+                format!("Terminal shell '{shell}' exited immediately (code {}): {tail}", rec.code)
+            };
+            log::warn!(target: "REEV", "terminal: {err}");
+            return Err(err);
+        }
+
+        log::info!(target: "REEV", "terminal: created id={id} mode={mode} shell='{shell}' cwd='{cwd}'");
+        Ok(json!({
+            "id": id,
+            "shell": term.shell,
+            "mode": mode,
+            "fontFamily": "monospace",
+            "fontFamilySource": "fallback",
+        }))
+    }
+
+    fn spawn_reader(&self, mut reader: Box<dyn Read + Send>, term: Arc<Term>, id: String) {
         let sink_r = self.sink.clone();
-        let id_r = id.clone();
         std::thread::spawn(move || {
             let mut buf = [0u8; 8192];
             let (mut win_start, mut win_bytes) = (std::time::Instant::now(), 0usize);
@@ -380,70 +559,24 @@ impl TerminalService {
                         }
                         let chunk = &buf[..n];
                         // Lock order push -> ring, matching subscribe/attach.
-                        let _g = reader_term.push.lock().unwrap();
-                        let offset = reader_term.ring.lock().unwrap().append(chunk);
-                        if reader_term.subscribed.load(Ordering::SeqCst) {
+                        let _g = term.push.lock().unwrap();
+                        let offset = term.ring.lock().unwrap().append(chunk);
+                        if term.subscribed.load(Ordering::SeqCst) {
                             if let Some(f) = sink_r.lock().unwrap().as_ref() {
+                                log::debug!(target: "REEV", "terminal: push data id={id} offset={offset} bytes={n}");
                                 f(
                                     "terminal",
                                     "data",
-                                    json!({"id": id_r, "offset": offset, "data": B64.encode(chunk)}),
+                                    json!({"id": id, "offset": offset, "data": B64.encode(chunk)}),
                                 );
+                            } else {
+                                log::debug!(target: "REEV", "terminal: no event sink; buffered id={id} offset={offset} bytes={n}");
                             }
                         }
                     }
                 }
             }
         });
-        // Exit watcher thread: records the exit, shrinks the ring to the tail.
-        let exit_term = term.clone();
-        let sink_e = self.sink.clone();
-        let id_e = id.clone();
-        std::thread::spawn(move || {
-            // try_wait loop so dispose()/kill can take the child lock.
-            let code = loop {
-                {
-                    let mut child = exit_term.child.lock().unwrap();
-                    match child.try_wait() {
-                        Ok(Some(status)) => break status.exit_code() as i32,
-                        Ok(None) => {}
-                        Err(_) => break -1,
-                    }
-                }
-                std::thread::sleep(std::time::Duration::from_millis(25));
-            };
-            let _g = exit_term.push.lock().unwrap();
-            exit_term.ring.lock().unwrap().set_cap(EXIT_TAIL);
-            *exit_term.exited.lock().unwrap() = Some(ExitRec {
-                code,
-                at_ms: now_ms(),
-            });
-            if let Some(f) = sink_e.lock().unwrap().as_ref() {
-                f("terminal", "exit", json!({"id": id_e, "exitCode": code}));
-            }
-        });
-
-        // Fail fast when the shell dies at startup (bad env, missing libs,
-        // W^X violations): report the exit code and whatever it printed
-        // instead of leaving a silent dead terminal behind.
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        if let Some(rec) = *term.exited.lock().unwrap() {
-            let tail = String::from_utf8_lossy(&term.ring.lock().unwrap().tail(512)).trim().to_string();
-            self.terms.lock().unwrap().remove(&id);
-            let shell = &term.shell;
-            return Err(if tail.is_empty() {
-                format!("Terminal shell '{shell}' exited immediately (code {})", rec.code)
-            } else {
-                format!("Terminal shell '{shell}' exited immediately (code {}): {tail}", rec.code)
-            });
-        }
-
-        Ok(json!({
-            "id": id,
-            "shell": term.shell,
-            "fontFamily": "monospace",
-            "fontFamilySource": "fallback",
-        }))
     }
 
     /// Non-destructive poll: `read {id, fromOffset?}` ->
@@ -459,6 +592,7 @@ impl TerminalService {
         let next = ring.next_offset();
         drop(ring);
         let (exited, exit_code) = t.state();
+        log::debug!(target: "REEV", "terminal: read id={id} from={from:?} bytes={} next={next}", bytes.len());
         Ok(json!({
             "offset": start,
             "data": B64.encode(bytes),
@@ -471,6 +605,10 @@ impl TerminalService {
     /// `subscribe {id, fromOffset?}`: replay retained output from `fromOffset`
     /// (default: oldest retained) as `{offset, data}` frames, then push live
     /// frames. `attach` is the same operation (registry/reattach wording).
+    /// New terminals already live-push (channel-level `host/_subscribe` is the
+    /// shell's only subscription), and a live-pushing terminal skips the
+    /// replay: those bytes already went out as live frames, so replaying them
+    /// would duplicate output and break offset order.
     fn subscribe(&self, p: &Value) -> Result<Value, String> {
         self.prune();
         let o = p.as_object().ok_or("params")?;
@@ -485,17 +623,20 @@ impl TerminalService {
             let (start, bytes) = ring.read_from(from.unwrap_or_else(|| ring.base()));
             (ring.base(), ring.next_offset(), (start, bytes))
         };
-        t.subscribed.store(true, Ordering::SeqCst);
-        let (start, bytes) = replay;
-        for (i, chunk) in bytes.chunks(REPLAY_CHUNK).enumerate() {
-            self.push_event(
-                "data",
-                json!({
-                    "id": id,
-                    "offset": start + (i * REPLAY_CHUNK) as u64,
-                    "data": B64.encode(chunk),
-                }),
-            );
+        let was = t.subscribed.swap(true, Ordering::SeqCst);
+        log::debug!(target: "REEV", "terminal: subscribe id={id} already_live={was} from={from:?}");
+        if !was {
+            let (start, bytes) = replay;
+            for (i, chunk) in bytes.chunks(REPLAY_CHUNK).enumerate() {
+                self.push_event(
+                    "data",
+                    json!({
+                        "id": id,
+                        "offset": start + (i * REPLAY_CHUNK) as u64,
+                        "data": B64.encode(chunk),
+                    }),
+                );
+            }
         }
         let (exited, exit_code) = t.state();
         Ok(json!({
@@ -616,6 +757,7 @@ impl TerminalService {
                 let mut w = t.writer.lock().unwrap();
                 w.write_all(data.as_bytes()).map_err(|e| e.to_string())?;
                 w.flush().map_err(|e| e.to_string())?;
+                log::debug!(target: "REEV", "terminal: write id={id} bytes={}", data.len());
                 Ok(Value::Null)
             }
             "resize" => {
@@ -624,16 +766,18 @@ impl TerminalService {
                 let cols = o.get("cols").and_then(Value::as_u64).ok_or("cols")? as u16;
                 let rows = o.get("rows").and_then(Value::as_u64).ok_or("rows")? as u16;
                 let t = self.get(&id)?;
-                t.master
-                    .lock()
-                    .unwrap()
-                    .resize(PtySize {
+                if let Some(m) = t.master.lock().unwrap().as_mut() {
+                    m.resize(PtySize {
                         rows,
                         cols,
                         pixel_width: 0,
                         pixel_height: 0,
                     })
                     .map_err(|e| e.to_string())?;
+                } else {
+                    // pipe mode: no pty to resize
+                    log::debug!(target: "REEV", "terminal: resize ignored in pipe mode id={id}");
+                }
                 Ok(Value::Null)
             }
             "read" => self.read(&p),
@@ -817,6 +961,94 @@ mod tests {
                 f["event"] == "data" && String::from_utf8_lossy(&decode(&f["data"])).contains(marker)
             })
         }));
+        svc.call("dispose", json!({"id": id})).unwrap();
+    }
+
+    #[test]
+    fn pipe_backend_streams_output_and_exit_without_pty() {
+        let svc = TerminalService::new();
+        let frames: Arc<StdMutex<Vec<Value>>> = Arc::new(StdMutex::new(vec![]));
+        let frames_c = frames.clone();
+        svc.set_event_sink(Arc::new(move |ch, ev, data| {
+            frames_c
+                .lock()
+                .unwrap()
+                .push(json!({"channel": ch, "event": ev, "data": data}));
+        }));
+        let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+        let r = svc.spawn_pipe(80, 24, &cwd, "/bin/sh").expect("pipe spawn");
+        assert_eq!(r["mode"], "pipe");
+        let id = r["id"].as_str().unwrap().to_string();
+
+        let marker = "reev-pipe-marker-1";
+        svc.call("write", json!({"id": id, "data": format!("printf '{marker}\\n'\n")}))
+            .unwrap();
+        // buffered for read...
+        assert!(wait_for(|| {
+            svc.call("read", json!({"id": id}))
+                .map(|v| String::from_utf8_lossy(&decode(&v)).contains(marker))
+                .unwrap_or(false)
+        }));
+        // ...and pushed live without any terminal/subscribe call
+        assert!(wait_for(|| {
+            frames.lock().unwrap().iter().any(|f| {
+                f["event"] == "data" && String::from_utf8_lossy(&decode(&f["data"])).contains(marker)
+            })
+        }));
+        // stderr is merged into the same stream
+        svc.call("write", json!({"id": id, "data": "echo reev-pipe-err-1 >&2\n"}))
+            .unwrap();
+        assert!(wait_for(|| {
+            svc.call("read", json!({"id": id}))
+                .map(|v| String::from_utf8_lossy(&decode(&v)).contains("reev-pipe-err-1"))
+                .unwrap_or(false)
+        }));
+        // resize is a no-op in pipe mode, not an error
+        svc.call("resize", json!({"id": id, "cols": 100, "rows": 40})).unwrap();
+        // exit code and event still flow
+        svc.call("write", json!({"id": id, "data": "exit 5\n"})).unwrap();
+        assert!(wait_for(|| {
+            frames.lock().unwrap().iter().any(|f| {
+                f["event"] == "exit" && f["data"]["id"] == id && f["data"]["exitCode"] == 5
+            })
+        }));
+        let att = svc.call("attach", json!({"id": id})).unwrap();
+        assert_eq!(att["exitCode"], 5);
+        svc.call("dispose", json!({"id": id})).unwrap();
+    }
+
+    #[test]
+    fn spawn_terminal_falls_back_to_pipe_and_reports_both_errors() {
+        let svc = TerminalService::new();
+        let err = svc
+            .spawn_terminal(80, 24, "/tmp".into(), "/reev-no-such-shell".into())
+            .unwrap_err();
+        assert!(err.contains("pty:"), "{err}");
+        assert!(err.contains("pipe fallback"), "{err}");
+    }
+
+    #[test]
+    fn create_live_pushes_without_terminal_subscribe() {
+        // The Dart shell's flow: channel-level host/_subscribe only, no per-terminal subscribe.
+        let svc = TerminalService::new();
+        let frames: Arc<StdMutex<Vec<Value>>> = Arc::new(StdMutex::new(vec![]));
+        let frames_c = frames.clone();
+        svc.set_event_sink(Arc::new(move |ch, ev, data| {
+            frames_c
+                .lock()
+                .unwrap()
+                .push(json!({"channel": ch, "event": ev, "data": data}));
+        }));
+        let r = svc.call("create", json!({"cols": 80, "rows": 24})).expect("create");
+        let id = r["id"].as_str().unwrap().to_string();
+        let marker = "reev-live-marker-1";
+        svc.call("write", json!({"id": id, "data": format!("printf '{marker}\\n'\n")}))
+            .unwrap();
+        assert!(wait_for(|| {
+            frames.lock().unwrap().iter().any(|f| {
+                f["event"] == "data" && f["data"]["id"] == id && String::from_utf8_lossy(&decode(&f["data"])).contains(marker)
+            })
+        }), "live frames must flow without host/terminal/subscribe");
         svc.call("dispose", json!({"id": id})).unwrap();
     }
 

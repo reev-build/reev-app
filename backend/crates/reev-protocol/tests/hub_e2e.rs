@@ -840,6 +840,45 @@ async fn terminal_output_and_exit_are_pushed() {
     assert_eq!(exit.unwrap()["exitCode"], 3);
 }
 
+#[tokio::test]
+async fn terminal_streams_with_channel_subscribe_only_the_dart_flow() {
+    // The Dart shell's exact call sequence: host/_subscribe {channels:['terminal']} BEFORE create,
+    // then create/write/read — no host/terminal/subscribe at all. Regression: live data frames were
+    // gated on a per-terminal subscribe the shell never sends, so the terminal stayed blank.
+    let mut t = start(vec![]).await;
+    t.call("host/_subscribe", json!({"channels": ["terminal"]}))
+        .await
+        .unwrap();
+    let c = t
+        .call("host/terminal/create", json!({"cols": 80, "rows": 24}))
+        .await
+        .unwrap();
+    let id = c["id"].clone();
+    t.call("host/terminal/write", json!({"id": id, "data": "echo dart-sees-$((6*7))\n"}))
+        .await
+        .unwrap();
+    use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+    let mut seen = String::new();
+    for _ in 0..100 {
+        if let Some(d) = wait_host_event(&mut t, "terminal", "data", 1).await {
+            if d["id"] == id {
+                seen.push_str(&String::from_utf8_lossy(
+                    &B64.decode(d["data"].as_str().unwrap()).unwrap(),
+                ));
+            }
+        }
+        if seen.contains("dart-sees-42") {
+            break;
+        }
+    }
+    assert!(seen.contains("dart-sees-42"), "got {seen:?}");
+    // the read fallback carries the same output
+    let r = t.call("host/terminal/read", json!({"id": id})).await.unwrap();
+    let text = String::from_utf8_lossy(&B64.decode(r["data"].as_str().unwrap()).unwrap()).to_string();
+    assert!(text.contains("dart-sees-42"), "{text}");
+    t.call("host/terminal/dispose", json!({"id": id})).await.unwrap();
+}
+
 #[test]
 fn session_service_forwards_to_a_live_cli_process() {
     use reev_protocol::cli_bridge::{CliClient, SpawnOptions};

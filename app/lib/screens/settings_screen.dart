@@ -66,6 +66,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   @override
   void initState() {
     super.initState();
+    // Seed hub-backed lists that may already be loaded: the ref.listen
+    // registrations in build only fire on LATER changes, so a list fetched
+    // before Settings opened (composer catalog, a previous visit) otherwise
+    // left the section on its empty state ("No providers yet") until the
+    // next invalidation.
+    final seededProviders = ref.read(providersListProvider).valueOrNull;
+    if (seededProviders != null) {
+      _c.update((s) => s.providers = seededProviders);
+    }
+    final seededSkills = ref.read(skillsListProvider).valueOrNull;
+    if (seededSkills != null) _c.update((s) => s.skills = seededSkills);
+    final seededMcp = ref.read(mcpServersProvider).valueOrNull;
+    if (seededMcp != null) _c.update((s) => s.mcpServers = seededMcp);
     _c.addListener(_sync);
     WidgetsBinding.instance.addObserver(this);
     _c.onRequestAllFiles = () => requestAllFilesAccess(ref);

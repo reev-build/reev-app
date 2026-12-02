@@ -1,0 +1,179 @@
+//! A/B extension (synthetic, mock model, simulated billing: cached prefix 0.1, uncached 1.25, tokens = bytes/4).
+//! Three engine features that ship OFF/opt-in, each measured for cost AND for what it does to the answer:
+//!  A. history-context retrieval (off / on-reference / always): can the model still recall a fact after compaction?
+//!  B. late tool-set hold policy (hold-until-cold / default policy / apply at once): does the model get its tool, at what cost?
+//!  C. incremental model-view cache: what a full rebuild per request would cost (equivalence is proven in reev-agent-core viewcache test).
+//! Run: `cargo test -p reev-agent-models --features auth --test ab_extension -- --nocapture --test-threads=1`
+use reev_agent_core::engine::model_view;
+use reev_agent_core::holdpolicy::HoldPolicy;
+use reev_agent_core::testing::*;
+use reev_agent_core::*;
+use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+type Row = (String, Option<String>, String);
+fn tok(m: &Row) -> f64 { (m.0.len() + m.1.as_deref().unwrap_or("").len() + m.2.len()) as f64 / 4.0 }
+/// (cost, cache-hit share, mean tokens/request): message-level longest identical leading run against the previous request.
+fn bill(reqs: &[Vec<Row>]) -> (f64, f64, f64) {
+    let (mut cost, mut cached, mut total) = (0.0, 0.0, 0.0);
+    let mut prev: &[Row] = &[];
+    for r in reqs {
+        let mut k = 0;
+        while k < r.len() && k < prev.len() && r[k] == prev[k] { k += 1; }
+        let c: f64 = r[..k].iter().map(tok).sum();
+        let t: f64 = r.iter().map(tok).sum();
+        cost += 0.1 * c + 1.25 * (t - c); cached += c; total += t; prev = r;
+    }
+    (cost, cached / total.max(1.0), total / reqs.len().max(1) as f64)
+}
+
+// ---------------------------------------------------------------- A. history context
+const NEEDLE: &str = "K-7731";
+#[derive(Default)]
+struct Recall { reqs: Mutex<Vec<Vec<Row>>>, seen: Arc<Mutex<Vec<String>>>, asked_after_compaction: Mutex<u32>, found: Mutex<u32> }
+impl ModelClient for Recall {
+    fn stream(&self, req: &ModelRequest, _c: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
+        let last = req.messages.last().map(|m| m.text()).unwrap_or_default();
+        if last.starts_with("Summarize the conversation") { emit(ModelEvent::Text("ملخص قصير بدون تفاصيل".into())); return Ok(StopReason::EndTurn); }
+        { // the host index: every user turn the model has been shown
+            let mut s = self.seen.lock().unwrap();
+            for m in req.messages.iter().filter(|m| m.role == Role::User && m.kind.is_none()) { let t = m.text(); if !s.contains(&t) { s.push(t); } }
+        }
+        self.reqs.lock().unwrap().push(req.messages.iter().map(|m| (format!("{:?}", m.role), m.kind.clone(), m.text())).collect());
+        let user = req.messages.iter().rev().find(|m| m.role == Role::User && m.kind.is_none()).map(|m| m.text()).unwrap_or_default();
+        if user.contains("KEYQ") {
+            let compacted = req.messages.iter().any(|m| m.kind.as_deref() == Some("compactSummary"));
+            let visible = req.messages.iter().any(|m| m.text().contains(NEEDLE));
+            if std::env::var("DBG").is_ok() { eprintln!("Q {:?} compacted={compacted} visible={visible}", user.chars().take(30).collect::<String>()); }
+            if compacted { *self.asked_after_compaction.lock().unwrap() += 1; if visible { *self.found.lock().unwrap() += 1; } }
+            emit(ModelEvent::Text(if visible { "found it".to_string() } else { "لا أعرف".into() }));
+        } else { emit(ModelEvent::Text("تمام ".repeat(20))); }
+        Ok(StopReason::EndTurn)
+    }
+}
+struct Index(Arc<Mutex<Vec<String>>>);
+impl HistoryContextProvider for Index {
+    fn history_context(&self, q: &HistoryContextQuery) -> Option<String> {
+        let words = |s: &str| s.to_lowercase().split_whitespace().map(|w| w.to_string()).collect::<std::collections::HashSet<_>>();
+        let qw = words(&q.query);
+        let mut hits: Vec<(usize, String)> = self.0.lock().unwrap().iter().filter(|t| **t != q.query).map(|t| (words(t).intersection(&qw).count(), t.clone())).filter(|x| x.0 >= 3).collect();
+        hits.sort_by_key(|x| std::cmp::Reverse(x.0));
+        hits.truncate(3); // top-3 hits, like the real "Related history" block
+        (!hits.is_empty()).then(|| format!("## Related history\n{}", hits.iter().map(|h| format!("- {}", h.1)).collect::<Vec<_>>().join("\n")))
+    }
+}
+fn run_hist(mode: u8) -> (f64, f64, f64, u32, u32) {
+    let m = Arc::new(Recall::default());
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::default()), m.clone(), Arc::new(FakeTools));
+    cfg.context_window = Some(1000);
+    cfg.history_context = match mode { 0 => None, 1 => Some(HistoryContextCfg::new(Arc::new(Index(m.seen.clone())))), _ => Some(HistoryContextCfg::new(Arc::new(Index(m.seen.clone()))).always()) };
+    let e = Engine::new(cfg);
+    let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    for i in 0..32 {
+        if std::env::var("DBG").is_ok() { eprintln!("MODE {mode} turn {i}"); }
+        let text = match i {
+            0 => format!("remember the deploy key id is {NEEDLE} please"),
+            12 | 20 | 28 => "as we discussed earlier what was the deploy key id? KEYQ".to_string(),
+            24 => "what is the deploy key id now? KEYQ".to_string(), // no back-reference phrase
+            _ => format!("سؤال {i} {}", "كلام ".repeat(30)),
+        };
+        e.handle("session/send", json!({"sessionId": id, "text": text})).unwrap();
+        assert!(e.wait_idle(&id, Duration::from_secs(10)));
+    }
+    let r = m.reqs.lock().unwrap().clone();
+    let (cost, hit, tpr) = bill(&r);
+    let (a, f) = (*m.asked_after_compaction.lock().unwrap(), *m.found.lock().unwrap());
+    (cost, hit, tpr, a, f)
+}
+#[test]
+fn a_history_context_recall_vs_cost() {
+    let rows: Vec<_> = [("off", 0u8), ("on-reference (default trigger)", 1), ("always", 2)].iter().map(|(n, k)| (*n, run_hist(*k))).collect();
+    let base = rows[0].1 .0;
+    println!("\n| history context | recall after compaction | tokens/request | prefix-cache hit | relative cost |\n|---|---|---|---|---|");
+    for (n, (c, h, t, a, f)) in &rows { println!("| {n} | {f}/{a} | {t:.0} | {:.1}% | {:.2}x |", h * 100.0, c / base); }
+    let (off, onr, alw) = (&rows[0].1, &rows[1].1, &rows[2].1);
+    assert!(off.3 >= 3, "questions were asked after compaction");
+    assert!(onr.4 > off.4, "on-reference recalls more than off");
+    assert!(alw.4 >= onr.4, "always never recalls less than on-reference");
+    assert!(onr.0 <= alw.0, "on-reference never costs more than always");
+}
+
+// ---------------------------------------------------------------- B. late tool-set hold policy
+struct Late(Arc<AtomicBool>);
+impl ToolRuntime for Late {
+    fn specs(&self) -> Vec<ToolSpec> {
+        let mut v = FakeTools.specs();
+        if self.0.load(Ordering::SeqCst) { v.push(ToolSpec { name: "late".into(), description: "late".into(), input_schema: json!({"type": "object"}) }); }
+        v
+    }
+    fn permission(&self, c: &ToolCall, x: &ToolContext) -> PermissionNeed { if c.name == "late" { PermissionNeed::Allow } else { FakeTools.permission(c, x) } }
+    fn is_mutating(&self, c: &ToolCall) -> bool { FakeTools.is_mutating(c) }
+    fn execute(&self, c: &ToolCall, x: &ToolContext, k: &Cancel) -> ToolOutput { FakeTools.execute(c, x, k) }
+}
+#[derive(Default)]
+struct Wants { reqs: Mutex<Vec<Vec<Row>>>, want_turn: Mutex<bool>, got: Mutex<bool>, failed_calls: Mutex<u32> }
+impl ModelClient for Wants {
+    fn stream(&self, req: &ModelRequest, _c: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
+        let last = req.messages.last().map(|m| m.text()).unwrap_or_default();
+        if last.starts_with("Summarize the conversation") { emit(ModelEvent::Text("ملخص".into())); return Ok(StopReason::EndTurn); }
+        let mut rows: Vec<Row> = vec![("tools".into(), None, req.tools.iter().map(|t| format!("{}{}{}", t.name, t.description, t.input_schema)).collect::<Vec<_>>().join("|"))];
+        rows.extend(req.messages.iter().map(|m| (format!("{:?}", m.role), m.kind.clone(), m.text())));
+        self.reqs.lock().unwrap().push(rows);
+        let user = req.messages.iter().rposition(|m| m.role == Role::User && m.kind.is_none()).unwrap_or(0);
+        let tail = &req.messages[user..];
+        if *self.want_turn.lock().unwrap() {
+            let results: Vec<&Message> = tail.iter().filter(|m| m.role == Role::Tool).collect();
+            let ok = results.iter().any(|m| m.parts.iter().any(|p| matches!(p, Part::ToolResult { name, is_error: false, .. } if name == "late")));
+            let tries = results.len();
+            if ok { *self.got.lock().unwrap() = true; }
+            else if tries < 4 { *self.failed_calls.lock().unwrap() = tries as u32; emit(ModelEvent::ToolCall(ToolCall { id: format!("l{tries}"), name: "late".into(), input: json!({}) })); return Ok(StopReason::ToolUse); }
+        }
+        emit(ModelEvent::Text("تمام ".repeat(10)));
+        Ok(StopReason::EndTurn)
+    }
+}
+fn run_hold(policy: Option<HoldPolicy>, ctx_chars: usize) -> (f64, bool, u32, usize) {
+    let late = Arc::new(AtomicBool::new(false));
+    let m = Arc::new(Wants::default());
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::default()), m.clone(), Arc::new(Late(late.clone())));
+    cfg.hold_policy = policy;
+    let e = Engine::new(cfg);
+    let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    for i in 0..12 {
+        if i == 6 { late.store(true, Ordering::SeqCst); }
+        *m.want_turn.lock().unwrap() = i == 7;
+        e.handle("session/send", json!({"sessionId": id, "text": format!("سؤال {i} {}", "كلام ".repeat(ctx_chars / 5))})).unwrap();
+        assert!(e.wait_idle(&id, Duration::from_secs(10)));
+    }
+    let r = m.reqs.lock().unwrap().clone();
+    let (cost, _, _) = bill(&r);
+    let (got, wasted) = (*m.got.lock().unwrap(), *m.failed_calls.lock().unwrap());
+    (cost, got, wasted, r.len())
+}
+#[test]
+fn b_toolset_hold_policy_cost_and_outcome() {
+    for (label, chars) in [("small context (~2k tokens/turn)", 8_000usize), ("large context (~20k tokens/turn)", 80_000)] {
+        let rows = [("hold until cold (no policy, previous behaviour)", run_hold(None, chars)), ("default policy (apply below 20k tokens)", run_hold(Some(HoldPolicy::default()), chars)),
+            ("apply at once", run_hold(Some(HoldPolicy { apply_below_tokens: usize::MAX }), chars)),
+            ("hold, apply when the model asks (apply_below 0)", run_hold(Some(HoldPolicy { apply_below_tokens: 0 }), chars))];
+        let base = rows[2].1 .0;
+        println!("\n{label}\n| tool-set change | model got its tool | wasted calls | requests | cost vs apply-at-once |\n|---|---|---|---|---|");
+        for (n, (c, got, w, rq)) in &rows { println!("| {n} | {got} | {w} | {rq} | {:.2}x |", c / base); }
+        assert!(rows[2].1 .1, "applying at once always gives the model its tool");
+    }
+}
+
+// ---------------------------------------------------------------- C. incremental view cache
+#[test]
+fn c_full_view_rebuild_cost_per_request() {
+    println!("\n| messages in history | full model_view rebuild per request |\n|---|---|");
+    for n in [200usize, 1_000, 5_000] {
+        let msgs: Vec<Message> = (0..n).map(|i| if i % 2 == 0 { Message::user(&format!("سؤال {i} {}", "كلام ".repeat(40)), None) } else { { let mut m = Message::user(&format!("جواب {i} {}", "تمام ".repeat(40)), None); m.role = Role::Assistant; m } }).collect();
+        let t = std::time::Instant::now();
+        let reps = 20;
+        for _ in 0..reps { std::hint::black_box(model_view(&msgs)); }
+        println!("| {n} | {:.2} ms |", t.elapsed().as_secs_f64() * 1000.0 / reps as f64);
+    }
+}

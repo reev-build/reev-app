@@ -26,8 +26,18 @@ pub struct ResolvedModel {
     pub maps: CompiledOptionMaps,
 }
 
-fn full(pat: &str, ci: bool) -> Option<Regex> {
-    Regex::new(&format!("{}^(?:{pat})$", if ci { "(?i)" } else { "" })).ok()
+/// Compiled-pattern cache: `resolve` runs per model and tests every rule, so recompiling each
+/// fancy-regex each time made catalog()/context_window() take tens of seconds in debug builds.
+/// Patterns come from fixed built-in and cached remote rules, so the map stays small; it is
+/// capped anyway and cleared if a hostile rule set ever overflows it.
+fn full(pat: &str, ci: bool) -> Option<std::sync::Arc<Regex>> {
+    use std::sync::{Arc, Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<std::collections::HashMap<(String, bool), Option<Arc<Regex>>>>> = OnceLock::new();
+    let mut g = CACHE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    if g.len() > 4096 { g.clear(); }
+    g.entry((pat.to_string(), ci))
+        .or_insert_with(|| Regex::new(&format!("{}^(?:{pat})$", if ci { "(?i)" } else { "" })).ok().map(Arc::new))
+        .clone()
 }
 fn is_match(pat: Option<&str>, v: &str, ci: bool) -> bool {
     match pat { None => true, Some(p) => full(p, ci).and_then(|r| r.is_match(v).ok()).unwrap_or(false) }
@@ -42,7 +52,13 @@ pub(crate) fn deep_merge(a: &mut Value, b: &Value) {
 }
 
 impl ModelRules {
+    /// Parsed once per process (the JSON is large and `rules()` is called per catalog/model lookup);
+    /// callers get a cheap-to-own clone.
     pub fn builtin() -> Self {
+        static CACHE: std::sync::OnceLock<ModelRules> = std::sync::OnceLock::new();
+        CACHE.get_or_init(Self::build_builtin).clone()
+    }
+    fn build_builtin() -> Self {
         let mut r = Self::from_json(&serde_json::from_str(BUILTIN).expect("builtin rules are valid JSON")).expect("builtin rules shape");
         // ChatGPT plan (Codex backend): no max_output_tokens parameter, reasoning effort + summary, values low..high.
         r.site_rules.push(json!({"modelMatch":".*","apiTypeMatch":"openai-responses","baseUrlMatch":"https://chatgpt\\.com/backend-api/codex/?",
@@ -158,5 +174,25 @@ mod tests {
         assert!(is_match(Some(".*glm-4\\.6(?!v).*"), "glm-4.6", true));
         let r = ModelRules::builtin().with_overrides(vec![json!({"modelMatch":"my-model","config":{"properties":{"contextWindow":4242}}})]);
         assert_eq!(r.resolve("my-model", ApiType::OpenAiChat, "http://x").unwrap().info.context_window, 4242);
+    }
+}
+
+#[cfg(test)]
+mod builtin_cache_tests {
+    use super::*;
+    #[test]
+    fn builtin_is_parsed_once_and_repeat_calls_are_fast() {
+        let _ = ModelRules::builtin();
+        let t = std::time::Instant::now();
+        for _ in 0..20 { let _ = ModelRules::builtin(); }
+        assert!(t.elapsed() < std::time::Duration::from_secs(5), "repeat builtin() calls must not re-parse: {:?}", t.elapsed());
+    }
+
+    #[test]
+    fn resolve_all_builtin_models_repeatedly_is_fast() {
+        let r = ModelRules::builtin();
+        let t = std::time::Instant::now();
+        for _ in 0..50 { let _ = r.resolve("gpt-5", ApiType::OpenAiResponses, "https://api.openai.com/v1"); }
+        assert!(t.elapsed() < std::time::Duration::from_secs(10), "{:?}", t.elapsed());
     }
 }

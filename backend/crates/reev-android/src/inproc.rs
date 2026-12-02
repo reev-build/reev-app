@@ -569,6 +569,16 @@ mod tests {
         assert!(ev.contains("no model client"), "{ev}");
     }
 
+    /// Startup must not block on the model catalog: no network, empty dirs, still up fast
+    /// (regression: per-lookup regex recompiles made catalog()/context_window() take ~23 s each in debug).
+    #[test]
+    fn production_agent_starts_fast_with_no_network() {
+        let d = tempfile::tempdir().unwrap();
+        let t = std::time::Instant::now();
+        let _ = build_production_agent(d.path(), d.path(), d.path(), Arc::new(reev_services::rpc::Services::open(d.path(), reev_services::cipher::Cipher::from_secret("s"), vec![]))).unwrap();
+        assert!(t.elapsed() < Duration::from_secs(10), "startup took {:?}", t.elapsed());
+    }
+
     #[test]
     fn production_agent_without_provider_fails_turn_cleanly() {
         let d = tempfile::tempdir().unwrap();

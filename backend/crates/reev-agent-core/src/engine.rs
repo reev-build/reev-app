@@ -1679,12 +1679,23 @@ impl Engine {
         if !out.is_error {
             self.queue_nested_instructions(s, call);
         }
+        // images the tool returned (js `meta.images`): validated, sniffed, size-capped; rejected ones leave a note in the text
+        let (media, mut notes) = if out.is_error { (vec![], vec![]) } else { crate::media_project::project_images(self.0.cfg.tools.output_media(call)) };
+        let mut content = out.content;
+        for n in notes.drain(..) {
+            content.push_str("\n");
+            content.push_str(&n);
+        }
+        let mut parts = vec![Part::ToolResult { id: call.id.clone(), name: call.name.clone(), output: content, is_error: out.is_error }];
+        if !media.is_empty() {
+            parts.push(Part::ToolMedia { id: call.id.clone(), images: media });
+        }
         self.append_message(
             s,
             Message {
                 id: new_id("msg"),
                 role: Role::Tool,
-                parts: vec![Part::ToolResult { id: call.id.clone(), name: call.name.clone(), output: out.content, is_error: out.is_error }],
+                parts,
                 ts: now_ms(),
                 turn_id: Some(turn_id.to_string()),
                 kind: None,
@@ -1901,7 +1912,7 @@ impl Engine {
                     }
                 }
                 // tool-owned preview: may enrich the prompt, or (only where approval is not mandatory) narrow the ask to a pass
-                let pv = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tools.approval_preview(call))).ok().flatten();
+                let pv = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tools.approval_preview_ctx(call, ctx))).ok().flatten();
                 if let Some(pv) = &pv {
                     if pv.proceed && !(exit_plan || forced_ask || always) {
                         return Decision::Allow;
@@ -2696,6 +2707,7 @@ pub fn estimate_tokens(msgs: &[Message]) -> usize {
                     Part::Text { text } | Part::Reasoning { text } => text.chars().count(),
                     Part::ToolCall { input, name, .. } => input.to_string().chars().count() + name.len(),
                     Part::ToolResult { output, .. } => output.chars().count(),
+                    Part::ToolMedia { images, .. } => images.len() * crate::media_project::IMAGE_TOKENS * 4,
                 })
                 .sum::<usize>()
         })

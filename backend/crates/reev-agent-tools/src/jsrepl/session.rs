@@ -63,12 +63,12 @@ pub struct ReplError {
 
 /// Per-run sink (TS `NodeReplWriteSink`).
 #[derive(Default)]
-struct Sink {
-    buffer: String,
-    images: Vec<ReplImage>,
-    browser_screenshots: Vec<ReplImage>,
-    structured_results: Vec<StructuredResult>,
-    response_meta: Map<String, Json>,
+pub(crate) struct Sink {
+    pub(crate) buffer: String,
+    pub(crate) images: Vec<ReplImage>,
+    pub(crate) browser_screenshots: Vec<ReplImage>,
+    pub(crate) structured_results: Vec<StructuredResult>,
+    pub(crate) response_meta: Map<String, Json>,
 }
 
 impl Sink {
@@ -101,6 +101,15 @@ struct Shared {
     /// Deadline for the current synchronous segment; the interrupt handler compares against
     /// it. Refreshed before every eval/drain/fire so only synchronous execution is budgeted.
     sync_deadline: Rc<Cell<Instant>>,
+    /// Kernel generation (bumped on every reset); browser bindings capture the value at
+    /// install time and throw once it moves on.
+    generation: Rc<Cell<u64>>,
+    request_meta: Rc<RefCell<Json>>,
+    sync_timeout_ms: Rc<Cell<u64>>,
+    /// Broker endpoint (socket, token) resolved once per session; None = browser use off.
+    broker: Option<(String, String)>,
+    /// Kernel generation the browser runtime was installed for (0 = not yet).
+    browser_installed: Rc<Cell<u64>>,
 }
 
 pub struct JsReplSession {
@@ -115,6 +124,12 @@ const KERNEL_RESET_SUFFIX: &str =
 
 impl JsReplSession {
     pub fn new() -> Result<Self, String> {
+        let endpoint = crate::browser::repl_bridge::BrokerTransport::from_env().ok().map(|t| t.endpoint());
+        Self::with_broker_endpoint(endpoint)
+    }
+
+    /// Session bound to an explicit browser broker endpoint (socket path, token).
+    pub fn with_broker_endpoint(broker: Option<(String, String)>) -> Result<Self, String> {
         let runtime = Runtime::new().map_err(|e| format!("quickjs runtime: {e}"))?;
         // generous REPL budget: screenshots and page snapshots live here as strings
         runtime.set_memory_limit(64 * 1024 * 1024);
@@ -128,6 +143,11 @@ impl JsReplSession {
             sink: Rc::new(RefCell::new(None)),
             timers: Rc::new(RefCell::new(Timers::default())),
             sync_deadline,
+            generation: Rc::new(Cell::new(1)),
+            request_meta: Rc::new(RefCell::new(json!({}))),
+            sync_timeout_ms: Rc::new(Cell::new(30_000)),
+            broker,
+            browser_installed: Rc::new(Cell::new(0)),
         };
         let context = Self::build_context(&runtime, &shared)?;
         Ok(Self { runtime, context, shared, disposed: false })
@@ -149,11 +169,45 @@ impl JsReplSession {
         Ok(context)
     }
 
+    /// Installs `agent.browsers` for the current kernel generation. Deferred to the first
+    /// run so the documentation root from request meta is known (the reference builds its
+    /// injected globals with the live tool context).
+    fn ensure_browser_runtime(&self) -> Result<(), String> {
+        let shared = &self.shared;
+        let Some(endpoint) = shared.broker.clone() else { return Ok(()) };
+        if shared.browser_installed.get() == shared.generation.get() {
+            return Ok(());
+        }
+        let bs = crate::jsrepl::browser::BrowserShared {
+            sink: shared.sink.clone(),
+            generation: shared.generation.clone(),
+            request_meta: shared.request_meta.clone(),
+            sync_deadline: shared.sync_deadline.clone(),
+            sync_timeout_ms: shared.sync_timeout_ms.clone(),
+            broker: endpoint,
+        };
+        shared.sync_deadline.set(Instant::now() + Duration::from_secs(3600 * 24 * 365));
+        let mut err = None;
+        self.context.with(|ctx| {
+            if let Err(e) = crate::jsrepl::browser::install_browser_runtime(&ctx, &bs) {
+                err = Some(e);
+            }
+        });
+        match err {
+            Some(e) => Err(e),
+            None => {
+                shared.browser_installed.set(shared.generation.get());
+                Ok(())
+            }
+        }
+    }
+
     /// Kernel reset (TS: cancel/timeout discards the whole context; timers of the old
     /// generation are cleared and bindings rebuilt). Persistent handles are dropped before
     /// the context so the QuickJS gc_obj_list invariant holds.
     fn reset_kernel(&mut self) -> Result<(), String> {
         self.shared.timers.borrow_mut().live.clear();
+        self.shared.generation.set(self.shared.generation.get() + 1);
         self.context = Self::build_context(&self.runtime, &self.shared)?;
         Ok(())
     }
@@ -187,18 +241,25 @@ impl JsReplSession {
         }
         let sink = Rc::new(RefCell::new(Sink::default()));
         *self.shared.sink.borrow_mut() = Some(sink.clone());
+        *self.shared.request_meta.borrow_mut() = request_meta.clone();
+        self.shared.sync_timeout_ms.set(sync_timeout_ms);
         self.context.with(|ctx| {
             if let Ok(api) = ctx.globals().get::<_, Object>("nodeRepl") {
                 let _ = api.set("requestMeta", json_to_js(&ctx, &request_meta));
             }
         });
 
+        let install_err = self.ensure_browser_runtime().err();
         let rewritten = crate::jsrepl::instrument::rewrite_dynamic_imports_for_repl(code);
         let instrumented = crate::jsrepl::instrument::instrument_for_context_persistence(&rewritten);
         let wrapped = format!("(async () => {{\n{instrumented}\n}})()");
 
         let shared = &self.shared;
-        let mut outcome_error: Option<ReplError> = None;
+        let mut outcome_error: Option<ReplError> = install_err.map(|m| ReplError {
+            name: "Error".into(),
+            message: format!("browser runtime install failed: {m}"),
+            stack: None,
+        });
         let mut completion: Option<String> = None;
 
         self.context.with(|ctx| {
@@ -308,21 +369,7 @@ impl JsReplSession {
     pub fn merge_response_meta(&mut self, meta: Map<String, Json>) {
         let borrow = self.shared.sink.borrow();
         let Some(cell) = borrow.as_ref() else { return };
-        let mut sink = cell.borrow_mut();
-        let key = "zcode/toolSurface";
-        let cur = sink.response_meta.get(key).cloned();
-        let nxt = meta.get(key).cloned();
-        let mut meta = meta;
-        if let (Some(Json::Object(c)), Some(Json::Object(n))) = (cur, nxt) {
-            let mut merged = c;
-            for (k, v) in n {
-                merged.insert(k, v);
-            }
-            meta.insert(key.into(), Json::Object(merged));
-        }
-        for (k, v) in meta {
-            sink.response_meta.insert(k, v);
-        }
+        merge_meta_into(&mut cell.borrow_mut(), meta);
     }
 
     /// TS `recordBrowserScreenshot`.
@@ -331,6 +378,24 @@ impl JsReplSession {
         if let Some(cell) = borrow.as_ref() {
             cell.borrow_mut().browser_screenshots.push(image);
         }
+    }
+}
+
+/// zcode/toolSurface objects are shallow-merged so later reads don't clobber an earlier
+/// side-effect's fields; everything else overwrites.
+pub(crate) fn merge_meta_into(sink: &mut Sink, mut meta: Map<String, Json>) {
+    let key = "zcode/toolSurface";
+    let cur = sink.response_meta.get(key).cloned();
+    let nxt = meta.get(key).cloned();
+    if let (Some(Json::Object(c)), Some(Json::Object(n))) = (cur, nxt) {
+        let mut merged = c;
+        for (k, v) in n {
+            merged.insert(k, v);
+        }
+        meta.insert(key.into(), Json::Object(merged));
+    }
+    for (k, v) in meta {
+        sink.response_meta.insert(k, v);
     }
 }
 

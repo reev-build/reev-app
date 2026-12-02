@@ -2225,6 +2225,7 @@ dependencies = [
  "reev-extensions",
  "reev-protocol",
  "reev-snapshots",
+ "reev-workflow",
  "regex",
  "rquickjs",
  "rusqlite",

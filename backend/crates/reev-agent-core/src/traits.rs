@@ -156,6 +156,9 @@ pub trait ToolRuntime: Send + Sync {
     fn critical_ask(&self, _call: &ToolCall) -> Option<String> { None }
     /// Tool-owned approval preview (delta-18 `resolve_tool_approval`). Called only after the decision is already `ask`. Default: none.
     fn approval_preview(&self, _call: &ToolCall) -> Option<ApprovalPreview> { None }
+    /// Same hook with the live call context (cwd, session, mode), so a preview can resolve path / saved-name inputs the way
+    /// execution does. The engine calls this one; the default forwards to [`approval_preview`](Self::approval_preview).
+    fn approval_preview_ctx(&self, call: &ToolCall, _ctx: &ToolContext) -> Option<ApprovalPreview> { self.approval_preview(call) }
     /// Receipt for an engine-obtained approval of an alwaysAsk tool (the tools layer refuses the call without it).
     /// `target` is the tool's permission target (None for cron). Default: no-op.
     fn allow_for_session(&self, _session_id: &str, _tool: &str, _target: Option<&str>) {}
@@ -173,6 +176,12 @@ pub trait ToolRuntime: Send + Sync {
     /// Default: none.
     fn take_result_ui(&self, _call: &ToolCall) -> Option<Value> {
         None
+    }
+    /// Images a finished call returned (js tool `meta.images`: `[{base64, mimeType}]`, raw base64, never a data URL).
+    /// Called once per successful result right after `execute`; the tool layer drops its stash on take. The engine validates
+    /// and sniffs every item. Default: none.
+    fn output_media(&self, _call: &ToolCall) -> Vec<Value> {
+        Vec::new()
     }
     /// Read-only, side-effect-free calls that may run concurrently with their neighbours.
     fn is_parallel_safe(&self, _call: &ToolCall) -> bool {

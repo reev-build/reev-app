@@ -52,3 +52,31 @@ fn preview_enriches_narrows_and_never_beats_mandatory_asks() {
     assert_eq!(pr[0]["payload"]["options"].as_array().unwrap().len(), 2);
     assert!(pr[1]["payload"].get("display").is_none());
 }
+
+struct Ctxful;
+impl ToolRuntime for Ctxful {
+    fn specs(&self) -> Vec<ToolSpec> { vec![ToolSpec { name: "Wf".into(), description: "w".into(), input_schema: json!({"type": "object"}) }] }
+    fn is_mutating(&self, _c: &ToolCall) -> bool { false }
+    fn permission(&self, _c: &ToolCall, _: &ToolContext) -> PermissionNeed { PermissionNeed::Ask { title: "ask".into(), detail: "d".into(), edit: false, dangerous: false } }
+    fn approval_preview_ctx(&self, _c: &ToolCall, ctx: &ToolContext) -> Option<ApprovalPreview> {
+        Some(ApprovalPreview { proceed: false, display: Some(json!({"cwd": ctx.cwd})), no_always_allow: false })
+    }
+    fn execute(&self, c: &ToolCall, _: &ToolContext, _: &Cancel) -> ToolOutput { ToolOutput { content: format!("ran {}", c.name), is_error: false } }
+}
+
+#[test]
+fn the_engine_hands_the_live_cwd_to_the_preview_hook() {
+    let e = Engine::new(EngineConfig::new(Arc::new(MemStore::new()), Arc::new(ScriptedModel::new(vec![vec![tc("1", "Wf")], vec![ModelEvent::Text("ok".into())]])), Arc::new(Ctxful)));
+    let seen: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(vec![]));
+    let (e2, s2) = (e.clone(), seen.clone());
+    e.set_request_handler(Arc::new(move |id, _m, p: Value| {
+        s2.lock().unwrap().push(p);
+        let e3 = e2.clone();
+        std::thread::spawn(move || e3.respond(&id, json!({"decision": "allow"})));
+    }));
+    let id = e.handle("session/create", json!({"cwd": "/work/space"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    e.handle("session/setMode", json!({"sessionId": id, "mode": "build"})).unwrap();
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    assert_eq!(seen.lock().unwrap()[0]["display"]["cwd"], "/work/space");
+}

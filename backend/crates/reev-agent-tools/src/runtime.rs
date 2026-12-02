@@ -37,6 +37,9 @@ pub struct AgentTools {
     /// (applied harness version, names of registered custom tools)
     harness_applied: Mutex<(u64, Vec<String>)>,
     history: Option<Arc<dyn crate::ports::FileHistoryPort>>,
+    /// Tool-output media awaiting the engine's `output_media` pull, keyed by tool call id
+    /// (bounded; only successful `js` results with `meta.images` land here).
+    media: Mutex<Vec<(String, Vec<serde_json::Value>)>>,
 }
 
 impl AgentTools {
@@ -47,7 +50,16 @@ impl AgentTools {
         if let Some(s) = cfg.simple_schemas {
             registry.simple_surface = s;
         }
-        Self { registry: RwLock::new(registry), cfg, sessions: Mutex::new(HashMap::new()), harness: None, harness_applied: Mutex::new((0, vec![])), history: None }
+        Self { registry: RwLock::new(registry), cfg, sessions: Mutex::new(HashMap::new()), harness: None, harness_applied: Mutex::new((0, vec![])), history: None, media: Mutex::new(Vec::new()) }
+    }
+    /// Takes (and forgets) the media a finished tool call produced: the `{base64, mimeType}`
+    /// items of `meta.images` (agreed contract; the engine validates, sniffs and caps them).
+    pub fn take_output_media(&self, call_id: &str) -> Vec<serde_json::Value> {
+        let mut stash = self.media.lock().unwrap_or_else(|e| e.into_inner());
+        match stash.iter().position(|(id, _)| id == call_id) {
+            Some(i) => stash.remove(i).1,
+            None => Vec::new(),
+        }
     }
     /// Rewind: every Write/Edit/MultiEdit/ApplyPatch snapshots the files before and records them after.
     pub fn with_file_history(mut self, h: Arc<dyn crate::ports::FileHistoryPort>) -> Self {
@@ -161,6 +173,12 @@ impl AgentTools {
         reg.register(Arc::new(crate::workflow_ctl::Escalate { port: escalate }));
         reg.register(Arc::new(crate::workflow_ctl::ResolveWorkflowQuestion { port: run }));
         drop(reg);
+        self
+    }
+    /// Register CreateWorkflow (analyzer, saved-workflow files, run-submit port, model catalog and
+    /// skill probe are wired on the tool before it is handed in).
+    pub fn with_create_workflow(self, tool: crate::workflow_create::CreateWorkflow) -> Self {
+        self.registry.write().unwrap().register(Arc::new(tool));
         self
     }
     /// Register ToolSearch over the host's live tool catalog.
@@ -468,7 +486,22 @@ impl ToolRuntime for AgentTools {
         if call.name == "TodoWrite" && !o.is_error {
             *ctx.todos.lock().unwrap_or_else(|e| e.into_inner()) = sess.todos.lock().unwrap_or_else(|e| e.into_inner()).iter().map(todo_to_value).collect();
         }
+        if !o.is_error && call.name == "js" {
+            if let Some(images) = o.meta.get("images").and_then(|v| v.as_array()).filter(|a| !a.is_empty()) {
+                let mut stash = self.media.lock().unwrap_or_else(|e| e.into_inner());
+                stash.push((call.id.clone(), images.clone()));
+                while stash.len() > 16 {
+                    stash.remove(0);
+                }
+            }
+        }
         CoreOutput { content: o.text, is_error: o.is_error }
+    }
+    /// Engine `output_media` hook (merged-75 core). Off by default so the crate still builds
+    /// against cores without the trait method; enable `output-media-hooks` once it is the base.
+    #[cfg(feature = "output-media-hooks")]
+    fn output_media(&self, call: &ToolCall) -> Vec<serde_json::Value> {
+        self.take_output_media(&call.id)
     }
 }
 
@@ -501,6 +534,27 @@ mod tests {
             Err("n/a".into())
         }
     }
+    #[cfg(feature = "quickjs")]
+    #[test]
+    fn js_images_are_stashed_for_output_media_and_taken_once() {
+        let rt = AgentTools::builtin(ToolsConfig::default());
+        let ctx = tctx("s-media", "/tmp");
+        let cancel = Cancel::new(AtomicBool::new(false));
+        let c = call(
+            "js",
+            json!({"title": "صورة", "code": "nodeRepl.emitImage({ base64: 'iVBORw0KGgo=', mimeType: 'image/png' }); 'تم'"}),
+        );
+        let out = rt.execute(&c, &ctx, &cancel);
+        assert!(!out.is_error, "{}", out.content);
+        let media = rt.take_output_media("c1");
+        assert_eq!(media, vec![json!({"base64": "iVBORw0KGgo=", "mimeType": "image/png"})]);
+        assert!(rt.take_output_media("c1").is_empty());
+        // no images -> nothing stashed
+        let none = call("js", json!({"title": "t", "code": "1+1"}));
+        rt.execute(&none, &ctx, &cancel);
+        assert!(rt.take_output_media("c1").is_empty());
+    }
+
     #[test]
     fn always_ask_roundtrip_through_runtime() {
         // cron writes report always_ask; in yolo execution the tools layer refuses until the

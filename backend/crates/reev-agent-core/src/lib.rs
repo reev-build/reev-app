@@ -6,6 +6,7 @@
 //! Everything is synchronous + threads (no async runtime) so it links cleanly into Android builds.
 pub mod breaker;
 pub mod media_budget;
+pub mod media_project;
 pub mod session_refs;
 pub mod tool_input_stream;
 pub mod argcheck;

@@ -34,6 +34,17 @@ pub enum Part {
     Reasoning { text: String },
     ToolCall { id: String, name: String, input: Value },
     ToolResult { id: String, name: String, output: String, is_error: bool },
+    /// Images a tool returned next to its text result (same message, after the `ToolResult` with the same id). Validated and
+    /// sniffed by the engine; the model sees them as image blocks BEFORE the text. Microcompact empties them with the result.
+    ToolMedia { id: String, images: Vec<ToolImage> },
+}
+
+/// One validated tool image: raw standard-alphabet base64 (never a data URL) and the media type sniffed from the bytes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolImage {
+    pub media_type: String,
+    pub base64: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -61,6 +61,17 @@ pub fn to_wire_messages(msgs: &[Message]) -> Vec<Value> {
             match p {
                 Part::Text { text } => if !text.is_empty() { blocks.push(json!({"type":"text","text":text})) },
                 Part::Reasoning { .. } => {}
+                // tool images: the matching tool_result becomes [image blocks..., text] (images first, like formatModelContent);
+                // media_parts::project_wire then keeps them native or textifies them per the model's capabilities
+                Part::ToolMedia { id, images } => {
+                    if images.is_empty() { continue; }
+                    if let Some(b) = blocks.iter_mut().rev().find(|b| b["type"] == "tool_result" && b["tool_use_id"] == id.as_str()) {
+                        let text = b["content"].as_str().unwrap_or("").to_string();
+                        let mut c: Vec<Value> = images.iter().map(|i| crate::media_parts::image_wire(&i.media_type, &i.base64)).collect();
+                        if !text.is_empty() { c.push(json!({"type":"text","text":text})); }
+                        b["content"] = json!(c);
+                    }
+                }
                 Part::ToolCall { id, name, input } => blocks.push(json!({"type":"tool_use","id":id,"name":name,"input":input})),
                 Part::ToolResult { id, output, is_error, .. } => {
                     let mut b = json!({"type":"tool_result","tool_use_id":id,"content":output});

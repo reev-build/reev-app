@@ -90,6 +90,7 @@ fn part_tokens(p: &Part) -> usize {
         Part::Text { text } | Part::Reasoning { text } => est_tokens(text),
         Part::ToolCall { input, name, .. } => est_tokens(&canonical(input)) + est_tokens(name),
         Part::ToolResult { output, .. } => est_tokens(output),
+        Part::ToolMedia { images, .. } => images.len() * crate::media_project::IMAGE_TOKENS,
     }
 }
 pub fn msg_tok(m: &Message) -> usize {
@@ -240,6 +241,17 @@ pub fn plan(all: &[Message], session_id: &str, cfg: &CostAwareCfg, cache_expired
     let n_assist_after = |p: usize| view[p + 1..].iter().filter(|m| m.role == Role::Assistant).count() as u32;
     for c in chosen {
         let age = n_assist_after(c.view_pos);
+        // a cleared result takes its images with it (emptied in place so later part indexes stay valid)
+        if let Part::ToolResult { id, .. } = &out[c.msg].parts[c.part] {
+            let id = id.clone();
+            for p in out[c.msg].parts.iter_mut() {
+                if let Part::ToolMedia { id: i, images } = p {
+                    if *i == id {
+                        images.clear();
+                    }
+                }
+            }
+        }
         match &mut out[c.msg].parts[c.part] {
             Part::ToolResult { id, name, output, .. } => {
                 let key = format!("{session_id}/{id}");

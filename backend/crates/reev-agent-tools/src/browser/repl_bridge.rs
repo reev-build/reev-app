@@ -50,6 +50,16 @@ impl BrokerTransport {
         Ok(Self { socket_path, token, list_cache: Mutex::new(None) })
     }
 
+    /// Transport for an explicit broker endpoint (socket path, token).
+    pub fn new(socket_path: String, token: String) -> Self {
+        Self { socket_path, token, list_cache: Mutex::new(None) }
+    }
+
+    /// (socket path, token) this transport talks to.
+    pub fn endpoint(&self) -> (String, String) {
+        (self.socket_path.clone(), self.token.clone())
+    }
+
     /// transport.list: 30s TTL cache inside one kernel generation.
     pub fn list(&self, ctx: &BrokerContext) -> Result<Vec<Value>, String> {
         {

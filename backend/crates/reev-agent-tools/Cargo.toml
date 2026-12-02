@@ -12,6 +12,7 @@ reev-context = { path = "../reev-context" }
 reev-extensions = { path = "../reev-extensions" }
 reev-agent-core = { path = "../reev-agent-core" }
 reev-protocol = { path = "../reev-protocol" }
+reev-workflow = { path = "../reev-workflow" }
 ureq = { version = "2", default-features = false, features = ["tls"] }
 sha2 = "0.10"
 url = "2"
@@ -34,7 +35,9 @@ session-search = ["dep:rusqlite"]
 snapshots = ["dep:reev-snapshots"]
 # js tool (jsrepl/session.rs); off until the quickjs runtime ships on Android
 quickjs = ["dep:rquickjs"]
-default = ["session-hooks", "session-search"]
+# ToolRuntime::output_media (engine merged-75 core); on by default now that core has it
+output-media-hooks = []
+default = ["session-hooks", "session-search", "output-media-hooks"]
 
 [dev-dependencies]
 tempfile = "3"

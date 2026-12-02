@@ -6,6 +6,20 @@
 //! `ResolveWorkflowQuestion`, `ToolSearch`, `ListModels`, `CronCreate/List/Update/Delete`,
 //! `OffPeakCreate/List`, `ReadSessionContext`.
 //!
+//! Tool lifecycle (workflow tools): `Tool` has default hooks `validate_input`, `resolve_input`,
+//! `apply_input_adjustments`, `call_with_adjustments`. `Registry::execute` = adapt + validate +
+//! resolve BEFORE `authorize`. An engine that runs the approval hook (prepareApproval) itself
+//! calls `Registry::prepare_input` ONCE, then `Registry::execute_resolved` with the resolved
+//! input and the applied adjustments; it must not call `execute` after `prepare_input`.
+//!
+//! DOCUMENTED ASSUMPTIONS (behind `@zcode/shared`, to verify against the reference app): the
+//! model picker format `providerId/modelId[$level]` and the script sentinel `/* zcode-workflow`.
+//! PINNED (not ported): analyzer graph/display/model_references behind `WorkflowScriptAnalyzer`
+//! (so unbound-model 9011 diagnostics need an analyzer that supplies model_references; the Rust
+//! front end does not), saved-workflow store behind `SavedWorkflowFiles`, run submission behind
+//! `WorkflowRunSubmitPort`. Deviations: recordReadFileStateMetadata not ported, plan_safe None,
+//! skill probe is a closure on the tool.
+//!
 //! Synchronous by design (no async runtime, no Node): the agent core calls
 //! `Registry::execute` from a worker thread / `spawn_blocking`.
 pub mod admin;
@@ -23,7 +37,9 @@ pub mod fs_tools;
 pub mod mailbox;
 pub mod messaging;
 pub mod ports;
+pub mod workflow_create;
 pub mod workflow_ctl;
+pub mod workflow_support;
 pub mod glob;
 pub mod jsrepl;
 pub mod mcp_client;
@@ -338,6 +354,30 @@ pub trait Tool: Send + Sync {
     fn prepare_approval(&self, _input: &Value) -> Option<approval::ToolApprovalGate> {
         None
     }
+    /// TS `validateInput`: checks the MODEL's input (before normalisation). Default: accept.
+    fn validate_input(&self, _ctx: &ToolCtx, _input: &Value) -> Result<(), workflow_support::HandlerFailure> {
+        Ok(())
+    }
+    /// TS `resolveInput`: normalises the input once, before the permission hook, the approval
+    /// preview and the handler all read it (the only disk read of the lifecycle). Default: identity.
+    fn resolve_input(&self, _ctx: &ToolCtx, input: &Value) -> Result<Value, workflow_support::HandlerFailure> {
+        Ok(input.clone())
+    }
+    /// TS `applyInputAdjustments`: fold the user's confirmation-window edits into the resolved
+    /// input. Default: no adjustments.
+    fn apply_input_adjustments(
+        &self,
+        _ctx: &ToolCtx,
+        input: &Value,
+        _adjustments: &Value,
+    ) -> Result<workflow_support::AdjustedInput, workflow_support::HandlerFailure> {
+        Ok(workflow_support::AdjustedInput { input: input.clone(), applied: None })
+    }
+    /// Handler entry for tools that read the applied adjustments (TS `context.inputAdjustments`).
+    /// Default: ignore them and run `call`.
+    fn call_with_adjustments(&self, ctx: &ToolCtx, input: Value, _applied: Option<&Value>) -> ToolResult {
+        self.call(ctx, input)
+    }
 }
 
 pub struct Registry {
@@ -450,6 +490,27 @@ impl Registry {
     /// Permission check + sandbox + call + output trimming. Never panics; errors become `is_error` outputs
     /// so the model can read them.
     pub fn execute(&self, ctx: &ToolCtx, name: &str, input: Value) -> ToolOutput {
+        self.execute_inner(ctx, name, input, true, None)
+    }
+
+    /// TS `validateInput` + `resolveInput` for the model's input of `name`: the normalised input
+    /// the approval preview (`Tool::prepare_approval`) and the handler must both see, or the
+    /// tool's business-failure output. Engines that run the approval hook themselves call this
+    /// once, then hand the result to [`Registry::execute_resolved`] so the disk read happens once.
+    pub fn prepare_input(&self, ctx: &ToolCtx, name: &str, input: &Value) -> Result<Value, ToolOutput> {
+        let Some(tool) = self.tools.get(name) else { return Err(ToolOutput::err(format!("Unknown tool: {name}"))) };
+        let input = simple::adapt_input(name, input).map_err(|msg| ToolOutput::err(scrub::scrub(&msg)))?;
+        tool.validate_input(ctx, &input).map_err(|f| workflow_create::handler_failure_output(&f))?;
+        tool.resolve_input(ctx, &input).map_err(|f| workflow_create::handler_failure_output(&f))
+    }
+
+    /// Like [`Registry::execute`] for an input already normalised by [`Registry::prepare_input`]
+    /// (optionally with the user's applied confirmation-window adjustments); skips validate/resolve.
+    pub fn execute_resolved(&self, ctx: &ToolCtx, name: &str, input: Value, applied: Option<&Value>) -> ToolOutput {
+        self.execute_inner(ctx, name, input, false, applied)
+    }
+
+    fn execute_inner(&self, ctx: &ToolCtx, name: &str, input: Value, prepare: bool, applied: Option<&Value>) -> ToolOutput {
         // DeferredToolCall resolves at the dispatch boundary (TS `resolveDeferredToolCall`):
         // failures keep the wrapper identity and never touch the target's lifecycle.
         if name == deferred::DEFERRED_TOOL_CALL_NAME {
@@ -481,16 +542,35 @@ impl Registry {
         }
         // Two-layer contract: map the model's simple input onto the canonical schema BEFORE
         // permission checks, so authorize/paths/targets see the canonical shape.
-        let input = match simple::adapt_input(name, &input) {
-            Ok(v) => v,
-            Err(msg) => return ToolOutput::err(scrub::scrub(&msg)),
+        // (skipped for an input `prepare_input` already normalised: the resolved shape is not a
+        // model-facing shape, e.g. `script` together with `path`).
+        let input = if prepare {
+            match simple::adapt_input(name, &input) {
+                Ok(v) => v,
+                Err(msg) => return ToolOutput::err(scrub::scrub(&msg)),
+            }
+        } else {
+            input
+        };
+        // Lifecycle: validateInput on the model's input, then resolveInput, both BEFORE the
+        // permission check so authorize/targets/paths see the normalised shape.
+        let input = if prepare {
+            if let Err(f) = tool.validate_input(ctx, &input) {
+                return workflow_create::handler_failure_output(&f);
+            }
+            match tool.resolve_input(ctx, &input) {
+                Ok(v) => v,
+                Err(f) => return workflow_create::handler_failure_output(&f),
+            }
+        } else {
+            input
         };
         match self.authorize(ctx, tool.as_ref(), &input) {
             Ok(()) => {}
             Err(e) => return ToolOutput::err(e.to_string()),
         }
         let max = tool.max_output_tokens().unwrap_or(self.default_max_tokens);
-        match tool.call(ctx, input) {
+        match tool.call_with_adjustments(ctx, input, applied) {
             Ok(mut o) => {
                 let scrubbed = scrub::scrub(&o.text);
                 o.text = if name == "Bash" { reev_context::trim_command_output(&scrubbed, max) } else { trim_output(&scrubbed, max) };

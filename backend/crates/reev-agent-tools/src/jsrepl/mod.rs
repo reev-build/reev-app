@@ -16,4 +16,7 @@ pub mod instrument;
 pub mod session;
 
 #[cfg(feature = "quickjs")]
+pub mod browser;
+
+#[cfg(feature = "quickjs")]
 pub mod tool;

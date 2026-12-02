@@ -871,4 +871,16 @@ class ScreensL10nAr extends ScreensL10n {
 
   @override
   String get userInputDismiss => 'إغلاق';
+
+  @override
+  String get mdImageLabel => 'صورة';
+
+  @override
+  String get mdFileLabel => 'ملف';
+
+  @override
+  String get mdOpenImage => 'فتح الصورة بملء الشاشة';
+
+  @override
+  String get mdTableWrap => 'تبديل التفاف الخلايا';
 }

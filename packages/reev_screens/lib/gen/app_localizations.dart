@@ -1603,6 +1603,30 @@ abstract class ScreensL10n {
   /// In en, this message translates to:
   /// **'Dismiss'**
   String get userInputDismiss;
+
+  /// No description provided for @mdImageLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Image'**
+  String get mdImageLabel;
+
+  /// No description provided for @mdFileLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'File'**
+  String get mdFileLabel;
+
+  /// No description provided for @mdOpenImage.
+  ///
+  /// In en, this message translates to:
+  /// **'Open image full screen'**
+  String get mdOpenImage;
+
+  /// No description provided for @mdTableWrap.
+  ///
+  /// In en, this message translates to:
+  /// **'Toggle cell wrap'**
+  String get mdTableWrap;
 }
 
 class _ScreensL10nDelegate extends LocalizationsDelegate<ScreensL10n> {

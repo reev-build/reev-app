@@ -250,5 +250,9 @@
  "userInputHint": "اكتب إجابتك",
  "userInputSkip": "تخطي",
  "userInputOther": "أخرى",
- "userInputDismiss": "إغلاق"
+ "userInputDismiss": "إغلاق",
+ "mdImageLabel": "صورة",
+ "mdFileLabel": "ملف",
+ "mdOpenImage": "فتح الصورة بملء الشاشة",
+ "mdTableWrap": "تبديل التفاف الخلايا"
 }

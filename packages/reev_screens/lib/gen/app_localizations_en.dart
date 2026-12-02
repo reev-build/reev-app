@@ -863,4 +863,16 @@ class ScreensL10nEn extends ScreensL10n {
 
   @override
   String get userInputDismiss => 'Dismiss';
+
+  @override
+  String get mdImageLabel => 'Image';
+
+  @override
+  String get mdFileLabel => 'File';
+
+  @override
+  String get mdOpenImage => 'Open image full screen';
+
+  @override
+  String get mdTableWrap => 'Toggle cell wrap';
 }

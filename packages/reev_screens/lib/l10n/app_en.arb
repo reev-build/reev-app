@@ -681,5 +681,13 @@
  "userInputOther": "Other",
  "@userInputOther": {},
  "userInputDismiss": "Dismiss",
- "@userInputDismiss": {}
+ "@userInputDismiss": {},
+ "mdImageLabel": "Image",
+ "@mdImageLabel": {},
+ "mdFileLabel": "File",
+ "@mdFileLabel": {},
+ "mdOpenImage": "Open image full screen",
+ "@mdOpenImage": {},
+ "mdTableWrap": "Toggle cell wrap",
+ "@mdTableWrap": {}
 }

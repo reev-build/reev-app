@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:reev_file_explorer/reev_file_explorer.dart' show ExplorerStrings;
 import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_markdown/reev_markdown.dart' show MdLabels;
+import 'package:reev_screens/reev_screens.dart' show lookupScreensL10n;
 
 /// Explorer strings from the reev_l10n catalog (explorer* keys mirror the
 /// package fields 1:1; viewerTruncated* come from fileViewerTruncated*).
@@ -69,25 +70,26 @@ ExplorerStrings explorerStringsOf(ReevL10n r) => ExplorerStrings(
       viewerTruncatedDetail: r.fileViewerTruncatedDetail,
     );
 
-/// Markdown labels from the catalog where the reference has an id for the
-/// control. Labels with no catalog key (image, file, openImage, tableWrap,
-/// tableCopyFailed) keep the package's per-language defaults until keys are
-/// approved.
+/// Markdown labels from the catalogs. image/file/openImage/tableWrap are
+/// ScreensL10n keys (no reference id). PINNED: tableCopyFailed keeps the
+/// package default; the reference key takes {error}, the field is a plain
+/// string and nothing reads it, so it is not wired.
 MdLabels mdLabelsOf(Locale locale) {
   final r = lookupReevL10n(locale);
+  final sc = lookupScreensL10n(locale);
   final base = locale.languageCode == 'ar' ? const MdLabels.ar() : const MdLabels();
   return MdLabels(
     copy: r.codeBlockCopyCode,
     wrap: r.codeBlockWrapLines,
-    image: base.image,
-    openImage: base.openImage,
+    image: sc.mdImageLabel,
+    openImage: sc.mdOpenImage,
     diagram: r.codeBlockMermaidAriaLabel,
     openDiagram: r.codeBlockMermaidOpenPreview,
-    file: base.file,
+    file: sc.mdFileLabel,
     tableCopy: r.markdownTableCopyMarkdown,
     tableDownload: r.markdownTableDownloadCsv,
     tablePreview: r.markdownTableOpenPreview,
-    tableWrap: base.tableWrap,
+    tableWrap: sc.mdTableWrap,
     tablePreviewTitle: r.markdownTablePreviewTitle,
     tablePreviewDescription: r.markdownTablePreviewDescription,
     tableCopied: r.markdownTableCopySucceeded,

@@ -20,7 +20,9 @@ void main() {
     expect(en.copy, 'Copy code');
     expect(en.tableDownload, 'Download CSV');
     expect(ar.tableCopy, 'نسخ Markdown');
-    expect(en.image, 'image'); // no catalog key yet (pending approval)
+    expect(en.image, 'Image');
     expect(ar.image, 'صورة');
+    expect(ar.openImage, 'فتح الصورة بملء الشاشة');
+    expect(en.tableWrap, 'Toggle cell wrap');
   });
 }

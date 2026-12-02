@@ -6,6 +6,7 @@
 //! + optional `runtime` (Node CLI supervisor).
 use reev_protocol::services::ServiceRegistry;
 use reev_extensions::plugin_management::{AgentClient, PluginManagementSvc};
+#[cfg(feature = "node")]
 use reev_protocol::cli_bridge::{CliClient, CliError, SpawnOptions, DEFAULT_REQUEST_TIMEOUT};
 use reev_services::cipher::Cipher;
 use reev_services::oauth::OAuthProviderAdapter;
@@ -20,7 +21,9 @@ pub mod rewind;
 pub mod search;
 pub mod rows_bridge;
 pub mod share_svc;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+#[cfg(feature = "node")]
+use std::sync::Mutex;
 
 pub struct Bootstrap {
     /// User home for extension discovery (`~/.zcode`, `~/.claude`, ...).
@@ -37,14 +40,17 @@ pub struct Bootstrap {
     pub search: Option<search::SearchPaths>,
 }
 
+#[cfg(feature = "node")]
 type CliCmd = (String, Vec<String>, String, Vec<(String, String)>);
 
 /// `AgentClient` over a lazily spawned Node CLI (`app-server --stdio`) that respawns after it dies.
+#[cfg(feature = "node")]
 pub struct LazyCliAgent {
     cmd: CliCmd,
     cur: Mutex<Option<Arc<CliClient>>>,
 }
 
+#[cfg(feature = "node")]
 impl LazyCliAgent {
     pub fn new(cmd: CliCmd) -> Arc<Self> {
         Arc::new(Self { cmd, cur: Mutex::new(None) })
@@ -75,6 +81,7 @@ impl LazyCliAgent {
     }
 }
 
+#[cfg(feature = "node")]
 impl AgentClient for LazyCliAgent {
     fn request(&self, method: &str, params: serde_json::Value) -> Result<serde_json::Value, (String, String)> {
         self.client()?.request(method, params, DEFAULT_REQUEST_TIMEOUT).map_err(|e| match e {

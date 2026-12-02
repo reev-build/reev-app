@@ -82,6 +82,8 @@ pub struct EngineConfig {
     pub nested_instructions: Option<NestedInstructions>,
     /// Session mailbox drain (see `engine::mailbox`): unread messages from other sessions, one formatted block each.
     pub mailbox: Option<mailbox::MailboxDrain>,
+    /// Strip ANSI / control / hidden-direction characters from untrusted ingest results (WebFetch, WebSearch, MCP). Default ON.
+    pub sanitize_untrusted_output: bool,
     /// Subagent-run policy (`host/subagent-runs`): per-step reports, compact/handoff/stop directives, depth limit.
     pub subagent_runs: Option<Arc<dyn subruns::SubagentRunsPort>>,
     /// `cwd -> combined hash` of the project instruction files (`instructions::combined_hash`). Compared once per turn;
@@ -105,7 +107,7 @@ pub struct EngineConfig {
 
 impl EngineConfig {
     pub fn new(store: Arc<dyn SessionStore>, model: Arc<dyn ModelClient>, tools: Arc<dyn ToolRuntime>) -> Self {
-        Self { store, model, tools, default_model: None, system_prompt: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 80, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, gen_ui: None, normalize_user_input: false, reply_language_rule: false }
+        Self { store, model, tools, default_model: None, system_prompt: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 80, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, sanitize_untrusted_output: true, gen_ui: None, normalize_user_input: false, reply_language_rule: false }
     }
 }
 
@@ -1542,8 +1544,13 @@ impl Engine {
     }
 
     fn record_tool(&self, s: &Arc<Session>, call: &ToolCall, mut out: ToolOutput, turn_id: &str, started_ms: u64) {
-        if !out.is_error && is_untrusted_ingest(&call.name) {
-            s.tainted.store(true, Ordering::SeqCst);
+        if is_untrusted_ingest(&call.name) {
+            if self.0.cfg.sanitize_untrusted_output {
+                out.content = crate::text::sanitize_untrusted(&out.content);
+            }
+            if !out.is_error {
+                s.tainted.store(true, Ordering::SeqCst);
+            }
         }
         self.with_recorder(s, |rec| {
             let args_json = serde_json::to_string(&call.input).unwrap_or_default();

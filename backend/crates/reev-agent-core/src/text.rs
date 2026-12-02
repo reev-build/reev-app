@@ -144,3 +144,59 @@ pub fn normalize_user_input(s: &str) -> String {
 
 /// System-prompt rule for Arabic-first replies (English on purpose: instructions and tool text stay English).
 pub const REPLY_LANGUAGE_RULE: &str = "Reply in the language the user writes in (for example Egyptian Arabic). Keep code, identifiers, file paths, commands and error text in English, written left to right and inside code spans or blocks. Summaries use the user's language; code references stay verbatim.";
+
+/// Remove what hides instructions from a human reader in untrusted tool output: ANSI escape sequences,
+/// C0/C1 control characters (keeps \n \r \t), Unicode tag characters, zero-width space/word-joiner/BOM and the bidi
+/// overrides/isolates ("trojan source"). Arabic-safe: LRM/RLM/ALM and ZWJ/ZWNJ are kept (they carry meaning in
+/// Arabic and Persian text).
+pub fn sanitize_untrusted(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut it = s.chars().peekable();
+    while let Some(c) = it.next() {
+        match c {
+            '\u{1b}' => match it.peek() {
+                Some('[') => {
+                    it.next();
+                    while let Some(&n) = it.peek() {
+                        it.next();
+                        if ('\u{40}'..='\u{7e}').contains(&n) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    it.next();
+                    while let Some(n) = it.next() {
+                        if n == '\u{7}' {
+                            break;
+                        }
+                        if n == '\u{1b}' {
+                            it.next();
+                            break;
+                        }
+                    }
+                }
+                Some(_) => {
+                    it.next();
+                }
+                None => {}
+            },
+            '\n' | '\r' | '\t' => out.push(c),
+            c if (c as u32) < 0x20 || (0x7f..=0x9f).contains(&(c as u32)) => {}
+            '\u{200B}' | '\u{2060}'..='\u{2064}' | '\u{FEFF}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{E0000}'..='\u{E007F}' => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod sanitize_tests {
+    use super::*;
+    #[test]
+    fn strips_hidden_keeps_arabic() {
+        assert_eq!(sanitize_untrusted("a\u{1b}[31mred\u{1b}[0m\u{200B}b\u{202E}c\u{E0041}"), "aredbc");
+        assert_eq!(sanitize_untrusted("مرحبا\u{200F} ب\u{200D}ج\n\t"), "مرحبا\u{200F} ب\u{200D}ج\n\t");
+        assert_eq!(sanitize_untrusted("x\u{1b}]0;title\u{7}y\u{0}z"), "xyz");
+    }
+}

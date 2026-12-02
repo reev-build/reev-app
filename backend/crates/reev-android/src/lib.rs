@@ -9,12 +9,15 @@ pub mod selftest;
 #[cfg(target_os = "android")]
 mod jni_glue;
 
-use reev_hub::{build_registry, Bootstrap, LazyCliAgent};
+#[cfg(feature = "node")]
+use reev_hub::{build_registry, LazyCliAgent};
+use reev_hub::Bootstrap;
 use reev_protocol::handshake::HelloMessage;
 use reev_protocol::hub::{Hub, HubConfig};
 use reev_protocol::services::ServiceRegistry;
 use reev_protocol::ws::{bind_loopback, ServerConfig};
 use reev_services::cipher::Cipher;
+#[cfg(feature = "node")]
 use reev_supervisor::{PowerMode, RuntimePaths, Supervisor, SupervisorConfig};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -63,7 +66,9 @@ pub struct StartInfo {
 pub struct HubRuntime {
     pub info: StartInfo,
     registry: ServiceRegistry,
+    #[cfg(feature = "node")]
     supervisor: Option<Supervisor>,
+    #[cfg(feature = "node")]
     agent: Option<Arc<LazyCliAgent>>,
     inproc: Option<Arc<inproc::InProcAgent>>,
     engine: Option<reev_agent_core::Engine>,
@@ -183,6 +188,8 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
             fs::write(&conf, "# Reev: neutral OpenSSL config (no termux paths)\n").map_err(e)?;
         }
 
+        #[cfg(feature = "node")]
+        let (sup, agent) = {
         let paths = RuntimePaths {
             files_dir: cfg.files_dir.clone(),
             cache_dir: cfg.cache_dir.clone(),
@@ -193,9 +200,22 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
         let sup_cfg = SupervisorConfig::new(paths, PowerMode::parse(&cfg.power_mode));
         let agent = LazyCliAgent::from_supervisor(&sup_cfg);
         let sup = Supervisor::new(sup_cfg);
+        (sup, agent)
+        };
         let mock = cfg.agent_mode == "inproc-mock";
+        // Without the `node` feature there is no Node runtime in the binary: every mode is in-process.
+        #[cfg(feature = "node")]
         let inproc_mode = cfg.agent_mode == "inproc" || mock;
+        #[cfg(not(feature = "node"))]
+        let inproc_mode = {
+            if !(cfg.agent_mode == "inproc" || mock) {
+                log::warn!("REEV agent_mode={} needs the `node` feature; using inproc", cfg.agent_mode);
+            }
+            true
+        };
+        #[cfg_attr(not(feature = "node"), allow(unused_assignments))]
         let mut inproc_agent = None;
+        #[cfg_attr(not(feature = "node"), allow(unused_assignments))]
         let mut inproc_engine = None;
         reev_hub::set_preview_roots(vec![cfg.workspace.clone()]);
         let boot = |agent: Arc<dyn reev_extensions::plugin_management::AgentClient>| Bootstrap {
@@ -203,7 +223,10 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
             data_dir: data_dir.clone(),
             cipher: Cipher::from_secret(&secret),
             oauth_adapters: vec![],
+            #[cfg(feature = "node")]
             runtime: if inproc_mode { None } else { Some((sup.clone(), cfg.node_port)) },
+            #[cfg(not(feature = "node"))]
+            runtime: None,
             agent: Some(agent),
             search: Some(reev_hub::search::SearchPaths {
                 fts_db: data_dir.join("search").join("fts.db"),
@@ -237,12 +260,16 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
             inproc_engine = Some(eng);
             r
         } else {
-            build_registry(boot(agent.clone()))
+            #[cfg(feature = "node")]
+            { build_registry(boot(agent.clone())) }
+            #[cfg(not(feature = "node"))]
+            { unreachable!("inproc_mode is always true without the node feature") }
         };
 
         // ext d22: the extensions registry tracks CLI runtime restarts + its slash-command catalog.
         // Bump the generation on every (re)spawn (initial start and crash recovery alike) and once now,
         // so clients can invalidate cached command catalogs. host/agent-runtime/* is registered by register_all.
+        #[cfg(feature = "node")]
         {
             let r = registry.clone();
             sup.set_on_restart(std::sync::Arc::new(move || {
@@ -343,13 +370,16 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
                 Err(e) => eprintln!("reev: direct TLS disabled: {e}"),
             }
         }
+        #[cfg(feature = "node")]
         if cfg.start_node && !inproc_mode {
             sup.start();
         }
         Ok(Self {
             info: StartInfo { port, token },
             registry,
+            #[cfg(feature = "node")]
             supervisor: Some(sup),
+            #[cfg(feature = "node")]
             agent: if inproc_mode { None } else { Some(agent) },
             inproc: inproc_agent,
             engine: inproc_engine,
@@ -371,12 +401,14 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
     }
 
     pub fn stop(&mut self) {
+        #[cfg(feature = "node")]
         if let Some(a) = self.agent.take() {
             a.shutdown();
         }
         if let Some(a) = self.inproc.take() {
             a.shutdown();
         }
+        #[cfg(feature = "node")]
         if let Some(s) = self.supervisor.take() {
             s.stop();
         }

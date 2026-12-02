@@ -17,6 +17,11 @@ reev-agent-auth = { path = "../reev-agent-auth" }
 reev-fts = { path = "../reev-fts" }
 reev-supervisor = { path = "../reev-supervisor", features = ["hub"] }
 
+[features]
+default = ["node"]
+# LazyCliAgent (spawns the Node CLI). Off for the all-Rust device build.
+node = []
+
 [dev-dependencies]
 serde_json = "1"
 serde = "1"

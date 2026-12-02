@@ -144,8 +144,7 @@ pub fn run(port: u16, token: &str, engine: Option<Engine>, mock: bool, files_dir
         }
         let r = c.call("host/zcode-session/listSessions", json!({"workspace": {"workspacePath": "/selftest", "workspaceKey": "selftest"}})).await.map(|v| v.to_string().chars().take(160).collect());
         step("listSessions", r);
-        let r = c.call("host/runtime/getState", json!({})).await.map(|v| v.to_string());
-        step("runtime.getState", r);
+        // no runtime channel in inproc modes by design (no Node supervisor): nothing to probe there
         steps
     });
     let ok = !steps.is_empty() && steps.iter().all(|s| s["ok"] == true);

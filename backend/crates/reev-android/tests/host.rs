@@ -8,11 +8,13 @@ fn cfg(root: &Path, start_node: bool) -> StartConfig {
     serde_json::from_value(json!({
         "filesDir": root.join("files"), "cacheDir": root.join("cache"),
         "nativeDir": root.join("native"), "workspace": root.join("files/workspace"),
-        "powerMode": "balanced", "startNode": start_node
+        "powerMode": "balanced", "startNode": start_node,
+        "agentMode": if cfg!(feature = "node") { "node" } else { "inproc-mock" }
     }))
     .unwrap()
 }
 
+#[cfg(feature = "node")]
 #[test]
 fn hub_starts_serves_and_stops_cleanly() {
     let t = tempfile::tempdir().unwrap();

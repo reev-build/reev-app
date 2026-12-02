@@ -424,6 +424,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         onAttach: () => pickComposerAttachment(context, ref,
             ComposerKey(base.workspace, base.scope, widget.sessionId)),
         onClientAction: (a) => handleClientAction(a),
+        onManageModels: () => context.push(Routes.settingsModels),
         accessControl: AccessModeDropdown(
           key: const Key('access-mode'),
           current: slot.state.mode,

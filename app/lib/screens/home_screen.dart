@@ -6,7 +6,10 @@ import 'package:reev_l10n/reev_l10n.dart';
 
 import 'package:reev_screens/reev_screens.dart';
 
+import 'package:go_router/go_router.dart';
+
 import '../l10n/app_localization.dart';
+import '../router.dart';
 import '../shell/attach.dart';
 import '../shell/client_actions.dart';
 
@@ -20,8 +23,12 @@ class HomeScreen extends StatelessWidget {
     this.onBrowseFolder,
     this.workspaceLabel,
     this.onSent,
+    this.onManageModels,
   });
   final ComposerKey composerKey;
+
+  /// "Manage models" entry; defaults to opening Settings > Model settings.
+  final VoidCallback? onManageModels;
 
   /// Original mobile flow: an accepted send from the home composer opens the
   /// task. Called with the composer's session id (null when the draft send
@@ -47,15 +54,45 @@ class HomeScreen extends StatelessWidget {
     final top = MediaQuery.viewPaddingOf(context).top + 56;
     return ColoredBox(
       color: colors.background,
-      child: ListView(
-        padding: EdgeInsetsDirectional.fromSTEB(16, top + 120, 16, 24),
-        children: [
-          Text(
-            r.chatEmptyGreetingAfternoon,
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.titleLarge,
+      // Empty-chat layout: the composer sits at the bottom like the chat
+      // state; the greeting is centred in the free space above it. Scrolls when
+      // the keyboard or 2.0x text leaves too little room.
+      child: CustomScrollView(
+        key: const ValueKey('home.scroll'),
+        slivers: [
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Padding(
+              padding: EdgeInsetsDirectional.fromSTEB(
+                16,
+                top,
+                16,
+                16 + MediaQuery.viewPaddingOf(context).bottom,
+              ),
+              child: Column(
+                children: [
+                  const Spacer(),
+                  Text(
+                    r.chatEmptyGreetingAfternoon,
+                    key: const ValueKey('home.greeting'),
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const Spacer(),
+                  const SizedBox(height: 16),
+                  _composer(context, r, colors),
+                ],
+              ),
+            ),
           ),
-          const SizedBox(height: 32),
+        ],
+      ),
+    );
+  }
+
+  Widget _composer(BuildContext context, ReevL10n r, ReevColors colors) {
+    return Column(
+        children: [
           Consumer(
             builder: (context, ref, _) => ReevComposerView(
               composerKey: composerKey,
@@ -63,6 +100,8 @@ class HomeScreen extends StatelessWidget {
               onAttach: () =>
                   pickComposerAttachment(context, ref, composerKey),
               onClientAction: (a) => handleClientAction(a),
+              onManageModels: onManageModels ??
+                  () => context.push(Routes.settingsModels),
               onSent: onSent,
               accessControl: accessControl,
             // Original mobile home: the project/folder selector is the
@@ -122,7 +161,6 @@ class HomeScreen extends StatelessWidget {
             ),
           ),
         ],
-      ),
     );
   }
 }

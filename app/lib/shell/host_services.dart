@@ -24,7 +24,20 @@ class RpcFileTreeSource implements fx.FileTreeDataSource {
 
   @override
   Future<List<fx.TreeNode>> readDirectory(String path, int childDepth) async {
-    final res = await rpc('host/file/readdir', {'path': path, 'includeHidden': true});
+    Object? res;
+    try {
+      res = await rpc('host/file/readdir', {'path': path, 'includeHidden': true});
+    } catch (e) {
+      // First run: the workspace directory does not exist yet. An absent root
+      // is an empty tree, not an error panel; other failures still surface.
+      final root = path == workspacePath || path == '.' || path.isEmpty;
+      if (root && RegExp(r'not.?found|no such|enoent|does not exist|missing',
+              caseSensitive: false)
+          .hasMatch('$e')) {
+        return const <fx.TreeNode>[];
+      }
+      rethrow;
+    }
     return [
       for (final e in _list(res))
         fx.TreeNode(

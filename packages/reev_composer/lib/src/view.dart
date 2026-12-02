@@ -61,8 +61,14 @@ class ReevComposerView extends ConsumerStatefulWidget {
     this.header,
     this.onClientAction,
     this.onSent,
+    this.onManageModels,
   });
   final ComposerKey composerKey;
+
+  /// Opens model/provider settings. Shown as a "Manage models" entry in the
+  /// model menu, and as the model control itself while no model is available
+  /// (no providers configured), so the picker is never missing.
+  final VoidCallback? onManageModels;
   final ComposerLabels labels;
 
   /// Access-mode selector control (user ruling 7:34), supplied by the owning
@@ -234,11 +240,16 @@ class _State extends ConsumerState<ReevComposerView> {
             final all = [
               for (final p in catalog.providers) ...catalog.modelsOf(p.id),
             ];
+            const manageValue = '__manage_models__';
+            final manageLabel = Localizations.of<ReevL10n>(context, ReevL10n)
+                ?.chatToolbarModelManageModels;
             return ComposerPillMenu<String>(
               semanticLabel: l.model,
               selected: '${sel.providerId}|${sel.modelId}',
               triggerLabel: cur.label,
               options: [
+                if (widget.onManageModels != null && manageLabel != null)
+                  ReevOption(value: manageValue, label: manageLabel),
                 for (final m in all)
                   ReevOption(
                     value: '${m.providerId}|${m.id}',
@@ -247,9 +258,40 @@ class _State extends ConsumerState<ReevComposerView> {
                         : m.label,
                   ),
               ],
-              onSelected: (v) => draftN.selectModel(
-                catalog,
-                all.firstWhere((m) => '${m.providerId}|${m.id}' == v),
+              onSelected: (v) => v == manageValue
+                  ? widget.onManageModels?.call()
+                  : draftN.selectModel(
+                      catalog,
+                      all.firstWhere((m) => '${m.providerId}|${m.id}' == v),
+                    ),
+            );
+          },
+        ),
+      if (sel == null && widget.onManageModels != null)
+        Builder(
+          builder: (ctx) {
+            final label = Localizations.of<ReevL10n>(ctx, ReevL10n)
+                    ?.chatToolbarModelManageModels ??
+                l.model;
+            return Semantics(
+              button: true,
+              label: label,
+              child: InkWell(
+                key: const ValueKey('composer.manageModels'),
+                borderRadius: ctx.shape.lgRadius,
+                onTap: widget.onManageModels,
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  padding: const EdgeInsetsDirectional.symmetric(horizontal: 8),
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: ctx.typography.sm
+                        .copyWith(color: ctx.colors.foreground),
+                  ),
+                ),
               ),
             );
           },

@@ -19,8 +19,11 @@ import '../shell/subagent_limits.dart';
 /// (theme, UI font size, language) mirrored into the app providers. Other
 /// services plug in through the controller later.
 class SettingsScreen extends ConsumerStatefulWidget {
-  const SettingsScreen({super.key, this.controller});
+  const SettingsScreen({super.key, this.controller, this.initialSection});
   final SettingsController? controller;
+
+  /// Deep link target (e.g. composer "Manage models"); null opens the hub.
+  final SettingsSectionId? initialSection;
   @override
   ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
 }
@@ -125,7 +128,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     });
     // SafeArea: content must clear the status bar and the system nav bar
     // (emulator a11y: top tiles drew under the status bar, last row cut off).
-    return SafeArea(
+    void leave() =>
+        context.canPop() ? context.pop() : context.go(Routes.home);
+    // Android Back leaves Settings (emulator finding: Back did nothing and
+    // the in-page back button stays).
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) leave();
+      },
+      child: SafeArea(
       child: Column(children: [
       // Entry points (emulator finding: subagents + ChatGPT sign-in had no
       // visible path from home). Settings is the phone hub, so they live here.
@@ -144,10 +156,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       Expanded(
         child: SettingsPage(
           controller: _c,
-          onBack: () => context.canPop() ? context.pop() : context.go(Routes.home),
+          initialSection:
+              widget.initialSection ?? SettingsSectionId.general,
+          phoneStartsAtHub: widget.initialSection == null,
+          onBack: leave,
         ),
       ),
       ]),
+      ),
     );
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:reev_settings/reev_settings.dart' show SettingsSectionId;
 
 import 'l10n/app_localization.dart';
 import 'screens/placeholder.dart';
@@ -17,6 +18,7 @@ import 'shell/workspace_shell.dart';
 abstract final class Routes {
   static const home = '/';
   static const settings = '/settings';
+  static const settingsModels = '/settings?section=models';
   static const subagents = '/subagents';
   static const signInChatGpt = '/signin/chatgpt';
   static const notifications = '/notifications';
@@ -51,7 +53,11 @@ GoRouter buildRouter({String initialLocation = Routes.home}) => GoRouter(
               path: Routes.settings,
               builder: (c, s) =>
                   ReevSlotsScope.of(c).settings?.call(c) ??
-                  const SettingsScreen(),
+                  SettingsScreen(
+                    initialSection: s.uri.queryParameters['section'] == 'models'
+                        ? SettingsSectionId.modelProvider
+                        : null,
+                  ),
             ),
             GoRoute(
               path: '/review/:turnId',

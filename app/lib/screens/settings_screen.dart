@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -12,6 +13,7 @@ import '../shell/app_state.dart';
 import '../shell/followup_sync.dart';
 import '../shell/hub_error_text.dart';
 import '../shell/skills_hub.dart';
+import '../shell/subagent_limits.dart';
 
 /// Settings route body: the phone hub from reev_settings, with appearance
 /// (theme, UI font size, language) mirrored into the app providers. Other
@@ -39,6 +41,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       lightVariant: ref.read(lightVariantProvider),
       uiFontSize: ref.read(uiFontSizeProvider),
       locale: lang == 'en' ? SettingsLocalePref.en : SettingsLocalePref.ar,
+      subagentMaxConcurrent: ref.read(subagentMaxConcurrentProvider),
       interactionBehavior: ref.read(followupModeProvider) == 'guide'
           ? InteractionBehavior.guide
           : InteractionBehavior.queue,
@@ -51,6 +54,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _c.addListener(_sync);
     // Live skills (host/skills): the row updates locally on tap; the hub
     // command runs here and a failure reloads (reverting the toggle).
+    _c.onSubagentMaxConcurrentChanged = (v) {
+      ref.read(subagentMaxConcurrentProvider.notifier).state = v;
+      _kv()?.setItem(subagentMaxConcurrentKey, '$v');
+      unawaited(pushSubagentLimits(ref));
+    };
     _c.onSkillToggle = (item, v) async {
       final ok = await setSkillEnabled(ref, item, v);
       ref.invalidate(skillsListProvider);

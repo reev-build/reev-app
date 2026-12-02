@@ -1023,3 +1023,64 @@ class SettingsPillButton extends StatelessWidget {
     );
   }
 }
+
+/// Integer stepper: two 48dp icon buttons around a mono value.
+class SettingsCountStepper extends StatelessWidget {
+  const SettingsCountStepper({
+    super.key,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.label,
+    required this.decreaseLabel,
+    required this.increaseLabel,
+    required this.onChanged,
+  });
+  final int value, min, max;
+  final String label, decreaseLabel, increaseLabel;
+  final ValueChanged<int> onChanged;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.typography;
+    const box = BoxConstraints(minWidth: 48, minHeight: 48);
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            tooltip: decreaseLabel,
+            constraints: box,
+            icon: const Icon(Icons.remove),
+            onPressed: value <= min ? null : () => onChanged(value - 1),
+          ),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 32),
+            child: Semantics(
+              label: label,
+              value: '$value',
+              liveRegion: true,
+              excludeSemantics: true,
+              child: Text(
+                '$value',
+                textAlign: TextAlign.center,
+                style: t.monoBase.copyWith(
+                  color: c.foreground,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: increaseLabel,
+            constraints: box,
+            icon: const Icon(Icons.add),
+            onPressed: value >= max ? null : () => onChanged(value + 1),
+          ),
+        ],
+      ),
+    );
+  }
+}

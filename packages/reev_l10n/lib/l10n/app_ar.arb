@@ -7345,6 +7345,8 @@
   "subagentsPageOffBody": "لا إجراء تلقائي عند بلوغ الحد.",
   "subagentsPageMaxDepthTitle": "أقصى عمق للتداخل",
   "subagentsPageMaxDepthHint": "عدد مستويات الوكلاء داخل بعضها.",
+  "subagentsPageMaxConcurrentTitle": "أقصى عدد للوكلاء الفرعيين المتزامنين",
+  "subagentsPageMaxConcurrentHint": "عدد الوكلاء الفرعيين الذين يمكن أن يعملوا في الوقت نفسه.",
   "subagentsPageDecrease": "تقليل",
   "subagentsPageIncrease": "زيادة",
   "subagentsPageStop": "إيقاف الوكيل",

@@ -1,3 +1,4 @@
+import 'package:reev_l10n/reev_l10n.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
@@ -563,6 +564,39 @@ class SubagentsSection extends StatelessWidget {
             )
           : null,
     );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SettingsGroupCard(
+          children: [
+            SettingsRow(
+              label: l.subagentsPageMaxConcurrentTitle,
+              description: l.subagentsPageMaxConcurrentHint,
+              control: SettingsCountStepper(
+                value: scope.c.subagentMaxConcurrent,
+                min: 1,
+                max: 16,
+                label: l.subagentsPageMaxConcurrentTitle,
+                decreaseLabel: l.subagentsPageDecrease,
+                increaseLabel: l.subagentsPageIncrease,
+                onChanged: scope.c.setSubagentMaxConcurrent,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        _subagentList(scope, l, user, builtIn, row),
+      ],
+    );
+  }
+
+  Widget _subagentList(
+    SectionScope scope,
+    ReevL10n l,
+    List<SubagentItem> user,
+    List<SubagentItem> builtIn,
+    Widget Function(SubagentItem, {required bool toggle}) row,
+  ) {
     return _ResourceSection<SubagentItem>(
       scope: scope,
       description: l.settingsSubagentsDescription,

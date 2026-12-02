@@ -177,6 +177,7 @@ class ShortcutItem {
 class SettingsController extends ChangeNotifier {
   SettingsController({
     this.locale = SettingsLocalePref.system,
+    this.subagentMaxConcurrent = 4,
     this.interfaceMode = InterfaceMode.coding,
     this.officeSuggestions = true,
     this.themeMode = SettingsThemeMode.system,
@@ -296,6 +297,18 @@ class SettingsController extends ChangeNotifier {
   /// The row updates locally regardless; the app runs host/skills/setEnabled
   /// and reloads on failure.
   void Function(SkillItem item, bool enabled)? onSkillToggle;
+
+  /// Max concurrent subagents (1..16). The app persists it and pushes it to
+  /// the engine from [onSubagentMaxConcurrentChanged].
+  int subagentMaxConcurrent;
+  void Function(int value)? onSubagentMaxConcurrentChanged;
+  void setSubagentMaxConcurrent(int v) {
+    final n = v.clamp(1, 16);
+    if (n == subagentMaxConcurrent) return;
+    subagentMaxConcurrent = n;
+    notifyListeners();
+    onSubagentMaxConcurrentChanged?.call(n);
+  }
 
   void update(void Function(SettingsController s) mutate) {
     mutate(this);

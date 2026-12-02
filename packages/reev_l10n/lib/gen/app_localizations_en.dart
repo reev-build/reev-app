@@ -26920,6 +26920,13 @@ class ReevL10nEn extends ReevL10n {
       'How many levels of subagents may nest.';
 
   @override
+  String get subagentsPageMaxConcurrentTitle => 'Max concurrent subagents';
+
+  @override
+  String get subagentsPageMaxConcurrentHint =>
+      'How many subagents may run at the same time.';
+
+  @override
   String get subagentsPageDecrease => 'Decrease';
 
   @override

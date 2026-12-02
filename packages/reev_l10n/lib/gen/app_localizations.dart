@@ -44269,6 +44269,18 @@ abstract class ReevL10n {
   /// **'How many levels of subagents may nest.'**
   String get subagentsPageMaxDepthHint;
 
+  /// No description provided for @subagentsPageMaxConcurrentTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Max concurrent subagents'**
+  String get subagentsPageMaxConcurrentTitle;
+
+  /// No description provided for @subagentsPageMaxConcurrentHint.
+  ///
+  /// In en, this message translates to:
+  /// **'How many subagents may run at the same time.'**
+  String get subagentsPageMaxConcurrentHint;
+
   /// No description provided for @subagentsPageDecrease.
   ///
   /// In en, this message translates to:

@@ -27515,6 +27515,14 @@ class ReevL10nAr extends ReevL10n {
   String get subagentsPageMaxDepthHint => 'عدد مستويات الوكلاء داخل بعضها.';
 
   @override
+  String get subagentsPageMaxConcurrentTitle =>
+      'أقصى عدد للوكلاء الفرعيين المتزامنين';
+
+  @override
+  String get subagentsPageMaxConcurrentHint =>
+      'عدد الوكلاء الفرعيين الذين يمكن أن يعملوا في الوقت نفسه.';
+
+  @override
   String get subagentsPageDecrease => 'تقليل';
 
   @override

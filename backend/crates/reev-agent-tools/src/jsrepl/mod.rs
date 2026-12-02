@@ -11,3 +11,9 @@
 //! - the completion-value stringify for typed arrays mirrors Node `inspect` only in shape.
 
 pub mod instrument;
+
+#[cfg(feature = "quickjs")]
+pub mod session;
+
+#[cfg(feature = "quickjs")]
+pub mod tool;

@@ -1,0 +1,552 @@
+//! The `js` tool entry (TS `tool/handlers/node-repl.ts` + `node-repl-model-content.ts`),
+//! on the embedded QuickJS session (`session.rs`, the no-Node ruling).
+//!
+//! Handler shape mirrors the reference: one persistent `JsReplSession` per zcode session,
+//! `syncTimeoutMs = min(timeout_ms ?? 30_000, 120_000)`, requestMeta stamped per call, and a
+//! structured `JsOutput` returned without throwing for script errors.
+//!
+//! Documented deviations (all forced by missing ports, tracked for part D):
+//! - `agent.browsers` globals injection ships with the browser bridge wiring (part D);
+//! - `persistBrowserScreenshotPaths` needs the executor artifact store this crate does not
+//!   have (see `result_budget.rs`): `browserScreenshotPaths` stays empty until then;
+//! - the image content blocks of `formatModelContent` have no channel in `ToolOutput`: the
+//!   text projection is letter-for-letter identical and the images ride in `meta` (the
+//!   structured `JsOutput`) for the engine to project;
+//! - `workspaceRoot` has no `ToolCtx` counterpart: the session cwd stands in for both
+//!   `workingDirectory` and `workspaceRoot`;
+//! - QuickJS runtimes are single-threaded (`Rc` inside, and the crate forbids `unsafe`), so
+//!   each session lives on its own worker thread and calls are dispatched over channels; cell
+//!   execution stays single-threaded per session, exactly like the reference's one event loop.
+
+use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+
+use serde_json::{json, Map, Value};
+
+use crate::{Tool, ToolCtx, ToolError, ToolKind, ToolOutput, ToolResult};
+
+use super::session::{JsReplSession, ReplError, ReplRunResult};
+
+/// TS `JS_MAX_MODEL_OUTPUT_BYTES` (handlers/node-repl.ts): browser-use documentation overflowed
+/// the old 30 KB cap, so the model budget is 64 KiB. The registry's result-budget stage reads
+/// the same number from the dumped contract (`resultBudget.maxModelBytes`); this constant is
+/// for the truncation tests and the part-D wiring.
+pub const JS_MAX_MODEL_OUTPUT_BYTES: usize = 64 * 1024;
+
+/// TS `timeout.defaultMs` / `timeout.maxMs`.
+const DEFAULT_TIMEOUT_MS: u64 = 30_000;
+const MAX_TIMEOUT_MS: u64 = 120_000;
+
+enum WorkerMsg {
+    Run {
+        code: String,
+        sync_timeout_ms: u64,
+        request_meta: Value,
+        cancel: Option<Arc<AtomicBool>>,
+        reply: mpsc::Sender<ReplRunResult>,
+    },
+    Dispose,
+}
+
+/// One session worker: owns the `JsReplSession` on its own thread (QuickJS is `!Send`).
+struct ReplWorker {
+    inbox: mpsc::Sender<WorkerMsg>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl ReplWorker {
+    fn spawn() -> Self {
+        let (tx, rx) = mpsc::channel::<WorkerMsg>();
+        let thread = std::thread::Builder::new()
+            .name("reev-js-repl".into())
+            .spawn(move || {
+                let mut session = match JsReplSession::new() {
+                    Ok(s) => s,
+                    Err(e) => {
+                        // Report the construction failure on every Run, like a disposed session
+                        // reports its error, until the tool disposes us.
+                        while let Ok(msg) = rx.recv() {
+                            match msg {
+                                WorkerMsg::Run { reply, .. } => {
+                                    let _ = reply.send(ReplRunResult {
+                                        logs: String::new(),
+                                        error: Some(ReplError {
+                                            name: "Error".into(),
+                                            message: e.clone(),
+                                            stack: None,
+                                        }),
+                                        ..Default::default()
+                                    });
+                                }
+                                WorkerMsg::Dispose => break,
+                            }
+                        }
+                        return;
+                    }
+                };
+                while let Ok(msg) = rx.recv() {
+                    match msg {
+                        WorkerMsg::Run { code, sync_timeout_ms, request_meta, cancel, reply } => {
+                            let result =
+                                session.run(&code, sync_timeout_ms, request_meta, cancel.as_ref());
+                            if reply.send(result).is_err() {
+                                break;
+                            }
+                        }
+                        WorkerMsg::Dispose => {
+                            session.dispose();
+                            break;
+                        }
+                    }
+                }
+            })
+            .expect("spawn js repl worker");
+        Self { inbox: tx, thread: Some(thread) }
+    }
+
+    /// TS `disposeNodeReplSession`: dispose the kernel and stop the worker thread.
+    fn shutdown(&mut self) {
+        let _ = self.inbox.send(WorkerMsg::Dispose);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+impl Drop for ReplWorker {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+/// The `js` tool: one persistent session per `sessionId` (TS `sessions` map).
+pub struct JsTool {
+    sessions: Mutex<HashMap<String, ReplWorker>>,
+}
+
+impl JsTool {
+    pub fn new() -> Self {
+        Self { sessions: Mutex::new(HashMap::new()) }
+    }
+}
+
+impl Default for JsTool {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The runtime input schema (TS `JsRuntimeInputSchema`): the model contract with `title`
+/// optional (legacy calls and third-party providers may lack it), still `.strict()`.
+fn runtime_input_schema() -> Value {
+    let mut schema = crate::contract::get("js").map(|c| c.input_schema.clone()).unwrap_or_else(|| {
+        json!({"type":"object","properties":{"code":{"type":"string"}},"required":["code"],"additionalProperties":false})
+    });
+    if let Some(req) = schema.get_mut("required").and_then(Value::as_array_mut) {
+        req.retain(|k| k.as_str() != Some("title"));
+    }
+    schema
+}
+
+fn invalid_input(input: &Value) -> Option<ToolError> {
+    crate::contract::validate(&runtime_input_schema(), input)
+        .err()
+        .map(|v| ToolError::InvalidInput(crate::contract::format_violations("Invalid input for js:", &v)))
+}
+
+/// The view of a `JsOutput` the model-content formatter reads (TS `formatJsModelContent`'s
+/// `output` parameter).
+pub struct JsOutputView<'a> {
+    pub result: Option<&'a str>,
+    pub logs: &'a str,
+    pub error: Option<&'a ReplError>,
+    pub browser_screenshot_paths: &'a [String],
+    /// Image blocks come before the text block in the reference; here images travel in `meta`,
+    /// so the formatter only needs to know they exist (they do not change the text).
+    pub has_images: bool,
+}
+
+impl<'a> JsOutputView<'a> {
+    fn of(run: &'a ReplRunResult) -> Self {
+        Self {
+            result: run.result.as_deref(),
+            logs: &run.logs,
+            error: run.error.as_ref(),
+            browser_screenshot_paths: &[],
+            has_images: !run.images.is_empty(),
+        }
+    }
+}
+
+/// TS `formatJsModelContent` (the text projection; image blocks documented above).
+///
+/// The stack's first line already repeats `name: message`; appending the full stack would show
+/// the model the same error body twice. `message` may span multiple lines (locator context), so
+/// the whole `name: message` header is stripped, never just the first line.
+pub fn format_js_model_content(o: &JsOutputView) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(error) = o.error {
+        let header = format!("{}: {}", error.name, error.message);
+        parts.push(header.clone());
+        let frames = error.stack.as_ref().map(|stack| {
+            let with_header = format!("{header}\n");
+            if stack.starts_with(&with_header) {
+                stack[with_header.len()..].trim_end().to_string()
+            } else {
+                stack.split('\n').skip(1).collect::<Vec<_>>().join("\n").trim_end().to_string()
+            }
+        });
+        if let Some(frames) = frames {
+            if !frames.trim().is_empty() {
+                parts.push(frames);
+            }
+        }
+    }
+    if !o.logs.is_empty() {
+        parts.push(o.logs.to_string());
+    }
+    if let Some(result) = o.result {
+        parts.push(format!("=> {result}"));
+    }
+    if !o.browser_screenshot_paths.is_empty() {
+        parts.push(
+            o.browser_screenshot_paths
+                .iter()
+                .map(|path| format!("Browser screenshot saved to: {path}"))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        );
+    }
+    if parts.is_empty() {
+        "(no output)".to_string()
+    } else {
+        parts.join("\n")
+    }
+}
+
+/// Assemble the structured `JsOutput` (TS `jsHandler`'s return): optional keys omitted exactly
+/// like the reference spreads — `result` only when defined, `error` only when present, `images`
+/// and `responseMeta` only when non-empty, `logs` always.
+fn js_output_json(run: &ReplRunResult) -> Value {
+    let mut out = Map::new();
+    if let Some(result) = &run.result {
+        out.insert("result".into(), json!(result));
+    }
+    out.insert("logs".into(), json!(run.logs));
+    if let Some(error) = &run.error {
+        let mut eo = Map::new();
+        eo.insert("name".into(), json!(error.name));
+        eo.insert("message".into(), json!(error.message));
+        if let Some(stack) = &error.stack {
+            eo.insert("stack".into(), json!(stack));
+        }
+        out.insert("error".into(), Value::Object(eo));
+    }
+    if !run.images.is_empty() {
+        out.insert(
+            "images".into(),
+            run.images
+                .iter()
+                .map(|i| json!({"base64": i.base64, "mimeType": i.mime_type}))
+                .collect(),
+        );
+    }
+    // browserScreenshotPaths: empty until the artifact-store port (part D), and omitted when
+    // empty, like the reference.
+    if !run.response_meta.is_empty() {
+        out.insert("responseMeta".into(), Value::Object(run.response_meta.clone()));
+    }
+    Value::Object(out)
+}
+
+impl Tool for JsTool {
+    fn name(&self) -> &str {
+        "js"
+    }
+
+    fn description(&self) -> String {
+        // Letter-for-letter from the dumped contract (buildJsToolDescription without the
+        // browser-use suffix; that variant arrives with the part-D browser bridge).
+        crate::contract::get("js")
+            .and_then(|c| c.meta.get("description"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    }
+
+    fn input_schema(&self) -> Value {
+        crate::contract::get("js").map(|c| c.input_schema.clone()).unwrap_or_else(|| json!({"type":"object"}))
+    }
+
+    fn kind(&self) -> ToolKind {
+        ToolKind::Exec
+    }
+
+    /// The matched text for permission rules is the code itself (TS `patternSources: ["input"]`
+    /// over the code-bearing input), like Bash's command.
+    fn permission_target(&self, input: &Value) -> Option<String> {
+        input.get("code").and_then(Value::as_str).map(str::to_string)
+    }
+
+    /// TS `disposeNodeReplSession` on session close.
+    fn on_session_close(&self, ctx: &ToolCtx) {
+        let session_id = ctx.call.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
+        if let Some(mut worker) =
+            self.sessions.lock().unwrap_or_else(|e| e.into_inner()).remove(&session_id)
+        {
+            worker.shutdown();
+        }
+    }
+
+    fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
+        if let Some(e) = invalid_input(&input) {
+            return Err(e);
+        }
+        let code = input.get("code").and_then(Value::as_str).unwrap_or_default().to_string();
+        let title = input.get("title").and_then(Value::as_str).map(str::to_string);
+        let timeout_ms = input.get("timeout_ms").and_then(Value::as_u64);
+
+        let info = ctx.call.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let session_id = info.session_id.clone();
+
+        let mut request_meta = Map::new();
+        request_meta.insert("sessionId".into(), json!(session_id));
+        if let Some(title) = title {
+            request_meta.insert("title".into(), json!(title));
+        }
+        request_meta.insert("toolCallId".into(), json!(info.tool_call_id));
+        request_meta.insert("traceId".into(), json!(info.trace_id));
+        request_meta.insert("turnId".into(), json!(info.turn_id));
+        let cwd = ctx.cwd().display().to_string();
+        request_meta.insert("workingDirectory".into(), json!(cwd));
+        request_meta.insert("workspaceRoot".into(), json!(cwd));
+
+        let sync_timeout_ms = timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS).min(MAX_TIMEOUT_MS);
+
+        let worker = {
+            let mut sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
+            sessions.entry(session_id.clone()).or_insert_with(ReplWorker::spawn).inbox.clone()
+        };
+        let (reply_tx, reply_rx) = mpsc::channel();
+        worker
+            .send(WorkerMsg::Run {
+                code,
+                sync_timeout_ms,
+                request_meta: Value::Object(request_meta),
+                cancel: Some(ctx.cancel.clone()),
+                reply: reply_tx,
+            })
+            .map_err(|_| ToolError::Failed("js: REPL worker is gone".into()))?;
+        let run = reply_rx
+            .recv()
+            .map_err(|_| ToolError::Failed("js: REPL worker stopped mid-run".into()))?;
+
+        // The reference handler returns the structured output without throwing for script
+        // errors; `is_error` stays false so the 64 KiB result budget still applies to the
+        // formatted error text.
+        let text = format_js_model_content(&JsOutputView::of(&run));
+        Ok(ToolOutput { text, is_error: false, meta: js_output_json(&run) })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{CallInfo, ToolCtx};
+
+    fn ctx(session_id: &str) -> ToolCtx {
+        let ctx = crate::ctx_for_tests(std::path::Path::new("/tmp"));
+        {
+            let mut c = ctx.call.lock().unwrap();
+            *c = CallInfo {
+                session_id: session_id.into(),
+                turn_id: "turn_test".into(),
+                tool_call_id: "tool_test".into(),
+                trace_id: "trace_test".into(),
+                ..Default::default()
+            };
+        }
+        ctx
+    }
+
+    fn meta_error(out: &ToolOutput) -> Option<&Value> {
+        out.meta.get("error")
+    }
+
+    #[test]
+    fn persists_global_state_across_calls_same_session() {
+        let tool = JsTool::new();
+        let c = ctx("s1");
+        tool.call(&c, json!({"code": "globalThis.n = 10;"})).unwrap();
+        let out = tool.call(&c, json!({"code": "globalThis.n + 5;"})).unwrap();
+        assert!(meta_error(&out).is_none(), "{}", out.text);
+        assert_eq!(out.meta.get("result").and_then(Value::as_str), Some("15"));
+    }
+
+    #[test]
+    fn isolates_state_between_sessions() {
+        let tool = JsTool::new();
+        tool.call(&ctx("sA"), json!({"code": "globalThis.k = 'a';"})).unwrap();
+        let out = tool.call(&ctx("sB"), json!({"code": "typeof globalThis.k;"})).unwrap();
+        assert_eq!(out.meta.get("result").and_then(Value::as_str), Some("undefined"));
+    }
+
+    #[test]
+    fn exposes_timeout_title_and_request_response_meta() {
+        let tool = JsTool::new();
+        let out = tool
+            .call(
+                &ctx("s-meta"),
+                json!({
+                    "code": "nodeRepl.setResponseMeta({ panel: 'browser' }); nodeRepl.requestMeta.title;",
+                    "timeout_ms": 1000,
+                    "title": "Inspect page",
+                }),
+            )
+            .unwrap();
+        assert_eq!(out.meta.get("result").and_then(Value::as_str), Some("Inspect page"));
+        assert_eq!(out.meta.get("responseMeta"), Some(&json!({"panel": "browser"})));
+    }
+
+    #[test]
+    fn title_required_in_model_schema_optional_at_runtime() {
+        let tool = JsTool::new();
+        let schema = tool.input_schema();
+        let required: Vec<&str> =
+            schema["required"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+        assert!(required.contains(&"code") && required.contains(&"title"));
+        // legacy runtime input without title still runs
+        let out = tool.call(&ctx("s-legacy"), json!({"code": "1 + 1;"})).unwrap();
+        assert_eq!(out.meta.get("result").and_then(Value::as_str), Some("2"));
+    }
+
+    #[test]
+    fn strict_runtime_schema_rejects_unknown_keys() {
+        let tool = JsTool::new();
+        let err = tool
+            .call(&ctx("s-strict"), json!({"code": "1;", "command": "ls"}))
+            .unwrap_err();
+        assert!(matches!(err, ToolError::InvalidInput(_)), "{err}");
+    }
+
+    #[test]
+    fn title_length_counts_utf16_units() {
+        let tool = JsTool::new();
+        let long: String = "م".repeat(121);
+        let err = tool.call(&ctx("s-t"), json!({"code": "1;", "title": long})).unwrap_err();
+        assert!(matches!(err, ToolError::InvalidInput(_)), "{err}");
+        let ok_title: String = "م".repeat(120);
+        assert!(tool.call(&ctx("s-t2"), json!({"code": "1;", "title": ok_title})).is_ok());
+    }
+
+    #[test]
+    fn returns_structured_error_without_throwing() {
+        let tool = JsTool::new();
+        let out = tool.call(&ctx("s4"), json!({"code": "throw new Error('boom');"})).unwrap();
+        assert!(!out.is_error);
+        assert_eq!(
+            meta_error(&out).and_then(|e| e.get("message")).and_then(Value::as_str),
+            Some("boom")
+        );
+        assert!(out.text.starts_with("Error: boom"), "{}", out.text);
+    }
+
+    #[test]
+    fn model_output_strips_repeated_error_header_keeps_frames() {
+        let error = ReplError {
+            name: "Error".into(),
+            message: "Timeout waiting for locator\nlocator.fill failed for selector #search".into(),
+            stack: Some(
+                "Error: Timeout waiting for locator\nlocator.fill failed for selector #search\n    at click (browser.js:1:1)"
+                    .into(),
+            ),
+        };
+        let view = JsOutputView {
+            result: None,
+            logs: "",
+            error: Some(&error),
+            browser_screenshot_paths: &[],
+            has_images: false,
+        };
+        assert_eq!(
+            format_js_model_content(&view),
+            "Error: Timeout waiting for locator\nlocator.fill failed for selector #search\n    at click (browser.js:1:1)"
+        );
+    }
+
+    #[test]
+    fn model_output_full_shape() {
+        let run = ReplRunResult {
+            result: Some("42".into()),
+            logs: "log line".into(),
+            ..Default::default()
+        };
+        assert_eq!(format_js_model_content(&JsOutputView::of(&run)), "log line\n=> 42");
+
+        let empty = ReplRunResult::default();
+        assert_eq!(format_js_model_content(&JsOutputView::of(&empty)), "(no output)");
+
+        let with_paths = JsOutputView {
+            result: None,
+            logs: "",
+            error: None,
+            browser_screenshot_paths: &["/tmp/shot.png".to_string()],
+            has_images: false,
+        };
+        assert_eq!(
+            format_js_model_content(&with_paths),
+            "Browser screenshot saved to: /tmp/shot.png"
+        );
+    }
+
+    #[test]
+    fn output_omits_empty_optional_fields() {
+        let tool = JsTool::new();
+        let out = tool.call(&ctx("s-omit"), json!({"code": "1 + 1;"})).unwrap();
+        let meta = out.meta.as_object().unwrap();
+        assert!(meta.contains_key("result") && meta.contains_key("logs"));
+        assert!(!meta.contains_key("error"));
+        assert!(!meta.contains_key("images"));
+        assert!(!meta.contains_key("browserScreenshotPaths"));
+        assert!(!meta.contains_key("responseMeta"));
+    }
+
+    #[test]
+    fn sync_timeout_clamped_to_max() {
+        // schema max is 120000; the clamp mirrors `Math.min(timeoutMs ?? 30_000, 120_000)`
+        let tool = JsTool::new();
+        let out = tool.call(&ctx("s-to"), json!({"code": "1 + 1;", "timeout_ms": 120000})).unwrap();
+        assert!(meta_error(&out).is_none());
+        assert!(tool.call(&ctx("s-to2"), json!({"code": "1;", "timeout_ms": 120001})).is_err());
+        assert!(tool.call(&ctx("s-to3"), json!({"code": "1;", "timeout_ms": 0})).is_err());
+    }
+
+    #[test]
+    fn session_close_disposes_session() {
+        let tool = JsTool::new();
+        let c = ctx("s-close");
+        tool.call(&c, json!({"code": "globalThis.q = 3;"})).unwrap();
+        tool.on_session_close(&c);
+        let out = tool.call(&c, json!({"code": "typeof globalThis.q;"})).unwrap();
+        assert_eq!(out.meta.get("result").and_then(Value::as_str), Some("undefined"));
+    }
+
+    #[test]
+    fn description_matches_contract_without_browser_suffix() {
+        let d = JsTool::new().description();
+        assert!(d.starts_with("Run JavaScript in a persistent Node REPL session."));
+        assert!(!d.contains("agent.browsers"));
+    }
+
+    #[test]
+    fn budget_is_64kib_tail_artifact_from_contract() {
+        let b = crate::result_budget::Budget::for_tool("js");
+        assert_eq!(b.max_model_bytes, JS_MAX_MODEL_OUTPUT_BYTES);
+        assert_eq!(b.max_inline_bytes, 1_000_000);
+        assert_eq!(b.strategy, "artifact");
+        assert_eq!(b.direction, crate::result_budget::Direction::Tail);
+    }
+}

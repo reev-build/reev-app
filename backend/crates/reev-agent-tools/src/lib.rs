@@ -384,6 +384,10 @@ impl Registry {
         for t in todo::tools() {
             r.register(t);
         }
+        // The `js` (Code-Act REPL) tool ships only with the embedded QuickJS runtime
+        // (reference: registered only when includeNodeRepl is true).
+        #[cfg(feature = "quickjs")]
+        r.register(Arc::new(jsrepl::tool::JsTool::new()));
         r
     }
     pub fn register(&mut self, t: Arc<dyn Tool>) {

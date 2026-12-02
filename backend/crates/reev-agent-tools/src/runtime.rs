@@ -3,7 +3,7 @@
 //! prompt; this layer supplies rule-based decisions (allow/ask/deny + sandbox) and executes approved calls.
 use crate::perm::{is_dangerous_command, is_safe_readonly_command, Decision, Mode, Permissions, Rule, RuleKind};
 use crate::{Registry, TodoItem, Tool, ToolCtx, ToolKind};
-use reev_agent_core::traits::{PermissionNeed, ToolContext, ToolOutput as CoreOutput, ToolRuntime};
+use reev_agent_core::traits::{ApprovalPreview, PermissionNeed, ToolContext, ToolOutput as CoreOutput, ToolRuntime};
 use reev_agent_core::types::{Cancel, ToolCall, ToolSpec};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -324,6 +324,35 @@ impl ToolRuntime for AgentTools {
     fn allow_for_session(&self, session_id: &str, tool_name: &str, target: Option<&str>) {
         AgentTools::allow_for_session(self, session_id, tool_name, target)
     }
+    /// Engine overlay89 hook (integrated since merged-72): the tools layer's last word after
+    /// the engine decided `ask` — delta-18 `resolve_tool_approval` mapped onto
+    /// `ApprovalPreview` (Proceed → proceed, Ask display → display, optionsPolicy
+    /// no-always-allow → no_always_allow). `None` when the hook has no opinion, so the engine
+    /// prompts exactly as before.
+    fn approval_preview(&self, call: &ToolCall) -> Option<ApprovalPreview> {
+        let t = self.tool(call)?;
+        let input =
+            crate::simple::adapt_input(&call.name, &call.input).unwrap_or_else(|_| call.input.clone());
+        let resolved = crate::approval::resolve_tool_approval(
+            t.as_ref(),
+            &input,
+            &call.id,
+            &call.name,
+            &serde_json::json!({}),
+            None,
+        );
+        let preview = ApprovalPreview {
+            proceed: resolved.gate == crate::approval::ResolvedGate::Proceed,
+            display: resolved.display,
+            no_always_allow: resolved.options_policy
+                == Some(crate::approval::PermissionOptionsPolicy::NoAlwaysAllow),
+        };
+        if !preview.proceed && preview.display.is_none() && !preview.no_always_allow {
+            None
+        } else {
+            Some(preview)
+        }
+    }
     fn specs(&self) -> Vec<ToolSpec> {
         self.sync_harness();
         self.registry
@@ -489,6 +518,17 @@ mod tests {
         rt.allow_for_session("s1", "CronCreate", None);
         let ok = rt.execute(&c, &ctx, &cancel);
         assert!(!ok.is_error, "{}", ok.content);
+    }
+
+    #[test]
+    fn approval_preview_maps_resolved_gate() {
+        // No hook → None (engine prompts as before); unknown tool → None.
+        let rt = AgentTools::builtin(ToolsConfig::default());
+        assert_eq!(
+            ToolRuntime::approval_preview(&rt, &call("Bash", json!({"command": "ls"}))),
+            None
+        );
+        assert_eq!(ToolRuntime::approval_preview(&rt, &call("NoSuchTool", json!({}))), None);
     }
 
     struct NoCoord;

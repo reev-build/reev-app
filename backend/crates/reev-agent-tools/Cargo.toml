@@ -16,6 +16,9 @@ ureq = { version = "2", default-features = false, features = ["tls"] }
 sha2 = "0.10"
 url = "2"
 rusqlite = { version = "0.32", features = ["bundled"], optional = true }
+# Embedded QuickJS for the js tool (Code-Act REPL). MIT, C but no Node (allowed by the no-Node
+# rule). Optional: the default build stays pure Rust (mirrors reev-workflow's gating).
+rquickjs = { version = "0.15", optional = true }
 reev-agent-auth = { path = "../reev-agent-auth", optional = true }
 reev-snapshots = { path = "../reev-snapshots", optional = true }
 
@@ -29,6 +32,8 @@ always-ask-hooks = []
 session-search = ["dep:rusqlite"]
 # Stock FileHistoryPort over reev-snapshots (rewind).
 snapshots = ["dep:reev-snapshots"]
+# js tool (jsrepl/session.rs); off until the quickjs runtime ships on Android
+quickjs = ["dep:rquickjs"]
 default = ["session-hooks", "session-search"]
 
 [dev-dependencies]

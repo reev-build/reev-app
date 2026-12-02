@@ -69,7 +69,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
             if (!s.signedIn || s.step != ReevSignInStep.start)
               ReevSignIn(
                 step: s.step,
-                labels: signInLabels(r, widget.provider),
+                labels: signInLabels(r, widget.provider,
+                    redirectUri: s.redirectUri),
                 loopbackUrl: s.redirectUri,
                 accountLabel: s.email,
                 errorMessage: s.errorMessage,

@@ -6,18 +6,23 @@ import 'package:reev_l10n/reev_l10n.dart';
 
 import 'host_services.dart';
 
-/// ChatGPT-account sign-in hub wiring (Main 2026-12-02):
-/// `provider.auth.chatgpt.begin {redirectUri}` ->
-///   {authorizeUrl, state, redirectUri, expiresInSec};
-/// `.complete {state, callback}` -> {signedIn, planUsageGranted, email,
-///   expiresAt, message}; `.status` -> {signedIn, ..., pending};
+/// ChatGPT-account sign-in hub wiring (BE contract final, 2026-12-02):
+/// `provider.auth.chatgpt.begin {redirectUri?}` ->
+///   {authorizeUrl, state, redirectUri, expiresInSec, loopback};
+///   the engine hosts the loopback listener, so the shell OMITS redirectUri
+///   and uses the returned one for display and the paste fallback.
+/// `.poll {state}` -> {status: done|error, code, error}; the shell polls
+///   every ~1s while a flow is pending. Errors arrive as "<code>: text"
+///   with codes chatgpt.network / denied / expired / invalidState /
+///   notEntitled / listenerUnavailable / failed.
+/// `.complete {state, callback}` (manual paste fallback) ->
+///   {signedIn, planUsageGranted, email, expiresAt, message};
+/// `.status` -> {signedIn, ..., pending};
 /// `.signOut` -> {signedIn:false, remoteRevoked}.
 ///
 /// RPC names ride the app's HostRpc as
 /// `host/provider.auth.chatgpt/<method>` (channel split at the last dot;
 /// flagged to Main for confirmation if the hub splits at `provider.auth`).
-/// Loopback redirect: `http://127.0.0.1:http://127.0.0.1:<port>/auth/callbacklt;porthttp://127.0.0.1:<port>/auth/callbackgt;/auth/callback`; a pending flow
-/// expires after 600s, which maps to the error step.
 
 class ChatGptAuthState {
   const ChatGptAuthState({
@@ -83,13 +88,11 @@ class ChatGptAuthState {
 Map<String, Object?> _asMap(Object? v) =>
     v is Map ? v.cast<String, Object?>() : const {};
 
-/// Loopback redirect sent to `begin` (the hub rejects a bare begin with
-/// "redirectUri is required"). Same address the paste hint shows; pending
-/// BE confirmation of the final value.
-const kChatGptRedirectUri = 'http://127.0.0.1:1455/auth/callback';
-
 class ChatGptAuthController extends Notifier<ChatGptAuthState> {
   Timer? _poll;
+
+  /// Flow deadline from begin's expiresInSec (600s fallback on resume).
+  DateTime? _deadline;
 
   @override
   ChatGptAuthState build() {
@@ -114,7 +117,9 @@ class ChatGptAuthController extends Notifier<ChatGptAuthState> {
             planUsageGranted: m['planUsageGranted'] == true);
       } else if (pending.isNotEmpty) {
         // A flow is already in flight (e.g. after an app restart): resume
-        // waiting on it.
+        // waiting on it. No expiresInSec survives a restart; fall back to
+        // the contract's 600s window from now.
+        _deadline = DateTime.now().add(const Duration(seconds: 600));
         state = state.copy(
             step: ReevSignInStep.waiting,
             authorizeUrl: pending['authorizeUrl'] as String?,
@@ -127,13 +132,15 @@ class ChatGptAuthController extends Notifier<ChatGptAuthState> {
     }
   }
 
-  /// begin -> returns the URL the shell opens in the browser.
+  /// begin -> returns the URL the shell opens in the browser. The shell
+  /// omits redirectUri per the final contract; the engine's loopback
+  /// listener address comes back in the response.
   Future<String?> begin() async {
     final rpc = _rpc;
     if (rpc == null) return null;
     state = state.copy(step: ReevSignInStep.starting);
     try {
-      final m = _asMap(await rpc('host/provider.auth.chatgpt/begin', {'redirectUri': kChatGptRedirectUri}));
+      final m = _asMap(await rpc('host/provider.auth.chatgpt/begin', const {}));
       final url = m['authorizeUrl'] as String?;
       if (url == null) {
         state = state.copy(
@@ -141,6 +148,9 @@ class ChatGptAuthController extends Notifier<ChatGptAuthState> {
             errorDetails: 'provider.auth.chatgpt.begin: no authorizeUrl');
         return null;
       }
+      final expires = m['expiresInSec'];
+      _deadline = DateTime.now().add(
+          Duration(seconds: expires is num ? expires.toInt() : 600));
       state = state.copy(
           step: ReevSignInStep.waiting,
           authorizeUrl: url,
@@ -160,39 +170,65 @@ class ChatGptAuthController extends Notifier<ChatGptAuthState> {
 
   void _startPolling() {
     _poll?.cancel();
-    var waited = 0;
-    _poll = Timer.periodic(const Duration(seconds: 5), (t) async {
-      waited += 5;
-      if (waited >= 600) {
+    _poll = Timer.periodic(const Duration(seconds: 1), (t) async {
+      final rpc = _rpc;
+      final flow = state.flowState;
+      if (rpc == null || flow == null) {
+        t.cancel();
+        return;
+      }
+      final dl = _deadline;
+      if (dl != null && DateTime.now().isAfter(dl)) {
         t.cancel();
         state = state.copy(
             step: ReevSignInStep.error,
-            errorDetails: 'oauthFlowExpired');
+            errorDetails: 'chatgpt.expired: flow deadline passed');
         return;
       }
-      final rpc = _rpc;
-      if (rpc == null) return;
+      try {
+        final m = _asMap(
+            await rpc('host/provider.auth.chatgpt/poll', {'state': flow}));
+        final status = m['status'] as String?;
+        if (status == 'done') {
+          t.cancel();
+          await _finishDone();
+        } else if (status == 'error') {
+          t.cancel();
+          final code = m['code'] as String? ?? 'chatgpt.failed';
+          final text = (m['error'] as String? ?? '').trim();
+          state = state.copy(
+              step: ReevSignInStep.error,
+              // Localized title up top; the machine code + hub text stay
+              // behind "Technical details".
+              errorDetails: text.isEmpty ? code : '$code: $text');
+        }
+        // Any other/absent status: still pending, keep polling.
+      } catch (_) {
+        // Transient: keep polling.
+      }
+    });
+  }
+
+  /// poll said done: confirm via status for the email/plan, then succeed.
+  Future<void> _finishDone() async {
+    final rpc = _rpc;
+    if (rpc != null) {
       try {
         final m =
             _asMap(await rpc('host/provider.auth.chatgpt/status', const {}));
         if (m['signedIn'] == true) {
-          t.cancel();
           state = state.copy(
               step: ReevSignInStep.success,
               signedIn: true,
               email: m['email'] as String?,
               planUsageGranted: m['planUsageGranted'] == true);
-        } else if (_asMap(m['pending']).isEmpty) {
-          // Pending vanished without a sign-in: the flow died server-side.
-          t.cancel();
-          state = state.copy(
-              step: ReevSignInStep.error,
-              errorDetails: 'oauthFlowExpired');
+          return;
         }
       } catch (_) {
-        // Transient: keep polling.
+        // Fall through: the engine already reported done.
       }
-    });
+    }
+    state = state.copy(step: ReevSignInStep.success, signedIn: true);
   }
 
   /// Paste-URL fallback: the full redirect URL the browser landed on.
@@ -247,9 +283,11 @@ final chatGptAuthProvider =
     NotifierProvider<ChatGptAuthController, ChatGptAuthState>(
         ChatGptAuthController.new);
 
-/// Labels for [ReevSignIn] from reev_l10n (c8888448, signIn* keys; the paste
-/// hint is the loopback URL itself, so it is supplied by the shell).
-ReevSignInLabels signInLabels(ReevL10n r, String provider) => ReevSignInLabels(
+/// Labels for [ReevSignIn] from reev_l10n (c8888448, signIn* keys). The
+/// paste hint shows the loopback address returned by begin when available.
+ReevSignInLabels signInLabels(ReevL10n r, String provider,
+        {String? redirectUri}) =>
+    ReevSignInLabels(
       startTitle: r.signInStartTitle(provider),
       startBody: r.signInStartBody,
       startAction: r.signInStartAction(provider),
@@ -263,7 +301,7 @@ ReevSignInLabels signInLabels(ReevL10n r, String provider) => ReevSignInLabels(
       pasteToggle: r.signInPasteToggle,
       pasteTitle: r.signInPasteTitle,
       pasteBody: r.signInPasteBody,
-      pasteHint: 'http://127.0.0.1:1455/auth/callback?code=...',
+      pasteHint: '${redirectUri ?? 'http://127.0.0.1:1455/auth/callback'}?code=...',
       pasteSubmit: r.signInPasteSubmit,
       completingTitle: r.signInCompletingTitle,
       successTitle: r.signInSuccessTitle,

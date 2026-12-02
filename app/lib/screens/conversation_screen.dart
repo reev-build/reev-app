@@ -1,5 +1,4 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart';
@@ -10,7 +9,6 @@ import 'package:reev_timeline_rows/reev_timeline_rows.dart';
 import '../l10n/app_localization.dart';
 import '../shell/markdown_context.dart';
 import 'home_screen.dart' show composerLabels;
-import '../router.dart';
 import '../shell/attach.dart';
 import '../shell/client_actions.dart';
 
@@ -74,7 +72,7 @@ class ConversationScreen extends ConsumerWidget {
               onAttach: () => pickComposerAttachment(context, ref,
                   ComposerKey(base.workspace, base.scope, sessionId)),
               onClientAction: (a) => handleClientAction(a),
-              onManageModels: () => context.push(Routes.settingsModels),
+              onManageModels: () => openModelSetup(context),
             ),
           ),
       ]),

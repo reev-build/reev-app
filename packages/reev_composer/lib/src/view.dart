@@ -184,6 +184,14 @@ class _State extends ConsumerState<ReevComposerView> {
     _setControllerText(ref.read(composerDraftProvider(_k.scope)).text);
   }
 
+  void _pickModel(ModelCatalog catalog, ComposerDraftNotifier draftN, ModelOption m) {
+    draftN.selectModel(catalog, m);
+    final sid = _k.sessionId;
+    if (sid == null) return;
+    final t = ref.read(composerDraftProvider(_k.scope)).modelSelection?['thought'];
+    unawaited(commitModelConfig(ref, sid, m, thoughtIndex: t is int ? t : null));
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = widget.labels;
@@ -199,7 +207,11 @@ class _State extends ConsumerState<ReevComposerView> {
         widget.onClientAction?.call(a);
       }
     });
-    final catalog = ref.watch(modelCatalogProvider);
+    final catalog = ref.watch(sessionModelCatalogProvider(_k.sessionId));
+    final settings = _k.sessionId == null
+        ? null
+        : ref.watch(conversationProvider(_k.sessionId!)
+            .select((s) => s.snapshot?.rest['settings']));
     // Keep the conversation subscribed so canStop / routing stay live.
     if (_k.sessionId != null) ref.watch(conversationProvider(_k.sessionId!));
     ref.watch(workspaceConfigProvider(_k.workspace));
@@ -212,7 +224,8 @@ class _State extends ConsumerState<ReevComposerView> {
       });
     }
 
-    final sel = resolveSelection(catalog, draft.modelSelection);
+    final sel = resolveSelection(
+        catalog, draft.modelSelection ?? currentSelectionFromSettings(settings, catalog));
     final draftN = ref.read(composerDraftProvider(_k.scope).notifier);
     final usage = _k.sessionId == null
         ? null
@@ -260,10 +273,8 @@ class _State extends ConsumerState<ReevComposerView> {
               ],
               onSelected: (v) => v == manageValue
                   ? widget.onManageModels?.call()
-                  : draftN.selectModel(
-                      catalog,
-                      all.firstWhere((m) => '${m.providerId}|${m.id}' == v),
-                    ),
+                  : _pickModel(catalog, draftN,
+                      all.firstWhere((m) => '${m.providerId}|${m.id}' == v)),
             );
           },
         ),
@@ -310,7 +321,12 @@ class _State extends ConsumerState<ReevComposerView> {
                 for (var i = 0; i < m.thoughtLevels.length; i++)
                   ReevOption(value: i, label: m.thoughtLevels[i]),
               ],
-              onSelected: (i) => draftN.selectThought(sel, i),
+              onSelected: (i) {
+                draftN.selectThought(sel, i);
+                if (_k.sessionId != null) {
+                  unawaited(commitModelConfig(ref, _k.sessionId!, m, thoughtIndex: i));
+                }
+              },
             );
           },
         ),

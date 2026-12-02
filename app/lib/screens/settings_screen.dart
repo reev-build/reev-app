@@ -13,6 +13,7 @@ import '../shell/app_state.dart';
 import '../shell/followup_sync.dart';
 import '../shell/hub_error_text.dart';
 import '../shell/skills_hub.dart';
+import '../shell/settings_prefs.dart';
 import '../shell/subagent_limits.dart';
 
 /// Settings route body: the phone hub from reev_settings, with appearance
@@ -30,11 +31,12 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   late final SettingsController _c = widget.controller ?? _initial();
+  bool _atHub = true;
 
   SettingsController _initial() {
     final mode = ref.read(themeModeProvider);
     final lang = ref.read(localeProvider).languageCode;
-    return SettingsController(
+    final c = SettingsController(
       themeMode: switch (mode) {
         ReevThemeMode.zaiDark => SettingsThemeMode.dark,
         ReevThemeMode.zaiLight => SettingsThemeMode.zaiLight,
@@ -49,6 +51,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ? InteractionBehavior.guide
           : InteractionBehavior.queue,
     );
+    // Saved toggles (browser control, notifications, proxy, ...) survive a reopen.
+    applySettingsPrefs(c, _kv()?.getItem(settingsPrefsKey));
+    return c;
   }
 
   @override
@@ -105,6 +110,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       kv.setItem(AppearanceKeys.fontSize, '${_c.uiFontSize}');
       kv.setItem(AppearanceKeys.locale, _c.locale == SettingsLocalePref.en ? 'en' : 'ar');
       kv.setItem(followupModeKey, followup);
+      saveSettingsPrefs(kv, _c);
     }
     // "system" keeps the Arabic default of this build.
     ref.read(localeProvider.notifier).state =
@@ -132,10 +138,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         context.canPop() ? context.pop() : context.go(Routes.home);
     // Android Back leaves Settings (emulator finding: Back did nothing and
     // the in-page back button stays).
+    // Phone: reev_settings' own PopScope steps a section back to the hub; this
+    // one only lets Back leave Settings while the hub is showing (_atHub).
     return PopScope(
-      canPop: false,
+      canPop: _atHub && context.canPop(),
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) leave();
+        if (!didPop && _atHub) leave();
       },
       child: SafeArea(
       child: Column(children: [
@@ -156,6 +164,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       Expanded(
         child: SettingsPage(
           controller: _c,
+          onHubChanged: (h) {
+            if (h != _atHub) setState(() => _atHub = h);
+          },
           initialSection:
               widget.initialSection ?? SettingsSectionId.general,
           phoneStartsAtHub: widget.initialSection == null,

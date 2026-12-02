@@ -6,10 +6,7 @@ import 'package:reev_l10n/reev_l10n.dart';
 
 import 'package:reev_screens/reev_screens.dart';
 
-import 'package:go_router/go_router.dart';
-
 import '../l10n/app_localization.dart';
-import '../router.dart';
 import '../shell/attach.dart';
 import '../shell/client_actions.dart';
 
@@ -27,7 +24,7 @@ class HomeScreen extends StatelessWidget {
   });
   final ComposerKey composerKey;
 
-  /// "Manage models" entry; defaults to opening Settings > Model settings.
+  /// "Manage models" entry; defaults to the sign-in / add-key sheet.
   final VoidCallback? onManageModels;
 
   /// Original mobile flow: an accepted send from the home composer opens the
@@ -100,8 +97,7 @@ class HomeScreen extends StatelessWidget {
               onAttach: () =>
                   pickComposerAttachment(context, ref, composerKey),
               onClientAction: (a) => handleClientAction(a),
-              onManageModels: onManageModels ??
-                  () => context.push(Routes.settingsModels),
+              onManageModels: onManageModels ?? () => openModelSetup(context),
               onSent: onSent,
               accessControl: accessControl,
             // Original mobile home: the project/folder selector is the

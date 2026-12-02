@@ -35,7 +35,12 @@ class SettingsPage extends StatefulWidget {
     this.sidebarFooter,
     this.breadcrumb = const [],
     this.phoneStartsAtHub = true,
+    this.onHubChanged,
   });
+
+  /// Phone layout: called (after the frame) whenever the hub list is shown or
+  /// left, so a host can decide whether Back should leave the page.
+  final ValueChanged<bool>? onHubChanged;
 
   /// On phone widths the page opens on a hub listing every section;
   /// a section drills in with a header back button (system back also works).
@@ -63,7 +68,23 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   late SettingsSectionId _active = widget.initialSection;
-  late bool _hub = widget.phoneStartsAtHub;
+  bool _hubValue = false;
+  bool _hubInit = false;
+  bool get _hub => _hubValue;
+  set _hub(bool v) {
+    if (_hubInit && v == _hubValue) return;
+    _hubInit = true;
+    _hubValue = v;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onHubChanged?.call(_hubValue);
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _hub = widget.phoneStartsAtHub;
+  }
 
   void _select(SettingsSectionId id) {
     setState(() {

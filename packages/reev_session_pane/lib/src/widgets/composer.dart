@@ -77,6 +77,7 @@ class ComposerState extends State<Composer> {
   TextDirection? _dir;
   final _ctl = TextEditingController();
   final _chips = <ComposerChip>[];
+  bool _sending = false;
   bool get _busyChips => _chips.any((c) => c.uploading || c.failed);
   bool get _canSend =>
       widget.enabled &&
@@ -466,12 +467,29 @@ class ComposerState extends State<Composer> {
     // Never touch composing text mid-IME: only send when composing is empty.
     if (_ctl.value.composing.isValid && !_ctl.value.composing.isCollapsed)
       return;
+    if (_sending) return;
     final text = _ctl.text.trim();
     final chips = List<ComposerChip>.of(_chips);
     _ctl.clear();
     _closePanel();
-    setState(() => _chips.clear());
-    await widget.onSend(text, chips);
+    setState(() {
+      _chips.clear();
+      _sending = true;
+    });
+    try {
+      await widget.onSend(text, chips);
+    } catch (_) {
+      // Optimistic clear, restore on failure (reev_composer flow.dart does
+      // the same): a rejected send must not eat the user's message. Only
+      // restore into an untouched field.
+      if (mounted && _ctl.text.isEmpty && _chips.isEmpty) {
+        _ctl.text = text;
+        _ctl.selection = TextSelection.collapsed(offset: text.length);
+        setState(() => _chips.addAll(chips));
+      }
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
   }
 
   @override

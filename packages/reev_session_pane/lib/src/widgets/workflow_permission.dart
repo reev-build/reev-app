@@ -437,7 +437,7 @@ class WorkflowSavedSourceBadge extends StatelessWidget {
                 for (final e in args)
                   TableRow(children: [
                     Padding(
-                      padding: const EdgeInsets.only(right: 12),
+                      padding: const EdgeInsetsDirectional.only(end: 12),
                       child: Text(e.key,
                           style: typo.monoBase.copyWith(
                               fontSize: 14,

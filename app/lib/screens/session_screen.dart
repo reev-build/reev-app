@@ -96,7 +96,19 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           ref.read(rs.conversationProvider(id).notifier).loadOlder(),
       reconnectFn: () =>
           ref.read(rs.conversationProvider(id).notifier).retry(),
-      stopFn: () => ref.read(composerPortProvider).stop(id),
+      stopFn: () async {
+        debugPrint('[reev.session] stop tapped $id');
+        try {
+          await ref.read(composerPortProvider).stop(id);
+        } catch (e) {
+          debugPrint('[reev.session] stop failed $id: $e');
+          if (mounted) {
+            ReevToaster.show(context,
+                message: hubErrorText(context, e),
+                kind: ReevToastKind.warning);
+          }
+        }
+      },
       resolveFn:
           ref.read(rs.conversationTransportProvider)
               is rs.ReevWsConversationTransport

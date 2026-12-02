@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:reev_state/reev_state.dart';
 
 import 'port.dart';
@@ -37,7 +38,19 @@ class ReevWsComposerPort implements ComposerPort {
   }
 
   @override
-  Future<void> stop(String sessionId) => cmds.stop(sessionId);
+  Future<void> stop(String sessionId) async {
+    // Stop-path trace for the emulator finding (button tapped, run kept
+    // spinning): log send + outcome so logcat shows whether the interrupt
+    // left the app and how the hub answered.
+    debugPrint('[reev.composer] stop -> $sessionId');
+    try {
+      await cmds.stop(sessionId);
+      debugPrint('[reev.composer] stop acked $sessionId');
+    } catch (e) {
+      debugPrint('[reev.composer] stop FAILED $sessionId: $e');
+      rethrow;
+    }
+  }
 
   @override
   Future<List<FileHit>> searchFiles(String workspacePath, String query) async => [

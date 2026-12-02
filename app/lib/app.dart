@@ -7,6 +7,7 @@ import 'l10n/app_localization.dart';
 import 'router.dart';
 import 'shell/app_state.dart';
 import 'shell/background_notifier.dart';
+import 'shell/settings_watcher.dart';
 import 'shell/slots.dart';
 
 /// User ruling: every page transition is a horizontal slide, mirrored in RTL
@@ -68,6 +69,8 @@ class _ReevAppState extends ConsumerState<ReevApp> {
     final mode = ref.watch(themeModeProvider);
     final size = ref.watch(uiFontSizeProvider);
     final locale = ref.watch(localeProvider);
+    // Hub provider-settings / model-selection onDidChange -> live refreshes.
+    ref.watch(settingsViewWatcherProvider);
     final platform = MediaQuery.platformBrightnessOf(context);
     // Fonts come from ReevTheme (package-prefixed bundled Noto). No font
     // redeclaration here and no system fonts.

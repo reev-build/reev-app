@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_l10n/reev_l10n.dart';
@@ -356,6 +357,15 @@ const Map<String, List<String>> _shortcutDefaultBindings = {
   'resetZoom': ['CmdOrCtrl+0'],
 };
 
+/// Display form of one stored binding: `CmdOrCtrl` renders as `Cmd` on
+/// Apple platforms and `Ctrl` everywhere else (the raw token must never
+/// reach the table).
+String shortcutBindingLabel(String binding) {
+  const apple = {TargetPlatform.macOS, TargetPlatform.iOS};
+  final mod = apple.contains(defaultTargetPlatform) ? 'Cmd' : 'Ctrl';
+  return binding.replaceAll('CmdOrCtrl', mod);
+}
+
 /// Reference command list (SHORTCUT_COMMANDS from @zcode/shared, ported
 /// labels + default keymap): the hub ships no keymap to the phone shell, so
 /// the table shows the reference defaults until user overrides are wired.
@@ -364,8 +374,9 @@ List<ShortcutItem> _referenceShortcuts(ReevL10n l) {
     final defaults = _shortcutDefaultBindings[id] ?? const <String>[];
     return ShortcutItem(
       command: command,
-      binding:
-          defaults.isEmpty ? l.settingsShortcutsNotSet : defaults.join(', '),
+      binding: defaults.isEmpty
+          ? l.settingsShortcutsNotSet
+          : defaults.map(shortcutBindingLabel).join(', '),
       scope: scope,
     );
   }

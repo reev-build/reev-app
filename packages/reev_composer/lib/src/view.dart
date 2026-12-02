@@ -105,8 +105,13 @@ class _State extends ConsumerState<ReevComposerView> {
   StreamSubscription<ComposerInsert>? _bus;
   bool _syncing = false;
   late ComposerDraftNotifier _draftN;
+  FocusNode? _ownedFocus;
 
   ComposerKey get _k => widget.composerKey;
+
+  /// Effective field focus node: the host's when supplied, else one owned
+  /// here so the turn-end refocus has a stable target.
+  FocusNode get _focus => widget.focusNode ?? (_ownedFocus ??= FocusNode());
 
   @override
   void initState() {
@@ -151,6 +156,7 @@ class _State extends ConsumerState<ReevComposerView> {
     _draftN.flush();
     _c.removeListener(_onText);
     _c.dispose();
+    _ownedFocus?.dispose();
     super.dispose();
   }
 
@@ -213,7 +219,27 @@ class _State extends ConsumerState<ReevComposerView> {
         : ref.watch(conversationProvider(_k.sessionId!)
             .select((s) => s.snapshot?.rest['settings']));
     // Keep the conversation subscribed so canStop / routing stay live.
-    if (_k.sessionId != null) ref.watch(conversationProvider(_k.sessionId!));
+    if (_k.sessionId != null) {
+      ref.watch(conversationProvider(_k.sessionId!));
+      // Turn end (canStop true -> false). Emulator finding: text typed right
+      // after a reply can die because the field lost focus while the soft
+      // keyboard stayed open. Re-focus only when the keyboard is still up —
+      // never pop it up unprompted (the reference skips autofocus on mobile).
+      ref.listen(
+          conversationProvider(_k.sessionId!).select((s) {
+            final c = s.snapshot?.rest['control'];
+            return c is Map && c['canStop'] == true;
+          }), (was, now) {
+        if (was == true && !now) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || _focus.hasFocus) return;
+            if (MediaQuery.viewInsetsOf(context).bottom > 0) {
+              _focus.requestFocus();
+            }
+          });
+        }
+      });
+    }
     ref.watch(workspaceConfigProvider(_k.workspace));
 
     // Draft changed under us (cleared by send, restored on failure, loaded).
@@ -376,7 +402,7 @@ class _State extends ConsumerState<ReevComposerView> {
     final l10n = Localizations.of<ReevL10n>(context, ReevL10n);
     final composer = ReevComposer(
       controller: _c,
-      focusNode: widget.focusNode,
+      focusNode: _focus,
       hint: l.hint,
       sendLabel: l.send,
       stopLabel: l.stop,

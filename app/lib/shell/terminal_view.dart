@@ -105,8 +105,15 @@ class _TerminalViewState extends ConsumerState<TerminalView> {
     );
 
     if (_error != null) {
+      // Show the real failure reason under the title (emulator finding: the
+      // panel showed only the generic line while BE needed the cause).
+      final detail = hubErrorText(context, _error!);
       return _CenteredNote(
-          ScreensL10n.of(context).terminalStartFailed);
+        ScreensL10n.of(context).terminalStartFailed,
+        detail: detail == ScreensL10n.of(context).terminalStartFailed
+            ? null
+            : detail,
+      );
     }
     final mgr = widget.terminals ?? ref.watch(hostTerminalsProvider);
     if (mgr == null) {
@@ -240,15 +247,31 @@ class _TerminalViewState extends ConsumerState<TerminalView> {
 }
 
 class _CenteredNote extends StatelessWidget {
-  const _CenteredNote(this.text);
+  const _CenteredNote(this.text, {this.detail});
   final String text;
+
+  /// Real error reason, selectable so it can be copied into a bug report.
+  final String? detail;
   @override
   Widget build(BuildContext context) => ColoredBox(
         color: context.colors.background,
         child: Center(
-          child: Text(text,
-              style: context.typography.sm
-                  .copyWith(color: context.colors.foregroundSubtle)),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.all(ReevSpacing.s4),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(text,
+                  textAlign: TextAlign.center,
+                  style: context.typography.sm
+                      .copyWith(color: context.colors.foregroundSubtle)),
+              if (detail != null && detail!.isNotEmpty) ...[
+                const SizedBox(height: ReevSpacing.s2),
+                SelectableText(detail!,
+                    textAlign: TextAlign.center,
+                    style: context.typography.xs
+                        .copyWith(color: context.colors.foregroundSubtle)),
+              ],
+            ]),
+          ),
         ),
       );
 }

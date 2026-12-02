@@ -336,10 +336,17 @@ void main() {
             controller: SettingsController()),
         phone,
       );
-      // Reference command list with "Unassigned" bindings, not the
-      // search-miss empty state.
+      // Reference command list with the ported default keymap (delta-96),
+      // not the search-miss empty state.
       expect(find.text('New Task'), findsOneWidget);
-      expect(find.text('Unassigned'), findsWidgets);
+      expect(find.text('CmdOrCtrl+n'), findsOneWidget);
+      // Both default bindings of Open Command Center, joined.
+      expect(find.text('CmdOrCtrl+k, CmdOrCtrl+Shift+p'), findsOneWidget);
+      // Composer-scope defaults.
+      expect(find.text('Enter'), findsOneWidget);
+      expect(find.text('Shift+Enter'), findsOneWidget);
+      // Every command has a default: nothing is "Unassigned" anymore.
+      expect(find.text('Unassigned'), findsNothing);
       expect(find.text('No matching commands'), findsNothing);
       // Search still filters the fallback list.
       await t.enterText(find.byType(EditableText).first, 'theme');

@@ -324,38 +324,80 @@ class ComputerUseSection extends StatelessWidget {
   }
 }
 
+/// Default keymap ported from @zcode/shared shortcutCommands.ts (supplied by
+/// BE verbatim): command id -> default bindings. Shown as-is on Android;
+/// CmdOrCtrl = meta on mac, ctrl elsewhere. User overrides replace the whole
+/// group per command (no merge) once override editing is wired.
+const Map<String, List<String>> _shortcutDefaultBindings = {
+  'newTask': ['CmdOrCtrl+n'],
+  'composerSend': ['Enter'],
+  'composerInsertNewline': ['Shift+Enter'],
+  'openWorkspace': ['CmdOrCtrl+o'],
+  'closeActiveContext': ['CmdOrCtrl+w'],
+  'toggleSidebar': ['CmdOrCtrl+b'],
+  'switchTheme': ['CmdOrCtrl+Shift+l'],
+  'toggleSidePane': ['CmdOrCtrl+Alt+b'],
+  'toggleSidePaneFullView': ['CmdOrCtrl+Shift+f'],
+  'toggleTerminal': ['CmdOrCtrl+j'],
+  'previousConversation': ['CmdOrCtrl+Shift+['],
+  'nextConversation': ['CmdOrCtrl+Shift+]'],
+  'toggleInterfaceMode': ['CmdOrCtrl+Shift+u'],
+  'openOnboarding': ['CmdOrCtrl+Shift+o'],
+  'navigateBack': ['CmdOrCtrl+['],
+  'navigateForward': ['CmdOrCtrl+]'],
+  'openModelMenu': ['Ctrl+m'],
+  'cycleSessionMode': ['Ctrl+Shift+m'],
+  'cycleThoughtLevel': ['Ctrl+t'],
+  'findInTask': ['CmdOrCtrl+f'],
+  'openCommandCenter': ['CmdOrCtrl+k', 'CmdOrCtrl+Shift+p'],
+  'openSettings': ['CmdOrCtrl+,'],
+  'zoomIn': ['CmdOrCtrl+='],
+  'zoomOut': ['CmdOrCtrl+-'],
+  'resetZoom': ['CmdOrCtrl+0'],
+};
+
 /// Reference command list (SHORTCUT_COMMANDS from @zcode/shared, ported
-/// labels): the hub ships no keymap to the phone shell, so commands list
-/// with the "Unassigned" binding until bindings are wired.
+/// labels + default keymap): the hub ships no keymap to the phone shell, so
+/// the table shows the reference defaults until user overrides are wired.
 List<ShortcutItem> _referenceShortcuts(ReevL10n l) {
-  ShortcutItem item(String command) =>
-      ShortcutItem(command: command, binding: l.settingsShortcutsNotSet);
+  ShortcutItem item(String id, String command, {String scope = 'Global'}) {
+    final defaults = _shortcutDefaultBindings[id] ?? const <String>[];
+    return ShortcutItem(
+      command: command,
+      binding:
+          defaults.isEmpty ? l.settingsShortcutsNotSet : defaults.join(', '),
+      scope: scope,
+    );
+  }
+
   return [
-    item(l.settingsShortcutsCommandNewTask),
-    item(l.settingsShortcutsCommandComposerSend),
-    item(l.settingsShortcutsCommandComposerInsertNewline),
-    item(l.settingsShortcutsCommandOpenWorkspace),
-    item(l.settingsShortcutsCommandCloseActiveContext),
-    item(l.settingsShortcutsCommandToggleSidebar),
-    item(l.settingsShortcutsCommandSwitchTheme),
-    item(l.settingsShortcutsCommandToggleSidePane),
-    item(l.settingsShortcutsCommandToggleSidePaneFullView),
-    item(l.settingsShortcutsCommandToggleTerminal),
-    item(l.settingsShortcutsCommandPreviousConversation),
-    item(l.settingsShortcutsCommandNextConversation),
-    item(l.settingsShortcutsCommandToggleInterfaceMode),
-    item(l.settingsShortcutsCommandOpenOnboarding),
-    item(l.settingsShortcutsCommandNavigateBack),
-    item(l.settingsShortcutsCommandNavigateForward),
-    item(l.settingsShortcutsCommandOpenModelMenu),
-    item(l.settingsShortcutsCommandCycleSessionMode),
-    item(l.settingsShortcutsCommandCycleThoughtLevel),
-    item(l.settingsShortcutsCommandFindInTask),
-    item(l.settingsShortcutsCommandOpenCommandCenter),
-    item(l.settingsShortcutsCommandOpenSettings),
-    item(l.settingsShortcutsCommandZoomIn),
-    item(l.settingsShortcutsCommandZoomOut),
-    item(l.settingsShortcutsCommandResetZoom),
+    item('newTask', l.settingsShortcutsCommandNewTask),
+    item('composerSend', l.settingsShortcutsCommandComposerSend,
+        scope: 'Composer'),
+    item('composerInsertNewline', l.settingsShortcutsCommandComposerInsertNewline,
+        scope: 'Composer'),
+    item('openWorkspace', l.settingsShortcutsCommandOpenWorkspace),
+    item('closeActiveContext', l.settingsShortcutsCommandCloseActiveContext),
+    item('toggleSidebar', l.settingsShortcutsCommandToggleSidebar),
+    item('switchTheme', l.settingsShortcutsCommandSwitchTheme),
+    item('toggleSidePane', l.settingsShortcutsCommandToggleSidePane),
+    item('toggleSidePaneFullView', l.settingsShortcutsCommandToggleSidePaneFullView),
+    item('toggleTerminal', l.settingsShortcutsCommandToggleTerminal),
+    item('previousConversation', l.settingsShortcutsCommandPreviousConversation),
+    item('nextConversation', l.settingsShortcutsCommandNextConversation),
+    item('toggleInterfaceMode', l.settingsShortcutsCommandToggleInterfaceMode),
+    item('openOnboarding', l.settingsShortcutsCommandOpenOnboarding),
+    item('navigateBack', l.settingsShortcutsCommandNavigateBack),
+    item('navigateForward', l.settingsShortcutsCommandNavigateForward),
+    item('openModelMenu', l.settingsShortcutsCommandOpenModelMenu),
+    item('cycleSessionMode', l.settingsShortcutsCommandCycleSessionMode),
+    item('cycleThoughtLevel', l.settingsShortcutsCommandCycleThoughtLevel),
+    item('findInTask', l.settingsShortcutsCommandFindInTask),
+    item('openCommandCenter', l.settingsShortcutsCommandOpenCommandCenter),
+    item('openSettings', l.settingsShortcutsCommandOpenSettings),
+    item('zoomIn', l.settingsShortcutsCommandZoomIn),
+    item('zoomOut', l.settingsShortcutsCommandZoomOut),
+    item('resetZoom', l.settingsShortcutsCommandResetZoom),
   ];
 }
 

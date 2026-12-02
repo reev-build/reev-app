@@ -35,6 +35,13 @@ pub struct ParentInfo {
     pub thought_level: Option<String>,
 }
 
+/// `parent_info` straight from the engine's session table (`Engine::session_meta`).
+pub fn engine_parent_info(engine: Engine) -> ParentInfoFn {
+    Arc::new(move |id| {
+        engine.session_meta(id).map(|m| ParentInfo { cwd: m.cwd, model: m.model, model_selection: m.model_selection, workspace: m.workspace, mode: m.mode, thought_level: m.thought_level })
+    })
+}
+
 pub type ParentInfoFn = Arc<dyn Fn(&str) -> Option<ParentInfo> + Send + Sync>;
 
 pub struct EngineActorTurns {
@@ -78,7 +85,7 @@ impl ActorTurns for EngineActorTurns {
         let title = persona.name.clone().unwrap_or_else(|| "workflow actor".to_string());
         let v = self
             .engine
-            .create_session_ex(cwd.unwrap_or(&info.cwd), model, selection, info.workspace.clone(), Some(info.mode), info.thought_level.clone(), Some(title), None, Some(parent.to_string()))
+            .create_actor_session(cwd.unwrap_or(&info.cwd), model, selection, info.workspace.clone(), Some(info.mode), info.thought_level.clone(), Some(title), parent, persona.system.clone())
             .map_err(|e| e.message)?;
         let id = v["sessionId"].as_str().ok_or("no child session id")?.to_string();
         lock(&self.cancels).insert(id.clone(), Arc::new(std::sync::atomic::AtomicBool::new(false)));
@@ -88,7 +95,6 @@ impl ActorTurns for EngineActorTurns {
     fn run_turn(&self, req: &TurnRequest) -> TurnOutcome {
         let cancel = lock(&self.cancels).get(&req.child_session_id).cloned().unwrap_or_default();
         cancel.store(false, std::sync::atomic::Ordering::SeqCst);
-        // The persona's system text rides on the first turn only (see `PersonaPreface`); later turns are untouched.
         match self.engine.run_actor_turn_cancellable(&req.child_session_id, &req.instructions, &cancel) {
             Ok(t) => map_turn(t),
             Err(e) => TurnOutcome { final_text: String::new(), stats: AskStats::default(), end: TurnEnd::Failed(WorkflowError::new(ErrorCode::DriverError, e.message)) },

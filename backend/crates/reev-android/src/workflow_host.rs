@@ -146,6 +146,60 @@ impl SavedWorkflowFiles for NoSavedFiles {
     }
 }
 
+
+/// Minimal device world reader: `files.read|exists|list` sandboxed under the run's cwd (arg 0 = path, relative or absolute).
+/// `git.*` and `world.run` are not available on device and fail with a plain message.
+pub struct DeviceWorld {
+    pub root: std::path::PathBuf,
+}
+impl DeviceWorld {
+    fn resolve(&self, arg: Option<&Value>) -> Result<std::path::PathBuf, String> {
+        let raw = arg.and_then(Value::as_str).ok_or("path argument required")?;
+        let p = std::path::Path::new(raw);
+        let joined = if p.is_absolute() { p.to_path_buf() } else { self.root.join(p) };
+        let root = std::fs::canonicalize(&self.root).map_err(|e| e.to_string())?;
+        // canonicalize the deepest existing ancestor so a missing leaf still gets the escape check
+        let mut probe = joined.clone();
+        while !probe.exists() {
+            if !probe.pop() {
+                break;
+            }
+        }
+        let real = std::fs::canonicalize(&probe).map_err(|e| e.to_string())?;
+        if !real.starts_with(&root) {
+            return Err("path escapes the run's working directory".into());
+        }
+        Ok(joined)
+    }
+}
+impl reev_workflow::actor_driver::WorldReader for DeviceWorld {
+    fn read(&self, op: &str, args: &[Value]) -> reev_workflow::engine::WorldOutcome {
+        use reev_workflow::engine::WorldOutcome as W;
+        let path = match op {
+            "files.read" | "files.exists" | "files.list" => match self.resolve(args.first()) {
+                Ok(p) => p,
+                Err(e) => return W::Failed(e),
+            },
+            _ => return W::Failed(format!("{op} is not available on this device")),
+        };
+        match op {
+            "files.exists" => W::Ok(json!(path.exists())),
+            "files.read" => match std::fs::read_to_string(&path) {
+                Ok(t) => W::Ok(json!(t)),
+                Err(e) => W::Failed(e.to_string()),
+            },
+            _ => match std::fs::read_dir(&path) {
+                Ok(rd) => {
+                    let mut names: Vec<String> = rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+                    names.sort();
+                    W::Ok(json!(names))
+                }
+                Err(e) => W::Failed(e.to_string()),
+            },
+        }
+    }
+}
+
 pub struct WorkflowRuntime {
     pub host: Arc<RunHost>,
     pub live: LiveRuns,
@@ -217,6 +271,22 @@ impl WorkflowRuntime {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn device_world_reads_inside_the_root_and_refuses_escapes() {
+        use reev_workflow::actor_driver::WorldReader;
+        use reev_workflow::engine::WorldOutcome as W;
+        let d = std::env::temp_dir().join(format!("wf-world-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("a.txt"), "hi").unwrap();
+        let w = DeviceWorld { root: d.clone() };
+        assert!(matches!(w.read("files.read", &[json!("a.txt")]), W::Ok(v) if v == json!("hi")));
+        assert!(matches!(w.read("files.exists", &[json!("nope")]), W::Ok(v) if v == json!(false)));
+        assert!(matches!(w.read("files.read", &[json!("../../etc/passwd")]), W::Failed(_)));
+        assert!(matches!(w.read("files.read", &[json!("/etc/passwd")]), W::Failed(_)));
+        assert!(matches!(w.read("git.status", &[]), W::Failed(_)));
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     fn rt() -> (Arc<WorkflowRuntime>, Arc<Mutex<Vec<(String, Value)>>>, std::path::PathBuf) {
         let dir = std::env::temp_dir().join(format!("wf-host-{}-{:?}", std::process::id(), std::thread::current().id()));

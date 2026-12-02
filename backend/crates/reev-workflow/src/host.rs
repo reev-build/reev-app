@@ -61,6 +61,10 @@ pub struct RunStartedRow {
 }
 
 /// Row sink. Called from the submitting thread (`run_started`) and the runner thread (the rest).
+///
+/// WARNING: `run_delta` fires from `Engine::record` with the engine mutex HELD. Never call back into the engine
+/// (`RunLink::with_engine`, `LiveRuns`, `host.cancel`, ...) from it, and do not block: take a copy and return.
+/// `run_started` and `run_settled` are called outside the engine lock.
 pub trait RunRowSink: Send + Sync {
     fn run_started(&self, row: &RunStartedRow);
     /// Every engine event (`hole-reached`, `ask-*`, `run-settled`, ...) in order, as emitted.

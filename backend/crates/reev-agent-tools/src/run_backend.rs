@@ -217,7 +217,11 @@ impl HoleRunBackend for LiveRuns {
             if g.settlement().is_some() {
                 return Err(CommitRejection::Settled);
             }
-            let waiting = g.open_holes().iter().any(|h| h.site_id == fill.site_id) || g.filled_holes().iter().any(|h| h.site_id == fill.site_id);
+            // Only a PARKED (open) hole is committable. An already filled site must refuse: two fills planned against the
+            // same pre-fill script (e.g. two FillHost instances racing) would otherwise both commit, emit a duplicate
+            // `hole-filled` and the second would silently drop the first body. The check and `fill_hole` run under one
+            // engine lock, so exactly one fill wins.
+            let waiting = g.open_holes().iter().any(|h| h.site_id == fill.site_id);
             if !waiting {
                 return Err(CommitRejection::NotWaiting);
             }
@@ -334,6 +338,53 @@ mod tests {
         assert!(drafts.text_of("r1").unwrap().contains("async () =>"));
         let ev = eng.lock().unwrap().journal().list_events("r1", &reev_workflow::journal::ListEvents::all()).into_iter().find(|e| e.event["type"] == "hole-filled").unwrap();
         assert!(ev.event.get("scriptPath").is_none());
+    }
+
+    #[test]
+    fn a_second_fill_of_the_same_hole_is_refused_and_keeps_the_first_body() {
+        let drafts = Arc::new(MemoryDraftStore::new());
+        let live = LiveRuns::new(drafts.clone());
+        let eng = engine();
+        live.register("r1", eng.clone());
+        let id = hole_site_id("decide groups");
+        let _t = eng.lock().unwrap().hole(&id, "decide groups", None);
+        let (a, b) = (FillHost::new(live.run_host()), FillHost::new(live.run_host()));
+        let first = a.fill_hole(request(&id, "return \"one\";"));
+        assert!(matches!(first, ToolResult::Ok { .. }), "{first:?}");
+        let second = b.fill_hole(request(&id, "return \"two\";"));
+        assert!(!matches!(second, ToolResult::Ok { .. }), "second fill must not commit: {second:?}");
+        let text = drafts.text_of("r1").unwrap();
+        assert!(text.contains("one") && !text.contains("two"), "{text}");
+        let n = eng.lock().unwrap().journal().list_events("r1", &reev_workflow::journal::ListEvents::all()).into_iter().filter(|e| e.event["type"] == "hole-filled").count();
+        assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn concurrent_double_fill_commits_exactly_once() {
+        for _ in 0..20 {
+            let drafts = Arc::new(MemoryDraftStore::new());
+            let live = LiveRuns::new(drafts.clone());
+            let eng = engine();
+            live.register("r1", eng.clone());
+            let id = hole_site_id("decide groups");
+            let _t = eng.lock().unwrap().hole(&id, "decide groups", None);
+            let bar = Arc::new(std::sync::Barrier::new(2));
+            let hs: Vec<_> = ["one", "two"]
+                .into_iter()
+                .map(|w| {
+                    let port = FillHost::new(live.run_host());
+                    let (bar, id) = (bar.clone(), id.clone());
+                    std::thread::spawn(move || {
+                        bar.wait();
+                        matches!(port.fill_hole(request(&id, &format!("return \"{w}\";"))), ToolResult::Ok { .. })
+                    })
+                })
+                .collect();
+            let oks = hs.into_iter().map(|h| h.join().unwrap()).filter(|x| *x).count();
+            assert_eq!(oks, 1, "exactly one fill wins");
+            let n = eng.lock().unwrap().journal().list_events("r1", &reev_workflow::journal::ListEvents::all()).into_iter().filter(|e| e.event["type"] == "hole-filled").count();
+            assert_eq!(n, 1);
+        }
     }
 
     #[test]

@@ -7,6 +7,7 @@ import 'package:reev_state/reev_state.dart' show KvStore, kvStoreProvider;
 
 import '../l10n/app_localization.dart';
 import '../screens/conversation_screen.dart' show activeComposerBaseProvider;
+import 'busy_aggregator.dart';
 import 'demo.dart' show kReevDemo;
 import 'host_services.dart';
 import 'host_terminal.dart' show hostEventsProvider, hostConnectionStatesProvider;
@@ -211,16 +212,17 @@ class _BgState extends ConsumerState<ReevBackgroundHost>
   void didChangeAppLifecycleState(AppLifecycleState s) => _n?.onLifecycle(s);
 
   BackgroundNotifier _notifier(BuildContext context) =>
-      _n ??= BackgroundNotifier(
+      _n ??= (BackgroundNotifier(
         channel: ref.read(reevRuntimeChannelProvider),
         idleStopAfter: kIdleStopEnabled ? kIdleStopAfter : null,
+        busy: () => ref.read(appBusyProvider),
         text: () => BackgroundNotifyText(
           approvalTitle: context.r.notificationPermissionRequired,
           approvalBody: context.r.notificationTaskWaiting,
           doneTitle: context.r.notificationCompleted,
           doneBody: context.r.notificationCompletedBody,
         ),
-      );
+      )..startIdleTimer());
 
   @override
   Widget build(BuildContext context) {

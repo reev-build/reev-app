@@ -447,18 +447,86 @@ impl Drop for HubRuntime {
 /// Stored sessions of one workspace from the CLI session store (read-only), as sessions-index
 /// summaries. `None` when the store does not exist yet; an empty list for a known-empty workspace.
 fn stored_summaries(base: &std::path::Path, ws: &str) -> Option<Vec<reev_index::SessionSummary>> {
+    // On device the in-process engine persists sessions with `FileStore` (<files>/agent/sessions); the CLI sqlite store
+    // only exists for the desktop CLI. Use sqlite when it yields rows, else the file store.
+    let from_db = stored_summaries_sqlite(base, ws);
+    match from_db {
+        Some(v) if !v.is_empty() => Some(v),
+        _ => Some(file_store_summaries(base, ws)),
+    }
+}
+
+/// Sessions of workspace `ws` from the in-process `FileStore`, as sessions-index summaries (workflow actor sessions excluded).
+fn file_store_summaries(base: &std::path::Path, ws: &str) -> Vec<reev_index::SessionSummary> {
+    use reev_agent_core::SessionStore;
+    use reev_index::{LastOutcome, SessionPhase, SessionSummary, TitleSource, Timestamp};
+    let store = match reev_agent_core::FileStore::new(base.join("agent").join("sessions")) {
+        Ok(s) => s,
+        Err(e) => {
+            log::warn!("session index: file store unavailable: {e}");
+            return vec![];
+        }
+    };
+    let metas = match store.list() {
+        Ok(m) => m,
+        Err(e) => {
+            log::warn!("session index: file store list failed: {e}");
+            return vec![];
+        }
+    };
+    metas
+        .into_iter()
+        .filter(|m| !m.workflow_actor)
+        .filter(|m| {
+            let w = m.workspace.as_ref();
+            let field = |k: &str| w.and_then(|v| v.get(k)).and_then(|v| v.as_str());
+            [field("workspaceKey"), field("workspacePath"), field("workspaceIdentity"), Some(m.cwd.as_str())].into_iter().flatten().any(|x| x == ws)
+        })
+        .map(|m| SessionSummary {
+            session_id: m.session_id.clone(),
+            workspace_id: ws.to_string(),
+            parent_session_id: m.parent_session_id.clone(),
+            title: m.title.clone(),
+            title_source: Some(TitleSource::Default),
+            last_outcome: None::<LastOutcome>,
+            phase: SessionPhase::Draft,
+            session_ended: false,
+            has_background_work: false,
+            workflow_activity: None,
+            pending_interaction: None,
+            pending_interaction_summary: None,
+            goal_status: None,
+            last_activity_at: Timestamp(m.updated_at as f64),
+            last_assistant_preview: None,
+            created_at: Timestamp(m.created_at as f64),
+        })
+        .collect()
+}
+
+fn stored_summaries_sqlite(base: &std::path::Path, ws: &str) -> Option<Vec<reev_index::SessionSummary>> {
     use reev_index::{SessionPhase, SessionSummary, TitleSource, LastOutcome};
     let paths = reev_data::db::DataPaths { data_base: base.to_path_buf() };
     let db_path = paths.cli_store();
     if !db_path.exists() {
-        return Some(vec![]);
+        return None;
     }
-    let conn = reev_data::db::open_cli_store_read_only(&db_path).ok()?;
-    let rows = reev_data::clistore::list_sessions(
+    let conn = match reev_data::db::open_cli_store_read_only(&db_path) {
+        Ok(c) => c,
+        Err(e) => {
+            log::warn!("session index: cli store open failed: {e}");
+            return None;
+        }
+    };
+    let rows = match reev_data::clistore::list_sessions(
         &conn,
         &reev_data::clistore::ListSessionsInput { workspace_id: Some(Some(ws.to_string())), ..Default::default() },
-    )
-    .ok()?;
+    ) {
+        Ok(r) => r,
+        Err(e) => {
+            log::warn!("session index: cli store list failed: {e}");
+            return None;
+        }
+    };
     Some(
         rows.iter()
             .filter_map(|r| {

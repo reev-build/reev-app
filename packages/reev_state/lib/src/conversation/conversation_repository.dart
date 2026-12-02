@@ -339,6 +339,33 @@ class ConversationRepository {
     });
   }
 
+  /// Local stop fallback (emulator a4238f1): a stop command that times out
+  /// (socket recycle, hub never ACKed) must not leave the UI spinning
+  /// forever. Clears the running bits in the local snapshot only; the next
+  /// real snapshot/state.updated wins either way.
+  void markStoppedLocally() {
+    if (_closed) return;
+    final s = _state.snapshot;
+    if (s == null) return;
+    final control = s.rest['control'];
+    if (control is! Map) return;
+    if (control['phase'] != 'running' && control['canStop'] != true) return;
+    _set(_state.copyWith(
+        snapshot: ConversationSnapshot(
+      seq: s.seq,
+      rows: s.rows,
+      workflowRuns: s.workflowRuns,
+      rest: {
+        ...s.rest,
+        'control': {
+          ...control.cast<String, dynamic>(),
+          'phase': 'interrupted',
+          'canStop': false,
+        },
+      },
+    )));
+  }
+
   void settleCommand(String commandId) {
     _inputIds.remove(commandId);
     _acceptedTimers.remove(commandId)?.cancel();

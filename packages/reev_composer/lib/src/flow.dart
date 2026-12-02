@@ -29,7 +29,7 @@ class HeldConfirmation {
 }
 
 class ComposerFlowState {
-  const ComposerFlowState({this.submitting = false, this.held, this.error, this.clientAction});
+  const ComposerFlowState({this.submitting = false, this.held, this.error, this.clientAction, this.createdSessionId});
   final bool submitting;
   final HeldConfirmation? held;
 
@@ -39,12 +39,17 @@ class ComposerFlowState {
   /// Delta-39: hub-intercepted UI-owned slash command awaiting app-side
   /// handling ({type, sessionId, ...}). Consumed via [clearClientAction].
   final Map<String, dynamic>? clientAction;
-  ComposerFlowState copyWith({bool? submitting, Object? held = _k, Object? error = _k, Object? clientAction = _k}) =>
+
+  /// Canonical session id the last accepted send reported (draft promotion
+  /// or createSession). Lets the host navigate/adopt the real id.
+  final String? createdSessionId;
+  ComposerFlowState copyWith({bool? submitting, Object? held = _k, Object? error = _k, Object? clientAction = _k, Object? createdSessionId = _k}) =>
       ComposerFlowState(
           submitting: submitting ?? this.submitting,
           held: identical(held, _k) ? this.held : held as HeldConfirmation?,
           error: identical(error, _k) ? this.error : error as String?,
-          clientAction: identical(clientAction, _k) ? this.clientAction : clientAction as Map<String, dynamic>?);
+          clientAction: identical(clientAction, _k) ? this.clientAction : clientAction as Map<String, dynamic>?,
+          createdSessionId: identical(createdSessionId, _k) ? this.createdSessionId : createdSessionId as String?);
 }
 
 const Object _k = Object();
@@ -159,7 +164,18 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
             _uploads.remove(id);
           }
           _draft.flush();
-          state = state.copyWith(submitting: false, clientAction: result.clientAction);
+          // Draft promotion (emulator a4238f1): the hub can answer a send on
+          // a prewarmed draft id with its canonical session id. Alias
+          // draft -> real so stop/mailbox/followup resolve to the real one.
+          final realSid = result.sessionId;
+          final argSid = arg.sessionId;
+          if (realSid != null && argSid != null && realSid != argSid) {
+            ref.read(sessionIdAliasesProvider.notifier).state = {
+              ...ref.read(sessionIdAliasesProvider),
+              argSid: realSid,
+            };
+          }
+          state = state.copyWith(submitting: false, clientAction: result.clientAction, createdSessionId: realSid);
           return SubmitResult.sent;
         case SendOutcome.blocked:
           conv?.settleCommand(commandId);

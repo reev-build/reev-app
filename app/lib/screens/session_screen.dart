@@ -97,11 +97,15 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       reconnectFn: () =>
           ref.read(rs.conversationProvider(id).notifier).retry(),
       stopFn: () async {
-        debugPrint('[reev.session] stop tapped $id');
+        final sid = rs.resolveSessionId(
+            ref.read(rs.sessionIdAliasesProvider), id);
+        debugPrint('[reev.session] stop tapped $id (resolved $sid)');
         try {
-          await ref.read(composerPortProvider).stop(id);
+          await ref.read(composerPortProvider).stop(sid);
         } catch (e) {
-          debugPrint('[reev.session] stop failed $id: $e');
+          debugPrint('[reev.session] stop failed $sid: $e');
+          ref.read(rs.conversationProvider(sid).notifier)
+              .markStoppedLocally();
           if (mounted) {
             ReevToaster.show(context,
                 message: hubErrorText(context, e),
@@ -574,6 +578,15 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   Widget build(BuildContext context) {
     final chrome = ref.read(chromeProvider.notifier);
     _c.headerTitle = _headerTitle();
+    if (!widget.embedded) {
+      final real = ref.watch(rs.sessionIdAliasesProvider
+          .select((m) => m[widget.sessionId]));
+      if (real != null && real != widget.sessionId) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) context.go(Routes.session(real));
+        });
+      }
+    }
     // Pending session model switch (overlay49): show it above the pane with
     // a cancel affordance until model.switchApplied lands.
     final ms = ref.watch(modelSwitchProvider(widget.sessionId));

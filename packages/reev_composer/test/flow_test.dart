@@ -263,4 +263,31 @@ const _catalog = ModelCatalog([
 
 
 // ---- suggestions / catalog ----
-void suggestionTests() {}
+void suggestionTests() {  draftPromotionTests();
+}
+
+void draftPromotionTests() {
+  group('draft promotion (emulator a4238f1)', () {
+    test('accepted send with a promoted session id aliases draft -> real', () async {
+      final e = Env(session: 'draft-cmd-1');
+      await e.live();
+      e.draftN.setText('hello');
+      e.port.result = const SendResult(SendOutcome.accepted, sessionId: 'real-9');
+      expect(await e.flow.submit(), SubmitResult.sent);
+      final aliases = e.c.read(sessionIdAliasesProvider);
+      expect(aliases, {'draft-cmd-1': 'real-9'});
+      expect(resolveSessionId(aliases, 'draft-cmd-1'), 'real-9');
+      expect(e.c.read(composerFlowProvider(e.key)).createdSessionId, 'real-9');
+    });
+
+    test('same id or no id in the ACK records no alias', () async {
+      final e = Env(session: 's1');
+      await e.live();
+      e.draftN.setText('hello');
+      e.port.result = const SendResult(SendOutcome.accepted, sessionId: 's1');
+      expect(await e.flow.submit(), SubmitResult.sent);
+      expect(e.c.read(sessionIdAliasesProvider), isEmpty);
+      expect(e.c.read(composerFlowProvider(e.key)).createdSessionId, 's1');
+    });
+  });
+}

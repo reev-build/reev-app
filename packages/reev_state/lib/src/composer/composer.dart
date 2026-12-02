@@ -96,6 +96,18 @@ final composerDraftProvider =
     NotifierProvider.family<ComposerDraftNotifier, ComposerDraft, ComposerScope>(
         ComposerDraftNotifier.new);
 
+/// Draft -> real session id aliases. A prewarmed draft id (`draft-cmd-...`)
+/// may be promoted by the hub to its canonical session id on the first
+/// send; commands that take a session id (stop, mailbox, followup mode,
+/// selection side chat) must resolve through this map or they hit
+/// "Invalid session id: draft-cmd-..." engine-side (emulator a4238f1).
+final sessionIdAliasesProvider =
+    StateProvider<Map<String, String>>((_) => const {});
+
+/// Canonical id for [id] when an alias is known; [id] itself otherwise.
+String resolveSessionId(Map<String, String> aliases, String id) =>
+    aliases[id] ?? id;
+
 class ComposerDraftNotifier extends FamilyNotifier<ComposerDraft, ComposerScope> {
   Timer? _t;
   late PrefsRepository _prefs;

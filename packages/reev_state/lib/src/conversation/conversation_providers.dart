@@ -37,5 +37,9 @@ class ConversationController extends AutoDisposeFamilyNotifier<ConversationState
       OptimisticCommand(commandId, type, ref.read(clockProvider).nowMs()));
   void expectAcceptedInput(String commandId) => repo.expectAcceptedInputProjection(commandId);
   void settleCommand(String commandId) => repo.settleCommand(commandId);
+
+  /// Local running-state clear after a stop command timed out; see
+  /// [ConversationRepository.markStoppedLocally].
+  void markStoppedLocally() => repo.markStoppedLocally();
 }
 

@@ -335,4 +335,62 @@ void main() {
       expect(rr.state.subscriptionId, 'sub2');
     });
   });
+  markStoppedLocallyTests();
+}
+
+void markStoppedLocallyTests() {
+  group('markStoppedLocally (stop timeout fallback)', () {
+    test('clears the running control locally; the next snapshot wins', () async {
+      final t = FakeTransport();
+      final c = FakeClock();
+      final sink = <ConversationState>[];
+      final r = make(t, c, sink);
+      await r.connect();
+      r.handleFrame(
+          ConversationFrame.snapshot(
+              snap(1, []).copyWith(rest: {
+                'control': {'phase': 'running', 'canStop': true}
+              }),
+              toSeq: 1),
+          subscribeMode: 'initial');
+      expect((r.state.snapshot!.rest['control'] as Map)['phase'], 'running');
+      r.markStoppedLocally();
+      final ctrl = r.state.snapshot!.rest['control'] as Map;
+      expect(ctrl['phase'], 'interrupted');
+      expect(ctrl['canStop'], false);
+      r.handleFrame(
+          ConversationFrame.snapshot(
+              snap(2, []).copyWith(rest: {
+                'control': {'phase': 'running', 'canStop': true}
+              }),
+              toSeq: 2),
+          subscribeMode: 'initial');
+      expect((r.state.snapshot!.rest['control'] as Map)['phase'], 'running');
+      await r.close();
+    });
+
+    test('no-op when idle or snapshotless', () async {
+      final t = FakeTransport();
+      final c = FakeClock();
+      final sink = <ConversationState>[];
+      final r = make(t, c, sink);
+      await r.connect();
+      r.handleFrame(
+          ConversationFrame.snapshot(
+              snap(1, []).copyWith(rest: {
+                'control': {'phase': 'idle'}
+              }),
+              toSeq: 1),
+          subscribeMode: 'initial');
+      r.markStoppedLocally();
+      expect((r.state.snapshot!.rest['control'] as Map)['phase'], 'idle');
+      // No snapshot at all: still a no-op.
+      final t2 = FakeTransport();
+      final sink2 = <ConversationState>[];
+      final r2 = make(t2, c, sink2);
+      r2.markStoppedLocally();
+      expect(r2.state.snapshot, isNull);
+      await r.close();
+    });
+  });
 }

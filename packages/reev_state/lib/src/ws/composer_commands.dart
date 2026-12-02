@@ -14,11 +14,17 @@ enum WireSendOutcome { accepted, blocked, confirmationRequired }
 /// sendText ACK outcome plus the delta-39 clientAction payload when the hub
 /// intercepted a UI-owned slash command (no turn started).
 class WireSendResult {
-  const WireSendResult(this.outcome, {this.clientAction});
+  const WireSendResult(this.outcome, {this.clientAction, this.sessionId});
   final WireSendOutcome outcome;
 
   /// The ACK's action object verbatim ({type, sessionId, focus?, ...}).
   final Map<String, dynamic>? clientAction;
+
+  /// The session id the ACK reports. On a sendText to a prewarmed draft id
+  /// the hub may promote the draft to its canonical id here; callers must
+  /// adopt it (draft -> real alias) or later stop/mailbox commands keep
+  /// hitting the unknown draft id (emulator a4238f1).
+  final String? sessionId;
 }
 
 /// Delta-39: extract a clientAction from a sendText ACK result payload, or
@@ -132,7 +138,11 @@ class ReevComposerCommands {
         // Delta-39: UI-owned slash commands are intercepted hub-side; the ACK
         // carries {type:'clientAction', action:{...}} and no turn starts.
         final ca = wireClientAction(ack.result);
-        return WireSendResult(WireSendOutcome.accepted, clientAction: ca);
+        final r = ack.result;
+        final sid = r is Map && r['sessionId'] is String && (r['sessionId'] as String).isNotEmpty
+            ? r['sessionId'] as String
+            : null;
+        return WireSendResult(WireSendOutcome.accepted, clientAction: ca, sessionId: sid);
       }
       if (heldQueueReasonCodes.contains(ack.reasonCode)) {
         return const WireSendResult(WireSendOutcome.confirmationRequired);

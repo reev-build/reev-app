@@ -4,13 +4,18 @@ import 'package:reev_state/reev_state.dart';
 /// Result of a sendText: the outcome plus, for UI-owned slash commands, the
 /// client action the hub intercepted (delta-39 clientAction contract).
 class SendResult {
-  const SendResult(this.outcome, {this.clientAction});
+  const SendResult(this.outcome, {this.clientAction, this.sessionId});
   final SendOutcome outcome;
 
   /// UI-owned slash command intercepted hub-side before the engine (no turn
   /// started): {type: 'openReview'|'openModelPicker', sessionId, ...}.
   /// Unknown types must be ignored (additive contract).
   final Map<String, dynamic>? clientAction;
+
+  /// Canonical session id reported by the ACK. When a send went to a
+  /// prewarmed draft id the hub may promote it here; callers adopt it
+  /// (draft -> real alias) so stop/mailbox/followup hit the real session.
+  final String? sessionId;
 }
 
 /// How the server resolved a submitted input.

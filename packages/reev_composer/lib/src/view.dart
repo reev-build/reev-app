@@ -413,7 +413,15 @@ class _State extends ConsumerState<ReevComposerView> {
               .submit(text: serializeComposerMarkdown(_c))
               .then((r) {
             if (r == SubmitResult.sent) {
-              widget.onSent?.call(widget.composerKey.sessionId);
+              // Adopt the canonical session id when the hub promoted a
+              // draft (else the opened task keeps the draft id and
+              // stop/mailbox commands 404 engine-side).
+              final key = widget.composerKey.sessionId;
+              final resolved = ref.read(composerFlowProvider(_k)).createdSessionId ??
+                  (key == null
+                      ? null
+                      : resolveSessionId(ref.read(sessionIdAliasesProvider), key));
+              widget.onSent?.call(resolved);
             }
           }))
           : null,

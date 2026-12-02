@@ -34,7 +34,7 @@ class ReevWsComposerPort implements ComposerPort {
       WireSendOutcome.accepted => SendOutcome.accepted,
       WireSendOutcome.blocked => SendOutcome.blocked,
       WireSendOutcome.confirmationRequired => SendOutcome.confirmationRequired,
-    }, clientAction: o.clientAction);
+    }, clientAction: o.clientAction, sessionId: o.sessionId);
   }
 
   @override

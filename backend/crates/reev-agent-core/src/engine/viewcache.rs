@@ -25,6 +25,15 @@ impl Session {
 impl Engine {
     /// The model's copy of a stored message (tool-output trim, when enabled); pure, so the prefix stays stable.
     fn for_model(&self, m: &Message) -> Message {
+        if self.0.cfg.normalize_user_input && m.role == Role::User && m.kind.is_none() {
+            let mut c = m.clone();
+            for p in c.parts.iter_mut() {
+                if let Part::Text { text } = p {
+                    *text = crate::text::normalize_user_input(text);
+                }
+            }
+            return c;
+        }
         match self.0.cfg.tool_output_trim_tokens {
             Some(c) => crate::trim::trim_message(m, c).unwrap_or_else(|| m.clone()),
             None => m.clone(),

@@ -96,3 +96,21 @@ fn off_by_default_nothing_changes() {
     assert!(!tool_out(&reqs[1], "c1").contains("[trimmed"));
     assert!(!reqs[0].tools.iter().any(|t| t.name == GET_TOOL));
 }
+
+#[test]
+fn trim_stats_measure_saved_tokens_and_the_readback_cost() {
+    let steps = vec![tcall("c1", "echo", json!({"x": big()})), tcall("c2", "tool_output_get", json!({"id": "c1", "offset": 0, "limit": 200})), vec![ModelEvent::Text("done".into())]];
+    let (e, _m, id) = run(Some(1000), steps);
+    go(&e, &id);
+    let r = e.handle("session/trimStats", json!({"sessionId": id})).unwrap();
+    assert_eq!(r["enabled"], true);
+    assert_eq!(r["trimmedResults"], 1, "{r}");
+    assert!(r["tokensSaved"].as_u64().unwrap() > 5000, "{r}");
+    assert_eq!(r["getCalls"], 1);
+    assert!(r["getTokens"].as_u64().unwrap() > 0 && r["getTokens"].as_u64().unwrap() <= 250, "{r}");
+    assert_eq!(r["byTool"]["echo"]["results"], 1);
+    assert_eq!(e.handle("session/trimStats", json!({"sessionId": id})).unwrap(), r, "idempotent");
+    let (e2, _m2, id2) = run(None, vec![tcall("c1", "echo", json!({"x": big()})), vec![ModelEvent::Text("done".into())]]);
+    go(&e2, &id2);
+    assert_eq!(e2.handle("session/trimStats", json!({"sessionId": id2})).unwrap()["enabled"], false);
+}

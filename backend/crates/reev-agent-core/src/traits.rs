@@ -209,6 +209,10 @@ pub enum HookEvent {
     UserPromptSubmit { prompt: String },
     PreToolUse { call: ToolCall },
     PostToolUse { call: ToolCall, output: String, is_error: bool },
+    /// The tool call failed (error result), before the error goes back to the model. Runs instead of `PostToolUse`.
+    PostToolUseFailure { call: ToolCall, error: String, is_interrupt: bool },
+    /// The permission check wants to ask the user. A hook may answer instead (see `HookOutcome::permission`).
+    PermissionRequest { call: ToolCall, reason: String },
     /// The model finished with no tool calls.
     Stop,
     SessionStart { source: String },
@@ -224,6 +228,15 @@ pub struct HookOutcome {
     pub block: Option<String>,
     /// Extra text for the model (prompt context / appended to the tool result).
     pub context: Option<String>,
+    /// PermissionRequest: the hook's own answer. `None` = no opinion, the user is asked as usual.
+    pub permission: Option<PermissionHookDecision>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum PermissionHookDecision {
+    /// Approve; `updated_input` replaces the call's input (executed form only, history keeps the model's call).
+    Allow { updated_input: Option<Value> },
+    Deny(String),
 }
 
 /// Hooks run in every mode with NO approval/admission gate (user decision). `read_only` is true in

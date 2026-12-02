@@ -972,7 +972,7 @@ async fn ws_stamps_user_source_on_subagent_runs_mutations() {
     // ext d23: the same WS-level user stamping must cover the subagent-runs mutating commands;
     // a client-supplied source is overwritten, a missing one counts as non-user upstream.
     let mut t = start_cfg(|c| c.services.register(Arc::new(SubagentRunsProbe))).await;
-    for m in ["host/subagent-runs/stop", "host/subagent-runs/compact", "host/subagent-runs/handoff", "host/subagent-runs/policySet"] {
+    for m in ["host/subagent-runs/stop", "host/subagent-runs/compact", "host/subagent-runs/handoff", "host/subagent-runs/policySet", "host/subagent-runs/thresholdSet"] {
         let r = t.call(m, json!({"runId": "r1", "source": "agent"})).await.unwrap();
         assert_eq!(r["params"]["source"], "user", "{m} stamped");
     }
@@ -985,7 +985,7 @@ struct SubagentRunsProbe;
 impl reev_protocol::services::Service for SubagentRunsProbe {
     fn channel(&self) -> &'static str { "subagent-runs" }
     fn commands(&self) -> &'static [&'static str] {
-        &["stop", "compact", "handoff", "policySet", "list"]
+        &["stop", "compact", "handoff", "policySet", "thresholdSet", "list"]
     }
     fn call(&self, c: &str, p: Value) -> reev_protocol::services::SvcResult {
         Ok(json!({"command": c, "params": p}))

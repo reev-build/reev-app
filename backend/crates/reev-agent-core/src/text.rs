@@ -68,3 +68,79 @@ mod tests {
         assert!(t.starts_with("كَ"));
     }
 }
+
+/// Split into (is_code, segment): fenced blocks and inline backtick spans are code, the rest is prose.
+fn code_split(s: &str) -> Vec<(bool, &str)> {
+    let mut out = vec![];
+    let (mut i, mut start) = (0usize, 0usize);
+    let b = s.as_bytes();
+    while i < b.len() {
+        if b[i] == b'`' {
+            let n = b[i..].iter().take_while(|c| **c == b'`').count();
+            let fence = &s[i..i + n];
+            if let Some(end) = s[i + n..].find(fence) {
+                if start < i {
+                    out.push((false, &s[start..i]));
+                }
+                let e = i + n + end + n;
+                out.push((true, &s[i..e]));
+                i = e;
+                start = e;
+                continue;
+            }
+            i += n;
+            continue;
+        }
+        i += 1;
+    }
+    if start < s.len() {
+        out.push((false, &s[start..]));
+    }
+    out
+}
+
+fn technical_token(t: &str) -> bool {
+    t.chars().any(|c| c.is_ascii_alphabetic() || matches!(c, '/' | '\\' | '_')) || t.starts_with(['-', '~', '$'])
+}
+
+/// Model-facing copy of a user message (the stored original is never changed):
+/// * prose that contains Arabic: NFKC (folds presentation forms), tatweel stripped;
+/// * Arabic-Indic / Persian digits become ASCII only where they must be exact: inside code spans and fences, and in
+///   tokens that look like paths, flags, identifiers or commands (an ASCII letter, `/`, `\`, `_`, or a leading `-`, `~`, `$`);
+///   digits in plain Arabic prose stay as typed;
+/// * prose without Arabic and code (apart from digits) are left byte for byte.
+pub fn normalize_user_input(s: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    let mut out = String::with_capacity(s.len());
+    for (code, seg) in code_split(s) {
+        if code {
+            out.push_str(&normalize_digits(seg));
+            continue;
+        }
+        let seg: String = if has_arabic(seg) { seg.nfkc().filter(|c| *c != '\u{0640}').collect() } else { seg.to_string() };
+        let mut word = String::new();
+        let mut flush = |w: &mut String, out: &mut String| {
+            if !w.is_empty() {
+                if technical_token(w) {
+                    out.push_str(&normalize_digits(w));
+                } else {
+                    out.push_str(w);
+                }
+                w.clear();
+            }
+        };
+        for c in seg.chars() {
+            if c.is_whitespace() {
+                flush(&mut word, &mut out);
+                out.push(c);
+            } else {
+                word.push(c);
+            }
+        }
+        flush(&mut word, &mut out);
+    }
+    out
+}
+
+/// System-prompt rule for Arabic-first replies (English on purpose: instructions and tool text stay English).
+pub const REPLY_LANGUAGE_RULE: &str = "Reply in the language the user writes in (for example Egyptian Arabic). Keep code, identifiers, file paths, commands and error text in English, written left to right and inside code spans or blocks. Summaries use the user's language; code references stay verbatim.";

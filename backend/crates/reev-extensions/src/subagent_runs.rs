@@ -18,7 +18,18 @@ pub enum Err { Invalid(String), Approval(String), Depth(String), NotFound(String
 type R<T> = Result<T, Err>;
 fn inv<T>(m: &str) -> R<T> { Err(Err::Invalid(m.into())) }
 
-pub fn default_policy() -> Value { json!({"thresholdPct": 40, "action": "compact", "maxDepth": 1, "backstopPct": 80, "perAgent": {}}) }
+pub fn default_policy() -> Value { json!({"thresholdPct": 40, "action": "compact", "maxDepth": 1, "backstopPct": 80}) }
+
+/// Handoffs already done in the chain this run belongs to (follows `handoffOf` links back to the first run).
+fn chain_len(runs: &[Value], run_id: &str) -> u32 {
+    let (mut n, mut cur) = (0u32, run_id.to_string());
+    while let Some(prev) = runs.iter().find(|r| r["runId"] == cur.as_str()).and_then(|r| r["handoffOf"].as_str()) {
+        n += 1;
+        cur = prev.to_string();
+        if n > 64 { break }
+    }
+    n
+}
 
 fn s<'a>(v: &'a Value, k: &str) -> &'a str { v.get(k).and_then(|x| x.as_str()).unwrap_or("") }
 fn u(v: &Value, k: &str) -> Option<u64> { v.get(k).and_then(|x| x.as_u64()) }
@@ -51,33 +62,45 @@ impl Store {
         if source != "user" { return Err(Err::Approval("only the user can change the subagent lifecycle policy".into())) }
         let cur = self.policy();
         let mut p = cur.clone();
-        let pct = |x: &Value| -> R<u64> { let n = x.as_u64().ok_or(Err::Invalid("thresholdPct must be an integer".into()))?; if !(5..=95).contains(&n) { return inv("thresholdPct must be 5..95") } Ok(n) };
+        let pct = |x: &Value| -> R<u64> { let n = x.as_u64().ok_or(Err::Invalid("thresholdPct must be an integer".into()))?; if !(10..=95).contains(&n) { return inv("thresholdPct must be 10..95") } Ok(n) };
         let act = |x: &Value| -> R<String> { match x.as_str() { Some(a @ ("compact" | "handoff" | "off")) => Ok(a.to_string()), _ => inv("action must be compact, handoff or off") } };
         if let Some(x) = v.get("thresholdPct") { p["thresholdPct"] = json!(pct(x)?) }
         if let Some(x) = v.get("action") { p["action"] = json!(act(x)?) }
         if let Some(x) = v.get("backstopPct") { let n = x.as_u64().ok_or(Err::Invalid("backstopPct must be an integer".into()))?; if !(50..=95).contains(&n) { return inv("backstopPct must be 50..95") } p["backstopPct"] = json!(n) }
         if let Some(x) = v.get("maxDepth") { let n = x.as_u64().ok_or(Err::Invalid("maxDepth must be an integer".into()))?; if !(1..=5).contains(&n) { return inv("maxDepth must be 1..5") } p["maxDepth"] = json!(n) }
-        if let Some(x) = v.get("perAgent") {
-            let o = x.as_object().ok_or(Err::Invalid("perAgent must be an object".into()))?;
-            let mut m = Map::new();
-            for (name, e) in o {
-                if name.trim().is_empty() || name.len() > 100 { return inv("bad perAgent name") }
-                let mut one = Map::new();
-                if let Some(t) = e.get("thresholdPct") { one.insert("thresholdPct".into(), json!(pct(t)?)); }
-                if let Some(a) = e.get("action") { one.insert("action".into(), json!(act(a)?)); }
-                m.insert(name.clone(), Value::Object(one));
-            }
-            p["perAgent"] = Value::Object(m);
-        }
+        if v.get("perAgent").is_some() { return inv("perAgent is not supported; set a per-run thresholdPct instead") }
+        // cross-field rule (threshold below backstop) lives in reev-services
+        reev_services::subagent_context::Policy::from_value(&p).map_err(Err::Invalid)?;
         let mut d = self.load();
         d.policy = Some(p.clone());
         self.save(&mut d)?;
         Ok(p)
     }
 
-    fn effective(policy: &Value, agent: &str) -> (f64, String) {
-        let o = &policy["perAgent"][agent];
-        (o["thresholdPct"].as_f64().or(policy["thresholdPct"].as_f64()).unwrap_or(40.0), o["action"].as_str().or(policy["action"].as_str()).unwrap_or("compact").to_string())
+    /// Stored policy JSON -> reev-services policy (the decision logic lives there).
+    fn sc_policy(policy: &Value) -> reev_services::subagent_context::Policy {
+        use reev_services::subagent_context as sc;
+        sc::Policy {
+            threshold_pct: policy["thresholdPct"].as_u64().unwrap_or(40).clamp(0, 100) as u8,
+            action: match policy["action"].as_str() { Some("handoff") => sc::Action::Handoff, Some("off") => sc::Action::Off, _ => sc::Action::Compact },
+            backstop_pct: policy["backstopPct"].as_u64().unwrap_or(80).clamp(0, 100) as u8,
+        }
+    }
+
+    /// Per-run threshold override (user-set, `null` clears). Floored at 30k tokens of context when applied.
+    pub fn set_run_threshold(&self, run_id: &str, v: Option<&Value>, source: &str, ev: &mut Events) -> R<Value> {
+        Self::user(source, "change the threshold of")?;
+        let o = reev_services::subagent_context::parse_override(v).map_err(Err::Invalid)?;
+        let mut d = self.load();
+        let r = d.runs.iter_mut().find(|r| r["runId"] == run_id).ok_or_else(|| Err::NotFound(run_id.into()))?;
+        if TERMINAL.contains(&s(r, "status")) { return inv("subagent run is already closed") }
+        r["thresholdOverride"] = o.map(|n| json!(n)).unwrap_or(Value::Null);
+        // a changed threshold must be able to fire again
+        r["armed"] = json!(true);
+        ev.changed.push((run_id.into(), s(r, "status").into(), r["contextPct"].as_f64().unwrap_or(0.0)));
+        let out = r.clone();
+        self.save(&mut d)?;
+        Ok(out)
     }
 
     /// Engine feed, once per turn. Returns {directive, reason, contextPct}.
@@ -97,6 +120,7 @@ impl Store {
                 "depth": depth, "status": "running", "tokensUsed": 0, "contextWindow": window, "contextPct": 0.0, "costUsd": 0.0, "turns": 0, "startedMs": now_ms, "armed": true}));
         }
         let i = d.runs.iter().position(|r| r["runId"] == run_id).unwrap();
+        let handoffs_done = chain_len(&d.runs, run_id);
         let r = &mut d.runs[i];
         let status = s(r, "status").to_string();
         if TERMINAL.contains(&status.as_str()) { return Ok(json!({"directive": "none", "reason": "closed", "contextPct": r["contextPct"]})) }
@@ -105,26 +129,37 @@ impl Store {
         r["tokensUsed"] = json!(tokens); r["contextWindow"] = json!(window); r["contextPct"] = json!(pct); r["updatedMs"] = json!(now_ms);
         if let Some(c) = p.get("costUsd").and_then(|x| x.as_f64()) { r["costUsd"] = json!(c) }
         if let Some(t) = u(p, "turns") { r["turns"] = json!(t) }
-        let agent = s(r, "agentName").to_string();
-        let (thr, action) = Self::effective(&policy, &agent);
-        let (directive, reason) = if s(r, "status") == "stopping" {
+        let stop_requested = s(r, "status") == "stopping";
+        let (directive, reason) = if stop_requested {
             ("stop", "stop requested".to_string())
         } else if r["pendingDirective"] == "compact" {
             r["pendingDirective"] = Value::Null;
             ("compact", "manual compact".to_string())
-        } else if pct >= policy["backstopPct"].as_f64().unwrap_or(80.0) && r["backstopArmed"] != false {
-            // hard backstop: always compacts, even when the user's policy action is "off"
-            r["backstopArmed"] = json!(false);
-            ("compact", format!("context {pct}% reached the hard backstop"))
-        } else if action != "off" && pct >= thr && r["armed"] != false {
-            r["armed"] = json!(false);
-            r["lastDirective"] = json!(action);
-            r["directiveOpen"] = json!(true);
-            (action.as_str(), format!("context {pct}% reached the {thr}% threshold"))
         } else {
-            if pct < thr - REARM_MARGIN { r["armed"] = json!(true) }
-            if pct < policy["backstopPct"].as_f64().unwrap_or(80.0) - REARM_MARGIN { r["backstopArmed"] = json!(true) }
-            ("none", String::new())
+            // decision logic lives in reev-services (subagent_context): threshold action, hard backstop that always
+            // compacts, handoff degrading to compact after MAX_HANDOFFS, no stacking while an action is pending.
+            use reev_services::subagent_context as sc;
+            let pol = Self::sc_policy(&policy);
+            let backstop = pol.backstop_pct as f64;
+            let ovr = r["thresholdOverride"].as_u64().map(|n| n.min(100) as u8);
+            let pending = r["actionPending"] == true;
+            let out = sc::report_directive(&pol, p, handoffs_done, false, pending, ovr);
+            let thr = sc::effective_threshold_pct(&pol, &sc::RunContext { max_tokens: window, threshold_override: ovr, ..Default::default() }) as f64;
+            let dir = out["directive"].as_str().unwrap_or("none").to_string();
+            let why = out["reason"].as_str().unwrap_or("").to_string();
+            let is_backstop = why.contains("backstop");
+            let gate = if is_backstop { "backstopArmed" } else { "armed" };
+            if dir != "none" && r[gate] != false {
+                r[gate] = json!(false);
+                r["actionPending"] = json!(true);
+                if dir == "handoff" { r["lastDirective"] = json!("handoff"); r["directiveOpen"] = json!(true); }
+                else { r["lastDirective"] = json!("compact"); }
+                (if dir == "handoff" { "handoff" } else { "compact" }, why)
+            } else {
+                if pct < thr - REARM_MARGIN { r["armed"] = json!(true); r["actionPending"] = json!(false) } // usage fell: the action took effect
+                if pct < backstop - REARM_MARGIN { r["backstopArmed"] = json!(true) }
+                ("none", String::new())
+            }
         };
         let directive = directive.to_string();
         let status_now = s(r, "status").to_string();
@@ -136,7 +171,24 @@ impl Store {
     }
 
     pub fn list(&self, parent_session: Option<&str>, status: Option<&str>) -> Vec<Value> {
-        self.load().runs.into_iter().filter(|r| parent_session.is_none_or(|p| s(r, "parentSessionId") == p) && status.is_none_or(|st| s(r, "status") == st)).collect()
+        use reev_services::subagent_context as sc;
+        let d = self.load();
+        let runs = d.runs.clone();
+        let policy = d.policy.clone().unwrap_or_else(default_policy);
+        runs.into_iter().filter(|r| parent_session.is_none_or(|p| s(r, "parentSessionId") == p) && status.is_none_or(|st| s(r, "status") == st)).map(|mut r| {
+            let pol = Self::sc_policy(&policy);
+            let rid = s(&r, "runId").to_string();
+            let ctx = sc::RunContext {
+                used_tokens: r["tokensUsed"].as_u64().unwrap_or(0),
+                max_tokens: r["contextWindow"].as_u64().unwrap_or(0),
+                handoffs_done: chain_len(&d.runs, &rid),
+                action_pending: r["actionPending"] == true,
+                terminal: TERMINAL.contains(&s(&r, "status")),
+                threshold_override: r["thresholdOverride"].as_u64().map(|n| n.min(100) as u8),
+            };
+            r["context"] = sc::run_context_view(&pol, &ctx);
+            r
+        }).collect()
     }
     pub fn get(&self, run_id: &str) -> Option<Value> { self.load().runs.into_iter().find(|r| r["runId"] == run_id) }
 
@@ -171,7 +223,7 @@ impl Store {
     pub fn handoff(&self, run_id: &str, brief: &str, source: &str, now_ms: i64, ev: &mut Events) -> R<Value> {
         let brief = brief.trim();
         if brief.is_empty() { return inv("brief is required") }
-        if brief.chars().count() > MAX_BRIEF { return inv("brief is too long") }
+        if brief.chars().count() > MAX_BRIEF { return inv("brief too long (max 20000 chars)") } // engine truncates before calling
         let mut d = self.load();
         let i = d.runs.iter().position(|r| r["runId"] == run_id).ok_or_else(|| Err::NotFound(run_id.into()))?;
         {
@@ -184,7 +236,7 @@ impl Store {
         let n = d.runs.iter().filter(|r| r["handoffOf"] == run_id).count() + 1;
         let new_id = format!("{run_id}-h{n}");
         let old = d.runs[i].clone();
-        d.runs[i]["status"] = json!("handedOff"); d.runs[i]["handoffTo"] = json!(new_id); d.runs[i]["directiveOpen"] = json!(false); d.runs[i]["updatedMs"] = json!(now_ms);
+        d.runs[i]["status"] = json!("handedOff"); d.runs[i]["handoffTo"] = json!(new_id); d.runs[i]["directiveOpen"] = json!(false); d.runs[i]["actionPending"] = json!(false); d.runs[i]["updatedMs"] = json!(now_ms);
         d.runs.push(json!({"runId": new_id, "parentSessionId": old["parentSessionId"], "parentRunId": old["parentRunId"], "agentName": old["agentName"], "depth": old["depth"], "status": "pending",
             "tokensUsed": 0, "contextWindow": old["contextWindow"], "contextPct": 0.0, "costUsd": 0.0, "turns": 0, "startedMs": now_ms, "armed": true, "handoffOf": run_id,
             "brief": brief, "briefUntrusted": true}));
@@ -192,6 +244,13 @@ impl Store {
         ev.changed.push((new_id.clone(), "pending".into(), 0.0));
         self.save(&mut d)?;
         Ok(json!({"newRunId": new_id, "brief": brief, "briefUntrusted": true, "agentName": old["agentName"], "depth": old["depth"], "parentSessionId": old["parentSessionId"]}))
+    }
+
+    /// The engine finished (or failed) the compact it was told to run: the next report may act again.
+    pub fn action_done(&self, run_id: &str) -> R<()> {
+        let mut d = self.load();
+        if let Some(r) = d.runs.iter_mut().find(|r| r["runId"] == run_id) { r["actionPending"] = json!(false); }
+        self.save(&mut d)
     }
 
     pub fn run_finished(&self, run_id: &str, status: &str, ev: &mut Events) -> R<Value> {

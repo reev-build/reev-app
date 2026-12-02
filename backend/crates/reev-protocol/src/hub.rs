@@ -1672,7 +1672,7 @@ impl Handler for ConnHandler {
         // source itself and ignores whatever the client sent. Agent-originated calls never come in
         // through here and are refused by the scheduler (approval required).
         let mut p = p;
-        if matches!(m, "host/scheduler/save" | "host/scheduler/delete" | "host/scheduler/setEnabled" | "host/subagent-runs/stop" | "host/subagent-runs/compact" | "host/subagent-runs/handoff" | "host/subagent-runs/policySet") {
+        if matches!(m, "host/scheduler/save" | "host/scheduler/delete" | "host/scheduler/setEnabled" | "host/subagent-runs/stop" | "host/subagent-runs/compact" | "host/subagent-runs/handoff" | "host/subagent-runs/policySet" | "host/subagent-runs/thresholdSet") {
             if let Some(o) = p.as_object_mut() {
                 o.insert("source".into(), json!("user"));
             }

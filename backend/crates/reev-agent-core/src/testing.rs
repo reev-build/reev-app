@@ -112,6 +112,8 @@ impl HookRunner for FakeHooks {
             HookEvent::UserPromptSubmit { .. } => "prompt",
             HookEvent::PreToolUse { .. } => "pre",
             HookEvent::PostToolUse { .. } => "post",
+            HookEvent::PostToolUseFailure { .. } => "postfail",
+            HookEvent::PermissionRequest { .. } => "permreq",
             HookEvent::Stop => "stop",
             HookEvent::SessionStart { .. } => "session_start",
             HookEvent::SessionEnd { .. } => "session_end",
@@ -121,8 +123,9 @@ impl HookRunner for FakeHooks {
         };
         self.seen.lock().unwrap().push((name.into(), read_only));
         match ev {
-            HookEvent::PreToolUse { call } if Some(&call.name) == self.block_tool.as_ref() => HookOutcome { block: Some("no".into()), context: None },
-            HookEvent::PostToolUse { .. } => HookOutcome { block: None, context: Some("checked".into()) },
+            HookEvent::PreToolUse { call } if Some(&call.name) == self.block_tool.as_ref() => HookOutcome { block: Some("no".into()), ..Default::default() },
+            HookEvent::PostToolUse { .. } => HookOutcome { context: Some("checked".into()), ..Default::default() },
+            HookEvent::PostToolUseFailure { .. } => HookOutcome { context: Some("recover".into()), ..Default::default() },
             _ => HookOutcome::default(),
         }
     }

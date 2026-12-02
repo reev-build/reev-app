@@ -22,7 +22,7 @@ fn rep(r: &ServiceRegistry, id: &str, tokens: u64) -> Value {
 #[test]
 fn defaults_metrics_and_policy_threshold_once_with_rearm() {
     let (_d, r, seen) = setup();
-    assert_eq!(call(&r, "policyGet", json!({}))["policy"], json!({"thresholdPct": 40, "action": "compact", "maxDepth": 1, "backstopPct": 80, "perAgent": {}}));
+    assert_eq!(call(&r, "policyGet", json!({}))["policy"], json!({"thresholdPct": 40, "action": "compact", "maxDepth": 1, "backstopPct": 80}));
     assert_eq!(rep(&r, "a", 100)["directive"], "none");
     let x = rep(&r, "a", 400);
     assert_eq!(x["directive"], "compact");
@@ -42,15 +42,34 @@ fn defaults_metrics_and_policy_threshold_once_with_rearm() {
 }
 
 #[test]
-fn backstop_and_off_and_per_agent() {
+fn backstop_off_and_per_run_threshold() {
     let (_d, r, _) = setup();
     assert!(call(&r, "policySet", json!({"source": "user", "action": "off"})).get("error").is_none());
     assert_eq!(rep(&r, "a", 600)["directive"], "none", "off: no soft action");
     assert_eq!(rep(&r, "a", 800)["directive"], "compact", "hard backstop still compacts");
     assert_eq!(rep(&r, "a", 850)["directive"], "none");
-    call(&r, "policySet", json!({"source": "user", "action": "compact", "perAgent": {"reviewer": {"thresholdPct": 20, "action": "handoff"}}}));
-    let x = call(&r, "report", json!({"runId": "b", "agentName": "reviewer", "depth": 1, "tokensUsed": 210, "contextWindow": 1000}));
-    assert_eq!(x["directive"], "handoff");
+    // perAgent is gone
+    assert_eq!(call(&r, "policySet", json!({"source": "user", "perAgent": {}}))["error"], "proto.invalidPayload");
+    rep(&r, "b", 10);
+    assert_eq!(call(&r, "thresholdSet", json!({"runId": "b", "thresholdPct": 20}))["error"], "fault.service.approvalRequired", "agent source refused");
+}
+
+#[test]
+fn per_run_threshold_override_applies_to_report_and_list() {
+    let (_d, r, _) = setup();
+    let big = |id: &str, tokens: u64| call(&r, "report", json!({"runId": id, "parentSessionId": "s1", "agentName": "coder", "depth": 1, "tokensUsed": tokens, "contextWindow": 200000, "nowMs": 1}));
+    big("c", 1000);
+    assert_eq!(call(&r, "thresholdSet", json!({"source": "user", "runId": "c", "thresholdPct": 5}))["error"], "proto.invalidPayload");
+    assert!(call(&r, "thresholdSet", json!({"source": "user", "runId": "c", "thresholdPct": 20})).get("error").is_none());
+    assert_eq!(big("c", 39_000)["directive"], "none", "below 20% of 200k");
+    assert_eq!(big("c", 41_000)["directive"], "compact");
+    let run = &call(&r, "list", json!({}))["runs"][0];
+    assert_eq!(run["context"]["thresholdPct"], 20);
+    assert_eq!(run["context"]["overridden"], true);
+    // clear: back to the 40% global default
+    assert!(call(&r, "thresholdSet", json!({"source": "user", "runId": "c"})).get("error").is_none());
+    assert_eq!(call(&r, "list", json!({}))["runs"][0]["context"]["thresholdPct"], 40);
+    assert_eq!(call(&r, "thresholdSet", json!({"source": "user", "runId": "nope", "thresholdPct": 50}))["error"], "fault.service.notFound");
 }
 
 #[test]
@@ -111,9 +130,36 @@ fn depth_limit_and_policy_validation() {
     assert!(call(&r, "policySet", json!({"source": "user", "maxDepth": 3})).get("error").is_none());
     assert!(deep("d2", 2).get("error").is_none());
     assert_eq!(deep("d4", 4)["error"], "fault.service.depthExceeded");
-    for bad in [json!({"maxDepth": 0}), json!({"maxDepth": 6}), json!({"thresholdPct": 1}), json!({"thresholdPct": 99}), json!({"action": "kill"}), json!({"backstopPct": 10}), json!({"perAgent": {"x": {"action": "nope"}}})] {
+    for bad in [json!({"maxDepth": 0}), json!({"maxDepth": 6}), json!({"thresholdPct": 1}), json!({"thresholdPct": 99}), json!({"action": "kill"}), json!({"backstopPct": 10}), json!({"thresholdPct": 85, "backstopPct": 80})] {
         let mut p = bad.clone(); p["source"] = json!("user");
         assert_eq!(call(&r, "policySet", p)["error"], "proto.invalidPayload", "{bad}");
     }
     assert_eq!(call(&r, "policyGet", json!({}))["policy"]["maxDepth"], 3);
+}
+
+#[test]
+fn handoff_policy_degrades_to_compact_after_five_handoffs_and_pending_blocks_stacking() {
+    use reev_extensions::subagent_runs::{Events, Store};
+    let d = tempfile_dir();
+    let st = Store::new(&d);
+    st.set_policy(&json!({"action": "handoff"}), "user").unwrap();
+    let rp = |id: &str, tok: u64| json!({"runId": id, "parentSessionId": "s", "agentName": "g", "depth": 1, "tokensUsed": tok, "contextWindow": 1000});
+    let mut id = "r".to_string();
+    for n in 1..=5 {
+        let out = st.report(&rp(&id, 500), 1, &mut Events::default()).unwrap();
+        assert_eq!(out["directive"], "handoff", "handoff #{n}");
+        let h = st.handoff(&id, "brief", "policy", 2, &mut Events::default()).unwrap();
+        id = h["newRunId"].as_str().unwrap().to_string();
+    }
+    let out = st.report(&rp(&id, 500), 3, &mut Events::default()).unwrap();
+    assert_eq!(out["directive"], "compact", "limit reached: compact instead");
+    assert!(out["reason"].as_str().unwrap().contains("handoff limit"));
+    st.action_done(&id).unwrap();
+}
+
+fn tempfile_dir() -> std::path::PathBuf {
+    let d = std::env::temp_dir().join(format!("sr-chain-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
 }

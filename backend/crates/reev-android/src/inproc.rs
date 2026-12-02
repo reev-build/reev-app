@@ -313,6 +313,9 @@ pub fn build_production_agent(
     let tools: Arc<dyn reev_agent_core::ToolRuntime> = Arc::new(crate::egress_approval::EgressApproval::new(Arc::new(tools), egress_policy).with_current_session(current_session));
     let mut ecfg = reev_agent_core::EngineConfig::new(Arc::new(store), model, tools);
     ecfg.catalog = catalog;
+    // Arabic-first (ar UX doc): normalized model copy of user input, reply-language rule; stored text is untouched
+    ecfg.normalize_user_input = true;
+    ecfg.reply_language_rule = true;
     ecfg.compactor = Some(compactor);
     ecfg.microcompact = Some(reev_agent_core::MicroCfg { cfg_for: crate::micro::cfg_for(usage_store.clone()), store: recall_store });
     let warm_hook = warm.clone();

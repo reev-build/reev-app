@@ -1298,7 +1298,7 @@ impl SubagentRunsSvc {
 impl Service for SubagentRunsSvc {
     fn set_event_sink(&self, sink: reev_protocol::services::EventSink) { *self.1.lock().unwrap_or_else(|e| e.into_inner()) = Some(sink); }
     fn channel(&self) -> &'static str { "subagent-runs" }
-    fn commands(&self) -> &'static [&'static str] { &["report", "list", "get", "stop", "compact", "handoff", "runFinished", "policyGet", "policySet"] }
+    fn commands(&self) -> &'static [&'static str] { &["report", "list", "get", "stop", "compact", "handoff", "runFinished", "policyGet", "policySet", "thresholdSet"] }
     fn call(&self, c: &str, p: Value) -> SvcResult {
         use subagent_runs::Err as E2;
         let st = subagent_runs::Store::new(&self.0.storage().join("v2"));
@@ -1320,6 +1320,7 @@ impl Service for SubagentRunsSvc {
             "compact" => st.compact(s(&p, "runId")?, &source, &mut ev).map(|r| json!({"run": r})).map_err(map),
             "handoff" => st.handoff(s(&p, "runId")?, p.get("brief").and_then(|v| v.as_str()).unwrap_or(""), &source, now(), &mut ev).map_err(map),
             "runFinished" => st.run_finished(s(&p, "runId")?, s(&p, "status")?, &mut ev).map(|r| json!({"run": r})).map_err(map),
+            "thresholdSet" => st.set_run_threshold(s(&p, "runId")?, p.get("thresholdPct"), &source, &mut ev).map(|r| json!({"run": r})).map_err(map),
             "policyGet" => Ok(json!({"policy": st.policy()})),
             "policySet" => st.set_policy(&p, &source).map(|r| { self.emit("state:subagent-runs", json!({"policy": r})); json!({"policy": r}) }).map_err(map),
             _ => Err(svc_err("fault.service.unknownCommand", c)),

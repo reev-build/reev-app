@@ -7,7 +7,7 @@
 //! JSON (`decision:"block"`+`reason`, `continue:false`+`stopReason`, `hookSpecificOutput.additionalContext`),
 //! otherwise plain stdout becomes context for UserPromptSubmit. Exit 2: block, stderr is the reason.
 //! Any other exit code / spawn failure / timeout: non-blocking.
-use crate::traits::{HookEvent, HookOutcome, HookRunner};
+use crate::traits::{HookEvent, HookOutcome, HookRunner, PermissionHookDecision};
 use crate::types::Mode;
 use serde_json::{json, Value};
 use std::io::{Read, Write};
@@ -36,6 +36,8 @@ fn event_name(ev: &HookEvent) -> &'static str {
         HookEvent::UserPromptSubmit { .. } => "UserPromptSubmit",
         HookEvent::PreToolUse { .. } => "PreToolUse",
         HookEvent::PostToolUse { .. } => "PostToolUse",
+        HookEvent::PostToolUseFailure { .. } => "PostToolUseFailure",
+        HookEvent::PermissionRequest { .. } => "PermissionRequest",
         HookEvent::Stop => "Stop",
         HookEvent::SessionStart { .. } => "SessionStart",
         HookEvent::SessionEnd { .. } => "SessionEnd",
@@ -94,6 +96,19 @@ fn payload(ev: &HookEvent, session_id: &str, cwd: &str, read_only: bool, mode: M
             v["tool_input"] = call.input.clone();
             v["tool_use_id"] = json!(call.id);
             v["tool_response"] = json!({"output": output, "is_error": is_error});
+        }
+        HookEvent::PostToolUseFailure { call, error, is_interrupt } => {
+            v["tool_name"] = json!(call.name);
+            v["tool_input"] = call.input.clone();
+            v["tool_use_id"] = json!(call.id);
+            v["error"] = json!(error);
+            v["is_interrupt"] = json!(is_interrupt);
+        }
+        HookEvent::PermissionRequest { call, reason } => {
+            v["tool_name"] = json!(call.name);
+            v["tool_input"] = call.input.clone();
+            v["tool_use_id"] = json!(call.id);
+            v["reason"] = json!(reason);
         }
         HookEvent::Stop => v["stop_hook_active"] = json!(false),
         HookEvent::SessionStart { source } => v["source"] = json!(source),
@@ -182,7 +197,7 @@ impl HookRunner for CommandHookRunner {
     fn run(&self, ev: &HookEvent, mode: Mode, read_only: bool, session_id: &str, cwd: &str) -> HookOutcome {
         let name = event_name(ev);
         let tool = match ev {
-            HookEvent::PreToolUse { call } | HookEvent::PostToolUse { call, .. } => Some(call.name.as_str()),
+            HookEvent::PreToolUse { call } | HookEvent::PostToolUse { call, .. } | HookEvent::PostToolUseFailure { call, .. } | HookEvent::PermissionRequest { call, .. } => Some(call.name.as_str()),
             _ => None,
         };
         let input = payload(ev, session_id, cwd, read_only, mode).to_string();
@@ -217,7 +232,12 @@ impl HookRunner for CommandHookRunner {
             match r.code {
                 Some(2) => {
                     let reason = if r.stderr.trim().is_empty() { r.stdout.trim().to_string() } else { r.stderr.trim().to_string() };
-                    out.block = Some(if reason.is_empty() { format!("Blocked by {name} hook") } else { reason });
+                    let reason = if reason.is_empty() { format!("Blocked by {name} hook") } else { reason };
+                    if matches!(ev, HookEvent::PermissionRequest { .. }) {
+                        out.permission = Some(PermissionHookDecision::Deny(reason));
+                    } else {
+                        out.block = Some(reason);
+                    }
                     break;
                 }
                 Some(0) => {
@@ -226,6 +246,25 @@ impl HookRunner for CommandHookRunner {
                         continue;
                     }
                     if let Ok(j) = serde_json::from_str::<Value>(so) {
+                        if matches!(ev, HookEvent::PermissionRequest { .. }) {
+                            let d = &j["hookSpecificOutput"]["decision"];
+                            if j["continue"] == false {
+                                out.permission = Some(PermissionHookDecision::Deny(j["stopReason"].as_str().unwrap_or("Denied by PermissionRequest hook").to_string()));
+                                break;
+                            }
+                            match d["behavior"].as_str() {
+                                Some("deny") => {
+                                    out.permission = Some(PermissionHookDecision::Deny(d["message"].as_str().unwrap_or("Denied by PermissionRequest hook").to_string()));
+                                    break;
+                                }
+                                // first allow wins unless a later hook denies; keep scanning so a deny is never skipped
+                                Some("allow") if out.permission.is_none() => {
+                                    out.permission = Some(PermissionHookDecision::Allow { updated_input: d.get("updatedInput").filter(|u| !u.is_null()).cloned() });
+                                }
+                                _ => {}
+                            }
+                            continue;
+                        }
                         if j["decision"] == "block" || j["continue"] == false {
                             let reason = j["reason"].as_str().or(j["stopReason"].as_str()).unwrap_or("Blocked by hook");
                             out.block = Some(reason.to_string());

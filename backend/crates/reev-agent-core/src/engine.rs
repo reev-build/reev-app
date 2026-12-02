@@ -91,13 +91,19 @@ pub struct EngineConfig {
     pub model_gate: Option<Arc<dyn Fn(Option<&str>, Option<&Value>) -> Result<(), String> + Send + Sync>>,
     /// Opt-in gen-ui (option B): one state-context append on user send, stripped for display, plus the prompt block.
     pub gen_ui: Option<crate::genui::GenUiCfg>,
+    /// Arabic-first input hygiene: the model sees `text::normalize_user_input` of user messages (the stored original
+    /// and the UI keep what the user typed). Pure, so the prefix stays stable. Default off; the Android host turns it on.
+    pub normalize_user_input: bool,
+    /// Append `text::REPLY_LANGUAGE_RULE` to the system prompt: answer in the user's language, keep code, identifiers
+    /// and paths in English and left-to-right. Frozen with the prompt, so it never moves the cache prefix. Default off.
+    pub reply_language_rule: bool,
     pub memory_extractor: Option<Arc<dyn Fn(&str, &str, &[Message]) + Send + Sync>>,
     pub artifact_reader: Option<Arc<dyn Fn(&str) -> Option<String> + Send + Sync>>,
 }
 
 impl EngineConfig {
     pub fn new(store: Arc<dyn SessionStore>, model: Arc<dyn ModelClient>, tools: Arc<dyn ToolRuntime>) -> Self {
-        Self { store, model, tools, default_model: None, system_prompt: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 80, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, gen_ui: None }
+        Self { store, model, tools, default_model: None, system_prompt: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 80, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, gen_ui: None, normalize_user_input: false, reply_language_rule: false }
     }
 }
 
@@ -239,6 +245,8 @@ pub struct Engine(pub(crate) Arc<Inner>);
 
 enum Decision {
     Allow,
+    /// Approved by a PermissionRequest hook with a replacement input (executed form only).
+    AllowModified(Value),
     Deny(String),
 }
 
@@ -760,7 +768,7 @@ impl Engine {
                 {
                     let meta = MetaLite::of(s);
                     let tools = s.tool_snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
-                    c.set_request_template(ModelRequest { model: meta.model.clone(), model_selection: meta.model_selection.clone(), thought_level: meta.thought_level.clone(), system: self.0.cfg.system_prompt.clone(), messages: Default::default(), tools });
+                    c.set_request_template(ModelRequest { model: meta.model.clone(), model_selection: meta.model_selection.clone(), thought_level: meta.thought_level.clone(), system: self.system_for(s), messages: Default::default(), tools });
                 }
                 if let Some(m) = c.poll(&view, est as u64, win as u64, now_step) {
                     self.emit(s, "compact.started", json!({"turnId": turn_id, "reason": "auto", "estimatedTokens": est}));
@@ -1063,7 +1071,21 @@ impl Engine {
                 }
                 let mode = s.meta.lock().unwrap_or_else(|e| e.into_inner()).mode;
                 ctx.mode = mode;
-                match self.decide(s, call, &ctx, mode, &cancel, turn_id) {
+                let decision = self.decide(s, call, &ctx, mode, &cancel, turn_id);
+                if let Decision::AllowModified(v) = decision {
+                    // PermissionRequest hook replaced the input: run it on its own; the stored history keeps the model's call
+                    self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched);
+                    let modified = ToolCall { input: v, ..call.clone() };
+                    self.set_phase_loose(s, TurnPhase::ExecutingTools);
+                    self.emit(s, "tool.started", json!({"turnId": turn_id, "id": call.id, "name": call.name, "inputModifiedByHook": true}));
+                    let t0 = now_ms();
+                    let out = self.0.cfg.tools.execute(&modified, &ctx, &cancel);
+                    self.maybe_prefetch(&modified, &out, &ctx);
+                    self.record_tool(s, call, out, turn_id, t0);
+                    continue;
+                }
+                match decision {
+                    Decision::AllowModified(_) => unreachable!("handled above"),
                     Decision::Allow if par => batch.push(call),
                     Decision::Allow => {
                         self.set_phase_loose(s, TurnPhase::ExecutingTools);
@@ -1469,6 +1491,48 @@ impl Engine {
             "wastedRequests": st.wasted_requests, "wastedCtxTokens": st.wasted_ctx_tokens, "heldNow": h.last_held, "wants": h.wants}))
     }
 
+    /// Measured effect of tool-output trim on this session, computed from the resident messages (pure and idempotent,
+    /// so repeated calls and view rebuilds never double count). `getCalls`/`getTokens` are the redo cost R in tokens:
+    /// what the model had to read back through `tool_output_get`. Trim stays opt-in; this only measures it.
+    pub fn trim_stats(&self, id: &str) -> Result<Value, RpcError> {
+        let s = self.get(id)?;
+        let cap = self.0.cfg.tool_output_trim_tokens;
+        let msgs = s.messages.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let view = model_view(&msgs);
+        let (mut results, mut before, mut sent, mut gets, mut get_tok) = (0u64, 0u64, 0u64, 0u64, 0u64);
+        let mut by_tool: std::collections::BTreeMap<String, (u64, u64)> = std::collections::BTreeMap::new();
+        for m in &view {
+            for p in &m.parts {
+                if let Part::ToolResult { name, output, .. } = p {
+                    if name == crate::trim::GET_TOOL {
+                        gets += 1;
+                        get_tok += crate::trim::tokens(output) as u64;
+                    }
+                }
+            }
+            let Some(c) = cap else { continue };
+            if let Some(t) = crate::trim::trim_message(m, c) {
+                for (a, b) in m.parts.iter().zip(t.parts.iter()) {
+                    if let (Part::ToolResult { name, output: o1, .. }, Part::ToolResult { output: o2, .. }) = (a, b) {
+                        if o1 != o2 {
+                            let (x, y) = (crate::trim::tokens(o1) as u64, crate::trim::tokens(o2) as u64);
+                            results += 1;
+                            before += x;
+                            sent += y;
+                            let e = by_tool.entry(name.clone()).or_default();
+                            e.0 += 1;
+                            e.1 += x.saturating_sub(y);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(json!({"enabled": cap.is_some(), "capTokens": cap, "trimmedResults": results, "tokensBefore": before, "tokensSent": sent,
+            "tokensSaved": before.saturating_sub(sent), "getCalls": gets, "getTokens": get_tok,
+            "netTokensSaved": before.saturating_sub(sent) as i64 - get_tok as i64,
+            "byTool": by_tool.into_iter().map(|(k, (n, sv))| (k, json!({"results": n, "tokensSaved": sv}))).collect::<serde_json::Map<_, _>>()}))
+    }
+
     fn record_tool(&self, s: &Arc<Session>, call: &ToolCall, mut out: ToolOutput, turn_id: &str, started_ms: u64) {
         if !out.is_error && is_untrusted_ingest(&call.name) {
             s.tainted.store(true, Ordering::SeqCst);
@@ -1480,7 +1544,14 @@ impl Engine {
         });
         if self.0.cfg.hooks.is_some() && !out.content.starts_with("Permission denied") {
             let mode = s.meta.lock().unwrap_or_else(|e| e.into_inner()).mode;
-            let h = self.hook(s, &HookEvent::PostToolUse { call: call.clone(), output: out.content.clone(), is_error: out.is_error }, mode);
+            // a failed call runs PostToolUseFailure (with the error, before the model sees it) instead of PostToolUse
+            let ev = if out.is_error {
+                let interrupt = s.cancel.lock().unwrap_or_else(|e| e.into_inner()).load(Ordering::SeqCst);
+                HookEvent::PostToolUseFailure { call: call.clone(), error: out.content.clone(), is_interrupt: interrupt }
+            } else {
+                HookEvent::PostToolUse { call: call.clone(), output: out.content.clone(), is_error: false }
+            };
+            let h = self.hook(s, &ev, mode);
             if let Some(c) = h.context {
                 out.content.push_str(&format!("\n[hook] {c}"));
             }
@@ -1719,6 +1790,21 @@ impl Engine {
                 if !exit_plan && (skip || s.allow.lock().unwrap_or_else(|e| e.into_inner()).contains(&call.name)) {
                     return Decision::Allow;
                 }
+                // PermissionRequest hooks answer before the user is asked. A deny always holds; an allow can never stand in for
+                // the user where approval is mandatory (alwaysAsk tools, taint-forced asks, leaving plan mode).
+                if self.0.cfg.hooks.is_some() {
+                    let h = self.hook(s, &HookEvent::PermissionRequest { call: call.clone(), reason: format!("{title}: {detail}") }, mode);
+                    match h.permission {
+                        Some(PermissionHookDecision::Deny(r)) => return Decision::Deny(format!("denied by PermissionRequest hook: {r}")),
+                        Some(PermissionHookDecision::Allow { updated_input }) if !(exit_plan || forced_ask || always) => {
+                            return match updated_input {
+                                Some(v) => Decision::AllowModified(v),
+                                None => Decision::Allow,
+                            };
+                        }
+                        _ => {}
+                    }
+                }
                 let d = self.ask_host(s, call, &title, &detail, dangerous, cancel, turn_id);
                 if always && matches!(d, Decision::Allow) {
                     let sid = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
@@ -1741,7 +1827,7 @@ impl Engine {
         let ended = now_ms();
         self.telemetry(&sid, json!({"kind": "hookInvocation", "hookInvocationId": new_id("hook"), "hookEventName": hook_event_name(ev), "state": "completed",
             "startedAt": started, "endedAt": ended, "durationMs": ended - started, "blocked": out.block.is_some(), "hasContext": out.context.is_some(),
-            "anchorToolCallId": match ev { HookEvent::PreToolUse { call } | HookEvent::PostToolUse { call, .. } => json!(call.id), _ => Value::Null }}));
+            "anchorToolCallId": match ev { HookEvent::PreToolUse { call } | HookEvent::PostToolUse { call, .. } | HookEvent::PostToolUseFailure { call, .. } | HookEvent::PermissionRequest { call, .. } => json!(call.id), _ => Value::Null }}));
         if out.block.is_some() || out.context.is_some() {
             self.emit(s, "hook.result", json!({"blocked": out.block, "hasContext": out.context.is_some()}));
         }
@@ -2071,7 +2157,7 @@ impl Engine {
         // Reuse the cached prefix: same frozen tool block, system, thinking level and model selection as the turn
         // requests; the summary instruction is the last user message and `toolChoice: none` forbids tool calls.
         let tools = s.tool_snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
-        let req = ModelRequest { model: meta.model.clone(), model_selection: with_tool_choice_none(meta.model_selection.clone()), thought_level: meta.thought_level.clone(), system: self.0.cfg.system_prompt.clone(), messages: msgs.into(), tools };
+        let req = ModelRequest { model: meta.model.clone(), model_selection: with_tool_choice_none(meta.model_selection.clone()), thought_level: meta.thought_level.clone(), system: self.system_for(s), messages: msgs.into(), tools };
         let mut summary = String::new();
         let mut usage = Usage::default();
         let t0 = now_ms();
@@ -2433,6 +2519,8 @@ fn hook_event_name(ev: &HookEvent) -> &'static str {
         HookEvent::UserPromptSubmit { .. } => "UserPromptSubmit",
         HookEvent::PreToolUse { .. } => "PreToolUse",
         HookEvent::PostToolUse { .. } => "PostToolUse",
+        HookEvent::PostToolUseFailure { .. } => "PostToolUseFailure",
+        HookEvent::PermissionRequest { .. } => "PermissionRequest",
         HookEvent::Stop => "Stop",
         HookEvent::SessionStart { .. } => "SessionStart",
         HookEvent::SessionEnd { .. } => "SessionEnd",

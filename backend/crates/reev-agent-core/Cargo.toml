@@ -12,6 +12,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "1"
 reev-context = { path = "../reev-context" }
+unicode-normalization = "0.1" # pure Rust, already in the workspace (reev-services)
 
 [dev-dependencies]
 tempfile = "3"

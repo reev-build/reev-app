@@ -26,6 +26,17 @@ fn touched_path(call: &ToolCall) -> Option<String> {
 impl Engine {
     /// The session's system prompt: the configured prompt plus the project instructions block, frozen at first use.
     pub(crate) fn system_for(&self, s: &Arc<Session>) -> Option<String> {
+        let base = self.system_base(s);
+        if !self.0.cfg.reply_language_rule {
+            return base;
+        }
+        Some(match base {
+            Some(b) => format!("{b}\n\n{}", crate::text::REPLY_LANGUAGE_RULE),
+            None => crate::text::REPLY_LANGUAGE_RULE.to_string(),
+        })
+    }
+
+    fn system_base(&self, s: &Arc<Session>) -> Option<String> {
         let Some(f) = self.0.cfg.project_instructions.clone() else { return self.0.cfg.system_prompt.clone() };
         let have = s.instr_block.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let block = match have {

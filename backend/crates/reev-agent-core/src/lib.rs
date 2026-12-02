@@ -9,6 +9,7 @@ pub mod automation;
 pub mod banner;
 pub mod coalesce;
 pub mod engine;
+pub mod eval;
 pub mod filechanges;
 pub mod genui;
 pub mod goal_read;

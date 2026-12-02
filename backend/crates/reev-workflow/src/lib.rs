@@ -9,8 +9,6 @@ pub mod hash;
 pub mod hole;
 #[cfg(feature = "quickjs")]
 pub mod host;
-#[cfg(feature = "quickjs")]
-pub mod actor_driver;
 pub mod journal;
 pub mod ports;
 pub mod replay;

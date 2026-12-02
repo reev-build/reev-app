@@ -193,6 +193,8 @@ pub fn build_registry_shared(b: Bootstrap, services: Option<Arc<reev_services::r
     r.register(Arc::new(reev_protocol::services_backend::FnChannel::new("provider.routeStats", &["get"], Box::new(|_, a, _| route_call("provider.routeStats", a)))));
     r.register(Arc::new(reev_protocol::services_backend::FnChannel::new("provider.routeOutcome", &["list", "mark"], Box::new(|c, a, _| route_call(&format!("provider.routeOutcome.{c}"), a)))));
     r.register(Arc::new(reev_protocol::services_backend::FnChannel::new("provider.routeObserve", &["enable"], Box::new(|c, a, _| route_call(&format!("provider.routeObserve.{c}"), a)))));
+    // Workflow runs (run host, reev-android workflow_host): channel `workflow` (runs, status, cancel). Handler installed by the in-process agent build.
+    r.register(Arc::new(reev_protocol::services_backend::FnChannel::new("workflow", &["runs", "status", "cancel"], Box::new(|c, a, _| workflow_call(c, a)))));
     let vault = vault_glue::install(credentials.clone());
     r.register(Arc::new(mcp_apps_svc::McpAppsSvc(b.home.clone(), vault, Default::default())));
     reev_extensions::rpc::register_all(&mut r, b.home);
@@ -249,6 +251,17 @@ pub fn set_route_handler(h: UsageHandler) {
 fn route_call(method: &str, a: &[serde_json::Value]) -> Result<serde_json::Value, reev_services::ServiceError> {
     let h = ROUTE_HANDLER.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let Some(h) = h else { return Err(reev_services::ServiceError::Project("route observer unavailable".into())) };
+    let args = a.first().cloned().unwrap_or(serde_json::Value::Null);
+    h(method, &args).map_err(reev_services::ServiceError::Project)
+}
+/// Workflow run RPC backend: `runs` (reducer state), `status {runId}`, `cancel {runId}`. Unavailable until the in-process agent installs it.
+static WORKFLOW_HANDLER: std::sync::Mutex<Option<UsageHandler>> = std::sync::Mutex::new(None);
+pub fn set_workflow_handler(h: UsageHandler) {
+    *WORKFLOW_HANDLER.lock().unwrap_or_else(|e| e.into_inner()) = Some(h);
+}
+fn workflow_call(method: &str, a: &[serde_json::Value]) -> Result<serde_json::Value, reev_services::ServiceError> {
+    let h = WORKFLOW_HANDLER.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let Some(h) = h else { return Err(reev_services::ServiceError::Project("workflow runtime unavailable".into())) };
     let args = a.first().cloned().unwrap_or(serde_json::Value::Null);
     h(method, &args).map_err(reev_services::ServiceError::Project)
 }

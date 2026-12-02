@@ -11,6 +11,7 @@ pub mod mention_reader;
 pub mod instr_glue;
 pub mod browser_bridge;
 pub mod notify_bridge;
+pub mod workflow_host;
 pub mod browser_tool;
 pub mod memory_extract;
 pub mod skills_glue;

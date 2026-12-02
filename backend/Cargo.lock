@@ -2258,6 +2258,7 @@ dependencies = [
  "reev-protocol",
  "reev-services",
  "reev-supervisor",
+ "reev-workflow",
  "serde",
  "serde_json",
  "tempfile",

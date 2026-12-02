@@ -293,6 +293,18 @@ pub fn build_production_agent(
         reev_agent_tools::browser::executor::MobileBrowserExecutor::new(Arc::new(crate::browser_bridge::global().clone()), Some(30_000), None),
         cache_dir,
     )));
+    // Workflow runs: RunHost + LiveRuns + row sink; CreateWorkflow / FillWorkflowHole / EvalWorkflowSnippet; hub channel `workflow`.
+    // The actor Driver is UnwiredDriver until the agent-loop driver (engine run_actor_turn) lands: runs fail cleanly.
+    {
+        let svc = services_arc.clone();
+        let wf = crate::workflow_host::WorkflowRuntime::new(
+            &files_dir.join("workflows"),
+            Arc::new(move |ev, data| svc.emit_event("workflow", ev, data)),
+            Box::new(|_| Box::new(crate::workflow_host::UnwiredDriver)),
+        );
+        wf.register_tools(&mut reg, None);
+        wf.install_hub_handler();
+    }
     let egress_policy = Arc::new(reev_agent_tools::egress::EgressPolicy::new());
     reg.register(Arc::new(WebFetch {
         http: reev_agent_tools::egress::EgressGuard::wrap(Arc::new(UreqHttpClient::with_policy(egress_policy.clone())), egress_policy.clone()),

@@ -21,6 +21,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc;
+use std::time::Duration;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
@@ -90,8 +91,34 @@ impl ReplWorker {
                 while let Ok(msg) = rx.recv() {
                     match msg {
                         WorkerMsg::Run { code, sync_timeout_ms, request_meta, cancel, reply } => {
-                            let result =
-                                session.run(&code, sync_timeout_ms, request_meta, cancel.as_ref());
+                            // A QuickJS panic must not kill the worker: without the guard every
+                            // later js call would fail with "REPL worker is gone". Rebuild the
+                            // kernel so the next call starts clean.
+                            let run_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                session.run(&code, sync_timeout_ms, request_meta, cancel.as_ref())
+                            }));
+                            let result = match run_result {
+                                Ok(r) => r,
+                                Err(_) => match JsReplSession::new() {
+                                    Ok(s) => {
+                                        session = s;
+                                        ReplRunResult {
+                                            logs: String::new(),
+                                            error: Some(ReplError {
+                                                name: "Error".into(),
+                                                message: "js: the REPL panicked; the session was reset".into(),
+                                                stack: None,
+                                            }),
+                                            ..Default::default()
+                                        }
+                                    }
+                                    Err(e) => ReplRunResult {
+                                        logs: String::new(),
+                                        error: Some(ReplError { name: "Error".into(), message: e, stack: None }),
+                                        ..Default::default()
+                                    },
+                                },
+                            };
                             if reply.send(result).is_err() {
                                 break;
                             }
@@ -341,9 +368,17 @@ impl Tool for JsTool {
                 reply: reply_tx,
             })
             .map_err(|_| ToolError::Failed("js: REPL worker is gone".into()))?;
-        let run = reply_rx
-            .recv()
-            .map_err(|_| ToolError::Failed("js: REPL worker stopped mid-run".into()))?;
+        // Bounded wait: a stuck worker (e.g. a wedged broker read) must not hang the tool
+        // call past recovery. Grace covers a broker round trip on top of the sync budget.
+        let run = match reply_rx.recv_timeout(Duration::from_millis(sync_timeout_ms + 65_000)) {
+            Ok(r) => r,
+            Err(_) => {
+                self.sessions.lock().unwrap_or_else(|e| e.into_inner()).remove(&session_id);
+                return Err(ToolError::Failed(
+                    "js: REPL worker did not answer in time; the session was disposed".into(),
+                ));
+            }
+        };
 
         // The reference handler returns the structured output without throwing for script
         // errors; `is_error` stays false so the 64 KiB result budget still applies to the

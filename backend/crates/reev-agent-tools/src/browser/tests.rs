@@ -348,6 +348,30 @@ mod tests {
         }
     }
 
+
+    #[test]
+    fn broker_read_times_out_instead_of_hanging() {
+        // A broker that accepts and never answers must not wedge the caller.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("hang.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                if let Ok(_s) = stream {
+                    std::thread::sleep(std::time::Duration::from_secs(5));
+                }
+            }
+        });
+        let transport = repl_bridge::BrokerTransport::new(
+            path.display().to_string(),
+            "0".repeat(64),
+        )
+        .with_timeout(std::time::Duration::from_millis(200));
+        let ctx = BrokerContext { runtime_scope: "main".into(), session_id: "sess1".into(), turn_id: None, trace: None };
+        let err = transport.list(&ctx).unwrap_err();
+        assert_eq!(err, "Browser broker did not answer within 0s");
+    }
+
     // --- meta merge helpers ---
 
     struct FakeSink {

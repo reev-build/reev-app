@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// BrokerContext (requestMeta projection).
 #[derive(Debug, Clone)]
@@ -36,6 +36,10 @@ pub struct BrokerTransport {
     socket_path: String,
     token: String,
     list_cache: Mutex<Option<(Instant, Vec<Value>)>>,
+    /// Socket read/write timeout (broker/mod.rs DEFAULT_TIMEOUT_MS). A hung broker must not
+    /// wedge the REPL worker: without this the js tool blocks in a read forever and neither
+    /// the model timeout nor cancel can reach it.
+    timeout: Duration,
 }
 
 impl BrokerTransport {
@@ -47,12 +51,28 @@ impl BrokerTransport {
         if socket_path.is_empty() || token.is_empty() {
             return Err("Browser control is unavailable for this node_repl session".to_string());
         }
-        Ok(Self { socket_path, token, list_cache: Mutex::new(None) })
+        Ok(Self {
+            socket_path,
+            token,
+            list_cache: Mutex::new(None),
+            timeout: Duration::from_millis(super::DEFAULT_TIMEOUT_MS),
+        })
     }
 
     /// Transport for an explicit broker endpoint (socket path, token).
     pub fn new(socket_path: String, token: String) -> Self {
-        Self { socket_path, token, list_cache: Mutex::new(None) }
+        Self {
+            socket_path,
+            token,
+            list_cache: Mutex::new(None),
+            timeout: Duration::from_millis(super::DEFAULT_TIMEOUT_MS),
+        }
+    }
+
+    /// Override the socket timeout (tests; production uses DEFAULT_TIMEOUT_MS).
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
     }
 
     /// (socket path, token) this transport talks to.
@@ -103,6 +123,8 @@ impl BrokerTransport {
         payload["token"] = json!(self.token);
         let mut socket = UnixStream::connect(&self.socket_path)
             .map_err(|e| e.to_string())?;
+        socket.set_read_timeout(Some(self.timeout)).map_err(|e| e.to_string())?;
+        socket.set_write_timeout(Some(self.timeout)).map_err(|e| e.to_string())?;
         socket
             .write_all(format!("{}\n", payload).as_bytes())
             .map_err(|e| e.to_string())?;
@@ -121,7 +143,17 @@ impl BrokerTransport {
                         break String::from_utf8_lossy(&buffer[..pos]).to_string();
                     }
                 }
-                Err(e) => return Err(e.to_string()),
+                Err(e) => {
+                    if e.kind() == std::io::ErrorKind::WouldBlock
+                        || e.kind() == std::io::ErrorKind::TimedOut
+                    {
+                        return Err(format!(
+                            "Browser broker did not answer within {}s",
+                            self.timeout.as_secs()
+                        ));
+                    }
+                    return Err(e.to_string());
+                }
             }
         };
         let raw: Value = serde_json::from_str(&line).map_err(|e| e.to_string())?;

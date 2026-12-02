@@ -306,10 +306,17 @@ impl Tool for Bash {
             return Err(ToolError::InvalidInput("command is empty".into()));
         }
         let timeout = Duration::from_millis((num_arg(&input, "timeout").unwrap_or(DEFAULT_TIMEOUT_MS as i64).max(1) as u64).min(MAX_TIMEOUT_MS));
-        let cwd = ctx.cwd();
+        // Bash runs in its own persistent cwd (a previous `cd` moves it); file tools keep
+        // resolving against the session workspace root.
+        let cwd = ctx.shell_cwd();
         if !cwd.is_dir() {
-            return Err(ToolError::NotFound(format!("working directory does not exist: {}", cwd.display())));
+            // a stale shell cwd (deleted dir) must not break the shell: fall back to the root
+            ctx.set_shell_cwd(ctx.cwd());
+            if !ctx.cwd().is_dir() {
+                return Err(ToolError::NotFound(format!("working directory does not exist: {}", ctx.cwd().display())));
+            }
         }
+        let cwd = ctx.shell_cwd();
         let mut child = spawn(ctx, command, &cwd).map_err(|e| ToolError::Io(format!("failed to spawn shell: {e}")))?;
         let pid = child.id();
         let mut stdout = child.stdout.take().expect("piped");
@@ -412,7 +419,7 @@ impl Tool for Bash {
             let p = PathBuf::from(&nc);
             if p != cwd && p.is_dir() {
                 if ctx.perms.roots.iter().any(|r| crate::perm::real_path(&p).starts_with(r)) {
-                    ctx.set_cwd(p);
+                    ctx.set_shell_cwd(p);
                 } else {
                     note = format!("\n[working directory reset to {}: {nc} is outside the workspace sandbox]", cwd.display());
                 }
@@ -537,9 +544,16 @@ mod tests {
         assert!(!o.is_error, "{}", o.text);
         assert!(o.text.contains("مرحبا") && o.text.contains("err") && o.text.contains("sub"), "{}", o.text);
         assert!(!o.text.contains("__REEV_CWD__"));
-        assert!(ctx.cwd().ends_with("sub"));
+        // a cd inside Bash moves only the shell's cwd, never the session root
+        assert!(ctx.shell_cwd().ends_with("sub"));
+        assert_eq!(ctx.cwd(), crate::perm::real_path(d.path()));
         let o = r.execute(&ctx, "Bash", json!({"command":"pwd"}));
         assert!(o.text.trim().ends_with("sub"), "{}", o.text);
+        // item E: relative paths for file tools still resolve against the workspace root
+        let w = r.execute(&ctx, "Write", json!({"file_path":"e2e-rel.txt","content":"x"}));
+        assert!(!w.is_error, "{}", w.text);
+        assert!(d.path().join("e2e-rel.txt").exists(), "Write must land in the workspace root");
+        assert!(!d.path().join("sub").join("e2e-rel.txt").exists(), "Write must not follow the shell's cd");
     }
 
     #[test]

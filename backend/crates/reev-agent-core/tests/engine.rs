@@ -1633,3 +1633,19 @@ fn unknown_id_still_fails() {
     let (e, _) = engine_with(vec![], Arc::new(MemStore::new()));
     assert!(e.handle("session/read", json!({"sessionId": "draft-cmd-never-created"})).is_err());
 }
+
+#[test]
+fn json_first_message_gets_no_first_input_title() {
+    // a tool-shaped JSON prompt must never become the sidebar title
+    let (e, _) = engine_with(vec![vec![ModelEvent::Text("done".into())]], Arc::new(MemStore::new()));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "{\"tool\": \"write\", \"path\": \"a.txt\", \"content\": \"x x\"}"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let info = e.handle("session/read", json!({"sessionId": id})).unwrap();
+    assert_ne!(info["session"]["title"].as_str().unwrap_or(""), "{\"tool\": \"write\", \"path\": \"a.txt\", \"content\": \"x x\"}");
+    // a later human message names the session instead
+    e.handle("session/send", json!({"sessionId": id, "text": "rename the output file"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let info = e.handle("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(info["session"]["title"].as_str().unwrap_or(""), "rename the output file");
+}

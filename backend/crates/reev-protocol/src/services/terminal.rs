@@ -163,18 +163,22 @@ enum ChildKind {
 }
 
 impl ChildKind {
-    /// None = still running; Some(code) = exited.
-    fn try_wait_code(&mut self) -> Option<i32> {
+    /// Ok(None) = still running; Ok(Some(code)) = exited; Err = waitpid failed.
+    /// A wait error must not condemn a live terminal: on some Android targets
+    /// portable-pty's try_wait errors transiently (or persistently, ECHILD) on a
+    /// healthy child, and treating that as an exit kills the terminal the user is
+    /// looking at. Callers tolerate a bounded streak of errors before believing them.
+    fn try_wait_code(&mut self) -> Result<Option<i32>, ()> {
         match self {
             ChildKind::Pty(c) => match c.try_wait() {
-                Ok(Some(s)) => Some(s.exit_code() as i32),
-                Ok(None) => None,
-                Err(_) => Some(-1),
+                Ok(Some(s)) => Ok(Some(s.exit_code() as i32)),
+                Ok(None) => Ok(None),
+                Err(_) => Err(()),
             },
             ChildKind::Pipe(c) => match c.try_wait() {
-                Ok(Some(s)) => Some(s.code().unwrap_or(-1)),
-                Ok(None) => None,
-                Err(_) => Some(-1),
+                Ok(Some(s)) => Ok(Some(s.code().unwrap_or(-1))),
+                Ok(None) => Ok(None),
+                Err(_) => Err(()),
             },
         }
     }
@@ -329,7 +333,11 @@ impl TerminalService {
             if t.exited.lock().unwrap().is_some() {
                 continue;
             }
-            let code = t.child.lock().unwrap().try_wait_code();
+            let code = match t.child.lock().unwrap().try_wait_code() {
+                Ok(c) => c,
+                // a wait error is not an exit; leave the terminal alone
+                Err(_) => continue,
+            };
             if let Some(code) = code {
                 t.ring.lock().unwrap().set_cap(EXIT_TAIL);
                 *t.exited.lock().unwrap() = Some(ExitRec { code, at_ms: now_ms() });
@@ -514,12 +522,24 @@ impl TerminalService {
         let id_e = id.clone();
         std::thread::spawn(move || {
             // try_wait loop so dispose()/kill can take the child lock.
+            let mut err_streak = 0u32;
             let code = loop {
                 {
                     let mut child = exit_term.child.lock().unwrap();
                     match child.try_wait_code() {
-                        Some(code) => break code,
-                        None => {}
+                        Ok(Some(code)) => break code,
+                        Ok(None) => {
+                            err_streak = 0;
+                        }
+                        Err(_) => {
+                            // tolerate a wait-error streak (~5s at 25ms ticks) before
+                            // believing the child is gone; a transient error must not
+                            // condemn a live terminal
+                            err_streak += 1;
+                            if err_streak >= 200 {
+                                break -1;
+                            }
+                        }
                     }
                 }
                 std::thread::sleep(std::time::Duration::from_millis(25));
@@ -1238,5 +1258,48 @@ mod tests {
 
         svc.call("dispose", json!({"id": id})).unwrap();
         svc.call("dispose", json!({"id": id2})).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod device_e2e {
+    use super::*;
+
+    fn wait_for2(mut f: impl FnMut() -> bool) -> bool {
+        for _ in 0..200 {
+            if f() {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        false
+    }
+
+    fn decode2(v: &Value) -> Vec<u8> {
+        B64.decode(v["data"].as_str().unwrap()).unwrap()
+    }
+
+    /// Device sweep item L: create -> write "ls\n" -> read returns the listing.
+    #[test]
+    fn create_write_ls_read_output() {
+        let svc = TerminalService::new();
+        let r = svc.call("create", json!({"cols": 80, "rows": 24})).expect("create");
+        let id = r["id"].as_str().unwrap().to_string();
+        svc.call("write", json!({"id": id, "data": "touch reev-e2e-sentinel\nls\n"})).unwrap();
+        assert!(
+            wait_for2(|| {
+                svc.call("read", json!({"id": id}))
+                    .map(|v| String::from_utf8_lossy(&decode2(&v)).contains("reev-e2e-sentinel"))
+                    .unwrap_or(false)
+            }),
+            "terminal read must return ls output after write"
+        );
+        // a second live terminal must not reap the first one (create-time reap_exited)
+        let r2 = svc.call("create", json!({"cols": 80, "rows": 24})).expect("create 2");
+        let id2 = r2["id"].as_str().unwrap().to_string();
+        let st = svc.call("read", json!({"id": id})).unwrap();
+        assert_eq!(st["exited"], false, "healthy terminal reaped by a later create");
+        svc.call("kill", json!({"id": id})).ok();
+        svc.call("kill", json!({"id": id2})).ok();
     }
 }

@@ -300,6 +300,16 @@ pub const DEFAULT_WINDOW: usize = 200_000;
 /// Ids the engine can adopt as its own: the `ses_`/`sess_` engine shapes with a path-safe
 /// tail. Same rule as `reev_agent_tools::mailbox::valid_session_id` (the mailbox turns a
 /// session id into a directory name); duplicated so agent-core does not lean on the tools crate.
+/// Session allow-list key for a tool. The edit family (Write/Edit/MultiEdit) shares one
+/// grant: "Always allow in this session" on any of them covers file edits as a class, the
+/// way the permission card reads. Bash and every other tool stay per-tool.
+fn grant_key(name: &str) -> &str {
+    match name {
+        "Write" | "Edit" | "MultiEdit" => "fs:edit",
+        other => other,
+    }
+}
+
 fn adoptable_session_id(id: &str) -> bool {
     id.strip_prefix("sess_")
         .or_else(|| id.strip_prefix("ses_"))
@@ -1957,7 +1967,7 @@ impl Engine {
                 edit: false,
                 dangerous: true,
             };
-            s.allow.lock().unwrap_or_else(|e| e.into_inner()).remove(&call.name);
+            s.allow.lock().unwrap_or_else(|e| e.into_inner()).remove(grant_key(&call.name));
         }
         // alwaysAsk tools (tools-lane contract `ToolRuntime::always_ask`): prompt even in yolo/twop, ignoring "always allow" memory
         let critical = if matches!(need, PermissionNeed::Deny(_)) { None } else { tools.critical_ask(call) };
@@ -1977,7 +1987,7 @@ impl Engine {
                 let detail = match &critical { Some(r) => format!("{r}\n{}", call.input), None => call.input.to_string() };
                 need = PermissionNeed::Ask { title: format!("Allow {}?", call.name), detail, edit: false, dangerous: true };
             }
-            s.allow.lock().unwrap_or_else(|e| e.into_inner()).remove(&call.name);
+            s.allow.lock().unwrap_or_else(|e| e.into_inner()).remove(grant_key(&call.name));
         }
         if exempt && !matches!(need, PermissionNeed::Deny(_)) {
             return Decision::Allow;
@@ -1995,7 +2005,7 @@ impl Engine {
                     Mode::Edit => edit,
                     Mode::Build | Mode::Plan => false,
                 };
-                if !exit_plan && (skip || s.allow.lock().unwrap_or_else(|e| e.into_inner()).contains(&call.name)) {
+                if !exit_plan && (skip || s.allow.lock().unwrap_or_else(|e| e.into_inner()).contains(grant_key(&call.name))) {
                     return Decision::Allow;
                 }
                 // PermissionRequest hooks answer before the user is asked. A deny always holds; an allow can never stand in for
@@ -2145,7 +2155,7 @@ impl Engine {
                 match if always && matches!(d, "allow" | "allow_session" | "allow_always" | "allowOnce") { "allowAlways" } else { d } {
                     "allow" | "allowOnce" | "approved" | "selected" | "allow_once" => (Decision::Allow, "allow"),
                     "allowAlways" | "always" | "allow_session" | "allow_always" => {
-                        s.allow.lock().unwrap_or_else(|e| e.into_inner()).insert(call.name.clone());
+                        s.allow.lock().unwrap_or_else(|e| e.into_inner()).insert(grant_key(&call.name).to_string());
                         (Decision::Allow, "allowAlways")
                     }
                     _ => (Decision::Deny("denied by user".into()), "deny"),
@@ -2506,6 +2516,13 @@ impl Engine {
     fn maybe_auto_title(&self, s: &Arc<Session>, t: &str) {
         let mut m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
         if m.title_is_auto && m.title.is_empty() {
+            // Never title a session from a machine payload: when the first user text is a JSON
+            // document (a tool-shaped prompt from the shell), leave the title empty and let the
+            // model-written title (or a later human message) name the session.
+            let trimmed = t.trim();
+            if (trimmed.starts_with('{') || trimmed.starts_with('[')) && serde_json::from_str::<Value>(trimmed).is_ok() {
+                return;
+            }
             m.title = text::make_title(t, 60);
         }
     }
@@ -2904,5 +2921,18 @@ impl EngineConfig {
     /// The current model catalog: the live source when wired, else the static list.
     pub fn catalog_now(&self) -> Vec<Value> {
         match &self.catalog_fn { Some(f) => f(), None => self.catalog.clone() }
+    }
+}
+
+#[cfg(test)]
+mod grant_key_tests {
+    #[test]
+    fn edit_family_shares_one_session_grant() {
+        assert_eq!(super::grant_key("Write"), "fs:edit");
+        assert_eq!(super::grant_key("Edit"), "fs:edit");
+        assert_eq!(super::grant_key("MultiEdit"), "fs:edit");
+        // Bash and everything else stay per-tool
+        assert_eq!(super::grant_key("Bash"), "Bash");
+        assert_eq!(super::grant_key("WebSearch"), "WebSearch");
     }
 }

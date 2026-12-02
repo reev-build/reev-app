@@ -171,6 +171,10 @@ pub struct TodoItem {
 /// Per-session mutable state shared by every tool call.
 pub struct ToolCtx {
     cwd: Mutex<PathBuf>,
+    /// Bash's persistent-shell cwd after a `cd`. Kept separate from `cwd` so a `cd` inside one
+    /// Bash call never moves where Read/Write/Edit/Glob/Grep resolve relative paths: file tools
+    /// always resolve against the session workspace root.
+    shell_cwd: Mutex<Option<PathBuf>>,
     pub perms: Permissions,
     pub read_cache: Mutex<reev_context::ReadCache>,
     /// files read in this session (edit requires a prior read; value = content hash at read time)
@@ -245,6 +249,7 @@ impl ToolCtx {
     pub fn new(cwd: impl Into<PathBuf>, perms: Permissions, asker: Arc<dyn Asker>) -> Self {
         Self {
             cwd: Mutex::new(cwd.into()),
+            shell_cwd: Mutex::new(None),
             perms,
             read_cache: Mutex::new(reev_context::ReadCache::new()),
             read_files: Mutex::new(BTreeMap::new()),
@@ -289,6 +294,14 @@ impl ToolCtx {
     }
     pub fn set_cwd(&self, p: PathBuf) {
         *self.cwd.lock().unwrap() = p;
+    }
+    /// The cwd Bash runs in: the shell's own cwd after a `cd`, else the session root.
+    pub fn shell_cwd(&self) -> PathBuf {
+        self.shell_cwd.lock().unwrap().clone().unwrap_or_else(|| self.cwd())
+    }
+    /// Move only the shell's cwd (a `cd` inside Bash). File tools are unaffected.
+    pub fn set_shell_cwd(&self, p: PathBuf) {
+        *self.shell_cwd.lock().unwrap() = Some(p);
     }
     /// Register an engine-obtained approval for an `always_ask` tool, so the retried call passes
     /// the registry's downgraded yolo check. Same key shape as the registry's "always allow".

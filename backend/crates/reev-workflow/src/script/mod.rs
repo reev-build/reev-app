@@ -24,9 +24,16 @@ pub struct TsFrontEnd;
 impl TsFrontEnd {
     /// Strip + synthesize: runnable JS, diagnostics, and the script hash.
     pub fn compile(script: &str) -> (Option<String>, Vec<Diagnostic>, String) {
+        let (js, diags, hash, _bodies) = Self::compile_with_holes(script);
+        (js, diags, hash)
+    }
+
+    /// Like [`compile`](Self::compile), plus `holeBodies`: site id -> printed, type-erased body
+    /// arrow of each `hole(...)` call that carries one (the text a fill delivers as `code`).
+    pub fn compile_with_holes(script: &str) -> (Option<String>, Vec<Diagnostic>, String, Vec<(String, String)>) {
         let tokens = match strip::lex(script) {
             Ok(t) => t,
-            Err(d) => return (None, vec![d], String::new()),
+            Err(d) => return (None, vec![d], String::new(), vec![]),
         };
         let (interfaces, mut diags) = strip::parse_interfaces(&tokens);
         // duplicate interface names: the checker would flag them; the analyzer must too
@@ -52,9 +59,9 @@ impl TsFrontEnd {
             Ok(r) => {
                 diags.extend(r.diagnostics);
                 let hash = fnv1a(&r.js);
-                (Some(r.js), diags, hash)
+                (Some(r.js), diags, hash, r.hole_bodies)
             }
-            Err(d) => (None, d, String::new()),
+            Err(d) => (None, d, String::new(), vec![]),
         }
     }
 }

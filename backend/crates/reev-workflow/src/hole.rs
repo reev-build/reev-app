@@ -66,8 +66,11 @@ pub struct HoleCall {
     pub line: u32,
     pub column: u32,
     /// Token index range of the call (`hole` ident ..= `)`).
-    tok_range: (usize, usize),
-    body_tok_range: Option<(usize, usize)>,
+    pub(crate) tok_range: (usize, usize),
+    pub(crate) body_tok_range: Option<(usize, usize)>,
+    /// Token index of the call's `(`, and the number of arguments.
+    pub(crate) open_tok: usize,
+    pub(crate) n_args: usize,
 }
 
 fn is_punct(t: &Token, p: &str) -> bool {
@@ -161,7 +164,7 @@ pub fn scan_holes(src: &str) -> Result<Vec<HoleCall>, crate::service::Diagnostic
     Ok(scan_holes_tokens(&tokens, src))
 }
 
-fn scan_holes_tokens(tokens: &[Token], src: &str) -> Vec<HoleCall> {
+pub(crate) fn scan_holes_tokens(tokens: &[Token], src: &str) -> Vec<HoleCall> {
     let mut out = vec![];
     let mut positional = 0u32;
     let mut i = 0;
@@ -242,6 +245,8 @@ fn scan_holes_tokens(tokens: &[Token], src: &str) -> Vec<HoleCall> {
                         column: t.col,
                         tok_range: (i, close),
                         body_tok_range: body,
+                        open_tok: j,
+                        n_args: args.len(),
                     });
                 }
             }

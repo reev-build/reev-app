@@ -593,6 +593,8 @@ pub struct StripResult {
     pub interfaces: Vec<Interface>,
     /// `(line, col, type name, injected schema json)` for each lowered `.ask<T>(` call.
     pub typed_asks: Vec<(u32, u32, String)>,
+    /// `(site id, printed type-erased body arrow)` for each `hole(...)` call that carries a body.
+    pub hole_bodies: Vec<(String, String)>,
     pub diagnostics: Vec<Diagnostic>,
 }
 
@@ -602,6 +604,21 @@ pub fn strip(src: &str, schemas: &std::collections::HashMap<String, serde_json::
     let tokens = lex(src).map_err(|d| vec![d])?;
     let (interfaces, mut diagnostics) = parse_interfaces(&tokens);
     let mut typed_asks = vec![];
+    // Hole lowering: `hole<T>(name, prompt?, body?)` -> `__host.hole(siteId, name, prompt, evaluate, body?)`.
+    const HOLE_EVAL: &str = "(__src) => eval(__src)";
+    let hole_calls = crate::hole::scan_holes_tokens(&tokens, src);
+    let mut hole_start: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+    let mut hole_body_at: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+    let mut hole_close_at: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+    for (k, h) in hole_calls.iter().enumerate() {
+        hole_start.insert(h.tok_range.0, k);
+        hole_close_at.insert(h.tok_range.1, k);
+        if let Some((b, _)) = h.body_tok_range {
+            hole_body_at.insert(b, k);
+        }
+    }
+    let mut hole_body_out: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+    let mut hole_bodies: Vec<(String, String)> = vec![];
 
     // Rebuild the JS by walking tokens and deciding, per token, what to emit.
     // We emit from original spans so string/template contents stay byte-identical.
@@ -639,6 +656,50 @@ pub fn strip(src: &str, schemas: &std::collections::HashMap<String, serde_json::
 
     while i < tokens.len() {
         let t = tokens[i].clone();
+        // --- hole lowering ---
+        if let Some(&k) = hole_start.get(&i) {
+            let h = &hole_calls[k];
+            emit_gap!(t.start);
+            emit_str!("__host.hole(");
+            emit_str!(&serde_json::to_string(&h.site_id).unwrap_or_default());
+            if h.n_args > 0 {
+                emit_str!(", ");
+            }
+            pos = tokens[h.open_tok].end;
+            i = h.open_tok + 1;
+            continue;
+        }
+        if let Some(&k) = hole_body_at.get(&i) {
+            let h = &hole_calls[k];
+            emit_gap!(t.start);
+            if h.has_prompt {
+                emit_str!(&format!("{HOLE_EVAL}, "));
+            } else {
+                emit_str!(&format!("undefined, {HOLE_EVAL}, "));
+            }
+            hole_body_out.insert(k, out.len());
+        }
+        if let Some(&k) = hole_close_at.get(&i) {
+            let h = &hole_calls[k];
+            if let Some(start) = hole_body_out.get(&k) {
+                let mut end = out.len();
+                // drop a trailing comma / whitespace left before the `)`
+                let raw = &out[*start..end];
+                let trimmed = raw.trim_end().trim_end_matches(',').trim_end();
+                end = start + trimmed.len();
+                hole_bodies.push((h.site_id.clone(), out[*start..end].to_string()));
+            } else {
+                emit_gap!(t.start);
+                let trailing_comma = i > 0 && matches!(&tokens[i - 1].tok, Tok::Punct(p) if p == ",");
+                let sep = if trailing_comma || h.n_args == 0 { "" } else { ", " };
+                let add = match h.n_args {
+                    0 => format!("undefined, undefined, {HOLE_EVAL}"),
+                    1 => format!("{sep}undefined, {HOLE_EVAL}"),
+                    _ => format!("{sep}{HOLE_EVAL}"),
+                };
+                emit_str!(&add);
+            }
+        }
         // declarations removed entirely: interface / type X = ...; / declare ...
         let is_iface = matches!(&t.tok, Tok::Ident(id) if id == "interface")
             && tokens.get(i + 2).map(|t| &t.tok) == Some(&Tok::Punct("{".into()))
@@ -903,7 +964,7 @@ pub fn strip(src: &str, schemas: &std::collections::HashMap<String, serde_json::
     }
     emit_gap!(src.len());
 
-    Ok(StripResult { js: out, interfaces, typed_asks, diagnostics })
+    Ok(StripResult { js: out, interfaces, typed_asks, hole_bodies, diagnostics })
 }
 
 /// Is token `upto` inside a `(...)` group (nearest unmatched opener is a paren)?

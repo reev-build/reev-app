@@ -21,7 +21,8 @@
 //!
 //! Known limits (documented per the phase-2 decision): `report(item)` stringifies through
 //! JSON, so functions/class instances degrade to null instead of being compile errors;
-//! `artifact.*`, `stream` and `hole` are not yet injected.
+//! `artifact.*` and `stream` are not yet injected. `hole` is: see [`ScriptDriver::parked_holes`] and
+//! [`ScriptDriver::fill_hole`].
 
 use crate::engine::{Engine, Ticket};
 use crate::errors::ErrorCode;
@@ -60,6 +61,17 @@ const __read = (op) => (...args) => new Promise((res, rej) => __reev_read(op, ar
 globalThis.files = { glob: __read("glob"), read: __read("read"), grep: __read("grep") };
 globalThis.git = { changedFiles: __read("git-changed-files"), diff: __read("git-diff"), status: __read("git-status"), log: __read("git-log") };
 globalThis.world = { run: __read("run") };
+globalThis.__host = {
+  hole: (siteId, name, prompt, evaluate, body) => {
+    if (typeof body === "function") return Promise.resolve().then(() => body());
+    const run = (code) => Promise.resolve().then(() => evaluate("(" + code + ")")()) ;
+    const known = __reev_hole_known(siteId);
+    if (known !== null && known !== undefined) return run(known);
+    return new Promise((res, rej) =>
+      __reev_hole(siteId, name === undefined ? null : String(name), prompt === undefined ? null : String(prompt), res, rej)
+    ).then((ans) => run(ans.code));
+  },
+};
 "#;
 
 /// Shared mutable state the host closures capture. Everything is `Rc<RefCell<_>>`: QuickJS is
@@ -70,6 +82,20 @@ struct Shared {
     resolvers: Rc<RefCell<HashMap<Ticket, (Persistent<Function<'static>>, Persistent<Function<'static>>)>>>,
     counters: Rc<RefCell<HashMap<&'static str, u64>>>,
     completion: Rc<RefCell<Option<Result<Json, String>>>>,
+    /// Holes the script reached with nothing to run: `(site id, name, prompt)` in reach order
+    /// (a site reached again while parked is listed once).
+    holes: Rc<RefCell<Vec<ParkedHole>>>,
+    hole_resolvers: Rc<RefCell<HashMap<String, Vec<(Persistent<Function<'static>>, Persistent<Function<'static>>)>>>>,
+    /// The cell's fill table: site id -> code, answered without parking on a later reach.
+    fills: Rc<RefCell<HashMap<String, String>>>,
+}
+
+/// A hole the script is waiting on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParkedHole {
+    pub site_id: String,
+    pub name: Option<String>,
+    pub prompt: Option<String>,
 }
 
 impl Shared {
@@ -108,6 +134,7 @@ impl Drop for ScriptDriver {
             // resolvers and collect it before the runtime is freed, or QuickJS aborts on
             // non-empty gc_obj_list.
             inner.shared.resolvers.borrow_mut().clear();
+            inner.shared.hole_resolvers.borrow_mut().clear();
             inner.ctx.with(|ctx| ctx.run_gc());
         }
     }
@@ -129,6 +156,9 @@ impl ScriptDriver {
             resolvers: Rc::new(RefCell::new(HashMap::new())),
             counters: Rc::new(RefCell::new(HashMap::new())),
             completion: Rc::new(RefCell::new(None)),
+            holes: Rc::new(RefCell::new(Vec::new())),
+            hole_resolvers: Rc::new(RefCell::new(HashMap::new())),
+            fills: Rc::new(RefCell::new(HashMap::new())),
         };
         let driver = ScriptDriver { inner: Some(ScriptDriverInner { shared, ctx, script: Some(js), started: false }) };
         driver.install_host_fns()?;
@@ -153,10 +183,43 @@ impl ScriptDriver {
         // Release persisted resolvers and collect the promise graph while the runtime is
         // alive (see Drop).
         inner.shared.resolvers.borrow_mut().clear();
+        inner.shared.hole_resolvers.borrow_mut().clear();
         inner.ctx.with(|ctx| ctx.run_gc());
         let ScriptDriverInner { shared, ctx, .. } = inner;
         drop(ctx);
         Rc::try_unwrap(shared.engine).map(RefCell::into_inner).unwrap_or_else(|_| panic!("engine still shared after context drop"))
+    }
+
+    /// Holes the script is currently parked on, in reach order.
+    pub fn parked_holes(&self) -> Vec<ParkedHole> {
+        self.inner.as_ref().expect("driver consumed").shared.holes.borrow().clone()
+    }
+
+    /// Whether the cell remembers a fill for `site_id`.
+    pub fn hole_filled(&self, site_id: &str) -> bool {
+        self.inner.as_ref().expect("driver consumed").shared.fills.borrow().contains_key(site_id)
+    }
+
+    /// Deliver `{code}` to every promise parked on `site_id` and remember it in the fill table.
+    /// Returns whether anything was parked there. Call `drive()` afterwards to run the body.
+    pub fn fill_hole(&mut self, site_id: &str, code: &str) -> bool {
+        let inner = self.inner.as_ref().expect("driver consumed");
+        inner.shared.fills.borrow_mut().insert(site_id.to_string(), code.to_string());
+        let waiting = inner.shared.hole_resolvers.borrow_mut().remove(site_id).unwrap_or_default();
+        inner.shared.holes.borrow_mut().retain(|h| h.site_id != site_id);
+        let any = !waiting.is_empty();
+        inner.ctx.with(|ctx| {
+            for (resolve, _reject) in waiting {
+                if let Ok(f) = resolve.restore(&ctx) {
+                    let o = rquickjs::Object::new(ctx.clone());
+                    if let Ok(o) = o {
+                        let _ = o.set("code", code);
+                        let _ = f.call::<_, ()>((o.into_value(),));
+                    }
+                }
+            }
+        });
+        any
     }
 
     /// Run the script until it settles the run or parks on unsettled tickets.
@@ -313,6 +376,22 @@ impl ScriptDriver {
                 let ticket = shared5.engine.borrow_mut().world_read(&site, &op, args_json);
                 shared5.resolvers.borrow_mut().insert(ticket, (resolve, reject));
                 Ok(())
+            }))?;
+
+            let shared6 = sh.clone();
+            g.set("__reev_hole_known", Function::new(ctx.clone(), move |site: String| -> Option<String> {
+                shared6.fills.borrow().get(&site).cloned()
+            }))?;
+
+            let shared7 = sh.clone();
+            g.set("__reev_hole", Function::new(ctx.clone(), move |site: String, name: Option<String>, prompt: Option<String>, resolve: Persistent<Function<'static>>, reject: Persistent<Function<'static>>| {
+                {
+                    let mut hs = shared7.holes.borrow_mut();
+                    if !hs.iter().any(|h| h.site_id == site) {
+                        hs.push(ParkedHole { site_id: site.clone(), name, prompt });
+                    }
+                }
+                shared7.hole_resolvers.borrow_mut().entry(site).or_default().push((resolve, reject));
             }))?;
 
             let completion = sh.completion.clone();
@@ -509,5 +588,94 @@ return r.ok;"#;
         assert_eq!(d.with_engine(|e| e.status()), RunStatus::Errored);
         let err = error_message(&d);
         assert!(err.contains("1048576-byte limit"), "{err}");
+    }
+
+    fn lowered(ts: &str) -> (String, Vec<(String, String)>) {
+        let (js, diags, _h, bodies) = crate::script::TsFrontEnd::compile_with_holes(ts);
+        assert!(diags.is_empty(), "{diags:?}");
+        (js.unwrap(), bodies)
+    }
+
+    #[test]
+    fn hole_parks_then_fill_runs_body_with_local_bindings() {
+        let ts = "const base = 40;\nconst v = await hole<number>(\"pick a number\", \"give me 2\");\nreturn base + v;";
+        let (js, bodies) = lowered(ts);
+        assert!(bodies.is_empty());
+        let (mut d, _log) = mk(&js);
+        assert_eq!(d.drive().unwrap(), DriveOutcome::Parked);
+        let parked = d.parked_holes();
+        assert_eq!(parked.len(), 1);
+        assert_eq!(parked[0].site_id, crate::hole::hole_site_id("pick a number"));
+        assert_eq!(parked[0].name.as_deref(), Some("pick a number"));
+        assert_eq!(parked[0].prompt.as_deref(), Some("give me 2"));
+        assert_eq!(d.with_engine(|e| e.status()), RunStatus::Running);
+        assert!(d.fill_hole(&parked[0].site_id, "async () => { return base + 2 - 40; }"));
+        assert!(d.parked_holes().is_empty());
+        assert_eq!(d.drive().unwrap(), DriveOutcome::Settled);
+        assert_eq!(artifact(&d), json!(42));
+    }
+
+    #[test]
+    fn hole_with_body_runs_inline_and_sends_nothing() {
+        let ts = "const x = await hole<number>(\"n\", \"p\", async () => {\n  return 7;\n});\nreturn x;";
+        let (js, bodies) = lowered(ts);
+        assert_eq!(bodies.len(), 1);
+        assert_eq!(bodies[0].0, crate::hole::hole_site_id("n"));
+        assert!(bodies[0].1.starts_with("async () =>"), "{}", bodies[0].1);
+        let (mut d, _log) = mk(&js);
+        assert_eq!(d.drive().unwrap(), DriveOutcome::Settled);
+        assert!(d.parked_holes().is_empty());
+        assert_eq!(artifact(&d), json!(7));
+    }
+
+    #[test]
+    fn hole_body_text_is_what_a_fill_delivers() {
+        // The holeBodies text of an effective script, fed back as `code`, yields the same value.
+        let eff = "const k = 5;\nconst v = await hole<number>(\"n\", async () => { return k * 2; });\nreturn v;";
+        let (_js, bodies) = lowered(eff);
+        let draft = "const k = 5;\nconst v = await hole<number>(\"n\");\nreturn v;";
+        let (js, _) = lowered(draft);
+        let (mut d, _log) = mk(&js);
+        assert_eq!(d.drive().unwrap(), DriveOutcome::Parked);
+        d.fill_hole(&bodies[0].0, &bodies[0].1);
+        assert_eq!(d.drive().unwrap(), DriveOutcome::Settled);
+        assert_eq!(artifact(&d), json!(10));
+    }
+
+    #[test]
+    fn hole_in_a_loop_gets_each_iterations_bindings_and_later_reach_answers_from_memory() {
+        let ts = "const out = [];\nfor (const i of [1, 2, 3]) { out.push(await hole<number>(\"step\", \"p\")); }\nreturn out;";
+        let (js, _b) = lowered(ts);
+        let (mut d, _log) = mk(&js);
+        assert_eq!(d.drive().unwrap(), DriveOutcome::Parked);
+        let site = d.parked_holes()[0].site_id.clone();
+        d.fill_hole(&site, "async () => i * 10");
+        assert_eq!(d.drive().unwrap(), DriveOutcome::Settled);
+        assert_eq!(artifact(&d), json!([10, 20, 30]));
+    }
+
+    #[test]
+    fn hole_without_prompt_and_trailing_comma_lower_cleanly() {
+        let (js, _) = lowered("const a = await hole<string>(\"a\");\nconst b = await hole<string>(\"b\", \"p\",);\nreturn [a, b];");
+        let (mut d, _log) = mk(&js);
+        assert_eq!(d.drive().unwrap(), DriveOutcome::Parked);
+        let ps = d.parked_holes();
+        assert_eq!(ps[0].prompt, None);
+        d.fill_hole(&ps[0].site_id, "async () => 'x'");
+        assert_eq!(d.drive().unwrap(), DriveOutcome::Parked);
+        let ps = d.parked_holes();
+        assert_eq!(ps[0].prompt.as_deref(), Some("p"));
+        d.fill_hole(&ps[0].site_id, "async () => 'y'");
+        assert_eq!(d.drive().unwrap(), DriveOutcome::Settled);
+        assert_eq!(artifact(&d), json!(["x", "y"]));
+    }
+
+    #[test]
+    fn parked_hole_lets_sibling_branches_run() {
+        let ts = "const a = agent(\"h\");\nconst [h, r] = await Promise.all([hole<string>(\"w\", \"p\"), a.ask(\"q\")]);\nreturn [h, r];";
+        let (js, _) = lowered(ts);
+        let (mut d, log) = mk(&js);
+        assert_eq!(d.drive().unwrap(), DriveOutcome::Parked);
+        assert_eq!(log.lock().unwrap().asks.len(), 1, "sibling ask must start while the hole is parked");
     }
 }

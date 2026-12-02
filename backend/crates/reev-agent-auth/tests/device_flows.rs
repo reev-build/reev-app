@@ -101,3 +101,72 @@ fn codex_legacy_device_flow_and_account_header() {
     let t2 = c.refresh(&http, &t).unwrap();
     assert_eq!(t2.account.account_id.as_deref(), Some("acct-42"));
 }
+
+#[test]
+fn codex_browser_flow_matches_9router_authorize_shape() {
+    use reev_agent_auth::codex_legacy::CODEX_REDIRECT;
+    let c = CodexLegacy::default();
+    let p = c.begin_browser(CODEX_REDIRECT).unwrap();
+    let u = &p.authorize_url;
+    assert!(u.starts_with("https://auth.openai.com/oauth/authorize?"), "{u}");
+    for needle in [
+        "response_type=code",
+        "client_id=app_EMoamEEZ73f0CkXaXp7hrann",
+        "redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback",
+        "scope=openid%20profile%20email%20offline_access",
+        "code_challenge_method=S256",
+        "id_token_add_organizations=true",
+        "codex_cli_simplified_flow=true",
+        "originator=codex_cli_rs",
+        "state=",
+    ] {
+        assert!(u.contains(needle), "missing {needle} in {u}");
+    }
+    // none of the siwc dynamic-client params
+    assert!(!u.contains("ext_agent_host_id") && !u.contains("resource=") && !u.contains("agent_name_hint") && !u.contains("dynamic_agent_client"), "{u}");
+    assert!(!u.contains("code_verifier"), "{u}");
+    // loopback aliases accepted, anything else rejected
+    assert!(c.begin_browser("http://127.0.0.1:1455/auth/callback").is_ok());
+    assert!(c.begin_browser("https://evil.example/cb").is_err());
+    assert!(c.begin_browser("http://localhost:1455/other").is_err());
+    // denied and state-mismatch are rejected before any token exchange (no network needed)
+    let http = Http::default();
+    assert!(matches!(c.complete_browser(&http, &p, "error=access_denied&state=x"), Err(AuthError::Denied(_))));
+    assert!(matches!(c.complete_browser(&http, &p, "code=x&state=wrong"), Err(AuthError::State(_))));
+}
+
+#[test]
+fn codex_browser_exchange_extracts_account_claims_and_refresh_keeps_scope() {
+    use reev_agent_auth::codex_legacy::CODEX_REDIRECT;
+    let f = serve(move |r| match r.path.as_str() {
+        "/oauth/token" => {
+            let fm = r.form();
+            assert_eq!(fm["client_id"], "app_EMoamEEZ73f0CkXaXp7hrann");
+            if fm["grant_type"] == "refresh_token" {
+                assert_eq!(fm["refresh_token"], "R");
+                assert_eq!(fm["scope"], "openid profile email offline_access", "9router sends the identity scopes on refresh");
+                return json_resp(200, json!({"access_token":"A2","refresh_token":"R2","expires_in":3600}));
+            }
+            assert_eq!(fm["grant_type"], "authorization_code");
+            assert_eq!(fm["redirect_uri"], CODEX_REDIRECT);
+            assert!(!fm["code_verifier"].is_empty());
+            let claims = b64url(json!({"sub":"u-1","email":"a@b.c","https://api.openai.com/auth":{"chatgpt_account_id":"acct-9","chatgpt_plan_type":"plus"}}).to_string().as_bytes());
+            json_resp(200, json!({"access_token":"A","refresh_token":"R","id_token":format!("e30.{claims}.sig"),"expires_in":3600,"scope":"openid profile email offline_access"}))
+        }
+        _ => json_resp(404, json!({})),
+    });
+    let c = CodexLegacy { issuer: f.base.clone(), ..Default::default() };
+    let http = Http::default();
+    let p = c.begin_browser(CODEX_REDIRECT).unwrap();
+    let t = c.complete_browser(&http, &p, &format!("code=abc&state={}", p.state)).unwrap();
+    assert_eq!(t.account.email.as_deref(), Some("a@b.c"));
+    assert_eq!(t.account.subject.as_deref(), Some("u-1"));
+    assert_eq!(t.account.account_id.as_deref(), Some("acct-9"));
+    assert_eq!(t.extra.get("chatgpt_plan_type").map(|s| s.as_str()), Some("plus"));
+    assert_eq!(t.scopes, ["openid", "profile", "email", "offline_access"]);
+    let t2 = c.refresh(&http, &t).unwrap();
+    assert_eq!(t2.access_token, "A2");
+    assert_eq!(t2.account.email.as_deref(), Some("a@b.c"), "claims carry over when refresh omits id_token");
+    assert_eq!(t2.account.account_id.as_deref(), Some("acct-9"));
+    assert_eq!(t2.extra.get("chatgpt_plan_type").map(|s| s.as_str()), Some("plus"));
+}

@@ -6,10 +6,32 @@ use crate::http::{Body, Http};
 use crate::jwt;
 use crate::token::{AccountInfo, TokenSet};
 use crate::util::*;
-use std::collections::BTreeMap;
+use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 pub const PROVIDER_KEY: &str = "chatgpt-codex";
+
+/// Browser sign-in shape, matching the Codex CLI and 9router exactly: fixed public client id, loopback
+/// redirect on port 1455, identity scopes only, simplified-flow flags. No `resource`, no `ext_agent_host_id`,
+/// no `agent_name_hint`, no dynamic client registration.
+pub const CODEX_SCOPES: &str = "openid profile email offline_access";
+pub const CODEX_PORT: u16 = 1455;
+pub const CODEX_REDIRECT: &str = "http://localhost:1455/auth/callback";
+
+/// In-flight browser sign-in (authorization code + PKCE). The verifier never leaves the hub.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct CodexPending {
+    pub authorize_url: String,
+    pub redirect_uri: String,
+    pub state: String,
+    verifier: String,
+}
+
+impl std::fmt::Debug for CodexPending {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CodexPending").field("redirect_uri", &self.redirect_uri).finish()
+    }
+}
 pub const CODEX_CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
 
 #[derive(Debug, Clone)]
@@ -38,6 +60,69 @@ pub struct CodexDeviceCode {
 }
 
 impl CodexLegacy {
+    /// Build the authorization URL the way the Codex CLI / 9router does:
+    /// `https://auth.openai.com/oauth/authorize?response_type=code&client_id=app_EMO...&redirect_uri=...&
+    /// scope=openid profile email offline_access&code_challenge=...&code_challenge_method=S256&
+    /// id_token_add_organizations=true&codex_cli_simplified_flow=true&originator=codex_cli_rs&state=...`.
+    /// `redirect_uri` must be `http://localhost:<port>/auth/callback` or `http://127.0.0.1:<port>/auth/callback`
+    /// (the Codex client allows the loopback aliases; port 1455 is its registered default).
+    pub fn begin_browser(&self, redirect_uri: &str) -> Result<CodexPending> {
+        let loopback = (redirect_uri.starts_with("http://localhost:") || redirect_uri.starts_with("http://127.0.0.1:"))
+            && redirect_uri.ends_with("/auth/callback");
+        if !loopback {
+            return Err(AuthError::Protocol("redirect_uri must be http://localhost:<port>/auth/callback (127.0.0.1 also allowed)".into()));
+        }
+        let verifier = random_token();
+        let challenge = b64url(ring::digest::digest(&ring::digest::SHA256, verifier.as_bytes()).as_ref());
+        let state = random_token();
+        let p = [
+            ("response_type", "code"),
+            ("client_id", self.client_id.as_str()),
+            ("redirect_uri", redirect_uri),
+            ("scope", CODEX_SCOPES),
+            ("code_challenge", challenge.as_str()),
+            ("code_challenge_method", "S256"),
+            ("id_token_add_organizations", "true"),
+            ("codex_cli_simplified_flow", "true"),
+            ("originator", "codex_cli_rs"),
+            ("state", state.as_str()),
+        ];
+        Ok(CodexPending {
+            authorize_url: format!("{}/oauth/authorize?{}", self.issuer, build_query(&p)),
+            redirect_uri: redirect_uri.into(),
+            state,
+            verifier,
+        })
+    }
+
+    /// Finish a browser sign-in from the loopback callback (full URL, query string or captured request target).
+    /// Token exchange matches 9router: form POST to `{issuer}/oauth/token` with grant_type, client_id, code,
+    /// redirect_uri, code_verifier.
+    pub fn complete_browser(&self, http: &Http, pending: &CodexPending, callback: &str) -> Result<TokenSet> {
+        let q = parse_query(callback);
+        if let Some(err) = query_get(&q, "error") {
+            let desc = query_get(&q, "error_description").unwrap_or("");
+            return Err(AuthError::Denied(format!("{err} {desc}").trim().to_string()));
+        }
+        if query_get(&q, "state") != Some(pending.state.as_str()) {
+            return Err(AuthError::State("state mismatch".into()));
+        }
+        let code = query_get(&q, "code").ok_or_else(|| AuthError::State("missing code".into()))?;
+        let t = http.json(
+            "POST",
+            &format!("{}/oauth/token", self.issuer),
+            &[],
+            Body::Form(&[
+                ("grant_type", "authorization_code"),
+                ("client_id", &self.client_id),
+                ("code", code),
+                ("redirect_uri", &pending.redirect_uri),
+                ("code_verifier", &pending.verifier),
+            ]),
+        )?;
+        self.tokens(&t, None)
+    }
+
     pub fn start(&self, http: &Http) -> Result<CodexDeviceCode> {
         let v = http.json(
             "POST",
@@ -93,11 +178,12 @@ impl CodexLegacy {
 
     pub fn refresh(&self, http: &Http, old: &TokenSet) -> Result<TokenSet> {
         let rt = old.refresh_token.as_deref().ok_or_else(|| AuthError::SignInExpired("no refresh token".into()))?;
+        // 9router sends the identity scope set on refresh as well.
         let r = http.request(
             "POST",
             &format!("{}/oauth/token", self.issuer),
             &[],
-            Body::Form(&[("grant_type", "refresh_token"), ("refresh_token", rt), ("client_id", &self.client_id)]),
+            Body::Form(&[("grant_type", "refresh_token"), ("refresh_token", rt), ("client_id", &self.client_id), ("scope", CODEX_SCOPES)]),
         )?;
         if !(200..300).contains(&r.status) {
             return if r.body.contains("invalid_grant") || r.body.contains("refresh_token_reused") || r.status == 401 {
@@ -115,6 +201,22 @@ impl CodexLegacy {
         let access = s("access_token").ok_or_else(|| AuthError::Protocol("no access_token".into()))?;
         let id = s("id_token").or_else(|| old.and_then(|o| o.id_token.clone()));
         let account_id = id.as_deref().and_then(jwt::account_id_from).or_else(|| jwt::account_id_from(&access)).or_else(|| old.and_then(|o| o.account.account_id.clone()));
+        // 9router's extractCodexAccountInfo: email + chatgpt_account_id/chatgpt_plan_type from the id token claims.
+        let claims = id.as_deref().and_then(|t| jwt::decode_payload(t).ok());
+        let claim_str = |k: &str| claims.as_ref().and_then(|c| c.get(k)).and_then(|v| v.as_str()).map(String::from);
+        let email = claim_str("email").or_else(|| old.and_then(|o| o.account.email.clone()));
+        let subject = claim_str("sub").or_else(|| old.and_then(|o| o.account.subject.clone()));
+        let mut extra = old.map(|o| o.extra.clone()).unwrap_or_default();
+        if let Some(plan) = claims
+            .as_ref()
+            .and_then(|c| c.pointer("/https:~1~1api.openai.com~1auth/chatgpt_plan_type"))
+            .and_then(|v| v.as_str())
+            .map(String::from)
+            .or_else(|| claim_str("plan_type"))
+        {
+            extra.insert("chatgpt_plan_type".into(), plan);
+        }
+        let scopes = s("scope").map(|sc| sc.split_whitespace().map(String::from).collect()).unwrap_or_else(|| old.map(|o| o.scopes.clone()).unwrap_or_default());
         Ok(TokenSet {
             provider: PROVIDER_KEY.into(),
             client_id: Some(self.client_id.clone()),
@@ -122,9 +224,9 @@ impl CodexLegacy {
             refresh_token: s("refresh_token").or_else(|| old.and_then(|o| o.refresh_token.clone())),
             id_token: id,
             access_token: access,
-            scopes: vec![],
-            account: AccountInfo { email: old.and_then(|o| o.account.email.clone()), subject: None, account_id },
-            extra: BTreeMap::new(),
+            scopes,
+            account: AccountInfo { email, subject, account_id },
+            extra,
         })
     }
 
@@ -135,5 +237,18 @@ impl CodexLegacy {
             h.push(("chatgpt-account-id".into(), a.clone()));
         }
         h
+    }
+}
+
+/// `AuthManager` refresher for Codex-CLI flow tokens. The public Codex client has no revocation endpoint
+/// (9router clears locally on sign-out), so `revoke` is the trait's no-op default.
+pub struct CodexRefresher {
+    pub legacy: CodexLegacy,
+    pub http: Http,
+}
+
+impl crate::manager::Refresher for CodexRefresher {
+    fn refresh(&self, old: &TokenSet) -> Result<TokenSet> {
+        self.legacy.refresh(&self.http, old)
     }
 }

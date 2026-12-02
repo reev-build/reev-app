@@ -114,11 +114,10 @@ pub fn build_agent_allow(
     Ok((agent, eng))
 }
 
-/// Stable per-install host id for "Sign in with ChatGPT" (`ext_agent_host_id`).
-/// OpenAI accepts `urn:uuid:<v4>` (or a JWK thumbprint / `did:key`); a bare word
-/// like "android" is rejected with `invalid_authorize_request`. Generate once,
-/// persist next to the credentials and reuse: OpenAI ties plan usage to the host,
-/// so the same install must always send the same id.
+/// Stable per-install host id for the official siwc flow (`ext_agent_host_id`). Unused while the
+/// default ChatGPT sign-in runs the Codex-CLI-shaped flow (which sends no host id); kept for when the
+/// official flow is re-enabled.
+#[allow(dead_code)]
 fn chatgpt_host_id(auth_dir: &std::path::Path) -> String {
     let path = auth_dir.join("chatgpt-host-id");
     if let Ok(s) = std::fs::read_to_string(&path) {
@@ -267,12 +266,15 @@ pub fn build_production_agent(
         .map_err(io)?,
     );
     {
-        // "Sign in with ChatGPT" (models overlay25): fail-closed until a plan-scope token exists; RPCs are served
-        // on host channel provider.auth.chatgpt via the join-channel installed in reev_hub.
-        let cfg = reev_agent_auth::chatgpt::ChatGptConfig::new("reev", &chatgpt_host_id(&auth_dir));
-        let signin = Arc::new(reev_agent_models::chatgpt_signin::ChatGptSignIn::new(
+        // "Sign in with ChatGPT": Codex-CLI-shaped browser flow (public client id, loopback port 1455,
+        // identity scopes), matching 9router/Codex. The official siwc dynamic-client flow hit
+        // `account_deactivated` on auth.openai.com for this account. Tokens are stored under `chatgpt`
+        // so the account:chatgpt-plan rule, Codex-backend headers and refresh are unchanged.
+        // RPCs are served on host channel provider.auth.chatgpt via the join-channel installed in reev_hub.
+        let signin = Arc::new(reev_agent_models::chatgpt_signin::ChatGptSignIn::new_codex(
             auth_mgr.clone(),
-            Arc::new(reev_agent_auth::chatgpt::ChatGpt::new(cfg)),
+            Arc::new(reev_agent_auth::codex_legacy::CodexLegacy::default()),
+            Arc::new(reev_agent_auth::http::Http::new("reev/reev-agent-auth")),
             None,
         ));
         reev_hub::set_chatgpt_handler(Arc::new(move |m, a| signin.call(m, a)));

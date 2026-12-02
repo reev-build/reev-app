@@ -138,3 +138,76 @@ fn too_many_open_sign_ins_are_refused() {
     for _ in 0..8 { r.si.begin(&json!({"redirectUri": "http://127.0.0.1:49152/auth/callback"})).unwrap(); }
     assert!(r.si.begin(&json!({"redirectUri": "http://127.0.0.1:49152/auth/callback"})).unwrap_err().contains("too many"));
 }
+
+fn rig_codex() -> Rig {
+    let d = std::env::temp_dir().join(format!("cgs-codex-{}-{}", std::process::id(), now()));
+    std::fs::create_dir_all(&d).unwrap();
+    let dir = Arc::new(ProviderDirectory::from_file(d.join("p.json")));
+    let auth = Arc::new(AuthManager::new(Arc::new(MemoryTokenStore::default())));
+    let src = Arc::new(ChatGptAccountSource::new(auth.clone(), &dir, Target::CodexLegacy));
+    let rt = Arc::new(ProviderRuntime::new(dir.clone(), Some(src)));
+    rt.start();
+    let si = ChatGptSignIn::new_codex(
+        auth.clone(),
+        Arc::new(reev_agent_auth::codex_legacy::CodexLegacy::default()),
+        Arc::new(reev_agent_auth::http::Http::default()),
+        Some(rt.clone()),
+    );
+    Rig { auth, dir, rt, si }
+}
+
+#[test]
+fn codex_engine_begin_matches_9router_and_denied_callback_is_clean() {
+    let r = rig_codex();
+    let b = r.si.call("provider.auth.chatgpt.begin", &json!({})).unwrap();
+    assert_eq!(b["loopback"], true);
+    let url = b["authorizeUrl"].as_str().unwrap();
+    assert!(url.starts_with("https://auth.openai.com/oauth/authorize?"), "{url}");
+    for needle in [
+        "client_id=app_EMoamEEZ73f0CkXaXp7hrann",
+        "codex_cli_simplified_flow=true",
+        "id_token_add_organizations=true",
+        "originator=codex_cli_rs",
+        "scope=openid%20profile%20email%20offline_access",
+        "code_challenge_method=S256",
+    ] {
+        assert!(url.contains(needle), "missing {needle} in {url}");
+    }
+    assert!(!url.contains("dynamic_agent_client") && !url.contains("ext_agent_host_id") && !url.contains("resource=") && !url.contains("agent_name_hint"), "{url}");
+    assert!(!b.to_string().contains("verifier"), "the PKCE verifier never leaves the hub");
+    let redirect = b["redirectUri"].as_str().unwrap().to_string();
+    assert!(redirect == "http://localhost:1455/auth/callback" || (redirect.starts_with("http://127.0.0.1:") && redirect.ends_with("/auth/callback")), "{redirect}");
+    let state = b["state"].as_str().unwrap().to_string();
+    assert_eq!(r.si.poll(&json!({"state": state})).unwrap()["status"], "pending");
+    // denied callback via the loopback listener ends the sign-in without saving anything
+    {
+        use std::io::{Read, Write};
+        let port: u16 = redirect.trim_end_matches("/auth/callback").rsplit(':').next().unwrap().parse().unwrap();
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(s, "GET /auth/callback?error=access_denied&state={state} HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+        let mut resp = String::new();
+        let _ = s.read_to_string(&mut resp);
+        assert!(resp.starts_with("HTTP/1.1 200"), "{resp}");
+    }
+    let mut out = serde_json::Value::Null;
+    for _ in 0..50 {
+        out = r.si.poll(&json!({"state": state})).unwrap();
+        if out["status"] != "pending" { break; }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert_eq!(out["status"], "error", "{out}");
+    assert_eq!(out["code"], "chatgpt.denied", "{out}");
+    assert_eq!(r.si.status()["signedIn"], false);
+    // explicit localhost redirect is accepted for this engine and the listener is hosted on its port
+    let b2 = r.si.call("provider.auth.chatgpt.begin", &json!({"redirectUri": "http://localhost:49154/auth/callback"})).unwrap();
+    assert_eq!(b2["redirectUri"], "http://localhost:49154/auth/callback");
+    assert_eq!(b2["loopback"], true);
+    // status reports a saved codex token as signed in (plan gating is server-side on the Codex backend)
+    r.auth.save(PROVIDER_KEY, &tok("chatgpt", &["openid", "email"], 3600)).unwrap();
+    let s: Value = r.si.call("provider.auth.chatgpt.status", &json!({})).unwrap();
+    assert_eq!((s["signedIn"].as_bool(), s["planUsageGranted"].as_bool()), (Some(true), Some(true)));
+    assert!(!s.to_string().contains("secret"));
+    let o = r.si.call("provider.auth.chatgpt.signOut", &json!({})).unwrap();
+    assert_eq!((o["signedIn"].as_bool(), o["remoteRevoked"].as_bool()), (Some(false), Some(false)), "codex client has no revocation endpoint");
+    assert_eq!(r.si.status()["signedIn"], false);
+}

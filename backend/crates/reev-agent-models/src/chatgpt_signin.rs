@@ -12,6 +12,8 @@
 use crate::directory::ProviderDirectory;
 use crate::runtime::{fail_closed_account_rules, AccountSource, ProviderRuntime};
 use reev_agent_auth::chatgpt::{ChatGpt, PendingAuth, Registration, PROVIDER_KEY};
+use reev_agent_auth::codex_legacy::{CodexLegacy, CodexPending, CodexRefresher, CODEX_PORT, CODEX_REDIRECT};
+use reev_agent_auth::http::Http;
 use reev_agent_auth::manager::AuthManager;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -59,13 +61,29 @@ impl AccountSource for ChatGptAccountSource {
     }
 }
 
+/// Which sign-in engine serves the `provider.auth.chatgpt.*` RPCs.
+/// `Codex` is the default on device: the Codex-CLI-shaped browser flow (public client id, fixed loopback
+/// port, identity scopes) that 9router and the Codex CLI use. `Official` is the documented siwc
+/// dynamic-client flow, kept available; it hit `account_deactivated` on auth.openai.com for some accounts.
+#[derive(Clone)]
+enum Engine {
+    Official(Arc<ChatGpt>),
+    Codex { legacy: Arc<CodexLegacy>, http: Arc<Http> },
+}
+
+#[derive(Clone)]
+enum PendingKind {
+    Official(PendingAuth),
+    Codex(CodexPending),
+}
+
 /// Shared state (cloned into the loopback listener thread).
 #[derive(Clone)]
 struct Parts {
     auth: Arc<AuthManager>,
-    chatgpt: Arc<ChatGpt>,
+    engine: Engine,
     runtime: Option<Arc<ProviderRuntime>>,
-    pending: Arc<Mutex<HashMap<String, (PendingAuth, Instant)>>>,
+    pending: Arc<Mutex<HashMap<String, (PendingKind, Instant)>>>,
     /// Outcome of loopback sign-ins by state: `{status: "done"|"error", ...}` (absent = still waiting).
     results: Arc<Mutex<HashMap<String, Value>>>,
 }
@@ -93,12 +111,24 @@ impl Parts {
     fn complete(&self, state: &str, callback: &str) -> Result<Value, String> {
         let (p, at) = lock(&self.pending).remove(state).ok_or("chatgpt.invalidState: unknown or already used sign-in state")?;
         if at.elapsed() >= PENDING_TTL { return Err("chatgpt.expired: sign-in expired, start again".into()); }
-        let t = self.chatgpt.complete(&p, callback).map_err(|e| coded(&e))?;
-        let granted = ChatGpt::plan_usage_granted(&t);
-        if granted { self.auth.save(PROVIDER_KEY, &t).map_err(|e| coded(&e))?; }
-        self.refresh_runtime("chatgpt-signin");
-        Ok(json!({"signedIn": granted, "planUsageGranted": granted, "email": t.account.email, "expiresAt": t.expires_at,
-                  "message": if granted { Value::Null } else { json!("Signed in, but ChatGPT did not grant plan usage for this account; nothing was saved.") }}))
+        match (&self.engine, p) {
+            (Engine::Official(chatgpt), PendingKind::Official(p)) => {
+                let t = chatgpt.complete(&p, callback).map_err(|e| coded(&e))?;
+                let granted = ChatGpt::plan_usage_granted(&t);
+                if granted { self.auth.save(PROVIDER_KEY, &t).map_err(|e| coded(&e))?; }
+                self.refresh_runtime("chatgpt-signin");
+                Ok(json!({"signedIn": granted, "planUsageGranted": granted, "email": t.account.email, "expiresAt": t.expires_at,
+                          "message": if granted { Value::Null } else { json!("Signed in, but ChatGPT did not grant plan usage for this account; nothing was saved.") }}))
+            }
+            (Engine::Codex { legacy, http }, PendingKind::Codex(p)) => {
+                let t = legacy.complete_browser(http, &p, callback).map_err(|e| coded(&e))?;
+                self.auth.save(PROVIDER_KEY, &t).map_err(|e| coded(&e))?;
+                self.refresh_runtime("chatgpt-signin");
+                // Plan gating happens server-side on the Codex backend; any issued token is a signed-in account.
+                Ok(json!({"signedIn": true, "planUsageGranted": true, "email": t.account.email, "expiresAt": t.expires_at, "message": Value::Null}))
+            }
+            _ => Err("chatgpt.invalidState: this sign-in link is not valid anymore, start again".into()),
+        }
     }
 }
 
@@ -131,10 +161,18 @@ fn serve_callback(l: &std::net::TcpListener, deadline: Instant, alive: &dyn Fn()
 }
 
 impl ChatGptSignIn {
-    /// Registers `chatgpt` as the refresher for the `chatgpt` key.
+    /// Official siwc dynamic-client flow. Registers `chatgpt` as the refresher for the `chatgpt` key.
     pub fn new(auth: Arc<AuthManager>, chatgpt: Arc<ChatGpt>, runtime: Option<Arc<ProviderRuntime>>) -> Self {
         auth.register(PROVIDER_KEY, chatgpt.clone());
-        Self { p: Parts { auth, chatgpt, runtime, pending: Default::default(), results: Default::default() } }
+        Self { p: Parts { auth, engine: Engine::Official(chatgpt), runtime, pending: Default::default(), results: Default::default() } }
+    }
+
+    /// Codex-CLI-shaped browser flow (the 9router/Codex login): public client id, loopback port 1455,
+    /// identity scopes. Tokens are stored under the same `chatgpt` key so the `account:chatgpt-plan` rule,
+    /// the Codex-backend headers and refresh keep working unchanged.
+    pub fn new_codex(auth: Arc<AuthManager>, legacy: Arc<CodexLegacy>, http: Arc<Http>, runtime: Option<Arc<ProviderRuntime>>) -> Self {
+        auth.register(PROVIDER_KEY, Arc::new(CodexRefresher { legacy: (*legacy).clone(), http: (*http).clone() }));
+        Self { p: Parts { auth, engine: Engine::Codex { legacy, http }, runtime, pending: Default::default(), results: Default::default() } }
     }
 
     /// `{redirectUri?, reauthorize?}` -> `{authorizeUrl, state, redirectUri, expiresInSec, loopback}`.
@@ -145,33 +183,62 @@ impl ChatGptSignIn {
     /// captured URL to `complete`. With `reauthorize` and a stored token, the existing registration is reused.
     pub fn begin(&self, args: &Value) -> Result<Value, String> {
         let explicit = args["redirectUri"].as_str().filter(|s| !s.is_empty()).map(str::to_string);
-        // Host the loopback listener here whenever possible: on the explicit redirect's port, or a free one.
-        let want_port: Option<u16> = match &explicit {
-            Some(r) => r.strip_prefix("http://127.0.0.1:").and_then(|x| x.split('/').next()).and_then(|x| x.parse().ok()),
-            None => Some(0),
+        let port_of = |r: &str| -> Option<u16> {
+            r.strip_prefix("http://127.0.0.1:").or_else(|| r.strip_prefix("http://localhost:")).and_then(|x| x.split('/').next()).and_then(|x| x.parse().ok())
         };
-        let listener = want_port.and_then(|port| std::net::TcpListener::bind(("127.0.0.1", port)).ok());
-        if explicit.is_none() && listener.is_none() {
-            return Err("chatgpt.listenerUnavailable: cannot listen for the sign-in redirect on this device".into());
-        }
-        let redirect = match (&explicit, &listener) {
-            (Some(r), _) => r.clone(),
-            (None, Some(l)) => format!("http://127.0.0.1:{}/auth/callback", l.local_addr().map_err(|e| format!("chatgpt.listenerUnavailable: {e}"))?.port()),
-            _ => unreachable!(),
-        };
-        let reg = if args["reauthorize"] == true {
-            match self.p.auth.token_set(PROVIDER_KEY).map_err(|e| coded(&e))? {
-                Some(t) => Registration::Existing { client_id: t.client_id.clone().ok_or("chatgpt.failed: stored sign-in has no client id")?, id_token_hint: t.id_token.clone(), login_hint: t.account.email.clone() },
-                None => Registration::New,
+        // Host the loopback listener here whenever possible. The Codex engine prefers the Codex CLI's
+        // registered port 1455 (redirect http://localhost:1455/auth/callback), falling back to a free port.
+        let codex = matches!(self.p.engine, Engine::Codex { .. });
+        let (listener, redirect) = match (&explicit, codex) {
+            (Some(r), _) => {
+                let port = port_of(r);
+                (port.and_then(|p| std::net::TcpListener::bind(("127.0.0.1", p)).ok()), r.clone())
             }
-        } else { Registration::New };
-        let p = self.p.chatgpt.begin(&reg, &redirect).map_err(|e| coded(&e))?;
+            (None, true) => match std::net::TcpListener::bind(("127.0.0.1", CODEX_PORT)) {
+                Ok(l) => (Some(l), CODEX_REDIRECT.to_string()),
+                Err(_) => {
+                    let l = std::net::TcpListener::bind(("127.0.0.1", 0)).ok();
+                    let r = match &l {
+                        Some(l) => format!("http://127.0.0.1:{}/auth/callback", l.local_addr().map_err(|e| format!("chatgpt.listenerUnavailable: {e}"))?.port()),
+                        None => return Err("chatgpt.listenerUnavailable: cannot listen for the sign-in redirect on this device".into()),
+                    };
+                    (l, r)
+                }
+            },
+            (None, false) => {
+                let l = std::net::TcpListener::bind(("127.0.0.1", 0)).ok();
+                let r = match &l {
+                    Some(l) => format!("http://127.0.0.1:{}/auth/callback", l.local_addr().map_err(|e| format!("chatgpt.listenerUnavailable: {e}"))?.port()),
+                    None => return Err("chatgpt.listenerUnavailable: cannot listen for the sign-in redirect on this device".into()),
+                };
+                (l, r)
+            }
+        };
+        let (pending, authorize_url, state) = match &self.p.engine {
+            Engine::Official(chatgpt) => {
+                let reg = if args["reauthorize"] == true {
+                    match self.p.auth.token_set(PROVIDER_KEY).map_err(|e| coded(&e))? {
+                        Some(t) => Registration::Existing { client_id: t.client_id.clone().ok_or("chatgpt.failed: stored sign-in has no client id")?, id_token_hint: t.id_token.clone(), login_hint: t.account.email.clone() },
+                        None => Registration::New,
+                    }
+                } else { Registration::New };
+                let p = chatgpt.begin(&reg, &redirect).map_err(|e| coded(&e))?;
+                let u = p.authorize_url.clone();
+                let s = p.state.clone();
+                (PendingKind::Official(p), u, s)
+            }
+            Engine::Codex { legacy, .. } => {
+                let p = legacy.begin_browser(&redirect).map_err(|e| coded(&e))?;
+                let u = p.authorize_url.clone();
+                let s = p.state.clone();
+                (PendingKind::Codex(p), u, s)
+            }
+        };
         let mut m = lock(&self.p.pending);
         m.retain(|_, (_, at)| at.elapsed() < PENDING_TTL);
         if m.len() >= MAX_PENDING { return Err("chatgpt.failed: too many sign-ins in progress, finish or wait for one to expire".into()); }
-        let out = json!({"authorizeUrl": p.authorize_url, "state": p.state, "redirectUri": p.redirect_uri, "expiresInSec": PENDING_TTL.as_secs(), "loopback": listener.is_some()});
-        let state = p.state.clone();
-        m.insert(state.clone(), (p, Instant::now()));
+        let out = json!({"authorizeUrl": authorize_url, "state": state, "redirectUri": redirect, "expiresInSec": PENDING_TTL.as_secs(), "loopback": listener.is_some()});
+        m.insert(state.clone(), (pending, Instant::now()));
         drop(m);
         lock(&self.p.results).remove(&state);
         if let Some(l) = listener {
@@ -215,12 +282,21 @@ impl ChatGptSignIn {
     pub fn status(&self) -> Value {
         let pending = lock(&self.p.pending).len();
         match self.p.auth.token_set(PROVIDER_KEY) {
-            Ok(Some(t)) => json!({"signedIn": true, "planUsageGranted": ChatGpt::plan_usage_granted(&t), "email": t.account.email, "expiresAt": t.expires_at, "pending": pending}),
+            Ok(Some(t)) => {
+                // Codex flow: identity scopes only; plan gating is server-side, so a valid token is "granted".
+                let granted = match &self.p.engine {
+                    Engine::Official(_) => ChatGpt::plan_usage_granted(&t),
+                    Engine::Codex { .. } => true,
+                };
+                json!({"signedIn": true, "planUsageGranted": granted, "email": t.account.email, "expiresAt": t.expires_at, "pending": pending})
+            }
             _ => json!({"signedIn": false, "planUsageGranted": false, "email": null, "expiresAt": null, "pending": pending}),
         }
     }
     pub fn sign_out(&self) -> Result<Value, String> {
-        let remote = self.p.auth.sign_out(PROVIDER_KEY).map_err(|e| coded(&e))?;
+        let mut remote = self.p.auth.sign_out(PROVIDER_KEY).map_err(|e| coded(&e))?;
+        // The public Codex client has no revocation endpoint; sign-out is local-only there.
+        if matches!(self.p.engine, Engine::Codex { .. }) { remote = false; }
         self.p.refresh_runtime("chatgpt-signout");
         Ok(json!({"signedIn": false, "remoteRevoked": remote}))
     }

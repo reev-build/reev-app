@@ -46,7 +46,10 @@ class PermissionDock extends StatelessWidget {
             risk: risk,
             description: allow?.description ?? s.t('awaiting'),
             command: prompt.command,
-            meta: [if (prompt.detail != null) ReevApprovalMeta(prompt.detail!, icon: Icons.folder_outlined)],
+            // Backend may send the engine detail or raw tool input here
+            // (v4_bridge): collapse any newlines so the chip stays one
+            // line; the kit chip ellipsizes overflow.
+            meta: [if (prompt.detail != null) ReevApprovalMeta(prompt.detail!.trim().replaceAll(RegExp(r'\s*\n+\s*'), ' '), icon: Icons.folder_outlined)],
             allowLabel: allow?.label ?? s.t('confirm'),
             denyLabel: deny?.label ?? s.t('cancel'),
             alwaysLabel: always?.label,

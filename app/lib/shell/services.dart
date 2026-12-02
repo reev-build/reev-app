@@ -62,10 +62,15 @@ final draftSessionProvider = FutureProvider<String?>((ref) async {
   final wsId = ref.watch(activeWorkspaceIdProvider);
   if (wsId == null) return null;
   try {
-    return await ref
+    final sid = await ref
         .read(composerCommandsProvider)
         .prewarmSession(workspaceId: wsId);
-  } catch (_) {
+    // ignore: avoid_print
+    print('reev.prewarm ok sid=$sid ws=$wsId');
+    return sid;
+  } catch (e) {
+    // ignore: avoid_print
+    print('reev.prewarm FAILED ws=$wsId: $e');
     return null;
   }
 });

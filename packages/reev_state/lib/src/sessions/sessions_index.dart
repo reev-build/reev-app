@@ -150,6 +150,8 @@ class SessionsIndexNotifier extends FamilyNotifier<SessionsIndexState, Workspace
     try {
       // Topic key is the workspaceId (identity || path), NOT the bare path.
       final wsId = arg.identity.trim().isEmpty ? arg.path : arg.identity.trim();
+      // ignore: avoid_print
+      print('reev.sessionsIndex subscribing wsId=$wsId');
       final id = await _transport.subscribe(wsId, onFrame: (f) {
         if (gen == _gen && !_disposed) handleFrame(f);
       });
@@ -163,6 +165,8 @@ class SessionsIndexNotifier extends FamilyNotifier<SessionsIndexState, Workspace
       _attempt = 0;
       _errAttempt = 0;
       state = state.copyWith(status: SessionsIndexStatus.live);
+      // ignore: avoid_print
+      print('reev.sessionsIndex live wsId=${arg.identity.isEmpty ? arg.path : arg.identity} sessions=${state.sessions.length}');
     } catch (e) {
       if (gen != _gen || _disposed) return;
       final err = TransportError.from(e);

@@ -116,7 +116,12 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
     List<String>? expectedHeldQueueItemIds,
     String? text,
   }) async {
+    // delta-46 triage: full send-path trace (logcat), REMOVE after diagnosis.
+    // ignore: avoid_print
+    print('reev.submit entry sessionId=${arg.sessionId} canSend=$canSend hasDraft=$hasDraftToSubmit');
     if (!canSend) return SubmitResult.notSent;
+    // ignore: avoid_print
+    print('reev.submit guard passed, dispatching');
     final view = session;
     if (view.routingMode == 'choice' && disposition == null) {
       state = state.copyWith(held: HeldConfirmation(view.queueItemIds, delivery), error: null);
@@ -141,6 +146,8 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
     }
 
     try {
+      // ignore: avoid_print
+      print('reev.submit pre-dispatch commandId=$commandId sessionId=${arg.sessionId}');
       final result = await port.sendText(SendTextRequest(
         commandId: commandId,
         sessionId: arg.sessionId,
@@ -152,6 +159,8 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
         heldDisposition: disposition,
         expectedHeldQueueItemIds: expectedHeldQueueItemIds,
       ));
+      // ignore: avoid_print
+      print('reev.submit ack outcome=${result.outcome}');
       switch (result.outcome) {
         case SendOutcome.accepted:
           conv?.expectAcceptedInput(commandId);
@@ -175,7 +184,9 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
               held: HeldConfirmation(latest.isNotEmpty ? latest : view.queueItemIds, delivery));
           return SubmitResult.needsConfirmation;
       }
-    } catch (_) {
+    } catch (e) {
+      // ignore: avoid_print
+      print('reev.submit threw: $e');
       // A transport failure is not proof the server never admitted it (lost
       // ACK): do NOT replay. Settle the overlay, restore the text, and let
       // snapshot recovery decide (acceptedInput watchdog is not armed).

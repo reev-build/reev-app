@@ -229,6 +229,8 @@ class ReevWsClient {
 
   void _onMessage(int serial, String text) {
     if (serial != connectionSerial) return;
+    // ignore: avoid_print
+    print('reev.ws inbound ${text.length > 220 ? text.substring(0, 220) : text}');
     final Object? m;
     try {
       m = jsonDecode(text);
@@ -289,6 +291,8 @@ class ReevWsClient {
       _pending.remove(id);
       return Future.error(const TransportError(TransportErrorKind.other, 'proto.messageTooLarge'));
     }
+    // ignore: avoid_print
+    print('reev.ws outbound id=$id method=$method');
     ch.send(text);
     final t = timeout ?? config.requestTimeout;
     final timer = clock.after(t, () {

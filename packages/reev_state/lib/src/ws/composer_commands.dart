@@ -121,6 +121,8 @@ class ReevComposerCommands {
       });
     }
     payload.addAll(extraPayload);
+    // ignore: avoid_print
+    print('reev.wire dispatch type=${sessionId == null ? 'createSession' : 'sendText'} sessionId=$sessionId commandId=$commandId');
     try {
       final ack = await transport.sendCommand(
         type: sessionId == null ? 'createSession' : 'sendText',
@@ -128,6 +130,8 @@ class ReevComposerCommands {
         payload: payload,
         commandId: commandId,
       );
+      // ignore: avoid_print
+      print('reev.wire ack status=${ack.status} reason=${ack.reasonCode} commandId=$commandId');
       if (ack.isAdmitted) {
         // Delta-39: UI-owned slash commands are intercepted hub-side; the ACK
         // carries {type:'clientAction', action:{...}} and no turn starts.

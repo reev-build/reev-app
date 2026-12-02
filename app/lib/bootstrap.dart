@@ -18,6 +18,7 @@ import 'router.dart';
 import 'screens/connect_screen.dart';
 import 'screens/conversation_screen.dart' show activeComposerBaseProvider;
 import 'shell/no_model_banner.dart';
+import 'shell/host_services.dart' show hostRpcProvider;
 import 'shell/all_files_access.dart';
 import 'screens/home_screen.dart';
 import 'shell/access_mode.dart';
@@ -304,6 +305,19 @@ class _ConnectedState extends ConsumerState<_Connected> {
     }
   }
 
+  /// Active folder persisted host side (access/getActiveWorkspace); null when
+  /// unset or the hub lacks the command (the kv key is the fallback).
+  Future<String?> _hostActiveWorkspace() async {
+    try {
+      final r = await ref.read(hostRpcProvider)?.call('host/access/getActiveWorkspace', {});
+      final v = r is Map ? (r['path'] ?? r['activeWorkspace']) : r;
+      final p = v is Map ? v['path'] : v;
+      return p is String && p.isNotEmpty ? p : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _fetch() async {
     setState(() => _load = _Load.loading);
     try {
@@ -328,7 +342,7 @@ class _ConnectedState extends ConsumerState<_Connected> {
       _activeWorkspaceId = entry.workspaceKey;
       ref.read(activeWorkspaceIdProvider.notifier).state = entry.workspaceKey;
       // A folder the user picked last time wins over the hub's default.
-      final saved = _savedWorkspace();
+      final saved = await _hostActiveWorkspace() ?? _savedWorkspace();
       ref.read(activeComposerBaseProvider.notifier).state =
           (workspace: WorkspaceKey(saved ?? entry.workspacePath, identity: entry.workspaceIdentity ?? '', authority: entry.host), scope: ComposerScope('mobile', entry.host, null));
       _applyDemoRoute();
@@ -432,6 +446,9 @@ class _HomeHero extends ConsumerWidget {
           ref: ref,
           onPicked: (path) {
             ref.read(kvStoreProvider).setItem(activeWorkspaceKey, path);
+            unawaited(Future.sync(() => ref
+                .read(hostRpcProvider)
+                ?.call('host/access/setActiveWorkspace', {'path': path})).catchError((_) => null));
             ref.read(activeComposerBaseProvider.notifier).state = (
               workspace: WorkspaceKey(path,
                   identity: base.workspace.identity,

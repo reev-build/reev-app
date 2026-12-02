@@ -14,11 +14,13 @@ void main() {
     await o.write('/w/a.txt', 'x');
     expect(calls['host/files/write'], {'path': '/w/a.txt', 'content': 'x', 'overwrite': true});
     await o.create('/w/d', dir: true);
-    expect(calls['host/files/create'], {'path': '/w/d', 'kind': 'dir'});
+    expect(calls['host/file/createDirectory'], {'path': '/w/d'});
+    await o.create('/w/f.txt', dir: false);
+    expect(calls['host/file/createFile'], {'path': '/w/f.txt'});
     await o.rename('/w/a', '/w/b');
-    expect(calls['host/files/rename'], {'from': '/w/a', 'to': '/w/b'});
+    expect(calls['host/file/rename'], {'path': '/w/a', 'newPath': '/w/b'});
     await o.delete('/w/b');
-    expect(calls['host/files/delete'], {'path': '/w/b', 'recursive': true});
+    expect(calls['host/file/deletePath'], {'path': '/w/b', 'recursive': true});
   });
 
   test('paths and outside-root detection', () {

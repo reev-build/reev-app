@@ -14,6 +14,7 @@ class FilesOps {
   final HostRpc _rpc;
 
   Future<Object?> _c(String cmd, Map<String, dynamic> p) => _rpc('host/files/$cmd', p);
+  Future<Object?> _f(String cmd, Map<String, dynamic> p) => _rpc('host/file/$cmd', p);
 
   /// Full text of [path], or null when it is not a utf8 file.
   Future<String?> readText(String path) async {
@@ -23,10 +24,12 @@ class FilesOps {
 
   Future<void> write(String path, String content) =>
       _c('write', {'path': path, 'content': content, 'overwrite': true});
+  // The `file` channel (the one the tree uses): createFile, createDirectory,
+  // deletePath, rename{path,newPath}.
   Future<void> create(String path, {required bool dir}) =>
-      _c('create', {'path': path, 'kind': dir ? 'dir' : 'file'});
-  Future<void> delete(String path) => _c('delete', {'path': path, 'recursive': true});
-  Future<void> rename(String from, String to) => _c('rename', {'from': from, 'to': to});
+      _f(dir ? 'createDirectory' : 'createFile', {'path': path});
+  Future<void> delete(String path) => _f('deletePath', {'path': path, 'recursive': true});
+  Future<void> rename(String from, String to) => _f('rename', {'path': from, 'newPath': to});
 }
 
 String parentOf(String p) {

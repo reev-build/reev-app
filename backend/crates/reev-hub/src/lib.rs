@@ -174,7 +174,7 @@ pub fn build_registry_shared(b: Bootstrap, services: Option<Arc<reev_services::r
         // Separate tokenless preview origin (F5): capability URLs for workspace html files only.
         let mut roots = vec![b.data_dir.join(".zcode").join("workspace"), b.data_dir.join(".zcode")];
         roots.extend(PREVIEW_ROOTS.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned());
-        let opts = reev_protocol::http_routes::HttpOptions { roots, cache_dir: Some(b.data_dir.join(".zcode")), allow_private_hosts: false, oauth_callback: None };
+        let opts = reev_protocol::http_routes::HttpOptions { roots, cache_dir: Some(b.data_dir.join(".zcode")), allow_private_hosts: false, oauth_callback: None, dyn_roots: None };
         match reev_protocol::preview_origin::PreviewOrigin::start(0, opts.clone()) {
             Ok(origin) => reev_protocol::services_taskgroups::register_preview(&mut r, origin, opts),
             Err(e) => eprintln!("preview origin disabled: {e}"),

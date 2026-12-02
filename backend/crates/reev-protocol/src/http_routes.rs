@@ -34,6 +34,19 @@ pub struct HttpOptions {
     /// for this path because the provider redirect arrives from the user's browser
     /// without hub credentials - the unguessable `state` is the credential.
     pub oauth_callback: Option<std::sync::Arc<dyn Fn(std::collections::HashMap<String, String>) -> Result<String, String> + Send + Sync>>,
+    /// Roots added at runtime (user-chosen folders); checked in addition to `roots`.
+    pub dyn_roots: Option<std::sync::Arc<dyn Fn() -> Vec<PathBuf> + Send + Sync>>,
+}
+
+impl HttpOptions {
+    /// Static plus runtime roots.
+    pub fn all_roots(&self) -> Vec<PathBuf> {
+        let mut v = self.roots.clone();
+        if let Some(f) = &self.dyn_roots {
+            v.extend(f());
+        }
+        v
+    }
 }
 
 pub struct Resp {
@@ -210,7 +223,7 @@ pub fn is_allowed_html_path(path: &str, opts: &HttpOptions) -> bool {
         return false;
     }
     let c = canon(Path::new(path));
-    if opts.roots.iter().any(|r| {
+    if opts.all_roots().iter().any(|r| {
         let r = canon(r);
         c.starts_with(&r)
     }) {
@@ -243,7 +256,7 @@ pub fn workspace_html(requested: &str, opts: &HttpOptions) -> Resp {
     // Android's /sdcard -> /storage symlink chain in every environment). When the file
     // exists, canonicalize resolved it; that target must still sit under a removable root,
     // or a symlink inside /sdcard could point the read anywhere on disk.
-    let root_allowed = opts.roots.iter().any(|r| real.starts_with(canon(r)));
+    let root_allowed = opts.all_roots().iter().any(|r| real.starts_with(canon(r)));
     if !root_allowed && is_removable(requested) {
         let lex = lexical(Path::new(requested));
         if real != lex && !resolved_within(&real, &REMOVABLE_ROOTS) {

@@ -385,12 +385,13 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
                             http_roots.push(std::path::PathBuf::from(h.trim()));
                         }
                     }
-                    let mut http_opts = reev_protocol::http_routes::HttpOptions { roots: http_roots, cache_dir: Some(http_base.join(".zcode")), allow_private_hosts: false, oauth_callback: None };
+                    let mut http_opts = reev_protocol::http_routes::HttpOptions { roots: http_roots, cache_dir: Some(http_base.join(".zcode")), allow_private_hosts: false, oauth_callback: None, dyn_roots: None };
                     http_opts.oauth_callback = Some(Arc::new(|params: std::collections::HashMap<String, String>| {
                         reev_agent_tools::mcp_oauth_flow::global()
                             .complete(&params)
                             .map(|_| "Authorization complete.".to_string())
                     }));
+                    http_opts.dyn_roots = Some(user_roots::source());
                     hc.http = Some(http_opts);
                     hc.allowed_roots = roots;
                     hc.dyn_allowed_roots = Some(user_roots::source());

@@ -176,3 +176,17 @@ async fn workspace_html_rejects_oversize_and_symlink_escape() {
     })
     .await;
 }
+
+#[test]
+fn dynamic_roots_allow_html_paths() {
+    use reev_protocol::http_routes::{is_allowed_html_path, HttpOptions};
+    let d = std::env::temp_dir().join(format!("dyn-html-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let f = d.join("a.html");
+    std::fs::write(&f, "<p>x</p>").unwrap();
+    let none = HttpOptions::default();
+    assert!(!is_allowed_html_path(f.to_str().unwrap(), &none));
+    let root = d.clone();
+    let o = HttpOptions { dyn_roots: Some(std::sync::Arc::new(move || vec![root.clone()])), ..Default::default() };
+    assert!(is_allowed_html_path(f.to_str().unwrap(), &o));
+}

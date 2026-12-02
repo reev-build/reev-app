@@ -19,6 +19,8 @@ abstract final class Routes {
   static const home = '/';
   static const settings = '/settings';
   static const settingsModels = '/settings?section=models';
+  static const settingsAutomations = '/settings?section=automations';
+  static const settingsPlugins = '/settings?section=plugins';
   static const subagents = '/subagents';
   static const signInChatGpt = '/signin/chatgpt';
   static const notifications = '/notifications';
@@ -54,9 +56,11 @@ GoRouter buildRouter({String initialLocation = Routes.home}) => GoRouter(
               builder: (c, s) =>
                   ReevSlotsScope.of(c).settings?.call(c) ??
                   SettingsScreen(
+                    // ?section=<wireName> deep link (models kept as alias).
                     initialSection: s.uri.queryParameters['section'] == 'models'
                         ? SettingsSectionId.modelProvider
-                        : null,
+                        : SettingsSectionId.parse(
+                            s.uri.queryParameters['section']),
                   ),
             ),
             GoRoute(

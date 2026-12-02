@@ -87,8 +87,16 @@ class ConnectedSidebar extends ConsumerWidget {
               go(Routes.home);
             },
       // Automations and the marketplace are settings sections.
-      onAutomations: () => context.push(Routes.settings),
-      onMarketplace: () => context.push(Routes.settings),
+      // Close the overlay first (it otherwise stays over the pushed route,
+      // so the row looked dead) and deep-link the section.
+      onAutomations: () {
+        chrome.closeOverlays();
+        context.push(Routes.settingsAutomations);
+      },
+      onMarketplace: () {
+        chrome.closeOverlays();
+        context.push(Routes.settingsPlugins);
+      },
       onOpenTask: (id) => go(Routes.session(id)),
       // Close the sidebar first: it slides OVER the pushed route otherwise
       // (emulator finding: gear looked like it showed the sessions sidebar).

@@ -23,8 +23,8 @@ class FakeTransport implements ConversationTransport {
 class FakePort implements ComposerPort {
   final sent = <SendTextRequest>[];
   final stops = <String>[];
-  Completer<SendOutcome>? gate;
-  SendOutcome outcome = SendOutcome.accepted;
+  Completer<SendResult>? gate;
+  SendResult result = const SendResult(SendOutcome.accepted);
   Object? sendError;
   int ids = 0;
   List<FileHit> files = const [];
@@ -33,11 +33,11 @@ class FakePort implements ComposerPort {
   @override
   String newCommandId() => 'cmd-${++ids}';
   @override
-  Future<SendOutcome> sendText(SendTextRequest r) async {
+  Future<SendResult> sendText(SendTextRequest r) async {
     sent.add(r);
     if (gate != null) return gate!.future;
     if (sendError != null) throw sendError!;
-    return outcome;
+    return result;
   }
 
   @override

@@ -358,6 +358,41 @@ async fn command_accept_duplicate_stale_and_query() {
 }
 
 #[tokio::test]
+async fn ui_owned_slash_command_returns_client_action() {
+    let mut t = start_cfg(|cfg| {
+        cfg.executor = Arc::new(reev_protocol::engine_executor::EngineExecutor {
+            services: cfg.services.clone(),
+            bridge: std::sync::Mutex::new(None),
+        });
+    })
+    .await;
+    t.call("v4/conversation/subscribe", sub("conversation/s1"))
+        .await
+        .unwrap();
+    t.frames(1).await;
+    let c = envelope("cmd-r1", "sendText", json!({"text": "/review src/auth"}), json!({}));
+    let a = t.call("v4/command", c).await.unwrap();
+    assert_eq!(a["status"], "accepted", "{a}");
+    assert_eq!(a["result"]["type"], "clientAction", "{a}");
+    assert_eq!(
+        a["result"]["action"],
+        json!({"type": "openReview", "sessionId": "s1", "focus": "src/auth"})
+    );
+    // UI-owned commands never reach the engine: no turn, no deltas.
+    let a = t
+        .call("v4/command", envelope("cmd-r2", "sendText", json!({"text": "/model"}), json!({})))
+        .await
+        .unwrap();
+    assert_eq!(a["result"]["action"], json!({"type": "openModelPicker", "sessionId": "s1"}));
+    // plain text is NOT intercepted (engine unreachable in this harness -> failed, not clientAction)
+    let a = t
+        .call("v4/command", envelope("cmd-r3", "sendText", json!({"text": "hi"}), json!({})))
+        .await
+        .unwrap();
+    assert_ne!(a["result"]["type"], "clientAction", "{a}");
+}
+
+#[tokio::test]
 async fn large_frames_are_fragmented_and_reassemble() {
     let mut t = start(vec![]).await;
     t.call("v4/conversation/subscribe", sub("conversation/s1"))

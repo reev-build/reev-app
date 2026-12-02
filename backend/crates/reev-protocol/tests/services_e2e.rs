@@ -758,6 +758,13 @@ fn review_turn_summary_diff_and_hash() {
     let summary = ok(&r, "host/review/turnSummary", json!({"turnId": "turn-1"}));
     assert_eq!(summary["turnId"], json!("turn-1"));
     assert_eq!(summary["sessionId"], json!("s1"));
+    // sessionId-only resolves the latest turn (openReview navigation path).
+    let summary2 = ok(&r, "host/review/turnSummary", json!({"sessionId": "s1"}));
+    assert_eq!(summary2["turnId"], json!("turn-1"));
+    let err = call(&r, "host/review/turnSummary", json!({"sessionId": "no-such-session"})).unwrap_err();
+    assert_eq!(err.0, "fault.review.turnNotFound", "{err:?}");
+    let err = call(&r, "host/review/turnSummary", json!({})).unwrap_err();
+    assert_eq!(err.0, "proto.invalidPayload", "{err:?}");
     assert_eq!(summary["noGit"], json!(false));
     let files = summary["files"].as_array().unwrap();
     assert_eq!(files.len(), 2, "{summary}");

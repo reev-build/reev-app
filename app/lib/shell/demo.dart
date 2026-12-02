@@ -37,7 +37,7 @@ const demoTurnId = 't1';
 /// REEV_DEMO_ROUTE=review against this fixed dataset.
 class DemoReviewController extends ReviewController {
   @override
-  ReviewState build((String, String?) arg) => const ReviewState(
+  ReviewState build((String?, String?) arg) => const ReviewState(
         loading: false,
         files: [
           ReviewFile(
@@ -140,7 +140,21 @@ class DemoPort implements ComposerPort {
   @override
   String newCommandId() => 'demo-cmd';
   @override
-  Future<SendOutcome> sendText(SendTextRequest r) async => SendOutcome.accepted;
+  Future<SendResult> sendText(SendTextRequest r) async {
+    // Delta-39 demo: UI-owned slash commands are intercepted hub-side in the
+    // real app; here the demo port returns the same clientAction payloads so
+    // the app-side handlers are exercisable in the demo environment.
+    final t = r.text.trim();
+    if (t.startsWith('/review')) {
+      return const SendResult(SendOutcome.accepted,
+          clientAction: {'type': 'openReview', 'sessionId': demoSessionId});
+    }
+    if (t.startsWith('/model')) {
+      return const SendResult(SendOutcome.accepted,
+          clientAction: {'type': 'openModelPicker', 'sessionId': demoSessionId});
+    }
+    return const SendResult(SendOutcome.accepted);
+  }
   @override
   Future<void> stop(String s) async {}
   @override

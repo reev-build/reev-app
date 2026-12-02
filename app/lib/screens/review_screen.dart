@@ -1,18 +1,20 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
-import 'package:reev_l10n/reev_l10n.dart' show formatCount;
+import 'package:reev_l10n/reev_l10n.dart' show formatCount, ReevL10n;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/app_localization.dart';
 import '../shell/review_hub.dart';
 
-/// Turn review screen: files changed in one turn with apply/discard,
-/// restore, secrets scan, commit and pull request, over host/review/*
-/// (see shell/review_hub.dart). Strings ride existing reev_l10n keys.
+/// Turn review screen, built on the reev_design review-page kit
+/// (ReevReviewPage + ReevRestoreSheet) over host/review/* (see
+/// shell/review_hub.dart). Strings ride existing reev_l10n keys.
 class ReviewScreen extends ConsumerWidget {
-  const ReviewScreen({super.key, required this.turnId, this.sessionId});
-  final String turnId;
+  /// [turnId] null reviews the session's latest turn (delta-40: the hub
+  /// resolves it when turnId is omitted).
+  const ReviewScreen({super.key, this.turnId, this.sessionId});
+  final String? turnId;
   final String? sessionId;
 
   @override
@@ -23,41 +25,101 @@ class ReviewScreen extends ConsumerWidget {
     final s = ref.watch(prov);
     final ctl = ref.read(prov.notifier);
 
-    Widget body;
-    if (s.loading) {
-      body = const Center(child: CircularProgressIndicator());
-    } else if (s.notFound) {
-      body = ReevEmptyState(title: r.rewindErrorTitle, icon: Icons.search_off);
-    } else if (s.files.isEmpty) {
-      body = ReevEmptyState(title: r.rewindEmptyTitle, icon: Icons.check_circle_outline);
-    } else {
-      body = ListView(
-        padding: const EdgeInsetsDirectional.all(12),
-        children: [
-          _CiHeader(ci: s.ci),
-          for (final f in s.files) _FileCard(f: f, prov: prov),
-          const SizedBox(height: 8),
-          _SecretsSection(prov: prov),
-          const SizedBox(height: 8),
-          _ActionsBar(prov: prov),
-        ],
-      );
+    final state = s.loading
+        ? ReevViewState.loading
+        : s.notFound
+            ? ReevViewState.error
+            : s.files.isEmpty
+                ? ReevViewState.empty
+                : ReevViewState.content;
+
+    var added = 0, removed = 0;
+    for (final f in s.files) {
+      added += f.added;
+      removed += f.removed;
     }
-    if (s.lastMessage != null) {
-      body = Column(children: [
+
+    Widget body = ReevReviewPage(
+      state: state,
+      labels: reevReviewLabels(r, s.files.length, added, removed),
+      files: [
+        for (final f in s.files)
+          ReevReviewFile(
+            path: f.path,
+            // The hub reports text/binary, not git status; text files show
+            // as modified (decision + counts carry the real state).
+            kind: f.binary ? ReevFileKind.binary : ReevFileKind.modified,
+            addedLabel: f.countsKnown ? '+${formatCount(f.added)}' : '',
+            removedLabel: f.countsKnown ? '-${formatCount(f.removed)}' : '',
+            busy: s.busy,
+          ),
+      ],
+      secrets: [
+        for (final h in s.secrets ?? const <SecretHit>[])
+          ReevSecretFinding(
+              path: h.path, lineLabel: '${h.line}', kind: h.kind),
+      ],
+      ci: ReevCiStatus(
+        state: switch (s.ci.state) {
+          ReviewCiState.none => ReevCiState.none,
+          ReviewCiState.pending => ReevCiState.pending,
+          ReviewCiState.passing => ReevCiState.passing,
+          ReviewCiState.failing => ReevCiState.failing,
+        },
+        checkName: s.ci.checkName,
+        failedLogTail: s.ci.failedLogTail,
+      ),
+      pr: s.prUrl == null
+          ? null
+          : ReevPrResult(
+              numberLabel: _prNumberLabel(s.prUrl!), url: s.prUrl!),
+      committing: s.busy,
+      onApply: (p) => ctl.applyPatch(p),
+      onDiscard: (p) => ctl.discard(p),
+      onCommit: s.canCommit ? () => ctl.commit() : null,
+      onCreatePr:
+          s.githubTokenAvailable && s.commitHash != null && s.prUrl == null
+              ? () => ctl.createPullRequest()
+              : null,
+      onOpenPr: (url) =>
+          launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+      onRetry: () => ctl.refresh(),
+    );
+
+    final banners = <Widget>[
+      if (s.secretsFailed)
+        ReevBanner(
+            kind: ReevBannerKind.destructive,
+            message: r.reviewSecretsScanFailed,
+            dismissTooltip: r.chatElicitationDismiss,
+            onDismiss: () {}),
+      if (s.lastMessage != null)
         ReevBanner(
             kind: ReevBannerKind.info,
             message: s.lastMessage!,
             dismissTooltip: r.chatElicitationDismiss,
             onDismiss: () {}),
-        Expanded(child: body),
-      ]);
+    ];
+    if (banners.isNotEmpty) {
+      body = Column(children: [...banners, Expanded(child: body)]);
     }
+
     return Scaffold(
       backgroundColor: colors.background,
       appBar: AppBar(
         title: Text(r.sidePaneReview),
         actions: [
+          if (s.secrets == null && !s.secretsFailed)
+            IconButton(
+              tooltip: r.reviewScanSecrets,
+              onPressed: () => ctl.scanSecrets(),
+              icon: const Icon(Icons.shield_outlined),
+            ),
+          IconButton(
+            tooltip: r.chatMessageRestore,
+            onPressed: () => _restore(context, ref, ctl),
+            icon: const Icon(Icons.restore),
+          ),
           IconButton(
             tooltip: r.screensRetry,
             onPressed: () => ctl.refresh(),
@@ -68,178 +130,92 @@ class ReviewScreen extends ConsumerWidget {
       body: SafeArea(child: body),
     );
   }
-}
 
-class _CiHeader extends ConsumerWidget {
-  const _CiHeader({required this.ci});
-  final ReviewCi ci;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (ci.state == ReviewCiState.none) return const SizedBox.shrink();
+  Future<void> _restore(
+      BuildContext context, WidgetRef ref, ReviewController ctl) async {
     final r = context.r;
-    final (status, label) = switch (ci.state) {
-      // Backend states are none|pending|passing|failing (no "running").
-      ReviewCiState.pending => (ReevBadgeStatus.warning, r.reviewCiPending),
-      ReviewCiState.passing => (ReevBadgeStatus.success, r.reviewCiPassing),
-      ReviewCiState.failing => (ReevBadgeStatus.destructive, r.reviewCiFailing),
-      ReviewCiState.none => (ReevBadgeStatus.idle, r.reviewCiNone),
-    };
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(bottom: 8),
-      child: Row(children: [
-        ReevBadge(status: status, label: ci.checkName ?? label),
-        const Spacer(),
-        if (ci.url != null)
-          IconButton(
-            tooltip: r.reviewCiLabel,
-            onPressed: () => launchUrl(Uri.parse(ci.url!),
-                mode: LaunchMode.externalApplication),
-            icon: const Icon(Icons.open_in_new),
-          ),
-      ]),
-    );
-  }
-}
-
-class _FileCard extends ConsumerWidget {
-  const _FileCard({required this.f, required this.prov});
-  final ReviewFile f;
-  final ReviewProv prov;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final r = context.r;
-    final colors = context.colors;
-    final type = context.typography;
-    final s = ref.watch(prov);
-    final ctl = ref.read(prov.notifier);
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(bottom: 8),
-      child: ReevFakeGlass(
-      borderRadius: context.shape.lgRadius,
-      padding: const EdgeInsetsDirectional.all(12),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(
-            child: BidiText(f.path,
-                style: type.sm.copyWith(color: colors.foreground),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis),
-          ),
-          if (f.countsKnown)
-            BidiText('+${formatCount(f.added)} -${formatCount(f.removed)}',
-                style: type.xs.copyWith(color: colors.foregroundSubtle)),
-        ]),
-        const SizedBox(height: 8),
-        Row(children: [
-          if (f.binary)
-            ReevBadge(status: ReevBadgeStatus.idle, label: 'binary'),
-          if (f.fromShellCommand)
-            ReevBadge(status: ReevBadgeStatus.idle, label: 'shell'),
-          const Spacer(),
-          ReevButton(
-            variant: ReevButtonVariant.ghost,
-            onPressed: s.busy ? null : () => ctl.discard(f.path),
-            label: r.gitActionDiscard,
-          ),
-          const SizedBox(width: 8),
-          ReevButton(
-            onPressed: s.busy ? null : () => ctl.applyPatch(f.path),
-            label: r.chatChangeSummaryReview,
-          ),
-        ]),
-      ]),
-      ),
-    );
-  }
-}
-
-class _SecretsSection extends ConsumerWidget {
-  const _SecretsSection({required this.prov});
-  final ReviewProv prov;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final colors = context.colors;
-    final r = context.r;
-    final s = ref.watch(prov);
-    final ctl = ref.read(prov.notifier);
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      if (s.secrets == null && !s.secretsFailed)
-        ReevButton(
-          variant: ReevButtonVariant.secondary,
-          onPressed: () => ctl.scanSecrets(),
-          label: r.reviewScanSecrets,
-        ),
-      if (s.secretsFailed)
-        ReevBanner(
-            kind: ReevBannerKind.destructive,
-            // No arb key yet (requested as reviewSecretsScanFailed).
-            message: 'Secret scan failed; commit is disabled.'),
-      if (s.secrets != null && s.secrets!.isNotEmpty)
-        ReevFakeGlass(
-          borderRadius: context.shape.lgRadius,
-          padding: const EdgeInsetsDirectional.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final h in s.secrets!)
-                BidiText('${h.path}:${h.line} (${h.kind})',
-                    style: context.typography.sm
-                        .copyWith(color: colors.destructive)),
-            ],
-          ),
-        ),
-    ]);
-  }
-}
-
-class _ActionsBar extends ConsumerWidget {
-  const _ActionsBar({required this.prov});
-  final ReviewProv prov;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final r = context.r;
-    final s = ref.watch(prov);
-    final ctl = ref.read(prov.notifier);
-    return Wrap(spacing: 8, runSpacing: 8, children: [
-      ReevButton(
-        variant: ReevButtonVariant.secondary,
-        onPressed: s.busy
-            ? null
-            : () async {
-                final entries = await ctl.restoreDryRun();
-                if (!context.mounted || entries.isEmpty) return;
-                final ok = await showReevConfirm(
-                  context: context,
-                  title: r.chatMessageRestore,
-                  message: r.rewindFilesWillChange(entries.length),
-                  confirmLabel: r.chatMessageRestore,
-                  cancelLabel: r.screensCancel,
-                );
-                if (ok == true) await ctl.restore();
+    final entries = await ctl.restoreDryRun();
+    if (!context.mounted) return;
+    await showReevSheet<void>(
+      context: context,
+      builder: (ctx) => ReevRestoreSheet(
+        title: r.reviewRestoreTitle,
+        body: r.reviewRestoreBody,
+        items: [
+          for (final e in entries)
+            ReevRestoreItem(
+              e.path,
+              switch (e.kind) {
+                'created' => ReevRestoreKind.created,
+                'deleted' => ReevRestoreKind.deleted,
+                _ => ReevRestoreKind.edited,
               },
-        label: r.chatMessageRestore,
+            ),
+        ],
+        kindLabels: {
+          ReevRestoreKind.edited: r.reviewRestoreEdited,
+          ReevRestoreKind.deleted: r.reviewRestoreDeleted,
+          ReevRestoreKind.created: r.reviewRestoreCreated,
+        },
+        confirmLabel: r.chatMessageRestore,
+        cancelLabel: r.commonCancel,
+        emptyLabel: r.reviewRestoreEmpty,
+        onConfirm: () async {
+          Navigator.of(ctx).pop();
+          await ctl.restore();
+        },
+        onCancel: () => Navigator.of(ctx).pop(),
       ),
-      ReevButton(
-        onPressed: s.canCommit ? () => ctl.commit() : null,
-        label: r.gitActionCommit,
-      ),
-      if (s.githubTokenAvailable && s.commitHash != null && s.prUrl == null)
-        ReevButton(
-          variant: ReevButtonVariant.secondary,
-          onPressed: s.busy ? null : () => ctl.createPullRequest(),
-          label: r.reviewCreatePr,
-        ),
-      if (s.prUrl != null)
-        ReevButton(
-          variant: ReevButtonVariant.ghost,
-          onPressed: () => launchUrl(Uri.parse(s.prUrl!),
-              mode: LaunchMode.externalApplication),
-          label: r.reviewOpenPr,
-        ),
-    ]);
+    );
+  }
+
+  static String _prNumberLabel(String url) {
+    final tail = url.split('/').last;
+    return RegExp(r'^\d+$').hasMatch(tail) ? '#$tail' : '';
   }
 }
+
+/// [ReevReviewLabels] from the generated catalog (final i18n catalog keys).
+ReevReviewLabels reevReviewLabels(ReevL10n r, int count, int added, int removed) =>
+    ReevReviewLabels(
+      title: r.reviewTitle,
+      filesTitle: r.reviewFilesTitle,
+      summary: r.reviewSummary(count, added, removed),
+      kindAdded: r.reviewKindAdded,
+      kindModified: r.reviewKindModified,
+      kindDeleted: r.reviewKindDeleted,
+      kindRenamed: r.reviewKindRenamed,
+      kindBinary: r.reviewKindBinary,
+      applyLabel: r.reviewApply,
+      discardLabel: r.gitActionDiscard,
+      decisionApplied: r.reviewDecisionApplied,
+      decisionDiscarded: r.reviewDecisionDiscarded,
+      discardConfirmTitle: r.reviewDiscardConfirmTitle,
+      discardConfirmBody: r.reviewDiscardConfirmBody,
+      discardConfirmAction: r.reviewDiscardConfirmAction,
+      cancelLabel: r.commonCancel,
+      expandLabel: r.reviewShowChanges,
+      collapseLabel: r.reviewHideChanges,
+      binaryNote: r.reviewBinaryNote,
+      noHunksNote: r.reviewNoHunksNote,
+      lineAddedLabel: r.reviewLineAdded,
+      lineRemovedLabel: r.reviewLineRemoved,
+      secretsTitle: r.reviewSecretsTitle,
+      secretsBody: r.reviewSecretsBody,
+      secretLine: (lineLabel) => r.reviewSecretLine(int.tryParse(lineLabel) ?? 0),
+      commitLabel: r.gitActionCommit,
+      commitBlockedNote: r.reviewCommitBlockedNote,
+      createPrLabel: r.reviewPageCreatePr,
+      prCreated: r.reviewPagePrCreated,
+      openPrLabel: r.reviewPageOpenPr,
+      ciNone: r.reviewPageCiNone,
+      ciPending: r.reviewPageCiPending,
+      ciPassing: r.reviewPageCiPassing,
+      ciFailing: r.reviewPageCiFailing,
+      ciLogTitle: r.reviewCiLogTitle,
+      emptyTitle: r.reviewEmptyTitle,
+      errorTitle: r.reviewErrorTitle,
+      retryLabel: r.screensRetry,
+      offlineLabel: r.reviewOffline,
+      progressLabel: r.reviewProgress,
+    );

@@ -10,6 +10,7 @@ import '../l10n/app_localization.dart';
 import '../shell/markdown_context.dart';
 import 'home_screen.dart' show composerLabels;
 import '../shell/attach.dart';
+import '../shell/client_actions.dart';
 
 /// Composer identity for the active workspace (set after first-run connect).
 final activeComposerBaseProvider =
@@ -70,6 +71,7 @@ class ConversationScreen extends ConsumerWidget {
               labels: composerLabels(context.r, hint: ComposerHintKind.followUp),
               onAttach: () => pickComposerAttachment(context, ref,
                   ComposerKey(base.workspace, base.scope, sessionId)),
+              onClientAction: (a) => handleClientAction(a),
             ),
           ),
       ]),

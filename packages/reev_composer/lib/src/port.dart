@@ -1,6 +1,18 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart' show Provider;
 import 'package:reev_state/reev_state.dart';
 
+/// Result of a sendText: the outcome plus, for UI-owned slash commands, the
+/// client action the hub intercepted (delta-39 clientAction contract).
+class SendResult {
+  const SendResult(this.outcome, {this.clientAction});
+  final SendOutcome outcome;
+
+  /// UI-owned slash command intercepted hub-side before the engine (no turn
+  /// started): {type: 'openReview'|'openModelPicker', sessionId, ...}.
+  /// Unknown types must be ignored (additive contract).
+  final Map<String, dynamic>? clientAction;
+}
+
 /// How the server resolved a submitted input.
 enum SendOutcome {
   /// ACK accepted (or duplicate): the input is owned by the server.
@@ -56,7 +68,7 @@ abstract class ComposerPort {
 
   /// Resolves once the authority ACKs. May throw on transport failure
   /// (the command is then still unsettled, see [ComposerFlow]).
-  Future<SendOutcome> sendText(SendTextRequest r);
+  Future<SendResult> sendText(SendTextRequest r);
 
   Future<void> stop(String sessionId);
 

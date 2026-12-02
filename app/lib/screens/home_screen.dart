@@ -6,6 +6,7 @@ import 'package:reev_l10n/reev_l10n.dart';
 
 import '../l10n/app_localization.dart';
 import '../shell/attach.dart';
+import '../shell/client_actions.dart';
 
 /// Original mobile home: greeting, composer card, suggestion chips. Draft
 /// composer (sessionId null): first send creates the session.
@@ -53,6 +54,7 @@ class HomeScreen extends StatelessWidget {
               labels: composerLabels(r),
               onAttach: () =>
                   pickComposerAttachment(context, ref, composerKey),
+              onClientAction: (a) => handleClientAction(a),
               accessControl: accessControl,
             // Original mobile home: the project/folder selector is the
             // composer card's header row (design-kit header slot).

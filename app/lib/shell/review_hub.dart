@@ -8,7 +8,8 @@ import 'mention_hub.dart' show isHubBroadcastEvent;
 
 /// Review UI hub wiring (Main 2026-12-02): channel `review`, 14 methods,
 /// riding the app's HostRpc as `host/review/<method>` with a single object
-/// argument. turnId is required on every call; sessionId is an optional
+/// argument. turnId is optional since delta-40 (latest turn when omitted);
+/// sessionId is an optional
 /// tiebreak. There is no latest-turn lookup: the hub answers
 /// fault.review.turnNotFound. New turn summaries arrive via the queued
 /// `state:turn-summary` broadcast.
@@ -146,12 +147,12 @@ Map<String, Object?> _asMap(Object? v) =>
 
 List<Object?> _asList(Object? v) => v is List ? v : const [];
 
-class ReviewController extends FamilyNotifier<ReviewState, (String, String?)> {
+class ReviewController extends FamilyNotifier<ReviewState, (String?, String?)> {
   StreamSubscription<Object?>? _sub;
   String? _ciEtag;
 
   @override
-  ReviewState build((String, String?) arg) {
+  ReviewState build((String?, String?) arg) {
     ref.onDispose(() => _sub?.cancel());
     try {
       final t = ref.watch(conversationTransportProvider);
@@ -172,7 +173,9 @@ class ReviewController extends FamilyNotifier<ReviewState, (String, String?)> {
   HostRpc? get _rpc => ref.read(hostRpcProvider);
 
   Map<String, dynamic> _params([Map<String, dynamic>? extra]) => {
-        'turnId': arg.$1,
+        // Delta-40: turnId optional; the hub resolves the session's latest
+        // turn when omitted (sessionId then carries the routing).
+        if (arg.$1 != null) 'turnId': arg.$1,
         if (arg.$2 != null) 'sessionId': arg.$2,
         ...?extra,
       };
@@ -347,7 +350,7 @@ class ReviewController extends FamilyNotifier<ReviewState, (String, String?)> {
 }
 
 final reviewProvider = NotifierProvider.family<ReviewController, ReviewState,
-    (String, String?)>(ReviewController.new);
+    (String?, String?)>(ReviewController.new);
 
 /// The provider family type, for screens that pass it down to sub-widgets.
-typedef ReviewProv = NotifierFamilyProvider<ReviewController, ReviewState, (String, String?)>;
+typedef ReviewProv = NotifierFamilyProvider<ReviewController, ReviewState, (String?, String?)>;

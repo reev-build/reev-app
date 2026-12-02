@@ -17,7 +17,7 @@ class ReevWsComposerPort implements ComposerPort {
   String newCommandId() => cmds.newId();
 
   @override
-  Future<SendOutcome> sendText(SendTextRequest r) async {
+  Future<SendResult> sendText(SendTextRequest r) async {
     final o = await cmds.sendText(
       commandId: r.commandId,
       sessionId: r.sessionId,
@@ -29,11 +29,11 @@ class ReevWsComposerPort implements ComposerPort {
       heldQueueDisposition: r.heldDisposition?.name,
       expectedHeldQueueItemIds: r.expectedHeldQueueItemIds,
     );
-    return switch (o) {
+    return SendResult(switch (o.outcome) {
       WireSendOutcome.accepted => SendOutcome.accepted,
       WireSendOutcome.blocked => SendOutcome.blocked,
       WireSendOutcome.confirmationRequired => SendOutcome.confirmationRequired,
-    };
+    }, clientAction: o.clientAction);
   }
 
   @override

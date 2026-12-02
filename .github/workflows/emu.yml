@@ -63,6 +63,7 @@ jobs:
         include:
           - { name: x64-demo, platform: android-x64, defines: "--dart-define=REEV_DEMO=true" }
           - { name: x64, platform: android-x64, defines: "" }
+          - { name: x64-review, platform: android-x64, defines: "--dart-define=REEV_DEMO=true --dart-define=REEV_DEMO_ROUTE=review" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

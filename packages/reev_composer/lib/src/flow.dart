@@ -29,17 +29,22 @@ class HeldConfirmation {
 }
 
 class ComposerFlowState {
-  const ComposerFlowState({this.submitting = false, this.held, this.error});
+  const ComposerFlowState({this.submitting = false, this.held, this.error, this.clientAction});
   final bool submitting;
   final HeldConfirmation? held;
 
   /// Last send failure kind: 'blocked' | 'transport'. Cleared on next submit.
   final String? error;
-  ComposerFlowState copyWith({bool? submitting, Object? held = _k, Object? error = _k}) =>
+
+  /// Delta-39: hub-intercepted UI-owned slash command awaiting app-side
+  /// handling ({type, sessionId, ...}). Consumed via [clearClientAction].
+  final Map<String, dynamic>? clientAction;
+  ComposerFlowState copyWith({bool? submitting, Object? held = _k, Object? error = _k, Object? clientAction = _k}) =>
       ComposerFlowState(
           submitting: submitting ?? this.submitting,
           held: identical(held, _k) ? this.held : held as HeldConfirmation?,
-          error: identical(error, _k) ? this.error : error as String?);
+          error: identical(error, _k) ? this.error : error as String?,
+          clientAction: identical(clientAction, _k) ? this.clientAction : clientAction as Map<String, dynamic>?);
 }
 
 const Object _k = Object();
@@ -129,7 +134,7 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
     }
 
     try {
-      final outcome = await port.sendText(SendTextRequest(
+      final result = await port.sendText(SendTextRequest(
         commandId: commandId,
         sessionId: arg.sessionId,
         text: wireText,
@@ -140,14 +145,14 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
         heldDisposition: disposition,
         expectedHeldQueueItemIds: expectedHeldQueueItemIds,
       ));
-      switch (outcome) {
+      switch (result.outcome) {
         case SendOutcome.accepted:
           conv?.expectAcceptedInput(commandId);
           for (final id in submittedUploadIds) {
             _uploads.remove(id);
           }
           _draft.flush();
-          state = state.copyWith(submitting: false);
+          state = state.copyWith(submitting: false, clientAction: result.clientAction);
           return SubmitResult.sent;
         case SendOutcome.blocked:
           conv?.settleCommand(commandId);
@@ -181,6 +186,9 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
   }
 
   void dismissHeld() => state = state.copyWith(held: null);
+
+  /// The app consumed a delta-39 clientAction (navigation done).
+  void clearClientAction() => state = state.copyWith(clientAction: null);
 
   Future<void> stop() async {
     final id = arg.sessionId;

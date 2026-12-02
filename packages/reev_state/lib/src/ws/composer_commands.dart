@@ -11,6 +11,27 @@ import 'ws_conversation_transport.dart';
 /// Outcome of a sendText, same three cases as `reev_composer`'s `SendOutcome`.
 enum WireSendOutcome { accepted, blocked, confirmationRequired }
 
+/// sendText ACK outcome plus the delta-39 clientAction payload when the hub
+/// intercepted a UI-owned slash command (no turn started).
+class WireSendResult {
+  const WireSendResult(this.outcome, {this.clientAction});
+  final WireSendOutcome outcome;
+
+  /// The ACK's action object verbatim ({type, sessionId, focus?, ...}).
+  final Map<String, dynamic>? clientAction;
+}
+
+/// Delta-39: extract a clientAction from a sendText ACK result payload, or
+/// null when the ACK is an ordinary accepted/blocked ack.
+Map<String, dynamic>? wireClientAction(Object? ackResult) {
+  if (ackResult is Map &&
+      ackResult['type'] == 'clientAction' &&
+      ackResult['action'] is Map) {
+    return (ackResult['action'] as Map).cast<String, dynamic>();
+  }
+  return null;
+}
+
 class WireFileHit {
   const WireFileHit(this.path, this.isDirectory);
   final String path;
@@ -59,7 +80,7 @@ class ReevComposerCommands {
 
   /// `sessionId == null` is a draft task's first send: a `createSession` command (the
   /// envelope allows a null session only for it). `@` mentions live inside [text].
-  Future<WireSendOutcome> sendText({
+  Future<WireSendResult> sendText({
     required String commandId,
     required String? sessionId,
     required String text,
@@ -107,8 +128,15 @@ class ReevComposerCommands {
         payload: payload,
         commandId: commandId,
       );
-      if (ack.isAdmitted) return WireSendOutcome.accepted;
-      if (heldQueueReasonCodes.contains(ack.reasonCode)) return WireSendOutcome.confirmationRequired;
+      if (ack.isAdmitted) {
+        // Delta-39: UI-owned slash commands are intercepted hub-side; the ACK
+        // carries {type:'clientAction', action:{...}} and no turn starts.
+        final ca = wireClientAction(ack.result);
+        return WireSendResult(WireSendOutcome.accepted, clientAction: ca);
+      }
+      if (heldQueueReasonCodes.contains(ack.reasonCode)) {
+        return const WireSendResult(WireSendOutcome.confirmationRequired);
+      }
       // Emulator triage (2026-12-02): the composer shows only the generic
       // blocked string; log the definitive reason so logcat carries it.
       assert(() {
@@ -116,13 +144,13 @@ class ReevComposerCommands {
         print('reev.send blocked: status=${ack.status} reasonCode=${ack.reasonCode} type=${sessionId == null ? 'createSession' : 'sendText'}');
         return true;
       }());
-      return WireSendOutcome.blocked; // rejected / stale / failed / noop: definitive, not sent
+      return const WireSendResult(WireSendOutcome.blocked); // rejected / stale / failed / noop: definitive, not sent
     } on TransportError catch (e) {
       // Envelope faults come back as RPC errors: definitive. Socket loss (recycle) rethrows:
       // the caller must not replay.
       if (e.kind == TransportErrorKind.other &&
           (e.message.startsWith('proto.') || e.message.startsWith('fault.command'))) {
-        return WireSendOutcome.blocked;
+        return const WireSendResult(WireSendOutcome.blocked);
       }
       rethrow;
     }

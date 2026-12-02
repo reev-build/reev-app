@@ -469,7 +469,7 @@ class _McpServerFormState extends State<McpServerForm> {
                   vertical: 4,
                 ),
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 44),
+                  constraints: const BoxConstraints(minHeight: 48),
                   child: Row(
                     children: [
                       Expanded(
@@ -779,7 +779,7 @@ class _ChoicePill extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 44),
+          constraints: const BoxConstraints(minHeight: 48),
           child: Center(
             widthFactor: 1,
             child: Container(

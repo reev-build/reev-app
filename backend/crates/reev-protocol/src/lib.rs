@@ -37,6 +37,7 @@ pub mod backoff;
 pub mod binary;
 pub mod cli_bridge;
 pub mod codec;
+pub mod client_action;
 pub mod command;
 pub mod frame;
 pub mod fsearch;

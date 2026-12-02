@@ -173,6 +173,8 @@ pub struct TurnBegin {
 pub trait SnapshotsRead {
     /// turnId -> (session, workspace, turn) mappings, newest first. More than one entry means the id was reused.
     fn find_turn(&self, turn_id: &str) -> Result<Vec<TurnRef>>;
+    /// Newest turn for a session (by start time), or None when the session has none.
+    fn latest_turn(&self, session_id: &str) -> Result<Option<TurnRef>>;
     /// Changed files of a turn.
     fn turn_files(&self, sel: &TurnSel) -> Result<TurnFiles>;
     /// Unified git-style diff for one file (new path for renames). Any size.
@@ -642,6 +644,25 @@ impl SnapshotsRead for SnapshotStore {
         let mut v: Vec<TurnRef> = map.into_values().collect();
         v.sort_by(|a, b| b.started_ms.cmp(&a.started_ms).then(a.session_id.cmp(&b.session_id)));
         Ok(v)
+    }
+
+    fn latest_turn(&self, session_id: &str) -> Result<Option<TurnRef>> {
+        let mut st = self.db.prepare("SELECT turn_id,workspace_root,started_ms FROM turns WHERE session_id=? ORDER BY started_ms DESC, turn_id DESC LIMIT 1")?;
+        let mut rows = st.query_map([session_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))?;
+        if let Some(r) = rows.next() {
+            let (tid, ws, ts) = r?;
+            return Ok(Some(TurnRef { session_id: session_id.into(), turn_id: tid, workspace_root: ws, snapshot_id: None, tree_captured: true, started_ms: ts }));
+        }
+        // A turn with only a start snapshot (still open) still counts as latest.
+        let mut st = self.db.prepare("SELECT id,turn_id,workspace_root,ts_ms FROM snapshots WHERE session_id=? ORDER BY ts_ms DESC, turn_id DESC LIMIT 1")?;
+        let mut rows = st.query_map([session_id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?)))?;
+        match rows.next() {
+            Some(r) => {
+                let (id, tid, ws, ts) = r?;
+                Ok(Some(TurnRef { session_id: session_id.into(), turn_id: tid, workspace_root: ws, snapshot_id: Some(SnapshotId(id)), tree_captured: false, started_ms: ts }))
+            }
+            None => Ok(None),
+        }
     }
 
     fn turn_files(&self, sel: &TurnSel) -> Result<TurnFiles> {

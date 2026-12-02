@@ -97,6 +97,11 @@ pub const MCP_APPS_WIDGET_STATE_EXPERIMENTAL_KEY: &str = "zcode/widgetState";
 pub const MCP_APPS_RESOURCE_SUBSCRIBE_EXPERIMENTAL_KEY: &str = "zcode/resourceSubscribe";
 pub const MCP_APPS_SURFACE_EXPERIMENTAL_KEY: &str = "zcode/surface";
 pub const MCP_APPS_SET_WIDGET_STATE_METHOD: &str = "ui/set-widget-state";
+/// DOM CustomEvent name for host -> guest in-page delivery of ui/* messages when the shell
+/// injects its own bridge into the guest WebView. Stock @mcp-ui guests use postMessage; an
+/// injected bridge MUST re-dispatch those messages as `CustomEvent(MCP_APPS_UI_DOM_EVENT,
+/// {detail})` on the guest window, and forward guest postMessage calls back to the host.
+pub const MCP_APPS_UI_DOM_EVENT: &str = "reev:ui-message";
 pub const MCP_APPS_WIDGET_STATE_CONTEXT_KEY: &str = "zcode/widgetState";
 pub const PLUGIN_SANDBOX_PORT_NAME: &str = "plugin-sandbox-rpc";
 pub const MCP_APPS_DOWNLOAD_FILE_MAX_ITEMS: usize = 16;

@@ -38,7 +38,7 @@ void main() {
     final id = cmds.newId();
     rig.repo.markCommandPending(OptimisticCommand(id, 'sendText', 0));
     final o = await cmds.sendText(commandId: id, sessionId: 'sc', text: 'hello', delivery: 'startNow');
-    expect(o, WireSendOutcome.accepted);
+    expect(o.outcome, WireSendOutcome.accepted);
     rig.repo.expectAcceptedInputProjection(id);
     await waitFor(() => rig.repo.state.optimisticCommands.isEmpty ? true : null, what: 'overlay settled');
     expect(server.events('command').single['commandId'], id);
@@ -49,11 +49,11 @@ void main() {
   test('held-queue guard -> confirmationRequired; with disposition it is admitted', () async {
     server.ctl({'cmd': 'held_choice', 'on': true}); // session state: inputRouting == choice
     final o = await cmds.sendText(commandId: 'c-held', sessionId: 'sc', text: 'hi');
-    expect(o, WireSendOutcome.confirmationRequired);
+    expect(o.outcome, WireSendOutcome.confirmationRequired);
     final o2 = await cmds.sendText(
         commandId: 'c-held2', sessionId: 'sc', text: 'hi',
         heldQueueDisposition: 'keepQueueAndSend', expectedHeldQueueItemIds: ['q1']);
-    expect(o2, WireSendOutcome.accepted);
+    expect(o2.outcome, WireSendOutcome.accepted);
     final p = server.events('command').last['payload'] as Map;
     expect(p['heldQueueDisposition'], 'keepQueueAndSend');
     expect(p['expectedHeldQueueItemIds'], ['q1']);
@@ -63,7 +63,7 @@ void main() {
 
   test('draft task first send (sessionId null) goes out as createSession', () async {
     final o = await cmds.sendText(commandId: 'c-new', sessionId: null, text: 'first', workspaceId: 'ws-1');
-    expect(o, WireSendOutcome.accepted);
+    expect(o.outcome, WireSendOutcome.accepted);
     expect(server.events('command').single['type'], 'createSession');
     expect(server.events('command').single['payload'], {'workspaceId': 'ws-1', 'firstInput': {'text': 'first'}});
   });
@@ -115,7 +115,7 @@ void main() {
     expect(commit['bytes'], data.length);
     expect(commit['sha256'], sha256.convert(data).toString());
     final o = await cmds.sendText(commandId: 'c-att', sessionId: 'sc', text: 'see', attachmentRefs: [ref]);
-    expect(o, WireSendOutcome.accepted);
+    expect(o.outcome, WireSendOutcome.accepted);
     final att = ((server.events('command').last['payload'] as Map)['attachments'] as List).single as Map;
     expect(att, {'ref': ref, 'fileName': 'photo.png', 'mime': 'image/png', 'bytes': data.length});
   });

@@ -137,14 +137,32 @@ pub(crate) fn turn_sel_from<'a>(o: &'a serde_json::Map<String, Value>) -> Result
 }
 
 impl ReviewService {
-    /// turnSummary {turnId, sessionId?} -> {turnId, files, noGit, ...}
+    /// turnSummary {turnId?, sessionId?} -> {turnId, files, noGit, ...}.
+    /// turnId omitted: resolves the session's latest turn (sessionId required then) so
+    /// sessionId-only openReview navigation works end to end.
     fn turn_summary(&self, params: Value) -> SvcResult {
         let o = params
             .as_object()
             .ok_or_else(|| svc_err("proto.invalidPayload", "params"))?;
-        let sel = turn_sel_from(o)?;
         let mut guard = store().map_err(|e| svc_err("fault.review.unavailable", &e))?;
         let store = &mut guard.as_mut().expect("store opened").1;
+        let resolved;
+        let sel = match o.get("turnId").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            Some(_) => turn_sel_from(o)?,
+            None => {
+                let session = o
+                    .get("sessionId")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| svc_err("proto.invalidPayload", "turnId or sessionId"))?;
+                let t = store
+                    .latest_turn(session)
+                    .map_err(snap_err_read)?
+                    .ok_or_else(|| svc_err("fault.review.turnNotFound", "no turns for session"))?;
+                resolved = t.turn_id.clone();
+                TurnSel::new(&resolved).session(session)
+            }
+        };
         let files = store.turn_files(&sel).map_err(snap_err_read)?;
         let entries: Vec<Value> = files
             .files

@@ -59,6 +59,7 @@ class ReevComposerView extends ConsumerStatefulWidget {
     this.focusNode,
     this.accessControl,
     this.header,
+    this.onClientAction,
   });
   final ComposerKey composerKey;
   final ComposerLabels labels;
@@ -75,6 +76,11 @@ class ReevComposerView extends ConsumerStatefulWidget {
   /// `composerFlowProvider(key).notifier.addAttachment(id, name)`.
   final VoidCallback? onAttach;
   final FocusNode? focusNode;
+
+  /// Delta-39: invoked with the hub-intercepted client action
+  /// ({type: 'openReview'|'openModelPicker', ...}) after a UI-owned slash
+  /// command is submitted. Unknown types must be ignored by the handler.
+  final void Function(Map<String, dynamic> action)? onClientAction;
 
   @override
   ConsumerState<ReevComposerView> createState() => _State();
@@ -172,6 +178,14 @@ class _State extends ConsumerState<ReevComposerView> {
     final uploads = ref.watch(attachmentUploadsProvider(_k.scope));
     final flowState = ref.watch(composerFlowProvider(_k));
     final flow = ref.read(composerFlowProvider(_k).notifier);
+    // Delta-39: surface hub-intercepted slash-command actions to the app.
+    ref.listen(composerFlowProvider(_k), (prev, next) {
+      final a = next.clientAction;
+      if (a != null && a != prev?.clientAction) {
+        flow.clearClientAction();
+        widget.onClientAction?.call(a);
+      }
+    });
     final catalog = ref.watch(modelCatalogProvider);
     // Keep the conversation subscribed so canStop / routing stay live.
     if (_k.sessionId != null) ref.watch(conversationProvider(_k.sessionId!));

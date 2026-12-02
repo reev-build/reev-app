@@ -28,6 +28,7 @@ import 'home_screen.dart' show composerLabels;
 import 'state_session_controller.dart';
 import 'user_input_card.dart';
 import '../shell/attach.dart';
+import '../shell/client_actions.dart';
 
 /// Session route body: the pane's chrome (header, task list, permission dock)
 /// over reev_state data, rows rendered by reev_timeline_rows with the real
@@ -421,6 +422,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         labels: composerLabels(context.r, hint: ComposerHintKind.followUp),
         onAttach: () => pickComposerAttachment(context, ref,
             ComposerKey(base.workspace, base.scope, widget.sessionId)),
+        onClientAction: (a) => handleClientAction(a),
         accessControl: AccessModeDropdown(
           key: const Key('access-mode'),
           current: slot.state.mode,

@@ -51,14 +51,14 @@ void main() {
     final e = Env();
     await e.live();
     e.draftN.setText('hello');
-    final gate = e.port.gate = Completer<SendOutcome>();
+    final gate = e.port.gate = Completer<SendResult>();
     final f = e.flow.submit();
     await pump();
     expect(e.draft.text, '');
     expect(e.overlay.single.type, 'sendText');
     expect(e.c.read(composerFlowProvider(e.key)).submitting, isTrue);
     expect(e.flow.canSend, isFalse); // no double submit
-    gate.complete(SendOutcome.accepted);
+    gate.complete(const SendResult(SendOutcome.accepted));
     expect(await f, SubmitResult.sent);
     expect(e.draft.text, '');
     expect(e.port.sent.single.text, 'hello');
@@ -66,11 +66,25 @@ void main() {
     expect(e.c.read(composerFlowProvider(e.key)).submitting, isFalse);
   });
 
+  test('clientAction from the ACK is surfaced and cleared (delta-39)', () async {
+    final e = Env();
+    await e.live();
+    e.draftN.setText('/review');
+    e.port.result = const SendResult(SendOutcome.accepted,
+        clientAction: {'type': 'openReview', 'sessionId': 's1'});
+    expect(await e.flow.submit(), SubmitResult.sent);
+    final st = e.c.read(composerFlowProvider(e.key));
+    expect(st.clientAction, {'type': 'openReview', 'sessionId': 's1'});
+    expect(st.submitting, isFalse);
+    e.flow.clearClientAction();
+    expect(e.c.read(composerFlowProvider(e.key)).clientAction, isNull);
+  });
+
   test('blocked restores the draft and settles the overlay', () async {
     final e = Env();
     await e.live();
     e.draftN.setText('keep me');
-    e.port.outcome = SendOutcome.blocked;
+    e.port.result = const SendResult(SendOutcome.blocked);
     expect(await e.flow.submit(), SubmitResult.failed);
     expect(e.draft.text, 'keep me');
     expect(e.overlay, isEmpty);
@@ -81,11 +95,11 @@ void main() {
     final e = Env();
     await e.live();
     e.draftN.setText('first');
-    final gate = e.port.gate = Completer<SendOutcome>();
+    final gate = e.port.gate = Completer<SendResult>();
     final f = e.flow.submit();
     await pump();
     e.draftN.setText('second');
-    gate.complete(SendOutcome.blocked);
+    gate.complete(const SendResult(SendOutcome.blocked));
     await f;
     expect(e.draft.text, 'second');
   });
@@ -203,7 +217,7 @@ void main() {
     final e = Env();
     await e.live();
     e.draftN.setText('maybe');
-    e.port.outcome = SendOutcome.confirmationRequired;
+    e.port.result = const SendResult(SendOutcome.confirmationRequired);
     expect(await e.flow.submit(), SubmitResult.needsConfirmation);
     expect(e.draft.text, 'maybe');
     expect(e.c.read(composerFlowProvider(e.key)).held, isNotNull);

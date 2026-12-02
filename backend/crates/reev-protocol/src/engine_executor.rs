@@ -123,6 +123,12 @@ impl EngineExecutor {
         if text.trim().is_empty() && !has_att {
             return Self::fail("proto.invalidPayload", "deferred input rejected: empty_input");
         }
+        // UI-owned built-in slash commands resolve to a client action; they never reach the engine.
+        if let Some(action) = crate::client_action::client_action_for_slash(text, sid) {
+            let mut r = ExecResult::accepted(vec![]);
+            r.result = Some(json!({"type": "clientAction", "action": action}));
+            return r;
+        }
         if has_att {
             return Self::fail("fault.command.notImplemented", "attachments are not supported by the engine executor yet");
         }
@@ -271,7 +277,6 @@ impl EngineExecutor {
         }
     }
 
-    #[allow(dead_code)]
     fn rewind_before_edit(&self, sid: &str, session: &ConversationPublisher, env: &CommandEnvelope) -> Option<ExecResult> {
         let t = match self.resolve_row(sid, session, env) {
             Ok(t) => t,
@@ -508,13 +513,29 @@ impl CommandExecutor for EngineExecutor {
                         return Self::fail(&c, &m);
                     }
                 }
+                let mut input = None;
                 if let (Some(t), Some(id)) = (first, sid.as_ref()) {
-                    if let Err((c, m)) = self.raw("sendMessage", json!({"sessionId": id, "text": t})) {
-                        return Self::fail(&c, &m);
+                    match self.raw("sendMessage", json!({"sessionId": id, "text": t})) {
+                        Err((c, m)) => {
+                            log::info!("REEV_V4_ACK cmd=sendMessage result=err code={c}"); // logcat marker
+                            return Self::fail(&c, &m);
+                        }
+                        Ok(sent) => {
+                            let delivery = if sent["queued"].as_bool() == Some(true) { "queue" } else { "startNow" };
+                            log::info!("REEV_V4_ACK cmd=sendMessage result=accepted"); // logcat marker
+                            input = Some(json!({"delivery": delivery, "inputId": env.command_id}));
+                        }
                     }
                 }
+                // Original result shape (session-mgmt.ts): the shell's pendingCommandRegistry
+                // remapCreatedSession requires result.type == "createSession" to bind the draft
+                // pane to the real session id; without it nothing subscribes or renders.
+                let mut res = json!({"type": "createSession", "sessionId": sid});
+                if let Some(i) = input {
+                    res["input"] = i;
+                }
                 let mut r = ExecResult::accepted(vec![]);
-                r.result = Some(json!({"sessionId": sid}));
+                r.result = Some(res);
                 r
             }
             Err((c, m)) => Self::fail(&c, &m),
@@ -568,7 +589,12 @@ impl CommandExecutor for EngineExecutor {
                     Ok(p) => p,
                     Err(r) => return r,
                 };
-                // workspaceMode "rewind" is applied by the engine after it has stopped a running turn
+                // workspaceMode "rewind": restore the turn's files first; unsafe files block the edit.
+                if Self::str_of(env, "workspaceMode") == Some("rewind") {
+                    if let Some(r) = self.rewind_before_edit(&sid, session, env) {
+                        return r;
+                    }
+                }
                 self.call_res("editUserQuery", p)
             }
             CommandType::SendGoalCommand => {
@@ -777,5 +803,63 @@ mod tests {
             _ => None,
         });
         assert_eq!(src, None);
+    }
+}
+
+
+#[cfg(test)]
+mod create_session_result_tests {
+    use super::*;
+    use crate::services::{Service, SvcResult};
+    use std::sync::{Arc, Mutex};
+
+    struct Fake;
+    impl Service for Fake {
+        fn channel(&self) -> &'static str { "zcode-session" }
+        fn commands(&self) -> &'static [&'static str] { &["createSession", "sendMessage"] }
+        fn call(&self, c: &str, _p: Value) -> SvcResult {
+            match c {
+                "createSession" => Ok(json!({"sessionId": "s-new", "session": {"sessionId": "s-new"}})),
+                "sendMessage" => Ok(json!({"accepted": true, "sessionId": "s-new"})),
+                _ => Err(("fault.x".into(), "nope".into())),
+            }
+        }
+    }
+
+    // The shell's pendingCommandRegistry remapCreatedSession requires
+    // result.type == "createSession" + sessionId to bind the draft pane; a bare
+    // {sessionId} result leaves the UI unsubscribed and rendering nothing.
+    #[test]
+    fn create_session_result_carries_type_and_input_echo() {
+        let mut r = ServiceRegistry::new();
+        r.register(Arc::new(Fake));
+        let ex = EngineExecutor { services: r, bridge: Mutex::new(None) };
+        let env: CommandEnvelope = serde_json::from_value(json!({
+            "commandId": "cmd-1", "clientId": "k", "sessionId": null, "type": "createSession",
+            "payload": {"workspaceId": "/w", "firstInput": {"text": "hello"}}, "issuedAt": 1,
+        })).unwrap();
+        let out = ex.execute_detached(&env);
+        assert_eq!(out.status, crate::command::AckStatus::Accepted);
+        let res = out.result.unwrap();
+        assert_eq!(res["type"], json!("createSession"));
+        assert_eq!(res["sessionId"], json!("s-new"));
+        assert_eq!(res["input"]["delivery"], json!("startNow"));
+        assert_eq!(res["input"]["inputId"], json!("cmd-1"));
+    }
+
+    #[test]
+    fn create_session_without_first_input_has_no_input_echo() {
+        let mut r = ServiceRegistry::new();
+        r.register(Arc::new(Fake));
+        let ex = EngineExecutor { services: r, bridge: Mutex::new(None) };
+        let env: CommandEnvelope = serde_json::from_value(json!({
+            "commandId": "cmd-2", "clientId": "k", "sessionId": null, "type": "createSession",
+            "payload": {"workspaceId": "/w"}, "issuedAt": 1,
+        })).unwrap();
+        let out = ex.execute_detached(&env);
+        assert_eq!(out.status, crate::command::AckStatus::Accepted);
+        let res = out.result.unwrap();
+        assert_eq!(res["type"], json!("createSession"));
+        assert!(res.get("input").is_none());
     }
 }

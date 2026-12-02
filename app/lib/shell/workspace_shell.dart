@@ -14,6 +14,7 @@ import 'mobile_header.dart';
 import 'plugins/plugins_hub.dart';
 import '../sidebar/connected_sidebar.dart';
 import 'slots.dart';
+import 'client_actions.dart';
 
 /// Mobile workspace shell (original WebRemoteControlMobileShell): no tab bar.
 /// Body = routed screen; floating circular header controls on top; sidebar
@@ -30,6 +31,7 @@ class WorkspaceShell extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // Opens/primes the plugin pane when tool results carry MCP-app UIs.
     ref.watch(pluginToolResultListenerProvider);
+    ref.watch(clientActionBroadcastListenerProvider); // delta-39 async opens
     ref.watch(hubSlashCatalogBootstrapProvider); // kick B4/B2 catalog fetch
     final chrome = ref.watch(chromeProvider);
     final n = ref.read(chromeProvider.notifier);

@@ -184,7 +184,7 @@ class HubSearchComposerPort implements ComposerPort {
   @override
   String newCommandId() => _inner.newCommandId();
   @override
-  Future<SendOutcome> sendText(SendTextRequest r) => _inner.sendText(r);
+  Future<SendResult> sendText(SendTextRequest r) => _inner.sendText(r);
   @override
   Future<void> stop(String sessionId) => _inner.stop(sessionId);
   @override

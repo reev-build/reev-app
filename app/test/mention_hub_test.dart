@@ -247,7 +247,7 @@ class _FakePort implements ComposerPort {
   @override
   String newCommandId() => 'id';
   @override
-  Future<SendOutcome> sendText(SendTextRequest r) async => SendOutcome.accepted;
+  Future<SendResult> sendText(SendTextRequest r) async => const SendResult(SendOutcome.accepted);
   @override
   Future<void> stop(String sessionId) async {}
   @override

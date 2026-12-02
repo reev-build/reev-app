@@ -18,6 +18,11 @@ abstract final class Routes {
   static const signInChatGpt = '/signin/chatgpt';
   static String review(String turnId, {String? sessionId}) =>
       '/review/$turnId${sessionId == null ? '' : '?sessionId=${Uri.encodeComponent(sessionId)}'}';
+
+  /// Delta-39/40: review the session's latest turn (hub resolves it when
+  /// turnId is omitted from host/review/turnSummary).
+  static String reviewSession(String sessionId) =>
+      '/review?sessionId=${Uri.encodeComponent(sessionId)}';
   static String session(String id) => '/session/$id';
   static String diff(String path) => '/diff/${Uri.encodeComponent(path)}';
 }
@@ -48,6 +53,12 @@ GoRouter buildRouter({String initialLocation = Routes.home}) => GoRouter(
               path: '/review/:turnId',
               builder: (c, s) => ReviewScreen(
                   turnId: s.pathParameters['turnId']!,
+                  sessionId: s.uri.queryParameters['sessionId']),
+            ),
+            GoRoute(
+              path: '/review',
+              builder: (c, s) => ReviewScreen(
+                  turnId: null,
                   sessionId: s.uri.queryParameters['sessionId']),
             ),
             GoRoute(

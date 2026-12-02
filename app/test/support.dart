@@ -30,7 +30,7 @@ class FakePort implements ComposerPort {
   @override
   String newCommandId() => 'c1';
   @override
-  Future<SendOutcome> sendText(SendTextRequest r) async => SendOutcome.accepted;
+  Future<SendResult> sendText(SendTextRequest r) async => const SendResult(SendOutcome.accepted);
   @override
   Future<void> stop(String s) async {}
   @override

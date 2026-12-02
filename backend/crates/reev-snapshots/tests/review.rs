@@ -267,4 +267,25 @@ fn trait_object_is_usable() {
     let s = store(d.path());
     let r: &dyn SnapshotsRead = &s;
     assert!(r.find_turn("none").unwrap().is_empty());
+    assert!(r.latest_turn("none").unwrap().is_none());
+}
+
+#[test]
+fn latest_turn_returns_newest_for_session() {
+    let d = tempfile::tempdir().unwrap();
+    let ws = d.path().join("ws");
+    std::fs::create_dir_all(&ws).unwrap();
+    git(&ws, &["init", "-q"]);
+    let mut s = store(d.path());
+    s.begin_turn("s1", "turn-1", &ws).unwrap();
+    s.end_turn("s1", "turn-1").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    s.begin_turn("s1", "turn-2", &ws).unwrap();
+    s.end_turn("s1", "turn-2").unwrap();
+    s.begin_turn("s2", "turn-9", &ws).unwrap();
+    s.end_turn("s2", "turn-9").unwrap();
+    let t = s.latest_turn("s1").unwrap().expect("latest");
+    assert_eq!(t.turn_id, "turn-2");
+    assert!(s.latest_turn("s2").unwrap().is_some());
+    assert!(s.latest_turn("nope").unwrap().is_none());
 }

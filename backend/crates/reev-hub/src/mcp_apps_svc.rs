@@ -9,7 +9,7 @@ use serde_json::Value;
 pub struct McpAppsSvc(pub std::path::PathBuf, pub crate::vault_glue::HubVault, pub std::sync::OnceLock<reev_agent_tools::mcp_client::McpManager>);
 impl Service for McpAppsSvc {
     fn channel(&self) -> &'static str { "mcp-apps" }
-    fn commands(&self) -> &'static [&'static str] { &["readResource", "beginAuth", "authStatus", "uiMessage"] }
+    fn commands(&self) -> &'static [&'static str] { &["readResource", "beginAuth", "authStatus", "uiMessage", "completeAuth"] }
     fn call(&self, c: &str, p: Value) -> SvcResult {
         match c {
             // o56: guest iframe -> server bridge; forwards to the named connected server via the shared manager.
@@ -70,7 +70,62 @@ impl Service for McpAppsSvc {
                 let pending = reev_agent_tools::mcp_oauth_flow::global().has_pending(name);
                 Ok(serde_json::json!({"authorized": authorized, "pending": pending}))
             }
+                        // OAuth flow step 2 for shells whose WebView cannot reach the hub's loopback
+            // listener: {serverName, state, code?, error?, channel_id?, utm_source?, utm_campaign?}.
+            // Equivalent to the GET /oauth/mcp/callback route; correlates by `state`.
+            "completeAuth" => {
+                let name = p.get("serverName").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).ok_or_else(|| svc_err("proto.invalidPayload", "serverName"))?;
+                let mut params = std::collections::HashMap::new();
+                for k in ["state", "code", "authCode", "error", "channel_id", "utm_source", "utm_campaign"] {
+                    if let Some(v) = p.get(k).and_then(|v| v.as_str()) { params.insert(k.to_string(), v.to_string()); }
+                }
+                if !params.contains_key("state") { return Err(svc_err("proto.invalidPayload", "state")); }
+                if !reev_agent_tools::mcp_oauth_flow::global().has_pending(name) {
+                    return Err(svc_err("fault.service.oauth", "no pending flow for server"));
+                }
+                reev_agent_tools::mcp_oauth_flow::global()
+                    .complete(&params)
+                    .map_err(|e| svc_err("fault.service.oauth", &e))
+            }
             _ => Err(svc_err("fault.service.unknownCommand", c)),
         }
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn svc() -> McpAppsSvc {
+        let d = tempfile::tempdir().unwrap();
+        let cs = std::sync::Arc::new(reev_services::credential::CredentialService::new(
+            d.path().join("c.json"),
+            reev_services::cipher::Cipher::from_secret("k"),
+        ));
+        McpAppsSvc(std::path::PathBuf::from("/nonexistent"), crate::vault_glue::install(cs), std::sync::OnceLock::new())
+    }
+
+    #[test]
+    fn commands_listed() {
+        assert_eq!(svc().commands(), ["readResource", "beginAuth", "authStatus", "uiMessage", "completeAuth"]);
+    }
+
+    #[test]
+    fn complete_auth_requires_server_and_state() {
+        let s = svc();
+        let e = s.call("completeAuth", json!({})).unwrap_err();
+        assert_eq!(e.0, "proto.invalidPayload");
+        let e = s.call("completeAuth", json!({"serverName":"x"})).unwrap_err();
+        assert_eq!(e.0, "proto.invalidPayload");
+    }
+
+    #[test]
+    fn complete_auth_without_pending_flow_errors() {
+        let s = svc();
+        let e = s.call("completeAuth", json!({"serverName":"nope","state":"s1","code":"c1"})).unwrap_err();
+        assert_eq!(e.0, "fault.service.oauth");
+        assert!(e.1.contains("no pending flow"));
     }
 }

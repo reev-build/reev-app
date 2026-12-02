@@ -553,7 +553,7 @@ class _ThemeCard extends StatelessWidget {
         borderRadius: r,
         onTap: onTap,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 44),
+          constraints: const BoxConstraints(minHeight: 48),
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
             color: col.card,

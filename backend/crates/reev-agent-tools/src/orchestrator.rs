@@ -142,12 +142,16 @@ impl MultiAgentOrchestrator {
 
     /// spawnSubAgent: concurrency cap first, then register, run, record, unregister.
     pub fn spawn_sub_agent(&self, config: SubAgentConfig, runner: &dyn SubAgentRunner) -> Result<SubAgentResult, String> {
-        if self.active.lock().unwrap().len() >= self.max_concurrency {
-            return Err(format!("Max concurrency ({}) reached", self.max_concurrency));
-        }
         let start = self.clock.now_ms();
         let mut logs = vec![];
-        self.active.lock().unwrap().insert(config.id.clone(), config.clone());
+        {
+            // One lock across check+insert: two concurrent spawns must not both pass the cap.
+            let mut active = self.active.lock().unwrap();
+            if active.len() >= self.max_concurrency {
+                return Err(format!("Max concurrency ({}) reached", self.max_concurrency));
+            }
+            active.insert(config.id.clone(), config.clone());
+        }
         logs.push(format!("Spawning sub-agent {} for task: {}", config.id, config.task));
         let run = runner.run(&config, &mut logs);
         let result = match run {

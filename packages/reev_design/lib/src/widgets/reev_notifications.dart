@@ -21,6 +21,7 @@ class ReevNotification {
     this.timeLabel = '',
     this.kind = ReevNotificationKind.info,
     this.read = false,
+    this.statusLabel,
   });
   final String id;
   final String title;
@@ -30,6 +31,10 @@ class ReevNotification {
   final String timeLabel;
   final ReevNotificationKind kind;
   final bool read;
+
+  /// Localized spoken status ("Unread, needs approval"). Unread and kind are
+  /// otherwise only a dot and an icon color.
+  final String? statusLabel;
 }
 
 /// Notification list: icon by kind (never color alone), title, 2-line body,
@@ -83,43 +88,83 @@ class ReevNotificationList extends StatelessWidget {
                   colors.destructive,
                 ),
               };
-              return InkWell(
+              return Semantics(
+                button: true,
+                excludeSemantics: true,
+                label: [
+                  if (n.statusLabel != null) n.statusLabel!,
+                  n.title,
+                  if (n.body.isNotEmpty) n.body,
+                  if (n.timeLabel.isNotEmpty) n.timeLabel,
+                ].join('. '),
                 onTap: onOpen == null ? null : () => onOpen!(n.id),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    minHeight: ReevSpacing.minTouchTarget,
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      vertical: ReevSpacing.s2,
+                child: InkWell(
+                  onTap: onOpen == null ? null : () => onOpen!(n.id),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minHeight: ReevSpacing.minTouchTarget,
                     ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(icon, size: 18, color: tint),
-                        const SizedBox(width: ReevSpacing.s2),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                n.title,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: typography.base.copyWith(
-                                  fontWeight: n.read
-                                      ? FontWeight.w400
-                                      : FontWeight.w600,
-                                ),
-                              ),
-                              if (n.body.isNotEmpty)
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.symmetric(
+                        vertical: ReevSpacing.s2,
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(icon, size: 18, color: tint),
+                          const SizedBox(width: ReevSpacing.s2),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
                                 Text(
-                                  n.body,
+                                  n.title,
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
-                                  style: typography.xs.copyWith(
+                                  style: typography.base.copyWith(
+                                    fontWeight: n.read
+                                        ? FontWeight.w400
+                                        : FontWeight.w600,
+                                  ),
+                                ),
+                                if (n.body.isNotEmpty)
+                                  Text(
+                                    n.body,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: typography.xs.copyWith(
+                                      color: reevLegibleText(
+                                        colors.foregroundSubtle,
+                                        colors.background,
+                                        colors.foreground,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: ReevSpacing.s2),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              if (!n.read)
+                                Container(
+                                  width: 8,
+                                  height: 8,
+                                  margin: const EdgeInsetsDirectional.only(
+                                    bottom: ReevSpacing.s1,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: colors.iconBlue,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              if (n.timeLabel.isNotEmpty)
+                                Text(
+                                  n.timeLabel,
+                                  style: typography.x2s.copyWith(
                                     color: reevLegibleText(
-                                      colors.foregroundSubtle,
+                                      colors.foregroundSubtlest,
                                       colors.background,
                                       colors.foreground,
                                     ),
@@ -127,37 +172,8 @@ class ReevNotificationList extends StatelessWidget {
                                 ),
                             ],
                           ),
-                        ),
-                        const SizedBox(width: ReevSpacing.s2),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            if (!n.read)
-                              Container(
-                                width: 8,
-                                height: 8,
-                                margin: const EdgeInsetsDirectional.only(
-                                  bottom: ReevSpacing.s1,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: colors.iconBlue,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                            if (n.timeLabel.isNotEmpty)
-                              Text(
-                                n.timeLabel,
-                                style: typography.x2s.copyWith(
-                                  color: reevLegibleText(
-                                    colors.foregroundSubtlest,
-                                    colors.background,
-                                    colors.foreground,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -342,13 +358,16 @@ class ReevNotificationsView extends StatelessWidget {
           ReevNotificationList(notifications: notifications, onOpen: onOpen),
           if (permissions.isNotEmpty) ...[
             const SizedBox(height: ReevSpacing.s6),
-            Text(
-              permissionsLabel,
-              style: typography.caption.copyWith(
-                color: reevLegibleText(
-                  colors.foregroundSubtle,
-                  colors.background,
-                  colors.foreground,
+            Semantics(
+              header: true,
+              child: Text(
+                permissionsLabel,
+                style: typography.caption.copyWith(
+                  color: reevLegibleText(
+                    colors.foregroundSubtle,
+                    colors.background,
+                    colors.foreground,
+                  ),
                 ),
               ),
             ),

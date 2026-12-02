@@ -95,6 +95,8 @@ class ReevSidebarTaskRow extends StatelessWidget {
               : '${stripBidiControls(title)}, ${stripBidiControls(projectName!)}'),
       onTap: onTap,
       excludeSemantics: true,
+
+      onLongPress: onLongPress,
       child: ReevFocusRing(
         borderRadius: r,
         child: Material(
@@ -287,6 +289,7 @@ class ReevSidebarProjectHeader extends StatelessWidget {
           label: label,
           onTap: onTap,
           excludeSemantics: true,
+
           child: ReevFocusRing(
             borderRadius: r,
             child: InkWell(
@@ -309,6 +312,7 @@ class ReevSidebarProjectHeader extends StatelessWidget {
             label: '${stripBidiControls(name)}, $count',
             onTap: onToggle,
             excludeSemantics: true,
+
             child: ReevFocusRing(
               borderRadius: r,
               child: InkWell(
@@ -661,6 +665,7 @@ class ReevSidebarFooter extends StatelessWidget {
                 label: settingsLabel,
                 onTap: onSettings,
                 excludeSemantics: true,
+
                 child: ReevFocusRing(
                   borderRadius: r,
                   child: InkWell(

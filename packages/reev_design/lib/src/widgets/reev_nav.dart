@@ -142,6 +142,7 @@ class _NavButton extends StatelessWidget {
       label: item.label,
       onTap: onTap,
       excludeSemantics: true,
+
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(context.glass.headerRadius - 4),

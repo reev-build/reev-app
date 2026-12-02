@@ -256,6 +256,7 @@ class _ReevWorkBarState extends State<ReevWorkBar>
       liveRegion: widget.running,
       onTap: widget.onTap,
       excludeSemantics: true,
+
       child: ReevFocusRing(
         borderRadius: r,
         child: RepaintBoundary(
@@ -340,6 +341,7 @@ class ReevWorkingLine extends StatelessWidget {
       label: label,
       onTap: onToggle,
       excludeSemantics: true,
+
       child: ReevFocusRing(
         borderRadius: r,
         child: InkWell(

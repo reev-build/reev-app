@@ -35,7 +35,7 @@ void _view(WidgetTester t, [Size size = const Size(390, 844)]) {
 ReevReviewLabels _l(bool ar) => ReevReviewLabels(
   title: ar ? 'المراجعة' : 'Review',
   filesTitle: ar ? 'الملفات المتغيّرة' : 'Changed files',
-  summary: ar ? '5 ملفات متغيّرة، +82 −14' : '5 files changed, +82 -14',
+  summary: ar ? '5 ملفات متغيّرة، ⁦+82⁩ ⁦-14⁩' : '5 files changed, +82 -14',
   kindAdded: ar ? 'مضاف' : 'Added',
   kindModified: ar ? 'معدّل' : 'Modified',
   kindDeleted: ar ? 'محذوف' : 'Deleted',

@@ -15,8 +15,11 @@ class ReevDialog extends StatelessWidget {
     this.title,
     required this.content,
     this.actions,
+    this.semanticLabel,
   });
 
+  /// Spoken dialog name (TalkBack announces it when the dialog opens).
+  final String? semanticLabel;
   final Widget? title;
   final Widget content;
   final List<Widget>? actions;
@@ -30,56 +33,62 @@ class ReevDialog extends StatelessWidget {
     final shape = context.shape;
     final typography = context.typography;
     final highContrast = MediaQuery.maybeOf(context)?.highContrast ?? false;
-    return Dialog(
-      backgroundColor: const Color(0x00000000),
-      elevation: 0,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: ReevOutsideShadow(
-          radius: shape.x3lRadius,
-          shadows: glass.headerShadow,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: glass.surfaceFill(highContrast),
-              borderRadius: shape.x3lRadius,
-              border: Border.all(color: glass.surfaceBorder),
-            ),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.all(ReevSpacing.s4),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (title != null)
-                    DefaultTextStyle(
-                      style: typography.xl.copyWith(
-                        color: colors.foreground,
-                        fontWeight: FontWeight.w700,
-                      ),
-                      child: title!,
-                    ),
-                  if (title != null) const SizedBox(height: ReevSpacing.s3),
-                  Flexible(
-                    child: SingleChildScrollView(
-                      child: DefaultTextStyle(
-                        style: typography.base.copyWith(
-                          color: colors.foregroundSubtle,
+    return Semantics(
+      scopesRoute: true,
+      namesRoute: true,
+      explicitChildNodes: true,
+      label: semanticLabel,
+      child: Dialog(
+        backgroundColor: const Color(0x00000000),
+        elevation: 0,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: ReevOutsideShadow(
+            radius: shape.x3lRadius,
+            shadows: glass.headerShadow,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: glass.surfaceFill(highContrast),
+                borderRadius: shape.x3lRadius,
+                border: Border.all(color: glass.surfaceBorder),
+              ),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.all(ReevSpacing.s4),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (title != null)
+                      DefaultTextStyle(
+                        style: typography.xl.copyWith(
+                          color: colors.foreground,
+                          fontWeight: FontWeight.w700,
                         ),
-                        child: content,
+                        child: title!,
+                      ),
+                    if (title != null) const SizedBox(height: ReevSpacing.s3),
+                    Flexible(
+                      child: SingleChildScrollView(
+                        child: DefaultTextStyle(
+                          style: typography.base.copyWith(
+                            color: colors.foregroundSubtle,
+                          ),
+                          child: content,
+                        ),
                       ),
                     ),
-                  ),
-                  if (actions != null) ...[
-                    const SizedBox(height: ReevSpacing.s4),
-                    Wrap(
-                      alignment: WrapAlignment.end,
-                      spacing: ReevSpacing.s2,
-                      runSpacing: ReevSpacing.s2,
-                      children: actions!,
-                    ),
+                    if (actions != null) ...[
+                      const SizedBox(height: ReevSpacing.s4),
+                      Wrap(
+                        alignment: WrapAlignment.end,
+                        spacing: ReevSpacing.s2,
+                        runSpacing: ReevSpacing.s2,
+                        children: actions!,
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),
@@ -114,26 +123,23 @@ Future<bool?> showReevConfirm({
   return showReevDialog<bool>(
     context: context,
     builder: (ctx) => ReevDialog(
+      semanticLabel: title,
       title: Text(title),
       content: Text(message),
       actions: [
-        Focus(
+        ReevButton(
+          label: cancelLabel,
+          variant: ReevButtonVariant.ghost,
           autofocus: destructive,
-          child: ReevButton(
-            label: cancelLabel,
-            variant: ReevButtonVariant.ghost,
-            onPressed: () => Navigator.of(ctx).pop(false),
-          ),
+          onPressed: () => Navigator.of(ctx).pop(false),
         ),
-        Focus(
+        ReevButton(
+          label: confirmLabel,
+          variant: destructive
+              ? ReevButtonVariant.destructive
+              : ReevButtonVariant.primary,
           autofocus: !destructive,
-          child: ReevButton(
-            label: confirmLabel,
-            variant: destructive
-                ? ReevButtonVariant.destructive
-                : ReevButtonVariant.primary,
-            onPressed: () => Navigator.of(ctx).pop(true),
-          ),
+          onPressed: () => Navigator.of(ctx).pop(true),
         ),
       ],
     ),

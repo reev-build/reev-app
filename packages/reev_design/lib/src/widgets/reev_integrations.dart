@@ -105,18 +105,24 @@ class ReevHookList extends StatelessWidget {
                         ),
                       ),
                     ),
-                    IconButton(
-                      tooltip: editLabel,
-                      constraints: const BoxConstraints(
-                        minWidth: ReevSpacing.minTouchTarget,
-                        minHeight: ReevSpacing.minTouchTarget,
+                    Semantics(
+                      button: true,
+                      excludeSemantics: true,
+                      label: '$editLabel, ${h.event}',
+                      onTap: onEdit == null ? null : () => onEdit!(h.id),
+                      child: IconButton(
+                        tooltip: editLabel,
+                        constraints: const BoxConstraints(
+                          minWidth: ReevSpacing.minTouchTarget,
+                          minHeight: ReevSpacing.minTouchTarget,
+                        ),
+                        icon: Icon(
+                          Icons.edit_outlined,
+                          size: 18,
+                          color: colors.foregroundSubtle,
+                        ),
+                        onPressed: onEdit == null ? null : () => onEdit!(h.id),
                       ),
-                      icon: Icon(
-                        Icons.edit_outlined,
-                        size: 18,
-                        color: colors.foregroundSubtle,
-                      ),
-                      onPressed: onEdit == null ? null : () => onEdit!(h.id),
                     ),
                     ReevSwitch(
                       value: h.enabled,
@@ -390,36 +396,52 @@ class ReevMcpServerList extends StatelessWidget {
                     ),
                     ReevBadge(status: badge, label: badgeLabel),
                     if (connected || s.status == ReevMcpStatus.connecting)
-                      IconButton(
-                        tooltip: disconnectTooltip,
-                        constraints: const BoxConstraints(
-                          minWidth: ReevSpacing.minTouchTarget,
-                          minHeight: ReevSpacing.minTouchTarget,
-                        ),
-                        icon: Icon(
-                          Icons.link_off_outlined,
-                          size: 18,
-                          color: colors.foregroundSubtle,
-                        ),
-                        onPressed: onDisconnect == null
+                      Semantics(
+                        button: true,
+                        excludeSemantics: true,
+                        label: '$disconnectTooltip, ${s.name}',
+                        onTap: onDisconnect == null
                             ? null
                             : () => onDisconnect!(s.id),
+                        child: IconButton(
+                          tooltip: disconnectTooltip,
+                          constraints: const BoxConstraints(
+                            minWidth: ReevSpacing.minTouchTarget,
+                            minHeight: ReevSpacing.minTouchTarget,
+                          ),
+                          icon: Icon(
+                            Icons.link_off_outlined,
+                            size: 18,
+                            color: colors.foregroundSubtle,
+                          ),
+                          onPressed: onDisconnect == null
+                              ? null
+                              : () => onDisconnect!(s.id),
+                        ),
                       )
                     else
-                      IconButton(
-                        tooltip: connectLabel,
-                        constraints: const BoxConstraints(
-                          minWidth: ReevSpacing.minTouchTarget,
-                          minHeight: ReevSpacing.minTouchTarget,
-                        ),
-                        icon: Icon(
-                          Icons.link_outlined,
-                          size: 18,
-                          color: reevAccentOn(colors, colors.background),
-                        ),
-                        onPressed: onConnect == null
+                      Semantics(
+                        button: true,
+                        excludeSemantics: true,
+                        label: '$connectLabel, ${s.name}',
+                        onTap: onConnect == null
                             ? null
                             : () => onConnect!(s.id),
+                        child: IconButton(
+                          tooltip: connectLabel,
+                          constraints: const BoxConstraints(
+                            minWidth: ReevSpacing.minTouchTarget,
+                            minHeight: ReevSpacing.minTouchTarget,
+                          ),
+                          icon: Icon(
+                            Icons.link_outlined,
+                            size: 18,
+                            color: reevAccentOn(colors, colors.background),
+                          ),
+                          onPressed: onConnect == null
+                              ? null
+                              : () => onConnect!(s.id),
+                        ),
                       ),
                   ],
                 ),

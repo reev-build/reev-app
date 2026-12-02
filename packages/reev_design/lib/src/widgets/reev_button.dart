@@ -35,6 +35,7 @@ class ReevButton extends StatelessWidget {
     this.size = ReevButtonSize.regular,
     this.expand = false,
     this.shape = ReevButtonShape.pill,
+    this.autofocus = false,
   });
 
   final String label;
@@ -43,6 +44,11 @@ class ReevButton extends StatelessWidget {
   final ReevButtonVariant variant;
   final ReevButtonSize size;
   final ReevButtonShape shape;
+
+  /// Puts keyboard focus on the button itself (not a wrapper), so Enter/Space
+  /// activate it and the focus ring shows. Used for the safe action of a
+  /// destructive confirm.
+  final bool autofocus;
 
   /// Fill the available width (use inside Expanded or a stretched column).
   final bool expand;
@@ -125,6 +131,7 @@ class ReevButton extends StatelessWidget {
         borderRadius: radius,
         child: InkWell(
           onTap: onPressed,
+          autofocus: autofocus,
           borderRadius: radius,
           hoverColor: colors.hover,
           focusColor: colors.selected,

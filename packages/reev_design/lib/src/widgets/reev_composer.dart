@@ -438,6 +438,7 @@ class _ReevComposerState extends State<ReevComposer> {
                     label: widget.attachLabel,
                     onTap: widget.onAttach,
                     excludeSemantics: true,
+
                     child: InkWell(
                       onTap: widget.onAttach,
                       borderRadius: context.shape.xlRadius,
@@ -492,6 +493,7 @@ class _SendStop extends StatelessWidget {
       label: label,
       onTap: enabled ? onPressed : null,
       excludeSemantics: true,
+
       child: InkWell(
         onTap: enabled ? onPressed : null,
         customBorder: const CircleBorder(),
@@ -558,6 +560,7 @@ class _SuggRow extends StatelessWidget {
       label: s.chip.label,
       onTap: onTap,
       excludeSemantics: true,
+
       child: ReevPressable(
         onTap: onTap,
         child: ConstrainedBox(

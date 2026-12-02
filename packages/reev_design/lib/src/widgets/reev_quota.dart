@@ -90,46 +90,54 @@ class _ReevQuotaBannerState extends State<ReevQuotaBanner>
                 !context.motion.reduceMotion
             ? 0.08 * (0.5 * (1 - (2 * _pulse.value - 1).abs()))
             : 0.0;
-        return Container(
-          width: double.infinity,
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: ReevSpacing.s4,
-            vertical: ReevSpacing.s2,
-          ),
-          color: tint.withValues(alpha: 0.10 + boost),
-          child: Row(
-            children: [
-              // The light-theme warning tint is only about 2.5:1 on its own
-              // 10% fill; correct the icon to WCAG non-text 3:1.
-              Icon(
-                icon,
-                size: 16,
-                color: reevLegibleOn(
-                  tint,
-                  Color.lerp(colors.background, tint, 0.10 + boost)!,
-                  colors.foreground,
-                  min: 3.0,
+        return Semantics(
+          container: true,
+          liveRegion:
+              widget.level == ReevQuotaLevel.critical ||
+              widget.level == ReevQuotaLevel.exhausted,
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: ReevSpacing.s4,
+              vertical: ReevSpacing.s2,
+            ),
+            color: tint.withValues(alpha: 0.10 + boost),
+            child: Row(
+              children: [
+                // The light-theme warning tint is only about 2.5:1 on its own
+                // 10% fill; correct the icon to WCAG non-text 3:1.
+                Icon(
+                  icon,
+                  size: 16,
+                  color: reevLegibleOn(
+                    tint,
+                    Color.lerp(colors.background, tint, 0.10 + boost)!,
+                    colors.foreground,
+                    min: 3.0,
+                  ),
                 ),
-              ),
-              const SizedBox(width: ReevSpacing.s2),
-              Expanded(
-                child: Text(
-                  widget.resetLabel == null
-                      ? widget.label
-                      : '${widget.label} - ${widget.resetLabel}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: typography.caption.copyWith(color: colors.foreground),
+                const SizedBox(width: ReevSpacing.s2),
+                Expanded(
+                  child: Text(
+                    widget.resetLabel == null
+                        ? widget.label
+                        : '${widget.label} - ${widget.resetLabel}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: typography.caption.copyWith(
+                      color: colors.foreground,
+                    ),
+                  ),
                 ),
-              ),
-              if (widget.actionLabel != null)
-                ReevButton(
-                  label: widget.actionLabel!,
-                  variant: ReevButtonVariant.ghost,
-                  size: ReevButtonSize.compact,
-                  onPressed: widget.onAction,
-                ),
-            ],
+                if (widget.actionLabel != null)
+                  ReevButton(
+                    label: widget.actionLabel!,
+                    variant: ReevButtonVariant.ghost,
+                    size: ReevButtonSize.compact,
+                    onPressed: widget.onAction,
+                  ),
+              ],
+            ),
           ),
         );
       },
@@ -190,72 +198,86 @@ class ReevModelPickerList extends StatelessWidget {
               final m = models[i];
               final restricted = m.state == ReevModelState.restricted;
               final current = m.state == ReevModelState.current;
-              return InkWell(
+              return Semantics(
+                button: true,
+                selected: current,
+                enabled: !restricted,
+                excludeSemantics: true,
+                label: [
+                  m.name,
+                  if (m.detail.isNotEmpty) m.detail,
+                  if (restricted && m.reasonLabel.isNotEmpty) m.reasonLabel,
+                ].join('. '),
                 onTap: restricted || onSelect == null
                     ? null
                     : () => onSelect!(m.id),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    minHeight: ReevSpacing.minTouchTarget,
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      vertical: ReevSpacing.s2,
+                child: InkWell(
+                  onTap: restricted || onSelect == null
+                      ? null
+                      : () => onSelect!(m.id),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minHeight: ReevSpacing.minTouchTarget,
                     ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                m.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: typography.base.copyWith(
-                                  fontWeight: current
-                                      ? FontWeight.w600
-                                      : FontWeight.w400,
-                                  color: restricted
-                                      ? reevLegibleText(
-                                          colors.foregroundSubtlest,
-                                          colors.background,
-                                          colors.foreground,
-                                        )
-                                      : colors.foreground,
-                                ),
-                              ),
-                              if (m.detail.isNotEmpty)
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.symmetric(
+                        vertical: ReevSpacing.s2,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
                                 Text(
-                                  m.detail,
+                                  m.name,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: typography.xs.copyWith(
-                                    color: reevLegibleText(
-                                      colors.foregroundSubtlest,
-                                      colors.background,
-                                      colors.foreground,
-                                    ),
+                                  style: typography.base.copyWith(
+                                    fontWeight: current
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                    color: restricted
+                                        ? reevLegibleText(
+                                            colors.foregroundSubtlest,
+                                            colors.background,
+                                            colors.foreground,
+                                          )
+                                        : colors.foreground,
                                   ),
                                 ),
-                            ],
+                                if (m.detail.isNotEmpty)
+                                  Text(
+                                    m.detail,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: typography.xs.copyWith(
+                                      color: reevLegibleText(
+                                        colors.foregroundSubtlest,
+                                        colors.background,
+                                        colors.foreground,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
-                        ),
-                        if (restricted && m.reasonLabel.isNotEmpty)
-                          ReevBadge(
-                            status: ReevBadgeStatus.warning,
-                            label: m.reasonLabel,
-                          ),
-                        if (current)
-                          // zaiLight accent is a fill (#EBF4FF), invisible as an
-                          // icon on the page (1.05:1); primary reads in both
-                          // themes.
-                          Icon(
-                            Icons.check_rounded,
-                            size: 18,
-                            color: colors.primary,
-                          ),
-                      ],
+                          if (restricted && m.reasonLabel.isNotEmpty)
+                            ReevBadge(
+                              status: ReevBadgeStatus.warning,
+                              label: m.reasonLabel,
+                            ),
+                          if (current)
+                            // zaiLight accent is a fill (#EBF4FF), invisible as an
+                            // icon on the page (1.05:1); primary reads in both
+                            // themes.
+                            Icon(
+                              Icons.check_rounded,
+                              size: 18,
+                              color: colors.primary,
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

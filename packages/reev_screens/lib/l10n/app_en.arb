@@ -213,5 +213,405 @@
  "hubErrorZaiOauthRequired": "Sign in to Z.ai first.",
  "@hubErrorZaiOauthRequired": {},
  "hubErrorNoBigmodelApiKey": "Add a BigModel API key first.",
- "@hubErrorNoBigmodelApiKey": {}
+ "@hubErrorNoBigmodelApiKey": {},
+ "signInStartTitle": "Sign in with {provider}",
+ "@signInStartTitle": {
+  "placeholders": {
+   "provider": {
+    "type": "String"
+   }
+  }
+ },
+ "signInStartBody": "Use your existing plan instead of an API key. Your browser opens to finish.",
+ "@signInStartBody": {},
+ "signInStartAction": "Sign in with {provider}",
+ "@signInStartAction": {
+  "placeholders": {
+   "provider": {
+    "type": "String"
+   }
+  }
+ },
+ "signInStartingTitle": "Preparing sign-in",
+ "@signInStartingTitle": {},
+ "signInWaitingTitle": "Waiting for {provider} authentication...",
+ "@signInWaitingTitle": {
+  "placeholders": {
+   "provider": {
+    "type": "String"
+   }
+  }
+ },
+ "signInWaitingBody": "Finish signing in in your browser. The app continues on its own.",
+ "@signInWaitingBody": {},
+ "signInLoopbackCaption": "Listening for the browser on",
+ "@signInLoopbackCaption": {},
+ "signInOpenAgain": "Open browser again",
+ "@signInOpenAgain": {},
+ "signInCopyLink": "Copy link",
+ "@signInCopyLink": {},
+ "signInLinkCopied": "Copied",
+ "@signInLinkCopied": {},
+ "signInPasteToggle": "Browser did not return? Paste the redirect URL",
+ "@signInPasteToggle": {},
+ "signInPasteTitle": "Redirect URL",
+ "@signInPasteTitle": {},
+ "signInPasteBody": "Copy the full address from the browser bar after signing in and paste it here.",
+ "@signInPasteBody": {},
+ "signInPasteSubmit": "Finish sign-in",
+ "@signInPasteSubmit": {},
+ "signInCompletingTitle": "Finishing sign-in",
+ "@signInCompletingTitle": {},
+ "signInSuccessTitle": "Signed in",
+ "@signInSuccessTitle": {},
+ "signInSuccessBody": "Account linked",
+ "@signInSuccessBody": {},
+ "signInDone": "Done",
+ "@signInDone": {},
+ "signInErrorTitle": "Sign-in failed",
+ "@signInErrorTitle": {},
+ "signInErrorDetails": "Technical details",
+ "@signInErrorDetails": {},
+ "signInRetry": "Try again",
+ "@signInRetry": {},
+ "signInProgress": "Waiting",
+ "@signInProgress": {},
+ "accountName": "{provider} account",
+ "@accountName": {
+  "placeholders": {
+   "provider": {
+    "type": "String"
+   }
+  }
+ },
+ "accountSignedIn": "Signed in",
+ "@accountSignedIn": {},
+ "accountSignedOut": "Signed out",
+ "@accountSignedOut": {},
+ "accountExpired": "Expired",
+ "@accountExpired": {},
+ "accountActionSignIn": "Sign in",
+ "@accountActionSignIn": {},
+ "accountActionSignOut": "Sign out",
+ "@accountActionSignOut": {},
+ "accountActionSignInAgain": "Sign in again",
+ "@accountActionSignInAgain": {},
+ "subagentsPageActiveTitle": "Active subagents",
+ "@subagentsPageActiveTitle": {},
+ "subagentsPageSettingsTitle": "Context management",
+ "@subagentsPageSettingsTitle": {},
+ "subagentsPageThresholdTitle": "Context threshold",
+ "@subagentsPageThresholdTitle": {},
+ "subagentsPageThresholdHint": "The chosen action runs when a run reaches this share of its window.",
+ "@subagentsPageThresholdHint": {},
+ "subagentsPageActionTitle": "At the threshold",
+ "@subagentsPageActionTitle": {},
+ "subagentsPageCompactTitle": "Compact early",
+ "@subagentsPageCompactTitle": {},
+ "subagentsPageCompactBody": "The agent summarizes its context and continues in place.",
+ "@subagentsPageCompactBody": {},
+ "subagentsPageHandoffTitle": "Close and hand off",
+ "@subagentsPageHandoffTitle": {},
+ "subagentsPageHandoffBody": "The agent closes and a new subagent starts with a summary.",
+ "@subagentsPageHandoffBody": {},
+ "subagentsPageOffTitle": "Off",
+ "@subagentsPageOffTitle": {},
+ "subagentsPageOffBody": "No automatic action at the threshold.",
+ "@subagentsPageOffBody": {},
+ "subagentsPageMaxDepthTitle": "Max nesting depth",
+ "@subagentsPageMaxDepthTitle": {},
+ "subagentsPageMaxDepthHint": "How many levels of subagents may nest.",
+ "@subagentsPageMaxDepthHint": {},
+ "subagentsPageDecrease": "Decrease",
+ "@subagentsPageDecrease": {},
+ "subagentsPageIncrease": "Increase",
+ "@subagentsPageIncrease": {},
+ "subagentsPageStop": "Stop",
+ "@subagentsPageStop": {},
+ "subagentsPageHandoff": "Hand off",
+ "@subagentsPageHandoff": {},
+ "stopConfirmTitle": "Stop this subagent?",
+ "@stopConfirmTitle": {},
+ "stopConfirmBody": "{runName} stops now and cannot resume where it left off.",
+ "@stopConfirmBody": {
+  "placeholders": {
+   "runName": {
+    "type": "String"
+   }
+  }
+ },
+ "stopConfirmAction": "Stop",
+ "@stopConfirmAction": {},
+ "stopConfirmCancel": "Cancel",
+ "@stopConfirmCancel": {},
+ "subagentsPageContextUsed": "Context used",
+ "@subagentsPageContextUsed": {},
+ "subagentsPageTokens": "Tokens",
+ "@subagentsPageTokens": {},
+ "subagentsPageOverThreshold": "Over threshold",
+ "@subagentsPageOverThreshold": {},
+ "subagentsPageStateRunning": "Running",
+ "@subagentsPageStateRunning": {},
+ "subagentsPageStateStopping": "Stopping",
+ "@subagentsPageStateStopping": {},
+ "subagentsPageStateStopped": "Stopped",
+ "@subagentsPageStateStopped": {},
+ "subagentsPageStateHandedOff": "Handed off",
+ "@subagentsPageStateHandedOff": {},
+ "subagentsPageStateDone": "Done",
+ "@subagentsPageStateDone": {},
+ "subagentsPageStateFailed": "Failed",
+ "@subagentsPageStateFailed": {},
+ "subagentsPageEmptyTitle": "No active subagents",
+ "@subagentsPageEmptyTitle": {},
+ "subagentsPageErrorTitle": "Could not load subagents",
+ "@subagentsPageErrorTitle": {},
+ "subagentsPageOffline": "Offline",
+ "@subagentsPageOffline": {},
+ "reviewScanSecrets": "Scan secrets",
+ "@reviewScanSecrets": {},
+ "reviewCreatePr": "Create PR",
+ "@reviewCreatePr": {},
+ "reviewOpenPr": "Open PR",
+ "@reviewOpenPr": {},
+ "reviewCiLabel": "CI",
+ "@reviewCiLabel": {},
+ "reviewCiNone": "No checks",
+ "@reviewCiNone": {},
+ "reviewCiPending": "Pending",
+ "@reviewCiPending": {},
+ "reviewCiPassing": "Passing",
+ "@reviewCiPassing": {},
+ "reviewCiFailing": "Failing",
+ "@reviewCiFailing": {},
+ "reviewSecretsScanFailed": "Secret scan failed; commit is disabled",
+ "@reviewSecretsScanFailed": {},
+ "reviewCiStatus": "CI: {status}",
+ "@reviewCiStatus": {
+  "placeholders": {
+   "status": {
+    "type": "String"
+   }
+  }
+ },
+ "reviewSummary": "{count, plural, one{{count} file changed} other{{count} files changed}}, +{added} -{removed}",
+ "@reviewSummary": {
+  "placeholders": {
+   "count": {
+    "type": "int"
+   },
+   "added": {
+    "type": "int"
+   },
+   "removed": {
+    "type": "int"
+   }
+  }
+ },
+ "reviewSummaryCounts": "+{added} -{removed}",
+ "@reviewSummaryCounts": {
+  "placeholders": {
+   "added": {
+    "type": "int"
+   },
+   "removed": {
+    "type": "int"
+   }
+  }
+ },
+ "reviewTitle": "Review",
+ "@reviewTitle": {},
+ "reviewFilesTitle": "Changed files",
+ "@reviewFilesTitle": {},
+ "reviewKindAdded": "Added",
+ "@reviewKindAdded": {},
+ "reviewKindModified": "Modified",
+ "@reviewKindModified": {},
+ "reviewKindDeleted": "Deleted",
+ "@reviewKindDeleted": {},
+ "reviewKindRenamed": "Renamed",
+ "@reviewKindRenamed": {},
+ "reviewKindBinary": "Binary",
+ "@reviewKindBinary": {},
+ "reviewApply": "Apply",
+ "@reviewApply": {},
+ "reviewDiscard": "Discard",
+ "@reviewDiscard": {},
+ "reviewDecisionApplied": "Applied",
+ "@reviewDecisionApplied": {},
+ "reviewDecisionDiscarded": "Discarded",
+ "@reviewDecisionDiscarded": {},
+ "reviewDiscardConfirmTitle": "Discard changes?",
+ "@reviewDiscardConfirmTitle": {},
+ "reviewDiscardConfirmBody": "Changes to {path} will be discarded and cannot be recovered.",
+ "@reviewDiscardConfirmBody": {
+  "placeholders": {
+   "path": {
+    "type": "String"
+   }
+  }
+ },
+ "reviewDiscardConfirmAction": "Discard",
+ "@reviewDiscardConfirmAction": {},
+ "reviewShowChanges": "Show changes",
+ "@reviewShowChanges": {},
+ "reviewHideChanges": "Hide changes",
+ "@reviewHideChanges": {},
+ "reviewBinaryNote": "Binary file, no diff to show.",
+ "@reviewBinaryNote": {},
+ "reviewNoHunksNote": "No changes to show.",
+ "@reviewNoHunksNote": {},
+ "reviewLineAdded": "Added line",
+ "@reviewLineAdded": {},
+ "reviewLineRemoved": "Removed line",
+ "@reviewLineRemoved": {},
+ "reviewSecretsTitle": "Possible secrets found",
+ "@reviewSecretsTitle": {},
+ "reviewSecretsBody": "Remove these values before committing. Commit stays disabled until then.",
+ "@reviewSecretsBody": {},
+ "reviewSecretLine": "Line {n}",
+ "@reviewSecretLine": {
+  "placeholders": {
+   "n": {
+    "type": "int"
+   }
+  }
+ },
+ "reviewCommitBlockedNote": "Commit is blocked by the secrets above.",
+ "@reviewCommitBlockedNote": {},
+ "reviewPageCreatePr": "Create pull request",
+ "@reviewPageCreatePr": {},
+ "reviewPagePrCreated": "Pull request created",
+ "@reviewPagePrCreated": {},
+ "reviewPageOpenPr": "Open in browser",
+ "@reviewPageOpenPr": {},
+ "reviewPageCiNone": "No checks",
+ "@reviewPageCiNone": {},
+ "reviewPageCiPending": "Checks running",
+ "@reviewPageCiPending": {},
+ "reviewPageCiPassing": "Checks passing",
+ "@reviewPageCiPassing": {},
+ "reviewPageCiFailing": "A check failed",
+ "@reviewPageCiFailing": {},
+ "reviewCiLogTitle": "Failed log tail",
+ "@reviewCiLogTitle": {},
+ "reviewEmptyTitle": "Nothing to review",
+ "@reviewEmptyTitle": {},
+ "reviewErrorTitle": "Could not load the review",
+ "@reviewErrorTitle": {},
+ "reviewOffline": "Offline",
+ "@reviewOffline": {},
+ "reviewProgress": "Working",
+ "@reviewProgress": {},
+ "reviewPrSheetTitle": "Create pull request",
+ "@reviewPrSheetTitle": {},
+ "reviewPrTitleField": "Title",
+ "@reviewPrTitleField": {},
+ "reviewPrBodyField": "Description",
+ "@reviewPrBodyField": {},
+ "reviewPrBaseField": "Base branch",
+ "@reviewPrBaseField": {},
+ "reviewPrHeadField": "Head branch",
+ "@reviewPrHeadField": {},
+ "reviewPrSubmit": "Create",
+ "@reviewPrSubmit": {},
+ "reviewPrBusy": "Creating pull request...",
+ "@reviewPrBusy": {},
+ "reviewPrError": "Could not create the pull request. Try again.",
+ "@reviewPrError": {},
+ "reviewRestoreTitle": "Restore files?",
+ "@reviewRestoreTitle": {},
+ "reviewRestoreBody": "These changes will be made to the files in your workspace.",
+ "@reviewRestoreBody": {},
+ "reviewRestoreEdited": "Edited",
+ "@reviewRestoreEdited": {},
+ "reviewRestoreDeleted": "Deleted",
+ "@reviewRestoreDeleted": {},
+ "reviewRestoreCreated": "Created",
+ "@reviewRestoreCreated": {},
+ "reviewRestoreEmpty": "No file changes to restore",
+ "@reviewRestoreEmpty": {},
+ "pluginPaneRefresh": "Refresh",
+ "@pluginPaneRefresh": {},
+ "pluginPaneExpand": "Expand pane",
+ "@pluginPaneExpand": {},
+ "pluginPaneCollapse": "Collapse pane",
+ "@pluginPaneCollapse": {},
+ "pluginPaneClose": "Close",
+ "@pluginPaneClose": {},
+ "pluginPaneSandbox": "Sandboxed",
+ "@pluginPaneSandbox": {},
+ "pluginPaneLoadingTitle": "Loading app...",
+ "@pluginPaneLoadingTitle": {},
+ "pluginPaneProgress": "Loading",
+ "@pluginPaneProgress": {},
+ "pluginPaneInstallTitle": "This app needs to be installed",
+ "@pluginPaneInstallTitle": {},
+ "pluginPaneInstallBody": "The app is downloaded and runs in a sandbox. It cannot reach your files.",
+ "@pluginPaneInstallBody": {},
+ "pluginPaneInstall": "Install",
+ "@pluginPaneInstall": {},
+ "pluginPaneInstalling": "Installing...",
+ "@pluginPaneInstalling": {},
+ "pluginPaneErrorTitle": "Could not show the app",
+ "@pluginPaneErrorTitle": {},
+ "pluginPaneRetry": "Try again",
+ "@pluginPaneRetry": {},
+ "pluginPaneEmptyTitle": "Nothing to show yet",
+ "@pluginPaneEmptyTitle": {},
+ "pluginPaneEmptyBody": "The plugin UI appears here when its tool runs.",
+ "@pluginPaneEmptyBody": {},
+ "pluginPaneErrorTimeout": "The app UI took too long to load.",
+ "@pluginPaneErrorTimeout": {},
+ "pluginPaneSourceFrom": "From plugin {name}",
+ "@pluginPaneSourceFrom": {
+  "placeholders": {
+   "name": {
+    "type": "String"
+   }
+  }
+ },
+ "pluginPaneInstallSummary": "{count, plural, one{{count} package} other{{count} packages}} · {size}",
+ "@pluginPaneInstallSummary": {
+  "placeholders": {
+   "count": {
+    "type": "int"
+   },
+   "size": {
+    "type": "String"
+   }
+  }
+ },
+ "pluginPaneSizeBytes": "{value} B",
+ "@pluginPaneSizeBytes": {
+  "placeholders": {
+   "value": {
+    "type": "String"
+   }
+  }
+ },
+ "pluginPaneSizeKb": "{value} KB",
+ "@pluginPaneSizeKb": {
+  "placeholders": {
+   "value": {
+    "type": "String"
+   }
+  }
+ },
+ "pluginPaneSizeMb": "{value} MB",
+ "@pluginPaneSizeMb": {
+  "placeholders": {
+   "value": {
+    "type": "String"
+   }
+  }
+ },
+ "pluginPaneSizeGb": "{value} GB",
+ "@pluginPaneSizeGb": {
+  "placeholders": {
+   "value": {
+    "type": "String"
+   }
+  }
+ }
 }

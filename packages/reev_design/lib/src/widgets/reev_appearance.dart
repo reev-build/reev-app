@@ -455,6 +455,7 @@ class ReevThemeCard extends StatelessWidget {
       label: selected ? '$name, $selectedLabel' : name,
       onTap: onTap,
       excludeSemantics: true,
+
       child: ReevFocusRing(
         borderRadius: r,
         child: InkWell(
@@ -665,6 +666,7 @@ class _FontStep extends StatelessWidget {
       label: pct,
       onTap: onTap,
       excludeSemantics: true,
+
       child: MediaQuery(
         data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
         child: ReevFocusRing(

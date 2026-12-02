@@ -317,7 +317,7 @@ class ReevSubagentRunCard extends StatelessWidget {
           TextSpan(text: '\u2066${run.tokensLabel}\u2069', style: mono),
           // The separator hugs the previous item (no-break space), so a
           // wrapped line never starts or ends on a lone dot.
-          for (final m in meta) TextSpan(text: '\u00A0· $m'),
+          for (final m in meta) TextSpan(text: '\u00A0· \u2066$m\u2069'),
         ],
       ),
     );
@@ -379,7 +379,10 @@ class ReevSubagentRunCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: ReevSpacing.s2),
-                ReevBadge(status: badgeStatus, label: badgeLabel),
+                Semantics(
+                  liveRegion: true,
+                  child: ReevBadge(status: badgeStatus, label: badgeLabel),
+                ),
               ],
             ),
             if ((over && live) || run.overrideLabel != null) ...[
@@ -486,6 +489,7 @@ class ReevSubagentPolicyEditor extends StatelessWidget {
     Widget option(ReevContextAction a, String title, String body) {
       final selected = policy.action == a;
       return Semantics(
+        button: true,
         inMutuallyExclusiveGroup: true,
         selected: selected,
         child: InkWell(
@@ -543,11 +547,14 @@ class ReevSubagentPolicyEditor extends StatelessWidget {
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              title,
-              style: type.base.copyWith(
-                color: colors.foreground,
-                fontWeight: FontWeight.w600,
+            Semantics(
+              header: true,
+              child: Text(
+                title,
+                style: type.base.copyWith(
+                  color: colors.foreground,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
             if (hint != null) Text(hint, style: type.sm.copyWith(color: muted)),
@@ -591,6 +598,47 @@ class ReevSubagentPolicyEditor extends StatelessWidget {
                 label: labels.thresholdTitle,
                 value: pct,
                 enabled: !off,
+                slider: true,
+                increasedValue: labels.formatPercent(
+                  (policy.thresholdPct + 5)
+                      .clamp(
+                        ReevSubagentPolicy.minThresholdPct,
+                        ReevSubagentPolicy.maxThresholdPct,
+                      )
+                      .toInt(),
+                ),
+                decreasedValue: labels.formatPercent(
+                  (policy.thresholdPct - 5)
+                      .clamp(
+                        ReevSubagentPolicy.minThresholdPct,
+                        ReevSubagentPolicy.maxThresholdPct,
+                      )
+                      .toInt(),
+                ),
+                onIncrease: off || onChanged == null
+                    ? null
+                    : () => _emit(
+                        policy.copyWith(
+                          thresholdPct: (policy.thresholdPct + 5)
+                              .clamp(
+                                ReevSubagentPolicy.minThresholdPct,
+                                ReevSubagentPolicy.maxThresholdPct,
+                              )
+                              .toInt(),
+                        ),
+                      ),
+                onDecrease: off || onChanged == null
+                    ? null
+                    : () => _emit(
+                        policy.copyWith(
+                          thresholdPct: (policy.thresholdPct - 5)
+                              .clamp(
+                                ReevSubagentPolicy.minThresholdPct,
+                                ReevSubagentPolicy.maxThresholdPct,
+                              )
+                              .toInt(),
+                        ),
+                      ),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(
                     minHeight: ReevSpacing.minTouchTarget,
@@ -658,50 +706,65 @@ class ReevSubagentPolicyEditor extends StatelessWidget {
             labels.maxDepthTitle,
             hint: labels.maxDepthHint,
             child: Semantics(
-              label: labels.maxDepthTitle,
-              value: labels.formatNumber(policy.maxDepth),
+              container: true,
+              explicitChildNodes: true,
               child: Row(
                 children: [
-                  IconButton(
-                    tooltip: labels.decreaseLabel,
-                    constraints: const BoxConstraints(
-                      minWidth: ReevSpacing.minTouchTarget,
-                      minHeight: ReevSpacing.minTouchTarget,
+                  Semantics(
+                    label: labels.decreaseLabel,
+                    button: true,
+                    child: IconButton(
+                      tooltip: labels.decreaseLabel,
+                      constraints: const BoxConstraints(
+                        minWidth: ReevSpacing.minTouchTarget,
+                        minHeight: ReevSpacing.minTouchTarget,
+                      ),
+                      icon: const Icon(Icons.remove),
+                      onPressed:
+                          onChanged == null ||
+                              policy.maxDepth <= ReevSubagentPolicy.minDepth
+                          ? null
+                          : () => _emit(
+                              policy.copyWith(maxDepth: policy.maxDepth - 1),
+                            ),
                     ),
-                    icon: const Icon(Icons.remove),
-                    onPressed:
-                        onChanged == null ||
-                            policy.maxDepth <= ReevSubagentPolicy.minDepth
-                        ? null
-                        : () => _emit(
-                            policy.copyWith(maxDepth: policy.maxDepth - 1),
-                          ),
                   ),
                   ConstrainedBox(
                     constraints: const BoxConstraints(minWidth: 40),
-                    child: Text(
-                      labels.formatNumber(policy.maxDepth),
-                      textAlign: TextAlign.center,
-                      style: type.monoBase.copyWith(
-                        color: colors.foreground,
-                        fontWeight: FontWeight.w600,
+                    child: Semantics(
+                      label: labels.maxDepthTitle,
+                      value: labels.formatNumber(policy.maxDepth),
+                      liveRegion: true,
+                      excludeSemantics: true,
+                      child: Text(
+                        labels.formatNumber(policy.maxDepth),
+                        textAlign: TextAlign.center,
+                        style: type.monoBase.copyWith(
+                          color: colors.foreground,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),
-                  IconButton(
-                    tooltip: labels.increaseLabel,
-                    constraints: const BoxConstraints(
-                      minWidth: ReevSpacing.minTouchTarget,
-                      minHeight: ReevSpacing.minTouchTarget,
+                  Semantics(
+                    label: labels.increaseLabel,
+                    button: true,
+                    child: IconButton(
+                      tooltip: labels.increaseLabel,
+                      constraints: const BoxConstraints(
+                        minWidth: ReevSpacing.minTouchTarget,
+                        minHeight: ReevSpacing.minTouchTarget,
+                      ),
+                      icon: const Icon(Icons.add),
+                      onPressed:
+                          onChanged == null ||
+                              policy.maxDepth >=
+                                  ReevSubagentPolicy.maxDepthLimit
+                          ? null
+                          : () => _emit(
+                              policy.copyWith(maxDepth: policy.maxDepth + 1),
+                            ),
                     ),
-                    icon: const Icon(Icons.add),
-                    onPressed:
-                        onChanged == null ||
-                            policy.maxDepth >= ReevSubagentPolicy.maxDepthLimit
-                        ? null
-                        : () => _emit(
-                            policy.copyWith(maxDepth: policy.maxDepth + 1),
-                          ),
                   ),
                 ],
               ),
@@ -762,7 +825,10 @@ class ReevSubagentsPage extends StatelessWidget {
     final colors = context.colors;
     Widget header(String t) => Padding(
       padding: const EdgeInsetsDirectional.only(bottom: ReevSpacing.s2),
-      child: Text(t, style: type.caption.copyWith(color: _muted(context))),
+      child: Semantics(
+        header: true,
+        child: Text(t, style: type.caption.copyWith(color: _muted(context))),
+      ),
     );
     final list = ReevStateView(
       state: state,

@@ -119,5 +119,27 @@ void main() {
       await t.pumpAndSettle();
       expect(find.byKey(const Key('row-action-copy')), findsNothing);
     });
+
+    testWidgets('retry-stronger shows only on the designated row ($tag)',
+        (t) async {
+      _phone(t);
+      var got = '';
+      final label = rtl ? 'أعد المحاولة بنموذج أقوى' : 'Retry with stronger model';
+      await t.pumpWidget(_app(_fixture(),
+          rtl: rtl,
+          host: SessionPaneHost(
+              onRetryStronger: (id) => got = id,
+              retryStrongerRowId: 'a1')));
+      expect(find.byTooltip(label), findsOneWidget);
+      expect(t.getSize(find.ancestor(of: find.byTooltip(label), matching: find.byType(SizedBox)).first).height, greaterThanOrEqualTo(44));
+      await t.tap(find.byTooltip(label));
+      expect(got, 'a1');
+      await t.pumpWidget(_app(_fixture(),
+          rtl: rtl,
+          host: SessionPaneHost(
+              onRetryStronger: (id) => got = id,
+              retryStrongerRowId: null)));
+      expect(find.byTooltip(label), findsNothing);
+    });
   }
 }

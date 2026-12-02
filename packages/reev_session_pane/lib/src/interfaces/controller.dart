@@ -182,11 +182,19 @@ class SessionPaneHost {
     this.onEditUserMessage,
     this.onForkMessage,
     this.onAnchorMessage,
+    this.onRetryStronger,
+    this.retryStrongerRowId,
   });
   final VoidCallback? onOpenWorkspace;
   final void Function(String rowId)? onEditUserMessage;
   final void Function(String rowId)? onForkMessage;
   final void Function(String rowId)? onAnchorMessage;
+
+  /// Re-runs the last turn one model tier up. The button shows only on the row
+  /// whose id is [retryStrongerRowId] (the last completed assistant answer;
+  /// the host sets it to null while streaming or at the top tier).
+  final void Function(String rowId)? onRetryStronger;
+  final String? retryStrongerRowId;
   final VoidCallback? onToggleSidebar;
   final VoidCallback? onNewTask;
   final VoidCallback? onToggleTerminal;

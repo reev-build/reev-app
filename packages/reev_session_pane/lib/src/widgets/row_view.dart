@@ -187,6 +187,13 @@ class RowView extends StatelessWidget {
             s.t('anchor'),
             () => rc.host.onAnchorMessage!(r.id),
           ),
+        if (rc.host.onRetryStronger != null &&
+            rc.host.retryStrongerRowId == r.id)
+          _MiniIcon(
+            Icons.arrow_circle_up_outlined,
+            s.t('retryStronger'),
+            () => rc.host.onRetryStronger!(r.id),
+          ),
         const SizedBox(width: 4),
         SizedBox(
           width: 64,

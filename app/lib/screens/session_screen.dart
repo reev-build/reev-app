@@ -20,6 +20,7 @@ import '../shell/hub_error_text.dart';
 import '../shell/gen_ui_host.dart';
 import '../shell/host_services.dart';
 import '../shell/model_switch.dart';
+import '../shell/retry_stronger.dart';
 import '../shell/services.dart';
 import '../shell/side_pane_tabs.dart';
 import '../shell/markdown_context.dart';
@@ -559,7 +560,72 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     ]);
   }
 
+  /// Last completed assistant answer, only while nothing is streaming and the
+  /// engine has not said the session is at its top tier.
+  String? _retryStrongerRowId(SessionPaneState st) {
+    if (widget.embedded || !st.capabilities.canSend) return null;
+    String? last;
+    for (final r in st.rows) {
+      if (r is AssistantTextRow) {
+        if (r.streaming) return null;
+        if (r.timeLabel != null) last = r.id;
+      }
+    }
+    if (last == null) return null;
+    final ok = ref.read(retryStrongerVerifiedRowProvider(widget.sessionId));
+    if (ok != last) {
+      _probeTier(last);
+      return null;
+    }
+    return last;
+  }
+
+  String? _probing;
+  void _probeTier(String rowId) {
+    if (_probing == rowId) return;
+    _probing = rowId;
+    nextTierAvailable(ref.read(hostRpcProvider), widget.sessionId).then((v) {
+      if (!mounted || _probing != rowId) return;
+      if (v) {
+        ref.read(retryStrongerVerifiedRowProvider(widget.sessionId).notifier)
+            .state = rowId;
+      }
+    });
+  }
+
+  Future<void> _retryStronger(BuildContext context, String rowId) async {
+    final raw = _c.rawRow(rowId);
+    final res = await retryStronger(
+      ref.read(hostRpcProvider),
+      sessionId: widget.sessionId,
+      retriedTurnId: raw == null ? null : '${raw['turnId'] ?? ''}',
+    );
+    if (!mounted) return;
+    switch (res.status) {
+      case RetryStrongerStatus.accepted:
+        break;
+      case RetryStrongerStatus.alreadyTopTier:
+        ref.read(retryStrongerVerifiedRowProvider(widget.sessionId).notifier)
+            .state = null;
+      case RetryStrongerStatus.unavailable:
+      case RetryStrongerStatus.failed:
+        // ignore: use_build_context_synchronously
+        ReevToaster.show(context,
+            message: hubErrorText(context, 'fault.service.unavailable'),
+            kind: ReevToastKind.warning);
+    }
+  }
+
   Widget _pane(BuildContext context, ChromeNotifier chrome) {
+    return ValueListenableBuilder<SessionPaneState>(
+      valueListenable: _c.state,
+      builder: (context, st, _) => _paneBody(context, chrome, st),
+    );
+  }
+
+  Widget _paneBody(
+      BuildContext context, ChromeNotifier chrome, SessionPaneState st) {
+    ref.watch(retryStrongerVerifiedRowProvider(widget.sessionId));
     return SessionPane(
       controller: _c,
       genUiHost: _genUiHost(),
@@ -583,6 +649,10 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               onEditUserMessage: _c.editUserQueryFn == null
                   ? null
                   : (rowId) => _editUserMessage(context, rowId),
+              onRetryStronger: ref.read(hostRpcProvider) == null
+                  ? null
+                  : (rowId) => _retryStronger(context, rowId),
+              retryStrongerRowId: _retryStrongerRowId(st),
             ),
     );
   }

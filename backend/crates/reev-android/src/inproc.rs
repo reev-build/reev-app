@@ -410,10 +410,13 @@ pub fn build_production_agent(
     reg.register(Arc::new(WebSearch { provider: Arc::new(search) }));
     // MCP servers (user-level records), pin-gated: approved tools join the registry; new/changed
     // pins are withheld, logged and broadcast (channel "mcp", event "pinsWithheld") so a future
-    // approval UI can hook them. Requires the hub registry build to have installed the vault.
-    match reev_hub::vault_glue::installed() {
-        Some(vault) => {
-            let mgr = reev_hub::vault_glue::build_mcp_manager(files_dir, None, &vault);
+    // approval UI can hook them. The vault comes from the same credential service the settings
+    // channels use: the CLI installs it inside the hub registry build (reev-hub lib.rs), but the
+    // in-process Android build never runs that path, which is why MCP was always skipped on
+    // device with "REEV_MCP vault not installed yet".
+    let vault = reev_hub::vault_glue::install(services_arc.credentials.clone());
+    {
+        let mgr = reev_hub::vault_glue::build_mcp_manager(files_dir, None, &vault);
             let pins = reev_extensions::pinning::Pins::new(files_dir);
             let (approved, withheld) = mgr.tools_pinned(&pins);
             for t in approved {
@@ -421,11 +424,9 @@ pub fn build_production_agent(
             }
             if !withheld.is_empty() {
                 let names: Vec<String> = withheld.iter().map(|(s, n, w)| format!("{s}/{n} ({w})")).collect();
-                log::warn!("REEV_MCP pins withheld: {}", names.join(", "));
+                log::warn!(target: "REEV", "REEV_MCP pins withheld: {}", names.join(", "));
                 services_arc.emit_event("mcp", "pinsWithheld", serde_json::json!({"count": names.len(), "names": names}));
             }
-        }
-        None => log::warn!("REEV_MCP vault not installed yet; MCP tools skipped"),
     }
     let tools = AgentTools::new(
         reg,
@@ -721,6 +722,9 @@ mod tests {
         let t = std::time::Instant::now();
         let _ = build_production_agent(d.path(), d.path(), d.path(), d.path(), Arc::new(reev_services::rpc::Services::open(d.path(), reev_services::cipher::Cipher::from_secret("s"), vec![]))).unwrap();
         assert!(t.elapsed() < Duration::from_secs(10), "startup took {:?}", t.elapsed());
+        // the in-process build installs the credential vault itself, so MCP servers are no
+        // longer skipped with "REEV_MCP vault not installed yet" (device sweep item H/J)
+        assert!(reev_hub::vault_glue::installed().is_some(), "production build must install the MCP vault");
     }
 
     /// The Android workspace fix: a session created with no cwd lands in the default workspace

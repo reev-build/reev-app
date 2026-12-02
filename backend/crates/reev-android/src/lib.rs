@@ -312,6 +312,8 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
             )));
         }
 
+        registry.register(Arc::new(mcp_status::McpStatusSvc(mcp_status::McpStatus::new(&cfg.files_dir))));
+
         // ext d22: the extensions registry tracks CLI runtime restarts + its slash-command catalog.
         // Bump the generation on every (re)spawn (initial start and crash recovery alike) and once now,
         // so clients can invalidate cached command catalogs. host/agent-runtime/* is registered by register_all.

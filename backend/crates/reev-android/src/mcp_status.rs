@@ -147,6 +147,28 @@ fn connect_one(r: &Record) -> Result<usize, (&'static str, String)> {
     Ok(c.as_tools().len())
 }
 
+/// Hub WS service wrapper: channel `mcp`, command `list` — the shell's
+/// `host/mcp/list` call path (same host/ prefix as `host/plugins/*`).
+/// The engine extension below answers the bare `mcp/list` agent method;
+/// the hub never forwards `host/*` calls to agent extensions, so both
+/// registrations share this one handler.
+pub struct McpStatusSvc(pub McpStatus);
+
+impl reev_protocol::services::Service for McpStatusSvc {
+    fn channel(&self) -> &'static str {
+        "mcp"
+    }
+    fn commands(&self) -> &'static [&'static str] {
+        &["list"]
+    }
+    fn call(&self, c: &str, p: Value) -> reev_protocol::services::SvcResult {
+        match self.0.handle("mcp/list", &p) {
+            Some(r) => r,
+            None => Err(("fault.service.unknownCommand".into(), format!("mcp/{c}"))),
+        }
+    }
+}
+
 /// `mcp/list` extension handler. Holds the user-config root (`files_dir`).
 pub struct McpStatus {
     files_dir: PathBuf,
@@ -338,6 +360,18 @@ mod tests {
         // Edited config must start a fresh attempt, not reuse the stale entry.
         let r = list(json!([{"name": name, "type": "http", "url": "http://127.0.0.1:3/mcp"}]), "connect");
         assert_eq!(r["statuses"][name]["status"], "failed");
+    }
+
+    #[test]
+    fn hub_service_dispatches_host_prefixed_call() {
+        let mut reg = reev_protocol::services::ServiceRegistry::new();
+        reg.register(Arc::new(McpStatusSvc(McpStatus::new(std::path::Path::new("/nonexistent-reev-mcp-home")))));
+        let v = reg
+            .dispatch("host/mcp/list", json!({"mcpServers": [{"name": "mcpt-svc", "command": "reev-no-such-cmd-xyz"}], "mode": "connect"}))
+            .expect("routed")
+            .expect("ok");
+        assert_eq!(v["statuses"]["mcpt-svc"]["status"], "failed");
+        assert_eq!(v["statuses"]["mcpt-svc"]["failureKind"], "runtime_unavailable");
     }
 
     #[test]

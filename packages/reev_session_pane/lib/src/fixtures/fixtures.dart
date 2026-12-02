@@ -169,6 +169,24 @@ const fixturePermission = PermissionPrompt(
   ],
 );
 
+/// Same prompt as it arrives on the wire in an Arabic session: option names
+/// and descriptions are the engine's Arabic strings (chatPermission* keys in
+/// app_ar.arb); subject and detail are file data and stay as sent.
+const fixturePermissionWireAr = PermissionPrompt(
+  'p1',
+  subject: 'app.py',
+  detail: '/tmp/ws/demo/  +1 -1',
+  options: [
+    PermissionOption('once', 'سماح', description: 'السماح هذه المرة فقط'),
+    PermissionOption('project', 'السماح دائمًا في هذا المشروع',
+        description: 'عدم السؤال مجددًا عن عملية الملف نفسها'),
+    PermissionOption('full', 'وصول كامل', elevated: true,
+        description: 'منح الوكيل وصولًا كاملًا دون تأكيد إضافي.'),
+    PermissionOption('deny', 'رفض', description: 'رفضه الآن', destructive: true),
+    PermissionOption('tell', 'أخبر النموذج بما يفعله بدلًا من ذلك...', freeText: true),
+  ],
+);
+
 /// Transcript from the original reference capture (part 4 RECIPE.md).
 const _mdEn = '''## Summary
 
@@ -314,6 +332,20 @@ const fixturePermissionSimple = PermissionPrompt(
     PermissionOption('once', 'Allow', description: 'The agent wants to run a command in the workspace.'),
     PermissionOption('project', 'Always allow in this project'),
     PermissionOption('deny', 'Deny', destructive: true),
+  ],
+);
+
+/// Simple approval with Arabic wire option names.
+const fixturePermissionSimpleWireAr = PermissionPrompt(
+  'p2',
+  subject: 'Run shell command',
+  detail: '/tmp/ws/demo',
+  command: 'flutter test --update-goldens',
+  options: [
+    PermissionOption('once', 'سماح',
+        description: 'يريد الوكيل تشغيل أمر في مساحة العمل.'),
+    PermissionOption('project', 'السماح دائمًا في هذا المشروع'),
+    PermissionOption('deny', 'رفض', destructive: true),
   ],
 );
 

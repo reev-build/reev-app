@@ -95,6 +95,21 @@ void main() {
           Brightness.dark,
           'pane_ar_rtl_dark_permission');
     });
+    testWidgets('AR RTL dark permission dock, Arabic wire options $tag',
+        (t) async {
+      final s = _long(arabicFixture(), arLine, arUser);
+      await shot(
+          t,
+          sz,
+          SessionPaneState(
+              title: s.title,
+              rows: s.rows,
+              modelLabel: s.modelLabel,
+              permission: fixturePermissionWireAr),
+          const Locale('ar'),
+          Brightness.dark,
+          'pane_ar_rtl_dark_permission_wire_ar');
+    });
     for (final dark in [true, false]) {
       testWidgets('EN question ${dark ? 'dark' : 'light'} $tag', (t) async {
         final s = _long(englishFixture(), enLine, enUser);

@@ -37,6 +37,26 @@ pub trait SearchProvider: Send + Sync {
     fn search(&self, query: &str, allowed_domains: &[String], blocked_domains: &[String]) -> Result<Vec<SearchHit>, String>;
 }
 
+/// Try each provider in order; the first that answers wins. The provider-native search
+/// errors out on non-Anthropic endpoints, so an HTML fallback behind it keeps WebSearch
+/// working on any provider. A successful-but-empty answer is respected (no need to ask
+/// the next provider).
+pub struct ChainSearch {
+    pub providers: Vec<Arc<dyn SearchProvider>>,
+}
+impl SearchProvider for ChainSearch {
+    fn search(&self, query: &str, allowed_domains: &[String], blocked_domains: &[String]) -> Result<Vec<SearchHit>, String> {
+        let mut last_err = String::from("no search providers");
+        for p in &self.providers {
+            match p.search(query, allowed_domains, blocked_domains) {
+                Ok(hits) => return Ok(hits),
+                Err(e) => last_err = e,
+            }
+        }
+        Err(last_err)
+    }
+}
+
 pub const MAX_FETCH_BYTES: usize = 5 * 1024 * 1024;
 pub const MAX_FETCH_CHARS: usize = 100_000;
 
@@ -412,6 +432,37 @@ impl Tool for WebSearch {
         }
         let text = hits.iter().enumerate().map(|(i, h)| format!("{}. {}\n   {}\n   {}", i + 1, h.title, h.url, h.snippet)).collect::<Vec<_>>().join("\n");
         Ok(ToolOutput::ok(text).with_meta(json!({"results":hits.iter().map(|h| json!({"title":h.title,"url":h.url,"snippet":h.snippet})).collect::<Vec<_>>()})))
+    }
+}
+
+#[cfg(test)]
+mod chain_tests {
+    use super::*;
+
+    struct Fail;
+    impl SearchProvider for Fail {
+        fn search(&self, _q: &str, _a: &[String], _b: &[String]) -> Result<Vec<SearchHit>, String> {
+            Err("WebSearch needs an Anthropic-compatible provider".into())
+        }
+    }
+    struct Fixed(&'static str);
+    impl SearchProvider for Fixed {
+        fn search(&self, _q: &str, _a: &[String], _b: &[String]) -> Result<Vec<SearchHit>, String> {
+            Ok(vec![SearchHit { title: self.0.into(), url: "https://x.example/".into(), snippet: String::new() }])
+        }
+    }
+
+    #[test]
+    fn chain_falls_back_on_provider_error() {
+        let c = ChainSearch { providers: vec![Arc::new(Fail), Arc::new(Fixed("fallback"))] };
+        let hits = c.search("q", &[], &[]).unwrap();
+        assert_eq!(hits[0].title, "fallback");
+        // the primary is preferred when it works
+        let c = ChainSearch { providers: vec![Arc::new(Fixed("native")), Arc::new(Fixed("fallback"))] };
+        assert_eq!(c.search("q", &[], &[]).unwrap()[0].title, "native");
+        // all providers failing returns the last error
+        let c = ChainSearch { providers: vec![Arc::new(Fail)] };
+        assert!(c.search("q", &[], &[]).unwrap_err().contains("Anthropic"));
     }
 }
 

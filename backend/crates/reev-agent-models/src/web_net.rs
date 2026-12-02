@@ -245,3 +245,126 @@ mod tests {
         assert!(NativeWebSearch::parse_hits(&json!({"content":[{"type":"web_search_tool_result","content":{"type":"web_search_tool_result_error","error_code":"max_uses_exceeded"}}]})).is_err());
     }
 }
+
+/// Provider-independent WebSearch: DuckDuckGo's public HTML endpoint through the app's own
+/// (egress-guarded) HTTP client. Sits behind the provider-native search in a ChainSearch so
+/// WebSearch works on OpenAI-compatible providers too (device sweep item G).
+pub struct HtmlFallbackSearch<C: reev_agent_tools::web::HttpClient> {
+    pub http: Arc<C>,
+}
+
+impl<C: reev_agent_tools::web::HttpClient> reev_agent_tools::web::SearchProvider for HtmlFallbackSearch<C> {
+    fn search(&self, query: &str, _allowed: &[String], _blocked: &[String]) -> Result<Vec<reev_agent_tools::web::SearchHit>, String> {
+        let url = format!("https://html.duckduckgo.com/html/?q={}", url_encode(query));
+        let resp = self.http.get(&url, 2 * 1024 * 1024).map_err(|e| format!("fallback search failed: {e}"))?;
+        if resp.status >= 400 {
+            return Err(format!("fallback search HTTP {}", resp.status));
+        }
+        let html = String::from_utf8_lossy(&resp.body).into_owned();
+        Ok(parse_ddg_results(&html))
+    }
+}
+
+fn url_encode(q: &str) -> String {
+    let mut out = String::new();
+    for b in q.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+fn url_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() + 1 && i + 2 <= b.len() - 1 + 1 {
+            if i + 2 < b.len() + 1 && i + 2 <= b.len() {
+                let hex = std::str::from_utf8(&b[i + 1..(i + 3).min(b.len())]).unwrap_or("");
+                if hex.len() == 2 {
+                    if let Ok(v) = u8::from_str_radix(hex, 16) {
+                        out.push(v);
+                        i += 3;
+                        continue;
+                    }
+                }
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn strip_tags(s: &str) -> String {
+    let mut out = String::new();
+    let mut in_tag = false;
+    for c in s.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(c),
+            _ => {}
+        }
+    }
+    out.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#x27;", "'").replace("&#39;", "'").replace("&nbsp;", " ")
+}
+
+/// Parse the DuckDuckGo HTML result page: <a class="result__a" href="//duckduckgo.com/l/?uddg=<enc>">
+/// plus the following result__snippet. Result links are uddg-wrapped; ads and internal links drop out.
+pub fn parse_ddg_results(html: &str) -> Vec<reev_agent_tools::web::SearchHit> {
+    let mut hits: Vec<reev_agent_tools::web::SearchHit> = vec![];
+    for chunk in html.split("result__a").skip(1) {
+        let Some(href_start) = chunk.find("href=\"") else { continue };
+        let rest = &chunk[href_start + 6..];
+        let Some(href_end) = rest.find('"') else { continue };
+        let href = &rest[..href_end];
+        let Some((_, q)) = href.split_once("uddg=") else { continue };
+        let enc = q.split('&').next().unwrap_or("");
+        let url = url_decode(&enc.replace("&amp;", "&"));
+        if url.is_empty() || url.contains("duckduckgo.com") {
+            continue;
+        }
+        if hits.iter().any(|h| h.url == url) {
+            continue;
+        }
+        let title = rest[href_end + 1..].find('>').map(|t| &rest[href_end + 1..][t + 1..]).unwrap_or("");
+        let title = strip_tags(title.split("</a>").next().unwrap_or(title)).trim().to_string();
+        let snippet = chunk
+            .find("result__snippet")
+            .and_then(|i| chunk[i..].find('>').map(|t| &chunk[i + t + 1..]))
+            .map(|r| strip_tags(r.split("</a>").next().unwrap_or(r)).trim().to_string())
+            .unwrap_or_default();
+        hits.push(reev_agent_tools::web::SearchHit { title: if title.is_empty() { url.clone() } else { title }, url, snippet });
+        if hits.len() >= 20 {
+            break;
+        }
+    }
+    hits
+}
+
+#[cfg(test)]
+mod fallback_tests {
+    use super::*;
+
+    #[test]
+    fn parses_ddg_html() {
+        let html = r#"<div class="result"><a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fdocs%3Fa%3D1%26b%3D2&amp;rut=abc">Example &amp; Docs</a><a class="result__snippet" href="x">Some snippet &lt;text&gt; here</a></div><div class="result"><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fsecond.example%2F">Second</a></div>"#;
+        let hits = parse_ddg_results(html);
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0].url, "https://example.com/docs?a=1&b=2");
+        assert_eq!(hits[0].title, "Example & Docs");
+        assert_eq!(hits[0].snippet, "Some snippet <text> here");
+        assert_eq!(hits[1].url, "https://second.example/");
+    }
+
+    #[test]
+    fn url_codec_roundtrip() {
+        assert_eq!(url_encode("a b/c?d=e&f"), "a+b%2Fc%3Fd%3De%26f");
+        assert_eq!(url_decode("https%3A%2F%2Fa.com%2Fx%3Fa%3D1%26b%3D2"), "https://a.com/x?a=1&b=2");
+    }
+}

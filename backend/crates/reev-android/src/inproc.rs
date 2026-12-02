@@ -397,6 +397,16 @@ pub fn build_production_agent(
             auth::from_provider_rule(&found.rule, &found.model_id, Some(tokens.clone()))
         }),
     );
+    // Provider-independent fallback: the native search only works on Anthropic-compatible
+    // endpoints, so an HTML search through the app's egress-guarded client backs it up.
+    let search = reev_agent_tools::web::ChainSearch {
+        providers: vec![
+            Arc::new(search),
+            Arc::new(reev_agent_models::web_net::HtmlFallbackSearch {
+                http: reev_agent_tools::egress::EgressGuard::wrap(Arc::new(UreqHttpClient::with_policy(egress_policy.clone())), egress_policy.clone()),
+            }),
+        ],
+    };
     reg.register(Arc::new(WebSearch { provider: Arc::new(search) }));
     // MCP servers (user-level records), pin-gated: approved tools join the registry; new/changed
     // pins are withheld, logged and broadcast (channel "mcp", event "pinsWithheld") so a future

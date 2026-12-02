@@ -10,6 +10,7 @@ pub mod subagent_runs_port;
 pub mod mention_reader;
 pub mod instr_glue;
 pub mod browser_bridge;
+pub mod browser_tool;
 pub mod memory_extract;
 pub mod skills_glue;
 pub mod selftest;

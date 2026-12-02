@@ -9,4 +9,8 @@ object ReevNative {
     external fun stop()
     /** {"state":"stopped|starting|ready|crashed","phase":"","detail":""} */
     external fun state(): String
+    /** Attach the WebView host (null detaches): the engine calls host.handleLine(line) for each REEV_BROWSER_REQ line. */
+    external fun browserAttach(host: ReevBrowserHost?)
+    /** One `REEV_BROWSER_RES {...}` line from the host back to the engine. */
+    external fun browserReply(line: String)
 }

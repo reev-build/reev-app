@@ -150,3 +150,9 @@ Tools-lane `web_net.rs` replacement (GuardedResolver pre-flight egress check, `g
 - Privacy: samples and log carry provider/model/tool/kind/schema path only, never argument values (tested).
 - Tests: 2 unit + tests/schema_stats.rs (adapter, scripted provider: valid + missing required + truncated).
 - Token-saving rule from the user: nothing ships default-on without measured proof it does not lose context or hurt results. Applied to the queue: adaptive max_tokens and the histctx/toolset-hold/Arc-cache A/B extensions will land OFF by default behind a flag, with the A/B harness results attached before any default flips.
+## Overlay 29: adaptive max_output_tokens (OFF by default)
+- `max_tokens.rs`: `MaxTokensAdvisor` on `CoreModelClient.max_tokens`. Per provider+model history of output lengths (window 50, min 8 samples). Cap = min(configured cap, max(4096, 3 x p95), room left in context window). A cap-hit is recorded at the cap, so the estimate grows.
+- Retry: if a clamped call stops on the cap before emitting anything, it is re-sent once at the full cap. If anything was already streamed there is no retry (never double-emit).
+- RPCs: `provider.maxTokens` (snapshot: clamps, retries, per-model samples), `provider.maxTokens.enable {enabled}`. Disabled by default; no behaviour change until enabled.
+- Not measured against real traffic. Do not flip default-on without A/B (owner rule). Saving is mostly runaway-output and context headroom, not price.
+- Tests: lib unit tests (2), `tests/max_tokens.rs` (off by default, clamp after 8 samples, retry at full cap). NDK aarch64 build passes.

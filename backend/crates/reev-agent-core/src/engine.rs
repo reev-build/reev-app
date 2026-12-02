@@ -84,6 +84,8 @@ pub struct EngineConfig {
     pub mailbox: Option<mailbox::MailboxDrain>,
     /// Reads a workspace file for `@`-mentions: `(cwd, relative path) -> text`. None = mentions are reported as skipped.
     pub mention_reader: Option<mentions::MentionReader>,
+    /// Circuit breaker ladder (steer -> constrain -> stop). None = off (default).
+    pub breaker: Option<crate::breaker::BreakerCfg>,
     /// Where approved agent memory goes (see `engine::memwrite`). None = `memory/*` is unavailable.
     pub memory_store: Option<Arc<dyn memwrite::MemoryStorePort>>,
     /// true (default): agent memory writes wait for the user's approval; false: written at once, shown with undo.
@@ -117,7 +119,7 @@ pub struct EngineConfig {
 
 impl EngineConfig {
     pub fn new(store: Arc<dyn SessionStore>, model: Arc<dyn ModelClient>, tools: Arc<dyn ToolRuntime>) -> Self {
-        Self { store, model, tools, default_model: None, system_prompt: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 80, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, mention_reader: None, memory_store: None, memory_approval: true, subagent_limits: subwatch::SubagentLimits::default(), sanitize_untrusted_output: true, untrusted_output_cap_chars: 60_000, gen_ui: None, normalize_user_input: false, reply_language_rule: false }
+        Self { store, model, tools, default_model: None, system_prompt: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 80, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, mention_reader: None, breaker: None, memory_store: None, memory_approval: true, subagent_limits: subwatch::SubagentLimits::default(), sanitize_untrusted_output: true, untrusted_output_cap_chars: 60_000, gen_ui: None, normalize_user_input: false, reply_language_rule: false }
     }
 }
 
@@ -172,6 +174,7 @@ mod instr;
 pub mod subwatch;
 mod mentions;
 pub mod memwrite;
+mod brk;
 pub mod mailbox;
 mod importhist;
 mod edit;
@@ -224,6 +227,10 @@ pub struct Session {
     pub sub_run: Mutex<Option<subruns::SubRun>>,
     /// Per-turn live probes: last seen project-instructions hash and skill-name set (None until the first turn).
     pub live_seen: Mutex<(Option<String>, Option<Vec<String>>)>,
+    /// Circuit breaker state (None until the first feed; only used when `EngineConfig.breaker` is set).
+    pub breaker: Mutex<Option<crate::breaker::Breaker>>,
+    /// Breaker level constrain or above: mutating tools are refused until `breaker/signoff`.
+    pub constrained: AtomicBool,
     /// Taint rule (threat model P0-2): set once the current turn consumed untrusted external content.
     pub tainted: AtomicBool,
     /// persisted messages before `messages[0]` (see engine/spill.rs)
@@ -755,6 +762,7 @@ impl Engine {
                     s.meta.lock().unwrap_or_else(|e| e.into_inner()).intents.insert(um.id.clone(), intent);
                 }
                 self.append_message(s, um);
+                self.brk(s, crate::breaker::Ev::UserPrompt);
                 if !t.trim().is_empty() {
                     self.maybe_auto_title(s, crate::genui::strip_model_context(&t));
                 }
@@ -771,6 +779,11 @@ impl Engine {
             }
             if cancel.load(Ordering::SeqCst) {
                 outcome = "interrupted";
+                break;
+            }
+            if let Some(why) = self.brk_beat(s, turn_id) {
+                outcome = "error";
+                err_msg = Some(why);
                 break;
             }
             if steps >= self.0.cfg.max_steps {
@@ -913,6 +926,7 @@ impl Engine {
                         ModelEvent::Usage(u) => {
                             turn_usage.add(&u);
                             step_usage.add(&u);
+                            self.brk_usage(s, &turn_usage);
                             self.emit(s, "usage", json!({"turnId": turn_id, "messageId": step_msg_id, "usage": u}));
                         }
                     }
@@ -995,6 +1009,7 @@ impl Engine {
                 Err(e) => {
                     outcome = "error";
                     err_msg = Some(e.to_string());
+                    self.brk(s, crate::breaker::Ev::ApiError);
                     self.emit(s, "model.error", json!({"turnId": turn_id, "kind": e.kind, "message": e.message, "retryable": e.retryable}));
                     // keep history valid: unanswered calls get error results
                     self.fill_missing_results(s, &calls, "model error before tool execution", turn_id);
@@ -1580,6 +1595,10 @@ impl Engine {
     }
 
     fn record_tool(&self, s: &Arc<Session>, call: &ToolCall, mut out: ToolOutput, turn_id: &str, started_ms: u64) {
+        if self.0.cfg.breaker.is_some() {
+            let mutated = !out.is_error && self.0.cfg.tools.is_mutating(call);
+            self.brk_call(s, call, mutated);
+        }
         if is_untrusted_ingest(&call.name) {
             if !out.is_error {
                 s.tainted.store(true, Ordering::SeqCst);
@@ -1789,6 +1808,9 @@ impl Engine {
         // PreToolUse hooks run in every mode (no admission gate); plan mode only tells them to stay read-only.
         if let Some(r) = self.hook(s, &HookEvent::PreToolUse { call: call.clone() }, mode).block {
             return Decision::Deny(format!("blocked by hook: {r}"));
+        }
+        if s.constrained.load(Ordering::SeqCst) && tools.is_mutating(call) {
+            return Decision::Deny("circuit breaker: read-only until the user or orchestrator signs off (breaker/signoff)".into());
         }
         let plan = mode == Mode::Plan || s.meta.lock().unwrap_or_else(|e| e.into_inner()).plan_enabled;
         if plan && plan_blocks(tools.as_ref(), call) {
@@ -2196,6 +2218,13 @@ impl Engine {
     }
 
     fn compact_inner(&self, s: &Arc<Session>, cancel: &Cancel) -> Result<Value, String> {
+        self.brk(s, crate::breaker::Ev::CompactionStart);
+        let r = self.compact_inner0(s, cancel);
+        self.brk(s, crate::breaker::Ev::CompactionEnd);
+        r
+    }
+
+    fn compact_inner0(&self, s: &Arc<Session>, cancel: &Cancel) -> Result<Value, String> {
         self.compact_core(s, cancel, None)
     }
 
@@ -2524,6 +2553,8 @@ impl Session {
             pending_reminders: Mutex::new(vec![]),
             sub_run: Mutex::new(None),
             live_seen: Mutex::new((None, None)),
+            breaker: Mutex::new(None),
+            constrained: AtomicBool::new(false),
             tainted: AtomicBool::new(false),
             spilled: std::sync::atomic::AtomicUsize::new(0),
             head_id: Mutex::new(None),

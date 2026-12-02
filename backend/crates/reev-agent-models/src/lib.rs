@@ -39,6 +39,7 @@ pub mod rule_schema;
 pub mod arabic;
 pub mod mock;
 pub mod cache_policy;
+pub mod max_tokens;
 pub mod overrides;
 #[cfg(feature = "tools")]
 pub mod web_net;

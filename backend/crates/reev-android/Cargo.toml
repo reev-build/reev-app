@@ -27,6 +27,7 @@ serde_json = "1"
 tokio-tungstenite = "0.24"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync"] }
+base64 = "0.22"
 
 [features]
 # Node CLI/server supervision + LazyCliAgent. The APK is built --no-default-features (all-Rust, no Node).

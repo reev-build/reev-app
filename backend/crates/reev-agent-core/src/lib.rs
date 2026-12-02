@@ -4,6 +4,7 @@
 //! the seams other tracks implement), `store` (session persistence), `engine` (turns, queue,
 //! interrupts, permissions, event stream), `rpc` (JSON-RPC method surface of `app-server --stdio`).
 //! Everything is synchronous + threads (no async runtime) so it links cleanly into Android builds.
+pub mod breaker;
 pub mod argcheck;
 pub mod automation;
 pub mod banner;

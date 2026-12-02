@@ -31,6 +31,9 @@ class ReevBrowserHost(private val ctx: Context, private val reply: (String) -> U
     private val tabs = HashMap<String, Tab>() // workspaceKey -> single-tab backend
     private var viewport = 1280 to 720
 
+    /** Called from JNI (engine thread). Wiring: `ReevNative.browserAttach(ReevBrowserHost(ctx) { ReevNative.browserReply(it) })`. */
+    fun handleLine(line: String) = handle(line)
+
     /** One `REEV_BROWSER_REQ {...}` line from the engine. Always answers, even on failure (spec s.1). */
     fun handle(line: String) {
         val t0 = System.nanoTime()

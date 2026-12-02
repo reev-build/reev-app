@@ -2239,6 +2239,7 @@ name = "reev-android"
 version = "0.0.0"
 dependencies = [
  "android_logger",
+ "base64",
  "futures-util",
  "jni",
  "log",

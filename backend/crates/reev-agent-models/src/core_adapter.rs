@@ -19,6 +19,7 @@ pub struct CoreModelClient {
     pub retry: RetryPolicy,
     /// Upper bound for a single reply when the model declares no cap.
     pub default_max_output: u64,
+    pub max_tokens: Arc<crate::max_tokens::MaxTokensAdvisor>,
     pub cache_policy: std::sync::Mutex<crate::cache_policy::CachePolicy>,
     /// Demo repo root for the built-in `mock` provider (absolute path).
     /// Called before every retry backoff: (attempt, delay, reason). The host shows it as an early provider error.
@@ -42,7 +43,7 @@ pub struct CoreModelClient {
 }
 impl CoreModelClient {
     pub fn new(directory: Arc<ProviderDirectory>, oauth: Option<Arc<dyn TokenSource>>, transport: Arc<dyn HttpTransport>) -> Self {
-        Self { directory, oauth, transport, retry: RetryPolicy::default(), default_max_output: 32_000, cache_policy: std::sync::Mutex::new(crate::cache_policy::CachePolicy::standard()), retry_listener: Default::default(), gzip_min: Default::default(), mock_root: std::sync::Mutex::new(std::env::var("REEV_DEMO_ROOT").unwrap_or_else(|_| "/data/local/tmp/reev-demo".into())), connect_probe: Default::default(), last_timings: Default::default(), schema_stats: Default::default(), probe_enabled: Default::default(), media_resolver: Default::default(), unauthorized_hook: Default::default() }
+        Self { directory, oauth, transport, retry: RetryPolicy::default(), default_max_output: 32_000, cache_policy: std::sync::Mutex::new(crate::cache_policy::CachePolicy::standard()), retry_listener: Default::default(), gzip_min: Default::default(), mock_root: std::sync::Mutex::new(std::env::var("REEV_DEMO_ROOT").unwrap_or_else(|_| "/data/local/tmp/reev-demo".into())), connect_probe: Default::default(), last_timings: Default::default(), schema_stats: Default::default(), max_tokens: Default::default(), probe_enabled: Default::default(), media_resolver: Default::default(), unauthorized_hook: Default::default() }
     }
     #[cfg(feature = "net")]
     pub fn with_defaults(directory: Arc<ProviderDirectory>, oauth: Option<Arc<dyn TokenSource>>) -> Self {
@@ -218,15 +219,29 @@ impl CoreModelClient {
         let stat_provider = found.rule["providerId"].as_str().unwrap_or("").to_string();
         let stat_model = found.model_id.clone();
         let stat_tools: Vec<(String, serde_json::Value)> = req.tools.iter().map(|t| (t.name.clone(), t.input_schema.clone())).collect();
-        let res = t::ModelProvider::stream_turn(&client, &treq, &token, &mut |ev| match ev {
-            t::StreamEvent::TextDelta(s) => emit(c::ModelEvent::Text(s)),
-            t::StreamEvent::ThinkingDelta(s) => emit(c::ModelEvent::Reasoning(s)),
-            t::StreamEvent::ToolCallDone { id, name, input } => {
-                stats.observe(&stat_provider, &stat_model, &name, &input, &stat_tools.iter().map(|(n, s)| (n.as_str(), s)).collect::<Vec<_>>());
-                emit(c::ModelEvent::ToolCall(reev_agent_core::types::ToolCall { id, name, input }))
+        let full_cap = treq.max_output_tokens;
+        treq.max_output_tokens = self.max_tokens.advise(&stat_provider, &stat_model, full_cap, info.context_window);
+        let mut emitted = false;
+        let mut res;
+        loop {
+            res = t::ModelProvider::stream_turn(&client, &treq, &token, &mut |ev| match ev {
+                t::StreamEvent::TextDelta(s) => { emitted = true; emit(c::ModelEvent::Text(s)) }
+                t::StreamEvent::ThinkingDelta(s) => { emitted = true; emit(c::ModelEvent::Reasoning(s)) }
+                t::StreamEvent::ToolCallDone { id, name, input } => {
+                    emitted = true;
+                    stats.observe(&stat_provider, &stat_model, &name, &input, &stat_tools.iter().map(|(n, s)| (n.as_str(), s)).collect::<Vec<_>>());
+                    emit(c::ModelEvent::ToolCall(reev_agent_core::types::ToolCall { id, name, input }))
+                }
+                _ => {}
+            });
+            if let Ok(r) = &res {
+                let hit = matches!(r.stop_reason, t::StopReason::MaxTokens);
+                self.max_tokens.observe(&stat_provider, &stat_model, r.usage.input_tokens, r.usage.output_tokens, hit, treq.max_output_tokens);
+                // a clamped call that ran out of room before saying anything: retry once at the full cap
+                if hit && !emitted && treq.max_output_tokens < full_cap { treq.max_output_tokens = full_cap; self.max_tokens.note_retry(); continue; }
             }
-            _ => {}
-        });
+            break;
+        }
         *self.last_timings.lock().unwrap_or_else(|e| e.into_inner()) = client.last_timings();
         let res = res.map_err(|e| if secrets.is_empty() { e } else { auth::redact_error(e, &secrets) });
         match res {

@@ -270,6 +270,11 @@ pub fn build_production_agent(
     reg.register(Arc::new(reev_agent_tools::agent::AgentTool::new(sub_port.clone())));
     reg.register(Arc::new(reev_agent_tools::agent::TaskTool { inner: reev_agent_tools::agent::AgentTool::new(sub_port.clone()) }));
     reg.register(Arc::new(reev_agent_tools::messaging::SendMessage { port: sub_port.clone() }));
+    // Browser: Android WebView host over the in-process bridge (answers backend_unavailable-style timeouts until Kotlin attaches).
+    reg.register(Arc::new(crate::browser_tool::BrowserTool::new(
+        reev_agent_tools::browser::executor::MobileBrowserExecutor::new(Arc::new(crate::browser_bridge::global().clone()), Some(30_000), None),
+        cache_dir,
+    )));
     let egress_policy = Arc::new(reev_agent_tools::egress::EgressPolicy::new());
     reg.register(Arc::new(WebFetch {
         http: reev_agent_tools::egress::EgressGuard::wrap(Arc::new(UreqHttpClient::with_policy(egress_policy.clone())), egress_policy.clone()),

@@ -58,6 +58,12 @@ impl MobileBrowserBridge for CallbackBridge {
     }
 }
 
+/// Process-wide bridge: the JNI layer attaches Kotlin to it, `build_production_agent` builds its executor on it.
+pub fn global() -> &'static CallbackBridge {
+    static G: std::sync::OnceLock<CallbackBridge> = std::sync::OnceLock::new();
+    G.get_or_init(CallbackBridge::new)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

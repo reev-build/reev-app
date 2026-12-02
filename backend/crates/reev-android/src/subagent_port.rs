@@ -3,8 +3,10 @@
 //!
 //! * `agentId` is minted here (`agent_<hex>`), persisted in `files_dir/agent/subagent-agents.json` as
 //!   agentId -> child session id, so `SendMessage` keeps working across restarts. A raw `sess_` id is accepted as `to`.
-//! * Children are one level deep: a child session cannot launch another (depth guard on the persisted map).
+//! * Children are created by `Engine::spawn_subagent` (inherit model/mode/workspace, policy-run registration, limits).
+//!   Background children report back through the parent's mailbox (see `watch_background`).
 //! * The engine does not exist when the tool registry is built, so it is installed later with `set_engine`.
+use reev_agent_core::traits::SubagentRequest;
 use reev_agent_core::{Engine, Part, Role};
 use reev_agent_tools::mailbox::{valid_session_id, Envelope, FsMailbox};
 use reev_agent_tools::ports::{CallOptions, SubagentPort};
@@ -13,11 +15,10 @@ use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-const FOREGROUND_WAIT: Duration = Duration::from_secs(15 * 60);
-
 pub struct DevicePort {
     engine: OnceLock<Engine>,
     mailbox: FsMailbox,
+    mailbox_root: PathBuf,
     map_path: PathBuf,
     lock: Mutex<()>,
 }
@@ -29,7 +30,7 @@ fn now_ms() -> u128 {
 impl DevicePort {
     pub fn new(files_dir: &std::path::Path) -> Self {
         let agent = files_dir.join("agent");
-        Self { engine: OnceLock::new(), mailbox: FsMailbox::new(agent.join("mailbox")), map_path: agent.join("subagent-agents.json"), lock: Mutex::new(()) }
+        Self { engine: OnceLock::new(), mailbox: FsMailbox::new(agent.join("mailbox")), mailbox_root: agent.join("mailbox"), map_path: agent.join("subagent-agents.json"), lock: Mutex::new(()) }
     }
 
     pub fn set_engine(&self, e: Engine) {
@@ -68,6 +69,29 @@ impl DevicePort {
         None
     }
 
+    /// Background child: when it ends, mail its final text to the parent and wake the parent if it is idle.
+    fn watch_background(&self, eng: Engine, parent: String, child: String, agent_id: String) {
+        let mailbox = FsMailbox::new(self.mailbox_root.clone());
+        std::thread::spawn(move || {
+            while !eng.wait_idle(&child, Duration::from_secs(1)) {}
+            // a child that never ran a turn is idle at once: give the first turn a moment to start
+            std::thread::sleep(Duration::from_millis(200));
+            while !eng.wait_idle(&child, Duration::from_secs(1)) {}
+            let (text, _) = DevicePort::last_assistant_text(&eng, &child);
+            let text = if text.trim().is_empty() { "(Subagent completed but returned no output.)".to_string() } else { text };
+            let env = Envelope {
+                message_id: format!("msg_{:x}", now_ms()),
+                from_session_id: child.clone(),
+                to_session_id: parent.clone(),
+                content: format!("Background agent {agent_id} finished.\n{text}"),
+                created_at: format!("{:020}", now_ms()),
+            };
+            if mailbox.deliver(&env).is_ok() && eng.wait_idle(&parent, Duration::from_millis(0)) {
+                let _ = eng.send(&parent, "A background agent finished; its result is in your session mailbox.");
+            }
+        });
+    }
+
     fn engine(&self) -> Result<&Engine, String> {
         self.engine.get().ok_or_else(|| "agent engine is not ready".to_string())
     }
@@ -90,33 +114,30 @@ impl SubagentPort for DevicePort {
     fn launch(&self, request: Value, _options: &CallOptions) -> Result<Value, String> {
         let eng = self.engine()?.clone();
         let parent = request["sessionId"].as_str().unwrap_or_default().to_string();
-        if self.is_child(&parent) {
-            return Err("Subagents cannot launch further subagents (max depth 1).".into());
-        }
-        let cwd = request["workingDirectory"].as_str().unwrap_or("/").to_string();
         let prompt = request["prompt"].as_str().unwrap_or_default().to_string();
         if prompt.trim().is_empty() {
             return Err("prompt is empty".into());
         }
-        let title = request["description"].as_str().map(str::to_string);
-        let created = eng
-            .create_session_ex(&cwd, None, None, None, None, None, title, Some(format!("sess_{}", reev_agent_core::new_id("sub"))), if parent.is_empty() { None } else { Some(parent.clone()) })
-            .map_err(|e| format!("{e:?}"))?;
-        let sid = created["sessionId"].as_str().ok_or("child session has no id")?.to_string();
+        let background = request["runInBackground"].as_bool().unwrap_or(false);
+        let req = SubagentRequest {
+            description: request["description"].as_str().unwrap_or_default().to_string(),
+            prompt: prompt.clone(),
+            agent_type: request["agentType"].as_str().unwrap_or("general-purpose").to_string(),
+        };
+        // The engine owns the child: model/mode/workspace inheritance, policy run registration, depth + concurrency
+        // limits, progress and cancel. We only add the agentId namespace (for SendMessage) on top.
+        let started = Instant::now();
+        let sp = eng.spawn_subagent(&parent, req, background)?;
+        let sid = sp.child_session_id.clone();
         let agent_id = reev_agent_core::new_id("agent");
         self.remember(&agent_id, &sid, &parent)?;
-        let started = Instant::now();
-        eng.send(&sid, &prompt).map_err(|e| format!("{e:?}"))?;
-        if request["runInBackground"].as_bool().unwrap_or(false) {
+        if background {
+            self.watch_background(eng, parent, sid, agent_id.clone());
             return Ok(json!({"status": "async_launched", "agentId": agent_id, "canReadOutputFile": false, "description": request["description"], "prompt": prompt}));
         }
-        if !eng.wait_idle(&sid, FOREGROUND_WAIT) {
-            let _ = eng.stop(&sid, true);
-            return Err(format!("Subagent {agent_id} timed out after {} s and was stopped.", FOREGROUND_WAIT.as_secs()));
-        }
-        let (text, tool_uses) = Self::last_assistant_text(&eng, &sid);
+        let (_, tool_uses) = Self::last_assistant_text(&eng, &sid);
         Ok(json!({
-            "status": "completed", "agentId": agent_id, "content": [{"type": "text", "text": text}],
+            "status": "completed", "agentId": agent_id, "content": [{"type": "text", "text": sp.text}],
             "totalToolUseCount": tool_uses, "totalDurationMs": started.elapsed().as_millis() as u64, "prompt": prompt
         }))
     }
@@ -196,7 +217,21 @@ mod tests {
         let out = port.launch(json!({"sessionId": parent, "prompt": "go", "workingDirectory": "/tmp"}), &o).unwrap();
         let child = port.resolve(out["agentId"].as_str().unwrap()).unwrap().1;
         let e = port.launch(json!({"sessionId": child, "prompt": "again", "workingDirectory": "/tmp"}), &o).unwrap_err();
-        assert!(e.contains("max depth"), "{e}");
+        assert!(e.contains("cannot spawn") || e.contains("depth"), "{e}");
         let _ = eng;
+    }
+
+    #[test]
+    fn background_child_mails_its_result_to_the_parent() {
+        let (t, port, _eng, parent) = setup();
+        let o = CallOptions { model: None, model_override: None };
+        let out = port.launch(json!({"sessionId": parent, "prompt": "work", "runInBackground": true, "workingDirectory": "/tmp"}), &o).unwrap();
+        assert_eq!(out["status"], "async_launched", "{out}");
+        let base = t.path().join("files/agent/mailbox").join(&parent);
+        let found = (0..100).any(|_| {
+            std::thread::sleep(Duration::from_millis(100));
+            ["unread", "read"].iter().any(|d| std::fs::read_dir(base.join(d)).map(|r| r.count() > 0).unwrap_or(false))
+        });
+        assert!(found, "no result mail for parent in {}", base.display());
     }
 }

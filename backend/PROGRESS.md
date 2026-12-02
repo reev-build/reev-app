@@ -4,3 +4,4 @@ merged-54: o71 sanitizer (core 227); node cargo feature on reev-android+reev-hub
 merged-55: o72 (core 228) + reev-android subagent_port.rs DevicePort (Agent/Task/SendMessage registered; map files_dir/agent/subagent-agents.json; mailbox deliver+nudge; depth 1). android lib 17, host 5.
 merged-56: StorePort (SubagentRunsPort over ext Store files_dir/.zcode/v2) installed as ecfg.subagent_runs. android lib 18. OPEN: DevicePort.launch bypasses engine broker (child uses default model, no policy run registration) - needs engine pub API spawn_subagent.
 merged-57: o73 subagent supervision (core 233), workspace check clean, android lib 18
+merged-58: supervisor stop() kills whole tree via terminate_process_tree_and_wait (+test), agent-runtime notifyRestarted in all modes + empty setCommandCatalog inproc (+host test). supervisor 13+, host 6

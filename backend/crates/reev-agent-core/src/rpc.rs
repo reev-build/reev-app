@@ -22,6 +22,8 @@ pub const METHODS: &[&str] = &[
     "session/send",
     "session/stop",
     "subagent/cancel",
+    "subagent/limits",
+    "subagent/setLimits",
     "subagent/stopAll",
     "session/close",
     "session/fork",
@@ -210,9 +212,14 @@ impl Engine {
             }
             "session/send" => {
                 let t = s(&p, &["content", "text", "prompt", "input", "message"]).ok_or_else(|| RpcError::invalid("text required"))?;
-                self.send(sid(&p)?, t)
+                match p.get("mentions").and_then(Value::as_array).filter(|m| !m.is_empty()) {
+                    Some(m) => self.send_with_mentions(sid(&p)?, t, m),
+                    None => self.send(sid(&p)?, t),
+                }
             }
             "subagent/cancel" => self.cancel_subagent(s(&p, &["childSessionId"]).ok_or_else(|| RpcError::invalid("childSessionId required"))?),
+            "subagent/limits" => self.subagent_limits_rpc(None),
+            "subagent/setLimits" => self.subagent_limits_rpc(Some(&p)),
             "subagent/stopAll" => self.stop_all_subagents(sid(&p)?),
             "session/stop" => self.stop(sid(&p)?, p.get("clearQueue").and_then(Value::as_bool).unwrap_or(false)),
             "session/close" => self.close_session(sid(&p)?),

@@ -7,6 +7,7 @@ pub mod egress_approval;
 pub mod inproc;
 pub mod subagent_port;
 pub mod subagent_runs_port;
+pub mod mention_reader;
 pub mod selftest;
 #[cfg(target_os = "android")]
 mod jni_glue;

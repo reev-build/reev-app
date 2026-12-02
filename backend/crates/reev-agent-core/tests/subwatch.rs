@@ -90,3 +90,27 @@ fn concurrency_cap_serializes_children() {
     assert!(e.wait_idle(&id, Duration::from_secs(15)));
     assert_eq!(events(&e, &id, "subagent.finished").len(), 2);
 }
+
+#[test]
+fn limits_are_live_settable_over_rpc() {
+    let (e, _id) = eng(vec![], 0, |_| {});
+    let l = e.handle("subagent/limits", json!({})).unwrap();
+    assert_eq!(l["maxConcurrent"], 4);
+    let l = e.handle("subagent/setLimits", json!({"maxConcurrent": 2, "maxTokens": 5000})).unwrap();
+    assert_eq!((l["maxConcurrent"].as_u64(), l["maxTokens"].as_u64()), (Some(2), Some(5000)));
+    assert_eq!(e.limits().max_concurrent, 2);
+    let l = e.handle("subagent/setLimits", json!({"maxConcurrent": 99, "maxTokens": null})).unwrap();
+    assert_eq!(l["maxConcurrent"], 16);
+    assert!(l["maxTokens"].is_null());
+    assert!(e.handle("subagent/setLimits", json!({"maxConcurrent": "x"})).is_err());
+}
+
+#[test]
+fn raising_the_cap_at_runtime_unblocks_waiting_children() {
+    let steps = vec![vec![tc("1", "agent"), tc("2", "agent")], vec![ModelEvent::Text("c1".into())], vec![ModelEvent::Text("c2".into())], vec![ModelEvent::Text("ok".into())]];
+    let (e, id) = eng(steps, 50, |c| c.subagent_limits.max_concurrent = 1);
+    e.handle("subagent/setLimits", json!({"maxConcurrent": 3})).unwrap();
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(15)));
+    assert_eq!(events(&e, &id, "subagent.finished").len(), 2);
+}

@@ -46,9 +46,42 @@ impl ChildWatch {
 }
 
 impl Engine {
+    /// Current limits: read live on every use, so a settings change applies to the next poll / next spawn.
+    pub fn limits(&self) -> SubagentLimits {
+        self.0.live_limits.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Replace the limits at runtime (host settings). `max_concurrent` is clamped to 1..=16.
+    pub fn set_subagent_limits(&self, mut l: SubagentLimits) {
+        l.max_concurrent = l.max_concurrent.clamp(1, 16);
+        *self.0.live_limits.lock().unwrap_or_else(|e| e.into_inner()) = l;
+    }
+
+    /// `subagent/limits` (get) and `subagent/setLimits` (partial update; `null` clears maxSteps / maxTokens).
+    pub fn subagent_limits_rpc(&self, set: Option<&Value>) -> Result<Value, RpcError> {
+        let mut l = self.limits();
+        if let Some(p) = set {
+            if let Some(v) = p.get("maxConcurrent") {
+                l.max_concurrent = v.as_u64().ok_or_else(|| RpcError::invalid("maxConcurrent must be a number"))? as usize;
+            }
+            if let Some(v) = p.get("maxSteps") {
+                l.max_steps = if v.is_null() { None } else { Some(v.as_u64().ok_or_else(|| RpcError::invalid("maxSteps must be a number or null"))? as u32) };
+            }
+            if let Some(v) = p.get("maxTokens") {
+                l.max_tokens = if v.is_null() { None } else { Some(v.as_u64().ok_or_else(|| RpcError::invalid("maxTokens must be a number or null"))?) };
+            }
+            if let Some(v) = p.get("resultCapChars") {
+                l.result_cap_chars = v.as_u64().ok_or_else(|| RpcError::invalid("resultCapChars must be a number"))? as usize;
+            }
+            self.set_subagent_limits(l);
+        }
+        let l = self.limits();
+        Ok(json!({"maxConcurrent": l.max_concurrent, "maxSteps": l.max_steps, "maxTokens": l.max_tokens, "resultCapChars": l.result_cap_chars}))
+    }
+
     /// Wait for a free child slot (or the parent's cancel). Err = cancelled while waiting.
     pub(crate) fn acquire_child_slot(&self, cancel: &Cancel) -> Result<SlotGuard, String> {
-        let cap = self.0.cfg.subagent_limits.max_concurrent.max(1);
+        let cap = self.limits().max_concurrent.max(1);
         loop {
             let cur = self.0.running_children.load(Ordering::SeqCst);
             if cur < cap && self.0.running_children.compare_exchange(cur, cur + 1, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
@@ -93,7 +126,7 @@ impl Engine {
             return Watch::UserCancelled;
         }
         let (steps, tool, tokens, usage, _) = self.child_stats(child);
-        let lim = self.0.cfg.subagent_limits.clone();
+        let lim = self.limits();
         if let Some(m) = lim.max_steps {
             if steps > m {
                 return Watch::Limit(format!("maxTurns {m} reached"));
@@ -123,7 +156,7 @@ impl Engine {
     pub(crate) fn child_result(&self, child: &Arc<Session>) -> String {
         let (_, _, _, _, ingest) = self.child_stats(child);
         let out = child.messages.lock().unwrap_or_else(|e| e.into_inner()).iter().rev().find(|m| m.role == Role::Assistant).map(|m| m.text()).unwrap_or_default();
-        let cap = self.0.cfg.subagent_limits.result_cap_chars;
+        let cap = self.limits().result_cap_chars;
         let total = out.chars().count();
         let (mut shown, note) = if cap > 0 && total > cap {
             (out.chars().take(cap).collect::<String>(), format!("\n[truncated: {cap} of {total} characters; the full transcript is in the child session]"))

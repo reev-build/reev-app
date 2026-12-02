@@ -114,7 +114,7 @@ impl Engine {
     }
 
     /// Run one subagent request under the policy port: spawn, wait, follow handoffs, close the run.
-    pub(crate) fn run_policy_subagent(&self, parent: &Arc<Session>, cancel: &Cancel, port: &Arc<dyn SubagentRunsPort>, req: &SubagentRequest) -> Result<String, String> {
+    pub(crate) fn run_policy_subagent(&self, parent: &Arc<Session>, cancel: &Cancel, port: &Arc<dyn SubagentRunsPort>, req: &SubagentRequest, started: Option<&dyn Fn(&str, &str)>) -> Result<String, String> {
         let pm = parent.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let depth = self.session_depth(parent) + 1;
         if depth > port.max_depth() {
@@ -135,6 +135,9 @@ impl Engine {
             let rid = run_id.clone().unwrap_or_else(|| format!("run-{cid}"));
             *child.sub_run.lock().unwrap_or_else(|e| e.into_inner()) = Some(SubRun { run_id: rid.clone(), agent: req.agent_type.clone(), depth, ..Default::default() });
             self.emit(parent, "subagent.started", json!({"childSessionId": cid, "agentType": req.agent_type, "description": req.description, "runId": rid, "depth": depth}));
+            if let Some(f) = started {
+                f(&cid, &rid);
+            }
             self.send_item(&cid, &prompt, None, inherit.clone()).map_err(|e| e.message)?;
             let mut w = super::subwatch::ChildWatch::new();
             loop {
@@ -191,5 +194,81 @@ impl Engine {
             port.run_finished(&r, "failed");
         }
         Err("subagent handoff limit reached".into())
+    }
+}
+
+/// Result of `Engine::spawn_subagent`.
+#[derive(Debug, Clone)]
+pub struct SpawnedSubagent {
+    pub child_session_id: String,
+    /// policy run id (None without a `subagent_runs` port)
+    pub run_id: Option<String>,
+    /// the child's final text (foreground); empty for background spawns
+    pub text: String,
+}
+
+impl Engine {
+    /// Start a subagent for `parent_session_id` exactly as the Agent tool would (inherits model, selection, mode,
+    /// workspace and turn exec; registered as a policy run when a `subagent_runs` port is configured; limits, progress,
+    /// cancel and finish reporting apply). Foreground: blocks until the child ends, honours the parent turn's cancel,
+    /// returns its text. Background: returns as soon as the child exists; the end arrives as a
+    /// `subagent.result {childSessionId, ok, text}` event on the parent (plus `subagent.finished`), and it is stopped
+    /// with `subagent/cancel`, not by the parent's turn ending.
+    pub fn spawn_subagent(&self, parent_session_id: &str, req: SubagentRequest, background: bool) -> Result<SpawnedSubagent, String> {
+        let parent = self.get(parent_session_id).map_err(|e| e.message)?;
+        let port = self.0.cfg.subagent_runs.clone();
+        let last: Arc<Mutex<Option<(String, String)>>> = Arc::new(Mutex::new(None));
+        let (tx, rx) = channel::<()>();
+        let note = {
+            let last = last.clone();
+            move |cid: &str, rid: &str| {
+                *last.lock().unwrap_or_else(|e| e.into_inner()) = Some((cid.to_string(), rid.to_string()));
+                let _ = tx.send(());
+            }
+        };
+        let run = move |eng: &Engine, parent: &Arc<Session>, cancel: &Cancel, req: &SubagentRequest| match &port {
+            Some(p) => eng.run_policy_subagent(parent, cancel, p, req, Some(&note)),
+            None => eng.run_plain_subagent(parent, cancel, req, Some(&note)),
+        };
+        let spawned = |last: &Arc<Mutex<Option<(String, String)>>>, text: String| {
+            let (cid, rid) = last.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
+            SpawnedSubagent { child_session_id: cid, run_id: if rid.is_empty() { None } else { Some(rid) }, text }
+        };
+        if !background {
+            let cancel = parent.cancel.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let text = run(self, &parent, &cancel, &req)?;
+            return Ok(spawned(&last, text));
+        }
+        let (eng, p2) = (self.clone(), parent.clone());
+        let l2 = last.clone();
+        let (done_tx, done_rx) = channel::<Result<(), String>>();
+        std::thread::spawn(move || {
+            let cancel: Cancel = Arc::new(AtomicBool::new(false));
+            let r = run(&eng, &p2, &cancel, &req);
+            let cid = l2.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|x| x.0.clone()).unwrap_or_default();
+            // a failure before the child existed is the spawn result; later ones are events
+            let _ = done_tx.send(r.clone().map(|_| ()));
+            match r {
+                Ok(text) => eng.emit(&p2, "subagent.result", json!({"childSessionId": cid, "ok": true, "text": text})),
+                Err(e) => eng.emit(&p2, "subagent.result", json!({"childSessionId": cid, "ok": false, "text": e})),
+            }
+        });
+        loop {
+            match rx.recv_timeout(Duration::from_millis(20)) {
+                Ok(()) => return Ok(spawned(&last, String::new())),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => {}
+            }
+            if let Ok(r) = done_rx.try_recv() {
+                return match r {
+                    Err(e) if last.lock().unwrap_or_else(|x| x.into_inner()).is_none() => Err(e),
+                    _ => Ok(spawned(&last, String::new())),
+                };
+            }
+            if last.lock().unwrap_or_else(|x| x.into_inner()).is_some() {
+                return Ok(spawned(&last, String::new()));
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 }

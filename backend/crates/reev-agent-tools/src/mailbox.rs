@@ -46,9 +46,9 @@ pub trait SessionMailbox: Send + Sync {
     fn drain_unread(&self, session_id: &str, limit: Option<usize>) -> Result<Vec<Envelope>, String>;
 }
 
-/// `^sess_[A-Za-z0-9._-]+$`
+/// `^sess?_[A-Za-z0-9._-]+$` (`ses_` is the engine's own id form for sessions it creates itself, e.g. subagent children)
 pub fn valid_session_id(id: &str) -> bool {
-    id.strip_prefix("sess_").map(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))).unwrap_or(false)
+    id.strip_prefix("sess_").or_else(|| id.strip_prefix("ses_")).map(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))).unwrap_or(false)
 }
 
 pub struct FsMailbox {

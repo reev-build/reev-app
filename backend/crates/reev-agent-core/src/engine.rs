@@ -82,6 +82,8 @@ pub struct EngineConfig {
     pub nested_instructions: Option<NestedInstructions>,
     /// Session mailbox drain (see `engine::mailbox`): unread messages from other sessions, one formatted block each.
     pub mailbox: Option<mailbox::MailboxDrain>,
+    /// Reads a workspace file for `@`-mentions: `(cwd, relative path) -> text`. None = mentions are reported as skipped.
+    pub mention_reader: Option<mentions::MentionReader>,
     /// Subagent supervision: concurrency cap, per-child limits, progress throttle, result cap (see `engine::subwatch`).
     pub subagent_limits: subwatch::SubagentLimits,
     /// Strip ANSI / control / hidden-direction characters from untrusted ingest results (WebFetch, WebSearch, MCP). Default ON.
@@ -111,7 +113,7 @@ pub struct EngineConfig {
 
 impl EngineConfig {
     pub fn new(store: Arc<dyn SessionStore>, model: Arc<dyn ModelClient>, tools: Arc<dyn ToolRuntime>) -> Self {
-        Self { store, model, tools, default_model: None, system_prompt: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 80, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, subagent_limits: subwatch::SubagentLimits::default(), sanitize_untrusted_output: true, untrusted_output_cap_chars: 60_000, gen_ui: None, normalize_user_input: false, reply_language_rule: false }
+        Self { store, model, tools, default_model: None, system_prompt: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 80, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, mention_reader: None, subagent_limits: subwatch::SubagentLimits::default(), sanitize_untrusted_output: true, untrusted_output_cap_chars: 60_000, gen_ui: None, normalize_user_input: false, reply_language_rule: false }
     }
 }
 
@@ -164,6 +166,7 @@ mod ops;
 pub mod subruns;
 mod instr;
 pub mod subwatch;
+mod mentions;
 pub mod mailbox;
 mod importhist;
 mod edit;
@@ -241,6 +244,7 @@ pub(crate) struct Inner {
     pending: Mutex<HashMap<String, Sender<Result<Value, (i64, String)>>>>,
     next_req: AtomicU64,
     running_children: std::sync::atomic::AtomicUsize,
+    live_limits: Mutex<subwatch::SubagentLimits>,
     cancelled_children: Mutex<std::collections::HashSet<String>>,
     pub ext: Mutex<Vec<crate::rpc::ExtHandler>>,
     pub rewinder: Mutex<Option<Arc<dyn crate::traits::FileRewinder>>>,
@@ -264,6 +268,7 @@ enum Decision {
 
 impl Engine {
     pub fn new(mut cfg: EngineConfig) -> Self {
+        let live_limits = cfg.subagent_limits.clone();
         if let Some(g) = &cfg.gen_ui {
             let b = crate::genui::prompt_block(g.output_root.as_deref());
             cfg.system_prompt = Some(match cfg.system_prompt.take() {
@@ -280,6 +285,7 @@ impl Engine {
             pending: Mutex::default(),
             next_req: AtomicU64::new(1),
             running_children: std::sync::atomic::AtomicUsize::new(0),
+            live_limits: Mutex::new(live_limits),
             cancelled_children: Mutex::default(),
             ext: Mutex::default(),
             rewinder: Mutex::default(),
@@ -575,7 +581,7 @@ impl Engine {
     }
 
     pub(crate) fn send_item(&self, id: &str, text: &str, intent: Option<Value>, exec: Option<Arc<ExecCfg>>) -> Result<Value, RpcError> {
-        let has_extra = intent.as_ref().map_or(false, |i| ["attachments", "conversationQuotes"].iter().any(|k| i[*k].as_array().map_or(false, |a| !a.is_empty())));
+        let has_extra = intent.as_ref().map_or(false, |i| ["attachments", "conversationQuotes"].iter().any(|k| i[*k].as_array().map_or(false, |a| !a.is_empty())) || i["mentionText"].as_str().map_or(false, |m| !m.is_empty()));
         if text.trim().is_empty() && !has_extra {
             return Err(RpcError::invalid("empty input"));
         }
@@ -729,6 +735,9 @@ impl Engine {
                 }
                 let mut um = Message::user(&t, Some(turn_id.to_string()));
                 if let Some(mut intent) = item.intent.clone() {
+                    if let Some(mt) = intent["mentionText"].as_str().filter(|m| !m.is_empty()) {
+                        um.parts.push(Part::Text { text: mt.to_string() });
+                    }
                     let refs = intent["attachments"].as_array().cloned().unwrap_or_default();
                     if !refs.is_empty() {
                         let rd = self.0.cfg.artifact_reader.clone();
@@ -1947,57 +1956,65 @@ impl Engine {
     fn subagent_broker(&self, s: &Arc<Session>, cancel: &Cancel) -> SubagentBroker {
         let (eng, parent, cancel) = (self.clone(), s.clone(), cancel.clone());
         SubagentBroker(Arc::new(move |req| {
-            let pm = parent.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
             if let Some(port) = eng.0.cfg.subagent_runs.clone() {
-                return eng.run_policy_subagent(&parent, &cancel, &port, &req);
+                return eng.run_policy_subagent(&parent, &cancel, &port, &req, None);
             }
-            if pm.parent_session_id.is_some() {
-                return Err("subagents cannot spawn subagents".into());
-            }
-            let title = if req.description.is_empty() { req.agent_type.clone() } else { req.description.clone() };
-            let _slot = eng.acquire_child_slot(&cancel)?;
-            let v = eng
-                .create_session_ex(&pm.cwd, pm.model.clone(), pm.model_selection.clone(), pm.workspace.clone(), Some(pm.mode), pm.thought_level.clone(), Some(title), None, Some(pm.session_id.clone()))
-                .map_err(|e| e.message)?;
-            let cid = v["sessionId"].as_str().or_else(|| v.pointer("/session/sessionId").and_then(Value::as_str)).ok_or("no child id")?.to_string();
-            let child = eng.get(&cid).map_err(|e| e.message)?;
-            child.meta.lock().unwrap_or_else(|e| e.into_inner()).plan_enabled = pm.plan_enabled;
-            eng.emit(&parent, "subagent.started", json!({"childSessionId": cid, "agentType": req.agent_type, "description": req.description}));
-            let inherit = parent.turn_exec.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|x| x.subagents_inherit());
-            eng.send_item(&cid, &req.prompt, None, inherit).map_err(|e| e.message)?;
-            let mut w = subwatch::ChildWatch::new();
-            loop {
-                if eng.wait_idle(&cid, Duration::from_millis(50)) {
-                    break;
-                }
-                if cancel.load(Ordering::SeqCst) {
-                    let _ = eng.stop(&cid, true);
-                    eng.wait_idle(&cid, Duration::from_secs(5));
-                    eng.emit(&parent, "subagent.finished", json!({"childSessionId": cid, "ok": false, "usage": eng.child_finished_usage(&child, &w)}));
-                    return Err("interrupted".into());
-                }
-                match eng.watch_child(&parent, &child, &cid, &mut w) {
-                    subwatch::Watch::Ok => {}
-                    subwatch::Watch::UserCancelled => {
-                        let _ = eng.stop(&cid, true);
-                        eng.wait_idle(&cid, Duration::from_secs(5));
-                        eng.emit(&parent, "subagent.finished", json!({"childSessionId": cid, "ok": false, "cancelled": true, "usage": eng.child_finished_usage(&child, &w)}));
-                        return Err("cancelled by user".into());
-                    }
-                    subwatch::Watch::Limit(why) => {
-                        let _ = eng.stop(&cid, true);
-                        eng.wait_idle(&cid, Duration::from_secs(5));
-                        let out = eng.child_result(&child);
-                        eng.emit(&parent, "subagent.finished", json!({"childSessionId": cid, "ok": false, "stopped": true, "reason": why, "usage": eng.child_finished_usage(&child, &w)}));
-                        return Err(format!("subagent stopped: {why}; partial output: {out}"));
-                    }
-                }
-            }
-            let out = eng.child_result(&child);
-            eng.emit(&parent, "subagent.finished", json!({"childSessionId": cid, "ok": true, "usage": eng.child_finished_usage(&child, &w)}));
-            eng.hook(&parent, &HookEvent::SubagentStop { description: req.description.clone() }, pm.mode);
-            Ok(out)
+            eng.run_plain_subagent(&parent, &cancel, &req, None)
         }))
+    }
+
+    /// Plain (no policy port) child run. `started` receives `(childSessionId, "")` once the child exists.
+    pub(crate) fn run_plain_subagent(&self, parent: &Arc<Session>, cancel: &Cancel, req: &SubagentRequest, started: Option<&dyn Fn(&str, &str)>) -> Result<String, String> {
+        let pm = parent.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if pm.parent_session_id.is_some() {
+            return Err("subagents cannot spawn subagents".into());
+        }
+        let title = if req.description.is_empty() { req.agent_type.clone() } else { req.description.clone() };
+        let _slot = self.acquire_child_slot(cancel)?;
+        let v = self
+            .create_session_ex(&pm.cwd, pm.model.clone(), pm.model_selection.clone(), pm.workspace.clone(), Some(pm.mode), pm.thought_level.clone(), Some(title), None, Some(pm.session_id.clone()))
+            .map_err(|e| e.message)?;
+        let cid = v["sessionId"].as_str().or_else(|| v.pointer("/session/sessionId").and_then(Value::as_str)).ok_or("no child id")?.to_string();
+        let child = self.get(&cid).map_err(|e| e.message)?;
+        child.meta.lock().unwrap_or_else(|e| e.into_inner()).plan_enabled = pm.plan_enabled;
+        self.emit(parent, "subagent.started", json!({"childSessionId": cid, "agentType": req.agent_type, "description": req.description}));
+        if let Some(f) = started {
+            f(&cid, "");
+        }
+        let inherit = parent.turn_exec.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|x| x.subagents_inherit());
+        self.send_item(&cid, &req.prompt, None, inherit).map_err(|e| e.message)?;
+        let mut w = subwatch::ChildWatch::new();
+        loop {
+            if self.wait_idle(&cid, Duration::from_millis(50)) {
+                break;
+            }
+            if cancel.load(Ordering::SeqCst) {
+                let _ = self.stop(&cid, true);
+                self.wait_idle(&cid, Duration::from_secs(5));
+                self.emit(parent, "subagent.finished", json!({"childSessionId": cid, "ok": false, "usage": self.child_finished_usage(&child, &w)}));
+                return Err("interrupted".into());
+            }
+            match self.watch_child(parent, &child, &cid, &mut w) {
+                subwatch::Watch::Ok => {}
+                subwatch::Watch::UserCancelled => {
+                    let _ = self.stop(&cid, true);
+                    self.wait_idle(&cid, Duration::from_secs(5));
+                    self.emit(parent, "subagent.finished", json!({"childSessionId": cid, "ok": false, "cancelled": true, "usage": self.child_finished_usage(&child, &w)}));
+                    return Err("cancelled by user".into());
+                }
+                subwatch::Watch::Limit(why) => {
+                    let _ = self.stop(&cid, true);
+                    self.wait_idle(&cid, Duration::from_secs(5));
+                    let out = self.child_result(&child);
+                    self.emit(parent, "subagent.finished", json!({"childSessionId": cid, "ok": false, "stopped": true, "reason": why, "usage": self.child_finished_usage(&child, &w)}));
+                    return Err(format!("subagent stopped: {why}; partial output: {out}"));
+                }
+            }
+        }
+        let out = self.child_result(&child);
+        self.emit(parent, "subagent.finished", json!({"childSessionId": cid, "ok": true, "usage": self.child_finished_usage(&child, &w)}));
+        self.hook(parent, &HookEvent::SubagentStop { description: req.description.clone() }, pm.mode);
+        Ok(out)
     }
 
     /// Broker for `interaction/requestUserInput`: emits userInput.requested, asks the host, blocks the

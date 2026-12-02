@@ -323,6 +323,8 @@ pub fn build_production_agent(
     ecfg.reply_language_rule = true;
     // Subagent-run policy (context thresholds, compact/handoff/stop directives) over the shared store.
     ecfg.subagent_runs = Some(Arc::new(crate::subagent_runs_port::StorePort::new(files_dir)));
+    // @-mentions: workspace-confined, symlink-safe, secret-skipping file reader.
+    ecfg.mention_reader = Some(Arc::new(|cwd: &str, rel: &str| crate::mention_reader::read_mention(cwd, rel)));
     // Session mailbox: drain unread cross-session messages (moved to read/ by drain_unread), one block each.
     {
         let mb = reev_agent_tools::mailbox::FsMailbox::new(files_dir.join("agent").join("mailbox"));

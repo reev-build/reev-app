@@ -7,6 +7,8 @@ import 'package:reev_session_pane/src/logic/timeline_holes.dart';
 import 'package:reev_session_pane/src/logic/timeline_model.dart';
 import 'package:reev_session_pane/src/logic/workflow_graph.dart';
 import 'package:reev_session_pane/src/widgets/workflow_timeline/ledge.dart';
+import 'package:reev_session_pane/src/widgets/workflow_timeline/station_rows.dart'
+    show FillSlideShift, WorkflowStationRow;
 import 'package:reev_session_pane/src/widgets/workflow_timeline/workflow_timeline.dart';
 
 TimelineStation st(
@@ -219,6 +221,82 @@ void main() {
     expect(
         t.widgetList<WorkflowLedge>(find.byType(WorkflowLedge)).first.indexes,
         isNotEmpty);
+  });
+
+
+  testWidgets('fill growth: stations past the insert slide from -shift',
+      (t) async {
+    // Frame A: nine stations, no fill. Frame B: the fill lands and the
+    // timeline grows by one station; fillGrowth gives after=3, shift=pitch.
+    final modelA = WorkflowTimelineModel(
+      stations: [
+        for (var i = 0; i < 9; i++)
+          st('s\$i', 'Station \$i',
+              status: i < 2 ? StepRunStatus.done : null),
+      ],
+      rails: [
+        for (var i = 0; i < 8; i++)
+          TimelineRail(from: i, to: i + 1, ink: TimelineInk.faint),
+      ],
+      arcs: const [],
+      bands: const [],
+      runningIndex: null,
+      live: true,
+    );
+    final stationsB = [
+      for (var i = 0; i < 10; i++)
+        st('s\$i', 'Station \$i',
+            status: i < 2 ? StepRunStatus.done : null,
+            hole: i == 3
+                ? const TimelineHole(
+                    siteId: 'hole-1', state: TimelineHoleState.filled)
+                : null),
+    ];
+    final modelB = WorkflowTimelineModel(
+      stations: stationsB,
+      rails: [
+        for (var i = 0; i < 9; i++)
+          TimelineRail(from: i, to: i + 1, ink: TimelineInk.faint),
+      ],
+      arcs: const [],
+      bands: const [],
+      runningIndex: null,
+      live: true,
+      fills: const [
+        TimelineFill(holeId: 'hole-1', name: 'Design pass', from: 1, to: 3),
+      ],
+    );
+    await t.pumpWidget(host(timelineBox(modelA)));
+    await t.pump(const Duration(milliseconds: 600));
+    final active = find.byWidgetPredicate(
+        (w) => w is FillSlideShift && w.slide != null);
+    expect(active, findsNothing);
+
+    await t.pumpWidget(host(timelineBox(modelB)));
+    // First frame of the growth: cells past index 3 sit at -shift.
+    await t.pump();
+    final shifts = find.descendant(
+        of: find.byType(WorkflowStationRow),
+        matching: find.byWidgetPredicate(
+            (w) => w is FillSlideShift && w.slide != null));
+    expect(shifts, findsNWidgets(6)); // stations 4..9
+    final firstDx = t
+        .widgetList<Transform>(find.descendant(
+            of: shifts, matching: find.byType(Transform)))
+        .map((tr) => tr.transform.storage[12])
+        .toList();
+    expect(firstDx, isNotEmpty);
+    expect(firstDx.every((dx) => dx < 0), isTrue);
+
+    // 320ms later everything landed at 0.
+    await t.pump(const Duration(milliseconds: 400));
+    final landedDx = t
+        .widgetList<Transform>(find.descendant(
+            of: shifts, matching: find.byType(Transform)))
+        .map((tr) => tr.transform.storage[12])
+        .toList();
+    expect(landedDx, isNotEmpty);
+    expect(landedDx.every((dx) => dx == 0), isTrue);
   });
 
   testWidgets('draft: the typewriter reveals stations one by one', (t) async {

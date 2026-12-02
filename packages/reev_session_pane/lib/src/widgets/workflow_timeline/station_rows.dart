@@ -3,6 +3,7 @@ import 'package:reev_design/reev_design.dart';
 
 import '../../logic/status_dots.dart';
 import '../../logic/stream_chevrons.dart';
+import '../../logic/fill_growth.dart';
 import '../../logic/timeline_geometry.dart';
 import '../../logic/timeline_holes.dart';
 import '../../logic/march_light.dart' as logic_march;
@@ -456,6 +457,32 @@ class StationHead extends StatelessWidget {
 /// metadata) and the rail segment to the next station, one cell per station.
 /// Folded stations keep only their rail segment; pill columns never fold
 /// (user revision in the original: both sides symmetric).
+/// One station's fill-growth slide (`wf-slide`): a 320ms transform from
+/// -shift to 0 when a fill grows the timeline (stations with index greater
+/// than [FillSlide.after]). The key replays consecutive growths; reduced
+/// motion skips the animation like the original's CSS does.
+class FillSlideShift extends StatelessWidget {
+  const FillSlideShift({super.key, required this.slide, required this.child});
+
+  final FillSlide? slide;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final slide = this.slide;
+    if (slide == null || _reducedMotion(context)) return child;
+    return TweenAnimationBuilder<double>(
+      key: ValueKey(slide.key),
+      tween: Tween(begin: -slide.shift, end: 0),
+      duration: const Duration(milliseconds: slideMs),
+      curve: Curves.easeOutCubic,
+      builder: (context, dx, child) =>
+          Transform.translate(offset: Offset(dx, 0), child: child),
+      child: child,
+    );
+  }
+}
+
 class WorkflowStationRow extends StatelessWidget {
   const WorkflowStationRow({
     super.key,
@@ -470,6 +497,7 @@ class WorkflowStationRow extends StatelessWidget {
     this.penShown = const [],
     this.penIdle = false,
     this.fresh = const {},
+    this.slide,
     this.tailStub,
     this.onSelectStation,
   });
@@ -494,6 +522,9 @@ class WorkflowStationRow extends StatelessWidget {
   /// Fill ids just merged into the run: their stations land (`wf-land`).
   final Set<String> fresh;
 
+  /// Fill growth: stations past [FillSlide.after] slide from -shift.
+  final FillSlide? slide;
+
   /// `open` draws a 40px fading dashed stub after the last lamp; `filled`
   /// only reserves the room.
   final TimelineTailStub? tailStub;
@@ -510,7 +541,9 @@ class WorkflowStationRow extends StatelessWidget {
       child: Row(
         children: [
           for (var i = 0; i < n; i++)
-            _StationCell(
+            FillSlideShift(
+              slide: slide != null && i > slide!.after ? slide : null,
+              child: _StationCell(
               station: stations[i],
               last: i == n - 1,
               rail: rails[railKey(i, i + 1)],
@@ -531,6 +564,7 @@ class WorkflowStationRow extends StatelessWidget {
               onSelect: onSelectStation == null
                   ? null
                   : () => onSelectStation!(stations[i]),
+            ),
             ),
         ],
       ),
@@ -631,12 +665,16 @@ class WorkflowTimelineLamps extends StatelessWidget {
     required this.layout,
     required this.folded,
     this.draft = false,
+    this.slide,
   });
 
   final List<TimelineStation> stations;
   final TimelineLayout layout;
   final Set<int> folded;
   final bool draft;
+
+  /// Fill growth: lamps past [FillSlide.after] slide from -shift.
+  final FillSlide? slide;
 
   @override
   Widget build(BuildContext context) {
@@ -647,12 +685,15 @@ class WorkflowTimelineLamps extends StatelessWidget {
           Positioned(
             left: lampX(i, layout.inset) - 5,
             top: layout.rowY[stations[i].track] - 5,
-            child: Opacity(
-              opacity: folded.contains(i) ? 0 : 1,
-              child: LandAnimation(
-                active: draft,
-                child: StatusLamp(
-                  spec: stationLamp(stations[i].status, stations[i].hole),
+            child: FillSlideShift(
+              slide: slide != null && i > slide!.after ? slide : null,
+              child: Opacity(
+                opacity: folded.contains(i) ? 0 : 1,
+                child: LandAnimation(
+                  active: draft,
+                  child: StatusLamp(
+                    spec: stationLamp(stations[i].status, stations[i].hole),
+                  ),
                 ),
               ),
             ),
@@ -674,6 +715,7 @@ class WorkflowStationPlatform extends StatelessWidget {
     required this.fullNames,
     required this.folded,
     required this.titleOf,
+    this.slide,
     this.onSelectStation,
   });
 
@@ -682,6 +724,9 @@ class WorkflowStationPlatform extends StatelessWidget {
   final List<String> fullNames;
   final Set<int> folded;
   final String Function(TimelineStation) titleOf;
+
+  /// Fill growth: platform heads past [FillSlide.after] slide from -shift.
+  final FillSlide? slide;
   final void Function(TimelineStation)? onSelectStation;
 
   @override
@@ -695,17 +740,20 @@ class WorkflowStationPlatform extends StatelessWidget {
             top: layout.capY - platformRow / 2,
             width: stationWidth - captionX,
             height: railRow,
-            child: Opacity(
-              opacity: folded.contains(i)
-                  ? 0
-                  : (stations[i].ghost ? 0.4 : 1),
-              child: StationHead(
+            child: FillSlideShift(
+              slide: slide != null && i > slide!.after ? slide : null,
+              child: Opacity(
+                opacity: folded.contains(i)
+                    ? 0
+                    : (stations[i].ghost ? 0.4 : 1),
+                child: StationHead(
                 station: stations[i],
                 name: fullNames[i],
                 title: titleOf(stations[i]),
                 onSelect: onSelectStation == null
                     ? null
                     : () => onSelectStation!(stations[i]),
+                ),
               ),
             ),
           ),

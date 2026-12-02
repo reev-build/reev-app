@@ -498,6 +498,7 @@ class _WorkflowTimelineState extends State<WorkflowTimeline> {
                   draft: _draft,
                   folded: folded,
                   layout: layout,
+                  slide: _slide,
                   stations: stations,
                 ),
               if (banded)
@@ -505,6 +506,7 @@ class _WorkflowTimelineState extends State<WorkflowTimeline> {
                   folded: folded,
                   fullNames: fullNames,
                   layout: layout,
+                  slide: _slide,
                   stations: stations,
                   titleOf: stationTitle,
                   onSelectStation: widget.onSelectStation,
@@ -514,6 +516,7 @@ class _WorkflowTimelineState extends State<WorkflowTimeline> {
                   draft: _draft,
                   folded: folded,
                   fresh: _fresh,
+                  slide: _slide,
                   fullNames: fullNames,
                   penShown: penShown,
                   penIdle: penIdle,
@@ -639,7 +642,8 @@ class _WorkflowTimelineState extends State<WorkflowTimeline> {
       left: stationX(i, inset),
       top: pillsTop,
       width: stationWidth,
-      child: slides ? _Slid(slide: slide, child: column) : column,
+      child:
+          slides ? FillSlideShift(slide: slide, child: column) : column,
     );
   }
 
@@ -704,27 +708,6 @@ class _ArrowScroll extends StatelessWidget {
 
 /// Slide animation for fill growth: stations right of the insertion slide
 /// from -shift to their layout position (320ms).
-class _Slid extends StatelessWidget {
-  const _Slid({required this.slide, required this.child});
-
-  final FillSlide? slide;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final slide = this.slide;
-    if (slide == null) return child;
-    return TweenAnimationBuilder<double>(
-      key: ValueKey(slide.key),
-      tween: Tween(begin: -slide.shift, end: 0),
-      duration: const Duration(milliseconds: slideMs),
-      curve: Curves.easeOutCubic,
-      builder: (context, dx, child) =>
-          Transform.translate(offset: Offset(dx, 0), child: child),
-      child: child,
-    );
-  }
-}
 
 /// The scroller's two-band mask: the rail band fades at ledges (fully clear
 /// under the ledge, then a 40px ramp), the pill band fades only at the true

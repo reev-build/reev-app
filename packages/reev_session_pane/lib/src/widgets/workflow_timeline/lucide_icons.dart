@@ -1,0 +1,165 @@
+import 'package:material_ui/material_ui.dart';
+
+/// The lucide glyphs the workflow widgets use, drawn on the same 24 grid as
+/// the originals (stroke 2, round caps and joins; lucide 0.469 path data,
+/// verified against the published SVGs). PaneGlyphPainter in pane_header.dart
+/// is the precedent for drawing instead of depending on an icon font.
+enum LucideGlyph {
+  circleCheck,
+  circleX,
+  circleHelp,
+  loaderCircle,
+  arrowUpRight,
+  terminal,
+  repeat2,
+  pen,
+  chevronDown,
+}
+
+class LucideGlyphPainter extends CustomPainter {
+  LucideGlyphPainter(this.glyph, this.color);
+  final LucideGlyph glyph;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 24);
+    final p = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final path = Path();
+    switch (glyph) {
+      case LucideGlyph.circleCheck:
+        path.addOval(Rect.fromCircle(center: const Offset(12, 12), radius: 10));
+        path.moveTo(9, 12);
+        path.lineTo(11, 14);
+        path.lineTo(15, 10);
+      case LucideGlyph.circleX:
+        path.addOval(Rect.fromCircle(center: const Offset(12, 12), radius: 10));
+        path.moveTo(15, 9);
+        path.lineTo(9, 15);
+        path.moveTo(9, 9);
+        path.lineTo(15, 15);
+      case LucideGlyph.circleHelp:
+        path.addOval(Rect.fromCircle(center: const Offset(12, 12), radius: 10));
+        path.moveTo(9.09, 9);
+        path.arcToPoint(const Offset(14.92, 10),
+            radius: const Radius.circular(3), clockwise: true);
+        path.cubicTo(14.92, 12, 11.92, 13, 11.92, 15);
+        path.moveTo(12, 17);
+        path.lineTo(12.01, 17);
+      case LucideGlyph.loaderCircle:
+        path.moveTo(21, 12);
+        path.arcToPoint(const Offset(14.781, 3.44),
+            radius: const Radius.circular(9),
+            largeArc: true,
+            clockwise: true);
+      case LucideGlyph.arrowUpRight:
+        path.moveTo(7, 7);
+        path.lineTo(17, 7);
+        path.lineTo(17, 17);
+        path.moveTo(7, 17);
+        path.lineTo(17, 7);
+      case LucideGlyph.terminal:
+        path.moveTo(4, 17);
+        path.lineTo(10, 11);
+        path.lineTo(4, 5);
+        path.moveTo(12, 19);
+        path.lineTo(20, 19);
+      case LucideGlyph.repeat2:
+        path.moveTo(2, 9);
+        path.lineTo(5, 6);
+        path.lineTo(8, 9);
+        path.moveTo(13, 18);
+        path.lineTo(7, 18);
+        path.arcToPoint(const Offset(5, 16),
+            radius: const Radius.circular(2), clockwise: true);
+        path.lineTo(5, 6);
+        path.moveTo(22, 15);
+        path.lineTo(19, 18);
+        path.lineTo(16, 15);
+        path.moveTo(11, 6);
+        path.lineTo(17, 6);
+        path.arcToPoint(const Offset(19, 8),
+            radius: const Radius.circular(2), clockwise: true);
+        path.lineTo(19, 18);
+      case LucideGlyph.pen:
+        path.moveTo(21.174, 6.812);
+        path.arcToPoint(const Offset(17.188, 2.825),
+            radius: const Radius.circular(1), clockwise: false);
+        path.lineTo(3.842, 16.174);
+        path.arcToPoint(const Offset(3.342, 17.004),
+            radius: const Radius.circular(2), clockwise: false);
+        path.lineTo(2.021, 21.356);
+        path.arcToPoint(const Offset(2.644, 21.978),
+            radius: const Radius.circular(0.5), clockwise: false);
+        path.lineTo(6.997, 20.658);
+        path.arcToPoint(const Offset(7.827, 20.161),
+            radius: const Radius.circular(2), clockwise: false);
+        path.close();
+      case LucideGlyph.chevronDown:
+        path.moveTo(6, 9);
+        path.lineTo(12, 15);
+        path.lineTo(18, 9);
+    }
+    canvas.drawPath(path, p);
+  }
+
+  @override
+  bool shouldRepaint(LucideGlyphPainter old) =>
+      old.glyph != glyph || old.color != color;
+}
+
+/// A sized lucide glyph.
+class LucideIcon extends StatelessWidget {
+  const LucideIcon(this.glyph, {super.key, this.size = 14, this.color});
+
+  final LucideGlyph glyph;
+  final double size;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = color ?? IconTheme.of(context).color ?? const Color(0xFF000000);
+    return CustomPaint(
+      size: Size.square(size),
+      painter: LucideGlyphPainter(glyph, c),
+    );
+  }
+}
+
+/// LoaderCircle with animate-spin (1s linear, off under reduced motion).
+class SpinningLoader extends StatefulWidget {
+  const SpinningLoader({super.key, this.size = 14, this.color});
+
+  final double size;
+  final Color? color;
+
+  @override
+  State<SpinningLoader> createState() => _SpinningLoaderState();
+}
+
+class _SpinningLoaderState extends State<SpinningLoader>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 1),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = LucideIcon(LucideGlyph.loaderCircle,
+        size: widget.size, color: widget.color);
+    if (MediaQuery.disableAnimationsOf(context)) return icon;
+    return RotationTransition(turns: _c, child: icon);
+  }
+}

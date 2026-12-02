@@ -2,9 +2,81 @@ import 'package:flutter/widgets.dart';
 
 /// Minimal en/ar strings. The i18n pipeline track will replace this with ARB;
 /// keep the getter names stable.
+/// ICU plural forms of the workflow timeline's count strings (verbatim from
+/// app_en.arb / app_ar.arb; the pane's tf() does no ICU, so plural keys live
+/// here as form tables picked by CLDR rules).
+const Map<String, Map<String, String>> _pluralsEn = {
+  'chatToolCallWorkflowTimelineRounds': {
+    'one': 'visited {count} time',
+    'other': 'visited {count} times',
+  },
+  'chatToolCallWorkflowTimelineRosterMoreTitle': {
+    'one': '{count} more subagent · list everyone in the run pane',
+    'other': '{count} more subagents · list everyone in the run pane',
+  },
+  'chatToolCallWorkflowTimelineRosterDoorFold': {
+    'one': '{count} more subagent · fold',
+    'other': '{count} more subagents · fold',
+  },
+  'chatToolCallWorkflowTimelineRosterDoorList': {
+    'one': '{count} more subagent · list them here',
+    'other': '{count} more subagents · list them here',
+  },
+  'chatToolCallWorkflowDigestHoles': {
+    'one': '{count} hole to fill',
+    'other': '{count} holes to fill',
+  },
+};
+
+const Map<String, Map<String, String>> _pluralsAr = {
+  'chatToolCallWorkflowTimelineRounds': {
+    'zero': 'تمت زيارته {count} مرة',
+    'one': 'تمت زيارته مرة واحدة',
+    'two': 'تمت زيارته مرتين',
+    'few': 'تمت زيارته {count} مرات',
+    'many': 'تمت زيارته {count} مرة',
+    'other': 'تمت زيارته {count} مرة',
+  },
+  'chatToolCallWorkflowTimelineRosterMoreTitle': {
+    'zero': '{count} وكيلًا فرعيًا آخر · اعرض الجميع في لوحة التشغيل',
+    'one': 'وكيل فرعي آخر · اعرض الجميع في لوحة التشغيل',
+    'two': 'وكيلان فرعيان آخران · اعرض الجميع في لوحة التشغيل',
+    'few': '{count} وكلاء فرعيين آخرين · اعرض الجميع في لوحة التشغيل',
+    'many': '{count} وكيلًا فرعيًا آخر · اعرض الجميع في لوحة التشغيل',
+    'other': '{count} وكيلًا فرعيًا آخر · اعرض الجميع في لوحة التشغيل',
+  },
+  'chatToolCallWorkflowTimelineRosterDoorFold': {
+    'zero': '{count} وكيلًا فرعيًا آخر · طيّ',
+    'one': 'وكيل فرعي آخر · طيّ',
+    'two': 'وكيلان فرعيان آخران · طيّ',
+    'few': '{count} وكلاء فرعيين آخرين · طيّ',
+    'many': '{count} وكيلًا فرعيًا آخر · طيّ',
+    'other': '{count} وكيلًا فرعيًا آخر · طيّ',
+  },
+  'chatToolCallWorkflowTimelineRosterDoorList': {
+    'zero': '{count} وكيلًا فرعيًا آخر · اعرضهم هنا',
+    'one': 'وكيل فرعي آخر · اعرضهم هنا',
+    'two': 'وكيلان فرعيان آخران · اعرضهم هنا',
+    'few': '{count} وكلاء فرعيين آخرين · اعرضهم هنا',
+    'many': '{count} وكيلًا فرعيًا آخر · اعرضهم هنا',
+    'other': '{count} وكيلًا فرعيًا آخر · اعرضهم هنا',
+  },
+  'chatToolCallWorkflowDigestHoles': {
+    'zero': 'لا فجوات للملء',
+    'one': 'فجوة واحدة للملء',
+    'two': 'فجوتان للملء',
+    'few': '{count} فجوات للملء',
+    'many': '{count} فجوة للملء',
+    'other': '{count} فجوة للملء',
+  },
+};
+
 class PaneStrings {
-  const PaneStrings._(this._m);
+  const PaneStrings._(this._m, {this.arabic = false});
   final Map<String, String> _m;
+
+  /// Arabic map selected (picks the six-form CLDR plural tables).
+  final bool arabic;
   static const _en = {
     'send': 'Send',
     'stop': 'Stop',
@@ -15,6 +87,7 @@ class PaneStrings {
     'edit': 'Edit',
     'fork': 'Fork',
     'anchor': 'Anchor',
+    'retryStronger': 'Retry with stronger model',
     'workspace': 'Workspace',
     'cancel': 'Cancel',
     'sendNow': 'Send now',
@@ -43,7 +116,6 @@ class PaneStrings {
     'collapse': 'Collapse',
     'cuaGroupLabel': 'Computer Use',
     'older': 'Load older',
-    'retryStronger': 'Retry with stronger model',
     'retry': 'Retry', 'retrying': 'Retrying {a} of {n}', 'sending': 'Sending...',
     'genUiTitle': 'Generated UI',
     'genUiLoading': 'Loading generated UI...',
@@ -96,6 +168,19 @@ class PaneStrings {
     'errBiz3008': 'The system is busy. Please switch models, upgrade your account, or try again later.',
     'errBiz3009': 'The system is busy. Please switch models, upgrade your account, or try again later.',
     'errBiz3010': 'The system is busy. Please switch models, upgrade your account, or try again later.',
+    'chatToolCallWorkflowTimelineRosterMore': '{count} more',
+    'chatToolCallWorkflowTimelineRosterDone': '{count} done',
+    'chatToolCallWorkflowTimelineRosterRunning': '{count} running',
+    'chatToolCallWorkflowTimelineRosterFailed': '{count} failed',
+    'chatToolCallWorkflowTimelineRosterPending': '{count} pending',
+    'chatToolCallWorkflowGraphStatusDone': 'done',
+    'chatToolCallWorkflowGraphStatusRunning': 'running',
+    'chatToolCallWorkflowGraphStatusFailed': 'failed',
+    'chatToolCallWorkflowGraphStatusPending': 'pending',
+    'chatToolCallWorkflowHoleWaiting': 'waiting',
+    'chatToolCallWorkflowTimelineOpenAgent': 'Open the transcript of {name}',
+    'chatToolCallWorkflowTimelineOpenScript': "Open the script's steps at {phase}",
+    'chatToolCallWorkflowDigestHole': '{count} hole to fill',
     'chatToolCallWorkflowSaveScopeLabel': 'Scope',
     'chatToolCallWorkflowSaveScopeProject': 'Project',
     'chatToolCallWorkflowSaveScopeGlobal': 'Global · visible from every project',
@@ -362,6 +447,7 @@ class PaneStrings {
     'edit': 'تعديل',
     'fork': 'تفرّع',
     'anchor': 'تثبيت',
+    'retryStronger': 'أعد المحاولة بنموذج أقوى',
     'workspace': 'مساحة العمل',
     'cancel': 'إلغاء',
     'sendNow': 'أرسل الآن',
@@ -390,7 +476,6 @@ class PaneStrings {
     'collapse': 'طيّ',
     'cuaGroupLabel': 'استخدام الحاسوب',
     'older': 'تحميل الأقدم',
-    'retryStronger': 'أعد المحاولة بنموذج أقوى',
     'retry': 'إعادة المحاولة', 'retrying': 'إعادة المحاولة {a} من {n}', 'sending': 'جارٍ الإرسال...',
     'genUiTitle': 'واجهة مولّدة',
     'genUiLoading': 'جارٍ تحميل الواجهة المولّدة...',
@@ -441,6 +526,19 @@ class PaneStrings {
     'errBiz3008': 'النظام مشغول. بدّل النموذج، أو قم بترقية حسابك، أو حاول مرة أخرى لاحقًا.',
     'errBiz3009': 'النظام مشغول. بدّل النموذج، أو قم بترقية حسابك، أو حاول مرة أخرى لاحقًا.',
     'errBiz3010': 'النظام مشغول. بدّل النموذج، أو قم بترقية حسابك، أو حاول مرة أخرى لاحقًا.',
+    'chatToolCallWorkflowTimelineRosterMore': '{count} أخرى',
+    'chatToolCallWorkflowTimelineRosterDone': '{count} منتهية',
+    'chatToolCallWorkflowTimelineRosterRunning': '{count} قيد التشغيل',
+    'chatToolCallWorkflowTimelineRosterFailed': '{count} فاشلة',
+    'chatToolCallWorkflowTimelineRosterPending': '{count} معلّقة',
+    'chatToolCallWorkflowGraphStatusDone': 'تم',
+    'chatToolCallWorkflowGraphStatusRunning': 'قيد التشغيل',
+    'chatToolCallWorkflowGraphStatusFailed': 'فشل',
+    'chatToolCallWorkflowGraphStatusPending': 'معلّق',
+    'chatToolCallWorkflowHoleWaiting': 'بانتظار',
+    'chatToolCallWorkflowTimelineOpenAgent': 'فتح نص محادثة \u2068{name}\u2069',
+    'chatToolCallWorkflowTimelineOpenScript': 'فتح خطوات السكربت عند \u2068{phase}\u2069',
+    'chatToolCallWorkflowDigestHole': '{count} فجوة للملء',
     'chatToolCallWorkflowSaveScopeLabel': 'النطاق',
     'chatToolCallWorkflowSaveScopeProject': 'المشروع',
     'chatToolCallWorkflowSaveScopeGlobal': 'عام · مرئي من كل مشروع',
@@ -694,13 +792,16 @@ class PaneStrings {
     'auto': 'تلقائي',
   };
   /// Test/helper access without a BuildContext.
-  factory PaneStrings.forLocale(Locale locale) =>
-      locale.languageCode == 'ar' ? const PaneStrings._(_ar) : const PaneStrings._(_en);
+  factory PaneStrings.forLocale(Locale locale) => locale.languageCode == 'ar'
+      ? const PaneStrings._(_ar, arabic: true)
+      : const PaneStrings._(_en);
 
   static PaneStrings of(BuildContext c) {
     final code = Localizations.maybeLocaleOf(c)?.languageCode ??
         Directionality.of(c).name; // fallback unused in practice
-    return code == 'ar' ? const PaneStrings._(_ar) : const PaneStrings._(_en);
+    return code == 'ar'
+        ? const PaneStrings._(_ar, arabic: true)
+        : const PaneStrings._(_en);
   }
 
   String workedFor(int n) => _m['workedFor']!.replaceAll('{n}', '$n');
@@ -720,4 +821,35 @@ class PaneStrings {
   String of2(int i, int n) => _m['questionOf']!.replaceAll('{i}', '$i').replaceAll('{n}', '$n');
   String ofDone(int d, int t) =>
       _m['ofDone']!.replaceAll('{done}', '$d').replaceAll('{total}', '$t');
+
+  /// CLDR pick over the ICU plural tables (en: one/other; ar: full six).
+  String _plural(String key, int count) {
+    final forms = (arabic ? _pluralsAr : _pluralsEn)[key]!;
+    final mod100 = count % 100;
+    final form = !arabic
+        ? (count == 1 ? 'one' : 'other')
+        : count == 0
+            ? 'zero'
+            : count == 1
+                ? 'one'
+                : count == 2
+                    ? 'two'
+                    : mod100 >= 3 && mod100 <= 10
+                        ? 'few'
+                        : mod100 >= 11 && mod100 <= 99
+                            ? 'many'
+                            : 'other';
+    return forms[form]!.replaceAll('{count}', '$count');
+  }
+
+  String wfTimelineRounds(int count) =>
+      _plural('chatToolCallWorkflowTimelineRounds', count);
+  String wfRosterMoreTitle(int count) =>
+      _plural('chatToolCallWorkflowTimelineRosterMoreTitle', count);
+  String wfRosterDoorFold(int count) =>
+      _plural('chatToolCallWorkflowTimelineRosterDoorFold', count);
+  String wfRosterDoorList(int count) =>
+      _plural('chatToolCallWorkflowTimelineRosterDoorList', count);
+  String wfDigestHoles(int count) =>
+      _plural('chatToolCallWorkflowDigestHoles', count);
 }

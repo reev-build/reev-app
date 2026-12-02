@@ -7,6 +7,8 @@ pub mod errors;
 pub mod graph;
 pub mod hash;
 pub mod hole;
+#[cfg(feature = "quickjs")]
+pub mod host;
 pub mod journal;
 pub mod ports;
 pub mod replay;

@@ -35,6 +35,8 @@ session-search = ["dep:rusqlite"]
 snapshots = ["dep:reev-snapshots"]
 # js tool (jsrepl/session.rs); off until the quickjs runtime ships on Android
 quickjs = ["dep:rquickjs"]
+# Run host adapter (WorkflowRunSubmitPort over reev_workflow::host); needs QuickJS in reev-workflow
+run-host = ["reev-workflow/quickjs"]
 # ToolRuntime::output_media (engine merged-75 core); on by default now that core has it
 output-media-hooks = []
 default = ["session-hooks", "session-search", "output-media-hooks"]

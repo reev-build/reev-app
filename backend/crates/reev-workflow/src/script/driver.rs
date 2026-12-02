@@ -33,8 +33,13 @@ use serde_json::Value as Json;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::qjs::{catch, js_to_json, SandboxLimits};
+
+fn lock_engine(m: &Mutex<Engine>) -> MutexGuard<'_, Engine> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// What a `drive()` call left behind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,7 +81,7 @@ globalThis.__host = {
 /// single-threaded, so the driver (and the engine inside it) is !Send by construction.
 #[derive(Clone)]
 struct Shared {
-    engine: Rc<RefCell<Engine>>,
+    engine: Arc<Mutex<Engine>>,
     resolvers: Rc<RefCell<HashMap<Ticket, (Persistent<Function<'static>>, Persistent<Function<'static>>)>>>,
     counters: Rc<RefCell<HashMap<&'static str, u64>>>,
     completion: Rc<RefCell<Option<Result<Json, String>>>>,
@@ -109,6 +114,7 @@ struct ScriptDriverInner {
     ctx: Context,
     script: Option<String>,
     started: bool,
+    args: Option<String>,
 }
 
 impl Drop for ScriptDriver {
@@ -127,6 +133,13 @@ impl ScriptDriver {
     /// Build a driver around `engine`, ready to run `js` (already type-stripped). The engine's
     /// `Driver` receives `start_ask` / `start_world_read` as the script reaches those calls.
     pub fn new(engine: Engine, js: String, limits: SandboxLimits) -> Result<Self, WorkflowError> {
+        Self::new_shared(Arc::new(Mutex::new(engine)), js, limits)
+    }
+
+    /// Like [`new`](Self::new) over an engine other threads also hold (run host: fills, cancels and
+    /// outcome deliveries lock it between `drive()` calls). Never lock it from inside a `Driver`
+    /// callback the engine fires during `drive()`: the driver already holds it there.
+    pub fn new_shared(engine: Arc<Mutex<Engine>>, js: String, limits: SandboxLimits) -> Result<Self, WorkflowError> {
         let rt = rquickjs::Runtime::new().map_err(|e| WorkflowError::new(ErrorCode::DriverError, format!("quickjs runtime: {e}")))?;
         rt.set_memory_limit(limits.memory_bytes);
         rt.set_max_stack_size(limits.stack_bytes);
@@ -135,25 +148,41 @@ impl ScriptDriver {
         rt.set_interrupt_handler(Some(Box::new(move || steps.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= max)));
         let ctx = Context::full(&rt).map_err(|e| WorkflowError::new(ErrorCode::DriverError, format!("quickjs context: {e}")))?;
         let shared = Shared {
-            engine: Rc::new(RefCell::new(engine)),
+            engine,
             resolvers: Rc::new(RefCell::new(HashMap::new())),
             counters: Rc::new(RefCell::new(HashMap::new())),
             completion: Rc::new(RefCell::new(None)),
         };
-        let driver = ScriptDriver { inner: Some(ScriptDriverInner { shared, ctx, script: Some(js), started: false }) };
+        let driver = ScriptDriver { inner: Some(ScriptDriverInner { shared, ctx, script: Some(js), started: false, args: None }) };
         driver.install_host_fns()?;
         Ok(driver)
     }
 
+    /// The script's `args` global: `Object.freeze(JSON.parse(..))` (shallow freeze, as in the
+    /// reference cell). Call before the first `drive()`.
+    pub fn set_args(&mut self, args: &Json) {
+        self.inner.as_mut().expect("driver consumed").args = Some(args.to_string());
+    }
+
     /// Read access to the engine between `drive()` calls.
     pub fn with_engine<R>(&self, f: impl FnOnce(&Engine) -> R) -> R {
-        f(&self.inner.as_ref().expect("driver consumed").shared.engine.borrow())
+        f(&lock_engine(&self.inner.as_ref().expect("driver consumed").shared.engine))
     }
 
     /// Mutating access between `drive()` calls: this is how the outer integration delivers
     /// `ask_submit_attempted` / `ask_turn_ended` / `world_read_done` outcomes.
     pub fn with_engine_mut<R>(&self, f: impl FnOnce(&mut Engine) -> R) -> R {
-        f(&mut self.inner.as_ref().expect("driver consumed").shared.engine.borrow_mut())
+        f(&mut lock_engine(&self.inner.as_ref().expect("driver consumed").shared.engine))
+    }
+
+    /// Consume the driver (releasing the QuickJS context) and hand back the shared engine.
+    pub fn into_shared(mut self) -> Arc<Mutex<Engine>> {
+        let inner = self.inner.take().expect("driver already consumed");
+        inner.shared.resolvers.borrow_mut().clear();
+        inner.ctx.with(|ctx| ctx.run_gc());
+        let ScriptDriverInner { shared, ctx, .. } = inner;
+        drop(ctx);
+        shared.engine.clone()
     }
 
     /// Consume the driver and hand back the engine (journal handoff for resume). Dropping the
@@ -166,7 +195,9 @@ impl ScriptDriver {
         inner.ctx.with(|ctx| ctx.run_gc());
         let ScriptDriverInner { shared, ctx, .. } = inner;
         drop(ctx);
-        Rc::try_unwrap(shared.engine).map(RefCell::into_inner).unwrap_or_else(|_| panic!("engine still shared after context drop"))
+        Arc::try_unwrap(shared.engine)
+            .map(|m| m.into_inner().unwrap_or_else(|e| e.into_inner()))
+            .unwrap_or_else(|_| panic!("engine still shared after context drop (use into_shared)"))
     }
 
     /// Run the script until it settles the run or parks on unsettled tickets.
@@ -178,6 +209,18 @@ impl ScriptDriver {
             // __reev_complete/__reev_fail so no promise state crosses drive() calls.
             inner.ctx.with(|ctx| {
                 if let Err(e) = ctx.eval::<Value, _>(PRELUDE.as_bytes()) {
+                    let msg = match e {
+                        rquickjs::Error::Exception => catch(&ctx),
+                        other => format!("{other}"),
+                    };
+                    *inner.shared.completion.borrow_mut() = Some(Err(msg));
+                    return;
+                }
+                let args_js = match inner.args.take() {
+                    Some(a) => format!("globalThis.args = Object.freeze(JSON.parse({}));", serde_json::to_string(&a).unwrap_or_default()),
+                    None => "globalThis.args = Object.freeze({});".to_string(),
+                };
+                if let Err(e) = ctx.eval::<Value, _>(args_js.as_bytes()) {
                     let msg = match e {
                         rquickjs::Error::Exception => catch(&ctx),
                         other => format!("{other}"),
@@ -198,7 +241,7 @@ impl ScriptDriver {
         }
         loop {
             // 1. deliver settled tickets into their promise resolvers (pump step 1).
-            let settled = inner.shared.engine.borrow_mut().drain_settled();
+            let settled = lock_engine(&inner.shared.engine).drain_settled();
             let had_settled = !settled.is_empty();
             if had_settled {
                 inner.ctx.with(|ctx| {
@@ -242,17 +285,17 @@ impl ScriptDriver {
             if let Some(outcome) = done {
                 match outcome {
                     Ok(v) => {
-                        let failed = matches!(inner.shared.engine.borrow().status(), RunStatus::Errored | RunStatus::Stopped);
+                        let failed = matches!(lock_engine(&inner.shared.engine).status(), RunStatus::Errored | RunStatus::Stopped);
                         // A facade call may already have failed the run (duplicate name, caps);
                         // don't overwrite that settlement with the script's return value.
                         if !failed {
-                            inner.shared.engine.borrow_mut().complete(v);
+                            lock_engine(&inner.shared.engine).complete(v);
                         }
                     }
                     Err(msg) => {
-                        let settled_already = matches!(inner.shared.engine.borrow().status(), RunStatus::Completed | RunStatus::Errored | RunStatus::Stopped);
+                        let settled_already = matches!(lock_engine(&inner.shared.engine).status(), RunStatus::Completed | RunStatus::Errored | RunStatus::Stopped);
                         if !settled_already {
-                            inner.shared.engine.borrow_mut().fail(WorkflowError::new(ErrorCode::DriverError, format!("Script error: {msg}")));
+                            lock_engine(&inner.shared.engine).fail(WorkflowError::new(ErrorCode::DriverError, format!("Script error: {msg}")));
                         }
                     }
                 }
@@ -263,8 +306,8 @@ impl ScriptDriver {
             //    until the slice end (pump step 3) — and loop once more if that released
             //    anything; otherwise parked.
             if !had_settled {
-                inner.shared.engine.borrow_mut().end_slice();
-                if !inner.shared.engine.borrow_mut().drain_settled_peek() {
+                lock_engine(&inner.shared.engine).end_slice();
+                if !lock_engine(&inner.shared.engine).drain_settled_peek() {
                     return Ok(DriveOutcome::Parked);
                 }
             }
@@ -280,20 +323,20 @@ impl ScriptDriver {
 
             let engine = sh.engine.clone();
             g.set("__reev_log", Function::new(ctx.clone(), move |msg: String| {
-                engine.borrow_mut().log(&msg);
+                lock_engine(&engine).log(&msg);
             }))?;
 
             let shared2 = sh.clone();
             g.set("__reev_report", Function::new(ctx.clone(), move |item: Value, artifact_id: Option<String>| {
                 let site = shared2.site("report");
-                shared2.engine.borrow_mut().report(&site, &js_to_json(item), artifact_id.as_deref());
+                lock_engine(&shared2.engine).report(&site, &js_to_json(item), artifact_id.as_deref());
             }))?;
 
             let shared3 = sh.clone();
             g.set("__reev_agent", Function::new(ctx.clone(), move |ctx2: Ctx, name: Option<String>, persona: Option<Value>| -> rquickjs::Result<String> {
                 let site = shared3.site("agent");
                 let persona_json = persona.map(|p| js_to_json(p));
-                match shared3.engine.borrow_mut().create_actor(&site, name.as_deref(), persona_json.as_ref()) {
+                match lock_engine(&shared3.engine).create_actor(&site, name.as_deref(), persona_json.as_ref()) {
                     Ok(id) => Ok(id),
                     Err(e) => Err(Exception::throw_message(&ctx2, &e.to_string())),
                 }
@@ -306,7 +349,7 @@ impl ScriptDriver {
                 // Strip lowering emits .ask({"$schema": <json>}, instructions); unwrap it.
                 let schema_json = schema_json.and_then(|mut s| s.as_object_mut().and_then(|o| o.remove("$schema")));
                 let spec = AskSpec { typed: schema_json.is_some(), schema: schema_json };
-                let mut eng = shared4.engine.borrow_mut();
+                let mut eng = lock_engine(&shared4.engine);
                 if let Err(e) = eng.register_ask_spec(&site, spec) {
                     return Err(Exception::throw_message(&ctx2, &e.to_string()));
                 }
@@ -320,7 +363,7 @@ impl ScriptDriver {
             g.set("__reev_read", Function::new(ctx.clone(), move |op: String, args: Vec<Value>, resolve: Persistent<Function<'static>>, reject: Persistent<Function<'static>>| -> rquickjs::Result<()> {
                 let site = shared5.site("read");
                 let args_json: Vec<Json> = args.into_iter().map(js_to_json).collect();
-                let ticket = shared5.engine.borrow_mut().world_read(&site, &op, args_json);
+                let ticket = lock_engine(&shared5.engine).world_read(&site, &op, args_json);
                 shared5.resolvers.borrow_mut().insert(ticket, (resolve, reject));
                 Ok(())
             }))?;
@@ -330,7 +373,7 @@ impl ScriptDriver {
             // settles with `{code}` through `drain_settled`, like any other.
             let shared6 = sh.clone();
             g.set("__reev_hole", Function::new(ctx.clone(), move |site: String, name: Option<String>, prompt: Option<String>, resolve: Persistent<Function<'static>>, reject: Persistent<Function<'static>>| {
-                let ticket = shared6.engine.borrow_mut().hole(&site, name.as_deref().unwrap_or(""), prompt.as_deref());
+                let ticket = lock_engine(&shared6.engine).hole(&site, name.as_deref().unwrap_or(""), prompt.as_deref());
                 shared6.resolvers.borrow_mut().insert(ticket, (resolve, reject));
             }))?;
 

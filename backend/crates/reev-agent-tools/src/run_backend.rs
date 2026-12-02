@@ -29,6 +29,8 @@ pub trait DraftStore: Send + Sync {
     fn path_of(&self, run_id: &str) -> Option<String>;
     /// Rewrite the run's draft in place, or mint one when it has none. Returns the path written.
     fn write(&self, run_id: &str, text: &str) -> Result<String, String>;
+    /// Record the draft a run was launched from, so a fill rewrites it in place. Default: no-op.
+    fn adopt(&self, _run_id: &str, _path: &str) {}
 }
 
 /// Drafts as files under a directory (`<dir>/<run id>.workflow.ts`). Paths seeded with `adopt` (a draft the run was
@@ -53,6 +55,9 @@ fn file_stem(run_id: &str) -> String {
 }
 
 impl DraftStore for FsDraftStore {
+    fn adopt(&self, run_id: &str, path: &str) {
+        FsDraftStore::adopt(self, run_id, path)
+    }
     fn path_of(&self, run_id: &str) -> Option<String> {
         self.paths.lock().unwrap_or_else(|e| e.into_inner()).get(run_id).cloned()
     }
@@ -91,6 +96,11 @@ impl MemoryDraftStore {
 }
 
 impl DraftStore for MemoryDraftStore {
+    fn adopt(&self, run_id: &str, path: &str) {
+        let mut g = self.drafts.lock().unwrap_or_else(|e| e.into_inner());
+        let text = g.get(run_id).map(|d| d.1.clone()).unwrap_or_default();
+        g.insert(run_id.to_string(), (path.to_string(), text));
+    }
     fn path_of(&self, run_id: &str) -> Option<String> {
         self.drafts.lock().unwrap_or_else(|e| e.into_inner()).get(run_id).map(|d| d.0.clone())
     }
@@ -124,6 +134,10 @@ impl LiveRuns {
     pub fn with_on_filled(mut self, f: impl Fn(&str) + Send + Sync + 'static) -> Self {
         self.on_filled = Some(Arc::new(f));
         self
+    }
+    /// Seed a run's draft path (see [`DraftStore::adopt`]).
+    pub fn adopt_draft(&self, run_id: &str, path: &str) {
+        self.drafts.adopt(run_id, path);
     }
     pub fn register(&self, run_id: &str, engine: Arc<Mutex<Engine>>) {
         lock(&self.runs).insert(run_id.to_string(), engine);

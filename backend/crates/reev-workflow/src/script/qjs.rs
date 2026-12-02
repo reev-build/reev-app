@@ -117,6 +117,10 @@ pub fn js_to_json(v: Value<'_>) -> serde_json::Value {
         return json!(i);
     }
     if let Some(n) = v.as_number() {
+        // whole numbers stay integers (JSON.parse and arithmetic can yield float-typed ones)
+        if n.fract() == 0.0 && n.abs() < 9.0e15 {
+            return json!(n as i64);
+        }
         return serde_json::Number::from_f64(n).map(serde_json::Value::Number).unwrap_or(serde_json::Value::Null);
     }
     if let Some(s) = v.as_string().and_then(|s| s.to_string().ok()) {

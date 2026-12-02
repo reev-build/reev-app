@@ -79,6 +79,17 @@ fn is_auto_screenshot_trigger(command: &Json) -> bool {
     if matches!(method, "capabilities" | "list" | "listUserTabs" | "browserVisibilityGet") {
         return false;
     }
+    // delta 28: data reads and configuration commands never change the page, so no auto screenshot.
+    if matches!(
+        method,
+        "networkEnable" | "networkDisable" | "getNetworkEvents" | "setBlockList" | "getBlockList"
+            | "clearBlockList" | "getConsoleLogs" | "getPageErrors" | "clearConsoleLogs" | "getCookies"
+            | "setCookie" | "clearCookies" | "getStorage" | "setStorageItem" | "removeStorageItem"
+            | "clearStorage" | "exportSession" | "setUserAgent" | "setDeviceMetrics"
+            | "setTouchEmulation" | "setNetworkThrottle" | "getNetworkThrottle"
+    ) {
+        return false;
+    }
     !matches!(method, "cancelRequest" | "closeSession" | "finalizeTabs" | "nameSession" | "turnEnded")
 }
 
@@ -650,6 +661,130 @@ mod tests {
         let v: Value = serde_json::from_str(r.result.as_deref().unwrap()).unwrap();
         assert_eq!(v[0], "TypeError");
         assert_eq!(v[1], "setViewportSize requires integer width 320..3840 and height 320..2160");
+    }
+
+    // ---- delta 28 bridge extensions ----
+
+    fn ext_descriptor(type_: &str, tab_caps: &[&str]) -> Value {
+        json!({
+            "id": "iab-1", "generation": 3, "type": type_, "name": "Test",
+            "capabilities": {"browser": [],
+                "tab": tab_caps.iter().map(|c| json!({"id": c, "description": c})).collect::<Vec<_>>()},
+        })
+    }
+
+    fn ext_broker(type_: &'static str, caps: &'static [&'static str]) -> FakeBroker {
+        fake_broker(move |req| {
+            if req["op"] == "list" {
+                return json!({"browsers": [ext_descriptor(type_, caps)]});
+            }
+            let cmd = &req["command"];
+            match cmd["method"].as_str().unwrap() {
+                "list" => json!({"result": {"ok": true, "elapsedMs": 1, "tabs": []}}),
+                "newTab" => json!({"result": {"ok": true, "elapsedMs": 1, "tab": tab_summary("tab-n", "about:blank")}}),
+                "getNetworkEvents" => json!({"result": {"ok": true, "elapsedMs": 1,
+                    "events": [{"seq": 1, "url": "https://x.example/\u{627}"}], "nextSeq": 2, "dropped": 0}}),
+                "getBlockList" => json!({"result": {"ok": true, "elapsedMs": 1, "patterns": ["*.ads.example"], "blockedCount": 4}}),
+                "exportSession" => json!({"result": {"ok": true, "elapsedMs": 1,
+                    "session": {"version": 1, "url": "https://x.example/", "cookies": [],
+                                "localStorage": {"\u{645}\u{641}\u{62a}\u{627}\u{62d}": "\u{642}\u{64a}\u{645}\u{629}"}, "sessionStorage": {}}}}),
+                _ => json!({"result": {"ok": true, "elapsedMs": 1}}),
+            }
+        })
+    }
+
+    const ALL_EXT_CAPS: &[&str] = &["network", "blocking", "console", "cookies", "storage", "emulation", "throttle"];
+
+    #[test]
+    fn ext_members_visible_only_with_advertised_capabilities() {
+        let full = ext_broker("iab", ALL_EXT_CAPS);
+        let mut s = session(&full);
+        let r = run(&mut s, "const b = await agent.browsers.getDefault(); const t = await b.tabs.new(); [typeof t.network, typeof t.blocking, typeof t.console, typeof t.cookies, typeof t.storage, typeof t.emulation, typeof t.exportSession, typeof t.setNetworkThrottle, typeof t.applyDevicePreset]");
+        let v: Value = serde_json::from_str(r.result.as_deref().unwrap()).unwrap();
+        assert_eq!(v, json!(["object", "object", "object", "object", "object", "object", "function", "function", "function"]));
+        let none = ext_broker("extension", &[]);
+        let mut s = session(&none);
+        let r = run(&mut s, "const b = await agent.browsers.getDefault(); const t = await b.tabs.new(); [typeof t.network, typeof t.blocking, typeof t.console, typeof t.cookies, typeof t.storage, typeof t.emulation, typeof t.exportSession, typeof t.setNetworkThrottle, typeof t.applyDevicePreset, typeof t.setViewportSize]");
+        let v: Value = serde_json::from_str(r.result.as_deref().unwrap()).unwrap();
+        assert_eq!(v, json!(["undefined", "undefined", "undefined", "undefined", "undefined", "undefined", "undefined", "undefined", "undefined", "function"]));
+        // a backend advertising only network + console keeps the rest hidden
+        let partial = ext_broker("iab", &["network", "console"]);
+        let mut s = session(&partial);
+        let r = run(&mut s, "const b = await agent.browsers.getDefault(); const t = await b.tabs.new(); [typeof t.network, typeof t.console, typeof t.blocking, typeof t.cookies, typeof t.exportSession]");
+        let v: Value = serde_json::from_str(r.result.as_deref().unwrap()).unwrap();
+        assert_eq!(v, json!(["object", "object", "undefined", "undefined", "undefined"]));
+    }
+
+    #[test]
+    fn ext_commands_carry_names_and_arabic_round_trips() {
+        let b = ext_broker("iab", ALL_EXT_CAPS);
+        let mut s = session(&b);
+        let r = run(
+            &mut s,
+            "const br = await agent.browsers.getDefault(); const t = await br.tabs.new(); \
+             const ev = await t.network.events({ method: 'POST', limit: 5, urlGlob: '*api*' }); \
+             const bl = await t.blocking.get(); \
+             await t.setNetworkThrottle('slow-3g'); \
+             await t.applyDevicePreset('iphone-15'); \
+             const ses = await t.exportSession(); \
+             [ev.nextSeq, bl.blockedCount, Object.keys(ses.localStorage)[0]]",
+        );
+        assert!(r.error.is_none(), "{:?}", r.error);
+        let v: Value = serde_json::from_str(r.result.as_deref().unwrap()).unwrap();
+        assert_eq!(v, json!([2, 4, "\u{645}\u{641}\u{62a}\u{627}\u{62d}"]));
+        let reqs = b.requests.lock().unwrap();
+        let cmds: Vec<&Value> = reqs.iter().filter(|r| r["op"] == "execute").map(|r| &r["command"]).collect();
+        let net = cmds.iter().find(|c| c["method"] == "getNetworkEvents").unwrap();
+        assert_eq!(net["httpMethod"], "POST");
+        assert!(net.get("method_filter").is_none());
+        assert_eq!(net["limit"], 5);
+        assert_eq!(net["tabId"], "tab-n");
+        let thr = cmds.iter().find(|c| c["method"] == "setNetworkThrottle").unwrap();
+        assert_eq!(thr["preset"], "slow-3g");
+        assert_eq!(thr["latencyMs"], 2000);
+        assert_eq!(thr["downKbps"], 400);
+        assert_eq!(thr["offline"], false);
+        let names: Vec<&str> = cmds.iter().map(|c| c["method"].as_str().unwrap()).collect();
+        let i = names.iter().position(|m| *m == "browserViewportSet").unwrap();
+        assert_eq!(&names[i..i + 3], ["browserViewportSet", "setDeviceMetrics", "setUserAgent"]);
+        // every command the facade emitted passes the strict broker schema
+        for c in &cmds {
+            crate::browser::validate::command(c).unwrap_or_else(|e| panic!("{c} rejected: {e:?}"));
+        }
+    }
+
+    #[test]
+    fn ext_validation_wording_and_open_option_unsupported() {
+        let b = ext_broker("iab", ALL_EXT_CAPS);
+        let mut s = session(&b);
+        let r = run(
+            &mut s,
+            "const br = await agent.browsers.getDefault(); const t = await br.tabs.new(); \
+             await t.setNetworkThrottle('5g').then(() => 'no', (e) => [e.name, e.message])",
+        );
+        let v: Value = serde_json::from_str(r.result.as_deref().unwrap()).unwrap();
+        assert_eq!(v[0], "TypeError");
+        assert_eq!(v[1], "setNetworkThrottle requires preset one of offline, slow-3g, fast-3g, 4g, none");
+        let none = ext_broker("extension", &[]);
+        let mut s = session(&none);
+        let r = run(
+            &mut s,
+            "await agent.browsers.open('https://x.example/', { device: 'pixel-8', reuseTab: false }).then(() => 'no', (e) => [e.name, e.code, e.message])",
+        );
+        let v: Value = serde_json::from_str(r.result.as_deref().unwrap()).unwrap();
+        assert_eq!(v[0], "BrowserCommandError");
+        assert_eq!(v[1], "capability_unsupported");
+        assert_eq!(v[2], "Browser capability 'emulation' is unavailable for open option 'device'");
+    }
+
+    #[test]
+    fn ext_read_commands_do_not_trigger_auto_screenshot() {
+        let b = ext_broker("iab", ALL_EXT_CAPS);
+        let mut s = session(&b);
+        let r = run(&mut s, "const br = await agent.browsers.getDefault(); const t = await br.tabs.new(); await t.network.events(); 1");
+        assert!(r.error.is_none(), "{:?}", r.error);
+        // newTab carries no meta in this fake, and the read command must not add a screenshot request
+        assert!(r.response_meta.get("zcode/browserTurnScreenshot").is_none());
     }
 
     #[test]

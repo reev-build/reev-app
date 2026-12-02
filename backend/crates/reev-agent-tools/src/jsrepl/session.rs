@@ -212,6 +212,12 @@ impl JsReplSession {
         Ok(())
     }
 
+    /// Public kernel reset (new generation, bindings rebuilt); the snippet port uses it to
+    /// guarantee a fresh generation before a scoped eval.
+    pub fn reset(&mut self) -> Result<(), String> {
+        self.reset_kernel()
+    }
+
     /// TS `dispose`.
     pub fn dispose(&mut self) {
         self.disposed = true;

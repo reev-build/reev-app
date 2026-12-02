@@ -273,9 +273,17 @@
 
   // ---------- manifest.ts ----------
   const FALLBACK_MANIFEST = {
-    version: 10,
+    version: 11,
     types: {
       BrowserViewportSize: "{ width: number; height: number }",
+      DevicePresetName: "'iphone-se' | 'iphone-15' | 'pixel-8' | 'galaxy-s23' | 'ipad-mini' | 'ipad-pro-11' | 'laptop-1366' | 'desktop-1920' | 'desktop-2560'",
+      DevicePreset: "{ name: string; kind: 'phone' | 'tablet' | 'desktop'; width: number; height: number; deviceScaleFactor: number; mobile: boolean; touch: boolean; userAgent: string }",
+      NetworkEvent: "{ seq: number; id: string; url: string; method: string; status?: number; requestHeaders?: object; responseHeaders?: object; resourceType?: string; startMs: number; durationMs?: number; blocked?: boolean; bodyText?: string; bodyTruncated?: boolean; bodyOmittedReason?: string }",
+      ConsoleLevel: "'log' | 'info' | 'warn' | 'error' | 'debug'",
+      ConsoleEntry: "{ seq: number; level: ConsoleLevel; text: string; url?: string; line?: number; column?: number; ts: number }",
+      PageErrorEntry: "{ seq: number; message: string; stack?: string; url?: string; line?: number; column?: number; ts: number }",
+      BrowserCookie: "{ name: string; value: string; url?: string; domain?: string; path?: string; expires?: number; httpOnly?: boolean; secure?: boolean; sameSite?: 'Strict' | 'Lax' | 'None' }",
+      BrowserSessionDump: "{ version: 1; url: string; cookies: BrowserCookie[]; localStorage: Record<string, string>; sessionStorage: Record<string, string> }",
       TabInfo:
         "{ id: string; active?: boolean; title?: string; url?: string; viewport: BrowserViewportSize }",
     },
@@ -416,6 +424,63 @@
             kind: "method",
             signature: "viewportSize(): { width: number; height: number } | null",
           },
+          { name: "network", kind: "property", signature: "network: BrowserNetworkAPI", requiresCapabilities: ["tab:network"] },
+          { name: "blocking", kind: "property", signature: "blocking: BrowserBlockingAPI", requiresCapabilities: ["tab:blocking"] },
+          { name: "console", kind: "property", signature: "console: BrowserConsoleAPI", requiresCapabilities: ["tab:console"] },
+          { name: "cookies", kind: "property", signature: "cookies: BrowserCookiesAPI", requiresCapabilities: ["tab:cookies"] },
+          { name: "storage", kind: "property", signature: "storage: BrowserStorageAPI", requiresCapabilities: ["tab:storage"] },
+          { name: "emulation", kind: "property", signature: "emulation: BrowserEmulationAPI", requiresCapabilities: ["tab:emulation"] },
+          { name: "exportSession", kind: "method", signature: "exportSession(): Promise<BrowserSessionDump>", requiresCapabilities: ["tab:cookies", "tab:storage"] },
+          { name: "importSession", kind: "method", signature: "importSession(session: BrowserSessionDump): Promise<{ storageApplied?: boolean; note?: string }>", requiresCapabilities: ["tab:cookies", "tab:storage"] },
+          { name: "setNetworkThrottle", kind: "method", signature: "setNetworkThrottle(preset: 'offline' | 'slow-3g' | 'fast-3g' | '4g' | 'none'): Promise<void>", requiresCapabilities: ["tab:throttle"] },
+          { name: "networkThrottle", kind: "method", signature: "networkThrottle(): Promise<{ preset: string; offline: boolean; latencyMs: number; downKbps: number; upKbps: number }>", requiresCapabilities: ["tab:throttle"] },
+          { name: "applyDevicePreset", kind: "method", signature: "applyDevicePreset(name: DevicePresetName): Promise<DevicePreset>", requiresCapabilities: ["tab:emulation"] },
+          { name: "listDevicePresets", kind: "method", signature: "listDevicePresets(): DevicePreset[]", requiresCapabilities: ["tab:emulation"] },
+        ],
+      },
+      BrowserNetworkAPI: {
+        members: [
+          { name: "enable", kind: "method", signature: "enable(options?: { bodyMaxBytes?: number; textTypesOnly?: boolean }): Promise<void>" },
+          { name: "disable", kind: "method", signature: "disable(): Promise<void>" },
+          { name: "events", kind: "method", signature: "events(query?: { sinceSeq?: number; limit?: number; urlGlob?: string; method?: string; resourceType?: string }): Promise<{ events: NetworkEvent[]; nextSeq: number; dropped: number; timing?: object[]; bodiesCaptured?: boolean }>" },
+        ],
+      },
+      BrowserBlockingAPI: {
+        members: [
+          { name: "presets", kind: "method", signature: "presets(): string[]" },
+          { name: "set", kind: "method", signature: "set(patterns: string[]): Promise<void>" },
+          { name: "usePreset", kind: "method", signature: "usePreset(name: string): Promise<void>" },
+          { name: "get", kind: "method", signature: "get(): Promise<{ patterns: string[]; blockedCount: number }>" },
+          { name: "clear", kind: "method", signature: "clear(): Promise<void>" },
+        ],
+      },
+      BrowserConsoleAPI: {
+        members: [
+          { name: "logs", kind: "method", signature: "logs(query?: { sinceSeq?: number; limit?: number; levels?: ConsoleLevel[] }): Promise<{ entries: ConsoleEntry[]; nextSeq: number; dropped: number }>" },
+          { name: "errors", kind: "method", signature: "errors(query?: { sinceSeq?: number; limit?: number }): Promise<{ entries: PageErrorEntry[]; nextSeq: number; dropped: number }>" },
+          { name: "clear", kind: "method", signature: "clear(): Promise<void>" },
+        ],
+      },
+      BrowserCookiesAPI: {
+        members: [
+          { name: "get", kind: "method", signature: "get(filter?: { url?: string; domain?: string }): Promise<BrowserCookie[]>" },
+          { name: "set", kind: "method", signature: "set(cookie: BrowserCookie): Promise<void>" },
+          { name: "clear", kind: "method", signature: "clear(filter?: { url?: string; domain?: string }): Promise<void>" },
+        ],
+      },
+      BrowserStorageAPI: {
+        members: [
+          { name: "get", kind: "method", signature: "get(area: 'local' | 'session', options?: { origin?: string }): Promise<Record<string, string>>" },
+          { name: "set", kind: "method", signature: "set(area, key: string, value: string): Promise<void>" },
+          { name: "remove", kind: "method", signature: "remove(area, key: string): Promise<void>" },
+          { name: "clear", kind: "method", signature: "clear(area): Promise<void>" },
+        ],
+      },
+      BrowserEmulationAPI: {
+        members: [
+          { name: "setUserAgent", kind: "method", signature: "setUserAgent(userAgent: string | null): Promise<void>" },
+          { name: "setDeviceMetrics", kind: "method", signature: "setDeviceMetrics(metrics: { width: number; height: number; deviceScaleFactor?: number; mobile?: boolean; touch?: boolean } | null): Promise<void>" },
+          { name: "setTouch", kind: "method", signature: "setTouch(enabled: boolean): Promise<void>" },
         ],
       },
       BrowserRecordingAPI: {
@@ -870,6 +935,11 @@
     "Use at most one state-changing action per observation cycle. An unchanged source-tab URL does not prove the click failed. Judge an action by whether its expected effect appeared, not by whether `browser.tabs.list()` is non-empty. An existing source tab or unrelated controlled tab is not an action effect. When an action may open a popup/new tab and the source tab does not show the expected effect, read `browser.tabs.list()` and `browser.user.openTabs()` unconditionally in the same observation cell. Prefer `const [controlledTabs, userTabs] = await Promise.all([browser.tabs.list(), browser.user.openTabs()]);`. Return `{ controlledTabs, userTabs }` as that cell's final result so the model makes one decision from both lists. Do not return the controlled list first or decide whether to query user tabs from its contents.",
     "playwright.evaluate() and locator.evaluate() execute JavaScript in the page context and may change page state. Use them for page-side logic that cannot be expressed through the high-level locator API; use normal action methods when they communicate the intended interaction more clearly.",
     "Routine locator, URL/load-state wait, and evaluate operations default to and are capped at 3000ms; fixed tab.playwright.waitForTimeout(ms) is separate.",
+    // delta 28 bridge extensions. Members are capability-gated per backend: a missing member reads undefined.
+    "Bridge extensions (a tab only has the members its backend advertises; check `typeof tab.network !== \"undefined\"` before use, never assume): `tab.network.enable({ bodyMaxBytes?, textTypesOnly? })`, `tab.network.events({ sinceSeq?, limit?, urlGlob?, method?, resourceType? })` returns `{ events, nextSeq, dropped }` (ring buffer of 500; text bodies capped by bodyMaxBytes, default 262144, max 1048576) for scraping XHR/fetch behind pages. `tab.blocking.set(patterns)`, `tab.blocking.usePreset('ads-trackers')`, `tab.blocking.get()` returns `{ patterns, blockedCount }`; the blocked count is also on `getState()`. `tab.console.logs({ sinceSeq?, limit?, levels? })` and `tab.console.errors(...)` return `{ entries, nextSeq, dropped }` (ring buffer of 1000), `tab.console.clear()`.",
+    "Cookies and storage: `tab.cookies.get/set/clear({ url? | domain? })`, `tab.storage.get/set/remove/clear('local' | 'session', ...)`, `tab.exportSession()` returns `{ version: 1, url, cookies, localStorage, sessionStorage }` and `tab.importSession(dump)` restores it (backup/transfer; storage is applied only when the tab is already on the dump URL origin, so reload afterwards and check the returned `storageApplied`). Session dumps contain credentials: never print them or write them anywhere the user did not ask for.",
+    "Emulation: `tab.emulation.setUserAgent(ua | null)`, `tab.emulation.setDeviceMetrics({ width, height, deviceScaleFactor?, mobile?, touch? } | null)`, `tab.emulation.setTouch(bool)`. Throttling: `tab.setNetworkThrottle('offline' | 'slow-3g' | 'fast-3g' | '4g' | 'none')` (slow-3g 2000ms/400kbps, fast-3g 562ms/1600kbps down 750 up, 4g 170ms/9000kbps; backends without native throttling honour only what they can) and `tab.networkThrottle()`.",
+    "Device presets set viewport, device metrics, touch and user agent together: `await tab.applyDevicePreset(name)`, `tab.listDevicePresets()`. Names: iphone-se (375x667 @2x), iphone-15 (393x852 @3x), pixel-8 (412x915 @2.625x), galaxy-s23 (360x780 @3x), ipad-mini (744x1133 @2x), ipad-pro-11 (834x1194 @2x), laptop-1366 (1366x768), desktop-1920 (1920x1080), desktop-2560 (2560x1440). `agent.browsers.open(url, { device, userAgent, deviceMetrics, touch, networkThrottle, blockList, watchNetwork })` applies these defaults before the first navigation; an option the backend cannot honour throws `BrowserCommandError` with code `capability_unsupported`.",
   ].join("\n");
 
   function readJson(path) {
@@ -1805,6 +1875,275 @@
   function cuaModifiers(keys = []) {
       return keys.filter((key) => ["Alt", "Control", "ControlOrMeta", "Meta", "Shift"].includes(key));
   }
+  // ---------- delta 28: bridge extensions (network / blocking / console / cookies / storage /
+  // emulation / throttle / device presets). Every member is gated by a tab capability id the
+  // backend descriptor must advertise (see the FALLBACK manifest); a backend that does not
+  // advertise it never sees the member (reads undefined). ----------
+  const NETWORK_LIMITS = { bodyMaxBytes: 1048576, defaultBodyMaxBytes: 262144, maxEvents: 500, maxLogs: 1000 };
+  const THROTTLE_PRESETS = {
+    offline: { offline: true, latencyMs: 0, downKbps: 0, upKbps: 0 },
+    "slow-3g": { offline: false, latencyMs: 2000, downKbps: 400, upKbps: 400 },
+    "fast-3g": { offline: false, latencyMs: 562, downKbps: 1600, upKbps: 750 },
+    "4g": { offline: false, latencyMs: 170, downKbps: 9000, upKbps: 9000 },
+    // downKbps/upKbps 0 means "unlimited" unless offline is true.
+    none: { offline: false, latencyMs: 0, downKbps: 0, upKbps: 0 },
+  };
+  const UA_IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
+  const UA_IPAD = "Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
+  const UA_ANDROID_PHONE = (model) =>
+    `Mozilla/5.0 (Linux; Android 14; ${model}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36`;
+  const UA_DESKTOP = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+  const DEVICE_PRESETS = {
+    "iphone-se": { kind: "phone", width: 375, height: 667, deviceScaleFactor: 2, mobile: true, touch: true, userAgent: UA_IPHONE },
+    "iphone-15": { kind: "phone", width: 393, height: 852, deviceScaleFactor: 3, mobile: true, touch: true, userAgent: UA_IPHONE },
+    "pixel-8": { kind: "phone", width: 412, height: 915, deviceScaleFactor: 2.625, mobile: true, touch: true, userAgent: UA_ANDROID_PHONE("Pixel 8") },
+    "galaxy-s23": { kind: "phone", width: 360, height: 780, deviceScaleFactor: 3, mobile: true, touch: true, userAgent: UA_ANDROID_PHONE("SM-S911B") },
+    "ipad-mini": { kind: "tablet", width: 744, height: 1133, deviceScaleFactor: 2, mobile: true, touch: true, userAgent: UA_IPAD },
+    "ipad-pro-11": { kind: "tablet", width: 834, height: 1194, deviceScaleFactor: 2, mobile: true, touch: true, userAgent: UA_IPAD },
+    "laptop-1366": { kind: "desktop", width: 1366, height: 768, deviceScaleFactor: 1, mobile: false, touch: false, userAgent: UA_DESKTOP },
+    "desktop-1920": { kind: "desktop", width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false, touch: false, userAgent: UA_DESKTOP },
+    "desktop-2560": { kind: "desktop", width: 2560, height: 1440, deviceScaleFactor: 1, mobile: false, touch: false, userAgent: UA_DESKTOP },
+  };
+  const BLOCK_PRESETS = {
+    "ads-trackers": [
+      "*.doubleclick.net", "*.googlesyndication.com", "*.googleadservices.com", "*.google-analytics.com",
+      "*.googletagmanager.com", "*.googletagservices.com", "*.adservice.google.com", "*.facebook.net",
+      "*.connect.facebook.net", "*.scorecardresearch.com", "*.quantserve.com", "*.taboola.com",
+      "*.outbrain.com", "*.adnxs.com", "*.criteo.com", "*.hotjar.com", "*.segment.io", "*.mixpanel.com",
+      "*.amplitude.com", "*.ads-twitter.com",
+    ],
+  };
+  const COOKIE_SAME_SITE = ["Strict", "Lax", "None"];
+  const CONSOLE_LEVELS = ["log", "info", "warn", "error", "debug"];
+
+  function optionalSeq(name, value, min, max) {
+    if (value === undefined) return;
+    if (!Number.isInteger(value) || value < min || value > max)
+      throw new TypeError(`${name} requires an integer ${min}..${max}`);
+  }
+  function requireText(name, value) {
+    if (typeof value !== "string" || value.trim() === "") throw new TypeError(`${name} requires a non-empty string`);
+  }
+  function requireArea(area) {
+    if (area !== "local" && area !== "session") throw new TypeError("storage area must be 'local' or 'session'");
+  }
+  function validatePatterns(patterns) {
+    if (!Array.isArray(patterns) || patterns.length > 500)
+      throw new TypeError("blocking.set requires an array of at most 500 glob or domain patterns");
+    for (const pattern of patterns) {
+      if (typeof pattern !== "string" || pattern.trim() === "" || pattern.length > 200)
+        throw new TypeError("blocking patterns must be non-empty strings of at most 200 characters");
+    }
+  }
+  function resolveThrottle(preset) {
+    const resolved = Object.prototype.hasOwnProperty.call(THROTTLE_PRESETS, preset) ? THROTTLE_PRESETS[preset] : undefined;
+    if (!resolved)
+      throw new TypeError(`setNetworkThrottle requires preset one of ${Object.keys(THROTTLE_PRESETS).join(", ")}`);
+    return resolved;
+  }
+  function resolveDevicePreset(name) {
+    const preset = typeof name === "string" && Object.prototype.hasOwnProperty.call(DEVICE_PRESETS, name) ? DEVICE_PRESETS[name] : undefined;
+    if (!preset)
+      throw new TypeError(`applyDevicePreset requires a preset one of ${Object.keys(DEVICE_PRESETS).join(", ")}`);
+    return preset;
+  }
+  function validateDeviceMetrics(metrics) {
+    validateViewportSize(metrics);
+    const dpr = metrics.deviceScaleFactor;
+    if (dpr !== undefined && !(typeof dpr === "number" && dpr >= 0.5 && dpr <= 5))
+      throw new TypeError("setDeviceMetrics requires deviceScaleFactor 0.5..5");
+    for (const key of ["mobile", "touch"]) {
+      if (metrics[key] !== undefined && typeof metrics[key] !== "boolean")
+        throw new TypeError(`setDeviceMetrics requires ${key} to be a boolean`);
+    }
+  }
+  function pickDefined(source, keys) {
+    const out = {};
+    for (const key of keys) if (source?.[key] !== undefined) out[key] = source[key];
+    return out;
+  }
+
+  class BrowserNetworkAPI {
+    constructor(run) {
+      this.run = run;
+    }
+    async enable(options = {}) {
+      optionalSeq("network.enable bodyMaxBytes", options.bodyMaxBytes, 1, NETWORK_LIMITS.bodyMaxBytes);
+      if (options.textTypesOnly !== undefined && typeof options.textTypesOnly !== "boolean")
+        throw new TypeError("network.enable requires textTypesOnly to be a boolean");
+      const command = { method: "networkEnable", ...pickDefined(options, ["bodyMaxBytes", "textTypesOnly"]) };
+      expectOk(command, await this.run(command));
+    }
+    async disable() {
+      const command = { method: "networkDisable" };
+      expectOk(command, await this.run(command));
+    }
+    /** Query the per-tab ring buffer (500 events). Pass the returned nextSeq as sinceSeq to page forward. */
+    async events(query = {}) {
+      optionalSeq("network.events sinceSeq", query.sinceSeq, 0, Number.MAX_SAFE_INTEGER);
+      optionalSeq("network.events limit", query.limit, 1, NETWORK_LIMITS.maxEvents);
+      for (const key of ["urlGlob", "method", "resourceType"]) {
+        if (query[key] !== undefined) requireText(`network.events ${key}`, query[key]);
+      }
+      const command = {
+        method: "getNetworkEvents",
+        ...pickDefined(query, ["sinceSeq", "limit", "urlGlob", "resourceType"]),
+        ...(query.method !== undefined ? { httpMethod: query.method } : {}),
+      };
+      const result = expectOk(command, await this.run(command));
+      return {
+        events: result.events ?? [], nextSeq: result.nextSeq ?? 0, dropped: result.dropped ?? 0,
+        // backends that cannot read bodies (iab) say so; success timings may arrive as a separate array
+        ...(result.timing !== undefined ? { timing: result.timing } : {}),
+        ...(result.bodiesCaptured !== undefined ? { bodiesCaptured: result.bodiesCaptured } : {}),
+      };
+    }
+  }
+
+  class BrowserBlockingAPI {
+    constructor(run) {
+      this.run = run;
+    }
+    presets() {
+      return Object.keys(BLOCK_PRESETS);
+    }
+    /** Replace the block list. Patterns are globs (`*` / `**`) over the full URL, or domains (`ads.example.com`, `*.tracker.net`). */
+    async set(patterns) {
+      validatePatterns(patterns);
+      const command = { method: "setBlockList", patterns: [...patterns] };
+      expectOk(command, await this.run(command));
+    }
+    async usePreset(name) {
+      if (!Object.prototype.hasOwnProperty.call(BLOCK_PRESETS, name))
+        throw new TypeError(`blocking.usePreset requires a preset one of ${Object.keys(BLOCK_PRESETS).join(", ")}`);
+      await this.set(BLOCK_PRESETS[name]);
+    }
+    async get() {
+      const command = { method: "getBlockList" };
+      const result = expectOk(command, await this.run(command));
+      return { patterns: result.patterns ?? [], blockedCount: result.blockedCount ?? 0 };
+    }
+    async clear() {
+      const command = { method: "clearBlockList" };
+      expectOk(command, await this.run(command));
+    }
+  }
+
+  class BrowserConsoleAPI {
+    constructor(run) {
+      this.run = run;
+    }
+    /** console.* entries `{ seq, level, text, url, line, column, ts }` from the per-tab ring buffer (1000). */
+    async logs(query = {}) {
+      optionalSeq("console.logs sinceSeq", query.sinceSeq, 0, Number.MAX_SAFE_INTEGER);
+      optionalSeq("console.logs limit", query.limit, 1, NETWORK_LIMITS.maxLogs);
+      if (query.levels !== undefined) {
+        if (!Array.isArray(query.levels) || query.levels.length === 0 || query.levels.some((l) => !CONSOLE_LEVELS.includes(l)))
+          throw new TypeError(`console.logs requires levels from ${CONSOLE_LEVELS.join(", ")}`);
+      }
+      const command = { method: "getConsoleLogs", ...pickDefined(query, ["sinceSeq", "limit", "levels"]) };
+      const result = expectOk(command, await this.run(command));
+      return { entries: result.entries ?? [], nextSeq: result.nextSeq ?? 0, dropped: result.dropped ?? 0 };
+    }
+    /** Unhandled page errors `{ seq, message, stack, url, line, column, ts }`. */
+    async errors(query = {}) {
+      optionalSeq("console.errors sinceSeq", query.sinceSeq, 0, Number.MAX_SAFE_INTEGER);
+      optionalSeq("console.errors limit", query.limit, 1, NETWORK_LIMITS.maxLogs);
+      const command = { method: "getPageErrors", ...pickDefined(query, ["sinceSeq", "limit"]) };
+      const result = expectOk(command, await this.run(command));
+      return { entries: result.entries ?? [], nextSeq: result.nextSeq ?? 0, dropped: result.dropped ?? 0 };
+    }
+    async clear() {
+      const command = { method: "clearConsoleLogs" };
+      expectOk(command, await this.run(command));
+    }
+  }
+
+  class BrowserCookiesAPI {
+    constructor(run) {
+      this.run = run;
+    }
+    async get(filter = {}) {
+      for (const key of ["url", "domain"]) if (filter[key] !== undefined) requireText(`cookies.get ${key}`, filter[key]);
+      const command = { method: "getCookies", ...pickDefined(filter, ["url", "domain"]) };
+      return expectOk(command, await this.run(command)).cookies ?? [];
+    }
+    async set(cookie) {
+      requireText("cookies.set name", cookie?.name);
+      if (typeof cookie.value !== "string") throw new TypeError("cookies.set requires a string value");
+      if (cookie.url === undefined && cookie.domain === undefined)
+        throw new TypeError("cookies.set requires url or domain");
+      if (cookie.sameSite !== undefined && !COOKIE_SAME_SITE.includes(cookie.sameSite))
+        throw new TypeError(`cookies.set requires sameSite one of ${COOKIE_SAME_SITE.join(", ")}`);
+      const command = {
+        method: "setCookie",
+        ...pickDefined(cookie, ["name", "value", "url", "domain", "path", "expires", "httpOnly", "secure", "sameSite"]),
+      };
+      expectOk(command, await this.run(command));
+    }
+    /** Clears cookies for a url or domain; with no filter clears every cookie the backend holds for this tab. */
+    async clear(filter = {}) {
+      for (const key of ["url", "domain"]) if (filter[key] !== undefined) requireText(`cookies.clear ${key}`, filter[key]);
+      const command = { method: "clearCookies", ...pickDefined(filter, ["url", "domain"]) };
+      expectOk(command, await this.run(command));
+    }
+  }
+
+  class BrowserStorageAPI {
+    constructor(run) {
+      this.run = run;
+    }
+    async get(area, options = {}) {
+      requireArea(area);
+      if (options.origin !== undefined) requireText("storage.get origin", options.origin);
+      const command = { method: "getStorage", area, ...pickDefined(options, ["origin"]) };
+      return expectOk(command, await this.run(command)).storage ?? {};
+    }
+    async set(area, key, value) {
+      requireArea(area);
+      requireText("storage.set key", key);
+      if (typeof value !== "string") throw new TypeError("storage.set requires a string value");
+      const command = { method: "setStorageItem", area, key, value };
+      expectOk(command, await this.run(command));
+    }
+    async remove(area, key) {
+      requireArea(area);
+      requireText("storage.remove key", key);
+      const command = { method: "removeStorageItem", area, key };
+      expectOk(command, await this.run(command));
+    }
+    async clear(area) {
+      requireArea(area);
+      const command = { method: "clearStorage", area };
+      expectOk(command, await this.run(command));
+    }
+  }
+
+  class BrowserEmulationAPI {
+    constructor(run) {
+      this.run = run;
+    }
+    /** Pass null to restore the backend default user agent. */
+    async setUserAgent(userAgent) {
+      if (userAgent !== null) requireText("emulation.setUserAgent userAgent", userAgent);
+      const command = userAgent === null ? { method: "setUserAgent", reset: true } : { method: "setUserAgent", userAgent };
+      expectOk(command, await this.run(command));
+    }
+    /** `{ width, height, deviceScaleFactor?, mobile?, touch? }`; null restores defaults. */
+    async setDeviceMetrics(metrics) {
+      if (metrics !== null) validateDeviceMetrics(metrics);
+      const command = metrics === null
+        ? { method: "setDeviceMetrics", reset: true }
+        : { method: "setDeviceMetrics", ...pickDefined(metrics, ["width", "height", "deviceScaleFactor", "mobile", "touch"]) };
+      expectOk(command, await this.run(command));
+    }
+    async setTouch(enabled) {
+      if (typeof enabled !== "boolean") throw new TypeError("emulation.setTouch requires a boolean");
+      const command = { method: "setTouchEmulation", enabled };
+      expectOk(command, await this.run(command));
+    }
+  }
+
   class RawTab {
       run;
       constructor(run) {
@@ -1926,6 +2265,12 @@
       capabilities;
       playwright;
       recording;
+      network;
+      blocking;
+      console;
+      cookies;
+      storage;
+      emulation;
       wrapObject = (value, _objectName) => value;
       viewportSizeValue;
       // D32.5(2): آخر حالة من رد navigate — يغني استدعاء getState التالي مباشرة بعد
@@ -1939,6 +2284,12 @@
           this.capabilities = new BrowserCapabilityCollection(() => capabilityDescriptors, readCapabilityDocumentation);
           this.playwright = createPlaywrightAPI((command) => this.run(command));
           this.recording = new BrowserRecordingAPI((command) => this.run(command));
+          this.network = new BrowserNetworkAPI((command) => this.run(command));
+          this.blocking = new BrowserBlockingAPI((command) => this.run(command));
+          this.console = new BrowserConsoleAPI((command) => this.run(command));
+          this.cookies = new BrowserCookiesAPI((command) => this.run(command));
+          this.storage = new BrowserStorageAPI((command) => this.run(command));
+          this.emulation = new BrowserEmulationAPI((command) => this.run(command));
           this.viewportSizeValue = summary?.viewport ? { ...summary.viewport } : null;
       }
       run(command) {
@@ -1951,6 +2302,12 @@
           this.wrapObject = wrap;
           this.playwright = configurePlaywrightObjectWrapper(this.playwright, wrap);
           this.recording = wrap(this.recording, "BrowserRecordingAPI");
+          this.network = wrap(this.network, "BrowserNetworkAPI");
+          this.blocking = wrap(this.blocking, "BrowserBlockingAPI");
+          this.console = wrap(this.console, "BrowserConsoleAPI");
+          this.cookies = wrap(this.cookies, "BrowserCookiesAPI");
+          this.storage = wrap(this.storage, "BrowserStorageAPI");
+          this.emulation = wrap(this.emulation, "BrowserEmulationAPI");
           return this;
       }
       async action(command) {
@@ -1995,6 +2352,51 @@
       /** 对齐 Playwright Page.viewportSize；返回本次 tab binding 最近一次观察到的实际值。 */
       viewportSize() {
           return this.viewportSizeValue ? { ...this.viewportSizeValue } : null;
+      }
+      /** Whole-tab session dump `{ version: 1, url, cookies, localStorage, sessionStorage }` for backup/transfer. */
+      async exportSession() {
+          const command = { method: "exportSession" };
+          const result = await this.run(command);
+          return expectPayload(command, result, result.session, "session");
+      }
+      /** Restores a dump produced by exportSession() for the session URL origin; storage applies only when the tab is already on that origin, so reload after import (reply carries storageApplied/note). */
+      async importSession(session) {
+          if (!session || typeof session !== "object" || session.version !== 1)
+              throw new TypeError("importSession requires a session object from exportSession() with version 1");
+          for (const key of ["cookies"]) {
+              if (!Array.isArray(session[key])) throw new TypeError(`importSession requires session.${key} to be an array`);
+          }
+          for (const key of ["localStorage", "sessionStorage"]) {
+              if (session[key] !== undefined && (typeof session[key] !== "object" || session[key] === null || Array.isArray(session[key])))
+                  throw new TypeError(`importSession requires session.${key} to be an object of string values`);
+          }
+          const command = { method: "importSession", session };
+          const result = expectOk(command, await this.run(command));
+          return pickDefined(result, ["storageApplied", "note"]);
+      }
+      /** Presets: offline, slow-3g, fast-3g, 4g, none. Resolved to latency/throughput here; the backend applies what it can. */
+      async setNetworkThrottle(preset) {
+          const resolved = resolveThrottle(preset);
+          await this.action({ method: "setNetworkThrottle", preset, ...resolved });
+      }
+      async networkThrottle() {
+          const command = { method: "getNetworkThrottle" };
+          const result = expectOk(command, await this.run(command));
+          return result.throttle ?? { preset: "none", ...THROTTLE_PRESETS.none };
+      }
+      /** Named device preset: viewport + device metrics + touch + user agent together. */
+      async applyDevicePreset(name) {
+          const preset = resolveDevicePreset(name);
+          await this.setViewportSize({ width: preset.width, height: preset.height });
+          await this.emulation.setDeviceMetrics({
+              width: preset.width, height: preset.height, deviceScaleFactor: preset.deviceScaleFactor,
+              mobile: preset.mobile, touch: preset.touch,
+          });
+          await this.emulation.setUserAgent(preset.userAgent);
+          return { name, ...preset };
+      }
+      listDevicePresets() {
+          return Object.entries(DEVICE_PRESETS).map(([name, preset]) => ({ name, ...preset }));
       }
       async screenshot(opts) {
           const command = { method: "screenshot", ...opts };
@@ -2339,6 +2741,39 @@
           return this.runtimeObject;
       }
   }
+  const OPEN_DEFAULT_OPTIONS = {
+      device: ["emulation", "applyDevicePreset"],
+      userAgent: ["emulation", "emulation"],
+      deviceMetrics: ["emulation", "emulation"],
+      touch: ["emulation", "emulation"],
+      networkThrottle: ["throttle", "setNetworkThrottle"],
+      blockList: ["blocking", "blocking"],
+      watchNetwork: ["network", "network"],
+  };
+  function openDefaultUnsupported(option, capability) {
+      return new BrowserCommandError({ method: "open" }, {
+          ok: false,
+          elapsedMs: 0,
+          error: { code: "capability_unsupported", message: `Browser capability '${capability}' is unavailable for open option '${option}'` },
+      }, "capability_unsupported");
+  }
+  /** open() defaults for emulation/throttle/blocking/network watch; applied before the first goto. */
+  async function applyOpenDefaults(tab, options) {
+      for (const [option, [capability, member]] of Object.entries(OPEN_DEFAULT_OPTIONS)) {
+          if (options[option] === undefined) continue;
+          if (tab[member] === undefined) throw openDefaultUnsupported(option, capability);
+      }
+      if (options.device !== undefined) await tab.applyDevicePreset(options.device);
+      if (options.deviceMetrics !== undefined) await tab.emulation.setDeviceMetrics(options.deviceMetrics);
+      if (options.userAgent !== undefined) await tab.emulation.setUserAgent(options.userAgent);
+      if (options.touch !== undefined) await tab.emulation.setTouch(options.touch);
+      if (options.networkThrottle !== undefined) await tab.setNetworkThrottle(options.networkThrottle);
+      if (options.blockList !== undefined) {
+          if (typeof options.blockList === "string") await tab.blocking.usePreset(options.blockList);
+          else await tab.blocking.set(options.blockList);
+      }
+      if (options.watchNetwork) await tab.network.enable(options.watchNetwork === true ? {} : options.watchNetwork);
+  }
   class BrowsersFacade {
       assertAvailable;
       transport;
@@ -2432,6 +2867,7 @@
       }
       async open(url, options = {}) {
           const browser = await this.getDefault();
+          const applyDefaults = (tab) => applyOpenDefaults(tab, options);
           if (url && options.reuseTab !== false) {
               // 已知问题：模型每次 open() 都新开 tab，任务结束后内置浏览器堆满标签页。
               // 默认按 URL 复用已有 agent-owned tab（tabs.list 只含本 scope 的 owned tabs，
@@ -2439,11 +2875,13 @@
               // 降级 newTab。需要并排独立 tab 时模型可显式传 reuseTab: false。
               const reusable = await browser.tabs.reuse(url).catch(() => undefined);
               if (reusable) {
+                  await applyDefaults(reusable);
                   await reusable.goto(url);
                   return reusable;
               }
           }
           const tab = await browser.tabs.new();
+          await applyDefaults(tab);
           if (url) {
               await tab.goto(url);
           }

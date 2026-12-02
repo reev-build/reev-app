@@ -150,6 +150,17 @@ pub fn is_auto_screenshot_trigger_command(command: &Value) -> bool {
     if matches!(method, "capabilities" | "list" | "listUserTabs" | "browserVisibilityGet") {
         return false;
     }
+    // delta 28: data reads and configuration commands never change the page, so no auto screenshot.
+    if matches!(
+        method,
+        "networkEnable" | "networkDisable" | "getNetworkEvents" | "setBlockList" | "getBlockList"
+            | "clearBlockList" | "getConsoleLogs" | "getPageErrors" | "clearConsoleLogs" | "getCookies"
+            | "setCookie" | "clearCookies" | "getStorage" | "setStorageItem" | "removeStorageItem"
+            | "clearStorage" | "exportSession" | "setUserAgent" | "setDeviceMetrics"
+            | "setTouchEmulation" | "setNetworkThrottle" | "getNetworkThrottle"
+    ) {
+        return false;
+    }
     !matches!(method, "cancelRequest" | "closeSession" | "finalizeTabs" | "nameSession" | "turnEnded")
 }
 

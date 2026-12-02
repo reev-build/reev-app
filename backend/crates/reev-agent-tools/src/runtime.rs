@@ -175,9 +175,26 @@ impl AgentTools {
         drop(reg);
         self
     }
+    /// Register AmendWorkflow (analyzer, frontmatter files, amend run port, model catalog and skill
+    /// probe are wired on the tool before it is handed in).
+    pub fn with_amend_workflow(self, tool: crate::workflow_amend::AmendWorkflow) -> Self {
+        self.registry.write().unwrap().register(Arc::new(tool));
+        self
+    }
     /// Register CreateWorkflow (analyzer, saved-workflow files, run-submit port, model catalog and
     /// skill probe are wired on the tool before it is handed in).
     pub fn with_create_workflow(self, tool: crate::workflow_create::CreateWorkflow) -> Self {
+        self.registry.write().unwrap().register(Arc::new(tool));
+        self
+    }
+    /// Register EvalWorkflowSnippet (snippet port and skill probe are wired on the tool first).
+    pub fn with_eval_workflow_snippet(self, tool: crate::workflow_eval_snippet::EvalWorkflowSnippet) -> Self {
+        self.registry.write().unwrap().register(Arc::new(tool));
+        self
+    }
+    /// Register FillWorkflowHole (analyzer, fill port, hole splicer and skill probe are wired on
+    /// the tool before it is handed in).
+    pub fn with_fill_workflow_hole(self, tool: crate::workflow_fill::FillWorkflowHole) -> Self {
         self.registry.write().unwrap().register(Arc::new(tool));
         self
     }
@@ -349,27 +366,22 @@ impl ToolRuntime for AgentTools {
     /// prompts exactly as before.
     fn approval_preview(&self, call: &ToolCall) -> Option<ApprovalPreview> {
         let t = self.tool(call)?;
-        let input =
-            crate::simple::adapt_input(&call.name, &call.input).unwrap_or_else(|_| call.input.clone());
-        let resolved = crate::approval::resolve_tool_approval(
-            t.as_ref(),
-            &input,
-            &call.id,
-            &call.name,
-            &serde_json::json!({}),
-            None,
-        );
-        let preview = ApprovalPreview {
-            proceed: resolved.gate == crate::approval::ResolvedGate::Proceed,
-            display: resolved.display,
-            no_always_allow: resolved.options_policy
-                == Some(crate::approval::PermissionOptionsPolicy::NoAlwaysAllow),
-        };
-        if !preview.proceed && preview.display.is_none() && !preview.no_always_allow {
-            None
-        } else {
-            Some(preview)
+        self.preview_for(t.as_ref(), call)
+    }
+    /// Engine overlay92 hook (integrated in merged-75): same resolution as execution — the
+    /// session ToolCtx is stamped with the call facts and cwd like `execute`, and the input
+    /// goes through the same simple-schema adaptation before `resolve_tool_approval` runs.
+    fn approval_preview_ctx(&self, call: &ToolCall, ctx: &ToolContext) -> Option<ApprovalPreview> {
+        let t = self.tool(call)?;
+        let sess = self.session(ctx);
+        {
+            let mut info = sess.call.lock().unwrap_or_else(|e| e.into_inner());
+            info.session_id = ctx.session_id.clone();
+            info.turn_id = ctx.turn_id.clone();
+            info.tool_call_id = call.id.clone();
+            info.visible_tools = self.registry.read().unwrap().names();
         }
+        self.preview_for(t.as_ref(), call)
     }
     fn specs(&self) -> Vec<ToolSpec> {
         self.sync_harness();
@@ -505,6 +517,35 @@ impl ToolRuntime for AgentTools {
     }
 }
 
+
+impl AgentTools {
+    /// Shared tail of approval_preview / approval_preview_ctx: adapt the input the way
+    /// execution does, resolve the gate, map onto ApprovalPreview.
+    fn preview_for(&self, t: &dyn crate::Tool, call: &ToolCall) -> Option<ApprovalPreview> {
+        let input =
+            crate::simple::adapt_input(&call.name, &call.input).unwrap_or_else(|_| call.input.clone());
+        let resolved = crate::approval::resolve_tool_approval(
+            t,
+            &input,
+            &call.id,
+            &call.name,
+            &serde_json::json!({}),
+            None,
+        );
+        let preview = ApprovalPreview {
+            proceed: resolved.gate == crate::approval::ResolvedGate::Proceed,
+            display: resolved.display,
+            no_always_allow: resolved.options_policy
+                == Some(crate::approval::PermissionOptionsPolicy::NoAlwaysAllow),
+        };
+        if !preview.proceed && preview.display.is_none() && !preview.no_always_allow {
+            None
+        } else {
+            Some(preview)
+        }
+    }
+}
+
 impl Drop for AgentTools {
     fn drop(&mut self) {
         self.shutdown();
@@ -534,6 +575,24 @@ mod tests {
             Err("n/a".into())
         }
     }
+    #[test]
+    fn approval_preview_ctx_stamps_session_and_resolves_like_execution() {
+        use reev_agent_core::traits::ToolRuntime as _;
+        let rt = AgentTools::builtin(ToolsConfig::default());
+        let ctx = tctx("s-prev", "/tmp");
+        let c = ToolCall { id: "c-prev".into(), name: "Bash".into(), input: json!({"command": "ls"}) };
+        let p = rt.approval_preview_ctx(&c, &ctx);
+        // Bash has no prepare_approval hook: the ask is unchanged (no opinion) -> None.
+        assert!(p.is_none());
+        // ...but the session ToolCtx now carries this call's facts, like execute would.
+        let sess = rt.session(&ctx);
+        let info = sess.call.lock().unwrap().clone();
+        assert_eq!(info.tool_call_id, "c-prev");
+        assert_eq!(info.session_id, "s-prev");
+        assert!(info.visible_tools.contains(&"Bash".to_string()));
+        assert_eq!(sess.cwd().display().to_string(), "/tmp");
+    }
+
     #[cfg(feature = "quickjs")]
     #[test]
     fn js_images_are_stashed_for_output_media_and_taken_once() {

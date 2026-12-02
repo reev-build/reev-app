@@ -46,6 +46,57 @@ mod tests {
     }
 
     #[test]
+    fn delta28_extension_commands_validate_strictly() {
+        for cmd in [
+            json!({"method": "networkEnable", "bodyMaxBytes": 262144, "textTypesOnly": true}),
+            json!({"method": "getNetworkEvents", "sinceSeq": 0, "limit": 500, "urlGlob": "*api*", "httpMethod": "GET", "resourceType": "xhr"}),
+            json!({"method": "setBlockList", "patterns": ["*.doubleclick.net", "ads.example.com"]}),
+            json!({"method": "getConsoleLogs", "levels": ["warn", "error"], "limit": 1000}),
+            json!({"method": "getPageErrors"}),
+            json!({"method": "setCookie", "name": "a", "value": "\u{628}", "domain": "example.com", "sameSite": "Lax", "secure": true}),
+            json!({"method": "getStorage", "area": "local", "origin": "https://example.com"}),
+            json!({"method": "setStorageItem", "area": "session", "key": "k", "value": "v"}),
+            json!({"method": "importSession", "session": {"version": 1, "cookies": []}}),
+            json!({"method": "setUserAgent", "reset": true}),
+            json!({"method": "setDeviceMetrics", "width": 393, "height": 852, "deviceScaleFactor": 3, "mobile": true, "touch": true}),
+            json!({"method": "setTouchEmulation", "enabled": false}),
+            json!({"method": "setNetworkThrottle", "preset": "offline", "offline": true, "latencyMs": 0, "downKbps": 0, "upKbps": 0}),
+            json!({"method": "getNetworkThrottle"}),
+        ] {
+            validate::command(&cmd).unwrap_or_else(|e| panic!("{cmd} rejected: {e:?}"));
+        }
+        for bad in [
+            json!({"method": "getNetworkEvents", "limit": 501}),
+            json!({"method": "getNetworkEvents", "surprise": 1}),
+            json!({"method": "setBlockList"}),
+            json!({"method": "getStorage", "area": "cookie"}),
+            json!({"method": "setCookie", "name": "a"}),
+            json!({"method": "setNetworkThrottle", "preset": "5g"}),
+            json!({"method": "setDeviceMetrics", "width": 100, "height": 720}),
+            json!({"method": "getConsoleLogs", "levels": ["trace"]}),
+        ] {
+            assert!(validate::command(&bad).is_err(), "{bad} accepted");
+        }
+    }
+
+    #[test]
+    fn delta28_results_state_and_descriptor() {
+        validate::command_result(&json!({"ok": true, "elapsedMs": 1, "events": [], "nextSeq": 3, "dropped": 0,
+            "timing": [], "bodiesCaptured": false})).unwrap();
+        validate::command_result(&json!({"ok": true, "elapsedMs": 1,
+            "state": {"url": "u", "title": "t", "canGoBack": false, "canGoForward": false, "blockedCount": 2}})).unwrap();
+        validate::backend_descriptor(&executor::android_webview_descriptor()).unwrap();
+        let d = executor::android_webview_descriptor();
+        let ids: Vec<&str> = d["capabilities"]["tab"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
+        for id in ["network", "blocking", "console", "cookies", "storage", "emulation", "throttle"] {
+            assert!(ids.contains(&id), "iab descriptor missing {id}");
+        }
+        for m in ["getNetworkEvents", "setBlockList", "getConsoleLogs", "exportSession", "setNetworkThrottle"] {
+            assert!(!repl_bridge::is_auto_screenshot_trigger_command(&json!({"method": m})));
+        }
+    }
+
+    #[test]
     fn command_rejects_strict_violations_and_bounds() {
         // unknown key (strict object)
         assert!(validate::command(&json!({"method": "back", "surprise": 1})).is_err());

@@ -53,6 +53,8 @@ schema_cache! {
     page_state => strict(json!({
         "url": string(), "title": string(), "canGoBack": boolean(), "canGoForward": boolean(),
         "scrollX": num(), "scrollY": num(), "viewportWidth": num(), "viewportHeight": num(),
+        // delta 28: request blocking counter + active emulation/throttle labels
+        "blockedCount": opt_int(Some(0), None), "userAgent": string(), "networkThrottle": string(),
     }), &["url", "title", "canGoBack", "canGoForward"]);
 }
 
@@ -148,9 +150,75 @@ schema_cache! {
 
 fn modifiers() -> Value { json!({"type": "array", "items": key_modifier()}) }
 
+// ---- delta 28 bridge extension commands (network watch/blocking/console/cookies/storage/emulation/throttle) ----
+fn seq() -> Value { opt_int(Some(0), None) }
+fn glob_pattern() -> Value { json!({"type": "string", "minLength": 1, "maxLength": 200, "pattern": "\\S"}) }
+fn storage_area() -> Value { json!({"enum": ["local", "session"]}) }
+fn same_site() -> Value { json!({"enum": ["Strict", "Lax", "None"]}) }
+fn throttle_preset() -> Value { json!({"enum": ["offline", "slow-3g", "fast-3g", "4g", "none"]}) }
+fn extension_command_variants() -> Vec<Value> {
+    vec![
+        strict(json!({"method": {"const": "networkEnable"}, "bodyMaxBytes": opt_int(Some(1), Some(1_048_576)),
+            "textTypesOnly": boolean(), "tabId": tab_id()}), &["method"]),
+        strict(json!({"method": {"const": "networkDisable"}, "tabId": tab_id()}), &["method"]),
+        strict(json!({"method": {"const": "getNetworkEvents"}, "sinceSeq": seq(), "limit": opt_int(Some(1), Some(500)),
+            "urlGlob": glob_pattern(), "httpMethod": string_min1(), "resourceType": string_min1(),
+            "tabId": tab_id()}), &["method"]),
+        strict(json!({"method": {"const": "setBlockList"},
+            "patterns": {"type": "array", "items": glob_pattern(), "maxItems": 500}, "tabId": tab_id()}),
+            &["method", "patterns"]),
+        strict(json!({"method": {"const": "getBlockList"}, "tabId": tab_id()}), &["method"]),
+        strict(json!({"method": {"const": "clearBlockList"}, "tabId": tab_id()}), &["method"]),
+        strict(json!({"method": {"const": "getConsoleLogs"}, "sinceSeq": seq(), "limit": opt_int(Some(1), Some(1_000)),
+            "levels": {"type": "array", "items": {"enum": ["log", "info", "warn", "error", "debug"]}, "minItems": 1},
+            "tabId": tab_id()}), &["method"]),
+        strict(json!({"method": {"const": "getPageErrors"}, "sinceSeq": seq(), "limit": opt_int(Some(1), Some(1_000)),
+            "tabId": tab_id()}), &["method"]),
+        strict(json!({"method": {"const": "clearConsoleLogs"}, "tabId": tab_id()}), &["method"]),
+        strict(json!({"method": {"const": "getCookies"}, "url": string_min1(), "domain": string_min1(),
+            "tabId": tab_id()}), &["method"]),
+        strict(json!({"method": {"const": "setCookie"}, "name": string_min1(), "value": string(),
+            "url": string_min1(), "domain": string_min1(), "path": string_min1(),
+            "expires": {"type": "number"}, "httpOnly": boolean(), "secure": boolean(),
+            "sameSite": same_site(), "tabId": tab_id()}), &["method", "name", "value"]),
+        strict(json!({"method": {"const": "clearCookies"}, "url": string_min1(), "domain": string_min1(),
+            "tabId": tab_id()}), &["method"]),
+        strict(json!({"method": {"const": "getStorage"}, "area": storage_area(), "origin": string_min1(),
+            "tabId": tab_id()}), &["method", "area"]),
+        strict(json!({"method": {"const": "setStorageItem"}, "area": storage_area(), "key": string_min1(),
+            "value": string(), "tabId": tab_id()}), &["method", "area", "key", "value"]),
+        strict(json!({"method": {"const": "removeStorageItem"}, "area": storage_area(), "key": string_min1(),
+            "tabId": tab_id()}), &["method", "area", "key"]),
+        strict(json!({"method": {"const": "clearStorage"}, "area": storage_area(), "tabId": tab_id()}),
+            &["method", "area"]),
+        strict(json!({"method": {"const": "exportSession"}, "tabId": tab_id()}), &["method"]),
+        strict(json!({"method": {"const": "importSession"}, "session": {"type": "object"}, "tabId": tab_id()}),
+            &["method", "session"]),
+        strict(json!({"method": {"const": "setUserAgent"}, "userAgent": string_min1(), "reset": boolean(),
+            "tabId": tab_id()}), &["method"]),
+        strict(json!({"method": {"const": "setDeviceMetrics"},
+            "width": opt_int(Some(320), Some(3840)), "height": opt_int(Some(320), Some(2160)),
+            "deviceScaleFactor": {"type": "number", "minimum": 0.5, "maximum": 5},
+            "mobile": boolean(), "touch": boolean(), "reset": boolean(), "tabId": tab_id()}), &["method"]),
+        strict(json!({"method": {"const": "setTouchEmulation"}, "enabled": boolean(), "tabId": tab_id()}),
+            &["method", "enabled"]),
+        strict(json!({"method": {"const": "setNetworkThrottle"}, "preset": throttle_preset(),
+            "offline": boolean(), "latencyMs": opt_int(Some(0), Some(60_000)),
+            "downKbps": opt_int(Some(0), None), "upKbps": opt_int(Some(0), None),
+            "tabId": tab_id()}), &["method", "preset"]),
+        strict(json!({"method": {"const": "getNetworkThrottle"}, "tabId": tab_id()}), &["method"]),
+    ]
+}
+
 /// Every variant of the BrowserCommand discriminated union (49 methods), strict objects.
 fn command_variants() -> Value {
-    json!([
+    let mut variants = command_variants_core();
+    variants.extend(extension_command_variants());
+    Value::Array(variants)
+}
+
+fn command_variants_core() -> Vec<Value> {
+    vec![
         strict(json!({"method": {"const": "navigate"}, "url": string_min1(), "tabId": tab_id()}), &["method", "url"]),
         strict(json!({"method": {"const": "back"}, "tabId": tab_id()}), &["method"]),
         strict(json!({"method": {"const": "forward"}, "tabId": tab_id()}), &["method"]),
@@ -240,7 +308,7 @@ fn command_variants() -> Value {
             &["method", "requestId"]),
         strict(json!({"method": {"const": "close"}, "tabId": tab_id()}), &["method"]),
         strict(json!({"method": {"const": "list"}}), &["method"]),
-    ])
+    ]
 }
 
 schema_cache! {
@@ -343,6 +411,13 @@ schema_cache! {
         "element": snapshot_element(),
         "dialog": {"anyOf": [dialog(), {"type": "null"}]},
         "recording": recording_job(),
+        // delta 28 payloads (free-form; the shell/Kotlin side owns the exact element shapes)
+        "events": {"type": "array"}, "entries": {"type": "array"}, "cookies": {"type": "array"},
+        "patterns": {"type": "array", "items": string()}, "storage": {"type": "object"},
+        "session": {"type": "object"}, "throttle": {"type": "object"}, "emulation": {"type": "object"},
+        "timing": {"type": "array"}, "bodiesCaptured": boolean(), "storageApplied": boolean(), "note": string(),
+        "nextSeq": opt_int(Some(0), None), "dropped": opt_int(Some(0), None),
+        "blockedCount": opt_int(Some(0), None),
         "error": strict(json!({"code": error_code(), "message": string(),
             "sideEffect": {"enum": ["none", "uncertain"]}}), &["code", "message"]),
         "meta": response_meta(),

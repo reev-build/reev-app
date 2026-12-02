@@ -245,23 +245,25 @@ pub fn format_model_picker_value(selection: &Value) -> String {
 
 /// `parseModelPickerValue(value)`: `providerId/modelId[$level]`; `None` when malformed.
 pub fn parse_model_picker_value(value: &str) -> Option<Value> {
+    // Reference parseModelPickerValue: trim first.
+    let value = value.trim();
     let slash = value.find('/')?;
     if slash == 0 {
         return None;
     }
     let provider = &value[..slash];
     let rest = &value[slash + 1..];
-    let (model, level) = match rest.find(MODEL_REASONING_SEPARATOR) {
-        Some(i) => (&rest[..i], Some(&rest[i + 1..])),
-        None => (rest, None),
-    };
-    if model.is_empty() || level.map(str::is_empty).unwrap_or(false) {
+    if rest.is_empty() {
         return None;
     }
-    Some(match level {
-        Some(l) => json!({ "providerId": provider, "modelId": model, "options": { "reasoningLevel": l } }),
-        None => json!({ "providerId": provider, "modelId": model }),
-    })
+    // A `$` at the very start or end of the model part is not a level separator: the whole
+    // string stays the modelId with no level.
+    match rest.find(MODEL_REASONING_SEPARATOR) {
+        Some(i) if i > 0 && i + 1 < rest.len() => Some(
+            json!({ "providerId": provider, "modelId": &rest[..i], "options": { "reasoningLevel": &rest[i + 1..] } }),
+        ),
+        _ => Some(json!({ "providerId": provider, "modelId": rest })),
+    }
 }
 
 /// TS `parseWorkflowSubagentModel`: a handler-side canonical string back to a selection; an

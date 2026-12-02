@@ -15,19 +15,23 @@
 //! * `cancel_ask` stops the child's turn and clears its queue; nothing is delivered back.
 //! * World reads run on a worker through [`WorldReader`] and land via `world_read_done`.
 //!
+//! `submit_result` / `escalate` run over the engine lane's [`SubmitBridge`] / [`EscalateBridge`]
+//! (`ports.rs`), owned per run by [`ActorPorts`]: the driver feeds them `ask_started`, `on_verdict` (from
+//! `respond_to_submit`) and `ask_cancelled` / `ask_finished`; the actor's tool calls reach them through
+//! `ActorPorts::submit_respond` / `escalate` (the tools crate wraps those as per-session ports). A typed ask
+//! the engine already accepted is not also reported with `ask_turn_ended`.
+//!
 //! The session machinery sits behind [`ActorTurns`] (the app implements it over the agent engine's
 //! `create_session_ex` / `run_actor_turn` / `stop`), so this module has no dependency on the agent core.
-//! Registering `submit_result` (and `escalate`) on typed actors' sessions is that implementation's job:
-//! the tool body is `TurnRequest::submit.submit(payload)`, which blocks for the verdict.
 
 use crate::engine::{Driver, WorldOutcome};
+use crate::ports::{EscalateBridge, EscalateOutcome, PortSubmitVerdict, ResolveOutcome, SubmitBridge};
 use crate::errors::{ErrorCode, WorkflowError};
 use crate::host::RunLink;
 use crate::types::{ActorRef, AskMessage, AskStats, InstanceRef, Persona, SessionRef, SubmitVerdict};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -39,6 +43,8 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 pub enum TurnEnd {
     /// The turn ran to its natural end.
     Ended,
+    /// Stopped by cancel/stop: nothing is delivered to the engine.
+    Interrupted,
     /// The turn failed; delivered as `ask_failed`.
     Failed(WorkflowError),
     /// A permanent provider error (auth, quota, ...): stops the whole run.
@@ -54,26 +60,6 @@ pub struct TurnOutcome {
     pub end: TurnEnd,
 }
 
-/// Handed to the turn runner of a typed ask: the body of the actor's `submit_result` tool.
-pub struct SubmitChannel {
-    instance: InstanceRef,
-    link: RunLink,
-    verdicts: Mutex<Receiver<SubmitVerdict>>,
-}
-
-impl SubmitChannel {
-    /// Deliver `payload` to the engine and block for its verdict. A cancelled or settled ask yields `Nudge`
-    /// (nothing is listening any more).
-    pub fn submit(&self, payload: &Value) -> SubmitVerdict {
-        let delivered = self.link.with_engine(|e| e.ask_submit_attempted(&self.instance, payload));
-        self.link.wake();
-        if delivered.is_none() {
-            return SubmitVerdict::Nudge;
-        }
-        lock(&self.verdicts).recv().unwrap_or(SubmitVerdict::Nudge)
-    }
-}
-
 pub struct TurnRequest {
     pub child_session_id: String,
     pub instance_key: String,
@@ -81,8 +67,6 @@ pub struct TurnRequest {
     pub instructions: String,
     pub typed: bool,
     pub schema: Option<Value>,
-    /// Present for typed asks only.
-    pub submit: Option<Arc<SubmitChannel>>,
 }
 
 /// The session machinery the app provides.
@@ -103,20 +87,147 @@ pub trait WorldReader: Send + Sync {
 struct AskCtl {
     child: String,
     cancelled: Arc<AtomicBool>,
-    verdict_tx: Sender<SubmitVerdict>,
+}
+
+/// Process-level index of live runs' actor ports: how the global `submit_result` / `escalate` /
+/// `ResolveWorkflowQuestion` tool ports find the run an actor session belongs to.
+#[derive(Clone, Default)]
+pub struct ActorRegistry {
+    by_session: Arc<Mutex<HashMap<String, Arc<ActorPorts>>>>,
+    by_run: Arc<Mutex<HashMap<String, Arc<ActorPorts>>>>,
+}
+
+impl ActorRegistry {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn for_session(&self, session_id: &str) -> Option<Arc<ActorPorts>> {
+        lock(&self.by_session).get(session_id).cloned()
+    }
+    /// `submit_result` for the actor session `session_id`.
+    pub fn submit_respond(&self, session_id: &str, payload: &Value) -> Result<PortSubmitVerdict, String> {
+        match self.for_session(session_id) {
+            Some(p) => p.submit_respond(session_id, payload),
+            None => Err("this session is not a workflow actor".to_string()),
+        }
+    }
+    pub fn escalate(&self, session_id: &str, question: &str, context: Option<&str>) -> Result<EscalateOutcome, String> {
+        match self.for_session(session_id) {
+            Some(p) => p.escalate(session_id, question, context),
+            None => Err("this session is not a workflow actor".to_string()),
+        }
+    }
+    /// Route an answer to whichever live run parked `qid`. `Refused` carries the most specific refusal.
+    pub fn resolve_question(&self, qid: &str, answer: &str) -> ResolveOutcome {
+        let runs: Vec<Arc<ActorPorts>> = lock(&self.by_run).values().cloned().collect();
+        let mut refusal: Option<ResolveOutcome> = None;
+        for p in runs {
+            match p.resolve_question(qid, answer) {
+                r @ ResolveOutcome::Resolved { .. } => return r,
+                r @ ResolveOutcome::Refused { reason, .. } => {
+                    if reason != "unknown_question" || refusal.is_none() {
+                        refusal = Some(r);
+                    }
+                }
+            }
+        }
+        refusal.unwrap_or_else(|| ResolveOutcome::Refused { reason: "run_not_in_flight", message: format!("No live workflow run is waiting on question {qid}.") })
+    }
+    pub fn pending_questions(&self) -> Vec<Value> {
+        lock(&self.by_run).values().flat_map(|p| p.pending_questions()).collect()
+    }
+}
+
+/// Journals a driver-raised event (`escalation-raised`) for the run.
+pub type RecordFn = Arc<dyn Fn(Value) -> Result<(), String> + Send + Sync>;
+
+struct ActorInfo {
+    key: String,
+    name: Option<String>,
+}
+
+/// The run's `submit_result` / `escalate` plumbing, shared between the [`ActorDriver`] and the actors' tools.
+pub struct ActorPorts {
+    link: RunLink,
+    pub submit: SubmitBridge,
+    pub escalate: EscalateBridge,
+    actors: Mutex<HashMap<String, ActorInfo>>,
+    record: RecordFn,
+    registry: ActorRegistry,
+}
+
+impl ActorPorts {
+    /// `record` journals `escalation-raised` (and must not lock the run's engine from the calling thread).
+    pub fn new(link: RunLink, record: RecordFn, registry: ActorRegistry) -> Arc<Self> {
+        let run_id = link.run_id().to_string();
+        let me = Arc::new(Self { link, submit: SubmitBridge::new(), escalate: EscalateBridge::new(run_id.clone()), actors: Mutex::new(HashMap::new()), record, registry });
+        lock(&me.registry.by_run).insert(run_id, me.clone());
+        me
+    }
+
+    /// Drop the run (and its sessions) from the registry once it has settled.
+    fn retire(&self) {
+        lock(&self.registry.by_run).remove(self.link.run_id());
+        let sessions: Vec<String> = lock(&self.actors).keys().cloned().collect();
+        let mut by = lock(&self.registry.by_session);
+        for s in sessions {
+            by.remove(&s);
+        }
+    }
+
+    pub fn run_id(&self) -> &str {
+        self.link.run_id()
+    }
+
+    /// Whether `session_id` is one of this run's actor sessions.
+    pub fn owns(&self, session_id: &str) -> bool {
+        lock(&self.actors).contains_key(session_id)
+    }
+
+    /// The actor's `submit_result`: report to the engine and block for its verdict. The engine lock is held
+    /// only for the synchronous report.
+    pub fn submit_respond(&self, session_id: &str, payload: &Value) -> Result<PortSubmitVerdict, String> {
+        let out = self.link.with_engine(|e| self.submit.respond(session_id, payload, e));
+        self.link.wake();
+        out.unwrap_or_else(|| Err("the workflow run is not live".to_string()))
+    }
+
+    /// The actor's `escalate`: parks until the main agent answers (no engine lock held while waiting).
+    pub fn escalate(&self, session_id: &str, question: &str, context: Option<&str>) -> Result<EscalateOutcome, String> {
+        let (key, name) = {
+            let a = lock(&self.actors);
+            let Some(i) = a.get(session_id) else {
+                return Ok(EscalateOutcome::Refused { reason: "no_active_ask", message: crate::ports::ESCALATION_NO_ACTIVE_ASK.to_string() });
+            };
+            (i.key.clone(), i.name.clone())
+        };
+        let asked_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+        let rec = self.record.clone();
+        self.escalate.escalate(session_id, &key, name.as_deref(), question, context, asked_at, &mut |ev| rec(ev))
+    }
+
+    /// `DynamicWorkflowRunPort.resolve_question` for this run.
+    pub fn resolve_question(&self, qid: &str, answer: &str) -> ResolveOutcome {
+        self.escalate.resolve(qid, answer)
+    }
+
+    pub fn pending_questions(&self) -> Vec<Value> {
+        self.escalate.pending_questions()
+    }
 }
 
 pub struct ActorDriver {
     link: RunLink,
     turns: Arc<dyn ActorTurns>,
     world: Arc<dyn WorldReader>,
+    ports: Arc<ActorPorts>,
     children: HashMap<String, String>,
     asks: HashMap<String, AskCtl>,
 }
 
 impl ActorDriver {
-    pub fn new(link: RunLink, turns: Arc<dyn ActorTurns>, world: Arc<dyn WorldReader>) -> Self {
-        Self { link, turns, world, children: HashMap::new(), asks: HashMap::new() }
+    pub fn new(link: RunLink, turns: Arc<dyn ActorTurns>, world: Arc<dyn WorldReader>, ports: Arc<ActorPorts>) -> Self {
+        Self { link, turns, world, ports, children: HashMap::new(), asks: HashMap::new() }
     }
 }
 
@@ -125,32 +236,38 @@ impl Driver for ActorDriver {
         let parent = self.link.parent_session_id().ok_or("the workflow run has no parent session")?.to_string();
         let id = self.turns.create_child(&parent, self.link.cwd(), persona, seed)?;
         self.children.insert(actor.key(), id.clone());
+        lock(&self.ports.actors).insert(id.clone(), ActorInfo { key: actor.key(), name: persona.name.clone() });
+        lock(&self.ports.registry.by_session).insert(id.clone(), self.ports.clone());
         Ok(SessionRef { id })
     }
 
     fn start_ask(&mut self, session: &SessionRef, instance: &InstanceRef, message: &AskMessage) {
         let key = instance.key();
-        let (tx, rx) = channel();
         let cancelled = Arc::new(AtomicBool::new(false));
-        self.asks.insert(key.clone(), AskCtl { child: session.id.clone(), cancelled: cancelled.clone(), verdict_tx: tx });
-        let submit = message.typed.then(|| Arc::new(SubmitChannel { instance: instance.clone(), link: self.link.clone(), verdicts: Mutex::new(rx) }));
+        self.asks.insert(key.clone(), AskCtl { child: session.id.clone(), cancelled: cancelled.clone() });
+        self.ports.submit.ask_started(&session.id, instance, message.typed);
+        self.ports.escalate.ask_started(&session.id);
         let req = TurnRequest {
             child_session_id: session.id.clone(),
             instance_key: key.clone(),
             instructions: message.instructions.clone(),
             typed: message.typed,
             schema: message.schema.clone(),
-            submit,
         };
-        let (link, turns, inst) = (self.link.clone(), self.turns.clone(), instance.clone());
+        let (link, turns, ports, inst) = (self.link.clone(), self.turns.clone(), self.ports.clone(), instance.clone());
         let spawned = std::thread::Builder::new().name(format!("workflow-ask-{key}")).spawn(move || {
             let out = turns.run_turn(&req);
-            if cancelled.load(Ordering::SeqCst) {
+            ports.escalate.ask_finished(&req.child_session_id);
+            if cancelled.load(Ordering::SeqCst) || out.end == TurnEnd::Interrupted {
                 return;
             }
+            let accepted = req.typed && ports.submit.was_accepted(&req.child_session_id);
             link.with_engine(|e| {
                 e.ask_stats(&inst, out.stats);
                 match out.end {
+                    TurnEnd::Interrupted => {}
+                    // an accepted submit_result already settled the ask: no turn-end report
+                    TurnEnd::Ended if accepted => {}
                     TurnEnd::Ended => e.ask_turn_ended(&inst, &out.final_text),
                     TurnEnd::Failed(err) => e.ask_failed(&inst, err),
                     TurnEnd::ProviderStop(msg) => {
@@ -171,15 +288,16 @@ impl Driver for ActorDriver {
 
     fn respond_to_submit(&mut self, instance: &InstanceRef, verdict: &SubmitVerdict) {
         if let Some(c) = self.asks.get(&instance.key()) {
-            let _ = c.verdict_tx.send(verdict.clone());
+            self.ports.submit.on_verdict(&c.child, instance, verdict);
         }
     }
 
     fn cancel_ask(&mut self, instance: &InstanceRef) {
         if let Some(c) = self.asks.remove(&instance.key()) {
             c.cancelled.store(true, Ordering::SeqCst);
+            self.ports.submit.ask_cancelled(instance);
+            self.ports.escalate.ask_finished(&c.child);
             self.turns.stop(&c.child);
-            // dropping `verdict_tx` unblocks a pending submit_result with Nudge
         }
     }
 
@@ -199,6 +317,7 @@ impl Driver for ActorDriver {
             self.turns.stop(child);
         }
         self.asks.clear();
+        self.ports.retire();
     }
 }
 
@@ -218,6 +337,9 @@ mod tests {
 
     #[derive(Default)]
     struct Fake {
+        ports: Mutex<Option<Arc<ActorPorts>>>,
+        registry: Mutex<Option<ActorRegistry>>,
+        escalate_on: Mutex<Option<String>>,
         created: Mutex<Vec<(String, String)>>,
         stopped: Mutex<Vec<String>>,
         turns: Mutex<Vec<String>>,
@@ -244,8 +366,18 @@ mod tests {
             if lock(&self.provider_stop_on).as_deref() == Some(req.instructions.as_str()) {
                 return TurnOutcome { final_text: String::new(), stats, end: TurnEnd::ProviderStop("quota exceeded".into()) };
             }
-            if let Some(s) = &req.submit {
-                let v = s.submit(&json!({"ok": true}));
+            if lock(&self.escalate_on).as_deref() == Some(req.instructions.as_str()) {
+                let reg = lock(&self.registry).clone().unwrap();
+                let out = reg.escalate(&req.child_session_id, "which store?", Some("tried both"));
+                let text = match out {
+                    Ok(EscalateOutcome::Answered { answer, qid }) => format!("{qid}: {answer}"),
+                    other => format!("{other:?}"),
+                };
+                return TurnOutcome { final_text: text, stats, end: TurnEnd::Ended };
+            }
+            if req.typed {
+                let ports = lock(&self.ports).clone().unwrap();
+                let v = ports.submit_respond(&req.child_session_id, &json!({"ok": true}));
                 return TurnOutcome { final_text: format!("verdict {v:?}"), stats, end: TurnEnd::Ended };
             }
             TurnOutcome { final_text: format!("answer to: {}", req.instructions), stats, end: TurnEnd::Ended }
@@ -284,7 +416,13 @@ mod tests {
             registry: Arc::new(Reg),
             sink: rec.clone(),
             wakers: Wakers::new(),
-            driver_factory: Box::new(move |link| Box::new(ActorDriver::new(link.clone(), f2.clone(), Arc::new(World)))),
+            driver_factory: Box::new(move |link| {
+                let reg = ActorRegistry::new();
+                *lock(&f2.registry) = Some(reg.clone());
+                let ports = ActorPorts::new(link.clone(), Arc::new(|_| Ok(())), reg);
+                *lock(&f2.ports) = Some(ports.clone());
+                Box::new(ActorDriver::new(link.clone(), f2.clone(), Arc::new(World), ports))
+            }),
             journal_factory: Box::new(|_| Box::new(MemoryJournal::new())),
             validate_factory: Box::new(|| Box::new(|_, _| vec![])),
             default_concurrency: 4,
@@ -373,5 +511,32 @@ mod tests {
         assert!(h.join(&id, Duration::from_secs(10)));
         let s = lock(&rec.0)[0].clone();
         assert_eq!(s["status"], "errored", "{s}");
+    }
+
+    #[test]
+    fn escalate_parks_until_the_main_agent_answers_through_the_registry() {
+        let fake = Arc::new(Fake::default());
+        *lock(&fake.escalate_on) = Some("ask me".into());
+        let (h, rec) = host_rec(fake.clone());
+        let id = submit(&h, "const a = agent(\"x\");\nconst r = await a.ask(\"ask me\");\nreturn r;");
+        let t = std::time::Instant::now();
+        let reg = loop {
+            if let Some(r) = lock(&fake.registry).clone() {
+                if !r.pending_questions().is_empty() {
+                    break r;
+                }
+            }
+            assert!(t.elapsed() < Duration::from_secs(10), "question never parked");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        let q = reg.pending_questions()[0].clone();
+        let qid = q["qid"].as_str().unwrap().to_string();
+        assert!(matches!(reg.resolve_question("dwfq-nope-9", "x"), ResolveOutcome::Refused { .. }));
+        assert!(matches!(reg.resolve_question(&qid, "use the cache"), ResolveOutcome::Resolved { .. }));
+        assert!(h.join(&id, Duration::from_secs(10)));
+        let s = lock(&rec.0)[0].clone();
+        assert_eq!(s["artifact"], json!(format!("{qid}: use the cache")), "{s}");
+        assert!(reg.pending_questions().is_empty());
+        assert!(reg.for_session("ses_child1").is_none(), "retired with the run");
     }
 }

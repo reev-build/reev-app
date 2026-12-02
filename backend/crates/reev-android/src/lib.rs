@@ -13,6 +13,7 @@ pub mod browser_bridge;
 pub mod notify_bridge;
 pub mod workflow_host;
 pub mod user_roots;
+pub mod files_channel;
 pub mod browser_tool;
 pub mod memory_extract;
 pub mod skills_glue;
@@ -296,6 +297,19 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
                 user_roots::call(c, &args).map_err(reev_services::ServiceError::Project)
             }),
         )));
+
+        // `files` channel: Files tab CRUD over workspace + files_dir + user-chosen roots.
+        {
+            let static_roots = vec![cfg.workspace.clone(), cfg.files_dir.clone()];
+            registry.register(Arc::new(reev_protocol::services_backend::FnChannel::new(
+                "files",
+                files_channel::COMMANDS,
+                Box::new(move |c, a, _| {
+                    let args = a.first().cloned().unwrap_or(serde_json::Value::Null);
+                    files_channel::call(c, &args, &static_roots).map_err(reev_services::ServiceError::Project)
+                }),
+            )));
+        }
 
         // ext d22: the extensions registry tracks CLI runtime restarts + its slash-command catalog.
         // Bump the generation on every (re)spawn (initial start and crash recovery alike) and once now,

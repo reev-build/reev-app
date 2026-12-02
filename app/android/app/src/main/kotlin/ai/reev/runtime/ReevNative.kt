@@ -2,7 +2,14 @@
 package ai.reev.runtime
 
 object ReevNative {
-    init { System.loadLibrary("reev_android") }
+    /** False when libreev_android.so is missing or fails to link. The class stays loadable; external calls then throw
+     *  UnsatisfiedLinkError, which the service guards (start-guard.patch), so the app degrades to the connect screen. */
+    @Volatile var loaded = false
+        private set
+    init {
+        loaded = try { System.loadLibrary("reev_android"); true }
+        catch (t: Throwable) { android.util.Log.e("ReevNative", "loadLibrary(reev_android) failed: " + t.javaClass.simpleName); false }
+    }
     /** cfgJson: {"filesDir","cacheDir","nativeDir","workspace","caBundle"?,"powerMode"?,"startNode"?}
      *  returns {"ok":true,"port":N,"token":"..."} or {"ok":false,"error":"..."} */
     external fun start(cfgJson: String): String

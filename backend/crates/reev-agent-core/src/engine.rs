@@ -275,6 +275,9 @@ pub struct Session {
 pub(crate) struct Inner {
     pub cfg: EngineConfig,
     pub sessions: Mutex<HashMap<String, Arc<Session>>>,
+    /// Client-chosen ids that were not adoptable (e.g. a shell's draft pane id) mapped to the
+    /// real session id created for them, so late commands carrying the draft id still resolve.
+    pub aliases: Mutex<HashMap<String, String>>,
     notify: Mutex<Option<NotifyFn>>,
     coalescer: Mutex<Option<Arc<crate::coalesce::StreamCoalescer>>>,
     host: Mutex<Option<HostRequestFn>>,
@@ -293,6 +296,16 @@ pub(crate) struct Inner {
 
 /// Window assumed for auto-compaction when `EngineConfig.context_window` is unset.
 pub const DEFAULT_WINDOW: usize = 200_000;
+
+/// Ids the engine can adopt as its own: the `ses_`/`sess_` engine shapes with a path-safe
+/// tail. Same rule as `reev_agent_tools::mailbox::valid_session_id` (the mailbox turns a
+/// session id into a directory name); duplicated so agent-core does not lean on the tools crate.
+fn adoptable_session_id(id: &str) -> bool {
+    id.strip_prefix("sess_")
+        .or_else(|| id.strip_prefix("ses_"))
+        .map(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')))
+        .unwrap_or(false)
+}
 
 #[derive(Clone)]
 pub struct Engine(pub(crate) Arc<Inner>);
@@ -317,6 +330,7 @@ impl Engine {
         Engine(Arc::new(Inner {
             cfg,
             sessions: Mutex::default(),
+            aliases: Mutex::default(),
             notify: Mutex::default(),
             coalescer: Mutex::default(),
             host: Mutex::default(),
@@ -386,8 +400,21 @@ impl Engine {
     #[allow(clippy::too_many_arguments)]
     fn create_session_kind(&self, cwd: &str, model: Option<String>, selection: Option<Value>, workspace: Option<Value>, mode: Option<Mode>, thought: Option<String>, title: Option<String>, session_id: Option<String>, parent: Option<String>, actor: bool, system_suffix: Option<String>) -> Result<Value, RpcError> {
         let now = now_ms();
+        // Adopt a caller-chosen id only when it is shaped like an engine id (same rule the
+        // session mailbox enforces for path safety). Anything else — a shell's draft pane id,
+        // for example — gets a fresh id and an alias so late commands still resolve.
+        let session_id = match session_id {
+            Some(r) if adoptable_session_id(&r) => r,
+            Some(r) => {
+                let real = new_id("ses");
+                eprintln!("REEV_V4_ACK engine: session id '{r}' not adoptable; created {real} with an alias");
+                self.0.aliases.lock().unwrap_or_else(|e| e.into_inner()).insert(r, real.clone());
+                real
+            }
+            None => new_id("ses"),
+        };
         let meta = SessionMeta {
-            session_id: session_id.unwrap_or_else(|| new_id("ses")),
+            session_id,
             title: title.clone().unwrap_or_default(),
             cwd: cwd.to_string(),
             model: model.or_else(|| self.0.cfg.default_model.clone()),
@@ -436,6 +463,14 @@ impl Engine {
     pub(crate) fn get(&self, id: &str) -> Result<Arc<Session>, RpcError> {
         if let Some(s) = self.0.sessions.lock().unwrap_or_else(|e| e.into_inner()).get(id) {
             return Ok(s.clone());
+        }
+        // a client-chosen id that was not adoptable resolves to the real session (draft-id safety net)
+        let alias = self.0.aliases.lock().unwrap_or_else(|e| e.into_inner()).get(id).cloned();
+        if let Some(real) = alias {
+            if let Some(s) = self.0.sessions.lock().unwrap_or_else(|e| e.into_inner()).get(&real) {
+                return Ok(s.clone());
+            }
+            return self.load(&real);
         }
         self.load(id)
     }

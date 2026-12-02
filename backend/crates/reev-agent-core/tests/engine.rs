@@ -1596,3 +1596,40 @@ fn session_create_without_cwd_and_no_default_keeps_dot() {
     let s = e.handle("session/read", json!({"sessionId": id})).unwrap();
     assert_eq!(s["session"]["cwd"], ".");
 }
+
+#[test]
+fn non_adoptable_client_id_gets_alias() {
+    // the mobile shell may create a session under its own draft pane id; the engine must not
+    // adopt it (the session mailbox requires ses_/sess_ + safe charset), and late commands
+    // carrying the draft id must still resolve to the real session
+    let (e, _) = engine_with(vec![], Arc::new(MemStore::new()));
+    let r = e.handle("session/create", json!({"cwd": "/w", "sessionId": "draft-cmd-a678eac5-1"})).unwrap();
+    let real = r["sessionId"].as_str().unwrap().to_string();
+    assert!(real.starts_with("ses_"), "expected a fresh ses_ id, got {real}");
+    assert_ne!(real, "draft-cmd-a678eac5-1");
+    // mailbox validity shape (same rule as reev_agent_tools::mailbox::valid_session_id)
+    let tail = real.strip_prefix("ses_").unwrap();
+    assert!(!tail.is_empty() && tail.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')));
+    // the draft id resolves to the same session everywhere a session id is looked up
+    let read = e.handle("session/read", json!({"sessionId": "draft-cmd-a678eac5-1"})).unwrap();
+    assert_eq!(read["sessionId"].as_str().unwrap(), real);
+    let read2 = e.handle("session/read", json!({"sessionId": real})).unwrap();
+    assert_eq!(read2["sessionId"].as_str().unwrap(), real);
+    // close (and every other get()-based path: stop, resolve, send) works by draft id
+    e.handle("session/close", json!({"sessionId": "draft-cmd-a678eac5-1"})).unwrap();
+}
+
+#[test]
+fn adoptable_client_id_is_used_as_is() {
+    let (e, _) = engine_with(vec![], Arc::new(MemStore::new()));
+    let r = e.handle("session/create", json!({"cwd": "/w", "sessionId": "sess_custom-1"})).unwrap();
+    assert_eq!(r["sessionId"], "sess_custom-1");
+    e.handle("session/read", json!({"sessionId": "sess_custom-1"})).unwrap();
+}
+
+#[test]
+fn unknown_id_still_fails() {
+    // an id the engine never saw (createSession never carried it) must NOT resolve
+    let (e, _) = engine_with(vec![], Arc::new(MemStore::new()));
+    assert!(e.handle("session/read", json!({"sessionId": "draft-cmd-never-created"})).is_err());
+}

@@ -2000,13 +2000,40 @@ impl Handler for ConnHandler {
                         .check_command_client(cid)
                         .map_err(|f| err(f.0, "client mismatch"))?;
                 }
-                let sid = raw
+                let mut sid = raw
                     .get("sessionId")
                     .and_then(Value::as_str)
                     .map(str::to_string);
                 if let Some(s) = &sid {
+                    // Draft-pane-id safety net: when a client (the mobile shell) addresses a command
+                    // to an id the engine did not adopt as-is (it created the session under a fresh
+                    // id and kept an alias), rewrite the command to the real session id so the stop
+                    // still reaches its turn instead of dying in an empty session. A plain miss
+                    // (engine never saw the id) leaves the command untouched and the inbox answers
+                    // it sessionNotFound as before.
+                    if !st.sessions.contains_key(s) {
+                        let real = cfg
+                            .services
+                            .dispatch("host/zcode-session/readSession", json!({"sessionId": s}))
+                            .and_then(|r| r.ok())
+                            .and_then(|v| {
+                                v["sessionId"]
+                                    .as_str()
+                                    .or_else(|| v["session"]["sessionId"].as_str())
+                                    .or_else(|| v["projection"]["sessionId"].as_str())
+                                    .map(str::to_string)
+                            })
+                            .filter(|r| !r.is_empty() && r != s);
+                        if let Some(real) = real {
+                            log::info!(target: "REEV", "REEV_V4_ACK alias sessionId {s} -> {real}");
+                            raw["sessionId"] = json!(real.clone());
+                            sid = Some(real);
+                        }
+                    }
                     // known sessions only; an unknown id is answered by the inbox (sessionNotFound)
-                    let _ = st.ensure_session(cfg, s);
+                    if let Some(s) = &sid {
+                        let _ = st.ensure_session(cfg, s);
+                    }
                 }
                 let (ack, effects) = {
                     let State {

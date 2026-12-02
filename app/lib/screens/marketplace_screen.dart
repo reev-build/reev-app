@@ -47,7 +47,10 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
   Future<void> _uninstall(StorePlugin p) =>
       _act(p, 'uninstallPlugin', {'pluginId': p.id, 'removeCache': true});
 
-  _Segment _segmentOf(StorePlugin p) => !isPublicMarketplace(p.marketplace)
+  Future<void> _toggle(StorePlugin p, bool on) =>
+      _act(p, 'setPluginEnabled', {'pluginId': p.id, 'enabled': on});
+
+  _Segment _segmentOf(StorePlugin p) => !p.official
       ? _Segment.personal
       : (p.community ? _Segment.community : _Segment.public);
 
@@ -173,6 +176,12 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
       appBar: AppBar(
         title: Text(r.settingsPluginsTitle),
         actions: [
+          IconButton(
+            tooltip: r.settingsPluginsStoreSourcesTitle,
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            icon: const Icon(Icons.dns_outlined),
+            onPressed: _sources,
+          ),
           IconButton(
             tooltip: r.settingsPluginsRefresh,
             constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
@@ -360,6 +369,14 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
                   ),
                 ),
             ]),
+            if (cur.installed)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(cur.enabled ? r.settingsPluginsDetailEnabled : r.settingsPluginsDetailDisabled,
+                    style: t.base.copyWith(color: c.foreground)),
+                value: cur.enabled,
+                onChanged: _busy.contains(cur.id) ? null : (v) => _toggle(cur, v),
+              ),
             const SizedBox(height: 16),
             Text(r.settingsPluginsStoreInfoTitle,
                 style: t.base.copyWith(color: c.foreground, fontWeight: FontWeight.w600)),
@@ -370,6 +387,133 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
           ]),
         );
       }),
+    );
+  }
+
+  Future<String?> _mkAction(String cmd, Map<String, dynamic> args) async {
+    final err = await pluginAction(ref.read(hostRpcProvider), cmd, args);
+    ref.invalidate(pluginStoreProvider);
+    try {
+      await ref.read(pluginStoreProvider.future);
+    } catch (_) {}
+    return err;
+  }
+
+  void _sources() {
+    final r = context.r;
+    final ctl = TextEditingController();
+    var busy = false;
+    var failed = false;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: context.colors.background,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setS) => Consumer(builder: (ctx, ref, _) {
+        final c = ctx.colors;
+        final t = ctx.typography;
+        final list = ref.watch(pluginStoreProvider).valueOrNull?.marketplaces ?? const <StoreMarketplace>[];
+        Future<void> run(String cmd, Map<String, dynamic> a) async {
+          setS(() {
+            busy = true;
+            failed = false;
+          });
+          final err = await _mkAction(cmd, a);
+          if (ctx.mounted) {
+            setS(() {
+              busy = false;
+              failed = err != null;
+              if (err == null && cmd == 'addPluginMarketplace') ctl.clear();
+            });
+          }
+        }
+
+        return Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(r.settingsPluginsStoreSourcesTitle,
+                  style: t.lg.copyWith(color: c.foreground, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 12),
+              if (list.isEmpty)
+                Text(r.settingsPluginsStoreSourcesEmpty,
+                    style: t.base.copyWith(color: c.foregroundSubtle)),
+              for (final m in list)
+                Container(
+                  constraints: const BoxConstraints(minHeight: 56),
+                  child: Row(children: [
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(m.official ? '${m.name} · ${r.settingsPluginsMarketplacesOfficial}' : m.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.base.copyWith(color: c.foreground, fontWeight: FontWeight.w500)),
+                        if (m.refreshFailed || m.lastUpdated != null)
+                          Text(
+                              m.refreshFailed
+                                  ? r.settingsPluginsStoreSourcesRefreshFailed(m.lastUpdated ?? '')
+                                  : r.settingsPluginsStoreSourcesLastUpdated(m.lastUpdated!),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.sm.copyWith(
+                                  color: m.refreshFailed ? c.destructive : c.foregroundSubtle)),
+                      ]),
+                    ),
+                    IconButton(
+                      tooltip: r.settingsPluginsStoreSourcesUpdate,
+                      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                      icon: const Icon(Icons.refresh),
+                      onPressed: busy ? null : () => run('updatePluginMarketplace', {'marketplace': m.id}),
+                    ),
+                    if (!m.official)
+                      IconButton(
+                        tooltip: r.settingsPluginsStoreSourcesRemove,
+                        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: busy ? null : () => run('removePluginMarketplace', {'marketplace': m.id}),
+                      ),
+                  ]),
+                ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: ctl,
+                enabled: !busy,
+                style: t.base.copyWith(color: c.foreground),
+                decoration: InputDecoration(
+                  isDense: true,
+                  filled: true,
+                  fillColor: c.input,
+                  hintText: r.settingsPluginsMarketplacesSource,
+                  hintStyle: t.base.copyWith(color: c.foregroundSubtle),
+                  border: OutlineInputBorder(
+                      borderRadius: ctx.shape.lgRadius,
+                      borderSide: BorderSide(color: c.inputBorder)),
+                ),
+              ),
+              if (failed)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(r.commonRetry, style: t.sm.copyWith(color: c.destructive)),
+                ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+                  onPressed: busy
+                      ? null
+                      : () {
+                          final v = ctl.text.trim();
+                          if (v.isNotEmpty) run('addPluginMarketplace', {'source': v});
+                        },
+                  child: Text(r.settingsPluginsMarketplacesAdd),
+                ),
+              ),
+            ]),
+          ),
+        );
+      })),
     );
   }
 }

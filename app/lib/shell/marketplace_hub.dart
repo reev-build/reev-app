@@ -47,21 +47,33 @@ class StorePlugin {
     this.updatePending = false,
     this.community = false,
     this.paid = false,
+    this.official = false,
   });
   final String name, marketplace, displayName, description, category, author, version;
-  final bool installed, enabled, updatePending, community, paid;
+  final bool installed, enabled, updatePending, community, paid, official;
   String get id => '$name@$marketplace';
+}
+
+class StoreMarketplace {
+  const StoreMarketplace(this.id, this.name,
+      {this.source = '', this.official = false, this.lastUpdated, this.refreshFailed = false, this.pluginCount = 0});
+  final String id, name, source;
+  final bool official, refreshFailed;
+  final String? lastUpdated;
+  final int pluginCount;
 }
 
 class PluginStoreData {
   const PluginStoreData({this.items = const [], this.marketplaces = const []});
   final List<StorePlugin> items;
-  final List<({String id, String name})> marketplaces;
+  final List<StoreMarketplace> marketplaces;
   bool get hasSources => marketplaces.isNotEmpty;
 }
 
-/// Reference "public" sources are the official marketplaces.
-bool isPublicMarketplace(String id) => id.toLowerCase().contains('official');
+/// Reference "public" sources are the official marketplaces; the hub marks
+/// them with marketplaces[].isOfficial (fallback: the two known ids).
+const officialMarketplaceIds = {'zcode-official', 'claude-plugins-official'};
+bool isPublicMarketplace(String id) => officialMarketplaceIds.contains(id);
 
 PluginStoreData parsePluginStore(Object? raw, {String lang = 'en'}) {
   final m = raw is Map ? raw : const {};
@@ -84,6 +96,11 @@ PluginStoreData parsePluginStore(Object? raw, {String lang = 'en'}) {
   for (final e in (m['plugins'] is List ? m['plugins'] as List : const []).whereType<Map>()) {
     installed.putIfAbsent('${e['name'] ?? e['id']}@${e['marketplace']}', () => e);
   }
+  final officialIds = <String>{
+    for (final e in (m['marketplaces'] is List ? m['marketplaces'] as List : const []).whereType<Map>())
+      if (e['isOfficial'] == true) '${e['id'] ?? e['name']}',
+    ...officialMarketplaceIds,
+  };
   final items = <StorePlugin>[];
   final seen = <String>{};
   StorePlugin build(Map e, Map? inst) {
@@ -98,9 +115,10 @@ PluginStoreData parsePluginStore(Object? raw, {String lang = 'en'}) {
       category: '${l?['category'] ?? ''}',
       author: '${l?['author'] ?? e['author'] ?? ''}',
       version: '${inst?['version'] ?? e['version'] ?? ''}',
-      installed: inst != null,
+      installed: inst != null || e['installed'] == true,
+      official: officialIds.contains(mk),
       enabled: inst?['enabled'] != false,
-      updatePending: '${inst?['updateStatus'] ?? ''}' == 'available',
+      updatePending: const {'update-available', 'version-changed'}.contains('${inst?['updateStatus'] ?? ''}'),
       community: '${l?['publisherType']}' == 'community',
       paid: l?['requiresPaidPlan'] == true,
     );
@@ -119,7 +137,12 @@ PluginStoreData parsePluginStore(Object? raw, {String lang = 'en'}) {
     items: items,
     marketplaces: [
       for (final e in (m['marketplaces'] is List ? m['marketplaces'] as List : const []).whereType<Map>())
-        (id: '${e['id'] ?? e['name']}', name: '${e['name'] ?? e['id']}'),
+        StoreMarketplace('${e['id'] ?? e['name']}', '${e['name'] ?? e['id']}',
+            source: e['source'] is String ? e['source'] as String : '',
+            official: officialIds.contains('${e['id'] ?? e['name']}'),
+            lastUpdated: e['lastUpdated'] == null ? null : '${e['lastUpdated']}',
+            refreshFailed: e['refreshFailure'] != null,
+            pluginCount: (e['pluginCount'] as num?)?.toInt() ?? 0),
     ],
   );
 }
@@ -345,7 +368,6 @@ class HubAutomationsSource implements AutomationsSource {
     });
   }
 
-  @override
   AutomationSettings _settings = const AutomationSettings();
 
   /// The scheduler has no read command for settings, so this returns what
@@ -360,6 +382,7 @@ class HubAutomationsSource implements AutomationsSource {
   }
 
   @override
+  @override
   Future<void> delete(String id) async {
     await _call('delete', {'id': id});
     _rawSchedule.remove(id);
@@ -367,6 +390,7 @@ class HubAutomationsSource implements AutomationsSource {
     _rawWorkspace.remove(id);
   }
 
+  @override
   Future<void> setEnabled(String id, bool enabled) async {
     await _call('setEnabled', {'id': id, 'enabled': enabled});
   }

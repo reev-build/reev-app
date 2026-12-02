@@ -11,16 +11,16 @@ import 'package:reev_design/testing.dart';
 
 final _overview = {
   'marketplaces': [
-    {'id': 'reev-official', 'name': 'Official'},
+    {'id': 'zcode-official', 'name': 'Official', 'isOfficial': true, 'source': 'x'},
   ],
   'availablePlugins': [
-    {'name': 'lint', 'marketplace': 'reev-official', 'version': '1.0', 'description': 'Lints code',
+    {'name': 'lint', 'marketplace': 'zcode-official', 'version': '1.0', 'description': 'Lints code',
      'listing': {'displayName': 'Linter', 'category': 'developer-tools', 'author': 'Reev'}},
-    {'name': 'docs', 'marketplace': 'reev-official', 'description': 'Docs', 'listing': {'category': 'productivity'}},
+    {'name': 'docs', 'marketplace': 'zcode-official', 'description': 'Docs', 'listing': {'category': 'productivity'}},
     {'name': 'mine', 'marketplace': 'my-source', 'description': 'Personal one'},
   ],
   'installedPlugins': [
-    {'name': 'docs', 'marketplace': 'reev-official', 'version': '2', 'enabled': true},
+    {'name': 'docs', 'marketplace': 'zcode-official', 'version': '2', 'enabled': true, 'updateStatus': 'update-available'},
   ],
 };
 
@@ -33,6 +33,9 @@ void main() {
     expect(d.items.firstWhere((p) => p.name == 'lint').displayName, 'Linter');
     expect(d.items.firstWhere((p) => p.name == 'docs').installed, isTrue);
     expect(isPublicMarketplace('my-source'), isFalse);
+    expect(d.items.firstWhere((p) => p.name == 'docs').updatePending, isTrue);
+    expect(d.items.firstWhere((p) => p.name == 'mine').official, isFalse);
+    expect(d.marketplaces.single.official, isTrue);
   });
 
   for (final lang in ['en', 'ar']) {
@@ -74,4 +77,41 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+
+  testWidgets('sources sheet adds a marketplace; detail toggles enabled', (t) async {
+    t.view.physicalSize = const Size(390 * 3, 844 * 3);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    final calls = <String>[];
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        hostRpcProvider.overrideWithValue((m, p) async {
+          calls.add('$m $p');
+          return m.endsWith('getOverview') ? _overview : {};
+        }),
+      ],
+      child: MaterialApp(
+        theme: ReevTheme.zaiDark(),
+        locale: const Locale('en'),
+        supportedLocales: AppL10n.supportedLocales,
+        localizationsDelegates: AppL10n.delegates,
+        home: const MarketplaceScreen(),
+      ),
+    ));
+    await t.pumpAndSettle();
+    await t.tap(find.byIcon(Icons.dns_outlined));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).last, 'owner/repo');
+    await t.tap(find.text('Add marketplace'));
+    await t.pumpAndSettle();
+    expect(calls.any((c) => c.contains('addPluginMarketplace') && c.contains('owner/repo')), isTrue);
+    await t.tapAt(const Offset(195, 20));
+    await t.pumpAndSettle();
+    await t.tap(find.text('docs'));
+    await t.pumpAndSettle();
+    await t.tap(find.byType(Switch));
+    await t.pumpAndSettle();
+    expect(calls.any((c) => c.contains('setPluginEnabled') && c.contains('docs@zcode-official')), isTrue);
+    expect(t.takeException(), isNull);
+  });
 }

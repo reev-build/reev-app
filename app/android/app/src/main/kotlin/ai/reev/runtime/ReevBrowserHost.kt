@@ -66,8 +66,7 @@ class ReevBrowserHost(private val ctx: Context, private val reply: (String) -> U
         val m = cmd.getString("method")
         ext.handle(key, m, cmd)?.let { return ok().also { o -> it.keys().forEach { k -> o.put(k, it.get(k)) } } }
         return when (m) {
-            "list" -> ok()
-            "capabilities" -> ok().put("tabCapabilities", JSONArray(ReevBrowserExt.CAPABILITIES))
+            "list", "capabilities" -> ok()
             "newTab" -> ok().put("tab", summary(tab(key)))
             "activateTab" -> ok()
             "navigate" -> { val u = checkUrl(cmd.getString("url")); onUi { tab(key).web.loadUrl(u) }; waitLoad(key); ok().put("state", state(tab(key))) }

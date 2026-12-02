@@ -39,8 +39,6 @@ class ReevBrowserExt(
     fun blockedCount(key: String) = ext(key).blockedCount
 
     companion object {
-        /** Tab capability ids advertised in the descriptor (host "capabilities"). */
-        val CAPABILITIES = listOf("network", "blocking", "console", "cookies", "storage", "emulation", "throttle")
         const val MAX_PATTERNS = 200
         /** Page-side shim: collects errors/unhandled rejections in window.__reevErr (pulled by getPageErrors) + DPR/touch overrides. */
         const val SHIM_JS = """(()=>{try{if(window.__reevH)return;window.__reevH=1;window.__reevErr=[];window.__reevErrSeq=0;

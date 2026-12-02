@@ -55,6 +55,17 @@ class ReevRuntimeService : Service() {
                 endpoint.set(Endpoint(res.getInt("port"), res.getString("token")))
                 // agent browser tool: WebView host on the main looper's context; replies go straight back to the engine
                 ReevNative.browserAttach(ReevBrowserHost(applicationContext) { ReevNative.browserReply(it) }.also { browser = it })
+                // approval needed / run finished -> generic lock-screen notification (ids stay in Rust, no titles or command text)
+                ReevNative.setNotifier(object : ReevNotifyListener {
+                    override fun onNotification(json: String) {
+                        val n = try { JSONObject(json) } catch (_: Exception) { return }
+                        val id = (n.optString("interactionId").ifEmpty { n.optString("sessionId") }).hashCode()
+                        when (n.optString("kind")) {
+                            "approvalNeeded" -> ReevNotifier.approval(applicationContext, id, "Approval needed", "Open REEV to review.")
+                            "runCompleted" -> ReevNotifier.done(applicationContext, id, "Run finished", "Open REEV to see the result.")
+                        }
+                    }
+                })
                 sendBroadcast(Intent("ai.reev.RUNTIME_READY").setPackage(packageName)) // no payload
             } else stopSelf()
         }
@@ -64,13 +75,16 @@ class ReevRuntimeService : Service() {
     // Android 15+: only dataSync/mediaProcessing time out, specialUse does not. Keep onTimeout for safety.
     override fun onTimeout(startId: Int, fgsType: Int) { stopSelf() }
     override fun onBind(i: Intent?): IBinder = binder
-    override fun onDestroy() { endpoint.set(null); ReevNative.browserAttach(null); ReevNative.stop(); io.shutdownNow(); super.onDestroy() }
+    override fun onDestroy() { endpoint.set(null); ReevNative.browserAttach(null); ReevNative.setNotifier(null); ReevNative.stop(); io.shutdownNow(); super.onDestroy() }
 }
 
 /** Called by the hub's event hook (JNI callback or a localhost subscriber) when an approval or completion occurs while backgrounded. */
 object ReevNotifier {
     fun approval(c: Context, id: Int, text: String) = post(c, ReevRuntimeService.CH_APPROVAL, id, "Approval needed", text)
     fun done(c: Context, id: Int, text: String) = post(c, ReevRuntimeService.CH_DONE, id, "Run finished", text)
+    // Localized title/text come from the app (catalog keys); never pass command text, URLs or secrets.
+    fun approval(c: Context, id: Int, title: String, text: String) = post(c, ReevRuntimeService.CH_APPROVAL, id, title, text)
+    fun done(c: Context, id: Int, title: String, text: String) = post(c, ReevRuntimeService.CH_DONE, id, title, text)
     private fun post(c: Context, ch: String, id: Int, title: String, text: String) {
         val open = PendingIntent.getActivity(c, id, c.packageManager.getLaunchIntentForPackage(c.packageName), PendingIntent.FLAG_IMMUTABLE)
         // Keep text generic ("Approval needed in project X"); never put command text, URLs or secrets on the lock screen.

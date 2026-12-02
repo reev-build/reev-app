@@ -54,3 +54,25 @@ pub extern "system" fn Java_ai_reev_runtime_ReevNative_browserReply(mut env: JNI
     let s: String = env.get_string(&line).map(Into::into).unwrap_or_default();
     crate::browser_bridge::global().deliver_response(&s);
 }
+
+/// Kotlin `ReevNative.setNotifier(l: ReevNotifyListener?)`: calls `l.onNotification(json: String)` with
+/// `{"kind":"approvalNeeded|runCompleted","sessionId","interactionId"?,"phase"?}` (ids only, no titles or command text).
+/// Pass null to detach. Calls come from one worker thread, never from the hub lock.
+#[no_mangle]
+pub extern "system" fn Java_ai_reev_runtime_ReevNative_setNotifier(env: JNIEnv, _c: JClass, l: JObject) {
+    use crate::notify_bridge::global;
+    if l.as_raw().is_null() {
+        global().set_sink(None);
+        return;
+    }
+    let (Ok(vm), Ok(gref)) = (env.get_java_vm(), env.new_global_ref(&l)) else { return };
+    let gref: GlobalRef = gref;
+    global().set_sink(Some(std::sync::Arc::new(move |line: &str| {
+        let Ok(mut e) = vm.attach_current_thread() else { return };
+        let Ok(js) = e.new_string(line) else { return };
+        let _ = e.call_method(&gref, "onNotification", "(Ljava/lang/String;)V", &[JValue::Object(&js)]);
+        if e.exception_check().unwrap_or(false) {
+            let _ = e.exception_clear();
+        }
+    })));
+}

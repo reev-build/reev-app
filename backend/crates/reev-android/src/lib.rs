@@ -10,6 +10,7 @@ pub mod subagent_runs_port;
 pub mod mention_reader;
 pub mod instr_glue;
 pub mod browser_bridge;
+pub mod notify_bridge;
 pub mod browser_tool;
 pub mod memory_extract;
 pub mod skills_glue;
@@ -338,6 +339,8 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
                     hc.services = reg2;
                     hc.devices = Some(devices);
                     hc.log_dir = Some(seqlog_dir);
+                    // approval-needed / run-finished -> Kotlin (ReevNative.setNotifier) for a backgrounded app
+                    hc.notifier = Some(std::sync::Arc::new(|n: serde_json::Value| crate::notify_bridge::global().emit(&n)));
                     hc.publisher.spill_dir = Some(spill_dir);
                     let mut http_roots = vec![http_base.join(".zcode").join("workspace"), http_base.join(".zcode")];
                     http_roots.extend(roots.iter().cloned());

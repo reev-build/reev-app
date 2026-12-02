@@ -17,3 +17,4 @@ merged-67: startup fix (fancy-regex compile cache in models rules.rs, builtin() 
 merged-68: route observe wired (ObservingModelClient around router, set_route_handler, 3 channels, flush on shutdown), OFF default; android lib 33, hub green
 merged-69: wf stage7, o84-o88 (85-88 cumulative), models o32+o33 tier_ladder + inproc wiring (ecfg.tier_ladder), tools d16-d18; core 275 models 250 tools 256 android 33
 merged-70: tools d19 (jsrepl instrument), overlay89 approval preview, permission-payload riskLevel patch (by hand), nested reev-workflow/reev-workflow deleted, sync notes; core 276 tools 276 protocol lib 119 + suites
+merged-71: models overlay34 media parts (270 with --features auth,net), reev-context golden for array tool_result; android 33

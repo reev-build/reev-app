@@ -1,0 +1,98 @@
+import 'package:flutter/widgets.dart';
+import 'package:reev_file_explorer/reev_file_explorer.dart' show ExplorerStrings;
+import 'package:reev_l10n/reev_l10n.dart';
+import 'package:reev_markdown/reev_markdown.dart' show MdLabels;
+
+/// Explorer strings from the reev_l10n catalog (explorer* keys mirror the
+/// package fields 1:1; viewerTruncated* come from fileViewerTruncated*).
+ExplorerStrings explorerStringsOf(ReevL10n r) => ExplorerStrings(
+      workspaceTitle: r.explorerWorkspaceTitle,
+      backToTasks: r.explorerBackToTasks,
+      refresh: r.explorerRefresh,
+      empty: r.explorerEmpty,
+      noResults: r.explorerNoResults,
+      searchLabel: r.explorerSearchLabel,
+      searchPlaceholder: r.explorerSearchPlaceholder,
+      clearSearch: r.explorerClearSearch,
+      showChangedFiles: r.explorerShowChangedFiles,
+      showAllFiles: r.explorerShowAllFiles,
+      readFailed: r.explorerReadFailed,
+      openWith: r.explorerOpenWith,
+      openInBrowser: r.explorerOpenInBrowser,
+      addToChat: r.explorerAddToChat,
+      open: r.explorerOpen,
+      reveal: r.explorerReveal,
+      copyAbsolutePath: r.explorerCopyAbsolutePath,
+      copyRelativePath: r.explorerCopyRelativePath,
+      copyPath: r.explorerCopyPath,
+      more: r.explorerMore,
+      loading: r.explorerLoading,
+      gitIgnored: r.explorerGitIgnored,
+      gitModified: r.explorerGitModified,
+      gitAdded: r.explorerGitAdded,
+      gitDeleted: r.explorerGitDeleted,
+      gitRenamed: r.explorerGitRenamed,
+      gitUntracked: r.explorerGitUntracked,
+      fileManagerTitle: r.explorerFileManagerTitle,
+      showNavigation: r.explorerShowNavigation,
+      hideNavigation: r.explorerHideNavigation,
+      fileManagerEmpty: r.explorerFileManagerEmpty,
+      resizeNavigation: r.explorerResizeNavigation,
+      dirTitle: r.explorerDirTitle,
+      dirPathPlaceholder: r.explorerDirPathPlaceholder,
+      dirGo: r.explorerDirGo,
+      dirShowHidden: r.explorerDirShowHidden,
+      dirHideHidden: r.explorerDirHideHidden,
+      dirNoSubdirs: r.explorerDirNoSubdirs,
+      dirSelect: r.explorerDirSelect,
+      dirOpening: r.explorerDirOpening,
+      cancel: r.explorerCancel,
+      tabClose: r.explorerTabClose,
+      tabCloseOthers: r.explorerTabCloseOthers,
+      tabCloseAll: r.explorerTabCloseAll,
+      tabAdd: r.explorerTabAdd,
+      tabOverview: r.explorerTabOverview,
+      tabSearch: r.explorerTabSearch,
+      tabsOpen: r.explorerTabsOpen,
+      tabsRecentlyClosed: r.explorerTabsRecentlyClosed,
+      tabNew: r.explorerTabNew,
+      tabReview: r.explorerTabReview,
+      tabCodeViewer: r.explorerTabCodeViewer,
+      tabDiff: r.explorerTabDiff,
+      viewerTruncated: r.fileViewerTruncatedChip,
+      viewerClose: r.explorerViewerClose,
+      viewerLoading: r.explorerViewerLoading,
+      viewerMissing: r.explorerViewerMissing,
+      viewerBinary: r.explorerViewerBinary,
+      viewerImageUnavailable: r.explorerViewerImageUnavailable,
+      viewerEdit: r.explorerViewerEdit,
+      viewerTruncatedDetail: r.fileViewerTruncatedDetail,
+    );
+
+/// Markdown labels from the catalog where the reference has an id for the
+/// control. Labels with no catalog key (image, file, openImage, tableWrap,
+/// tableCopyFailed) keep the package's per-language defaults until keys are
+/// approved.
+MdLabels mdLabelsOf(Locale locale) {
+  final r = lookupReevL10n(locale);
+  final base = locale.languageCode == 'ar' ? const MdLabels.ar() : const MdLabels();
+  return MdLabels(
+    copy: r.codeBlockCopyCode,
+    wrap: r.codeBlockWrapLines,
+    image: base.image,
+    openImage: base.openImage,
+    diagram: r.codeBlockMermaidAriaLabel,
+    openDiagram: r.codeBlockMermaidOpenPreview,
+    file: base.file,
+    tableCopy: r.markdownTableCopyMarkdown,
+    tableDownload: r.markdownTableDownloadCsv,
+    tablePreview: r.markdownTableOpenPreview,
+    tableWrap: base.tableWrap,
+    tablePreviewTitle: r.markdownTablePreviewTitle,
+    tablePreviewDescription: r.markdownTablePreviewDescription,
+    tableCopied: r.markdownTableCopySucceeded,
+    tableCopyFailed: base.tableCopyFailed,
+    tableDownloadFailed: r.markdownTableDownloadFailed,
+    close: r.commonClose,
+  );
+}

@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_file_explorer/reev_file_explorer.dart';
 
+import '../l10n/app_localization.dart';
+import '../l10n/package_strings.dart';
 import '../shell/host_services.dart';
 
 /// Original ChatRemoteFolderSelection: picking a folder on the host starts a
@@ -15,8 +17,7 @@ Future<void> showFolderPickerSheet({
 }) {
   final rpc = ref.read(hostRpcProvider);
   if (rpc == null) return Future.value();
-  final ar = Localizations.localeOf(context).languageCode == 'ar';
-  final strings = ar ? ExplorerStrings.ar : ExplorerStrings.en;
+  final strings = explorerStringsOf(context.r);
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,

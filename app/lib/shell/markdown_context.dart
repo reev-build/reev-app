@@ -7,6 +7,7 @@ import 'package:reev_design/reev_design.dart';
 import 'package:reev_markdown/reev_markdown.dart';
 import 'package:reev_screens/reev_screens.dart';
 
+import '../l10n/package_strings.dart';
 import '../router.dart' show rootKey;
 
 /// Saves a table CSV (UTF-8 BOM already included in the text). Null = no
@@ -44,7 +45,7 @@ MdContext markdownContextFor(String languageCode, TableSaver? saver) =>
     _cache.putIfAbsent(
       (languageCode, saver),
       () => MdContext(
-        labels: languageCode == 'ar' ? const MdLabels.ar() : const MdLabels(),
+        labels: mdLabelsOf(Locale(languageCode)),
         onNotify: notifyToast,
         onSaveTable: saver == null
             ? null

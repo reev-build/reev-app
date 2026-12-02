@@ -20,6 +20,7 @@ import 'side_pane_drawer.dart';
 import 'package:reev_screens/reev_screens.dart';
 
 import '../l10n/app_localization.dart';
+import '../l10n/package_strings.dart';
 import 'slots.dart';
 
 /// Kinds of tab the app can host in the side pane today. The original also
@@ -166,7 +167,7 @@ class WorkspaceSidePane extends ConsumerWidget {
     final st = ref.watch(paneTabsProvider);
     final n = ref.read(paneTabsProvider.notifier);
     final ar = Localizations.localeOf(context).languageCode == 'ar';
-    final strings = ar ? ExplorerStrings.ar : ExplorerStrings.en;
+    final strings = explorerStringsOf(context.r);
     final colors = context.colors;
     final active = st.tabs.where((t) => t.id == st.activeId).firstOrNull;
     final r = context.r;

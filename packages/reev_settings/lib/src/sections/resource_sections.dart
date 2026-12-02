@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:reev_l10n/reev_l10n.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
@@ -137,6 +139,17 @@ Widget _scopeBadge(SectionScope s, {required bool workspace}) =>
 class McpSection extends StatelessWidget {
   const McpSection({super.key, required this.scope});
   final SectionScope scope;
+
+  /// Localized reason for a failed server (overlay 84 mcp/list failureKind).
+  static String failureText(ReevL10n l, String? kind) => switch (kind) {
+        'runtime_unavailable' => l.settingsMcpFailureRuntimeUnavailable,
+        'process_start_failed' => l.settingsMcpFailureProcessStartFailed,
+        'connection_timeout' => l.settingsMcpFailureConnectionTimeout,
+        'not_authenticated' => l.settingsMcpFailureNotAuthenticated,
+        'connection_failed' => l.settingsMcpFailureConnectionFailed,
+        _ => l.settingsMcpStatusErrorReason,
+      };
+
   @override
   Widget build(BuildContext context) {
     final l = scope.l;
@@ -153,7 +166,7 @@ class McpSection extends StatelessWidget {
           ),
           McpStatus.failed => (
             tone: SettingsTone.red,
-            reason: l.settingsMcpStatusErrorReason,
+            reason: failureText(l, s.failureKind),
           ),
           McpStatus.needsAuth => (
             tone: SettingsTone.amber,
@@ -173,22 +186,36 @@ class McpSection extends StatelessWidget {
             : McpFormValue(
                 name: item.name,
                 type: item.type,
+                command: item.command,
+                args: item.args,
+                url: item.url,
                 workspace: item.scopeIsWorkspace,
               ),
         onClose: close,
         onSave: (v) {
+          final config = mcpFormConfig(v);
           final next = McpServerItem(
             name: v.name.trim(),
             type: v.type,
-            status: item?.status ?? McpStatus.connecting,
+            // A saved config starts a fresh connect attempt host-side; the
+            // mcp/list refresh writes the real outcome.
+            status: McpStatus.connecting,
             toolCount: item?.toolCount ?? 0,
             scopeIsWorkspace: v.workspace,
+            command: v.command.trim(),
+            args: v.args.trim(),
+            url: v.url.trim(),
           );
           scope.c.update(
             (s) => s.mcpServers = item == null
                 ? [...s.mcpServers, next]
                 : [for (final k in s.mcpServers) k == item ? next : k],
           );
+          // Persist through the hub (mcp-sync saveMcpToUserDirectory);
+          // a failure reloads from the hub, reverting the row.
+          if (scope.c.onMcpSave != null) {
+            unawaited(scope.c.onMcpSave!(next, config));
+          }
           close();
         },
       ),

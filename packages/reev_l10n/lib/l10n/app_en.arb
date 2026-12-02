@@ -14631,6 +14631,16 @@
     "description": "Source key: settings.mcp.status.connectingReason"
   },
   "settingsMcpStatusErrorReason": "The MCP server failed to connect.",
+  "settingsMcpFailureRuntimeUnavailable": "Runtime unavailable on this device",
+  "@settingsMcpFailureRuntimeUnavailable": {},
+  "settingsMcpFailureProcessStartFailed": "The server process failed to start",
+  "@settingsMcpFailureProcessStartFailed": {},
+  "settingsMcpFailureConnectionTimeout": "Connection timed out",
+  "@settingsMcpFailureConnectionTimeout": {},
+  "settingsMcpFailureNotAuthenticated": "Authentication required",
+  "@settingsMcpFailureNotAuthenticated": {},
+  "settingsMcpFailureConnectionFailed": "Connection failed",
+  "@settingsMcpFailureConnectionFailed": {},
   "@settingsMcpStatusErrorReason": {
     "description": "Source key: settings.mcp.status.errorReason"
   },
@@ -34760,6 +34770,8 @@
   "@reviewHideChanges": {},
   "reviewBinaryNote": "Binary file, no diff to show.",
   "@reviewBinaryNote": {},
+  "reviewGitUnavailable": "Git is not available on this device. File review still works, but git operations are disabled.",
+  "@reviewGitUnavailable": {},
   "reviewNoHunksNote": "No changes to show.",
   "@reviewNoHunksNote": {},
   "reviewLineAdded": "Added line",

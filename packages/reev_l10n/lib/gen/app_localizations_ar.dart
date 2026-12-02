@@ -11085,6 +11085,25 @@ class ReevL10nAr extends ReevL10n {
   String get settingsMcpStatusErrorReason => 'فشل اتصال خادم MCP.';
 
   @override
+  String get settingsMcpFailureRuntimeUnavailable =>
+      'بيئة تشغيل MCP غير متاحة. تحقق من الإضافة والاعتماديات المحلية.';
+
+  @override
+  String get settingsMcpFailureProcessStartFailed => 'فشل بدء عملية MCP.';
+
+  @override
+  String get settingsMcpFailureConnectionTimeout =>
+      'انتهت مهلة الاتصال بخادم MCP. حاول لاحقًا.';
+
+  @override
+  String get settingsMcpFailureNotAuthenticated =>
+      'لم تسجّل الدخول. سجّل الدخول إلى Reev لاستخدام خادم MCP هذا.';
+
+  @override
+  String get settingsMcpFailureConnectionFailed =>
+      'فشل الاتصال بخادم MCP. حاول لاحقًا.';
+
+  @override
   String get settingsMcpStatusDisconnectedReason => 'خادم MCP غير متصل.';
 
   @override
@@ -11095,19 +11114,8 @@ class ReevL10nAr extends ReevL10n {
       'إعداد MCP غير صالح. تحقق من إعدادات الخادم.';
 
   @override
-  String get settingsMcpFailureRuntimeUnavailable =>
-      'بيئة تشغيل MCP غير متاحة. تحقق من الإضافة والاعتماديات المحلية.';
-
-  @override
-  String get settingsMcpFailureProcessStartFailed => 'فشل بدء عملية MCP.';
-
-  @override
   String get settingsMcpFailureNetworkUnreachable =>
       'تعذّر الاتصال بخادم MCP. تحقق من الشبكة والوكيل وعنوان الخادم.';
-
-  @override
-  String get settingsMcpFailureConnectionTimeout =>
-      'انتهت مهلة الاتصال بخادم MCP. حاول لاحقًا.';
 
   @override
   String get settingsMcpFailureProtocolNegotiationFailed =>
@@ -11128,10 +11136,6 @@ class ReevL10nAr extends ReevL10n {
   @override
   String get settingsMcpFailureOfficialOriginUntrusted =>
       'لم يجتز عنوان خادم MCP الفحص الأمني. حُجب الاتصال.';
-
-  @override
-  String get settingsMcpFailureNotAuthenticated =>
-      'لم تسجّل الدخول. سجّل الدخول إلى Reev لاستخدام خادم MCP هذا.';
 
   @override
   String get settingsMcpFailureCodingPlanRequired =>
@@ -11160,10 +11164,6 @@ class ReevL10nAr extends ReevL10n {
   @override
   String get settingsMcpFailureStatusUnavailable =>
       'تعذّر جلب حالة MCP. حدّث أو أعد تشغيل الوكيل.';
-
-  @override
-  String get settingsMcpFailureConnectionFailed =>
-      'فشل الاتصال بخادم MCP. حاول لاحقًا.';
 
   @override
   String get settingsMcpFailureTechnicalDetails => 'التفاصيل';
@@ -27717,6 +27717,10 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get reviewBinaryNote => 'ملف ثنائي، لا يمكن عرض الفروقات.';
+
+  @override
+  String get reviewGitUnavailable =>
+      'Git غير متاح على هذا الجهاز. تظل مراجعة الملفات متاحة، لكن عمليات Git معطلة.';
 
   @override
   String get reviewNoHunksNote => 'لا توجد فروقات لعرضها.';

@@ -14,6 +14,7 @@ import '../shell/app_state.dart';
 import '../shell/followup_sync.dart';
 import '../shell/host_services.dart';
 import '../shell/hub_error_text.dart';
+import '../shell/mcp_hub.dart';
 import '../shell/all_files_access.dart';
 import '../shell/provider_hub.dart';
 import '../shell/skills_hub.dart';
@@ -109,6 +110,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             kind: ReevToastKind.warning);
       }
     };
+    // MCP servers (hub mcp-sync + mcp/list): persist add/edit, then reload
+    // statuses; a failure reloads too (reverting the optimistic row).
+    _c.onMcpSave = (item, config) async {
+      final err = await saveMcpServer(ref.read(hostRpcProvider), item.name, config);
+      ref.invalidate(mcpServersProvider);
+      if (err != null && mounted) {
+        ReevToaster.show(context,
+            message: hubErrorText(context, err),
+            kind: ReevToastKind.warning);
+      }
+      return err;
+    };
   }
 
   void _setArchived(List<ArchivedSessionRow> rows) {
@@ -193,6 +206,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     ref.listen(providersListProvider, (_, next) {
       final items = next.valueOrNull;
       if (items != null) _c.update((s) => s.providers = items);
+    });
+    // Live MCP servers (hub mcp-sync + mcp/list) replace the empty list.
+    ref.listen(mcpServersProvider, (_, next) {
+      final items = next.valueOrNull;
+      if (items != null) _c.update((s) => s.mcpServers = items);
     });
     // SafeArea: content must clear the status bar and the system nav bar
     // (emulator a11y: top tiles drew under the status bar, last row cut off).

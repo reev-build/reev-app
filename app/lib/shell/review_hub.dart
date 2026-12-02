@@ -96,6 +96,8 @@ class ReviewState {
     this.lastMessage,
     this.commitHash,
     this.prUrl,
+    this.gitAvailable = true,
+    this.notes = const [],
   });
   final bool loading;
   final bool notFound;
@@ -108,6 +110,12 @@ class ReviewState {
   final String? lastMessage;
   final String? commitHash;
   final String? prUrl;
+
+  /// Overlay 84: top-level `noGit` and free-text `notes` from turnSummary.
+  /// When git is unavailable the notes carry the reason; the screen shows a
+  /// localized banner (the raw note stays here for diagnostics).
+  final bool gitAvailable;
+  final List<String> notes;
 
   /// Commit stays disabled until a secrets scan succeeded clean.
   bool get canCommit =>
@@ -125,6 +133,8 @@ class ReviewState {
     String? lastMessage,
     String? commitHash,
     String? prUrl,
+    bool? gitAvailable,
+    List<String>? notes,
   }) =>
       ReviewState(
         loading: loading ?? this.loading,
@@ -139,6 +149,8 @@ class ReviewState {
         lastMessage: lastMessage,
         commitHash: commitHash ?? this.commitHash,
         prUrl: prUrl ?? this.prUrl,
+        gitAvailable: gitAvailable ?? this.gitAvailable,
+        notes: notes ?? this.notes,
       );
 }
 
@@ -199,7 +211,12 @@ class ReviewController extends FamilyNotifier<ReviewState, (String?, String?)> {
           removed: (f['removed'] as num?)?.round() ?? 0,
         );
       }).toList();
-      state = state.copy(loading: false, files: files);
+      state = state.copy(
+        loading: false,
+        files: files,
+        gitAvailable: m['noGit'] != true,
+        notes: [for (final n in _asList(m['notes'])) '$n'],
+      );
     } catch (e) {
       if ('$e'.contains('fault.review.turnNotFound')) {
         state = state.copy(loading: false, notFound: true, files: const []);

@@ -240,6 +240,28 @@ class McpFormValue {
   bool workspace;
 }
 
+/// Form value -> mcp-sync server config object (overlay 84 contract: stdio
+/// {command, args?, env?} or remote {type, url, headers?}).
+Map<String, Object?> mcpFormConfig(McpFormValue v) {
+  Map<String, Object?>? env() {
+    final out = <String, Object?>{};
+    for (final line in v.env.split('\n')) {
+      final i = line.indexOf('=');
+      if (i > 0) out[line.substring(0, i).trim()] = line.substring(i + 1).trim();
+    }
+    return out.isEmpty ? null : out;
+  }
+
+  if (v.type == 'stdio') {
+    return {
+      'command': v.command.trim(),
+      if (v.args.trim().isNotEmpty) 'args': v.args.trim().split(RegExp(r'\s+')),
+      if (env() != null) 'env': env(),
+    };
+  }
+  return {'type': v.type, 'url': v.url.trim()};
+}
+
 class McpServerForm extends StatefulWidget {
   const McpServerForm({
     super.key,

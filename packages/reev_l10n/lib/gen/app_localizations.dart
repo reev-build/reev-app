@@ -19287,6 +19287,36 @@ abstract class ReevL10n {
   /// **'The MCP server failed to connect.'**
   String get settingsMcpStatusErrorReason;
 
+  /// Source key: settings.mcp.failure.runtime_unavailable
+  ///
+  /// In en, this message translates to:
+  /// **'The MCP runtime is unavailable. Check the plugin and local dependencies.'**
+  String get settingsMcpFailureRuntimeUnavailable;
+
+  /// Source key: settings.mcp.failure.process_start_failed
+  ///
+  /// In en, this message translates to:
+  /// **'The MCP process failed to start.'**
+  String get settingsMcpFailureProcessStartFailed;
+
+  /// Source key: settings.mcp.failure.connection_timeout
+  ///
+  /// In en, this message translates to:
+  /// **'The MCP server connection timed out. Try again later.'**
+  String get settingsMcpFailureConnectionTimeout;
+
+  /// Source key: settings.mcp.failure.not_authenticated
+  ///
+  /// In en, this message translates to:
+  /// **'You are not signed in. Sign in to Reev to use this MCP server.'**
+  String get settingsMcpFailureNotAuthenticated;
+
+  /// Source key: settings.mcp.failure.connection_failed
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to connect to the MCP server. Try again later.'**
+  String get settingsMcpFailureConnectionFailed;
+
   /// Source key: settings.mcp.status.disconnectedReason
   ///
   /// In en, this message translates to:
@@ -19305,29 +19335,11 @@ abstract class ReevL10n {
   /// **'The MCP configuration is invalid. Check the server settings.'**
   String get settingsMcpFailureConfigInvalid;
 
-  /// Source key: settings.mcp.failure.runtime_unavailable
-  ///
-  /// In en, this message translates to:
-  /// **'The MCP runtime is unavailable. Check the plugin and local dependencies.'**
-  String get settingsMcpFailureRuntimeUnavailable;
-
-  /// Source key: settings.mcp.failure.process_start_failed
-  ///
-  /// In en, this message translates to:
-  /// **'The MCP process failed to start.'**
-  String get settingsMcpFailureProcessStartFailed;
-
   /// Source key: settings.mcp.failure.network_unreachable
   ///
   /// In en, this message translates to:
   /// **'Unable to connect to the MCP server. Check the network, proxy, and server URL.'**
   String get settingsMcpFailureNetworkUnreachable;
-
-  /// Source key: settings.mcp.failure.connection_timeout
-  ///
-  /// In en, this message translates to:
-  /// **'The MCP server connection timed out. Try again later.'**
-  String get settingsMcpFailureConnectionTimeout;
 
   /// Source key: settings.mcp.failure.protocol_negotiation_failed
   ///
@@ -19358,12 +19370,6 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'The MCP server URL failed the security check. The connection was blocked.'**
   String get settingsMcpFailureOfficialOriginUntrusted;
-
-  /// Source key: settings.mcp.failure.not_authenticated
-  ///
-  /// In en, this message translates to:
-  /// **'You are not signed in. Sign in to Reev to use this MCP server.'**
-  String get settingsMcpFailureNotAuthenticated;
 
   /// Source key: settings.mcp.failure.coding_plan_required
   ///
@@ -19406,12 +19412,6 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Unable to retrieve MCP status. Refresh or restart the Agent.'**
   String get settingsMcpFailureStatusUnavailable;
-
-  /// Source key: settings.mcp.failure.connection_failed
-  ///
-  /// In en, this message translates to:
-  /// **'Failed to connect to the MCP server. Try again later.'**
-  String get settingsMcpFailureConnectionFailed;
 
   /// Source key: settings.mcp.failure.technicalDetails
   ///
@@ -44628,6 +44628,12 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Binary file, no diff to show.'**
   String get reviewBinaryNote;
+
+  /// No description provided for @reviewGitUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Git is not available on this device. File review still works, but git operations are disabled.'**
+  String get reviewGitUnavailable;
 
   /// No description provided for @reviewNoHunksNote.
   ///

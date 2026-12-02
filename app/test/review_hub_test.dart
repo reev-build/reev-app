@@ -51,6 +51,34 @@ void main() {
     expect(s.ci.state, ReviewCiState.passing);
   });
 
+  test('turnSummary noGit + notes surface the git-unavailable reason', () async {
+    Future<Object?> rpc(String m, Map<String, dynamic> p) async {
+      if (m == 'host/review/turnSummary') {
+        return {
+          'files': [
+            {'path': 'lib/a.dart', 'hash': 'abc', 'kind': 'text'},
+          ],
+          'noGit': true,
+          'notes': ['Git is not available on this device: no git binary was found.'],
+        };
+      }
+      return null;
+    }
+
+    final c = ProviderContainer(
+        overrides: [hostRpcProvider.overrideWith((_) => rpc)]);
+    addTearDown(c.dispose);
+    c.read(reviewProvider(('t1', 's1')));
+    for (var i = 0; i < 4; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    final s = c.read(reviewProvider(('t1', 's1')));
+    expect(s.loading, isFalse);
+    expect(s.gitAvailable, isFalse);
+    expect(s.notes, hasLength(1));
+    expect(s.notes.single, contains('no git binary'));
+  });
+
   test('turnNotFound marks the review not found', () async {
     Future<Object?> rpc(String m, Map<String, dynamic> p) async {
       if (m == 'host/review/turnSummary') {

@@ -20,6 +20,11 @@ class McpServerItem {
     this.toolCount = 0,
     this.scopeIsWorkspace = false,
     this.pluginName,
+    this.error,
+    this.failureKind,
+    this.command = '',
+    this.args = '',
+    this.url = '',
   });
   final String name;
   final String type;
@@ -27,6 +32,16 @@ class McpServerItem {
   final int toolCount;
   final bool scopeIsWorkspace;
   final String? pluginName;
+
+  /// Hub-reported failure detail (overlay 84 mcp/list): [error] is the raw
+  /// host text for diagnostics; [failureKind] picks the localized reason.
+  final String? error;
+  final String? failureKind;
+
+  /// Last known config fields, for the edit form's initial values.
+  final String command;
+  final String args;
+  final String url;
 }
 
 class SkillItem {
@@ -349,6 +364,12 @@ class SettingsController extends ChangeNotifier {
   /// Archives (app layer): unarchive one session by id / all of them.
   Future<void> Function(String id)? onUnarchive;
   Future<void> Function()? onUnarchiveAll;
+
+  /// MCP servers (app layer, hub mcp-sync): persist an add/edit. The row
+  /// updates locally as connecting; the app runs saveMcpToUserDirectory and
+  /// reloads statuses from mcp/list. Returns an error text, or null.
+  Future<String?> Function(McpServerItem item, Map<String, Object?> config)?
+      onMcpSave;
 
   /// Max concurrent subagents (1..16). The app persists it and pushes it to
   /// the engine from [onSubagentMaxConcurrentChanged].

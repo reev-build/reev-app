@@ -87,6 +87,14 @@ class ReviewScreen extends ConsumerWidget {
     );
 
     final banners = <Widget>[
+      // Overlay 84: turnSummary notes carry WHY git data is absent
+      // (noGit=true); the banner is localized, the raw note is not shown.
+      if (!s.gitAvailable)
+        ReevBanner(
+            kind: ReevBannerKind.info,
+            message: r.reviewGitUnavailable,
+            dismissTooltip: r.chatElicitationDismiss,
+            onDismiss: () {}),
       if (s.secretsFailed)
         ReevBanner(
             kind: ReevBannerKind.destructive,

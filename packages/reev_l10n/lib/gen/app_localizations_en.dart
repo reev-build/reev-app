@@ -11101,6 +11101,26 @@ class ReevL10nEn extends ReevL10n {
       'The MCP server failed to connect.';
 
   @override
+  String get settingsMcpFailureRuntimeUnavailable =>
+      'The MCP runtime is unavailable. Check the plugin and local dependencies.';
+
+  @override
+  String get settingsMcpFailureProcessStartFailed =>
+      'The MCP process failed to start.';
+
+  @override
+  String get settingsMcpFailureConnectionTimeout =>
+      'The MCP server connection timed out. Try again later.';
+
+  @override
+  String get settingsMcpFailureNotAuthenticated =>
+      'You are not signed in. Sign in to Reev to use this MCP server.';
+
+  @override
+  String get settingsMcpFailureConnectionFailed =>
+      'Failed to connect to the MCP server. Try again later.';
+
+  @override
   String get settingsMcpStatusDisconnectedReason =>
       'The MCP server is not connected.';
 
@@ -11113,20 +11133,8 @@ class ReevL10nEn extends ReevL10n {
       'The MCP configuration is invalid. Check the server settings.';
 
   @override
-  String get settingsMcpFailureRuntimeUnavailable =>
-      'The MCP runtime is unavailable. Check the plugin and local dependencies.';
-
-  @override
-  String get settingsMcpFailureProcessStartFailed =>
-      'The MCP process failed to start.';
-
-  @override
   String get settingsMcpFailureNetworkUnreachable =>
       'Unable to connect to the MCP server. Check the network, proxy, and server URL.';
-
-  @override
-  String get settingsMcpFailureConnectionTimeout =>
-      'The MCP server connection timed out. Try again later.';
 
   @override
   String get settingsMcpFailureProtocolNegotiationFailed =>
@@ -11147,10 +11155,6 @@ class ReevL10nEn extends ReevL10n {
   @override
   String get settingsMcpFailureOfficialOriginUntrusted =>
       'The MCP server URL failed the security check. The connection was blocked.';
-
-  @override
-  String get settingsMcpFailureNotAuthenticated =>
-      'You are not signed in. Sign in to Reev to use this MCP server.';
 
   @override
   String get settingsMcpFailureCodingPlanRequired =>
@@ -11179,10 +11183,6 @@ class ReevL10nEn extends ReevL10n {
   @override
   String get settingsMcpFailureStatusUnavailable =>
       'Unable to retrieve MCP status. Refresh or restart the Agent.';
-
-  @override
-  String get settingsMcpFailureConnectionFailed =>
-      'Failed to connect to the MCP server. Try again later.';
 
   @override
   String get settingsMcpFailureTechnicalDetails => 'Details';
@@ -27117,6 +27117,10 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String get reviewBinaryNote => 'Binary file, no diff to show.';
+
+  @override
+  String get reviewGitUnavailable =>
+      'Git is not available on this device. File review still works, but git operations are disabled.';
 
   @override
   String get reviewNoHunksNote => 'No changes to show.';

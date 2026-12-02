@@ -29,7 +29,7 @@ jobs:
       - name: cargo ndk reev-android (arm64 + x86_64)
         working-directory: backend
         env: { ANDROID_NDK_HOME: "${{ steps.ndk.outputs.ndk-path }}" }
-        run: cargo ndk -t arm64-v8a -t x86_64 -o ../jniLibs build --release -p reev-android --locked
+        run: cargo ndk -t arm64-v8a -t x86_64 -o ../jniLibs build --release -p reev-android
       - run: ls -laR jniLibs
       - uses: actions/upload-artifact@v4
         with: { name: jnilibs, path: jniLibs, retention-days: 7 }

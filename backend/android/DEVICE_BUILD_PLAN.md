@@ -23,3 +23,7 @@ config/env/argv (power modes nice+heap), restart policy, generation-token lifecy
 ## Risks
 - APK ~223 MB comes from node/ICU/termux; unchanged while the CLI stays Node.
 - Boot cost is CLI cold start 10-12 s; original warm-boot (WARM_BOOT env) is carried over.
+
+## FGS/runtime Kotlin skeletons (uncompiled, merged-64)
+`android/kotlin/`: ReevNative (JNI: start/stop/state/selftest/browserAttach/browserReply), ReevRuntimeService (typed specialUse FGS, Stop action, channels, in-memory endpoint, CA bundle, attaches the WebView host), ReevCaBundle, ReevBrowserHost (R6 hardened WebView), ReevPlugin (MethodChannel reev/runtime: start, stop, endpoint, setSecure), ReevNotifier (in ReevRuntimeService.kt). `MANIFEST_SNIPPET.xml` is the runtime-delta one (specialUse + property, no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS); `MANIFEST_HARDENING.xml` + `res-xml/` are the R11/R12 additions.
+Not done (needs device/app lane): hub event hook that calls ReevNotifier when approvals or completions happen while backgrounded, idle auto-stop policy, push relay for Doze, Flutter-side POST_NOTIFICATIONS prompt, adding the plugin class to the Flutter app's registrant.

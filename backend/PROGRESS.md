@@ -9,3 +9,4 @@ merged-59: o74 spawn_subagent + o75 mentions; DevicePort.launch thinned onto Eng
 merged-60: o76 memory propose/approve (core 248); instr_glue.rs: project_instructions + instructions_hash + FileMemoryStore wired in production agent. android lib 22, host 6. Memory extractor NOT wired (none exists on device).
 merged-61: nested_instructions + memory_extract.rs (side-call extractor -> memory_propose). android lib 26.
 merged-62: o77+o78 (skills_glue), PTY hardening (terminal.rs, services/mod.rs with_conn, hub.rs), bind_policy, browser_bridge + ReevBrowserHost.kt skeleton, manifest hardening, docs/SECURITY_STATUS.md
+merged-63: models o29 (adaptive max_tokens, off), browser_tool + JNI browserAttach/Reply + global bridge, engine o79 (breaker), removed stale protocol/src/terminal.rs

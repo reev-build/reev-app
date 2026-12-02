@@ -289,6 +289,11 @@ pub trait Tool: Send + Sync {
     fn provider_visible(&self) -> bool {
         true
     }
+    /// Plan-mode allow-list: `Some(true)` known side-effect free, `Some(false)` refuse in plan
+    /// mode, `None` leave it to the engine (which fails closed for `mcp__*` and send-class tools).
+    fn plan_safe(&self) -> Option<bool> {
+        None
+    }
 }
 
 pub struct Registry {

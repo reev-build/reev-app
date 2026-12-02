@@ -246,6 +246,29 @@ mod tests {
     }
 
     #[test]
+    fn cron_admin_tools_pass_the_registry_permission_gate() {
+        use crate::perm::{FixedAsker, Answer, Mode};
+        use crate::Registry;
+        let input = json!({"title": "t", "prompt": "p", "cron": "*/20 * * * *", "recurring": true});
+        let run = |mode: Mode, asker: Arc<dyn crate::perm::Asker>| {
+            let port = Arc::new(FakeAutomation::default());
+            let mut reg = Registry::new();
+            reg.register(Arc::new(CronCreateTool { port: port.clone() }));
+            let ctx = ToolCtx::new("/tmp", Permissions::new(mode, vec![]), asker);
+            let out = reg.execute(&ctx, "CronCreate", input.clone());
+            let created = port.created_with.lock().unwrap().len();
+            (out.is_error, created)
+        };
+        // plan: denied; build with a refusing asker: denied; nothing reaches the port
+        assert_eq!(run(Mode::Plan, Arc::new(DenyAsker)), (true, 0));
+        assert_eq!(run(Mode::Build, Arc::new(DenyAsker)), (true, 0));
+        assert_eq!(run(Mode::Edit, Arc::new(DenyAsker)), (true, 0));
+        // build with an approving asker: created (the prompt happened); yolo: created without asking
+        assert_eq!(run(Mode::Build, Arc::new(FixedAsker(Answer::Allow))), (false, 1));
+        assert_eq!(run(Mode::Yolo, Arc::new(DenyAsker)), (false, 1));
+    }
+
+    #[test]
     fn cron_create_list_update_delete() {
         let port = Arc::new(FakeAutomation::default());
         let ctx = tctx();

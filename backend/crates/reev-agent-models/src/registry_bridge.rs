@@ -113,7 +113,12 @@ fn normalize(c: &Value) -> Result<Value, String> {
             "models" if v.is_array() => {
                 let list: Vec<Value> = v.as_array().unwrap().iter().map(|m| match m.as_str() {
                     Some(id) => json!({"id": id, "name": id, "reasoning": false, "tool_call": true, "vision": false, "free": false, "deprecated": false}),
-                    None => { let mut m = m.clone(); if m["name"].is_null() { m["name"] = m["id"].clone(); } if m["tool_call"].is_null() { m["tool_call"] = json!(true); } m } }).collect();
+                    None => {
+                        let mut m = m.clone();
+                        if m["name"].is_null() { m["name"] = m["id"].clone(); }
+                        if m["tool_call"].is_null() { m["tool_call"] = json!(true); }
+                        m
+                    } }).collect();
                 out.insert("models".into(), json!({"static_models": list}));
             }
             "apiKey" | "api_key" | "key" | "token" | "secret" => return Err(format!("`{k}` is a secret; the user saves API keys in the app")),

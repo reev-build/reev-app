@@ -361,9 +361,8 @@ impl BotsOrchestration {
         // The original text is already banked as a text attachment; the
         // command frame must not re-carry the whole history in metadata.
         let mut runtime_source = obj(&source).clone();
-        let archive = history.topic_context.as_ref().map(|a| {
+        let archive = history.topic_context.as_ref().inspect(|_a| {
             runtime_source.remove("topicContext");
-            a
         });
         if !is_current() {
             return Ok(vec![]);

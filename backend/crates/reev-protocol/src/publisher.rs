@@ -1158,6 +1158,10 @@ pub trait CommandExecutor: Send + Sync {
     fn execute_detached(&self, _env: &CommandEnvelope) -> ExecResult {
         ExecResult::failed("fault.command.executionFailed")
     }
+    /// Late-bound engine-event feed, injected by `Hub::new`. Executors that start turns
+    /// off-band (engine RPC) use it to hand command-payload metadata (the `sendText`
+    /// input source) to the bridge before the engine's `turn.started` event arrives.
+    fn set_v4_bridge(&self, _bridge: &std::sync::Arc<crate::v4_bridge::V4Bridge>) {}
 }
 
 /// Default executor: `sendText` appends a `userInput` row; every other type is not wired and
@@ -1168,11 +1172,16 @@ impl CommandExecutor for DefaultExecutor {
         match env.kind {
             CommandType::SendText => {
                 let id = session.next_row_id();
-                let row: Row = serde_json::from_value(json!({
+                let mut v = json!({
                     "rowId": id, "entityId": format!("e{id}"), "kind": "userInput", "origin": "realUser",
                     "sourceCommandId": env.command_id, "turnId": "t1", "text": env.payload.get("text").cloned().unwrap_or(Value::Null),
-                }))
-                .expect("row");
+                });
+                // TS userInputRowSchema.source: present only when the sender supplied one
+                // (already validated by parse_command_envelope).
+                if let Some(src) = env.payload.get("source") {
+                    v["source"] = src.clone();
+                }
+                let row: Row = serde_json::from_value(v).expect("row");
                 ExecResult::accepted(vec![vec![Delta::RowAppended { row }]])
             }
             _ => ExecResult::failed("fault.command.notImplemented"),
@@ -1725,5 +1734,43 @@ mod tests {
             matches!(inbox.admit(&raw, Some(&p)), Decision::Ack(a) if a.status == AckStatus::Failed)
         );
         assert!(inbox.query(&Some("s1".into()), "f").is_some());
+    }
+}
+
+#[cfg(test)]
+mod source_tests {
+    use super::*;
+    use crate::command::CommandType;
+
+    fn send_text_env(payload: Value) -> CommandEnvelope {
+        serde_json::from_value(json!({
+            "commandId": "c1", "clientId": "cl", "sessionId": "s1",
+            "type": "sendText", "payload": payload, "issuedAt": 1,
+        }))
+        .unwrap()
+    }
+    fn publisher() -> ConversationPublisher {
+        ConversationPublisher::new(SessionSeed::empty("s1"), "e1".into(), PublisherOptions::default())
+    }
+    #[test]
+    fn default_executor_threads_input_source() {
+        let r = DefaultExecutor.execute(
+            &send_text_env(json!({"text": "hi", "source": {"kind": "genUi", "path": "/p", "title": "T"}})),
+            &publisher(),
+        );
+        match &r.events[0][0] {
+            Delta::RowAppended { row } => {
+                assert_eq!(row.kind, crate::frame::RowKind::UserInput);
+                assert_eq!(row.rest["source"], json!({"kind": "genUi", "path": "/p", "title": "T"}));
+            }
+            x => panic!("{x:?}"),
+        }
+        // absent source: key dropped, not null (TS optional field)
+        let r = DefaultExecutor.execute(&send_text_env(json!({"text": "hi"})), &publisher());
+        match &r.events[0][0] {
+            Delta::RowAppended { row } => assert!(!row.rest.contains_key("source")),
+            x => panic!("{x:?}"),
+        }
+        let _ = CommandType::SendText;
     }
 }

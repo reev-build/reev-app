@@ -10,14 +10,14 @@ fn shared_hub_serializes_concurrent_calls_from_many_threads() {
     let d = tempfile::tempdir().unwrap();
     let h = hub(d.path());
     // no sync source here: load data through export/import so the shared handle is the only access path
-    let seed = {
+    {
         let mut ix = reev_fts::FtsIndex::open_in_memory().unwrap();
         for i in 0..50 {
             ix.upsert_message(&reev_fts::MessageRec { message_id: format!("m{i}"), session_id: format!("s{}", i % 5), seq: i, role: "user".into(), ts: i, text: format!("رسالة رقم {i} عن المشروع") }).unwrap();
         }
         ix.export_to(&d.path().join("exports/seed.reevx"), &Default::default()).unwrap();
     };
-    let _ = seed;
+    ();
     h.call("export.import", &json!({"name": "seed"})).unwrap();
     let threads: Vec<_> = (0..8)
         .map(|t| {

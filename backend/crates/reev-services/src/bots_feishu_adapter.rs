@@ -783,7 +783,7 @@ impl FeishuBotProvider {
                 let token = read_tenant_access_token(&client, &load_credential, &token_cache, &bot)
                     .map_err(|e| e.message)?
                     .ok_or_else(|| "Feishu credentials are unavailable".to_string())?;
-                let mut query = format!("member_id_type=open_id&page_size=100");
+                let mut query = "member_id_type=open_id&page_size=100".to_string();
                 if let Some(cursor) = cursor {
                     query.push_str(&format!("&page_token={cursor}"));
                 }
@@ -1888,9 +1888,8 @@ impl BotProviderAdapter for FeishuBotProvider {
         }
         // Plain text renders Markdown verbatim on Feishu; carry replies in the interactive card's
         // markdown element instead, same as selection cards.
-        let mut part_index = 0usize;
         let mut provider_message_id: Option<String> = None;
-        for text in split_feishu_text(&message.text) {
+        for (part_index, text) in split_feishu_text(&message.text).into_iter().enumerate() {
             let mut part = message.clone();
             part.text = text;
             if part_index > 0 {
@@ -1900,7 +1899,6 @@ impl BotProviderAdapter for FeishuBotProvider {
             let card = build_feishu_interactive_card_payload(&part);
             let uuid = message.delivery_id.as_ref().map(|delivery_id| format!("{}-{part_index}", take_u16(delivery_id, 40)));
             provider_message_id = self.send_reply_card(bot, &token, &part, &card, uuid.as_deref())?;
-            part_index += 1;
         }
         Ok(if message.delivery_id.is_some() { provider_message_id.map(|id| BotCardHandle { provider_message_id: id }) } else { None })
     }

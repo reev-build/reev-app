@@ -114,6 +114,12 @@ pub struct OnboardingRecordService {
     write_lock: Mutex<()>,
 }
 
+impl Default for OnboardingRecordService {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl OnboardingRecordService {
     pub fn new() -> Self {
         Self {
@@ -260,13 +266,12 @@ impl Service for OnboardingRecordService {
                     };
                     let latest = file["entries"]
                         .as_array()
-                        .map(|a| {
+                        .and_then(|a| {
                             a.iter()
                                 .filter(|e| e.get("userId").and_then(Value::as_str) == user_id.as_deref())
-                                .last()
+                                .next_back()
                                 .cloned()
-                        })
-                        .flatten();
+                        });
                     Ok(json!(latest))
                 }
                 "syncSettingsFromRecord" => {
@@ -276,7 +281,7 @@ impl Service for OnboardingRecordService {
                     let latest = file["entries"].as_array().and_then(|a| {
                         a.iter()
                             .filter(|e| e.get("userId").and_then(Value::as_str) == user_id.as_deref())
-                            .last()
+                            .next_back()
                             .cloned()
                     });
                     let Some(latest) = latest else {

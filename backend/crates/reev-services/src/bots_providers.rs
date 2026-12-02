@@ -508,7 +508,7 @@ pub fn split_telegram_text(text: &str) -> Vec<String> {
 }
 
 pub fn truncate_callback_toast(text: &str) -> String {
-    let normalized = text.trim().split_whitespace().collect::<Vec<_>>().join(" ");
+    let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let u = u16s(&normalized);
     if u.len() > 180 {
         format!("{}...", from16(&u[..177]))
@@ -557,7 +557,7 @@ pub fn read_telegram_attachments(message: &Value) -> Vec<BotInboundAttachment> {
     let photo = message
         .get("photo")
         .and_then(Value::as_array)
-        .and_then(|a| a.iter().filter(|p| p.is_object()).last())
+        .and_then(|a| a.iter().filter(|p| p.is_object()).next_back())
         .and_then(|p| read_telegram_file_attachment(p, "image", "telegram-photo.jpg"));
     [
         photo,

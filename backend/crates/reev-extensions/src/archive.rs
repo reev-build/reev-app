@@ -25,11 +25,11 @@ fn octal(buf: &mut [u8], v: u64) { let s = format!("{:0width$o}\0", v, width = b
 fn header(path: &str, size: u64, dir: bool, exec: bool) -> Result<[u8; BLOCK], String> {
     let mut h = [0u8; BLOCK];
     let (prefix, name) = if path.len() <= 100 { ("", path) } else {
-        let i = path.char_indices().filter(|(_, c)| *c == '/').map(|(i, _)| i).filter(|i| *i <= 155 && path.len() - i - 1 <= 100).last().ok_or("path too long for archive")?;
+        let i = path.char_indices().filter(|(_, c)| *c == '/').map(|(i, _)| i).filter(|i| *i <= 155 && path.len() - i - 1 <= 100).next_back().ok_or("path too long for archive")?;
         (&path[..i], &path[i + 1..])
     };
     h[..name.len()].copy_from_slice(name.as_bytes());
-    octal(&mut h[100..108], if dir { 0o755 } else if exec { 0o755 } else { 0o644 });
+    octal(&mut h[100..108], if dir || exec { 0o755 } else { 0o644 });
     octal(&mut h[108..116], 0);
     octal(&mut h[116..124], 0);
     octal(&mut h[124..136], size);

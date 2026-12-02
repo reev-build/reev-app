@@ -295,9 +295,6 @@ mod tests {
     }
     use serde_json::Value;
 
-    fn base() -> Value {
-        json!({"rowId": 1, "turnId": "t1", "createdAt": 1.0, "createdAtSeq": 1})
-    }
 
     fn input(rows: Vec<ConversationRow>) -> SharedContextFormatterInputV1 {
         SharedContextFormatterInputV1 {

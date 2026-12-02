@@ -292,6 +292,12 @@ fn prepare_compact_log_archive(full: bool) -> Result<Value, String> {
 
 pub struct FeedbackService;
 
+impl Default for FeedbackService {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl FeedbackService {
     pub fn new() -> Self {
         Self

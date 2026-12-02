@@ -40,7 +40,6 @@ pub struct ScheduleRule {
     pub monthly_mode: Option<MonthlyMode>,
 }
 
-fn bad<T>(m: &str) -> ServiceResult<T> { Err(ServiceError::Invalid(m.into())) }
 
 // ---- local calendar helpers (fixed offset) ----
 fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
@@ -67,13 +66,13 @@ fn weekday_of_day(days: i64) -> i64 { (days + 4).rem_euclid(7) } // 0 = Sunday
 fn days_in_month(y: i64, m: i64) -> i64 { days_from_civil(y, m + 1, 1) - days_from_civil(y, m, 1) }
 
 #[derive(Clone, Copy)]
-struct Local { y: i64, mo: i64, d: i64, h: i64, mi: i64, wd: i64, day: i64 }
+struct Local { y: i64, mo: i64, d: i64, h: i64, mi: i64, wd: i64 }
 fn local(ms: i64, off_s: i64) -> Local {
     let l = ms + off_s * 1000;
     let day = l.div_euclid(86_400_000);
     let rem = l.rem_euclid(86_400_000);
     let (y, mo, d) = civil_from_days(day);
-    Local { y, mo, d, h: rem / 3_600_000, mi: rem % 3_600_000 / MIN_MS, wd: weekday_of_day(day), day }
+    Local { y, mo, d, h: rem / 3_600_000, mi: rem % 3_600_000 / MIN_MS, wd: weekday_of_day(day) }
 }
 /// Local wall-clock (day may overflow) -> epoch ms.
 fn at(y: i64, mo: i64, d: i64, h: i64, mi: i64, off_s: i64) -> i64 {
@@ -351,7 +350,7 @@ pub fn compute_initial_next_run_at(cron_expr: &str, recurring: bool, rule: Optio
     if recurring || rule.is_some() || !is_fixed_calendar_cron(cron_expr) { return Ok(next); }
     let c = Cron::parse(cron_expr).map_err(ServiceError::Invalid)?;
     let age = c.prev_before(from, off_s).filter(|p| from >= *p && from - *p <= ONE_SHOT_STALE_TARGET_WINDOW_MS).map(|p| from - p);
-    let rolled = next.map_or(true, |n| n - from > ONE_SHOT_STALE_TARGET_WINDOW_MS);
+    let rolled = next.is_none_or(|n| n - from > ONE_SHOT_STALE_TARGET_WINDOW_MS);
     if let (Some(age), true) = (age, rolled) {
         if age < ONE_SHOT_MISSED_RUN_GRACE_MS { return Ok(Some(from)); }
         return Err(ServiceError::Project(STALE_ONE_SHOT.into()));

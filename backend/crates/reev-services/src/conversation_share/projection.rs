@@ -67,7 +67,7 @@ fn is_public_id(prefix: &str, value: &str) -> bool {
         .strip_prefix(prefix)
         .and_then(|s| s.strip_prefix('-'))
         .and_then(|s| s.parse::<u64>().ok())
-        .map_or(false, |n| n >= 1)
+        .is_some_and(|n| n >= 1)
 }
 
 fn marker_str<'a>(marker: &'a Value, key: &str) -> Option<&'a str> {
@@ -398,7 +398,7 @@ fn project_row(
                     is_public_artifact_ref(&a.ref_)
                         && a.preview_ref
                             .as_deref()
-                            .map_or(true, is_public_artifact_ref)
+                            .is_none_or(is_public_artifact_ref)
                 })
                 .map(|a| AttachmentRef {
                     ref_: a.ref_.clone(),
@@ -605,7 +605,7 @@ pub fn build_public_projection(
     if input
         .rows
         .iter()
-        .any(|r| r.base().product_turn_id.as_deref().map_or(true, |p| !selected.contains(p)))
+        .any(|r| r.base().product_turn_id.as_deref().is_none_or(|p| !selected.contains(p)))
     {
         return Err(err(
             "invalid_conversation",

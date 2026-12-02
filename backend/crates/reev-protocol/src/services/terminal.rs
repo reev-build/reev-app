@@ -148,6 +148,12 @@ pub struct TerminalService {
     terms: Mutex<HashMap<String, Arc<Term>>>,
 }
 
+impl Default for TerminalService {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl TerminalService {
     pub fn new() -> Self {
         Self {

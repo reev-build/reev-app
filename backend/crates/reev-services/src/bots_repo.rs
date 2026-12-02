@@ -67,7 +67,7 @@ pub fn decode_custom_model_value(v: &str) -> Option<(String, Option<String>)> {
 fn valid_selection(v: &Value) -> Option<Value> {
     let s: ModelSelection = serde_json::from_value(v.clone()).ok()?;
     s.validate().ok()?;
-    Some(serde_json::to_value(s).ok()?)
+    serde_json::to_value(s).ok()
 }
 fn migrate_selection(o: &Map<String, Value>) -> Option<Value> {
     if let Some(ms) = o.get("modelSelection") {

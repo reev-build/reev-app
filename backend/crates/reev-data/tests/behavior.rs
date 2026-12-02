@@ -21,11 +21,6 @@ fn columns(c: &Connection) -> BTreeSet<String> {
     }
     out
 }
-fn objects(c: &Connection, kind: &str) -> BTreeSet<String> {
-    c.prepare("SELECT name FROM sqlite_master WHERE type=?1 AND name NOT LIKE 'sqlite_%' AND name NOT IN ('schema_migration','tasks_schema_migration')").unwrap()
-        .query_map([kind], |r| r.get(0)).unwrap().map(|x| x.unwrap()).collect()
-}
-
 #[test]
 fn reopen_applies_zero_migrations() {
     let d = tempfile::tempdir().unwrap();
@@ -197,7 +192,7 @@ fn backup_restore_roundtrip_and_retention() {
     let bk = d.path().join("bk");
     let mut paths = vec![];
     for i in 0..4 {
-        let o = backup::create(&c, &["t"], "db", None, &["0001_x"], &[bk.clone()], "pfx", 1000 + i).unwrap();
+        let o = backup::create(&c, &["t"], "db", None, &["0001_x"], std::slice::from_ref(&bk), "pfx", 1000 + i).unwrap();
         paths.push(o.path.unwrap());
     }
     let remaining = paths.iter().filter(|p| p.exists()).count();

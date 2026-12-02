@@ -1,0 +1,17 @@
+{
+  "channel": "broadcast",
+  "method": "send",
+  "request": {
+    "params": [
+      {
+        "channel": "chat",
+        "event": "hello",
+        "payload": {
+          "text": "hi"
+        }
+      }
+    ]
+  },
+  "result": null,
+  "schema": "reev-rpc-fixture/1"
+}

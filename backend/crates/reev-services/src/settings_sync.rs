@@ -1158,7 +1158,7 @@ impl SettingsSyncService {
         let candidates: Vec<Candidate> = self
             .collect_candidates(cat, workspace)
             .into_iter()
-            .filter(|c| c.agent == agent && source_scope.map_or(true, |s| s == c.source_scope) && selected.as_ref().map_or(true, |s| s.contains(&c.source_path)))
+            .filter(|c| c.agent == agent && source_scope.is_none_or(|s| s == c.source_scope) && selected.as_ref().is_none_or(|s| s.contains(&c.source_path)))
             .collect();
         let (mut imported, mut skipped, mut failed) = (0usize, 0usize, 0usize);
         let mut results: Vec<Value> = Vec::new();

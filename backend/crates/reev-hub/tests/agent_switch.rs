@@ -1,3 +1,4 @@
+#![allow(clippy::type_complexity)]
 //! Hub switch: `zcode-session` served by the in-process agent engine, no child process.
 //! Responses follow the service interface (bare arrays, snapshots) over CLI shapes; permission and
 //! user-input asks are pushed on the `zcode-session` channel and answered with `resolveInteraction`.

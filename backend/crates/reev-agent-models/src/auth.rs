@@ -235,6 +235,7 @@ pub fn redact_error(e: ModelError, secrets: &[String]) -> ModelError {
         ModelError::ContextOverflow(m) => ModelError::ContextOverflow(r(m)),
         ModelError::Unavailable { status, message, retry_after } => ModelError::Unavailable { status, message: r(message), retry_after },
         ModelError::BadRequest { status, message } => ModelError::BadRequest { status, message: r(message) },
+        ModelError::Gate { code, message } => ModelError::Gate { code, message: r(message) },
         ModelError::Network(m) => ModelError::Network(r(m)),
         ModelError::Stream(m) => ModelError::Stream(r(m)),
         ModelError::Config(m) => ModelError::Config(r(m)),

@@ -101,6 +101,12 @@ pub struct EgressPolicy {
     resolver: Resolver,
 }
 
+impl Default for EgressPolicy {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl EgressPolicy {
     /// Default-deny policy with real DNS.
     pub fn new() -> Self {

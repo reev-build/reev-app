@@ -20,6 +20,10 @@ struct Sess {
     last_user: Option<String>,
     open: HashMap<u64, Row>,
     bg: Vec<Value>,
+    /// `sendText` payload.source values handed over by the engine executor before the turn
+    /// starts, FIFO per session. Matched onto the `userInput` row by input text on
+    /// `turn.started`, mirroring TS where admission projects the intent's source onto the row.
+    pending_sources: Vec<(String, Value)>,
 }
 
 #[derive(Default)]
@@ -55,6 +59,26 @@ fn close_open(st: &mut Sess, state: &str, out: &mut Vec<Delta>) {
 impl V4Bridge {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Record the validated `source` of an admitted `sendText` before the engine emits
+    /// `turn.started` for it. Consumed (once) by the matching userInput row.
+    pub fn note_input_source(&self, session_id: &str, text: &str, source: Value) {
+        let mut g = self.s.lock().unwrap();
+        g.entry(session_id.to_string())
+            .or_default()
+            .pending_sources
+            .push((text.to_string(), source));
+    }
+
+    /// Drop a pending source whose prompt failed to reach the engine.
+    pub fn drop_input_source(&self, session_id: &str, text: &str) {
+        let mut g = self.s.lock().unwrap();
+        if let Some(st) = g.get_mut(session_id) {
+            if let Some(i) = st.pending_sources.iter().rposition(|(t, _)| t == text) {
+                st.pending_sources.remove(i);
+            }
+        }
     }
 
     /// Map one `session/event` notification payload. `publisher_next_row` is the publisher's
@@ -113,7 +137,12 @@ impl V4Bridge {
                 if !text.is_empty() && publisher_last_user != Some(text.as_str()) {
                     let rid = st.next;
                     st.next += 1;
-                    out.push(Delta::RowAppended { row: base(rid, json!({"kind": "userInput", "origin": "realUser", "text": text})) });
+                    let mut extra = json!({"kind": "userInput", "origin": "realUser", "text": text});
+                    if let Some(i) = st.pending_sources.iter().position(|(t, _)| *t == text) {
+                        let (_, src) = st.pending_sources.remove(i);
+                        extra["source"] = src;
+                    }
+                    out.push(Delta::RowAppended { row: base(rid, extra) });
                 }
             }
             "message.added" if false => {
@@ -376,5 +405,53 @@ mod tests {
         let b = V4Bridge::new();
         let r = b.map(&ev("model.streaming", 1, delta("x")), 7, None).unwrap();
         assert!(matches!(&r.1[0][0], Delta::RowAppended { row } if row.row_id == 7));
+    }
+}
+
+#[cfg(test)]
+mod source_tests {
+    use super::*;
+    fn ev(t: &str, seq: u64, p: Value) -> Value {
+        json!({"sessionId": "s1", "event": {"seq": seq, "timestamp": 5, "type": t, "payload": p}})
+    }
+    fn appended_source(d: &[Delta]) -> Option<Value> {
+        d.iter().find_map(|x| match x {
+            Delta::RowAppended { row } if row.kind == crate::frame::RowKind::UserInput => {
+                row.rest.get("source").cloned().map(Some)
+            }
+            _ => None,
+        }).flatten()
+    }
+    #[test]
+    fn source_attaches_once_by_text() {
+        let b = V4Bridge::new();
+        b.note_input_source("s1", "hi", json!({"kind": "genUi", "path": "/p"}));
+        let d = b.map(&ev("turn.started", 1, json!({"input": "hi"})), 1, None).unwrap().1;
+        let d: Vec<Delta> = d.into_iter().flatten().collect();
+        assert_eq!(appended_source(&d), Some(json!({"kind": "genUi", "path": "/p"})));
+        // consumed: a later same-text turn gets no source
+        let d = b.map(&ev("turn.started", 2, json!({"input": "hi"})), 3, None).unwrap().1;
+        let d: Vec<Delta> = d.into_iter().flatten().collect();
+        assert_eq!(appended_source(&d), None);
+    }
+    #[test]
+    fn source_waits_for_matching_text() {
+        let b = V4Bridge::new();
+        b.note_input_source("s1", "queued prompt", json!({"kind": "pluginUi", "pluginId": "p1", "toolCallId": "t1"}));
+        let d = b.map(&ev("turn.started", 1, json!({"input": "other"})), 1, None).unwrap().1;
+        let d: Vec<Delta> = d.into_iter().flatten().collect();
+        assert_eq!(appended_source(&d), None);
+        let d = b.map(&ev("turn.started", 2, json!({"input": "queued prompt"})), 3, None).unwrap().1;
+        let d: Vec<Delta> = d.into_iter().flatten().collect();
+        assert_eq!(appended_source(&d), Some(json!({"kind": "pluginUi", "pluginId": "p1", "toolCallId": "t1"})));
+    }
+    #[test]
+    fn dropped_source_never_attaches() {
+        let b = V4Bridge::new();
+        b.note_input_source("s1", "hi", json!({"kind": "genUi", "path": "/p"}));
+        b.drop_input_source("s1", "hi");
+        let d = b.map(&ev("turn.started", 1, json!({"input": "hi"})), 1, None).unwrap().1;
+        let d: Vec<Delta> = d.into_iter().flatten().collect();
+        assert_eq!(appended_source(&d), None);
     }
 }

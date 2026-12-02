@@ -1,3 +1,4 @@
+#![allow(clippy::type_complexity)]
 use reev_services::providers_api::*;
 use reev_services::oauth_providers::{FullHttpResponse, HttpClient, HttpRequest};
 use serde_json::{json, Map, Value};
@@ -105,7 +106,7 @@ fn request_id_and_api_key_normalization() {
     let h = with_request_id_header_record(&[]);
     assert_eq!(h[0].0, "x-request-id");
     assert_eq!(h[0].1.len(), 36);
-    assert_eq!(normalize_api_key_for_header("  Bearer abc.def  "), "abc.def".replace("abc", "abc"));
+    assert_eq!(normalize_api_key_for_header("  Bearer abc.def  "), "abc.def");
     assert_eq!(normalize_api_key_for_header("Bearer sk-12345678.abcdefgh"), "sk-12345678.abcdefgh");
     assert_eq!(normalize_api_key_for_header("plainkey备注"), "plainkey");
     assert_eq!(normalize_api_key_for_header("备注"), "");
@@ -115,8 +116,7 @@ fn request_id_and_api_key_normalization() {
 #[test]
 fn network_error_classifier_walks_cause_chains() {
     let node = |code: &str, msg: &str| NetworkErrorNode { code: Some(code.into()), message: Some(msg.into()), ..Default::default() };
-    let mut agg = NetworkErrorNode::default();
-    agg.errors = vec![node("ENOTFOUND", "dns"), node("ECONNREFUSED", "refused")];
+    let agg = NetworkErrorNode { errors: vec![node("ENOTFOUND", "dns"), node("ECONNREFUSED", "refused")], ..Default::default() };
     assert_eq!(get_network_error_codes(&agg), vec!["ECONNREFUSED", "ENOTFOUND"]);
     assert!(is_network_failure(&agg));
     assert!(is_retryable_connection_establishment_error(&node("ETIMEDOUT", "connect ETIMEDOUT")));

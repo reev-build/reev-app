@@ -56,14 +56,14 @@ fn listed_groups(run: &Value) -> Vec<Group> {
             ordinal: get(actor, "ordinal").and_then(as_num).unwrap_or(0.0) as i64,
         });
         let bucket = owned.get(&key);
-        if bucket.map_or(false, |b| b.1) { continue; } // live
+        if bucket.is_some_and(|b| b.1) { continue; } // live
         groups.push(Group {
             index,
             phase_name: get_str(actor, "phaseName").map(str::to_string),
-            failed: bucket.map_or(false, |b| b.3),
+            failed: bucket.is_some_and(|b| b.3),
             node_indexes: bucket.map_or_else(Vec::new, |b| b.0.clone()),
-            finished: bucket.map_or(false, |b| !b.2),
-            idle: bucket.map_or(false, |b| b.2),
+            finished: bucket.is_some_and(|b| !b.2),
+            idle: bucket.is_some_and(|b| b.2),
             zero_node: bucket.is_none(),
         });
     }
@@ -114,7 +114,7 @@ fn same_actor(actor: &Value, r: &InstanceRef) -> bool {
 }
 
 fn owns_listed_node(run: &Value, actor: &Value) -> bool {
-    arr(run, "nodes").map_or(false, |nodes| nodes.iter().any(|node| {
+    arr(run, "nodes").is_some_and(|nodes| nodes.iter().any(|node| {
         get_str(node, "actorSiteId") == get_str(actor, "siteId")
             && get(node, "actorOrdinal").and_then(as_num) == get(actor, "ordinal").and_then(as_num)
     }))
@@ -258,7 +258,7 @@ pub fn seat_workflow_node(run: Value, seat: &Seat, limits: &WorkflowRunEntryLimi
     }
     if seat.born && get(&run, "truncated") == Some(&Value::Bool(true))
         && seat.actor_ref.is_some()
-        && !arr(&run, "actors").map_or(false, |actors| actors.iter().any(|a| same_actor(a, seat.actor_ref.expect("actor_ref"))))
+        && !arr(&run, "actors").is_some_and(|actors| actors.iter().any(|a| same_actor(a, seat.actor_ref.expect("actor_ref"))))
     {
         return WorkflowNodeSeating { run, admit_new: false, activated: false };
     }
@@ -278,10 +278,10 @@ fn activate_instance(run: Value, r: &InstanceRef, actor: &Value, limits: &Workfl
         site_id: get_str(actor, "siteId").unwrap_or("").to_string(),
         ordinal: get(actor, "ordinal").and_then(as_num).unwrap_or(0.0) as i64,
     };
-    let node_listed = arr(&run, "nodes").map_or(false, |nodes| nodes.iter().any(|n| {
+    let node_listed = arr(&run, "nodes").is_some_and(|nodes| nodes.iter().any(|n| {
         get_str(n, "siteId") == Some(r.site_id.as_str()) && get(n, "ordinal").and_then(as_num) == Some(r.ordinal as f64)
     }));
-    let actor_listed = arr(&run, "actors").map_or(false, |actors| actors.iter().any(|a| same_actor(a, &actor_ref)));
+    let actor_listed = arr(&run, "actors").is_some_and(|actors| actors.iter().any(|a| same_actor(a, &actor_ref)));
     if node_listed && actor_listed {
         return WorkflowNodeSeating { run, admit_new: true, activated: false };
     }
@@ -340,7 +340,7 @@ pub fn absorb_refused_settled_node(run: Value, node: &Value, limits: &WorkflowRu
     };
     let actors = arr(&run, "actors").cloned().unwrap_or_default();
     let index = owner.as_ref().and_then(|o| actors.iter().position(|a| same_actor(a, o)));
-    let orphan = index.map_or(false, |i| !owns_listed_node(&run, &actors[i]));
+    let orphan = index.is_some_and(|i| !owns_listed_node(&run, &actors[i]));
     let mut run = run;
     if let Some(i) = index.filter(|_| orphan) {
         let actor_phase = get_str(&actors[i], "phaseName").map(str::to_string);

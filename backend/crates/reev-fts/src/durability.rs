@@ -138,6 +138,7 @@ impl FtsIndex {
     ///     died without closing, so the file is untrusted; or
     ///   - the last successful full check is older than [`FULL_CHECK_INTERVAL_SECS`]; or
     ///   - no check was ever recorded (first start, upgraded build, lost stamp).
+    ///
     /// Otherwise a plain `open` is enough: SQLite's own page checks catch structural damage on read, and the
     /// weekly check bounds how long silent damage can hide. The marker is removed on clean drop, so the
     /// default for any ambiguous state is the full check.

@@ -377,7 +377,7 @@ impl BotsOrchestration {
                                         i.get("admission").and_then(Value::as_str)
                                             == Some("accepted")
                                     })
-                                    .last()
+                                    .next_back()
                                     .and_then(|i| i.pointer("/source/messageId"))
                                     .cloned()
                             });

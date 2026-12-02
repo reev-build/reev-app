@@ -22,6 +22,7 @@ pub struct CoreModelClient {
     pub cache_policy: std::sync::Mutex<crate::cache_policy::CachePolicy>,
     /// Demo repo root for the built-in `mock` provider (absolute path).
     /// Called before every retry backoff: (attempt, delay, reason). The host shows it as an early provider error.
+    #[allow(clippy::type_complexity)] // retry listener callback
     pub retry_listener: std::sync::Mutex<Option<Arc<dyn Fn(u32, std::time::Duration, &str) + Send + Sync>>>,
     /// Gzip request bodies of at least this many bytes (opt-in, gateways that accept it).
     pub gzip_min: std::sync::Mutex<Option<usize>>,
@@ -68,7 +69,7 @@ pub fn to_wire_messages(msgs: &[Message]) -> Vec<Value> {
         let role = if m.role == Role::Assistant { "assistant" } else { "user" };
         if let Some(last) = out.last_mut() {
             let last_results = last["content"].as_array().is_some_and(|a| a.iter().all(|b| b["type"] == "tool_result"));
-            if role == "user" && last["role"] == "user" && ((has_result && last_results) || (m.role == Role::Tool && last_results)) {
+            if role == "user" && last["role"] == "user" && last_results && (has_result || m.role == Role::Tool) {
                 last["content"].as_array_mut().unwrap().extend(blocks);
                 continue;
             }

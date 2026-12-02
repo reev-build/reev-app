@@ -16,6 +16,7 @@
 //!   - "recorder-consent": report the consent flag state (NOT "turn it on" —
 //!     the doctor informs, the user decides).
 //!   - "sessions-root-writable": try a temp file in the sessions dir.
+//!
 //! Not in `Registry::with_builtin`: the meaningful version needs host state.
 use crate::{Tool, ToolCtx, ToolKind, ToolOutput, ToolResult};
 use serde_json::{json, Value};
@@ -118,12 +119,10 @@ impl Tool for Doctor {
     fn kind_for(&self, input: &Value) -> ToolKind {
         let only = input.get("check").and_then(Value::as_str);
         let networky = |p: &Probe| p.id.contains("reachable") || p.id.contains("network");
-        match only {
+        if match only {
             Some(id) => self.probes.iter().find(|p| p.id == id).map(networky).unwrap_or(false),
             None => self.probes.iter().any(networky),
-        }
-        .then_some(ToolKind::Network)
-        .unwrap_or(ToolKind::Read)
+        } { ToolKind::Network } else { ToolKind::Read }
     }
     fn permission_target(&self, _: &Value) -> Option<String> {
         None

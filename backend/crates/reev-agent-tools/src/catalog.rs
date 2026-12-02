@@ -160,11 +160,10 @@ pub fn search_tools(query: &str, catalog: &[ToolSearchCandidate], max_results: u
             }
             for tool in catalog.iter().filter(|t| t.mcp.is_some()) {
                 let (_, tool_name) = tool.mcp.as_ref().unwrap();
-                if tool_name == name || to_model_visible_mcp_name_part(tool_name) == name {
-                    if !seen.contains(&tool.name) {
+                if (tool_name == name || to_model_visible_mcp_name_part(tool_name) == name)
+                    && !seen.contains(&tool.name) {
                         seen.push(tool.name.clone());
                     }
-                }
             }
         }
         return seen;

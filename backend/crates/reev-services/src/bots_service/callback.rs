@@ -87,6 +87,13 @@ pub trait TransientCardPort: Send + Sync {
     ) -> Result<(), String>;
     /// TS finalizeTransientInteractionCard.
     fn finalize(&self, actor: &Value, message: &Value) -> Result<(), String>;
+    /// The adapter half of TS shouldUseTransientInteractionCard: whether the
+    /// provider adapter implements create/update transient interaction
+    /// cards. Default false, matching a missing TS adapter method.
+    fn supports_transient_cards(&self, bot: &Value, user: &Value) -> bool {
+        let _ = (bot, user);
+        false
+    }
 }
 
 #[derive(Debug, Clone)]

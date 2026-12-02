@@ -32,7 +32,8 @@ fn fresh_store_is_stamped() {
 
 #[test]
 fn old_layouts_upgrade_in_place_and_keep_data() {
-    for (label, sql) in [("A (no turns table)", LAYOUT_A)] {
+    {
+        let (label, sql) = ("A (no turns table)", LAYOUT_A);
         let d = tempfile::tempdir().unwrap();
         make(d.path(), sql, 0);
         let st = SnapshotStore::open(d.path(), Config::default()).unwrap_or_else(|e| panic!("{label}: {e}"));

@@ -60,7 +60,7 @@ impl FixtureWriter {
     fn write(&self, channel: &str, method: &str, params: Value, r: ServiceResult<Value>) {
         // Scenario variants of the same method get sequence suffixes: <method>.json, <method>-2.json...
         let seq = {
-            let mut e = self.entries.lock().unwrap();
+            let e = self.entries.lock().unwrap();
             e.iter().filter(|x| x["channel"] == channel && x["method"] == method).count() + 1
         };
         let file = if seq == 1 { format!("{method}.json") } else { format!("{method}-{seq}.json") };
@@ -106,7 +106,7 @@ impl FixtureWriter {
                 "call": "Hub RPC over the local socket: one JSON frame per call. `params` is a JSON array of positional arguments (as in each fixture's request.params); an object {\"args\": [...]} is also accepted, and JSON null / a missing field means no arguments.",
                 "success": "The handler's return value is delivered as the response payload. Methods that return nothing (JS undefined) yield JSON null - e.g. setting.update, credential.save, gen-ui setState.",
                 "error": "Failures surface as {code, message}; codes come from map_err in crates/reev-protocol/src/services_settings.rs and are reproduced per-fixture under error.code.",
-                "events": "Some methods also publish (channel, event, payload) to subscribers after a successful mutation: setting.update -> setting.onDidChange(<full settings>); provider-settings mutations -> provider-settings.onDidChange(<method result>) + model-selection.onDidChange(<view>); model-selection.setDefault -> model-selection.onDidChange(<result>); oauth handleCallback/pollPendingOAuth (non-null) -> oauth.onDidChangeSession(\"signed-in\"), logout/logoutAll -> \"signed-out\"; gen-ui setState -> gen-ui.onStateChanged({target, state})."
+                "events": "Some methods also publish (channel, event, payload) to subscribers after a successful mutation: setting.update -> setting.onDidChange(<full settings>); provider-settings mutations -> provider-settings.onDidChange(<method result>) + model-selection.onDidChange(<view>); model-selection.setDefault -> model-selection.onDidChange(<result>); oauth.onDidChangeSession(\"signed-in\"|\"signed-out\") is published by the service itself on every credential persist (handleCallback, pollPendingOAuth, refresh-free relogin), on logout/logoutAll of the ACTIVE session, on 401-driven logout, on expired-JWT invalidation in restoreCachedSessionState and on corrupt-credential recovery; a logout(provider) for a non-active provider publishes nothing; gen-ui setState -> gen-ui.onStateChanged({target, state})."
             },
             "errorCodes": {
                 "proto.invalidPayload": "ServiceError::Invalid or a JSON (de)serialization failure",
@@ -196,10 +196,15 @@ fn main() {
         ("oauth", "getProviders", json!([])),
         ("oauth", "getActiveProvider", json!([])),
         ("oauth", "restoreCachedSession", json!([])),
+        ("oauth", "restoreCachedSessionState", json!([])),
         ("oauth", "startOAuth", json!(["unknown-provider"])),
+        // d46: an unknown state is an error, not a silent null
+        ("oauth", "handleCallback", json!(["zcode://oauth/callback?state=nope&code=abc"])),
+        ("oauth", "refreshToken", json!([])),
         ("oauth", "pollPendingOAuth", json!([])),
         ("oauth", "cancelPending", json!([])),
         ("oauth", "logout", json!([])),
+        ("oauth", "logout", json!(["zai"])),
         ("oauth", "logoutAll", json!([])),
         ("gen-ui", "listState", json!([scope])),
         ("gen-ui", "setState", json!([{"target": target, "state": {"modelContent": {"count": 1}, "privateContent": null}}])),

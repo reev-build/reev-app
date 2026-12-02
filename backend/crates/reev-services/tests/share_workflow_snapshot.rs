@@ -75,23 +75,24 @@ struct Fake {
 
 impl Fake {
     fn new() -> Self {
-        let mut f = Self::default();
-        f.event_pages = Mutex::new(vec![WorkflowRunEventsResult { events: journal(), has_more: false }]);
-        f.artifacts = metadata();
-        f.data_pages = Mutex::new(vec![serde_json::from_value(json!({
-            "hasMore": false,
-            "items": [
-                {"sequence": 3, "siteId": "report", "ordinal": 1, "item": {"id": "one", "status": "done"}},
-                {"sequence": 5, "siteId": "report", "ordinal": 2, "item": {"id": "later", "status": "done"}}
-            ]
-        })).unwrap()]);
-        f.reads = Mutex::new(vec![WorkflowRunArtifactReadResult {
-            data_base64: "IyBSZXBvcnQ=".into(), // "# Report"
-            media_type: "text/markdown".into(),
-            total_bytes: 8,
-            next_offset: None,
-        }]);
-        f
+        Self {
+            event_pages: Mutex::new(vec![WorkflowRunEventsResult { events: journal(), has_more: false }]),
+            artifacts: metadata(),
+            data_pages: Mutex::new(vec![serde_json::from_value(json!({
+                "hasMore": false,
+                "items": [
+                    {"sequence": 3, "siteId": "report", "ordinal": 1, "item": {"id": "one", "status": "done"}},
+                    {"sequence": 5, "siteId": "report", "ordinal": 2, "item": {"id": "later", "status": "done"}}
+                ]
+            })).unwrap()]),
+            reads: Mutex::new(vec![WorkflowRunArtifactReadResult {
+                data_base64: "IyBSZXBvcnQ=".into(), // "# Report"
+                media_type: "text/markdown".into(),
+                total_bytes: 8,
+                next_offset: None,
+            }]),
+            ..Default::default()
+        }
     }
 }
 

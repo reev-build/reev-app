@@ -84,7 +84,7 @@ pub fn append_rule(path: &Path, rule: &str, expected: Option<&str>) -> Result<Va
         lines.insert(j, &bullet);
         format!("{}\n", lines.join("\n"))
     } else {
-        let sep = if cur.is_empty() { "" } else if cur.ends_with("\n\n") { "" } else if cur.ends_with('\n') { "\n" } else { "\n\n" };
+        let sep = if cur.is_empty() || cur.ends_with("\n\n") { "" } else if cur.ends_with('\n') { "\n" } else { "\n\n" };
         format!("{cur}{sep}## Rules\n{bullet}\n")
     };
     save(path, &out, expected)

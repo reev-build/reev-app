@@ -306,7 +306,7 @@ pub async fn read_topic_history<R: TopicHistoryReader>(request: &BotTopicHistory
     Ok(BotTopicContext {
         messages: hydrated
             .into_iter()
-            .filter(|m| !cards.contains(&m.id) && !(is_bot(m) && m.parent_id.as_ref().is_some_and(|p| cards.contains(p))))
+            .filter(|m| !(cards.contains(&m.id) || is_bot(m) && m.parent_id.as_ref().is_some_and(|p| cards.contains(p))))
             .collect(),
         checkpoint: request.message_id.clone(),
         has_gap,
@@ -350,7 +350,7 @@ pub fn create_topic_history_attachment(batch: &BotTopicContext, input_id: &str, 
         for (item_index, attachment) in message.attachments.iter().flatten().enumerate() {
             resource_index += 1;
             let label = format!("A{resource_index}");
-            resources.push(format!("{label}: {}", json!({"inputId": input_id, "messageId": message.id, "index": item_index}).to_string()));
+            resources.push(format!("{label}: {}", json!({"inputId": input_id, "messageId": message.id, "index": item_index})));
             lines.push(format!("[{label}] {} ({}; not read)", attachment.name, attachment.kind));
         }
         blocks.push(lines.join("\n"));

@@ -219,7 +219,7 @@ pub fn get_workspace_key(workspace_path: &str, workspace_identity: Option<&str>)
 }
 
 pub fn get_workspace_label(workspace_path: &str) -> String {
-    workspace_path.split(['/', '\\']).filter(|s| !s.is_empty()).last().unwrap_or(workspace_path).to_string()
+    workspace_path.split(['/', '\\']).filter(|s| !s.is_empty()).next_back().unwrap_or(workspace_path).to_string()
 }
 
 pub fn create_workspace_ref(workspace_path: &str, workspace_identity: Option<&str>) -> BotWorkspaceRef {

@@ -4,7 +4,7 @@
 //! Ported from the original server (`packages/server/src/http.ts`). Same auth as the upgrade:
 //! bearer token header, Origin and Host allow-lists. Anything that is not a GET to these two
 //! routes is refused. Connections that ask for a WebSocket upgrade are left untouched.
-use crate::ws::{check_upgrade, ServerConfig};
+use crate::ws::ServerConfig;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::net::{IpAddr, ToSocketAddrs};
@@ -72,6 +72,7 @@ fn status_text(c: u16) -> &'static str {
 /// If the connection is a plain HTTP request, answer it and return `true`. A WebSocket upgrade
 /// (or anything unreadable) returns `false` with no bytes consumed.
 pub async fn try_serve(stream: &mut TcpStream, server: &ServerConfig, opts: &HttpOptions) -> bool {
+    let peer = stream.peer_addr().map(|a| a.ip().to_string()).unwrap_or_default();
     let mut buf = vec![0u8; MAX_HEAD];
     let mut end = None;
     for _ in 0..500 {
@@ -98,7 +99,7 @@ pub async fn try_serve(stream: &mut TcpStream, server: &ServerConfig, opts: &Htt
     if stream.read_exact(&mut consume).await.is_err() {
         return true;
     }
-    let resp = handle_head(&head, server, opts).await;
+    let resp = handle_head(&head, server, opts, &peer).await;
     let mut out = format!("HTTP/1.1 {} {}\r\n", resp.status, status_text(resp.status)).into_bytes();
     for (k, v) in &resp.headers {
         out.extend_from_slice(format!("{k}: {v}\r\n").as_bytes());
@@ -114,8 +115,8 @@ fn find(h: &[u8], n: &[u8]) -> Option<usize> {
     h.windows(n.len()).position(|w| w == n)
 }
 
-/// Route one parsed request head. Exposed for tests.
-pub async fn handle_head(head: &str, server: &ServerConfig, opts: &HttpOptions) -> Resp {
+/// Route one parsed request head. `peer` keys the auth-failure rate limiter. Exposed for tests.
+pub async fn handle_head(head: &str, server: &ServerConfig, opts: &HttpOptions, peer: &str) -> Resp {
     let mut lines = head.split("\r\n");
     let first = lines.next().unwrap_or("");
     let mut parts = first.split(' ');
@@ -128,7 +129,7 @@ pub async fn handle_head(head: &str, server: &ServerConfig, opts: &HttpOptions) 
         }
     }
     let Ok(req) = rb.body(()) else { return Resp::err(400, "bad request") };
-    if let Err(code) = check_upgrade(&req, server) {
+    if let Err(code) = crate::ws::check_upgrade_dev(&req, server, None, peer) {
         return Resp::err(code.as_u16(), code.canonical_reason().unwrap_or("denied"));
     }
     if method != "GET" {

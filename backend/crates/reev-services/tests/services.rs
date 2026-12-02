@@ -100,10 +100,12 @@ fn settings_defaults_patch_normalize() {
     assert_eq!(v["memoryEnabled"], true);
     assert_eq!(v["taskAutoArchiveOlderThanDays"], 30);
     assert!(v.get("httpProxy").is_none());
-    s.call("setting", "update", &[json!({"locale": "ar", "httpProxy": " http://p:1 ", "taskAutoDeleteAfterDays": 7})]).unwrap();
+    s.call("setting", "update", &[json!({"locale": "en-US", "httpProxy": " http://p:1 ", "taskAutoDeleteAfterDays": 7})]).unwrap();
     let v = s.call("setting", "get", &[]).unwrap();
-    assert_eq!(v["locale"], "ar");
-    assert_eq!(v["localePreference"], "ar"); // locale-only patch pins the preference
+    assert_eq!(v["locale"], "en-US");
+    assert_eq!(v["localePreference"], "en-US"); // locale-only patch pins the preference
+    // locale is enum-locked to the only runtime locale (TS localeSchema)
+    assert!(s.call("setting", "update", &[json!({"locale": "ar"})]).is_err());
     assert_eq!(v["httpProxy"], "http://p:1");
     // empty string clears
     s.call("setting", "update", &[json!({"httpProxy": ""})]).unwrap();
@@ -115,7 +117,7 @@ fn settings_defaults_patch_normalize() {
     assert!(s.call("setting", "update", &[json!({"taskAutoArchiveOlderThanDays": 999})]).is_err());
     assert!(s.call("setting", "update", &[json!({"bogus": 1})]).is_err());
     // auto shell clears override
-    s.call("setting", "update", &[json!({"integratedTerminalShell": {"mode":"shell","id":" a ","label":"A","path":"/bin/sh"}})]).unwrap();
+    s.call("setting", "update", &[json!({"integratedTerminalShell": {"mode":"shell","dialect":"cmd","id":" a ","label":"A","path":"/bin/sh"}})]).unwrap();
     assert_eq!(s.call("setting", "get", &[]).unwrap()["integratedTerminalShell"]["id"], "a");
     s.call("setting", "update", &[json!({"integratedTerminalShell": {"mode":"auto"}})]).unwrap();
     assert!(s.call("setting", "get", &[]).unwrap().get("integratedTerminalShell").is_none());
@@ -152,10 +154,12 @@ fn settings_account_cas() {
     let d = tempfile::tempdir().unwrap();
     let s = svc(&d);
     // connection write without CAS version is rejected
-    assert!(matches!(s.call("setting", "update", &[json!({"providerFamilyConnectionSelections": {"zai": {"kind":"x"}}})]), Err(ServiceError::Ui { code: "reev.error.ACCOUNT_CONNECTION_CAS_REQUIRED", .. })));
+    assert!(matches!(s.call("setting", "update", &[json!({"providerFamilyConnectionSelections": {"zai": {"kind":"start-plan"}}})]), Err(ServiceError::Ui { code: "reev.error.ACCOUNT_CONNECTION_CAS_REQUIRED", .. })));
+    // invalid selection shapes are validation errors before the CAS check (TS parses the patch first)
+    assert!(matches!(s.call("setting", "update", &[json!({"providerFamilyConnectionSelections": {"zai": {"kind":"x"}}})]), Err(ServiceError::Invalid(_))));
     let exp = json!({"providerFamilyDomainUpdatedAt": 0, "providerFamilyConnectionSelections": {}});
     // expected snapshot has no domain and ts 0 == current(0)
-    s.call("setting", "update", &[json!({"providerFamilyConnectionSelections": {"zai": {"kind":"x"}}}), exp.clone()]).unwrap();
+    s.call("setting", "update", &[json!({"providerFamilyConnectionSelections": {"zai": {"kind":"start-plan"}}}), exp.clone()]).unwrap();
     let v = s.call("setting", "get", &[]).unwrap();
     assert!(v["providerFamilyDomainUpdatedAt"].as_u64().unwrap() >= 1);
     // stale snapshot now rejected
@@ -226,12 +230,14 @@ fn oauth_flow() {
     let st = s.call("oauth", "startOAuth", &[json!("zai")]).unwrap();
     let state = st["state"].as_str().unwrap();
     assert!(st["authorizeUrl"].as_str().unwrap().contains(state));
-    // wrong state ignored
-    assert_eq!(s.call("oauth", "handleCallback", &[json!("reev://cb?state=bad&code=c0de")]).unwrap(), Value::Null);
+    // wrong state rejected (TS throws "OAuth state 不匹配或已过期")
+    assert!(matches!(s.call("oauth", "handleCallback", &[json!("reev://cb?state=bad&code=c0de")]), Err(ServiceError::Ui { code: "reev.error.OAUTH_STATE_MISMATCH", .. })));
     let r = s.call("oauth", "handleCallback", &[json!(format!("reev://cb?state={state}&code=c0de"))]).unwrap();
     assert_eq!(r["provider"], "zai");
-    // state is single-use
-    assert_eq!(s.call("oauth", "handleCallback", &[json!(format!("reev://cb?state={state}&code=c0de"))]).unwrap(), Value::Null);
+    // a late duplicate inside the grace window dedups (TS recentlyCompletedPollingState)
+    let dup = s.call("oauth", "handleCallback", &[json!(format!("reev://cb?state={state}&code=c0de"))]).unwrap();
+    assert_eq!(dup["kind"], "duplicate");
+    assert_eq!(dup["provider"], "zai");
     assert_eq!(s.call("oauth", "getActiveProvider", &[]).unwrap(), "zai");
     assert_eq!(s.call("oauth", "restoreCachedSession", &[]).unwrap()["username"], "ahmed");
     assert_eq!(s.call("credential", "load", &[json!("oauth:zai:access_token")]).unwrap(), "AT");
@@ -252,7 +258,11 @@ fn oauth_pending_expires() {
     let o = OAuthService::new(creds, vec![Box::new(Mock)]).with_timeout(std::time::Duration::from_millis(1));
     let st = o.start_oauth("zai").unwrap();
     std::thread::sleep(std::time::Duration::from_millis(10));
-    assert_eq!(o.handle_callback(&format!("x://?state={}&code=c0de", st["state"].as_str().unwrap())).unwrap(), None);
+    // expired pending flow is cleared and rejected (TS: clearPendingState + "OAuth flow 已过期")
+    assert!(matches!(
+        o.handle_callback(&format!("x://?state={}&code=c0de", st["state"].as_str().unwrap())),
+        Err(ServiceError::Ui { code: "reev.error.OAUTH_FLOW_EXPIRED", .. })
+    ));
 }
 
 #[test]
@@ -271,7 +281,7 @@ fn change_events_are_published() {
     let log: Arc<Mutex<Vec<(String, String, Value)>>> = Default::default();
     let l = log.clone();
     s.set_event_sink(Arc::new(move |c, e, v| l.lock().unwrap().push((c.into(), e.into(), v))));
-    s.call("setting", "update", &[json!({"locale": "ar"})]).unwrap();
+    s.call("setting", "update", &[json!({"locale": "en-US"})]).unwrap();
     s.call("provider-settings", "createPersonalProvider", &[json!({})]).unwrap();
     s.call("setting", "get", &[]).unwrap(); // reads publish nothing
     let st = s.call("oauth", "startOAuth", &[json!("zai")]).unwrap();
@@ -285,7 +295,7 @@ fn change_events_are_published() {
         ("oauth".into(), "onDidChangeSession".into()),
         ("oauth".into(), "onDidChangeSession".into()),
     ]);
-    assert_eq!(log.lock().unwrap()[0].2["locale"], "ar");
+    assert_eq!(log.lock().unwrap()[0].2["locale"], "en-US");
     assert_eq!(log.lock().unwrap()[3].2, "signed-in");
 }
 

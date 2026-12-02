@@ -473,7 +473,7 @@ fn instructions_service() {
     assert_eq!(ok["added"], 1);
     // appendRule creates ## Rules, dedups, refuses secrets
     let a = call(&r, "host/instructions/appendRule", json!({"workspacePath": ws, "path": path, "rule": "Use pnpm", "expectedSha256": ok["sha256"]}));
-    assert_eq!(a["added"].as_u64().unwrap() >= 1, true, "{a}");
+    assert!(a["added"].as_u64().unwrap() >= 1, "{a}");
     assert!(fs::read_to_string(w.join("AGENTS.md")).unwrap().ends_with("## Rules\n- Use pnpm\n"));
     assert_eq!(call(&r, "host/instructions/appendRule", json!({"workspacePath": ws, "path": path, "rule": "Use pnpm", "expectedSha256": a["sha256"]}))["duplicate"], true);
     assert_eq!(call(&r, "host/instructions/appendRule", json!({"workspacePath": ws, "path": path, "rule": "token sk-abc123", "expectedSha256": a["sha256"]}))["error"], "proto.invalidPayload");

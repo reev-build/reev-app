@@ -60,7 +60,7 @@ fn pipe(tcp: TcpStream, upstream: SocketAddr, cfg: Arc<rustls::ServerConfig>) ->
             Err(_) => return Ok(()),
         }
         match up_r.read(&mut buf) {
-            Ok(0) => { let _ = tls.conn.send_close_notify(); let _ = tls.flush(); return Ok(()); }
+            Ok(0) => { tls.conn.send_close_notify(); let _ = tls.flush(); return Ok(()); }
             Ok(n) => { tls.write_all(&buf[..n])?; tls.flush()?; idle = false; }
             Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
             Err(_) => return Ok(()),

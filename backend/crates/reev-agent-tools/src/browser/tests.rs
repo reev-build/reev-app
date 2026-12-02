@@ -8,7 +8,7 @@ mod tests {
     use crate::browser::{broker, executor, schemas, validate};
     use crate::contract::validate as cvalidate;
     use serde_json::{json, Value};
-    use std::collections::HashMap;
+    
     use std::sync::{Arc, Mutex};
 
     // --- schema validation ---

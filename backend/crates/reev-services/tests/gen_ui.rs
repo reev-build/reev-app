@@ -179,7 +179,7 @@ fn state_service_evicts_oldest_past_100() {
 #[test]
 fn rpc_channel_wiring() {
     let dir = tempfile::tempdir().unwrap();
-    let mut services = Services::open(dir.path(), reev_services::cipher::Cipher::from_secret("t".into()), vec![]);
+    let mut services = Services::open(dir.path(), reev_services::cipher::Cipher::from_secret("t"), vec![]);
     // unconfigured store -> unavailable
     let err = services.call("gen-ui", "listState", &[scope()]).unwrap_err();
     assert_eq!(err.to_string(), "gen-ui state store not configured");

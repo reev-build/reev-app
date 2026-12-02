@@ -58,7 +58,7 @@ impl SearchWorker {
     pub fn request_sync(&self, min_gap: Duration) -> bool {
         {
             let mut l = self.last_sync.lock().unwrap();
-            if l.map_or(false, |t| t.elapsed() < min_gap) {
+            if l.is_some_and(|t| t.elapsed() < min_gap) {
                 return false;
             }
             *l = Some(Instant::now());

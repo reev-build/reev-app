@@ -1,0 +1,17 @@
+{
+  "channel": "project",
+  "method": "moveTask",
+  "request": {
+    "params": [
+      {
+        "taskId": "t1",
+        "targetProjectId": "p1"
+      }
+    ]
+  },
+  "error": {
+    "code": "project.invalid-task",
+    "message": "project.invalid-task"
+  },
+  "schema": "reev-rpc-fixture/1"
+}

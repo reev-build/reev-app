@@ -150,7 +150,7 @@ impl PriceTable {
 
 // ---------------------------------------------------------------- aggregation
 
-fn pct(v: &mut Vec<i64>, p: f64) -> Option<i64> {
+fn pct(v: &mut [i64], p: f64) -> Option<i64> {
     if v.is_empty() { return None; }
     v.sort_unstable();
     let idx = ((v.len() as f64 * p).ceil() as usize).clamp(1, v.len()) - 1;
@@ -332,7 +332,7 @@ impl UsageStore {
     /// Active plan / balance notices (expired resets are dropped).
     pub fn quota_notices(&self, now: i64) -> Vec<Value> {
         let mut g = lock(&self.quota);
-        g.retain(|_, n| n.resets_at_ms.map_or(true, |r| r > now));
+        g.retain(|_, n| n.resets_at_ms.is_none_or(|r| r > now));
         let mut v: Vec<_> = g.values().cloned().collect();
         v.sort_by(|a, b| a.provider_id.cmp(&b.provider_id));
         v.iter().map(|n| n.to_json()).collect()
@@ -379,7 +379,7 @@ impl UsageStore {
         let (dstart, dkey) = self.day_start(now);
         for (scope, key, from) in [("session", session_id.to_string(), 0i64), ("daily", dkey.to_string(), dstart)] {
             let lim = &b[scope];
-            if lim.as_object().map_or(true, |o| o.is_empty()) { continue; }
+            if lim.as_object().is_none_or(|o| o.is_empty()) { continue; }
             let evs = self.events(if scope == "session" { Some(session_id) } else { None }, from, i64::MAX)?;
             let mut a = Agg::default();
             evs.iter().for_each(|e| a.add(e));
@@ -528,7 +528,7 @@ impl UsageStore {
             let hi = if to == i64::MAX { i64::MAX } else { to.div_euclid(DAY_MS) + 1 };
             let it = st.query_map(params![lo, hi], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?, r.get::<_, i64>(4)?, r.get::<_, i64>(5)?, r.get::<_, i64>(6)?, r.get::<_, i64>(7)?, r.get::<_, i64>(8)?, r.get::<_, i64>(9)?, r.get::<_, f64>(10)?))).map_err(s)?;
             for r in it.flatten() {
-                if oldest_raw.map_or(false, |o| r.0 * DAY_MS >= o.div_euclid(DAY_MS) * DAY_MS + DAY_MS) { continue; }
+                if oldest_raw.is_some_and(|o| r.0 * DAY_MS >= o.div_euclid(DAY_MS) * DAY_MS + DAY_MS) { continue; }
                 rolled.push(json!({"key": match group { "model" => format!("{}/{}", r.1, r.2), "provider" => r.1.clone(), _ => day_label(r.0) },
                     "calls":r.3,"errorCalls":r.4,"inputTokens":r.5,"outputTokens":r.6,"cacheReadTokens":r.7,"cacheCreationTokens":r.8,"reasoningTokens":r.9,"costUsd":r.10,
                     "cacheHitRate":hit_rate(r.7, r.8, r.5),"rollup":true}));

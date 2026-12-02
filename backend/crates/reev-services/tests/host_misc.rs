@@ -12,7 +12,7 @@ fn prompt_attachment_local_zero_copy() {
     std::fs::write(&f, "hello").unwrap();
     let p = f.to_str().unwrap();
     let base = json!({"operationId":"op","sessionId":"s","workspacePath":"/w","localPath":p,"fileName":"a.txt","mime":"text/plain"});
-    let r = PromptAttachmentTransfer.call("stage", &[base.clone()]).unwrap();
+    let r = PromptAttachmentTransfer.call("stage", std::slice::from_ref(&base)).unwrap();
     assert_eq!(r, json!({"operationId":"op","ref":p,"bytes":5,"staged":false}));
     let mut sized = base.clone(); sized["sizeBytes"] = json!(99);
     assert_eq!(PromptAttachmentTransfer.call("stage", &[sized]).unwrap()["bytes"], 99);
@@ -20,6 +20,13 @@ fn prompt_attachment_local_zero_copy() {
     assert_eq!(PromptAttachmentTransfer.call("stage", &[missing]).unwrap()["bytes"], 0);
     assert!(PromptAttachmentTransfer.call("adopt", &[json!("op")]).unwrap().is_null());
     assert!(PromptAttachmentTransfer.call("stage", &[json!({})]).is_err());
+    // parity: TS stage() reads only operationId/sizeBytes/localPath - the rest of the
+    // descriptor is pass-through metadata and must not be required.
+    let minimal = PromptAttachmentTransfer
+        .call("stage", &[json!({"operationId": "op-1", "localPath": "/does/not/exist.bin"})])
+        .unwrap();
+    assert_eq!(minimal["ref"], "/does/not/exist.bin");
+    assert_eq!(minimal["bytes"], 0);
 }
 
 struct Mock(Mutex<Vec<String>>);

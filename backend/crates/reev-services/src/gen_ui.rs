@@ -63,7 +63,7 @@ pub fn is_valid_gen_ui_path(path: &str) -> bool {
         return false;
     }
     let segments: Vec<&str> = path.split(['/', '\\']).collect();
-    if segments.iter().any(|s| *s == "..") {
+    if segments.contains(&"..") {
         return false;
     }
     let Some(base) = segments.last() else { return false };
@@ -297,7 +297,7 @@ impl GenUiService {
         let _guard = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         let existing = self.store.list_records(&scope_key)?;
         let latest = existing.iter().filter_map(|r| r.get("updatedAt").and_then(Value::as_f64)).fold(0.0_f64, f64::max);
-        let updated_at = ((self.now)() as f64).max(latest + 1.0);
+        let updated_at = (self.now)().max(latest + 1.0);
         self.store.write_record(&scope_key, target, &state, updated_at)?;
         // Keep the newest 100 including the write; evict the rest.
         let mut kept: Vec<(String, f64)> = existing

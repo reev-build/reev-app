@@ -100,7 +100,7 @@ fn registers_system_tasks_once_and_never_undoes_explicit_ungrouping() {
     let (_d, c) = fixture();
     let r = repo(&c);
     let t = local("cron");
-    r.admit(&facts(&[t.clone()]), None).unwrap();
+    r.admit(&facts(std::slice::from_ref(&t)), None).unwrap();
     let cron = |t: &GroupTaskRef| GroupTaskFact { cron_automation_id: Some("schedule".into()), ..GroupTaskFact::new(t.clone()) };
     r.admit(&[cron(&t)], None).unwrap();
     assert_eq!(r.read().unwrap().members[0].group_id, CRON_DEFAULT_GROUP_ID);
@@ -117,7 +117,7 @@ fn does_not_autoassign_a_late_system_marker_after_a_manual_placement() {
     let (_d, c) = fixture();
     let r = repo(&c);
     let t = local("manual");
-    r.admit(&facts(&[t.clone()]), None).unwrap();
+    r.admit(&facts(std::slice::from_ref(&t)), None).unwrap();
     let g = r.save(None, Some("Manual"), None).unwrap();
     r.move_node(&mv(node(&t), None, Some(&g.id))).unwrap();
     r.move_node(&mv(node(&t), Some(&g.id), None)).unwrap();
@@ -132,14 +132,14 @@ fn applies_creation_placement_once_and_falls_back_to_root_only_when_group_gone()
     let t = local("new");
     let g = r.save(None, Some("Draft"), None).unwrap();
     let p = Placement { task: t.clone(), group_id: Some(g.id.clone()), creation_id: "create-one".into() };
-    r.admit(&facts(&[t.clone()]), Some(&p)).unwrap();
+    r.admit(&facts(std::slice::from_ref(&t)), Some(&p)).unwrap();
     assert_eq!(r.read().unwrap().members.len(), 1);
     r.move_node(&mv(node(&t), Some(&g.id), None)).unwrap();
-    r.admit(&facts(&[t.clone()]), Some(&p)).unwrap();
+    r.admit(&facts(std::slice::from_ref(&t)), Some(&p)).unwrap();
     assert!(r.read().unwrap().members.is_empty());
     r.ungroup(&g.id).unwrap();
     let late = local("late");
-    r.admit(&facts(&[late.clone()]), Some(&Placement { task: late, creation_id: "create-two".into(), ..p })).unwrap();
+    r.admit(&facts(std::slice::from_ref(&late)), Some(&Placement { task: late, creation_id: "create-two".into(), ..p })).unwrap();
     let s = r.read().unwrap();
     assert!(s.members.is_empty() && s.groups.is_empty());
 }
@@ -150,7 +150,7 @@ fn keeps_archive_membership_but_removes_only_explicitly_deleted_references() {
     let r = repo(&c);
     let t = local("kept");
     let g = r.save(None, Some("Keep"), None).unwrap();
-    r.admit(&facts(&[t.clone()]), Some(&Placement { task: t.clone(), group_id: Some(g.id.clone()), creation_id: "create".into() })).unwrap();
+    r.admit(&facts(std::slice::from_ref(&t)), Some(&Placement { task: t.clone(), group_id: Some(g.id.clone()), creation_id: "create".into() })).unwrap();
     r.admit(&[GroupTaskFact { archived: true, ..GroupTaskFact::new(t.clone()) }], None).unwrap();
     r.admit(&[], None).unwrap();
     assert_eq!(r.read().unwrap().members.len(), 1);
@@ -225,13 +225,13 @@ fn service_validates_identities_and_current_task_facts_before_write() {
     let (_d, c) = fixture();
     let changes = Cell::new(0);
     let real = local("real");
-    let svc = TaskGroupService { db: &c, host: Host { known: facts(&[real.clone()]), changes: &changes } };
+    let svc = TaskGroupService { db: &c, host: Host { known: facts(std::slice::from_ref(&real)), changes: &changes } };
     let g = svc.save(None, Some("Target"), None).unwrap();
     assert_eq!(changes.get(), 1);
     assert!(err(svc.move_node(&mv(node(&local("missing")), None, Some(&g.id)))).contains("unavailable"));
     let wrong = GroupTaskRef { host_id: "wrong".into(), ..real.clone() };
     assert!(err(svc.admit(&[wrong], None)).contains("mismatch"));
-    svc.admit(&[real.clone()], None).unwrap();
+    svc.admit(std::slice::from_ref(&real), None).unwrap();
     svc.move_node(&mv(node(&real), None, Some(&g.id))).unwrap();
     assert_eq!(svc.read().unwrap().members.len(), 1);
     // admit of an already-known task changes nothing -> no afterChange

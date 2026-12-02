@@ -1490,3 +1490,42 @@ fn a_turn_started_during_compaction_waits_and_lands_after_the_summary() {
     let user = rows.iter().position(|x| x["parts"][0]["text"] == "during").expect("the message sent during compaction");
     assert!(sum < user, "summary {sum} before the new user message {user}");
 }
+
+#[test]
+fn compact_from_summarizes_before_the_chosen_message_and_validates() {
+    let steps = vec![
+        vec![ModelEvent::Text("a1".into())],
+        vec![ModelEvent::Text("a2".into())],
+        vec![ModelEvent::Text("a3".into())],
+        vec![ModelEvent::Text("ملخص".into())],
+        vec![ModelEvent::Text("a4".into())],
+    ];
+    let (e, model) = engine_with(steps, Arc::new(MemStore::new()));
+    let id = new_session(&e);
+    for t in ["u1", "u2", "u3"] {
+        e.handle("session/send", json!({"sessionId": id, "text": t})).unwrap();
+        assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    }
+    let m = e.handle("session/messages", json!({"sessionId": id})).unwrap();
+    let ids: Vec<String> = m["messages"].as_array().unwrap().iter().map(|x| x["id"].as_str().unwrap().to_string()).collect();
+    // bad ids: unknown, first message (nothing before), an assistant message
+    assert!(e.handle("session/compactFrom", json!({"sessionId": id, "messageId": "nope"})).is_err());
+    assert!(e.handle("session/compactFrom", json!({"sessionId": id, "messageId": ids[0]})).is_err());
+    assert!(e.handle("session/compactFrom", json!({"sessionId": id, "messageId": ids[1]})).is_err());
+    assert!(e.handle("session/compactFrom", json!({"sessionId": id})).is_err());
+    // u2 is ids[2]
+    let r = e.handle("session/compactFrom", json!({"sessionId": id, "messageId": ids[2]})).unwrap();
+    assert_eq!(r["compacted"], true);
+    assert_eq!(r["summarizedMessages"], 2);
+    e.handle("session/send", json!({"sessionId": id, "text": "u4"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let reqs = model.requests.lock().unwrap();
+    let last = &reqs[4].messages;
+    assert!(last[0].text().contains("ملخص"));
+    assert_eq!(last[1].text(), "u2", "chosen message and everything after stay verbatim");
+    assert_eq!(last.last().unwrap().text(), "u4");
+    assert!(!last.iter().any(|x| x.text() == "u1"));
+    drop(reqs);
+    // append-only: the UI still reads the full history
+    assert_eq!(e.handle("session/messages", json!({"sessionId": id})).unwrap()["total"], 9);
+}

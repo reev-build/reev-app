@@ -334,6 +334,7 @@ async fn main() {
         allow_missing_origin: true,
         allowed_hosts: vec![format!("127.0.0.1:{}", addr.port())],
         host_caps: HelloMessage::mobile_default_capabilities(),
+        auth_rate: None,
     };
     let mut cfg = HubConfig::new(server);
     cfg.conn_queue_cap_bytes = cap_kb << 10;
@@ -506,7 +507,7 @@ async fn main() {
         let resyncs = drops.iter().filter(|k| **k == "resync").count();
         let first_resync = drops.iter().position(|k| *k == "resync");
         let close_after = first_resync
-            .map(|i| drops[i..].iter().any(|k| *k == "close"))
+            .map(|i| drops[i..].contains(&"close"))
             .unwrap_or(false);
         let keepalive = evs.iter().any(|v| v["ev"] == "keepalive_timeout");
         let subs_ok = out["subs_at_final_seq"].as_u64() == Some(subs as u64)

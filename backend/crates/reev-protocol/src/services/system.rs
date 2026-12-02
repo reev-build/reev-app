@@ -22,6 +22,12 @@ pub struct SystemService {
     agent: ureq::Agent,
 }
 
+impl Default for SystemService {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl SystemService {
     pub fn new() -> Self {
         Self {

@@ -466,8 +466,8 @@ fn validate_origin(o: &Value) -> R {
     let allowed = ["kind", "agentId", "agentType", "childSessionId", "childTurnId", "description", "parentSessionId", "parentToolCallId", "parentTurnId"];
     if m.keys().any(|k| !allowed.contains(&k.as_str())) { return Err("origin: unknown field".into()); }
     if m.get("kind").and_then(Value::as_str) != Some("subagent") { return Err("origin.kind invalid".into()); }
-    for k in ["agentId", "agentType", "childSessionId", "parentSessionId"] { if m.get(k).and_then(Value::as_str).map_or(true, str::is_empty) { return Err(format!("origin.{k} required")); } }
-    for k in ["childTurnId", "parentToolCallId", "parentTurnId"] { if m.get(k).is_some_and(|v| v.as_str().map_or(true, str::is_empty)) { return Err(format!("origin.{k} invalid")); } }
+    for k in ["agentId", "agentType", "childSessionId", "parentSessionId"] { if m.get(k).and_then(Value::as_str).is_none_or(str::is_empty) { return Err(format!("origin.{k} required")); } }
+    for k in ["childTurnId", "parentToolCallId", "parentTurnId"] { if m.get(k).is_some_and(|v| v.as_str().is_none_or(str::is_empty)) { return Err(format!("origin.{k} invalid")); } }
     Ok(())
 }
 

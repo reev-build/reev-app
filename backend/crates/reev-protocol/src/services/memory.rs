@@ -185,6 +185,12 @@ fn stable_read(file_name: &str, file_path: &Path) -> Result<(String, f64), (Stri
 
 pub struct MemoryService;
 
+impl Default for MemoryService {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl MemoryService {
     pub fn new() -> Self {
         Self

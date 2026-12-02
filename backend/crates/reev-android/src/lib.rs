@@ -82,6 +82,19 @@ fn random_hex(n: usize) -> std::io::Result<String> {
 }
 
 /// Persistent cipher secret (0600). TODO: wrap with Android Keystore from Kotlin.
+/// Initialize platform logging once: android_logger on Android (tag REEV), no-op elsewhere
+/// (host builds keep their existing eprintln output; the `log` facade needs no backend there).
+pub fn platform_log_init() {
+    #[cfg(target_os = "android")]
+    {
+        use std::sync::Once;
+        static ONCE: Once = Once::new();
+        ONCE.call_once(|| {
+            android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("REEV"));
+        });
+    }
+}
+
 fn load_secret(dir: &Path) -> std::io::Result<String> {
     fs::create_dir_all(dir)?;
     let p = dir.join("hub-secret");
@@ -107,6 +120,18 @@ impl HubRuntime {
 
     /// `model` None = real provider client; Some = injected one (tests). Only used when `agent_mode == "inproc"`.
     pub fn start_with_model(cfg: StartConfig, model: Option<Arc<dyn reev_agent_core::ModelClient>>) -> Result<Self, String> {
+        platform_log_init();
+        // Logcat markers: the emulator reads these to see where hub start succeeds or fails.
+        log::info!("REEV_HUB_START begin agent_mode={} start_node={} data={}", cfg.agent_mode, cfg.start_node, cfg.files_dir.display());
+        let r = Self::start_inner(cfg, model);
+        match &r {
+            Ok(h) => log::info!("REEV_HUB_START ok port={} start_ms={}", h.info.port, h.start_ms),
+            Err(e) => log::info!("REEV_HUB_START err {e}"),
+        }
+        r
+    }
+
+    fn start_inner(cfg: StartConfig, model: Option<Arc<dyn reev_agent_core::ModelClient>>) -> Result<Self, String> {
         let t_start = std::time::Instant::now();
         let e = |x: std::io::Error| x.to_string();
         let data_dir = cfg.files_dir.clone();
@@ -157,6 +182,7 @@ impl HubRuntime {
         let adapters = reev_services::oauth_providers::default_adapters(&env_map, http.clone()).unwrap_or_default();
         let services = Arc::new(reev_services::rpc::Services::open(&data_dir, Cipher::from_secret(&secret), adapters));
         services.oauth.set_polling(reev_services::oauth::PollingConfig { http, env: env_map });
+        reev_protocol::services::vault_secrets::install_vault_secret_resolver(services.credentials.clone());
         let registry = if inproc_mode {
             let (a, eng) = match model {
                 Some(m) => inproc::build_agent(&cfg.files_dir, &cfg.cache_dir, m),
@@ -213,6 +239,8 @@ impl HubRuntime {
                             format!("localhost:{}", addr.port()),
                         ],
                         host_caps: HelloMessage::mobile_default_capabilities(),
+                        // F10: on by default if the bind is ever moved off loopback
+                        auth_rate: reev_protocol::auth_rate::AuthRateLimiter::for_bind(&addr).map(std::sync::Arc::new),
                     };
                     let mut hc = HubConfig::new(server);
                     hc.services = reg2;

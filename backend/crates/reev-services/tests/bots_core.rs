@@ -58,7 +58,7 @@ fn messages_and_status() {
     use reev_services::{bots_messages::*, bots_status::*};
     assert!(MESSAGE_IDS.len() > 100);
     assert_eq!(format_bot_message("unknownCommand", &[("command", "x")]), "Unknown command: **/x**");
-    assert_eq!(format_bot_message("remoteDisconnected", &[("workspacePath", "/w")]).contains("/w"), true);
+    assert!(format_bot_message("remoteDisconnected", &[("workspacePath", "/w")]).contains("/w"));
     assert!(template("groupEnabled").unwrap().contains("im:message.group_msg"));
     assert_eq!(format_running_duration(90_061_000), "1d 1h 1m 1s");
     assert_eq!(format_running_duration(0), "0s");

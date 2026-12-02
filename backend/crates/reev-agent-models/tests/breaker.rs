@@ -11,6 +11,7 @@ type Step = Result<StopReason, ModelError>;
 struct Fake { script: Mutex<VecDeque<Step>>, calls: AtomicUsize, hook: Mutex<Option<Box<dyn Fn() + Send + Sync>>> }
 impl Fake {
     fn new(steps: Vec<Step>) -> Arc<Self> { Arc::new(Self { script: Mutex::new(steps.into()), calls: AtomicUsize::new(0), hook: Mutex::new(None) }) }
+    #[allow(dead_code)]
     fn push(&self, s: Step) { self.script.lock().unwrap().push_back(s); }
     fn calls(&self) -> usize { self.calls.load(Ordering::SeqCst) }
 }

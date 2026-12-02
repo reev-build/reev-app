@@ -1,0 +1,23 @@
+{
+  "channel": "prompt-attachment-transfer",
+  "method": "stage",
+  "request": {
+    "params": [
+      {
+        "operationId": "op1",
+        "sessionId": "s1",
+        "localPath": "$TMP/pic.png",
+        "workspacePath": "$TMP/ws",
+        "fileName": "pic.png",
+        "mime": "image/png"
+      }
+    ]
+  },
+  "result": {
+    "operationId": "op1",
+    "ref": "$TMP/pic.png",
+    "bytes": 12,
+    "staged": false
+  },
+  "schema": "reev-rpc-fixture/1"
+}

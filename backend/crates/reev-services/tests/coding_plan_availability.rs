@@ -1,3 +1,4 @@
+#![allow(clippy::type_complexity)]
 use reev_services::account_auth::Family;
 use reev_services::coding_plan_availability::*;
 use reev_services::oauth_providers::{FullHttpResponse, HttpClient, HttpRequest, HttpResponse};

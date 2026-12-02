@@ -175,7 +175,7 @@ pub fn workspace_key(path: &str, identity: Option<&str>) -> String {
     identity.map(str::trim).filter(|s| !s.is_empty()).unwrap_or(path).to_string()
 }
 pub fn workspace_label(path: &str) -> String {
-    path.split(['/', '\\']).filter(|s| !s.is_empty()).last().unwrap_or(path).to_string()
+    path.split(['/', '\\']).filter(|s| !s.is_empty()).next_back().unwrap_or(path).to_string()
 }
 pub fn create_workspace_ref(path: &str, identity: Option<&str>) -> Value {
     let mut m = Map::new();

@@ -53,7 +53,7 @@ fn read_number_or_string(record: Option<&Map<String, Value>>, key: &str) -> Opti
 }
 
 fn hex_decode(s: &str) -> Option<Vec<u8>> {
-    if s.len() % 2 != 0 {
+    if !s.len().is_multiple_of(2) {
         return None;
     }
     let bytes = s.as_bytes();
@@ -93,7 +93,7 @@ pub fn parse_weixin_aes_key(value: &str) -> Option<[u8; 16]> {
 pub fn decrypt_weixin_cdn_media(data: &[u8], aes_key: &str) -> Result<Vec<u8>, String> {
     use cipher::{generic_array::GenericArray, BlockDecrypt, KeyInit};
     let key = parse_weixin_aes_key(aes_key).ok_or("Weixin attachment AES key is invalid.")?;
-    if data.is_empty() || data.len() % 16 != 0 {
+    if data.is_empty() || !data.len().is_multiple_of(16) {
         return Err("Weixin attachment decryption failed.".into());
     }
     let cipher = aes::Aes128::new(GenericArray::from_slice(&key));
@@ -394,7 +394,7 @@ fn inner_record(message: &Map<String, Value>) -> Option<&Map<String, Value>> {
     message.get("msg").and_then(Value::as_object).or_else(|| message.get("message").and_then(Value::as_object))
 }
 
-fn item_list<'a>(message: &'a Map<String, Value>) -> Vec<&'a Value> {
+fn item_list(message: &Map<String, Value>) -> Vec<&Value> {
     let list = message
         .get("item_list")
         .and_then(Value::as_array)

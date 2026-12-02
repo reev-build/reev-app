@@ -71,6 +71,7 @@ const MODEL_SELECTION: &[&str] = &["getView", "setDefault"];
 const OAUTH: &[&str] = &[
     "getProviders", "getActiveProvider", "restoreCachedSession", "startOAuth", "handleCallback",
     "refreshToken", "logout", "logoutAll", "cancelPending", "startOAuthWithPolling", "pollPendingOAuth",
+    "restoreCachedSessionState",
 ];
 
 impl ServiceRegistry {

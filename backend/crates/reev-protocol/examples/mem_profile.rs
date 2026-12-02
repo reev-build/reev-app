@@ -23,7 +23,7 @@ fn rss_kb() -> u64 {
 
 fn row(id: u64, i: u64) -> Row {
     let mut rest = Map::new();
-    if i % 3 == 0 {
+    if i.is_multiple_of(3) {
         // tool call row: name + input + a 2 KB output (typical file read)
         rest.insert("toolName".into(), json!("Read"));
         rest.insert("input".into(), json!({"file_path": format!("crates/reev-protocol/src/f{}.rs", i % 97)}));

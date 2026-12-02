@@ -138,6 +138,36 @@ impl reev_agent_models::auth::TokenSource for CombinedTokens {
 
 /// Production wiring: real provider client (directory = `<data>/.zcode/v2/provider_config.json` + builtin templates),
 /// built-in tools plus WebFetch (ureq/rustls) and WebSearch (provider-native, via the default model's provider).
+/// Net guard config for the model stack: the user's own provider config is the opt-in list for
+/// intentional local providers (a home Ollama, a lab box). Exact hosts/IPs only, never suffixes.
+fn local_provider_net_guard(dir: &reev_agent_models::directory::ProviderDirectory) -> reev_services::net_guard::NetGuardConfig {
+    let mut allow_local: Vec<String> = vec![];
+    for p in dir.list_all() {
+        let Some(url) = p["config"]["api"]["baseUrl"].as_str() else { continue };
+        let auth = url.split("://").nth(1).and_then(|r| r.split('/').next()).unwrap_or("");
+        let host = if let Some(h) = auth.strip_prefix('[').and_then(|a| a.split(']').next()) {
+            h.to_string()
+        } else {
+            auth.split(':').next().unwrap_or("").to_string()
+        };
+        if host.is_empty() {
+            continue;
+        }
+        let local = match host.parse::<std::net::IpAddr>() {
+            Ok(std::net::IpAddr::V4(v4)) => v4.is_private() || v4.is_loopback() || v4.is_link_local(),
+            Ok(std::net::IpAddr::V6(v6)) => v6.is_loopback() || v6.is_unique_local() || v6.is_unicast_link_local(),
+            Err(_) => {
+                let h = host.to_ascii_lowercase();
+                h == "localhost" || h.ends_with(".lan") || h.ends_with(".local") || h.ends_with(".internal")
+            }
+        };
+        if local && !allow_local.iter().any(|x| x == &host) {
+            allow_local.push(host);
+        }
+    }
+    reev_services::net_guard::NetGuardConfig { allow_local }
+}
+
 pub fn build_production_agent(
     files_dir: &std::path::Path,
     cache_dir: &std::path::Path,
@@ -150,10 +180,14 @@ pub fn build_production_agent(
     };
     use reev_agent_tools::{runtime::{AgentTools, ToolsConfig}, web::{WebFetch, WebSearch}, Registry};
     let dir = Arc::new(ProviderDirectory::from_file(reev_services::paths::personal_provider_file(data_dir)));
-    let transport: Arc<dyn reev_agent_models::transport::HttpTransport> = Arc::new(UreqTransport::new());
+    // SSRF decision: provider base URLs come from user/remote config, so the model stack resolves
+    // through the net_guard block list; a provider whose configured baseUrl is intentionally local
+    // (private/loopback literal or localhost/.lan/.local/.internal) is opted in via allow_local.
+    // Fixed first-party endpoints (oauth, usage-stats, highspeed) keep their own plain clients.
+    let transport: Arc<dyn reev_agent_models::transport::HttpTransport> = Arc::new(UreqTransport::guarded_with(local_provider_net_guard(&dir)));
     // Same `Services` instance as the settings channels (OAuth/credential state shared, no second copy).
     // Subscription sign-in (ChatGPT/Copilot/Qwen/xAI) via reev-agent-auth; provider_manage tool over its registry.
-    let io = |e: reev_agent_auth::AuthError| std::io::Error::new(std::io::ErrorKind::Other, e.to_string());
+    let io = |e: reev_agent_auth::AuthError| std::io::Error::other(e.to_string());
     let auth_dir = files_dir.join("agent").join("auth");
     let auth_mgr = Arc::new(reev_agent_auth::manager::AuthManager::new(Arc::new(
         reev_agent_auth::token::FileTokenStore::new(auth_dir.join("tokens")).map_err(io)?,
@@ -181,6 +215,17 @@ pub fn build_production_agent(
         )
         .map_err(io)?,
     );
+    {
+        // "Sign in with ChatGPT" (models overlay25): fail-closed until a plan-scope token exists; RPCs are served
+        // on host channel provider.auth.chatgpt via the join-channel installed in reev_hub.
+        let cfg = reev_agent_auth::chatgpt::ChatGptConfig::new("reev", "android");
+        let signin = Arc::new(reev_agent_models::chatgpt_signin::ChatGptSignIn::new(
+            auth_mgr.clone(),
+            Arc::new(reev_agent_auth::chatgpt::ChatGpt::new(cfg)),
+            None,
+        ));
+        reev_hub::set_chatgpt_handler(Arc::new(move |m, a| signin.call(m, a)));
+    }
     let tokens: Arc<dyn reev_agent_models::auth::TokenSource> = Arc::new(CombinedTokens {
         auth: reev_agent_models::registry_bridge::AuthTokenSource { auth: auth_mgr.clone(), secrets: secrets.clone() },
         services: tokens,
@@ -199,7 +244,7 @@ pub fn build_production_agent(
     let usage_store = reev_agent_models::usage::UsageStore::open(&files_dir.join("agent").join("usage.db").to_string_lossy())
         .or_else(|_| reev_agent_models::usage::UsageStore::in_memory())
         .map(Arc::new)
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+        .map_err(std::io::Error::other)?;
     {
         let us = usage_store.clone();
         reev_hub::set_usage_handler(Arc::new(move |m, a| us.call(m, a)));
@@ -258,6 +303,67 @@ pub fn build_production_agent(
     if !hooks.is_empty() { ecfg.hooks = Some(reev_agent_core::CommandHookRunner::new(hooks)); }
     ecfg.automation_cost = Some(crate::micro::automation_cost(usage_store.clone()));
     ecfg.generate_titles = true; // model-written session titles (real model only)
+    // Real model context window (default model) so auto-compaction and the history adapter use the
+    // true limit instead of the engine fallback; None (no model configured yet) keeps the fallback.
+    ecfg.context_window = core_client.context_window(None, None).map(|w| w as usize);
+    // Earlier-history retrieval (docs/engine-history-context-adapter.md): FTS over the recorded
+    // sessions, off until the index exists. The block is request-only (never stored, never cached).
+    let fts_path = data_dir.join("search").join("fts.db");
+    if fts_path.is_file() {
+        match reev_fts::FtsIndex::open(&fts_path) {
+            Ok(fts) => {
+                struct FtsHistory {
+                    fts: std::sync::Mutex<reev_fts::FtsIndex>,
+                }
+                impl reev_agent_core::HistoryContextProvider for FtsHistory {
+                    fn history_context(&self, q: &reev_agent_core::HistoryContextQuery) -> Option<String> {
+                        let ctx = self.fts.lock().ok()?.build_history_context(&reev_fts::HistoryContextRequest {
+                            query: q.query.clone(),
+                            max_bytes: q.max_bytes as u64,
+                            session_id: Some(q.session_id.clone()),
+                            recent: q.recent,
+                        }).ok()?;
+                        Some(ctx.text).filter(|t| !t.trim().is_empty())
+                    }
+                    fn knows(&self, session_id: &str, tokens: &[String]) -> bool {
+                        let Ok(fts) = self.fts.lock() else { return false };
+                        tokens.iter().any(|t| fts.find_in_session(session_id, t, 1).map(|v| !v.is_empty()).unwrap_or(false))
+                    }
+                }
+                ecfg.history_context = Some(reev_agent_core::HistoryContextCfg::new(Arc::new(FtsHistory { fts: std::sync::Mutex::new(fts) })));
+            }
+            Err(e) => eprintln!("reev: fts index unavailable, history context off: {e}"),
+        }
+    }
+    // Gen-ui host side: the model writes widget fragments under <data>/gen-ui/widgets; the app layer
+    // reports widget state as JSON files <data>/gen-ui/state/<session_id>/<widget>.json carrying
+    // {path, state:{modelContent, privateContent}}.
+    struct FileGenUiState {
+        root: std::path::PathBuf,
+    }
+    impl reev_agent_core::genui::GenUiStateProvider for FileGenUiState {
+        fn entries(&self, session_id: &str, _cwd: &str) -> Vec<(String, serde_json::Value)> {
+            let mut out = vec![];
+            if let Ok(rd) = std::fs::read_dir(self.root.join(session_id)) {
+                for e in rd.flatten() {
+                    let p = e.path();
+                    if p.extension().and_then(|x| x.to_str()) != Some("json") {
+                        continue;
+                    }
+                    if let Ok(v) = std::fs::read_to_string(&p).and_then(|t| serde_json::from_str::<serde_json::Value>(&t).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))) {
+                        if let Some(path) = v["path"].as_str() {
+                            out.push((path.to_string(), v["state"].clone()));
+                        }
+                    }
+                }
+            }
+            out
+        }
+    }
+    ecfg.gen_ui = Some(reev_agent_core::genui::GenUiCfg {
+        state: Some(Arc::new(FileGenUiState { root: data_dir.join("gen-ui").join("state") })),
+        output_root: Some(data_dir.join("gen-ui").join("widgets").to_string_lossy().into_owned()),
+    });
     let eng = reev_agent_core::Engine::new(ecfg);
     { let e2 = eng.clone(); warm_hook.set_on_ping(Arc::new(move |k| e2.note_cache_touch_head(k))); }
     // Rewind + review windows: one snapshot store per app (best effort; a failed open only disables rewind).
@@ -280,6 +386,25 @@ mod tests {
     use reev_agent_core::{Engine, EngineConfig, InProcessClient, MemStore, ModelEvent};
     use serde_json::json;
     use std::time::Duration;
+
+    #[test]
+    fn local_provider_net_guard_opts_in_only_configured_local_hosts() {
+        use reev_agent_models::directory::ProviderDirectory;
+        let dir = ProviderDirectory::fixed(
+            vec![
+                json!({"providerId":"cloud","config":{"api":{"type":"openai-chat-completions","baseUrl":"https://api.example.com/v1"},"access":{"type":"api-key","apiKey":"k"},"builtinModelIds":["m"]}}),
+                json!({"providerId":"home","config":{"api":{"type":"openai-chat-completions","baseUrl":"http://192.168.1.10:11434/v1"},"access":{"type":"api-key","apiKey":"k"},"builtinModelIds":["m"]}}),
+                json!({"providerId":"ollama","config":{"api":{"type":"openai-chat-completions","baseUrl":"http://ollama.lan:11434/v1"},"access":{"type":"api-key","apiKey":"k"},"builtinModelIds":["m"]}}),
+                json!({"providerId":"v6","config":{"api":{"type":"openai-chat-completions","baseUrl":"http://[::1]:8080/v1"},"access":{"type":"api-key","apiKey":"k"},"builtinModelIds":["m"]}}),
+            ],
+            None,
+        );
+        let cfg = local_provider_net_guard(&dir);
+        assert!(cfg.allow_local.iter().any(|h| h == "192.168.1.10"));
+        assert!(cfg.allow_local.iter().any(|h| h == "ollama.lan"));
+        assert!(cfg.allow_local.iter().any(|h| h == "::1"));
+        assert!(!cfg.allow_local.iter().any(|h| h == "api.example.com"));
+    }
 
     /// CLI wire shape: the id sits in the session snapshot.
     fn sid_of(v: &serde_json::Value) -> String {

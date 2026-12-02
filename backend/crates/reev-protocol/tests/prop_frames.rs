@@ -182,12 +182,9 @@ fn p2_reassembly_exact_under_shuffle_dup_and_rejects_corruption() {
                 set[pick]["checksum"] = json!({"crc32": "deadbeef"});
             }
         }
-        match reassemble_topic_wire_frames(&set, &validator, None) {
-            reev_protocol::assembler::Reassembled::Complete { frame: got, .. } => {
-                assert_eq!(got, big, "a completed frame must still be byte-exact");
-            }
-            _ => {} // Rejected/Incomplete is the expected outcome
-        }
+        if let reev_protocol::assembler::Reassembled::Complete { frame: got, .. } = reassemble_topic_wire_frames(&set, &validator, None) {
+            assert_eq!(got, big, "a completed frame must still be byte-exact");
+        } // Rejected/Incomplete is the expected outcome
     }
 }
 

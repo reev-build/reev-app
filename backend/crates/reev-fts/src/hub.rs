@@ -160,7 +160,7 @@ impl Hub {
                         Some("recent") => crate::Rank::Recent,
                         Some(_) => return Err(HubError::new("bad_params", "rank must be \"relevance\" or \"recent\"")),
                     },
-                    scan_cap: p_int(p, "scanCap")?.map(|n| clamp(Some(n), 1, 10_000_000, 100_000) as usize),
+                    scan_cap: p_int(p, "scanCap")?.map(|n| clamp(Some(n), 1, 10_000_000, 100_000)),
                 };
                 let hits = self.ix.search(&p_req(p, "query")?, &o)?;
                 Ok(json!({"hits": hits.iter().map(|h| json!({

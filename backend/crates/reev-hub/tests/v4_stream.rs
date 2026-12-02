@@ -24,6 +24,7 @@ fn boot(steps: Vec<Vec<ModelEvent>>) -> (Hub, Engine, tempfile::TempDir) {
         allow_missing_origin: true,
         allowed_hosts: vec![],
         host_caps: reev_protocol::handshake::HelloMessage::mobile_default_capabilities(),
+        auth_rate: None,
     };
     let mut cfg = HubConfig::new(server);
     cfg.services = reg;
@@ -72,7 +73,7 @@ fn permission_request_shows_in_pending_interactions() {
     let c = call(&h, "createSession", json!({"workspacePath": "/w"}));
     let id = c["projection"]["sessionId"].as_str().or_else(|| c["session"]["sessionId"].as_str()).unwrap().to_string();
     call(&h, "sendMessage", json!({"sessionId": id, "text": "w"}));
-    assert!(until(|| h.with_session(&id, |p| p.snapshot().state["pendingInteractions"].as_array().map_or(false, |a| a.len() == 1)).unwrap_or(false)));
+    assert!(until(|| h.with_session(&id, |p| p.snapshot().state["pendingInteractions"].as_array().is_some_and(|a| a.len() == 1)).unwrap_or(false)));
     let rid = h.with_session(&id, |p| p.snapshot().state["pendingInteractions"][0]["interactionId"].clone()).unwrap();
     call(&h, "resolveInteraction", json!({"requestId": rid, "answer": {"optionId": "allow_once"}}));
     assert!(engine.wait_idle(&id, Duration::from_secs(5)));
@@ -96,7 +97,7 @@ fn v4_commands_drive_the_engine() {
         h.config().executor.execute(&env, &pubr)
     };
     assert_eq!(run("sendText", json!({"text": "go"})).status, AckStatus::Accepted);
-    assert!(until(|| h.with_session(&id, |p| p.snapshot().state["pendingInteractions"].as_array().map_or(false, |a| a.len() == 1)).unwrap_or(false)));
+    assert!(until(|| h.with_session(&id, |p| p.snapshot().state["pendingInteractions"].as_array().is_some_and(|a| a.len() == 1)).unwrap_or(false)));
     let iid = h.with_session(&id, |p| p.snapshot().state["pendingInteractions"][0]["interactionId"].clone()).unwrap();
     assert_eq!(run("resolveInteraction", json!({"interactionId": iid, "answer": {"optionId": "deny"}})).status, AckStatus::Accepted);
     assert!(engine.wait_idle(&id, Duration::from_secs(5)));
@@ -142,7 +143,7 @@ fn stop_marks_turn_interrupted_and_sessions_stay_separate() {
         ph == "completedInterrupted" || ph == "completedSuccess"
     }).unwrap_or(false)));
     // no streaming row is left in "streaming" state
-    let open = h.with_session(&a, |p| p.rows().iter().filter(|r| r.rest.get("state").map_or(false, |s| s == "streaming")).count()).unwrap();
+    let open = h.with_session(&a, |p| p.rows().iter().filter(|r| r.rest.get("state").is_some_and(|s| s == "streaming")).count()).unwrap();
     assert_eq!(open, 0);
     // the other session never received rows
     assert!(h.with_session(&b, |p| p.rows().is_empty()).unwrap_or(true));
@@ -230,7 +231,7 @@ fn send_text_admission_delivery_and_held_queue() {
     assert_eq!(r.status, AckStatus::Accepted);
     let res = r.result.unwrap();
     assert_eq!((res["type"].as_str(), res["delivery"].as_str()), (Some("inputAccepted"), Some("startNow")));
-    assert!(res["inputId"].as_str().map_or(false, |s| !s.is_empty()));
+    assert!(res["inputId"].as_str().is_some_and(|s| !s.is_empty()));
     assert!(until(|| h.with_session(&id, |p| p.snapshot().state["control"]["phase"] == "running").unwrap_or(false)));
     // running: queued
     let r = run("sendText", json!({"text": "second"}));

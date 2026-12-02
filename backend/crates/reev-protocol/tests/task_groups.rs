@@ -1,3 +1,4 @@
+#![allow(clippy::type_complexity)]
 use reev_protocol::services::ServiceRegistry;
 use reev_protocol::services_taskgroups::register_task_groups;
 use serde_json::{json, Value};
@@ -48,7 +49,7 @@ fn validation_and_unavailable_tasks() {
     // admitting a task that does not exist registers nothing and does not broadcast
     assert!(call(&r, "admit", json!([{"tasks": [t]}])).is_ok());
     assert_eq!(call(&r, "read", json!([])).unwrap()["members"], json!([]));
-    assert_eq!(call(&r, "nope", json!([])).unwrap_err().0.starts_with("fault.service"), true);
+    assert!(call(&r, "nope", json!([])).unwrap_err().0.starts_with("fault.service"));
 }
 
 #[test]

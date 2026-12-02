@@ -135,7 +135,7 @@ fn caches_are_per_model_so_switching_models_mid_conversation_starts_cold() {
 
 #[test]
 fn prompts_below_the_provider_minimum_are_not_cached() {
-    let (api, model, url) = TARGETS[0].1.clone().into_parts();
+    let (api, model, url) = TARGETS[0].1.into_parts();
     let c = client(api, model, url);
     let mut sim = CacheSim::new(4096);
     sim.observe(model, api, &body(&c, req(0, vec![], "s", "")));

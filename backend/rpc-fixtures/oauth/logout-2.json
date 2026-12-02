@@ -1,0 +1,11 @@
+{
+  "channel": "oauth",
+  "method": "logout",
+  "request": {
+    "params": [
+      "zai"
+    ]
+  },
+  "result": null,
+  "schema": "reev-rpc-fixture/1"
+}

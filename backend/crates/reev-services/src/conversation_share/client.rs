@@ -102,6 +102,12 @@ pub struct UreqTransport {
     pub agent: ureq::Agent,
 }
 
+impl Default for UreqTransport {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl UreqTransport {
     pub fn new() -> Self {
         Self { agent: ureq::AgentBuilder::new().redirects(10).build() }
@@ -232,7 +238,7 @@ impl<T: ShareHttpTransport> ConversationShareHttpClient<T> {
         body.extend_from_slice(
             format!(
                 "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{}\"\r\nContent-Type: application/octet-stream\r\n\r\n",
-                parsed.display_name.replace('\\', "_").replace('"', "_")
+                parsed.display_name.replace(['\\', '"'], "_")
             )
             .as_bytes(),
         );

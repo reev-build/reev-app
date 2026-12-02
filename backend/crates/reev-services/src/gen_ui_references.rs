@@ -7,12 +7,18 @@
 //!   2. JSON directive:       ::visualize{"path":"/abs/x.html","title":"..."}
 //!   3. bare path:            ::visualize /abs/x.html   (to end of line)
 //!   4. Unicode marker:       \u{e200}visualize\u{e202}{"path":...}\u{e201}
+//!
 //! Code ranges (fenced, <code>/<pre>, inline backticks) are excluded; only complete
 //! references in completed text render; partial streaming tails are suppressed.
 //!
 //! Offset semantics: internally all positions are UTF-8 byte offsets; the `offset` reported
 //! on Ui parts is the UTF-16 code-unit index, matching the JS offsets the original client
 //! computes (BMP-only texts are identical either way).
+
+static TRAILING_NAME_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+fn trailing_name_re() -> &'static regex::Regex {
+    TRAILING_NAME_RE.get_or_init(|| regex::Regex::new(r"(?:^|[\s,])[a-zA-Z_][a-zA-Z\d_-]*\s*(?:=\s*)?$").unwrap())
+}
 
 use crate::error::ServiceResult;
 use crate::gen_ui::{is_valid_gen_ui_path, js_len};
@@ -32,6 +38,7 @@ pub struct GenUiReference {
 
 /// `genUiReferenceSchema.parse`: strict keys, genUiPathSchema path, title <= 250 (UTF-16),
 /// mode in {"wide"}. Err(()) mirrors a zod throw.
+#[allow(clippy::result_unit_err)] // Err(()) mirrors the zod throw; callers only need ok/fail
 pub fn parse_gen_ui_reference(v: &Value) -> Result<GenUiReference, ()> {
     let obj = v.as_object().ok_or(())?;
     if obj.len() > 3 {
@@ -473,11 +480,7 @@ fn find_unclosed_directive_start(content: &str, name: &str, protected_ranges: &[
                     quote = quote_state(c);
                 }
             }
-            let trailing_name = {
-                static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-                let re = RE.get_or_init(|| regex::Regex::new(r"(?:^|[\s,])[a-zA-Z_][a-zA-Z\d_-]*\s*(?:=\s*)?$").unwrap());
-                re.is_match(prefix)
-            };
+            let trailing_name = trailing_name_re().is_match(prefix);
             if json_prefix.is_match(prefix) || parse_directive_parameters(prefix).is_some() || quote.is_some() || trailing_name {
                 unclosed = Some(start);
             }

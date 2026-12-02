@@ -82,6 +82,12 @@ fn detection_kind(detection: BashDetection) -> &'static str {
 
 pub struct ReviewService;
 
+impl Default for ReviewService {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ReviewService {
     pub fn new() -> Self {
         Self

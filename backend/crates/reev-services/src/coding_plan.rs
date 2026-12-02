@@ -42,7 +42,7 @@ fn is_zai_id(id: &str) -> bool {
     matches!(id, "account:zai-individual-coding-plan" | "account:zai-team-coding-plan" | "account:zai-start-plan")
 }
 fn tstr(v: Option<&Value>) -> String {
-    v.and_then(Value::as_str).map(|s| js_trim(s)).unwrap_or_default()
+    v.and_then(Value::as_str).map(js_trim).unwrap_or_default()
 }
 fn finite(v: Option<&Value>) -> Option<f64> {
     v.and_then(Value::as_f64).filter(|f| f.is_finite())
@@ -368,7 +368,7 @@ impl CodingPlanSubscriptionService {
                     + (if p.get("subscribePeriod").and_then(Value::as_str) == Some("MONTHLY") { 10 } else { 0 })
             };
             let mut best: Option<(&Value, i32)> = None;
-            for p in &products { let s = score(p); if best.map_or(true, |(_, b)| s > b) { best = Some((p, s)); } }
+            for p in &products { let s = score(p); if best.is_none_or(|(_, b)| s > b) { best = Some((p, s)); } }
             best.and_then(|(p, _)| p.get("productId").cloned())
         };
         let enriched: Vec<Value> = products.iter().map(|p| {
@@ -664,7 +664,7 @@ fn is_team_product(v: &Value) -> bool {
         None => true,
         Some(Value::Array(a)) => a.iter().all(|i| match i {
             Value::String(s) => !s.trim().is_empty(),
-            Value::Object(o) => !tstr(o.get("text")).is_empty() && o.get("tooltip").map_or(true, Value::is_string),
+            Value::Object(o) => !tstr(o.get("text")).is_empty() && o.get("tooltip").is_none_or(Value::is_string),
             _ => false,
         }),
         _ => false,

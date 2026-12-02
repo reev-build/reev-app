@@ -218,7 +218,7 @@ impl Prefetch {
 /// hint is counted so the hit rate can be measured honestly.
 pub fn hints_for(tool: &str, input: &Value, output: &str, is_error: bool) -> Vec<String> {
     let mut out: Vec<String> = vec![];
-    let mut push = |p: &str, out: &mut Vec<String>| {
+    let push = |p: &str, out: &mut Vec<String>| {
         if out.len() < MAX_HINTS_PER_CALL && !p.is_empty() && !out.iter().any(|x| x == p) {
             out.push(p.to_string());
         }

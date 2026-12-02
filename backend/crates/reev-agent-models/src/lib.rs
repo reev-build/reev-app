@@ -1,3 +1,6 @@
+// Lint policy: TS-mirrored callback/registry shapes; mechanical lints are fixed.
+#![allow(clippy::type_complexity)]
+
 //! `reev-agent-models`: model-provider layer of the in-process REEV agent (no Node).
 pub mod anthropic;
 pub mod decode;
@@ -28,6 +31,9 @@ pub mod provisioning;
 pub mod builtin_release;
 pub mod health;
 pub mod adaptive;
+#[cfg(feature = "auth")]
+pub mod chatgpt_signin;
+pub mod gate;
 pub mod rule_schema;
 pub mod arabic;
 pub mod mock;

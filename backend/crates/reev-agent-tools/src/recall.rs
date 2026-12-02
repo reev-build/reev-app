@@ -20,10 +20,12 @@ use std::sync::Arc;
 const MAX_BYTES: usize = 40_000;
 
 pub struct Recall {
+    #[allow(clippy::type_complexity)] // recall-store lookup callback
     lookup: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>,
 }
 
 impl Recall {
+    #[allow(clippy::type_complexity)]
     pub fn new(lookup: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>) -> Self {
         Self { lookup }
     }
@@ -109,7 +111,7 @@ mod tests {
     #[test]
     fn recall_slice_respects_char_boundaries() {
         // 3-byte Arabic letters across the slice edge must not panic or split a codepoint.
-        let s: String = std::iter::repeat('م').take(30_000).collect(); // 90_000 bytes
+        let s: String = std::iter::repeat_n('م', 30_000).collect(); // 90_000 bytes
         let r = recall_with(HashMap::from([("ar".into(), s)]));
         let ctx = crate::ctx_for_tests(std::path::Path::new("/tmp"));
         let out = r.call(&ctx, json!({"id": "ar"})).unwrap();

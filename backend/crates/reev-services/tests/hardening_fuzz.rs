@@ -4,7 +4,7 @@
 use reev_services::command_file_parser::{generate_command_file_content, parse_command_file, CommandFileConfig};
 use reev_services::providers_api::{resolve_host_proxy_for_url, HostApiNetworkOptions, HostProxyRoute};
 use reev_services::settings_sync::{parse_toml, read_skill_metadata_from_markdown};
-use serde_json::{json, Value};
+use serde_json::json;
 
 struct Rng(u64);
 impl Rng {

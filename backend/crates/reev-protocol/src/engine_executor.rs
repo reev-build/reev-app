@@ -5,9 +5,12 @@ use crate::command::{CommandEnvelope, CommandType};
 use crate::publisher::{CommandExecutor, ConversationPublisher, ExecResult};
 use crate::services::ServiceRegistry;
 use serde_json::{json, Value};
+use std::sync::{Arc, Mutex};
 
 pub struct EngineExecutor {
     pub services: ServiceRegistry,
+    /// Late-bound by `Hub::new` (the bridge is built after the config's executor).
+    pub bridge: Mutex<Option<Arc<crate::v4_bridge::V4Bridge>>>,
 }
 
 impl EngineExecutor {
@@ -23,17 +26,22 @@ impl EngineExecutor {
             Ok(v) => {
                 if v.get("disposition").and_then(Value::as_str) == Some("blocked") {
                     let rc = v.get("reasonCode").and_then(Value::as_str).unwrap_or("blocked");
+                    log::info!("REEV_V4_ACK cmd={cmd} result=blocked reasonCode={rc}"); // logcat marker: why a send is rejected
                     let mut r = Self::fail(&format!("fault.command.blocked.{rc}"), "command blocked by engine state");
                     r.result = Some(v);
                     return r;
                 }
+                log::info!("REEV_V4_ACK cmd={cmd} result=accepted"); // logcat marker
                 let mut r = ExecResult::accepted(vec![]);
                 if v.is_object() && !v.as_object().unwrap().is_empty() {
                     r.result = Some(v);
                 }
                 r
             }
-            Err((c, m)) => Self::fail(&c, &m),
+            Err((c, m)) => {
+                log::info!("REEV_V4_ACK cmd={cmd} result=err code={c}"); // logcat marker
+                Self::fail(&c, &m)
+            }
         }
     }
     /// sessionId + the listed payload keys, forwarded as-is.
@@ -125,6 +133,18 @@ impl EngineExecutor {
             return r;
         }
         let want = env.payload.get("requestedDelivery").and_then(Value::as_str);
+        // Hand a validated payload.source to the bridge BEFORE dispatching: the engine emits
+        // turn.started synchronously inside sendMessage, and the userInput row is built there.
+        let noted = env.payload.get("source").and_then(|src| {
+            self.bridge
+                .lock()
+                .unwrap()
+                .as_ref()
+                .map(|b| {
+                    b.note_input_source(sid, text, src.clone());
+                    src.clone()
+                })
+        });
         match self.raw("sendMessage", json!({"sessionId": sid, "text": text})) {
             Ok(v) => {
                 let queued = v["queued"] == true;
@@ -143,7 +163,14 @@ impl EngineExecutor {
                 r.result = Some(json!({"type": "inputAccepted", "delivery": delivery, "inputId": input_id}));
                 r
             }
-            Err((c, m)) => Self::fail(&c, &m),
+            Err((c, m)) => {
+                if noted.is_some() {
+                    if let Some(b) = self.bridge.lock().unwrap().as_ref() {
+                        b.drop_input_source(sid, text);
+                    }
+                }
+                Self::fail(&c, &m)
+            }
         }
     }
     fn switch_mode(&self, sid: &str, env: &CommandEnvelope) -> ExecResult {
@@ -218,7 +245,7 @@ impl EngineExecutor {
             return Ok(RowTarget { is_user: true, message_id: list[start].0.clone(), last_segment: false, live: false, latest_user, turn_id });
         }
         let boundary = list[start..end].iter().rev().find(|m| m.1 == "assistant").map(|m| m.0.clone()).ok_or_else(unresolved)?;
-        let turn_end = rows[pos + 1..].iter().position(|r| is_user_row(r)).map_or(rows.len(), |k| pos + 1 + k);
+        let turn_end = rows[pos + 1..].iter().position(is_user_row).map_or(rows.len(), |k| pos + 1 + k);
         let last_segment = !rows[pos + 1..turn_end].iter().any(|r| r.kind == RowKind::AssistantText);
         let streaming = rows[..turn_end].iter().skip(pos).any(|r| r.rest.get("state").and_then(Value::as_str) == Some("streaming"));
         let running = latest_user && session.snapshot().state["control"]["phase"] == "running";
@@ -244,6 +271,7 @@ impl EngineExecutor {
         }
     }
 
+    #[allow(dead_code)]
     fn rewind_before_edit(&self, sid: &str, session: &ConversationPublisher, env: &CommandEnvelope) -> Option<ExecResult> {
         let t = match self.resolve_row(sid, session, env) {
             Ok(t) => t,
@@ -436,6 +464,9 @@ impl EngineExecutor {
 }
 
 impl CommandExecutor for EngineExecutor {
+    fn set_v4_bridge(&self, bridge: &Arc<crate::v4_bridge::V4Bridge>) {
+        *self.bridge.lock().unwrap() = Some(bridge.clone());
+    }
     fn execute_detached(&self, env: &CommandEnvelope) -> ExecResult {
         if env.kind != CommandType::CreateSession {
             return Self::fail("fault.command.notImplemented", &format!("{} needs a session", env.kind.as_str()));
@@ -464,7 +495,12 @@ impl CommandExecutor for EngineExecutor {
         }
         let plan = env.payload.pointer("/firstInput/planEnabled").or_else(|| env.payload.pointer("/config/planEnabled")).and_then(Value::as_bool);
         let first = env.payload.pointer("/firstInput/text").and_then(Value::as_str).map(str::to_string);
-        match self.raw("createSession", p) {
+        let r = self.raw("createSession", p);
+        match &r {
+            Ok(_) => log::info!("REEV_V4_ACK cmd=createSession result=accepted"), // logcat marker
+            Err((c, _)) => log::info!("REEV_V4_ACK cmd=createSession result=err code={c}"), // logcat marker
+        }
+        match r {
             Ok(v) => {
                 let sid = v["sessionId"].as_str().or_else(|| v.pointer("/session/sessionId").and_then(Value::as_str)).map(str::to_string);
                 if let (Some(b), Some(id)) = (plan, sid.as_ref()) {
@@ -532,12 +568,7 @@ impl CommandExecutor for EngineExecutor {
                     Ok(p) => p,
                     Err(r) => return r,
                 };
-                // workspaceMode "rewind": restore the turn's files first; unsafe files block the edit.
-                if Self::str_of(env, "workspaceMode") == Some("rewind") {
-                    if let Some(r) = self.rewind_before_edit(&sid, session, env) {
-                        return r;
-                    }
-                }
+                // workspaceMode "rewind" is applied by the engine after it has stopped a running turn
                 self.call_res("editUserQuery", p)
             }
             CommandType::SendGoalCommand => {
@@ -581,6 +612,7 @@ impl CommandExecutor for EngineExecutor {
                     Err((c, m)) => Self::fail(&c, &m),
                 }
             }
+            #[allow(unreachable_patterns)] // future commands land here
             other => Self::fail("fault.command.notImplemented", &format!("command {} is not implemented by the engine executor", other.as_str())),
         }
     }
@@ -633,7 +665,7 @@ mod hook_cmd_tests {
         r.register(Arc::new(Sess));
         r.register(h.clone());
         let p = ConversationPublisher::new(SessionSeed::empty("s1"), "e1".into(), PublisherOptions::default());
-        (EngineExecutor { services: r }, h, p)
+        (EngineExecutor { services: r, bridge: Mutex::new(None) }, h, p)
     }
     fn env(kind: &str, payload: Value) -> CommandEnvelope {
         serde_json::from_value(json!({"commandId": "c", "clientId": "k", "sessionId": "s1", "type": kind, "payload": payload, "issuedAt": 1})).unwrap()
@@ -686,5 +718,64 @@ mod hook_cmd_tests {
         assert_eq!(r.reason_code.as_deref(), Some("workspace_hooks_trust_store_corrupt"));
         assert_eq!(iso_millis(0), "1970-01-01T00:00:00.000Z");
         assert_eq!(iso_millis(1_780_000_000_123), "2026-05-28T20:26:40.123Z");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::publisher::PublisherOptions;
+    use crate::publisher::SessionSeed;
+    use crate::v4_bridge::V4Bridge;
+
+    fn env(payload: Value) -> CommandEnvelope {
+        serde_json::from_value(json!({
+            "commandId": "c1", "clientId": "cl", "sessionId": "s1",
+            "type": "sendText", "payload": payload, "issuedAt": 1,
+        }))
+        .unwrap()
+    }
+    fn publisher() -> ConversationPublisher {
+        ConversationPublisher::new(SessionSeed::empty("s1"), "e1".into(), PublisherOptions::default())
+    }
+
+    #[test]
+    fn send_text_notes_source_then_drops_on_dispatch_failure() {
+        let ex = EngineExecutor {
+            services: ServiceRegistry::default(),
+            bridge: Mutex::new(None),
+        };
+        let bridge = Arc::new(V4Bridge::new());
+        <EngineExecutor as CommandExecutor>::set_v4_bridge(&ex, &bridge);
+        // no zcode-session service registered: dispatch fails after the note, so it is dropped
+        let r = ex.execute(&env(json!({"text": "hi", "source": {"kind": "genUi", "path": "/p"}})), &publisher());
+        assert_eq!(r.status, crate::command::AckStatus::Failed);
+        let v = json!({"sessionId": "s1", "event": {"seq": 1, "timestamp": 1, "type": "turn.started", "payload": {"input": "hi"}}});
+        let d = bridge.map(&v, 1, None).unwrap().1;
+        let d: Vec<crate::frame::Delta> = d.into_iter().flatten().collect();
+        let src = d.iter().find_map(|x| match x {
+            crate::frame::Delta::RowAppended { row } => row.rest.get("source").cloned(),
+            _ => None,
+        });
+        assert_eq!(src, None, "failed dispatch must not leave a pending source");
+    }
+
+    #[test]
+    fn send_text_without_source_notes_nothing() {
+        let ex = EngineExecutor {
+            services: ServiceRegistry::default(),
+            bridge: Mutex::new(None),
+        };
+        let bridge = Arc::new(V4Bridge::new());
+        <EngineExecutor as CommandExecutor>::set_v4_bridge(&ex, &bridge);
+        let _ = ex.execute(&env(json!({"text": "hi"})), &publisher());
+        let v = json!({"sessionId": "s1", "event": {"seq": 1, "timestamp": 1, "type": "turn.started", "payload": {"input": "hi"}}});
+        let d = bridge.map(&v, 1, None).unwrap().1;
+        let d: Vec<crate::frame::Delta> = d.into_iter().flatten().collect();
+        let src = d.iter().find_map(|x| match x {
+            crate::frame::Delta::RowAppended { row } => row.rest.get("source").cloned(),
+            _ => None,
+        });
+        assert_eq!(src, None);
     }
 }

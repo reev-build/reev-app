@@ -152,5 +152,5 @@ fn decoder_is_strict_and_vetoes_the_retired_provider() {
     assert!(bad(&|r| r["config"]["modelConfigRules"] = json!("garbage")).contains("modelConfigRules"));
     let f = fake(Ok(cfg(json!("https://cdn.example.com/r.json"))), Some(Ok(json!({"schemaVersion":1,"revision":1,"config":{"providerConfigRules":{"providerRules":[{"providerId":"builtin:zapi","config":{}}],"templateRules":[]},"modelConfigRules":{}}}).to_string().into_bytes())));
     assert!(run(&f).unwrap_err().starts_with("ZCode Built-in cdn: ZCode Built-in Release 包含已退出的 Provider"));
-    assert_eq!(serialize_zcode_builtin_release(&decode_zcode_builtin_release(rel()).unwrap()).contains("\"revision\":7"), true);
+    assert!(serialize_zcode_builtin_release(&decode_zcode_builtin_release(rel()).unwrap()).contains("\"revision\":7"));
 }

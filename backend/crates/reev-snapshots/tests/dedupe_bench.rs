@@ -58,7 +58,7 @@ fn dedupe_on_edit_trace() {
         // the edit: append a line (90%) or rewrite the file (10%)
         for p in &touched {
             let f = ws.join(p);
-            if rng.next() % 10 == 0 {
+            if rng.next().is_multiple_of(10) {
                 std::fs::write(&f, format!("// rewritten at turn {t}\n{}", "y".repeat(2000))).unwrap();
             } else {
                 let mut b = std::fs::read(&f).unwrap();

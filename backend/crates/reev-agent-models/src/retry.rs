@@ -100,7 +100,7 @@ fn parse_http_date(v: &str) -> Option<i64> {
     let rest = v.split_once(',').map(|x| x.1).unwrap_or(v);
     let mut it = rest.split_whitespace();
     let day: i64 = it.next()?.parse().ok()?;
-    let mon = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"].iter().position(|m| it.clone().next().map_or(false, |x| x.eq_ignore_ascii_case(m)))? as i64 + 1;
+    let mon = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"].iter().position(|m| it.clone().next().is_some_and(|x| x.eq_ignore_ascii_case(m)))? as i64 + 1;
     it.next();
     let year: i64 = it.next()?.parse().ok()?;
     let hms: Vec<i64> = it.next()?.split(':').filter_map(|x| x.parse().ok()).collect();

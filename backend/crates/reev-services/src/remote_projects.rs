@@ -727,8 +727,7 @@ impl RemoteProjectsService {
             Some(Value::Number(n)) => n
                 .as_i64()
                 .or_else(|| n.as_f64().filter(|f| f.fract() == 0.0 && *f >= 0.0).map(|f| f as i64))
-                .filter(|n| *n >= 0)
-                .into(),
+                .filter(|n| *n >= 0),
             _ => return inv("expectedLastSyncedAt must be a non-negative integer or null"),
         };
         let (project_id, name, roots) = validate_cache(obj.get("project").unwrap_or(&Value::Null))?;

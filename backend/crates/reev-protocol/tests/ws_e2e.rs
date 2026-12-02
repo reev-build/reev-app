@@ -35,6 +35,7 @@ async fn start() -> std::net::SocketAddr {
         allow_missing_origin: true,
         allowed_hosts: vec![format!("127.0.0.1:{}", addr.port())],
         host_caps: HelloMessage::mobile_default_capabilities(),
+        auth_rate: None,
     };
     tokio::spawn(async move {
         let mut n = 0;

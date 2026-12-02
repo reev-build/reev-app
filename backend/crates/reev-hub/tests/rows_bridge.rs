@@ -11,6 +11,7 @@ fn hub() -> Hub {
         allow_missing_origin: true,
         allowed_hosts: vec![],
         host_caps: reev_protocol::handshake::HelloMessage::mobile_default_capabilities(),
+        auth_rate: None,
     };
     Hub::new(HubConfig::new(server))
 }

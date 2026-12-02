@@ -1,3 +1,4 @@
+#![allow(clippy::type_complexity)]
 //! Ported behaviors from conversationShareHttpClient.test.ts + the shared
 //! conversation-share.ts contracts.
 
@@ -236,7 +237,7 @@ fn continuation_fixture() -> Value {
         "extension": "md", "mime_type": "text/markdown", "size_bytes": 8,
         "sha256": "c".repeat(64)
     });
-    let integrity = build_confirm_integrity(&rows, None, &[descriptor.clone()]).unwrap();
+    let integrity = build_confirm_integrity(&rows, None, std::slice::from_ref(&descriptor)).unwrap();
     let mut artifact = descriptor.clone();
     artifact["download_url"] = json!("https://cdn.example/r.md");
     artifact["download_url_expires_at"] = json!(99);

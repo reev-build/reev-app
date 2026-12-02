@@ -1,3 +1,4 @@
+#![allow(clippy::type_complexity)]
 //! Tests for the d33 gap-fill ports: usageStatsConfig, project-storage/remote-policy,
 //! model-provider/accountProviderApiClient, usage-stats/providers/bigmodelSubscriptionProvider,
 //! remote-projects/connection-membership, remote-projects/workspace-settings,

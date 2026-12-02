@@ -191,6 +191,12 @@ pub struct UreqArtifactDownloader {
     pub agent: ureq::Agent,
 }
 
+impl Default for UreqArtifactDownloader {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl UreqArtifactDownloader {
     pub fn new() -> Self {
         Self { agent: ureq::Agent::new() }
@@ -431,6 +437,7 @@ pub fn format_shared_context_v1(
                     format!("Unsupported shared context row: {}", row.kind()),
                 ));
             }
+            #[allow(unreachable_patterns)] // future ConversationRow variants land here (TS parity)
             other => {
                 let kind = other.kind().to_string();
                 if !unsupported.contains(&kind) {
@@ -456,6 +463,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
 
 // ── service methods ──
 
+#[allow(dead_code)] // progress reporter shape kept for TS parity; wired when the UI progress channel lands
 struct ImportProgress<'a>(&'a str);
 
 impl<T: ShareHttpTransport> super::service::ConversationShareService<T> {
@@ -720,8 +728,7 @@ impl<T: ShareHttpTransport> super::service::ConversationShareService<T> {
                     .unwrap_or(false)
             {
                 let sessions_list = sessions
-                    .list_sessions(&workspace_path, 100)
-                    .map_err(|e| e)?;
+                    .list_sessions(&workspace_path, 100)?;
                 if let Some(existing) = sessions_list
                     .iter()
                     .find(|s| Some(s.session_id.as_str()) == marker_session)
@@ -746,7 +753,7 @@ impl<T: ShareHttpTransport> super::service::ConversationShareService<T> {
             }
         }
 
-        let mut import_root_cleanup_armed = false;
+        let mut import_root_cleanup_armed;
         match std::fs::create_dir(&import_root) {
             Ok(()) => import_root_cleanup_armed = true,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {

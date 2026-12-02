@@ -95,7 +95,7 @@ pub fn classify(provider_id: &str, kind: &str, message: &str, now_ms: i64) -> Op
     if let Some((ms, given)) = find_datetime(message) { resets = Some(ms); tz_assumed = !given; }
     else if let Some(d) = find_duration_ms(message) { resets = Some(now_ms + d); }
     // A plain rate limit without a reset is the ordinary throttle: no banner.
-    if k == "rate_limit" && resets.map_or(true, |r| r - now_ms < 10 * 60_000) { return None; }
+    if k == "rate_limit" && resets.is_none_or(|r| r - now_ms < 10 * 60_000) { return None; }
     let k = if k == "rate_limit" { "plan_limit" } else { k };
     Some(QuotaNotice { kind: k.into(), message: message.chars().take(300).collect(), resets_at_ms: resets, tz_assumed, provider_id: provider_id.into(), ts: now_ms })
 }

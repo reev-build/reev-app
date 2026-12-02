@@ -1,0 +1,14 @@
+{
+  "channel": "oauth",
+  "method": "handleCallback",
+  "request": {
+    "params": [
+      "zcode://oauth/callback?state=nope&code=abc"
+    ]
+  },
+  "error": {
+    "code": "reev.error.OAUTH_STATE_MISMATCH",
+    "message": "OAuth state 不匹配或已过期"
+  },
+  "schema": "reev-rpc-fixture/1"
+}

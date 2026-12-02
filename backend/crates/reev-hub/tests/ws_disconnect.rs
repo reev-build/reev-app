@@ -34,6 +34,7 @@ async fn disconnect_mid_stream_does_not_cancel_the_run() {
         allow_missing_origin: true,
         allowed_hosts: vec![format!("127.0.0.1:{}", addr.port())],
         host_caps: reev_protocol::handshake::HelloMessage::mobile_default_capabilities(),
+        auth_rate: None,
     };
     let mut cfg = HubConfig::new(server);
     cfg.services = reg;

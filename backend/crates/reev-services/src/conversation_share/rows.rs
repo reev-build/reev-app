@@ -322,12 +322,6 @@ mod tests {
         Value::Object(m)
     }
 
-    fn base_json() -> Value {
-        serde_json::json!({
-            "rowId": 1, "turnId": "t1", "createdAt": 1700000000000.0, "createdAtSeq": 1
-        })
-    }
-
     #[test]
     fn roundtrip_all_kinds() {
         let samples = vec![

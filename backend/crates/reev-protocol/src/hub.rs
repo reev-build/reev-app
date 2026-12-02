@@ -173,7 +173,10 @@ impl HubConfig {
     /// Route v4 `sendText` / `stop` / `compact` / `resolveInteraction` to the engine behind
     /// `self.services` (call after `services` is set).
     pub fn with_engine_executor(mut self) -> Self {
-        self.executor = Arc::new(crate::engine_executor::EngineExecutor { services: self.services.clone() });
+        self.executor = Arc::new(crate::engine_executor::EngineExecutor {
+            services: self.services.clone(),
+            bridge: std::sync::Mutex::new(None),
+        });
         self
     }
 
@@ -268,6 +271,7 @@ impl ConnTx {
             rx,
         )
     }
+    #[allow(dead_code)]
     fn queued_bytes(&self) -> usize {
         self.queued.load(Ordering::SeqCst)
     }
@@ -793,7 +797,6 @@ impl State {
                     }));
                 }
                 p.abort(&r);
-                return;
             }
         }
     }
@@ -920,6 +923,9 @@ impl Hub {
             fsx: Arc::default(),
             cfg: cfg.clone(),
         };
+        // Let the executor hand sendText metadata (input source) to the bridge before
+        // engine events start flowing through the sink below.
+        hub.cfg.executor.set_v4_bridge(&bridge);
         let st = hub.st.clone();
         hub.cfg.services.set_event_sink(Arc::new(move |channel, event, data| {
             // Engine events also feed the v4 conversation publisher.
@@ -1164,7 +1170,7 @@ impl Hub {
             max_frame_size: Some(crate::limits::MAX_WS_MESSAGE_BYTES),
             ..Default::default()
         };
-        let Ok(mut ws) =
+        let Ok(ws) =
             tokio_tungstenite::accept_hdr_async_with_config(stream, cb, Some(wscfg)).await
         else {
             return;

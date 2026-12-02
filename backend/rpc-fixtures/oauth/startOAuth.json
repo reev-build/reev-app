@@ -1,0 +1,14 @@
+{
+  "channel": "oauth",
+  "method": "startOAuth",
+  "request": {
+    "params": [
+      "unknown-provider"
+    ]
+  },
+  "error": {
+    "code": "fault.service.notFound",
+    "message": "unknown oauth provider unknown-provider"
+  },
+  "schema": "reev-rpc-fixture/1"
+}

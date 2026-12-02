@@ -244,3 +244,24 @@ fn empty_body_and_headers_only_are_retryable_network_class_errors() {
 }
 struct NoSleep;
 impl reev_agent_models::retry::Sleeper for NoSleep { fn sleep(&self, _: std::time::Duration, _: &CancelToken) -> bool { true } }
+
+#[test]
+fn truncated_sse_stream_still_counts_as_received() {
+    // Server closes the connection before any finish/[DONE] frame: the client must
+    // keep draining (client.rs: the post_stream sink returns true whether or not the
+    // stream was complete), emit the partial deltas it received, and only then
+    // surface the truncation as a Stream error from dec.finish() - so a failover
+    // layer can retry while no content was lost silently.
+    let t = Target { label: "OpenAI-compat chat", api: ApiType::OpenAiChat, model: "meta/llama-3.1-70b-instruct", url: "", frames: chat_frames };
+    let frames = vec![
+        (None, json!({"id":"c","choices":[{"index":0,"delta":{"role":"assistant","content":"مرحباً"},"finish_reason":null}]}).to_string()),
+    ];
+    let (url, _seen) = serve(vec![ok(render(&frames, "\n", false))]);
+    let c = client(&url, &t);
+    let out = run(&c);
+    assert_eq!(out.text, "مرحباً", "partial deltas must be emitted before the error");
+    match out.res {
+        Err(ModelError::Stream(m)) => assert!(m.contains("finish_reason"), "unexpected error: {m}"),
+        other => panic!("truncated stream must surface a Stream error, got: {other:?}"),
+    }
+}

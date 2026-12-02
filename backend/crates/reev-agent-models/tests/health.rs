@@ -107,7 +107,7 @@ fn the_choice_is_sticky_within_a_user_turn_and_reranked_on_the_next() {
     let (b, _) = board_with_clock();
     let fo = FailoverClient::new(Arc::new(ScoredClient::new(f.clone(), b.clone())), names(&["p1/m", "p2/m"]), b.clone());
     f.fail.lock().unwrap().insert("p1/m".into(), err("timeout"));
-    run(&fo, &req("task", 0)); // p1 fails, p2 answers and becomes the turn's model
+    let _ = run(&fo, &req("task", 0)); // p1 fails, p2 answers and becomes the turn's model
     f.fail.lock().unwrap().clear(); // p1 recovers mid-turn
     f.calls.lock().unwrap().clear();
     let (_, out) = run(&fo, &req("task", 1)); // same user turn, tool-loop step

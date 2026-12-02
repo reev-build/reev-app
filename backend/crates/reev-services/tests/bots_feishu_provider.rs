@@ -1,7 +1,7 @@
 use reev_services::bots_feishu_provider::*;
 use reev_services::bots_providers::{BotStreamingReplyCardBlock, BotStreamingReplyCardState};
 use reev_services::bots_types::{BotAllowedCommands, BotConfig, BotCurrentOptions, BotOutboundMessage};
-use serde_json::{json, Value};
+use serde_json::json;
 
 fn outbound(text: &str) -> BotOutboundMessage {
     BotOutboundMessage {

@@ -109,10 +109,10 @@ fn percent_decode(s: &str) -> Result<String, ()> {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' {
-            if i + 2 >= bytes.len() + 1 && i + 2 > bytes.len() - 0 {
+            if i + 2 >= bytes.len() + 1 && i + 2 > bytes.len() {
                 // fallthrough to error check below
             }
-            if i + 2 >= bytes.len() + 0 && i + 3 > bytes.len() {
+            if i + 2 >= bytes.len() && i + 3 > bytes.len() {
                 return Err(());
             }
             let h = std::str::from_utf8(&bytes[i + 1..i + 3]).map_err(|_| ())?;

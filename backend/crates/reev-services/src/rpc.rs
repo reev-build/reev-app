@@ -16,7 +16,7 @@ use std::sync::Arc;
 pub type EventSink = Arc<dyn Fn(&str, &str, Value) + Send + Sync>;
 
 pub struct Services {
-    sink: std::sync::Mutex<Option<EventSink>>,
+    sink: Arc<std::sync::Mutex<Option<EventSink>>>,
     pub settings: SettingService,
     pub credentials: Arc<CredentialService>,
     pub providers: ProviderConfigService,
@@ -25,10 +25,10 @@ pub struct Services {
     gen_ui_output_root: Option<std::path::PathBuf>,
 }
 
-fn arg<'a>(a: &'a [Value], i: usize) -> ServiceResult<&'a Value> {
+fn arg(a: &[Value], i: usize) -> ServiceResult<&Value> {
     a.get(i).ok_or_else(|| ServiceError::Invalid(format!("missing argument {i}")))
 }
-fn s<'a>(a: &'a [Value], i: usize) -> ServiceResult<&'a str> {
+fn s(a: &[Value], i: usize) -> ServiceResult<&str> {
     arg(a, i)?.as_str().ok_or_else(|| ServiceError::Invalid(format!("argument {i} must be a string")))
 }
 fn opt_s(a: &[Value], i: usize) -> Option<&str> {
@@ -47,11 +47,20 @@ impl Services {
     /// Wire everything under `{base}/.zcode/v2` with the original file names.
     pub fn open(base: &Path, cipher: Cipher, adapters: Vec<Box<dyn OAuthProviderAdapter>>) -> Self {
         let credentials = Arc::new(CredentialService::new(paths::credentials_file(base), cipher));
+        let sink: Arc<std::sync::Mutex<Option<EventSink>>> = Arc::new(std::sync::Mutex::new(None));
+        let oauth = OAuthService::new(credentials.clone(), adapters);
+        // Session events come from the service itself (every persist, logout, expiry or corrupt
+        // recovery), not from RPC method names.
+        let s2 = sink.clone();
+        oauth.on_did_change_session(Arc::new(move |state: &str| {
+            let f = s2.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if let Some(f) = f { f("oauth", "onDidChangeSession", json!(state)); }
+        }));
         Self {
-            sink: std::sync::Mutex::new(None),
+            sink,
             settings: SettingService::new(paths::settings_file(base)),
             providers: ProviderConfigService::new(paths::personal_provider_file(base)),
-            oauth: OAuthService::new(credentials.clone(), adapters),
+            oauth,
             credentials,
             gen_ui: None,
             gen_ui_output_root: None,
@@ -95,8 +104,6 @@ impl Services {
                 }
             }
             ("model-selection", "setDefault") => self.emit("model-selection", "onDidChange", r.clone()),
-            ("oauth", "handleCallback") | ("oauth", "pollPendingOAuth") if !r.is_null() => self.emit("oauth", "onDidChangeSession", json!("signed-in")),
-            ("oauth", "logout") | ("oauth", "logoutAll") => self.emit("oauth", "onDidChangeSession", json!("signed-out")),
             _ => {}
         }
         Ok(r)
@@ -223,6 +230,7 @@ impl Services {
             "getProviders" => Ok(o.get_providers()),
             "getActiveProvider" => Ok(o.get_active_provider()?.map(Value::String).unwrap_or(Value::Null)),
             "restoreCachedSession" => Ok(o.restore_cached_session()?.unwrap_or(Value::Null)),
+            "restoreCachedSessionState" => o.restore_cached_session_state(),
             "startOAuth" => o.start_oauth(s(a, 0)?),
             "startOAuthWithPolling" => o.start_oauth_with_polling(s(a, 0)?),
             "pollPendingOAuth" => Ok(o.poll_pending_oauth()?.unwrap_or(Value::Null)),

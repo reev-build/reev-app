@@ -85,7 +85,8 @@ schema_cache! {
             "timeoutMs": opt_int(Some(1), Some(30_000)), "delayAfterMs": recording_duration()}), &["type", "selector"]),
     ]});
     recording_options => {
-        let s = strict(json!({
+        
+        strict(json!({
             "viewport": viewport_input(),
             "fps": opt_int(Some(1), Some(60)),
             "jpegQuality": opt_int(Some(1), Some(100)),
@@ -93,8 +94,7 @@ schema_cache! {
             "settleMs": recording_duration(),
             "showCursor": boolean(),
             "actions": {"type": "array", "items": recording_action(), "maxItems": 500},
-        }), &[]);
-        s
+        }), &[])
     };
     // Structural half; the three refines live in validate.rs::check_output_path.
     recording_output_path => json!({"type": "string", "minLength": 1, "maxLength": 2_000, "pattern": "\\S"});

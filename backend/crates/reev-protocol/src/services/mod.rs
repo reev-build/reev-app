@@ -958,3 +958,4 @@ pub mod system;
 pub mod terminal;
 pub mod terminal_ring;
 pub mod watcher;
+pub mod vault_secrets;

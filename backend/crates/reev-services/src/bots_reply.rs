@@ -338,7 +338,7 @@ pub fn format_change_summary(cs: &Value, locale: Option<&str>) -> String {
 }
 
 /// Ordered tool-call table fed by `tool_call` / `tool_call_update` stream events.
-#[derive(Default)]
+#[derive(Debug, Clone, Default)]
 pub struct ToolCalls(pub Vec<ToolCallState>);
 impl ToolCalls {
     pub fn update(&mut self, e: &Value) {
@@ -374,6 +374,7 @@ pub fn format_assistant_reply_blocks(blocks: &[BotReplyBlock], o: &FormatOptions
     }
     out
 }
+#[derive(Debug, Clone, PartialEq)]
 pub enum BotReplyBlock { Content(String), ToolCall(ToolCallState), ChangeSummary(Value) }
 
 // ---- channel mention resolution ----
@@ -449,3 +450,336 @@ pub fn channel_content_text(parts: &[Value]) -> String {
 }
 #[allow(dead_code)]
 fn _len(s: &str) -> usize { len16(s) }
+
+// ===== startTaskStream event-arm helpers (delta 47) =====
+
+/// TS shared/assistant-message-parts.ts appendAssistantMessagePart:
+/// consecutive same-kind text chunks merge into one content/thought part.
+pub fn append_assistant_message_part(parts: &mut Vec<Value>, next_part: Value) {
+    let next_type = next_part.get("type").and_then(Value::as_str).unwrap_or("");
+    let merge = parts
+        .last()
+        .and_then(|last| last.get("type").and_then(Value::as_str))
+        .map(|lt| {
+            lt == next_type && matches!(next_type, "content" | "thought")
+        })
+        .unwrap_or(false);
+    if merge {
+        let last = parts.last_mut().expect("last part");
+        let combined = format!(
+            "{}{}",
+            last.get("content").and_then(Value::as_str).unwrap_or(""),
+            next_part.get("content").and_then(Value::as_str).unwrap_or("")
+        );
+        if let Some(o) = last.as_object_mut() {
+            o.insert("content".into(), Value::String(combined));
+        }
+        return;
+    }
+    parts.push(next_part);
+}
+
+impl ToolCalls {
+    pub fn get(&self, tool_id: &str) -> Option<&ToolCallState> {
+        self.0.iter().find(|t| t.tool_id == tool_id)
+    }
+}
+
+/// TS buildFallbackAssistantParts: with no recorded parts the presentation
+/// falls back to the root tool-call list (a child whose parent is known is
+/// rendered under its parent, not on its own).
+fn fallback_assistant_parts(tool_calls: &ToolCalls) -> Vec<Value> {
+    tool_calls
+        .0
+        .iter()
+        .filter(|t| {
+            match t.parent_tool_use_id.as_deref() {
+                None => true,
+                Some(p) if p.is_empty() || p == t.tool_id => true,
+                Some(p) => tool_calls.get(p).is_none(),
+            }
+        })
+        .map(|t| json!({"type": "tool-call", "toolId": t.tool_id}))
+        .collect()
+}
+
+/// TS createAssistantReplyBlocks (botsService.ts 4097-4141), streaming=false:
+/// blocks from the parts (tool-call parts deduped, children of known parents
+/// skipped); summary_changes keeps only the latest content part; other modes
+/// keep content blocks plus, for assistant_toolcalls_changes, tool-call
+/// blocks; a non-empty change summary always appends a change-summary block.
+pub fn create_assistant_reply_blocks(
+    parts: &[Value],
+    tool_calls: &ToolCalls,
+    mode: Option<&str>,
+    change_summary: Option<&Value>,
+) -> Vec<BotReplyBlock> {
+    let resolved_mode = mode.unwrap_or("assistant_changes");
+    let owned;
+    let message_parts: &[Value] = if !parts.is_empty() {
+        parts
+    } else {
+        owned = fallback_assistant_parts(tool_calls);
+        &owned
+    };
+    let mut rendered: Vec<String> = vec![];
+    let mut blocks: Vec<BotReplyBlock> = vec![];
+    let mut latest_content: Option<String> = None;
+    for part in message_parts {
+        match part.get("type").and_then(Value::as_str).unwrap_or("") {
+            "content" => {
+                let content = part.get("content").and_then(Value::as_str).unwrap_or("").to_string();
+                latest_content = Some(content.clone());
+                blocks.push(BotReplyBlock::Content(content));
+            }
+            "thought" => {
+                // Thought blocks exist in the presentation but never reach
+                // third-party reply output.
+            }
+            "tool-call" => {
+                let tool_id = part.get("toolId").and_then(Value::as_str).unwrap_or("");
+                let Some(tool_call) = tool_calls.get(tool_id) else { continue };
+                if rendered.iter().any(|r| r == tool_id) {
+                    continue;
+                }
+                if let Some(parent) = tool_call.parent_tool_use_id.as_deref() {
+                    if !parent.is_empty() && parent != tool_id && tool_calls.get(parent).is_some() {
+                        continue;
+                    }
+                }
+                rendered.push(tool_id.to_string());
+                blocks.push(BotReplyBlock::ToolCall(tool_call.clone()));
+            }
+            _ => {}
+        }
+    }
+    let mut out: Vec<BotReplyBlock> = vec![];
+    if resolved_mode == "summary_changes" {
+        if let Some(content) = latest_content.filter(|c| !c.trim().is_empty()) {
+            out.push(BotReplyBlock::Content(content));
+        }
+    } else {
+        for block in blocks {
+            match block {
+                BotReplyBlock::Content(c) => {
+                    if !c.trim().is_empty() {
+                        out.push(BotReplyBlock::Content(c));
+                    }
+                }
+                BotReplyBlock::ToolCall(t) => {
+                    if resolved_mode == "assistant_toolcalls_changes" {
+                        out.push(BotReplyBlock::ToolCall(t));
+                    }
+                }
+                other => out.push(other),
+            }
+        }
+    }
+    if let Some(cs) = change_summary {
+        let count = cs.get("fileCount").and_then(Value::as_i64).unwrap_or(0);
+        let files = cs.get("files").and_then(Value::as_array).map(|a| a.len()).unwrap_or(0);
+        if count > 0 && files > 0 {
+            out.push(BotReplyBlock::ChangeSummary(cs.clone()));
+        }
+    }
+    out
+}
+
+// ===== permission option presentation (botsService.ts 569-731) =====
+
+fn permission_words(text: &str, words: &[&str]) -> bool {
+    let re = regex::Regex::new(&format!(r"\b({})\b", words.join("|"))).expect("static regex");
+    re.is_match(text)
+}
+
+/// TS getBotPermissionOptionDisplayKind: allow words win over reject words;
+/// "always" only upgrades an already-classified allow/reject.
+pub fn bot_permission_option_display_kind(option: &Value) -> &'static str {
+    let text = format!(
+        "{} {} {}",
+        option.get("optionId").and_then(Value::as_str).unwrap_or(""),
+        option.get("kind").and_then(Value::as_str).unwrap_or(""),
+        option.get("name").and_then(Value::as_str).unwrap_or("")
+    )
+    .to_lowercase();
+    let is_always = permission_words(&text, &["always", "persistent", "permanent", "remember"])
+        || ["始终", "永久", "记住", "不再询问"].iter().any(|w| text.contains(w));
+    let is_allow = permission_words(&text, &["allow", "approve", "accept", "yes"])
+        || ["允许", "同意", "批准"].iter().any(|w| text.contains(w));
+    let is_reject = permission_words(&text, &["deny", "reject", "decline", "no"])
+        || ["拒绝", "不允许", "否"].iter().any(|w| text.contains(w));
+    if is_allow {
+        return if is_always { "allowAlways" } else { "allowOnce" };
+    }
+    if is_reject {
+        return if is_always { "rejectAlways" } else { "rejectOnce" };
+    }
+    "custom"
+}
+
+fn permission_kind_priority(kind: &str) -> u8 {
+    match kind {
+        "allowOnce" => 0,
+        "allowAlways" => 1,
+        "rejectOnce" => 2,
+        "rejectAlways" => 3,
+        _ => 4,
+    }
+}
+
+/// TS sortBotPermissionOptions (stable sort by display-kind priority).
+pub fn sort_bot_permission_options(options: &[Value]) -> Vec<Value> {
+    let mut sorted = options.to_vec();
+    sorted.sort_by_key(|o| permission_kind_priority(bot_permission_option_display_kind(o)));
+    sorted
+}
+
+/// TS formatBotPermissionOptionLabel; hub locale is en-US only.
+pub fn format_bot_permission_option_label(option: &Value) -> String {
+    match bot_permission_option_display_kind(option) {
+        "allowOnce" => "Allow".to_string(),
+        "allowAlways" => "Always Allow".to_string(),
+        "rejectOnce" => "Deny".to_string(),
+        "rejectAlways" => "Always Deny".to_string(),
+        _ => option
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+    }
+}
+
+/// TS formatBotPermissionOptionDescription; custom options echo their kind.
+pub fn format_bot_permission_option_description(option: &Value, request: &Value) -> Option<String> {
+    let kind = bot_permission_option_display_kind(option);
+    if kind == "custom" {
+        return option
+            .get("kind")
+            .and_then(Value::as_str)
+            .filter(|k| !k.is_empty())
+            .map(str::to_string);
+    }
+    let scope = permission_request_preview(request).scope;
+    let text = match (kind, scope) {
+        ("allowOnce", _) => "Allow this time only",
+        ("rejectOnce", _) => "Reject this time",
+        ("allowAlways", "command") => "Do not ask again for the same command",
+        ("allowAlways", "file") => "Do not ask again for the same file operation",
+        ("allowAlways", _) => "Do not ask again for the same permission request",
+        ("rejectAlways", "command") => "Always reject the same command",
+        ("rejectAlways", "file") => "Always reject the same file operation",
+        _ => "Always reject the same permission request",
+    };
+    Some(text.to_string())
+}
+
+/// TS isBotPermissionRejectOption.
+pub fn is_bot_permission_reject_option(option: &Value) -> bool {
+    matches!(bot_permission_option_display_kind(option), "rejectOnce" | "rejectAlways")
+}
+
+// ===== live status progress (statusFormatting.ts 96-157) =====
+
+/// TS normalizeStatusProgressText: trim + collapse whitespace runs.
+pub fn normalize_status_progress_text(value: &str) -> String {
+    value.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// TS truncateLiveStatusProgressText (default 1000): keeps the TAIL, in
+/// UTF-16 units like JS slice.
+pub fn truncate_live_status_progress_text(value: &str, max_length: usize) -> String {
+    let units: Vec<u16> = value.encode_utf16().collect();
+    if units.len() <= max_length {
+        return value.to_string();
+    }
+    String::from_utf16_lossy(&units[units.len() - max_length..])
+}
+
+const STATUS_DETAIL_KEYS: [&str; 5] = ["command", "path", "file_path", "filePath", "prompt"];
+
+fn read_status_string_field(value: Option<&Value>, keys: &[&str]) -> Option<String> {
+    let value = value?;
+    if let Some(s) = value.as_str() {
+        let text = normalize_status_progress_text(s);
+        return (!text.is_empty()).then_some(text);
+    }
+    let o = value.as_object()?;
+    for key in keys {
+        if let Some(s) = o.get(*key).and_then(Value::as_str) {
+            let text = normalize_status_progress_text(s);
+            if !text.is_empty() {
+                return Some(text);
+            }
+        }
+    }
+    None
+}
+
+/// TS formatStatusStreamToolProgress (tool_call/tool_call_update events).
+pub fn format_status_stream_tool_progress(event: &Value) -> Option<String> {
+    let title = {
+        let t = event
+            .get("title")
+            .and_then(Value::as_str)
+            .or_else(|| event.get("kind").and_then(Value::as_str))
+            .unwrap_or("tool");
+        normalize_status_progress_text(t)
+    };
+    let detail = read_status_string_field(event.get("input"), &STATUS_DETAIL_KEYS)
+        .or_else(|| {
+            if event.get("content").is_some() {
+                read_status_string_field(event.get("content"), &STATUS_DETAIL_KEYS)
+            } else {
+                None
+            }
+        })
+        .or_else(|| read_status_string_field(event.get("raw"), &STATUS_DETAIL_KEYS));
+    let status = event
+        .get("status")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(|s| format!(" [{s}]"))
+        .unwrap_or_default();
+    let text = match detail {
+        Some(d) => format!("{title}{status}: {d}"),
+        None => format!("{title}{status}"),
+    };
+    (!text.is_empty()).then_some(text)
+}
+
+/// TS updateLiveStatusProgress (botsService.ts 3248-3269). The map value is
+/// (kind, text); same-kind text accumulates, a kind switch replaces.
+pub fn update_live_status_progress(
+    map: &mut std::collections::HashMap<String, (String, String)>,
+    event: &Value,
+) {
+    let ty = event.get("type").and_then(Value::as_str).unwrap_or("");
+    let task_id = event.get("taskId").and_then(Value::as_str).unwrap_or("");
+    if task_id.is_empty() {
+        return;
+    }
+    if ty == "agent_message_chunk" || ty == "agent_thought_chunk" {
+        let text = normalize_status_progress_text(
+            event.get("content").and_then(Value::as_str).unwrap_or(""),
+        );
+        if text.is_empty() {
+            return;
+        }
+        let kind = if ty == "agent_message_chunk" { "message" } else { "thought" };
+        let previous = map.get(task_id);
+        let combined = match previous {
+            Some((pk, pt)) if pk == kind => format!("{pt}{text}"),
+            _ => text,
+        };
+        map.insert(
+            task_id.to_string(),
+            (kind.to_string(), truncate_live_status_progress_text(&combined, 1000)),
+        );
+        return;
+    }
+    if ty == "tool_call" || ty == "tool_call_update" {
+        if let Some(text) = format_status_stream_tool_progress(event) {
+            map.insert(task_id.to_string(), ("tool".to_string(), text));
+        }
+    }
+}

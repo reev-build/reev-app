@@ -166,6 +166,14 @@ pub fn build_registry_shared(b: Bootstrap, services: Option<Arc<reev_services::r
             Err(e) => eprintln!("preview origin disabled: {e}"),
         }
     }
+    // `provider.auth.chatgpt` channel (begin/complete/status/signOut): joins channel + "." + command into the
+    // full dotted method ChatGptSignIn::call expects; backend installed by the in-process agent build.
+    r.register(Arc::new(reev_protocol::services_backend::FnChannel::new("provider.auth.chatgpt", CHATGPT_COMMANDS, Box::new(|c, a, _| {
+        let h = CHATGPT_HANDLER.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let Some(h) = h else { return Err(reev_services::ServiceError::Project("chatgpt sign-in unavailable".into())) };
+        let args = a.first().cloned().unwrap_or(serde_json::Value::Null);
+        h(&format!("provider.auth.chatgpt.{c}"), &args).map_err(reev_services::ServiceError::Project)
+    }))));
     let _vault = vault_glue::install(credentials.clone());
     reev_extensions::rpc::register_all(&mut r, b.home);
     r.register(Arc::new(jobs::JobsService::shared()));
@@ -204,6 +212,14 @@ pub fn set_preview_roots(roots: Vec<PathBuf>) {
 const USAGE_COMMANDS: &[&str] = &["session", "summary", "export", "quota", "alerts", "budget.get", "budget.set", "budget.approve", "purge", "wipe"];
 pub type UsageHandler = Arc<dyn Fn(&str, &serde_json::Value) -> Result<serde_json::Value, String> + Send + Sync>;
 static USAGE_HANDLER: std::sync::Mutex<Option<UsageHandler>> = std::sync::Mutex::new(None);
+
+/// Full-dotted-method handler for `provider.auth.chatgpt.*` (ChatGptSignIn::call joins channel+method itself).
+static CHATGPT_HANDLER: std::sync::Mutex<Option<UsageHandler>> = std::sync::Mutex::new(None);
+/// Install the ChatGPT sign-in RPC backend (`ChatGptSignIn::call`). Safe to call before or after `build_registry*`.
+pub fn set_chatgpt_handler(h: UsageHandler) {
+    *CHATGPT_HANDLER.lock().unwrap_or_else(|e| e.into_inner()) = Some(h);
+}
+const CHATGPT_COMMANDS: &[&str] = &["begin", "complete", "status", "signOut"];
 /// Install the usage RPC backend (`UsageStore::call`). Safe to call before or after `build_registry*`.
 pub fn set_usage_handler(h: UsageHandler) {
     *USAGE_HANDLER.lock().unwrap_or_else(|e| e.into_inner()) = Some(h);

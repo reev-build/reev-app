@@ -60,6 +60,6 @@ mod tests {
     #[test]
     fn empty_reply_is_an_error_so_the_hub_falls_back() {
         let m = Arc::new(ScriptedModel::new(vec![vec![ModelEvent::Text("  ".into())]]));
-        assert!(generator(m)(&"x").is_err());
+        assert!(generator(m)("x").is_err());
     }
 }

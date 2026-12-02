@@ -20,7 +20,7 @@ pub fn fnum(v: Option<&Value>) -> Option<f64> {
 }
 fn num_or(v: Option<&Value>, d: f64) -> f64 { v.and_then(Value::as_f64).unwrap_or(d) } // `value ?? d` for typed numbers
 fn tstr(v: Option<&Value>) -> Option<String> { v.and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(String::from) }
-fn arr<'a>(v: Option<&'a Value>) -> &'a [Value] { v.and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]) }
+fn arr(v: Option<&Value>) -> &[Value] { v.and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]) }
 fn strs(v: Option<&Value>) -> Vec<String> { arr(v).iter().filter_map(|x| x.as_str().map(String::from)).collect() }
 fn sort_order(item: &Value, i: usize) -> f64 { item.get("sortOrder").and_then(Value::as_f64).unwrap_or(i as f64) }
 fn sort_by_order(v: &mut [(f64, Value)]) { v.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal)); }

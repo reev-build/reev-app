@@ -44,6 +44,12 @@ pub struct HighlightService {
     index: Mutex<SymbolIndex>,
 }
 
+impl Default for HighlightService {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl HighlightService {
     pub fn new() -> Self {
         Self {

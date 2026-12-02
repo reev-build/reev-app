@@ -50,7 +50,8 @@ fn main() {
     let t = Instant::now();
     let v = clistore::list_sessions(&cs, &clistore::ListSessionsInput { limit: Some(50), roots: true, ..Default::default() }).unwrap();
     println!("list_sessions newest 50 roots: {:?} n={}", t.elapsed(), v.len());
-    for (name, sql) in [("task list active", "SELECT task_id FROM tasks WHERE workspace_key IN ('/w/1','/w/2') AND deleted=0 AND coalesce(cli_deleted,0)=0 AND archived=0 AND cli_created_at IS NOT NULL ORDER BY cli_updated_at DESC LIMIT 50")] {
+    {
+        let (name, sql) = ("task list active", "SELECT task_id FROM tasks WHERE workspace_key IN ('/w/1','/w/2') AND deleted=0 AND coalesce(cli_deleted,0)=0 AND archived=0 AND cli_created_at IS NOT NULL ORDER BY cli_updated_at DESC LIMIT 50");
         let p: Vec<String> = ti.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap().query_map([], |r| r.get::<_, String>(3)).unwrap().map(|r| r.unwrap()).collect();
         println!("plan {name}: {p:?}");
     }

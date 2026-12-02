@@ -39,6 +39,12 @@ pub struct WatcherService {
     watches: Mutex<HashMap<String, Arc<Mutex<WatchState>>>>,
 }
 
+impl Default for WatcherService {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl WatcherService {
     pub fn new() -> Self {
         Self {

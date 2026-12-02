@@ -1,0 +1,384 @@
+{
+  "schema": "reev-rpc-fixture/1",
+  "purpose": "Per-method request/response examples generated from the Rust hub services (reev-services). Load in Dart client tests to pin the wire contract.",
+  "pathScheme": "<channel>/<method>.json; scenario variants of the same method append a sequence suffix: <method>-2.json, <method>-3.json... (later variants usually cover state-after-mutation or error paths).",
+  "envelope": {
+    "call": "Hub RPC over the local socket: one JSON frame per call. `params` is a JSON array of positional arguments (as in each fixture's request.params); an object {\"args\": [...]} is also accepted, and JSON null / a missing field means no arguments.",
+    "success": "The handler's return value is delivered as the response payload. Methods that return nothing (JS undefined) yield JSON null - e.g. setting.update, credential.save, gen-ui setState.",
+    "error": "Failures surface as {code, message}; codes come from map_err in crates/reev-protocol/src/services_settings.rs and are reproduced per-fixture under error.code.",
+    "events": "Some methods also publish (channel, event, payload) to subscribers after a successful mutation: setting.update -> setting.onDidChange(<full settings>); provider-settings mutations -> provider-settings.onDidChange(<method result>) + model-selection.onDidChange(<view>); model-selection.setDefault -> model-selection.onDidChange(<result>); oauth.onDidChangeSession(\"signed-in\"|\"signed-out\") is published by the service itself on every credential persist (handleCallback, pollPendingOAuth, refresh-free relogin), on logout/logoutAll of the ACTIVE session, on 401-driven logout, on expired-JWT invalidation in restoreCachedSessionState and on corrupt-credential recovery; a logout(provider) for a non-active provider publishes nothing; gen-ui setState -> gen-ui.onStateChanged({target, state})."
+  },
+  "errorCodes": {
+    "proto.invalidPayload": "ServiceError::Invalid or a JSON (de)serialization failure",
+    "fault.service.db": "SQLite/store failure",
+    "fault.service.network": "outbound HTTP failure, or a service configured without its backing store (e.g. gen-ui before enable_gen_ui)",
+    "fault.service.unknownCommand": "no handler for channel/method",
+    "fault.service.conflict": "state conflict",
+    "fault.service.notFound": "missing record",
+    "fault.credential.decrypt": "credential decrypt failure",
+    "fault.credential.corrupt": "corrupt persisted data",
+    "fault.service.io": "filesystem failure",
+    "<verbatim code>": "ServiceError::Project surfaces its own code as both code and message (e.g. remote-project.* errors, no_bigmodel_api_key)"
+  },
+  "placeholders": {
+    "$TMP": "absolute path of the throwaway workspace/state dir used while generating"
+  },
+  "notCovered": "client-scenes.list makes a live outbound HTTP call to the configured zcode origin (its fixture captures the unknown-command error path instead); provider-settings.createPersonalProvider mints a random providerId, so only its validation error is captured. Channels backed by other lanes (zcode-session, search, jobs, plugin-management, runtime, preview, extensions, task-groups, cloud-content, coding-plan-subscription, pairing) are out of scope for this crate's fixtures.",
+  "determinism": "NoUsageAuth (no network); MockTransport; tempdir stores; no wall-clock fields in emitted results. Regenerating reproduces byte-identical files.",
+  "fixtures": [
+    {
+      "channel": "broadcast",
+      "method": "acquireClaim",
+      "ok": false,
+      "path": "broadcast/acquireClaim.json"
+    },
+    {
+      "channel": "broadcast",
+      "method": "commitClaim",
+      "ok": false,
+      "path": "broadcast/commitClaim.json"
+    },
+    {
+      "channel": "broadcast",
+      "method": "releaseClaim",
+      "ok": false,
+      "path": "broadcast/releaseClaim.json"
+    },
+    {
+      "channel": "broadcast",
+      "method": "send",
+      "ok": true,
+      "path": "broadcast/send.json"
+    },
+    {
+      "channel": "broadcast",
+      "method": "tryClaim",
+      "ok": false,
+      "path": "broadcast/tryClaim.json"
+    },
+    {
+      "channel": "client-scenes",
+      "method": "list",
+      "ok": false,
+      "path": "client-scenes/list.json"
+    },
+    {
+      "channel": "credential",
+      "method": "delete",
+      "ok": true,
+      "path": "credential/delete.json"
+    },
+    {
+      "channel": "credential",
+      "method": "load",
+      "ok": true,
+      "path": "credential/load-2.json"
+    },
+    {
+      "channel": "credential",
+      "method": "load",
+      "ok": true,
+      "path": "credential/load.json"
+    },
+    {
+      "channel": "credential",
+      "method": "save",
+      "ok": true,
+      "path": "credential/save.json"
+    },
+    {
+      "channel": "gen-ui",
+      "method": "getState",
+      "ok": false,
+      "path": "gen-ui/getState-2.json"
+    },
+    {
+      "channel": "gen-ui",
+      "method": "getState",
+      "ok": true,
+      "path": "gen-ui/getState.json"
+    },
+    {
+      "channel": "gen-ui",
+      "method": "listState",
+      "ok": true,
+      "path": "gen-ui/listState-2.json"
+    },
+    {
+      "channel": "gen-ui",
+      "method": "listState",
+      "ok": true,
+      "path": "gen-ui/listState.json"
+    },
+    {
+      "channel": "gen-ui",
+      "method": "setState",
+      "ok": true,
+      "path": "gen-ui/setState-2.json"
+    },
+    {
+      "channel": "gen-ui",
+      "method": "setState",
+      "ok": true,
+      "path": "gen-ui/setState.json"
+    },
+    {
+      "channel": "highspeed-card",
+      "method": "getSnapshot",
+      "ok": true,
+      "path": "highspeed-card/getSnapshot-2.json"
+    },
+    {
+      "channel": "highspeed-card",
+      "method": "getSnapshot",
+      "ok": true,
+      "path": "highspeed-card/getSnapshot.json"
+    },
+    {
+      "channel": "highspeed-card",
+      "method": "healthy",
+      "ok": false,
+      "path": "highspeed-card/healthy.json"
+    },
+    {
+      "channel": "highspeed-card",
+      "method": "invalidateCard",
+      "ok": true,
+      "path": "highspeed-card/invalidateCard.json"
+    },
+    {
+      "channel": "highspeed-card",
+      "method": "prepareTurn",
+      "ok": true,
+      "path": "highspeed-card/prepareTurn.json"
+    },
+    {
+      "channel": "model-selection",
+      "method": "getView",
+      "ok": true,
+      "path": "model-selection/getView.json"
+    },
+    {
+      "channel": "model-selection",
+      "method": "setDefault",
+      "ok": true,
+      "path": "model-selection/setDefault.json"
+    },
+    {
+      "channel": "oauth",
+      "method": "cancelPending",
+      "ok": true,
+      "path": "oauth/cancelPending.json"
+    },
+    {
+      "channel": "oauth",
+      "method": "getActiveProvider",
+      "ok": true,
+      "path": "oauth/getActiveProvider.json"
+    },
+    {
+      "channel": "oauth",
+      "method": "getProviders",
+      "ok": true,
+      "path": "oauth/getProviders.json"
+    },
+    {
+      "channel": "oauth",
+      "method": "handleCallback",
+      "ok": false,
+      "path": "oauth/handleCallback.json"
+    },
+    {
+      "channel": "oauth",
+      "method": "logout",
+      "ok": true,
+      "path": "oauth/logout-2.json"
+    },
+    {
+      "channel": "oauth",
+      "method": "logout",
+      "ok": true,
+      "path": "oauth/logout.json"
+    },
+    {
+      "channel": "oauth",
+      "method": "logoutAll",
+      "ok": true,
+      "path": "oauth/logoutAll.json"
+    },
+    {
+      "channel": "oauth",
+      "method": "pollPendingOAuth",
+      "ok": true,
+      "path": "oauth/pollPendingOAuth.json"
+    },
+    {
+      "channel": "oauth",
+      "method": "refreshToken",
+      "ok": false,
+      "path": "oauth/refreshToken.json"
+    },
+    {
+      "channel": "oauth",
+      "method": "restoreCachedSession",
+      "ok": true,
+      "path": "oauth/restoreCachedSession.json"
+    },
+    {
+      "channel": "oauth",
+      "method": "restoreCachedSessionState",
+      "ok": true,
+      "path": "oauth/restoreCachedSessionState.json"
+    },
+    {
+      "channel": "oauth",
+      "method": "startOAuth",
+      "ok": false,
+      "path": "oauth/startOAuth.json"
+    },
+    {
+      "channel": "project",
+      "method": "moveTask",
+      "ok": false,
+      "path": "project/moveTask.json"
+    },
+    {
+      "channel": "project",
+      "method": "prepareSession",
+      "ok": false,
+      "path": "project/prepareSession.json"
+    },
+    {
+      "channel": "project",
+      "method": "readDirectory",
+      "ok": true,
+      "path": "project/readDirectory.json"
+    },
+    {
+      "channel": "project",
+      "method": "readProjects",
+      "ok": true,
+      "path": "project/readProjects.json"
+    },
+    {
+      "channel": "project",
+      "method": "readTree",
+      "ok": true,
+      "path": "project/readTree.json"
+    },
+    {
+      "channel": "project",
+      "method": "saveProject",
+      "ok": false,
+      "path": "project/saveProject.json"
+    },
+    {
+      "channel": "prompt-attachment-transfer",
+      "method": "adopt",
+      "ok": true,
+      "path": "prompt-attachment-transfer/adopt.json"
+    },
+    {
+      "channel": "prompt-attachment-transfer",
+      "method": "cancel",
+      "ok": true,
+      "path": "prompt-attachment-transfer/cancel.json"
+    },
+    {
+      "channel": "prompt-attachment-transfer",
+      "method": "cleanup",
+      "ok": false,
+      "path": "prompt-attachment-transfer/cleanup.json"
+    },
+    {
+      "channel": "prompt-attachment-transfer",
+      "method": "stage",
+      "ok": false,
+      "path": "prompt-attachment-transfer/stage-2.json"
+    },
+    {
+      "channel": "prompt-attachment-transfer",
+      "method": "stage",
+      "ok": true,
+      "path": "prompt-attachment-transfer/stage.json"
+    },
+    {
+      "channel": "provider-settings",
+      "method": "createPersonalProvider",
+      "ok": false,
+      "path": "provider-settings/createPersonalProvider.json"
+    },
+    {
+      "channel": "provider-settings",
+      "method": "getView",
+      "ok": true,
+      "path": "provider-settings/getView.json"
+    },
+    {
+      "channel": "provider-settings",
+      "method": "refresh",
+      "ok": true,
+      "path": "provider-settings/refresh.json"
+    },
+    {
+      "channel": "provider-settings",
+      "method": "reorderPersonalProviders",
+      "ok": true,
+      "path": "provider-settings/reorderPersonalProviders.json"
+    },
+    {
+      "channel": "remote-projects",
+      "method": "addEntry",
+      "ok": false,
+      "path": "remote-projects/addEntry.json"
+    },
+    {
+      "channel": "remote-projects",
+      "method": "connectHost",
+      "ok": false,
+      "path": "remote-projects/connectHost.json"
+    },
+    {
+      "channel": "remote-projects",
+      "method": "readDirectory",
+      "ok": true,
+      "path": "remote-projects/readDirectory.json"
+    },
+    {
+      "channel": "remote-projects",
+      "method": "saveHost",
+      "ok": false,
+      "path": "remote-projects/saveHost.json"
+    },
+    {
+      "channel": "setting",
+      "method": "get",
+      "ok": true,
+      "path": "setting/get.json"
+    },
+    {
+      "channel": "setting",
+      "method": "update",
+      "ok": false,
+      "path": "setting/update.json"
+    },
+    {
+      "channel": "usage-stats",
+      "method": "getCodingPlanRegularTps",
+      "ok": false,
+      "path": "usage-stats/getCodingPlanRegularTps.json"
+    },
+    {
+      "channel": "usage-stats",
+      "method": "getCodingPlanUsageSnapshot",
+      "ok": false,
+      "path": "usage-stats/getCodingPlanUsageSnapshot.json"
+    },
+    {
+      "channel": "usage-stats",
+      "method": "getSnapshot",
+      "ok": false,
+      "path": "usage-stats/getSnapshot.json"
+    }
+  ]
+}

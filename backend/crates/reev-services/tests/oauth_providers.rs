@@ -1,3 +1,4 @@
+#![allow(clippy::type_complexity)]
 use reev_services::oauth::{OAuthProviderAdapter, TokenSet};
 use reev_services::oauth_providers::*;
 use serde_json::{json, Value};
@@ -111,7 +112,7 @@ fn zai_failures_and_userinfo_fallback() {
 #[test]
 fn avatar_normalization() {
     assert_eq!(normalize_avatar("https://x/a.png").unwrap(), "https://x/a.png");
-    assert_eq!(normalize_avatar("  ").is_none(), true);
+    assert!(normalize_avatar("  ").is_none());
     // PNG magic base64
     let png = "iVBORw0KGgoAAAANSUhEUgAAAAE=";
     assert_eq!(normalize_avatar(png).unwrap(), format!("data:image/png;base64,{png}"));

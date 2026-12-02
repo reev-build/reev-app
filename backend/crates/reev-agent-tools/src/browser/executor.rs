@@ -279,8 +279,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// same gate as the reference.
 pub struct StdioBrowserBridge {
     writer: Mutex<Box<dyn Write + Send>>,
+    #[allow(clippy::type_complexity)] // event handler registry
     handlers: Arc<Mutex<Vec<Arc<dyn Fn(&str) + Send + Sync>>>>,
     disposed: Arc<AtomicBool>,
+    #[allow(dead_code)] // join handle kept so the reader thread is owned by the bridge
     reader: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
@@ -291,6 +293,7 @@ impl StdioBrowserBridge {
 
     /// Generic over the byte streams for tests (e.g. a socket pair).
     pub fn new(reader: Box<dyn Read + Send>, writer: Box<dyn Write + Send>) -> Arc<Self> {
+        #[allow(clippy::type_complexity)]
         let handlers: Arc<Mutex<Vec<Arc<dyn Fn(&str) + Send + Sync>>>> = Arc::new(Mutex::new(Vec::new()));
         let disposed = Arc::new(AtomicBool::new(false));
         let h2 = handlers.clone();

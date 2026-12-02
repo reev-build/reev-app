@@ -8,7 +8,8 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Map, Value};
 
 use crate::bots_core::is_feishu_provider;
-use crate::bots_providers::{BotProviderAdapter, ProviderError};
+#[cfg(test)] use crate::bots_providers::BotProviderAdapter;
+#[cfg(test)] use crate::bots_providers::ProviderError;
 use crate::bots_types::{BotConfig, BotOutboundMessage};
 
 use super::delivery::{
@@ -86,6 +87,7 @@ struct RepoDeliveryStore {
     throttle: Arc<GroupDeliveryThrottle>,
     broadcast: Option<Arc<dyn BroadcastPort>>,
     state_lock: Arc<Mutex<()>>,
+    #[allow(dead_code)] // carried for parity with the TS store shape; the throttle owns time
     now: Arc<dyn Fn() -> u64 + Send + Sync>,
 }
 
@@ -624,7 +626,7 @@ impl OutboundService {
                 if let Some(hook) = &self.delivery_result {
                     hook(bot, Some(detail));
                 }
-                return Err(error.message.into());
+                return Err(error.message);
             }
         };
         // queue.cancel selection cards: bind the card message id so the

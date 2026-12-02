@@ -379,7 +379,7 @@ pub fn collect_conversation_share_workflow_snapshot(
                             }
                         };
                         let allowed = capabilities.allowed_artifacts.iter().find(|entry| {
-                            entry.mime_types.iter().any(|m| *m == mime)
+                            entry.mime_types.contains(&mime)
                                 && entry.extensions.iter().any(|e| e.trim_start_matches('.') == extension)
                         });
                         let Some(allowed) = allowed else {

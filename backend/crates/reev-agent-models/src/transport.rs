@@ -47,6 +47,24 @@ mod net {
             Self { agent }
         }
 
+        /// SSRF-guarded variant: DNS answers are verified against the services net_guard block list
+        /// at resolve time (no check/connect race). Provider base URLs come from user/remote config,
+        /// so the model stack uses this; fixed first-party endpoints keep their own plain clients.
+        /// `config.allow_local` opts in intentional local providers (exact hosts/IPs from the user's
+        /// own provider config).
+        pub fn guarded_with(config: reev_services::net_guard::NetGuardConfig) -> Self {
+            let agent = ureq::AgentBuilder::new()
+                .resolver(reev_services::net_guard::GuardedResolver::with_config(config))
+                .timeout_connect(Duration::from_secs(20))
+                .timeout_read(Duration::from_secs(300))
+                .timeout_write(Duration::from_secs(60))
+                .user_agent("reev-agent/0.1")
+                .max_idle_connections_per_host(4)
+                .no_delay(true)
+                .build();
+            Self { agent }
+        }
+
         /// Establish DNS + TCP + TLS to the provider host before the user's first
         /// send, so the first real request skips the handshake (the dominant share
         /// of first-token latency on a mobile network: typically 1 DNS + 2-3 RTTs

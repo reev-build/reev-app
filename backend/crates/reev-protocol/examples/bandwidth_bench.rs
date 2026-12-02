@@ -13,7 +13,7 @@ fn walk(p: &Path, out: &mut Vec<String>) {
             let p = e.path();
             if p.is_dir() {
                 if !p.ends_with("target") { walk(&p, out) }
-            } else if p.extension().map_or(false, |x| x == "rs") {
+            } else if p.extension().is_some_and(|x| x == "rs") {
                 if let Ok(s) = fs::read_to_string(&p) {
                     if s.len() > 3000 { out.push(s) }
                 }

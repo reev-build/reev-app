@@ -2,8 +2,8 @@
 //! pre-images. Three sources of truth are merged per turn:
 //!  * Snapshot: paths the agent's edit tools recorded (`snapshot_before_edit` / `record_after_edit`).
 //!  * Bash:     paths that differ between the turn-start and turn-end "temp tree" but were not recorded.
-//!  * Git:      like Bash, but the turn also moved HEAD (commit/checkout/pull/reset) and the path differs
-//!              between the old and the new HEAD.
+//!  * Git:      like Bash, but the turn also moved HEAD (commit/checkout/pull/reset) and the path differs between the old and the new HEAD.
+//!
 //! The temp tree is a git tree built with a throw-away index (git workspaces) or a native size/mtime/sha256
 //! manifest (no git). Call `begin_turn` before the turn runs and `end_turn` after it; without them only
 //! Snapshot entries are reported. All hashes are sha256 of the file bytes.

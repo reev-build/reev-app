@@ -1,7 +1,7 @@
 //! RFC 8628 device authorization grant (headless / no-redirect sign-in) plus presets for providers that use it.
 use crate::error::{AuthError, Result};
 use crate::http::{Body, Http};
-use crate::token::{AccountInfo, TokenSet};
+use crate::token::TokenSet;
 use crate::util::*;
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -171,7 +171,7 @@ impl DeviceFlow {
             id_token: s("id_token"),
             expires_at: v.get("expires_in").and_then(|x| x.as_u64()).map(|e| unix_now() + e).unwrap_or(0),
             scopes: s("scope").map(|x| x.split([' ', ',']).filter(|p| !p.is_empty()).map(String::from).collect()).unwrap_or_default(),
-            account: old.map(|o| o.account.clone()).unwrap_or(AccountInfo::default()),
+            account: old.map(|o| o.account.clone()).unwrap_or_default(),
             extra,
         })
     }

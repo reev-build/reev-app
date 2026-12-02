@@ -187,7 +187,7 @@ fn normalize_slashes(path: &str) -> String {
 fn clean_path(path: &str) -> String {
     let trimmed = path.trim();
     let no_trailing = trimmed
-        .trim_end_matches(|c: char| matches!(c, '.' | ',' | ';' | '!' | '?' | '，' | '。' | '！' | '？' | '；' | '：' | '、'));
+        .trim_end_matches(['.', ',', ';', '!', '?', '，', '。', '！', '？', '；', '：', '、']);
     // Strip a trailing :line or :line:col suffix.
     let re = Regex::new(r":\d+(?::\d+)?$").unwrap();
     re.replace(no_trailing, "").to_string()
@@ -237,10 +237,10 @@ fn parse_file_url_path(value: &str) -> Option<String> {
         None => (rest, ""),
     };
     let pathname = decode_path(pathname);
-    if pathname.starts_with('/') {
-        let b = pathname.as_bytes();
-        if b.len() >= 4 && b[1].is_ascii_alphabetic() && b[2] == b':' && b[3] == b'/' {
-            return Some(pathname[1..].to_string());
+    if let Some(rest) = pathname.strip_prefix('/') {
+        let b = rest.as_bytes();
+        if b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'/' {
+            return Some(rest.to_string());
         }
     }
     if !host.is_empty() && !host.eq_ignore_ascii_case("localhost") {
@@ -355,7 +355,7 @@ fn ranges_overlap(start: usize, end: usize, ranges: &[(usize, usize)]) -> bool {
         .any(|&(s, e)| start < e && end > s)
 }
 
-fn read_directive_parameter<'a>(parameters: &'a str, name: &str) -> Option<String> {
+fn read_directive_parameter(parameters: &str, name: &str) -> Option<String> {
     let re = Regex::new(&format!(r#"(?i){}\s*=\s*["']([^"']+)["']"#, regex::escape(name))).ok()?;
     let caps = re.captures(parameters)?;
     let value = caps.get(1)?.as_str().trim();

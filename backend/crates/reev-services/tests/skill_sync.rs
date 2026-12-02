@@ -171,9 +171,9 @@ fn remote_status_validates_directory_names() {
     write_skill(&zcode, "zeta", "Zeta", "z");
     let service = SkillSyncService::new(tmp.path().to_path_buf());
     let result = service.list_remote_user_skill_statuses(&["zeta".to_string(), "missing".to_string()], &[]).unwrap();
-    assert_eq!(result.statuses[0].exists, true);
+    assert!(result.statuses[0].exists);
     assert!(result.statuses[0].path.as_deref().unwrap().ends_with("zeta"));
-    assert_eq!(result.statuses[1].exists, false);
+    assert!(!result.statuses[1].exists);
     assert!(service.list_remote_user_skill_statuses(&["../evil".to_string()], &[]).is_err());
     // A missing directory can still exist under a different directory with the same skill name.
     let renamed = service

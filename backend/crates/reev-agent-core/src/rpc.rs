@@ -29,6 +29,9 @@ pub const METHODS: &[&str] = &[
     "session/setPlanEnabled",
     "session/usage",
     "session/compact",
+    "session/compactFrom",
+    "session/modelState",
+    "session/cancelModelSwitch",
     "session/subagents",
     "session/cancelBackgroundTask",
     "session/todos",
@@ -226,8 +229,15 @@ impl Engine {
             "session/setModel" => {
                 let (m, sel) = model_of(&p);
                 let m = m.or_else(|| s(&p, &["modelId"]).map(String::from)).ok_or_else(|| RpcError::invalid("model required"))?;
-                self.set_config_ex(sid(&p)?, Some(m), sel, None, None)
+                let cid = s(&p, &["clientSwitchId"]).map(String::from);
+                let propagate = p.get("propagateToSubagents").and_then(Value::as_bool).unwrap_or(false);
+                let st = self.set_model_switch(sid(&p)?, Some(m), sel, cid, propagate)?;
+                let sess = self.get(sid(&p)?)?;
+                let meta = sess.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                Ok(json!({"session": info(&meta, *sess.status.lock().unwrap_or_else(|e| e.into_inner())), "modelSwitch": st}))
             }
+            "session/modelState" => self.model_state(sid(&p)?, p.get("clientSwitchSeq").and_then(Value::as_u64)),
+            "session/cancelModelSwitch" => self.cancel_model_switch(sid(&p)?, s(&p, &["switchId"])),
             "session/setThoughtLevel" => {
                 self.set_config(sid(&p)?, None, Some(s(&p, &["thoughtLevel", "level"]).ok_or_else(|| RpcError::invalid("thoughtLevel required"))?.to_string()), None)
             }
@@ -256,6 +266,7 @@ impl Engine {
                 Ok(json!({"subagents": v.iter().map(|m| info(m, Status::Idle)).collect::<Vec<_>>()}))
             }
             "session/compact" => self.compact(sid(&p)?),
+            "session/compactFrom" => self.compact_from(sid(&p)?, &s(&p, &["messageId"]).ok_or_else(|| RpcError::invalid("messageId required"))?),
             "session/rename" => self.rename_session(sid(&p)?, s(&p, &["title"]).ok_or_else(|| RpcError::invalid("title required"))?),
             "session/queue" => self.queue_list(sid(&p)?),
             "session/sendQueuedNow" => self.send_queued_now(sid(&p)?, s(&p, &["queueItemId"]).ok_or_else(|| RpcError::invalid("queueItemId required"))?),

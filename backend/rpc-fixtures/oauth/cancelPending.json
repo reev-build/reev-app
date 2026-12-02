@@ -1,0 +1,9 @@
+{
+  "channel": "oauth",
+  "method": "cancelPending",
+  "request": {
+    "params": []
+  },
+  "result": null,
+  "schema": "reev-rpc-fixture/1"
+}

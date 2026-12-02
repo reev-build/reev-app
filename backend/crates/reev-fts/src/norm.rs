@@ -14,6 +14,7 @@ pub const NORM_VERSION: u32 = 1;
 
 /// Options for [`normalize_with`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Default)]
 pub struct NormOptions {
     /// Fold ta marbuta to heh. Off by default.
     pub fold_ta_marbuta: bool,
@@ -29,11 +30,6 @@ pub struct NormOptions {
     /// can over-strip (a false prefix or suffix comes off a word that happens to start or end with one),
     /// which costs precision. See docs/arabic-search-eval.md.
     pub strip_clitics: bool,
-}
-impl Default for NormOptions {
-    fn default() -> Self {
-        Self { fold_ta_marbuta: false, fold_hamza_seats: false, strip_clitics: false }
-    }
 }
 
 /// Leading clitics, longest first. Applied after char folding, so alef variants are already bare alef.

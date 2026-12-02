@@ -58,7 +58,7 @@ fn recall_checkpoint_traffic_forever() {
     loop {
         s.put("s1", &format!("id{}", i % 5000), &format!("value{i} {}", "y".repeat(2000))).unwrap();
         i += 1;
-        if i % 1000 == 0 {
+        if i.is_multiple_of(1000) {
             let _ = s.compact(Some(&path), &reev_data::compact::CompactPolicy::default());
         }
     }

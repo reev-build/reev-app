@@ -52,7 +52,7 @@ fn strict(m: &Map<String, Value>, allowed: &[&str], path: &str) -> Result<(), St
     for k in m.keys() { if !allowed.contains(&k.as_str()) { return bad(path, "unrecognized_keys"); } }
     Ok(())
 }
-fn need<'a>(m: &'a Map<String, Value>, k: &str, path: &str) -> Result<&'a Value, String> { match m.get(k) { Some(v) => Ok(v), None => bad(&format!("{path}.{k}").trim_start_matches('.').to_string(), "invalid_type") } }
+fn need<'a>(m: &'a Map<String, Value>, k: &str, path: &str) -> Result<&'a Value, String> { match m.get(k) { Some(v) => Ok(v), None => bad(format!("{path}.{k}").trim_start_matches('.'), "invalid_type") } }
 fn non_empty(v: &Value, path: &str) -> Result<String, String> {
     match v.as_str() { Some(s) if !s.trim().is_empty() => Ok(s.trim().to_string()), Some(_) => bad(path, "too_small"), None => bad(path, "invalid_type") }
 }
@@ -165,9 +165,9 @@ pub fn valid_result(v: &Value) -> bool {
         && m.get("personalProviderCount").is_some_and(Value::is_u64)
         && m.get("credentialCount").is_some_and(Value::is_u64)
         && m.get("rolledBack").is_some_and(Value::is_boolean)
-        && m.get("configRevision").map_or(true, |x| x.as_str().is_some_and(|s| !s.is_empty()))
-        && m.get("errorMessage").map_or(true, Value::is_string)
-        && m.get("errorCode").map_or(true, |x| x.as_str().is_some_and(|s| ERROR_CODES.contains(&s)))
+        && m.get("configRevision").is_none_or(|x| x.as_str().is_some_and(|s| !s.is_empty()))
+        && m.get("errorMessage").is_none_or(Value::is_string)
+        && m.get("errorCode").is_none_or(|x| x.as_str().is_some_and(|s| ERROR_CODES.contains(&s)))
 }
 
 fn read_state(text: &str) -> Vec<Value> {

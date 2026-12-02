@@ -130,11 +130,11 @@ pub fn parse(messages_jsonl: &str, events_jsonl: Option<&str>) -> Result<Trace, 
 pub fn dedup_tool_results(msgs: &mut [Value], min_tokens: usize) -> (usize, usize) {
     let mut seen: HashMap<u64, usize> = HashMap::new();
     let (mut n, mut removed) = (0usize, 0usize);
-    for i in 0..msgs.len() {
-        if msgs[i].get("role").and_then(Value::as_str) != Some("tool") {
+    for (i, m) in msgs.iter_mut().enumerate() {
+        if m.get("role").and_then(Value::as_str) != Some("tool") {
             continue;
         }
-        let c = msgs[i].get("content").and_then(Value::as_str).unwrap_or("").to_string();
+        let c = m.get("content").and_then(Value::as_str).unwrap_or("").to_string();
         let t = est_tokens(&c);
         if t < min_tokens {
             continue;
@@ -144,7 +144,7 @@ pub fn dedup_tool_results(msgs: &mut [Value], min_tokens: usize) -> (usize, usiz
             Some(&j) => {
                 let stub = format!("[identical to the result of message {j} ({} tokens); recall(\"{h:016x}\") restores it]", t);
                 removed += t.saturating_sub(est_tokens(&stub));
-                msgs[i]["content"] = json!(stub);
+                m["content"] = json!(stub);
                 n += 1;
             }
             None => {
@@ -248,7 +248,7 @@ pub fn replay_trace_ex(tr: &Trace, policy: &Policy, pricing: Pricing, prefix_tok
                 Policy::Eager { keep } => crate::clear_old_tool_results(log.raw(), *keep, 200),
                 Policy::Batch { window, trigger, keep } => crate::maybe_clear(log.raw(), *window, *trigger, *keep),
                 Policy::CostAware(cfg) => {
-                    let expired = gaps.map_or(false, |g| g.ttl_aware && g.gap_s.get(next).map_or(false, |&x| x > g.effective_ttl()));
+                    let expired = gaps.is_some_and(|g| g.ttl_aware && g.gap_s.get(next).is_some_and(|&x| x > g.effective_ttl()));
                     log.compact_cost_aware_ex(cfg, expired);
                     log.view()
                 }
@@ -266,7 +266,7 @@ pub fn replay_trace_ex(tr: &Trace, policy: &Policy, pricing: Pricing, prefix_tok
                     cleared.insert(j, tr.msgs.get(j).map(msg_tokens).unwrap_or(0));
                 }
             }
-            let expired_bill = gaps.map_or(false, |g| g.gap_s.get(next).map_or(false, |&x| x > g.effective_ttl()));
+            let expired_bill = gaps.is_some_and(|g| g.gap_s.get(next).is_some_and(|&x| x > g.effective_ttl()));
             if let Some(g) = gaps {
                 // pings fired during the idle gap before this request read the previous prefix from cache
                 let n = g.gap_s.get(next).map_or(0, |&x| g.pings_in(x));

@@ -601,7 +601,7 @@ pub fn discover_preview_artifacts(
         };
         let mut visible_candidates: Vec<&PreviewArtifactCandidate> = vec![];
         let mut preview_canonical_paths: HashSet<String> = HashSet::new();
-        let mut fallback_read_cache: HashMap<String, MaterializedArtifact> = HashMap::new();
+        let fallback_read_cache: HashMap<String, MaterializedArtifact> = HashMap::new();
         for candidate in candidates_for_publish {
             // Match the UI cards: stat decides whether the card still exists,
             // capability matching comes after. A stat failure at publish time

@@ -101,8 +101,8 @@ fn shift_phase_alongside(run: &Value, names: &[String]) -> Option<Vec<Value>> {
     }
     if h < 0 { return None; }
     let h = h as usize;
-    for i in (h + 1)..old.len() {
-        if old[i].as_str() != names.get(i + inserted).map(String::as_str) { return None; }
+    for (i, o) in old.iter().enumerate().skip(h + 1) {
+        if o.as_str() != names.get(i + inserted).map(String::as_str) { return None; }
     }
     let shift = |i: i64| -> i64 { if i <= h as i64 { i } else { i + inserted as i64 } };
     let mut out: Vec<Value> = Vec::with_capacity(names.len());
@@ -116,7 +116,7 @@ fn shift_phase_alongside(run: &Value, names: &[String]) -> Option<Vec<Value>> {
         };
         out.push(Value::Array(entry));
     }
-    if out.iter().any(|e| e.as_array().map_or(false, |a| !a.is_empty())) { Some(out) } else { None }
+    if out.iter().any(|e| e.as_array().is_some_and(|a| !a.is_empty())) { Some(out) } else { None }
 }
 
 pub fn reduce_hole_filled(run: Value, payload: &Map<String, Value>) -> Value {

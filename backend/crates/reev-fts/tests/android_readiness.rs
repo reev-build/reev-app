@@ -3,7 +3,7 @@
 //! traffic. Child modes are #[test] fns gated on REEV_CHILD_DIR; the
 //! orchestrator tests re-spawn this binary.
 use reev_fts::*;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -71,7 +71,7 @@ fn checkpoint_traffic_forever() {
     loop {
         batch(&mut ix, i, 50).unwrap();
         i += 50;
-        if i % 1000 == 0 {
+        if i.is_multiple_of(1000) {
             let _ = ix.compact(Some(&path), &reev_data::compact::CompactPolicy::default());
         }
     }

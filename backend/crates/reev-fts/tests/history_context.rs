@@ -10,7 +10,7 @@ fn build() -> FtsIndex {
     ix.upsert_message(&MessageRec { message_id: "old2".into(), session_id: "s0".into(), seq: 2, role: "assistant".into(), ts: 11, text: "اضبط request_timeout في ملف الإعدادات".into() }).unwrap();
     // current session tail: 6 messages, newest last
     for i in 0..6 {
-        ix.upsert_message(&MessageRec { message_id: format!("cur{i}"), session_id: "s1".into(), seq: i, role: if i % 2 == 0 { "user" } else { "assistant" }.into(), ts: 100 + i, text: format!("رسالة حالية رقم {i}").into() }).unwrap();
+        ix.upsert_message(&MessageRec { message_id: format!("cur{i}"), session_id: "s1".into(), seq: i, role: if i % 2 == 0 { "user" } else { "assistant" }.into(), ts: 100 + i, text: format!("رسالة حالية رقم {i}") }).unwrap();
     }
     ix
 }

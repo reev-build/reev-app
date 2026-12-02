@@ -4,7 +4,8 @@
 //! /new case. Cases owned by later slices route through
 //! RemainingCommandHandlers (no stubs: the RPC surface implements it).
 
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
+#[cfg(test)] use serde_json::Map;
 
 use crate::bots_core::{parse_bot_command, BotCommand};
 
@@ -30,6 +31,9 @@ pub struct DispatchPorts<'a> {
     /// TS submitPendingElicitation (slice f fills this).
     pub submit_elicitation:
         &'a dyn Fn(&AuthorizedContext, &Value, &str) -> Result<Vec<Value>, String>,
+    /// Long-running typing lifecycle (TS startTyping/stopTyping) for the
+    /// prompt-submission flow; None = typing not wired (tests).
+    pub typing_manager: Option<&'a super::typing::TypingManager>,
 }
 
 /// Command cases delivered by later slices (workspace/model/mode/task/reply
@@ -533,6 +537,7 @@ mod tests {
                 group_info: None,
                 selections: &self.selections,
                 submit_elicitation: &|_, _, _| Ok(vec![]),
+                typing_manager: None,
             }
         }
     }

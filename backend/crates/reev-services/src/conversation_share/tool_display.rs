@@ -5,6 +5,7 @@
 //!   `shareToolDisplaySchema` (public whitelist of the result display);
 //! - `conversationSharePublicProjection.ts` `projectToolDisplay` (strict row
 //!   validation, then strip mcp_tool.ui).
+//!
 //! String bounds mirror the zod numbers as char counts (JS UTF-16 lengths).
 
 use serde_json::{Map, Value};
@@ -331,7 +332,7 @@ fn validate_causality_graph(v: &Value) -> VRes {
         int_b(so, "line", false, false, true)?;
         int_b(so, "column", false, false, true)?;
         strb(so, "lane", true, 1, Some(64), false)?;
-        arr(so, "lanes", false, None, Some(32), &s64)?;
+        arr(so, "lanes", false, None, Some(32), s64)?;
         strb(so, "source", false, 1, Some(64), false)?;
         strb(so, "phase", false, 1, Some(64), false)?;
         enm(so, "repeat", &["stack", "serial"], false)?;
@@ -354,7 +355,7 @@ fn validate_causality_graph(v: &Value) -> VRes {
         strb(po, "id", true, 1, Some(64), false)?;
         strb(po, "phase", true, 1, Some(64), false)?;
         strb(po, "lane", true, 1, Some(64), false)?;
-        arr(po, "steps", true, Some(1), Some(64), &s64)?;
+        arr(po, "steps", true, Some(1), Some(64), s64)?;
         if let Some(m) = sub(po, "member", false)? {
             strict(m, &["index", "of"])?;
             int_b(m, "index", true, true, false)?;
@@ -370,7 +371,7 @@ fn validate_causality_graph(v: &Value) -> VRes {
         strb(po, "name", false, 1, Some(128), false)?;
         int_b(po, "line", false, false, true)?;
         int_b(po, "column", false, false, true)?;
-        arr(po, "alongside", false, Some(1), Some(32), &s64)?;
+        arr(po, "alongside", false, Some(1), Some(32), s64)?;
         strb(po, "fill", false, 1, Some(64), false)
     })?;
     arr(o, "phaseEdges", false, None, Some(128), |v| validate_edge(v, false))?;
@@ -389,8 +390,8 @@ fn validate_causality_graph(v: &Value) -> VRes {
         strb(ho, "phase", false, 1, Some(64), false)?;
         boolean(ho, "tail", false)
     })?;
-    arr(o, "exits", false, None, Some(32), &s64)?;
-    arr(o, "sink", false, None, Some(64), &s64)?;
+    arr(o, "exits", false, None, Some(32), s64)?;
+    arr(o, "sink", false, None, Some(64), s64)?;
     boolean(o, "truncated", false)
 }
 

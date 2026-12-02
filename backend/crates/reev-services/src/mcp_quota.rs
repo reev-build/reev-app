@@ -77,7 +77,7 @@ pub fn build_mcp_quota_aggregate_limit(total_usage: &Value, next_reset_time_ms: 
     // (remaining > limit) can't push the displayed remainder past 100%.
     let remaining = total_usage.get("remaining").and_then(Value::as_f64)?.max(0.0).min(limit);
     let used = total_usage.get("used").and_then(Value::as_f64)?.max(0.0);
-    let used_percentage = (100.0 - (remaining / limit) * 100.0).max(0.0).min(100.0);
+    let used_percentage = (100.0 - (remaining / limit) * 100.0).clamp(0.0, 100.0);
     let mut out = json!({
         "type": MCP_USAGE_QUOTA_LIMIT_TYPE,
         "currentValue": used,

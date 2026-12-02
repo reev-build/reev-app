@@ -18,6 +18,7 @@ fn ok(body: String) -> Resp { Resp { status: 200, headers: vec![("Content-Type",
 fn err(status: u16, body: &str, headers: Vec<(&'static str, &'static str)>) -> Resp { Resp { status, headers, body: body.into(), piece: 1000 } }
 
 /// Scripted local server: one response per accepted connection; records (headers, body) of each request.
+#[allow(clippy::type_complexity)] // request log sink
 fn serve(resps: Vec<Resp>) -> (String, Arc<Mutex<Vec<(String, Value)>>>) {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", l.local_addr().unwrap());

@@ -253,6 +253,7 @@ impl ProviderDirectory {
         Ok(RefreshSummary { changed: true, providers: ok, skipped_invalid: skipped, has_rules })
     }
     /// Conditional refresh. `fetch(url, etag)` does the HTTP GET (see `transport::ureq_get`). 304 keeps the cache.
+    #[allow(clippy::type_complexity)] // catalog fetch callback (url, etag) -> fetched
     pub fn refresh_remote(&self, url: &str, fetch: &dyn Fn(&str, Option<&str>) -> Result<Fetched, String>) -> Result<RefreshSummary, ModelError> {
         if !url.starts_with("https://") { return Err(ModelError::Config("catalog URL must be https".into())); }
         let etag = self.dynamic.read().unwrap_or_else(|e| e.into_inner()).etag.clone();
@@ -402,6 +403,19 @@ impl ProviderDirectory {
     }
 }
 
+/// Remote catalogs may only describe providers that authenticate with a key/OAuth the user already has: the same
+/// checks as `validate_rule`, but they may not carry keys or custom headers, and may not take `account:` ids.
+fn validate_rule_remote(rule: &Value) -> Result<(), ModelError> {
+    let mut r = rule.clone();
+    if let Some(o) = r["config"].as_object_mut() { o.remove("builtinModelIds"); }
+    validate_rule(&r)?;
+    let id = rule["providerId"].as_str().unwrap_or("");
+    if id.starts_with("account:") || rule["config"]["access"]["apiKey"].is_string() || rule["config"]["api"]["headers"].is_object() {
+        return Err(ModelError::Config("remote catalog providers cannot carry keys, headers or reserved ids".into()));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -435,17 +449,4 @@ mod tests {
         let f = d.find(Some("account:zai-individual-coding-plan/GLM-5.3")).unwrap();
         assert_eq!(f.rule["config"]["access"]["type"], "zhipu-account");
     }
-}
-
-/// Remote catalogs may only describe providers that authenticate with a key/OAuth the user already has: the same
-/// checks as `validate_rule`, but they may not carry keys or custom headers, and may not take `account:` ids.
-fn validate_rule_remote(rule: &Value) -> Result<(), ModelError> {
-    let mut r = rule.clone();
-    if let Some(o) = r["config"].as_object_mut() { o.remove("builtinModelIds"); }
-    validate_rule(&r)?;
-    let id = rule["providerId"].as_str().unwrap_or("");
-    if id.starts_with("account:") || rule["config"]["access"]["apiKey"].is_string() || rule["config"]["api"]["headers"].is_object() {
-        return Err(ModelError::Config("remote catalog providers cannot carry keys, headers or reserved ids".into()));
-    }
-    Ok(())
 }

@@ -1,3 +1,4 @@
+#![allow(clippy::type_complexity)]
 use reev_services::off_peak::*;
 use reev_services::oauth_providers::{HttpClient, HttpRequest, HttpResponse};
 use serde_json::{json, Value};

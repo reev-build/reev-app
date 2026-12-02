@@ -14,7 +14,7 @@ const SECRET: &str = "sk-ant-api03-0123456789abcdefzzzz";
 fn seeded(dir: &std::path::Path) -> FtsIndex {
     let mut ix = FtsIndex::open(&dir.join("fts.sqlite")).unwrap();
     ix.upsert_session(&SessionRec { session_id: "s1".into(), title: "t".into(), project: None, updated_at: 1 }).unwrap();
-    ix.upsert_message(&MessageRec { message_id: "m1".into(), session_id: "s1".into(), seq: 1, role: "user".into(), ts: 1, text: format!("use this token: {SECRET} please").into() }).unwrap();
+    ix.upsert_message(&MessageRec { message_id: "m1".into(), session_id: "s1".into(), seq: 1, role: "user".into(), ts: 1, text: format!("use this token: {SECRET} please") }).unwrap();
     ix.upsert_message(&MessageRec { message_id: "m2".into(), session_id: "s1".into(), seq: 2, role: "user".into(), ts: 2, text: "رسالة عادية بلا أسرار".into() }).unwrap();
     ix
 }

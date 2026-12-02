@@ -100,7 +100,7 @@ fn read_elicitation_answer_values(message: &BotOutboundMessage, question_index: 
         .unwrap_or_default()
 }
 
-fn elicitation_question<'a>(message: &'a BotOutboundMessage, question_index: usize) -> Option<&'a Value> {
+fn elicitation_question(message: &BotOutboundMessage, question_index: usize) -> Option<&Value> {
     message.elicitation.as_ref()?.get("questions")?.as_array()?.get(question_index)
 }
 
@@ -470,6 +470,7 @@ pub fn build_feishu_elicitation_card_payload_body(message: &BotOutboundMessage) 
         }
     }
     elements.extend(answer_elements.iter().cloned());
+    #[allow(clippy::unnecessary_unwrap)] // guard above; let-chains need edition 2024
     if !is_completed && current_question.is_some() {
         let question = current_question.expect("checked");
         if !answer_elements.is_empty() {
@@ -762,6 +763,7 @@ pub fn read_feishu_text_message(bot_id: &str, payload: &Map<String, Value>) -> O
         }
     }
     let mut malformed_inline_image = false;
+    #[allow(clippy::unnecessary_unwrap)] // guard above; let-chains need edition 2024
     if msg_type == "post" && content.is_some() {
         if let Some(locale_content) = read_feishu_post_locale_content(content.as_ref().expect("checked")) {
             fn visit(node: &Value, attachments: &mut Vec<BotInboundAttachment>, malformed: &mut bool) {

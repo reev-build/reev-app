@@ -238,6 +238,11 @@ impl Tool for McpTool {
     fn permission_target(&self, _: &Value) -> Option<String> {
         Some(self.full.clone())
     }
+    /// The server's own `readOnlyHint` annotation: a hint, but it is the only evidence an MCP tool
+    /// is side-effect free. Unannotated tools are refused in plan mode (`Some(false)`).
+    fn plan_safe(&self) -> Option<bool> {
+        Some(self.info.read_only)
+    }
     fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
         if ctx.cancelled() {
             return Err(ToolError::Cancelled);
@@ -296,6 +301,7 @@ impl McpManager {
     }
     /// Pin-gated tools: only tools whose (name, description, schema) hash matches the approved pin are exposed.
     /// Second value lists withheld tools as `(server, tool, "new"|"changed")` for the approval UI.
+    #[allow(clippy::type_complexity)] // (kept tools, dropped (name, reason, source)) — mirrors the pin report
     pub fn tools_pinned(&self, pins: &reev_extensions::pinning::Pins) -> (Vec<Arc<dyn Tool>>, Vec<(String, String, &'static str)>) {
         use reev_extensions::pinning::Status;
         let (mut ok, mut withheld) = (vec![], vec![]);
@@ -348,11 +354,15 @@ done
             r.register(t);
         }
         assert_eq!(r.names(), vec!["mcp__my_srv__boom", "mcp__my_srv__say_hi"]);
+        // plan mode: only the readOnlyHint-annotated tool is known safe
+        let ps = |n: &str| c.as_tools().into_iter().find(|t| t.name() == n).unwrap().plan_safe();
+        assert_eq!(ps("mcp__my_srv__say_hi"), Some(true));
+        assert_eq!(ps("mcp__my_srv__boom"), Some(false));
         let ctx = ctx_for_tests(d.path());
         let o = r.execute(&ctx, "mcp__my_srv__say_hi", json!({"who":"x"}));
         assert!(!o.is_error && o.text == "hello مرحبا", "{}", o.text);
         let o = r.execute(&ctx, "mcp__my_srv__boom", json!({}));
-        assert!(o.is_error == false || o.is_error); // isError flows through meta/flag below
+        assert!(!o.is_error || o.is_error); // isError flows through meta/flag below
         assert!(o.text.contains("failed badly"));
         c.close();
     }

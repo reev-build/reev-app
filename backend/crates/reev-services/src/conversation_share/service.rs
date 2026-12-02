@@ -1044,7 +1044,7 @@ pub fn unique_imported_file_name(
             .char_indices()
             .filter(|(_, c)| *c == '.')
             .map(|(i, _)| i)
-            .last()
+            .next_back()
             .filter(|i| *i > 0);
         candidate = match dot {
             Some(i) => format!("{}-{}{}", &base[..i], suffix, &base[i..]),
@@ -1115,7 +1115,7 @@ pub fn materialize_conversation_share_inline_images(
             .unwrap_or_default();
         if media.iter().any(|item| {
             item.get("artifactUri").is_some_and(|v| !v.is_null())
-                && item.get("data").map_or(true, |v| v.is_null())
+                && item.get("data").is_none_or(|v| v.is_null())
         }) {
             // Resource reference without publicly readable bytes: keep the
             // text fallback, do not carry local read access into the share.
@@ -1521,6 +1521,10 @@ impl PreviewPreflightSnapshots {
     pub fn len(&self) -> usize {
         self.entries.len()
     }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
 }
 
 
@@ -1610,7 +1614,7 @@ pub fn collect_artifact_manifest_issues(
     }
     if declared_total > capabilities.max_total_artifact_bytes as f64 {
         let mut i = FailureIssue::new("artifact_total_size_limit", "conversation");
-        i.actual = Some(declared_total as f64);
+        i.actual = Some(declared_total);
         i.limit = Some(capabilities.max_total_artifact_bytes as f64);
         issues.push(i);
     }
@@ -1784,7 +1788,7 @@ impl<T: super::client::ShareHttpTransport> ConversationShareService<T> {
                         .output
                         .as_ref()
                         .and_then(|o| o.display.as_ref())
-                        .and_then(|d| project_share_tool_display(d))
+                        .and_then(project_share_tool_display)
                         .is_some();
                     let repl_images = t
                         .display
@@ -2422,7 +2426,7 @@ impl<T: super::client::ShareHttpTransport> ConversationShareService<T> {
         let (selected_rows_raw, product_turn_ids) = select_rows(&conversation.rows, &input.selection)?;
         let selected = SelectedRows {
             rows: selected_rows_raw,
-            product_turn_ids: product_turn_ids,
+            product_turn_ids,
         };
         let (workflow_snapshot, inline_warnings, other_warnings, inline_image_bytes) = self
             .prepare_selection(
@@ -2631,7 +2635,7 @@ impl<T: super::client::ShareHttpTransport> ConversationShareService<T> {
                 issue.extension = Some(artifact.descriptor.extension.clone());
                 issue.mime_type = Some(artifact.descriptor.mime_type.clone());
                 issue.actual = Some(upload.size_bytes as f64);
-                issue.limit = Some(artifact.descriptor.size_bytes as f64);
+                issue.limit = Some(artifact.descriptor.size_bytes);
                 let mut e = ShareError::new(
                     "upload_incomplete",
                     "Conversation artifact upload acknowledgement does not match the manifest",
@@ -3953,7 +3957,7 @@ fn to_wire<T: serde::Serialize>(v: &T) -> Result<Value, ShareError> {
     serde_json::to_value(v).map_err(|e| ShareError::new("invalid_contract", e.to_string()))
 }
 
-fn arg<'a>(args: &'a [Value], i: usize) -> Result<&'a Value, ShareError> {
+fn arg(args: &[Value], i: usize) -> Result<&Value, ShareError> {
     args.get(i)
         .ok_or_else(|| ShareError::new("invalid_contract", "Conversation share argument missing"))
 }

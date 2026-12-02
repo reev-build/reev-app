@@ -23,7 +23,7 @@ fn clean(v: &Value) -> Value {
 /// The prompt as an ordered list of segments: one per tool, the system prompt, then one per message / input item.
 pub fn segments(api: ApiType, body: &Value) -> Vec<String> {
     let mut out: Vec<String> = vec![];
-    let mut push_all = |v: &Value, out: &mut Vec<String>| if let Some(a) = v.as_array() { for x in a { out.push(clean(x).to_string()); } };
+    let push_all = |v: &Value, out: &mut Vec<String>| if let Some(a) = v.as_array() { for x in a { out.push(clean(x).to_string()); } };
     push_all(&body["tools"], &mut out);
     match api {
         ApiType::AnthropicMessages => { if !body["system"].is_null() { out.push(clean(&body["system"]).to_string()); } push_all(&body["messages"], &mut out); }

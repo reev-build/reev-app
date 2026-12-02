@@ -131,8 +131,8 @@ fn check_array(s: &serde_json::Map<String, Value>, v: &[Value], path: &str, root
             }
         }
         if let Some(items) = s.get("items") {
-            for i in prefix.len()..v.len() {
-                check(items, &v[i], &format!("{path}[{i}]"), root, out);
+            for (i, item) in v.iter().enumerate().skip(prefix.len()) {
+                check(items, item, &format!("{path}[{i}]"), root, out);
             }
         }
         return;
@@ -258,6 +258,11 @@ fn describe(v: &Value) -> String {
     }
 }
 
+/// The validator an `EngineConfig` takes.
+pub fn validator() -> crate::engine::ValidateFn {
+    Box::new(validate)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -312,9 +317,4 @@ mod tests {
         assert!(v(json!({}), json!({"anything": [1, null]})).is_empty());
         assert_eq!(v(json!({"type":["string","null"]}), json!(1)), vec!["$: expected string | null, got number 1"]);
     }
-}
-
-/// The validator an `EngineConfig` takes.
-pub fn validator() -> crate::engine::ValidateFn {
-    Box::new(|schema, value| validate(schema, value))
 }

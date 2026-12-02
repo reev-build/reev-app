@@ -250,6 +250,26 @@ pub struct SessionMeta {
     /// user message id -> editUserQuery intent metadata (attachment refs, quotes, highspeed card)
     #[serde(default)]
     pub intents: std::collections::BTreeMap<String, Value>,
+    /// Model change waiting for the next response boundary (persisted: survives restarts and disconnects).
+    #[serde(default)]
+    pub pending_switch: Option<PendingSwitch>,
+    /// Bumped on every accepted switch request; lets a reconnecting client detect missed changes.
+    #[serde(default)]
+    pub switch_seq: u64,
+    /// Recent client switch ids already handled (idempotent resend after a drop).
+    #[serde(default)]
+    pub applied_switch_client_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PendingSwitch {
+    pub switch_id: String,
+    pub model: Option<String>,
+    pub model_selection: Option<Value>,
+    pub queued_at: u64,
+    pub client_id: Option<String>,
+    /// "user" or "parent" (propagated from the parent session)
+    pub origin: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -214,9 +214,7 @@ pub fn ensure_host(db: &Connection, workspace_key: &str, owner: Option<&str>) ->
 }
 
 fn identity_of(workspace_key: &str, workspace_identity: Option<&str>) -> Option<String> {
-    if workspace_identity == Some(workspace_key) {
-        Some(workspace_key.to_string())
-    } else if is_remote_workspace_identity(workspace_key) {
+    if workspace_identity == Some(workspace_key) || is_remote_workspace_identity(workspace_key) {
         Some(workspace_key.to_string())
     } else {
         None

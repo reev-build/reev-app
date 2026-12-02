@@ -1,0 +1,9 @@
+{
+  "channel": "oauth",
+  "method": "getProviders",
+  "request": {
+    "params": []
+  },
+  "result": [],
+  "schema": "reev-rpc-fixture/1"
+}

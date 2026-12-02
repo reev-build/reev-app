@@ -12,7 +12,7 @@ use crate::bots_core::{parse_bot_command, BotCommand};
 use super::obj;
 
 /// TS normalizeText.
-fn normalize_text(value: &str) -> String {
+pub fn normalize_text(value: &str) -> String {
     value.trim().to_lowercase()
 }
 
@@ -316,4 +316,132 @@ mod tests {
         assert_eq!(s.workspace_entry(&a, "1").unwrap()["workspace"]["id"], "ws-a");
         assert!(s.workspace_entry(&a, "ws-x").is_none());
     }
+}
+
+/// TS currentOptionSuffix.
+pub fn current_option_suffix(locale: Option<&str>) -> &'static str {
+    if locale == Some("en-US") {
+        "current"
+    } else {
+        "当前"
+    }
+}
+
+/// TS markCurrentSelection: cancelLabel always set; the current option's
+/// label gets the "· current" suffix.
+pub fn mark_current_selection(selection: &Value, locale: Option<&str>) -> Value {
+    let mut out = obj(selection).clone();
+    out.insert(
+        "cancelLabel".into(),
+        Value::String(crate::bots_service::commands::msg("selectionCancelOption", &[])),
+    );
+    let Some(current_id) = selection.get("currentId").and_then(Value::as_str) else {
+        return Value::Object(out);
+    };
+    let suffix = current_option_suffix(locale);
+    if let Some(options) = out.get_mut("options").and_then(Value::as_array_mut) {
+        for option in options.iter_mut() {
+            if option.get("id").and_then(Value::as_str) == Some(current_id) {
+                let label = option.get("label").and_then(Value::as_str).unwrap_or("");
+                option["label"] = Value::String(format!("{label} · {suffix}"));
+            }
+        }
+    }
+    Value::Object(out)
+}
+
+/// TS stripModelProviderDescriptionsForTextSelection (model.provider.set
+/// only; description key dropped, never null).
+pub fn strip_model_provider_descriptions_for_text_selection(selection: &Value) -> Value {
+    if selection.get("action").and_then(Value::as_str) != Some("model.provider.set") {
+        return selection.clone();
+    }
+    let mut out = obj(selection).clone();
+    if let Some(options) = out.get_mut("options").and_then(Value::as_array_mut) {
+        for option in options.iter_mut() {
+            if let Some(o) = option.as_object_mut() {
+                o.remove("description");
+            }
+        }
+    }
+    Value::Object(out)
+}
+
+/// TS formatSelectionFallback (weixin text-only channel).
+pub fn format_selection_fallback(selection: &Value) -> String {
+    let mut lines: Vec<String> = vec![];
+    if let Some(options) = selection.get("options").and_then(Value::as_array) {
+        for (index, option) in options.iter().enumerate() {
+            let label = option.get("label").and_then(Value::as_str).unwrap_or("");
+            let description = option.get("description").and_then(Value::as_str).unwrap_or("");
+            let description = if description.is_empty() {
+                String::new()
+            } else {
+                format!(" {description}")
+            };
+            lines.push(format!("{}. {label}{description}", index + 1));
+        }
+    }
+    let title = selection.get("title").and_then(Value::as_str).unwrap_or("");
+    if selection.get("showCancel").and_then(Value::as_bool) == Some(false) {
+        return format!(
+            "{title}\n{}\n\n{}",
+            lines.join("\n"),
+            crate::bots_service::commands::msg("selectionTextHintNoCancel", &[])
+        );
+    }
+    let cancel_label = selection
+        .get("cancelLabel")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .unwrap_or_else(|| crate::bots_service::commands::msg("selectionCancelOption", &[]));
+    format!(
+        "{title}\n0. {cancel_label}\n{}\n\n{}",
+        lines.join("\n"),
+        crate::bots_service::commands::msg("selectionTextHint", &[])
+    )
+}
+
+/// TS createSelectionReply: registers the pending selection and renders the
+/// outbound (structured selection everywhere except weixin's text fallback).
+pub fn create_selection_reply(
+    actor: &Value,
+    selection: &Value,
+    locale: Option<&str>,
+    selections: &PendingSelections,
+    extras: &Value,
+) -> Vec<Value> {
+    let marked = mark_current_selection(selection, locale);
+    let supports_structured = actor.get("provider").and_then(Value::as_str) != Some("weixin");
+    let text_selection = strip_model_provider_descriptions_for_text_selection(selection);
+    let display = if supports_structured {
+        marked.clone()
+    } else {
+        let mut d = obj(&text_selection).clone();
+        if let Some(cl) = marked.get("cancelLabel").cloned() {
+            d.insert("cancelLabel".into(), cl);
+        }
+        Value::Object(d)
+    };
+    selections.set(actor, display.clone());
+    let text = if supports_structured {
+        display
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    } else {
+        format_selection_fallback(&display)
+    };
+    let mut full_extras = obj(extras).clone();
+    full_extras.insert(
+        "locale".into(),
+        locale.map(|l| Value::String(l.to_string())).unwrap_or(Value::Null),
+    );
+    vec![super::inbound::create_outbound_full(
+        actor,
+        &text,
+        if supports_structured { Some(&display) } else { None },
+        &Value::Object(full_extras),
+    )]
 }

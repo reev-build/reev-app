@@ -341,6 +341,10 @@ impl ToolRuntime for AgentTools {
         }
     }
 
+    fn plan_safe(&self, call: &ToolCall) -> Option<bool> {
+        self.tool(call).and_then(|t| t.plan_safe())
+    }
+
     fn is_parallel_safe(&self, call: &ToolCall) -> bool {
         self.tool(call).map(|t| matches!(t.kind_for(&call.input), ToolKind::Read | ToolKind::Network)).unwrap_or(false)
     }
@@ -411,6 +415,68 @@ mod tests {
 
     fn call(name: &str, input: serde_json::Value) -> ToolCall {
         ToolCall { id: "c1".into(), name: name.into(), input }
+    }
+
+    struct NoSub;
+    impl crate::ports::SubagentPort for NoSub {
+        fn launch(&self, _: serde_json::Value, _: &crate::ports::CallOptions) -> Result<serde_json::Value, String> {
+            Err("n/a".into())
+        }
+        fn send_message(&self, _: serde_json::Value, _: &crate::ports::CallOptions) -> Result<serde_json::Value, String> {
+            Err("n/a".into())
+        }
+    }
+    struct NoCoord;
+    impl crate::ports::CoordinatorResponsePort for NoCoord {
+        fn respond(&self, _: serde_json::Value) -> Result<serde_json::Value, String> {
+            Err("n/a".into())
+        }
+    }
+
+    struct Fake(&'static str, Option<bool>);
+    impl crate::Tool for Fake {
+        fn name(&self) -> &str {
+            self.0
+        }
+        fn description(&self) -> String {
+            String::new()
+        }
+        fn input_schema(&self) -> serde_json::Value {
+            json!({"type":"object"})
+        }
+        fn kind(&self) -> ToolKind {
+            ToolKind::Network
+        }
+        fn plan_safe(&self) -> Option<bool> {
+            self.1
+        }
+        fn call(&self, _: &crate::ToolCtx, _: serde_json::Value) -> crate::ToolResult {
+            Ok(crate::ToolOutput::ok("x"))
+        }
+    }
+
+    #[test]
+    fn plan_safe_follows_the_tool_and_fails_closed_for_unknowns() {
+        let mut reg = crate::Registry::new();
+        reg.register(Arc::new(Fake("mcp__s__read", Some(true))));
+        reg.register(Arc::new(Fake("mcp__s__write", Some(false))));
+        reg.register(Arc::new(Fake("mcp__s__odd", None)));
+        let rt = AgentTools::new(reg, ToolsConfig::default());
+        assert_eq!(rt.plan_safe(&call("mcp__s__read", json!({}))), Some(true));
+        assert_eq!(rt.plan_safe(&call("mcp__s__write", json!({}))), Some(false));
+        assert_eq!(rt.plan_safe(&call("mcp__s__odd", json!({}))), None);
+        assert_eq!(rt.plan_safe(&call("not_registered", json!({}))), None);
+    }
+
+    #[test]
+    fn builtin_send_tools_are_refused_in_plan_mode() {
+        let rt = AgentTools::builtin(ToolsConfig::default())
+            .with_subagent_port(Arc::new(NoSub))
+            .with_coordinator_port(Arc::new(NoCoord));
+        assert_eq!(rt.plan_safe(&call("SendMessage", json!({}))), Some(false));
+        assert_eq!(rt.plan_safe(&call("RespondToCoordinator", json!({}))), Some(false));
+        // plain built-ins keep the engine's default
+        assert_eq!(rt.plan_safe(&call("Read", json!({}))), None);
     }
 
     #[test]

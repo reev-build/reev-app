@@ -297,7 +297,7 @@ pub fn diagnostics_for_save(file: &Path, text: &str, cwd: &Path, checkers: &[Che
     let ext = file.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     let mut res = DiagnosticsResult::default();
     let mut usable = false;
-    for c in checkers.iter().filter(|c| c.extensions.iter().any(|e| *e == ext)) {
+    for c in checkers.iter().filter(|c| c.extensions.contains(&ext)) {
         let (run, d) = run_checker(c, cwd, file);
         res.runs.push(run);
         if let Some(d) = d {

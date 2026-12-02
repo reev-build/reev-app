@@ -1,3 +1,11 @@
+// Lint policy for the port: registry-shaped Value graphs and TS-mirrored function/error
+// shapes trip these structurally; fixing them means fighting the reference design.
+// Mechanical lints are fixed, not allowed.
+#![allow(clippy::type_complexity)] // handler/registry maps mirror the TS shapes
+#![allow(clippy::too_many_arguments)] // arity mirrors the TS function signatures
+#![allow(clippy::result_large_err)] // error enums mirror TS throw shapes; boxing is a later perf pass
+#![allow(clippy::large_enum_variant)] // variant sizes mirror the TS union shapes
+
 //! REEV host services (settings, credentials, OAuth session store, provider config, model selection).
 //! Sync core with file-lock + atomic-write persistence, compatible with the original `~/.zcode/v2` files.
 pub mod bot_project_runtime;
@@ -34,8 +42,10 @@ pub mod error;
 pub mod fsutil;
 pub mod highspeed;
 pub mod host_misc;
+pub mod host_stores;
 pub mod http_ureq;
 pub mod oauth;
+pub mod oauth_unauthorized;
 pub mod oauth_providers;
 pub mod paths;
 pub mod project;
@@ -47,7 +57,6 @@ pub mod rpc;
 pub mod settings;
 pub mod command_file_parser;
 pub mod gen_ui;
-pub mod host_stores;
 pub mod gen_ui_references;
 pub mod gen_ui_files;
 pub mod settings_sync;

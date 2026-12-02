@@ -52,7 +52,7 @@ fn catalog_lists_every_plan_model_with_a_context_window() {
     assert!(glm.len() >= 4, "GLM-5.3 is offered by several plans");
     for m in &cat {
         if m["ref"]["providerId"] == "mock" { continue; }
-        assert!(m["contextWindow"].as_u64().map_or(true, |w| w >= 8_000), "{m}");
+        assert!(m["contextWindow"].as_u64().is_none_or(|w| w >= 8_000), "{m}");
     }
 }
 

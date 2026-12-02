@@ -723,8 +723,8 @@ fn snippet(path: &Path, start: usize, end: usize, qset: &HashSet<String>, ctx_li
         return vec![];
     }
     let mut best = (0usize, start);
-    for i in start..end {
-        let toks = tokenize(clip(lines[i], LINE_CLIP));
+    for (i, line) in lines.iter().enumerate().take(end).skip(start) {
+        let toks = tokenize(clip(line, LINE_CLIP));
         let mut seen = HashSet::new();
         let score = toks.iter().filter(|t| qset.contains(*t) && seen.insert(*t)).count();
         if score > best.0 {

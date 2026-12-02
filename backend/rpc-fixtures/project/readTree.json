@@ -1,0 +1,12 @@
+{
+  "channel": "project",
+  "method": "readTree",
+  "request": {
+    "params": []
+  },
+  "result": {
+    "projects": [],
+    "tasks": []
+  },
+  "schema": "reev-rpc-fixture/1"
+}

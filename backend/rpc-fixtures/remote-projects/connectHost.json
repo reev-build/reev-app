@@ -1,0 +1,14 @@
+{
+  "channel": "remote-projects",
+  "method": "connectHost",
+  "request": {
+    "params": [
+      "host-missing"
+    ]
+  },
+  "error": {
+    "code": "remote-project.controller-only",
+    "message": "remote-project.controller-only"
+  },
+  "schema": "reev-rpc-fixture/1"
+}

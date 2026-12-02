@@ -471,6 +471,12 @@ pub struct FileService {
     write_locks: Mutex<HashMap<PathBuf, std::sync::Arc<Mutex<()>>>>,
 }
 
+impl Default for FileService {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl FileService {
     pub fn new() -> Self {
         Self {

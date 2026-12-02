@@ -634,6 +634,7 @@ fn is_no_relevant_context(text: &str) -> bool {
     text.trim().eq_ignore_ascii_case(NO_RELEVANT_CONTEXT)
 }
 
+#[allow(clippy::too_many_arguments)] // extraction call needs each piece of session state
 fn generate_lite_extraction(
     lite: &Arc<dyn LiteModelPort>,
     session: &Value,
@@ -1370,7 +1371,7 @@ mod tests {
     #[test]
     fn estimate_tokens_cjk_double() {
         assert_eq!(estimate_tokens("abc"), 1);
-        assert_eq!(estimate_tokens("你好世界"), (8 + 2) / 3); // 4 Han * 2 = 8 units
+        assert_eq!(estimate_tokens("你好世界"), 8_usize.div_ceil(3)); // 4 Han * 2 = 8 units
         assert_eq!(estimate_tokens(""), 0);
     }
 
@@ -1446,7 +1447,7 @@ mod tests {
         assert_eq!(out.meta["status"], "success");
         assert_eq!(out.meta["source"], "local");
         assert!(out.meta["content"].as_str().unwrap().contains("parse error"));
-        assert!(out.meta["references"].as_array().unwrap().len() >= 1);
+        assert!(!out.meta["references"].as_array().unwrap().is_empty());
         assert!(out.text.starts_with("ReadSessionContext returned local context"));
     }
 

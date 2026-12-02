@@ -3,7 +3,6 @@
 //! Pure parts (mode resolution, draft normalization) are free functions; the builders take a
 //! host-injected trait for remote connectivity, active-task reads and context writes.
 
-use crate::bots_core::normalize_draft_options;
 use crate::bots_workspace::{normalize_agent_provider_to_zcode_agent, BOT_FORCED_MODE, DEFAULT_BOT_ZCODE_PROVIDER};
 use serde_json::{json, Map, Value};
 
@@ -14,10 +13,6 @@ const CANONICAL_SESSION_MODES: [&str; 12] = [
     "bypassPermissions", "autoEdit", "build", "twop",
 ];
 
-fn read_trimmed_string(v: Option<&Value>) -> Option<String> {
-    let s = v?.as_str()?.trim().to_string();
-    if s.is_empty() { None } else { Some(s) }
-}
 
 /// Provider-native modeIds and persisted session modes are different enums; map legacy ids back
 /// to their semantic session mode before matching against live config options.

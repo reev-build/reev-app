@@ -161,6 +161,7 @@ async fn main() {
             format!("localhost:{}", addr.port()),
         ],
         host_caps: HelloMessage::mobile_default_capabilities(),
+        auth_rate: None,
     };
     let mut cfg = HubConfig::new(server);
     cfg.legacy_client_shapes = std::env::var("REEV_E2E_STRICT").is_err();

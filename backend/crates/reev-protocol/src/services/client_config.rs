@@ -8,6 +8,12 @@ use serde_json::Value;
 
 pub struct ClientConfigService;
 
+impl Default for ClientConfigService {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ClientConfigService {
     pub fn new() -> Self {
         Self

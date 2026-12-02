@@ -1,0 +1,16 @@
+{
+  "channel": "project",
+  "method": "saveProject",
+  "request": {
+    "params": [
+      {
+        "title": "Demo project"
+      }
+    ]
+  },
+  "error": {
+    "code": "project.invalid-params",
+    "message": "project.invalid-params"
+  },
+  "schema": "reev-rpc-fixture/1"
+}

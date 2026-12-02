@@ -23,6 +23,9 @@ pub struct ServerConfig {
     pub allow_missing_origin: bool,
     pub allowed_hosts: Vec<String>,
     pub host_caps: HostCapabilities,
+    /// Per-peer backoff on failed hub-token auth (F10). `None` disables; wiring should set
+    /// `Some(AuthRateLimiter::for_bind(addr))` — on by default for non-loopback binds.
+    pub auth_rate: Option<std::sync::Arc<crate::auth_rate::AuthRateLimiter>>,
 }
 
 /// Bind loopback only on an OS-chosen port. There is no API that binds anything else.
@@ -63,15 +66,40 @@ pub fn check_upgrade_dev(
         .get("authorization")
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "));
+    // F10: backoff applies to the hub-token path only; device-token failures are already
+    // rate-limited inside authenticate(). Missing-bearer requests are not tracked.
+    let limiting = devices.is_none() && bearer.is_some();
+    if limiting {
+        if let Some(rl) = &cfg.auth_rate {
+            if !rl.admit(peer) {
+                return Err(StatusCode::TOO_MANY_REQUESTS);
+            }
+        }
+    }
     let tier = match bearer {
-        Some(t) if rpc::constant_time_eq(t.as_bytes(), cfg.token.as_bytes()) => Tier::Full,
+        Some(t) if rpc::constant_time_eq(t.as_bytes(), cfg.token.as_bytes()) => {
+            if limiting {
+                if let Some(rl) = &cfg.auth_rate {
+                    rl.record_success(peer);
+                }
+            }
+            Tier::Full
+        }
         Some(t) if devices.is_some() => match devices.unwrap().authenticate(t, peer) {
             Ok(d) if d.tier == "full" => Tier::Full,
             Ok(_) => Tier::Viewer,
             Err(x) if x.to_string().contains("auth.rateLimited") => return Err(StatusCode::TOO_MANY_REQUESTS),
             Err(_) => return Err(StatusCode::UNAUTHORIZED),
         },
-        _ => return Err(StatusCode::UNAUTHORIZED),
+        Some(_) => {
+            if limiting {
+                if let Some(rl) = &cfg.auth_rate {
+                    rl.record_failure(peer);
+                }
+            }
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+        None => return Err(StatusCode::UNAUTHORIZED),
     };
     match h.get("origin").and_then(|v| v.to_str().ok()) {
         Some(o) if cfg.allowed_origins.iter().any(|a| a == o) => {}
@@ -156,8 +184,9 @@ pub async fn serve_connection(
         max_frame_size: Some(crate::limits::MAX_WS_MESSAGE_BYTES),
         ..Default::default()
     };
-    let cb = move |req: &Request, resp: Response| match check_upgrade(req, &cfg2) {
-        Ok(()) => Ok(resp),
+    let peer = stream.peer_addr().map(|a| a.ip().to_string()).unwrap_or_default();
+    let cb = move |req: &Request, resp: Response| match check_upgrade_dev(req, &cfg2, None, &peer) {
+        Ok(_) => Ok(resp),
         Err(code) => Err(reject(code)),
     };
     let Ok(mut ws) =

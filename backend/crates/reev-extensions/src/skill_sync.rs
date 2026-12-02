@@ -110,7 +110,7 @@ pub fn import(storage: &Path, home: &Path, archive_b64: &str, max: u64) -> Resul
     if bytes.len() as u64 > max { return Err(format!("sizeLimit:archive:{}:{max}", bytes.len())) }
     let target_root = storage.join("skills");
     fs::create_dir_all(&target_root).map_err(|e| e.to_string())?;
-    let tmp = target_root.join(format!(".sync-tmp-{}", id_of(Path::new(&format!("{:?}", std::time::SystemTime::now())))[..16].to_string()));
+    let tmp = target_root.join(format!(".sync-tmp-{}", &id_of(Path::new(&format!("{:?}", std::time::SystemTime::now())))[..16]));
     fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
     let res = (|| {
         archive::extract(&bytes, &tmp, max).map_err(|e| match e { archive::ExtractError::SizeLimit { actual, max } => format!("sizeLimit:extracted-content:{actual}:{max}"), archive::ExtractError::Other(s) => s })?;

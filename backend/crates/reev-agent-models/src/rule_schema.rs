@@ -141,7 +141,7 @@ pub fn model_config(v: &Value, path: &str) -> R<()> {
     opt(o, "properties", path, |x, p| {
         let pr = strict(x, p, &["supportsText", "supportsImage", "supportsVideo", "supportsAudio", "supportsPdf", "requiresMfjsToolSchema", "contextWindow", "inputFormat", "outputFormat", "supportsToolCall", "supportsJsonSchemaOutput", "supportsNativeWebSearch", "supportsMidConversationSystem"])?;
         for k in ["supportsText", "supportsImage", "supportsVideo", "supportsAudio", "supportsPdf", "requiresMfjsToolSchema", "supportsToolCall", "supportsJsonSchemaOutput", "supportsNativeWebSearch", "supportsMidConversationSystem"] { opt(pr, k, p, boolean)?; }
-        opt(pr, "contextWindow", p, |c, cp| match c.as_u64() { Some(n) if n > 0 => Ok(()), Some(_) => bad(cp, "too_small"), None => bad(cp, if c.is_number() { "invalid_type" } else { "invalid_type" }) })?;
+        opt(pr, "contextWindow", p, |c, cp| match c.as_u64() { Some(n) if n > 0 => Ok(()), Some(_) => bad(cp, "too_small"), None => bad(cp, "invalid_type") })?;
         for k in ["inputFormat", "outputFormat"] { opt(pr, k, p, |f, fp| bool_map(f, fp, &["supportsText", "supportsImage", "supportsVideo", "supportsAudio", "supportsPdf"]))?; }
         Ok(())
     })?;

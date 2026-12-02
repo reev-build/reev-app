@@ -1,0 +1,11 @@
+{
+  "channel": "highspeed-card",
+  "method": "invalidateCard",
+  "request": {
+    "params": [
+      "card-1"
+    ]
+  },
+  "result": false,
+  "schema": "reev-rpc-fixture/1"
+}

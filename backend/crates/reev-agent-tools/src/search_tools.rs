@@ -215,9 +215,9 @@ impl Tool for Grep {
                         if last_end.map(|le| e <= le).unwrap_or(false) {
                             continue;
                         }
-                        for i in from..=e {
+                        for (i, line) in lines.iter().enumerate().take(e + 1).skip(from) {
                             let sep = if hit_set.contains(&i) { ':' } else { '-' };
-                            entries.push(if show_n { format!("{shown}{sep}{}{sep}{}", i + 1, lines[i]) } else { format!("{shown}{sep}{}", lines[i]) });
+                            entries.push(if show_n { format!("{shown}{sep}{}{sep}{}", i + 1, line) } else { format!("{shown}{sep}{}", line) });
                         }
                         last_end = Some(e);
                     }

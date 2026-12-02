@@ -13,7 +13,7 @@ pub const BUILTINS: &[(&str, &str, &str)] = &[
     ("/init", "Generate AGENTS.md for this project", ""),
 ];
 
-const RANK: &[&str] = &["builtin", "workspace", "user", "plugin", "skill"];
+const RANK: &[&str] = &["builtin", "workspace", "user", "plugin", "skill", "runtime"];
 fn rank(s: &str) -> usize { RANK.iter().position(|r| *r == s).unwrap_or(RANK.len()) }
 fn norm(n: &str) -> String { format!("/{}", n.trim().trim_start_matches('/').to_lowercase()) }
 
@@ -28,6 +28,7 @@ pub fn merge(groups: Vec<(&str, Vec<Value>)>, include_disabled: bool) -> Vec<Val
             let mut o = json!({"name": name, "description": e["description"], "argumentHint": e["argumentHint"], "source": src, "filePath": e["filePath"].clone().as_str().map(Value::from).unwrap_or(e["path"].clone()), "enabled": e["enabled"] != false,
                 "untrusted": src == "workspace"});
             if src == "skill" { o["kind"] = json!("skill"); }
+            if src == "runtime" { o["kind"] = json!("runtime"); }
             all.push(o);
         }
     }

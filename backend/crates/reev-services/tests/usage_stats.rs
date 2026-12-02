@@ -1,3 +1,4 @@
+#![allow(clippy::type_complexity)]
 use reev_services::oauth_providers::{HttpClient, HttpRequest, HttpResponse};
 use reev_services::usage_stats::*;
 use reev_services::ServiceResult;
@@ -39,7 +40,7 @@ fn envelope() {
     assert!(!is_successful_envelope(&json!({"code":401})));
     assert!(read_monitor_data(&json!({"code":200,"msg":"m"}), "f", true).is_ok());
     assert!(read_monitor_data(&json!({"code":200}), "f", false).is_err());
-    assert_eq!(read_monitor_data(&json!({"code":500,"msg":"bad"}), "f", true).unwrap_err().to_string().contains("bad"), true);
+    assert!(read_monitor_data(&json!({"code":500,"msg":"bad"}), "f", true).unwrap_err().to_string().contains("bad"));
 }
 #[test]
 fn snapshot_and_tps_and_errors() {
@@ -48,7 +49,7 @@ fn snapshot_and_tps_and_errors() {
     assert_eq!(v["sourceProvider"]["id"], "account:bigmodel-individual-coding-plan");
     assert!(m.0.lock().unwrap().iter().all(|(_, h)| h[0] == ("authorization".to_string(), "k".to_string())));
     let req = json!({"preferredProviderId":"account:bigmodel-individual-coding-plan"});
-    assert_eq!(s.call("getCodingPlanRegularTps", &[req.clone()]).unwrap(), json!(42.5));
+    assert_eq!(s.call("getCodingPlanRegularTps", std::slice::from_ref(&req)).unwrap(), json!(42.5));
     let n = m.0.lock().unwrap().len();
     s.call("getCodingPlanRegularTps", &[req]).unwrap();
     assert_eq!(m.0.lock().unwrap().len(), n, "cached");

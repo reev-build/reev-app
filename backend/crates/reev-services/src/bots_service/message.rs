@@ -115,7 +115,7 @@ mod tests {
     use super::*;
     use crate::bots_service::tests_support::*;
     use serde_json::json;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Arc;
 
     #[test]
     fn session_title_uses_content_then_attachments() {

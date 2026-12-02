@@ -8,7 +8,7 @@ use super::artifact::serialize_workflow_artifact;
 use super::caps::{count_unlisted_instance, discount_unlisted_instance, evict_for_entry_budget, UnlistedInstanceEvent};
 use super::concurrency::{reduce_concurrency_changed, reduce_run_caps_changed, without_cooldown};
 use super::delta::{canonical_workflow_run, workflow_run_unchanged};
-use super::entries::{bounded_actor_name, bounded_phase_name, workflow_actor_entry, workflow_instance_ref, InstanceRef};
+use super::entries::{bounded_actor_name, bounded_phase_name, workflow_actor_entry, workflow_instance_ref};
 use super::eviction::{absorb_refused_actor, absorb_refused_settled_node, admits_new_entry, seat_workflow_node, Seat};
 use super::holes::{reduce_hole_filled, reduce_hole_reached, without_waiting_holes};
 use super::limits::*;
@@ -16,7 +16,6 @@ use super::node_progress::{carry_node_progress, reduce_node_progress};
 use super::phases::{reduce_phase_entered, reduce_run_launched};
 use super::started::reduce_run_started;
 use super::tables::{upsert_bounded_by_instance, upsert_bounded_by_qid};
-use super::unlisted as _unlisted_used;
 use serde_json::{json, Map, Value};
 
 pub const STOP_REASONS: [&str; 5] = ["user", "model", "provider", "interrupted", "superseded"];
@@ -141,9 +140,8 @@ fn apply_workflow_run_event(base: Value, event_type: &str, payload: &Map<String,
             } else { seated };
             let mut out = absorbed;
             set(&mut out, "actors", Value::Array(upserted.list));
-            if upserted.truncated || get(&out, "truncated") == Some(&Value::Bool(true)) {
-                if upserted.truncated { set(&mut out, "truncated", Value::Bool(true)); }
-            }
+            // sticky: set on truncation, otherwise preserved from the seated run (TS parity)
+            if upserted.truncated { set(&mut out, "truncated", Value::Bool(true)); }
             with_derived_workflow_actor_statuses(out)
         }
         "node-queued" | "node-dispatched" | "node-executing" | "node-waiting"
@@ -152,7 +150,8 @@ fn apply_workflow_run_event(base: Value, event_type: &str, payload: &Map<String,
             let phase = node_event_phase(event_type).expect("node event");
             let born = event_type == "node-queued"
                 || (event_type == "node-settled" && payload.get("cached") == Some(&Value::Bool(true)));
-            let actor_ref = payload.get("actor").and_then(|a| workflow_instance_ref(a));
+            let actor_ref = payload.get("actor").and_then(workflow_instance_ref);
+            #[allow(clippy::unnecessary_unwrap)] // guarded by actor_ref.is_some()
             let dispatch_actor = if event_type == "node-dispatched" && actor_ref.is_some() {
                 Some(workflow_actor_entry(
                     actor_ref.as_ref().expect("actor_ref"),
@@ -207,7 +206,7 @@ fn apply_workflow_run_event(base: Value, event_type: &str, payload: &Map<String,
             let upserted = upsert_bounded_by_instance(&nodes, Value::Object(node.clone()), derived.limits.max_nodes, seating.admit_new);
             let first_dispatch = event_type == "node-dispatched"
                 && admits_new_entry(&seated, derived.advances_water_mark)
-                && previous_node.as_ref().map_or(true, |p| get_str(p, "phase") == Some("queued"));
+                && previous_node.as_ref().is_none_or(|p| get_str(p, "phase") == Some("queued"));
             let restored = if seating.activated {
                 discount_unlisted_instance(&get(&seated, "usage").cloned().unwrap_or_else(|| json!({})))
             } else { get(&seated, "usage").cloned().unwrap_or_else(|| json!({})) };
@@ -261,10 +260,7 @@ fn apply_workflow_run_event(base: Value, event_type: &str, payload: &Map<String,
             };
             let mut out = run;
             set(&mut out, "reports", Value::Array(upserted.list));
-            match counted {
-                Some(c) => set(&mut out, "artifacts", Value::Array(c)),
-                None => {}
-            }
+            if let Some(c) = counted { set(&mut out, "artifacts", Value::Array(c)) }
             if upserted.truncated { set(&mut out, "truncated", Value::Bool(true)); }
             out
         }
@@ -292,7 +288,7 @@ fn apply_workflow_run_event(base: Value, event_type: &str, payload: &Map<String,
                 payload.get("qid").and_then(|v| non_empty_str(v)),
                 payload.get("question").and_then(|v| non_empty_str(v)),
             ) else { return run };
-            let actor_ref = payload.get("actor").and_then(|a| workflow_instance_ref(a));
+            let actor_ref = payload.get("actor").and_then(workflow_instance_ref);
             let actor_name = bounded_actor_name(payload.get("actorName").and_then(|v| non_empty_str(v)));
             let context = payload.get("context").and_then(|v| non_empty_str(v));
             let asked_at = payload.get("askedAt").and_then(|v| v.as_f64()).filter(|n| n.is_finite()).map(|n| n as i64);
@@ -374,7 +370,7 @@ fn workflow_report_preview(item: &Value) -> String {
 /// withoutPendingQuestions: keep by predicate; drop the whole key when empty.
 fn without_pending_questions(run: Value, keep: &dyn Fn(&Value) -> bool) -> Value {
     let Some(current) = arr(&run, "pendingQuestions").cloned() else { return run };
-    let remaining: Vec<Value> = current.iter().cloned().filter(|p| keep(p)).collect();
+    let remaining: Vec<Value> = current.iter().filter(|&p| keep(p)).cloned().collect();
     if remaining.len() == current.len() { return run; }
     let mut out = run;
     if remaining.is_empty() { remove(&mut out, "pendingQuestions"); } else { set(&mut out, "pendingQuestions", Value::Array(remaining)); }

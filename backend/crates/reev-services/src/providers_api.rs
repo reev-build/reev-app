@@ -570,7 +570,7 @@ fn matches_no_proxy(url: &url::Url, value: Option<&str>) -> bool {
             return false;
         }
         let host_matches = host == normalized_host || host.ends_with(&format!(".{normalized_host}"));
-        host_matches && rule_port.as_ref().map_or(true, |p| *p == port)
+        host_matches && rule_port.as_ref().is_none_or(|p| *p == port)
     })
 }
 

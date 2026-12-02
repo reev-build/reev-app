@@ -168,7 +168,7 @@ mod tests {
         assert_eq!(normalize_input("افتح src/file٢.rs دلوقتي").text, "افتح src/file2.rs دلوقتي");
         assert_eq!(normalize_input("شغّل `npm run test٣` و٥").text, "شغّل `npm run test3` و٥");
         assert_eq!(normalize_input("```\nx = ١٢\n```\nالسعر ١٢").text, "```\nx = 12\n```\nالسعر ١٢");
-        assert_eq!(normalize_input("ok").changed, false);
+        assert!(!normalize_input("ok").changed);
         assert!(normalize_input("مـرحبا").changed);
     }
     #[test]

@@ -1,6 +1,6 @@
 //! Host service channels (skills, subagents, commands, hooks, output-style, mcp-sync, plugins,
 //! mention-catalog) as `reev_protocol::services::Service` implementations.
-use crate::{automations, bundles, catalog, commands, compat, hook_trust, hooks, instructions, mcp, output_style, plugins, scheduler, skill_sync, skills, slash, subagents, tool_search};
+use crate::{subagent_runs, agent_runtime, automations, bundles, catalog, commands, compat, hook_trust, hooks, instructions, mcp, output_style, plugin_sync, plugins, scheduler, skill_sync, skills, slash, subagents, tool_search};
 use reev_protocol::services::{svc_err, Service, ServiceRegistry, SvcResult};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
@@ -335,7 +335,7 @@ impl Service for SubagentsSvc {
                 fs::create_dir_all(&dir).map_err(io)?;
                 fs::write(&path, subagents::serialize_subagent(cfg)).map_err(io)?;
                 if let Some(old) =
-                    opt_path(&p, "oldFilePath").filter(|o| *o != path && within(o, &[dir.clone()]))
+                    opt_path(&p, "oldFilePath").filter(|o| *o != path && within(o, std::slice::from_ref(&dir)))
                 {
                     let _ = fs::remove_file(old);
                 }
@@ -397,7 +397,9 @@ impl Service for CommandsSvc {
             let mut plugin_cmds = vec![];
             for pl in self.0.plugins() { plugin_cmds.extend(commands::list_commands(&pl.root.join("commands"), &disabled)); }
             let skill_cmds: Vec<Value> = self.0.skills(ws.as_deref()).iter().filter(|k| k.enabled).map(|k| json!({"name": k.name, "description": k.description, "path": k.path.to_string_lossy(), "enabled": true})).collect();
-            let all = slash::merge(vec![("workspace", ws_cmds), ("user", user_cmds), ("plugin", plugin_cmds), ("skill", skill_cmds)], p.get("includeDisabled").and_then(|v| v.as_bool()).unwrap_or(false));
+            // commands the CLI agent runtime registered (lowest precedence); `includeRuntime:false` opts out
+            let runtime_cmds = if p.get("includeRuntime").and_then(|v| v.as_bool()).unwrap_or(true) { agent_runtime::catalog(&self.0.home) } else { vec![] };
+            let all = slash::merge(vec![("workspace", ws_cmds), ("user", user_cmds), ("plugin", plugin_cmds), ("skill", skill_cmds), ("runtime", runtime_cmds)], p.get("includeDisabled").and_then(|v| v.as_bool()).unwrap_or(false));
             return Ok(json!({"commands": all}));
         }
         let roots = |ws: &Option<PathBuf>| {
@@ -710,6 +712,9 @@ pub fn register_all(reg: &mut ServiceRegistry, home: PathBuf) {
     reg.register(Arc::new(AutomationsSvc(env.clone())));
     reg.register(Arc::new(ToolSearchSvc));
     reg.register(Arc::new(SkillSyncSvc(env.clone())));
+    reg.register(Arc::new(PluginSyncSvc(env.clone())));
+    reg.register(Arc::new(SubagentRunsSvc(env.clone(), Default::default())));
+    reg.register(Arc::new(AgentRuntimeSvc(env.clone(), Default::default())));
     reg.register(Arc::new(InstructionsSvc(env.clone())));
     reg.register(Arc::new(SchedulerSvc(env.clone())));
     reg.register(Arc::new(StarterCatalogSvc(env.clone())));
@@ -1026,5 +1031,127 @@ impl Service for SkillSyncSvc {
             }
             _ => Err(svc_err("fault.service.unknownCommand", c)),
         }
+    }
+}
+
+// ---------------------------------------------------------------- plugin-sync (archive export/import)
+pub struct PluginSyncSvc(pub Env);
+impl Service for PluginSyncSvc {
+    fn channel(&self) -> &'static str { "plugin-sync" }
+    fn commands(&self) -> &'static [&'static str] {
+        &["listLocalUserPluginCandidates", "listRemoteUserPluginStatuses", "exportPluginsArchive", "checkRemoteUserPluginWriteAccess", "importPluginsArchive", "exportMarketplaceSourceArchive", "importMarketplaceSourceArchive"]
+    }
+    fn call(&self, c: &str, p: Value) -> SvcResult {
+        let home = self.0.home.clone();
+        let size_err = |e: String| match e.strip_prefix("sizeLimit:").map(|r| r.split(':').map(String::from).collect::<Vec<_>>()) {
+            Some(v) if v.len() == 3 => svc_err("fault.service.sizeLimit", &format!("plugin sync size limit exceeded: {}/{} ({})", v[1], v[2], v[0])),
+            _ => bad(&e),
+        };
+        match c {
+            "listLocalUserPluginCandidates" => Ok(json!({"candidates": plugin_sync::candidates(&home), "maxArchiveBytes": plugin_sync::MAX_ARCHIVE})),
+            "listRemoteUserPluginStatuses" => {
+                let items: Vec<(String, String)> = p.get("plugins").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| Some((v["pluginId"].as_str()?.to_string(), v["directoryName"].as_str()?.to_string()))).collect();
+                Ok(json!({"statuses": plugin_sync::remote_statuses(&home, &items).map_err(|e| bad(&e))?}))
+            }
+            "exportPluginsArchive" => {
+                let ids: Vec<String> = p.get("pluginIds").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
+                plugin_sync::export(&home, &ids, plugin_sync::MAX_ARCHIVE).map_err(size_err)
+            }
+            "checkRemoteUserPluginWriteAccess" => Ok(plugin_sync::check_write_access(&home)),
+            "importPluginsArchive" => {
+                if p.get("overwrite") == Some(&json!(true)) { return Err(bad("plugin sync overwrite is not supported")) }
+                plugin_sync::import(&home, s(&p, "archive")?, plugin_sync::MAX_ARCHIVE).map_err(size_err)
+            }
+            "exportMarketplaceSourceArchive" => {
+                let names: Vec<String> = p.get("pluginNames").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
+                crate::plugin_sync_market::export(s(&p, "marketplaceId")?, &names, p.get("source").ok_or_else(|| bad("source"))?, plugin_sync::MAX_ARCHIVE).map_err(size_err)
+            }
+            "importMarketplaceSourceArchive" => {
+                if p.get("overwrite") == Some(&json!(true)) { return Err(bad("plugin marketplace source overwrite is not supported")) }
+                crate::plugin_sync_market::import(&home, s(&p, "archive")?, plugin_sync::MAX_ARCHIVE).map_err(size_err)
+            }
+            _ => Err(svc_err("fault.service.unknownCommand", c)),
+        }
+    }
+}
+
+// ---------------------------------------------------------------- agent-runtime (restart signal + runtime command catalog)
+pub struct AgentRuntimeSvc(pub Env, pub std::sync::Mutex<Option<reev_protocol::services::EventSink>>);
+impl AgentRuntimeSvc {
+    fn emit(&self, channel: &str, payload: Value) {
+        let sink = self.1.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(s) = sink { s("broadcast", "onMessage", json!({"channel": channel, "payload": payload})); }
+    }
+}
+impl Service for AgentRuntimeSvc {
+    fn set_event_sink(&self, sink: reev_protocol::services::EventSink) { *self.1.lock().unwrap_or_else(|e| e.into_inner()) = Some(sink); }
+    fn channel(&self) -> &'static str { "agent-runtime" }
+    fn commands(&self) -> &'static [&'static str] { &["notifyRestarted", "setCommandCatalog", "commandCatalog", "status"] }
+    fn call(&self, c: &str, p: Value) -> SvcResult {
+        let home = &self.0.home;
+        match c {
+            "notifyRestarted" => {
+                let now = p.get("nowMs").and_then(|v| v.as_i64()).unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0));
+                let payload = agent_runtime::notify_restarted(home, now);
+                self.emit(agent_runtime::RESTART_CHANNEL, payload.clone());
+                Ok(payload)
+            }
+            "setCommandCatalog" => {
+                let list = p.get("commands").and_then(|v| v.as_array()).ok_or_else(|| bad("commands"))?;
+                let n = agent_runtime::set_catalog(home, list);
+                self.emit(agent_runtime::COMMANDS_CHANNEL, json!({"count": n}));
+                Ok(json!({"count": n}))
+            }
+            "commandCatalog" => Ok(json!({"commands": agent_runtime::catalog(home), "generation": agent_runtime::generation(home)})),
+            "status" => Ok(agent_runtime::status(home)),
+            _ => Err(svc_err("fault.service.unknownCommand", c)),
+        }
+    }
+}
+
+// ---------------------------------------------------------------- subagent-runs (REEV feature: context metrics, policy, stop/compact/handoff)
+pub struct SubagentRunsSvc(pub Env, pub std::sync::Mutex<Option<reev_protocol::services::EventSink>>);
+impl SubagentRunsSvc {
+    fn emit(&self, channel: &str, payload: Value) {
+        let sink = self.1.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(s) = sink { s("broadcast", "onMessage", json!({"channel": channel, "payload": payload})); }
+    }
+    fn flush(&self, ev: subagent_runs::Events) {
+        for (id, status, pct) in ev.changed { self.emit("state:subagent-runs", json!({"runId": id, "status": status, "contextPct": pct})); }
+        if let Some(p) = ev.progress { self.emit("subagent.progress", p); }
+        if let Some((id, d)) = ev.directive { self.emit("subagent.directive", json!({"runId": id, "directive": d})); }
+    }
+}
+impl Service for SubagentRunsSvc {
+    fn set_event_sink(&self, sink: reev_protocol::services::EventSink) { *self.1.lock().unwrap_or_else(|e| e.into_inner()) = Some(sink); }
+    fn channel(&self) -> &'static str { "subagent-runs" }
+    fn commands(&self) -> &'static [&'static str] { &["report", "list", "get", "stop", "compact", "handoff", "runFinished", "policyGet", "policySet"] }
+    fn call(&self, c: &str, p: Value) -> SvcResult {
+        use subagent_runs::Err as E2;
+        let st = subagent_runs::Store::new(&self.0.storage().join("v2"));
+        let now = || p.get("nowMs").and_then(|v| v.as_i64()).unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0));
+        // the WS layer sets `source` from the authenticated client; a missing source is treated as a non-user caller
+        let source = p.get("source").and_then(|v| v.as_str()).unwrap_or("agent").to_string();
+        let map = |e: E2| match e {
+            E2::Invalid(m) => bad(&m),
+            E2::Approval(m) => svc_err("fault.service.approvalRequired", &m),
+            E2::Depth(m) => svc_err("fault.service.depthExceeded", &m),
+            E2::NotFound(m) => svc_err("fault.service.notFound", &m),
+        };
+        let mut ev = subagent_runs::Events::default();
+        let out = match c {
+            "report" => st.report(&p, now(), &mut ev).map_err(map),
+            "list" => Ok(json!({"runs": st.list(p.get("parentSessionId").and_then(|v| v.as_str()), p.get("status").and_then(|v| v.as_str()))})),
+            "get" => Ok(json!({"run": st.get(s(&p, "runId")?)})),
+            "stop" => st.stop(s(&p, "runId")?, &source, &mut ev).map(|r| json!({"run": r})).map_err(map),
+            "compact" => st.compact(s(&p, "runId")?, &source, &mut ev).map(|r| json!({"run": r})).map_err(map),
+            "handoff" => st.handoff(s(&p, "runId")?, p.get("brief").and_then(|v| v.as_str()).unwrap_or(""), &source, now(), &mut ev).map_err(map),
+            "runFinished" => st.run_finished(s(&p, "runId")?, s(&p, "status")?, &mut ev).map(|r| json!({"run": r})).map_err(map),
+            "policyGet" => Ok(json!({"policy": st.policy()})),
+            "policySet" => st.set_policy(&p, &source).map(|r| { self.emit("state:subagent-runs", json!({"policy": r})); json!({"policy": r}) }).map_err(map),
+            _ => Err(svc_err("fault.service.unknownCommand", c)),
+        };
+        self.flush(ev);
+        out
     }
 }

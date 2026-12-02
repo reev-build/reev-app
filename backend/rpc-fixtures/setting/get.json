@@ -1,0 +1,60 @@
+{
+  "channel": "setting",
+  "method": "get",
+  "request": {
+    "params": []
+  },
+  "result": {
+    "recentProjects": [],
+    "locale": "en-US",
+    "localePreference": "system",
+    "terminalInheritSystemProfile": true,
+    "embeddedBrowserAllowInsecureCertificates": false,
+    "embeddedBrowserViewportPreference": {
+      "mode": "normal",
+      "viewport": {
+        "width": 393,
+        "height": 852
+      },
+      "zoom": "fit"
+    },
+    "computerUseComposerEntryHidden": true,
+    "taskAutoArchiveEnabled": false,
+    "taskAutoArchiveResetVersion": 1,
+    "taskAutoArchiveOlderThanDays": 30,
+    "taskAutoDeleteEnabled": false,
+    "taskAutoDeleteAfterDays": null,
+    "closeToTrayOnWindows": true,
+    "closeToTrayOnWindowsMigrationInitialized": true,
+    "closeToTrayLinuxMigrationInitialized": false,
+    "keepAwakeWhileRunning": false,
+    "desktopChromiumHardwareAccelerationEnabled": true,
+    "messageStreamShowReasoning": true,
+    "messageStreamShowReasoningMigrationInitialized": true,
+    "messageStreamShowTodos": false,
+    "toolGroupingExploreEnabled": true,
+    "toolGroupingTerminalEnabled": true,
+    "toolGroupingChangesEnabled": false,
+    "zcodeInteractionBehavior": "queue",
+    "askUserQuestionAutoResolutionEnabled": true,
+    "modelIoFullRetentionEnabled": false,
+    "enabledBuiltinAgentCliProviders": [
+      "glm"
+    ],
+    "startPlanRecommendationDismissed": false,
+    "providerFamilyConnectionSelections": {},
+    "providerFamilyDomainMigrated": false,
+    "nativeSearchEnhancementsEnabled": true,
+    "toolSearchMode": "off",
+    "memoryEnabled": true,
+    "lastWorkspaceSession": [],
+    "sourceServers": [],
+    "connectionProfiles": [],
+    "sourceServerWorkspaceHistory": [],
+    "lastActiveTabIndex": 0,
+    "receivePreviewUpdates": false,
+    "autoDownloadAndInstallUpdates": false,
+    "skippedElectronUpdateVersions": {}
+  },
+  "schema": "reev-rpc-fixture/1"
+}

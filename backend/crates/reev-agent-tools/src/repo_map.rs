@@ -89,7 +89,7 @@ pub fn build_entries(root: &Path, focus: &[String]) -> Vec<FileEntry> {
             break;
         }
         let p = e.path();
-        if !e.file_type().map_or(false, |t| t.is_file()) || lang_for(p).is_none() {
+        if !e.file_type().is_some_and(|t| t.is_file()) || lang_for(p).is_none() {
             continue;
         }
         if e.metadata().map_or(true, |m| m.len() > MAX_FILE_BYTES) {
@@ -138,7 +138,7 @@ pub fn build_entries(root: &Path, focus: &[String]) -> Vec<FileEntry> {
                 score += (1.0 + c as f64).ln();
             }
         }
-        score = score / (1.0 + syms.len() as f64).sqrt();
+        score /= (1.0 + syms.len() as f64).sqrt();
         let pl = rel.to_lowercase();
         for f in &focus_l {
             if pl.contains(f) {

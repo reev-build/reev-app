@@ -3,9 +3,9 @@
 //! Consumes the services lane's typed bots_channel_reply module.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
+#[cfg(test)] use std::sync::Arc;
 
 use crate::bots_channel_reply::{
     channel_content_text, resolve_channel_mention_names, resolve_channel_reply_parts,
@@ -45,10 +45,7 @@ struct Binding {
 }
 
 fn receipt(saved: Option<&Value>, id: &str) -> Value {
-    let status = match saved.and_then(|s| str_field(s, "status")) {
-        Some(s @ ("sent" | "failed" | "invalidated")) => s,
-        _ => "unknown",
-    };
+    let status = saved.and_then(|s| str_field(s, "status")).unwrap_or("unknown");
     let mut out = Map::new();
     out.insert("status".into(), Value::String(status.to_string()));
     out.insert("deliveryId".into(), Value::String(id.to_string()));
@@ -251,7 +248,7 @@ impl OutboundService {
                 .and_then(|b| obj(b).get(key))
                 .and_then(|c| c.pointer("/group/deliveries").and_then(|d| obj(d).get(&id).cloned())))
         };
-        let mut replay = |binding: &Binding| -> Result<Option<Value>, String> {
+        let replay = |binding: &Binding| -> Result<Option<Value>, String> {
             let saved = binding.group.pointer("/group/deliveries").cloned();
             let _ = saved;
             let saved = binding

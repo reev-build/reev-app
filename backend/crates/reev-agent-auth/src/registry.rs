@@ -109,6 +109,7 @@ pub struct PendingChange {
 }
 
 #[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant)] // Done carries the applied record; applies are low-frequency
 pub enum Applied {
     Done { revision: u64 },
     NeedsApproval(PendingChange),

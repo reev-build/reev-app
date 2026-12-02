@@ -1,0 +1,23 @@
+{
+  "channel": "gen-ui",
+  "method": "setState",
+  "request": {
+    "params": [
+      {
+        "target": {
+          "workspacePath": "/ws/demo",
+          "sessionId": "s1",
+          "path": "/ws/demo/.zcode/gen-ui/counter.html"
+        },
+        "state": {
+          "modelContent": {
+            "count": 1
+          },
+          "privateContent": 5
+        }
+      }
+    ]
+  },
+  "result": null,
+  "schema": "reev-rpc-fixture/1"
+}

@@ -1,0 +1,114 @@
+#![cfg(feature = "auth")]
+use reev_agent_auth::chatgpt::{ChatGpt, ChatGptConfig, PROVIDER_KEY};
+use reev_agent_auth::manager::AuthManager;
+use reev_agent_auth::token::{AccountInfo, MemoryTokenStore, TokenSet};
+use reev_agent_models::chatgpt_signin::*;
+use reev_agent_models::directory::ProviderDirectory;
+use reev_agent_models::runtime::ProviderRuntime;
+use serde_json::{json, Value};
+use std::sync::Arc;
+
+fn now() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() }
+fn tok(key: &str, scopes: &[&str], expires_in: i64) -> TokenSet {
+    TokenSet { provider: key.into(), client_id: Some("client-1".into()), access_token: "at-secret".into(), refresh_token: Some("rt-secret".into()), id_token: None,
+        expires_at: (now() as i64 + expires_in) as u64, scopes: scopes.iter().map(|s| s.to_string()).collect(), account: AccountInfo { email: Some("a@b.c".into()), subject: None, account_id: Some("acct".into()) }, extra: Default::default() }
+}
+struct Rig { auth: Arc<AuthManager>, dir: Arc<ProviderDirectory>, rt: Arc<ProviderRuntime>, si: ChatGptSignIn }
+fn rig(target: Target) -> Rig {
+    let d = std::env::temp_dir().join(format!("cgs-{}-{}", std::process::id(), now()));
+    std::fs::create_dir_all(&d).unwrap();
+    let dir = Arc::new(ProviderDirectory::from_file(d.join("p.json")));
+    let auth = Arc::new(AuthManager::new(Arc::new(MemoryTokenStore::default())));
+    let src = Arc::new(ChatGptAccountSource::new(auth.clone(), &dir, target));
+    let rt = Arc::new(ProviderRuntime::new(dir.clone(), Some(src)));
+    rt.start();
+    let si = ChatGptSignIn::new(auth.clone(), Arc::new(ChatGpt::new(ChatGptConfig::new("REEV", "urn:uuid:00000000-0000-4000-8000-000000000000"))), Some(rt.clone()));
+    Rig { auth, dir, rt, si }
+}
+fn listed(r: &Rig) -> Vec<String> { let mut v: Vec<String> = r.dir.catalog(&r.dir.rules()).iter().filter_map(|e| e["ref"]["providerId"].as_str().map(String::from)).collect(); v.dedup(); v.retain(|i| i == PLAN_PROVIDER_ID); v }
+const PLAN: &str = "chatgpt.tokens.use.direct";
+
+#[test]
+fn the_plan_provider_is_entitled_only_with_a_valid_plan_scoped_token() {
+    let r = rig(Target::Official);
+    assert!(listed(&r).is_empty(), "signed out: fail closed");
+    r.auth.save(PROVIDER_KEY, &tok("chatgpt", &["openid", "email"], 3600)).unwrap();
+    r.rt.refresh("t");
+    assert!(listed(&r).is_empty(), "no plan scope");
+    r.auth.save(PROVIDER_KEY, &tok("chatgpt", &["openid", PLAN], 3600)).unwrap();
+    r.rt.refresh("t");
+    assert_eq!(listed(&r), [PLAN_PROVIDER_ID]);
+    let sel = r.dir.find_selection(&json!({"providerId": PLAN_PROVIDER_ID, "modelId": "gpt-5"})).unwrap();
+    let text = format!("{sel:?}");
+    assert!(text.contains("api.openai.com/v1") && !text.contains("chatgpt.com/backend-api"), "official token goes to the public Responses API: {text}");
+    // expired and no refresher reachable: refresh fails, access is withdrawn
+    r.auth.save(PROVIDER_KEY, &tok("chatgpt", &["openid", PLAN], -10)).unwrap();
+    let r2 = Rig { si: ChatGptSignIn::new(Arc::new(AuthManager::new(Arc::new(MemoryTokenStore::default()))), Arc::new(ChatGpt::new(ChatGptConfig::new("REEV", "urn:uuid:x"))), None), ..r };
+    let _ = r2.si;
+    let src = ChatGptAccountSource::new(Arc::new({ let a = AuthManager::new(Arc::new(MemoryTokenStore::default())); a.save(PROVIDER_KEY, &tok("chatgpt", &["openid", PLAN], -10)).unwrap(); a }), &r2.dir, Target::Official);
+    use reev_agent_models::runtime::AccountSource;
+    let rules = src.snapshot().unwrap();
+    assert!(rules.iter().all(|x| x["config"]["access"]["entitled"] == false), "expired token that cannot refresh is not entitled");
+}
+
+#[test]
+fn legacy_target_uses_the_codex_token_key_and_rule() {
+    let r = rig(Target::CodexLegacy);
+    r.auth.save("chatgpt", &tok("chatgpt", &["openid", PLAN], 3600)).unwrap();
+    r.rt.refresh("t");
+    assert!(listed(&r).is_empty(), "the official token does not entitle the legacy target");
+    r.auth.save("chatgpt-codex", &tok("chatgpt-codex", &["openid"], 3600)).unwrap();
+    r.rt.refresh("t");
+    assert_eq!(listed(&r), [PLAN_PROVIDER_ID]);
+    let sel = format!("{:?}", r.dir.find_selection(&json!({"providerId": PLAN_PROVIDER_ID, "modelId": "gpt-5"})).unwrap());
+    assert!(sel.contains("chatgpt.com/backend-api/codex"), "{sel}");
+}
+
+#[test]
+fn begin_returns_an_authorize_url_and_complete_rejects_bad_callbacks_without_saving() {
+    let r = rig(Target::Official);
+    assert!(r.si.call("provider.auth.chatgpt.begin", &json!({"redirectUri": "http://localhost:1/auth/callback"})).is_err());
+    assert!(r.si.call("provider.auth.chatgpt.begin", &json!({})).is_err());
+    let b = r.si.call("provider.auth.chatgpt.begin", &json!({"redirectUri": "http://127.0.0.1:49152/auth/callback"})).unwrap();
+    let url = b["authorizeUrl"].as_str().unwrap();
+    let state = b["state"].as_str().unwrap().to_string();
+    assert!(url.starts_with("https://auth.openai.com/") && url.contains("code_challenge_method=S256") && url.contains(&state), "{url}");
+    assert!(!url.contains("code_verifier") && !b.to_string().contains("verifier"), "the PKCE verifier never leaves the hub");
+    assert_eq!(r.si.status()["pending"], 1);
+    // unknown state
+    assert!(r.si.complete(&json!({"state": "nope", "callback": "code=x&state=nope"})).unwrap_err().contains("unknown"));
+    // user denied
+    let e = r.si.call("provider.auth.chatgpt.complete", &json!({"state": state, "callback": format!("error=access_denied&state={state}")})).unwrap_err();
+    assert!(e.contains("access_denied"), "{e}");
+    // pending is single use even after a failure
+    assert!(r.si.complete(&json!({"state": state, "callback": format!("code=x&state={state}")})).unwrap_err().contains("unknown"));
+    // state mismatch inside the callback
+    let b2 = r.si.begin(&json!({"redirectUri": "http://127.0.0.1:49152/auth/callback"})).unwrap();
+    let s2 = b2["state"].as_str().unwrap();
+    let e = r.si.complete(&json!({"state": s2, "callback": "code=x&state=other"})).unwrap_err();
+    assert!(e.to_lowercase().contains("state"), "{e}");
+    assert_eq!(r.si.status()["signedIn"], false);
+    assert!(listed(&r).is_empty());
+}
+
+#[test]
+fn status_and_sign_out_never_expose_tokens() {
+    let r = rig(Target::Official);
+    r.auth.save(PROVIDER_KEY, &tok("chatgpt", &["openid", PLAN], 3600)).unwrap();
+    let s: Value = r.si.call("provider.auth.chatgpt.status", &json!({})).unwrap();
+    assert_eq!((s["signedIn"].as_bool(), s["planUsageGranted"].as_bool(), s["email"].as_str()), (Some(true), Some(true), Some("a@b.c")));
+    assert!(!s.to_string().contains("secret"));
+    // sign out clears the token even though the remote revoke cannot reach the network here
+    let o = r.si.call("provider.auth.chatgpt.signOut", &json!({})).unwrap();
+    assert_eq!(o["signedIn"], false);
+    assert_eq!(r.si.status()["signedIn"], false);
+    assert!(!o.to_string().contains("secret"));
+    assert!(r.si.call("provider.auth.chatgpt.nope", &json!({})).is_err());
+}
+
+#[test]
+fn too_many_open_sign_ins_are_refused() {
+    let r = rig(Target::Official);
+    for _ in 0..8 { r.si.begin(&json!({"redirectUri": "http://127.0.0.1:49152/auth/callback"})).unwrap(); }
+    assert!(r.si.begin(&json!({"redirectUri": "http://127.0.0.1:49152/auth/callback"})).unwrap_err().contains("too many"));
+}

@@ -1,3 +1,10 @@
+// Lint policy: TS-mirrored shapes across the protocol lanes; mechanical lints are fixed.
+#![allow(clippy::type_complexity)]
+#![allow(clippy::too_many_arguments)]
+#![allow(clippy::result_large_err)]
+#![allow(clippy::large_enum_variant)]
+#![allow(clippy::enum_variant_names)]
+
 //! REEV v4 conversation protocol (Rust).
 //!
 //! Layers, bottom to top:
@@ -25,6 +32,7 @@ pub mod preview_origin;
 pub mod apply;
 pub mod assembler;
 pub mod attachments;
+pub mod auth_rate;
 pub mod backoff;
 pub mod binary;
 pub mod cli_bridge;

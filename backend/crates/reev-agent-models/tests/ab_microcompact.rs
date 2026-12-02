@@ -45,7 +45,7 @@ impl ModelClient for SimModel {
         let mut st = self.st.lock().unwrap();
         st.requests += 1; st.tokens += total; st.cached += cached; st.cost += cached * PRICE_CACHED + (total - cached) * PRICE_UNCACHED;
         if h.diverged_at.is_some() && st.requests > 1 && !first_of_turn { st.rewrites += 1; }
-        if first_of_turn { if st.requests > 1 { let l = st.last_tokens; st.per_turn_tokens.push(l); } }
+        if first_of_turn && st.requests > 1 { let l = st.last_tokens; st.per_turn_tokens.push(l); }
         st.last_tokens = total;
         if steps_done < STEPS {
             let id = format!("c{}-{}", start, steps_done);

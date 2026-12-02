@@ -60,6 +60,7 @@ pub struct RoutingModelClient {
     inner: Arc<dyn ModelClient>,
     pub policy: RoutePolicy,
     last: Mutex<Option<Route>>,
+    #[allow(clippy::type_complexity)] // route observers
     on_route: Mutex<Vec<Box<dyn Fn(Route, Option<&str>) + Send + Sync>>>,
 }
 impl RoutingModelClient {

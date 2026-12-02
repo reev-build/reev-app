@@ -17,6 +17,7 @@ async fn start(opts: HttpOptions) -> std::net::SocketAddr {
         allow_missing_origin: true,
         allowed_hosts: vec![format!("127.0.0.1:{}", addr.port())],
         host_caps: HelloMessage::mobile_default_capabilities(),
+        auth_rate: None,
     };
     let mut cfg = HubConfig::new(server);
     cfg.http = Some(opts);
@@ -92,7 +93,7 @@ fn upstream(responses: Vec<(&'static str, String)>) -> u16 {
             let mut b = [0u8; 2048];
             let _ = s.read(&mut b);
             let (status_line, extra) = if ctype.starts_with("redirect:") {
-                ("302 Found".to_string(), format!("location: {}\r\n", &ctype[9..]))
+                ("302 Found".to_string(), format!("location: {}\r\n", ctype.strip_prefix("redirect:").unwrap()))
             } else {
                 ("200 OK".to_string(), format!("content-type: {ctype}\r\nx-frame-options: DENY\r\ncontent-security-policy: frame-ancestors 'none'\r\n"))
             };

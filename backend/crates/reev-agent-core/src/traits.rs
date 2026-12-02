@@ -137,6 +137,12 @@ pub trait ToolRuntime: Send + Sync {
     /// Does the call need user permission? `mutating` calls are denied in plan mode.
     fn permission(&self, call: &ToolCall, ctx: &ToolContext) -> PermissionNeed;
     fn is_mutating(&self, call: &ToolCall) -> bool;
+    /// Plan-mode allow-list hook. `Some(true)`: known side-effect free (for example an MCP tool annotated readOnly);
+    /// `Some(false)`: refuse in plan mode; `None` (default): the engine decides (`is_mutating`, send-class names and
+    /// unannotated `mcp__*` tools are refused). Fail closed: an unknown tool never gets to act in plan mode.
+    fn plan_safe(&self, _call: &ToolCall) -> Option<bool> {
+        None
+    }
     /// Read-only, side-effect-free calls that may run concurrently with their neighbours.
     fn is_parallel_safe(&self, _call: &ToolCall) -> bool {
         false

@@ -71,7 +71,7 @@ impl ModelRules {
 
     /// True when a rule that names the model (not a `.*` catch-all) matches it.
     pub fn has_specific_rule(&self, model_id: &str, api: ApiType) -> bool {
-        let named = |r: &Value| r["modelMatch"].as_str().map_or(false, |p| !p.replace("(?i)", "").replace(".*?", "").replace(".*", "").trim().is_empty());
+        let named = |r: &Value| r["modelMatch"].as_str().is_some_and(|p| !p.replace("(?i)", "").replace(".*?", "").replace(".*", "").trim().is_empty());
         self.model_rules.iter().any(|r| named(r) && is_match(r["modelMatch"].as_str(), model_id, true))
             || self.model_api_rules.iter().any(|r| named(r) && is_match(r["modelMatch"].as_str(), model_id, true) && is_match(r["apiTypeMatch"].as_str(), api.as_str(), false))
     }

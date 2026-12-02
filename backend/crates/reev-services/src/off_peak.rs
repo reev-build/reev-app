@@ -600,7 +600,6 @@ impl OffPeakService {
     /// One poll: settle outbox, re-take missing tickets, batch status -> snapshot. Returns the delay (ms)
     /// before the next cycle, or None when there is nothing left to watch (re-arm on create/continue).
     pub fn run_sync_cycle(&self) -> Option<i64> {
-        let mut next = SYNC_MAX_INTERVAL_MS;
         let res: ServiceResult<Option<i64>> = (|| {
             for t in self.d.repo.list_unsettled_terminal()? { self.settle_one(&t); }
             let non_terminal = self.project_issues(self.d.repo.list_non_terminal()?);
@@ -619,11 +618,11 @@ impl OffPeakService {
             Ok(Some(st.next_poll_after_ms.unwrap_or(SYNC_MIN_INTERVAL_MS)))
         })();
         let mut f = self.failures.lock().unwrap_or_else(|e| e.into_inner());
-        match res {
+        let next = match res {
             Ok(None) => { *f = 0; return None; }
-            Ok(Some(d)) => { *f = 0; next = d; }
-            Err(_) => { *f += 1; next = (SYNC_FAILURE_BASE_MS * 2i64.pow((*f - 1).min(20))).min(SYNC_MAX_INTERVAL_MS); }
-        }
+            Ok(Some(d)) => { *f = 0; d }
+            Err(_) => { *f += 1; (SYNC_FAILURE_BASE_MS * 2i64.pow((*f - 1).min(20))).min(SYNC_MAX_INTERVAL_MS) }
+        };
         Some(next.clamp(SYNC_MIN_INTERVAL_MS, SYNC_MAX_INTERVAL_MS))
     }
 

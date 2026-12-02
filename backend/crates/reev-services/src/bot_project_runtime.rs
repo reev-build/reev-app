@@ -126,11 +126,10 @@ fn read_host(
         .ok_or("Bot workspace identity/path mismatch")?;
     let directory = port.read_directory()?;
     let identity_host = remote_host_id_from_workspace_identity(&target.workspace_identity);
-    if target.host_id.is_some() && parsed.source_server_id.is_some() {
-        if target.host_id.as_deref() != identity_host.as_deref() {
+    if target.host_id.is_some() && parsed.source_server_id.is_some()
+        && target.host_id.as_deref() != identity_host.as_deref() {
             return Err("Bot host/identity mismatch".into());
         }
-    }
     let legacy_host = directory.entries.iter().find_map(|e| {
         e.legacy_workspace.as_ref().and_then(|w| {
             (w.workspace_identity == target.workspace_identity

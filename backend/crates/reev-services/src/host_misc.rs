@@ -8,10 +8,10 @@ use std::sync::{Arc, Mutex};
 /// Event push: `(channel, event, data)`.
 pub type Emit<'a> = &'a dyn Fn(&str, &str, Value);
 
-fn obj<'a>(a: &'a [Value], i: usize) -> ServiceResult<&'a serde_json::Map<String, Value>> {
+fn obj(a: &[Value], i: usize) -> ServiceResult<&serde_json::Map<String, Value>> {
     a.get(i).and_then(Value::as_object).ok_or_else(|| ServiceError::Invalid(format!("argument {i} must be an object")))
 }
-fn s<'a>(a: &'a [Value], i: usize) -> ServiceResult<&'a str> {
+fn s(a: &[Value], i: usize) -> ServiceResult<&str> {
     a.get(i).and_then(Value::as_str).ok_or_else(|| ServiceError::Invalid(format!("argument {i} must be a string")))
 }
 
@@ -23,9 +23,10 @@ impl PromptAttachmentTransfer {
         match command {
             "stage" => {
                 let p = obj(a, 0)?;
+                // TS reads only operationId/sizeBytes/localPath; the rest of the descriptor is
+                // pass-through metadata and must not be required (parity).
                 let st = |k: &str| p.get(k).and_then(Value::as_str).ok_or_else(|| ServiceError::Invalid(format!("{k} required")));
                 let (op, local) = (st("operationId")?, st("localPath")?);
-                st("sessionId")?; st("workspacePath")?; st("fileName")?; st("mime")?;
                 let bytes = match p.get("sizeBytes").and_then(Value::as_f64) {
                     Some(n) if n > 0.0 => n as u64,
                     _ => std::fs::metadata(local).map(|m| m.len()).unwrap_or(0),

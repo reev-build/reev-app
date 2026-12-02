@@ -38,6 +38,7 @@ async fn start_cfg(f: impl FnOnce(&mut HubConfig)) -> T {
         allow_missing_origin: true,
         allowed_hosts: vec![format!("127.0.0.1:{}", addr.port())],
         host_caps: HelloMessage::mobile_default_capabilities(),
+        auth_rate: None,
     };
     let mut cfg = HubConfig::new(server);
     cfg.provider =
@@ -134,13 +135,9 @@ impl T {
             } else {
                 pending.push(p);
             }
-            match reassemble_topic_wire_frames(&pending, &|v| is_valid_conversation_frame(v), None)
-            {
-                Reassembled::Complete { frame, .. } => {
-                    out.push(frame);
-                    pending.clear();
-                }
-                _ => {}
+            if let Reassembled::Complete { frame, .. } = reassemble_topic_wire_frames(&pending, &|v| is_valid_conversation_frame(v), None) {
+                out.push(frame);
+                pending.clear();
             }
         }
         out

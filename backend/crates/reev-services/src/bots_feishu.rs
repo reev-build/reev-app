@@ -99,6 +99,8 @@ pub fn read_group_message(text: &str, mentions: &Value, bot_open_id: &str, sende
         content_parts.push(tokens.iter().find(|(k, _)| k == key).unwrap().1.clone());
         text = text[index + key.len()..].to_string();
     }
+    // first_mut borrows content_parts for the whole body; remove(0) inside needs loop+match
+    #[allow(clippy::while_let_loop)]
     loop {
         match content_parts.first_mut() {
             Some(ChannelContentPart::Text(t)) => {
@@ -111,6 +113,7 @@ pub fn read_group_message(text: &str, mentions: &Value, bot_open_id: &str, sende
             _ => break,
         }
     }
+    #[allow(clippy::while_let_loop)]
     loop {
         match content_parts.last_mut() {
             Some(ChannelContentPart::Text(t)) => {
@@ -278,7 +281,7 @@ fn post_registration(client: &dyn HttpClient, domain: &str, body: &[(&str, &str)
 
 /// Minimal URL searchParams.set for the registration QR url.
 fn set_query_params(url: &str, params: &[(&str, &str)]) -> String {
-    let (base, query) = url.split_once('?').map(|(b, q)| (b, q)).unwrap_or((url, ""));
+    let (base, query) = url.split_once('?').unwrap_or((url, ""));
     let mut pairs: Vec<String> = query.split('&').filter(|p| !p.is_empty()).map(str::to_string).collect();
     for (k, _) in params {
         pairs.retain(|p| p.split('=').next() != Some(*k));

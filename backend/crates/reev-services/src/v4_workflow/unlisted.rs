@@ -12,7 +12,7 @@ pub struct UnlistedDelta {
 
 fn at_least_zero(v: i64) -> i64 { if v > 0 { v } else { 0 } }
 
-fn bucket_get<'a>(b: &'a Value, k: &str) -> i64 {
+fn bucket_get(b: &Value, k: &str) -> i64 {
     get(b, k).and_then(as_int).unwrap_or(0)
 }
 
@@ -26,7 +26,7 @@ pub fn add_to_unlisted_bucket(
 ) -> Option<Vec<Value>> {
     let current: Vec<Value> = buckets.cloned().unwrap_or_default();
     let index = current.iter().position(|b| get_str(b, "phaseName") == phase_name);
-    if index.is_none() && current.len() >= max_phases + 1 {
+    if index.is_none() && current.len() > max_phases {
         return buckets.cloned();
     }
     let base = index.map(|i| &current[i]);

@@ -33,6 +33,7 @@ impl GenUiStore {
         Ok(Self { path: path.to_path_buf(), conn: Mutex::new(conn) })
     }
 
+    /// Root directory the store was opened at.
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -57,6 +58,7 @@ impl GenUiStore {
         rows.into_iter().map(|(p, t, s, u)| Self::row_to_record(scope_key, &p, &t, &s, u)).collect()
     }
 
+    /// Read one scope/path record, or None when absent.
     pub fn read_record(&self, scope_key: &str, path: &str) -> Result<Option<Value>> {
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let row = conn
@@ -92,7 +94,7 @@ impl GenUiStore {
             conn.execute("DELETE FROM gen_ui_records WHERE scope_key=?", params![scope_key])?;
             return Ok(());
         }
-        let marks = std::iter::repeat("?").take(keep_paths.len()).collect::<Vec<_>>().join(",");
+        let marks = std::iter::repeat_n("?", keep_paths.len()).collect::<Vec<_>>().join(",");
         let sql = format!("DELETE FROM gen_ui_records WHERE scope_key=? AND path NOT IN ({marks})");
         let mut stmt = conn.prepare(&sql)?;
         let mut bind: Vec<Box<dyn rusqlite::types::ToSql>> = vec![Box::new(scope_key.to_string())];

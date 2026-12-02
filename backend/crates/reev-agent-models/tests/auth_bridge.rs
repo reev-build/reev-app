@@ -34,7 +34,7 @@ fn registry_mirrors_into_directory_and_admin_respects_approval() {
     assert_eq!(ts.access_token("secret:acme").unwrap().as_deref(), Some("sk-acme"));
     assert_eq!(ts.extra_headers("chatgpt-codex"), vec![("chatgpt-account-id".to_string(), "acct-9".to_string())]);
 
-    let n = sync_registry(&dir, &reg);
+    let _n = sync_registry(&dir, &reg);
     assert_eq!(sync_registry(&dir, &reg), 0, "builtin presets are disabled until the user enables them");
     reg.apply(Change::SetEnabled { id: "chatgpt-codex".into(), enabled: true }, Actor::User).unwrap();
     assert!(dir.find_raw("chatgpt-codex").is_some());
@@ -46,7 +46,7 @@ fn registry_mirrors_into_directory_and_admin_respects_approval() {
     reg.apply(Change::Add { config: cfg }, Actor::User).unwrap();
     assert!(dir.generation() > g);
     let rule = dir.find_raw("acme").expect("mirrored");
-    assert!(rule.to_string().find("sk-acme").is_none(), "no key copied into rules");
+    assert!(!rule.to_string().contains("sk-acme"), "no key copied into rules");
     let (ep, a) = from_provider_rule(&rule, "a1", Some(ts.clone())).unwrap();
     assert_eq!(ep.base_url, "https://api.acme.example/v1");
     assert!(a.headers(ep.api_type).unwrap().contains(&("authorization".to_string(), "Bearer sk-acme".to_string())));

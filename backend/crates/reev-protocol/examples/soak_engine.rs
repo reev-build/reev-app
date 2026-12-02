@@ -307,6 +307,7 @@ async fn main() {
         allow_missing_origin: true,
         allowed_hosts: vec![format!("127.0.0.1:{}", addr.port())],
         host_caps: HelloMessage::mobile_default_capabilities(),
+        auth_rate: None,
     };
     let mut cfg = HubConfig::new(server);
     cfg.provider = Arc::new(|id: &str| Some(reev_protocol::publisher::SessionSeed::empty(id)));

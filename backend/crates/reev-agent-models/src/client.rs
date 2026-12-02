@@ -24,12 +24,14 @@ pub struct HttpModelClient {
     cache_policy: Option<(crate::cache_policy::CachePolicy, Option<String>)>,
     last: std::sync::Mutex<crate::timing::Timings>,
     connect_ms: u64,
+    /// Documented alternate base URL, set after the configured one was refused as moved (see `gate::alternate_base`).
+    switched_base: std::sync::Mutex<Option<String>>,
 }
 
 impl HttpModelClient {
     pub fn new(endpoint: ModelEndpoint, auth: Arc<dyn AuthSource>, transport: Arc<dyn HttpTransport>, rules: &ModelRules) -> Result<Self, ModelError> {
         let resolved = rules.resolve(&endpoint.model_id, endpoint.api_type, &endpoint.base_url)?;
-        Ok(Self { endpoint, auth, transport, retry: RetryPolicy::default(), sleeper: Arc::new(RealSleeper), resolved, cache_policy: None, gzip_min: None, on_retry: None, last: Default::default(), connect_ms: 0 })
+        Ok(Self { endpoint, auth, transport, retry: RetryPolicy::default(), sleeper: Arc::new(RealSleeper), resolved, cache_policy: None, gzip_min: None, on_retry: None, last: Default::default(), connect_ms: 0, switched_base: Default::default() })
     }
     /// Default HTTPS transport (ureq + rustls/ring) and the built-in rules.
     #[cfg(feature = "net")]
@@ -74,7 +76,8 @@ impl HttpModelClient {
         Ok(body)
     }
     fn url(&self) -> String {
-        let b = &self.endpoint.base_url;
+        let sw = self.switched_base.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let b = sw.as_ref().unwrap_or(&self.endpoint.base_url);
         match self.endpoint.api_type {
             ApiType::AnthropicMessages => anthropic::messages_url(b),
             ApiType::OpenAiChat => openai::chat_url(b),
@@ -122,13 +125,22 @@ impl HttpModelClient {
                     Err(e) => { err = Some(e); return false; }
                 }
             }
-            !complete || true
+            // Always keep draining the response body, whether or not the terminal
+            // event arrived: a truncated SSE stream still counts as received, and
+            // the partial result is finalized by dec.finish() after the stream ends.
+            true
         });
         self.last.lock().unwrap_or_else(|e| e.into_inner()).ttfb_ms = ttfb.unwrap_or(0);
         let emitted = dec.emitted();
         if let Some(e) = err { return (Err(e), emitted); }
         match res {
-            Err(TransportError::Status { status, retry_after, body }) => return (Err(classify_http(status, &body, retry_after)), false),
+            Err(TransportError::Status { status, retry_after, body }) => {
+                if let Some(g) = crate::gate::classify(status, &body) {
+                    let detail = format!("{status} {}", extract_message(&body));
+                    return (Err(ModelError::Gate { code: g.code().into(), message: crate::gate::tag(g, &detail) }), false);
+                }
+                return (Err(classify_http(status, &body, retry_after)), false);
+            }
             Err(TransportError::Io(m)) => return (Err(ModelError::Network(m)), emitted),
             Ok(()) => {}
         }
@@ -169,6 +181,7 @@ impl ModelProvider for HttpModelClient {
         let body = serde_json::to_vec(&self.build_body(req)?).map_err(|e| ModelError::Config(e.to_string()))?;
         let mut attempt = 0u32;
         let mut refreshed = false;
+        let mut moved = false;
         let mut waited = std::time::Duration::ZERO;
         let started = std::time::Instant::now();
         *self.last.lock().unwrap_or_else(|e| e.into_inner()) = crate::timing::Timings { connect_ms: self.connect_ms, ..Default::default() };
@@ -178,6 +191,17 @@ impl ModelProvider for HttpModelClient {
             { let mut l = self.last.lock().unwrap_or_else(|e| e.into_inner()); l.attempts = attempt; l.total_ms = started.elapsed().as_millis() as u64; }
             let e = match r { Ok(t) => return Ok(t), Err(e) => e };
             if matches!(e, ModelError::Cancelled) { return Err(e); }
+            // A vendor whose base URL moved (documented alternate): one retry on the new base. Never a change of client identity.
+            if !emitted && !moved {
+                let refused = matches!(&e, ModelError::Gate { code, .. } if code == "free-tier") || matches!(&e, ModelError::BadRequest { status, .. } if *status == 404 || *status == 410);
+                if refused {
+                    if let Some(alt) = crate::gate::alternate_base(&self.endpoint.base_url, self.endpoint.api_type) {
+                        moved = true;
+                        *self.switched_base.lock().unwrap_or_else(|x| x.into_inner()) = Some(alt);
+                        continue;
+                    }
+                }
+            }
             if matches!(e, ModelError::Auth { .. }) && !refreshed && !emitted {
                 refreshed = true;
                 if self.auth.on_unauthorized() { continue; }

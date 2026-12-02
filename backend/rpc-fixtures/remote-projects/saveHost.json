@@ -1,0 +1,18 @@
+{
+  "channel": "remote-projects",
+  "method": "saveHost",
+  "request": {
+    "params": [
+      {
+        "name": "office-box",
+        "baseUrl": "https://hub.example.com",
+        "token": "tok"
+      }
+    ]
+  },
+  "error": {
+    "code": "remote-project.controller-only",
+    "message": "remote-project.controller-only"
+  },
+  "schema": "reev-rpc-fixture/1"
+}

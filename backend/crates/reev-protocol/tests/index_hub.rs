@@ -2,12 +2,10 @@
 //! End-to-end tests of the REAL hub handlers over a loopback WebSocket, strict TS shapes.
 use futures_util::{SinkExt, StreamExt};
 use reev_protocol::assembler::{reassemble_topic_wire_frames, Reassembled};
-use reev_protocol::binary::base64_encode;
 use reev_protocol::handshake::HelloMessage;
-use reev_protocol::hub::{Hub, HubConfig, IngestOpts};
+use reev_protocol::hub::{Hub, HubConfig};
 use reev_protocol::ws::{bind_loopback, ServerConfig};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -20,7 +18,6 @@ type Conn =
 struct T {
     hub: Hub,
     ws: Conn,
-    addr: std::net::SocketAddr,
     id: u64,
     events: Vec<Value>,
 }
@@ -35,6 +32,7 @@ async fn start_cfg(f: impl FnOnce(&mut HubConfig)) -> T {
         allow_missing_origin: true,
         allowed_hosts: vec![format!("127.0.0.1:{}", addr.port())],
         host_caps: HelloMessage::mobile_default_capabilities(),
+        auth_rate: None,
     };
     let mut cfg = HubConfig::new(server);
     f(&mut cfg);
@@ -45,7 +43,6 @@ async fn start_cfg(f: impl FnOnce(&mut HubConfig)) -> T {
     let mut t = T {
         hub,
         ws,
-        addr,
         id: 0,
         events: vec![],
     };
@@ -129,13 +126,9 @@ impl T {
             } else {
                 pending.push(p);
             }
-            match reassemble_topic_wire_frames(&pending, &|_v| true, None)
-            {
-                Reassembled::Complete { frame, .. } => {
-                    out.push(frame);
-                    pending.clear();
-                }
-                _ => {}
+            if let Reassembled::Complete { frame, .. } = reassemble_topic_wire_frames(&pending, &|_v| true, None) {
+                out.push(frame);
+                pending.clear();
             }
         }
         out

@@ -21,7 +21,7 @@ fn recall_store_files_are_owner_only() {
     let t = d.path().join("v2/tasks-index.sqlite");
     reev_data::db::open(&t, 100).unwrap();
     assert_eq!(mode(&t), 0o600);
-    assert_eq!(mode(&t.parent().unwrap()), 0o700);
+    assert_eq!(mode(t.parent().unwrap()), 0o700);
     // error strings carry ids and counts, never stored text
     let e = reev_data::db::open(&dir, 100).unwrap_err().to_string(); // a directory is not a database
     assert!(!e.contains("0123456789abcdef"), "error leaked stored content: {e}");

@@ -65,6 +65,8 @@ pub struct EngineConfig {
     pub history_context: Option<crate::histctx::HistoryContextCfg>,
     /// Opt-in: merge live `model.streaming` pushes per frame (see `coalesce`). Default off; the event log is never merged.
     pub stream_coalesce: Option<crate::coalesce::CoalesceCfg>,
+    /// Entitlement check for a requested model; Err(reason) refuses the switch (at request and again at apply).
+    pub model_gate: Option<Arc<dyn Fn(Option<&str>, Option<&Value>) -> Result<(), String> + Send + Sync>>,
     /// Opt-in gen-ui (option B): one state-context append on user send, stripped for display, plus the prompt block.
     pub gen_ui: Option<crate::genui::GenUiCfg>,
     pub memory_extractor: Option<Arc<dyn Fn(&str, &str, &[Message]) + Send + Sync>>,
@@ -73,7 +75,7 @@ pub struct EngineConfig {
 
 impl EngineConfig {
     pub fn new(store: Arc<dyn SessionStore>, model: Arc<dyn ModelClient>, tools: Arc<dyn ToolRuntime>) -> Self {
-        Self { store, model, tools, default_model: None, system_prompt: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 80, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, gen_ui: None }
+        Self { store, model, tools, default_model: None, system_prompt: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 80, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, gen_ui: None }
     }
 }
 
@@ -125,6 +127,7 @@ impl MetaLite {
 mod ops;
 mod edit;
 mod spill;
+mod modelswitch;
 mod viewcache;
 pub use edit::{map_attachments, EditArgs, ExecCfg, EDIT_QUEUE_FALLBACK_REASON};
 
@@ -285,6 +288,9 @@ impl Engine {
             feedback: Default::default(),
             highspeed_metrics: Default::default(),
             intents: Default::default(),
+            pending_switch: None,
+            switch_seq: 0,
+            applied_switch_client_ids: vec![],
             discarded_contexts: vec![],
         };
         if self.0.sessions.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&meta.session_id) || self.0.cfg.store.load(&meta.session_id).map_err(io_err)?.is_some() {
@@ -733,6 +739,8 @@ impl Engine {
                 }
             }
             self.micro_step(s, &turn_id);
+            // response boundary: a queued model switch takes effect before the next request is built
+            self.apply_pending_switch(s, "step");
             let meta = MetaLite::of(s);
             let thought = turn_thought.get_or_insert_with(|| meta.thought_level.clone()).clone();
             // window nearly full (same 90% line as the forced microcompact): correctness beats cache cost
@@ -1050,6 +1058,7 @@ impl Engine {
         if ev == "turn.completed" && self.0.cfg.generate_titles {
             self.generate_title(s);
         }
+        self.apply_pending_switch(s, "turnEnd");
         self.set_phase_loose(s, TurnPhase::Idle);
         let mut st = s.status.lock().unwrap_or_else(|e| e.into_inner());
         if *st != Status::Closed {
@@ -1312,6 +1321,11 @@ impl Engine {
         if !out.is_error && (call.name == "ExitPlanMode" || call.name == "EnterPlanMode") {
             let cur = s.meta.lock().unwrap_or_else(|e| e.into_inner()).mode;
             let target = if call.name == "EnterPlanMode" { Some(Mode::Plan) } else if cur == Mode::Plan { Some(Mode::Edit) } else { None };
+            // an approved exit also drops the read-only overlay, or the model is told "approved" and stays blocked
+            if call.name == "ExitPlanMode" && s.meta.lock().unwrap_or_else(|e| e.into_inner()).plan_enabled {
+                let sid = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
+                let _ = self.set_config_plan(&sid, None, None, None, None, Some(false));
+            }
             if let Some(t) = target {
                 if t != cur {
                     let sid = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
@@ -1475,9 +1489,11 @@ impl Engine {
             return Decision::Deny(format!("blocked by hook: {r}"));
         }
         let plan = mode == Mode::Plan || s.meta.lock().unwrap_or_else(|e| e.into_inner()).plan_enabled;
-        if plan && tools.is_mutating(call) {
+        if plan && plan_blocks(tools.as_ref(), call) {
             return Decision::Deny("plan mode is read-only".into());
         }
+        // leaving plan mode is the user's decision: always ask, whatever the mode, "always allow" memory or taint state
+        let exit_plan = plan && call.name == "ExitPlanMode";
         let mut need = tools.permission(call, ctx);
         // taint rule: after untrusted content entered this turn, external-send tools always need approval
         // (yolo/twop never ask by design; the tainted flag is cleared when the next user turn starts).
@@ -1495,6 +1511,7 @@ impl Engine {
             s.allow.lock().unwrap_or_else(|e| e.into_inner()).remove(&call.name);
         }
         match need {
+            PermissionNeed::Allow if exit_plan => self.ask_host(s, call, "Approve plan", &call.input.to_string(), false, cancel, turn_id),
             PermissionNeed::Allow => Decision::Allow,
             PermissionNeed::Deny(r) => Decision::Deny(r),
             PermissionNeed::Ask { title, detail, edit, dangerous } => {
@@ -1506,7 +1523,7 @@ impl Engine {
                     Mode::Edit => edit,
                     Mode::Build | Mode::Plan => false,
                 };
-                if skip || s.allow.lock().unwrap_or_else(|e| e.into_inner()).contains(&call.name) {
+                if !exit_plan && (skip || s.allow.lock().unwrap_or_else(|e| e.into_inner()).contains(&call.name)) {
                     return Decision::Allow;
                 }
                 self.ask_host(s, call, &title, &detail, dangerous, cancel, turn_id)
@@ -1751,7 +1768,42 @@ impl Engine {
         }
     }
 
+    /// "Summarize from here": fold everything before the chosen user message into a summary and keep that
+    /// message and everything after it verbatim. Same append-only rewrite as `compact`.
+    pub fn compact_from(&self, id: &str, message_id: &str) -> Result<Value, RpcError> {
+        let s = self.get(id)?;
+        let _tl = Self::idle_turn_lock(&s).ok_or_else(|| RpcError::new(RpcError::BUSY, "a turn or another compaction is running"))?;
+        if s.queue.lock().unwrap_or_else(|e| e.into_inner()).running {
+            return Err(RpcError::new(RpcError::BUSY, "a turn is running"));
+        }
+        {
+            let view = model_view(&s.messages.lock().unwrap_or_else(|e| e.into_inner()));
+            match view.iter().position(|m| m.id == message_id) {
+                None => return Err(RpcError::invalid("messageId is not in the current model view")),
+                Some(0) => return Err(RpcError::invalid("nothing before that message to summarize")),
+                Some(i) if view[i].role != Role::User || view[i].kind.is_some() => return Err(RpcError::invalid("messageId must be a user message")),
+                _ => {}
+            }
+        }
+        let cancel: Cancel = Arc::new(AtomicBool::new(false));
+        self.emit(&s, "compact.started", json!({"reason": "manual", "from": message_id}));
+        match self.compact_core(&s, &cancel, Some(message_id)) {
+            Ok(v) => {
+                self.emit(&s, "compact.completed", v.clone());
+                Ok(v)
+            }
+            Err(m) => {
+                self.emit(&s, "compact.failed", json!({"message": m}));
+                Err(RpcError::new(RpcError::INTERNAL, m))
+            }
+        }
+    }
+
     fn compact_inner(&self, s: &Arc<Session>, cancel: &Cancel) -> Result<Value, String> {
+        self.compact_core(s, cancel, None)
+    }
+
+    fn compact_core(&self, s: &Arc<Session>, cancel: &Cancel, upto: Option<&str>) -> Result<Value, String> {
         let trig = if s.queue.lock().unwrap_or_else(|e| e.into_inner()).running { "auto" } else { "manual" };
         let mode = s.meta.lock().unwrap_or_else(|e| e.into_inner()).mode;
         self.hook(s, &HookEvent::PreCompact { trigger: trig.into() }, mode);
@@ -1759,10 +1811,15 @@ impl Engine {
         // keep the last N groups starting at a user message (never split a tool-call/result pair)
         let user_idx: Vec<usize> = view.iter().enumerate().filter(|(_, m)| m.role == Role::User && m.kind.is_none()).map(|(i, _)| i).collect();
         let keep_n = self.0.cfg.compact_keep_turns.max(1);
-        if user_idx.len() <= keep_n {
-            return Err("nothing to compact".into());
-        }
-        let cut = user_idx[user_idx.len() - keep_n];
+        let cut = match upto {
+            Some(mid) => view.iter().position(|m| m.id == mid).filter(|i| *i > 0).ok_or("messageId is not in the current model view")?,
+            None => {
+                if user_idx.len() <= keep_n {
+                    return Err("nothing to compact".into());
+                }
+                user_idx[user_idx.len() - keep_n]
+            }
+        };
         let (old, keep_from_id) = (&view[..cut], view[cut].id.clone());
         let mut msgs = old.to_vec();
         msgs.push(Message::user(COMPACT_PROMPT, None));
@@ -1971,7 +2028,7 @@ impl Engine {
             let m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
             (m.session_id.clone(), m.mode, m.model.clone())
         };
-        let payload = json!({"sessionId": sid, "status": *s.status.lock().unwrap_or_else(|e| e.into_inner()), "phase": *s.phase.lock().unwrap_or_else(|e| e.into_inner()), "mode": mode, "model": model, "queueLength": s.queue.lock().unwrap_or_else(|e| e.into_inner()).items.len()});
+        let payload = json!({"sessionId": sid, "status": *s.status.lock().unwrap_or_else(|e| e.into_inner()), "phase": *s.phase.lock().unwrap_or_else(|e| e.into_inner()), "mode": mode, "model": model, "pendingModel": s.meta.lock().unwrap_or_else(|e| e.into_inner()).pending_switch.as_ref().map(|p| json!({"switchId": p.switch_id, "model": p.model})), "queueLength": s.queue.lock().unwrap_or_else(|e| e.into_inner()).items.len()});
         if let Some(n) = self.0.notify.lock().unwrap_or_else(|e| e.into_inner()).clone() {
             n("state/updated", payload);
         }
@@ -2071,6 +2128,20 @@ impl Session {
 /// Tools whose output comes from outside the workspace and may carry injected instructions.
 pub(crate) fn is_untrusted_ingest(name: &str) -> bool {
     matches!(name, "WebFetch" | "WebSearch") || name.starts_with("mcp__") || name.starts_with("mcp_")
+}
+
+/// Plan mode refuses everything that is not known to be read-only (fail closed).
+pub(crate) fn plan_blocks(tools: &dyn ToolRuntime, call: &ToolCall) -> bool {
+    if matches!(call.name.as_str(), "ExitPlanMode" | "EnterPlanMode") {
+        return false;
+    }
+    if tools.is_mutating(call) {
+        return true;
+    }
+    match tools.plan_safe(call) {
+        Some(ok) => !ok,
+        None => is_send_class(&call.name) || call.name.starts_with("mcp__"),
+    }
 }
 
 /// Tools that send data out of the device. WebFetch is excluded: the egress guard asks per new host.

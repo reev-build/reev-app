@@ -21,8 +21,12 @@ pub mod outbound;
 pub mod prepare;
 pub mod submit;
 pub mod draft_options;
+pub mod elicitation;
 pub mod handle_message;
+pub mod prompt;
 pub mod selections;
+pub mod streaming_card;
+pub mod task_stream;
 
 use std::sync::{Arc, Mutex};
 
@@ -33,7 +37,6 @@ use super::bots_core::workspace_key;
 // groupSessions.ts keys: services lane, bots_repo.rs. The Value wrappers add
 // the empty-string defaults their lenient typed structs require (key logic
 // never reads provider/providerUserId).
-pub(crate) use crate::bots_repo::{can_answer_group_question, is_group_owner_command};
 
 pub(crate) fn get_bot_conversation_key(actor: &Value) -> Result<String, String> {
     let mut a = obj(actor).clone();
@@ -100,29 +103,22 @@ pub struct BotsOrchestration {
     /// TS watchTaskStream(bot, actor, context, user) hook;
     /// wired when slice f4 ports the stream watcher.
     pub watch_task_stream: Option<Arc<dyn Fn(&Value, &Value, &Value, &Value) + Send + Sync>>,
-    /// TS handlePendingElicitationText(auth, actor, text) hook (f4 ports it).
-    /// None: elicitation text answers fall through as normal prompts.
-    pub pending_elicitation_text: Option<
-        Arc<
-            dyn Fn(
-                    &commands::AuthorizedContext,
-                    &Value,
-                    &str,
-                ) -> Result<Option<Vec<Value>>, String>
-                + Send
-                + Sync,
-        >,
-    >,
-    /// TS sendPromptInBackground hook (f4 ports it). None: the prompt is
-    /// never sent — wire before enabling private task creation.
-    pub send_prompt_in_background:
-        Option<Arc<dyn Fn(&handle_message::PromptRequest) + Send + Sync>>,
+
+    /// TS privateImTraces: JSON.stringify([taskStreamKey, traceId]) of every
+    /// private-IM-originated prompt, for stream-event provenance.
+    pub private_im_traces: Mutex<std::collections::HashSet<String>>,
+    /// TS streamSubscriptions: active task-stream watchers by taskStreamKey.
+    /// startTaskStream (f4) installs entries; sendPromptInBackground signals
+    /// them via StreamSubscriptionPort::im_input.
+    pub stream_subscriptions:
+        Mutex<std::collections::HashMap<String, prompt::StreamSubscription>>,
     /// TS bindCodes.
     pub bind_codes: Mutex<std::collections::HashMap<String, commands::BindCodeRecord>>,
     /// TS pending/recent remote reconnect dedupe.
     pub reconnect_state: commands::RemoteReconnectState,
-    /// TS liveStatusProgressByTaskId (text per running task; stream watcher writes).
-    pub live_status_progress: Mutex<std::collections::HashMap<String, String>>,
+    /// TS liveStatusProgressByTaskId ((kind, text) per running task; the
+    /// task-stream watcher writes it via update_live_status_progress).
+    pub live_status_progress: Mutex<std::collections::HashMap<String, (String, String)>>,
     /// updateGroupInputReaction (queueCards, slice d) hook.
     pub update_input_reaction: Option<Arc<dyn Fn(&Value, &Value, &str, &str) + Send + Sync>>,
     /// TS runningTasks: tasks this process started and has not seen finish.
@@ -235,8 +231,8 @@ impl BotsOrchestration {
             cancel_topic_inputs: None,
             topic_history_ready: std::sync::Mutex::new(std::collections::HashMap::new()),
             watch_task_stream: None,
-            pending_elicitation_text: None,
-            send_prompt_in_background: None,
+            private_im_traces: Mutex::new(std::collections::HashSet::new()),
+            stream_subscriptions: Mutex::new(std::collections::HashMap::new()),
             state_write_lock: Mutex::new(()),
             now,
             new_uuid,
@@ -767,6 +763,20 @@ pub(crate) mod tests_support {
         })
     }
 
+    pub(crate) fn broadcast_count(b: &FakeBroadcast, channel: &str) -> usize {
+        b.sent.lock().unwrap().iter().filter(|(c, _)| c == channel).count()
+    }
+
+    pub(crate) fn broadcast_payloads(b: &FakeBroadcast, channel: &str) -> Vec<Value> {
+        b.sent
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(c, _)| c == channel)
+            .map(|(_, p)| p.clone())
+            .collect()
+    }
+
     pub(crate) fn orchestration(
         config: Value,
         state: Value,
@@ -794,10 +804,10 @@ pub(crate) mod tests_support {
 
 #[cfg(test)]
 mod tests {
-    use super::tests_support::*;
+    
     use super::*;
 
-    use super::*;
+    
 
     struct FakeRepo {
         config: Mutex<Value>,

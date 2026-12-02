@@ -30,6 +30,14 @@ pub fn install(credentials: std::sync::Arc<reev_services::credential::Credential
     v
 }
 
+/// Connects the effective user MCP servers with `${vault:NAME}` references resolved through the vault.
+/// A missing secret skips that server (reason names only the reference); other servers still connect.
+/// Pin gating stays with the caller (`McpManager::tools_pinned`).
+pub fn build_mcp_manager(home: &std::path::Path, cwd: Option<&std::path::Path>, vault: &HubVault) -> reev_agent_tools::mcp_client::McpManager {
+    let records = reev_extensions::mcp::effective_user_servers(home);
+    reev_agent_tools::mcp_client::McpManager::from_records_with(&records, cwd, vault)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -48,12 +56,4 @@ mod tests {
         assert_eq!(reev_agent_auth::registry::SecretResolver::secret(&v, "nope"), None);
         assert_eq!(reev_protocol::services::review_github::SecretResolver::get(&v, "github").unwrap().as_deref(), Some("tok"));
     }
-}
-
-/// Connects the effective user MCP servers with `${vault:NAME}` references resolved through the vault.
-/// A missing secret skips that server (reason names only the reference); other servers still connect.
-/// Pin gating stays with the caller (`McpManager::tools_pinned`).
-pub fn build_mcp_manager(home: &std::path::Path, cwd: Option<&std::path::Path>, vault: &HubVault) -> reev_agent_tools::mcp_client::McpManager {
-    let records = reev_extensions::mcp::effective_user_servers(home);
-    reev_agent_tools::mcp_client::McpManager::from_records_with(&records, cwd, vault)
 }

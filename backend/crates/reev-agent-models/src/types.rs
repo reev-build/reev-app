@@ -153,6 +153,9 @@ pub enum ModelError {
     Unavailable { status: u16, message: String, retry_after: Option<Duration> },
     #[error("bad request ({status}): {message}")]
     BadRequest { status: u16, message: String },
+    /// The provider refused the client itself (see `gate`). Not retryable; the health layer rotates the provider out.
+    #[error("{message}")]
+    Gate { code: String, message: String },
     #[error("network error: {0}")]
     Network(String),
     #[error("stream error: {0}")]
@@ -180,6 +183,7 @@ impl ModelError {
             Self::ContextOverflow(_) => "context_overflow",
             Self::Unavailable { .. } => "unavailable",
             Self::BadRequest { .. } => "bad_request",
+            Self::Gate { .. } => "gate",
             Self::Network(_) => "network",
             Self::Stream(_) => "stream",
             Self::Cancelled => "cancelled",

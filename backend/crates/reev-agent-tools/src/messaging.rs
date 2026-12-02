@@ -41,6 +41,10 @@ impl Tool for SendMessage {
     fn name(&self) -> &str {
         "SendMessage"
     }
+    /// Sends data out of the session: refused in plan mode.
+    fn plan_safe(&self) -> Option<bool> {
+        Some(false)
+    }
     fn description(&self) -> String {
         contract::get("SendMessage").unwrap().provider_description()
     }
@@ -113,6 +117,10 @@ pub struct RespondToCoordinator {
 impl Tool for RespondToCoordinator {
     fn name(&self) -> &str {
         "RespondToCoordinator"
+    }
+    /// Sends data out of the session: refused in plan mode.
+    fn plan_safe(&self) -> Option<bool> {
+        Some(false)
     }
     fn description(&self) -> String {
         contract::get("RespondToCoordinator").unwrap().provider_description()
@@ -200,7 +208,7 @@ mod tests {
         let e = t.call(&ctx, json!({"to": "a", "summary": "s", "message": "m", "x": 1})).unwrap_err();
         assert!(e.to_string().contains("x: expected recognized property, got unrecognized"), "{e}");
         // message longer than 20000 UTF-16 units
-        let long: String = std::iter::repeat('م').take(20_001).collect();
+        let long: String = std::iter::repeat_n('م', 20_001).collect();
         let e = t.call(&ctx, json!({"to": "a", "summary": "s", "message": long})).unwrap_err();
         assert!(e.to_string().contains("message: expected string with at most 20000"), "{e}");
         // port never touched on validation failure

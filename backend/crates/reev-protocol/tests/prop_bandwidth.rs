@@ -190,7 +190,7 @@ fn p4_negotiate_always_clamped() {
 
 #[test]
 fn p5_blob_range_adversarial_bounds() {
-    let mut r = Rng(0x5EED_A11);
+    let mut r = Rng(0x05EE_DA11);
     let mut st = BlobStore::default();
     let blobs: Vec<(String, String)> = (0..8)
         .map(|_| {
@@ -234,7 +234,7 @@ fn p5_blob_range_adversarial_bounds() {
 
 #[test]
 fn p6_elide_row_adversarial_json() {
-    let mut r = Rng(0xE11D_077);
+    let mut r = Rng(0x0E11_D077);
     for _ in 0..10_000 {
         let mut v = rand_json(&mut r, 5);
         let mut st = BlobStore::default();

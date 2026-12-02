@@ -418,14 +418,14 @@ mod tests {
     fn string_lengths_count_utf16_units_like_zod() {
         let c = get("SendMessage").unwrap();
         // Arabic BMP text: one unit per character, matching JS String.length.
-        let arabic: String = std::iter::repeat('م').take(200).collect();
+        let arabic: String = std::iter::repeat_n('م', 200).collect();
         let v = json!({"to": arabic, "summary": "s", "message": "m"});
         assert!(validate(&c.input_schema, &v).is_ok());
-        let arabic_long: String = std::iter::repeat('م').take(201).collect();
+        let arabic_long: String = std::iter::repeat_n('م', 201).collect();
         let v = json!({"to": arabic_long, "summary": "s", "message": "m"});
         assert!(validate(&c.input_schema, &v).is_err());
         // Astral char counts 2 (JS semantics): 101 emoji = 202 units > 200.
-        let emoji: String = std::iter::repeat('😀').take(101).collect();
+        let emoji: String = std::iter::repeat_n('😀', 101).collect();
         let v = json!({"to": emoji, "summary": "s", "message": "m"});
         assert!(validate(&c.input_schema, &v).is_err());
     }

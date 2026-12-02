@@ -7,6 +7,7 @@
 //!   so the miss is not paid twice;
 //! * the summarizer sees the previous summary as part of the history, so summaries chain instead of piling up;
 //! * the retained tail and everything appended later keeps a stable prefix.
+//!
 //! The produced message has the shape the core engine stores (`kind = compactSummary`, `keep_from`).
 use reev_agent_core::traits::{ModelClient, ModelEvent, ModelRequest};
 use reev_agent_core::types::{Cancel, Message, Role};
@@ -45,7 +46,7 @@ impl Summarizer for ModelSummarizer {
         m.push(Message::user(COMPACT_PROMPT, None));
         let mut sel = t.model_selection.clone().filter(|v| v.is_object());
         if let Some(v) = sel.as_mut() {
-            if !v.get("options").map_or(false, |o| o.is_object()) { v["options"] = serde_json::json!({}); }
+            if !v.get("options").is_some_and(|o| o.is_object()) { v["options"] = serde_json::json!({}); }
             v["options"]["toolChoice"] = serde_json::json!("none");
         }
         let req = ModelRequest { model: t.model.clone(), model_selection: sel, thought_level: t.thought_level.clone(), system: t.system.clone(), messages: m.into(), tools: t.tools.clone() };
@@ -172,6 +173,19 @@ impl BackgroundCompactor {
     }
 }
 
+impl reev_agent_core::traits::TurnCompactor for BackgroundCompactor {
+    fn note_activity(&self, now_ms: u64) {
+        BackgroundCompactor::note_activity(self, now_ms)
+    }
+    fn poll(&self, view: &[Message], prompt_tokens: u64, window: u64, now_ms: u64) -> Option<Message> {
+        BackgroundCompactor::poll(self, view, prompt_tokens, window, now_ms)
+    }
+    fn set_request_template(&self, t: ModelRequest) { *self.template.lock().unwrap_or_else(|e| e.into_inner()) = Some(t); }
+    fn reset(&self) {
+        BackgroundCompactor::reset(self)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -267,18 +281,5 @@ mod tests {
         assert_eq!(tail_cut(&v, 1), Some(6));
         assert_eq!(tail_cut(&v, 2), Some(4));
         assert_eq!(tail_cut(&v, 4), None);
-    }
-}
-
-impl reev_agent_core::traits::TurnCompactor for BackgroundCompactor {
-    fn note_activity(&self, now_ms: u64) {
-        BackgroundCompactor::note_activity(self, now_ms)
-    }
-    fn poll(&self, view: &[Message], prompt_tokens: u64, window: u64, now_ms: u64) -> Option<Message> {
-        BackgroundCompactor::poll(self, view, prompt_tokens, window, now_ms)
-    }
-    fn set_request_template(&self, t: ModelRequest) { *self.template.lock().unwrap_or_else(|e| e.into_inner()) = Some(t); }
-    fn reset(&self) {
-        BackgroundCompactor::reset(self)
     }
 }

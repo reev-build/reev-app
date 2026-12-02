@@ -33,7 +33,7 @@ fn pair_authenticate_and_token_is_stored_hashed() {
     assert!(!std::fs::read_to_string(&path).unwrap().contains(&token));
     let dev = st.authenticate(&token, "peer").unwrap();
     assert_eq!(dev.name, "Pixel");
-    assert_eq!(st.authenticate("0".repeat(64).as_str(), "peer").unwrap_err().to_string().contains("invalidToken"), true);
+    assert!(st.authenticate("0".repeat(64).as_str(), "peer").unwrap_err().to_string().contains("invalidToken"));
 }
 
 #[test]

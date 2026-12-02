@@ -1,0 +1,13 @@
+{
+  "channel": "highspeed-card",
+  "method": "getSnapshot",
+  "request": {
+    "params": []
+  },
+  "result": {
+    "card": null,
+    "nextDrawAt": null,
+    "drawing": false
+  },
+  "schema": "reev-rpc-fixture/1"
+}

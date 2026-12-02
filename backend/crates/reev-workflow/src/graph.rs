@@ -274,7 +274,7 @@ fn lookup(scope: &HashMap<String, Value>, path: &str) -> Result<Value, String> {
 
 fn interpolate(s: &str, scope: &HashMap<String, Value>) -> Result<Value, String> {
     let t = s.trim();
-    if t.starts_with("{{") && t.ends_with("}}") && t[2..t.len() - 2].find("{{").is_none() && t[2..t.len() - 2].find("}}").is_none() && s.trim() == s {
+    if t.starts_with("{{") && t.ends_with("}}") && !t[2..t.len() - 2].contains("{{") && !t[2..t.len() - 2].contains("}}") && s.trim() == s {
         return lookup(scope, &t[2..t.len() - 2]);
     }
     let mut out = String::new();

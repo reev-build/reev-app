@@ -9,26 +9,13 @@ use serde_json::{json, Map, Value};
 use crate::bots_providers::BotProviderAdapter;
 
 use super::callback::admin_required_error;
-use super::commands::{msg, administrator_reply, Authorized, AuthorizedContext, TaskServicePort};
+use super::commands::{msg, administrator_reply, Authorized, AuthorizedContext};
+#[cfg(test)] use super::commands::TaskServicePort;
 use super::dispatch::DispatchPorts;
 use super::inbound::create_outbound;
 use super::prepare::{format_attachment_rejected_reason, prepare_message_content, AttachmentPorts, PreparedBotMessageContent};
 use super::submit::{is_topic_history_permission_error, PreparedTopicHistory, PreparedTopicMessage};
 use super::{obj, BotsOrchestration};
-
-/// TS sendPromptInBackground's argument set (f4 ports the body; the RPC
-/// surface wires this hook).
-pub struct PromptRequest {
-    pub bot: Value,
-    pub actor: Value,
-    pub context: Value,
-    pub task_id: String,
-    pub trace_id: String,
-    pub content: String,
-    pub attachments: Vec<Value>,
-    pub delivery_target: Option<Value>,
-    pub model_selection: Value,
-}
 
 /// TS CONVERSATION_SELECTION_MAX_TEXT_LENGTH (shared/conversationSelection.ts).
 pub const CONVERSATION_SELECTION_MAX_TEXT_LENGTH: usize = 8_000;
@@ -215,17 +202,16 @@ impl BotsOrchestration {
             }
         }
         if !is_group {
-            if let Some(hook) = &self.pending_elicitation_text {
-                let auth_view = AuthorizedContext {
-                    config: Value::Null,
-                    bot: bot.clone(),
-                    user: user.clone(),
-                    context: context.clone(),
-                    locale: locale.map(str::to_string),
-                };
-                if let Some(reply) = hook(&auth_view, actor, s(message, "text").unwrap_or(""))? {
-                    return Ok(reply);
-                }
+            if let Some(reply) = self.handle_pending_elicitation_text(
+                &bot,
+                &context,
+                actor,
+                s(message, "text").unwrap_or(""),
+                ports.tasks,
+                ports.typing_manager,
+                ports.selections,
+            )? {
+                return Ok(reply);
             }
             if s(&context, "mode") == Some("task")
                 && s(&context, "activeTaskId").is_some()
@@ -452,19 +438,21 @@ impl BotsOrchestration {
                 "prompt_sent",
                 Some(json!({"task": broadcast_task, "prompt": Value::Object(prompt)})),
             );
-            if let Some(hook) = &self.send_prompt_in_background {
-                hook(&PromptRequest {
-                    bot: bot.clone(),
-                    actor: actor.clone(),
-                    context: context.clone(),
-                    task_id: task_id.clone(),
-                    trace_id,
-                    content: prepared.content.clone(),
-                    attachments: prepared.zcode_attachments.clone(),
-                    delivery_target: super::message::resolve_automation_bot_delivery_target(actor),
-                    model_selection: submission_draft_options.get("modelSelection").cloned().unwrap_or(Value::Null),
-                });
-            }
+            let delivery_target = super::message::resolve_automation_bot_delivery_target(actor);
+            self.send_prompt_in_background(
+                ports.tasks,
+                ports.typing_manager,
+                outbound,
+                &bot,
+                actor,
+                &context,
+                &task_id,
+                &trace_id,
+                &prepared.content,
+                &prepared.zcode_attachments,
+                delivery_target.as_ref(),
+                submission_draft_options.get("modelSelection"),
+            );
             return Ok(vec![]);
         }
 
@@ -523,19 +511,21 @@ impl BotsOrchestration {
             "prompt_sent",
             Some(json!({"prompt": Value::Object(prompt)})),
         );
-        if let Some(hook) = &self.send_prompt_in_background {
-            hook(&PromptRequest {
-                bot: bot.clone(),
-                actor: actor.clone(),
-                context: context.clone(),
-                task_id: task_id.clone(),
-                trace_id,
-                content: prepared.content.clone(),
-                attachments: prepared.zcode_attachments.clone(),
-                delivery_target: super::message::resolve_automation_bot_delivery_target(actor),
-                model_selection: effective_selection.cloned().unwrap_or(Value::Null),
-            });
-        }
+        let delivery_target = super::message::resolve_automation_bot_delivery_target(actor);
+        self.send_prompt_in_background(
+            ports.tasks,
+            ports.typing_manager,
+            outbound,
+            &bot,
+            actor,
+            &context,
+            &task_id,
+            &trace_id,
+            &prepared.content,
+            &prepared.zcode_attachments,
+            delivery_target.as_ref(),
+            effective_selection,
+        );
         Ok(vec![])
     }
 }
@@ -596,6 +586,7 @@ mod tests {
         modes: Mutex<Vec<Value>>,
         resumed: Mutex<Vec<Value>>,
         removed: Mutex<Vec<Value>>,
+        prompts: Mutex<Vec<Value>>,
         fail_mode: bool,
         stored_selection: Option<Value>,
         blocked: bool,
@@ -630,6 +621,10 @@ mod tests {
         }
         fn get_task_model_selection(&self, _: &Value) -> Result<Option<Value>, String> {
             Ok(self.stored_selection.clone())
+        }
+        fn send_prompt(&self, _: &Value, r: &Value) -> Result<(), String> {
+            self.prompts.lock().unwrap().push(r.clone());
+            Ok(())
         }
     }
 
@@ -666,21 +661,15 @@ mod tests {
         o: BotsOrchestration,
         repo: Arc<FakeRepo>,
         bc: Arc<FakeBroadcast>,
-        prompts: Arc<Mutex<Vec<(String, String, Value)>>>,
         watched: Arc<Mutex<usize>>,
     }
 
     fn rig(context: Value) -> Rig {
         let (mut o, repo, bc) = orchestration(config(), private_state(context));
-        let prompts = Arc::new(Mutex::new(vec![]));
-        let p2 = prompts.clone();
-        o.send_prompt_in_background = Some(Arc::new(move |r: &PromptRequest| {
-            p2.lock().unwrap().push((r.task_id.clone(), r.content.clone(), r.model_selection.clone()));
-        }));
         let watched = Arc::new(Mutex::new(0));
         let w2 = watched.clone();
         o.watch_task_stream = Some(Arc::new(move |_, _, _, _| { *w2.lock().unwrap() += 1; }));
-        Rig { o, repo, bc, prompts, watched }
+        Rig { o, repo, bc, watched }
     }
 
     fn run(rig: &Rig, tasks: &Tasks, status: &Status, msg: &Value) -> Result<Vec<Value>, String> {
@@ -696,6 +685,7 @@ mod tests {
             group_info: None,
             selections: &selections,
             submit_elicitation: &submit,
+            typing_manager: None,
         };
         let cache = || -> Result<String, String> { Ok("/tmp".into()) };
         rig.o.handle_message(msg, None, &ports, None, None, &NoFetch, &cache, &|| true)
@@ -725,9 +715,9 @@ mod tests {
         assert_eq!(state["bots"][&key]["activeTaskId"], "t-new");
         assert_eq!(state["bots"][&key]["mode"], "task");
         assert!(state["bots"][&key].get("draftOptions").is_none());
-        let prompts = r.prompts.lock().unwrap();
-        assert_eq!(prompts[0].0, "t-new");
-        assert_eq!(prompts[0].1, "hello world");
+        let prompts = tasks.prompts.lock().unwrap();
+        assert_eq!(prompts[0]["taskId"], "t-new");
+        assert_eq!(prompts[0]["content"], "hello world");
         assert_eq!(*r.watched.lock().unwrap(), 1);
         assert!(r.o.running_tasks.lock().unwrap().contains("t-new"));
         let sent = r.bc.sent.lock().unwrap();
@@ -745,7 +735,7 @@ mod tests {
         assert_eq!(tasks.removed.lock().unwrap()[0]["taskId"], "t-new");
         let key = get_bot_conversation_key(&private_actor()).unwrap();
         assert_eq!(r.repo.state()["bots"][&key]["mode"], "draft");
-        assert!(r.prompts.lock().unwrap().is_empty());
+        assert!(tasks.prompts.lock().unwrap().is_empty());
     }
 
     #[test]
@@ -767,7 +757,7 @@ mod tests {
         let out = run(&r, &tasks, &Status { view: view() }, &message("again")).unwrap();
         assert!(out.is_empty());
         assert_eq!(tasks.resumed.lock().unwrap()[0]["taskId"], "t1");
-        assert_eq!(r.prompts.lock().unwrap()[0].0, "t1");
+        assert_eq!(tasks.prompts.lock().unwrap()[0]["taskId"], "t1");
         assert!(tasks.created.lock().unwrap().is_empty());
     }
 
@@ -778,7 +768,7 @@ mod tests {
         let tasks = Tasks::default();
         let err = run(&r, &tasks, &Status { view: view() }, &message("again")).unwrap_err();
         assert!(err.contains("model selection"), "{err}");
-        assert!(r.prompts.lock().unwrap().is_empty());
+        assert!(tasks.prompts.lock().unwrap().is_empty());
     }
 
     #[test]
@@ -825,7 +815,7 @@ mod tests {
         });
         let key = get_bot_state_key(&context).unwrap();
         let (o, repo, bc) = orchestration(config(), json!({"bots": {key: context}}));
-        let rig = Rig { o, repo, bc, prompts: Arc::new(Mutex::new(vec![])), watched: Arc::new(Mutex::new(0)) };
+        let rig = Rig { o, repo, bc, watched: Arc::new(Mutex::new(0)) };
         let msg = json!({"botId": "b1", "actor": {
             "botId": "b1", "provider": "feishu", "providerUserId": "owner", "chatType": "group",
             "chatId": "c1", "providerMessageId": "m-dup",

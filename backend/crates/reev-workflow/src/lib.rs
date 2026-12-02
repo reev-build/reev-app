@@ -1,3 +1,6 @@
+// Lint policy: engine/actor state machines keep rich error payloads (large enum/err by design).
+#![allow(clippy::result_large_err, clippy::large_enum_variant)]
+
 pub mod engine;
 pub mod errors;
 pub mod graph;

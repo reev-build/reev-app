@@ -225,7 +225,7 @@ impl DeviceAuthStore {
     pub fn call(&self, who: &Requester, cmd: &str, a: &[Value]) -> ServiceResult<Value> {
         let s = |i: usize| a.get(i).and_then(Value::as_str).ok_or_else(|| ServiceError::Invalid(format!("argument {i} must be a string")));
         if let Requester::Device(id) = who {
-            if !Self::active(&self.read()?, id).is_some_and(|d| d.tier == "full") { return e("auth.forbidden"); }
+            if Self::active(&self.read()?, id).is_none_or(|d| d.tier != "full") { return e("auth.forbidden"); }
         }
         match cmd {
             "createCode" => self.create_code(who, a.first().and_then(Value::as_str).unwrap_or("full")),

@@ -96,7 +96,7 @@ pub fn trim_command_output(text: &str, max_tokens: usize) -> String {
     let cost = |i: usize| lines[i].chars().count().min(400) + 1;
     let mut keep = vec![false; n];
     let mut used = 0usize;
-    let mut take = |i: usize, keep: &mut Vec<bool>, used: &mut usize, limit: usize| -> bool {
+    let take = |i: usize, keep: &mut Vec<bool>, used: &mut usize, limit: usize| -> bool {
         if keep[i] {
             return true;
         }
@@ -126,8 +126,8 @@ pub fn trim_command_output(text: &str, max_tokens: usize) -> String {
     }
     // signal lines with one line of context: strong ones first, then weak ones, until the budget is spent
     for rank in [2u8, 1u8] {
-        for i in 0..n {
-            if signal_rank(lines[i]) == rank {
+        for (i, line) in lines.iter().enumerate() {
+            if signal_rank(line) == rank {
                 for j in [i.saturating_sub(1), i, (i + 1).min(n - 1)] {
                     if !take(j, &mut keep, &mut used, budget) && j == i {
                         break;

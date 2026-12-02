@@ -617,6 +617,12 @@ pub struct GitService {
     collapsed_untracked: Mutex<HashSet<String>>,
 }
 
+impl Default for GitService {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl GitService {
     pub fn new() -> Self {
         Self {

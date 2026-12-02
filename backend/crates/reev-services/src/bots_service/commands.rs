@@ -7,14 +7,15 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
+#[cfg(test)] use serde_json::Map;
 
 use crate::bots_core::{
     find_authorized_bot, find_bot, is_feishu_provider, is_user_command_allowed,
     is_workspace_allowed, workspace_key, workspace_label,
 };
 use crate::bots_messages::format_bot_message;
-use crate::bots_repo::{can_answer_group_question, is_group_owner_command, BOT_MENU_COMMAND_ORDER};
+use crate::bots_repo::{can_answer_group_question, is_group_owner_command};
 
 use super::context::WorkspaceRuntimePort;
 use super::inbound::create_outbound;
@@ -62,9 +63,7 @@ impl GroupAdminAttention {
         if actor.get("chatType").and_then(Value::as_str) != Some("group") {
             return None;
         }
-        if actor.get("chatId").and_then(Value::as_str).is_none() {
-            return None;
-        }
+        actor.get("chatId").and_then(Value::as_str)?;
         let owner = owner?;
         let key = format!("{}:{}", Self::scope(actor, owner), reason);
         let mut sent = self.sent.lock().unwrap();
@@ -553,7 +552,7 @@ impl BotsOrchestration {
         ws: &dyn WorkspaceRuntimePort,
         group_info: Option<&dyn GroupInfoPort>,
     ) -> Result<Vec<Value>, String> {
-        let locale = self.read_locale();
+        let _locale = self.read_locale();
         let actor = &message["actor"];
         let config = self.repo.read_config()?;
         let bot_id = message.get("botId").and_then(Value::as_str).unwrap_or("");
@@ -726,7 +725,7 @@ impl BotsOrchestration {
         key_actor.remove("threadId");
         key_actor.remove("conversationThreadId");
         let key = get_bot_conversation_key(&Value::Object(key_actor))?;
-        let mut active = false;
+        let active;
         {
             let _g = self.state_write_lock.lock().unwrap();
             let mut state = self.repo.read_state()?;
@@ -1204,10 +1203,7 @@ impl RemoteReconnectState {
             "",
         ]
         .join("::")
-        .replace(
-            "::",
-            "::",
-        ) + &workspace_key(
+        + &workspace_key(
             context.get("workspacePath").and_then(Value::as_str).unwrap_or(""),
             context.get("workspaceIdentity").and_then(Value::as_str),
         )
@@ -1270,6 +1266,20 @@ pub trait TaskServicePort: Send + Sync {
         Err("runtime does not support resumeTask".into())
     }
     /// TS IZCodeTaskService.getTaskModelSelection; Ok(None) = unknown.
+    /// TS IZCodeTaskService.respondElicitation. Ok(false) = the runtime had
+    /// no such pending request (already handled); the caller answers
+    /// "elicitationHandled" instead of the result card.
+    fn respond_elicitation(&self, context: &Value, request: &Value) -> Result<bool, String> {
+        let _ = (context, request);
+        Err("runtime does not support respondElicitation".into())
+    }
+    /// TS IZCodeTaskService.sendPrompt. The request mirrors the TS call:
+    /// {taskId, traceId, content, attachments? (non-empty only),
+    /// botDeliveryTarget?, modelSelection?} — undefined keys dropped.
+    fn send_prompt(&self, context: &Value, request: &Value) -> Result<(), String> {
+        let _ = (context, request);
+        Err("runtime does not support sendPrompt".into())
+    }
     fn get_task_model_selection(&self, request: &Value) -> Result<Option<Value>, String> {
         let _ = request;
         Err("runtime does not support getTaskModelSelection".into())
@@ -1709,7 +1719,7 @@ impl BotsOrchestration {
                     .lock()
                     .unwrap()
                     .get(id)
-                    .cloned()
+                    .map(|(_, text)| text.clone())
                     .or_else(|| snapshot.as_ref().and_then(crate::bots_status::latest_task_progress))
             } else {
                 None
@@ -1825,7 +1835,7 @@ impl BotsOrchestration {
         status_rt: Option<&dyn StatusRuntimePort>,
         submit_elicitation: &dyn Fn(&AuthorizedContext, &Value, &str) -> Result<Vec<Value>, String>,
     ) -> Result<Vec<Value>, String> {
-        let locale = self.read_locale();
+        let _locale = self.read_locale();
         let actor = &message["actor"];
         let actor_key = super::selections::get_actor_context_key(actor);
         let pending_action = selections.peek_action(&actor_key);

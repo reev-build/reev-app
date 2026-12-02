@@ -1,0 +1,12 @@
+{
+  "channel": "client-scenes",
+  "method": "list",
+  "request": {
+    "params": []
+  },
+  "error": {
+    "code": "fault.service.unknownCommand",
+    "message": "unknown method client-scenes.bogus-command"
+  },
+  "schema": "reev-rpc-fixture/1"
+}

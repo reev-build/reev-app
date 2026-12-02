@@ -604,6 +604,12 @@ pub struct GitCheckpointService {
     lock: Mutex<()>,
 }
 
+impl Default for GitCheckpointService {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl GitCheckpointService {
     pub fn new() -> Self {
         Self { lock: Mutex::new(()) }

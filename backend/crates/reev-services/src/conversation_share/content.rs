@@ -57,7 +57,7 @@ pub fn safe_json(value: &Value, depth: usize) -> bool {
 pub fn json_value_ok(value: &Value) -> bool {
     safe_json(value, 0)
         && serde_json::to_string(value)
-            .map(|s| s.as_bytes().len() <= LIMIT_JSON_BYTES)
+            .map(|s| s.len() <= LIMIT_JSON_BYTES)
             .unwrap_or(false)
 }
 
@@ -236,7 +236,7 @@ fn validate_common(o: &Map<String, Value>) -> Result<(), String> {
         return Err("title not text".into());
     }
     match o.get("version").and_then(|v| v.as_i64()) {
-        Some(v) if v >= 1 && v <= 16 => {}
+        Some(v) if (1..=16).contains(&v) => {}
         _ => return Err("version out of bounds".into()),
     }
     if let Some(p) = o.get("primary") {
@@ -256,7 +256,7 @@ fn validate_common(o: &Map<String, Value>) -> Result<(), String> {
 fn validate_preview_text(v: &Value) -> Result<(), String> {
     match v {
         Value::String(s)
-            if s.chars().count() <= LIMIT_PREVIEW_TEXT && s.as_bytes().len() <= LIMIT_PREVIEW_TEXT =>
+            if s.chars().count() <= LIMIT_PREVIEW_TEXT && s.len() <= LIMIT_PREVIEW_TEXT =>
         {
             Ok(())
         }

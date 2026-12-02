@@ -1,3 +1,6 @@
+// Lint policy for the port: see reev-services. TS-mirrored registry shapes.
+#![allow(clippy::type_complexity)]
+
 #![warn(missing_docs)]
 //! reev-data: the Rust data layer of REEV (SQLite storage, frozen migration journals, task lists, projects).
 //!

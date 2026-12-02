@@ -712,7 +712,7 @@ impl ContextLog {
             let penalty = if cache_expired { 0.0 } else { margin * tail_after as f64 * (p.cache_write - p.cache_read) };
             let gain = removed as f64 * p.cache_read * horizon + if cache_expired { removed as f64 * p.cache_write } else { 0.0 };
             let net = gain - penalty;
-            if best.map_or(true, |b| net > b.1) {
+            if best.is_none_or(|b| net > b.1) {
                 best = Some((j, net, removed));
             }
         }
@@ -842,7 +842,7 @@ fn filler(rng: &mut Rng, chars: usize, tag: usize) -> String {
     let mut s = format!("// result {tag}\n");
     while s.len() < chars {
         s.push_str(W[(rng.next() % 12) as usize]);
-        s.push(if rng.next() % 9 == 0 { '\n' } else { ' ' });
+        s.push(if rng.next().is_multiple_of(9) { '\n' } else { ' ' });
     }
     s
 }

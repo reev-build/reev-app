@@ -151,11 +151,11 @@ impl Highlight {
     }
 
     fn config(&mut self, lang: Lang) -> Result<&HighlightConfiguration, HighlightError> {
-        if !self.configs.contains_key(&lang) {
+        if let std::collections::hash_map::Entry::Vacant(e) = self.configs.entry(lang) {
             let (h, i, l) = lang.queries();
             let mut c = HighlightConfiguration::new(lang.language(), lang.name(), &h, i, l).map_err(|e| HighlightError::Failed(e.to_string()))?;
             c.configure(CLASSES);
-            self.configs.insert(lang, c);
+            e.insert(c);
         }
         Ok(&self.configs[&lang])
     }

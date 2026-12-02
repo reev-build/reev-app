@@ -303,6 +303,7 @@ impl Scheduler {
     }
 
     /// Finish a run. Returns the push (if any) after mute, quiet hours and repeat-collapse rules.
+    #[allow(clippy::too_many_arguments)] // run record fields, mirrors the TS scheduler push
     pub fn run_finished(&self, run_id: &str, status: &str, summary: &str, changed_files: &[String], cost_usd: f64, duration_ms: i64, now_ms: i64) -> Result<Option<Push>, String> {
         if !STATUSES.contains(&status) || status == "running" { return Err(format!("bad status {status}")) }
         let sum: String = summary.chars().take(MAX_SUMMARY).collect();

@@ -137,6 +137,7 @@ pub struct SessionsIndexSnapshot {
     pub sessions: Vec<SessionSummary>,
 }
 
+#[allow(clippy::large_enum_variant)] // TS-mirrored wire shape; deltas are low-frequency
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op")]
 pub enum SessionsIndexDelta {

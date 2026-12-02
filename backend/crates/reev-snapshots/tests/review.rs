@@ -176,7 +176,7 @@ fn live_end_tree_when_turn_not_ended() {
     let f = s.turn_files(&TurnSel::new("t4")).unwrap();
     assert_eq!(f.files.len(), 1);
     assert_eq!(f.files[0].source, ChangeSource::Bash);
-    assert_eq!(f.turn.tree_captured, true);
+    assert!(f.turn.tree_captured);
 }
 
 #[test]

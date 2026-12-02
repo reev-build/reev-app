@@ -210,6 +210,11 @@ impl BreakerClient {
                             e.state = HealthState::Open; e.trips += 1; e.until_ms = now + e.cooldown_ms.max(provider_wait);
                         }
                     }
+                    "gate" => { // the provider refused this client: out of rotation at once, no failure counting
+                        e.last_error = Some((err.kind.clone(), err.message.clone()));
+                        let wait = crate::gate::tag_code(&err.message).and_then(crate::gate::Gate::from_code).map_or(self.cfg.max_cooldown_ms, |g| g.cooldown_ms());
+                        e.state = HealthState::Open; e.trips += 1; e.until_ms = now + wait;
+                    }
                     "rate_limited" => {
                         e.last_error = Some((err.kind.clone(), err.message.clone()));
                         // a rate limit proves the provider is alive: a half-open probe that got one closes the circuit

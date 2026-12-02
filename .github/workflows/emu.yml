@@ -6,35 +6,55 @@ on:
 concurrency:
   group: emu-${{ github.ref }}
   cancel-in-progress: true
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_RELEASE_LTO: "off"
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
 jobs:
-  rust-android:
+  rust-x64:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      CARGO_INCREMENTAL: "0"
-      # faster CI compile: keep opt-level z, drop LTO, parallel codegen
-      CARGO_PROFILE_RELEASE_LTO: "off"
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.90.0
-        with: { targets: "aarch64-linux-android,x86_64-linux-android" }
+        with: { targets: "x86_64-linux-android" }
       - uses: nttld/setup-ndk@v1
         id: ndk
         with: { ndk-version: r28c, add-to-path: false }
       - uses: Swatinem/rust-cache@v2
-        with: { workspaces: "backend -> target" }
+        with: { workspaces: "backend -> target", key: "x86_64" }
       - uses: taiki-e/install-action@v2
         with: { tool: cargo-ndk }
-      - name: cargo ndk reev-android (arm64 + x86_64)
+      - name: cargo ndk reev-android
         working-directory: backend
         env: { ANDROID_NDK_HOME: "${{ steps.ndk.outputs.ndk-path }}" }
-        run: cargo ndk -t arm64-v8a -t x86_64 -o ../jniLibs build --release -p reev-android
+        run: cargo ndk -t x86_64 -o ../jniLibs build --release -p reev-android
       - run: ls -laR jniLibs
       - uses: actions/upload-artifact@v4
-        with: { name: jnilibs, path: jniLibs, retention-days: 7 }
-  flutter-apk:
-    needs: rust-android
+        with: { name: "jnilibs-x86_64", path: jniLibs, retention-days: 7 }
+  rust-arm64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.90.0
+        with: { targets: "aarch64-linux-android" }
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with: { ndk-version: r28c, add-to-path: false }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: "backend -> target", key: "arm64-v8a" }
+      - uses: taiki-e/install-action@v2
+        with: { tool: cargo-ndk }
+      - name: cargo ndk reev-android
+        working-directory: backend
+        env: { ANDROID_NDK_HOME: "${{ steps.ndk.outputs.ndk-path }}" }
+        run: cargo ndk -t arm64-v8a -o ../jniLibs build --release -p reev-android
+      - run: ls -laR jniLibs
+      - uses: actions/upload-artifact@v4
+        with: { name: "jnilibs-arm64-v8a", path: jniLibs, retention-days: 7 }
+  apk-x64:
+    needs: [rust-x64]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -43,6 +63,33 @@ jobs:
         include:
           - { name: x64-demo, platform: android-x64, defines: "--dart-define=REEV_DEMO=true" }
           - { name: x64, platform: android-x64, defines: "" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { cache-read-only: false }
+      - uses: actions/download-artifact@v4
+        with: { name: "jnilibs-x86_64", path: app/android/app/src/main/jniLibs }
+      - name: Flutter deps
+        working-directory: app
+        run: flutter pub get
+      - name: debug APK
+        working-directory: app
+        run: flutter build apk --debug --target-platform ${{ matrix.platform }} ${{ matrix.defines }}
+      - run: cp app/build/app/outputs/flutter-apk/app-debug.apk reev-${{ matrix.name }}-debug.apk && ls -la reev-*.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: "reev-${{ matrix.name }}-debug", path: "reev-${{ matrix.name }}-debug.apk", retention-days: 7 }
+  apk-arm64:
+    needs: [rust-arm64]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
           - { name: arm64, platform: android-arm64, defines: "" }
     steps:
       - uses: actions/checkout@v4
@@ -53,7 +100,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { cache-read-only: false }
       - uses: actions/download-artifact@v4
-        with: { name: jnilibs, path: app/android/app/src/main/jniLibs }
+        with: { name: "jnilibs-arm64-v8a", path: app/android/app/src/main/jniLibs }
       - name: Flutter deps
         working-directory: app
         run: flutter pub get

@@ -189,6 +189,7 @@ pub trait ArtifactStorePort: Send + Sync {
     /// Returns the artifact content as a `data:<mime>;base64,...` URL.
     fn read_tool_result_artifact(&self, uri: &str) -> Result<String, String>;
     /// Request mirrors the TS call; response must carry `path` when materialized.
+    #[allow(clippy::too_many_arguments)] // artifact write needs each field
     fn write_tool_result_binary_artifact(
         &self,
         session_id: &str,

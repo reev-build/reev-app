@@ -41,6 +41,12 @@ fn get_media_preview_format(path: &str) -> Option<(&'static str, &'static str)> 
 
 pub struct MediaPreviewService;
 
+impl Default for MediaPreviewService {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl MediaPreviewService {
     pub fn new() -> Self {
         Self

@@ -265,7 +265,7 @@ fn append_tar_entry(parts: &mut Vec<u8>, source_path: &Path, archive_path: &str)
         let directory_entry_path = if archive_path.ends_with('/') { archive_path.to_string() } else { format!("{archive_path}/") };
         parts.extend_from_slice(&create_tar_header(&directory_entry_path, mode_bits(&source_stat), mtime_seconds(&source_stat), 0, b'5'));
         let mut children: Vec<_> = fs::read_dir(source_path)?.collect::<Result<Vec<_>, _>>()?;
-        children.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
+        children.sort_by_key(|a| a.file_name());
         for child in children {
             let name = child.file_name().to_string_lossy().to_string();
             append_tar_entry(parts, &child.path(), &normalize_archive_path(&format!("{archive_path}/{name}"))?)?;
@@ -377,10 +377,7 @@ pub fn extract_skill_sync_archive(archive: &[u8], target_dir: &Path, max_extract
     let mut extracted_bytes: u64 = 0;
     loop {
         let mut header = [0u8; TAR_BLOCK_SIZE];
-        match read_exact_or_end(&mut decoder, &mut header)? {
-            false => break,
-            true => {}
-        }
+        if !(read_exact_or_end(&mut decoder, &mut header)?) { break }
         if header.iter().all(|b| *b == 0) {
             // Drain the rest so a trailing gzip member cannot keep inflating in the background.
             let mut sink = Vec::new();
@@ -420,7 +417,7 @@ pub fn extract_skill_sync_archive(archive: &[u8], target_dir: &Path, max_extract
             }
         }
         let mut data = vec![0u8; size as usize];
-        if read_exact_or_end(&mut decoder, &mut data)? == false && size > 0 {
+        if !(read_exact_or_end(&mut decoder, &mut data)?) && size > 0 {
             return Err(SkillSyncError::Message("truncated skill sync archive entry".to_string()));
         }
         skip_exactly(&mut decoder, (tar_padded_bytes(size as usize) as u64) - size)?;

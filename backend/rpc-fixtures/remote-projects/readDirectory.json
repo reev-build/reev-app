@@ -1,0 +1,12 @@
+{
+  "channel": "remote-projects",
+  "method": "readDirectory",
+  "request": {
+    "params": []
+  },
+  "result": {
+    "hosts": [],
+    "entries": []
+  },
+  "schema": "reev-rpc-fixture/1"
+}

@@ -86,7 +86,7 @@ pub fn override_to_rule(o: &Value) -> Result<Value, ModelError> {
             if f == 0 { props["supportsToolCall"] = json!(b); } else { props["inputFormat"] = json!({"supportsImage": b}); } }
             _ => return bad(format!("{key} must be true or false")) }
     }
-    if props.as_object().map_or(0, |m| m.len()) == 1 && specs.as_object().map_or(true, |m| m.is_empty()) { return bad("nothing to override".into()); }
+    if props.as_object().map_or(0, |m| m.len()) == 1 && specs.as_object().is_none_or(|m| m.is_empty()) { return bad("nothing to override".into()); }
     let mut rule = json!({"modelMatch": escape(id), "config": {"properties": props, "optionSpecs": specs}});
     if let Some(a) = o["apiType"].as_str().filter(|a| !a.is_empty()) {
         let t = ApiType::parse(a).ok_or_else(|| ModelError::Config(format!("capability override: unknown apiType {a:?}")))?;

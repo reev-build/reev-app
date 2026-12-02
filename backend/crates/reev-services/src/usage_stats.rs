@@ -66,7 +66,7 @@ impl Url {
         let (scheme, rest) = u.split_once("://").ok_or_else(|| ServiceError::Invalid(format!("invalid url {u}")))?;
         let rest = rest.split('#').next().unwrap_or("");
         let (pathq, host) = match rest.find(['/', '?']) { Some(i) => (&rest[i..], &rest[..i]), None => ("", rest) };
-        let (path, q) = pathq.split_once('?').map(|(p, q)| (p, q)).unwrap_or((pathq, ""));
+        let (path, q) = pathq.split_once('?').unwrap_or((pathq, ""));
         let params = q.split('&').filter(|s| !s.is_empty()).map(|kv| { let (k, v) = kv.split_once('=').unwrap_or((kv, "")); (crate::oauth_providers::percent_decode(k), crate::oauth_providers::percent_decode(v)) }).collect();
         Ok(Url { base: format!("{scheme}://{host}"), path: if path.is_empty() { "/".into() } else { path.into() }, params })
     }
@@ -76,9 +76,12 @@ impl Url {
             None => self.params.push((k.into(), v.into())),
         }
     }
-    fn to_string(&self) -> String {
+}
+
+impl std::fmt::Display for Url {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let q = if self.params.is_empty() { String::new() } else { format!("?{}", self.params.iter().map(|(k, v)| format!("{}={}", crate::oauth_providers::percent_encode(k), crate::oauth_providers::percent_encode(v))).collect::<Vec<_>>().join("&")) };
-        format!("{}{}{}", self.base, self.path, q)
+        write!(f, "{}{}{}", self.base, self.path, q)
     }
 }
 
@@ -244,7 +247,7 @@ impl UsageStatsService {
         match method {
             "getSnapshot" => self.get_snapshot(&a0),
             "getCodingPlanUsageSnapshot" => self.get_coding_plan_usage_snapshot(&a0),
-            "getCodingPlanRegularTps" => Ok(self.get_coding_plan_regular_tps(&a0)?.map(|f| crate::usage_monitor::n(f)).unwrap_or(Value::Null)),
+            "getCodingPlanRegularTps" => Ok(self.get_coding_plan_regular_tps(&a0)?.map(crate::usage_monitor::n).unwrap_or(Value::Null)),
             m => Err(ServiceError::UnknownMethod(format!("usage-stats.{m}"))),
         }
     }

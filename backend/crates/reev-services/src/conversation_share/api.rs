@@ -747,6 +747,7 @@ pub fn parse_http_date(value: &str) -> Option<i64> {
         [w, mon, "", day, t, y] if WDAYS3.contains(w) && month_of(mon).is_some() => (*day, *t, *y),
         _ => return None,
     };
+    let _w = parts[0];
     let m = month_of(parts[1])?;
     let d: i64 = day_str.parse().ok()?;
     if day_str.len() > 2 || !(1..=31).contains(&d) {

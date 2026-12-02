@@ -1,0 +1,12 @@
+{
+  "channel": "provider-settings",
+  "method": "refresh",
+  "request": {
+    "params": []
+  },
+  "result": {
+    "providers": [],
+    "defaultModelSelection": null
+  },
+  "schema": "reev-rpc-fixture/1"
+}

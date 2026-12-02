@@ -253,7 +253,7 @@ mod tests {
         };
         assert_eq!(fuzzy("main.rs", "main"), Some(3)); // prefix: len - qlen
         assert_eq!(fuzzy("a_main.rs", "main"), Some(102)); // substring: 100 + idx
-        assert_eq!(fuzzy("m_a_i_n", "main"), Some(200 + 0 + 1 + 1 + 1 + 3)); // subsequence
+        assert_eq!(fuzzy("m_a_i_n", "main"), Some(200 + 1 + 1 + 1 + 3)); // subsequence
         assert_eq!(fuzzy("abc", "xyz"), None);
         // name prefix beats path-only match
         assert!(

@@ -307,7 +307,7 @@ mod tests {
     use super::*;
     use crate::bots_providers::{BotProviderTestResult, ProviderError};
     use crate::bots_types::BotOutboundMessage;
-    use std::sync::Mutex;
+    
 
     fn bot() -> BotConfig {
         serde_json::from_value(json!({

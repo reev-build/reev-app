@@ -46,6 +46,7 @@ impl Http {
         r
     }
 
+    #[allow(clippy::result_large_err)] // ureq::Error is the transport's own type; boxing breaks the callback shape
     fn send(&self, req: ureq::Request, body: Body) -> std::result::Result<ureq::Response, ureq::Error> {
         match body {
             Body::None => req.call(),

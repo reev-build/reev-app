@@ -125,7 +125,7 @@ impl ProviderTool {
                 let url = s.config.models.live_url.clone().unwrap_or_else(|| format!("{}/models", s.config.base_url.trim_end_matches('/')));
                 let h = match &s.config.auth {
                     AuthSpec::None => None,
-                    _ => r.resolve(&s.config.id, s.models.first().map(|m| m.id.as_str()).unwrap_or("")).ok().and_then(|rt| rt.headers.into_iter().find(|(k, _)| k.eq_ignore_ascii_case("authorization") || s.config.headers.get(k).is_none())),
+                    _ => r.resolve(&s.config.id, s.models.first().map(|m| m.id.as_str()).unwrap_or("")).ok().and_then(|rt| rt.headers.into_iter().find(|(k, _)| k.eq_ignore_ascii_case("authorization") || !s.config.headers.contains_key(k))),
                 };
                 match fetch_live_models(&r.http, &url, h.as_ref().map(|(a, b)| (a.as_str(), b.as_str()))) {
                     Ok(m) => Ok(json!({"status":"ok","reachable":true,"models_seen": m.len()})),

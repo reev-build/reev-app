@@ -155,7 +155,7 @@ pub struct Summary {
     pub connect_p95_ms: u64,
 }
 
-fn q(v: &mut Vec<f64>, p: f64) -> f64 {
+fn q(v: &mut [f64], p: f64) -> f64 {
     if v.is_empty() {
         return 0.0;
     }
@@ -165,7 +165,8 @@ fn q(v: &mut Vec<f64>, p: f64) -> f64 {
 
 pub fn summarize(log: &str) -> Summary {
     let mut s = Summary::default();
-    let (mut last_end, mut last_th, mut last_sh, mut last_eff): (Option<u64>, Option<(u64, u64)>, Option<u64>, Option<String>) = (None, None, None, None);
+    type SummState = (Option<u64>, Option<(u64, u64)>, Option<u64>, Option<String>);
+    let (mut last_end, mut last_th, mut last_sh, mut last_eff): SummState = (None, None, None, None);
     let _ = &mut last_sh;
     let (mut cr, mut cw, mut inp) = (0u64, 0u64, 0u64);
     let mut lat: HashMap<String, Vec<f64>> = HashMap::new();

@@ -53,4 +53,8 @@ fn pin_and_archive_flags_persist() {
     let r = e2.handle("session/read", json!({"sessionId": id})).unwrap();
     assert_eq!(r["session"]["pinned"], true, "{r}");
     assert_eq!(r["session"]["archived"], true);
+    // the wire path the hub's index sync reads (readSession) carries them too
+    let w = e2.handle_wire("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(w["session"]["pinned"], true, "{w}");
+    assert_eq!(w["session"]["archived"], true);
 }

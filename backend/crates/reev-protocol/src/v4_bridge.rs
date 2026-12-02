@@ -255,11 +255,19 @@ impl V4Bridge {
             }
             "turn.completed" | "turn.interrupted" | "turn.error" => {
                 close_open(st, if kind == "turn.interrupted" { "interrupted" } else { "complete" }, &mut out);
+                // engine-shaped events carry `error` as a string, CLI-wire ones as {message}
+                let err_msg = d["error"].as_str().or_else(|| d["error"]["message"].as_str()).unwrap_or("").to_string();
                 let (phase, err) = match kind {
                     "turn.interrupted" => ("completedInterrupted", Value::Null),
-                    "turn.error" => ("error", json!({"message": d["error"]["message"]})),
+                    "turn.error" => ("error", json!({"message": if err_msg.is_empty() { Value::Null } else { json!(err_msg) }})),
                     _ => ("completedSuccess", Value::Null),
                 };
+                if kind == "turn.error" && !err_msg.is_empty() {
+                    // a visible row, so a failed turn (e.g. no model configured) is never silent in the transcript
+                    let rid = st.next;
+                    st.next += 1;
+                    out.push(Delta::RowAppended { row: base(rid, json!({"kind": "assistantText", "text": format!("\u{26a0}\u{fe0f} {err_msg}"), "state": "complete"})) });
+                }
                 out.push(control(phase, false, err));
             }
             "title.updated" => {

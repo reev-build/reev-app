@@ -291,7 +291,7 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
         // `access` channel: user-chosen folders (all-files access mode). Kotlin owns the permission; this owns the roots.
         registry.register(Arc::new(reev_protocol::services_backend::FnChannel::new(
             "access",
-            &["status", "listRoots", "addRoot", "removeRoot"],
+            &["status", "listRoots", "addRoot", "removeRoot", "getActiveWorkspace", "setActiveWorkspace"],
             Box::new(|c, a, _| {
                 let args = a.first().cloned().unwrap_or(serde_json::Value::Null);
                 user_roots::call(c, &args).map_err(reev_services::ServiceError::Project)
@@ -508,6 +508,7 @@ fn engine_summaries(base: &std::path::Path, ws: &str) -> Vec<reev_index::Session
         .unwrap_or_default()
         .into_iter()
         .filter(|m| !m.workflow_actor)
+        .filter(|m| m.turn_count > 0 || m.message_count > 0)
         .filter(|m| {
             let key = m.workspace.as_ref().and_then(|w| w["workspaceKey"].as_str().or_else(|| w["workspacePath"].as_str())).unwrap_or(m.cwd.as_str());
             key == ws

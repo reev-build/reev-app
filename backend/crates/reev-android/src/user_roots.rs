@@ -10,6 +10,7 @@ use std::sync::{Arc, RwLock};
 
 static ROOTS: RwLock<Vec<PathBuf>> = RwLock::new(Vec::new());
 static FILE: RwLock<Option<PathBuf>> = RwLock::new(None);
+static ACTIVE: RwLock<Option<PathBuf>> = RwLock::new(None);
 
 fn rd<T>(l: &RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
     l.read().unwrap_or_else(|e| e.into_inner())
@@ -30,7 +31,13 @@ pub fn init(files_dir: &Path) {
         .filter(|p| p.is_dir())
         .collect();
     *wr(&ROOTS) = loaded;
-    *wr(&FILE) = Some(file);
+    *wr(&FILE) = Some(file.clone());
+    let active = std::fs::read_to_string(file.with_file_name("active-workspace.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<String>(&t).ok())
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir());
+    *wr(&ACTIVE) = active;
 }
 
 pub fn list() -> Vec<PathBuf> {
@@ -91,6 +98,40 @@ pub fn shared_storage_readable() -> Option<bool> {
     p.exists().then(|| std::fs::read_dir(p).is_ok())
 }
 
+/// The folder the user last picked as the active workspace (survives relaunch); None if unset or gone.
+pub fn active() -> Option<PathBuf> {
+    rd(&ACTIVE).clone().filter(|p| p.is_dir())
+}
+
+/// Persist the active workspace folder (`None` clears it). The path is stored as given (absolute, existing dir).
+pub fn set_active(path: Option<&str>) -> Result<Option<PathBuf>, String> {
+    let v = match path.filter(|p| !p.is_empty()) {
+        None => None,
+        Some(p) => {
+            let pb = PathBuf::from(p);
+            if !pb.is_absolute() || !pb.is_dir() {
+                return Err(format!("not an existing absolute directory: {p}"));
+            }
+            Some(pb)
+        }
+    };
+    *wr(&ACTIVE) = v.clone();
+    if let Some(f) = rd(&FILE).clone() {
+        let f = f.with_file_name("active-workspace.json");
+        match &v {
+            Some(p) => {
+                let tmp = f.with_extension("json.tmp");
+                std::fs::write(&tmp, serde_json::to_vec(&p.to_string_lossy()).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+                std::fs::rename(&tmp, &f).map_err(|e| e.to_string())?;
+            }
+            None => {
+                let _ = std::fs::remove_file(&f);
+            }
+        }
+    }
+    Ok(v)
+}
+
 /// Backend of the `access` hub channel.
 pub fn call(cmd: &str, args: &Value) -> Result<Value, String> {
     let path = || args.get("path").and_then(Value::as_str).ok_or_else(|| "path required".to_string());
@@ -98,7 +139,13 @@ pub fn call(cmd: &str, args: &Value) -> Result<Value, String> {
         "status" | "listRoots" => Ok(json!({
             "roots": list().iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>(),
             "sharedStorageReadable": shared_storage_readable(),
+            "activeWorkspace": active().map(|p| p.to_string_lossy().into_owned()),
         })),
+        "getActiveWorkspace" => Ok(json!({"activeWorkspace": active().map(|p| p.to_string_lossy().into_owned())})),
+        "setActiveWorkspace" => {
+            let v = set_active(args.get("path").and_then(Value::as_str))?;
+            Ok(json!({"activeWorkspace": v.map(|p| p.to_string_lossy().into_owned())}))
+        }
         "addRoot" => {
             let p = add(path()?)?;
             Ok(json!({"added": p.to_string_lossy(), "roots": list().iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>()}))
@@ -132,6 +179,14 @@ mod tests {
         init(&files); // reload from disk
         assert_eq!(list(), vec![c.clone()]);
         assert_eq!(call("status", &json!({})).unwrap()["roots"][0], json!(c.to_string_lossy()));
+        assert!(active().is_none());
+        assert!(set_active(Some("relative")).is_err());
+        set_active(Some(folder.to_str().unwrap())).unwrap();
+        init(&files);
+        assert_eq!(active(), Some(folder.clone()), "active workspace survives relaunch");
+        set_active(None).unwrap();
+        init(&files);
+        assert!(active().is_none());
         assert_eq!(remove(folder.to_str().unwrap()), Ok(true));
         assert!(list().is_empty());
         init(&files);

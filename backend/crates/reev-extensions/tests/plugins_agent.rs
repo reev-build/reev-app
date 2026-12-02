@@ -88,3 +88,19 @@ fn url_marketplace_and_reserved_names() {
     assert!(call(&a, "plugins/install", json!({"pluginName":"Bad Name","marketplace":"remote"})).is_err());
     assert!(a.handle("session/list", &json!({})).is_none());
 }
+
+/// Hits the real network: `cargo test -p reev-extensions --test plugins_agent -- --ignored live_official`.
+#[test]
+#[ignore]
+fn live_official_marketplaces_refresh() {
+    let d = tempfile::tempdir().unwrap();
+    let a = PluginsAgent::new(&d.path().join("home"));
+    let r = call(&a, "plugins/marketplace/update", json!({"workspace":{}}));
+    eprintln!("{}", serde_json::to_string(&r).unwrap().chars().take(1500).collect::<String>());
+    let o = r.unwrap();
+    assert!(o["diagnostics"].as_array().map(|a| a.is_empty()).unwrap_or(true), "{o}");
+    let ov = call(&a, "plugins/overview", json!({"workspace":{}})).unwrap();
+    let ids: Vec<String> = ov["marketplaces"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap().to_string()).collect();
+    assert!(ids.contains(&"zcode-official".to_string()), "{ids:?}");
+    assert!(!ids.contains(&"zcode-plugins-official".to_string()), "{ids:?}");
+}

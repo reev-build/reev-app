@@ -806,6 +806,18 @@ impl Service for FileService {
             "readWorkspaceFileSearchIgnore",
             "applyWorkspaceFileSearchIgnoreTransform",
             "writeWorkspaceFileSearchIgnore",
+            "createDirectory",
+            "mkdir",
+            "createFolder",
+            "createFile",
+            "deletePath",
+            "deleteFile",
+            "deleteEntry",
+            "removePath",
+            "remove",
+            "renamePath",
+            "rename",
+            "movePath",
         ]
     }
 
@@ -815,9 +827,66 @@ impl Service for FileService {
 }
 
 impl FileService {
+    /// Files-tab mutations (create folder/file, delete, rename). Absolute paths, `..` refused.
+    fn mutate_path(&self, cmd: &str, p: &Value) -> Result<Value, String> {
+        let o = p.as_object().ok_or("params")?;
+        let get = |ks: &[&str]| ks.iter().find_map(|k| o.get(*k).and_then(Value::as_str)).map(str::to_string);
+        let abs = |s: String| -> Result<PathBuf, String> {
+            let pb = PathBuf::from(&s);
+            if !pb.is_absolute() {
+                return Err(format!("path must be absolute: {s}"));
+            }
+            if pb.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+                return Err("'..' is not allowed".into());
+            }
+            Ok(pb)
+        };
+        let path = abs(get(&["path", "directory", "dir", "filePath", "from", "oldPath"]).ok_or("path")?)?;
+        let ok = |p: &std::path::Path| json!({"path": p.to_string_lossy(), "type": if p.is_dir() { "directory" } else { "file" }});
+        match cmd {
+            "createDirectory" | "mkdir" | "createFolder" => {
+                if path.exists() {
+                    return Err(format!("Path already exists: {}", path.display()));
+                }
+                std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+                Ok(ok(&path))
+            }
+            "createFile" => {
+                if path.exists() {
+                    return Err(format!("Path already exists: {}", path.display()));
+                }
+                if let Some(d) = path.parent() {
+                    std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+                }
+                std::fs::write(&path, o.get("content").and_then(Value::as_str).unwrap_or("")).map_err(|e| e.to_string())?;
+                Ok(ok(&path))
+            }
+            "deletePath" | "deleteFile" | "deleteEntry" | "removePath" | "remove" => {
+                let md = std::fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
+                if md.is_dir() {
+                    std::fs::remove_dir_all(&path).map_err(|e| e.to_string())?;
+                } else {
+                    std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+                }
+                Ok(json!({"path": path.to_string_lossy(), "deleted": true}))
+            }
+            _ => {
+                let to = abs(get(&["newPath", "to", "target", "targetPath", "destination", "destPath"]).ok_or("newPath")?)?;
+                if to.exists() {
+                    return Err(format!("Path already exists: {}", to.display()));
+                }
+                std::fs::rename(&path, &to).map_err(|e| e.to_string())?;
+                Ok(ok(&to))
+            }
+        }
+    }
+
     fn call_inner(&self, cmd: &str, p: Value) -> Result<Value, String> {
         match cmd {
             "readdir" => self.readdir(&p),
+            "createDirectory" | "mkdir" | "createFolder" | "createFile" | "deletePath" | "deleteFile" | "deleteEntry" | "removePath" | "remove" | "renamePath" | "rename" | "movePath" => {
+                self.mutate_path(cmd, &p)
+            }
             "stat" => {
                 let o = p.as_object().ok_or("params")?;
                 let path = o.get("path").and_then(Value::as_str).ok_or("path")?;

@@ -102,6 +102,12 @@ fn session_obj(m: &SessionMeta, st: Status) -> Value {
     if let Some(p) = &m.parent_session_id {
         v["parentSessionId"] = json!(p);
     }
+    if m.pinned {
+        v["pinned"] = json!(true);
+    }
+    if m.archived {
+        v["archived"] = json!(true);
+    }
     v
 }
 

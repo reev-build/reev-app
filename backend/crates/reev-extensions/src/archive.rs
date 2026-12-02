@@ -116,6 +116,9 @@ pub fn extract(archive: &[u8], target: &Path, max_extracted: u64) -> Result<u64,
                 fs::write(&path, &data).map_err(|e| e.to_string())?;
                 #[cfg(unix)] if u32::from_str_radix(&field(&h, 100, 108), 8).unwrap_or(0) & 0o111 != 0 { use std::os::unix::fs::PermissionsExt; let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o755)); }
             }
+            // pax headers (GitHub codeload tarballs start with a `g` global header), GNU long-name records and
+            // links carry no file content we install: skip their data blocks instead of failing the archive.
+            b'g' | b'x' | b'L' | b'K' | b'1' | b'2' => { std::io::copy(&mut (&mut r).take(padded), &mut std::io::sink()).map_err(|e| e.to_string())?; }
             other => return Err(ExtractError::Other(format!("unsupported archive entry type: {}", other as char))),
         }
     }

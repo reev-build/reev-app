@@ -480,6 +480,14 @@ fn index_sync(st: &Arc<Mutex<State>>, cfg: &Arc<HubConfig>, sid: &str, read: &Va
             auto_resolution: None,
         })
     }).collect()).unwrap_or_default();
+    // Empty drafts (prewarmed per launch, never used) stay out of the sidebar index; real sessions are untouched.
+    if p.rows().is_empty() && matches!(phase, SessionPhase::Draft | SessionPhase::Prewarming) && pending.is_empty() {
+        let removed = g.index.get_mut(&ws).map(|i| i.remove_session(sid)).unwrap_or(false);
+        if removed {
+            g.flush_index(cfg);
+        }
+        return;
+    }
     let has_bg = state["backgroundWorks"].as_array().map_or(false, |a| a.iter().any(|w| w["status"] == "running"));
     let last_text = p.rows().iter().rev().find_map(|r| {
         (r.kind == crate::frame::RowKind::AssistantText)

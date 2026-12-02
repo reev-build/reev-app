@@ -185,17 +185,21 @@ impl PluginsAgent {
             "github" | "git" => {
                 let st = stage_from_source(&source, &staging, &*self.http).map_err(fail)?;
                 let m = find_manifest(&st.dir).ok_or_else(|| fail("no marketplace.json in repository"))?;
+                let raw = fs::read_to_string(&m).map_err(|e| fail(e.to_string()))?;
                 crate::bundles::copy_tree(&st.dir, &tree).map_err(|e| fail(e.to_string()))?;
                 let _ = fs::remove_dir_all(st.dir.parent().unwrap_or(&st.dir));
-                fs::read_to_string(m).map_err(|e| fail(e.to_string()))?
+                raw
             }
             other => return Err(bad(format!("Unsupported marketplace source kind: {other}"))),
         };
         let m: Value = serde_json::from_str(&manifest_raw).map_err(|e| fail(format!("invalid marketplace.json: {e}")))?;
-        let name = m.get("name").and_then(|n| n.as_str()).map(str::trim).unwrap_or("");
-        if !valid_name(name) { return Err(fail("marketplace.json needs a valid name")) }
+        let manifest_name = m.get("name").and_then(|n| n.as_str()).map(str::trim).unwrap_or("");
+        if !valid_name(manifest_name) { return Err(fail("marketplace.json needs a valid name")) }
+        // A built-in marketplace keeps its catalog id even when the remote manifest is named differently
+        // (the ZCode CDN manifest is named "zcode-plugins-official", the built-in id is "zcode-official").
+        let name = match trusted_id { Some(t) if OFFICIAL_IDS.contains(&t) => t, _ => manifest_name };
         if !m.get("plugins").is_some_and(|p| p.is_array()) { return Err(fail("marketplace.json needs a plugins array")) }
-        if OFFICIAL_IDS.contains(&name) && Some(name) != trusted_id {
+        if OFFICIAL_IDS.contains(&manifest_name) && Some(manifest_name) != trusted_id {
             return Err(fail(format!("Cannot add a marketplace named \"{name}\": that id is reserved for the official marketplace.")));
         }
         fs::write(tree.join("marketplace.json"), serde_json::to_string_pretty(&m).unwrap()).map_err(|e| fail(e.to_string()))?;

@@ -241,7 +241,7 @@ static CHATGPT_HANDLER: std::sync::Mutex<Option<UsageHandler>> = std::sync::Mute
 pub fn set_chatgpt_handler(h: UsageHandler) {
     *CHATGPT_HANDLER.lock().unwrap_or_else(|e| e.into_inner()) = Some(h);
 }
-const CHATGPT_COMMANDS: &[&str] = &["begin", "complete", "status", "signOut"];
+const CHATGPT_COMMANDS: &[&str] = &["begin", "complete", "poll", "status", "signOut"];
 /// Route-observe RPC backend (`RouteObserver::call`): full dotted methods
 /// `provider.routeStats|routeOutcome.list|routeOutcome.mark|routeObserve.enable`. OFF by default.
 static ROUTE_HANDLER: std::sync::Mutex<Option<UsageHandler>> = std::sync::Mutex::new(None);

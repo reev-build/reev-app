@@ -68,13 +68,39 @@ fn legacy_target_uses_the_codex_token_key_and_rule() {
 fn begin_returns_an_authorize_url_and_complete_rejects_bad_callbacks_without_saving() {
     let r = rig(Target::Official);
     assert!(r.si.call("provider.auth.chatgpt.begin", &json!({"redirectUri": "http://localhost:1/auth/callback"})).is_err());
-    assert!(r.si.call("provider.auth.chatgpt.begin", &json!({})).is_err());
+    // no redirectUri: the engine hosts the loopback listener and finishes the sign-in itself
+    let lb = r.si.call("provider.auth.chatgpt.begin", &json!({})).unwrap();
+    assert_eq!(lb["loopback"], true);
+    let redirect = lb["redirectUri"].as_str().unwrap().to_string();
+    assert!(redirect.starts_with("http://127.0.0.1:") && redirect.ends_with("/auth/callback"), "{redirect}");
+    let lstate = lb["state"].as_str().unwrap().to_string();
+    assert_eq!(r.si.poll(&json!({"state": lstate})).unwrap()["status"], "pending");
+    {
+        use std::io::{Read, Write};
+        let addr = redirect.trim_start_matches("http://").trim_end_matches("/auth/callback").to_string();
+        let mut s = std::net::TcpStream::connect(&addr).unwrap();
+        write!(s, "GET /auth/callback?error=access_denied&state={lstate} HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+        let mut resp = String::new();
+        let _ = s.read_to_string(&mut resp);
+        assert!(resp.starts_with("HTTP/1.1 200"), "{resp}");
+    }
+    let mut out = serde_json::Value::Null;
+    for _ in 0..50 {
+        out = r.si.poll(&json!({"state": lstate})).unwrap();
+        if out["status"] != "pending" { break; }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert_eq!(out["status"], "error", "{out}");
+    assert_eq!(out["code"], "chatgpt.denied", "{out}");
+    assert_eq!(r.si.status()["signedIn"], false);
     let b = r.si.call("provider.auth.chatgpt.begin", &json!({"redirectUri": "http://127.0.0.1:49152/auth/callback"})).unwrap();
     let url = b["authorizeUrl"].as_str().unwrap();
     let state = b["state"].as_str().unwrap().to_string();
     assert!(url.starts_with("https://auth.openai.com/") && url.contains("code_challenge_method=S256") && url.contains(&state), "{url}");
     assert!(!url.contains("code_verifier") && !b.to_string().contains("verifier"), "the PKCE verifier never leaves the hub");
     assert_eq!(r.si.status()["pending"], 1);
+    // explicit redirect on a free port: the engine binds it too
+    assert_eq!(b["loopback"], true);
     // unknown state
     assert!(r.si.complete(&json!({"state": "nope", "callback": "code=x&state=nope"})).unwrap_err().contains("unknown"));
     // user denied

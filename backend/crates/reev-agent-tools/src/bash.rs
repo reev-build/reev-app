@@ -214,6 +214,38 @@ fn spawn(ctx: &ToolCtx, command: &str, cwd: &PathBuf) -> std::io::Result<std::pr
     c.spawn()
 }
 
+/// Friendly hint when a command failed because the binary does not exist in this
+/// environment (Android's sandboxed shell ships only a small built-in toolset, so
+/// `git` and friends surface as a raw `/bin/sh: git: inaccessible or not found`).
+/// Returns the hint line to append, or None when the failure is something else.
+fn missing_command_hint(body: &str, code: Option<i32>) -> Option<String> {
+    if code != Some(127) {
+        return None;
+    }
+    for line in body.lines() {
+        let l = line.trim();
+        let name = if let Some(rest) = l.strip_prefix("/bin/sh: ").or_else(|| l.strip_prefix("sh: ")) {
+            // "<sh>: <name>: inaccessible or not found", dash adds a line number: "<sh>: 1: <name>: not found"
+            let rest = match rest.split_once(':') {
+                Some((n, r)) if n.trim().chars().all(|c| c.is_ascii_digit()) => r.trim_start(),
+                _ => rest,
+            };
+            match rest.split_once(':') {
+                Some((n, why)) if why.contains("not found") => Some(n.trim()),
+                _ => None,
+            }
+        } else if let Some((n, _)) = l.split_once(": command not found") {
+            Some(n.rsplit(' ').next().unwrap_or(n).trim())
+        } else {
+            None
+        };
+        if let Some(n) = name.filter(|n| !n.is_empty() && n.len() < 64 && n.chars().all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c))) {
+            return Some(format!("\n[hint: '{n}' is not installed in this sandboxed shell; only a minimal built-in toolset is available]"));
+        }
+    }
+    None
+}
+
 /// Split the trailing cwd marker off the output.
 fn split_marker(out: &str) -> (String, Option<String>) {
     if let Some(i) = out.rfind(CWD_MARK) {
@@ -397,6 +429,11 @@ impl Tool for Bash {
         if truncated {
             out.push_str("\n[output capture truncated at 10MB]");
         }
+        if status == "failed" {
+            if let Some(h) = missing_command_hint(&out, code) {
+                out.push_str(&h);
+            }
+        }
         let meta = json!({"stdout":out,"stderr":"","status":status,"exitCode":code,"timedOut":status=="timed_out","cancelled":status=="cancelled",
             "stdoutTruncated":truncated,"stdoutBytes":raw.len(),"interrupted":status=="cancelled"||status=="timed_out"});
         let mut o = ToolOutput::ok(if out.is_empty() { "(no output)".to_string() } else { out }).with_meta(meta);
@@ -539,6 +576,26 @@ mod tests {
         let o = r.execute(&ctx, "Bash", json!({"command":"sleep 30 & sleep 30","timeout":300}));
         assert!(o.is_error && o.text.contains("timed out"), "{}", o.text);
         assert!(t.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn missing_command_gets_friendly_hint() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = ctx_for_tests(d.path());
+        let r = Registry::with_builtin();
+        // the shell's exact wording varies (dash/toybox), so drive the hint with a synthetic line
+        let o = r.execute(&ctx, "Bash", json!({"command":"echo '/bin/sh: 1: definitely-not-a-real-cmd-xyz: not found'; exit 127"}));
+        assert!(o.is_error, "{}", o.text);
+        assert!(o.text.contains("not installed in this sandboxed shell"), "{}", o.text);
+        assert!(o.text.contains("definitely-not-a-real-cmd-xyz"), "{}", o.text);
+        // ordinary failures must NOT get the hint
+        let o = r.execute(&ctx, "Bash", json!({"command":"echo x; exit 127"}));
+        assert!(!o.text.contains("not installed in this sandboxed shell"), "{}", o.text);
+        assert!(missing_command_hint("/bin/sh: git: inaccessible or not found", Some(127)).unwrap().contains("'git'"));
+        assert!(missing_command_hint("/bin/sh: 1: git: not found", Some(127)).unwrap().contains("'git'"));
+        assert!(missing_command_hint("bash: wget: command not found", Some(127)).unwrap().contains("'wget'"));
+        assert!(missing_command_hint("/bin/sh: git: inaccessible or not found", Some(126)).is_none());
+        assert!(missing_command_hint("/bin/sh: 1: foo: Permission denied", Some(127)).is_none());
     }
 
     #[test]

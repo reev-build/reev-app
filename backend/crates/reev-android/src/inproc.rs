@@ -741,6 +741,55 @@ mod tests {
         assert!(!d.path().join("gen-ui/widgets/hello.txt").exists(), "must not leak into the gen-ui output root");
     }
 
+    /// Bug A: Stop mid-run must abort the turn — kill the foreground Bash process group and end
+    /// with turn.interrupted, not leave the run spinning.
+    #[test]
+    fn stop_mid_run_kills_foreground_bash_and_ends_turn() {
+        use reev_agent_core::{ModelEvent as E, ToolCall};
+        let d = tempfile::tempdir().unwrap();
+        let ws = d.path().join("ws");
+        std::fs::create_dir_all(&ws).unwrap();
+        let steps = vec![
+            vec![E::ToolCall(ToolCall { id: "c1".into(), name: "Bash".into(), input: json!({"command": "sleep 90; echo finished"}) })],
+            vec![E::Text("after".into())],
+        ];
+        let (a, eng) = build_agent(d.path(), d.path(), &ws, Arc::new(ScriptedModel::new(steps))).unwrap();
+        let e2 = eng.clone();
+        eng.set_request_handler(Arc::new(move |id, _m, _p| {
+            let e3 = e2.clone();
+            std::thread::spawn(move || e3.respond(&id, json!({"decision": "allow"})));
+        }));
+        let sid = sid_of(&a.request_hub("session/create", json!({})).unwrap());
+        a.request_hub("session/send", json!({"sessionId": sid, "text": "go"})).unwrap();
+        // wait until the sleep is actually running
+        let mut tries = 0;
+        loop {
+            let out = std::process::Command::new("pgrep").arg("-f").arg("sleep 90").output().unwrap();
+            if !out.stdout.is_empty() { break; }
+            assert!(tries < 200, "sleep 90 never started");
+            tries += 1;
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let t0 = std::time::Instant::now();
+        a.request_hub("session/stop", json!({"sessionId": sid})).unwrap();
+        assert!(eng.wait_idle(&sid, Duration::from_secs(15)), "turn did not end after stop");
+        assert!(t0.elapsed() < Duration::from_secs(15), "stop took {:?}", t0.elapsed());
+        std::thread::sleep(Duration::from_millis(400));
+        let out = std::process::Command::new("pgrep").arg("-f").arg("sleep 90").output().unwrap();
+        assert!(out.stdout.is_empty(), "sleep survived stop: {}", String::from_utf8_lossy(&out.stdout));
+        let ev = a.request_hub("session/events", json!({"sessionId": sid})).unwrap().to_string();
+        // Wire contract: the engine's turn.interrupted is delivered to the shell as
+        // turn.completed with resultType "cancelled" (wire.rs), so the UI can leave the
+        // running state. The tool result must be the cancellation marker, and the
+        // cancelled command must never reach its own output.
+        assert!(ev.contains("\"type\":\"turn.completed\""), "expected a terminal turn.completed event: {ev}");
+        assert!(ev.contains("\"resultType\":\"cancelled\""), "expected resultType cancelled: {ev}");
+        assert!(ev.contains("[command cancelled]"), "expected the bash cancellation marker: {ev}");
+        // the command's own output never arrives (JSON-escaped "finished\n" would only
+        // appear as produced output; the command echo ends at the quote)
+        assert!(!ev.contains("finished\\n"), "the cancelled command must not complete: {ev}");
+    }
+
     #[test]
     fn production_agent_without_provider_fails_turn_cleanly() {
         let d = tempfile::tempdir().unwrap();

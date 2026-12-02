@@ -77,6 +77,45 @@ fn permission_allow_deny_always_and_modes() {
 }
 
 #[test]
+fn permission_allow_session_echoed_response_shapes() {
+    // Android shell regression: the client echoes back the chosen option's `response`
+    // object (no top-level optionId), and "always allow in this session" must still stick.
+    // Covered shapes: bare echoed response, and the {"optionId", "response"} wrapper.
+    for answer in [
+        json!({"decision": "allow", "reason": "Approved for this session", "optionId": "allow_session"}),
+        json!({"optionId": "allow_session", "response": {"decision": "allow", "reason": "Approved for this session", "optionId": "allow_session"}}),
+        json!({"optionId": "allow_session"}),
+    ] {
+        let steps = vec![
+            vec![tc("c1", "write", json!({"p": 1}))],
+            vec![tc("c2", "write", json!({"p": 2}))],
+            vec![ModelEvent::Text("ok".into())],
+        ];
+        let (e, _) = engine_with(steps, Arc::new(MemStore::new()));
+        let asked = Arc::new(Mutex::new(0usize));
+        let (a2, e2) = (asked.clone(), e.clone());
+        let reply = answer.clone();
+        e.set_request_handler(Arc::new(move |id, method, params| {
+            assert_eq!(method, "interaction/requestPermission");
+            // every option's response must carry its optionId so an echoing client preserves the scope
+            for opt in params["options"].as_array().unwrap() {
+                assert_eq!(opt["response"]["optionId"], opt["optionId"]);
+            }
+            *a2.lock().unwrap() += 1;
+            let e3 = e2.clone();
+            let reply = reply.clone();
+            std::thread::spawn(move || e3.respond(&id, reply));
+        }));
+        let id = new_session(&e);
+        e.handle("session/send", json!({"sessionId": id, "text": "w"})).unwrap();
+        assert!(e.wait_idle(&id, Duration::from_secs(5)));
+        assert_eq!(*asked.lock().unwrap(), 1, "answer {answer} must grant the tool for the session");
+        let k = kinds(&e, &id);
+        assert_eq!(k.iter().filter(|x| *x == "tool.started").count(), 2, "answer {answer}");
+    }
+}
+
+#[test]
 fn permission_denied_and_plan_mode_and_bypass() {
     // deny
     let (e, _) = engine_with(vec![vec![tc("c1", "write", json!({}))], vec![ModelEvent::Text("ok".into())]], Arc::new(MemStore::new()));

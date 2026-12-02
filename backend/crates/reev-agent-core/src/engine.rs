@@ -2031,11 +2031,14 @@ impl Engine {
         self.set_phase_loose(s, TurnPhase::AwaitingPermission);
         // CLI `ZCodePermissionRequestParams` (strict): host answers with the chosen option's `response`.
         let no_always = pv.map_or(false, |p| p.no_always_allow);
-        let mut options = vec![json!({"optionId": "allow_once", "kind": "allow_once", "name": "Allow once", "response": {"decision": "allow", "reason": "Approved once"}})];
+        // The chosen option's `response` is what a shell echoes back verbatim; embedding the
+        // `optionId` in it keeps the session scope attached when the client only returns the
+        // response object (an Android client did exactly that, so "always allow" never stuck).
+        let mut options = vec![json!({"optionId": "allow_once", "kind": "allow_once", "name": "Allow once", "response": {"decision": "allow", "reason": "Approved once", "optionId": "allow_once"}})];
         if !no_always {
-            options.push(json!({"optionId": "allow_session", "kind": "allow_always", "name": "Always allow in this session", "description": "Do not ask again for this tool in this session", "response": {"decision": "allow", "reason": "Approved for this session"}}));
+            options.push(json!({"optionId": "allow_session", "kind": "allow_always", "name": "Always allow in this session", "description": "Do not ask again for this tool in this session", "response": {"decision": "allow", "reason": "Approved for this session", "optionId": "allow_session"}}));
         }
-        options.push(json!({"optionId": "deny", "kind": "deny", "name": "Deny", "response": {"decision": "deny", "reason": "Denied by user"}}));
+        options.push(json!({"optionId": "deny", "kind": "deny", "name": "Deny", "response": {"decision": "deny", "reason": "Denied by user", "optionId": "deny"}}));
         let mut params = json!({"requestId": rid, "sessionId": sid, "turnId": turn_id, "toolCallId": call.id, "toolName": call.name, "input": call.input,
             "reason": if detail.is_empty() { title.to_string() } else { format!("{title}: {detail}") },
             "riskLevel": if dangerous { "high" } else { "medium" },
@@ -2086,11 +2089,27 @@ impl Engine {
         self.set_phase_loose(s, TurnPhase::ExecutingTools);
         let (dec, label) = match result {
             Some(Ok(v)) => {
-                let d = v.get("decision").or_else(|| v.get("optionId")).or_else(|| v.get("outcome")).and_then(Value::as_str).unwrap_or("deny");
-                let always = v.get("optionId").and_then(Value::as_str) == Some("allow_session") || v.get("permissionUpdates").and_then(Value::as_array).map_or(false, |a| !a.is_empty());
-                match if always && d == "allow" { "allowAlways" } else { d } {
-                    "allow" | "allowOnce" | "approved" | "selected" => (Decision::Allow, "allow"),
-                    "allowAlways" | "always" => {
+                // Tolerate the shapes shells answer with: the bare response object, the option
+                // wrapper {"optionId": ..., "response": {...}}, or a decision under any of the
+                // known keys. An optionId alone must never fall through to a deny.
+                let inner = v.get("response").filter(|r| r.is_object()).unwrap_or(&v);
+                let oid = inner
+                    .get("optionId")
+                    .or_else(|| v.get("optionId"))
+                    .and_then(Value::as_str);
+                let d = inner
+                    .get("decision")
+                    .or_else(|| inner.get("outcome"))
+                    .or_else(|| v.get("decision"))
+                    .or_else(|| v.get("outcome"))
+                    .and_then(Value::as_str)
+                    .unwrap_or_else(|| oid.unwrap_or("deny"));
+                let always = matches!(oid, Some("allow_session") | Some("allow_always") | Some("allowAlways") | Some("always"))
+                    || matches!(d, "allowAlways" | "always" | "allow_always")
+                    || v.get("permissionUpdates").and_then(Value::as_array).map_or(false, |a| !a.is_empty());
+                match if always && matches!(d, "allow" | "allow_session" | "allow_always" | "allowOnce") { "allowAlways" } else { d } {
+                    "allow" | "allowOnce" | "approved" | "selected" | "allow_once" => (Decision::Allow, "allow"),
+                    "allowAlways" | "always" | "allow_session" | "allow_always" => {
                         s.allow.lock().unwrap_or_else(|e| e.into_inner()).insert(call.name.clone());
                         (Decision::Allow, "allowAlways")
                     }

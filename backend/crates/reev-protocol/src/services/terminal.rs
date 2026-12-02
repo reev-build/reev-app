@@ -1141,4 +1141,44 @@ mod tests {
             svc.dispose_force(id);
         }
     }
+
+    #[test]
+    fn create_and_existing_survive_agent_bash_group_kill() {
+        // Device bug: the Terminal tab broke ("Unable to start terminal") after the agent ran
+        // Bash. The agent's Bash children run piped in their own process group and get a
+        // group SIGKILL on cancel; a live terminal and later creates must be unaffected.
+        let svc = TerminalService::new();
+        let id = svc.call("create", json!({"cols": 80, "rows": 24})).unwrap()["id"].as_str().unwrap().to_string();
+
+        for _ in 0..3 {
+            let mut c = std::process::Command::new("/bin/sh");
+            c.arg("-c")
+                .arg("sleep 90")
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null());
+            #[cfg(unix)]
+            {
+                use std::os::unix::process::CommandExt;
+                c.process_group(0);
+            }
+            let mut child = c.spawn().unwrap();
+            let pid = child.id();
+            // group SIGKILL via the shell builtin (the crate forbids unsafe)
+            let st = std::process::Command::new("/bin/sh").arg("-c").arg(format!("kill -KILL -{pid}")).status().unwrap();
+            assert!(st.success(), "group kill of the agent-style child failed");
+            let _ = child.wait();
+        }
+
+        let marker = "reev-term-after-kill";
+        svc.call("write", json!({"id": id, "data": format!("printf '{marker}\\n'\n")})).unwrap();
+        assert!(wait_for(|| svc.call("read", json!({"id": id})).map(|v| String::from_utf8_lossy(&decode(&v)).contains(marker)).unwrap_or(false)), "pre-existing terminal must survive the kill storm");
+
+        let id2 = svc.call("create", json!({"cols": 80, "rows": 24})).unwrap()["id"].as_str().unwrap().to_string();
+        svc.call("write", json!({"id": id2, "data": format!("printf '{marker}2\\n'\n")})).unwrap();
+        assert!(wait_for(|| svc.call("read", json!({"id": id2})).map(|v| String::from_utf8_lossy(&decode(&v)).contains(&format!("{marker}2"))).unwrap_or(false)), "fresh terminal after the kill storm");
+
+        svc.call("dispose", json!({"id": id})).unwrap();
+        svc.call("dispose", json!({"id": id2})).unwrap();
+    }
 }

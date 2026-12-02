@@ -34,13 +34,13 @@ List<ProviderItem> providersFromView(Map<String, dynamic> v) {
             baseUrl: '${api['baseUrl'] ?? ''}',
             apiFormat: '${api['type'] ?? 'openai-chat-completions'}',
             apiKeySet: keySet,
-            // Display names live in the model rule config (`label`).
+            // Display names live in the model rule config (`displayName`).
             modelLabels: {
               for (final m in models)
                 if (m is Map &&
                     m['config'] is Map &&
-                    '${(m['config'] as Map)['label'] ?? ''}'.isNotEmpty)
-                  '${m['modelId']}': '${(m['config'] as Map)['label']}',
+                    '${(m['config'] as Map)['displayName'] ?? ''}'.isNotEmpty)
+                  '${m['modelId']}': '${(m['config'] as Map)['displayName']}',
             },
           );
         }(),

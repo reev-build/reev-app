@@ -5,6 +5,7 @@ edition.workspace = true
 description = "REEV dynamic-workflow engine (Rust port of dynamic-workflow/src/engine): deterministic run state machine, journal port + in-memory store, replay/resume, report/world nodes, run settlement. No Node, Android-safe."
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 # QuickJS phase 2: embedded JS runtime for the TS script front end. MIT, C but no Node (allowed

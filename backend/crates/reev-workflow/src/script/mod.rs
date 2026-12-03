@@ -7,6 +7,7 @@
 //!
 //! The stripper's supported subset and its limits are documented on [`strip`].
 
+pub mod graphs;
 pub mod strip;
 
 #[cfg(feature = "quickjs")]
@@ -63,6 +64,17 @@ impl TsFrontEnd {
             }
             Err(d) => (None, d, String::new(), vec![]),
         }
+    }
+}
+
+impl TsFrontEnd {
+    /// o121: production graph analysis by bounded recording. Runs the stripped script against a
+    /// stub world (approve / deny / mixed arms, 3 runs), unions the journals and projects the
+    /// reference wire shapes. `stub_decided` on the result tells the display when any branch was
+    /// settled by policy rather than evidence.
+    #[cfg(feature = "quickjs")]
+    pub fn analyze_graphs(script: &str) -> Result<graphs::AnalysisGraphs, crate::errors::WorkflowError> {
+        graphs::project::analyze_recorded(script)
     }
 }
 

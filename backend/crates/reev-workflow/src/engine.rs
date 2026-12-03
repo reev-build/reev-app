@@ -805,6 +805,9 @@ impl Engine {
         r.actor_site_id = Some(actor_ref.site_id.clone());
         r.actor_ordinal = Some(actor_ref.ordinal);
         r.actor_seq = Some(node.actor_seq);
+        // journal the instructions (world reads already journal their input; asks should too —
+        // the o121 projection's data-edge taint reads them)
+        r.input = Some(json!({"instructions": node.instructions}));
         match outcome {
             Ok(v) => r.result = Some(v.clone()),
             Err(e) => r.error = Some(e.clone()),
@@ -1314,6 +1317,29 @@ impl Engine {
     // ------------------------------------------------------------------ holes
 
     /// Test / host seam: the clock behind `since` and `filledAt` (epoch ms).
+    /// Analysis recording only: fail a live ask outright (the deny stub policy; the real drivers
+    /// use the typed callbacks above). No-op for an unknown or settled instance.
+    pub fn fail_node(&mut self, instance: &InstanceRef, error: WorkflowError) {
+        let key = instance.key();
+        if self.live_nodes.get(&key).map(|n| !n.settled).unwrap_or(false) {
+            self.settle_failed_key(&key, error);
+        }
+    }
+
+    /// Analysis recording only: resolve every branch parked on an open hole with a stub value
+    /// WITHOUT recording a fill, so the hole stays open in the projected graph and the script can
+    /// continue past it. Returns the stubbed site ids.
+    pub fn stub_open_holes(&mut self) -> Vec<String> {
+        let sites: Vec<String> = self.holes.open().into_iter().map(|h| h.site_id).collect();
+        for s in &sites {
+            for t in self.holes.stub_release(s) {
+                // A real fill answers {code}; the analysis stub fills with a value-shaped hole.
+                self.resolve(t, json!({"code": "() => undefined"}));
+            }
+        }
+        sites
+    }
+
     pub fn set_clock(&mut self, f: impl Fn() -> i64 + Send + 'static) {
         self.clock = Box::new(f);
     }

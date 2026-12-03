@@ -1,0 +1,78 @@
+{
+  "ok": true,
+  "diagnostics": [],
+  "causality": {
+    "edges": [],
+    "lanes": [
+      {
+        "id": "actor#1",
+        "loc": {
+          "column": 18,
+          "line": 1
+        },
+        "name": "reviewer"
+      }
+    ],
+    "regions": [
+      {
+        "id": "seq#1",
+        "kind": "seq"
+      }
+    ],
+    "steps": [
+      {
+        "certainty": "always",
+        "id": "ask#1",
+        "kind": "ask",
+        "label": "reviewer",
+        "lane": "actor#1",
+        "loc": {
+          "column": 29,
+          "line": 2
+        },
+        "region": "seq#1"
+      }
+    ],
+    "sink": {
+      "fedBy": [
+        "ask#1"
+      ]
+    }
+  },
+  "flow": {
+    "edges": [
+      {
+        "from": "entry",
+        "kind": "next",
+        "to": "ask#1@1"
+      },
+      {
+        "from": "ask#1@1",
+        "kind": "jump",
+        "to": "sink",
+        "via": "return"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "ask#1@1",
+        "kind": "issue",
+        "site": "ask#1",
+        "phase": "unphased"
+      }
+    ]
+  },
+  "handoff": {
+    "handoffs": [],
+    "participants": [
+      {
+        "id": "unphased:actor#1",
+        "lane": "actor#1",
+        "phase": "unphased",
+        "steps": [
+          "ask#1"
+        ]
+      }
+    ]
+  }
+}

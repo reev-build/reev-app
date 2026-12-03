@@ -116,6 +116,11 @@ impl HoleRegistry {
         self.filled.insert(site_id.to_string(), Remembered { code: code.to_string(), filled_at, filled_by });
         self.parked.remove(site_id).unwrap_or_default().into_iter().map(|p| p.ticket).collect()
     }
+    /// Analysis recording only: hand back the tickets parked under a site WITHOUT remembering a
+    /// fill, so the hole stays open in the projected graph (no `hole-filled`, not `filled`).
+    pub(crate) fn stub_release(&mut self, site_id: &str) -> Vec<Ticket> {
+        self.parked.remove(site_id).unwrap_or_default().into_iter().map(|p| p.ticket).collect()
+    }
     /// Run settled: every parked branch is rejected (the memory stays).
     pub(crate) fn drain_parked(&mut self) -> Vec<Ticket> {
         let mut t: Vec<Ticket> = self.parked.drain().flat_map(|(_, l)| l.into_iter().map(|p| p.ticket)).collect();

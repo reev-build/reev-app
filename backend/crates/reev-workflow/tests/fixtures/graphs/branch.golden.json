@@ -1,0 +1,119 @@
+{
+  "ok": true,
+  "diagnostics": [],
+  "causality": {
+    "edges": [
+      {
+        "certainty": "always",
+        "from": "ask#1",
+        "kind": "fifo",
+        "to": "ask#2"
+      }
+    ],
+    "lanes": [
+      {
+        "id": "actor#1",
+        "loc": {
+          "column": 11,
+          "line": 1
+        },
+        "name": "x"
+      }
+    ],
+    "regions": [
+      {
+        "id": "seq#1",
+        "kind": "seq"
+      }
+    ],
+    "steps": [
+      {
+        "certainty": "always",
+        "id": "ask#1",
+        "kind": "ask",
+        "label": "a",
+        "lane": "actor#1",
+        "loc": {
+          "column": 11,
+          "line": 4
+        },
+        "region": "seq#1"
+      },
+      {
+        "certainty": "always",
+        "id": "ask#2",
+        "kind": "ask",
+        "label": "a",
+        "lane": "actor#1",
+        "loc": {
+          "column": 15,
+          "line": 5
+        },
+        "region": "seq#1"
+      }
+    ],
+    "sink": {
+      "fedBy": [
+        "ask#2"
+      ]
+    }
+  },
+  "flow": {
+    "edges": [
+      {
+        "from": "entry",
+        "kind": "next",
+        "to": "ask#1@1"
+      },
+      {
+        "from": "ask#1@1",
+        "kind": "next",
+        "to": "ask#2@1"
+      },
+      {
+        "from": "ask#1@1",
+        "kind": "may-throw",
+        "to": "sink"
+      },
+      {
+        "from": "ask#2@1",
+        "kind": "jump",
+        "to": "sink",
+        "via": "return"
+      },
+      {
+        "from": "ask#2@1",
+        "kind": "may-throw",
+        "to": "sink"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "ask#1@1",
+        "kind": "issue",
+        "site": "ask#1",
+        "phase": "unphased"
+      },
+      {
+        "id": "ask#2@1",
+        "kind": "issue",
+        "site": "ask#2",
+        "phase": "unphased"
+      }
+    ]
+  },
+  "handoff": {
+    "handoffs": [],
+    "participants": [
+      {
+        "id": "unphased:actor#1",
+        "lane": "actor#1",
+        "phase": "unphased",
+        "steps": [
+          "ask#1",
+          "ask#2"
+        ]
+      }
+    ]
+  }
+}

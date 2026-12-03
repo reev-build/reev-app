@@ -32,7 +32,7 @@ class H {
   late final ProviderContainer c;
   var attachTaps = 0;
 
-  Future<void> mount(WidgetTester tester, {bool ar = false}) async {
+  Future<void> mount(WidgetTester tester, {bool ar = false, double scale = 1.0}) async {
     tester.view.physicalSize = const Size(390 * 2, 700 * 2);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
@@ -48,8 +48,8 @@ class H {
           ...GlobalMaterialLocalizations.delegates,
         ],
         builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(disableAnimations: true),
+          data: MediaQuery.of(context).copyWith(
+              disableAnimations: true, textScaler: TextScaler.linear(scale)),
           child: child!,
         ),
         home: Scaffold(
@@ -135,6 +135,22 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Attach'));
     await tester.pump();
     expect(find.text('Workflow'), findsOneWidget);
+  });
+
+  testWidgets('no overflow at 2.0x text, ar', (tester) async {
+    final h = H(
+        session: null,
+        mentions: const MentionCatalog(plugins: [
+          MentionEntry('p1', 'web-search', description: 'Search the web')
+        ]));
+    h.port.files = [FileHit('/w/lib/main.dart')];
+    await h.mount(tester, ar: true, scale: 2.0);
+    await tester.tap(find.bySemanticsLabel('إرفاق'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    expect(find.text('الهدف'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   for (final ar in [false, true]) {

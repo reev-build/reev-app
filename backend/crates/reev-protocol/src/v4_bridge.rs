@@ -50,13 +50,52 @@ fn control(phase: &str, can_stop: bool, err: Value, works: &[Value]) -> Delta {
     )
 }
 
-fn close_open(st: &mut Sess, state: &str, out: &mut Vec<Delta>) {
+/// o125: closing a streaming reasoning row stamps the Thought-block duration (reference
+/// ReasoningRow.durationMs, packages/shared/src/zcode-protocol-v4/rows.ts): close ts minus
+/// the first-delta createdAt. While streaming the client ticks from createdAt.
+fn close_open(st: &mut Sess, state: &str, ts: u64, out: &mut Vec<Delta>) {
     st.open_text = None;
     st.open_reasoning = None;
     for (_, mut r) in std::mem::take(&mut st.open) {
         r.rest.insert("state".into(), json!(state));
+        if r.kind == crate::frame::RowKind::Reasoning {
+            let created = r.rest.get("createdAt").and_then(as_ms).unwrap_or(ts);
+            r.rest.insert("durationMs".into(), json!(ts.saturating_sub(created)));
+        }
         out.push(Delta::RowUpserted { row: r });
     }
+}
+
+/// o125: wire timestamps/durations arrive as ints or floats depending on the producer.
+fn as_ms(v: &Value) -> Option<u64> {
+    v.as_u64().or_else(|| v.as_f64().filter(|f| f.is_finite() && *f >= 0.0).map(|f| f as u64))
+}
+
+/// o125: human one-liner for the tool-call row (contract field `subLabel`). Derived hub-side
+/// from the tool name + input so the client needs no per-tool logic. Only an allowlist of
+/// short, display-safe scalar keys is ever read — never a raw dump of the input, so a file
+/// body or a secret inside a large input object cannot reach the UI. First line, 120 chars.
+fn sub_label(tool: &str, input: &Value) -> String {
+    let key = match tool {
+        "Bash" => "command",
+        "Read" | "Edit" | "Write" | "NotebookEdit" => "file_path",
+        "Glob" | "Grep" => "pattern",
+        "WebFetch" => "url",
+        "WebSearch" => "query",
+        "Task" | "Agent" => "description",
+        "CreateWorkflow" | "AmendWorkflow" => "name",
+        _ => "",
+    };
+    let raw = if !key.is_empty() {
+        input.get(key).and_then(Value::as_str).unwrap_or("")
+    } else {
+        // Unknown tool: probe the same display-safe key set; no key, no sub-label at all.
+        ["command", "file_path", "path", "pattern", "query", "url", "description", "name"]
+            .iter()
+            .find_map(|k| input.get(k).and_then(Value::as_str))
+            .unwrap_or("")
+    };
+    raw.lines().next().unwrap_or("").trim().chars().take(120).collect()
 }
 
 impl V4Bridge {
@@ -135,7 +174,7 @@ impl V4Bridge {
         let mut out: Vec<Delta> = vec![];
         match kind {
             "turn.started" => {
-                close_open(st, "complete", &mut out);
+                close_open(st, "complete", ts, &mut out);
                 // activeWorks carries the live execution id so a Stop can be aimed at it
                 // (reference: foregroundExecutionId = the runtime command's id; ours is the turn id).
                 st.works = vec![json!({"kind": "primaryTurn", "foregroundExecutionId": st.turn, "startedAt": ts})];
@@ -198,12 +237,13 @@ impl V4Bridge {
                 });
             }
             "tool.call" => {
-                close_open(st, "complete", &mut out);
+                close_open(st, "complete", ts, &mut out);
                 let call = d["toolCallId"].as_str().unwrap_or("").to_string();
                 let rid = st.next;
                 st.next += 1;
                 let r = base(rid, json!({"kind": "toolCall", "toolCallId": call, "toolName": d["toolName"],
-                    "status": "running", "inputText": d["input"].to_string()}));
+                    "status": "running", "inputText": d["input"].to_string(),
+                    "subLabel": sub_label(d["toolName"].as_str().unwrap_or(""), &d["input"])}));
                 st.tools.insert(call, r.clone());
                 out.push(Delta::RowAppended { row: r });
             }
@@ -217,8 +257,20 @@ impl V4Bridge {
                             r.rest.insert("error".into(), json!({"code": "tool.failed", "message": d["result"]["content"].as_str().unwrap_or("tool failed")}));
                         }
                         r.rest.insert("output".into(), json!({"text": d["result"]["content"].as_str().unwrap_or("")}));
+                        // o125: terminal timing for the tool card; the wire already carries
+                        // duration/perf.totalMs (wire.rs), else endedAt - startedAt.
+                        r.rest.insert("endedAt".into(), json!(ts));
+                        let dur = d.get("duration").and_then(as_ms)
+                            .or_else(|| d["result"]["perf"].get("totalMs").and_then(as_ms))
+                            .or_else(|| r.rest.get("startedAt").and_then(as_ms).map(|s| ts.saturating_sub(s)));
+                        if let Some(ms) = dur {
+                            r.rest.insert("durationMs".into(), json!(ms));
+                        }
                     } else {
                         r.rest.insert("status".into(), json!("running"));
+                        // o125: wire tool.updated started carries startedAt; fall back to the event ts.
+                        let started = d.get("startedAt").and_then(as_ms).unwrap_or(ts);
+                        r.rest.insert("startedAt".into(), json!(started));
                     }
                     out.push(Delta::RowUpserted { row: r.clone() });
                 }
@@ -269,7 +321,7 @@ impl V4Bridge {
                 out.push(control("running", true, json!({"kind": d["kind"], "message": d["message"]}), &st.works));
             }
             "turn.completed" | "turn.interrupted" | "turn.error" => {
-                close_open(st, if kind == "turn.interrupted" { "interrupted" } else { "complete" }, &mut out);
+                close_open(st, if kind == "turn.interrupted" { "interrupted" } else { "complete" }, ts, &mut out);
                 // engine-shaped events carry `error` as a string, CLI-wire ones as {message}
                 let err_msg = d["error"].as_str().or_else(|| d["error"]["message"].as_str()).unwrap_or("").to_string();
                 let (phase, err) = match kind {
@@ -473,6 +525,106 @@ mod tests {
         let b = V4Bridge::new();
         let r = b.map(&ev("model.streaming", 1, delta("x")), 7, None).unwrap();
         assert!(matches!(&r.1[0][0], Delta::RowAppended { row } if row.row_id == 7));
+    }
+
+    fn ev_ts(t: &str, seq: u64, ts: u64, p: Value) -> Value {
+        json!({"sessionId": "s1", "event": {"seq": seq, "timestamp": ts, "type": t, "payload": p}})
+    }
+
+    #[test]
+    fn reasoning_close_stamps_duration_ms() {
+        let b = V4Bridge::new();
+        run(&b, ev_ts("turn.started", 1, 1000, json!({"input": "hi"})));
+        let a = run(&b, ev_ts("model.streaming", 2, 1200, json!({"kind": "reasoning_delta", "delta": "thinking"})));
+        let rid = match &a[0] {
+            Delta::RowAppended { row } => {
+                assert_eq!(row.kind, crate::frame::RowKind::Reasoning);
+                assert!(row.rest.get("durationMs").is_none());
+                row.row_id
+            }
+            x => panic!("{x:?}"),
+        };
+        // the next tool call closes the thought block at ts 5000 -> durationMs 5000-1200
+        let c = run(&b, ev_ts("model.streaming", 3, 5000, json!({"kind": "tool_call", "toolCallId": "c1", "toolName": "Bash", "input": {"command": "ls"}})));
+        let closed = c.iter().find_map(|x| match x {
+            Delta::RowUpserted { row } if row.row_id == rid => Some(row),
+            _ => None,
+        }).expect("closing upsert");
+        assert_eq!(closed.rest["state"], "complete");
+        assert_eq!(closed.rest["durationMs"], 3800);
+        // turn end also stamps it (fresh bridge, no tool call this time)
+        let b2 = V4Bridge::new();
+        run(&b2, ev_ts("turn.started", 1, 1000, json!({"input": "hi"})));
+        run(&b2, ev_ts("model.streaming", 2, 2000, json!({"kind": "reasoning_delta", "delta": "t"})));
+        let e = run(&b2, ev_ts("turn.completed", 3, 9000, json!({"resultType": "success"})));
+        let closed = e.iter().find_map(|x| match x {
+            Delta::RowUpserted { row } if row.kind == crate::frame::RowKind::Reasoning => Some(row),
+            _ => None,
+        }).expect("closing upsert");
+        assert_eq!(closed.rest["durationMs"], 7000);
+    }
+
+    #[test]
+    fn tool_row_carries_sub_label_and_timing() {
+        let b = V4Bridge::new();
+        let a = run(&b, ev_ts("model.streaming", 1, 100, json!({"kind": "tool_call", "toolCallId": "c1", "toolName": "Bash", "input": {"command": "cargo test"}})));
+        match &a[0] {
+            Delta::RowAppended { row } => {
+                assert_eq!(row.rest["subLabel"], "cargo test");
+                assert!(row.rest.get("startedAt").is_none());
+            }
+            x => panic!("{x:?}"),
+        }
+        let s = run(&b, ev_ts("tool.updated", 2, 150, json!({"kind": "started", "toolCallId": "c1", "startedAt": 140})));
+        match &s[0] {
+            Delta::RowUpserted { row } => assert_eq!(row.rest["startedAt"], 140),
+            x => panic!("{x:?}"),
+        }
+        let r = run(&b, ev_ts("tool.updated", 3, 900, json!({"kind": "result", "toolCallId": "c1", "duration": 750, "result": {"success": true, "content": "ok", "perf": {"totalMs": 750}}})));
+        match &r[0] {
+            Delta::RowUpserted { row } => {
+                assert_eq!(row.rest["status"], "success");
+                assert_eq!(row.rest["endedAt"], 900);
+                assert_eq!(row.rest["durationMs"], 750);
+            }
+            x => panic!("{x:?}"),
+        }
+    }
+
+    #[test]
+    fn tool_row_timing_falls_back_to_event_ts() {
+        // no startedAt on the wire and no duration on the result: startedAt = start event ts,
+        // durationMs = endedAt - startedAt
+        let b = V4Bridge::new();
+        run(&b, ev_ts("model.streaming", 1, 100, json!({"kind": "tool_call", "toolCallId": "c1", "toolName": "Read", "input": {"file_path": "/w/a.rs"}})));
+        run(&b, ev_ts("tool.updated", 2, 200, json!({"kind": "started", "toolCallId": "c1"})));
+        let r = run(&b, ev_ts("tool.updated", 3, 500, json!({"kind": "result", "toolCallId": "c1", "result": {"success": true, "content": "x"}})));
+        match &r[0] {
+            Delta::RowUpserted { row } => {
+                assert_eq!(row.rest["startedAt"], 200);
+                assert_eq!(row.rest["endedAt"], 500);
+                assert_eq!(row.rest["durationMs"], 300);
+            }
+            x => panic!("{x:?}"),
+        }
+    }
+
+    #[test]
+    fn sub_label_never_dumps_input_and_truncates_safely() {
+        // Write: the sub-label is the path, never the file body
+        assert_eq!(sub_label("Write", &json!({"file_path": "/w/big.rs", "content": "x".repeat(5000)})), "/w/big.rs");
+        // unknown tool with no display-safe key: empty, never a JSON dump of a secret-bearing input
+        assert_eq!(sub_label("CustomMcp", &json!({"apiKey": "sk-secret", "payload": "y".repeat(5000)})), "");
+        // multi-line command: first line only
+        assert_eq!(sub_label("Bash", &json!({"command": "head -1\nrm -rf /"})), "head -1");
+        // 120-char cap, multibyte-safe
+        let long = "\u{645}".repeat(200);
+        assert_eq!(sub_label("Bash", &json!({"command": long})).chars().count(), 120);
+        // unknown tool with a display-safe key present
+        assert_eq!(sub_label("CustomMcp", &json!({"path": "/w/x"})), "/w/x");
+        // known keys for the common tools
+        assert_eq!(sub_label("Grep", &json!({"pattern": "fn main"})), "fn main");
+        assert_eq!(sub_label("Task", &json!({"description": "explore repo"})), "explore repo");
     }
 }
 

@@ -27,7 +27,7 @@ impl CommandHookRunner {
     }
     /// Replace the hook list (settings changed).
     pub fn set_hooks(&self, hooks: Vec<Value>) {
-        *self.hooks.write().unwrap() = hooks;
+        *self.hooks.write().unwrap_or_else(|e| e.into_inner()) = hooks;
     }
 }
 
@@ -201,8 +201,8 @@ impl HookRunner for CommandHookRunner {
             _ => None,
         };
         let input = payload(ev, session_id, cwd, read_only, mode).to_string();
-        let mut hooks = self.hooks.read().unwrap().clone();
-        let provider = self.workspace.read().unwrap().clone();
+        let mut hooks = self.hooks.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let provider = self.workspace.read().unwrap_or_else(|e| e.into_inner()).clone();
         if let Some(p) = provider {
             hooks.extend(p(cwd)); // only what the provider's trust check let through
         }
@@ -300,6 +300,21 @@ mod tests {
     }
 
     #[test]
+    fn poisoned_locks_still_work() {
+        // a panic while a hook lock is held must not wedge hook evaluation for the rest of
+        // the process (panic audit finding #1: poison cascades on Android kill the app session)
+        let runner = r(vec![]);
+        let r2 = runner.clone();
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+            let _g = r2.hooks.write().unwrap_or_else(|e| e.into_inner());
+            panic!("poison the hooks lock");
+        }));
+        runner.set_hooks(vec![json!({"event": "SessionStart", "command": "echo hi"})]);
+        let out = runner.run(&HookEvent::SessionStart { source: "startup".into() }, Mode::Build, true, "s1", "/tmp");
+        assert_eq!(out.context.as_deref(), Some("hi"), "{out:?}");
+    }
+
+    #[test]
     fn matcher_rules() {
         assert!(matcher_matches("", "Bash") && matcher_matches("*", "Bash") && matcher_matches("Bash|Edit", "Edit"));
         assert!(matcher_matches("mcp__*", "mcp__x__y") && !matcher_matches("Bash", "Bashful"));
@@ -351,7 +366,7 @@ impl CommandHookRunner {
     /// trust check lives: it must return only hooks the user trusted (`reev_extensions::hook_trust::runnable`). Fails
     /// closed: no provider means no workspace hooks.
     pub fn with_workspace_hooks(self: Arc<Self>, provider: Arc<dyn Fn(&str) -> Vec<Value> + Send + Sync>) -> Arc<Self> {
-        *self.workspace.write().unwrap() = Some(provider);
+        *self.workspace.write().unwrap_or_else(|e| e.into_inner()) = Some(provider);
         self
     }
 }

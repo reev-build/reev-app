@@ -3,7 +3,7 @@
 //! the analyzer's OUTPUT vocabulary; the bounds layer (o122) turns them into the confirmation
 //! wire graph (contracts `CreateWorkflowCausalityGraphSchema`). Field presence matches the
 //! reference: optional fields are ABSENT, never null.
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// The single lane every `files.*` read runs in.
 pub const WORKSPACE_LANE: &str = "workspace";
@@ -24,7 +24,7 @@ pub const FLOW_ENTRY: &str = "entry";
 pub const FLOW_SINK: &str = "sink";
 pub const FLOW_ABORT: &str = "abort";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum StepKind {
     Ask,
@@ -33,14 +33,14 @@ pub enum StepKind {
     Hole,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Certainty {
     Always,
     Maybe,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum OrderKind {
     Data,
@@ -50,7 +50,7 @@ pub enum OrderKind {
     Carry,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RegionKind {
     Seq,
@@ -62,14 +62,14 @@ pub enum RegionKind {
 }
 
 /// 1-based, prelude-stripped location in the author's script.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SiteLoc {
     pub line: u32,
     pub column: u32,
 }
 
 /// The static shape of a name that only forms at run time (template with holes).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NamePattern {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub head: Option<String>,
@@ -77,7 +77,7 @@ pub struct NamePattern {
     pub tail: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Step {
     pub id: String,
     pub kind: StepKind,
@@ -100,14 +100,14 @@ pub struct Step {
     pub fill: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RepeatKind {
     Stack,
     Serial,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Region {
     pub id: String,
     pub kind: RegionKind,
@@ -121,7 +121,7 @@ pub struct Region {
     pub label: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OrderEdge {
     pub from: String,
     pub to: String,
@@ -131,7 +131,7 @@ pub struct OrderEdge {
     pub exact: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Lane {
     pub id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -144,7 +144,7 @@ pub struct Lane {
     pub families: Option<Vec<String>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Phase {
     pub id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -155,7 +155,7 @@ pub struct Phase {
     pub fill: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CausalityGraph {
     pub steps: Vec<Step>,
     pub regions: Vec<Region>,
@@ -169,7 +169,7 @@ pub struct CausalityGraph {
     pub phase_edges: Option<Vec<OrderEdge>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Sink {
     #[serde(rename = "fedBy")]
     pub fed_by: Vec<String>,
@@ -177,14 +177,14 @@ pub struct Sink {
 
 // ---------------------------------------------------------------- control flow
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FlowNodeKind {
     Issue,
     Mark,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FlowNode {
     pub id: String,
     pub kind: FlowNodeKind,
@@ -197,7 +197,7 @@ pub struct FlowNode {
     pub detached: Option<bool>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum FlowEdgeKind {
     Next,
@@ -211,7 +211,7 @@ pub enum FlowEdgeKind {
     MayThrow,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FlowVia {
     Continue,
@@ -220,7 +220,7 @@ pub enum FlowVia {
     Recur,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FlowEdge {
     pub from: String,
     pub to: String,
@@ -229,7 +229,7 @@ pub struct FlowEdge {
     pub via: Option<FlowVia>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FlowPhase {
     pub id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -242,7 +242,7 @@ pub struct FlowPhase {
     pub fill: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FlowHole {
     #[serde(rename = "siteId")]
     pub site_id: String,
@@ -255,7 +255,7 @@ pub struct FlowHole {
     pub tail: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ControlFlowGraph {
     pub nodes: Vec<FlowNode>,
     pub edges: Vec<FlowEdge>,
@@ -269,7 +269,7 @@ pub struct ControlFlowGraph {
 
 // ---------------------------------------------------------------- handoff
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HandoffParticipant {
     pub id: String,
     pub phase: String,
@@ -281,13 +281,13 @@ pub struct HandoffParticipant {
     pub many: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HandoffMember {
     pub index: u32,
     pub of: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Handoff {
     pub from: String,
     pub to: String,
@@ -297,7 +297,7 @@ pub struct Handoff {
     pub types: Option<Vec<String>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HandoffGraph {
     pub participants: Vec<HandoffParticipant>,
     pub handoffs: Vec<Handoff>,
@@ -308,7 +308,7 @@ pub struct HandoffGraph {
 /// The analysis result's graph payload plus the honest-labelling flags (parent 11:06):
 /// the preview must be able to say whether it shows one recording or a union of runs and
 /// whether any branch point was decided by a stub rather than by real data.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AnalysisGraphs {
     pub causality: CausalityGraph,
     pub flow: ControlFlowGraph,

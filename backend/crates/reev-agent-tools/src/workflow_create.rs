@@ -1141,9 +1141,65 @@ mod tests {
     fn front_end_analyzer_binds_the_rust_script_front_end() {
         let a = FrontEndAnalyzer(reev_workflow::script::TsFrontEnd);
         let r = a.analyze("this is not a facade script {{{");
-        // whatever the front end decides, ok/diagnostics come straight from it and graph stays pinned
+        // whatever the front end decides, ok/diagnostics come straight from it; a failing script
+        // carries no graphs, so the bound graph is None — but the display projection (o123) is
+        // real: kind + ok + errorCount even without a graph, matching createCreateWorkflowDisplay.
         assert_eq!(r.ok, r.diagnostics.is_empty());
         assert!(r.model_references.is_empty());
-        assert!(a.bound_graph(&r).is_none() && a.display(&r, "CreateWorkflow").is_none());
+        assert!(a.bound_graph(&r).is_none());
+        let d = a.display(&r, "CreateWorkflow").expect("display");
+        assert_eq!(d["kind"], "create_workflow");
+        assert_eq!(d["ok"], json!(r.ok));
+        assert_eq!(d["errorCount"], json!(r.diagnostics.len()));
+        assert!(d.get("causalityGraph").is_none());
+        // an unknown tool name gets no display (the frozen tool-name set)
+        assert!(a.display(&r, "SomeOtherTool").is_none());
+    }
+
+    /// o123: display data comes from the REAL recording path (TsFrontEnd::analyze_graphs runs the
+    /// script against the stub world three times and projects the journal), never a fixture.
+    #[cfg(feature = "run-host")]
+    #[test]
+    fn analyzer_records_real_graphs_and_bounds_them() {
+        let a = FrontEndAnalyzer(reev_workflow::script::TsFrontEnd);
+        let script = "const reviewer = agent(\"reviewer\");\nconst note = await reviewer.ask(\"Review the README\");\nreport({ note });\nreturn note;";
+        let r = a.analyze(script);
+        assert!(r.ok, "diagnostics: {:?}", r.diagnostics);
+        assert!(r.raw.get("graphs").is_some(), "raw carries the serialized AnalysisGraphs");
+
+        let g = a.bound_graph(&r).expect("bound graph from the real recording");
+        let steps = g["steps"].as_array().expect("steps");
+        let ask = steps.iter().find(|s| s["id"] == "ask#1").expect("ask#1 step");
+        assert_eq!(ask["kind"], "ask");
+        assert_eq!(ask["lane"], "actor#1");
+        // real call-site locs (o121b), not placeholders
+        assert_eq!(ask["line"], json!(2));
+        assert_eq!(ask["column"], json!(29));
+        let lanes = g["lanes"].as_array().expect("lanes");
+        assert!(lanes.iter().any(|l| l["id"] == "actor#1" && l["name"] == "reviewer"));
+        assert_eq!(g["sink"], json!(["ask#1"]));
+
+        let d = a.display(&r, "CreateWorkflow").expect("display");
+        assert_eq!(d["kind"], "create_workflow");
+        assert_eq!(d["ok"], json!(true));
+        assert_eq!(d["errorCount"], json!(0));
+        assert!(d.get("causalityGraph").is_some(), "the approval gate card carries the graph");
+    }
+
+    #[cfg(feature = "run-host")]
+    #[test]
+    fn analyzer_records_branch_unions_with_honest_flags() {
+        let a = FrontEndAnalyzer(reev_workflow::script::TsFrontEnd);
+        let script = "const a = agent(\"x\");\nlet r;\ntry {\n  await a.ask(\"go\");\n  r = await a.ask(\"approved arm\");\n} catch (e) {\n  r = \"denied\";\n}\nreturn r;";
+        let r = a.analyze(script);
+        assert!(r.ok);
+        let graphs = r.raw.get("graphs").expect("graphs");
+        // honest labelling (the union + stub flags survive serialization for the display layer)
+        assert_eq!(graphs["unionRuns"], json!(3));
+        assert_eq!(graphs["stubDecided"], json!(true));
+        let g = a.bound_graph(&r).expect("bound graph");
+        let steps = g["steps"].as_array().expect("steps");
+        assert!(steps.iter().any(|s| s["id"] == "ask#1"));
+        assert!(steps.iter().any(|s| s["id"] == "ask#2"), "the approve-arm ask is in the union");
     }
 }

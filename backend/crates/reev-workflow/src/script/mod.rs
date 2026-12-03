@@ -77,6 +77,12 @@ impl TsFrontEnd {
     pub fn analyze_graphs(script: &str) -> Result<graphs::AnalysisGraphs, crate::errors::WorkflowError> {
         graphs::project::analyze_recorded(script)
     }
+
+    /// o123: the ScriptFrontEnd port form (Some on a successful recording, None otherwise).
+    #[cfg(feature = "quickjs")]
+    pub fn analyze_graphs_opt(script: &str) -> Option<graphs::AnalysisGraphs> {
+        graphs::project::analyze_recorded(script).ok()
+    }
 }
 
 /// Literal `agent("name")` duplicates (the reference reports them as compile errors).
@@ -115,6 +121,11 @@ impl ScriptFrontEnd for TsFrontEnd {
     fn analyze(&self, script: &str, _inherited_bindings: Option<&serde_json::Value>) -> Analysis {
         let (js, diagnostics, script_hash) = Self::compile(script);
         Analysis { ok: js.is_some() && diagnostics.is_empty(), diagnostics, script_hash, ..Default::default() }
+    }
+
+    #[cfg(feature = "quickjs")]
+    fn analyze_graphs(&self, script: &str) -> Option<graphs::AnalysisGraphs> {
+        graphs::project::analyze_recorded(script).ok()
     }
 }
 

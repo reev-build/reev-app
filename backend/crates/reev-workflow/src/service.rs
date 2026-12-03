@@ -33,6 +33,11 @@ pub struct Analysis {
 /// The script front end (graph-JSON now, QuickJS TypeScript later).
 pub trait ScriptFrontEnd {
     fn analyze(&self, script: &str, inherited_bindings: Option<&Value>) -> Analysis;
+    /// o123: the o121 recording-based graph analysis. `None` when this front end has no graph
+    /// production (the default) or the script could not be recorded.
+    fn analyze_graphs(&self, _script: &str) -> Option<crate::script::graphs::AnalysisGraphs> {
+        None
+    }
 }
 
 /// Model catalog: `resolve` turns user text into a canonical `provider/model` id or a message.

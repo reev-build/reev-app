@@ -105,9 +105,10 @@ pub struct ScriptAnalysis {
     pub raw: Value,
 }
 
-/// PINNED: `analyzeWorkflowScript` + `boundGraphOfAnalysis` + `displayOfAnalysis`
-/// (`@zcode/dynamic-workflow`, `create-workflow-graph-bounds.ts` inputs, `result-display.ts`).
-/// Graph and display stay opaque JSON.
+/// o123 IMPLEMENTED on [`FrontEndAnalyzer`]: `analyzeWorkflowScript` graphs come from the o121
+/// recording (`ScriptFrontEnd::analyze_graphs`), `boundGraphOfAnalysis` from the o122 bounding
+/// port, `displayOfAnalysis` from the frozen `create_workflow` display projection
+/// (`create-workflow-display.ts`). Graph and display stay opaque JSON to the tools.
 pub trait WorkflowScriptAnalyzer: Send + Sync {
     fn analyze(&self, script: &str) -> ScriptAnalysis;
     /// TS `boundGraphOfAnalysis`: the bounded causality graph; `None` when no site could be
@@ -121,6 +122,15 @@ pub trait WorkflowScriptAnalyzer: Send + Sync {
     }
 }
 
+/// The three tools that share the `create_workflow` display kind (TS
+/// `CREATE_WORKFLOW_DISPLAY_TOOL_NAMES`; AmendWorkflow + FillWorkflowHole included so the UI's
+/// single row renderer recognises fills and amendments).
+pub const CREATE_WORKFLOW_DISPLAY_TOOL_NAMES: [&str; 3] = ["CreateWorkflow", "AmendWorkflow", "FillWorkflowHole"];
+/// TS `CREATE_WORKFLOW_DISPLAY_MAX_DIAGNOSTICS`.
+pub const DISPLAY_MAX_DIAGNOSTICS: usize = 100;
+/// TS `CREATE_WORKFLOW_DISPLAY_MAX_MESSAGE_CHARS`.
+pub const DISPLAY_MAX_MESSAGE_CHARS: usize = 2048;
+
 /// Analyzer over the Rust `reev_workflow` front end: `ok` and diagnostics are real; the model
 /// references, causality graph and display are NOT ported anywhere in Rust and stay empty.
 pub struct FrontEndAnalyzer<F: reev_workflow::service::ScriptFrontEnd + Send + Sync>(pub F);
@@ -128,6 +138,19 @@ pub struct FrontEndAnalyzer<F: reev_workflow::service::ScriptFrontEnd + Send + S
 impl<F: reev_workflow::service::ScriptFrontEnd + Send + Sync> WorkflowScriptAnalyzer for FrontEndAnalyzer<F> {
     fn analyze(&self, script: &str) -> ScriptAnalysis {
         let a = self.0.analyze(script, None);
+        // o123: REAL recording-based graphs when the front end produces them (TsFrontEnd under
+        // quickjs) and the script typechecks. The raw payload carries the serialized
+        // AnalysisGraphs for bound_graph/display; the tools never inspect it.
+        // None when no site could be analysed (the port contract): a script that text-compiles
+        // but dies before any issue (the recording's blind spot vs the static analyzer) yields an
+        // empty union and no graph, exactly like the reference's missing causality.
+        let graphs = if a.ok { self.0.analyze_graphs(script) } else { None }.filter(|g| {
+            !g.causality.steps.is_empty() || !g.causality.lanes.is_empty() || g.flow.holes.as_ref().map(|h| !h.is_empty()).unwrap_or(false)
+        });
+        let mut raw = json!({ "scriptHash": a.script_hash });
+        if let Some(g) = graphs {
+            raw["graphs"] = serde_json::to_value(g).unwrap_or(Value::Null);
+        }
         ScriptAnalysis {
             ok: a.ok,
             diagnostics: a
@@ -136,8 +159,60 @@ impl<F: reev_workflow::service::ScriptFrontEnd + Send + Sync> WorkflowScriptAnal
                 .map(|d| WorkflowDiagnostic { code: None, line: d.line, column: d.column, message: d.message.clone() })
                 .collect(),
             model_references: vec![],
-            raw: json!({ "scriptHash": a.script_hash }),
+            raw,
         }
+    }
+
+    /// TS `boundGraphOfAnalysis`: None when the analysis carries no graphs, else the o122
+    /// bounded display graph serialized to the contract wire shape.
+    fn bound_graph(&self, analysis: &ScriptAnalysis) -> Option<Value> {
+        let graphs: reev_workflow::script::graphs::AnalysisGraphs =
+            serde_json::from_value(analysis.raw.get("graphs")?.clone()).ok()?;
+        let bound = reev_workflow::script::display::bound_causality_graph(
+            &graphs.causality,
+            Some(&graphs.flow),
+            Some(&graphs.handoff),
+        );
+        serde_json::to_value(bound).ok()
+    }
+
+    /// TS `displayOfAnalysis` + `createCreateWorkflowDisplay`: the frozen projection —
+    /// {kind:"create_workflow", ok, errorCount, diagnostics (bounded), causalityGraph?,
+    /// truncated?}. `retuned` never occurs here (this path always compiles), `fill` is carried
+    /// by FillWorkflowHole's own output, not the analysis.
+    fn display(&self, analysis: &ScriptAnalysis, tool_name: &str) -> Option<Value> {
+        if !CREATE_WORKFLOW_DISPLAY_TOOL_NAMES.contains(&tool_name) {
+            return None;
+        }
+        let causality_graph = self.bound_graph(analysis);
+        let error_count = analysis.diagnostics.len();
+        let bounded: Vec<Value> = analysis
+            .diagnostics
+            .iter()
+            .take(DISPLAY_MAX_DIAGNOSTICS)
+            .map(|d| {
+                let message: String = d.message.chars().take(DISPLAY_MAX_MESSAGE_CHARS).collect();
+                let mut m = json!({ "line": d.line, "column": d.column, "message": message });
+                if let Some(code) = &d.code {
+                    m["code"] = json!(code);
+                }
+                m
+            })
+            .collect();
+        let truncated = error_count > bounded.len();
+        let mut out = json!({
+            "kind": "create_workflow",
+            "ok": analysis.ok,
+            "errorCount": error_count,
+            "diagnostics": bounded,
+        });
+        if let Some(g) = causality_graph {
+            out["causalityGraph"] = g;
+        }
+        if truncated {
+            out["truncated"] = json!(true);
+        }
+        Some(out)
     }
 }
 

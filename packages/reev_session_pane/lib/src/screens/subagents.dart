@@ -142,11 +142,13 @@ class _SubagentsScreenState extends State<SubagentsScreen> {
               title: s.t('subEmpty'),
             ),
             error: ReevErrorState(title: s.t('subError'), retryLabel: s.t('retry'), onRetry: _listen),
-            content: ListView(
+            content: ReevSubagentTree(
+              scrollable: true,
               padding: const EdgeInsetsDirectional.all(ReevSpacing.s4),
-              children: [
-                ReevSubagentTree(roots: _roots, onCancel: widget.source.cancel, cancelLabel: s.t('subCancel'), statusLabels: s.subStatus),
-              ],
+              roots: _roots,
+              onCancel: widget.source.cancel,
+              cancelLabel: s.t('subCancel'),
+              statusLabels: s.subStatus,
             ),
           ),
         ),

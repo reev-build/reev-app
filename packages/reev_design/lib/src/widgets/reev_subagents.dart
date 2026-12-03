@@ -52,9 +52,20 @@ class ReevSubagentTree extends StatefulWidget {
     required this.statusLabels,
     required this.cancelLabel,
     this.onCancel,
+    this.scrollable = false,
+    this.padding = EdgeInsets.zero,
+    this.header = const [],
   });
 
   final List<ReevSubagent> roots;
+
+  /// When true the tree owns a ListView.builder over its flattened visible
+  /// nodes (only visible rows are built, and the status pulse repaints only
+  /// those). [header] widgets are placed before the first node. When false
+  /// it stays a Column for embedding in another scroll view.
+  final bool scrollable;
+  final EdgeInsetsGeometry padding;
+  final List<Widget> header;
 
   /// Localized status badge text (ScreensL10n subagentQueued/Running/Done/
   /// Failed/Canceled).
@@ -97,6 +108,34 @@ class _ReevSubagentTreeState extends State<ReevSubagentTree>
 
   @override
   Widget build(BuildContext context) {
+    if (widget.scrollable) {
+      final flat = <(ReevSubagent, int)>[];
+      void walk(ReevSubagent a, int depth) {
+        flat.add((a, depth));
+        if (!_collapsed.contains(a.id)) {
+          for (final c in a.children) {
+            walk(c, depth + 1);
+          }
+        }
+      }
+
+      for (final r in widget.roots) {
+        walk(r, 0);
+      }
+      final head = widget.header.length;
+      return AnimatedBuilder(
+        animation: _c,
+        builder: (context, _) => ListView.builder(
+          padding: widget.padding,
+          itemCount: head + flat.length,
+          itemBuilder: (context, i) {
+            if (i < head) return widget.header[i];
+            final (a, depth) = flat[i - head];
+            return _row(a, depth);
+          },
+        ),
+      );
+    }
     return AnimatedBuilder(
       animation: _c,
       builder: (context, _) =>
@@ -104,7 +143,13 @@ class _ReevSubagentTreeState extends State<ReevSubagentTree>
     );
   }
 
-  List<Widget> _node(ReevSubagent a, int depth) {
+  List<Widget> _node(ReevSubagent a, int depth) => [
+    _row(a, depth),
+    if (!_collapsed.contains(a.id))
+      for (final c in a.children) ..._node(c, depth + 1),
+  ];
+
+  Widget _row(ReevSubagent a, int depth) {
     final colors = context.colors;
     final typography = context.typography;
     final collapsed = _collapsed.contains(a.id);
@@ -246,11 +291,7 @@ class _ReevSubagentTreeState extends State<ReevSubagentTree>
         ),
       ),
     );
-    return [
-      row,
-      if (!collapsed)
-        for (final c in a.children) ..._node(c, depth + 1),
-    ];
+    return row;
   }
 }
 
@@ -285,20 +326,19 @@ class ReevSubagentTreeView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final content = ListView(
+    final content = ReevSubagentTree(
+      scrollable: true,
       padding: const EdgeInsetsDirectional.all(ReevSpacing.s4),
-      children: [
+      header: [
         if (offline) ...[
           ReevOfflineBanner(label: offlineLabel),
           const SizedBox(height: ReevSpacing.s4),
         ],
-        ReevSubagentTree(
-          roots: roots,
-          statusLabels: statusLabels,
-          cancelLabel: cancelLabel,
-          onCancel: onCancel,
-        ),
       ],
+      roots: roots,
+      statusLabels: statusLabels,
+      cancelLabel: cancelLabel,
+      onCancel: onCancel,
     );
     return ReevStateView(
       state: state,

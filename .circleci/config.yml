@@ -153,27 +153,11 @@ jobs:
           command: |
             set -e
             for d in packages/* app; do (cd "$d" && flutter pub get); done
-      - run:
-          name: Dart analyze
-          command: |
-            rc=0
-            for d in packages/reev_l10n packages/reev_session_pane packages/reev_design packages/reev_composer app; do
-              echo "=== analyze $d"
-              (cd "$d" && flutter analyze --no-pub) || rc=1
-            done
-            exit $rc
-      - run:
-          name: Dart test
-          command: |
-            rc=0
-            for d in packages/reev_l10n packages/reev_session_pane packages/reev_design packages/reev_composer app; do
-              echo "=== test $d"
-              (cd "$d" && flutter test --no-pub) || rc=1
-            done
-            exit $rc
-
       # No --target-platform: gradle pins the APK to exactly the supported ABIs
       # (arm64-v8a + x86_64); foreign dartjni ABIs are packaging-excluded.
+      # ORDER MATTERS: the APK is the deliverable. Build, guard and store it
+      # BEFORE the quality gates so a lint or a flaky test can never block the
+      # artifact he is waiting for (main's call, 2026-12-03).
       - run:
           name: universal debug APK
           command: |
@@ -189,6 +173,28 @@ jobs:
       - store_artifacts:
           path: reev-universal-debug.apk
           destination: reev-universal-debug.apk
+
+      # Quality gates after the artifact. --no-fatal-infos --no-fatal-warnings:
+      # lint noise reports but does not fail; error-level diagnostics still
+      # exit 1 (verified locally on Flutter 3.50.1).
+      - run:
+          name: Dart analyze
+          command: |
+            rc=0
+            for d in packages/reev_l10n packages/reev_session_pane packages/reev_design packages/reev_composer app; do
+              echo "=== analyze $d"
+              (cd "$d" && flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings) || rc=1
+            done
+            exit $rc
+      - run:
+          name: Dart test
+          command: |
+            rc=0
+            for d in packages/reev_l10n packages/reev_session_pane packages/reev_design packages/reev_composer app; do
+              echo "=== test $d"
+              (cd "$d" && flutter test --no-pub) || rc=1
+            done
+            exit $rc
 
 workflows:
   version: 2

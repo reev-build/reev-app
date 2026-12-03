@@ -6,13 +6,9 @@ workflows:
     name: wip-stack tests + universal APK
     instance_type: linux_x2
     max_build_duration: 60
-    triggering:
-      events:
-        - push
-      branch_patterns:
-        - pattern: 'wip-stack'
-          include: true
-          source: false
+    # Manual trigger only (Codemagic free tier is 500 min/month; a push trigger
+    # on wip-stack would burn the month in a day - main's call, 2026-12-03).
+    # Start builds from the Codemagic UI/API when one is wanted.
     environment:
       flutter: stable
       vars:

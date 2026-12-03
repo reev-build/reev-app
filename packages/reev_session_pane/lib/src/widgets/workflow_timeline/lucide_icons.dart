@@ -30,6 +30,9 @@ enum LucideGlyph {
   table,
   gauge,
   squareKanban,
+  slidersHorizontal,
+  messageCircleQuestion,
+  square,
 }
 
 class LucideGlyphPainter extends CustomPainter {
@@ -279,6 +282,48 @@ class LucideGlyphPainter extends CustomPainter {
             radius: const Radius.circular(10),
             largeArc: true,
             clockwise: true);
+      case LucideGlyph.messageCircleQuestion:
+        path.moveTo(2.992, 16.342);
+        path.arcToPoint(const Offset(3.086, 17.509),
+            radius: const Radius.circular(2), clockwise: true);
+        path.relativeLineTo(-1.065, 3.29);
+        path.arcToPoint(const Offset(3.257, 21.967),
+            radius: const Radius.circular(1), clockwise: false);
+        path.relativeLineTo(3.413, -0.998);
+        path.arcToPoint(const Offset(7.769, 21.061),
+            radius: const Radius.circular(2), clockwise: true);
+        path.arcToPoint(const Offset(2.992, 16.342),
+            radius: const Radius.circular(10),
+            largeArc: true,
+            clockwise: false);
+        path.moveTo(9.09, 9);
+        path.arcToPoint(const Offset(14.92, 10),
+            radius: const Radius.circular(3), clockwise: true);
+        path.cubicTo(14.92, 12, 11.92, 13, 11.92, 15);
+        path.moveTo(12, 17);
+        path.lineTo(12.01, 17);
+      case LucideGlyph.square:
+        path.addRRect(RRect.fromRectAndRadius(
+            const Rect.fromLTWH(3, 3, 18, 18), const Radius.circular(2)));
+      case LucideGlyph.slidersHorizontal:
+        path.moveTo(10, 5);
+        path.lineTo(3, 5);
+        path.moveTo(12, 19);
+        path.lineTo(3, 19);
+        path.moveTo(14, 3);
+        path.lineTo(14, 7);
+        path.moveTo(16, 17);
+        path.lineTo(16, 21);
+        path.moveTo(21, 12);
+        path.lineTo(12, 12);
+        path.moveTo(21, 19);
+        path.lineTo(16, 19);
+        path.moveTo(21, 5);
+        path.lineTo(14, 5);
+        path.moveTo(8, 10);
+        path.lineTo(8, 14);
+        path.moveTo(8, 12);
+        path.lineTo(3, 12);
       case LucideGlyph.squareKanban:
         // lucide v1.17.0 square-kanban.
         path.addRRect(RRect.fromRectAndRadius(

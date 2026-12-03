@@ -63,3 +63,6 @@ export 'src/logic/workflow_graph.dart';
 export 'src/logic/timeline_bands.dart';
 export 'src/logic/workflow_run_save.dart';
 export 'src/widgets/workflow_run_save.dart';
+export 'src/logic/workflow_settings_change.dart';
+export 'src/widgets/workflow_timeline/settings_change_row.dart';
+export 'src/widgets/workflow_timeline/run_digest.dart';

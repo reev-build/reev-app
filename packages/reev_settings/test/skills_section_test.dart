@@ -61,6 +61,38 @@ void main() {
     expect(realException(t), isNull);
   });
 
+  testWidgets('search filters the grouped lists and shows the search empty state',
+      (t) async {
+    final c = SettingsController.fixture()..skills = _catalog();
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.skill, controller: c),
+      phone,
+    );
+    await t.enterText(
+      find.descendant(
+        of: find.byType(SettingsSearchField),
+        matching: find.byType(EditableText),
+      ),
+      'review',
+    );
+    await t.pumpAndSettle();
+    // Only the workspace 'review' row survives; builtin and plugin groups go.
+    expect(find.text('Workspace and personal skills'), findsOneWidget);
+    expect(find.text('pdf'), findsNothing);
+    expect(find.text('unslop-anything'), findsNothing);
+    expect(find.text('computer-use'), findsNothing);
+    await t.enterText(
+      find.descendant(
+        of: find.byType(SettingsSearchField),
+        matching: find.byType(EditableText),
+      ),
+      'zzz',
+    );
+    await t.pumpAndSettle();
+    expect(find.text('No skills match your search'), findsOneWidget);
+  });
+
   testWidgets('toggle reaches onSkillToggle; row tap opens the detail view',
       (t) async {
     final toggled = <String>[];

@@ -177,6 +177,10 @@ jobs:
             app/android/scripts/check_apk_abis.sh reev-universal-debug.apk "arm64-v8a x86_64"
             ls -l reev-universal-debug.apk
             sha256sum reev-universal-debug.apk
+            # Builtin-skills bundle must ride inside the APK (ReevBuiltinSkills seeds
+            # the device from assets/builtin_skills/). Count and index must be visible.
+            unzip -l reev-universal-debug.apk | grep -c "assets/builtin_skills/" || true
+            unzip -l reev-universal-debug.apk | grep "assets/builtin_skills/index.json" || true
       - store_artifacts:
           path: dart-test.log
           destination: dart-test.log
@@ -209,6 +213,10 @@ jobs:
               echo "=== test $d"
               (cd "$d" && flutter test --no-pub --reporter expanded) || rc=1
             done
+            if [ $rc -ne 0 ]; then
+              echo "=== FIRST FAILURE (from dart-test.log)"
+              grep -n -m1 -B2 -A25 "Some tests failed\|\[E\]" dart-test.log || true
+            fi
             exit $rc
 
       # reev_settings as its own steps so its result is attributed separately

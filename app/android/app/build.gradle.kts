@@ -87,16 +87,24 @@ android {
 val builtinSkillsSrc = rootProject.projectDir.resolve("../../backend/assets/builtin_skills")
 val builtinSkillsGen = layout.buildDirectory.dir("generated/builtinSkills")
 val syncBuiltinSkills by tasks.registering(Sync::class) {
-    from(builtinSkillsSrc)
-    into(builtinSkillsGen.map { it.dir("builtin_skills") })
+    from(builtinSkillsSrc) { into("builtin_skills") }
+    into(builtinSkillsGen)
     doFirst {
         if (!builtinSkillsSrc.resolve("index.json").isFile) {
             throw GradleException("built-in skills bundle missing: expected index.json in $builtinSkillsSrc")
         }
     }
 }
-android.sourceSets.getByName("main").assets.srcDir(builtinSkillsGen)
-tasks.named("preBuild") { dependsOn(syncBuiltinSkills) }
+// Variant API (AGP 9 refuses sourceSets.assets.srcDir with a Provider): the
+// TaskProvider carries the task dependency, so the sync always runs before
+// packaging. The task's destinationDirectory is the assets root, so the APK
+// gets assets/builtin_skills/... - the exact prefix ReevBuiltinSkills reads.
+androidComponents.onVariants { variant ->
+    variant.sources.assets?.addGeneratedSourceDirectory(
+        syncBuiltinSkills,
+        Sync::getDestinationDirectory,
+    )
+}
 
 kotlin {
     compilerOptions {

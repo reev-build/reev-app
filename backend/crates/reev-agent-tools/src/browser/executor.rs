@@ -184,16 +184,28 @@ impl MobileBrowserExecutor {
         let entry = { crate::lock_recover(&self.pending).remove(id) };
         let Some(entry) = entry else { return };
         let mut result_value = parsed.get("result").cloned().unwrap_or(Value::Null);
-        // Device 3a0d21b: the Kotlin WebView host returns snapshot.dom as one text string where
-        // the protocol (shared/src/browser-use/snapshot.ts) has an array of nodes. Coerce it into
-        // a single text node so DOM reads work instead of failing schema validation.
+        // Device 3a0d21b: the Kotlin WebView host returned snapshot.dom as one text string where
+        // the protocol (shared/src/browser-use/snapshot.ts) has an array of nodes. Coerce so DOM
+        // reads work instead of failing schema validation: a string that itself parses as a JSON
+        // array is a double-encoded node array (host built dom with a nested serializer); unwrap
+        // it. Any other string becomes a single text node.
         if let Some(dom) = result_value.pointer("/snapshot/dom").and_then(Value::as_str) {
-            if let Some(l) = &self.logger {
-                l.warn("browser host returned snapshot.dom as a string; coerced to a text node");
+            match serde_json::from_str::<Value>(dom) {
+                Ok(v) if v.is_array() => {
+                    if let Some(l) = &self.logger {
+                        l.warn("browser host double-encoded snapshot.dom; unwrapped the JSON string");
+                    }
+                    result_value["snapshot"]["dom"] = v;
+                }
+                _ => {
+                    if let Some(l) = &self.logger {
+                        l.warn("browser host returned snapshot.dom as a string; coerced to a text node");
+                    }
+                    result_value["snapshot"]["dom"] = json!([{
+                        "tag": "#text", "depth": 0, "inViewport": true, "text": dom,
+                    }]);
+                }
             }
-            result_value["snapshot"]["dom"] = json!([{
-                "tag": "#text", "depth": 0, "inViewport": true, "text": dom,
-            }]);
         }
         let result = match validate::command_result(&result_value) {
             Ok(()) => result_value,

@@ -79,6 +79,24 @@ impl Tool for BrowserTool {
             let err = result.get("error").cloned().unwrap_or(Value::Null);
             log::info!(target: "REEV", "REEV_BROWSER error method={method} result_err={err}");
         }
+        // Device diagnostic (3a0d21b follow-up): ground truth on what the model actually gets
+        // from a snapshot - the dom tag sequence, in order, plus truncation flags.
+        if method == "snapshot" && !is_err {
+            let dom = result.pointer("/snapshot/dom").and_then(Value::as_array);
+            let tags = dom.map(|d| {
+                let mut t: Vec<&str> = d.iter().filter_map(|n| n.get("tag").and_then(Value::as_str)).take(60).collect();
+                if d.len() > 60 {
+                    t.push("...");
+                }
+                t.join(",")
+            });
+            let elems = result.pointer("/snapshot/elements").and_then(Value::as_array).map_or(0, Vec::len);
+            log::info!(target: "REEV", "REEV_BROWSER snapshot domNodes={} elems={elems} domTruncated={} truncated={} tags=[{}]",
+                dom.map_or(0, Vec::len),
+                result.pointer("/snapshot/domTruncated").and_then(Value::as_bool).unwrap_or(false),
+                result.pointer("/snapshot/truncated").and_then(Value::as_bool).unwrap_or(false),
+                tags.unwrap_or_else(|| "<no-dom>".into()));
+        }
         self.save_image(&mut result);
         let text = serde_json::to_string(&result).unwrap_or_default();
         Ok(ToolOutput { text, is_error: is_err, meta: result })

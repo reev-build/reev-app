@@ -277,6 +277,36 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_dom_double_encoded_json_is_unwrapped_to_the_array() {
+        // If the host builds dom with a nested serializer, it crosses the bridge as a JSON string
+        // containing the array; the model should see the nodes, not a wrapped text blob.
+        let bridge = FakeBridge::new();
+        let exec = executor::MobileBrowserExecutor::new(bridge.clone(), Some(2000), None);
+        let b2 = bridge.clone();
+        let h = std::thread::spawn(move || {
+            for _ in 0..200 {
+                if let Some(line) = b2.sent.lock().unwrap().last() {
+                    let payload: Value = serde_json::from_str(line.strip_prefix(crate::browser::REQUEST_PREFIX).unwrap()).unwrap();
+                    let id = payload["id"].as_str().unwrap().to_string();
+                    let dom = json!([{"tag": "h1", "depth": 2, "inViewport": true, "text": "Example Domain"}]).to_string();
+                    b2.respond(&format!("{}{}\n", crate::browser::RESPONSE_PREFIX,
+                        json!({"id": id, "result": {"ok": true, "elapsedMs": 3,
+                            "snapshot": {"url": "https://example.com/", "title": "Example",
+                                "dom": dom, "elements": [], "truncated": false}}})));
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        });
+        let result = exec.execute(json!({"method": "snapshot"}), &ctx()).unwrap();
+        h.join().unwrap();
+        assert_eq!(result["ok"], true, "{result}");
+        let dom = result["snapshot"]["dom"].as_array().unwrap();
+        assert_eq!(dom.len(), 1);
+        assert_eq!(dom[0]["tag"], "h1", "the real node array must survive, not a wrapped #text node: {result}");
+    }
+
+    #[test]
     fn executor_list_descriptor() {
         let bridge = FakeBridge::new();
         let exec = executor::MobileBrowserExecutor::new(bridge.clone(), Some(500), None);

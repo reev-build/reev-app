@@ -27,6 +27,8 @@ class TimelineView extends StatefulWidget {
 }
 
 class _TimelineViewState extends State<TimelineView> {
+  /// Up to this many rows the list is shrink-wrapped (top-aligned).
+  static const int _topAlignMaxRows = 30;
   final _scroll = ScrollController();
   bool _atBottom = true;
   // Only the newest [_window] rows are mounted. A sliver list lays out every
@@ -141,6 +143,12 @@ class _TimelineViewState extends State<TimelineView> {
             key: const Key('timeline'),
             controller: _scroll,
             reverse: true,
+            // Short conversations start under the header (top-aligned, as in
+            // the old app). A reversed list otherwise pins its few rows to
+            // the composer. shrinkWrap sizes the list to its content (aligned
+            // to the top of the Stack) and still scrolls once it overflows;
+            // long lists keep the cheap lazy path.
+            shrinkWrap: total <= _topAlignMaxRows,
             padding: widget.padding,
             itemCount: n + extra,
             findChildIndexCallback: (k) {

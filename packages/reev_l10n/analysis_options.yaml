@@ -1,4 +1,8 @@
 analyzer:
   exclude:
     - lib/gen/**
+    # Generated pseudo-localizations: their whole purpose is wrapping strings in
+    # U+2068/U+2069 bidi isolates (asserted by dev/pseudo_pkg/test), so the
+    # text_direction_code_point_* warnings there are the feature, not a defect.
+    - dev/pseudo_pkg/lib/gen/**
     - build/**

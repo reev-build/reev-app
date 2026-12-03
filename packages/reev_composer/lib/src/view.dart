@@ -255,11 +255,15 @@ class _State extends ConsumerState<ReevComposerView> {
       elevation: 8,
       borderRadius: context.shape.lgRadius,
       clipBehavior: Clip.antiAlias,
-      child: ListView(
-        shrinkWrap: true,
-        padding: const EdgeInsetsDirectional.symmetric(
-            vertical: ReevSpacing.s1),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
+          Flexible(
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsetsDirectional.symmetric(
+                  vertical: ReevSpacing.s1),
+              children: [
           if (addRows.isNotEmpty) ...[
             ReevPillList(label: addTitle, children: const []),
             ...addRows,
@@ -294,6 +298,85 @@ class _State extends ConsumerState<ReevComposerView> {
                 subtitle: s.subtitle,
                 onTap: () => _pickMenuSuggestion(s),
               ),
+              ],
+            ),
+          ),
+          // Original: the trigger shortcuts + search note sit at the bottom
+          // of the action menu, same as under the suggestion popup.
+          _menuFooter(context, l10n),
+        ],
+      ),
+    );
+  }
+
+  Widget _menuFooter(BuildContext context, ReevL10n? l10n) {
+    final colors = context.colors;
+    final type = context.typography;
+    final muted = reevLegibleText(
+      colors.foregroundSubtle,
+      colors.background,
+      colors.foreground,
+    );
+    Widget hint(String trigger, String label) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 22,
+              height: 22,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: colors.hover,
+                borderRadius: context.shape.smRadius,
+              ),
+              // Trigger glyphs are ASCII: pinned LTR inside RTL.
+              child: Directionality(
+                textDirection: TextDirection.ltr,
+                child: Text(trigger,
+                    style: type.xs.copyWith(color: colors.foregroundSubtle)),
+              ),
+            ),
+            const SizedBox(width: ReevSpacing.s1),
+            Text(label, style: type.sm.copyWith(color: muted)),
+          ],
+        );
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(
+        start: ReevSpacing.s3,
+        end: ReevSpacing.s3,
+        top: ReevSpacing.s2,
+        bottom: ReevSpacing.s2,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: ReevSpacing.s4,
+            runSpacing: ReevSpacing.s1,
+            children: [
+              hint('@',
+                  l10n?.chatComposerContextShortcut ?? 'Add context'),
+              hint('/',
+                  l10n?.chatComposerCapabilityShortcut ??
+                      'Choose capabilities'),
+              hint(r'$',
+                  l10n?.chatComposerSkillShortcut ?? 'Choose skills'),
+            ],
+          ),
+          const SizedBox(height: ReevSpacing.s1),
+          Row(
+            children: [
+              Icon(Icons.info_outline,
+                  size: 14, color: colors.foregroundSubtle),
+              const SizedBox(width: ReevSpacing.s1),
+              Expanded(
+                child: Text(
+                  l10n?.chatComposerContextSearchHint ??
+                      'Type to search plugins, files, and chats',
+                  style: type.xs.copyWith(color: colors.foregroundSubtle),
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );

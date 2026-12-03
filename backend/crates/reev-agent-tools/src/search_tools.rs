@@ -13,6 +13,18 @@ pub fn tools() -> Vec<Arc<dyn Tool>> {
 
 const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
 const GLOB_LIMIT: usize = 100;
+/// One emitted Grep content line never exceeds this; a minified single-line file must not
+/// dump megabytes into the context before the result budget even sees it.
+const MAX_LINE_CHARS: usize = 2000;
+
+fn clip_line(line: &str) -> String {
+    let n = line.chars().count();
+    if n <= MAX_LINE_CHARS {
+        return line.to_string();
+    }
+    let head: String = line.chars().take(MAX_LINE_CHARS).collect();
+    format!("{head}… [line truncated, {n} chars total]")
+}
 
 fn root_of(ctx: &ToolCtx, input: &Value) -> PathBuf {
     match input.get("path").and_then(Value::as_str).filter(|s| !s.is_empty() && *s != "undefined" && *s != "null") {
@@ -193,6 +205,7 @@ impl Tool for Grep {
                     if only {
                         for (ln, ms) in &hits {
                             for m in ms.iter().filter(|m| !m.is_empty()) {
+                                let m = clip_line(m);
                                 entries.push(if show_n { format!("{shown}:{}:{m}", ln + 1) } else { format!("{shown}:{m}") });
                             }
                         }
@@ -217,6 +230,7 @@ impl Tool for Grep {
                         }
                         for (i, line) in lines.iter().enumerate().take(e + 1).skip(from) {
                             let sep = if hit_set.contains(&i) { ':' } else { '-' };
+                            let line = clip_line(line);
                             entries.push(if show_n { format!("{shown}{sep}{}{sep}{}", i + 1, line) } else { format!("{shown}{sep}{}", line) });
                         }
                         last_end = Some(e);
@@ -228,8 +242,17 @@ impl Tool for Grep {
         let total = entries.len();
         let page: Vec<String> = entries.into_iter().skip(offset).take(if head == 0 { usize::MAX } else { head }).collect();
         let truncated = head != 0 && total > offset + head;
-        let mut text = if page.is_empty() { "No matches found".to_string() } else { page.join("\n") };
-        if page.is_empty() && !bool_arg(&input, "-i").unwrap_or(false) {
+        let mut text = if page.is_empty() {
+            if offset > 0 && total > 0 {
+                // matches exist but the page starts past them; "No matches found" would be wrong
+                format!("[offset {offset} is past the {total} result(s); continue with a smaller offset]")
+            } else {
+                "No matches found".to_string()
+            }
+        } else {
+            page.join("\n")
+        };
+        if page.is_empty() && offset == 0 && !bool_arg(&input, "-i").unwrap_or(false) {
             text.push_str(&ci_hint(&root, pat, multiline, gl.as_deref(), ty));
         }
         if truncated {
@@ -300,20 +323,24 @@ impl Tool for Glob {
         let mut pat = str_arg(&input, "pattern")?.to_string();
         let mut root = root_of(ctx, &input);
         let mut anchored = false;
+        let mut literal = false;
         if Path::new(&pat).is_absolute() {
             let pb = PathBuf::from(&pat);
             // split at the first glob metachar
             let comps: Vec<_> = pb.components().collect();
             let mut base = PathBuf::new();
             let mut rest = vec![];
+            let mut found_meta = false;
             for (i, c) in comps.iter().enumerate() {
                 let s = c.as_os_str().to_string_lossy();
                 if s.contains(['*', '?', '[', '{']) {
                     rest = comps[i..].iter().map(|c| c.as_os_str().to_string_lossy().to_string()).collect();
+                    found_meta = true;
                     break;
                 }
                 base.push(c.as_os_str());
             }
+            literal = !found_meta;
             root = ctx.resolve(&base.to_string_lossy());
             anchored = true;
             pat = rest.join("/");
@@ -322,6 +349,12 @@ impl Tool for Glob {
             }
         }
         if !root.is_dir() {
+            // An absolute pattern naming one literal file (no metachars) returns that file
+            // instead of a misleading "Directory does not exist".
+            if literal && root.is_file() {
+                let p = root.to_string_lossy().to_string();
+                return Ok(ToolOutput::ok(p.clone()).with_meta(json!({"durationMs":started.elapsed().as_millis() as u64,"numFiles":1,"filenames":[p],"truncated":false})));
+            }
             return Err(ToolError::NotFound(format!("Directory does not exist: {}", root.display())));
         }
         let re = glob::to_regex(&pat).ok_or_else(|| ToolError::InvalidInput("invalid glob pattern".into()))?;
@@ -475,5 +508,35 @@ mod tests {
         assert!(o.text.ends_with("a.rs") && o.text.lines().count() == 1, "{}", o.text);
         let o = r.execute(&ctx, "LS", json!({"path":d.path().to_str().unwrap(),"ignore":["*.md"]}));
         assert!(o.text.contains("- src/") && o.text.contains("  - a.rs") && !o.text.contains("README"), "{}", o.text);
+    }
+
+    #[test]
+    fn glob_absolute_literal_file_returns_it() {
+        let (d, ctx, r) = setup();
+        // no metachars: the pattern IS the file, not a directory to scan
+        let abs = format!("{}/src/a.rs", d.path().display());
+        let o = r.execute(&ctx, "Glob", json!({"pattern":abs}));
+        assert!(!o.is_error && o.text.ends_with("a.rs") && o.text.lines().count() == 1, "{}", o.text);
+        // missing literal file still errors as not-found
+        let abs = format!("{}/src/nope.rs", d.path().display());
+        assert!(r.execute(&ctx, "Glob", json!({"pattern":abs})).is_error);
+    }
+
+    #[test]
+    fn grep_offset_past_end_says_so() {
+        let (_d, ctx, r) = setup();
+        let o = r.execute(&ctx, "Grep", json!({"pattern":"fn","head_limit":1,"offset":50}));
+        assert!(o.text.contains("offset 50") && o.text.contains("past the"), "{}", o.text);
+        assert!(!o.text.contains("No matches found"), "{}", o.text);
+    }
+
+    #[test]
+    fn grep_content_clips_very_long_lines() {
+        let (d, ctx, r) = setup();
+        let long = format!("TODO {}", "x".repeat(5000));
+        fs::write(d.path().join("long.txt"), long).unwrap();
+        let o = r.execute(&ctx, "Grep", json!({"pattern":"TODO","output_mode":"content"}));
+        let line = o.text.lines().find(|l| l.contains("long.txt")).unwrap();
+        assert!(line.contains("line truncated") && line.len() < 2400, "{}", line.len());
     }
 }

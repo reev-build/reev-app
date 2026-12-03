@@ -9,6 +9,22 @@ android {
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
+    // ABIs this app ships: only what the Rust engine (libreev_android.so) is built for.
+    // -Ptarget-platform (per-ABI CI lanes) selects one; no property = the universal APK,
+    // which carries every supported ABI and no others (32-bit was never supported: minSdk 26
+    // and no 32-bit Rust target).
+    val reevSupportedAbis = listOf("arm64-v8a", "x86_64")
+    val reevSelectedAbis = run {
+        val tp = (project.findProperty("target-platform") as String?) ?: ""
+        when {
+            tp.contains("arm64") -> listOf("arm64-v8a")
+            tp.contains("x64") -> listOf("x86_64")
+            tp.contains("arm") -> listOf("armeabi-v7a")
+            tp.contains("x86") -> listOf("x86")
+            else -> reevSupportedAbis
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -28,18 +44,19 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-        // Single-ABI packaging driven by flutter's -Ptarget-platform (keeps
-        // CI/debug APKs small). No property = all ABIs (store-style build).
         ndk {
-            val tp = (project.findProperty("target-platform") as String?) ?: ""
-            val abi = when {
-                tp.contains("arm64") -> "arm64-v8a"
-                tp.contains("x64") -> "x86_64"
-                tp.contains("arm") -> "armeabi-v7a"
-                tp.contains("x86") -> "x86"
-                else -> null
-            }
-            if (abi != null) abiFilters += abi
+            abiFilters += reevSelectedAbis
+        }
+    }
+
+    // ABI discipline (Dec 2026 phone crash): package:dartjni ships prebuilt .so for ABIs we
+    // never build (armeabi-v7a, x86) and they sailed past abiFilters into every APK, so an
+    // x64 APK looked installable on an arm64 phone and died at launch. Packaging excludes pin
+    // every APK to exactly reevSelectedAbis; app/android/scripts/check_apk_abis.sh asserts it
+    // in CI so this cannot regress silently.
+    packaging {
+        jniLibs {
+            excludes += (listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64") - reevSelectedAbis.toSet()).map { "lib/$it/**" }
         }
     }
 

@@ -22,6 +22,7 @@ class GitBranchSwitcher extends StatefulWidget {
     required this.onRefreshGit,
     this.showFooterActions = true,
     this.onOpenGraph,
+    this.branchListMaxHeight = 288,
   });
   final GitService service;
   final String workspacePath;
@@ -30,6 +31,10 @@ class GitBranchSwitcher extends StatefulWidget {
   final VoidCallback onRefreshGit;
   final bool showFooterActions;
   final VoidCallback? onOpenGraph;
+
+  /// Branch list cap. Reference: `max-h-72` (288) standalone; the action
+  /// menu passes `max-h-56` (224) through branchListClassName.
+  final double branchListMaxHeight;
 
   @override
   State<GitBranchSwitcher> createState() => _GitBranchSwitcherState();
@@ -91,6 +96,7 @@ class _GitBranchSwitcherState extends State<GitBranchSwitcher> {
             showFooter: widget.showFooterActions,
             onOpenGraph: widget.onOpenGraph,
             sheet: compact,
+            listMaxHeight: widget.branchListMaxHeight,
           ),
           sheet: compact,
           done: () {
@@ -202,7 +208,9 @@ class _Picker extends StatefulWidget {
     required this.showFooter,
     required this.onOpenGraph,
     required this.sheet,
+    required this.listMaxHeight,
   });
+  final double listMaxHeight;
   final GitBranchSwitcherController controller;
   final GitRepositorySummary summary;
   final int dirty;
@@ -292,9 +300,9 @@ class _PickerState extends State<_Picker> {
                         ),
                       ),
                     )
-                  // Reference GitBranchSwitcher: CommandList `max-h-72` (288).
+                  // Reference GitBranchSwitcher: CommandList max-h-72 (288 default).
                   : ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 288),
+                      constraints: BoxConstraints(maxHeight: widget.listMaxHeight),
                       child: ReevLazyShrinkList.builder(
                         minItemExtent: ReevPill.hitHeight,
                         itemCount: list.length,

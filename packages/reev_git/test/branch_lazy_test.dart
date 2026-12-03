@@ -17,7 +17,7 @@ class _ManyBranches extends FakeGit {
       );
 }
 
-Future<void> _open(WidgetTester t, FakeGit svc) async {
+Future<void> _open(WidgetTester t, FakeGit svc, {double? cap}) async {
   useSize(t);
   await t.pumpWidget(
     host(
@@ -28,6 +28,7 @@ Future<void> _open(WidgetTester t, FakeGit svc) async {
           summary: summary,
           dirtyFileCount: 0,
           onRefreshGit: () {},
+          branchListMaxHeight: cap ?? 288,
         ),
       ),
     ),
@@ -37,6 +38,12 @@ Future<void> _open(WidgetTester t, FakeGit svc) async {
 }
 
 void main() {
+  testWidgets('L: action-menu path caps the branch list at 224', (t) async {
+    await _open(t, _ManyBranches(), cap: 224);
+    expect(t.getSize(find.byType(ReevLazyShrinkList)).height, 224);
+    expect(find.byType(ReevPillRow).evaluate().length, lessThan(40));
+  });
+
   testWidgets('L: 500 branches: list capped at 288 and lazy', (t) async {
     await _open(t, _ManyBranches());
     final built = find.byType(ReevPillRow).evaluate().length;

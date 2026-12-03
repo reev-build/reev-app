@@ -119,3 +119,26 @@ fn loop_with_trailing_site_matches_reference() {
     check("looptrail");
 }
 
+
+#[test]
+fn divergent_policy_arms_keep_canonical_site_ids() {
+    // o127: policy arms reach the two conditional asks in different execution orders
+    // (approve: L3,L4,L5; deny: L3,L5). Without canonical renumbering the union would merge
+    // the L4 and L5 sites into one bogus "ask#2". The graph diverges from the static golden
+    // in the same recording-vs-static ways as the branch fixture (no branch region, fifo vs
+    // control edges), so assert structure + canonical identity instead of golden equality.
+    let ts = std::fs::read_to_string("tests/fixtures/graphs/divergent.ts").unwrap();
+    let g = TsFrontEnd::analyze_graphs(&ts).unwrap();
+    assert_eq!(g.union_runs, 3);
+    assert_eq!(g.causality.steps.len(), 3);
+    let loc = |id: &str| {
+        let s = g.causality.steps.iter().find(|s| s.id == id).unwrap_or_else(|| panic!("missing {id}"));
+        (s.loc.line, s.certainty.clone())
+    };
+    assert_eq!(loc("ask#1"), (3, reev_workflow::script::graphs::Certainty::Always));
+    assert_eq!(loc("ask#2"), (4, reev_workflow::script::graphs::Certainty::Maybe));
+    // L5 is Always in approve/deny but the mixed arm denies the unguarded L4 ask, ending the
+    // run before L5 — Maybe is the honest certainty here.
+    assert_eq!(loc("ask#3"), (5, reev_workflow::script::graphs::Certainty::Maybe));
+}
+

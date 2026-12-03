@@ -126,6 +126,9 @@ pub trait WorkflowScriptAnalyzer: Send + Sync {
 /// `CREATE_WORKFLOW_DISPLAY_TOOL_NAMES`; AmendWorkflow + FillWorkflowHole included so the UI's
 /// single row renderer recognises fills and amendments).
 pub const CREATE_WORKFLOW_DISPLAY_TOOL_NAMES: [&str; 3] = ["CreateWorkflow", "AmendWorkflow", "FillWorkflowHole"];
+/// o127: warning code for non-fatal analysis notices (fanout recorded flat). Warnings ride in
+/// the display's diagnostics list but never count toward errorCount and never gate `ok`.
+pub const ANALYSIS_WARNING_FANOUT_FLAT: i64 = 9099;
 /// TS `CREATE_WORKFLOW_DISPLAY_MAX_DIAGNOSTICS`.
 pub const DISPLAY_MAX_DIAGNOSTICS: usize = 100;
 /// TS `CREATE_WORKFLOW_DISPLAY_MAX_MESSAGE_CHARS`.
@@ -157,6 +160,12 @@ impl<F: reev_workflow::service::ScriptFrontEnd + Send + Sync> WorkflowScriptAnal
                 .diagnostics
                 .iter()
                 .map(|d| WorkflowDiagnostic { code: None, line: d.line, column: d.column, message: d.message.clone() })
+                .chain(a.warnings.iter().map(|d| WorkflowDiagnostic {
+                    code: Some(ANALYSIS_WARNING_FANOUT_FLAT),
+                    line: d.line,
+                    column: d.column,
+                    message: d.message.clone(),
+                }))
                 .collect(),
             model_references: vec![],
             raw,
@@ -185,7 +194,9 @@ impl<F: reev_workflow::service::ScriptFrontEnd + Send + Sync> WorkflowScriptAnal
             return None;
         }
         let causality_graph = self.bound_graph(analysis);
-        let error_count = analysis.diagnostics.len();
+        // o127: errorCount mirrors the reference (diagnostics.length there) minus our warnings —
+        // reference diagnostics are all errors; 9099 entries are notices and must not read as failures.
+        let error_count = analysis.diagnostics.iter().filter(|d| d.code != Some(ANALYSIS_WARNING_FANOUT_FLAT)).count();
         let bounded: Vec<Value> = analysis
             .diagnostics
             .iter()

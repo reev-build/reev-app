@@ -24,6 +24,9 @@ pub struct Analysis {
     pub diagnostics: Vec<Diagnostic>,
     /// Hash of the compiled script (what `RunRecord.script_hash` stores).
     pub script_hash: String,
+    /// o127: non-fatal notices (e.g. unhandled Array.map fanout recorded flat). Warnings never
+    /// gate `ok`; they surface in the create_workflow display with code 9099.
+    pub warnings: Vec<Diagnostic>,
     /// Models the script names that could not be bound to the catalog (code 9011 in the reference).
     pub unbound_models: Vec<Diagnostic>,
     /// Name → canonical model for the script's named models.
@@ -517,6 +520,7 @@ mod tests {
                 ok: self.ok,
                 diagnostics: if self.ok { vec![] } else { vec![Diagnostic { line: 2, column: 5, message: "خطأ في السكربت".into() }] },
                 script_hash: self.hash.into(),
+                warnings: vec![],
                 unbound_models: if self.unbound { vec![Diagnostic { line: 1, column: 1, message: "unbound".into() }] } else { vec![] },
                 model_bindings: None,
             }

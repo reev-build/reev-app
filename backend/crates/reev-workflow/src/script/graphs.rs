@@ -1121,15 +1121,138 @@ pub mod project {
         }
     }
 
+    /// o127: the driver mints site ids per run in EXECUTION order, so policy arms that reach
+    /// call sites in different orders assign the same id to different sites and the union would
+    /// merge them into one bogus step. Renumber canonically across ALL runs before projection:
+    /// one id per (kind, loc, lane key), ordinals in source order. Sites with no captured loc
+    /// keep per-run minting shifted above the canonical range (no canonical key exists for them;
+    /// two loc-less sites can still collide across runs — the pre-existing blind spot).
+    fn canonicalize_site_ids(runs: &mut [Recording]) {
+        // Canonical keys: (kind, loc, lane/name disambiguator) for every locatable site.
+        let mut keys: BTreeSet<(String, (u32, u32), String)> = BTreeSet::new();
+        for r in runs.iter() {
+            let actor_key: BTreeMap<String, String> = r
+                .actors
+                .iter()
+                .map(|a| {
+                    let k = a.name.clone().unwrap_or_else(|| format!("@{:?}", r.locs.get(&a.site_id)));
+                    (a.site_id.clone(), k)
+                })
+                .collect();
+            for a in &r.actors {
+                if let Some(&loc) = r.locs.get(&a.site_id) {
+                    keys.insert(("agent".into(), loc, actor_key[&a.site_id].clone()));
+                }
+            }
+            for n in &r.nodes {
+                let kind = n.site_id.split('#').next().unwrap_or("").to_string();
+                if !matches!(kind.as_str(), "ask" | "read") {
+                    continue;
+                }
+                let Some(&loc) = r.locs.get(&n.site_id) else { continue };
+                let dis = if kind == "ask" {
+                    n.actor_site_id.as_deref().and_then(|s| actor_key.get(s)).cloned().unwrap_or_default()
+                } else {
+                    String::new()
+                };
+                keys.insert((kind, loc, dis));
+            }
+        }
+        // Canonical ids: ordinals per kind in source order (loc, then disambiguator).
+        let mut canonical: BTreeMap<(String, (u32, u32), String), String> = BTreeMap::new();
+        let mut next: BTreeMap<String, u64> = BTreeMap::new();
+        for (kind, loc, dis) in keys {
+            let n = next.entry(kind.clone()).or_insert(0);
+            *n += 1;
+            let id = format!("{kind}#{n}");
+            canonical.insert((kind, loc, dis), id);
+        }
+        // Per-run remap, then loc-less sites shifted above the canonical range per kind.
+        for r in runs.iter_mut() {
+            let actor_key: BTreeMap<String, String> = r
+                .actors
+                .iter()
+                .map(|a| {
+                    let k = a.name.clone().unwrap_or_else(|| format!("@{:?}", r.locs.get(&a.site_id)));
+                    (a.site_id.clone(), k)
+                })
+                .collect();
+            let mut remap: BTreeMap<String, String> = BTreeMap::new();
+            let mut hi: BTreeMap<String, u64> = next.clone();
+            let mut old_ids: BTreeSet<String> = BTreeSet::new();
+            old_ids.extend(r.actors.iter().map(|a| a.site_id.clone()));
+            old_ids.extend(r.nodes.iter().map(|n| n.site_id.clone()));
+            old_ids.extend(r.nodes.iter().filter_map(|n| n.actor_site_id.clone()));
+            for old in &old_ids {
+                let kind = old.split('#').next().unwrap_or("").to_string();
+                let loc = r.locs.get(old).copied();
+                let dis = match (kind.as_str(), loc) {
+                    ("agent", Some(_)) => actor_key.get(old).cloned().unwrap_or_default(),
+                    ("ask", Some(_)) => r
+                        .nodes
+                        .iter()
+                        .find(|n| &n.site_id == old)
+                        .and_then(|n| n.actor_site_id.as_deref())
+                        .and_then(|s| actor_key.get(s))
+                        .cloned()
+                        .unwrap_or_default(),
+                    _ => String::new(),
+                };
+                let new = match loc {
+                    Some(l) => canonical.get(&(kind.clone(), l, dis)).cloned(),
+                    None => None,
+                };
+                let new = new.unwrap_or_else(|| {
+                    let h = hi.entry(kind.clone()).or_insert(0);
+                    *h += 1;
+                    format!("{kind}#{h}")
+                });
+                if &new != old {
+                    remap.insert(old.clone(), new);
+                }
+            }
+            if remap.is_empty() {
+                continue;
+            }
+            let map = |id: &str| remap.get(id).cloned().unwrap_or_else(|| id.to_string());
+            r.locs = r.locs.iter().map(|(k, v)| (map(k), *v)).collect();
+            r.stubbed_sites = r.stubbed_sites.iter().map(|s| map(s)).collect();
+            for a in &mut r.actors {
+                a.site_id = map(&a.site_id);
+            }
+            for n in &mut r.nodes {
+                n.site_id = map(&n.site_id);
+                if let Some(a) = &mut n.actor_site_id {
+                    *a = map(a);
+                }
+            }
+            for e in &mut r.events {
+                let old = e.pointer("/instance/siteId").and_then(serde_json::Value::as_str).map(|s| s.to_string());
+                if let Some(s) = old {
+                    let m = map(&s);
+                    if m != s {
+                        if let Some(v) = e.pointer_mut("/instance/siteId") {
+                            *v = serde_json::Value::String(m);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// Bounded multi-path recording (cap: 3 runs — approve / deny / mixed), unioned. Steps only
     /// some policies reached are `maybe`; `stub_decided` flags any policy-settled branch.
     pub fn analyze_recorded(script_ts: &str) -> Result<AnalysisGraphs, WorkflowError> {
         let runs = [StubPolicy::Approve, StubPolicy::Deny, StubPolicy::Mixed];
+        let mut recorded: Vec<Recording> = Vec::new();
+        for p in runs {
+            recorded.push(record_run(script_ts, p)?);
+        }
+        canonicalize_site_ids(&mut recorded);
         let mut stubbed_any = false;
         let mut per_step_runs: BTreeMap<String, u32> = BTreeMap::new();
         let mut projected: Vec<OneRun> = vec![];
-        for p in runs {
-            let r = record_run(script_ts, p)?;
+        for r in &recorded {
             if !r.stubbed_sites.is_empty() {
                 stubbed_any = true;
             }
@@ -1142,7 +1265,7 @@ pub mod project {
             for id in seen_here {
                 *per_step_runs.entry(id).or_insert(0) += 1;
             }
-            projected.push(project_one(&r));
+            projected.push(project_one(r));
         }
         let mut it = projected.into_iter();
         let mut base = it.next().unwrap();

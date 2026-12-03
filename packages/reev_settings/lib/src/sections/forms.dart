@@ -19,6 +19,7 @@ class SettingsFormPage extends StatelessWidget {
     required this.onSave,
     required this.onClose,
     this.backLabel,
+    this.onDelete,
   });
   final SectionScope scope;
   final String title;
@@ -27,6 +28,10 @@ class SettingsFormPage extends StatelessWidget {
   final bool canSave;
   final VoidCallback onSave, onClose;
   final String? backLabel;
+
+  /// Reference form footer: delete sits on the start side, away from
+  /// Cancel/Save (McpServerForm delete, common.delete).
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -64,16 +69,30 @@ class SettingsFormPage extends StatelessWidget {
         for (final w in children)
           Padding(padding: const EdgeInsets.only(bottom: 14), child: w),
         const SizedBox(height: 4),
-        Wrap(
-          alignment: WrapAlignment.end,
-          spacing: 8,
-          runSpacing: 8,
+        Row(
           children: [
-            SettingsPillButton(label: l.commonCancel, onPressed: onClose),
-            SettingsPillButton(
-              label: l.commonSave,
-              primary: true,
-              onPressed: canSave ? onSave : null,
+            if (onDelete != null)
+              SettingsPillButton(
+                label: l.commonDelete,
+                destructive: true,
+                onPressed: onDelete,
+              ),
+            const Spacer(),
+            Expanded(
+              flex: 3,
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  SettingsPillButton(label: l.commonCancel, onPressed: onClose),
+                  SettingsPillButton(
+                    label: l.commonSave,
+                    primary: true,
+                    onPressed: canSave ? onSave : null,
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -269,11 +288,16 @@ class McpServerForm extends StatefulWidget {
     this.initial,
     required this.onSave,
     required this.onClose,
+    this.onDelete,
   });
   final SectionScope scope;
   final McpFormValue? initial;
   final ValueChanged<McpFormValue> onSave;
   final VoidCallback onClose;
+
+  /// Reference: the form carries the delete action when editing
+  /// (common.delete, bottom-left). The section owns the confirm dialog.
+  final VoidCallback? onDelete;
   @override
   State<McpServerForm> createState() => _McpServerFormState();
 }
@@ -376,6 +400,7 @@ class _McpServerFormState extends State<McpServerForm> {
           : l.settingsMcpFormCreateDescription,
       backLabel: l.settingsMcpFormBackToList,
       canSave: _jsonMode ? _json.text.trim().isNotEmpty : _valid,
+      onDelete: widget.onDelete,
       onClose: widget.onClose,
       onSave: () {
         if (_jsonMode && !_fromJson()) return;

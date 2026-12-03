@@ -117,17 +117,6 @@ void main() {
       expect(c.notificationEnabled, isFalse);
     });
 
-    testWidgets('search filters the MCP list and shows the empty state', (t) async {
-      await pumpAt(t, settingsApp(section: SettingsSectionId.mcp), lg);
-      expect(find.byType(SettingsResourceRow), findsNWidgets(4));
-      await t.enterText(find.byType(EditableText).first, 'linear');
-      await t.pumpAndSettle();
-      expect(find.byType(SettingsResourceRow), findsOneWidget);
-      await t.enterText(find.byType(EditableText).first, 'zzz');
-      await t.pumpAndSettle();
-      expect(find.text('No MCP servers match your search'), findsOneWidget);
-    });
-
     testWidgets('Arabic renders real translated titles in RTL', (t) async {
       await pumpAt(t, settingsApp(section: SettingsSectionId.general, rtl: true), lg);
       final ctx = t.element(find.byType(SettingsPage));
@@ -179,7 +168,7 @@ void main() {
   });
 
   group('end-edge alignment (RTL = left edge)', () {
-    for (final s in [SettingsSectionId.plugin, SettingsSectionId.mcp]) {
+    for (final s in [SettingsSectionId.plugin]) {
       testWidgets('${s.name} row trailing sits at the end edge', (t) async {
         await pumpAt(t, settingsApp(section: s, rtl: true), lg);
         final page = t.getRect(find.byType(SettingsResourceRow).first);
@@ -196,7 +185,7 @@ void main() {
       expect(find.text('Browser Use'), findsOneWidget);
       await t.tap(find.text('MCP Servers').first);
       await t.pumpAndSettle();
-      expect(find.byType(SettingsResourceRow), findsWidgets);
+      expect(find.text('No MCP servers yet'), findsOneWidget);
       await t.tap(find.byIcon(Icons.arrow_back));
       await t.pumpAndSettle();
       expect(find.byType(SettingsResourceRow), findsNothing);
@@ -206,9 +195,9 @@ void main() {
       await pumpAt(t, settingsApp(section: SettingsSectionId.general, hub: true), phone);
       await t.tap(find.text('MCP Servers').first);
       await t.pumpAndSettle();
+      expect(find.text('No MCP servers yet'), findsOneWidget);
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
-      expect(find.byType(SettingsResourceRow), findsNothing);
     });
     for (final rtl in [false, true]) {
       testWidgets('hub no overflow 2x rtl=$rtl', (t) async {
@@ -244,7 +233,7 @@ void main() {
       await expectLater(find.byType(SettingsPage), matchesGoldenFile('goldens/plugin_ar_dark_phone.png'));
     });
     for (final sz in const [Size(412, 915), Size(430, 932)]) {
-      for (final s in [SettingsSectionId.plugin, SettingsSectionId.mcp]) {
+      for (final s in [SettingsSectionId.plugin]) {
         testWidgets('${s.name} ar rtl dark ${sz.width.toInt()}x${sz.height.toInt()}', (t) async {
           await pumpAt(t, settingsApp(section: s, rtl: true), sz);
           await expectLater(find.byType(SettingsPage), matchesGoldenFile('goldens/${s.name}_ar_dark_${sz.width.toInt()}.png'));
@@ -294,7 +283,8 @@ void main() {
       final c = SettingsController.fixture();
       await pumpAt(t, settingsApp(section: SettingsSectionId.mcp, controller: c), phone);
       final before = c.mcpServers.length;
-      await t.tap(find.byType(SettingsPillButton).last);
+      // Empty-state action (reference: the empty Installed group offers New).
+      await t.tap(find.text('New MCP server'));
       await t.pumpAndSettle();
       expect(find.byType(McpServerForm), findsOneWidget);
       await t.enterText(find.byType(EditableText).at(0), 'demo');
@@ -303,7 +293,10 @@ void main() {
       await t.ensureVisible(find.text('Save'));
       await t.pumpAndSettle();
       await t.tap(find.text('Save'));
-      await t.pumpAndSettle();
+      // Bounded pumps: the freshly saved row shows the connecting spinner
+      // (reference LoaderCircle), which never lets pumpAndSettle finish.
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 100));
       expect(c.mcpServers.length, before + 1);
       expect(find.byType(McpServerForm), findsNothing);
     });

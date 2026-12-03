@@ -18,32 +18,10 @@ import 'host_services.dart';
 Map<String, Object?> _asMap(Object? v) =>
     v is Map ? v.cast<String, Object?>() : const {};
 
-String _typeOf(Map<String, Object?> config) {
-  final t = '${config['type'] ?? ''}';
-  if (t == 'http' || t == 'sse') return t;
-  return 'stdio';
-}
-
-McpStatus _statusOf(Map<String, Object?> snap, bool enabled) {
-  if (snap.isEmpty) return enabled ? McpStatus.connecting : McpStatus.disabled;
-  final failureKind = snap['failureKind'] as String?;
-  switch ('${snap['status'] ?? ''}') {
-    case 'connected':
-      return McpStatus.connected;
-    case 'connecting':
-      return McpStatus.connecting;
-    case 'failed':
-      // OAuth-gated servers surface the authorization affordance.
-      return failureKind == 'not_authenticated'
-          ? McpStatus.needsAuth
-          : McpStatus.failed;
-    default: // disabled, disconnected, unknown
-      return McpStatus.disabled;
-  }
-}
-
 /// Loads the persisted servers (mcp-sync) and merges live statuses
-/// (mcp/list, reference merge rules in mcpStoreStatusList.ts).
+/// (mcp/list, reference merge rules in mcpStoreStatusList.ts) through the
+/// shared mapping (reev_settings mcpServerItemFromHub): the section tests
+/// drive the exact backend payload shapes through the same function.
 Future<List<McpServerItem>> loadMcpServers(HostRpc rpc) async {
   final loaded = _asMap(await rpc('host/mcp-sync/loadMcpFromUserDirectory', const {}));
   final servers = [
@@ -57,26 +35,38 @@ Future<List<McpServerItem>> loadMcpServers(HostRpc rpc) async {
 
   return [
     for (final s in servers)
-      () {
-        final name = '${s['name'] ?? ''}';
-        final config = _asMap(s['config']);
-        final enabled = s['enabled'] != false;
-        final snap = _asMap(statuses[name]);
-        return McpServerItem(
-          name: name,
-          type: (snap['transport'] as String?) ?? _typeOf(config),
-          status: _statusOf(snap, enabled),
-          toolCount: (snap['toolCount'] as num?)?.toInt() ?? 0,
-          error: snap['error'] as String?,
-          failureKind: snap['failureKind'] as String?,
-          command: '${config['command'] ?? ''}',
-          args: config['args'] is List
-              ? (config['args'] as List).join(' ')
-              : '${config['args'] ?? ''}',
-          url: '${config['url'] ?? ''}',
-        );
-      }(),
+      mcpServerItemFromHub(s, _asMap(statuses['${s['name'] ?? ''}'])),
   ];
+}
+
+/// Row switch: mcp-sync saveMcpToUserDirectory {action: set-enabled}.
+Future<String?> toggleMcpServer(
+    HostRpc? rpc, String name, bool enabled) async {
+  if (rpc == null) return 'fault.service.unavailable';
+  try {
+    await rpc('host/mcp-sync/saveMcpToUserDirectory', {
+      'action': 'set-enabled',
+      'name': name,
+      'enabled': enabled,
+    });
+    return null;
+  } catch (e) {
+    return '$e';
+  }
+}
+
+/// Form delete: mcp-sync saveMcpToUserDirectory {action: delete}.
+Future<String?> deleteMcpServer(HostRpc? rpc, String name) async {
+  if (rpc == null) return 'fault.service.unavailable';
+  try {
+    await rpc('host/mcp-sync/saveMcpToUserDirectory', {
+      'action': 'delete',
+      'name': name,
+    });
+    return null;
+  } catch (e) {
+    return '$e';
+  }
 }
 
 /// Persist one add/edit: mcp-sync saveMcpToUserDirectory {action: upsert}.

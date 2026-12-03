@@ -122,6 +122,32 @@ void main() {
     expect(await saveMcpServer(null, 'x', const {}), isNotNull);
   });
 
+  test('toggleMcpServer posts the set-enabled action', () async {
+    Map<String, dynamic>? sent;
+    Future<Object?> rpc(String m, Map<String, dynamic> p) async {
+      expect(m, 'host/mcp-sync/saveMcpToUserDirectory');
+      sent = p;
+      return {'success': true};
+    }
+
+    expect(await toggleMcpServer(rpc, 'web', false), isNull);
+    expect(sent, {'action': 'set-enabled', 'name': 'web', 'enabled': false});
+    expect(await toggleMcpServer(null, 'web', true), isNotNull);
+  });
+
+  test('deleteMcpServer posts the delete action', () async {
+    Map<String, dynamic>? sent;
+    Future<Object?> rpc(String m, Map<String, dynamic> p) async {
+      expect(m, 'host/mcp-sync/saveMcpToUserDirectory');
+      sent = p;
+      return {'success': true};
+    }
+
+    expect(await deleteMcpServer(rpc, 'web'), isNull);
+    expect(sent, {'action': 'delete', 'name': 'web'});
+    expect(await deleteMcpServer(null, 'web'), isNotNull);
+  });
+
   test('mcpFormConfig builds stdio and remote configs', () {
     final stdio = mcpFormConfig(McpFormValue(
       name: 'mcp1',

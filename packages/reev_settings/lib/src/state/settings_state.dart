@@ -25,6 +25,8 @@ class McpServerItem {
     this.command = '',
     this.args = '',
     this.url = '',
+    this.enabled = true,
+    this.editable = true,
   });
   final String name;
   final String type;
@@ -32,6 +34,14 @@ class McpServerItem {
   final int toolCount;
   final bool scopeIsWorkspace;
   final String? pluginName;
+
+  /// Reference row switch (mcp-sync set-enabled). Disabled servers render
+  /// the muted dot and keep their config.
+  final bool enabled;
+
+  /// Reference canEdit: only zcode-source servers open the form; servers
+  /// imported from other agents' config dirs (source "agents") are read-only.
+  final bool editable;
 
   /// Hub-reported failure detail (overlay 84 mcp/list): [error] is the raw
   /// host text for diagnostics; [failureKind] picks the localized reason.
@@ -568,6 +578,12 @@ class SettingsController extends ChangeNotifier {
   Future<String?> Function(McpServerItem item, Map<String, Object?> config)?
       onMcpSave;
 
+  /// Row switch (reference: mcp-sync set-enabled), delete (mcp-sync delete
+  /// action), header refresh (re-run mcp/list). Error text or null.
+  void Function(McpServerItem item, bool enabled)? onMcpToggle;
+  Future<String?> Function(McpServerItem item)? onMcpDelete;
+  Future<void> Function()? onMcpRefresh;
+
   /// Max concurrent subagents (1..16). The app persists it and pushes it to
   /// the engine from [onSubagentMaxConcurrentChanged].
   int subagentMaxConcurrent;
@@ -589,28 +605,9 @@ class SettingsController extends ChangeNotifier {
   factory SettingsController.fixture() => SettingsController(
     userName: 'Ahmed',
     appVersion: '3.16.2',
-    mcpServers: const [
-      McpServerItem(
-        name: 'github',
-        type: 'stdio',
-        status: McpStatus.connected,
-        toolCount: 24,
-      ),
-      McpServerItem(
-        name: 'filesystem',
-        type: 'stdio',
-        status: McpStatus.connected,
-        toolCount: 11,
-        scopeIsWorkspace: true,
-      ),
-      McpServerItem(name: 'linear', type: 'SSE', status: McpStatus.needsAuth),
-      McpServerItem(
-        name: 'browser-use',
-        type: 'stdio',
-        status: McpStatus.failed,
-        pluginName: 'Browser Use',
-      ),
-    ],
+    // No placeholder rows: the page renders the live mcp-sync + mcp/list
+    // merge, and shows its empty state until the hub answers.
+    mcpServers: const [],
     // No placeholder rows: the page renders the live skill-registry
     // catalog, and shows its empty state until the hub answers.
     skills: const [],
@@ -751,3 +748,54 @@ List<SkillItem> skillItemsFromRegistryRows(List rows) => [
   for (final e in rows)
     if (e is Map) skillItemFromRegistryRow(e),
 ];
+
+/// Merges one persisted mcp-sync server row with its live mcp/list status
+/// snapshot into an [McpServerItem]. This is the shipping mapping: app glue
+/// (shell/mcp_hub.dart) calls it, and the section tests drive it with the
+/// exact backend payload shapes.
+///
+/// Backend shapes (cited):
+/// - mcp-sync loadMcpFromUserDirectory (reev-extensions rpc.rs:800):
+///   {name, config, enabled, source ("zcode"|"agents"), path}
+/// - mcp/list statuses (reev-android mcp_status.rs Snap::to_json:65):
+///   {status, transport, toolCount, updatedAt, error?, failureKind?};
+///   status in connected|connecting|failed|disabled|disconnected;
+///   failureKind in runtime_unavailable|process_start_failed|
+///   connection_timeout|not_authenticated|connection_failed.
+McpServerItem mcpServerItemFromHub(Map server, Map snap) {
+  final config = server['config'] is Map ? server['config'] as Map : const {};
+  String str(Map m, String k) => '${m[k] ?? ''}';
+  final t = str(config, 'type');
+  final snapStatus = str(snap, 'status');
+  final enabled = server['enabled'] != false;
+  final failureKind = snap['failureKind'] as String?;
+  return McpServerItem(
+    name: str(server, 'name'),
+    type: snap['transport'] is String && (snap['transport'] as String).isNotEmpty
+        ? snap['transport'] as String
+        : (t == 'http' || t == 'sse')
+            ? t
+            : 'stdio',
+    status: switch (snapStatus) {
+      'connected' => McpStatus.connected,
+      'connecting' => McpStatus.connecting,
+      'failed' => failureKind == 'not_authenticated'
+          ? McpStatus.needsAuth
+          : McpStatus.failed,
+      // No snapshot yet: an enabled server is attempting a connect.
+      '' => enabled ? McpStatus.connecting : McpStatus.disabled,
+      _ => McpStatus.disabled,
+    },
+    toolCount: (snap['toolCount'] as num?)?.toInt() ?? 0,
+    error: snap['error'] as String?,
+    failureKind: failureKind,
+    command: str(config, 'command'),
+    args: config['args'] is List
+        ? (config['args'] as List).join(' ')
+        : str(config, 'args'),
+    url: str(config, 'url'),
+    enabled: enabled,
+    // Reference canEdit: only zcode-source servers open the form.
+    editable: str(server, 'source') != 'agents',
+  );
+}

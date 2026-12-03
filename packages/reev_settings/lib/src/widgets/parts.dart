@@ -968,17 +968,25 @@ class SettingsPillButton extends StatelessWidget {
     required this.label,
     required this.onPressed,
     this.primary = false,
+    this.destructive = false,
     this.icon,
   });
   final String label;
   final VoidCallback? onPressed;
   final bool primary;
+
+  /// Destructive outline style (reference form-footer delete).
+  final bool destructive;
   final IconData? icon;
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.typography;
-    final fg = primary ? c.primaryForeground : c.foreground;
+    final fg = destructive
+        ? c.destructive
+        : primary
+            ? c.primaryForeground
+            : c.foreground;
     return Semantics(
       button: true,
       label: label,

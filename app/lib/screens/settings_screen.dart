@@ -174,6 +174,26 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       }
       return err;
     };
+    _c.onMcpToggle = (item, v) async {
+      final err = await toggleMcpServer(ref.read(hostRpcProvider), item.name, v);
+      ref.invalidate(mcpServersProvider);
+      if (err != null && mounted) {
+        ReevToaster.show(context,
+            message: hubErrorText(context, err),
+            kind: ReevToastKind.warning);
+      }
+    };
+    _c.onMcpDelete = (item) async {
+      final err = await deleteMcpServer(ref.read(hostRpcProvider), item.name);
+      ref.invalidate(mcpServersProvider);
+      if (err != null && mounted) {
+        ReevToaster.show(context,
+            message: hubErrorText(context, err),
+            kind: ReevToastKind.warning);
+      }
+      return err;
+    };
+    _c.onMcpRefresh = () async => ref.invalidate(mcpServersProvider);
   }
 
   void _setArchived(List<ArchivedSessionRow> rows) {

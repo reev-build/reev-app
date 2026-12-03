@@ -107,22 +107,25 @@ class _SkillsSectionState extends State<SkillsSection> {
     final detail = _detail;
     if (detail != null) return _detailView(detail);
 
-    final query = _q.text.trim().toLowerCase();
-    bool matches(SkillItem i) =>
-        query.isEmpty ||
-        i.name.toLowerCase().contains(query) ||
-        (i.description ?? '').toLowerCase().contains(query);
     final all = _c.skills;
-    final installed = all.where((i) => i.scope == 'builtin').where(matches).toList();
-    final local = all
-        .where((i) => i.scope == 'user' || i.scope == 'workspace')
-        .where(matches)
-        .toList();
-    final plugin = all.where((i) => i.scope == 'plugin').where(matches).toList();
 
     return ListenableBuilder(
       listenable: _q,
-      builder: (context, _) => SectionStack(
+      builder: (context, _) {
+        final query = _q.text.trim().toLowerCase();
+        bool matches(SkillItem i) =>
+            query.isEmpty ||
+            i.name.toLowerCase().contains(query) ||
+            (i.description ?? '').toLowerCase().contains(query);
+        final installed =
+            all.where((i) => i.scope == 'builtin').where(matches).toList();
+        final local = all
+            .where((i) => i.scope == 'user' || i.scope == 'workspace')
+            .where(matches)
+            .toList();
+        final plugin =
+            all.where((i) => i.scope == 'plugin').where(matches).toList();
+        return SectionStack(
         gap: 16,
         children: [
           ResourceSectionHeader(
@@ -186,7 +189,8 @@ class _SkillsSectionState extends State<SkillsSection> {
               ),
           ],
         ],
-      ),
+        );
+      },
     );
   }
 

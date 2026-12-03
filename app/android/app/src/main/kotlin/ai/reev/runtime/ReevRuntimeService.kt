@@ -30,6 +30,7 @@ class ReevRuntimeService : Service() {
     }
     private val io = Executors.newSingleThreadExecutor()
     private var browser: ReevBrowserHost? = null
+    private var tzReceiver: android.content.BroadcastReceiver? = null
     private val binder = object : Binder() { fun endpoint() = Companion.endpoint.get() }
 
     override fun onCreate() {
@@ -73,6 +74,10 @@ class ReevRuntimeService : Service() {
                 val n = ReevBuiltinSkills.seed(File(applicationInfo.sourceDir), filesDir)
                 android.util.Log.i("ReevRuntime", "builtin-skills seed: " + (n?.toString() ?: "no bundle in APK"))
             } catch (t: Throwable) { android.util.Log.w("ReevRuntime", "builtin-skills seed failed: " + t.message) }
+            // UTC offset file for the Rust scheduler (no tz db on device): written before the
+            // hub starts and rewritten on zone/clock/date changes. Never throws.
+            ReevTzOffset.write(filesDir)
+            tzReceiver = ReevTzOffset.register(this@ReevRuntimeService, filesDir)
             val ca = ReevCaBundle.build(File("/system/etc/security/cacerts"), File(filesDir, "reev-ca-bundle.pem"))
             val cfg = JSONObject().put("filesDir", filesDir.absolutePath).put("cacheDir", cacheDir.absolutePath)
                 .put("nativeDir", applicationInfo.nativeLibraryDir).put("workspace", File(filesDir, "workspace").absolutePath)
@@ -107,7 +112,7 @@ class ReevRuntimeService : Service() {
     override fun onBind(i: Intent?): IBinder = binder
     // Lifecycle decision: the service OUTLIVES the activity on purpose (agents keep running with the app swiped away;
     // the notification has Stop and the idle-stop setting ends it). A relaunch ADOPTS the live hub (guard above).
-    override fun onDestroy() { endpoint.set(null); runCatching { ReevNative.browserAttach(null) }; runCatching { ReevNative.setNotifier(null) }; runCatching { ReevNative.stop() }; io.shutdownNow(); super.onDestroy() }
+    override fun onDestroy() { endpoint.set(null); runCatching { tzReceiver?.let { unregisterReceiver(it) } }; tzReceiver = null; runCatching { ReevNative.browserAttach(null) }; runCatching { ReevNative.setNotifier(null) }; runCatching { ReevNative.stop() }; io.shutdownNow(); super.onDestroy() }
 }
 
 /** Called by the hub's event hook (JNI callback or a localhost subscriber) when an approval or completion occurs while backgrounded. */

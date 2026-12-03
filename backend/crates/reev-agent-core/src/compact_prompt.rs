@@ -159,3 +159,52 @@ mod tests {
         assert_eq!(compact_prompt(Some("   ")), compact_prompt(None));
     }
 }
+
+// ---------------------------------------------------------------------------
+// Auto-compaction threshold, ported from the reference `core/dist/compact/policy.js`.
+// The trigger is NOT a flat percentage of the window: the window is first reduced by an output
+// reserve (the summary needs room to be written), then by a fixed buffer. Without the reserve a
+// small window fires so late that the summary request itself overflows.
+// ---------------------------------------------------------------------------
+
+/// `DEFAULT_AUTOCOMPACT_OUTPUT_RESERVE_TOKENS`.
+pub const AUTOCOMPACT_OUTPUT_RESERVE_TOKENS: usize = 32_000;
+/// `PREFLIGHT_AUTOCOMPACT_OUTPUT_RESERVE_TOKENS` - the reserve is capped at this.
+pub const PREFLIGHT_AUTOCOMPACT_OUTPUT_RESERVE_TOKENS: usize = 21_000;
+/// `AUTOCOMPACT_BUFFER_TOKENS`.
+pub const AUTOCOMPACT_BUFFER_TOKENS: usize = 13_000;
+
+/// `ZCODE_MOBILE_COMPACT_THRESHOLD_PERCENT`, capped at 100 like the reference.
+pub fn mobile_threshold_percent() -> Option<usize> {
+    let raw = std::env::var("ZCODE_MOBILE_COMPACT_THRESHOLD_PERCENT").ok()?;
+    let n: usize = raw.trim().parse().ok()?;
+    (n > 0 && n <= 100).then_some(n)
+}
+
+/// `getAutoCompactThreshold`: (window - reserve - buffer), scaled by the percent when below 100.
+/// `pct_override` is the caller's setting; `None` falls back to the env override, then 100.
+pub fn auto_compact_threshold(context_window: usize, max_output_tokens: Option<usize>, pct_override: Option<usize>) -> usize {
+    let reserve = max_output_tokens.unwrap_or(AUTOCOMPACT_OUTPUT_RESERVE_TOKENS).min(PREFLIGHT_AUTOCOMPACT_OUTPUT_RESERVE_TOKENS);
+    let effective_window = context_window.saturating_sub(reserve.min(context_window));
+    let threshold = effective_window.saturating_sub(AUTOCOMPACT_BUFFER_TOKENS);
+    let pct = pct_override.or_else(mobile_threshold_percent).unwrap_or(100);
+    if pct >= 100 { threshold } else { threshold * pct / 100 }
+}
+
+#[cfg(test)]
+mod threshold_tests {
+    use super::*;
+
+    #[test]
+    fn threshold_reserves_output_then_buffer() {
+        // 200k window: 200000 - 21000 reserve = 179000, minus 13000 buffer
+        assert_eq!(auto_compact_threshold(200_000, None, None), 166_000);
+        // small window: the reserve and buffer cannot make it negative
+        assert_eq!(auto_compact_threshold(32_000, None, None), 0);
+        assert_eq!(auto_compact_threshold(60_000, None, None), 26_000);
+        // a caller percent below 100 scales the threshold, never the raw window
+        assert_eq!(auto_compact_threshold(200_000, None, Some(50)), 83_000);
+        // a bigger declared max output is capped at the preflight reserve
+        assert_eq!(auto_compact_threshold(200_000, Some(64_000), None), 166_000);
+    }
+}

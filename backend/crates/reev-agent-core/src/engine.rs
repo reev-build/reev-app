@@ -131,7 +131,7 @@ pub struct EngineConfig {
 
 impl EngineConfig {
     pub fn new(store: Arc<dyn SessionStore>, model: Arc<dyn ModelClient>, tools: Arc<dyn ToolRuntime>) -> Self {
-        Self { store, model, tools, default_model: None, system_prompt: None, default_cwd: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 80, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], catalog_fn: None, generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, mention_reader: None, breaker: None, memory_extract: None, tier_ladder: None, session_reference_reminder: true, memory_store: None, memory_approval: true, subagent_limits: subwatch::SubagentLimits::default(), sanitize_untrusted_output: true, untrusted_output_cap_chars: 60_000, gen_ui: None, normalize_user_input: false, reply_language_rule: false }
+        Self { store, model, tools, default_model: None, system_prompt: None, default_cwd: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 100, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], catalog_fn: None, generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, mention_reader: None, breaker: None, memory_extract: None, tier_ladder: None, session_reference_reminder: true, memory_store: None, memory_approval: true, subagent_limits: subwatch::SubagentLimits::default(), sanitize_untrusted_output: true, untrusted_output_cap_chars: 60_000, gen_ui: None, normalize_user_input: false, reply_language_rule: false }
     }
 }
 
@@ -1065,7 +1065,9 @@ impl Engine {
                 // no configured window: still compact against the default one, or the whole history stays resident
                 // and is sent to the model (measured 35 KB RSS/turn in the tool-heavy soak)
                 let est = estimate_tokens(&self.view_arc(s));
-                if est * 100 >= win * self.0.cfg.compact_threshold_pct {
+                // Reference policy: reserve output space, then the buffer; percent only scales below 100.
+                let thr = crate::compact_prompt::auto_compact_threshold(win, None, Some(self.0.cfg.compact_threshold_pct));
+                if est >= thr {
                     self.emit(s, "compact.started", json!({"turnId": turn_id, "reason": "auto", "estimatedTokens": est}));
                     match self.compact_inner(s, &cancel) {
                         Ok(v) => self.emit(s, "compact.completed", v),
@@ -2623,10 +2625,10 @@ impl Engine {
         let tools_tok = serde_json::to_string(&tools.iter().map(|t| json!({"name": t.name, "description": t.description, "input_schema": t.input_schema})).collect::<Vec<_>>()).map(|x| x.chars().count() / 3).unwrap_or(0);
         let est = estimate_tokens(&view);
         let win = self.0.cfg.context_window.unwrap_or(DEFAULT_WINDOW);
-        let thr = self.0.cfg.compact_threshold_pct;
+        let thr = crate::compact_prompt::auto_compact_threshold(win, None, Some(self.0.cfg.compact_threshold_pct));
         Ok(json!({
             "estimatedTokens": est, "contextWindow": win, "usedPct": (est * 100).checked_div(win).unwrap_or(0),
-            "compactThresholdPct": thr, "compactAtTokens": win * thr / 100,
+            "compactThresholdPct": self.0.cfg.compact_threshold_pct, "compactAtTokens": thr,
             "breakdown": {"summary": summary, "memoryInstructions": instr, "messages": msgs, "system": system, "tools": tools_tok},
             "countedInEstimate": ["summary", "memoryInstructions", "messages"],
             "outsideEstimate": ["system", "tools"], "messageCount": view.len(),

@@ -8,7 +8,7 @@ use std::time::Duration;
 fn setup(steps: Vec<Vec<ModelEvent>>) -> (Engine, Arc<ScriptedModel>, String) {
     let m = Arc::new(ScriptedModel::new(steps));
     let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m.clone(), Arc::new(FakeTools));
-    cfg.context_window = Some(10_000);
+    cfg.context_window = Some(200_000);
     cfg.system_prompt = Some("sys prompt".into());
     let e = Engine::new(cfg);
     let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
@@ -39,6 +39,6 @@ fn breakdown_total_equals_the_trigger_estimate() {
     let est = r["estimatedTokens"].as_u64().unwrap();
     assert!(est >= counted && est - counted <= r["messageCount"].as_u64().unwrap(), "{r}");
     assert!(est >= 300, "{r}");
-    assert_eq!(r["compactAtTokens"], 8000);
+    assert_eq!(r["compactAtTokens"], 166_000);
     assert!(b["system"].as_u64().unwrap() >= 3);
 }

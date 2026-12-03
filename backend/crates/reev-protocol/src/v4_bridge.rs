@@ -24,6 +24,10 @@ struct Sess {
     /// starts, FIFO per session. Matched onto the `userInput` row by input text on
     /// `turn.started`, mirroring TS where admission projects the intent's source onto the row.
     pending_sources: Vec<(String, Value)>,
+    /// `sendText` payload.inputOrigin ("desktop" | "mobile") handed over the same way, matched onto the
+    /// `userInput` row by input text. The reference projects the intent's inputOrigin onto the row
+    /// (rows.ts:119) and the task-run events carry it from there; nothing in the engine depends on it.
+    pending_origins: Vec<(String, String)>,
     /// control.activeWorks while a foreground execution is live (reference snapshot.ts:
     /// the shell reads `foregroundExecutionId` from here to target its Stop command).
     works: Vec<Value>,
@@ -113,6 +117,26 @@ impl V4Bridge {
             .push((text.to_string(), source));
     }
 
+    /// Record the `inputOrigin` of an admitted `sendText` before the engine emits `turn.started`.
+    /// Consumed (once) by the matching userInput row.
+    pub fn note_input_origin(&self, session_id: &str, text: &str, origin: &str) {
+        let mut g = crate::lock_recover(&self.s);
+        g.entry(session_id.to_string())
+            .or_default()
+            .pending_origins
+            .push((text.to_string(), origin.to_string()));
+    }
+
+    /// Drop a pending origin whose prompt failed to reach the engine.
+    pub fn drop_input_origin(&self, session_id: &str, text: &str) {
+        let mut g = crate::lock_recover(&self.s);
+        if let Some(st) = g.get_mut(session_id) {
+            if let Some(i) = st.pending_origins.iter().rposition(|(t, _)| t == text) {
+                st.pending_origins.remove(i);
+            }
+        }
+    }
+
     /// Drop a pending source whose prompt failed to reach the engine.
     pub fn drop_input_source(&self, session_id: &str, text: &str) {
         let mut g = crate::lock_recover(&self.s);
@@ -188,6 +212,10 @@ impl V4Bridge {
                     if let Some(i) = st.pending_sources.iter().position(|(t, _)| *t == text) {
                         let (_, src) = st.pending_sources.remove(i);
                         extra["source"] = src;
+                    }
+                    if let Some(i) = st.pending_origins.iter().position(|(t, _)| *t == text) {
+                        let (_, origin) = st.pending_origins.remove(i);
+                        extra["inputOrigin"] = json!(origin);
                     }
                     out.push(Delta::RowAppended { row: base(rid, extra) });
                 }
@@ -676,6 +704,35 @@ mod source_tests {
             _ => None,
         }).flatten()
     }
+    fn appended_origin(d: &[Delta]) -> Option<Value> {
+        d.iter().find_map(|x| match x {
+            Delta::RowAppended { row } if row.kind == crate::frame::RowKind::UserInput => row.rest.get("inputOrigin").cloned(),
+            _ => None,
+        })
+    }
+    #[test]
+    fn input_origin_attaches_once_by_text_and_is_absent_when_none_was_sent() {
+        let b = V4Bridge::new();
+        b.note_input_origin("s1", "hi", "mobile");
+        let d = b.map(&ev("turn.started", 1, json!({"input": "hi"})), 1, None).unwrap().1;
+        let d: Vec<Delta> = d.into_iter().flatten().collect();
+        assert_eq!(appended_origin(&d), Some(json!("mobile")));
+        // consumed once
+        let d = b.map(&ev("turn.started", 2, json!({"input": "hi"})), 3, None).unwrap().1;
+        let d: Vec<Delta> = d.into_iter().flatten().collect();
+        assert_eq!(appended_origin(&d), None);
+        // nothing sent: the key is absent, never invented - so the bots displayName fallback stays Desktop
+        let d = b.map(&ev("turn.started", 3, json!({"input": "plain"})), 5, None).unwrap().1;
+        let d: Vec<Delta> = d.into_iter().flatten().collect();
+        assert_eq!(appended_origin(&d), None);
+        // a dropped note never reaches a later row
+        b.note_input_origin("s1", "gone", "mobile");
+        b.drop_input_origin("s1", "gone");
+        let d = b.map(&ev("turn.started", 4, json!({"input": "gone"})), 7, None).unwrap().1;
+        let d: Vec<Delta> = d.into_iter().flatten().collect();
+        assert_eq!(appended_origin(&d), None);
+    }
+
     #[test]
     fn source_attaches_once_by_text() {
         let b = V4Bridge::new();

@@ -193,6 +193,20 @@ impl EngineExecutor {
                     src.clone()
                 })
         });
+        // v4 `inputOrigin` is a display label on a bot-group result (the ported fallback at
+        // bots_service/task_stream.rs:1446), not a routing or security input, so the client's own value is
+        // trusted as sent. The reference overwrites it from the connection mode because it has a
+        // web-remote-replayable client whose payload cannot be trusted; we do not have that client, and
+        // inventing a connection-mode signal we do not have would be worse than the bug. Only the two
+        // reference values are carried; anything else is ignored and says so in logcat.
+        let origin = env.payload.get("inputOrigin").and_then(Value::as_str).filter(|o| *o == "desktop" || *o == "mobile");
+        if let Some(o) = origin {
+            if let Some(b) = crate::lock_recover(&self.bridge).as_ref() {
+                b.note_input_origin(sid, text, o);
+            }
+        } else if let Some(raw) = env.payload.get("inputOrigin") {
+            log::info!(target: "REEV", "REEV_V4_ORIGIN ignore value={raw}"); // logcat marker
+        }
         let mut params = json!({"sessionId": sid, "text": text});
         if has_att {
             params["attachments"] = env.payload["attachments"].clone();
@@ -225,6 +239,11 @@ impl EngineExecutor {
                 if noted.is_some() {
                     if let Some(b) = crate::lock_recover(&self.bridge).as_ref() {
                         b.drop_input_source(sid, text);
+                    }
+                }
+                if origin.is_some() {
+                    if let Some(b) = crate::lock_recover(&self.bridge).as_ref() {
+                        b.drop_input_origin(sid, text);
                     }
                 }
                 Self::fail(&c, &m)
@@ -872,6 +891,60 @@ mod tests {
             _ => None,
         });
         assert_eq!(src, None);
+    }
+
+    struct OkSend;
+    impl crate::services::Service for OkSend {
+        fn channel(&self) -> &'static str { "zcode-session" }
+        fn commands(&self) -> &'static [&'static str] { &["sendMessage", "sendQueuedNow"] }
+        fn call(&self, c: &str, _p: Value) -> crate::services::SvcResult {
+            match c {
+                "sendMessage" => Ok(json!({"accepted": true, "turnId": "t1"})),
+                _ => Ok(json!({})),
+            }
+        }
+    }
+
+    fn row_origin(bridge: &V4Bridge, text: &str) -> Option<Value> {
+        let v = json!({"sessionId": "s1", "event": {"seq": 1, "timestamp": 1, "type": "turn.started", "payload": {"input": text}}});
+        let d = bridge.map(&v, 1, None).unwrap().1;
+        let d: Vec<crate::frame::Delta> = d.into_iter().flatten().collect();
+        d.iter().find_map(|x| match x {
+            crate::frame::Delta::RowAppended { row } => row.rest.get("inputOrigin").cloned(),
+            _ => None,
+        })
+    }
+
+    // The client sends inputOrigin on every sendText; it is carried to the userInput row so the bots
+    // displayName fallback can tell a mobile input from a desktop one instead of always saying Desktop.
+    #[test]
+    fn send_text_carries_input_origin_to_the_user_input_row() {
+        let mut r = ServiceRegistry::new();
+        r.register(Arc::new(OkSend));
+        let ex = EngineExecutor { services: r, bridge: Mutex::new(None) };
+        let bridge = Arc::new(V4Bridge::new());
+        <EngineExecutor as CommandExecutor>::set_v4_bridge(&ex, &bridge);
+        let res = ex.execute(&env(json!({"text": "hi", "inputOrigin": "mobile"})), &publisher());
+        assert_eq!(res.status, crate::command::AckStatus::Accepted, "{res:?}");
+        assert_eq!(row_origin(&bridge, "hi"), Some(json!("mobile")));
+        // absent stays absent: the fallback keeps resolving to Desktop rather than being told a lie
+        let res = ex.execute(&env(json!({"text": "plain"})), &publisher());
+        assert_eq!(res.status, crate::command::AckStatus::Accepted, "{res:?}");
+        assert_eq!(row_origin(&bridge, "plain"), None);
+        // a value outside the reference enum is ignored, not carried
+        let res = ex.execute(&env(json!({"text": "tab", "inputOrigin": "tablet"})), &publisher());
+        assert_eq!(res.status, crate::command::AckStatus::Accepted, "{res:?}");
+        assert_eq!(row_origin(&bridge, "tab"), None);
+    }
+
+    #[test]
+    fn a_failed_send_leaves_no_pending_input_origin() {
+        let ex = EngineExecutor { services: ServiceRegistry::default(), bridge: Mutex::new(None) };
+        let bridge = Arc::new(V4Bridge::new());
+        <EngineExecutor as CommandExecutor>::set_v4_bridge(&ex, &bridge);
+        let r = ex.execute(&env(json!({"text": "hi", "inputOrigin": "mobile"})), &publisher());
+        assert_eq!(r.status, crate::command::AckStatus::Failed);
+        assert_eq!(row_origin(&bridge, "hi"), None, "failed dispatch must not leave a pending origin");
     }
 }
 

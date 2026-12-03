@@ -392,12 +392,17 @@ fn set_personal_model_config_and_provider_enabled() {
     let pid = r["providerId"].as_str().unwrap().to_string();
     s.call("provider-settings", "addPersonalModel", &[json!(pid), json!("glm-5"), json!({})]).unwrap();
     // metadata patch merges; null deletes; unknown keys are rejected loudly
-    let v = s.call("provider-settings", "setPersonalModelConfig", &[json!(pid), json!("glm-5"), json!({"displayName": "GLM Five", "contextWindow": 200000, "reasoningLevels": ["low","high"]})]).unwrap();
+    let v = s.call("provider-settings", "setPersonalModelConfig", &[json!(pid), json!("glm-5"), json!({"displayName": "GLM Five", "contextWindow": 200000, "maxOutputTokens": 8192, "inputModalities": ["text","image","pdf"], "reasoningLevels": ["low","high"], "reasoningMapping": "low=minimal"})]).unwrap();
     let m = &v["providers"][0]["models"][0];
-    assert_eq!(m["config"]["displayName"], json!("GLM Five"));
-    assert_eq!(m["config"]["contextWindow"], json!(200000));
+    // the view emits the reference nested ModelConfigObject shape (flat at rest, nested on read)
+    assert_eq!(m["config"]["properties"]["displayName"], json!("GLM Five"));
+    assert_eq!(m["config"]["properties"]["contextWindow"], json!(200000));
+    assert_eq!(m["config"]["properties"]["inputFormat"], json!({"supportsText":true,"supportsImage":true,"supportsVideo":false,"supportsAudio":false,"supportsPdf":true}));
+    assert_eq!(m["config"]["optionSpecs"]["maxOutputTokens"], json!({"max": 8192}));
+    assert_eq!(m["config"]["optionSpecs"]["reasoningLevel"], json!({"values": ["low","high"], "map": "low=minimal"}));
+    println!("GETVIEW_SAMPLE {}", serde_json::to_string_pretty(&v).unwrap());
     let v = s.call("provider-settings", "setPersonalModelConfig", &[json!(pid), json!("glm-5"), json!({"displayName": null})]).unwrap();
-    assert!(v["providers"][0]["models"][0]["config"].get("displayName").is_none());
+    assert!(v["providers"][0]["models"][0]["config"]["properties"].get("displayName").is_none());
     assert!(s.call("provider-settings", "setPersonalModelConfig", &[json!(pid), json!("glm-5"), json!({"typo": 1})]).is_err());
     assert!(s.call("provider-settings", "setPersonalModelConfig", &[json!("nope"), json!("glm-5"), json!({})]).is_err());
     // provider-level enable switch

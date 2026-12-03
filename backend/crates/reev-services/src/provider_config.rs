@@ -709,7 +709,7 @@ fn view(d: &Doc) -> Value {
                 .map(|m| {
                     let rule = d.manual_model_rules.iter().chain(d.provider_model_rules.iter()).find(|r| r["providerId"] == pid && r["modelId"] == *m);
                     let enabled = rule.and_then(|r| r["config"]["enabled"].as_bool()).unwrap_or(true);
-                    json!({"modelId": m, "enabled": enabled, "manual": d.manual_model_rules.iter().any(|r| r["providerId"] == pid && r["modelId"] == *m), "config": rule.map(|r| r["config"].clone()).unwrap_or(Value::Null)})
+                    json!({"modelId": m, "enabled": enabled, "manual": d.manual_model_rules.iter().any(|r| r["providerId"] == pid && r["modelId"] == *m), "config": nested_model_config(rule.map(|r| &r["config"]))})
                 })
                 .collect();
             json!({
@@ -723,6 +723,58 @@ fn view(d: &Doc) -> Value {
         })
         .collect();
     json!({"providers": providers, "defaultModelSelection": d.default_model_selection})
+}
+
+/// Reference ModelConfigObject shape (packages/provider/src/config/manual-model-config.ts): the
+/// stored rule config is flat (the engine resolves flat keys), the settings UI reads nested
+/// properties/optionSpecs. Map at view time, never at rest. Unknown stored keys pass through at
+/// the config root so nothing is hidden.
+fn nested_model_config(cfg: Option<&Value>) -> Value {
+    let mut out = Map::new();
+    let mut properties = Map::new();
+    let mut option_specs = Map::new();
+    if let Some(f) = cfg.and_then(|c| c.as_object()) {
+        if let Some(b) = f.get("enabled").and_then(|v| v.as_bool()) {
+            out.insert("enabled".into(), json!(b));
+        }
+        for k in ["displayName", "contextWindow", "supportsJsonSchemaOutput", "supportsNativeWebSearch", "supportsMidConversationSystem"] {
+            if let Some(v) = f.get(k) {
+                properties.insert(k.into(), v.clone());
+            }
+        }
+        if let Some(mods) = f.get("inputModalities").and_then(|v| v.as_array()) {
+            let has = |n: &str| mods.iter().any(|m| m.as_str() == Some(n));
+            properties.insert(
+                "inputFormat".into(),
+                json!({"supportsText": has("text"), "supportsImage": has("image"), "supportsVideo": has("video"), "supportsAudio": has("audio"), "supportsPdf": has("pdf")}),
+            );
+        }
+        if let Some(v) = f.get("maxOutputTokens") {
+            option_specs.insert("maxOutputTokens".into(), json!({"max": v}));
+        }
+        let mut rl = Map::new();
+        if let Some(v) = f.get("reasoningLevels") {
+            rl.insert("values".into(), v.clone());
+        }
+        if let Some(v) = f.get("reasoningMapping") {
+            rl.insert("map".into(), v.clone());
+        }
+        if !rl.is_empty() {
+            option_specs.insert("reasoningLevel".into(), Value::Object(rl));
+        }
+        for (k, v) in f {
+            if !["enabled", "displayName", "contextWindow", "supportsJsonSchemaOutput", "supportsNativeWebSearch", "supportsMidConversationSystem", "inputModalities", "maxOutputTokens", "reasoningLevels", "reasoningMapping"].contains(&k.as_str()) {
+                out.insert(k.clone(), v.clone());
+            }
+        }
+    }
+    if !properties.is_empty() {
+        out.insert("properties".into(), Value::Object(properties));
+    }
+    if !option_specs.is_empty() {
+        out.insert("optionSpecs".into(), Value::Object(option_specs));
+    }
+    Value::Object(out)
 }
 
 /// The API key never leaves the host in a view: replaced by `apiKeySet: bool`.

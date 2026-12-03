@@ -222,6 +222,15 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
         Ok(())
     }
     let dest = data_dir.join(".zcode").join("assets").join("builtin_skills");
+    // Skill count from an index.json: array of entries, or {"skills": [...]}. 0 on any parse miss.
+    fn bundle_count(idx: &std::path::Path) -> usize {
+        let Ok(bytes) = fs::read(idx) else { return 0 };
+        match serde_json::from_slice::<serde_json::Value>(&bytes) {
+            Ok(serde_json::Value::Array(a)) => a.len(),
+            Ok(v) => v.get("skills").and_then(|s| s.as_array()).map(|a| a.len()).unwrap_or(0),
+            Err(_) => 0,
+        }
+    }
     let candidates: Vec<std::path::PathBuf> = [
         std::env::var("REEV_BUILTIN_SKILLS_SRC").ok().map(std::path::PathBuf::from),
         Some(data_dir.join("assets").join("builtin_skills")),
@@ -231,12 +240,23 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
         if !idx.is_file() { continue; }
         let fresh = fs::read(&idx).ok();
         let current = fs::read(dest.join("index.json")).ok();
-        if fresh.is_some() && fresh == current { return; } // already seeded
+        if fresh.is_some() && fresh == current {
+            log::info!("REEV_SKILLS seed outcome=current count={} src={}", bundle_count(&idx), src.display());
+            return; // already seeded
+        }
         match copy_dir(&src, &dest) {
-            Ok(()) => log::info!("REEV_HUB_START builtin-skills seeded from {}", src.display()),
-            Err(e) => log::warn!("REEV_HUB_START builtin-skills seed failed: {e}"),
+            Ok(()) => log::info!("REEV_SKILLS seed outcome=seeded count={} src={}", bundle_count(&idx), src.display()),
+            Err(e) => log::warn!("REEV_SKILLS seed outcome=error src={} err={e}", src.display()),
         }
         return;
+    }
+    // No Rust-side source. The Kotlin extractor (ReevBuiltinSkills) seeds the dest directly from
+    // APK assets; report which case we are in so an empty Skills page is diagnosable from logcat.
+    let dest_idx = dest.join("index.json");
+    if dest_idx.is_file() {
+        log::info!("REEV_SKILLS seed outcome=external count={} dest={}", bundle_count(&dest_idx), dest.display());
+    } else {
+        log::warn!("REEV_SKILLS seed outcome=missing dest={} (no bundle source and nothing seeded)", dest.display());
     }
 }
 

@@ -29660,6 +29660,18 @@ abstract class ReevL10n {
   /// **'Fork'**
   String get chatMessageFork;
 
+  /// Source key: chat.message.readAloud
+  ///
+  /// In en, this message translates to:
+  /// **'Read aloud'**
+  String get chatMessageReadAloud;
+
+  /// Source key: chat.message.stopReading
+  ///
+  /// In en, this message translates to:
+  /// **'Stop reading'**
+  String get chatMessageStopReading;
+
   /// Source key: chat.message.forking
   ///
   /// In en, this message translates to:

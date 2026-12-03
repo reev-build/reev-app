@@ -23,6 +23,7 @@ import '../shell/model_switch.dart';
 import '../shell/retry_stronger.dart';
 import '../shell/services.dart';
 import '../shell/side_pane_tabs.dart';
+import '../shell/speech_output_controller.dart';
 import '../shell/markdown_context.dart';
 import 'conversation_screen.dart' show activeComposerBaseProvider;
 import '../shell/no_model_banner.dart';
@@ -425,6 +426,13 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       onForkAssistant: _c.forkAssistantFn == null
           ? null
           : (rowId) => _forkAssistant(context, '$rowId'),
+      onSpeakAssistant: (rowId, text) => ref
+          .read(speakingReplyProvider.notifier)
+          .toggle(widget.sessionId, rowId, text),
+      speakingRowId: () {
+        final s = ref.read(speakingReplyProvider);
+        return s?.sessionId == widget.sessionId ? s!.rowId : null;
+      }(),
       toolRenderer: (ctx, v) {
         final call = tc.ToolCallRow.fromJson(Map<String, Object?>.from(raw));
         final tctx = tc.ToolContext(
@@ -634,6 +642,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   @override
   Widget build(BuildContext context) {
     final chrome = ref.read(chromeProvider.notifier);
+    ref.watch(speakingReplyProvider);
     _c.headerTitle = _headerTitle();
     if (!widget.embedded) {
       final real = ref.watch(rs.sessionIdAliasesProvider

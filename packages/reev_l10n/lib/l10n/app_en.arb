@@ -22478,6 +22478,14 @@
   "@chatMessageFork": {
     "description": "Source key: chat.message.fork"
   },
+  "chatMessageReadAloud": "Read aloud",
+  "@chatMessageReadAloud": {
+    "description": "Source key: chat.message.readAloud"
+  },
+  "chatMessageStopReading": "Stop reading",
+  "@chatMessageStopReading": {
+    "description": "Source key: chat.message.stopReading"
+  },
   "chatMessageForking": "Forking...",
   "@chatMessageForking": {
     "description": "Source key: chat.message.forking"

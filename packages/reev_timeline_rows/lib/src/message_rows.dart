@@ -17,11 +17,18 @@ class ReevMessageActions extends StatelessWidget {
     required this.copyText,
     this.onEdit,
     this.onFork,
+    this.onSpeak,
+    this.speaking = false,
     this.alignment = MainAxisAlignment.start,
   });
   final String copyText;
   final VoidCallback? onEdit;
   final VoidCallback? onFork;
+
+  /// Read-aloud entry (shown only when the host supplies it). [speaking]
+  /// turns it into the stop action.
+  final VoidCallback? onSpeak;
+  final bool speaking;
   final MainAxisAlignment alignment;
   @override
   Widget build(BuildContext context) {
@@ -30,6 +37,12 @@ class ReevMessageActions extends StatelessWidget {
       _CopyAction(text: copyText, label: t('chat.message.copy'), copiedLabel: t('chat.message.copy.copied')),
       if (onEdit != null)
         _GhostAction(icon: Icons.edit_outlined, label: t('chat.message.edit'), onTap: onEdit!),
+      if (onSpeak != null)
+        _GhostAction(
+            key: const ValueKey('message-speak'),
+            icon: speaking ? Icons.stop_circle_outlined : Icons.volume_up_outlined,
+            label: t(speaking ? 'chat.message.stopReading' : 'chat.message.readAloud'),
+            onTap: onSpeak!),
       if (onFork != null)
         _GhostAction(icon: Icons.call_split, label: t('chat.message.fork'), onTap: onFork!),
     ]);
@@ -69,7 +82,7 @@ class _CopyActionState extends State<_CopyAction> {
 }
 
 class _GhostAction extends StatelessWidget {
-  const _GhostAction({required this.icon, required this.label, this.onTap, this.color});
+  const _GhostAction({super.key, required this.icon, required this.label, this.onTap, this.color});
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
@@ -206,13 +219,18 @@ class _ReevUserInputRowState extends State<ReevUserInputRow> {
 /// selectable plain text. Streaming shows the working dot; interrupted and
 /// failed end states get a muted note.
 class ReevAssistantTextRow extends StatelessWidget {
-  const ReevAssistantTextRow({super.key, required this.view, this.textBuilder, this.onFork});
+  const ReevAssistantTextRow(
+      {super.key, required this.view, this.textBuilder, this.onFork, this.onSpeak, this.speaking = false});
   final AssistantTextView view;
   final Widget Function(BuildContext, String text, bool streaming)? textBuilder;
 
   /// Fork entry (reference: only when the host supplies onFork). Null hides
   /// the fork action; copy is always offered once the turn completes.
   final VoidCallback? onFork;
+
+  /// Read-aloud entry; null hides it. [speaking] shows the stop state.
+  final VoidCallback? onSpeak;
+  final bool speaking;
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
@@ -248,7 +266,8 @@ class ReevAssistantTextRow extends StatelessWidget {
         // Reference: the action bar shows only on complete assistant text
         // (never streaming, interrupted or failed), always visible on touch.
         if (view.state == 'complete' && !view.hideActions)
-          ReevMessageActions(copyText: view.copyText ?? view.text, onFork: onFork),
+          ReevMessageActions(
+              copyText: view.copyText ?? view.text, onFork: onFork, onSpeak: onSpeak, speaking: speaking),
       ],
     );
   }

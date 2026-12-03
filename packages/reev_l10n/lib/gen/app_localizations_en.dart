@@ -17239,6 +17239,12 @@ class ReevL10nEn extends ReevL10n {
   String get chatMessageFork => 'Fork';
 
   @override
+  String get chatMessageReadAloud => 'Read aloud';
+
+  @override
+  String get chatMessageStopReading => 'Stop reading';
+
+  @override
   String get chatMessageForking => 'Forking...';
 
   @override

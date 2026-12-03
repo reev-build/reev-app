@@ -4996,6 +4996,8 @@
  "chat.message.dislike": "Dislike",
  "chat.message.disliked": "Disliked",
  "chat.message.fork": "Fork",
+ "chat.message.readAloud": "Read aloud",
+ "chat.message.stopReading": "Stop reading",
  "chat.message.forking": "Forking...",
  "chat.message.fork.unavailable": "Fork after task finishes",
  "chat.message.fork.unsupported": "The current agent does not support forking yet",

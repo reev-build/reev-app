@@ -1482,6 +1482,8 @@
   "chatMessageDislike": "عدم إعجاب",
   "chatMessageDisliked": "تم عدم الإعجاب",
   "chatMessageFork": "تفريع",
+  "chatMessageReadAloud": "قراءة بصوت عالٍ",
+  "chatMessageStopReading": "إيقاف القراءة",
   "chatMessageForking": "جارٍ التفريع...",
   "chatMessageForkUnavailable": "التفريع بعد انتهاء المهمة",
   "chatMessageForkUnsupported": "الوكيل الحالي لا يدعم التفريع بعد",

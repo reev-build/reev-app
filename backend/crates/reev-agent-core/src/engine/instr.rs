@@ -44,7 +44,14 @@ impl Engine {
     }
 
     fn system_base(&self, s: &Arc<Session>) -> Option<String> {
-        let Some(f) = self.0.cfg.project_instructions.clone() else { return self.0.cfg.system_prompt.clone() };
+        // A session-level override replaces the CONFIGURED base prompt only: the project instructions block
+        // still appends below, and the suffix still follows in `system_for`, so the order is
+        // override -> project instructions -> suffix -> reply-language rule.
+        let base_prompt = {
+            let m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+            m.system_override.clone().filter(|x| !x.trim().is_empty()).or_else(|| self.0.cfg.system_prompt.clone())
+        };
+        let Some(f) = self.0.cfg.project_instructions.clone() else { return base_prompt };
         let have = s.instr_block.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let block = match have {
             Some(b) => b,
@@ -56,9 +63,9 @@ impl Engine {
             }
         };
         if block.trim().is_empty() {
-            return self.0.cfg.system_prompt.clone();
+            return base_prompt;
         }
-        Some(match &self.0.cfg.system_prompt {
+        Some(match &base_prompt {
             Some(p) => format!("{p}\n\n{block}"),
             None => block,
         })

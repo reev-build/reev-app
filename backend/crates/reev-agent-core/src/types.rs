@@ -272,6 +272,11 @@ pub struct SessionMeta {
     /// never moves.
     #[serde(default)]
     pub system_suffix: Option<String>,
+    /// Replaces the CONFIGURED base system prompt for this session only (the host's own prompt, not the project
+    /// instructions block: those still append, and `system_suffix` still follows). Fixed at creation so the cached
+    /// prefix never moves. None = the configured prompt stands.
+    #[serde(default)]
+    pub system_override: Option<String>,
     #[serde(default)]
     pub title_is_auto: bool,
     /// Sidebar pin / archive flags (persisted with the meta).

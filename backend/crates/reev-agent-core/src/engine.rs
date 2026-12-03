@@ -512,25 +512,34 @@ impl Engine {
 
     #[allow(clippy::too_many_arguments)]
     pub fn create_session_ex(&self, cwd: &str, model: Option<String>, selection: Option<Value>, workspace: Option<Value>, mode: Option<Mode>, thought: Option<String>, title: Option<String>, session_id: Option<String>, parent: Option<String>) -> Result<Value, RpcError> {
-        self.create_session_kind(cwd, model, selection, workspace, mode, thought, title, session_id, parent, false, None)
+        self.create_session_kind(cwd, model, selection, workspace, mode, thought, title, session_id, parent, false, None, None)
     }
 
     /// Create a dynamic-workflow actor session: a child of `parent` (the run's parent session) marked as an actor, so it
     /// alone sees `submit_result` / `escalate` and the tools layer lets them run. One per actor; drive it with `run_actor_turn`.
     #[allow(clippy::too_many_arguments)]
     pub fn create_actor_session(&self, cwd: &str, model: Option<String>, selection: Option<Value>, workspace: Option<Value>, mode: Option<Mode>, thought: Option<String>, title: Option<String>, parent: &str, system_suffix: Option<String>) -> Result<Value, RpcError> {
-        self.create_session_kind(cwd, model, selection, workspace, mode, thought, title, None, Some(parent.to_string()), true, system_suffix)
+        self.create_session_kind(cwd, model, selection, workspace, mode, thought, title, None, Some(parent.to_string()), true, system_suffix, None)
     }
 
     /// `create_session_ex` plus a per-session system suffix (a workflow persona's `system`), appended to the engine's system
     /// prompt for this session only.
     #[allow(clippy::too_many_arguments)]
     pub fn create_session_with_suffix(&self, cwd: &str, model: Option<String>, selection: Option<Value>, workspace: Option<Value>, mode: Option<Mode>, thought: Option<String>, title: Option<String>, session_id: Option<String>, parent: Option<String>, system_suffix: Option<String>) -> Result<Value, RpcError> {
-        self.create_session_kind(cwd, model, selection, workspace, mode, thought, title, session_id, parent, false, system_suffix)
+        self.create_session_kind(cwd, model, selection, workspace, mode, thought, title, session_id, parent, false, system_suffix, None)
+    }
+
+    /// `create_session_with_suffix` plus a session-level REPLACEMENT for the configured base system prompt. The
+    /// project-instructions block still appends to it and the suffix still follows, so the order is
+    /// override -> project instructions -> suffix -> reply-language rule. Fixed at creation: the cached prefix
+    /// never moves.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_session_with_system(&self, cwd: &str, model: Option<String>, selection: Option<Value>, workspace: Option<Value>, mode: Option<Mode>, thought: Option<String>, title: Option<String>, session_id: Option<String>, parent: Option<String>, system_suffix: Option<String>, system_override: Option<String>) -> Result<Value, RpcError> {
+        self.create_session_kind(cwd, model, selection, workspace, mode, thought, title, session_id, parent, false, system_suffix, system_override)
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn create_session_kind(&self, cwd: &str, model: Option<String>, selection: Option<Value>, workspace: Option<Value>, mode: Option<Mode>, thought: Option<String>, title: Option<String>, session_id: Option<String>, parent: Option<String>, actor: bool, system_suffix: Option<String>) -> Result<Value, RpcError> {
+    fn create_session_kind(&self, cwd: &str, model: Option<String>, selection: Option<Value>, workspace: Option<Value>, mode: Option<Mode>, thought: Option<String>, title: Option<String>, session_id: Option<String>, parent: Option<String>, actor: bool, system_suffix: Option<String>, system_override: Option<String>) -> Result<Value, RpcError> {
         let now = now_ms();
         // Adopt a caller-chosen id only when it is shaped like an engine id (same rule the
         // session mailbox enforces for path safety). Anything else — a shell's draft pane id,
@@ -562,6 +571,7 @@ impl Engine {
             parent_session_id: parent,
             workflow_actor: actor,
             system_suffix: system_suffix.filter(|x| !x.trim().is_empty()),
+            system_override: system_override.filter(|x| !x.trim().is_empty()),
             title_is_auto: title.is_none(),
             pinned: false,
             archived: false,

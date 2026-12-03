@@ -51,6 +51,26 @@ fn system_suffix_appended_after_base_before_language_rule() {
     assert!(sys2.starts_with("BASE\n\n") && !sys2.contains("PERSONA"), "{sys2:?}");
 }
 
+#[test]
+fn system_override_replaces_the_base_before_instructions_then_suffix() {
+    let model = Arc::new(ScriptedModel::new(vec![vec![ModelEvent::Text("ok".into())]]));
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), model.clone(), Arc::new(FakeTools));
+    cfg.system_prompt = Some("BASE".into());
+    cfg.project_instructions = Some(Arc::new(|_cwd: &str| "INSTR".to_string()));
+    let e = Engine::new(cfg);
+    let v = e
+        .create_session_with_system("/w", None, None, None, None, None, None, None, None, Some("PERSONA".into()), Some("OVERRIDE".into()))
+        .unwrap();
+    let id = v["sessionId"].as_str().unwrap().to_string();
+    e.handle("session/send", json!({"sessionId": id, "text": "hi"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let sys = model.requests.lock().unwrap()[0].system.clone().expect("system prompt is set");
+    // override -> project instructions -> suffix; the configured base is gone
+    assert!(sys.starts_with("OVERRIDE\n\nINSTR"), "override replaces the base, instructions still append: {sys:?}");
+    assert!(sys.contains("INSTR\n\nPERSONA"), "the suffix still follows the instructions: {sys:?}");
+    assert!(!sys.contains("BASE"), "the configured base prompt must not leak in: {sys:?}");
+}
+
 struct FailModel(&'static str, bool);
 impl ModelClient for FailModel {
     fn stream(&self, _r: &ModelRequest, _c: &Cancel, _e: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {

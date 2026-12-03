@@ -114,8 +114,10 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
                 r.success(mapOf("state" to state, "error" to (err ?: if (state == "crashed") detail else null), "detail" to detail))
             }
             "resetLocalState" -> {
-                // Stops the hub, then deletes engine/agent state, chats and sessions from filesDir and empties cacheDir.
-                // KEEP_ON_RESET (settings, workspace/ = the user's files, attachments/) is never touched.
+                // "Clear the engine, keep my stuff": stops the hub, then deletes ONLY the named engine state and scratch under
+                // filesDir (RESET_DELETE, all regenerated at the next start) and empties cacheDir. Everything else is untouched:
+                // workspace/, attachments/, user-roots.json, active-workspace.json, agent/sessions, agent/harness.json,
+                // agent/settings.json, workflows/, agent/auth/, reev_prefs.json. dataDir (.zcode/hub-secret) is never touched.
                 val c: android.content.Context? = ctx ?: activity
                 if (c == null) r.error("RESET_FAILED", "no context", null)
                 else try {
@@ -124,7 +126,12 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
                     ReevRuntimeService.endpoint.set(null)
                     ReevRuntimeService.startError.set(null)
                     var ok = true
-                    c.filesDir.listFiles()?.forEach { if (it.name !in KEEP_ON_RESET && !it.deleteRecursively()) ok = false }
+                    for (rel in RESET_DELETE) {
+                        val f = java.io.File(c.filesDir, rel)
+                        // Never follow a path out of filesDir.
+                        if (!f.canonicalPath.startsWith(c.filesDir.canonicalPath + java.io.File.separator)) continue
+                        if (f.exists() && !f.deleteRecursively()) ok = false
+                    }
                     c.cacheDir.listFiles()?.forEach { if (!it.deleteRecursively()) ok = false }
                     r.success(ok)
                 } catch (t: Throwable) { r.error("RESET_FAILED", t.message ?: t.javaClass.simpleName, null) }
@@ -198,6 +205,8 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
         }
     }
     companion object { private const val PERM_REQ = 7301; private const val PERM_STORAGE = 7302; private const val PICK_REQ = 7303
-        /** filesDir children resetLocalState must never delete: settings, the user's workspace files, attachments. */
-        private val KEEP_ON_RESET = setOf("reev_prefs.json", "workspace", "attachments") }
+        /** The only filesDir paths resetLocalState deletes (engine state and scratch; all regenerate). */
+        private val RESET_DELETE = listOf(
+            "agent/usage.db", "agent/route_outcomes.db", "agent/recall.sqlite", "agent/mailbox",
+            "snapshots", ".zcode/v2", "empty-openssl.cnf", "selftest.txt") }
 }

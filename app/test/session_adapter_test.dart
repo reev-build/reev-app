@@ -238,6 +238,57 @@ void main() {
     c.dispose();
   });
 
+  test('forkAssistant returns the child session id from the ack result',
+      () async {
+    final sent = <(String, String)>[];
+    final c = StateSessionController(
+      sessionId: 's1',
+      loadOlderFn: () async {},
+      stopFn: () async {},
+      forkAssistantFn: (rowId, entityId, rev) async {
+        sent.add((rowId, entityId));
+        return {'type': 'forkAssistant', 'sessionId': 'child-9'};
+      },
+    );
+    c.update(ConversationState(
+      status: ConversationStatus.live,
+      snapshot: ConversationSnapshot(
+          seq: 1,
+          rows: RowsWindow(
+              window: const [
+                {'rowId': 2, 'entityId': 'e2', 'kind': 'assistantText', 'text': 'yo', 'turnId': 't1'},
+              ],
+              totalCount: 1,
+              firstRowId: 2),
+          rest: const {'revision': 9}),
+    ));
+    expect(await c.forkAssistant('2'), 'child-9');
+    expect(sent, [('2', 'e2')]);
+    // Unknown row / missing entity: quiet no-op.
+    expect(await c.forkAssistant('99'), isNull);
+    // A non-fork ack result navigates nowhere.
+    final c2 = StateSessionController(
+      sessionId: 's1',
+      loadOlderFn: () async {},
+      stopFn: () async {},
+      forkAssistantFn: (rowId, entityId, rev) async => {'type': 'noop'},
+    );
+    c2.update(ConversationState(
+      status: ConversationStatus.live,
+      snapshot: ConversationSnapshot(
+          seq: 1,
+          rows: RowsWindow(
+              window: const [
+                {'rowId': 2, 'entityId': 'e2', 'kind': 'assistantText', 'text': 'yo', 'turnId': 't1'},
+              ],
+              totalCount: 1,
+              firstRowId: 2)),
+    ));
+    expect(await c2.forkAssistant('2'), isNull);
+    c.dispose();
+    c2.dispose();
+  });
+
   test('editQueued sends the new text; moveQueued computes the neighbour',
       () async {
     final sent = <(String, String, String?, String?)>[];

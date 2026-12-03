@@ -93,6 +93,7 @@ class StateSessionController implements pane.SessionPaneController {
     this.modeCommandFn,
     this.editUserQueryFn,
     this.retryTurnFn,
+    this.forkAssistantFn,
     this.setAutoDrainFn,
     this.reconnectFn,
     this.quotaTextFn,
@@ -204,6 +205,13 @@ class StateSessionController implements pane.SessionPaneController {
   /// action, so nothing calls this yet. Null when not the WS transport.
   final Future<void> Function(String rowId, String entityId, int? baseRevision)?
       retryTurnFn;
+
+  /// Sends forkAssistant (CAS: baseRevision). Payload {target: {rowId,
+  /// entityId}}; returns the ack result map (the original navigates to the
+  /// child session when result.type == 'forkAssistant'). Null when not the
+  /// WS transport.
+  final Future<Map<String, Object?>?> Function(
+      String rowId, String entityId, int? baseRevision)? forkAssistantFn;
 
   /// Sends setAutoDrain (CAS: baseRevision). Payload {autoDrain}.
   final Future<void> Function(bool autoDrain, int? baseRevision)?
@@ -769,6 +777,21 @@ class StateSessionController implements pane.SessionPaneController {
     final entityId = '${_raw[rowId]?['entityId'] ?? ''}';
     if (entityId.isEmpty) return;
     await f(rowId, entityId, text, _revision);
+  }
+
+  /// forkAssistant from a completed assistant row (reference: the action
+  /// bar's fork entry). Returns the child session id to navigate to, or
+  /// null when the command is unavailable or the ack carries no fork
+  /// result.
+  Future<String?> forkAssistant(String rowId) async {
+    final f = forkAssistantFn;
+    if (f == null) return null;
+    final entityId = '${_raw[rowId]?['entityId'] ?? ''}';
+    if (entityId.isEmpty) return null;
+    final result = await f(rowId, entityId, _revision);
+    if (result == null || '${result['type']}' != 'forkAssistant') return null;
+    final sid = '${result['sessionId'] ?? ''}';
+    return sid.isEmpty ? null : sid;
   }
 
   /// Queue paused-banner Resume action: setAutoDrain(true). No-op without

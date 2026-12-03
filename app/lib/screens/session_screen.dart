@@ -202,6 +202,32 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               }
             }
           : null,
+      forkAssistantFn:
+          ref.read(rs.conversationTransportProvider)
+              is rs.ReevWsConversationTransport
+          ? (rowId, entityId, baseRevision) async {
+              final t =
+                  ref.read(rs.conversationTransportProvider)
+                      as rs.ReevWsConversationTransport;
+              final ack = await t.sendCommand(
+                type: 'forkAssistant',
+                sessionId: id,
+                payload: {
+                  'target': {'rowId': rowId, 'entityId': entityId},
+                },
+                baseRevision: baseRevision,
+                commandId: rs.newCommandId(),
+              );
+              if (!ack.isAdmitted) {
+                throw rs.TransportError(
+                  rs.TransportErrorKind.other,
+                  'forkAssistant ${ack.status} ${ack.reasonCode ?? ''}',
+                );
+              }
+              final r = ack.result;
+              return r is Map ? r.cast<String, Object?>() : null;
+            }
+          : null,
       retryTurnFn:
           ref.read(rs.conversationTransportProvider)
               is rs.ReevWsConversationTransport
@@ -377,6 +403,12 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       // Render-level gate too: a reasoning row that survives the
       // controller filter still respects the setting (default off).
       showReasoning: ref.read(showReasoningProvider),
+      onEditUserInput: _c.editUserQueryFn == null
+          ? null
+          : (rowId) => _editUserMessage(context, '$rowId'),
+      onForkAssistant: _c.forkAssistantFn == null
+          ? null
+          : (rowId) => _forkAssistant(context, '$rowId'),
       toolRenderer: (ctx, v) {
         final call = tc.ToolCallRow.fromJson(Map<String, Object?>.from(raw));
         final tctx = tc.ToolContext(
@@ -648,6 +680,23 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
             .state = rowId;
       }
     });
+  }
+
+  /// forkAssistant: switches to the child session in place when the ack carries result.type == 'forkAssistant'.
+  Future<void> _forkAssistant(BuildContext context, String rowId) async {
+    try {
+      final child = await _c.forkAssistant(rowId);
+      if (child != null && mounted) {
+        // ignore: use_build_context_synchronously
+        context.go(Routes.session(child));
+      }
+    } catch (e) {
+      if (!mounted) return;
+      // ignore: use_build_context_synchronously
+      ReevToaster.show(context,
+          message: hubErrorText(context, e, fallback: context.r.cmdNotSupportedYet),
+          kind: ReevToastKind.warning);
+    }
   }
 
   Future<void> _retryStronger(BuildContext context, String rowId) async {

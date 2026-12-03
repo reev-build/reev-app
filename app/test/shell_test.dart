@@ -7,6 +7,9 @@ import 'package:reev_app/shell/side_pane_tabs.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart' show Scaffold;
 import 'package:reev_app/app.dart';
+import 'package:reev_app/screens/conversation_screen.dart'
+    show activeComposerBaseProvider;
+import 'package:reev_state/reev_state.dart';
 import 'package:reev_app/l10n/app_localization.dart';
 import 'package:reev_app/router.dart';
 import 'package:reev_app/shell/app_state.dart';
@@ -228,4 +231,24 @@ void main() {
       await expectLater(find.byType(ReevApp), matchesGoldenFile('goldens/home_$l.png'));
     });
   }
+
+  testWidgets('header new task on home clears the draft and resets the composer',
+      (t) async {
+    final (_, c) = await pump(t, lang: 'en');
+    const scope = ComposerScope('mobile', 'host', null);
+    c.read(activeComposerBaseProvider.notifier).state = (
+      workspace: const WorkspaceKey('/w'),
+      scope: scope,
+    );
+    c.read(composerDraftProvider(scope).notifier).setText('draft text');
+    final kept = c.read(composerDraftProvider(scope)).modelSelection;
+    expect(c.read(homeDraftResetProvider), 0);
+    await t.tap(btn('newTask'));
+    await t.pump();
+    final d = c.read(composerDraftProvider(scope));
+    expect(d.text, '');
+    // Mode/model selection survive the reset.
+    expect(d.modelSelection, kept);
+    expect(c.read(homeDraftResetProvider), 1);
+  });
 }

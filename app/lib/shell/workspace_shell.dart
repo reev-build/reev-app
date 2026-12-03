@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
+import 'package:reev_state/reev_state.dart';
 
 import '../l10n/app_localization.dart';
 import '../router.dart';
@@ -13,6 +14,7 @@ import 'side_pane_tabs.dart';
 import 'mobile_header.dart';
 import 'plugins/plugins_hub.dart';
 import '../sidebar/connected_sidebar.dart';
+import 'services.dart';
 import 'slots.dart';
 import 'client_actions.dart';
 import 'notifications_center.dart';
@@ -151,7 +153,24 @@ class WorkspaceShell extends ConsumerWidget {
             onToggleSidebar: n.toggleSidebar,
             onNewTask: () {
               n.closeOverlays();
-              context.go(Routes.home);
+              // These controls render only on home (showControls), so
+              // go(Routes.home) was a no-op here: reset the draft composer
+              // in place instead - clear the persisted draft text (keeping
+              // the mode/model selection), prewarm a fresh draft session and
+              // re-key HomeScreen so the composer rebuilds from it.
+              final base = ref.read(activeComposerBaseProvider);
+              if (base != null) {
+                ref.read(composerDraftProvider(base.scope).notifier).update(
+                    (d) => ComposerDraft(
+                        text: '',
+                        projectId: d.projectId,
+                        taskGroupId: d.taskGroupId,
+                        mode: d.mode,
+                        planEnabled: d.planEnabled,
+                        modelSelection: d.modelSelection));
+                ref.invalidate(draftSessionProvider);
+                ref.read(homeDraftResetProvider.notifier).state++;
+              }
             },
             onOpenNotifications: () => context.push(Routes.notifications),
             onShare: _shareAction(ref, path),

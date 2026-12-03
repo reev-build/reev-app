@@ -63,3 +63,7 @@ final chromeProvider =
 /// turn's first reasoning row shows). SettingsScreen keeps this in sync with
 /// the persisted SettingsController value.
 final showReasoningProvider = StateProvider<bool>((_) => false);
+
+/// Bumped by the header "new task" button on home: HomeScreen is keyed with
+/// this counter, so the draft composer is recreated from the (cleared) draft.
+final homeDraftResetProvider = StateProvider<int>((_) => 0);

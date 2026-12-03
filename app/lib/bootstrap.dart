@@ -438,6 +438,9 @@ class _HomeHero extends ConsumerWidget {
       ({WorkspaceKey workspace, ComposerScope scope}) base, String? draftSid) {
     {
       return HomeScreen(
+        // Header "new task" on home bumps the reset counter: recreate the
+        // composer from the cleared draft.
+        key: ValueKey('home.reset.${ref.watch(homeDraftResetProvider)}'),
         composerKey: ComposerKey(base.workspace, base.scope, draftSid),
         // Original mobile flow: first send from home opens the new task.
         onSent: (sid) {

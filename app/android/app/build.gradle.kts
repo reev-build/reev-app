@@ -15,14 +15,20 @@ android {
     // and no 32-bit Rust target).
     val reevSupportedAbis = listOf("arm64-v8a", "x86_64")
     val reevSelectedAbis = run {
+        // Token-exact matching: Flutter always passes -Ptarget-platform, and its default is the
+        // triple "android-arm,android-arm64,android-x64". Substring contains("arm64") matched that
+        // triple and silently pinned the universal APK to arm64-v8a only (Dec 2026 CI guard catch).
         val tp = (project.findProperty("target-platform") as String?) ?: ""
-        when {
-            tp.contains("arm64") -> listOf("arm64-v8a")
-            tp.contains("x64") -> listOf("x86_64")
-            tp.contains("arm") -> listOf("armeabi-v7a")
-            tp.contains("x86") -> listOf("x86")
-            else -> reevSupportedAbis
-        }
+        val requested = tp.split(",").map { it.trim() }.mapNotNull {
+            when (it) {
+                "android-arm64" -> "arm64-v8a"
+                "android-x64" -> "x86_64"
+                "android-arm" -> "armeabi-v7a"
+                "android-x86" -> "x86"
+                else -> null
+            }
+        }.filter { it in reevSupportedAbis }
+        if (requested.isEmpty()) reevSupportedAbis else requested
     }
 
     compileOptions {

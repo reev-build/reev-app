@@ -1,0 +1,73 @@
+// Short conversations hug the top; once content overflows the viewport the
+// list is the normal bottom-anchored reversed list (no row-count jump).
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:reev_design/reev_design.dart';
+import 'package:reev_session_pane/reev_session_pane.dart';
+
+Widget _app(SessionPaneController c) => MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: ReevTheme.zaiDark(),
+      supportedLocales: const [Locale('en')],
+      localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
+      home: SessionPane(controller: c),
+    );
+
+FixtureController _rows(int n) => FixtureController(SessionPaneState(
+      title: 'r',
+      modelLabel: 'm',
+      rows: [
+        for (var i = 0; i < n; i++)
+          UserInputRow('u$i', text: 'message number $i'),
+      ],
+    ));
+
+void main() {
+  void phone(WidgetTester t) {
+    t.view.physicalSize = const Size(360, 800);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.reset);
+  }
+
+  testWidgets('few rows: first row sits at the top', (t) async {
+    phone(t);
+    await t.pumpWidget(_app(_rows(3)));
+    await t.pumpAndSettle();
+    expect(t.getTopLeft(find.text('message number 0')).dy, lessThan(200));
+  });
+
+  testWidgets('overflowing rows (still under 60): newest at bottom, scrolls',
+      (t) async {
+    phone(t);
+    await t.pumpWidget(_app(_rows(40)));
+    await t.pumpAndSettle();
+    final last = t.getBottomLeft(find.text('message number 39')).dy;
+    expect(last, greaterThan(500)); // bottom-anchored, not the top
+    expect(find.text('message number 0'), findsNothing); // lazy, scrolled off
+  });
+
+  testWidgets('50 short rows that overflow do not jump at any count',
+      (t) async {
+    phone(t);
+    for (final n in [29, 30, 31]) {
+      await t.pumpWidget(_app(_rows(n)));
+      await t.pumpAndSettle();
+      final first = find.text('message number 0');
+      final top = first.evaluate().isEmpty ? null : t.getTopLeft(first).dy;
+      // 29..31 user bubbles overflow 800pt: always bottom-anchored.
+      expect(top, isNull, reason: 'n=$n');
+    }
+  });
+
+  testWidgets('45 tiny rows that FIT still hug the top (no row-count jump)',
+      (t) async {
+    phone(t);
+    final c = FixtureController(SessionPaneState(title: 'r', modelLabel: 'm', rows: [
+      const UserInputRow('first', text: 'first message'),
+      for (var i = 0; i < 45; i++) TurnHeaderRow('h$i', turnIndex: i),
+    ]));
+    await t.pumpWidget(_app(c));
+    await t.pumpAndSettle();
+    expect(t.getTopLeft(find.text('first message')).dy, lessThan(200));
+  });
+}

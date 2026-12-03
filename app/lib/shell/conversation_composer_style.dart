@@ -28,6 +28,7 @@ ReevComposerCardStyle? conversationComposerCardStyle(BuildContext context) {
     stopFill: Color(0xFF1A1A1A),
     stopIconColor: Color(0xFFE6E6E6),
     stopIconSize: 12.5,
+    compactModelGlyph: true,
     toolbarTextColor: Color(0xFFF8F8F8),
     toolbarDimColor: Color(0xFF8D8D8D),
     // toolbarFontSize 14 (video) overflowed the no-model toolbar at 390 wide
@@ -50,3 +51,7 @@ PaneHeaderStyle? conversationHeaderStyle(BuildContext context) {
     titleStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: Color(0xFFE6E6E6)),
   );
 }
+
+/// Old-app orange alert-shield for the access-mode trigger (dark only).
+Color? conversationShieldColor(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark ? const Color(0xFFE8742A) : null;

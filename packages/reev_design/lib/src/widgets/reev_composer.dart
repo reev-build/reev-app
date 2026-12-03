@@ -196,7 +196,12 @@ class ReevComposerCardStyle {
     this.stopFill,
     this.stopIconColor,
     this.stopIconSize,
+    this.compactModelGlyph = false,
   });
+  /// Old-app conversation toolbar: the model control is only the cube glyph
+  /// plus a green bar (no name, no thought label), ring and cube sit at the
+  /// end of the row.
+  final bool compactModelGlyph;
   /// Stop button while running (old app conversation: dark disc, light
   /// rounded square). Null fill keeps the destructive-red stop.
   final Color? stopFill, stopIconColor;

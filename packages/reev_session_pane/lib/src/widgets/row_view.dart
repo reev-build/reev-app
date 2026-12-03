@@ -183,12 +183,16 @@ class RowView extends StatelessWidget {
             s.t('fork'),
             () => rc.host.onForkMessage!(r.id),
           ),
-        if (rc.host.onAnchorMessage != null)
-          _MiniIcon(
-            Icons.anchor,
-            s.t('anchor'),
-            () => rc.host.onAnchorMessage!(r.id),
-          ),
+        // Measured row: copy, anchor, timestamp. Anchor is always drawn (the
+        // spacing is part of the measured layout); disabled while the host
+        // exposes nothing behind it.
+        _MiniIcon(
+          Icons.anchor,
+          s.t('anchor'),
+          rc.host.onAnchorMessage == null
+              ? null
+              : () => rc.host.onAnchorMessage!(r.id),
+        ),
         if (rc.host.onRetryStronger != null &&
             rc.host.retryStrongerRowId == r.id)
           _MiniIcon(
@@ -309,15 +313,17 @@ class RowView extends StatelessWidget {
               ),
             ),
             ),
+            // Video: bubble bottom to icon centre 17pt, to the next row's
+            // label centre 59pt (was 24 / 74).
             SizedBox(
-              height: 37,
+              height: 22,
               child: OverflowBox(
                 alignment: AlignmentDirectional.topEnd,
                 maxHeight: 40,
                 child: Transform.translate(
                   offset: Offset(
                     Directionality.of(context) == TextDirection.rtl ? -12 : 12,
-                    -2,
+                    -9,
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -651,7 +657,7 @@ class _MiniIcon extends StatelessWidget {
   const _MiniIcon(this.icon, this.tooltip, this.onTap);
   final IconData icon;
   final String tooltip;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   @override
   Widget build(BuildContext context) => SizedBox(
         width: 44,

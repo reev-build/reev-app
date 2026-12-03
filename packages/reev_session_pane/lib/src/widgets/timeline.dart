@@ -27,8 +27,14 @@ class TimelineView extends StatefulWidget {
 }
 
 class _TimelineViewState extends State<TimelineView> {
-  /// Up to this many rows the list is shrink-wrapped (top-aligned).
-  static const int _topAlignMaxRows = 30;
+  /// Physical bound, not a heuristic: this many rows (>= ~24pt each) cannot
+  /// fit any phone viewport, so skip the shrink-wrapped layout entirely.
+  static const int _neverFitsRows = 60;
+
+  /// Whether the content fits the viewport (measured after layout). While it
+  /// fits the list is shrink-wrapped so it hugs the top; once it overflows the
+  /// normal lazy reversed list takes over. Starts true (first frame measures).
+  bool _fits = true;
   final _scroll = ScrollController();
   bool _atBottom = true;
   // Only the newest [_window] rows are mounted. A sliver list lays out every
@@ -136,6 +142,11 @@ class _TimelineViewState extends State<TimelineView> {
     final base = total - n; // rows[base..total) are mounted
     final hidden = base > 0;
     final extra = (hidden || widget.hasOlder) ? 1 : 0;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final over = _scroll.position.maxScrollExtent > 0.5;
+      if (over == _fits) setState(() => _fits = !over);
+    });
     return Stack(
       children: [
         SelectionArea(
@@ -146,9 +157,9 @@ class _TimelineViewState extends State<TimelineView> {
             // Short conversations start under the header (top-aligned, as in
             // the old app). A reversed list otherwise pins its few rows to
             // the composer. shrinkWrap sizes the list to its content (aligned
-            // to the top of the Stack) and still scrolls once it overflows;
-            // long lists keep the cheap lazy path.
-            shrinkWrap: total <= _topAlignMaxRows,
+            // to the top of the Stack); _fits flips off once the measured
+            // scroll extent shows an overflow.
+            shrinkWrap: _fits && total <= _neverFitsRows,
             padding: widget.padding,
             itemCount: n + extra,
             findChildIndexCallback: (k) {

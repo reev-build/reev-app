@@ -235,7 +235,13 @@ class ReevUserBubble extends StatelessWidget {
     this.attachments,
     this.actions,
     this.textDirection,
+    this.fillColor,
+    this.borderColor,
   });
+
+  /// Optional restyle (null = the token fill, no border): the old app's
+  /// near-black bubble with a thin border.
+  final Color? fillColor, borderColor;
   final String text;
   final List<Widget>? attachments;
   final Widget? actions;
@@ -255,8 +261,9 @@ class ReevUserBubble extends StatelessWidget {
             vertical: ReevSpacing.s2,
           ),
           decoration: BoxDecoration(
-            color: colors.secondary,
+            color: fillColor ?? colors.secondary,
             borderRadius: context.shape.x2lRadius,
+            border: borderColor == null ? null : Border.all(color: borderColor!),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

@@ -532,6 +532,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           tooltip: PaneStrings.of(context).t('mode'),
           child: AccessModeTrigger(
             semanticLabel: PaneStrings.of(context).t('mode'),
+            shieldColor: conversationShieldColor(context),
           ),
         ),
       ),

@@ -59,7 +59,7 @@ List<Row> idleRows() => [
       {'rowId': 3, 'kind': 'reasoning', 'text': 'The user says hello in Egyptian Arabic. I should greet back with a short reply.', 'turnId': 't1', 'durationMs': 2000},
       {'rowId': 4, 'kind': 'toolCall', 'toolCallId': 'tc1', 'toolName': 'Bash', 'status': 'success',
        'input': {'command': "TZ=Africa/Cairo date '+%H:%M %A %d/%m'"}, 'turnId': 't1'},
-      {'rowId': 5, 'kind': 'assistantText', 'text': 'صباح الخير يا قائد. الحمد لله، كله تمام وفي الخدمة.', 'turnId': 't1'},
+      {'rowId': 5, 'kind': 'assistantText', 'text': 'صباح الخير يا قائد. الحمد لله، كله تمام وفي الخدمة.', 'turnId': 't1', 'createdAt': DateTime(2026, 12, 3, 11, 53).millisecondsSinceEpoch},
     ];
 
 ConversationFrame snapRunning() {
@@ -118,6 +118,13 @@ void main() {
     await t.pump(const Duration(milliseconds: 400));
     tr.onFrame!('sub1', snap(idleRows()));
     for (var i = 0; i < 8; i++) { await t.pump(const Duration(milliseconds: 150)); }
+    // Completed turn, collapsed (auto, no tap).
+    await t.runAsync(() async {
+      final b = t.renderObject<RenderRepaintBoundary>(find.byKey(const Key('shot')));
+      final img = await b.toImage(pixelRatio: 3);
+      final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
+      File('/tmp/shot/session_done_collapsed_en.png').writeAsBytesSync(bytes!.buffer.asUint8List());
+    });
     await t.tap(find.byKey(const Key('worked-for')));
     for (var i = 0; i < 5; i++) { await t.pump(const Duration(milliseconds: 150)); }
     await t.runAsync(() async {

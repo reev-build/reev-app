@@ -12,7 +12,7 @@
 use crate::directory::ProviderDirectory;
 use crate::runtime::{fail_closed_account_rules, AccountSource, ProviderRuntime};
 use reev_agent_auth::chatgpt::{ChatGpt, PendingAuth, Registration, PROVIDER_KEY};
-use reev_agent_auth::codex_legacy::{CodexLegacy, CodexPending, CodexRefresher, CODEX_PORT, CODEX_REDIRECT};
+use reev_agent_auth::codex_legacy::{CodexLegacy, CodexPending, CodexRefresher, CODEX_PORT};
 use reev_agent_auth::http::Http;
 use reev_agent_auth::manager::AuthManager;
 use serde_json::{json, Value};
@@ -187,7 +187,10 @@ impl ChatGptSignIn {
             r.strip_prefix("http://127.0.0.1:").or_else(|| r.strip_prefix("http://localhost:")).and_then(|x| x.split('/').next()).and_then(|x| x.parse().ok())
         };
         // Host the loopback listener here whenever possible. The Codex engine prefers the Codex CLI's
-        // registered port 1455 (redirect http://localhost:1455/auth/callback), falling back to a free port.
+        // registered port 1455, falling back to a free port. The redirect always uses the numeric
+        // loopback: the listener binds 127.0.0.1 only, and on Android "localhost" resolves to ::1
+        // first, so a `localhost` redirect lands on a port nobody serves ("site can't be reached").
+        // The Codex client registers both loopback aliases (codex_legacy.rs), so 127.0.0.1 is accepted.
         let codex = matches!(self.p.engine, Engine::Codex { .. });
         let (listener, redirect) = match (&explicit, codex) {
             (Some(r), _) => {
@@ -195,7 +198,7 @@ impl ChatGptSignIn {
                 (port.and_then(|p| std::net::TcpListener::bind(("127.0.0.1", p)).ok()), r.clone())
             }
             (None, true) => match std::net::TcpListener::bind(("127.0.0.1", CODEX_PORT)) {
-                Ok(l) => (Some(l), CODEX_REDIRECT.to_string()),
+                Ok(l) => (Some(l), format!("http://127.0.0.1:{CODEX_PORT}/auth/callback")),
                 Err(_) => {
                     let l = std::net::TcpListener::bind(("127.0.0.1", 0)).ok();
                     let r = match &l {

@@ -176,7 +176,13 @@ fn codex_engine_begin_matches_9router_and_denied_callback_is_clean() {
     assert!(!url.contains("dynamic_agent_client") && !url.contains("ext_agent_host_id") && !url.contains("resource=") && !url.contains("agent_name_hint"), "{url}");
     assert!(!b.to_string().contains("verifier"), "the PKCE verifier never leaves the hub");
     let redirect = b["redirectUri"].as_str().unwrap().to_string();
-    assert!(redirect == "http://localhost:1455/auth/callback" || (redirect.starts_with("http://127.0.0.1:") && redirect.ends_with("/auth/callback")), "{redirect}");
+    // The hosted listener binds 127.0.0.1 only, so the redirect must use the numeric loopback:
+    // a `localhost` redirect breaks on Android, where Chrome resolves localhost to ::1 first.
+    assert!(redirect.starts_with("http://127.0.0.1:") && redirect.ends_with("/auth/callback"), "{redirect}");
+    // Guard the regression at the wire level: the authorize URL the browser is sent to must carry
+    // the numeric loopback redirect_uri, never `localhost` (Android resolves localhost to ::1 first).
+    assert!(url.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A"), "{url}");
+    assert!(!url.contains("localhost"), "{url}");
     let state = b["state"].as_str().unwrap().to_string();
     assert_eq!(r.si.poll(&json!({"state": state})).unwrap()["status"], "pending");
     // denied callback via the loopback listener ends the sign-in without saving anything

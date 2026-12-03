@@ -91,6 +91,21 @@ class _ReevToolCallRowState extends State<ReevToolCallRow> {
               ]),
             ),
           ),
+          // Reference ToolCallBlocks/fallback: a failed tool shows the
+          // failure reason on the collapsed surface, not only on expand.
+          if (!_open &&
+              (v.status == 'failed' || v.status == 'error') &&
+              v.errorMessage != null &&
+              v.errorMessage!.isNotEmpty)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(top: ReevSpacing.s1),
+              child: Text(
+                v.errorMessage!.split('\n').first,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: context.typography.sm.copyWith(color: colors.destructive),
+              ),
+            ),
           if (_open) ...[
             if (v.inputText.isNotEmpty) Text(v.inputText, style: mono),
             if (detail != null && detail.isNotEmpty)

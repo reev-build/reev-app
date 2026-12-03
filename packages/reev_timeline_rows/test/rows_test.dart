@@ -248,6 +248,27 @@ void main() {
     expect(find.text('ls'), findsOneWidget);
   });
 
+  testWidgets('failed tool shows the failure reason while collapsed', (t) async {
+    await t.pumpWidget(app(
+      ReevConversationRowView(
+          row: base('toolCall', {
+        'toolName': 'Bash',
+        'status': 'failed',
+        'inputText': 'make test',
+        'error': {'code': 'E', 'message': 'exit code 2\nlong trace tail'},
+      })),
+      rtl: false,
+    ));
+    // Collapsed: first error line visible, trace tail ellipsized away.
+    expect(find.text('exit code 2'), findsOneWidget);
+    expect(find.text('make test'), findsNothing);
+    // Expanded: full detail still there.
+    await t.tap(find.text('Bash'));
+    await t.pump();
+    expect(find.text('make test'), findsOneWidget);
+    expect(find.textContaining('long trace tail'), findsOneWidget);
+  });
+
   testWidgets('malformed rows never throw', (t) async {
     for (final k in ReevConversationRowView.kinds) {
       await t.pumpWidget(app(ReevConversationRowView(row: {'rowId': 1, 'kind': k, 'marker': 'bad', 'executions': 5, 'attachments': 'x'}), rtl: false));

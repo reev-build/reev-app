@@ -1003,17 +1003,9 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
               onTap: () => _createFromTemplate(tpl),
             ),
         ],
-        if (other.isNotEmpty) ...[
-          groupTitle(l.settingsModelProviderTemplateGroupOther),
-          for (final tpl in other)
-            row(
-              leading: _avatar(tpl.name),
-              title: tpl.name,
-              subtitle: tpl.baseUrl,
-              onTap: () => _createFromTemplate(tpl),
-            ),
-        ],
-        groupTitle(l.settingsModelProviderAddFromCatalog),
+        // Reference order (ProviderTemplatePicker.tsx): the "other" group
+        // starts with the custom-provider card, then its templates.
+        groupTitle(l.settingsModelProviderTemplateGroupOther),
         row(
           leading: CircleAvatar(
             radius: 16,
@@ -1024,6 +1016,13 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
           subtitle: l.settingsModelProviderBaseUrlPlaceholder,
           onTap: _createCustom,
         ),
+        for (final tpl in other)
+          row(
+            leading: _avatar(tpl.name),
+            title: tpl.name,
+            subtitle: tpl.baseUrl,
+            onTap: () => _createFromTemplate(tpl),
+          ),
       ],
     );
   }

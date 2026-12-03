@@ -27,8 +27,12 @@ import 'common.dart';
 /// detail view (plugins/describe exists; deferred), workspace trust,
 /// remote sync, paid-plan badge (no plan data on this path).
 class PluginsListSection extends StatefulWidget {
-  const PluginsListSection({super.key, required this.scope});
+  const PluginsListSection({super.key, required this.scope, this.onBrowseStore});
   final SectionScope scope;
+
+  /// Opens the marketplace store page. Hidden when the hub has not
+  /// answered with any marketplace data yet.
+  final VoidCallback? onBrowseStore;
 
   @override
   State<PluginsListSection> createState() => _PluginsListSectionState();
@@ -152,6 +156,8 @@ class _PluginsListSectionState extends State<PluginsListSection> {
               actions: SettingsResourceHeaderActions(
                 onRefresh: _c.onPluginsRefresh == null || _busy ? null : _refresh,
                 refreshing: _busy,
+                onNew: widget.onBrowseStore,
+                newLabel: l.settingsPluginPluginsBrowse,
               ),
             ),
             SettingsSearchField(

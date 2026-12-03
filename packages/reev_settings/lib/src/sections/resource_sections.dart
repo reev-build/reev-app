@@ -1,5 +1,6 @@
 import 'mcp_section.dart';
 import 'plugins_section.dart' show PluginsListSection;
+import 'plugins_store_section.dart' show PluginsStoreSection;
 export 'mcp_section.dart';
 
 import 'package:reev_l10n/reev_l10n.dart';
@@ -274,9 +275,18 @@ class PluginTabsSection extends StatefulWidget {
 
 class _PluginTabsSectionState extends State<PluginTabsSection> {
   String _tab = 'plugins';
+  bool _store = false;
   @override
   Widget build(BuildContext context) {
     final l = widget.scope.l;
+    // The store page replaces the whole tab area (reference:
+    // PluginStorePage opens over the plugins settings page).
+    if (_store) {
+      return PluginsStoreSection(
+        scope: widget.scope,
+        onClose: () => setState(() => _store = false),
+      );
+    }
     return SectionStack(
       gap: 16,
       children: [
@@ -295,7 +305,13 @@ class _PluginTabsSectionState extends State<PluginTabsSection> {
         switch (_tab) {
           'mcps' => McpSection(scope: widget.scope),
           'skills' => SkillsSection(scope: widget.scope),
-          _ => PluginsListSection(scope: widget.scope),
+          _ => PluginsListSection(
+            scope: widget.scope,
+            onBrowseStore: widget.scope.c.availablePlugins.isEmpty &&
+                    widget.scope.c.marketplaces.isEmpty
+                ? null
+                : () => setState(() => _store = true),
+          ),
         },
       ],
     );

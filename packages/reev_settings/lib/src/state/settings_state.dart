@@ -161,6 +161,77 @@ class PluginItem {
   final String installPath;
 }
 
+/// One marketplace entry from plugins/overview availablePlugins
+/// (plugins_agent.rs: {id "name@marketplace", name, marketplace, installed,
+///  description?, version?, listing?}).
+class StorePluginItem {
+  const StorePluginItem({
+    required this.name,
+    required this.marketplace,
+    this.description,
+    this.version = '',
+    this.installed = false,
+  });
+  final String name;
+  final String marketplace;
+  final String? description;
+  final String version;
+  final bool installed;
+
+  String get id => '$name@$marketplace';
+}
+
+/// Shared mapping (app glue shell/plugins_settings_hub.dart calls this).
+StorePluginItem storePluginItemFromOverview(Map e) {
+  String str(String k) => '${e[k] ?? ''}';
+  return StorePluginItem(
+    name: str('name'),
+    marketplace: str('marketplace'),
+    description: str('description').isEmpty ? null : str('description'),
+    version: str('version'),
+    installed: e['installed'] == true,
+  );
+}
+
+/// One marketplace source from plugins/overview marketplaces
+/// (plugins_agent.rs summary: {id, name, source, pluginCount, description?,
+///  lastUpdated?, isOfficial?, featured?, refreshFailure?}).
+class PluginMarketplaceItem {
+  const PluginMarketplaceItem({
+    required this.id,
+    required this.name,
+    required this.source,
+    this.pluginCount = 0,
+    this.official = false,
+    this.refreshFailed = false,
+  });
+  final String id;
+  final String name;
+  final String source;
+  final int pluginCount;
+  final bool official;
+  final bool refreshFailed;
+}
+
+/// Shared mapping (app glue shell/plugins_settings_hub.dart calls this).
+PluginMarketplaceItem marketplaceFromOverview(Map e) {
+  String str(String k) => '${e[k] ?? ''}';
+  final id = str('id');
+  final src = e['source'];
+  return PluginMarketplaceItem(
+    id: id,
+    name: str('name').isEmpty ? id : str('name'),
+    source: src is String
+        ? src
+        : (src is Map
+            ? '${src['url'] ?? src['path'] ?? src['repo'] ?? ''}'
+            : ''),
+    pluginCount: e['pluginCount'] is int ? e['pluginCount'] as int : 0,
+    official: e['isOfficial'] == true,
+    refreshFailed: e['refreshFailure'] != null,
+  );
+}
+
 /// Maps one plugins/overview installedPlugins entry to a [PluginItem].
 /// Shape (reev-extensions plugins_agent.rs installed_summary:234):
 /// {id "name@marketplace", name, marketplace, enabled, scope, installPath,
@@ -626,6 +697,17 @@ class SettingsController extends ChangeNotifier {
   /// Plugin rows (plugins/setEnabled, plugins/uninstall, plugins/update)
   /// plus the store entry. Uninstall/update return an error text or null.
   void Function(PluginItem item, bool enabled)? onPluginToggle;
+
+  /// Store page: available plugins and marketplace sources from
+  /// plugins/overview. Install adds to the installed list; marketplace
+  /// add/remove/refresh return an error text or null.
+  List<StorePluginItem> availablePlugins = const [];
+  List<PluginMarketplaceItem> marketplaces = const [];
+  Future<String?> Function(StorePluginItem item)? onPluginInstall;
+  Future<String?> Function(String source)? onMarketplaceAdd;
+  Future<String?> Function(PluginMarketplaceItem item)? onMarketplaceRemove;
+  Future<String?> Function(PluginMarketplaceItem item)? onMarketplaceRefresh;
+  Future<void> Function()? onStoreRefresh;
   Future<String?> Function(PluginItem item)? onPluginUninstall;
   Future<String?> Function(PluginItem item)? onPluginUpdate;
   Future<void> Function()? onPluginsRefresh;

@@ -83,6 +83,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     if (seededMcp != null) _c.update((s) => s.mcpServers = seededMcp);
     final seededPlugins = ref.read(pluginsListProvider).valueOrNull;
     if (seededPlugins != null) _c.update((s) => s.plugins = seededPlugins);
+    final seededStore = ref.read(storePluginsListProvider).valueOrNull;
+    final seededMkts = ref.read(pluginMarketplacesProvider).valueOrNull;
+    if (seededStore != null || seededMkts != null) {
+      _c.update((s) {
+        if (seededStore != null) s.availablePlugins = seededStore;
+        if (seededMkts != null) s.marketplaces = seededMkts;
+      });
+    }
     // Mirror the persisted preference app-wide (session timeline filter).
     ref.read(showReasoningProvider.notifier).state = _c.showReasoning;
     _c.addListener(_sync);
@@ -160,6 +168,30 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       return err;
     };
     _c.onPluginsRefresh = () async => ref.invalidate(pluginsListProvider);
+    // Store page: install from a marketplace and manage sources. Every
+    // mutation invalidates the overview so the lists reload.
+    _c.onPluginInstall = (item) async {
+      final err = await installPlugin(ref, item);
+      ref.invalidate(pluginsOverviewProvider);
+      return err;
+    };
+    _c.onMarketplaceAdd = (source) async {
+      final err = await addPluginMarketplace(ref, source);
+      ref.invalidate(pluginsOverviewProvider);
+      return err;
+    };
+    _c.onMarketplaceRemove = (item) async {
+      final err = await removePluginMarketplace(ref, item);
+      ref.invalidate(pluginsOverviewProvider);
+      return err;
+    };
+    _c.onMarketplaceRefresh = (item) async {
+      final err = await refreshPluginMarketplace(ref, item);
+      ref.invalidate(pluginsOverviewProvider);
+      return err;
+    };
+    _c.onStoreRefresh =
+        () async => ref.invalidate(pluginsOverviewProvider);
     // Reference header actions with a backend: refresh rescans the roots,
     // delete uninstalls. Import stays hidden (no picker flow ported) and
     // create stays hidden (the registry has no create command).
@@ -302,6 +334,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     ref.listen(pluginsListProvider, (_, next) {
       final items = next.valueOrNull;
       if (items != null) _c.update((s) => s.plugins = items);
+    });
+    ref.listen(storePluginsListProvider, (_, next) {
+      final items = next.valueOrNull;
+      if (items != null) _c.update((s) => s.availablePlugins = items);
+    });
+    ref.listen(pluginMarketplacesProvider, (_, next) {
+      final items = next.valueOrNull;
+      if (items != null) _c.update((s) => s.marketplaces = items);
     });
     ref.listen(archivedSessionsProvider, (_, rows) => _setArchived(rows));
     ref.listen(allFilesAccessProvider, (_, v) {

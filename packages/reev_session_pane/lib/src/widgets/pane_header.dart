@@ -3,6 +3,30 @@ import 'package:reev_design/reev_design.dart';
 import '../interfaces/controller.dart';
 import '../l10n/strings.dart';
 
+/// Optional restyle for [PaneHeader] (all null/false = the default look).
+/// Old-app conversation header: flat 43pt rings around 15.1pt glyphs and a
+/// regular-weight title grouped with the folder glyph, centred as one unit.
+class PaneHeaderStyle {
+  const PaneHeaderStyle({
+    this.glyphSize,
+    this.glyphColor,
+    this.flatRingColor,
+    this.titleStyle,
+    this.centerTitleGroup = false,
+    this.circle,
+    this.pitch,
+  });
+  final double? glyphSize;
+  final Color? glyphColor;
+
+  /// When set, rings are transparent with this border colour (no glass fill).
+  final Color? flatRingColor;
+  final TextStyle? titleStyle;
+  final bool centerTitleGroup;
+  final double? circle;
+  final double? pitch;
+}
+
 /// Original mobile header: NO bar. Transparent strip with floating round
 /// glass buttons on a 44px pitch (sidebar toggle, new task, workspace folder
 /// chip, bold truncated session title, terminal, side pane). Visual circle
@@ -17,7 +41,9 @@ class PaneHeader extends StatelessWidget {
     this.busy = false,
     this.circle = 44,
     this.pitch = 44,
+    this.style,
   });
+  final PaneHeaderStyle? style;
   final String title;
   final SessionPaneHost host;
   final bool busy;
@@ -30,6 +56,19 @@ class PaneHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = PaneStrings.of(context);
     final c = context.colors;
+    final st = style;
+    final circle = st?.circle ?? this.circle;
+    final pitch = st?.pitch ?? this.pitch;
+    final gs = st?.glyphSize;
+    final gc = st?.glyphColor;
+    final flat = st?.flatRingColor;
+    final grouped = st?.centerTitleGroup == true && host.onOpenWorkspace != null;
+    final titleText = Text(title,
+        key: const Key('session-title'),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: st?.titleStyle ??
+            TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c.foreground));
     return SafeArea(
       bottom: false,
       child: SizedBox(
@@ -38,22 +77,38 @@ class PaneHeader extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 8),
           child: Row(children: [
             if (host.onToggleSidebar != null)
-              _Round(const Key('hdr-sidebar'), PaneGlyph.sidebar, s.t('sidebar'), host.onToggleSidebar!, circle, pitch),
+              _Round(const Key('hdr-sidebar'), PaneGlyph.sidebar, s.t('sidebar'), host.onToggleSidebar!, circle, pitch, gs: gs, gc: gc, flat: flat),
             if (host.onNewTask != null)
-              _Round(const Key('hdr-new'), PaneGlyph.newChat, s.t('newTask'), host.onNewTask!, circle, pitch),
-            if (host.onOpenWorkspace != null)
+              _Round(const Key('hdr-new'), PaneGlyph.newChat, s.t('newTask'), host.onNewTask!, circle, pitch, gs: gs, gc: gc, flat: flat),
+            if (host.onOpenWorkspace != null && !grouped)
               _Round(const Key('hdr-workspace'), PaneGlyph.folder, s.t('workspace'), host.onOpenWorkspace!, circle, pitch,
                   glass: false),
+            if (grouped)
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  child: Center(
+                    child: InkResponse(
+                      key: const Key('hdr-workspace'),
+                      onTap: host.onOpenWorkspace,
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        CustomPaint(
+                            size: const Size(18.1, 18.1),
+                            painter: PaneGlyphPainter(PaneGlyph.folder, gc ?? c.foregroundSubtle)),
+                        const SizedBox(width: 8),
+                        Flexible(child: titleText),
+                      ]),
+                    ),
+                  ),
+                ),
+              )
+            else
             Expanded(
               child: Semantics(
                 header: true,
                 child: Padding(
                   padding: const EdgeInsetsDirectional.only(start: 4, end: 12),
-                  child: Text(title,
-                      key: const Key('session-title'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c.foreground)),
+                  child: titleText,
                 ),
               ),
             ),
@@ -63,9 +118,9 @@ class PaneHeader extends StatelessWidget {
                 child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
               ),
             if (host.onToggleTerminal != null)
-              _Round(const Key('hdr-terminal'), PaneGlyph.terminal, s.t('terminal'), host.onToggleTerminal!, circle, pitch),
+              _Round(const Key('hdr-terminal'), PaneGlyph.terminal, s.t('terminal'), host.onToggleTerminal!, circle, pitch, gs: gs, gc: gc, flat: flat),
             if (host.onToggleSidePane != null)
-              _Round(const Key('hdr-sidepane'), PaneGlyph.panel, s.t('sidePane'), host.onToggleSidePane!, circle, pitch),
+              _Round(const Key('hdr-sidepane'), PaneGlyph.panel, s.t('sidePane'), host.onToggleSidePane!, circle, pitch, gs: gs, gc: gc, flat: flat),
           ]),
         ),
       ),
@@ -74,7 +129,7 @@ class PaneHeader extends StatelessWidget {
 }
 
 class _Round extends StatelessWidget {
-  const _Round(Key key, this.icon, this.tooltip, this.onTap, this.circle, this.pitch, {this.glass = true})
+  const _Round(Key key, this.icon, this.tooltip, this.onTap, this.circle, this.pitch, {this.glass = true, this.gs, this.gc, this.flat})
       : super(key: key);
   final PaneGlyph icon;
   final String tooltip;
@@ -82,12 +137,15 @@ class _Round extends StatelessWidget {
   final double circle;
   final double pitch;
   final bool glass;
+  final double? gs;
+  final Color? gc;
+  final Color? flat;
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final glyph = icon == PaneGlyph.folder
         ? CustomPaint(size: const Size(17, 17), painter: PaneGlyphPainter(icon, c.foregroundSubtle))
-        : CustomPaint(size: const Size(20, 20), painter: PaneGlyphPainter(icon, c.foreground));
+        : CustomPaint(size: Size(gs ?? 20, gs ?? 20), painter: PaneGlyphPainter(icon, gc ?? c.foreground));
     return Tooltip(
       message: tooltip,
       child: InkResponse(
@@ -104,8 +162,8 @@ class _Round extends StatelessWidget {
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: const Color(0x9E161616),
-                      border: Border.all(color: const Color(0x0DFFFFFF)),
+                      color: flat != null ? null : const Color(0x9E161616),
+                      border: Border.all(color: flat ?? const Color(0x0DFFFFFF)),
                     ),
                     child: glyph,
                   )

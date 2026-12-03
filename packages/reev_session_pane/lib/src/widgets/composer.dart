@@ -736,7 +736,7 @@ class ComposerState extends State<Composer> {
         selectedIndex: _selected,
         hasActiveQuery: hasQuery,
         onSelect: _pickSlash,
-        description: hasQuery ? '' : s.t('slashSearchHint'),
+        description: s.t('slashSearchHint'),
         sections: _slashSections(s),
       );
     }
@@ -748,13 +748,11 @@ class ComposerState extends State<Composer> {
       selectedIndex: _selected,
       hasActiveQuery: hasQuery,
       onSelect: _pickMention,
-      description: hasQuery
-          ? ''
-          : switch (trig.trigger) {
-              '#' => s.t('mentionSessionsSearchHint'),
-              r'$' => s.t('mentionSkillsSearchHint'),
-              _ => s.t('mentionSearchHint'),
-            },
+      description: switch (trig.trigger) {
+        '#' => s.t('mentionSessionsSearchHint'),
+        r'$' => s.t('mentionSkillsSearchHint'),
+        _ => s.t('mentionSearchHint'),
+      },
       emptyText: hasQuery ? s.t('mentionEmptyResults') : '',
       // buildVisibleMentionGroups: only groups that are loading, errored,
       // or holding items reach the panel.

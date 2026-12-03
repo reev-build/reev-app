@@ -786,6 +786,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       rowBuilder: _row,
       composerBuilder: _composer,
       embedded: widget.embedded,
+      headerStyle: conversationHeaderStyle(context),
       markdownBuilder: (ctx, md, streaming) =>
           MarkdownView(text: md, streaming: streaming, context: _md),
       host: widget.embedded

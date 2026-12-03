@@ -34,6 +34,7 @@ class SessionPane extends StatelessWidget {
     this.composerBuilder,
     this.showTaskList = true,
     this.embedded = false,
+    this.headerStyle,
     this.genUiHost,
     this.genUiWorkspacePath,
     this.genUiSessionId,
@@ -53,6 +54,9 @@ class SessionPane extends StatelessWidget {
   /// no safe-area inset (original SelectionSideChatPane hosts a bare
   /// SessionPane inside the pane's own tab chrome).
   final bool embedded;
+
+  /// Optional restyle of the floating header (null = default look).
+  final PaneHeaderStyle? headerStyle;
   /// @ / # / $ mention provider (composer). Null: [chipSource] legacy panel.
   final ComposerMentionSource? mentionSource;
 
@@ -90,7 +94,8 @@ class SessionPane extends StatelessWidget {
             mentionSource: mentionSource,
             slashSource: slashSource,
             onWhiteboardMentionSelected: onWhiteboardMentionSelected,
-            embedded: embedded),
+            embedded: embedded,
+            headerStyle: headerStyle),
       ),
     );
   }
@@ -104,11 +109,13 @@ class _Body extends StatefulWidget {
       this.composerBuilder,
       this.showTaskList = true,
       this.embedded = false,
+      this.headerStyle,
       this.mentionSource,
       this.slashSource,
       this.onWhiteboardMentionSelected});
   final bool showTaskList;
   final bool embedded;
+  final PaneHeaderStyle? headerStyle;
   final ComposerBuilder? composerBuilder;
   final ComposerMentionSource? mentionSource;
   final ComposerSlashSource? slashSource;
@@ -232,7 +239,7 @@ class _BodyState extends State<_Body> {
                     container: true,
                     sortKey: const OrdinalSortKey(0),
                     child: PaneHeader(
-                        title: st.title, host: host, busy: st.connecting)),
+                        title: st.title, host: host, busy: st.connecting, style: widget.headerStyle)),
               ),
           ]),
         ),

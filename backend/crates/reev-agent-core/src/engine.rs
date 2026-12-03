@@ -2699,10 +2699,8 @@ impl Engine {
         let (old, keep_from_id) = (&view[..cut], view[cut].id.clone());
         let mut msgs = old.to_vec();
         let focus = instructions.map(str::trim).filter(|f| !f.is_empty()).map(|f| f.chars().take(4000).collect::<String>());
-        msgs.push(Message::user(&match &focus {
-            Some(f) => format!("{COMPACT_PROMPT}\n\nThe user asks the summary to focus on the following (still keep the essentials above):\n{f}"),
-            None => COMPACT_PROMPT.to_string(),
-        }, None));
+        // Reference `buildCompactPrompt`: preamble + nine-section spec + focus block + trailer.
+        msgs.push(Message::user(&crate::compact_prompt::compact_prompt(focus.as_deref()), None));
         let meta = s.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
         // Reuse the cached prefix: same frozen tool block, system, thinking level and model selection as the turn
         // requests; the summary instruction is the last user message and `toolChoice: none` forbids tool calls.
@@ -3074,7 +3072,6 @@ pub(crate) fn is_send_class(name: &str) -> bool {
     ["send", "post", "email", "mail", "publish", "upload", "webhook", "tweet", "slack", "push"].iter().any(|k| l.contains(k)) && !l.starts_with("push_body")
 }
 
-const COMPACT_PROMPT: &str = "Summarize the conversation so far so work can continue from the summary alone. Keep: the user's goals, decisions, file paths, commands run, errors and open tasks. Reply in the language the user used (for example Arabic). Output only the summary.";
 
 /// `modelSelection` with `options.toolChoice = "none"` (other options kept). `None` stays `None`: without a
 /// selection the host picks the model and the tool block is not sent on a side call anyway.

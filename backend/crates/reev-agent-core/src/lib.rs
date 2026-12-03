@@ -5,6 +5,7 @@
 //! interrupts, permissions, event stream), `rpc` (JSON-RPC method surface of `app-server --stdio`).
 //! Everything is synchronous + threads (no async runtime) so it links cleanly into Android builds.
 pub mod breaker;
+pub mod compact_prompt;
 pub mod media_budget;
 pub mod media_project;
 pub mod session_refs;

@@ -25,7 +25,7 @@ fn compact_instructions_extend_only_the_summary_request() {
     e.handle("session/compact", json!({"sessionId": id, "instructions": "ركز على ملفات الـ Rust"})).unwrap();
     let reqs = m.requests.lock().unwrap();
     let last = reqs[2].messages.last().unwrap().text();
-    assert!(last.contains("ركز على ملفات الـ Rust") && last.starts_with("Summarize the conversation"), "{last}");
+    assert!(last.contains("ركز على ملفات الـ Rust") && last.starts_with("CRITICAL: Respond with TEXT ONLY."), "{last}");
     assert_eq!(reqs[2].messages.first().unwrap().text(), "u1", "history prefix untouched");
 }
 

@@ -74,6 +74,15 @@ android {
             // No R8/resource shrinking: Rust calls back into Kotlin by JNI name (ReevNative), no keep rules exist yet.
             isMinifyEnabled = false
             isShrinkResources = false
+            packaging {
+                jniLibs {
+                    // Compress .so inside the APK (extractNativeLibs=false): the sideloaded
+                    // release APK is ~90 MB of stored-uncompressed native libs otherwise;
+                    // legacy packaging deflates them (~-50%) at the cost of install-time
+                    // extraction. Debug stays uncompressed for fast deploys.
+                    useLegacyPackaging = true
+                }
+            }
         }
     }
 }

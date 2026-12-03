@@ -232,6 +232,12 @@ jobs:
           command: |
             set -e
             . "$HOME/.cargo/env"
+            # Size diet for the on-demand build only (job env above keeps LTO
+            # off / 16 CGUs for fast iteration; this workflow never runs on
+            # push): strip symbols and optimize across crates.
+            export CARGO_PROFILE_RELEASE_STRIP=symbols
+            export CARGO_PROFILE_RELEASE_LTO=fat
+            export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
             SDK="${ANDROID_HOME:-$HOME/Android/sdk}"
             export ANDROID_NDK_HOME="$SDK/ndk/28.2.13676358"
             echo "using ANDROID_NDK_HOME=$ANDROID_NDK_HOME"

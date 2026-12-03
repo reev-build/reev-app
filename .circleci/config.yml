@@ -1,0 +1,166 @@
+version: 2.1
+# CircleCI lane for wip-stack: Dart/Flutter test suites + universal debug APK.
+# Chosen over GitHub Actions (runner allocation failing on the account) and
+# Codemagic (app cannot see codemagic.yaml). Main's call, 2026-12-03.
+#
+# Manual intent: NO scheduled triggers are defined. The job is filtered to run
+# on branch wip-stack only; every other branch is skipped. CircleCI has no
+# in-config "manual only" switch - to stop webhook builds entirely, toggle the
+# project trigger in CircleCI project settings.
+
+jobs:
+  build-universal-debug-apk:
+    docker:
+      # cimg/android ships JDK 17 + Android SDK + sdkmanager. SDK 36 and the
+      # NDK pins below are installed in a cached step.
+      - image: cimg/android:2024.01.1
+    # Largest Docker resource class on the free plan: 4 vCPU / 8 GB. Memory is
+    # what killed the local box build (~830 MB available); 8 GB matches what
+    # the GitHub ubuntu runners provided when they worked.
+    resource_class: large
+    environment:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      NDK_PACKAGE: "ndk;28.2.13676358"   # r28c, matches emu.yml / codemagic.yaml
+    steps:
+      - checkout
+
+      - restore_cache:
+          name: Flutter SDK cache
+          key: v1-flutter-sdk
+      - run:
+          name: Flutter SDK (stable)
+          command: |
+            set -e
+            if [ ! -x "$HOME/flutter/bin/flutter" ]; then
+              git clone --depth 1 -b stable https://github.com/flutter/flutter.git "$HOME/flutter"
+            fi
+            echo 'export PATH="$HOME/flutter/bin:$PATH"' >> "$BASH_ENV"
+            export PATH="$HOME/flutter/bin:$PATH"
+            flutter --version
+      - save_cache:
+          name: Save Flutter SDK cache
+          key: v1-flutter-sdk
+          paths:
+            - ~/flutter
+
+      - restore_cache:
+          name: Android SDK components cache (platform 36, build-tools 36, NDKs)
+          key: v1-android-sdk-36
+      - run:
+          name: Android SDK 36 + NDK r28c (+ Flutter-pinned NDK/compileSdk)
+          command: |
+            set -e
+            export PATH="$HOME/flutter/bin:$PATH"
+            SDK="${ANDROID_HOME:-$HOME/Android/sdk}"
+            SDKM="$SDK/cmdline-tools/latest/bin/sdkmanager"
+            yes | "$SDKM" --licenses >/dev/null || true
+            PKGS="platforms;android-36 build-tools;36.0.0 $NDK_PACKAGE"
+            # Flutter pins its own compileSdk/NDK in the Gradle plugin; install
+            # whatever this Flutter version asks for so gradle finds it.
+            FCOMPILE=$(grep -rhoP 'compileSdk(Version)?\s*[:=]\s*\K[0-9]+' "$HOME/flutter/packages/flutter_tools/gradle" 2>/dev/null | sort -u | head -1 || true)
+            [ -n "$FCOMPILE" ] && [ "$FCOMPILE" != "36" ] && PKGS="$PKGS platforms;android-$FCOMPILE"
+            FNDK=$(grep -rhoP 'ndkVersion\s*[:=]?\s*"\K[0-9][0-9.]+' "$HOME/flutter/packages/flutter_tools/gradle" 2>/dev/null | sort -u | head -1 || true)
+            [ -n "$FNDK" ] && [ "$FNDK" != "28.2.13676358" ] && PKGS="$PKGS ndk;$FNDK"
+            echo "installing: $PKGS"
+            yes | "$SDKM" $PKGS >/dev/null
+            ls "$SDK/platforms" "$SDK/ndk"
+      - save_cache:
+          name: Save Android SDK components cache
+          key: v1-android-sdk-36
+          paths:
+            - /opt/android/sdk/platforms
+            - /opt/android/sdk/build-tools
+            - /opt/android/sdk/ndk
+
+      - restore_cache:
+          name: Cargo cache (registry + target + toolchain)
+          key: v1-cargo-{{ checksum "backend/Cargo.lock" }}
+      - run:
+          name: Rust toolchain (1.90.0 + android targets)
+          command: |
+            set -e
+            if ! command -v rustup >/dev/null 2>&1; then
+              curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.90.0
+            fi
+            . "$HOME/.cargo/env"
+            echo 'export PATH="$HOME/.cargo/bin:$PATH"' >> "$BASH_ENV"
+            rustup default 1.90.0
+            rustup target add aarch64-linux-android x86_64-linux-android
+            command -v cargo-ndk >/dev/null 2>&1 || cargo install cargo-ndk --locked
+      - run:
+          name: cargo ndk reev-android (arm64-v8a + x86_64)
+          command: |
+            set -e
+            . "$HOME/.cargo/env"
+            SDK="${ANDROID_HOME:-$HOME/Android/sdk}"
+            export ANDROID_NDK_HOME="$SDK/ndk/28.2.13676358"
+            echo "using ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
+            cd backend
+            cargo ndk -t arm64-v8a -o ../jniLibs build --release -p reev-android --no-default-features
+            cargo ndk -t x86_64 -o ../jniLibs build --release -p reev-android --no-default-features
+            ls -laR ../jniLibs
+            mkdir -p ../app/android/app/src/main/jniLibs
+            cp -r ../jniLibs/* ../app/android/app/src/main/jniLibs/
+      - save_cache:
+          name: Save cargo cache
+          key: v1-cargo-{{ checksum "backend/Cargo.lock" }}
+          paths:
+            - ~/.cargo/registry
+            - ~/.cargo/git
+            - ~/.cargo/bin
+            - ~/.rustup/toolchains
+            - backend/target
+
+      - run:
+          name: Dart pub get
+          command: |
+            set -e
+            for d in packages/* app; do (cd "$d" && flutter pub get); done
+      - run:
+          name: Dart analyze
+          command: |
+            rc=0
+            for d in packages/reev_l10n packages/reev_session_pane packages/reev_design packages/reev_composer app; do
+              echo "=== analyze $d"
+              (cd "$d" && flutter analyze --no-pub) || rc=1
+            done
+            exit $rc
+      - run:
+          name: Dart test
+          command: |
+            rc=0
+            for d in packages/reev_l10n packages/reev_session_pane packages/reev_design packages/reev_composer app; do
+              echo "=== test $d"
+              (cd "$d" && flutter test --no-pub) || rc=1
+            done
+            exit $rc
+
+      # No --target-platform: gradle pins the APK to exactly the supported ABIs
+      # (arm64-v8a + x86_64); foreign dartjni ABIs are packaging-excluded.
+      - run:
+          name: universal debug APK
+          command: |
+            set -e
+            cd app && flutter build apk --debug
+            cd .. && cp app/build/app/outputs/flutter-apk/app-debug.apk reev-universal-debug.apk
+      - run:
+          name: ABI guard
+          command: |
+            set -e
+            app/android/scripts/check_apk_abis.sh reev-universal-debug.apk "arm64-v8a x86_64"
+            sha256sum reev-universal-debug.apk
+      - store_artifacts:
+          path: reev-universal-debug.apk
+          destination: reev-universal-debug.apk
+
+workflows:
+  version: 2
+  wip-stack-apk:
+    # Runs on pushes to branch wip-stack only; no scheduled triggers.
+    jobs:
+      - build-universal-debug-apk:
+          filters:
+            branches:
+              only: wip-stack

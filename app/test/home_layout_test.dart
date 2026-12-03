@@ -86,6 +86,9 @@ void main() {
                 composerKey: const ComposerKey(
                     WorkspaceKey('/w'), ComposerScope('mobile', 'host', null), null),
                 onManageModels: () => manage++,
+                // Production wires the idle chip to Routes.automations; the
+                // golden must show all four chips.
+                onOpenAutomations: () {},
                 // Pinned so the golden does not depend on the wall clock.
                 greetingClock: () => DateTime(2026, 1, 1, 15),
               ),

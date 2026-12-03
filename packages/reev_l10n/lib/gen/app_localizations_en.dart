@@ -17179,7 +17179,8 @@ class ReevL10nEn extends ReevL10n {
       'Ask Reev anything, @ to add context, / for commands or capabilities';
 
   @override
-  String get chatPlaceholderNewTaskMobile => 'Ask Reev anything…';
+  String get chatPlaceholderNewTaskMobile =>
+      'Ask Reev anything, @ to add context, / for commands or capabilities';
 
   @override
   String get chatPlaceholderFollowUpAsk => 'Ask for follow-up changes';
@@ -27337,4 +27338,28 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String get filesNewFile => 'New file';
+
+  @override
+  String get homeSuggestionWeeklySummaryLabel => 'Weekly Summary';
+
+  @override
+  String get homeSuggestionWeeklySummaryPrompt =>
+      'Summarize this week\'s changes, completed work, risks, and next steps.';
+
+  @override
+  String get homeSuggestionErrorFixLabel => 'Error Fix';
+
+  @override
+  String get homeSuggestionErrorFixPrompt =>
+      'Find the reported errors, identify their root causes, and apply focused fixes.';
+
+  @override
+  String get homeSuggestionPptLabel => 'PPT Creation';
+
+  @override
+  String get homeSuggestionPptPrompt =>
+      'Create a clean PowerPoint presentation from the requested topic and key points.';
+
+  @override
+  String get homeSuggestionIdleTaskLabel => 'Idle-time task';
 }

@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_l10n/reev_l10n.dart';
+import 'package:reev_state/reev_state.dart'
+    show ComposerInsert, composerCommandBusProvider;
 
 import 'package:reev_screens/reev_screens.dart';
 
@@ -24,6 +26,7 @@ class HomeScreen extends StatelessWidget {
     this.onSent,
     this.onManageModels,
     this.greetingClock,
+    this.onOpenAutomations,
   });
   final ComposerKey composerKey;
 
@@ -49,6 +52,10 @@ class HomeScreen extends StatelessWidget {
 
   /// Current folder name shown on the workspace chip.
   final String? workspaceLabel;
+
+  /// Original onOpenAutomations('idle'): the idle-task suggestion chip opens
+  /// the automations screen. Null hides that chip (never a dead button).
+  final VoidCallback? onOpenAutomations;
 
   @override
   Widget build(BuildContext context) {
@@ -79,6 +86,10 @@ class HomeScreen extends StatelessWidget {
                   const Spacer(),
                   const SizedBox(height: 16),
                   _composer(context, r, colors),
+                  // Original: suggested prompts sit below the composer
+                  // (mt-6) in the draft/empty state.
+                  const SizedBox(height: 24),
+                  _SuggestionChips(onOpenAutomations: onOpenAutomations),
                 ],
               ),
             ),
@@ -158,6 +169,109 @@ class HomeScreen extends StatelessWidget {
             ),
           ),
         ],
+    );
+  }
+}
+
+/// Original ConversationDraftSuggestedPrompts: horizontally scrolling
+/// suggestion chips under the draft composer. Chips 1-3 replace the draft
+/// text via the composer insert bus (reference replacePlainPrompt); the
+/// idle-task chip opens automations (reference onOpenAutomations('idle')).
+class _SuggestionChips extends ConsumerWidget {
+  const _SuggestionChips({this.onOpenAutomations});
+  final VoidCallback? onOpenAutomations;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final r = context.r;
+    void insert(String prompt) => ref
+        .read(composerCommandBusProvider)
+        .requestInsert(ComposerInsert(prompt));
+    final items = <(IconData, String, VoidCallback)>[
+      (
+        Icons.alarm,
+        r.homeSuggestionWeeklySummaryLabel,
+        () => insert(r.homeSuggestionWeeklySummaryPrompt),
+      ),
+      (
+        Icons.bug_report_outlined,
+        r.homeSuggestionErrorFixLabel,
+        () => insert(r.homeSuggestionErrorFixPrompt),
+      ),
+      (
+        Icons.slideshow_outlined,
+        r.homeSuggestionPptLabel,
+        () => insert(r.homeSuggestionPptPrompt),
+      ),
+      if (onOpenAutomations != null)
+        (
+          Icons.schedule,
+          r.homeSuggestionIdleTaskLabel,
+          () => onOpenAutomations!(),
+        ),
+    ];
+    return SingleChildScrollView(
+      key: const ValueKey('home.suggestions'),
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final (icon, label, onTap) in items) ...[
+            _SuggestionChip(icon: icon, label: label, onTap: onTap),
+            if (icon != items.last.$1) const SizedBox(width: 8),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SuggestionChip extends StatelessWidget {
+  const _SuggestionChip({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Semantics(
+      button: true,
+      label: label,
+      child: InkWell(
+        key: ValueKey('home.suggestion.$label'),
+        borderRadius: context.shape.lgRadius,
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: 12,
+            vertical: 6,
+          ),
+          decoration: BoxDecoration(
+            borderRadius: context.shape.lgRadius,
+            border: Border.all(color: colors.border),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 18, color: colors.foregroundSubtle),
+              const SizedBox(width: 8),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.typography.sm.copyWith(
+                  color: colors.foreground,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

@@ -1463,7 +1463,7 @@
   "chatEmptyResultTitle": "لا توجد مخرجات مرئية",
   "chatEmptyResultDescription": "انتهت هذه المهمة دون أي محتوى محادثة. ربما أُوقفت قبل أن ينتج النموذج ردًا.",
   "chatPlaceholderNewTask": "اسأل Reev أي شيء، @ لإضافة سياق، / للأوامر أو القدرات",
-  "chatPlaceholderNewTaskMobile": "اسأل Reev أي شيء…",
+  "chatPlaceholderNewTaskMobile": "اسأل Reev أي شيء، @ لإضافة سياق، / للأوامر أو الإمكانات",
   "chatPlaceholderFollowUpAsk": "اطلب تعديلات إضافية",
   "chatPlaceholderFollowUpQueue": "واصل الكتابة لإضافة تعديلات إلى الطابور",
   "chatPlaceholderLoading": "جارٍ تهيئة المهمة...",
@@ -7473,5 +7473,12 @@
   "filesAccessPromptTitle": "تسمح بالوصول لملفاتك؟",
   "filesAccessPromptBody": "Reev محتاج صلاحية الملفات عشان يشتغل على المجلدات اللي تختارها. تقدر تغيرها من الإعدادات في أي وقت.",
   "modelRemovedPickAnother": "النموذج ده اتحذف. اختار نموذج تاني.",
-  "filesNewFile": "ملف جديد"
+  "filesNewFile": "ملف جديد",
+"homeSuggestionWeeklySummaryLabel": "ملخص الأسبوع",
+  "homeSuggestionWeeklySummaryPrompt": "لخّص تغييرات هذا الأسبوع والأعمال المنجزة والمخاطر والخطوات التالية.",
+  "homeSuggestionErrorFixLabel": "إصلاح الأخطاء",
+  "homeSuggestionErrorFixPrompt": "ابحث عن الأخطاء المُبلغ عنها وحدّد أسبابها الجذرية وطبّق إصلاحات مركّزة.",
+  "homeSuggestionPptLabel": "إنشاء PPT",
+  "homeSuggestionPptPrompt": "أنشئ عرض PowerPoint نظيفًا من الموضوع والنقاط الرئيسية المطلوبة.",
+  "homeSuggestionIdleTaskLabel": "مهمة وقت الخمول"
 }

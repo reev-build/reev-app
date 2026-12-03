@@ -446,6 +446,9 @@ class _HomeHero extends ConsumerWidget {
         onSent: (sid) {
           if (sid != null) context.push(Routes.session(sid));
         },
+        // Idle-task suggestion chip opens automations (reference
+        // onOpenAutomations('idle')).
+        onOpenAutomations: () => context.push(Routes.automations),
         workspaceLabel: base.workspace.path
             .split('/')
             .where((x) => x.isNotEmpty)

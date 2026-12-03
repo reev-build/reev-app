@@ -17162,7 +17162,8 @@ class ReevL10nAr extends ReevL10n {
       'اسأل Reev أي شيء، @ لإضافة سياق، / للأوامر أو القدرات';
 
   @override
-  String get chatPlaceholderNewTaskMobile => 'اسأل Reev أي شيء…';
+  String get chatPlaceholderNewTaskMobile =>
+      'اسأل Reev أي شيء، @ لإضافة سياق، / للأوامر أو الإمكانات';
 
   @override
   String get chatPlaceholderFollowUpAsk => 'اطلب تعديلات إضافية';
@@ -27939,4 +27940,28 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get filesNewFile => 'ملف جديد';
+
+  @override
+  String get homeSuggestionWeeklySummaryLabel => 'ملخص الأسبوع';
+
+  @override
+  String get homeSuggestionWeeklySummaryPrompt =>
+      'لخّص تغييرات هذا الأسبوع والأعمال المنجزة والمخاطر والخطوات التالية.';
+
+  @override
+  String get homeSuggestionErrorFixLabel => 'إصلاح الأخطاء';
+
+  @override
+  String get homeSuggestionErrorFixPrompt =>
+      'ابحث عن الأخطاء المُبلغ عنها وحدّد أسبابها الجذرية وطبّق إصلاحات مركّزة.';
+
+  @override
+  String get homeSuggestionPptLabel => 'إنشاء PPT';
+
+  @override
+  String get homeSuggestionPptPrompt =>
+      'أنشئ عرض PowerPoint نظيفًا من الموضوع والنقاط الرئيسية المطلوبة.';
+
+  @override
+  String get homeSuggestionIdleTaskLabel => 'مهمة وقت الخمول';
 }

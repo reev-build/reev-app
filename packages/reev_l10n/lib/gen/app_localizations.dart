@@ -29549,7 +29549,7 @@ abstract class ReevL10n {
   /// Source key: chat.placeholder.newTaskMobile
   ///
   /// In en, this message translates to:
-  /// **'Ask Reev anything…'**
+  /// **'Ask Reev anything, @ to add context, / for commands or capabilities'**
   String get chatPlaceholderNewTaskMobile;
 
   /// Source key: chat.placeholder.followUpAsk
@@ -45012,6 +45012,48 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'New file'**
   String get filesNewFile;
+
+  /// No description provided for @homeSuggestionWeeklySummaryLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Weekly Summary'**
+  String get homeSuggestionWeeklySummaryLabel;
+
+  /// No description provided for @homeSuggestionWeeklySummaryPrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Summarize this week\'\'s changes, completed work, risks, and next steps.'**
+  String get homeSuggestionWeeklySummaryPrompt;
+
+  /// No description provided for @homeSuggestionErrorFixLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Error Fix'**
+  String get homeSuggestionErrorFixLabel;
+
+  /// No description provided for @homeSuggestionErrorFixPrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Find the reported errors, identify their root causes, and apply focused fixes.'**
+  String get homeSuggestionErrorFixPrompt;
+
+  /// No description provided for @homeSuggestionPptLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'PPT Creation'**
+  String get homeSuggestionPptLabel;
+
+  /// No description provided for @homeSuggestionPptPrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Create a clean PowerPoint presentation from the requested topic and key points.'**
+  String get homeSuggestionPptPrompt;
+
+  /// No description provided for @homeSuggestionIdleTaskLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Idle-time task'**
+  String get homeSuggestionIdleTaskLabel;
 }
 
 class _ReevL10nDelegate extends LocalizationsDelegate<ReevL10n> {

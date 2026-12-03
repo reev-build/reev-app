@@ -22402,7 +22402,7 @@
   "@chatPlaceholderNewTask": {
     "description": "Source key: chat.placeholder.newTask"
   },
-  "chatPlaceholderNewTaskMobile": "Ask Reev anything…",
+  "chatPlaceholderNewTaskMobile": "Ask Reev anything, @ to add context, / for commands or capabilities",
   "@chatPlaceholderNewTaskMobile": {
     "description": "Source key: chat.placeholder.newTaskMobile"
   },
@@ -34942,5 +34942,12 @@
   "modelRemovedPickAnother": "This model was removed. Pick another.",
   "@modelRemovedPickAnother": {"description": "Files access / model removal (approved 2026-12-02)"},
   "filesNewFile": "New file",
-  "@filesNewFile": {"description": "Files panel (approved 2026-12-02)"}
+  "@filesNewFile": {"description": "Files panel (approved 2026-12-02)"},
+"homeSuggestionWeeklySummaryLabel": "Weekly Summary",
+  "homeSuggestionWeeklySummaryPrompt": "Summarize this week''s changes, completed work, risks, and next steps.",
+  "homeSuggestionErrorFixLabel": "Error Fix",
+  "homeSuggestionErrorFixPrompt": "Find the reported errors, identify their root causes, and apply focused fixes.",
+  "homeSuggestionPptLabel": "PPT Creation",
+  "homeSuggestionPptPrompt": "Create a clean PowerPoint presentation from the requested topic and key points.",
+  "homeSuggestionIdleTaskLabel": "Idle-time task"
 }

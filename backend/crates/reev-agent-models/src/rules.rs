@@ -17,6 +17,12 @@ pub struct ModelRules {
     model_rules: Vec<Value>,
     model_api_rules: Vec<Value>,
     site_rules: Vec<Value>,
+    /// `templateModelRules`: exact rules keyed by (templateId, modelId). In revision 34 these are
+    /// mostly disables (170 of 254 rows carry `enabled: false`), so `enabled` is an ordinary overlay
+    /// value here and never an enable flag.
+    template_rules: Vec<Value>,
+    /// `builtinProviderModelRules`: exact rules keyed by (providerId, modelId).
+    provider_rules: Vec<Value>,
 }
 
 #[derive(Debug, Clone)]
@@ -51,6 +57,45 @@ pub(crate) fn deep_merge(a: &mut Value, b: &Value) {
     }
 }
 
+/// A stored personal model rule keeps the editor's flat keys (`contextWindow`, `supportsImage`,
+/// `maxOutputTokens`, `reasoningLevels`, `reasoningMapping`, ...); the resolver and the reference's
+/// ModelConfigObject speak the nested shape. Expand flat -> nested before an overlay so a personal
+/// rule lands where the resolver reads it. A config that already carries `properties` or
+/// `optionSpecs` is returned untouched.
+pub fn expand_flat_model_config(cfg: &Value) -> Value {
+    let Some(o) = cfg.as_object() else { return cfg.clone() };
+    if o.contains_key("properties") || o.contains_key("optionSpecs") {
+        return cfg.clone();
+    }
+    let mut out = serde_json::Map::new();
+    let mut props = serde_json::Map::new();
+    let mut specs = serde_json::Map::new();
+    let mut input = serde_json::Map::new();
+    let mut reasoning = serde_json::Map::new();
+    for (k, v) in o {
+        match k.as_str() {
+            "enabled" => { out.insert(k.clone(), v.clone()); }
+            "useRecommendedConfig" => {}
+            "displayName" | "contextWindow" | "supportsToolCall" | "supportsJsonSchemaOutput"
+            | "supportsNativeWebSearch" | "supportsMidConversationSystem" | "requiresMfjsToolSchema" => {
+                props.insert(k.clone(), v.clone());
+            }
+            "supportsText" | "supportsImage" | "supportsVideo" | "supportsAudio" | "supportsPdf" => {
+                input.insert(k.clone(), v.clone());
+            }
+            "maxOutputTokens" => { specs.insert("maxOutputTokens".into(), json!({"max": v})); }
+            "reasoningLevels" => { reasoning.insert("values".into(), v.clone()); }
+            "reasoningMapping" => { reasoning.insert("map".into(), v.clone()); }
+            other => { out.insert(other.to_string(), v.clone()); }
+        }
+    }
+    if !input.is_empty() { props.insert("inputFormat".into(), Value::Object(input)); }
+    if !reasoning.is_empty() { specs.insert("reasoningLevel".into(), Value::Object(reasoning)); }
+    if !props.is_empty() { out.insert("properties".into(), Value::Object(props)); }
+    if !specs.is_empty() { out.insert("optionSpecs".into(), Value::Object(specs)); }
+    Value::Object(out)
+}
+
 impl ModelRules {
     /// Parsed once per process (the JSON is large and `rules()` is called per catalog/model lookup);
     /// callers get a cheap-to-own clone.
@@ -71,7 +116,13 @@ impl ModelRules {
         let r = if v["config"]["modelConfigRules"].is_object() { &v["config"]["modelConfigRules"] } else { v };
         let arr = |k: &str| r[k].as_array().cloned().unwrap_or_default();
         if !r.is_object() { return Err(ModelError::Config("model rules must be an object".into())); }
-        Ok(Self { model_rules: arr("modelRules"), model_api_rules: arr("modelApiRules"), site_rules: arr("providerSiteRules") })
+        Ok(Self {
+            model_rules: arr("modelRules"),
+            model_api_rules: arr("modelApiRules"),
+            site_rules: arr("providerSiteRules"),
+            template_rules: arr("templateModelRules"),
+            provider_rules: arr("builtinProviderModelRules"),
+        })
     }
     /// Append `other`'s rules after ours (later rules win).
     pub fn extend(&mut self, other: &ModelRules) {
@@ -92,6 +143,12 @@ impl ModelRules {
             || self.model_api_rules.iter().any(|r| named(r) && is_match(r["modelMatch"].as_str(), model_id, true) && is_match(r["apiTypeMatch"].as_str(), api.as_str(), false))
     }
     pub fn resolve(&self, model_id: &str, api: ApiType, base_url: &str) -> Result<ResolvedModel, ModelError> {
+        let cfg = self.base_config(model_id, api, base_url);
+        self.finish(cfg, model_id, api)
+    }
+
+    /// The three regex-rule layers (model, model-api, provider-site) plus the capability-source mark.
+    fn base_config(&self, model_id: &str, api: ApiType, base_url: &str) -> Value {
         let mut cfg = json!({});
         let api_s = api.as_str();
         for r in &self.model_rules {
@@ -110,7 +167,11 @@ impl ModelRules {
                 deep_merge(&mut cfg, &r["config"]);
             }
         }
-        let _ = &cfg;
+        cfg
+    }
+
+    /// Option maps and the capability summary for a merged config.
+    fn finish(&self, cfg: Value, model_id: &str, api: ApiType) -> Result<ResolvedModel, ModelError> {
         let spec = &cfg["optionSpecs"];
         let rmap = spec["reasoningLevel"]["map"].as_str().unwrap_or("{}");
         let default_max = match api {
@@ -134,6 +195,49 @@ impl ModelRules {
         };
         Ok(ResolvedModel { config: cfg, info, maps })
     }
+
+    /// Full resolution for a provider identity: the regex layers, then the exact groups in reference
+    /// order (builtinProviderModelRules by providerId+modelId, then templateModelRules by
+    /// templateId+modelId, then the caller's personal exact rules), each an overlay of `config`.
+    /// `enabled` is read straight out of the merged config: in the built-in file it is mostly a
+    /// disable list, so a resolver that treats it as an enable flag inverts 170 rows.
+    pub fn resolve_identity(
+        &self,
+        model_id: &str,
+        api: ApiType,
+        base_url: &str,
+        provider_id: Option<&str>,
+        template_id: Option<&str>,
+        personal: &[Value],
+    ) -> Result<ResolvedModel, ModelError> {
+        let mut cfg = self.base_config(model_id, api, base_url);
+        for r in &self.provider_rules {
+            if r["modelId"].as_str() == Some(model_id) && provider_id.is_some_and(|p| r["providerId"].as_str() == Some(p)) {
+                deep_merge(&mut cfg, &r["config"]);
+            }
+        }
+        for r in &self.template_rules {
+            if r["modelId"].as_str() == Some(model_id) && template_id.is_some_and(|t| r["templateId"].as_str() == Some(t)) {
+                deep_merge(&mut cfg, &r["config"]);
+            }
+        }
+        for r in personal {
+            if r["modelId"].as_str() == Some(model_id) && provider_id.is_some_and(|p| r["providerId"].as_str() == Some(p)) {
+                if let Some(c) = r.get("config").filter(|c| c.is_object()) {
+                    // Stored personal rules use the editor's flat keys; expand them to the nested
+                    // shape the resolver reads (and the reference stores).
+                    deep_merge(&mut cfg, &expand_flat_model_config(c));
+                }
+            }
+        }
+        self.finish(cfg, model_id, api)
+    }
+
+    /// `enabled` as the merged config states it (absent means enabled, matching the reference).
+    pub fn enabled_of(config: &Value) -> bool {
+        config.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true)
+    }
+
 }
 
 #[cfg(test)]
@@ -197,4 +301,34 @@ mod builtin_cache_tests {
         for _ in 0..50 { let _ = r.resolve("gpt-5", ApiType::OpenAiResponses, "https://api.openai.com/v1"); }
         assert!(t.elapsed() < std::time::Duration::from_secs(10), "{:?}", t.elapsed());
     }
+    #[test]
+    fn template_rules_disable_and_personal_rules_do_not_resurrect() {
+        let r = ModelRules::builtin();
+        // Revision 34 disables gpt-5.5 on the opencode-zen-responses template.
+        let base = r.resolve_identity("gpt-5.5", ApiType::OpenAiResponses, "https://opencode.ai/zen/v1", None, Some("opencode-zen-responses"), &[]).unwrap();
+        assert!(!ModelRules::enabled_of(&base.config), "templateModelRules disables gpt-5.5: {}", base.config);
+        // A personal rule that only tunes an unrelated key must not flip `enabled` back on.
+        let personal = vec![json!({"providerId": "p1", "modelId": "gpt-5.5", "config": {"contextWindow": 123456}})];
+        let with_personal = r.resolve_identity("gpt-5.5", ApiType::OpenAiResponses, "https://opencode.ai/zen/v1", Some("p1"), Some("opencode-zen-responses"), &personal).unwrap();
+        assert!(!ModelRules::enabled_of(&with_personal.config), "a personal edit must not resurrect a template-disabled model: {}", with_personal.config);
+        assert_eq!(with_personal.info.context_window, 123456, "the personal key still applies");
+        // The same model under a template that does not disable it stays enabled.
+        let other = r.resolve_identity("gpt-5.5", ApiType::OpenAiResponses, "https://opencode.ai/zen/v1", None, Some("opencode-go-responses"), &[]).unwrap();
+        assert!(ModelRules::enabled_of(&other.config));
+    }
+
+    #[test]
+    fn provider_exact_rules_apply_by_provider_identity() {
+        let r = ModelRules::builtin();
+        let a = r.resolve_identity("GLM-5.3", ApiType::AnthropicMessages, "https://api.z.ai/api/anthropic", Some("account:zai-individual-coding-plan"), None, &[]).unwrap();
+        assert!(ModelRules::enabled_of(&a.config));
+        // A model with no exact rule keeps the regex-layer result rather than gaining a spurious flag.
+        let b = r.resolve_identity("GLM-5.3", ApiType::AnthropicMessages, "https://api.z.ai/api/anthropic", Some("some-other-provider"), None, &[]).unwrap();
+        assert!(ModelRules::enabled_of(&b.config));
+        // An explicit personal disable wins over the provider rule.
+        let personal = vec![json!({"providerId": "account:zai-individual-coding-plan", "modelId": "GLM-5.3", "config": {"enabled": false}})];
+        let c = r.resolve_identity("GLM-5.3", ApiType::AnthropicMessages, "https://api.z.ai/api/anthropic", Some("account:zai-individual-coding-plan"), None, &personal).unwrap();
+        assert!(!ModelRules::enabled_of(&c.config));
+    }
+
 }

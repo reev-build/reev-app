@@ -160,10 +160,13 @@ impl Doc {
 /// rejected loudly rather than stored: a key that is silently dropped or silently kept surfaces weeks
 /// later as a setting that will not stick. `useRecommendedConfig` is a boolean switch, not a value;
 /// with it on, a null key clears the stored override (null deletes a key in the merge below).
-pub const MODEL_CONFIG_KEYS: [&str; 11] = [
+pub const MODEL_CONFIG_KEYS: [&str; 17] = [
     "enabled", "displayName", "contextWindow", "maxOutputTokens", "inputModalities", "reasoningLevels",
     "reasoningMapping", "supportsJsonSchemaOutput", "supportsNativeWebSearch",
     "supportsMidConversationSystem", "useRecommendedConfig",
+    // Flat capability keys the catalog already reads off a stored rule (directory.rs surfaces them
+    // straight to the model picker), so the whitelist must not be narrower than the readers.
+    "supportsImage", "supportsVideo", "supportsPdf", "supportsAudio", "supportsText", "supportsToolCall",
 ];
 
 pub fn validate_model_config_keys(cfg: &Value) -> ServiceResult<()> {

@@ -1,0 +1,39 @@
+name: dart-test
+# Test-only lane: no Rust, no NDK, no gradle APK build. Compiles and tests the
+# Dart stack on wip-stack so unverified deltas never pile up while the publish
+# build is paused. Cheap: one standard runner, ~10 min, no artifacts.
+on:
+  workflow_dispatch:
+  push:
+    branches: [wip-stack]
+concurrency:
+  group: dart-test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  dart-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: pub get
+        run: |
+          set -e
+          for d in packages/* app; do (cd "$d" && flutter pub get); done
+      - name: analyze
+        run: |
+          rc=0
+          for d in packages/reev_l10n packages/reev_session_pane packages/reev_design packages/reev_composer app; do
+            echo "=== analyze $d"
+            (cd "$d" && flutter analyze --no-pub) || rc=1
+          done
+          exit $rc
+      - name: test
+        run: |
+          rc=0
+          for d in packages/reev_l10n packages/reev_session_pane packages/reev_design packages/reev_composer app; do
+            echo "=== test $d"
+            (cd "$d" && flutter test --no-pub) || rc=1
+          done
+          exit $rc

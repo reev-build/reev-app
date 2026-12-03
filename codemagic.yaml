@@ -1,0 +1,106 @@
+# Codemagic: Linux-only lane for wip-stack (GitHub Actions is out of minutes).
+# One workflow: Dart/Flutter test suites (the gap that hurts) + universal APK
+# with the ABI fixes (bba2531 glob, c7481c6 gradle target-platform).
+workflows:
+  wip-stack:
+    name: wip-stack tests + universal APK
+    instance_type: linux_x2
+    max_build_duration: 60
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: 'wip-stack'
+          include: true
+          source: false
+    environment:
+      flutter: stable
+      vars:
+        CARGO_INCREMENTAL: "0"
+        CARGO_PROFILE_RELEASE_LTO: "off"
+        CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+        NDK_PACKAGE: "ndk;28.2.13676358"   # r28c, matches emu.yml
+    cache:
+      cache_paths:
+        - $FLUTTER_ROOT/.pub-cache
+        - $HOME/.gradle
+        - $HOME/.cargo/registry
+        - backend/target
+    scripts:
+      - name: Rust toolchain (1.90.0 + android targets)
+        script: |
+          set -e
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.90.0
+          fi
+          . "$HOME/.cargo/env"
+          rustup default 1.90.0
+          rustup target add aarch64-linux-android x86_64-linux-android
+      - name: Android NDK r28c
+        script: |
+          set -e
+          SDK="${ANDROID_SDK_ROOT:-$HOME/Android/sdk}"
+          if [ ! -d "$SDK/ndk/28.2.13676358" ]; then
+            yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" "$NDK_PACKAGE" || \
+              yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" "$("$SDK/cmdline-tools/latest/bin/sdkmanager" --list | grep -o 'ndk;28\.[0-9.]*' | sort -V | tail -1)"
+          fi
+          ls "$SDK/ndk"
+      - name: cargo-ndk
+        script: |
+          set -e
+          . "$HOME/.cargo/env"
+          command -v cargo-ndk >/dev/null 2>&1 || cargo install cargo-ndk --locked
+      - name: cargo ndk reev-android (arm64-v8a + x86_64)
+        script: |
+          set -e
+          . "$HOME/.cargo/env"
+          SDK="${ANDROID_SDK_ROOT:-$HOME/Android/sdk}"
+          export ANDROID_NDK_HOME="$SDK/ndk/28.2.13676358"
+          [ -d "$ANDROID_NDK_HOME" ] || export ANDROID_NDK_HOME="$SDK/ndk/$(ls "$SDK/ndk" | grep '^28\.' | sort -V | tail -1)"
+          echo "using ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
+          cd backend
+          cargo ndk -t arm64-v8a -o ../jniLibs build --release -p reev-android --no-default-features
+          cargo ndk -t x86_64 -o ../jniLibs build --release -p reev-android --no-default-features
+          ls -laR ../jniLibs
+          mkdir -p ../app/android/app/src/main/jniLibs
+          cp -r ../jniLibs/* ../app/android/app/src/main/jniLibs/
+      - name: Dart pub get
+        script: |
+          set -e
+          for d in packages/* app; do (cd "$d" && flutter pub get); done
+      - name: Dart analyze
+        script: |
+          rc=0
+          for d in packages/reev_l10n packages/reev_session_pane packages/reev_design packages/reev_composer app; do
+            echo "=== analyze $d"
+            (cd "$d" && flutter analyze --no-pub) || rc=1
+          done
+          exit $rc
+      - name: Dart test
+        script: |
+          rc=0
+          for d in packages/reev_l10n packages/reev_session_pane packages/reev_design packages/reev_composer app; do
+            echo "=== test $d"
+            (cd "$d" && flutter test --no-pub) || rc=1
+          done
+          exit $rc
+      # No --target-platform: gradle pins the APK to exactly the supported ABIs
+      # (arm64-v8a + x86_64); foreign dartjni ABIs are packaging-excluded.
+      - name: universal debug APK
+        script: |
+          set -e
+          cd app && flutter build apk --debug
+          cd .. && cp app/build/app/outputs/flutter-apk/app-debug.apk reev-universal-debug.apk
+      - name: universal release APK
+        script: |
+          set -e
+          cd app && flutter build apk --release
+          cd .. && cp app/build/app/outputs/flutter-apk/app-release.apk reev-universal-release.apk
+      - name: ABI guard
+        script: |
+          set -e
+          app/android/scripts/check_apk_abis.sh reev-universal-debug.apk "arm64-v8a x86_64"
+          app/android/scripts/check_apk_abis.sh reev-universal-release.apk "arm64-v8a x86_64"
+    artifacts:
+      - reev-universal-debug.apk
+      - reev-universal-release.apk

@@ -44,6 +44,11 @@ class ReevRuntimeService : Service() {
             .addAction(Notification.Action.Builder(null, "Stop", stop).build()).build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(1, n)
         io.execute {
+            // Attach BEFORE start: the engine can issue browser requests the moment it
+            // boots (restored automations resume at engine start), long before
+            // RUNTIME_READY; attaching after start() returned raced those requests
+            // into "no WebView host attached" (device finding, 29d3c22).
+            ReevNative.browserAttach(ReevBrowserHost(applicationContext) { ReevNative.browserReply(it) }.also { browser = it })
             val ca = ReevCaBundle.build(File("/system/etc/security/cacerts"), File(filesDir, "reev-ca-bundle.pem"))
             val cfg = JSONObject().put("filesDir", filesDir.absolutePath).put("cacheDir", cacheDir.absolutePath)
                 .put("nativeDir", applicationInfo.nativeLibraryDir).put("workspace", File(filesDir, "workspace").absolutePath)
@@ -54,14 +59,6 @@ class ReevRuntimeService : Service() {
             if (res.optBoolean("ok")) {
                 // Token stays in memory + the same process. Never log it, never put it in an Intent extra or notification.
                 endpoint.set(Endpoint(res.getInt("port"), res.getString("token")))
-                // agent browser tool: WebView host on the main looper's context; replies go straight back to the engine.
-                // Guarded: if attach fails (e.g. older native lib), the hub still works and the failure lands in logcat.
-                try {
-                    ReevNative.browserAttach(ReevBrowserHost(applicationContext) { ReevNative.browserReply(it) }.also { browser = it })
-                    android.util.Log.i("ReevRuntime", "browser host attached")
-                } catch (t: Throwable) {
-                    android.util.Log.e("ReevRuntime", "browserAttach failed - agent browser tool unavailable", t)
-                }
                 // approval needed / run finished -> generic lock-screen notification (ids stay in Rust, no titles or command text)
                 // runCatching: no UnsatisfiedLinkError crash if the native lib/symbol is absent
                 runCatching { ReevNative.setNotifier(object : ReevNotifyListener {

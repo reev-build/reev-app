@@ -200,8 +200,11 @@ class ReevBrowserHost(private val ctx: Context, private val reply: (String) -> U
         var out: String? = null; val l = CountDownLatch(1)
         onUi { tab(key).web.evaluateJavascript(js) { out = it; l.countDown() } }
         if (!l.await(15, TimeUnit.SECONDS)) throw java.util.concurrent.TimeoutException("snapshot")
-        // evaluateJavascript returns a JSON-encoded string of the JSON text we produced
+        // evaluateJavascript returns a JSON-encoded string of the JSON text we produced.
+        // A JS-level failure yields null: answer with an empty object (snapshot still
+        // replies, waitFor keeps polling) instead of throwing into execution_error.
         val s = JSONArray("[${out ?: "null"}]").getString(0)
+        if (s == "null") return JSONObject()
         return JSONObject(s)
     }
 
@@ -217,8 +220,8 @@ class ReevBrowserHost(private val ctx: Context, private val reply: (String) -> U
         // selector/text travel as JS string literals via JSONObject.quote, never concatenated raw
         val js = when {
             sel.isNotEmpty() -> "JSON.stringify({ok:!!document.querySelector(${JSONObject.quote(sel)})})"
-            text.isNotEmpty() -> "JSON.stringify({ok:document.body.innerText.includes(${JSONObject.quote(text)})})"
-            gone.isNotEmpty() -> "JSON.stringify({ok:!document.body.innerText.includes(${JSONObject.quote(gone)})})"
+            text.isNotEmpty() -> "JSON.stringify({ok:!!document.body&&document.body.innerText.includes(${JSONObject.quote(text)})})"
+            gone.isNotEmpty() -> "JSON.stringify({ok:!document.body||!document.body.innerText.includes(${JSONObject.quote(gone)})})"
             else -> throw IllegalArgumentException("waitFor needs selector, text or textGone")
         }
         while (System.currentTimeMillis() < end) { if (evalJson(key, js).optBoolean("ok")) return ok(); Thread.sleep(100) }
@@ -231,6 +234,6 @@ class ReevBrowserHost(private val ctx: Context, private val reply: (String) -> U
         const val SNAPSHOT_JS = """(()=>{const max=__MAX__;const out=[];let i=0;const A=['id','name','type','href','role','aria-label','placeholder','alt','title'];
 for(const e of document.querySelectorAll('a,button,input,select,textarea,[role],h1,h2,h3,label')){if(i>=max)break;i++;const r=e.getBoundingClientRect();const at={};for(const k of A){const v=e.getAttribute(k);if(v!=null)at[k]=v.slice(0,200)}
 out.push({ref:'e'+i,tag:e.tagName.toLowerCase(),role:e.getAttribute('role')||undefined,name:(e.getAttribute('aria-label')||'').slice(0,200)||undefined,text:(e.innerText||'').slice(0,200)||undefined,selector:e.id?'#'+e.id:e.tagName.toLowerCase(),xpath:'',rect:{x:r.x,y:r.y,width:r.width,height:r.height},inViewport:r.bottom>0&&r.top<innerHeight,attributes:at})}
-return JSON.stringify({url:location.href,title:document.title,dom:(document.body.innerText||'').slice(0,20000),elements:out,truncated:document.querySelectorAll('a,button,input,select,textarea,[role],h1,h2,h3,label').length>max})})()"""
+return JSON.stringify({url:location.href,title:document.title,dom:((document.body&&document.body.innerText)||'').slice(0,20000),elements:out,truncated:document.querySelectorAll('a,button,input,select,textarea,[role],h1,h2,h3,label').length>max})})()"""
     }
 }

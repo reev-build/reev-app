@@ -8,6 +8,7 @@
 //! The stripper's supported subset and its limits are documented on [`strip`].
 
 pub mod graphs;
+pub mod display;
 pub mod strip;
 
 #[cfg(feature = "quickjs")]

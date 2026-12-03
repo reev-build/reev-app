@@ -81,6 +81,37 @@ jobs:
       - restore_cache:
           name: Cargo cache (registry + target + toolchain)
           key: v1-cargo-{{ checksum "backend/Cargo.lock" }}
+      - restore_cache:
+          name: apt package cache (libclang for bindgen)
+          key: v1-apt-libclang-1
+      - run:
+          name: libclang for bindgen (rquickjs-sys)
+          command: |
+            set -e
+            # rquickjs-sys runs bindgen at build time and panics without libclang;
+            # cimg/android ships none. Debs are cached in ~/apt-debs so repeat
+            # runs skip apt-get update+download entirely.
+            if [ -f "$HOME/apt-debs/.complete" ]; then
+              sudo dpkg -i "$HOME"/apt-debs/*.deb >/dev/null 2>&1 || { sudo apt-get update -qq && sudo apt-get install -yf; }
+            else
+              sudo apt-get update -qq
+              sudo apt-get install -y --download-only libclang-dev
+              mkdir -p "$HOME/apt-debs"
+              cp /var/cache/apt/archives/*.deb "$HOME/apt-debs/"
+              touch "$HOME/apt-debs/.complete"
+              sudo dpkg -i "$HOME"/apt-debs/*.deb >/dev/null 2>&1 || sudo apt-get install -yf
+            fi
+            # find -print -quit, not `find | head -1`: head closing the pipe
+            # early SIGPIPEs find into exit 141 under pipefail.
+            LIBCLANG_PATH=$(dirname "$(find /usr/lib -name 'libclang*.so*' -print -quit)")
+            echo "LIBCLANG_PATH=$LIBCLANG_PATH"
+            echo "export LIBCLANG_PATH=$LIBCLANG_PATH" >> "$BASH_ENV"
+            ls "$LIBCLANG_PATH"
+      - save_cache:
+          name: Save apt package cache
+          key: v1-apt-libclang-1
+          paths:
+            - ~/apt-debs
       - run:
           name: Rust toolchain (1.90.0 + android targets)
           command: |

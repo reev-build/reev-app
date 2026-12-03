@@ -26,6 +26,7 @@ import '../shell/services.dart';
 import '../shell/side_pane_tabs.dart';
 import '../shell/speech_output_controller.dart';
 import '../shell/markdown_context.dart';
+import '../shell/mermaid_wiring.dart';
 import '../shell/conversation_composer_style.dart';
 import '../sidebar/sidebar.dart' show sanitizeSessionTitle;
 import 'conversation_screen.dart' show activeComposerBaseProvider;
@@ -68,6 +69,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   MdContext get _md => markdownContextFor(
     Localizations.localeOf(context).languageCode,
     ref.read(tableSaverProvider),
+    mermaid: ref.read(mermaidServiceProvider),
   );
 
   @override

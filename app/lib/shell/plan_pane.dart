@@ -8,6 +8,7 @@ import 'package:reev_state/reev_state.dart' as rs;
 
 import '../l10n/app_localization.dart';
 import 'markdown_context.dart';
+import 'mermaid_wiring.dart';
 
 /// Port of the original lib/planToolCall.ts: the plan markdown lives in the
 /// tool call input (`plan` / `text` / `content`, or a bare string), falling
@@ -93,7 +94,8 @@ class PlanDetailPane extends ConsumerWidget {
                     text: text,
                     context: markdownContextFor(
                         Localizations.localeOf(context).languageCode,
-                        ref.read(tableSaverProvider)),
+                        ref.read(tableSaverProvider),
+                        mermaid: ref.read(mermaidServiceProvider)),
                   ),
                 ),
               ),

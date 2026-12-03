@@ -8,6 +8,7 @@ import 'package:reev_timeline_rows/reev_timeline_rows.dart';
 
 import '../l10n/app_localization.dart';
 import '../shell/markdown_context.dart';
+import '../shell/mermaid_wiring.dart';
 import 'home_screen.dart' show composerLabels;
 import '../shell/attach.dart';
 import '../shell/no_model_banner.dart';
@@ -59,7 +60,7 @@ class ConversationScreen extends ConsumerWidget {
                 key: ValueKey(row['rowId']),
                 row: row,
                 assistantTextBuilder: (ctx, md, streaming) =>
-                    MarkdownView(text: md, streaming: streaming, context: markdownContextFor(Localizations.localeOf(context).languageCode, ref.read(tableSaverProvider))),
+                    MarkdownView(text: md, streaming: streaming, context: markdownContextFor(Localizations.localeOf(context).languageCode, ref.read(tableSaverProvider), mermaid: ref.read(mermaidServiceProvider))),
               );
             },
           ),

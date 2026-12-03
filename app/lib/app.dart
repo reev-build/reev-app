@@ -8,6 +8,7 @@ import 'router.dart';
 import 'shell/app_state.dart';
 import 'shell/background_notifier.dart';
 import 'shell/connection_supervisor.dart';
+import 'shell/mermaid_wiring.dart';
 import 'shell/settings_watcher.dart';
 import 'shell/slots.dart';
 
@@ -116,9 +117,9 @@ class _ReevAppState extends ConsumerState<ReevApp> {
           orElse: () => AppL10n.defaultLocale,
         ),
         routerConfig: _router,
-        builder: (c, child) =>
-            ReevConnectionHost(
-                child: ReevBackgroundHost(child: child ?? const SizedBox.shrink())),
+        builder: (c, child) => ReevConnectionHost(
+            child: ReevBackgroundHost(
+                child: ReevMermaidHost(child: child ?? const SizedBox.shrink()))),
       ),
     );
   }

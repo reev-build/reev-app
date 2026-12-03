@@ -38,14 +38,19 @@ void notifyToast(String message) {
   ReevToaster.show(ctx, message: message);
 }
 
-/// Stable per (language, saver) so the markdown block cache survives rebuilds.
-final _cache = <(String, TableSaver?), MdContext>{};
+/// Stable per (language, saver, mermaid service) so the markdown block cache
+/// survives rebuilds.
+final _cache = <(String, TableSaver?, MermaidService?), MdContext>{};
 
-MdContext markdownContextFor(String languageCode, TableSaver? saver) =>
-    _cache.putIfAbsent(
-      (languageCode, saver),
-      () => MdContext(
-        labels: mdLabelsOf(Locale(languageCode)),
+MdContext markdownContextFor(
+  String languageCode,
+  TableSaver? saver, {
+  MermaidService? mermaid,
+}) => _cache.putIfAbsent(
+  (languageCode, saver, mermaid),
+  () => MdContext(
+    mermaid: mermaid,
+    labels: mdLabelsOf(Locale(languageCode)),
         onNotify: notifyToast,
         onSaveTable: saver == null
             ? null

@@ -544,11 +544,6 @@ class _AssistState extends State<GitBranchAssistDialog> {
         }
         final blocked = step == GitBranchSwitchAssistStep.blocked;
         final hasIdentity = hasGitCommitIdentity(st.identity);
-        final files = formatGitBranchIssuePathList(
-          st.affectedFiles.map((f) => f.workspaceRelativePath).toList(),
-          comma: strings.listComma,
-          and: strings.listAnd,
-        );
         return GitDialog(
           child: SingleChildScrollView(
             child: Column(
@@ -578,11 +573,16 @@ class _AssistState extends State<GitBranchAssistDialog> {
                     children: [
                       if (blocked) ...[
                         GitPanel(
-                          child: GitLabelValueRow(
+                          child: GitAffectedFilesList(
                             label: strings.t(
                               'git.branchSwitcher.blockedDialog.filesLabel',
                             ),
-                            value: GitCode(files, maxLines: 6),
+                            count: strings.t(
+                              'git.branchSwitcher.commitDialog.changesValue',
+                              {'files': strings.files(st.fileCount)},
+                            ),
+                            files: st.affectedFiles,
+                            strings: strings,
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -705,6 +705,110 @@ class _AssistState extends State<GitBranchAssistDialog> {
           ),
         );
       },
+    );
+  }
+}
+
+/// Blocked-switch dialog file list (reference GitBranchDialogs.tsx: header
+/// row with label and count, then `space-y-1 p-1 max-h-56 overflow-y-auto`
+/// rows `h-10 rounded-lg bg-background/50 px-3`, path left, +added -removed
+/// right). Rows are fixed height, so the list is lazy and capped at 224.
+class GitAffectedFilesList extends StatelessWidget {
+  const GitAffectedFilesList({
+    super.key,
+    required this.label,
+    required this.count,
+    required this.files,
+    required this.strings,
+  });
+  final String label;
+  final String count;
+  final List<GitCommitPreviewFile> files;
+  final GitStrings strings;
+
+  static const double rowHeight = 40;
+  static const double gap = 4;
+  static const double maxHeight = 224;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final t = context.typography;
+    const extent = rowHeight + gap;
+    final natural = files.length * extent + gap;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: ReevSpacing.s4,
+            vertical: ReevSpacing.s3,
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                label,
+                style: t.base.copyWith(
+                  color: colors.foreground,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Text(
+                count,
+                style: t.base.copyWith(color: colors.foregroundSubtle),
+              ),
+            ],
+          ),
+        ),
+        SizedBox(
+          key: const Key('git-affected-files'),
+          height: natural < maxHeight ? natural : maxHeight,
+          child: ListView.builder(
+            padding: const EdgeInsetsDirectional.only(
+              start: gap,
+              end: gap,
+              top: gap,
+            ),
+            itemExtent: extent,
+            itemCount: files.length,
+            itemBuilder: (context, i) {
+              final f = files[i];
+              return Padding(
+                padding: const EdgeInsetsDirectional.only(bottom: gap),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: colors.background.withValues(alpha: 0.5),
+                    borderRadius: context.shape.lgRadius,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.symmetric(
+                      horizontal: ReevSpacing.s3,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: GitFileLabel(
+                            path: f.workspaceRelativePath,
+                            bold: true,
+                          ),
+                        ),
+                        const SizedBox(width: ReevSpacing.s4),
+                        GitStats(
+                          added: f.added,
+                          removed: f.removed,
+                          strings: strings,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }

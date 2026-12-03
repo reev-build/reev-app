@@ -3,6 +3,7 @@
 //! `Supervisor` drives a real child process.
 #[cfg(feature = "hub")]
 pub mod bind_policy;
+pub mod bootstrap;
 pub mod channel;
 pub mod config;
 pub mod policy;
@@ -11,6 +12,7 @@ pub mod rootfs;
 pub mod supervisor;
 pub mod tail;
 
+pub use bootstrap::{BootPaths, BootState, Bootstrap};
 pub use config::{PowerMode, RuntimePaths, SupervisorConfig};
 pub use policy::{RestartDecision, RestartPolicy};
 pub use supervisor::{State, Supervisor};

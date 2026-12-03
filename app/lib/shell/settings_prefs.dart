@@ -6,7 +6,30 @@ import 'package:reev_state/reev_state.dart' show KvStore;
 /// One JSON blob for the SettingsController fields that have no other home
 /// (appearance, locale, subagent limit and follow-up mode keep their own keys).
 /// Without it every toggle reset when Settings was reopened.
-const settingsPrefsKey = 'reev.settings.prefs.v1';
+const settingsPrefsKey = 'reev.settings.prefs.v2';
+const _legacySettingsPrefsKey = 'reev.settings.prefs.v1';
+
+/// Raw blob for restore, with v1 migration: a v1 blob could carry a persisted
+/// showReasoning: true from when the default was true (any later pref save
+/// froze it). The user asked for thinking rows hidden by default, so the
+/// migration drops that one key; everything else carries over.
+String? loadSettingsPrefsRaw(KvStore? kv) {
+  if (kv == null) return null;
+  final v2 = kv.getItem(settingsPrefsKey);
+  if (v2 != null) return v2;
+  final v1 = kv.getItem(_legacySettingsPrefsKey);
+  if (v1 == null) return null;
+  try {
+    final d = jsonDecode(v1);
+    if (d is Map<String, dynamic>) {
+      d.remove('showReasoning');
+      final migrated = jsonEncode(d);
+      kv.setItem(settingsPrefsKey, migrated);
+      return migrated;
+    }
+  } catch (_) {}
+  return null;
+}
 
 Map<String, Object?> settingsToPrefs(SettingsController c) => {
       'interfaceMode': c.interfaceMode.name,

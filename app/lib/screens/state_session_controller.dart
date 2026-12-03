@@ -529,22 +529,15 @@ class StateSessionController implements pane.SessionPaneController {
   /// visibility filter, so refreshView() can re-apply on a setting toggle.
   List<pane.ConversationRow>? _lastTimelineRows;
 
-  /// Reference isConversationReasoningRowVisible: with "show reasoning" off,
-  /// only each turn's first reasoning row stays visible.
+  /// With "show reasoning" off, NO loose reasoning rows render. The user
+  /// wants only the reply summary / final answer (device finding: the
+  /// reference's first-per-turn rule still left a collapsed thinking row
+  /// between every step, one per turn). Reasoning inside a WorkedForRow
+  /// stays grouped either way.
   List<pane.ConversationRow> _applyReasoningVisibility(
       List<pane.ConversationRow> rows) {
     if (showReasoningFn?.call() ?? true) return rows;
-    final out = <pane.ConversationRow>[];
-    var seen = false;
-    for (final r in rows) {
-      if (r is pane.TurnHeaderRow) seen = false;
-      if (r is pane.ReasoningRow) {
-        if (seen) continue;
-        seen = true;
-      }
-      out.add(r);
-    }
-    return out;
+    return [for (final r in rows) if (r is! pane.ReasoningRow) r];
   }
 
   /// Re-applies view-only row transforms after a display setting toggles,

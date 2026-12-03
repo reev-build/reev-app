@@ -59,7 +59,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           : InteractionBehavior.queue,
     );
     // Saved toggles (browser control, notifications, proxy, ...) survive a reopen.
-    applySettingsPrefs(c, _kv()?.getItem(settingsPrefsKey));
+    applySettingsPrefs(c, loadSettingsPrefsRaw(_kv()));
     return c;
   }
 

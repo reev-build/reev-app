@@ -1,0 +1,154 @@
+{
+  "ok": true,
+  "diagnostics": [],
+  "causality": {
+    "edges": [
+      {
+        "certainty": "maybe",
+        "from": "ask#1",
+        "kind": "carry",
+        "to": "ask#1"
+      },
+      {
+        "certainty": "maybe",
+        "from": "ask#1",
+        "kind": "control",
+        "to": "ask#2"
+      },
+      {
+        "certainty": "maybe",
+        "from": "ask#2",
+        "kind": "carry",
+        "to": "ask#2"
+      }
+    ],
+    "lanes": [
+      {
+        "id": "actor#1",
+        "loc": {
+          "column": 11,
+          "line": 1
+        },
+        "name": "w"
+      }
+    ],
+    "regions": [
+      {
+        "id": "seq#1",
+        "kind": "seq"
+      },
+      {
+        "id": "fanout#1",
+        "kind": "fanout",
+        "parent": "seq#1",
+        "loc": {
+          "column": 30,
+          "line": 3
+        },
+        "label": "map"
+      },
+      {
+        "id": "branch#1",
+        "kind": "branch",
+        "parent": "fanout#1",
+        "loc": {
+          "column": 10,
+          "line": 5
+        }
+      }
+    ],
+    "steps": [
+      {
+        "certainty": "maybe",
+        "id": "ask#1",
+        "kind": "ask",
+        "label": "w",
+        "lane": "actor#1",
+        "loc": {
+          "column": 21,
+          "line": 4
+        },
+        "region": "fanout#1",
+        "repeat": "serial"
+      },
+      {
+        "certainty": "maybe",
+        "id": "ask#2",
+        "kind": "ask",
+        "label": "w",
+        "lane": "actor#1",
+        "loc": {
+          "column": 14,
+          "line": 6
+        },
+        "region": "branch#1",
+        "repeat": "serial"
+      }
+    ],
+    "sink": {
+      "fedBy": [
+        "ask#2"
+      ]
+    }
+  },
+  "flow": {
+    "edges": [
+      {
+        "from": "entry",
+        "kind": "fork",
+        "to": "ask#1@1"
+      },
+      {
+        "from": "entry",
+        "kind": "jump",
+        "to": "sink",
+        "via": "return"
+      },
+      {
+        "from": "ask#1@1",
+        "kind": "branch",
+        "to": "ask#2@1"
+      },
+      {
+        "from": "ask#1@1",
+        "kind": "join",
+        "to": "sink",
+        "via": "return"
+      },
+      {
+        "from": "ask#2@1",
+        "kind": "join",
+        "to": "sink",
+        "via": "return"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "ask#1@1",
+        "kind": "issue",
+        "site": "ask#1",
+        "phase": "unphased"
+      },
+      {
+        "id": "ask#2@1",
+        "kind": "issue",
+        "site": "ask#2",
+        "phase": "unphased"
+      }
+    ]
+  },
+  "handoff": {
+    "handoffs": [],
+    "participants": [
+      {
+        "id": "unphased:actor#1",
+        "lane": "actor#1",
+        "phase": "unphased",
+        "steps": [
+          "ask#1",
+          "ask#2"
+        ]
+      }
+    ]
+  }
+}

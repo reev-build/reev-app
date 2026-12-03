@@ -1192,6 +1192,29 @@ mod tests {
         assert_eq!(d["errorCount"], json!(0));
     }
 
+    /// o131: a branch inside a loop/fanout body whose flow the analyzer does not model (here:
+    /// two sibling branches share one loop body) is listed as a 9099 notice, not silently left
+    /// approximate. A cleanly modelled nested branch (single branch in the body) gets none.
+    #[cfg(feature = "run-host")]
+    #[test]
+    fn unmodelled_nested_branch_flow_is_a_notice_not_an_error() {
+        let a = FrontEndAnalyzer(reev_workflow::script::TsFrontEnd);
+        let script = "const w = agent(\"w\");\nconst n: number = 3;\nfor (let i = 0; i < n; i++) {\n  if (i > 1) {\n    await w.ask(\"a \" + i);\n  }\n  if (i > 0) {\n    await w.ask(\"b \" + i);\n  }\n}\nreturn \"done\";";
+        let r = a.analyze(script);
+        assert!(r.ok);
+        let notices: Vec<_> = r.diagnostics.iter().filter(|d| d.code == Some(9099) && d.message.contains("does not model")).collect();
+        assert_eq!(notices.len(), 2, "both sibling branches listed: {:?}", r.diagnostics);
+        assert_eq!((notices[0].line, notices[0].column), (4, 3));
+        assert_eq!((notices[1].line, notices[1].column), (7, 3));
+        let d = a.display(&r, "CreateWorkflow").unwrap();
+        assert_eq!(d["ok"], json!(true));
+        assert_eq!(d["errorCount"], json!(0));
+        // one branch alone in the loop body IS modelled: no such notice
+        let clean = "const w = agent(\"w\");\nconst n: number = 3;\nfor (let i = 0; i < n; i++) {\n  if (i > 1) {\n    await w.ask(\"a \" + i);\n  }\n}\nreturn \"done\";";
+        let r2 = a.analyze(clean);
+        assert!(r2.diagnostics.iter().all(|d| !(d.code == Some(9099) && d.message.contains("does not model"))), "{:?}", r2.diagnostics);
+    }
+
     /// o123: display data comes from the REAL recording path (TsFrontEnd::analyze_graphs runs the
     /// script against the stub world three times and projects the journal), never a fixture.
     #[cfg(feature = "run-host")]

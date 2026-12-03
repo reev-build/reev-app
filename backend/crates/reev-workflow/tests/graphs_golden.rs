@@ -226,3 +226,18 @@ fn arms_the_recording_never_reaches_are_reported_not_hidden() {
         assert_eq!(reev_workflow::script::graphs::unreached_branch_arms(&ts, &g), unreached, "{name}");
     }
 }
+
+#[test]
+fn branch_inside_loop_matches_reference() {
+    // bl1: branch at the end of the loop body (tainted condition); bl2: branch heading the
+    // loop body (untainted). Flow edges through the branch take the region's loop/exit kinds.
+    check("bl1");
+    check("bl2");
+}
+
+#[test]
+fn branch_inside_fanout_matches_reference() {
+    // bl3: branch at the end of a map callback; the skip path joins the sink via return.
+    check("bl3");
+}
+

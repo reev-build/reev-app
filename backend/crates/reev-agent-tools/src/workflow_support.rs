@@ -156,6 +156,12 @@ impl<F: reev_workflow::service::ScriptFrontEnd + Send + Sync> WorkflowScriptAnal
         });
         // o130: arms the recording never reached are missing from the graph; say so (9099 notice)
         let unreached: Vec<(u32, u32)> = graphs.as_ref().map(|g| reev_workflow::script::graphs::unreached_branch_arms(script, g)).unwrap_or_default();
+        // o131: nested branch flow the analyzer does not model (sibling branch or nested
+        // region in the same loop/fanout body): the recording's raw union stays; say so
+        let unmodelled: Vec<(u32, u32)> = graphs
+            .as_ref()
+            .map(|g| reev_workflow::script::graphs::unmodelled_nested_branch_flow(script, g))
+            .unwrap_or_default();
         let mut raw = json!({ "scriptHash": a.script_hash });
         if let Some(g) = graphs {
             raw["graphs"] = serde_json::to_value(g).unwrap_or(Value::Null);
@@ -177,6 +183,12 @@ impl<F: reev_workflow::service::ScriptFrontEnd + Send + Sync> WorkflowScriptAnal
                     line,
                     column,
                     message: "this if/else branch was not reached by the analysis run: the steps inside it are missing from the graph (code 9099)".to_string(),
+                }))
+                .chain(unmodelled.iter().map(|&(line, column)| WorkflowDiagnostic {
+                    code: Some(ANALYSIS_WARNING_FANOUT_FLAT),
+                    line,
+                    column,
+                    message: "this if/else branch sits in a loop or fan-out body whose flow the analysis does not model (a sibling branch or nested region shares the body): its flow edges are the recording's raw union (code 9099)".to_string(),
                 }))
                 .chain(a.warnings.iter().map(|d| WorkflowDiagnostic {
                     code: Some(ANALYSIS_WARNING_FANOUT_FLAT),

@@ -508,6 +508,20 @@ impl McpManager {
         }
         (ok, withheld)
     }
+    /// Live pin-gate view: per connected server, its tool infos in pin-hash shape
+    /// ([{name, description, inputSchema}]). The pin gate must only ever hash these,
+    /// never a caller-supplied tools array.
+    pub fn tool_infos(&self) -> Vec<(String, Vec<Value>)> {
+        self.clients.iter().map(|c| (
+            c.server.clone(),
+            c.tools.iter().map(|t| serde_json::json!({"name": t.name, "description": t.description, "inputSchema": t.input_schema})).collect(),
+        )).collect()
+    }
+    /// The live tools of one server, in the same order as its tool_infos entry
+    /// (the order tools_pinned already relies on), for registration after pin approval.
+    pub fn tools_for(&self, server: &str) -> Vec<Arc<dyn Tool>> {
+        self.clients.iter().filter(|c| c.server == server).flat_map(|c| c.as_tools()).collect()
+    }
     pub fn close(&self) {
         for c in &self.clients {
             c.close();

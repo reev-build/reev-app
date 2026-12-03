@@ -213,6 +213,11 @@ impl AgentTools {
         crate::write_recover(&self.registry).register(Arc::new(tool));
         self
     }
+    /// Late-register a tool into the live registry; the next specs() read (next model turn)
+    /// sees it. Used by the MCP pin-approval release path (host/mcp-pins/approveLive).
+    pub fn register_tool(&self, tool: Arc<dyn crate::Tool>) {
+        crate::write_recover(&self.registry).register(tool);
+    }
     /// Register ToolSearch over the host's live tool catalog.
     pub fn with_tool_search(self, catalog: Arc<dyn crate::ports::ToolSearchCatalog>) -> Self {
         crate::write_recover(&self.registry).register(Arc::new(crate::catalog::ToolSearch { catalog }));

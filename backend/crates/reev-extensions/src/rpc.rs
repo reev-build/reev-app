@@ -1069,8 +1069,29 @@ impl Service for SkillsLiveSvc {
 pub struct McpPinsSvc(pub Env);
 impl Service for McpPinsSvc {
     fn channel(&self) -> &'static str { "mcp-pins" }
-    fn commands(&self) -> &'static [&'static str] { &["status", "approve", "revoke", "filterApproved"] }
+    fn commands(&self) -> &'static [&'static str] { &["status", "approve", "revoke", "filterApproved", "pending", "approveLive"] }
     fn call(&self, c: &str, p: Value) -> SvcResult {
+        // Live commands first: they answer from the host's running McpManager, so they need no
+        // caller-supplied tools array (the client cannot self-attest) and pending takes no args.
+        // Contract pinned with the app UI lane: pending returns a bare list of
+        // {server, tool, status, description}; approveLive returns {approved, registered}.
+        match c {
+            "pending" => {
+                return match crate::pinning::live() {
+                    Some(l) => Ok(json!(l.pending())),
+                    None => Err(svc_err("fault.service.unavailable", "no live MCP manager in this build")),
+                };
+            }
+            "approveLive" => {
+                let server = s(&p, "server")?;
+                let only: Option<Vec<String>> = p.get("names").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect());
+                return match crate::pinning::live() {
+                    Some(l) => l.approve_live(server, only.as_deref()).map_err(|e| bad(&e)),
+                    None => Err(svc_err("fault.service.unavailable", "no live MCP manager in this build")),
+                };
+            }
+            _ => {}
+        }
         let pins = crate::pinning::Pins::new(&self.0.storage().join("v2"));
         let server = s(&p, "server")?;
         let tools: Vec<Value> = p.get("tools").and_then(|t| t.as_array()).cloned().unwrap_or_default();

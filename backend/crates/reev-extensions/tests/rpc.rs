@@ -524,3 +524,35 @@ fn instructions_service() {
     // arbitrary paths are refused
     assert_eq!(call(&r, "host/instructions/save", json!({"workspacePath": ws, "path": d.path().join("evil.sh").to_string_lossy(), "content": "x"}))["error"], "proto.invalidPayload");
 }
+
+struct FakeLive;
+impl reev_extensions::pinning::LivePins for FakeLive {
+    fn pending(&self) -> Vec<Value> {
+        vec![json!({"server":"s","tool":"q","status":"new","description":"run"})]
+    }
+    fn approve_live(&self, server: &str, names: Option<&[String]>) -> Result<Value, String> {
+        assert_eq!(server, "s");
+        assert_eq!(names, Some(&["q".to_string()][..]));
+        Ok(json!({"approved": 1, "registered": ["mcp__s__q"]}))
+    }
+}
+
+#[test]
+fn mcp_pins_live_commands() {
+    let d = tempfile::tempdir().unwrap();
+    let mut r = ServiceRegistry::with_defaults();
+    register_all(&mut r, d.path().to_path_buf());
+    reev_extensions::pinning::clear_live();
+    // No live manager installed: honest error, and pending takes no arguments (no server required).
+    let e = call(&r, "host/mcp-pins/pending", json!({}));
+    assert_eq!(e["error"], "fault.service.unavailable", "{e}");
+    let e = call(&r, "host/mcp-pins/approveLive", json!({"server":"s"}));
+    assert_eq!(e["error"], "fault.service.unavailable", "{e}");
+    // With the live gate installed: pending returns the bare list, approveLive passes through.
+    reev_extensions::pinning::set_live(std::sync::Arc::new(FakeLive));
+    let p = call(&r, "host/mcp-pins/pending", json!({}));
+    assert_eq!(p, json!([{"server":"s","tool":"q","status":"new","description":"run"}]), "{p}");
+    let a = call(&r, "host/mcp-pins/approveLive", json!({"server":"s","names":["q"]}));
+    assert_eq!(a, json!({"approved":1,"registered":["mcp__s__q"]}), "{a}");
+    reev_extensions::pinning::clear_live();
+}

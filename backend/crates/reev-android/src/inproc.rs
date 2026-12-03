@@ -430,10 +430,15 @@ pub fn build_production_agent(
     // in-process Android build never runs that path, which is why MCP was always skipped on
     // device with "REEV_MCP vault not installed yet".
     let vault = reev_hub::vault_glue::install(services_arc.credentials.clone());
+    // Retained: host/mcp-pins/pending + approveLive answer from this live manager, and pin
+    // approval releases its tools into the registry without a restart.
+    let mcp_mgr = std::sync::Arc::new(reev_hub::vault_glue::build_mcp_manager(files_dir, None, &vault));
     {
-        let mgr = reev_hub::vault_glue::build_mcp_manager(files_dir, None, &vault);
-            let pins = reev_extensions::pinning::Pins::new(files_dir);
-            let (approved, withheld) = mgr.tools_pinned(&pins);
+            // Same pin store the host/mcp-pins channel uses (<files>/.zcode/v2/mcp-pins.json).
+            // It previously read <files>/mcp-pins.json, which no channel ever wrote, so runtime
+            // gating and channel approvals could never line up.
+            let pins = reev_extensions::pinning::Pins::new(&files_dir.join(".zcode").join("v2"));
+            let (approved, withheld) = mcp_mgr.tools_pinned(&pins);
             for t in approved {
                 reg.register(t);
             }
@@ -442,6 +447,51 @@ pub fn build_production_agent(
                 log::warn!(target: "REEV", "REEV_MCP pins withheld: {}", names.join(", "));
                 services_arc.emit_event("mcp", "pinsWithheld", serde_json::json!({"count": names.len(), "names": names}));
             }
+    }
+    // Skill tool: workspace + user roots plus the seeded builtin bundle as the lowest-priority
+    // root, so the model can invoke any of the 51 shipped skills as a tool. Same roots/priority
+    // convention as the extension services; a user/workspace skill with the same name wins.
+    let mut skill_tool = reev_agent_tools::skill_tool::SkillTool::standard(files_dir, Some(workspace));
+    skill_tool.roots.push(("builtin".into(), files_dir.join(".zcode").join("assets").join("builtin_skills")));
+    reg.register(Arc::new(skill_tool));
+    // Doctor: harness self-diagnostics. Built-in cache-layout check runs over a snapshot of the
+    // registered tool defs (the system prompt is assembled per session by the engine, so only
+    // the tools half is checked from here), plus host probes: sessions-root writable, provider
+    // reachable (plain HTTPS GET of the configured provider baseUrl, any HTTP status = reachable),
+    // recorder consent (no session recorder on device: honest skip).
+    {
+        use reev_agent_tools::doctor::{probe_fail, probe_ok, probe_skip, Doctor, Probe};
+        use reev_agent_tools::web::HttpClient as _;
+        let tool_defs = reg.model_definitions();
+        let sessions_root = files_dir.join("agent").join("sessions");
+        let doctor_dir = dir.clone();
+        let doctor_http = Arc::new(UreqHttpClient::new());
+        let doctor = Doctor::new("", &tool_defs)
+            .with_probe(Probe::new("sessions-root-writable", "sessions root writable", move || {
+                let probe = sessions_root.join(".doctor-probe");
+                match std::fs::write(&probe, b"x").and_then(|_| std::fs::remove_file(&probe)) {
+                    Ok(()) => probe_ok("temp file write+remove ok"),
+                    Err(e) => probe_fail(format!("{e}")),
+                }
+            }))
+            .with_probe(Probe::new("provider-reachable", "provider reachability", move || {
+                match doctor_dir.find(None) {
+                    Err(e) => probe_skip(format!("no provider configured: {e}")),
+                    Ok(found) => {
+                        let url = found.rule["config"]["api"]["baseUrl"].as_str().unwrap_or("").to_string();
+                        if url.is_empty() {
+                            return probe_skip("provider has no baseUrl");
+                        }
+                        let t0 = std::time::Instant::now();
+                        match doctor_http.get(&url, 1024) {
+                            Ok(r) => probe_ok(format!("HTTP {} in {}ms", r.status, t0.elapsed().as_millis())),
+                            Err(e) => probe_fail(format!("{e}")),
+                        }
+                    }
+                }
+            }))
+            .with_probe(Probe::new("recorder-consent", "recorder consent", || probe_skip("no session recorder in this build")));
+        reg.register(Arc::new(doctor));
     }
     let tools = AgentTools::new(
         reg,
@@ -460,10 +510,18 @@ pub fn build_production_agent(
     .with_providers(Arc::new(reev_agent_models::personal_admin::PersonalProviderAdmin::new(services_arc.clone())))
     // CodeSearch: lexical always, vector when an embedder is configured (none on device yet)
     .with_code_search(Some(data_dir.join("code-index")), None);
+    let tools = std::sync::Arc::new(tools);
+    // Live pin gate for host/mcp-pins/pending + approveLive: the app lists withheld MCP tools and
+    // approves them; released tools are registered into this live registry (next specs() read).
+    reev_extensions::pinning::set_live(std::sync::Arc::new(crate::mcp_live::LiveMcpPins::new(
+        mcp_mgr,
+        reev_extensions::pinning::Pins::new(&files_dir.join(".zcode").join("v2")),
+        tools.clone(),
+    )));
     let store = reev_agent_core::FileStore::new(files_dir.join("agent").join("sessions"))?;
     // review/generateCommitMessage: short non-streaming call through the same metered/recorded client stack
     reev_protocol::services::review_github::set_commit_message_gen(crate::commit_message::generator(model.clone()));
-    let tools: Arc<dyn reev_agent_core::ToolRuntime> = Arc::new(crate::egress_approval::EgressApproval::new(Arc::new(tools), egress_policy).with_current_session(current_session));
+    let tools: Arc<dyn reev_agent_core::ToolRuntime> = Arc::new(crate::egress_approval::EgressApproval::new(tools, egress_policy).with_current_session(current_session));
     let mut ecfg = reev_agent_core::EngineConfig::new(Arc::new(store), model, tools);
     // Sessions created without a cwd land in the default Android workspace root (tool cwd == workspace root).
     ecfg.default_cwd = Some(workspace.to_string_lossy().into_owned());

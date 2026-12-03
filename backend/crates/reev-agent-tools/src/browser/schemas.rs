@@ -164,6 +164,11 @@ fn extension_command_variants() -> Vec<Value> {
         strict(json!({"method": {"const": "getNetworkEvents"}, "sinceSeq": seq(), "limit": opt_int(Some(1), Some(500)),
             "urlGlob": glob_pattern(), "httpMethod": string_min1(), "resourceType": string_min1(),
             "tabId": tab_id()}), &["method"]),
+        // Domain-pattern semantics live ONLY in the Kotlin WebView matcher
+        // (shouldInterceptRequest): a "*.tracker.net" rule deliberately blocks the apex
+        // tracker.net too. Rust validates pattern shape here and forwards patterns verbatim.
+        // If urlGlob/domain filtering is ever implemented Rust-side (e.g. getNetworkEvents),
+        // it MUST mirror the Kotlin apex rule so the two sides cannot drift.
         strict(json!({"method": {"const": "setBlockList"},
             "patterns": {"type": "array", "items": glob_pattern(), "maxItems": 500}, "tabId": tab_id()}),
             &["method", "patterns"]),

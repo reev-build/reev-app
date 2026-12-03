@@ -25,6 +25,7 @@ pub mod files_channel;
 pub mod browser_tool;
 pub mod memory_extract;
 pub mod mcp_status;
+pub mod mcp_live;
 pub mod skills_glue;
 pub mod selftest;
 #[cfg(target_os = "android")]
@@ -205,6 +206,39 @@ impl HubRuntime {
         r
     }
 
+/// Builtin-skills bundle seeding (assets integration): the APK ships `assets/builtin_skills`
+/// (repo `assets/builtin_skills/`); the shell or CI copies it onto the device filesystem. The ext
+/// skill-registry reads `<home>/.zcode/assets/builtin_skills` (or `REEV_BUILTIN_SKILLS_BUNDLE`).
+/// We sync from the first candidate source that carries an index.json: env
+/// `REEV_BUILTIN_SKILLS_SRC`, then `<files>/assets/builtin_skills`. Re-copy when the index differs.
+fn seed_builtin_skills(data_dir: &std::path::Path) {
+    fn copy_dir(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+        fs::create_dir_all(dst)?;
+        for ent in fs::read_dir(src)? {
+            let ent = ent?;
+            let (s, d) = (ent.path(), dst.join(ent.file_name()));
+            if ent.file_type()?.is_dir() { copy_dir(&s, &d)?; } else { fs::copy(&s, &d)?; }
+        }
+        Ok(())
+    }
+    let dest = data_dir.join(".zcode").join("assets").join("builtin_skills");
+    let candidates: Vec<std::path::PathBuf> = [
+        std::env::var("REEV_BUILTIN_SKILLS_SRC").ok().map(std::path::PathBuf::from),
+        Some(data_dir.join("assets").join("builtin_skills")),
+    ].into_iter().flatten().collect();
+    for src in candidates {
+        let idx = src.join("index.json");
+        if !idx.is_file() { continue; }
+        let fresh = fs::read(&idx).ok();
+        let current = fs::read(dest.join("index.json")).ok();
+        if fresh.is_some() && fresh == current { return; } // already seeded
+        match copy_dir(&src, &dest) {
+            Ok(()) => log::info!("REEV_HUB_START builtin-skills seeded from {}", src.display()),
+            Err(e) => log::warn!("REEV_HUB_START builtin-skills seed failed: {e}"),
+        }
+        return;
+    }
+}
 
     fn start_inner(cfg: StartConfig, model: Option<Arc<dyn reev_agent_core::ModelClient>>) -> Result<Self, String> {
         let t_start = std::time::Instant::now();
@@ -213,6 +247,7 @@ impl HubRuntime {
         // Review/memory/checkpoint services resolve <ZCODE_DATA_BASE_DIR>/...; keep it equal to files_dir so
         // the snapshot store (files_dir/snapshots) and the review reads agree. Set before any worker thread starts.
         std::env::set_var("ZCODE_DATA_BASE_DIR", &data_dir);
+        Self::seed_builtin_skills(&data_dir);
         // Default Android workspace root: Kotlin normally passes one; when it does not, fall back
         // to <files>/workspace. The Files panel lists it, so it must exist before the first session.
         let workspace = if cfg.workspace.as_os_str().is_empty() { cfg.files_dir.join("workspace") } else { cfg.workspace.clone() };

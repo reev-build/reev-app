@@ -80,3 +80,34 @@ impl Pins {
         tools.iter().zip(st).filter(|(_, (_, s))| *s == Status::Approved).map(|(t, _)| t.clone()).collect()
     }
 }
+
+// ---------------------------------------------------------------- live pin gate (device)
+/// Live MCP pin state installed by a host that holds a running McpManager (the Android
+/// in-process build). Lets host/mcp-pins/pending + approveLive answer from the manager's
+/// own tool infos: the client never supplies schemas, so it cannot self-attest.
+pub trait LivePins: Send + Sync {
+    /// Currently withheld tools across all servers: {server, tool, status("new"|"changed"), description}.
+    fn pending(&self) -> Vec<Value>;
+    /// Approve pins for `server` from the manager's own tool infos (`names` = optional subset),
+    /// then release the newly approved tools into the live tool registry.
+    /// Returns {"approved": n, "registered": [tool names that went live]}.
+    fn approve_live(&self, server: &str, names: Option<&[String]>) -> Result<Value, String>;
+}
+
+static LIVE: std::sync::RwLock<Option<std::sync::Arc<dyn LivePins>>> = std::sync::RwLock::new(None);
+
+/// Install the live pin gate (once, by the host that owns the McpManager).
+pub fn set_live(live: std::sync::Arc<dyn LivePins>) {
+    *LIVE.write().unwrap_or_else(|e| e.into_inner()) = Some(live);
+}
+
+/// The installed live pin gate, if this build holds a running McpManager.
+pub fn live() -> Option<std::sync::Arc<dyn LivePins>> {
+    LIVE.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Test hook: remove the installed live gate so one test cannot leak into another.
+#[doc(hidden)]
+pub fn clear_live() {
+    *LIVE.write().unwrap_or_else(|e| e.into_inner()) = None;
+}

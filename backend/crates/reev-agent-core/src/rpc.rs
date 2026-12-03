@@ -353,7 +353,31 @@ impl Engine {
                     }
                 }
                 v.sort_by_key(|m| m.created_at);
-                Ok(json!({"subagents": v.iter().map(|m| info(m, Status::Idle)).collect::<Vec<_>>()}))
+                // Every child carries a title, ended ones included: a child with no stored title gets the
+                // reference's own default label ("sidePane.subagent") with titleSource "default", so a client
+                // never has to suppress a nameless row. A stored child with no live session has ended, so it is
+                // reported completed instead of idle.
+                let live: std::collections::HashMap<String, Status> = self
+                    .0
+                    .sessions
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .iter()
+                    .map(|(k, x)| (k.clone(), *x.status.lock().unwrap_or_else(|e| e.into_inner())))
+                    .collect();
+                let items: Vec<Value> = v
+                    .iter()
+                    .map(|m| {
+                        let st = live.get(&m.session_id).copied().unwrap_or(Status::Closed);
+                        let mut x = info(m, st);
+                        if x["title"].as_str().map(str::is_empty).unwrap_or(true) {
+                            x["title"] = json!("Subagent");
+                            x["titleSource"] = json!("default");
+                        }
+                        x
+                    })
+                    .collect();
+                Ok(json!({"subagents": items}))
             }
             "session/compact" => self.compact_with(sid(&p)?, s(&p, &["instructions"]).as_deref()),
             "session/contextBreakdown" => self.context_breakdown(sid(&p)?),

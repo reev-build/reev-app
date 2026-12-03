@@ -177,3 +177,31 @@ fn a_guide_steers_before_the_next_model_step_with_followup_mode_queue() {
     let ev = e.handle("session/events", json!({"sessionId": id})).unwrap().to_string();
     assert_eq!(ev.matches("turn.started").count(), 1, "a steered guide must not start a second turn: {ev}");
 }
+
+// Item 5: the subagent projection names every child, ended ones included, so a client never has to hide a
+// nameless row; a stored child with no live session reports completed, not idle.
+#[test]
+fn subagents_carry_a_title_for_every_child_including_ended_ones() {
+    let e = eng(Arc::new(Ok1));
+    let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    // a child with its own title keeps it
+    let named_id = e.create_session_ex("/w", None, None, None, None, None, Some("Reviewer".to_string()), None, Some(id.clone())).unwrap();
+    let named_id = named_id["sessionId"].as_str().unwrap_or(&named_id.to_string()).to_string();
+    // a child with no title at all still carries one
+    e.create_session_ex("/w", None, None, None, None, None, None, None, Some(id.clone())).unwrap();
+    // closing a child ends it: it drops out of the live set but stays in the projection
+    e.handle("session/close", json!({"sessionId": named_id})).unwrap();
+    let r = e.handle("session/subagents", json!({"sessionId": id})).unwrap();
+    let subs = r["subagents"].as_array().unwrap();
+    assert_eq!(subs.len(), 2, "{r}");
+    assert!(subs.iter().all(|s| !s["title"].as_str().unwrap_or("").is_empty()), "every child must carry a title: {r}");
+    assert!(subs.iter().all(|s| s["titleSource"].as_str().is_some()), "{r}");
+    let named: Vec<&str> = subs.iter().map(|s| s["title"].as_str().unwrap()).collect();
+    assert!(named.contains(&"Reviewer"), "{r}");
+    assert!(named.contains(&"Subagent"), "{r}");
+    // the ended child reports completed; the live one keeps its real status
+    let ended = subs.iter().find(|s| s["title"] == json!("Reviewer")).unwrap();
+    assert_eq!(ended["status"], json!("completed"), "an ended child must not report idle: {r}");
+    let live = subs.iter().find(|s| s["title"] == json!("Subagent")).unwrap();
+    assert_eq!(live["status"], json!("idle"), "{r}");
+}

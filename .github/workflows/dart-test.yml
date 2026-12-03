@@ -2,10 +2,10 @@ name: dart-test
 # Test-only lane: no Rust, no NDK, no gradle APK build. Compiles and tests the
 # Dart stack on wip-stack so unverified deltas never pile up while the publish
 # build is paused. Cheap: one standard runner, ~10 min, no artifacts.
+# Triggers: manual dispatch only. Push trigger removed while runner allocation is
+# failing on this account; re-add `push: {branches: [wip-stack]}` when it clears.
 on:
   workflow_dispatch:
-  push:
-    branches: [wip-stack]
 concurrency:
   group: dart-test-${{ github.ref }}
   cancel-in-progress: true

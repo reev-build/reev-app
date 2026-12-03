@@ -395,9 +395,16 @@ class StateSessionController implements pane.SessionPaneController {
       for (final q in snap?.queueItems ?? const <Map<String, dynamic>>[])
         '${q['queueItemId']}'
     ];
+    // Reference ConversationAssistantTextActions: a turn is one reply, so
+    // only the turn's TAIL assistant segment shows the action bar and its
+    // copy carries the turn's merged text. Grouped turns keep only the
+    // tail top-level anyway; multi-segment tool-less turns need the
+    // hideActions/copyText annotations (wire maps are copied, never
+    // mutated).
+    final annotated = _annotateTurnTails(rows);
     _raw
       ..clear()
-      ..addEntries(rows.map((r) => MapEntry('${r['rowId']}', r)));
+      ..addEntries(annotated.map((r) => MapEntry('${r['rowId']}', r)));
     final control = snap?.rest['control'];
     final canStop = control is Map && control['canStop'] == true;
     _state.value = pane.SessionPaneState(
@@ -509,6 +516,31 @@ class StateSessionController implements pane.SessionPaneController {
   final Map<String, int> _turnFrozenSec = {};
 
   static const _workKinds = {'toolCall', 'reasoning', 'assistantText'};
+
+  /// Copies wire rows so that in any turn with more than one assistantText
+  /// segment, every non-tail segment carries hideActions: true and the tail
+  /// carries copyText = the turn's merged assistant text.
+  static List<rs.Row> _annotateTurnTails(List<rs.Row> rows) {
+    final byTurn = <String, List<int>>{};
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i]['kind'] != 'assistantText') continue;
+      byTurn.putIfAbsent('${rows[i]['turnId']}', () => []).add(i);
+    }
+    if (byTurn.values.every((l) => l.length < 2)) return rows;
+    final out = List<rs.Row>.of(rows);
+    for (final idxs in byTurn.values) {
+      if (idxs.length < 2) continue;
+      final merged =
+          idxs.map((i) => '${rows[i]['text'] ?? ''}').where((s) => s.isNotEmpty).join('\n\n');
+      for (var k = 0; k < idxs.length; k++) {
+        final i = idxs[k];
+        out[i] = k == idxs.length - 1
+            ? {...rows[i], 'copyText': merged}
+            : {...rows[i], 'hideActions': true};
+      }
+    }
+    return out;
+  }
 
   bool _hasToolLater(List<rs.Row> rows, int i) {
     final turn = '${rows[i]['turnId']}';

@@ -247,8 +247,8 @@ class ReevAssistantTextRow extends StatelessWidget {
           ),
         // Reference: the action bar shows only on complete assistant text
         // (never streaming, interrupted or failed), always visible on touch.
-        if (view.state == 'complete')
-          ReevMessageActions(copyText: view.text, onFork: onFork),
+        if (view.state == 'complete' && !view.hideActions)
+          ReevMessageActions(copyText: view.copyText ?? view.text, onFork: onFork),
       ],
     );
   }

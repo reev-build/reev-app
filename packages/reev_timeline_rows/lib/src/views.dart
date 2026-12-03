@@ -61,10 +61,17 @@ class AssistantTextView extends RowBase {
   AssistantTextView(super.r)
       : text = _s(r['text']),
         state = _s(r['state'], 'complete'),
-        model = _n(r['model']);
+        model = _n(r['model']),
+        copyText = _n(r['copyText']),
+        hideActions = r['hideActions'] == true;
   final String text;
   final String state;
   final String? model;
+
+  /// Turn-tail annotations from the host (reference: actions only on the
+  /// turn's tail segment, copying the turn's merged text).
+  final String? copyText;
+  final bool hideActions;
   bool get streaming => state == 'streaming';
 }
 

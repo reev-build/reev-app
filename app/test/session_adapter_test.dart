@@ -460,4 +460,32 @@ void main() {
     expect(find.text('Ask for follow-up changes'), findsNothing);
     expect(t.takeException(), isNull);
   });
+  test('turn-tail copy: only the tail segment shows actions, merged text',
+      () async {
+    final c = StateSessionController(
+      sessionId: 's1',
+      loadOlderFn: () async {},
+      stopFn: () async {},
+    );
+    c.update(ConversationState(
+      status: ConversationStatus.live,
+      snapshot: ConversationSnapshot(
+          seq: 1,
+          rows: RowsWindow(
+              window: const [
+                {'rowId': 1, 'kind': 'userInput', 'text': 'q', 'turnId': 't1'},
+                {'rowId': 2, 'kind': 'assistantText', 'text': 'part one', 'turnId': 't1'},
+                {'rowId': 3, 'kind': 'assistantText', 'text': 'part two', 'turnId': 't1'},
+                {'rowId': 4, 'kind': 'assistantText', 'text': 'other turn', 'turnId': 't2'},
+              ],
+              totalCount: 4,
+              firstRowId: 1)),
+    ));
+    expect(c.rawRow('2')?['hideActions'], isTrue);
+    expect(c.rawRow('3')?['copyText'], 'part one\n\npart two');
+    // Single-segment turns are left untouched.
+    expect(c.rawRow('4')?['hideActions'], isNull);
+    expect(c.rawRow('4')?['copyText'], isNull);
+    c.dispose();
+  });
 }

@@ -5,6 +5,7 @@ import 'package:reev_session_pane/reev_session_pane.dart' show AutomationsScreen
 import 'package:reev_settings/reev_settings.dart' show SettingsSectionId;
 
 import 'l10n/app_localization.dart';
+import 'page_transitions.dart';
 import 'screens/placeholder.dart';
 import 'screens/conversation_screen.dart' show activeComposerBaseProvider;
 import 'screens/marketplace_screen.dart';
@@ -52,13 +53,13 @@ GoRouter buildRouter({String initialLocation = Routes.home}) => GoRouter(
           builder: (c, s, child) =>
               WorkspaceShell(path: s.uri.path, child: child),
           routes: [
-            GoRoute(
+            slideRoute(
               path: Routes.home,
               builder: (c, s) =>
                   ReevSlotsScope.of(c).home?.call(c) ??
                   SlotPlaceholder(c.r.appWorkspace),
             ),
-            GoRoute(
+            slideRoute(
               path: Routes.settings,
               builder: (c, s) =>
                   ReevSlotsScope.of(c).settings?.call(c) ??
@@ -69,19 +70,19 @@ GoRouter buildRouter({String initialLocation = Routes.home}) => GoRouter(
                             s.uri.queryParameters['section']),
                   ),
             ),
-            GoRoute(
+            slideRoute(
               path: '/review/:turnId',
               builder: (c, s) => ReviewScreen(
                   turnId: s.pathParameters['turnId']!,
                   sessionId: s.uri.queryParameters['sessionId']),
             ),
-            GoRoute(
+            slideRoute(
               path: '/review',
               builder: (c, s) => ReviewScreen(
                   turnId: null,
                   sessionId: s.uri.queryParameters['sessionId']),
             ),
-            GoRoute(
+            slideRoute(
               path: Routes.notifications,
               builder: (c, s) {
                 final base = ProviderScope.containerOf(c)
@@ -91,11 +92,11 @@ GoRouter buildRouter({String initialLocation = Routes.home}) => GoRouter(
                 return NotificationsScreen(workspace: ws);
               },
             ),
-            GoRoute(
+            slideRoute(
               path: Routes.marketplace,
               builder: (c, s) => const MarketplaceScreen(),
             ),
-            GoRoute(
+            slideRoute(
               path: Routes.automations,
               builder: (c, s) {
                 final cont = ProviderScope.containerOf(c);
@@ -107,15 +108,15 @@ GoRouter buildRouter({String initialLocation = Routes.home}) => GoRouter(
                 );
               },
             ),
-            GoRoute(
+            slideRoute(
               path: Routes.subagents,
               builder: (c, s) => const SubagentsScreen(),
             ),
-            GoRoute(
+            slideRoute(
               path: Routes.signInChatGpt,
               builder: (c, s) => const SignInScreen(),
             ),
-            GoRoute(
+            slideRoute(
               path: '/session/:id',
               builder: (c, s) {
                 final id = s.pathParameters['id']!;
@@ -123,7 +124,7 @@ GoRouter buildRouter({String initialLocation = Routes.home}) => GoRouter(
                     SessionScreen(sessionId: id);
               },
             ),
-            GoRoute(
+            slideRoute(
               path: '/diff/:path',
               builder: (c, s) {
                 final p = Uri.decodeComponent(s.pathParameters['path']!);

@@ -62,6 +62,7 @@ void main() {
     expect(find.text('Appearance'), findsWidgets);
     await t.binding.handlePopRoute();
     await t.pump(const Duration(milliseconds: 600));
+    await t.pumpAndSettle(); // leaving Settings now slides out
     expect(find.byType(SettingsPage), findsNothing, reason: 'hub Back leaves');
   });
 }

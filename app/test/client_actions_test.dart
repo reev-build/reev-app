@@ -36,6 +36,7 @@ void main() {
     await mount(t);
     handleClientAction({'type': 'openReview', 'sessionId': 's1'});
     await t.pump(const Duration(milliseconds: 300));
+    await t.pump(const Duration(milliseconds: 400)); // pages slide in (280 ms)
     final screen =
         t.widget<ReviewScreen>(find.byType(ReviewScreen));
     expect(screen.turnId, isNull); // delta-40: hub resolves latest
@@ -48,6 +49,7 @@ void main() {
     handleClientAction(
         {'type': 'openReview', 'sessionId': 's1', 'turnId': 't9'});
     await t.pump(const Duration(milliseconds: 300));
+    await t.pump(const Duration(milliseconds: 400)); // pages slide in (280 ms)
     final screen = t.widget<ReviewScreen>(find.byType(ReviewScreen));
     expect(screen.turnId, 't9');
     expect(screen.sessionId, 's1');

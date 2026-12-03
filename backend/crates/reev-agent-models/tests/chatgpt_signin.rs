@@ -243,3 +243,19 @@ fn poll_reports_expired_instead_of_pending_forever() {
     let v2 = si.poll(&json!({"state": state})).unwrap();
     assert_eq!(v2["code"], "chatgpt.expired", "{v2}");
 }
+
+#[test]
+fn exchange_watchdog_turns_hangs_and_panics_into_terminal_errors() {
+    use std::time::Duration;
+    let hang: Result<i32, String> = run_with_timeout(Duration::from_millis(100), || {
+        std::thread::sleep(Duration::from_secs(5));
+        Ok(1)
+    });
+    assert!(hang.unwrap_err().contains("did not answer in time"));
+    let boom: Result<i32, String> = run_with_timeout(Duration::from_millis(100), || panic!("boom"));
+    assert!(boom.unwrap_err().contains("stopped unexpectedly"));
+    let ok: Result<i32, String> = run_with_timeout(Duration::from_millis(500), || Ok(7));
+    assert_eq!(ok.unwrap(), 7);
+    let err: Result<i32, String> = run_with_timeout(Duration::from_millis(500), || Err("chatgpt.denied: no".into()));
+    assert!(err.unwrap_err().contains("chatgpt.denied"));
+}

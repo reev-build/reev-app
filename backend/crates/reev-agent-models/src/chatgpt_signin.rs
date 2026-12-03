@@ -112,25 +112,89 @@ impl Parts {
     fn refresh_runtime(&self, why: &str) { if let Some(r) = &self.runtime { r.refresh(why); } }
     fn complete(&self, state: &str, callback: &str) -> Result<Value, String> {
         let (p, at) = lock(&self.pending).remove(state).ok_or("chatgpt.invalidState: unknown or already used sign-in state")?;
-        if at.elapsed() >= PENDING_TTL { return Err("chatgpt.expired: sign-in expired, start again".into()); }
-        match (&self.engine, p) {
-            (Engine::Official(chatgpt), PendingKind::Official(p)) => {
-                let t = chatgpt.complete(&p, callback).map_err(|e| coded(&e))?;
-                let granted = ChatGpt::plan_usage_granted(&t);
-                if granted { self.auth.save(PROVIDER_KEY, &t).map_err(|e| coded(&e))?; }
-                self.refresh_runtime("chatgpt-signin");
-                Ok(json!({"signedIn": granted, "planUsageGranted": granted, "email": t.account.email, "expiresAt": t.expires_at,
-                          "message": if granted { Value::Null } else { json!("Signed in, but ChatGPT did not grant plan usage for this account; nothing was saved.") }}))
-            }
-            (Engine::Codex { legacy, http }, PendingKind::Codex(p)) => {
-                let t = legacy.complete_browser(http, &p, callback).map_err(|e| coded(&e))?;
-                self.auth.save(PROVIDER_KEY, &t).map_err(|e| coded(&e))?;
-                self.refresh_runtime("chatgpt-signin");
-                // Plan gating happens server-side on the Codex backend; any issued token is a signed-in account.
-                Ok(json!({"signedIn": true, "planUsageGranted": true, "email": t.account.email, "expiresAt": t.expires_at, "message": Value::Null}))
-            }
-            _ => Err("chatgpt.invalidState: this sign-in link is not valid anymore, start again".into()),
+        if at.elapsed() >= self.ttl {
+            let v = json!({"status": "error", "error": "chatgpt.expired: sign-in expired, start again", "code": "chatgpt.expired"});
+            lock(&self.results).insert(state.to_string(), v);
+            return Err("chatgpt.expired: sign-in expired, start again".into());
         }
+        // Pending is consumed, so from here until the terminal result lands `results` carries a
+        // placeholder: a poll during the exchange window must read "pending", never "unknown state".
+        lock(&self.results).insert(state.to_string(), json!({"status": "pending"}));
+        // The exchange runs behind a watchdog: ureq times out on connect and read but NOT on DNS
+        // resolution, and a panic inside the exchange must not kill the sign-in silently. Either way
+        // the caller gets a terminal error instead of an endless "pending".
+        let engine = self.engine.clone();
+        let auth = self.auth.clone();
+        let callback = callback.to_string();
+        let r = run_with_timeout(EXCHANGE_TIMEOUT, move || complete_exchange(&engine, &auth, p, &callback));
+        let terminal = match &r {
+            Ok(v) => {
+                let mut v = v.clone();
+                v["status"] = json!("done");
+                v
+            }
+            Err(e) => json!({"status": "error", "error": e.clone(), "code": e.split(':').next().unwrap_or("chatgpt.failed").to_string()}),
+        };
+        lock(&self.results).insert(state.to_string(), terminal);
+        match r {
+            Ok(v) => {
+                self.refresh_runtime("chatgpt-signin");
+                Ok(v)
+            }
+            Err(e) => {
+                log::warn!(target: "REEV", "REEV_AUTH exchange failed state={:.8} {e}", state);
+                Err(e)
+            }
+        }
+    }
+}
+
+/// Outer bound on the token exchange (ureq's own connect+read timeouts are ~75s; DNS hangs are not
+/// covered by those, hence the watchdog).
+const EXCHANGE_TIMEOUT: Duration = Duration::from_secs(90);
+
+/// The network leg of `complete`: exchange the code and persist the token set. Runs on the watchdog thread.
+fn complete_exchange(engine: &Engine, auth: &AuthManager, p: PendingKind, callback: &str) -> Result<Value, String> {
+    match (engine, p) {
+        (Engine::Official(chatgpt), PendingKind::Official(p)) => {
+            let t = chatgpt.complete(&p, callback).map_err(|e| coded(&e))?;
+            let granted = ChatGpt::plan_usage_granted(&t);
+            if granted { auth.save(PROVIDER_KEY, &t).map_err(|e| coded(&e))?; }
+            Ok(json!({"signedIn": granted, "planUsageGranted": granted, "email": t.account.email, "expiresAt": t.expires_at,
+                      "message": if granted { Value::Null } else { json!("Signed in, but ChatGPT did not grant plan usage for this account; nothing was saved.") }}))
+        }
+        (Engine::Codex { legacy, http }, PendingKind::Codex(p)) => {
+            let t = legacy.complete_browser(http, &p, callback).map_err(|e| coded(&e))?;
+            auth.save(PROVIDER_KEY, &t).map_err(|e| coded(&e))?;
+            // Plan gating happens server-side on the Codex backend; any issued token is a signed-in account.
+            Ok(json!({"signedIn": true, "planUsageGranted": true, "email": t.account.email, "expiresAt": t.expires_at, "message": Value::Null}))
+        }
+        _ => Err("chatgpt.invalidState: this sign-in link is not valid anymore, start again".into()),
+    }
+}
+
+/// Run `f` on a worker thread with a hard deadline. A hang (DNS resolution has no timeout in ureq)
+/// becomes a network error; a panicking worker (the channel disconnects) becomes a clean failure
+/// instead of a silently dead sign-in thread. A worker that outlives the deadline simply fails to send.
+#[doc(hidden)]
+pub fn run_with_timeout<T, F>(dur: Duration, f: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("chatgpt-exchange".into())
+        .spawn(move || {
+            let _ = tx.send(f());
+        })
+        .map_err(|e| format!("chatgpt.failed: {e}"))?;
+    match rx.recv_timeout(dur) {
+        Ok(r) => r,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            Err("chatgpt.network: the sign-in server did not answer in time (DNS or network block); check the connection or try another network".into())
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err("chatgpt.failed: the sign-in worker stopped unexpectedly".into()),
     }
 }
 
@@ -263,27 +327,21 @@ impl ChatGptSignIn {
                 let deadline = Instant::now() + parts.ttl;
                 log::info!(target: "REEV", "REEV_AUTH listener up state={:.8}", st);
                 let alive = { let p = parts.clone(); let st = st.clone(); move || lock(&p.pending).contains_key(&st) };
-                let res = match serve_callback(&l, deadline, &alive) {
+                match serve_callback(&l, deadline, &alive) {
                     Some(target) => {
                         log::info!(target: "REEV", "REEV_AUTH callback captured state={:.8} oauth_error={}", st, target.contains("error="));
+                        // complete() writes the terminal result into `results` itself.
                         match parts.complete(&st, &target) {
-                            Ok(mut v) => {
-                                log::info!(target: "REEV", "REEV_AUTH complete done state={:.8} signedIn={}", st, v["signedIn"]);
-                                v["status"] = json!("done"); v
-                            }
-                            Err(e) => {
-                                log::warn!(target: "REEV", "REEV_AUTH complete error state={:.8} {e}", st);
-                                json!({"status": "error", "error": e.clone(), "code": e.split(':').next().unwrap_or("chatgpt.failed").to_string()})
-                            }
+                            Ok(v) => log::info!(target: "REEV", "REEV_AUTH complete done state={:.8} signedIn={}", st, v["signedIn"]),
+                            Err(e) => log::warn!(target: "REEV", "REEV_AUTH complete error state={:.8} {e}", st),
                         }
                     }
                     None => {
                         if lock(&parts.pending).remove(&st).is_none() { return; } // finished through `complete`
                         log::warn!(target: "REEV", "REEV_AUTH callback never arrived (deadline or cancel) state={:.8}", st);
-                        json!({"status": "error", "error": "chatgpt.expired: sign-in expired, start again", "code": "chatgpt.expired"})
+                        lock(&parts.results).insert(st, json!({"status": "error", "error": "chatgpt.expired: sign-in expired, start again", "code": "chatgpt.expired"}));
                     }
-                };
-                lock(&parts.results).insert(st, res);
+                }
             }).map_err(|e| format!("chatgpt.listenerUnavailable: {e}"))?;
         }
         Ok(out)

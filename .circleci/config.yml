@@ -14,6 +14,14 @@ parameters:
   build_apk:
     type: boolean
     default: false
+  # debug = JIT kernel_blob + debug engine (largest); profile/release = AOT
+  # snapshots, no Vulkan validation layer, tree-shaken icons. Release signing
+  # uses the debug key (already configured in app/build.gradle.kts), so it
+  # installs over the debug build.
+  apk_mode:
+    type: enum
+    enum: ["debug", "profile", "release"]
+    default: "release"
 
 jobs:
   # Quality gates. --no-fatal-infos --no-fatal-warnings: lint noise reports
@@ -249,35 +257,41 @@ jobs:
             set -e
             for d in packages/* app; do (cd "$d" && flutter pub get); done
       - run:
-          name: per-architecture debug APKs (arm64 + x86_64)
+          name: per-architecture << pipeline.parameters.apk_mode >> APKs (arm64 + x86_64)
           no_output_timeout: 30m
           command: |
             set -e
+            MODE="<< pipeline.parameters.apk_mode >>"
             # Wipe the whole app build tree before EACH build: gradle's
             # incremental zip writer reuses in-place packaging state (outputs
             # AND intermediates); on pipeline #29 it again left ~79 MB of dead
             # bytes in the arm64 APK even with flutter-apk/ wiped, and the
             # size guard caught it.
             rm -rf app/build/app
-            cd app && flutter build apk --debug --target-platform android-arm64
-            cd .. && cp app/build/app/outputs/flutter-apk/app-debug.apk reev-arm64-v8a-debug.apk
+            cd app && flutter build apk --$MODE --target-platform android-arm64
+            cd .. && cp app/build/app/outputs/flutter-apk/app-$MODE.apk reev-arm64-v8a-$MODE.apk
             rm -rf app/build/app
-            cd app && flutter build apk --debug --target-platform android-x64
-            cd .. && cp app/build/app/outputs/flutter-apk/app-debug.apk reev-x86_64-debug.apk
-            app/android/scripts/check_apk_abis.sh reev-arm64-v8a-debug.apk "arm64-v8a"
-            app/android/scripts/check_apk_abis.sh reev-x86_64-debug.apk "x86_64"
-            ls -l reev-arm64-v8a-debug.apk reev-x86_64-debug.apk
-            sha256sum reev-arm64-v8a-debug.apk reev-x86_64-debug.apk
+            cd app && flutter build apk --$MODE --target-platform android-x64
+            cd .. && cp app/build/app/outputs/flutter-apk/app-$MODE.apk reev-x86_64-$MODE.apk
+            app/android/scripts/check_apk_abis.sh reev-arm64-v8a-$MODE.apk "arm64-v8a"
+            app/android/scripts/check_apk_abis.sh reev-x86_64-$MODE.apk "x86_64"
+            ls -l reev-arm64-v8a-$MODE.apk reev-x86_64-$MODE.apk
+            sha256sum reev-arm64-v8a-$MODE.apk reev-x86_64-$MODE.apk
             # Builtin-skills bundle must ride inside the APK (ReevBuiltinSkills seeds
             # the device from assets/builtin_skills/). Count and index must be visible.
-            unzip -l reev-arm64-v8a-debug.apk | grep -c "assets/builtin_skills/" || true
-            unzip -l reev-arm64-v8a-debug.apk | grep "assets/builtin_skills/index.json" || true
+            unzip -l reev-arm64-v8a-<< pipeline.parameters.apk_mode >>.apk | grep -c "assets/builtin_skills/" || true
+            unzip -l reev-arm64-v8a-<< pipeline.parameters.apk_mode >>.apk | grep "assets/builtin_skills/index.json" || true
+      - run:
+          name: APK size report (category rollup + top 40 per APK)
+          command: |
+            app/android/scripts/apk_size_report.sh reev-arm64-v8a-<< pipeline.parameters.apk_mode >>.apk
+            app/android/scripts/apk_size_report.sh reev-x86_64-<< pipeline.parameters.apk_mode >>.apk
       - store_artifacts:
-          path: reev-arm64-v8a-debug.apk
-          destination: reev-arm64-v8a-debug.apk
+          path: reev-arm64-v8a-<< pipeline.parameters.apk_mode >>.apk
+          destination: reev-arm64-v8a-<< pipeline.parameters.apk_mode >>.apk
       - store_artifacts:
-          path: reev-x86_64-debug.apk
-          destination: reev-x86_64-debug.apk
+          path: reev-x86_64-<< pipeline.parameters.apk_mode >>.apk
+          destination: reev-x86_64-<< pipeline.parameters.apk_mode >>.apk
 
   # Flutter-only render lane (heavy compute stays on CircleCI, and a render failure must never block the APK job). Runs golden
   # and shot tests with --update-goldens and stores the PNGs as artifacts.

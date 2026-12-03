@@ -374,6 +374,9 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     if (raw == null) return null;
     return ReevConversationRowView(
       row: raw,
+      // Render-level gate too: a reasoning row that survives the
+      // controller filter still respects the setting (default off).
+      showReasoning: ref.read(showReasoningProvider),
       toolRenderer: (ctx, v) {
         final call = tc.ToolCallRow.fromJson(Map<String, Object?>.from(raw));
         final tctx = tc.ToolContext(
@@ -697,6 +700,19 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               onToggleSidebar: chrome.toggleSidebar,
               onNewTask: () {
                 chrome.closeOverlays();
+                final base = ref.read(activeComposerBaseProvider);
+                if (base != null) {
+                  ref.read(rs.composerDraftProvider(base.scope).notifier).update(
+                      (d) => rs.ComposerDraft(
+                          text: '',
+                          projectId: d.projectId,
+                          taskGroupId: d.taskGroupId,
+                          mode: d.mode,
+                          planEnabled: d.planEnabled,
+                          modelSelection: d.modelSelection));
+                  ref.invalidate(draftSessionProvider);
+                  ref.read(homeDraftResetProvider.notifier).state++;
+                }
                 context.go(Routes.home);
               },
               onToggleSidePane: chrome.toggleSidePane,

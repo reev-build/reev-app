@@ -532,12 +532,30 @@ class StateSessionController implements pane.SessionPaneController {
   /// With "show reasoning" off, NO loose reasoning rows render. The user
   /// wants only the reply summary / final answer (device finding: the
   /// reference's first-per-turn rule still left a collapsed thinking row
-  /// between every step, one per turn). Reasoning inside a WorkedForRow
-  /// stays grouped either way.
+  /// between every step, one per turn).
+  ///
+  /// Default OFF: a controller without the settings wiring hides reasoning
+  /// too (device finding on 894ebcf: فكّر rows rendered because the CI-kept
+  /// session_screen lost the showReasoningFn hunk and `?? true` let every
+  /// loose reasoning row through). Reasoning absorbed into a WorkedForRow
+  /// is stripped from its items as well: the pane renders non-tool items
+  /// below the collapsed group, so leaving them re-shows the same rows.
   List<pane.ConversationRow> _applyReasoningVisibility(
       List<pane.ConversationRow> rows) {
-    if (showReasoningFn?.call() ?? true) return rows;
-    return [for (final r in rows) if (r is! pane.ReasoningRow) r];
+    if (showReasoningFn?.call() ?? false) return rows;
+    return [
+      for (final r in rows)
+        if (r is pane.WorkedForRow)
+          pane.WorkedForRow(r.id,
+              seconds: r.seconds,
+              running: r.running,
+              items: [
+                for (final i in r.items)
+                  if (i is! pane.ReasoningRow) i
+              ])
+        else if (r is! pane.ReasoningRow)
+          r
+    ];
   }
 
   /// Re-applies view-only row transforms after a display setting toggles,

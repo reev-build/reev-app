@@ -155,6 +155,8 @@ void main() {
         final b = t.renderObject<RenderRepaintBoundary>(find.byKey(const Key('shot')));
         final img = await b.toImage(pixelRatio: 3);
         final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
+        // Create the output dir: fresh runners (CI) have no /tmp/shot.
+        Directory('/tmp/shot').createSync(recursive: true);
         File('/tmp/shot/home_${loc}_360x800_dpr3${st == 'idle' ? '' : '_$st'}.png').writeAsBytesSync(bytes!.buffer.asUint8List());
       });
     });

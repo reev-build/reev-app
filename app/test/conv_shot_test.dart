@@ -122,6 +122,7 @@ void main() {
       final b = t.renderObject<RenderRepaintBoundary>(find.byKey(const Key('shot')));
       final img = await b.toImage(pixelRatio: 3);
       final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
+      Directory('/tmp/shot').createSync(recursive: true);
       File('/tmp/shot/session_done_collapsed_en.png').writeAsBytesSync(bytes!.buffer.asUint8List());
     });
     await t.tap(find.byKey(const Key('worked-for')));
@@ -130,6 +131,7 @@ void main() {
       final b = t.renderObject<RenderRepaintBoundary>(find.byKey(const Key('shot')));
       final img = await b.toImage(pixelRatio: 3);
       final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
+      Directory('/tmp/shot').createSync(recursive: true);
       File('/tmp/shot/session_idle_en.png').writeAsBytesSync(bytes!.buffer.asUint8List());
     });
     debugPrint('EXC ${t.takeException()}');
@@ -169,6 +171,7 @@ void main() {
       final b = t.renderObject<RenderRepaintBoundary>(find.byKey(const Key('shot')));
       final img = await b.toImage(pixelRatio: 3);
       final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
+      Directory('/tmp/shot').createSync(recursive: true);
       File('/tmp/shot/session_running_en.png').writeAsBytesSync(bytes!.buffer.asUint8List());
     });
     debugPrint('EXC ${t.takeException()}');

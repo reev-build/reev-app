@@ -133,6 +133,50 @@ pub fn compact_prompt(custom_instructions: Option<&str>) -> String {
     format!("{NO_TOOLS_PREAMBLE}{BASE_COMPACT_PROMPT}{extra}{NO_TOOLS_TRAILER}")
 }
 
+/// `formatCompactSummary` from the reference (`core/dist/compact/summary.js`): the model is asked for an
+/// `<analysis>` block followed by a `<summary>` block, and only the summary is worth keeping. The analysis is
+/// the model's own reasoning: storing it would put that reasoning in the next session's context and inflate
+/// every stored summary. A reply that carries no `<summary>` tag at all is kept as written - a model that
+/// ignores the tag must not produce an empty summary.
+pub fn format_compact_summary(text: &str) -> String {
+    let mut formatted = text.trim().to_string();
+    if formatted.is_empty() {
+        return String::new();
+    }
+    // strip the first analysis block (the reference's regex is not global either)
+    if let Some(a) = formatted.find("<analysis>") {
+        if let Some(rel) = formatted[a..].find("</analysis>") {
+            let end = a + rel + "</analysis>".len();
+            formatted.replace_range(a..end, "");
+        }
+    }
+    // unwrap <summary>...</summary> as `Summary:\n...`
+    if let Some(o) = formatted.find("<summary>") {
+        if let Some(rel) = formatted[o..].find("</summary>") {
+            let inner_start = o + "<summary>".len();
+            let inner_end = o + rel;
+            let inner = formatted[inner_start..inner_end].trim().to_string();
+            let end = inner_end + "</summary>".len();
+            formatted.replace_range(o..end, &format!("Summary:\n{inner}"));
+        }
+    }
+    // collapse runs of blank lines, as the reference does
+    let mut out = String::with_capacity(formatted.len());
+    let mut newlines = 0usize;
+    for ch in formatted.chars() {
+        if ch == '\n' {
+            newlines += 1;
+            if newlines <= 2 {
+                out.push(ch);
+            }
+        } else {
+            newlines = 0;
+            out.push(ch);
+        }
+    }
+    out.trim().to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -149,6 +193,24 @@ mod tests {
         assert!(p.contains("All user messages"));
         assert!(p.contains("MUST be preserved verbatim"));
         assert!(!p.contains("Additional Instructions:"));
+    }
+
+    #[test]
+    fn format_strips_the_analysis_block_and_unwraps_the_summary() {
+        let raw = "<analysis>\nthinking\n\n\nmore thinking\n</analysis>\n\n<summary>\n1. Primary Request and Intent:\n   port the engine\n</summary>";
+        let f = format_compact_summary(raw);
+        assert!(!f.contains("analysis"), "{f}");
+        assert!(!f.contains("thinking"), "{f}");
+        assert!(f.starts_with("Summary:\n1. Primary Request and Intent:"), "{f}");
+        assert!(!f.contains("\n\n\n"), "blank runs collapsed: {f}");
+    }
+
+    #[test]
+    fn format_keeps_a_reply_with_no_tags() {
+        // a model that ignores the tag must still produce a usable summary
+        assert_eq!(format_compact_summary("  ملخص بسيط بدون وسوم  "), "ملخص بسيط بدون وسوم");
+        assert_eq!(format_compact_summary("<analysis>only reasoning</analysis>"), "");
+        assert_eq!(format_compact_summary("   "), "");
     }
 
     #[test]

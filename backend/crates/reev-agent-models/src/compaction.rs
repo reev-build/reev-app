@@ -16,10 +16,17 @@ use std::sync::{Arc, Mutex};
 
 pub const COMPACT_PROMPT: &str = "Summarize the conversation so far so work can continue from the summary alone. Keep: the user's goals, decisions, file paths, commands run, errors and open tasks. Reply in the language the user used (for example Arabic). Output only the summary.";
 
+/// Which prompt the background summarizer sends. `true` is the reference `buildCompactPrompt`, the same prompt
+/// the blocking path uses, because this is the path that runs for every user on the app: the one-line
+/// `COMPACT_PROMPT` collapses the user's mid-session corrections into a single "goals" line and has no clause
+/// for preserving constraints verbatim. Set to `false` for a one-line revert.
+pub const SUMMARIZER_USES_REFERENCE_PROMPT: bool = true;
+
 /// The summary instruction as a message. `kind` is set because the instruction is not something the user said:
 /// anything that indexes user turns (history retrieval, the session index) must never see it as history.
 fn compact_instruction() -> Message {
-    let mut m = Message::user(COMPACT_PROMPT, None);
+    let text = if SUMMARIZER_USES_REFERENCE_PROMPT { reev_agent_core::compact_prompt::compact_prompt(None) } else { COMPACT_PROMPT.to_string() };
+    let mut m = Message::user(&text, None);
     m.kind = Some("compactPrompt".into());
     m
 }
@@ -45,7 +52,7 @@ impl Summarizer for ModelSummarizer {
         let req = ModelRequest { model: self.model.clone(), model_selection: None, thought_level: Some("disabled".into()), system: self.system.clone(), messages: m.into(), tools: vec![] };
         let mut out = String::new();
         self.client.stream(&req, cancel, &mut |ev| if let ModelEvent::Text(t) = ev { out.push_str(&t) }).map_err(|e| e.to_string())?;
-        let out = out.trim().to_string();
+        let out = reev_agent_core::compact_prompt::format_compact_summary(&out);
         if out.is_empty() { Err("empty summary".into()) } else { Ok(out) }
     }
     fn summarize_with(&self, template: Option<&ModelRequest>, msgs: &[Message], cancel: &Cancel) -> Result<String, String> {
@@ -60,7 +67,7 @@ impl Summarizer for ModelSummarizer {
         let req = ModelRequest { model: t.model.clone(), model_selection: sel, thought_level: t.thought_level.clone(), system: t.system.clone(), messages: m.into(), tools: t.tools.clone() };
         let mut out = String::new();
         self.client.stream(&req, cancel, &mut |ev| if let ModelEvent::Text(t) = ev { out.push_str(&t) }).map_err(|e| e.to_string())?;
-        let out = out.trim().to_string();
+        let out = reev_agent_core::compact_prompt::format_compact_summary(&out);
         if out.is_empty() { Err("empty summary".into()) } else { Ok(out) }
     }
 }

@@ -2729,7 +2729,8 @@ impl Engine {
             let sh = rec.hash_args(req.system.as_deref().unwrap_or(""));
             rec.request(&RequestRec { connect_ms: side_t.map(|t| t.0).unwrap_or(0), ttfb_ms: side_t.map(|t| t.1).unwrap_or(0), start_ms: t0, end_ms: now_ms(), model: req.model.clone().unwrap_or_default(), effort: String::new(), input_tokens: usage.input_tokens, cache_read_tokens: usage.cache_read_tokens, cache_creation_tokens: 0, output_tokens: usage.output_tokens, message_count: req.messages.len() as u32, tool_count: 0, tools_hash: 0, system_hash: sh, side_request: true });
         });
-        let summary = summary.trim().to_string();
+        // Reference `formatCompactSummary`: drop the analysis block, keep the summary (or the reply as written).
+        let summary = crate::compact_prompt::format_compact_summary(&summary);
         if summary.is_empty() {
             return Err("empty summary".into());
         }

@@ -83,6 +83,8 @@ pub fn build_agent_allow(
     let tools = AgentTools::builtin(ToolsConfig {
         extra_roots: vec![workspace.to_path_buf(), files_dir.to_path_buf(), cache_dir.to_path_buf()],
         allow,
+        // mirror the production wiring so tests exercise the device path
+        root_remap: Some((files_dir.to_path_buf(), workspace.to_path_buf())),
         ..Default::default()
     });
     let mut ecfg = reev_agent_core::EngineConfig::new(Arc::new(store), model, Arc::new(tools));
@@ -713,6 +715,41 @@ mod tests {
         assert!(eng.wait_idle(&sid, Duration::from_secs(20)));
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "hi\n");
         assert!(d.path().join("agent/sessions").is_dir());
+    }
+
+    /// Device 29d3c22 e2e: a session persisted by an older build carries the pre-workspace files
+    /// dir as cwd. Resuming it must anchor the cwd to the workspace, and a relative Write must
+    /// land in the workspace the Files panel shows.
+    #[test]
+    fn resume_with_persisted_pre_workspace_cwd_writes_into_workspace() {
+        use reev_agent_core::{ModelEvent as E, ToolCall};
+        let d = tempfile::tempdir().unwrap();
+        let files = d.path().join("files");
+        let cache = d.path().join("cache");
+        let ws = files.join("workspace");
+        std::fs::create_dir_all(&ws).unwrap();
+        let steps = vec![
+            vec![E::ToolCall(ToolCall { id: "c1".into(), name: "Write".into(), input: json!({"file_path": "b.txt", "content": "from-resume\n"}) })],
+            vec![E::Text("ok".into())],
+        ];
+        let (a, eng) = build_agent(&files, &cache, &ws, Arc::new(ScriptedModel::new(steps))).unwrap();
+        let e2 = eng.clone();
+        eng.set_request_handler(Arc::new(move |id, _m, _p| {
+            let e3 = e2.clone();
+            std::thread::spawn(move || e3.respond(&id, json!({"decision": "allow"})));
+        }));
+        let sid = sid_of(&a.request_hub("session/create", json!({"cwd": ws})).unwrap());
+        a.request_hub("session/close", json!({"sessionId": sid})).unwrap();
+        // simulate the old persisted meta: cwd is the pre-workspace files root
+        let meta = files.join("agent").join("sessions").join(&sid).join("meta.json");
+        let mut v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&meta).unwrap()).unwrap();
+        v["cwd"] = json!(files.to_string_lossy());
+        std::fs::write(&meta, serde_json::to_string(&v).unwrap()).unwrap();
+        a.request_hub("session/resume", json!({"sessionId": sid})).unwrap();
+        a.request_hub("session/send", json!({"sessionId": sid, "text": "go"})).unwrap();
+        assert!(eng.wait_idle(&sid, Duration::from_secs(20)));
+        assert_eq!(std::fs::read_to_string(ws.join("b.txt")).unwrap(), "from-resume\n");
+        assert!(!files.join("b.txt").exists(), "the write must not land in the old files-root cwd");
     }
 
     #[test]

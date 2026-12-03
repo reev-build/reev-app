@@ -276,6 +276,10 @@ jobs:
             rm -rf app/build/app
             cd app && flutter build apk --$MODE --target-platform android-arm64
             cd .. && cp app/build/app/outputs/flutter-apk/app-$MODE.apk reev-arm64-v8a-$MODE.apk
+            # Stop the gradle daemon between per-arch builds: two sequential
+            # flutter builds in one job OOM-killed the daemon on the x64 build
+            # (pipeline #61, "Gradle build daemon disappeared unexpectedly").
+            (cd app/android && ./gradlew --stop) || true
             rm -rf app/build/app
             cd app && flutter build apk --$MODE --target-platform android-x64
             cd .. && cp app/build/app/outputs/flutter-apk/app-$MODE.apk reev-x86_64-$MODE.apk

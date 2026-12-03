@@ -127,6 +127,8 @@ pub struct ProviderRegistry {
     listeners: Mutex<Vec<Listener>>,
     pending: Mutex<BTreeMap<String, PendingChange>>,
     write_lock: Mutex<()>,
+    /// Set when the first snapshot quarantined a corrupt providers file (see `open`).
+    quarantine: Mutex<Option<String>>,
 }
 
 /// Resolves `secret_ref` names to API keys (the hub's vault). Must never log values.
@@ -175,10 +177,23 @@ impl ProviderRegistry {
         let r = ProviderRegistry {
             path: path.into(), state: RwLock::new(Arc::new(Snapshot::default())), catalog, http: Http::default(), auth, secrets,
             listeners: Mutex::new(vec![]), pending: Mutex::new(BTreeMap::new()), write_lock: Mutex::new(()),
+            quarantine: Mutex::new(None),
         };
-        let snap = r.build_snapshot(0)?;
+        // Fail-open first snapshot (quarantine pattern, quarantine.rs): a corrupt providers file
+        // left by an older build must not brick app start. It is renamed to providers.json.bak
+        // (recoverable) and the hub comes up on builtin presets. `reload` keeps the strict read,
+        // so a transient bad write later keeps the last good snapshot instead of resetting.
+        let (p, note) = crate::quarantine::read_json_fail_open::<Persisted>(&r.path, "providers file").map_err(|e| AuthError::Storage(e.to_string()))?;
+        *r.quarantine.lock().unwrap_or_else(|e| e.into_inner()) = note;
+        let snap = r.build_snapshot_from(p, 0)?;
         *r.state.write().unwrap() = Arc::new(snap);
         Ok(r)
+    }
+
+    /// The quarantine note when the first snapshot moved a corrupt providers file aside
+    /// (exactly what was quarantined and where it went), for the hub log. Once per registry.
+    pub fn take_quarantine_note(&self) -> Option<String> {
+        self.quarantine.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
 
     pub fn snapshot(&self) -> Arc<Snapshot> {
@@ -200,6 +215,10 @@ impl ProviderRegistry {
 
     fn build_snapshot(&self, revision: u64) -> Result<Snapshot> {
         let p = self.read_persisted()?;
+        self.build_snapshot_from(p, revision)
+    }
+
+    fn build_snapshot_from(&self, p: Persisted, revision: u64) -> Result<Snapshot> {
         let mut cfgs: BTreeMap<String, ProviderConfig> = builtin_presets().into_iter().map(|c| (c.id.clone(), c)).collect();
         for c in p.providers {
             validate_config(&c, Actor::User)?;

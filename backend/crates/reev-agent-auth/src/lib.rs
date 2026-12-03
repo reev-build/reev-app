@@ -12,6 +12,7 @@ pub mod jwt;
 pub mod loopback;
 pub mod manager;
 pub mod providers;
+pub mod quarantine;
 pub mod responses;
 pub mod token;
 pub mod util;

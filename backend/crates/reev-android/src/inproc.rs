@@ -275,6 +275,11 @@ pub fn build_production_agent(
         )
         .map_err(io)?,
     );
+    // Fail-open providers file (auth o120): a corrupt providers.json is quarantined to
+    // providers.json.bak and the hub starts on builtin presets — say so loudly in logcat.
+    if let Some(note) = provider_registry.take_quarantine_note() {
+        log::warn!(target: "REEV", "REEV_HUB_START {note}");
+    }
     {
         // "Sign in with ChatGPT": Codex-CLI-shaped browser flow (public client id, loopback port 1455,
         // identity scopes), matching 9router/Codex. The official siwc dynamic-client flow hit

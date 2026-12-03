@@ -189,3 +189,36 @@ fn agent_tool_end_to_end() {
     // OAuth providers report sign-in needed, never tokens
     assert_eq!(t.call(&json!({"action":"test","id":"chatgpt"}))["action"], "sign_in");
 }
+
+#[test]
+fn corrupt_providers_file_is_quarantined_and_start_fails_open() {
+    let d = tmp("quarantine");
+    let f = d.join("providers.json");
+    std::fs::write(&f, "{ corrupt junk from an older build").unwrap();
+    let cat = Arc::new(CatalogStore::open("http://127.0.0.1:1/x", d.join("cat"), 3600).unwrap());
+    let auth = Arc::new(AuthManager::new(Arc::new(MemoryTokenStore::default())));
+    let r = ProviderRegistry::open(f.clone(), cat, auth, Arc::new(Secrets(BTreeMap::new()))).expect("open must not fail on a corrupt providers file");
+    // builtin presets only; the file is quarantined, byte-preserved, and the note says where it went
+    assert!(r.snapshot().providers.values().all(|p| p.config.origin == Origin::Builtin));
+    assert_eq!(std::fs::read_to_string(d.join("providers.json.bak")).unwrap(), "{ corrupt junk from an older build");
+    assert!(!f.exists());
+    let note = r.take_quarantine_note().expect("a quarantine note");
+    assert!(note.contains("providers file") && note.contains("providers.json.bak"), "{note}");
+    assert!(r.take_quarantine_note().is_none(), "the note is taken once");
+}
+
+#[test]
+fn valid_and_absent_providers_files_open_without_a_note() {
+    let d = tmp("no-quarantine");
+    let r = setup(&d, "http://127.0.0.1:1/x", &[]);
+    assert!(r.take_quarantine_note().is_none());
+    // and a hand-written valid file parses normally
+    let d2 = tmp("no-quarantine-2");
+    let entry = cfg("acme", "https://api.acme.example/v1");
+    std::fs::write(d2.join("providers.json"), json!({"version": 1, "providers": [entry], "models": {}}).to_string()).unwrap();
+    let cat = Arc::new(CatalogStore::open("http://127.0.0.1:1/x", d2.join("cat"), 3600).unwrap());
+    let auth = Arc::new(AuthManager::new(Arc::new(MemoryTokenStore::default())));
+    let r2 = ProviderRegistry::open(d2.join("providers.json"), cat, auth, Arc::new(Secrets(BTreeMap::new()))).unwrap();
+    assert!(r2.take_quarantine_note().is_none());
+    assert!(r2.snapshot().providers.contains_key("acme"));
+}

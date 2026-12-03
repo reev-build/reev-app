@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
@@ -15,6 +17,7 @@ import 'host_services.dart';
 import 'media_preview_host.dart';
 import 'hub_error_text.dart';
 import 'files_ops.dart';
+import 'file_image_preview.dart';
 import 'host_watcher.dart';
 import 'terminal_view.dart';
 import 'services.dart';
@@ -321,6 +324,7 @@ class _FilesState extends ConsumerState<_Files> {
   ViewerSource? _source;
   ViewerContent _content = const ViewerContent.loading();
   int _loadGen = 0;
+  Uint8List? _imageBytes;
   bool _editing = false;
   TextEditingController? _editCtl;
   bool _saving = false;
@@ -459,11 +463,33 @@ class _FilesState extends ConsumerState<_Files> {
       _editing = false;
       _content = const ViewerContent.loading();
     });
+    final gen = ++_loadGen;
+    _imageBytes = null;
+    if (src.kind == ViewerKind.image) {
+      // Image: read the bytes and render them. A READ failure shows the
+      // "can't read" state (and the grant flow for outside-root refusals); a
+      // DECODE failure is shown by FileImagePreview as "preview unavailable".
+      try {
+        final bytes = await loadImageBytes(
+            ref.read(fileImageLoaderProvider), src.path);
+        if (gen != _loadGen || !mounted) return;
+        setState(() {
+          _imageBytes = bytes;
+          _content = const ViewerContent.ready('');
+        });
+      } catch (e) {
+        if (gen != _loadGen || !mounted) return;
+        setState(() => _content = const ViewerContent.missing());
+        if (isOutsideRootError(e)) {
+          showFilesError(context, ref, e, onGranted: () => _c?.refresh());
+        }
+      }
+      return;
+    }
     if (src.kind != ViewerKind.file) {
       setState(() => _content = const ViewerContent.imageUnavailable());
       return;
     }
-    final gen = ++_loadGen;
     final rpc = ref.read(hostRpcProvider);
     if (rpc == null) {
       setState(() => _content = const ViewerContent.missing());
@@ -551,6 +577,11 @@ class _FilesState extends ConsumerState<_Files> {
         mobileOverlay: true,
         source: _source,
         content: _content,
+        imageBuilder: _imageBytes == null
+            ? null
+            : (_) => FileImagePreview(
+                bytes: _imageBytes!,
+                unavailableText: widget.strings.viewerImageUnavailable),
         onNavigate: _openViewer,
         onMenuAction: _onMenu,
         onEdit: canEdit ? _startEdit : null,

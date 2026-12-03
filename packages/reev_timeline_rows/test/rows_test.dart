@@ -229,6 +229,9 @@ void main() {
     final c = t.getCenter(find.byIcon(Icons.content_copy)).dx;
     final a = t.getCenter(find.byIcon(Icons.anchor)).dx;
     expect((a - c).abs(), closeTo(28.3, 0.5));
+    // Inset: the compact bar is pulled 11.8pt toward its edge (video: outer
+    // glyph 13.2pt from the screen edge).
+    expect(c, closeTo(14.15 - 11.8 + (t.getTopLeft(find.byType(ReevMessageActions)).dx), 0.6));
   });
 
   testWidgets('forkNotice navigates only when handler provided', (t) async {
@@ -328,12 +331,15 @@ void main() {
         ReevConversationRowView(row: base('assistantText', {'text': 'x', 'state': 'complete'})),
         rtl: false));
     expect(find.byIcon(Icons.content_copy), findsOneWidget);
-    // User rows always offer copy, edit only with a host callback.
+    // User rows always draw copy and the pencil (video); the pencil is inert
+    // (no tap) until the host supplies onEditUserInput. No behaviour invented.
     await t.pumpWidget(app(
         ReevConversationRowView(row: base('userInput', {'text': 'hello'})),
         rtl: false));
     expect(find.byIcon(Icons.content_copy), findsOneWidget);
-    expect(find.byIcon(Icons.edit_outlined), findsNothing);
+    expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
+    final pencil = t.widget<InkWell>(find.ancestor(of: find.byIcon(Icons.edit_outlined), matching: find.byType(InkWell)).first);
+    expect(pencil.onTap, isNull);
   });
 
   testWidgets('edit and fork fire with the wire row id', (t) async {

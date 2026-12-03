@@ -24,7 +24,12 @@ class ReevMessageActions extends StatelessWidget {
     this.showAnchor = false,
     this.onAnchor,
     this.timeText,
+    this.showEdit = false,
   });
+
+  /// User bar (old app): the pencil is always drawn; inert until the host
+  /// supplies [onEdit].
+  final bool showEdit;
 
   /// Assistant bar (old app): copy, anchor, timestamp. The anchor is always
   /// drawn when [showAnchor] (measured spacing) and disabled until the host
@@ -52,8 +57,8 @@ class ReevMessageActions extends StatelessWidget {
     final t = ReevRowStrings.of(context);
     final bar = Row(mainAxisAlignment: alignment, children: [
       _CopyAction(compact: compact, text: copyText, label: t('chat.message.copy'), copiedLabel: t('chat.message.copy.copied')),
-      if (onEdit != null)
-        _GhostAction(icon: Icons.edit_outlined, label: t('chat.message.edit'), onTap: onEdit!),
+      if (onEdit != null || showEdit)
+        _GhostAction(compact: compact, icon: Icons.edit_outlined, label: t('chat.message.edit'), onTap: onEdit),
       if (onSpeak != null)
         _GhostAction(
             key: const ValueKey('message-speak'),
@@ -75,7 +80,14 @@ class ReevMessageActions extends StatelessWidget {
           ),
         ),
     ]);
-    return bar;
+    if (!compact) return bar;
+    // Compact bars: the video's outer glyph sits 13.2pt from the screen edge,
+    // ours landed ~25pt in, inside the row margin. Pull the bar 11.8pt toward
+    // the edge it is aligned to (measured in the 149c render, 3x).
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final toEnd = alignment == MainAxisAlignment.end;
+    final sign = (toEnd ? 1 : -1) * (rtl ? -1 : 1);
+    return Transform.translate(offset: Offset(sign * 11.8, 0), child: bar);
   }
 }
 
@@ -254,6 +266,7 @@ class _ReevUserInputRowState extends State<ReevUserInputRow> {
           onEdit: widget.onEdit,
           alignment: MainAxisAlignment.end,
           compact: true,
+          showEdit: true,
         ),
       ],
     );

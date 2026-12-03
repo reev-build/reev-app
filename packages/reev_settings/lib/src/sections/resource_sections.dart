@@ -1,4 +1,5 @@
 import 'mcp_section.dart';
+import 'plugins_section.dart' show PluginsListSection;
 export 'mcp_section.dart';
 
 import 'package:reev_l10n/reev_l10n.dart';
@@ -259,78 +260,6 @@ class HooksSection extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class PluginsListSection extends StatelessWidget {
-  const PluginsListSection({super.key, required this.scope});
-  final SectionScope scope;
-  @override
-  Widget build(BuildContext context) {
-    final l = scope.l;
-    final installed = scope.c.plugins.where((p) => !p.builtIn).toList();
-    final builtIn = scope.c.plugins.where((p) => p.builtIn).toList();
-    Widget row(PluginItem p) => SettingsResourceRow(
-      title: p.name,
-      subtitle: p.description,
-      badges: [
-        SettingsBadge('\u2066v${p.version}\u2069'),
-        if (p.updateTo != null)
-          SettingsStatusBadge(
-            tone: SettingsTone.amber,
-            label: settingsIsolateVersion(
-              l.settingsPluginsDetailUpdateAvailable(p.updateTo!),
-            ),
-          ),
-      ],
-      trailing: SettingsSwitch(
-        value: p.enabled,
-        label: p.name,
-        onChanged: (v) => scope.c.update(
-          (s) => s.plugins = [
-            for (final k in s.plugins)
-              k == p
-                  ? PluginItem(
-                      name: k.name,
-                      version: k.version,
-                      description: k.description,
-                      enabled: v,
-                      builtIn: k.builtIn,
-                      updateTo: k.updateTo,
-                    )
-                  : k,
-          ],
-        ),
-      ),
-    );
-    return _ResourceSection<PluginItem>(
-      scope: scope,
-      description: l.settingsPluginsDescription,
-      searchHint: l.settingsPluginsSearchPlaceholder,
-      items: installed,
-      matches: (i, q) => i.name.toLowerCase().contains(q),
-      groupTitle: l.settingsPluginPluginsInstalled,
-      emptyTitle: l.settingsPluginPluginsEmptyInstalledTitle,
-      emptyBody: l.settingsPluginPluginsEmptyInstalledDescription,
-      searchEmpty: l.settingsPluginsStoreSearchEmpty,
-      emptyIcon: Icons.extension_outlined,
-      newLabel: l.settingsPluginPluginsBrowse,
-      rowBuilder: (context, p) => row(p),
-      extraGroups: (q) {
-        final b = [
-          for (final p in builtIn)
-            if (q.isEmpty || p.name.toLowerCase().contains(q)) p,
-        ];
-        if (b.isEmpty) return const [];
-        return [
-          SettingsResourceGroup(
-            title: l.settingsPluginPluginsBuiltIn,
-            count: b.length,
-            children: [for (final p in b) row(p)],
-          ),
-        ];
-      },
     );
   }
 }

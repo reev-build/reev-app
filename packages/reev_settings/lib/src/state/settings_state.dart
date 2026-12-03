@@ -138,6 +138,11 @@ class PluginItem {
     this.enabled = true,
     this.builtIn = false,
     this.updateTo,
+    this.id,
+    this.marketplace = '',
+    this.scope = 'user',
+    this.installedAt = '',
+    this.installPath = '',
   });
   final String name;
   final String version;
@@ -145,6 +150,40 @@ class PluginItem {
   final bool enabled;
   final bool builtIn;
   final String? updateTo;
+
+  /// Hub plugin id `name@marketplace` (plugins/* commands); defaults to name.
+  final String? id;
+  final String marketplace;
+
+  /// user | workspace (plugins/overview installed summary).
+  final String scope;
+  final String installedAt;
+  final String installPath;
+}
+
+/// Maps one plugins/overview installedPlugins entry to a [PluginItem].
+/// Shape (reev-extensions plugins_agent.rs installed_summary:234):
+/// {id "name@marketplace", name, marketplace, enabled, scope, installPath,
+///  version?, description?, installedAt?, updateStatus, latestVersion?}.
+/// App glue (shell/plugins_settings_hub.dart) calls this so the page and
+/// its tests share one mapping. updateStatus "update-available" carries
+/// latestVersion, which the row shows as the update badge.
+PluginItem pluginItemFromOverview(Map e) {
+  String str(String k) => '${e[k] ?? ''}';
+  return PluginItem(
+    id: str('id'),
+    name: str('name').isEmpty ? str('id') : str('name'),
+    version: str('version'),
+    description: str('description').isEmpty ? null : str('description'),
+    enabled: e['enabled'] != false,
+    updateTo: str('updateStatus') == 'update-available'
+        ? str('latestVersion')
+        : null,
+    marketplace: str('marketplace'),
+    scope: str('scope') == 'workspace' ? 'workspace' : 'user',
+    installedAt: str('installedAt'),
+    installPath: str('installPath'),
+  );
 }
 
 class SubagentItem {
@@ -584,6 +623,13 @@ class SettingsController extends ChangeNotifier {
   Future<String?> Function(McpServerItem item)? onMcpDelete;
   Future<void> Function()? onMcpRefresh;
 
+  /// Plugin rows (plugins/setEnabled, plugins/uninstall, plugins/update)
+  /// plus the store entry. Uninstall/update return an error text or null.
+  void Function(PluginItem item, bool enabled)? onPluginToggle;
+  Future<String?> Function(PluginItem item)? onPluginUninstall;
+  Future<String?> Function(PluginItem item)? onPluginUpdate;
+  Future<void> Function()? onPluginsRefresh;
+
   /// Max concurrent subagents (1..16). The app persists it and pushes it to
   /// the engine from [onSubagentMaxConcurrentChanged].
   int subagentMaxConcurrent;
@@ -630,21 +676,9 @@ class SettingsController extends ChangeNotifier {
         scopeIsWorkspace: true,
       ),
     ],
-    plugins: const [
-      PluginItem(
-        name: 'Browser Use',
-        version: '1.4.0',
-        description: 'Control web pages in the built-in browser.',
-        builtIn: true,
-      ),
-      PluginItem(
-        name: 'Docs Helper',
-        version: '0.9.2',
-        description: 'Search and cite documentation.',
-        updateTo: '1.0.0',
-      ),
-      PluginItem(name: 'Design Review', version: '2.1.0', enabled: false),
-    ],
+    // No placeholder rows: the page renders the live plugins/overview
+    // list, and shows its empty state until the hub answers.
+    plugins: const [],
     subagents: const [
       SubagentItem(
         name: 'code-reviewer',

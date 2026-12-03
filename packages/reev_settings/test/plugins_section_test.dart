@@ -1,0 +1,272 @@
+import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart' show MaterialApp;
+import 'package:reev_design/reev_design.dart' show ReevSwitch;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:reev_settings/reev_settings.dart';
+
+import 'harness.dart';
+
+/// The real-data proof here drives the exact backend payload shapes
+/// through the shipping mapping (pluginItemFromOverview, the function
+/// shell/plugins_settings_hub.dart calls):
+///
+/// - plugins/overview installedPlugins entries (reev-extensions
+///   plugins_agent.rs installed_summary): {id "name@marketplace", name,
+///   marketplace, enabled, scope, installPath, version?, description?,
+///   installedAt?, updateStatus, latestVersion?}
+List<PluginItem> _livePlugins() {
+  final rows = [
+    {
+      'id': 'docs-helper@zcode-official',
+      'name': 'Docs Helper',
+      'marketplace': 'zcode-official',
+      'enabled': true,
+      'scope': 'user',
+      'installPath': '/home/u/.reev/plugins/zcode-official/docs-helper',
+      'version': '0.9.2',
+      'description': 'Search and cite documentation.',
+      'installedAt': '2026-11-20T09:30:00Z',
+      'updateStatus': 'update-available',
+      'latestVersion': '1.0.0',
+    },
+    {
+      'id': 'design-review@zcode-official',
+      'name': 'Design Review',
+      'marketplace': 'zcode-official',
+      'enabled': false,
+      'scope': 'workspace',
+      'installPath': '/home/u/work/proj/.reev/plugins/design-review',
+      'version': '2.1.0',
+      'installedAt': '2026-10-02T12:00:00Z',
+      'updateStatus': 'none',
+    },
+  ];
+  return [for (final e in rows) pluginItemFromOverview(e)];
+}
+
+SettingsController _ctl() {
+  final c = SettingsController.fixture();
+  c.update((s) => s.plugins = _livePlugins());
+  return c;
+}
+
+void main() {
+  group('pluginItemFromOverview (plugins/overview shape)', () {
+    test('maps every carried field', () {
+      final i = _livePlugins()[0];
+      expect(i.id, 'docs-helper@zcode-official');
+      expect(i.name, 'Docs Helper');
+      expect(i.version, '0.9.2');
+      expect(i.enabled, isTrue);
+      expect(i.marketplace, 'zcode-official');
+      expect(i.scope, 'user');
+      expect(i.installedAt, '2026-11-20T09:30:00Z');
+      expect(i.installPath, contains('docs-helper'));
+    });
+    test('update-available carries latestVersion into updateTo', () {
+      expect(_livePlugins()[0].updateTo, '1.0.0');
+      expect(_livePlugins()[1].updateTo, isNull);
+    });
+    test('unknown scope falls back to user; missing optionals stay empty', () {
+      final i = pluginItemFromOverview({
+        'id': 'x@m',
+        'name': 'X',
+        'marketplace': 'm',
+        'enabled': true,
+        'scope': 'elsewhere',
+        'installPath': '/p',
+        'updateStatus': 'none',
+      });
+      expect(i.scope, 'user');
+      expect(i.version, '');
+      expect(i.description, isNull);
+      expect(i.updateTo, isNull);
+    });
+    test('name falls back to the id when empty', () {
+      expect(pluginItemFromOverview({'id': 'only@m', 'enabled': true}).name,
+          'only@m');
+    });
+  });
+
+  testWidgets('rows carry avatar, version badge, update badge, switch',
+      (t) async {
+    final c = _ctl();
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.plugin, controller: c),
+      const Size(390, 844),
+    );
+    expect(find.text('Docs Helper'), findsOneWidget);
+    expect(find.text('Design Review'), findsOneWidget);
+    expect(find.textContaining('v0.9.2'), findsOneWidget);
+    expect(find.text('Update'), findsOneWidget);
+    expect(find.text('Search and cite documentation.'), findsOneWidget);
+    expect(find.byType(ReevSwitch), findsNWidgets(2));
+  });
+
+  testWidgets('switch toggles through the hook with the item and value',
+      (t) async {
+    final c = _ctl();
+    (PluginItem, bool)? got;
+    c.onPluginToggle = (item, v) => got = (item, v);
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.plugin, controller: c),
+      const Size(390, 844),
+    );
+    await t.tap(find.byType(ReevSwitch).first);
+    await t.pumpAndSettle();
+    expect(got?.$1.id, 'docs-helper@zcode-official');
+    expect(got?.$2, isFalse);
+  });
+
+  testWidgets('search filters and re-filters after clearing', (t) async {
+    final c = _ctl();
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.plugin, controller: c),
+      const Size(390, 844),
+    );
+    await t.enterText(find.byType(EditableText), 'design');
+    await t.pumpAndSettle();
+    expect(find.text('Design Review'), findsOneWidget);
+    expect(find.text('Docs Helper'), findsNothing);
+    await t.enterText(find.byType(EditableText), '');
+    await t.pumpAndSettle();
+    expect(find.text('Docs Helper'), findsOneWidget);
+    expect(find.text('Design Review'), findsOneWidget);
+  });
+
+  testWidgets('row tap opens detail with the carried fields; back returns',
+      (t) async {
+    final c = _ctl();
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.plugin, controller: c),
+      const Size(390, 844),
+    );
+    await t.tap(find.text('Design Review'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('v2.1.0'), findsOneWidget);
+    expect(find.text('zcode-official'), findsOneWidget);
+    expect(find.text('2026-10-02T12:00:00Z'), findsOneWidget);
+    expect(find.textContaining('/home/u/work/proj'), findsOneWidget);
+    expect(find.text('Uninstall'), findsOneWidget);
+    await t.tap(find.byTooltip('Back'));
+    await t.pumpAndSettle();
+    expect(find.text('Docs Helper'), findsOneWidget);
+  });
+
+  testWidgets('uninstall asks, confirms through the hook, row leaves',
+      (t) async {
+    final c = _ctl();
+    String? uninstalled;
+    c.onPluginUninstall = (item) async {
+      uninstalled = item.id;
+      return null;
+    };
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.plugin, controller: c),
+      const Size(390, 844),
+    );
+    await t.tap(find.text('Docs Helper'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Uninstall'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Uninstall Docs Helper?'), findsOneWidget);
+    await t.tap(find.text('Uninstall').last);
+    await t.pumpAndSettle();
+    expect(uninstalled, 'docs-helper@zcode-official');
+    expect(find.text('Docs Helper'), findsNothing);
+    expect(find.text('Design Review'), findsOneWidget);
+  });
+
+  testWidgets('uninstall failure keeps the row and shows the error',
+      (t) async {
+    final c = _ctl();
+    c.onPluginUninstall = (item) async => 'backend refused';
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.plugin, controller: c),
+      const Size(390, 844),
+    );
+    await t.tap(find.text('Docs Helper'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Uninstall'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Uninstall').last);
+    await t.pumpAndSettle();
+    expect(find.text('backend refused'), findsOneWidget);
+    expect(find.text('Docs Helper'), findsOneWidget);
+  });
+
+  testWidgets('update button calls the update hook', (t) async {
+    final c = _ctl();
+    String? updated;
+    c.onPluginUpdate = (item) async {
+      updated = item.id;
+      return null;
+    };
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.plugin, controller: c),
+      const Size(390, 844),
+    );
+    await t.tap(find.text('Docs Helper'));
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('Update'));
+    await t.pumpAndSettle();
+    expect(updated, 'docs-helper@zcode-official');
+  });
+
+  testWidgets('empty list renders the empty state', (t) async {
+    final c = SettingsController.fixture();
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.plugin, controller: c),
+      const Size(390, 844),
+    );
+    expect(find.text('No plugins installed'), findsOneWidget);
+  });
+
+  testWidgets('golden: installed list, en dark 390', (t) async {
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.plugin, controller: _ctl()),
+      const Size(390, 844),
+    );
+    await expectLater(
+      find.byType(MaterialApp).first,
+      matchesGoldenFile('goldens/plugins_installed_en_dark_390.png'),
+    );
+  });
+
+  testWidgets('golden: empty state, en dark 390', (t) async {
+    await pumpAt(
+      t,
+      settingsApp(
+          section: SettingsSectionId.plugin,
+          controller: SettingsController.fixture()),
+      const Size(390, 844),
+    );
+    await expectLater(
+      find.byType(MaterialApp).first,
+      matchesGoldenFile('goldens/plugins_empty_en_dark_390.png'),
+    );
+  });
+
+  testWidgets('golden: detail view, en dark 390', (t) async {
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.plugin, controller: _ctl()),
+      const Size(390, 844),
+    );
+    await t.tap(find.text('Docs Helper'));
+    await t.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp).first,
+      matchesGoldenFile('goldens/plugins_detail_en_dark_390.png'),
+    );
+  });
+}

@@ -16,6 +16,42 @@ final visibleDesktop = createSettingsPageConfig(isDesktop: true).sections.map((s
 
 BuildContext context0(WidgetTester t) => t.element(find.byType(SettingsPage));
 
+
+/// Seeded installed-plugin rows for the settings_test plugin goldens and
+/// alignment checks, built from the real plugins/overview shape through
+/// the shipping mapper (the fixture placeholders are gone - the page
+/// renders the live overview list).
+SettingsController pluginsSeededController() {
+  final c = SettingsController.fixture();
+  c.update((s) => s.plugins = [
+    pluginItemFromOverview({
+      'id': 'docs-helper@zcode-official',
+      'name': 'Docs Helper',
+      'marketplace': 'zcode-official',
+      'enabled': true,
+      'scope': 'user',
+      'installPath': '/home/u/.reev/plugins/zcode-official/docs-helper',
+      'version': '0.9.2',
+      'description': 'Search and cite documentation.',
+      'installedAt': '2026-11-20T09:30:00Z',
+      'updateStatus': 'update-available',
+      'latestVersion': '1.0.0',
+    }),
+    pluginItemFromOverview({
+      'id': 'design-review@zcode-official',
+      'name': 'Design Review',
+      'marketplace': 'zcode-official',
+      'enabled': false,
+      'scope': 'workspace',
+      'installPath': '/home/u/work/proj/.reev/plugins/design-review',
+      'version': '2.1.0',
+      'installedAt': '2026-10-02T12:00:00Z',
+      'updateStatus': 'none',
+    }),
+  ]);
+  return c;
+}
+
 void main() {
   testWidgets('Appearance theme picker persists id, switches mode, lists 12+12, ar names, no overflow at 2x', (t) async {
     final c = SettingsController.fixture();
@@ -170,7 +206,11 @@ void main() {
   group('end-edge alignment (RTL = left edge)', () {
     for (final s in [SettingsSectionId.plugin]) {
       testWidgets('${s.name} row trailing sits at the end edge', (t) async {
-        await pumpAt(t, settingsApp(section: s, rtl: true), lg);
+        await pumpAt(
+            t,
+            settingsApp(
+                section: s, rtl: true, controller: pluginsSeededController()),
+            lg);
         final page = t.getRect(find.byType(SettingsResourceRow).first);
         final tr = find.descendant(of: find.byType(SettingsResourceRow).first, matching: find.byType(SettingsSwitch));
         final r = s == SettingsSectionId.plugin ? t.getRect(tr) : t.getRect(find.byType(Text).at(0));
@@ -229,13 +269,23 @@ void main() {
       await expectLater(find.byType(SettingsPage), matchesGoldenFile('goldens/general_ar_dark_phone.png'));
     });
     testWidgets('plugin ar rtl dark phone', (t) async {
-      await pumpAt(t, settingsApp(section: SettingsSectionId.plugin, rtl: true), phone);
+      await pumpAt(
+          t,
+          settingsApp(
+              section: SettingsSectionId.plugin,
+              rtl: true,
+              controller: pluginsSeededController()),
+          phone);
       await expectLater(find.byType(SettingsPage), matchesGoldenFile('goldens/plugin_ar_dark_phone.png'));
     });
     for (final sz in const [Size(412, 915), Size(430, 932)]) {
       for (final s in [SettingsSectionId.plugin]) {
         testWidgets('${s.name} ar rtl dark ${sz.width.toInt()}x${sz.height.toInt()}', (t) async {
-          await pumpAt(t, settingsApp(section: s, rtl: true), sz);
+          await pumpAt(
+              t,
+              settingsApp(
+                  section: s, rtl: true, controller: pluginsSeededController()),
+              sz);
           await expectLater(find.byType(SettingsPage), matchesGoldenFile('goldens/${s.name}_ar_dark_${sz.width.toInt()}.png'));
         });
       }
@@ -260,7 +310,14 @@ void main() {
     });
     for (final s in [SettingsSectionId.general, SettingsSectionId.plugin, SettingsSectionId.mcp]) {
       testWidgets('${s.name} drill-in ar dark 390 2x', (t) async {
-        await pumpAt(t, settingsApp(section: s, rtl: true, textScale: 2), phone);
+        await pumpAt(
+            t,
+            settingsApp(
+                section: s,
+                rtl: true,
+                textScale: 2,
+                controller: pluginsSeededController()),
+            phone);
         await expectLater(find.byType(SettingsPage), matchesGoldenFile('goldens/${s.name}_ar_dark_390_2x.png'));
       });
     }

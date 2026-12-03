@@ -19,6 +19,7 @@ import '../shell/mcp_hub.dart';
 import '../shell/all_files_access.dart';
 import '../shell/model_registry_hub.dart';
 import '../shell/provider_hub.dart';
+import '../shell/plugins_settings_hub.dart';
 import '../shell/skills_hub.dart';
 import '../shell/settings_prefs.dart';
 import '../shell/subagent_limits.dart';
@@ -80,6 +81,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     if (seededSkills != null) _c.update((s) => s.skills = seededSkills);
     final seededMcp = ref.read(mcpServersProvider).valueOrNull;
     if (seededMcp != null) _c.update((s) => s.mcpServers = seededMcp);
+    final seededPlugins = ref.read(pluginsListProvider).valueOrNull;
+    if (seededPlugins != null) _c.update((s) => s.plugins = seededPlugins);
     // Mirror the persisted preference app-wide (session timeline filter).
     ref.read(showReasoningProvider.notifier).state = _c.showReasoning;
     _c.addListener(_sync);
@@ -134,6 +137,29 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             kind: ReevToastKind.warning);
       }
     };
+    // Installed plugins (host/plugins): the row updates locally on tap;
+    // the hub command runs here and a failure reloads (reverting the
+    // toggle). Uninstall/update return an error text the page shows.
+    _c.onPluginToggle = (item, v) async {
+      final ok = await setPluginEnabled(ref, item, v);
+      ref.invalidate(pluginsListProvider);
+      if (!ok && mounted) {
+        ReevToaster.show(context,
+            message: hubErrorText(context, 'fault.service.unavailable'),
+            kind: ReevToastKind.warning);
+      }
+    };
+    _c.onPluginUninstall = (item) async {
+      final err = await uninstallPlugin(ref, item);
+      ref.invalidate(pluginsListProvider);
+      return err;
+    };
+    _c.onPluginUpdate = (item) async {
+      final err = await updatePlugin(ref, item);
+      ref.invalidate(pluginsListProvider);
+      return err;
+    };
+    _c.onPluginsRefresh = () async => ref.invalidate(pluginsListProvider);
     // Reference header actions with a backend: refresh rescans the roots,
     // delete uninstalls. Import stays hidden (no picker flow ported) and
     // create stays hidden (the registry has no create command).
@@ -271,6 +297,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     ref.listen(skillsListProvider, (_, next) {
       final items = next.valueOrNull;
       if (items != null) _c.update((s) => s.skills = items);
+    });
+    // Live installed plugins (host/plugins/getOverview) replace the list.
+    ref.listen(pluginsListProvider, (_, next) {
+      final items = next.valueOrNull;
+      if (items != null) _c.update((s) => s.plugins = items);
     });
     ref.listen(archivedSessionsProvider, (_, rows) => _setArchived(rows));
     ref.listen(allFilesAccessProvider, (_, v) {

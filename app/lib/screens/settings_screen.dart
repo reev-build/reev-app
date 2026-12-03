@@ -142,6 +142,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     _c.onModelAdd = (p, m) => viaHub((r) => addModel(r, p, m));
     _c.onModelDelete = (p, m) => viaHub((r) => deleteModel(r, p, m));
     _c.onModelLabel = (p, m, t) => viaHub((r) => setModelLabel(r, p, m, t));
+    _c.onModelMetaSave = (p, m, meta) => viaHub((r) => setModelConfig(r, p, m, meta));
+    _c.onProviderSetEnabled = (id, v) => viaHub((r) => setProviderEnabled(r, id, v));
     _c.onProvidersRefresh = () async => ref.invalidate(providersListProvider);
     _c.onSubagentSave = (editing, next) => saveSubagent(ref, editing, next);
     _c.onSubagentDelete = (item) => deleteSubagent(ref, item);

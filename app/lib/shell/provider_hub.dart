@@ -10,6 +10,44 @@ Future<Map<String, dynamic>> _view(HostRpc rpc) async {
   return r is Map ? r.cast<String, dynamic>() : const {};
 }
 
+/// Model metadata from a view model row (`config`: enabled, properties
+/// {contextWindow, inputFormat{supportsText..}}, optionSpecs
+/// {maxOutputTokens{max}, reasoningLevel{values, map}}); the same shape the
+/// reference reads in ProviderModelMetadata.ts.
+/// Display name: config.properties.displayName (BE view); the older flat
+/// config.displayName is still accepted.
+String _displayName(Map m) {
+  final c = m['config'] is Map ? m['config'] as Map : const {};
+  final props = c['properties'] is Map ? c['properties'] as Map : const {};
+  return '${props['displayName'] ?? c['displayName'] ?? ''}';
+}
+
+ProviderModelMeta _metaOf(Map m) {
+  final c = m['config'] is Map ? m['config'] as Map : const {};
+  final props = c['properties'] is Map ? c['properties'] as Map : const {};
+  final spec = c['optionSpecs'] is Map ? c['optionSpecs'] as Map : const {};
+  final fmt = props['inputFormat'] is Map ? props['inputFormat'] as Map : const {};
+  final rl = spec['reasoningLevel'] is Map ? spec['reasoningLevel'] as Map : const {};
+  final mo = spec['maxOutputTokens'] is Map ? spec['maxOutputTokens'] as Map : const {};
+  return ProviderModelMeta(
+    contextWindow: (props['contextWindow'] as num?)?.toInt(),
+    maxOutputTokens: (mo['max'] as num?)?.toInt(),
+    // Top-level model.enabled is authoritative; config.enabled only if a rule set it.
+    enabled: m['enabled'] != false && c['enabled'] != false,
+    inputModalities: {
+      if (fmt['supportsText'] != false) 'text',
+      if (fmt['supportsImage'] == true) 'image',
+      if (fmt['supportsVideo'] == true) 'video',
+      if (fmt['supportsAudio'] == true) 'audio',
+      if (fmt['supportsPdf'] == true) 'pdf',
+    },
+    reasoningLevels: [
+      if (rl['values'] is List) for (final v in rl['values'] as List) '$v',
+    ],
+    reasoningMapping: rl['map'] is String ? rl['map'] as String : '',
+  );
+}
+
 List<ProviderItem> providersFromView(Map<String, dynamic> v) {
   final rows = v['providers'] is List ? v['providers'] as List : const [];
   return [
@@ -34,13 +72,16 @@ List<ProviderItem> providersFromView(Map<String, dynamic> v) {
             baseUrl: '${api['baseUrl'] ?? ''}',
             apiFormat: '${api['type'] ?? 'openai-chat-completions'}',
             apiKeySet: keySet,
+            enabled: e['enabled'] != false,
+            modelMeta: {
+              for (final m in models)
+                if (m is Map) '${m['modelId']}': _metaOf(m),
+            },
             // Display names live in the model rule config (`displayName`).
             modelLabels: {
               for (final m in models)
-                if (m is Map &&
-                    m['config'] is Map &&
-                    '${(m['config'] as Map)['displayName'] ?? ''}'.isNotEmpty)
-                  '${m['modelId']}': '${(m['config'] as Map)['displayName']}',
+                if (m is Map && _displayName(m).isNotEmpty)
+                  '${m['modelId']}': _displayName(m),
             },
           );
         }(),
@@ -287,6 +328,53 @@ Future<ProviderWrite> reorderModels(
     final view =
         _asView(await rpc('host/provider-settings/reorderPersonalModels', {
       'args': [pid, modelIds],
+    }));
+    return (null, view);
+  } catch (e) {
+    return (_err(e), null);
+  }
+}
+
+/// Provider card switch (hub `setPersonalProviderEnabled`).
+Future<ProviderWrite> setProviderEnabled(
+  HostRpc rpc,
+  String pid,
+  bool enabled,
+) async {
+  try {
+    final view =
+        _asView(await rpc('host/provider-settings/setPersonalProviderEnabled', {
+      'args': [pid, enabled],
+    }));
+    return (null, view);
+  } catch (e) {
+    return (_err(e), null);
+  }
+}
+
+/// Persist one model's metadata (hub `setPersonalModelConfig`; a null patch
+/// value deletes the key so cleared fields really clear).
+Future<ProviderWrite> setModelConfig(
+  HostRpc rpc,
+  String pid,
+  String model,
+  ProviderModelMeta m,
+) async {
+  try {
+    final view =
+        _asView(await rpc('host/provider-settings/setPersonalModelConfig', {
+      'args': [
+        pid,
+        model,
+        {
+          'contextWindow': m.contextWindow,
+          'maxOutputTokens': m.maxOutputTokens,
+          'inputModalities': m.inputModalities.toList()..sort(),
+          'reasoningLevels': m.reasoningLevels.isEmpty ? null : m.reasoningLevels,
+          'reasoningMapping':
+              m.reasoningMapping.trim().isEmpty ? null : m.reasoningMapping,
+        },
+      ],
     }));
     return (null, view);
   } catch (e) {

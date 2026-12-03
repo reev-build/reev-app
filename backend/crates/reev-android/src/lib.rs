@@ -242,6 +242,15 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
 
     fn start_inner(cfg: StartConfig, model: Option<Arc<dyn reev_agent_core::ModelClient>>) -> Result<Self, String> {
         let t_start = std::time::Instant::now();
+        // Panics on hub/worker threads are otherwise invisible on device (stderr is not captured),
+        // which made ws connection drops undiagnosable. Route them to logcat once per process.
+        static PANIC_HOOK: std::sync::Once = std::sync::Once::new();
+        PANIC_HOOK.call_once(|| {
+            std::panic::set_hook(Box::new(|info| {
+                let thread = std::thread::current();
+                log::error!(target: "REEV", "REEV_PANIC thread={} {info}", thread.name().unwrap_or("<unnamed>"));
+            }));
+        });
         let e = |x: std::io::Error| x.to_string();
         let data_dir = cfg.files_dir.clone();
         // Review/memory/checkpoint services resolve <ZCODE_DATA_BASE_DIR>/...; keep it equal to files_dir so
@@ -436,6 +445,15 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
                         auth_rate: reev_protocol::auth_rate::AuthRateLimiter::for_bind(&addr).map(std::sync::Arc::new),
                     };
                     let mut hc = HubConfig::new(server);
+                    // Connection lifecycle to logcat: the hub emits conn_open/conn_close/keepalive_timeout/
+                    // handler_panic/conn_force_closed events, but nothing on device subscribed them, so a
+                    // dropping websocket left no trace. One line per event is the recycle evidence.
+                    hc.on_event = Some(std::sync::Arc::new(|v: serde_json::Value| {
+                        let ev = v.get("ev").and_then(|e| e.as_str()).unwrap_or("");
+                        if matches!(ev, "conn_open" | "conn_close" | "conn_force_closed" | "keepalive_timeout" | "handler_panic" | "refused") {
+                            log::info!(target: "REEV", "REEV_WS {v}");
+                        }
+                    }));
                     hc.services = reg2;
                     hc.devices = Some(devices);
                     hc.log_dir = Some(seqlog_dir);
@@ -465,8 +483,8 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
                     reev_hub::share_svc::bind_hub(&hub);
                     let _ = ready_tx.send(Ok(addr.port()));
                     tokio::select! {
-                        _ = hub.serve(l) => {}
-                        _ = tokio::task::spawn_blocking(move || { let _ = stop_rx.recv(); }) => {}
+                        _ = hub.serve(l) => { log::warn!(target: "REEV", "REEV_HUB_SERVE ended: listener loop returned (all sockets now refuse)"); }
+                        _ = tokio::task::spawn_blocking(move || { let _ = stop_rx.recv(); }) => { log::info!(target: "REEV", "REEV_HUB_SERVE ended: stop requested"); }
                     }
                 });
                 rt.shutdown_background();

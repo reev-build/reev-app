@@ -201,10 +201,21 @@ Future<ProviderWrite> setModelLabel(
 /// the Discover sheet can show why it is empty.
 Future<List<DiscoveredModelItem>?> discoverModels(
   HostRpc rpc,
-  String providerId,
-) async {
+  String providerId, {
+  ProviderDraft? draft,
+}) async {
+  // Optional draft = the card's unsaved baseUrl / apiFormat / apiKey, so
+  // Discover works before Save (hub discoverModels second argument).
   final r = await rpc('host/provider-settings/discoverModels', {
-    'args': [providerId],
+    'args': [
+      providerId,
+      if (draft != null)
+        {
+          'baseUrl': draft.baseUrl,
+          'apiFormat': draft.apiFormat,
+          if (draft.apiKey.isNotEmpty) 'apiKey': draft.apiKey,
+        },
+    ],
   });
   if (r is! Map) throw Exception('unexpected discover response');
   if (r['success'] == false) {
@@ -245,5 +256,40 @@ Future<String?> testModelConnectivity(
     return msg.isEmpty ? 'test failed' : msg;
   } catch (e) {
     return _err(e);
+  }
+}
+
+/// Persist the per-model enable switch (hub `setPersonalModelEnabled`).
+Future<ProviderWrite> setModelEnabled(
+  HostRpc rpc,
+  String pid,
+  String model,
+  bool enabled,
+) async {
+  try {
+    final view =
+        _asView(await rpc('host/provider-settings/setPersonalModelEnabled', {
+      'args': [pid, model, enabled],
+    }));
+    return (null, view);
+  } catch (e) {
+    return (_err(e), null);
+  }
+}
+
+/// Persist a drag reorder of one provider's models (hub `reorderPersonalModels`).
+Future<ProviderWrite> reorderModels(
+  HostRpc rpc,
+  String pid,
+  List<String> modelIds,
+) async {
+  try {
+    final view =
+        _asView(await rpc('host/provider-settings/reorderPersonalModels', {
+      'args': [pid, modelIds],
+    }));
+    return (null, view);
+  } catch (e) {
+    return (_err(e), null);
   }
 }

@@ -696,6 +696,15 @@ class SettingsController extends ChangeNotifier {
   Future<List<DiscoveredModelItem>?> Function(String providerId)?
       onModelsDiscover;
 
+  /// Discovery from the card's CURRENT (possibly unsaved) base URL, API
+  /// format and key, so Discover works before Save. Preferred over
+  /// [onModelsDiscover] when set; a thrown error's text is shown in the sheet.
+  Future<List<DiscoveredModelItem>?> Function(
+    String providerId,
+    ProviderDraft draft,
+  )?
+      onModelsDiscoverDraft;
+
   /// Live template catalog override for the add-provider picker; null uses
   /// the ship-time catalog in provider_catalog.dart.
   List<ProviderTemplateItem>? providerTemplates;

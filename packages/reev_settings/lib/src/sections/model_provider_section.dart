@@ -849,7 +849,17 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
       useSafeArea: true,
       builder: (_) => _DiscoverSheet(
         l: l,
-        fetch: _c.onModelsDiscover == null
+        fetch: _c.onModelsDiscoverDraft != null
+            ? () => _c.onModelsDiscoverDraft!(
+                sel.id,
+                ProviderDraft(
+                  name: _name.text.trim(),
+                  baseUrl: _url.text.trim(),
+                  apiKey: _key.text,
+                  apiFormat: _format,
+                ),
+              )
+            : _c.onModelsDiscover == null
             ? null
             : () => _c.onModelsDiscover!(sel.id),
       ),

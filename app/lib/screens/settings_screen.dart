@@ -146,6 +146,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       if (rpc == null) throw Exception(hubErrorText(context, 'fault.service.unavailable'));
       return discoverModels(rpc, id);
     };
+    // Unsaved card values (base URL, format, key) go to the hub with the id.
+    _c.onModelsDiscoverDraft = (id, draft) async {
+      final rpc = ref.read(hostRpcProvider);
+      if (rpc == null) throw Exception(hubErrorText(context, 'fault.service.unavailable'));
+      return discoverModels(rpc, id, draft: draft);
+    };
+    // Per-model enable switch and drag reorder were local-only before.
+    _c.onModelSetEnabled = (p, m, v) => viaHub((r) => setModelEnabled(r, p, m, v));
+    _c.onModelReorder = (p, ids) => viaHub((r) => reorderModels(r, p, ids));
     _c.onModelTest = (id, model) async {
       final rpc = ref.read(hostRpcProvider);
       if (rpc == null) return hubErrorText(context, 'fault.service.unavailable');

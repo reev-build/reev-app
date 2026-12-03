@@ -314,6 +314,38 @@ void main() {
     expect(find.textContaining('unavailable'), findsOneWidget);
     expect(realException(t), isNull);
   });
+
+  testWidgets('Discover sends the unsaved base URL, format and key', (t) async {
+    final c = SettingsController.fixture();
+    ProviderDraft? seen;
+    c.onModelsDiscoverDraft = (id, d) async {
+      seen = d;
+      return const [DiscoveredModelItem(id: 'acme-a')];
+    };
+    c.providers = const [
+      ProviderItem(
+        id: 'p1',
+        name: 'Mine',
+        status: ProviderStatus.notConfigured,
+        baseUrl: 'https://a.example/v1',
+      ),
+    ];
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.modelProvider, controller: c),
+      const Size(1200, 1600),
+    );
+    final fields = find.byType(EditableText);
+    await t.enterText(fields.at(1), 'https://typed.example/v1');
+    await t.enterText(fields.at(2), 'sk-typed');
+    await t.pump();
+    await t.tap(find.text('Discover models'));
+    await t.pumpAndSettle();
+    expect(seen?.baseUrl, 'https://typed.example/v1');
+    expect(seen?.apiKey, 'sk-typed');
+    expect(find.text('acme-a'), findsOneWidget);
+    expect(realException(t), isNull);
+  });
 }
 
 String tester_nameField(WidgetTester t) {

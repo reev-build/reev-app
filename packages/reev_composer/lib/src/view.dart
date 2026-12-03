@@ -779,9 +779,21 @@ class _State extends ConsumerState<ReevComposerView> {
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   for (var i = 0; i < items.length; i++)
                     if (items[i] is! SizedBox)
-                      ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 220),
-                          child: items[i]),
+                      // Flexible: on a narrow phone (320-360dp, large text) the
+                      // chips share what the toolbar has left and ellipsize,
+                      // instead of overflowing past the send button.
+                      // The context ring (items[0]) keeps its size; only the
+                      // model / thought pills give way.
+                      if (i == 0)
+                        ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 220),
+                            child: items[i])
+                      else
+                        Flexible(
+                          child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 220),
+                              child: items[i]),
+                        ),
                 ]),
               ),
             ),

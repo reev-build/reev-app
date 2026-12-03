@@ -71,15 +71,31 @@ class ComposerPillMenu<T> extends StatelessWidget {
                     ),
                   ])
                 : Row(mainAxisSize: MainAxisSize.min, children: [
+              // One Text.rich (label + dimmer suffix): a long label ellipsizes
+              // first and the suffix stays attached, instead of two flex
+              // siblings splitting the width and both collapsing.
               Flexible(
-                child: Text(triggerLabel ?? current.label,
-                    overflow: TextOverflow.ellipsis,
-                    style: labelStyle ?? type.base.copyWith(color: colors.foregroundSubtle, fontWeight: FontWeight.w500)),
+                child: Text.rich(
+                  TextSpan(
+                    text: triggerLabel ?? current.label,
+                    style: labelStyle ??
+                        type.base.copyWith(
+                            color: colors.foregroundSubtle,
+                            fontWeight: FontWeight.w500),
+                    children: [
+                      if (triggerSuffix != null) ...[
+                        const WidgetSpan(child: SizedBox(width: 5)),
+                        TextSpan(
+                          text: triggerSuffix,
+                          style: suffixStyle ?? labelStyle,
+                        ),
+                      ],
+                    ],
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-              if (triggerSuffix != null) ...[
-                const SizedBox(width: 5),
-                Text(triggerSuffix!, maxLines: 1, style: suffixStyle ?? labelStyle),
-              ],
               Icon(Icons.expand_more, size: chevronSize, color: colors.foregroundSubtle),
             ]),
           ),

@@ -156,6 +156,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             kind: ReevToastKind.warning);
       }
     };
+    _c.onSubagentModelOverride = (item, sel) => setSubagentModelOverride(ref, item, sel);
     // Discover + connectivity test run in the hub (it holds the stored key).
     _c.onModelsDiscover = (id) async {
       final rpc = ref.read(hostRpcProvider);
@@ -374,6 +375,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   @override
   Widget build(BuildContext context) {
     final r = context.r;
+    final subModels = ref.watch(subagentModelChoicesProvider);
+    _c.subagentModels = subModels.valueOrNull ?? const [];
+    _c.subagentModelsLoading = subModels.isLoading;
     ref.listen(subagentDefsProvider, (_, next) {
       final items = next.valueOrNull;
       if (items != null) _c.update((s) => s.subagents = items);

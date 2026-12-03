@@ -57,6 +57,58 @@ void main() {
     expect(saved?.path, '/a/helper.md');
   });
 
+  testWidgets('unknown tools survive an edit; new agent defaults to yellow', (t) async {
+    final c = _ctl();
+    c.subagents = [
+      ...c.subagents,
+      const SubagentItem(
+        name: 'helper',
+        description: 'd',
+        systemPrompt: 'p',
+        id: 'user:user:helper',
+        path: '/a/helper.md',
+        tools: ['Read', 'mcp__x__do', 'Agent(Explore)'],
+        toolsCount: 3,
+      ),
+    ];
+    final saved = <SubagentItem>[];
+    c.onSubagentSave = (e, n) async {
+      saved.add(n);
+      return null;
+    };
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.subagents, controller: c),
+      const Size(390, 2200),
+    );
+    await t.tap(find.text('helper'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Save'));
+    await t.pumpAndSettle();
+    expect(saved.single.tools, ['Read', 'mcp__x__do', 'Agent(Explore)']);
+  });
+
+  testWidgets('custom tools list shows checkbox rows with a red dot on Bash/Edit/Write', (t) async {
+    final c = _ctl();
+    c.subagents = [
+      ...c.subagents,
+      const SubagentItem(
+        name: 'helper', description: 'd', systemPrompt: 'p',
+        id: 'user:user:helper', path: '/a/helper.md', tools: ['Read'], toolsCount: 1,
+      ),
+    ];
+    c.onSubagentSave = (e, n) async => null;
+    await pumpAt(t, settingsApp(section: SettingsSectionId.subagents, controller: c), const Size(390, 2200));
+    await t.tap(find.text('helper'));
+    await t.pumpAndSettle();
+    for (final tool in ['Bash', 'Edit', 'Write']) {
+      expect(find.byKey(ValueKey('subagent.risk.$tool')), findsOneWidget);
+    }
+    expect(find.byKey(const ValueKey('subagent.risk.Read')), findsNothing);
+    expect(find.byKey(const ValueKey('subagent.tool.Grep')), findsOneWidget);
+    await expectLater(find.byType(SettingsPage), matchesGoldenFile('goldens/subagents_form_tools_en_390.png'));
+  });
+
   testWidgets('built-in subagents are listed with no user agents', (t) async {
     await pumpAt(
       t,

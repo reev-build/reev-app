@@ -1,5 +1,6 @@
 import 'mcp_section.dart';
 import 'subagent_form.dart';
+import 'subagent_model_override.dart';
 import 'plugins_section.dart' show PluginsListSection;
 import 'plugins_store_section.dart' show PluginsStoreSection;
 export 'mcp_section.dart';
@@ -322,15 +323,30 @@ class _PluginTabsSectionState extends State<PluginTabsSection> {
   }
 }
 
+/// Plugin agents grouped by owning plugin (reference: groupPluginAgentsById).
+List<(String, List<SubagentItem>)> _byPlugin(List<SubagentItem> items) {
+  final m = <String, List<SubagentItem>>{};
+  for (final s in items) {
+    final k = (s.pluginName ?? '').trim().isNotEmpty
+        ? s.pluginName!.trim()
+        : s.name.split(':').first;
+    (m[k] ??= []).add(s);
+  }
+  return [for (final e in m.entries) (e.key, e.value)];
+}
+
 class SubagentsSection extends StatelessWidget {
   const SubagentsSection({super.key, required this.scope});
   final SectionScope scope;
   @override
   Widget build(BuildContext context) {
     final l = scope.l;
-    final user = scope.c.subagents.where((s) => !s.builtIn).toList();
+    final user = scope.c.subagents
+        .where((s) => !s.builtIn && !s.fromPlugin)
+        .toList();
     final builtIn = scope.c.subagents.where((s) => s.builtIn).toList();
-    Widget row(SubagentItem s, {required bool toggle}) => SettingsResourceRow(
+    final plugin = scope.c.subagents.where((s) => s.fromPlugin).toList();
+    Widget plainRow(SubagentItem s, {required bool toggle}) => SettingsResourceRow(
       title: s.name,
       subtitle: s.description ?? l.settingsSubagentsNoDescription,
       badges: [
@@ -354,6 +370,35 @@ class SubagentsSection extends StatelessWidget {
             )
           : null,
     );
+    Widget row(SubagentItem s, {required bool toggle}) {
+      final base = plainRow(s, toggle: toggle);
+      final hook = scope.c.onSubagentModelOverride;
+      if (!s.supportsModelOverride || hook == null) return base;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          base,
+          SubagentModelOverride(
+            key: ValueKey('subagent.override.${s.id ?? s.name}'),
+            agent: s,
+            models: scope.c.subagentModels,
+            loading: scope.c.subagentModelsLoading,
+            onChange: (sel) async {
+              final err = await hook(s, sel);
+              if (err == null) {
+                scope.c.update(
+                  (c) => c.subagents = [
+                    for (final k in c.subagents) k == s ? k.withOverride(sel) : k,
+                  ],
+                );
+              }
+              return err;
+            },
+          ),
+        ],
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -375,7 +420,7 @@ class SubagentsSection extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 16),
-        _subagentList(scope, l, user, builtIn, row),
+        _subagentList(scope, l, user, builtIn, plugin, row),
       ],
     );
   }
@@ -385,6 +430,7 @@ class SubagentsSection extends StatelessWidget {
     ReevL10n l,
     List<SubagentItem> user,
     List<SubagentItem> builtIn,
+    List<SubagentItem> plugin,
     Widget Function(SubagentItem, {required bool toggle}) row,
   ) {
     return _ResourceSection<SubagentItem>(
@@ -426,13 +472,26 @@ class SubagentsSection extends StatelessWidget {
           for (final s in builtIn)
             if (q.isEmpty || s.name.toLowerCase().contains(q)) s,
         ];
-        if (b.isEmpty) return const [];
+        final pl = [
+          for (final s in plugin)
+            if (q.isEmpty ||
+                s.name.toLowerCase().contains(q) ||
+                (s.description ?? '').toLowerCase().contains(q))
+              s,
+        ];
         return [
-          SettingsResourceGroup(
-            title: l.settingsSubagentsGroupBuiltIn,
-            count: b.length,
-            children: [for (final s in b) row(s, toggle: false)],
-          ),
+          if (b.isNotEmpty)
+            SettingsResourceGroup(
+              title: l.settingsSubagentsGroupBuiltIn,
+              count: b.length,
+              children: [for (final s in b) row(s, toggle: false)],
+            ),
+          for (final g in _byPlugin(pl))
+            SettingsResourceGroup(
+              title: g.$1,
+              count: g.$2.length,
+              children: [for (final s in g.$2) row(s, toggle: false)],
+            ),
         ];
       },
     );

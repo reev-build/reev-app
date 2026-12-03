@@ -87,14 +87,25 @@ class _SubagentFormState extends State<SubagentForm> {
   late final _prompt = TextEditingController(
     text: widget.initial?.systemPrompt ?? '',
   );
-  late String _color = widget.initial?.color ?? 'blue';
+  late String _color = widget.initial?.color ?? 'yellow';
   late bool _inject = widget.initial?.injectAgentsMd ?? true;
   late bool _workspace = widget.initial?.scopeIsWorkspace ?? false;
   late bool _all = () {
     final t = widget.initial?.tools;
     return t == null || t.isEmpty || t.contains('*');
   }();
-  late final Set<String> _tools = {...?widget.initial?.tools}..remove('*');
+  late final Set<String> _tools = {
+    for (final t in widget.initial?.tools ?? const <String>[])
+      if (subagentToolOptions.contains(t)) t,
+  };
+
+  /// Tool strings the form has no checkbox for (mcp__x, Agent(...), ...).
+  /// Kept and merged back on save so editing never deletes them (reference:
+  /// getPreservedTools / mergeTools).
+  late final List<String> _preservedTools = [
+    for (final t in widget.initial?.tools ?? const <String>[])
+      if (t != '*' && t.isNotEmpty && !subagentToolOptions.contains(t)) t,
+  ];
   bool _saving = false;
   String? _saveError;
 
@@ -137,7 +148,13 @@ class _SubagentFormState extends State<SubagentForm> {
       _saving = true;
       _saveError = null;
     });
-    final tools = _all ? null : subagentToolOptions.where(_tools.contains).toList();
+    final merged = _all
+        ? <String>[]
+        : <String>{
+            ...subagentToolOptions.where(_tools.contains),
+            ..._preservedTools,
+          }.toList();
+    final List<String>? tools = merged.isEmpty ? null : merged;
     final next = SubagentItem(
       name: _name.text.trim(),
       description: _desc.text.trim(),
@@ -293,19 +310,35 @@ class _SubagentFormState extends State<SubagentForm> {
                   style: t.sm.copyWith(color: col.foregroundSubtle),
                 ),
                 if (!_all)
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      for (final tool in subagentToolOptions)
-                        FilterChip(
-                          label: Text(tool),
-                          selected: _tools.contains(tool),
-                          onSelected: (v) => setState(
-                            () => v ? _tools.add(tool) : _tools.remove(tool),
-                          ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: col.card,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: col.border),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final tool in subagentToolOptions)
+                              _ToolCheckbox(
+                                key: ValueKey('subagent.tool.$tool'),
+                                label: tool,
+                                checked: _tools.contains(tool),
+                                risky: _riskyTools.contains(tool),
+                                onToggle: () => setState(
+                                  () => _tools.contains(tool)
+                                      ? _tools.remove(tool)
+                                      : _tools.add(tool),
+                                ),
+                              ),
+                          ],
                         ),
-                    ],
+                      ),
+                    ),
                   ),
               ],
             ),
@@ -333,6 +366,94 @@ class _SubagentFormState extends State<SubagentForm> {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// Tools whose chip carries a red risk dot (reference RISKY_TOOLS).
+const _riskyTools = {'Bash', 'Edit', 'Write'};
+
+/// Checkbox row (reference ToolCheckbox): 16px box, label, red dot for risky
+/// tools. 48dp hit area.
+class _ToolCheckbox extends StatelessWidget {
+  const _ToolCheckbox({
+    super.key,
+    required this.label,
+    required this.checked,
+    required this.risky,
+    required this.onToggle,
+  });
+  final String label;
+  final bool checked, risky;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.typography;
+    return Semantics(
+      checked: checked,
+      label: label,
+      excludeSemantics: true,
+      onTap: onToggle,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(6),
+        onTap: onToggle,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.symmetric(horizontal: 8),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: Center(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: checked ? c.primary : c.input,
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(
+                          color: checked ? c.primary : c.inputBorder,
+                        ),
+                      ),
+                      child: SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: checked
+                            ? Icon(Icons.check, size: 14, color: c.primaryForeground)
+                            : null,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textDirection: TextDirection.ltr,
+                    style: t.base.copyWith(
+                      color: c.foreground,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                if (risky)
+                  DecoratedBox(
+                    key: ValueKey('subagent.risk.$label'),
+                    decoration: BoxDecoration(
+                      color: c.destructive,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const SizedBox(width: 6, height: 6),
+                  ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

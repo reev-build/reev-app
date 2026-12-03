@@ -287,6 +287,50 @@ PluginItem pluginItemFromOverview(Map e) {
   );
 }
 
+/// A model selection as the hub stores it: {providerId, modelId,
+/// options:{reasoningLevel}}. Used for the per-agent model override
+/// (host/subagents setBuiltInModelOverride / setPluginAgentModelOverride).
+class SubagentModelSel {
+  const SubagentModelSel(this.providerId, this.modelId, [this.reasoningLevel]);
+  final String providerId, modelId;
+  final String? reasoningLevel;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SubagentModelSel &&
+      other.providerId == providerId &&
+      other.modelId == modelId &&
+      other.reasoningLevel == reasoningLevel;
+  @override
+  int get hashCode => Object.hash(providerId, modelId, reasoningLevel);
+}
+
+/// One selectable model for the override control (from the hub
+/// model-selection view). [levels] are the reasoning levels the model
+/// supports, low to high (value + label); empty means no reasoning control.
+class SubagentModelChoice {
+  const SubagentModelChoice({
+    required this.providerId,
+    required this.providerName,
+    required this.modelId,
+    required this.label,
+    this.levels = const [],
+    this.defaultLevel,
+  });
+  final String providerId, providerName, modelId, label;
+  final List<({String value, String label})> levels;
+  final String? defaultLevel;
+
+  /// The hub sends no default level. Use [defaultLevel] when present, else
+  /// "medium" when the model has it, else the first level.
+  String pickDefaultLevel() {
+    for (final want in [defaultLevel, 'medium']) {
+      if (want != null && levels.any((l) => l.value == want)) return want;
+    }
+    return levels.first.value;
+  }
+}
+
 class SubagentItem {
   const SubagentItem({
     required this.name,
@@ -303,6 +347,9 @@ class SubagentItem {
     this.scopeIsWorkspace = false,
     this.fromPlugin = false,
     this.extra = const {},
+    this.modelSelection,
+    this.modelOverride,
+    this.pluginName,
   });
   final String name;
   final String? description;
@@ -324,6 +371,37 @@ class SubagentItem {
   /// update so an edit never drops them.
   final Map<String, Object?> extra;
 
+  /// Effective model (agent.modelSelection) and the user override
+  /// (agent.modelSelectionOverride, null = none) from the hub list.
+  final SubagentModelSel? modelSelection, modelOverride;
+
+  /// Owning plugin's name for plugin agents (the list groups by it).
+  final String? pluginName;
+
+  /// Built-in and plugin agents are read-only profiles; their model and
+  /// reasoning effort are overridden inline (reference: supportsModelOverride).
+  bool get supportsModelOverride => (builtIn && (name == 'general-purpose' || name == 'Explore')) || fromPlugin;
+
+  SubagentItem withOverride(SubagentModelSel? sel) => SubagentItem(
+    name: name,
+    description: description,
+    toolsCount: toolsCount,
+    builtIn: builtIn,
+    enabled: enabled,
+    id: id,
+    path: path,
+    color: color,
+    systemPrompt: systemPrompt,
+    tools: tools,
+    injectAgentsMd: injectAgentsMd,
+    scopeIsWorkspace: scopeIsWorkspace,
+    fromPlugin: fromPlugin,
+    extra: extra,
+    modelSelection: modelSelection,
+    modelOverride: sel,
+    pluginName: pluginName,
+  );
+
   SubagentItem copyWith({bool? enabled}) => SubagentItem(
     name: name,
     description: description,
@@ -339,6 +417,9 @@ class SubagentItem {
     scopeIsWorkspace: scopeIsWorkspace,
     fromPlugin: fromPlugin,
     extra: extra,
+    modelSelection: modelSelection,
+    modelOverride: modelOverride,
+    pluginName: pluginName,
   );
 }
 
@@ -706,6 +787,15 @@ class SettingsController extends ChangeNotifier {
   onSubagentSave;
   Future<String?> Function(SubagentItem item)? onSubagentDelete;
   void Function(SubagentItem item, bool enabled)? onSubagentToggle;
+
+  /// Model override for a built-in or plugin agent (null selection clears it
+  /// back to the default). Returns an error text or null; saved on change.
+  Future<String?> Function(SubagentItem item, SubagentModelSel? sel)?
+  onSubagentModelOverride;
+
+  /// Models the override control offers, and whether the list is still loading.
+  List<SubagentModelChoice> subagentModels = const [];
+  bool subagentModelsLoading = false;
 
   /// Provider hooks (app layer, hub provider-settings). Each returns an error
   /// text, or null on success; the app reloads [providers] afterwards.

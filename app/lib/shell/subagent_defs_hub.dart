@@ -8,7 +8,7 @@ import 'host_services.dart';
 /// list, createAgent, updateAgent, deleteAgent, setEnabled). Not the live
 /// run list (subagents_hub.dart, host/subagent-runs). The hub returns the
 /// built-in profiles (general-purpose, Explore) first, so the page is never
-/// empty. Plugin-provided agents are left out of this page for now.
+/// empty. Plugin-provided agents are listed read-only (model override only).
 final subagentDefsProvider = FutureProvider<List<SubagentItem>?>((ref) async {
   final rpc = ref.watch(hostRpcProvider);
   if (rpc == null) return null;
@@ -23,7 +23,7 @@ final subagentDefsProvider = FutureProvider<List<SubagentItem>?>((ref) async {
   for (final e in rows) {
     if (e is! Map) continue;
     final scope = '${e['scope'] ?? e['source'] ?? 'user'}';
-    if (scope == 'plugin' || '${e['source']}' == 'plugin') continue;
+    final fromPlugin = scope == 'plugin' || '${e['source']}' == 'plugin';
     final tools = e['tools'] is List
         ? [for (final t in e['tools'] as List) '$t']
         : null;
@@ -43,6 +43,10 @@ final subagentDefsProvider = FutureProvider<List<SubagentItem>?>((ref) async {
         builtIn: scope == 'built-in',
         scopeIsWorkspace: scope == 'workspace',
         enabled: e['enabled'] != false,
+        fromPlugin: fromPlugin,
+        pluginName: fromPlugin ? e['pluginName'] as String? : null,
+        modelSelection: _sel(e['modelSelection']),
+        modelOverride: _sel(e['modelSelectionOverride']),
         extra: {
           for (final k in _extraKeys)
             if (e[k] != null) k: e[k],
@@ -52,6 +56,98 @@ final subagentDefsProvider = FutureProvider<List<SubagentItem>?>((ref) async {
   }
   return out;
 });
+
+SubagentModelSel? _sel(Object? v) {
+  if (v is! Map) return null;
+  final p = '${v['providerId'] ?? ''}', m = '${v['modelId'] ?? ''}';
+  if (p.isEmpty || m.isEmpty) return null;
+  final o = v['options'];
+  final r = o is Map ? o['reasoningLevel'] : null;
+  return SubagentModelSel(p, m, r is String && r.isNotEmpty ? r : null);
+}
+
+/// Models offered by the override control, from the hub model-selection view.
+/// Reasoning levels come from config.optionSpecs.reasoningLevel.values on the
+/// model entry (verified shape from BE's real getView).
+final subagentModelChoicesProvider =
+    FutureProvider<List<SubagentModelChoice>>((ref) async {
+  final rpc = ref.watch(hostRpcProvider);
+  if (rpc == null) return const [];
+  final r = await rpc('host/model-selection/getView', {'args': []});
+  if (r is! Map || r['providers'] is! List) return const [];
+  final out = <SubagentModelChoice>[];
+  for (final e in r['providers'] as List) {
+    if (e is! Map) continue;
+    final pid = '${e['providerId'] ?? ''}';
+    if (pid.isEmpty) continue;
+    final pname = '${e['providerName'] ?? e['templateId'] ?? pid}';
+    for (final m in (e['models'] is List ? e['models'] as List : const [])) {
+      if (m is! Map) continue;
+      final mid = '${m['modelId'] ?? ''}';
+      if (mid.isEmpty) continue;
+      final cfg = m['config'] is Map ? m['config'] as Map : const {};
+      final label = '${cfg['displayName'] ?? ''}';
+      // Levels live at config.optionSpecs.reasoningLevel.values (plain id
+      // strings, e.g. low/high); no labels or default travel on the wire.
+      final specs = cfg['optionSpecs'];
+      final rl = specs is Map ? specs['reasoningLevel'] : null;
+      final vals = rl is Map && rl['values'] is List
+          ? [
+              for (final v in rl['values'] as List)
+                if (v is String && v.isNotEmpty) v,
+            ]
+          : const <String>[];
+      final levels = [for (final v in vals) (value: v, label: v)];
+      out.add(
+        SubagentModelChoice(
+          providerId: pid,
+          providerName: pname,
+          modelId: mid,
+          label: label.isEmpty ? mid : label,
+          levels: levels,
+        ),
+      );
+    }
+  }
+  return out;
+});
+
+/// Built-in agents are overridden by agentName, plugin agents by their
+/// `plugin:` id. A null [sel] clears the override. Returns an error text or null.
+Future<String?> setSubagentModelOverride(
+  WidgetRef ref,
+  SubagentItem item,
+  SubagentModelSel? sel,
+) async {
+  final rpc = ref.read(hostRpcProvider);
+  if (rpc == null) return 'offline';
+  final selection = sel == null
+      ? null
+      : {
+          'providerId': sel.providerId,
+          'modelId': sel.modelId,
+          if (sel.reasoningLevel != null)
+            'options': {'reasoningLevel': sel.reasoningLevel},
+        };
+  try {
+    if (item.fromPlugin) {
+      if (item.id == null) return 'offline';
+      await rpc('host/subagents/setPluginAgentModelOverride', {
+        'agentId': item.id,
+        'modelSelection': selection,
+      });
+    } else {
+      await rpc('host/subagents/setBuiltInModelOverride', {
+        'agentName': item.name,
+        'modelSelection': selection,
+      });
+    }
+    ref.invalidate(subagentDefsProvider);
+    return null;
+  } catch (e) {
+    return _msg(e);
+  }
+}
 
 const _extraKeys = [
   'model',

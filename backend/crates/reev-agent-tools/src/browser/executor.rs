@@ -148,14 +148,14 @@ impl MobileBrowserExecutor {
                 exec.on_payload(payload);
             }
         }));
-        *executor.unsubscribe.lock().unwrap() = Some(unsub);
+        *crate::lock_recover(&executor.unsubscribe) = Some(unsub);
         executor
     }
 
     fn on_payload(&self, payload: &str) {
         let mut lines = Vec::new();
         {
-            let mut acc = self.response_line.lock().unwrap();
+            let mut acc = crate::lock_recover(&self.response_line);
             acc.push_str(payload);
             while let Some(i) = acc.find('\n') {
                 let line = acc[..i].trim().to_string();
@@ -181,7 +181,7 @@ impl MobileBrowserExecutor {
             }
         };
         let Some(id) = parsed.get("id").and_then(Value::as_str) else { return };
-        let entry = { self.pending.lock().unwrap().remove(id) };
+        let entry = { crate::lock_recover(&self.pending).remove(id) };
         let Some(entry) = entry else { return };
         let result = match validate::command_result(parsed.get("result").unwrap_or(&Value::Null)) {
             Ok(()) => parsed.get("result").cloned().unwrap_or(Value::Null),
@@ -201,13 +201,13 @@ impl MobileBrowserExecutor {
             }
         };
         let (lock, cv) = &*entry.slot;
-        *lock.lock().unwrap() = Some(result);
+        *crate::lock_recover(&lock) = Some(result);
         cv.notify_all();
     }
 
     /// request(): write one REEV_BROWSER_REQ line and await the matching response.
     pub fn request(&self, command: Value, context: &MobileBrowserRequestContext) -> Result<Value, String> {
-        if *self.disposed.lock().unwrap() {
+        if *crate::lock_recover(&self.disposed) {
             return Err("mobile browser executor disposed".into());
         }
         if !self.bridge.is_attached() {
@@ -215,16 +215,16 @@ impl MobileBrowserExecutor {
         }
         let id = super::uuid_v4();
         let slot = Arc::new((Mutex::new(None), Condvar::new()));
-        self.pending.lock().unwrap().insert(id.clone(), PendingEntry { slot: slot.clone() });
+        crate::lock_recover(&self.pending).insert(id.clone(), PendingEntry { slot: slot.clone() });
         let started = Instant::now();
         let line = format!("{}{}\n", REQUEST_PREFIX, json!({"id": id, "command": command, "context": context.to_json()}));
         self.bridge.write_request(&line);
         let method = command.get("method").and_then(Value::as_str).unwrap_or_default().to_string();
         let (lock, cv) = &*slot;
-        let mut guard = lock.lock().unwrap();
+        let mut guard = crate::lock_recover(&lock);
         loop {
             if let Some(v) = guard.take() {
-                self.pending.lock().unwrap().remove(&id);
+                crate::lock_recover(&self.pending).remove(&id);
                 if let Some(l) = &self.logger {
                     l.info(&format!("command {method} settled in {}ms", started.elapsed().as_millis()));
                 }
@@ -233,7 +233,7 @@ impl MobileBrowserExecutor {
             let (g, timeout) = cv.wait_timeout(guard, self.timeout).unwrap();
             guard = g;
             if timeout.timed_out() && guard.is_none() {
-                self.pending.lock().unwrap().remove(&id);
+                crate::lock_recover(&self.pending).remove(&id);
                 return Err(format!("mobile browser command timeout: {method}"));
             }
         }
@@ -256,24 +256,24 @@ impl MobileBrowserExecutor {
     }
 
     pub fn pending_count(&self) -> usize {
-        self.pending.lock().unwrap().len()
+        crate::lock_recover(&self.pending).len()
     }
 
     pub fn dispose(&self) {
         {
-            let mut disposed = self.disposed.lock().unwrap();
+            let mut disposed = crate::lock_recover(&self.disposed);
             if *disposed {
                 return;
             }
             *disposed = true;
         }
-        if let Some(unsub) = self.unsubscribe.lock().unwrap().take() {
+        if let Some(unsub) = crate::lock_recover(&self.unsubscribe).take() {
             unsub();
         }
-        let entries: Vec<PendingEntry> = self.pending.lock().unwrap().drain().map(|(_, e)| e).collect();
+        let entries: Vec<PendingEntry> = crate::lock_recover(&self.pending).drain().map(|(_, e)| e).collect();
         for entry in entries {
             let (lock, cv) = &*entry.slot;
-            *lock.lock().unwrap() = Some(json!({"ok": false,
+            *crate::lock_recover(&lock) = Some(json!({"ok": false,
                 "error": {"code": "cancelled", "message": "mobile browser executor disposed"},
                 "elapsedMs": 0}));
             cv.notify_all();
@@ -334,7 +334,7 @@ impl StdioBrowserBridge {
                         while let Some(i) = buffer.iter().position(|b| *b == b'\n') {
                             let line: Vec<u8> = buffer.drain(..=i).collect();
                             let text = String::from_utf8_lossy(&line).to_string();
-                            for handler in h2.lock().unwrap().iter() {
+                            for handler in crate::lock_recover(&h2).iter() {
                                 handler(&text);
                             }
                         }
@@ -349,21 +349,21 @@ impl StdioBrowserBridge {
     /// Removes the stdin listener; in-flight writes still flush.
     pub fn dispose(&self) {
         self.disposed.store(true, Ordering::SeqCst);
-        self.handlers.lock().unwrap().clear();
+        crate::lock_recover(&self.handlers).clear();
     }
 }
 
 impl MobileBrowserBridge for StdioBrowserBridge {
     fn write_request(&self, payload: &str) {
-        let mut w = self.writer.lock().unwrap();
+        let mut w = crate::lock_recover(&self.writer);
         let _ = w.write_all(payload.as_bytes());
         let _ = w.flush();
     }
     fn on_response(&self, handler: Arc<dyn Fn(&str) + Send + Sync>) -> Box<dyn FnOnce() + Send> {
         let handlers = self.handlers.clone();
-        handlers.lock().unwrap().push(handler.clone());
+        crate::lock_recover(&handlers).push(handler.clone());
         Box::new(move || {
-            handlers.lock().unwrap().retain(|h| !Arc::ptr_eq(h, &handler));
+            crate::lock_recover(&handlers).retain(|h| !Arc::ptr_eq(h, &handler));
         })
     }
 }

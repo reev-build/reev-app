@@ -208,13 +208,13 @@ impl Permissions {
         Self::new(Mode::Yolo, roots)
     }
     pub fn mode(&self) -> Mode {
-        *self.mode.lock().unwrap()
+        *crate::lock_recover(&self.mode)
     }
     pub fn set_mode(&self, m: Mode) {
-        *self.mode.lock().unwrap() = m;
+        *crate::lock_recover(&self.mode) = m;
     }
     pub fn add_rule(&self, r: Rule) {
-        self.rules.lock().unwrap().push(r);
+        crate::lock_recover(&self.rules).push(r);
     }
     pub fn allow(self, s: &str) -> Self {
         self.add_rule(Rule::parse(RuleKind::Allow, s));
@@ -249,7 +249,7 @@ impl Permissions {
             }
         }
         let mode = self.mode();
-        let rules = self.rules.lock().unwrap().clone();
+        let rules = crate::lock_recover(&self.rules).clone();
         let targets: Vec<String> = if tool == "Bash" {
             target.map(split_commands).unwrap_or_default()
         } else {

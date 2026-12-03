@@ -122,7 +122,7 @@ fn fill_from_disk(cache: &SharedCache, stats: &SharedStats, path: &str) {
         return;
     }
     let mtime_ms = mtime_ms(&meta);
-    if cache.lock().unwrap().get_valid(path, meta.len(), mtime_ms).is_some() {
+    if crate::lock_recover(&cache).get_valid(path, meta.len(), mtime_ms).is_some() {
         return; // already warm and fresh
     }
     let Ok(bytes) = std::fs::read(path) else { return };
@@ -130,7 +130,7 @@ fn fill_from_disk(cache: &SharedCache, stats: &SharedStats, path: &str) {
         return; // looks binary; Read would reject it anyway
     }
     let text = String::from_utf8_lossy(&bytes).into_owned();
-    cache.lock().unwrap().insert(path, text, meta.len(), mtime_ms);
+    crate::lock_recover(&cache).insert(path, text, meta.len(), mtime_ms);
     stats.filled.fetch_add(1, Ordering::SeqCst);
 }
 
@@ -159,7 +159,7 @@ impl Prefetch {
 
     /// Queue paths for background warming. Best-effort: duplicates in flight are dropped.
     pub fn enqueue(&self, paths: Vec<String>) {
-        let mut queued = self.queued.lock().unwrap();
+        let mut queued = crate::lock_recover(&self.queued);
         for p in paths {
             if !queued.insert(p.clone()) {
                 continue;
@@ -176,7 +176,7 @@ impl Prefetch {
     /// Serve a read from the cache when the entry validates against (len, mtime).
     pub fn get_valid(&self, path: &str, len: u64, mtime_ms: u64) -> Option<String> {
         self.stats.lookups.fetch_add(1, Ordering::SeqCst);
-        let mut cache = self.cache.lock().unwrap();
+        let mut cache = crate::lock_recover(&self.cache);
         match cache.get_valid(path, len, mtime_ms) {
             Some(c) => {
                 self.stats.hits.fetch_add(1, Ordering::SeqCst);
@@ -195,13 +195,13 @@ impl Prefetch {
     /// Insert content we already hold: after a real disk read, or write-through after a
     /// Write/Edit commit (zero I/O, guaranteed fresh).
     pub fn fill(&self, path: &str, content: String, len: u64, mtime_ms: u64) {
-        self.cache.lock().unwrap().insert(path, content, len, mtime_ms);
+        crate::lock_recover(&self.cache).insert(path, content, len, mtime_ms);
         self.stats.filled.fetch_add(1, Ordering::SeqCst);
     }
     /// Benchmark-only peek: would this (path, len, mtime) read hit the cache? Pure - no
     /// counters, no eviction. spec_bench uses it to skip simulated disk latency on hits.
     pub fn peek_hit(&self, path: &str, len: u64, mtime_ms: u64) -> bool {
-        self.cache.lock().unwrap().get_valid(path, len, mtime_ms).is_some()
+        crate::lock_recover(&self.cache).get_valid(path, len, mtime_ms).is_some()
     }
 
 

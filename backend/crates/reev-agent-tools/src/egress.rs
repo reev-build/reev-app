@@ -113,16 +113,16 @@ impl EgressPolicy {
         Self { allowed: RwLock::new(HashSet::new()), default_allow: false, resolver: Box::new(getaddrinfo) }
     }
     pub fn allow_host(&self, host: &str) {
-        self.allowed.write().unwrap().insert(host.to_lowercase());
+        crate::write_recover(&self.allowed).insert(host.to_lowercase());
     }
     pub fn allow_domain(&self, domain: &str) {
-        self.allowed.write().unwrap().insert(format!(".{}", domain.trim_start_matches('.').to_lowercase()));
+        crate::write_recover(&self.allowed).insert(format!(".{}", domain.trim_start_matches('.').to_lowercase()));
     }
     pub fn is_allowed_host(&self, host: &str) -> bool {
         if self.default_allow {
             return true;
         }
-        let allowed = self.allowed.read().unwrap();
+        let allowed = crate::read_recover(&self.allowed);
         if allowed.contains(host) {
             return true;
         }

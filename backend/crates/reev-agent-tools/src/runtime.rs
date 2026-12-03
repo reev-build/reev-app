@@ -80,14 +80,14 @@ impl AgentTools {
     }
     /// Let the agent manage model providers (always approval-gated by access mode, secrets never pass through).
     pub fn with_providers(self, admin: Arc<dyn ProviderAdmin>) -> Self {
-        self.registry.write().unwrap().register(Arc::new(ManageProviders { admin }));
+        crate::write_recover(&self.registry).register(Arc::new(ManageProviders { admin }));
         self
     }
     /// Register WebFetch (and WebSearch when a provider is given) on top of the built-ins. The crate links no HTTP
     /// stack, so the host injects one; without this call the model has no web tool and falls back to `curl`.
     pub fn with_web(self, http: Arc<dyn crate::web::HttpClient>, search: Option<Arc<dyn crate::web::SearchProvider>>, allow_private: bool) -> Self {
         {
-            let mut reg = self.registry.write().unwrap();
+            let mut reg = crate::write_recover(&self.registry);
             reg.register(Arc::new(crate::web::WebFetch { http, allow_private }));
             if let Some(provider) = search {
                 reg.register(Arc::new(crate::web::WebSearch { provider }));
@@ -105,13 +105,13 @@ impl AgentTools {
         if let Some(e) = embedder {
             cs = cs.with_embedder(e);
         }
-        self.registry.write().unwrap().register(Arc::new(cs));
+        crate::write_recover(&self.registry).register(Arc::new(cs));
         self
     }
     /// Let the agent edit its own harness config (ask/deny rules + custom shell tools). The harness file must
     /// live inside a sandbox root (`ToolsConfig::extra_roots`), otherwise edits are refused.
     pub fn with_harness(mut self, h: Arc<Harness>) -> Self {
-        self.registry.write().unwrap().register(Arc::new(ManageHarness { harness: h.clone() }));
+        crate::write_recover(&self.registry).register(Arc::new(ManageHarness { harness: h.clone() }));
         self.harness = Some(h);
         self.sync_harness();
         self
@@ -141,7 +141,7 @@ impl AgentTools {
             return;
         }
         {
-            let mut reg = self.registry.write().unwrap();
+            let mut reg = crate::write_recover(&self.registry);
             for n in applied.1.drain(..) {
                 reg.unregister(&n);
             }
@@ -160,7 +160,7 @@ impl AgentTools {
     }
     /// Register Agent, Task and SendMessage on the injected subagent port (TS subagentPort).
     pub fn with_subagent_port(self, port: Arc<dyn crate::ports::SubagentPort>) -> Self {
-        let mut reg = self.registry.write().unwrap();
+        let mut reg = crate::write_recover(&self.registry);
         reg.register(Arc::new(crate::messaging::SendMessage { port: port.clone() }));
         reg.register(Arc::new(crate::agent::AgentTool::new(port.clone())));
         reg.register(Arc::new(crate::agent::TaskTool { inner: crate::agent::AgentTool::new(port) }));
@@ -169,7 +169,7 @@ impl AgentTools {
     }
     /// Register RespondToCoordinator (subagent sessions only; the handler re-gates on runtime scope).
     pub fn with_coordinator_port(self, port: Arc<dyn crate::ports::CoordinatorResponsePort>) -> Self {
-        self.registry.write().unwrap().register(Arc::new(crate::messaging::RespondToCoordinator { port }));
+        crate::write_recover(&self.registry).register(Arc::new(crate::messaging::RespondToCoordinator { port }));
         self
     }
     /// Register submit_result + escalate (workflow actor sessions) and ResolveWorkflowQuestion
@@ -180,7 +180,7 @@ impl AgentTools {
         escalate: Arc<dyn crate::ports::WorkflowEscalatePort>,
         run: Arc<dyn crate::ports::DynamicWorkflowRunPort>,
     ) -> Self {
-        let mut reg = self.registry.write().unwrap();
+        let mut reg = crate::write_recover(&self.registry);
         reg.register(Arc::new(crate::workflow_ctl::SubmitResult { port: submit }));
         reg.register(Arc::new(crate::workflow_ctl::Escalate { port: escalate }));
         reg.register(Arc::new(crate::workflow_ctl::ResolveWorkflowQuestion { port: run }));
@@ -190,39 +190,39 @@ impl AgentTools {
     /// Register AmendWorkflow (analyzer, frontmatter files, amend run port, model catalog and skill
     /// probe are wired on the tool before it is handed in).
     pub fn with_amend_workflow(self, tool: crate::workflow_amend::AmendWorkflow) -> Self {
-        self.registry.write().unwrap().register(Arc::new(tool));
+        crate::write_recover(&self.registry).register(Arc::new(tool));
         self
     }
     /// Register CreateWorkflow (analyzer, saved-workflow files, run-submit port, model catalog and
     /// skill probe are wired on the tool before it is handed in).
     pub fn with_create_workflow(self, tool: crate::workflow_create::CreateWorkflow) -> Self {
-        self.registry.write().unwrap().register(Arc::new(tool));
+        crate::write_recover(&self.registry).register(Arc::new(tool));
         self
     }
     /// Register EvalWorkflowSnippet (snippet port and skill probe are wired on the tool first).
     pub fn with_eval_workflow_snippet(self, tool: crate::workflow_eval_snippet::EvalWorkflowSnippet) -> Self {
-        self.registry.write().unwrap().register(Arc::new(tool));
+        crate::write_recover(&self.registry).register(Arc::new(tool));
         self
     }
     /// Register FillWorkflowHole (analyzer, fill port, hole splicer and skill probe are wired on
     /// the tool before it is handed in).
     pub fn with_fill_workflow_hole(self, tool: crate::workflow_fill::FillWorkflowHole) -> Self {
-        self.registry.write().unwrap().register(Arc::new(tool));
+        crate::write_recover(&self.registry).register(Arc::new(tool));
         self
     }
     /// Register ToolSearch over the host's live tool catalog.
     pub fn with_tool_search(self, catalog: Arc<dyn crate::ports::ToolSearchCatalog>) -> Self {
-        self.registry.write().unwrap().register(Arc::new(crate::catalog::ToolSearch { catalog }));
+        crate::write_recover(&self.registry).register(Arc::new(crate::catalog::ToolSearch { catalog }));
         self
     }
     /// Register ListModels over the host's live model catalog.
     pub fn with_model_catalog(self, port: Arc<dyn crate::ports::ModelCatalogPort>) -> Self {
-        self.registry.write().unwrap().register(Arc::new(crate::catalog::ListModels { port }));
+        crate::write_recover(&self.registry).register(Arc::new(crate::catalog::ListModels { port }));
         self
     }
     /// Register CronCreate/CronList/CronUpdate/CronDelete on the workspace automation port.
     pub fn with_automation(self, port: Arc<dyn crate::ports::AutomationPort>) -> Self {
-        let mut reg = self.registry.write().unwrap();
+        let mut reg = crate::write_recover(&self.registry);
         reg.register(Arc::new(crate::automation::CronCreateTool { port: port.clone() }));
         reg.register(Arc::new(crate::automation::CronListTool { port: port.clone() }));
         reg.register(Arc::new(crate::automation::CronUpdateTool { port: port.clone() }));
@@ -232,7 +232,7 @@ impl AgentTools {
     }
     /// Register OffPeakCreate/OffPeakList on the idle-time task port.
     pub fn with_offpeak(self, port: Arc<dyn crate::ports::OffPeakPort>) -> Self {
-        let mut reg = self.registry.write().unwrap();
+        let mut reg = crate::write_recover(&self.registry);
         reg.register(Arc::new(crate::automation::OffPeakCreateTool { port: port.clone() }));
         reg.register(Arc::new(crate::automation::OffPeakListTool { port }));
         drop(reg);
@@ -247,7 +247,7 @@ impl AgentTools {
         topic_resource: Option<Arc<dyn crate::ports::TopicResourcePort>>,
         artifacts: Option<Arc<dyn crate::ports::ArtifactStorePort>>,
     ) -> Self {
-        self.registry.write().unwrap().register(Arc::new(crate::session_context::ReadSessionContext {
+        crate::write_recover(&self.registry).register(Arc::new(crate::session_context::ReadSessionContext {
             store,
             lite,
             topic_resource,
@@ -261,7 +261,7 @@ impl AgentTools {
         Self::new(Registry::with_builtin(), cfg)
     }
     pub fn registry(&self) -> RwLockReadGuard<'_, Registry> {
-        self.registry.read().unwrap()
+        crate::read_recover(&self.registry)
     }
 
     fn perms(&self, mode: Mode, cwd: &str) -> Permissions {
@@ -293,14 +293,14 @@ impl AgentTools {
     pub fn stop_session(&self, session_id: &str) {
         let c = self.sessions.lock().unwrap_or_else(|e| e.into_inner()).get(session_id).cloned();
         if let Some(c) = c {
-            self.registry.read().unwrap().session_closed(&c);
+            crate::read_recover(&self.registry).session_closed(&c);
         }
     }
     /// Drop per-session state and kill its background processes (call on session close).
     pub fn forget(&self, session_id: &str) {
         let c = self.sessions.lock().unwrap_or_else(|e| e.into_inner()).remove(session_id);
         if let Some(c) = c {
-            self.registry.read().unwrap().session_closed(&c);
+            crate::read_recover(&self.registry).session_closed(&c);
         }
     }
     /// Close every session (app shutdown).
@@ -313,14 +313,14 @@ impl AgentTools {
 
     fn tool(&self, call: &ToolCall) -> Option<Arc<dyn Tool>> {
         self.sync_harness();
-        self.registry.read().unwrap().get(&call.name).cloned()
+        crate::read_recover(&self.registry).get(&call.name).cloned()
     }
 
     /// Whether the tool prompts in EVERY mode (contract-deviation always_ask; the engine uses
     /// this to not auto-approve it in yolo).
     pub fn always_ask(&self, name: &str) -> bool {
         self.sync_harness();
-        self.registry.read().unwrap().get(name).map(|t| t.always_ask()).unwrap_or(false)
+        crate::read_recover(&self.registry).get(name).map(|t| t.always_ask()).unwrap_or(false)
     }
 
     /// Register an engine-obtained approval for an always_ask tool so the retried call passes
@@ -385,11 +385,11 @@ impl ToolRuntime for AgentTools {
             info.session_id = ctx.session_id.clone();
             info.turn_id = ctx.turn_id.clone();
             info.tool_call_id = call.id.clone();
-            info.visible_tools = self.registry.read().unwrap().names();
+            info.visible_tools = crate::read_recover(&self.registry).names();
             info.session_kind = ctx.session_kind.as_str().to_string();
             info.runtime_scope = ctx.session_kind.runtime_scope().to_string();
         }
-        let Ok(resolved) = self.registry.read().unwrap().prepare_input(&sess, &call.name, &call.input) else { return false };
+        let Ok(resolved) = crate::read_recover(&self.registry).prepare_input(&sess, &call.name, &call.input) else { return false };
         if amend {
             crate::workflow_amend::is_owned_predecessor(&resolved["predecessor"])
         } else {
@@ -420,7 +420,7 @@ impl ToolRuntime for AgentTools {
             info.session_id = ctx.session_id.clone();
             info.turn_id = ctx.turn_id.clone();
             info.tool_call_id = call.id.clone();
-            info.visible_tools = self.registry.read().unwrap().names();
+            info.visible_tools = crate::read_recover(&self.registry).names();
             info.session_kind = ctx.session_kind.as_str().to_string();
             info.runtime_scope = ctx.session_kind.runtime_scope().to_string();
         }
@@ -553,11 +553,11 @@ impl ToolRuntime for AgentTools {
             info.session_id = ctx.session_id.clone();
             info.turn_id = ctx.turn_id.clone();
             info.tool_call_id = call.id.clone();
-            info.visible_tools = self.registry.read().unwrap().names();
+            info.visible_tools = crate::read_recover(&self.registry).names();
             info.session_kind = ctx.session_kind.as_str().to_string();
             info.runtime_scope = ctx.session_kind.runtime_scope().to_string();
         }
-        let o = self.registry.read().unwrap().execute(&sess, &call.name, call.input.clone());
+        let o = crate::read_recover(&self.registry).execute(&sess, &call.name, call.input.clone());
         *sess.ext_cancel.lock().unwrap_or_else(|e| e.into_inner()) = None;
         if call.name == "TodoWrite" && !o.is_error {
             *ctx.todos.lock().unwrap_or_else(|e| e.into_inner()) = sess.todos.lock().unwrap_or_else(|e| e.into_inner()).iter().map(todo_to_value).collect();

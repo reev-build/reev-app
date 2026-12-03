@@ -342,7 +342,7 @@ impl FillWorkflowHole {
         let body = resolve_fill_body(&model, &cwd)?;
         let session = call_info(ctx).session_id;
         if model.contains_key("path") {
-            let rejected = self.rejected.lock().unwrap().get(&rejection_key(&session, &run_id, &hole_id)).cloned();
+            let rejected = crate::lock_recover(&self.rejected).get(&rejection_key(&session, &run_id, &hole_id)).cloned();
             if rejected.as_deref() == Some(body.script.as_str()) {
                 let described = body.described.clone().or_else(|| model.get("path").and_then(Value::as_str).map(str::to_string)).unwrap_or_default();
                 return Err(fail(
@@ -358,11 +358,11 @@ impl FillWorkflowHole {
 
     /// `rememberFillPreview`: any failure only means no preview.
     fn remember_preview(&self, port: &dyn FillHolePort, run_id: &str, hole_id: &str, body: &str, snap: &FillRunSnapshot) {
-        *self.preview.lock().unwrap() = None;
+        *crate::lock_recover(&self.preview) = None;
         let Some(splicer) = &self.splicer else { return };
         let Some(stored) = port.get_script(run_id).filter(|s| !s.is_empty()) else { return };
         let Some(effective) = splicer.splice(&stored, hole_id, body) else { return };
-        *self.preview.lock().unwrap() = Some(Preview {
+        *crate::lock_recover(&self.preview) = Some(Preview {
             run_id: run_id.to_string(),
             hole_id: hole_id.to_string(),
             body: body.to_string(),
@@ -372,7 +372,7 @@ impl FillWorkflowHole {
     }
 
     fn take_preview(&self, run_id: &str, hole_id: &str, body: &str) -> Option<(String, Value)> {
-        let p = self.preview.lock().unwrap();
+        let p = crate::lock_recover(&self.preview);
         let p = p.as_ref()?;
         if p.run_id != run_id || p.hole_id != hole_id || p.body != body {
             return None;
@@ -588,7 +588,7 @@ impl Tool for FillWorkflowHole {
                     return failure_out(&fill_refusal_for(&reason, &message, &run_id));
                 }
                 // Remember the rejected bytes: the same bytes handed back via `path` = forgot to edit.
-                self.rejected.lock().unwrap().insert(rejection_key(&info.session_id, &run_id, &hole_id), body.clone());
+                crate::lock_recover(&self.rejected).insert(rejection_key(&info.session_id, &run_id, &hole_id), body.clone());
                 let diag_json: Vec<Value> = diagnostics
                     .iter()
                     .map(|d| WorkflowDiagnostic { code: Some(d.code), line: d.line, column: d.column, message: d.message.clone() }.to_json())

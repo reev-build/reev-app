@@ -231,10 +231,10 @@ impl Harness {
         Arc::new(Self { path, state: Mutex::new((cfg, 1)) })
     }
     pub fn snapshot(&self) -> (HarnessConfig, u64) {
-        self.state.lock().unwrap().clone()
+        crate::lock_recover(&self.state).clone()
     }
     fn update(&self, f: impl FnOnce(&mut HarnessConfig) -> Result<(), String>) -> Result<(), String> {
-        let mut g = self.state.lock().unwrap();
+        let mut g = crate::lock_recover(&self.state);
         let mut next = g.0.clone();
         f(&mut next)?;
         if next != g.0 {

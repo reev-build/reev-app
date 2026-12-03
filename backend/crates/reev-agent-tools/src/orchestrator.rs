@@ -146,7 +146,7 @@ impl MultiAgentOrchestrator {
         let mut logs = vec![];
         {
             // One lock across check+insert: two concurrent spawns must not both pass the cap.
-            let mut active = self.active.lock().unwrap();
+            let mut active = crate::lock_recover(&self.active);
             if active.len() >= self.max_concurrency {
                 return Err(format!("Max concurrency ({}) reached", self.max_concurrency));
             }
@@ -176,21 +176,21 @@ impl MultiAgentOrchestrator {
                 logs,
             },
         };
-        self.results.lock().unwrap().insert(config.id.clone(), result.clone());
-        self.active.lock().unwrap().remove(&config.id);
+        crate::lock_recover(&self.results).insert(config.id.clone(), result.clone());
+        crate::lock_recover(&self.active).remove(&config.id);
         Ok(result)
     }
 
     pub fn active_sub_agents(&self) -> Vec<SubAgentConfig> {
-        self.active.lock().unwrap().values().cloned().collect()
+        crate::lock_recover(&self.active).values().cloned().collect()
     }
 
     pub fn cancel_sub_agent(&self, sub_agent_id: &str) {
-        self.active.lock().unwrap().remove(sub_agent_id);
+        crate::lock_recover(&self.active).remove(sub_agent_id);
     }
 
     pub fn cancel_plan_sub_agents(&self, plan_id: &str) {
-        let ids: Vec<String> = self.active.lock().unwrap().values().filter(|c| c.plan_id == plan_id).map(|c| c.id.clone()).collect();
+        let ids: Vec<String> = crate::lock_recover(&self.active).values().filter(|c| c.plan_id == plan_id).map(|c| c.id.clone()).collect();
         for id in ids {
             self.cancel_sub_agent(&id);
         }

@@ -44,11 +44,11 @@ impl SamplingGate {
     pub fn new(allowed: impl IntoIterator<Item = String>, policy: Policy, model: Arc<dyn SamplingModel>, approver: Arc<dyn Approver>) -> Self {
         SamplingGate { allowed: Mutex::new(allowed.into_iter().collect()), policy, model, approver, recent: Default::default() }
     }
-    pub fn allows(&self, server: &str) -> bool { self.allowed.lock().unwrap().contains(server) }
-    pub fn set_allowed(&self, servers: impl IntoIterator<Item = String>) { *self.allowed.lock().unwrap() = servers.into_iter().collect(); }
+    pub fn allows(&self, server: &str) -> bool { crate::lock_recover(&self.allowed).contains(server) }
+    pub fn set_allowed(&self, servers: impl IntoIterator<Item = String>) { *crate::lock_recover(&self.allowed) = servers.into_iter().collect(); }
 
     fn rate_ok(&self, server: &str) -> bool {
-        let mut m = self.recent.lock().unwrap();
+        let mut m = crate::lock_recover(&self.recent);
         let q = m.entry(server.to_string()).or_default();
         let now = Instant::now();
         while q.front().is_some_and(|t| now.duration_since(*t) > Duration::from_secs(60)) { q.pop_front(); }

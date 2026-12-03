@@ -170,7 +170,7 @@ impl Tool for Read {
                 t
             }
         };
-        ctx.read_files.lock().unwrap().insert(s.clone(), hash64(&text));
+        crate::lock_recover(&ctx.read_files).insert(s.clone(), hash64(&text));
         if text.is_empty() {
             return Ok(ToolOutput::ok("(the file exists but is empty)").with_meta(json!({"filePath":s,"numLines":0,"totalLines":0})));
         }
@@ -190,7 +190,7 @@ impl Tool for Read {
             out.push_str(&format!("[showing lines {}-{} of {total}; pass offset={} to continue]\n", start + 1, end, end + 1));
         }
         let turn = ctx.turn.load(std::sync::atomic::Ordering::SeqCst);
-        let shown = ctx.read_cache.lock().unwrap().filter(&s, &out, turn, offset, limit);
+        let shown = crate::lock_recover(&ctx.read_cache).filter(&s, &out, turn, offset, limit);
         Ok(ToolOutput::ok(shown).with_meta(json!({"filePath":s,"startLine":start+1,"numLines":end-start,"totalLines":total})))
     }
 }
@@ -563,7 +563,7 @@ fn check_fresh(ctx: &ToolCtx, key: &str, current: &str) -> Result<(), ToolError>
     if !ctx.require_read_before_edit {
         return Ok(());
     }
-    match ctx.read_files.lock().unwrap().get(key) {
+    match crate::lock_recover(&ctx.read_files).get(key) {
         None => Err(ToolError::InvalidInput("File has not been read yet. Read it first before writing to it.".into())),
         Some(h) if *h != hash64(current) => {
             Err(ToolError::InvalidInput("File has been modified since it was read. Read it again before editing.".into()))
@@ -577,8 +577,8 @@ fn commit(ctx: &ToolCtx, path: &Path, key: &str, content: &str) -> Result<(), To
     ctx.history_before(&one);
     write_atomic(path, content)?;
     ctx.history_after(&one);
-    ctx.read_files.lock().unwrap().insert(key.to_string(), hash64(content));
-    ctx.read_cache.lock().unwrap().invalidate(key);
+    crate::lock_recover(&ctx.read_files).insert(key.to_string(), hash64(content));
+    crate::lock_recover(&ctx.read_cache).invalidate(key);
     // Write-through prefetch (delta L): the post-edit re-read is served from this entry.
     let mtime_ms = fs::metadata(path)
         .ok()

@@ -176,11 +176,11 @@ impl Tool for SessionSearch {
         let limit = num_arg(&input, "limit").unwrap_or(DEFAULT_LIMIT as i64).clamp(1, 30);
         let scope_this = input.get("scope").and_then(Value::as_str) == Some("this");
         let role = input.get("role").and_then(Value::as_str).map(str::to_string);
-        let cur = self.current.lock().unwrap().clone();
+        let cur = crate::lock_recover(&self.current).clone();
         if scope_this && cur.is_none() {
             return Err(ToolError::InvalidInput("scope \"this\" needs a running session id; use scope \"all\"".into()));
         }
-        let mut g = self.idx.lock().unwrap();
+        let mut g = crate::lock_recover(&self.idx);
         if g.is_none() {
             *g = Some(Index::open().map_err(ToolError::Io)?);
         }

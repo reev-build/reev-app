@@ -83,7 +83,7 @@ impl BrokerTransport {
     /// transport.list: 30s TTL cache inside one kernel generation.
     pub fn list(&self, ctx: &BrokerContext) -> Result<Vec<Value>, String> {
         {
-            let cache = self.list_cache.lock().unwrap();
+            let cache = crate::lock_recover(&self.list_cache);
             if let Some((at, browsers)) = &*cache {
                 if at.elapsed().as_millis() < LIST_CACHE_TTL_MS as u128 {
                     return Ok(browsers.clone());
@@ -94,7 +94,7 @@ impl BrokerTransport {
         ctx.base_fields(&mut request);
         let response = self.send_broker_request(request)?;
         let browsers = response.get("browsers").and_then(Value::as_array).cloned().unwrap_or_default();
-        *self.list_cache.lock().unwrap() = Some((Instant::now(), browsers.clone()));
+        *crate::lock_recover(&self.list_cache) = Some((Instant::now(), browsers.clone()));
         Ok(browsers)
     }
 

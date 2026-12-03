@@ -78,7 +78,7 @@ impl NodeReplBrowserBroker {
     /// close(): stop accepting, join, remove the socket file (the reference's rm force).
     pub fn close(&self) {
         self.shutdown.store(true, Ordering::SeqCst);
-        if let Some(handle) = self.accept_thread.lock().unwrap().take() {
+        if let Some(handle) = crate::lock_recover(&self.accept_thread).take() {
             let _ = handle.join();
         }
         let _ = std::fs::remove_file(&self.socket_path);

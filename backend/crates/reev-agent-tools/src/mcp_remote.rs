@@ -96,9 +96,9 @@ impl TokenSource {
     }
     /// Preload tokens obtained elsewhere (e.g. a stored refresh token).
     pub fn set_tokens(&self, access: Option<String>, refresh: Option<String>, ttl: Option<Duration>) {
-        *self.state.lock().unwrap() = (access, ttl.map(|t| Instant::now() + t), refresh);
+        *crate::lock_recover(&self.state) = (access, ttl.map(|t| Instant::now() + t), refresh);
     }
-    pub fn invalidate(&self) { let mut s = self.state.lock().unwrap(); s.0 = None; s.1 = None; }
+    pub fn invalidate(&self) { let mut s = crate::lock_recover(&self.state); s.0 = None; s.1 = None; }
 
     fn post_token(&self, pairs: &[(&str, &str)]) -> Result<(), String> {
         let mut p: Vec<(&str, &str)> = pairs.to_vec();
@@ -109,7 +109,7 @@ impl TokenSource {
         let v: Value = serde_json::from_reader(r.into_reader()).map_err(|e| format!("bad token response: {e}"))?;
         let access = v.get("access_token").and_then(Value::as_str).ok_or("token response has no access_token")?.to_string();
         let ttl = v.get("expires_in").and_then(Value::as_u64).map(|s| Duration::from_secs(s.saturating_sub(30)));
-        let mut st = self.state.lock().unwrap();
+        let mut st = crate::lock_recover(&self.state);
         st.0 = Some(access);
         st.1 = ttl.map(|t| Instant::now() + t);
         if let Some(r) = v.get("refresh_token").and_then(Value::as_str) { st.2 = Some(r.to_string()) }
@@ -119,10 +119,10 @@ impl TokenSource {
     /// A valid access token; fetches or refreshes when missing or expired.
     pub fn token(&self) -> Result<String, String> {
         {
-            let st = self.state.lock().unwrap();
+            let st = crate::lock_recover(&self.state);
             if let (Some(t), exp) = (&st.0, st.1) { if exp.is_none_or(|e| Instant::now() < e) { return Ok(t.clone()) } }
         }
-        let refresh = self.state.lock().unwrap().2.clone();
+        let refresh = crate::lock_recover(&self.state).2.clone();
         if let Some(r) = refresh {
             if self.post_token(&[("grant_type", "refresh_token"), ("refresh_token", &r)]).is_ok() { return self.token_cached() }
         }
@@ -134,7 +134,7 @@ impl TokenSource {
         }
         Err("authorization required: complete the OAuth sign-in".into())
     }
-    fn token_cached(&self) -> Result<String, String> { self.state.lock().unwrap().0.clone().ok_or_else(|| "no token".into()) }
+    fn token_cached(&self) -> Result<String, String> { crate::lock_recover(&self.state).0.clone().ok_or_else(|| "no token".into()) }
 
     /// Authorization-code flow step 1: the URL to open in the browser (PKCE S256).
     pub fn authorization_url(&self, redirect_uri: &str, state: &str, verifier: &str) -> Result<String, String> {
@@ -148,9 +148,9 @@ impl TokenSource {
     pub fn exchange_code(&self, code: &str, verifier: &str, redirect_uri: &str) -> Result<(), String> {
         self.post_token(&[("grant_type", "authorization_code"), ("code", code), ("code_verifier", verifier), ("redirect_uri", redirect_uri)])
     }
-    pub fn refresh_token(&self) -> Option<String> { self.state.lock().unwrap().2.clone() }
+    pub fn refresh_token(&self) -> Option<String> { crate::lock_recover(&self.state).2.clone() }
     /// The cached access token, valid or not (persistence after exchange_code).
-    pub fn access_token(&self) -> Option<String> { self.state.lock().unwrap().0.clone() }
+    pub fn access_token(&self) -> Option<String> { crate::lock_recover(&self.state).0.clone() }
 }
 
 // ------------------------------------------------------------------ streamable HTTP
@@ -172,7 +172,7 @@ impl HttpTransport {
             let mut req = self.agent.post(&self.url).timeout(timeout).set("Content-Type", "application/json")
                 .set("Accept", "application/json, text/event-stream").set("MCP-Protocol-Version", PROTOCOL_VERSION);
             for (k, v) in &self.headers { req = req.set(k, v) }
-            if let Some(s) = self.session.lock().unwrap().as_ref() { req = req.set("Mcp-Session-Id", s) }
+            if let Some(s) = crate::lock_recover(&self.session).as_ref() { req = req.set("Mcp-Session-Id", s) }
             if let Some(a) = &self.auth { req = req.set("Authorization", &format!("Bearer {}", a.token()?)) }
             match req.send_string(&body.to_string()) {
                 Ok(r) => return Ok(r),
@@ -189,7 +189,7 @@ impl McpTransport for HttpTransport {
     fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, String> {
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let resp = self.post(&json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}), timeout)?;
-        if let Some(s) = resp.header("mcp-session-id") { *self.session.lock().unwrap() = Some(s.to_string()) }
+        if let Some(s) = resp.header("mcp-session-id") { *crate::lock_recover(&self.session) = Some(s.to_string()) }
         let ct = resp.header("content-type").unwrap_or("").to_lowercase();
         if ct.contains("text/event-stream") {
             let mut out = Err(format!("no response for {method}"));
@@ -208,7 +208,7 @@ impl McpTransport for HttpTransport {
         self.post(&json!({"jsonrpc":"2.0","method":method,"params":params}), Duration::from_secs(15)).map(|_| ())
     }
     fn close(&self) {
-        if let Some(s) = self.session.lock().unwrap().take() {
+        if let Some(s) = crate::lock_recover(&self.session).take() {
             let mut req = self.agent.delete(&self.url).timeout(Duration::from_secs(5)).set("Mcp-Session-Id", &s);
             for (k, v) in &self.headers { req = req.set(k, v) }
             let _ = req.call();
@@ -241,12 +241,12 @@ impl SseTransport {
                 if ev == "endpoint" { let _ = etx.send(data.trim().to_string()); return true }
                 if let Ok(v) = serde_json::from_str::<Value>(data) {
                     if let Some(id) = v.get("id").and_then(Value::as_u64).filter(|_| v.get("method").is_none()) {
-                        if let Some(tx) = p2.lock().unwrap().remove(&id) { let _ = tx.send(rpc_result(&v)); }
+                        if let Some(tx) = crate::lock_recover(&p2).remove(&id) { let _ = tx.send(rpc_result(&v)); }
                     }
                 }
                 true
             });
-            for (_, tx) in p2.lock().unwrap().drain() { let _ = tx.send(Err("SSE stream closed".into())); }
+            for (_, tx) in crate::lock_recover(&p2).drain() { let _ = tx.send(Err("SSE stream closed".into())); }
         });
         let ep = erx.recv_timeout(Duration::from_secs(10)).map_err(|_| "SSE server sent no endpoint event".to_string())?;
         Ok(Self { endpoint: resolve(url, &ep), headers, agent, pending, next: AtomicU64::new(1), auth })
@@ -263,9 +263,9 @@ impl McpTransport for SseTransport {
     fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, String> {
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = channel();
-        self.pending.lock().unwrap().insert(id, tx);
-        if let Err(e) = self.post(&json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})) { self.pending.lock().unwrap().remove(&id); return Err(e) }
-        match rx.recv_timeout(timeout) { Ok(r) => r, Err(_) => { self.pending.lock().unwrap().remove(&id); Err(format!("timeout waiting for {method}")) } }
+        crate::lock_recover(&self.pending).insert(id, tx);
+        if let Err(e) = self.post(&json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})) { crate::lock_recover(&self.pending).remove(&id); return Err(e) }
+        match rx.recv_timeout(timeout) { Ok(r) => r, Err(_) => { crate::lock_recover(&self.pending).remove(&id); Err(format!("timeout waiting for {method}")) } }
     }
     fn notify(&self, method: &str, params: Value) -> Result<(), String> { self.post(&json!({"jsonrpc":"2.0","method":method,"params":params})) }
     fn close(&self) {}

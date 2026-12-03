@@ -155,7 +155,7 @@ impl OAuthFlowManager {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_millis().to_string())
             .unwrap_or_default();
-        self.pending.lock().unwrap().insert(
+        crate::lock_recover(&self.pending).insert(
             state,
             Pending { server: server.to_string(), tokens, verifier, redirect_uri: redirect_uri.to_string(), store },
         );
@@ -167,7 +167,7 @@ impl OAuthFlowManager {
     /// (channel_id / utm_source / utm_campaign, callbackAttribution.ts).
     pub fn complete(&self, params: &HashMap<String, String>) -> Result<Value, String> {
         let state = params.get("state").ok_or("missing state")?;
-        let p = self.pending.lock().unwrap().remove(state).ok_or("unknown or expired state")?;
+        let p = crate::lock_recover(&self.pending).remove(state).ok_or("unknown or expired state")?;
         if let Some(err) = params.get("error") {
             return Err(format!("authorization failed: {err}"));
         }
@@ -192,7 +192,7 @@ impl OAuthFlowManager {
 
     /// Whether a flow for `server` is awaiting its loopback redirect.
     pub fn has_pending(&self, server: &str) -> bool {
-        self.pending.lock().unwrap().values().any(|p| p.server == server)
+        crate::lock_recover(&self.pending).values().any(|p| p.server == server)
     }
 
     /// Preload a stored refresh token onto a freshly built TokenSource so a reconnect

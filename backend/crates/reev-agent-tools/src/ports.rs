@@ -233,16 +233,16 @@ pub mod snapshot_history {
         }
         /// Run `f` on the store (list/get/restore/prune for the engine and WS layers).
         pub fn with_store<R>(&self, f: impl FnOnce(&mut reev_snapshots::SnapshotStore) -> R) -> R {
-            f(&mut self.store.lock().unwrap())
+            f(&mut crate::lock_recover(&self.store))
         }
     }
     impl FileHistoryPort for SnapshotHistory {
         fn before_edit(&self, session_id: &str, turn_id: &str, root: &Path, paths: &[PathBuf]) -> Result<(), String> {
             let req = reev_snapshots::SnapshotRequest { session_id, turn_id, workspace_root: root, paths, label: None };
-            self.store.lock().unwrap().snapshot_before_edit(&req).map(|_| ()).map_err(|e| e.to_string())
+            crate::lock_recover(&self.store).snapshot_before_edit(&req).map(|_| ()).map_err(|e| e.to_string())
         }
         fn after_edit(&self, session_id: &str, turn_id: &str, root: &Path, paths: &[PathBuf]) -> Result<(), String> {
-            self.store.lock().unwrap().record_after_edit(session_id, turn_id, root, paths).map(|_| ()).map_err(|e| e.to_string())
+            crate::lock_recover(&self.store).record_after_edit(session_id, turn_id, root, paths).map(|_| ()).map_err(|e| e.to_string())
         }
     }
 }

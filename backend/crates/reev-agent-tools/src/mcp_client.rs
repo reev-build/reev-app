@@ -88,7 +88,7 @@ impl StdioTransport {
                         };
                         if let Ok(mut line) = serde_json::to_string(&msg) {
                             line.push('\n');
-                            let mut w = w.lock().unwrap();
+                            let mut w = crate::lock_recover(&w);
                             let _ = w.write_all(line.as_bytes()).and_then(|_| w.flush());
                         }
                     });
@@ -96,7 +96,7 @@ impl StdioTransport {
                 }
                 if let (Some(method), None) = (v.get("method").and_then(Value::as_str), v.get("id")) {
                     // server -> client notification (method, no id)
-                    if let Some(h) = notify_t2.lock().unwrap().as_ref().cloned() {
+                    if let Some(h) = crate::lock_recover(&notify_t2).as_ref().cloned() {
                         let (h, m, params) = (h.clone(), method.to_string(), v.get("params").cloned().unwrap_or(Value::Null));
                         std::thread::spawn(move || h(&m, &params));
                     }
@@ -104,7 +104,7 @@ impl StdioTransport {
                 }
                 if let Some(id) = v.get("id").and_then(Value::as_u64) {
                     if v.get("method").is_none() {
-                        if let Some(tx) = p2.lock().unwrap().remove(&id) {
+                        if let Some(tx) = crate::lock_recover(&p2).remove(&id) {
                             let r = match v.get("error") {
                                 Some(e) => Err(e.get("message").and_then(Value::as_str).unwrap_or("MCP error").to_string()),
                                 None => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
@@ -115,7 +115,7 @@ impl StdioTransport {
                 }
             }
             // EOF: fail everything still waiting
-            for (_, tx) in p2.lock().unwrap().drain() {
+            for (_, tx) in crate::lock_recover(&p2).drain() {
                 let _ = tx.send(Err("MCP server closed the connection".into()));
             }
         });
@@ -123,7 +123,7 @@ impl StdioTransport {
     }
 
     fn send(&self, v: &Value) -> Result<(), String> {
-        let mut w = self.stdin.lock().unwrap();
+        let mut w = crate::lock_recover(&self.stdin);
         let mut line = serde_json::to_string(v).map_err(|e| e.to_string())?;
         line.push('\n');
         w.write_all(line.as_bytes()).and_then(|_| w.flush()).map_err(|e| format!("write to MCP server: {e}"))
@@ -133,20 +133,20 @@ impl StdioTransport {
 impl McpTransport for StdioTransport {
     fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, String> {
         let id = {
-            let mut n = self.next.lock().unwrap();
+            let mut n = crate::lock_recover(&self.next);
             *n += 1;
             *n
         };
         let (tx, rx) = channel();
-        self.pending.lock().unwrap().insert(id, tx);
+        crate::lock_recover(&self.pending).insert(id, tx);
         if let Err(e) = self.send(&json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})) {
-            self.pending.lock().unwrap().remove(&id);
+            crate::lock_recover(&self.pending).remove(&id);
             return Err(e);
         }
         match rx.recv_timeout(timeout) {
             Ok(r) => r,
             Err(_) => {
-                self.pending.lock().unwrap().remove(&id);
+                crate::lock_recover(&self.pending).remove(&id);
                 Err(format!("MCP request `{method}` timed out after {}s", timeout.as_secs()))
             }
         }
@@ -155,10 +155,10 @@ impl McpTransport for StdioTransport {
         self.send(&json!({"jsonrpc":"2.0","method":method,"params":params}))
     }
     fn set_notification_handler(&self, h: Option<NotificationHandler>) {
-        *self.notify_handler.lock().unwrap() = h;
+        *crate::lock_recover(&self.notify_handler) = h;
     }
     fn close(&self) {
-        let mut c = self.child.lock().unwrap();
+        let mut c = crate::lock_recover(&self.child);
         let _ = c.kill();
         let _ = c.wait();
     }

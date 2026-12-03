@@ -50,7 +50,7 @@ pub fn register_secret(value: &str) {
     if value.len() < 8 {
         return;
     }
-    let mut g = registered().write().unwrap();
+    let mut g = crate::write_recover(&registered());
     if !g.iter().any(|v| v == value) {
         g.push(value.to_string());
         // longest first so a secret that contains another is masked whole
@@ -59,13 +59,13 @@ pub fn register_secret(value: &str) {
 }
 
 pub fn clear_registered() {
-    registered().write().unwrap().clear();
+    crate::write_recover(&registered()).clear();
 }
 
 /// Mask secrets in `text`. Char-boundary safe, Arabic/any UTF-8 untouched.
 pub fn scrub(text: &str) -> String {
     let mut out = text.to_string();
-    for v in registered().read().unwrap().iter() {
+    for v in crate::read_recover(&registered()).iter() {
         if out.contains(v.as_str()) {
             out = out.replace(v.as_str(), MASK);
         }

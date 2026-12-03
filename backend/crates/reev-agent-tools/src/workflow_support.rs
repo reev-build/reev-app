@@ -669,7 +669,7 @@ pub fn record_authored_workflow_draft(ctx: &crate::ToolCtx, path: &Path, source:
         return;
     }
     let content = source.replace("\r\n", "\n");
-    ctx.read_files.lock().unwrap().insert(path.to_string_lossy().into_owned(), crate::hash64(&content));
+    crate::lock_recover(&ctx.read_files).insert(path.to_string_lossy().into_owned(), crate::hash64(&content));
 }
 
 // ---------------------------------------------------------------------------

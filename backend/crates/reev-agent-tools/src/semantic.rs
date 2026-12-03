@@ -830,7 +830,7 @@ impl Tool for CodeSearch {
             None => None,
         };
         let (eid, dim) = self.ids();
-        let mut cache = self.cache.lock().unwrap();
+        let mut cache = crate::lock_recover(&self.cache);
         if bool_arg(&input, "rebuild").unwrap_or(false) {
             cache.remove(&root);
         }

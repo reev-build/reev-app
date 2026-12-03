@@ -191,7 +191,7 @@ impl AmendWorkflow {
         self
     }
     fn analyze(&self, script: &str) -> Arc<ScriptAnalysis> {
-        let mut m = self.memo.lock().unwrap();
+        let mut m = crate::lock_recover(&self.memo);
         if let Some((s, r)) = m.as_ref() {
             if s == script {
                 return r.clone();

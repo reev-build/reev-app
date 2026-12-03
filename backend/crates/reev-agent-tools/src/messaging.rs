@@ -16,7 +16,7 @@ pub(crate) fn parse_input(contract: &Contract, input: &Value) -> Result<(), Tool
 }
 
 pub(crate) fn call_info(ctx: &ToolCtx) -> CallInfo {
-    ctx.call.lock().unwrap().clone()
+    crate::lock_recover(&ctx.call).clone()
 }
 
 /// ~4 bytes per token: maps the contract's model-byte budget onto the registry's token trimmer.

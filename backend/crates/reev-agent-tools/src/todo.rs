@@ -57,7 +57,7 @@ impl Tool for TodoWrite {
             }
             new.push(TodoItem { content, status, priority });
         }
-        let old = std::mem::replace(&mut *ctx.todos.lock().unwrap(), new.clone());
+        let old = std::mem::replace(&mut *crate::lock_recover(&ctx.todos), new.clone());
         Ok(ToolOutput::ok("Todos have been modified successfully. Ensure that you continue to use the todo list to track your progress.")
             .with_meta(json!({"oldTodos":old.iter().map(item_json).collect::<Vec<_>>(),"todos":new.iter().map(item_json).collect::<Vec<_>>(),"summary":summary(&new)})))
     }
@@ -81,7 +81,7 @@ impl Tool for TodoRead {
         None
     }
     fn call(&self, ctx: &ToolCtx, _input: Value) -> ToolResult {
-        let todos = ctx.todos.lock().unwrap().clone();
+        let todos = crate::lock_recover(&ctx.todos).clone();
         let text = if todos.is_empty() {
             "No todos.".to_string()
         } else {
@@ -111,7 +111,7 @@ impl Tool for EnterPlanMode {
     fn call(&self, ctx: &ToolCtx, _input: Value) -> ToolResult {
         let prev = ctx.perms.mode();
         if ctx.manage_mode {
-            *ctx.prev_mode.lock().unwrap() = Some(prev);
+            *crate::lock_recover(&ctx.prev_mode) = Some(prev);
             ctx.perms.set_mode(Mode::Plan);
         }
         Ok(ToolOutput::ok("Entered plan mode. Explore read-only, then call ExitPlanMode with your plan.")
@@ -148,10 +148,10 @@ impl Tool for ExitPlanMode {
             if ctx.asker.ask("ExitPlanMode", plan) == Answer::Deny {
                 return Ok(ToolOutput::err("The user did not approve the plan. Stay in plan mode and revise it."));
             }
-            let back = ctx.prev_mode.lock().unwrap().take().filter(|m| *m != Mode::Plan).unwrap_or(Mode::Edit);
+            let back = crate::lock_recover(&ctx.prev_mode).take().filter(|m| *m != Mode::Plan).unwrap_or(Mode::Edit);
             ctx.perms.set_mode(back);
         }
-        *ctx.plan.lock().unwrap() = Some(plan.to_string());
+        *crate::lock_recover(&ctx.plan) = Some(plan.to_string());
         Ok(ToolOutput::ok("Plan approved. You can now start implementing it.").with_meta(json!({"plan":plan,"allowedPrompts":input.get("allowedPrompts").cloned().unwrap_or(Value::Null)})))
     }
 }

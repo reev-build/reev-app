@@ -336,11 +336,11 @@ impl PlannerService {
     }
 
     pub fn on_event(&self, listener: Arc<dyn Fn(&PlanEvent) + Send + Sync>) {
-        self.listeners.lock().unwrap().push(listener);
+        crate::lock_recover(&self.listeners).push(listener);
     }
 
     fn emit(&self, event: PlanEvent) {
-        for l in self.listeners.lock().unwrap().iter() {
+        for l in crate::lock_recover(&self.listeners).iter() {
             l(&event);
         }
     }
@@ -369,9 +369,9 @@ impl PlannerService {
         let gates = self.create_approval_gates(&plan, options.require_approval_for_risky.unwrap_or(true), now);
         plan.status = if gates.is_empty() { PlanStatus::Approved } else { PlanStatus::PendingApproval };
         let steps_count = plan.steps.len();
-        self.plans.lock().unwrap().insert(plan_id.clone(), plan.clone());
+        crate::lock_recover(&self.plans).insert(plan_id.clone(), plan.clone());
         for g in &gates {
-            self.gates.lock().unwrap().insert(g.id.clone(), g.clone());
+            crate::lock_recover(&self.gates).insert(g.id.clone(), g.clone());
         }
         self.emit(PlanEvent { event_type: "plan_created", plan_id: plan_id.clone(), step_id: None, subagent_id: None, timestamp: now, payload: Some(json!({"task": task, "stepsCount": steps_count})) });
         if !gates.is_empty() {
@@ -472,29 +472,29 @@ impl PlannerService {
     }
 
     pub fn get_plan(&self, plan_id: &str) -> Option<Plan> {
-        self.plans.lock().unwrap().get(plan_id).cloned()
+        crate::lock_recover(&self.plans).get(plan_id).cloned()
     }
 
     pub fn all_plans(&self) -> Vec<Plan> {
-        self.plans.lock().unwrap().values().cloned().collect()
+        crate::lock_recover(&self.plans).values().cloned().collect()
     }
 
     pub fn gates_for_plan(&self, plan_id: &str) -> Vec<ApprovalGate> {
-        self.gates.lock().unwrap().values().filter(|g| g.plan_id == plan_id).cloned().collect()
+        crate::lock_recover(&self.gates).values().filter(|g| g.plan_id == plan_id).cloned().collect()
     }
 
     pub fn plan_progress(&self, plan_id: &str) -> u32 {
-        self.plans.lock().unwrap().get(plan_id).map(calculate_plan_progress).unwrap_or(0)
+        crate::lock_recover(&self.plans).get(plan_id).map(calculate_plan_progress).unwrap_or(0)
     }
 
     /// approvePlan: decide every pending gate of the plan and move the plan status.
     /// Returns false when the plan is unknown.
     pub fn approve_plan(&self, plan_id: &str, decision: ApprovalDecision, reason: Option<&str>, changes: Option<&Value>) -> Option<Plan> {
         let now = self.clock.now_ms();
-        let mut plans = self.plans.lock().unwrap();
+        let mut plans = crate::lock_recover(&self.plans);
         let plan = plans.get_mut(plan_id)?;
         {
-            let mut gates = self.gates.lock().unwrap();
+            let mut gates = crate::lock_recover(&self.gates);
             for gate in gates.values_mut().filter(|g| g.plan_id == plan_id && g.decision.is_none()) {
                 gate.decision = Some(decision);
                 gate.decided_at = Some(now);
@@ -541,7 +541,7 @@ impl PlannerService {
     pub fn execute_plan(&self, plan_id: &str, options: &ExecutePlanOptions, executor: &dyn StepExecutor) -> Option<(bool, Plan)> {
         let now = self.clock.now_ms();
         {
-            let mut plans = self.plans.lock().unwrap();
+            let mut plans = crate::lock_recover(&self.plans);
             let plan = plans.get_mut(plan_id)?;
             if plan.status != PlanStatus::Approved {
                 return Some((false, plan.clone()));
@@ -556,7 +556,7 @@ impl PlannerService {
 
         loop {
             let (ready, complete) = {
-                let plans = self.plans.lock().unwrap();
+                let plans = crate::lock_recover(&self.plans);
                 let plan = plans.get(plan_id).unwrap();
                 (get_ready_steps(plan).into_iter().filter(|s| !completed_steps.contains(&s.id)).map(|s| s.id.clone()).collect::<Vec<_>>(), is_plan_complete(plan))
             };
@@ -569,7 +569,7 @@ impl PlannerService {
             let to_run: Vec<String> = if options.parallel { ready } else { ready.into_iter().take(1).collect() };
             for step_id in to_run {
                 let (step, ctx) = {
-                    let mut plans = self.plans.lock().unwrap();
+                    let mut plans = crate::lock_recover(&self.plans);
                     let plan = plans.get_mut(plan_id).unwrap();
                     let step = plan.steps.iter_mut().find(|s| s.id == step_id).unwrap();
                     step.status = StepStatus::Running;
@@ -579,7 +579,7 @@ impl PlannerService {
                 self.emit(PlanEvent { event_type: "step_started", plan_id: plan_id.to_string(), step_id: Some(step_id.clone()), subagent_id: None, timestamp: self.clock.now_ms(), payload: None });
                 match executor.execute_step(&step, &ctx) {
                     Ok(result) => {
-                        let mut plans = self.plans.lock().unwrap();
+                        let mut plans = crate::lock_recover(&self.plans);
                         let step = plans.get_mut(plan_id).unwrap().steps.iter_mut().find(|s| s.id == step_id).unwrap();
                         step.result = Some(result.clone());
                         step.status = StepStatus::Completed;
@@ -590,7 +590,7 @@ impl PlannerService {
                     }
                     Err(error) => {
                         {
-                            let mut plans = self.plans.lock().unwrap();
+                            let mut plans = crate::lock_recover(&self.plans);
                             let plan = plans.get_mut(plan_id).unwrap();
                             let step = plan.steps.iter_mut().find(|s| s.id == step_id).unwrap();
                             step.status = StepStatus::Failed;
@@ -600,7 +600,7 @@ impl PlannerService {
                         self.emit(PlanEvent { event_type: "step_failed", plan_id: plan_id.to_string(), step_id: Some(step_id.clone()), subagent_id: None, timestamp: self.clock.now_ms(), payload: Some(json!({"error": error})) });
                         if options.stop_on_failure {
                             has_failure = true;
-                            let mut plans = self.plans.lock().unwrap();
+                            let mut plans = crate::lock_recover(&self.plans);
                             let plan = plans.get_mut(plan_id).unwrap();
                             plan.status = PlanStatus::Failed;
                             plan.error = Some(error);
@@ -612,14 +612,14 @@ impl PlannerService {
         }
 
         let plan = {
-            let mut plans = self.plans.lock().unwrap();
+            let mut plans = crate::lock_recover(&self.plans);
             let plan = plans.get_mut(plan_id).unwrap();
             if !has_failure && is_plan_complete(plan) {
                 plan.status = PlanStatus::Completed;
                 plan.completed_at = Some(self.clock.now_ms());
                 drop(plans);
                 self.emit(PlanEvent { event_type: "plan_completed", plan_id: plan_id.to_string(), step_id: None, subagent_id: None, timestamp: self.clock.now_ms(), payload: None });
-                self.plans.lock().unwrap().get(plan_id).unwrap().clone()
+                crate::lock_recover(&self.plans).get(plan_id).unwrap().clone()
             } else {
                 plan.clone()
             }

@@ -109,22 +109,22 @@ impl Jobs {
         J.get_or_init(|| Arc::new(Jobs::default())).clone()
     }
     pub fn set_notifier(&self, n: Option<JobNotifier>) {
-        *self.notifier.lock().unwrap() = n;
+        *crate::lock_recover(&self.notifier) = n;
     }
     /// Drop finished jobs older than `age` (the registry calls this with JOB_RETENTION).
     pub fn prune_older_than(&self, age: Duration) -> usize {
-        let mut m = self.map.lock().unwrap();
+        let mut m = crate::lock_recover(&self.map);
         let before = m.len();
-        m.retain(|_, j| j.lock().unwrap().finished.map(|f| f.elapsed() < age).unwrap_or(true));
+        m.retain(|_, j| crate::lock_recover(&j).finished.map(|f| f.elapsed() < age).unwrap_or(true));
         before - m.len()
     }
     pub fn list(&self, session_id: Option<&str>) -> Vec<JobInfo> {
         self.prune_older_than(JOB_RETENTION);
-        let m = self.map.lock().unwrap();
+        let m = crate::lock_recover(&self.map);
         let mut v: Vec<JobInfo> = m
             .iter()
             .filter_map(|(id, j)| {
-                let s = j.lock().unwrap();
+                let s = crate::lock_recover(&j);
                 if session_id.map(|x| x != s.session_id).unwrap_or(false) {
                     return None;
                 }
@@ -137,8 +137,8 @@ impl Jobs {
     /// Last `max_bytes` of output (scrubbed, ANSI-cleaned, cut on a char boundary). Does not move the
     /// TaskOutput read cursor.
     pub fn tail(&self, id: &str, max_bytes: usize) -> Option<JobTail> {
-        let st = self.map.lock().unwrap().get(id).cloned()?;
-        let s = st.lock().unwrap();
+        let st = crate::lock_recover(&self.map).get(id).cloned()?;
+        let s = crate::lock_recover(&st);
         let from = s.buf.len().saturating_sub(max_bytes.min(JOB_TAIL_BYTES));
         let raw = String::from_utf8_lossy(&s.buf[from..]).into_owned();
         let (body, _) = split_marker(&raw);
@@ -154,9 +154,9 @@ impl Jobs {
     }
     /// Kill a running job; false when unknown or already finished.
     pub fn kill(&self, id: &str) -> bool {
-        let Some(st) = self.map.lock().unwrap().get(id).cloned() else { return false };
+        let Some(st) = crate::lock_recover(&self.map).get(id).cloned() else { return false };
         let (pid, done) = {
-            let s = st.lock().unwrap();
+            let s = crate::lock_recover(&st);
             (s.pid, s.exit.is_some())
         };
         if done {
@@ -167,11 +167,11 @@ impl Jobs {
     }
     /// Kill every still-running background job (`owner = None`) or those started by one session.
     pub fn kill_running(&self, owner: Option<usize>) -> usize {
-        let jobs: Vec<Arc<Mutex<JobState>>> = self.map.lock().unwrap().values().cloned().collect();
+        let jobs: Vec<Arc<Mutex<JobState>>> = crate::lock_recover(&self.map).values().cloned().collect();
         let mut n = 0;
         for j in jobs {
             let (pid, run) = {
-                let s = j.lock().unwrap();
+                let s = crate::lock_recover(&j);
                 (s.pid, s.exit.is_none() && owner.map(|o| o == s.owner).unwrap_or(true))
             };
             if run {
@@ -323,10 +323,10 @@ impl Tool for Bash {
 
         if bool_arg(&input, "run_in_background").unwrap_or(false) {
             let id = format!("bg_{}", self.jobs.next.fetch_add(1, Ordering::SeqCst) + 1);
-            let st = Arc::new(Mutex::new(JobState { pid, command: command.to_string(), owner: ctx as *const ToolCtx as usize, session_id: ctx.call.lock().unwrap().session_id.clone(), ..Default::default() }));
+            let st = Arc::new(Mutex::new(JobState { pid, command: command.to_string(), owner: ctx as *const ToolCtx as usize, session_id: crate::lock_recover(&ctx.call).session_id.clone(), ..Default::default() }));
             self.jobs.prune_older_than(JOB_RETENTION);
-            self.jobs.map.lock().unwrap().insert(id.clone(), st.clone());
-            let notifier = self.jobs.notifier.lock().unwrap().clone();
+            crate::lock_recover(&self.jobs.map).insert(id.clone(), st.clone());
+            let notifier = crate::lock_recover(&self.jobs.notifier).clone();
             let (jid, jcmd) = (id.clone(), command.to_string());
             std::thread::spawn(move || {
                 let mut chunk = [0u8; 8192];
@@ -334,11 +334,11 @@ impl Tool for Bash {
                     if n == 0 {
                         break;
                     }
-                    st.lock().unwrap().append(&chunk[..n]);
+                    crate::lock_recover(&st).append(&chunk[..n]);
                 }
                 let code = child.wait().ok().and_then(|s| s.code()).unwrap_or(-1);
                 let ev = {
-                    let mut s = st.lock().unwrap();
+                    let mut s = crate::lock_recover(&st);
                     s.exit = Some(code);
                     s.finished = Some(Instant::now());
                     let from = s.buf.len().saturating_sub(4096);
@@ -366,7 +366,7 @@ impl Tool for Bash {
                 if n == 0 {
                     break;
                 }
-                let mut b = b2.lock().unwrap();
+                let mut b = crate::lock_recover(&b2);
                 if b.len() < MAX_CAPTURE_BYTES {
                     b.extend_from_slice(&chunk[..n]);
                 }
@@ -410,7 +410,7 @@ impl Tool for Bash {
         // after a kill, grandchildren holding the pipe could block the reader forever: bounded wait for EOF
         let join_wait = Duration::from_millis(if status == "completed" || status == "failed" { 2000 } else { 300 });
         let _ = rd_rx.recv_timeout(join_wait);
-        let raw = buf.lock().unwrap().clone();
+        let raw = crate::lock_recover(&buf).clone();
         let truncated = raw.len() >= MAX_CAPTURE_BYTES;
         let text = String::from_utf8_lossy(&raw).into_owned();
         let (body, new_cwd) = split_marker(&text);
@@ -473,13 +473,13 @@ impl Tool for TaskOutput {
     }
     fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
         let id = str_arg(&input, "task_id")?;
-        let st = self.jobs.map.lock().unwrap().get(id).cloned().ok_or_else(|| ToolError::NotFound(format!("no background task {id}")))?;
+        let st = crate::lock_recover(&self.jobs.map).get(id).cloned().ok_or_else(|| ToolError::NotFound(format!("no background task {id}")))?;
         let block = bool_arg(&input, "block").unwrap_or(true);
         let deadline = Instant::now() + Duration::from_millis(num_arg(&input, "timeout").unwrap_or(30_000).clamp(0, MAX_TIMEOUT_MS as i64) as u64);
-        while block && st.lock().unwrap().exit.is_none() && Instant::now() < deadline && !ctx.cancelled() {
+        while block && crate::lock_recover(&st).exit.is_none() && Instant::now() < deadline && !ctx.cancelled() {
             std::thread::sleep(Duration::from_millis(3));
         }
-        let mut s = st.lock().unwrap();
+        let mut s = crate::lock_recover(&st);
         let from = s.read_upto.max(s.base);
         let dropped = from - s.read_upto;
         let new = String::from_utf8_lossy(&s.buf[from - s.base..]).into_owned();
@@ -517,9 +517,9 @@ impl Tool for TaskStop {
     }
     fn call(&self, _ctx: &ToolCtx, input: Value) -> ToolResult {
         let id = str_arg(&input, "task_id")?;
-        let st = self.jobs.map.lock().unwrap().get(id).cloned().ok_or_else(|| ToolError::NotFound(format!("no background task {id}")))?;
+        let st = crate::lock_recover(&self.jobs.map).get(id).cloned().ok_or_else(|| ToolError::NotFound(format!("no background task {id}")))?;
         let (pid, done) = {
-            let s = st.lock().unwrap();
+            let s = crate::lock_recover(&st);
             (s.pid, s.exit.is_some())
         };
         if !done {

@@ -271,9 +271,9 @@ impl ToolCtx {
     /// Snapshot `paths` before they are edited (no-op without a history port; errors are ignored so an
     /// edit is never blocked by the rewind store).
     pub fn history_before(&self, paths: &[PathBuf]) {
-        let h = self.history.lock().unwrap().clone();
+        let h = crate::lock_recover(&self.history).clone();
         if let Some(h) = h {
-            let c = self.call.lock().unwrap().clone();
+            let c = crate::lock_recover(&self.call).clone();
             if !c.session_id.is_empty() {
                 let _ = h.before_edit(&c.session_id, &c.turn_id, &self.cwd(), paths);
             }
@@ -281,38 +281,38 @@ impl ToolCtx {
     }
     /// Record the after-state of `paths` once the edit is written.
     pub fn history_after(&self, paths: &[PathBuf]) {
-        let h = self.history.lock().unwrap().clone();
+        let h = crate::lock_recover(&self.history).clone();
         if let Some(h) = h {
-            let c = self.call.lock().unwrap().clone();
+            let c = crate::lock_recover(&self.call).clone();
             if !c.session_id.is_empty() {
                 let _ = h.after_edit(&c.session_id, &c.turn_id, &self.cwd(), paths);
             }
         }
     }
     pub fn cwd(&self) -> PathBuf {
-        self.cwd.lock().unwrap().clone()
+        crate::lock_recover(&self.cwd).clone()
     }
     pub fn set_cwd(&self, p: PathBuf) {
-        *self.cwd.lock().unwrap() = p;
+        *crate::lock_recover(&self.cwd) = p;
     }
     /// The cwd Bash runs in: the shell's own cwd after a `cd`, else the session root.
     pub fn shell_cwd(&self) -> PathBuf {
-        self.shell_cwd.lock().unwrap().clone().unwrap_or_else(|| self.cwd())
+        crate::lock_recover(&self.shell_cwd).clone().unwrap_or_else(|| self.cwd())
     }
     /// Move only the shell's cwd (a `cd` inside Bash). File tools are unaffected.
     pub fn set_shell_cwd(&self, p: PathBuf) {
-        *self.shell_cwd.lock().unwrap() = Some(p);
+        *crate::lock_recover(&self.shell_cwd) = Some(p);
     }
     /// Register an engine-obtained approval for an `always_ask` tool, so the retried call passes
     /// the registry's downgraded yolo check. Same key shape as the registry's "always allow".
     pub fn allow_for_session(&self, tool_name: &str, target: Option<&str>) {
-        self.session_allow.lock().unwrap().insert(format!("{tool_name}:{}", target.unwrap_or_default()));
+        crate::lock_recover(&self.session_allow).insert(format!("{tool_name}:{}", target.unwrap_or_default()));
     }
     pub fn next_turn(&self) -> u32 {
         self.turn.fetch_add(1, Ordering::SeqCst) + 1
     }
     pub fn cancelled(&self) -> bool {
-        self.cancel.load(Ordering::SeqCst) || self.ext_cancel.lock().unwrap().as_ref().map(|c| c.load(Ordering::SeqCst)).unwrap_or(false)
+        self.cancel.load(Ordering::SeqCst) || crate::lock_recover(&self.ext_cancel).as_ref().map(|c| c.load(Ordering::SeqCst)).unwrap_or(false)
     }
     /// Resolve a (possibly relative) path against the session cwd, lexically normalised.
     pub fn resolve(&self, p: &str) -> PathBuf {
@@ -625,14 +625,14 @@ impl Registry {
         }
         if dec == Decision::Ask {
             let key = format!("{}:{}", tool.name(), target.clone().unwrap_or_default());
-            if ctx.session_allow.lock().unwrap().contains(&key) {
+            if crate::lock_recover(&ctx.session_allow).contains(&key) {
                 dec = Decision::Allow;
             } else {
                 let summary = target.clone().unwrap_or_else(|| input.to_string());
                 match ctx.asker.ask(tool.name(), &summary) {
                     perm::Answer::Allow => dec = Decision::Allow,
                     perm::Answer::AllowAlways => {
-                        ctx.session_allow.lock().unwrap().insert(key);
+                        crate::lock_recover(&ctx.session_allow).insert(key);
                         dec = Decision::Allow;
                     }
                     perm::Answer::Deny => dec = Decision::Deny("denied by user".into()),
@@ -650,6 +650,19 @@ impl Registry {
 /// Head+tail trimming that never splits a UTF-8 (Arabic) character and keeps terminal output clean.
 pub fn trim_output(text: &str, max_tokens: usize) -> String {
     reev_context::trim_tool_output(text, max_tokens, 0.6)
+}
+
+/// Poison-tolerant locking for the tools layer: a panic while a tools lock is held must not
+/// make every later tool call panic too (on Android the whole app shares the process). Tool
+/// state is self-healing on the next call, so recovering is strictly better than cascading.
+pub(crate) fn lock_recover<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+pub(crate) fn read_recover<T>(m: &std::sync::RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
+    m.read().unwrap_or_else(|e| e.into_inner())
+}
+pub(crate) fn write_recover<T>(m: &std::sync::RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
+    m.write().unwrap_or_else(|e| e.into_inner())
 }
 
 pub(crate) fn str_arg<'a>(v: &'a Value, k: &str) -> Result<&'a str, ToolError> {

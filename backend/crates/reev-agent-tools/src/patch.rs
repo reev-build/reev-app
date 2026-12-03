@@ -239,16 +239,16 @@ impl Tool for ApplyPatch {
             match c {
                 Some(content) => {
                     write_atomic(p, content)?;
-                    ctx.read_files.lock().unwrap().insert(key.clone(), crate::hash64(content));
+                    crate::lock_recover(&ctx.read_files).insert(key.clone(), crate::hash64(content));
                 }
                 None => {
                     if p.exists() {
                         std::fs::remove_file(p)?;
                     }
-                    ctx.read_files.lock().unwrap().remove(&key);
+                    crate::lock_recover(&ctx.read_files).remove(&key);
                 }
             }
-            ctx.read_cache.lock().unwrap().invalidate(&key);
+            crate::lock_recover(&ctx.read_cache).invalidate(&key);
         }
         ctx.history_after(&touched);
         Ok(ToolOutput::ok(format!("Patch applied:\n{}", summary.join("\n"))).with_meta(json!({"summary":summary.join("\n"),"files":summary.len()})))

@@ -28,6 +28,60 @@ pub fn shell_path() -> &'static str {
 pub const JOB_TAIL_BYTES: usize = 1024 * 1024;
 /// Finished jobs (exit code + tail) stay listed this long.
 pub const JOB_RETENTION: Duration = Duration::from_secs(24 * 3600);
+/// Longest unterminated line held in memory before it is written to the job log anyway.
+const LOG_CARRY_MAX: usize = 64 * 1024;
+/// How much of the log head TaskOutput reports inline.
+const TASK_OUTPUT_HEAD_BYTES: usize = 8192;
+/// Where background job logs are tee'd (`<root>/<sessionId>/<jobId>-stdout.log`). Set once by the host at
+/// startup (`Jobs::set_log_root`); when it is unset the tee stays off and nothing is written - the tee never
+/// invents a path of its own.
+static LOG_ROOT: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Append-only scrubbed copy of one background job's output. The ring stays the source of truth for
+/// TaskOutput's incremental reads; this file is what survives the ring (and the process).
+struct JobLog {
+    file: std::fs::File,
+    path: PathBuf,
+    /// raw bytes accepted into the file so far; the cap counts raw bytes so `dropped` stays honest
+    written: usize,
+    cap: usize,
+    dropped: usize,
+    /// first `TASK_OUTPUT_HEAD_BYTES` of scrubbed output, so TaskOutput never re-reads the file
+    head: Vec<u8>,
+    truncated: bool,
+}
+
+fn log_root() -> Option<PathBuf> {
+    crate::lock_recover(&LOG_ROOT).clone()
+}
+
+/// One path component that cannot escape the log root.
+fn safe_component(s: &str) -> String {
+    let x: String = s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' { c } else { '_' }).collect();
+    if x.is_empty() { "session".to_string() } else { x }
+}
+
+/// Open (append) the log for one job. Any failure keeps the job on the ring and says so in logcat; the tee
+/// never panics and never guesses a location.
+fn open_job_log(session_id: &str, job: &str) -> Option<JobLog> {
+    let Some(root) = log_root() else {
+        log::info!(target: "REEV", "REEV_TEE off reason=noLogRoot job={job}");
+        return None;
+    };
+    let dir = root.join(safe_component(session_id));
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        log::info!(target: "REEV", "REEV_TEE off reason=mkdirFailed job={job} err={e}");
+        return None;
+    }
+    let path = dir.join(format!("{}-stdout.log", safe_component(job)));
+    match std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        Ok(file) => Some(JobLog { file, path, written: 0, cap: MAX_CAPTURE_BYTES, dropped: 0, head: Vec::new(), truncated: false }),
+        Err(e) => {
+            log::info!(target: "REEV", "REEV_TEE off reason=openFailed job={job} err={e}");
+            None
+        }
+    }
+}
 
 #[derive(Default)]
 struct JobState {
@@ -43,10 +97,15 @@ struct JobState {
     owner: usize,
     session_id: String,
     finished: Option<Instant>,
+    /// the tee; None = ring only
+    log: Option<JobLog>,
+    /// bytes of an unterminated line held back so the scrub never sees half an escape sequence
+    carry: Vec<u8>,
 }
 
 impl JobState {
     fn append(&mut self, data: &[u8]) {
+        self.tee(data);
         self.buf.extend_from_slice(data);
         if self.buf.len() > JOB_TAIL_BYTES {
             let drop = self.buf.len() - JOB_TAIL_BYTES;
@@ -56,6 +115,79 @@ impl JobState {
     }
     fn end(&self) -> usize {
         self.base + self.buf.len()
+    }
+    /// Feed the file sink. Only whole lines are cleaned and written, so an escape sequence split across two
+    /// reads is still one sequence when the scrubber sees it; a line that never terminates is written anyway
+    /// once it passes `LOG_CARRY_MAX`.
+    fn tee(&mut self, data: &[u8]) {
+        if self.log.is_none() {
+            return;
+        }
+        let mut carry = std::mem::take(&mut self.carry);
+        carry.extend_from_slice(data);
+        let mut cut = 0usize;
+        let mut i = 0usize;
+        while i < carry.len() {
+            if carry[i] == b'\n' {
+                let line = carry[cut..=i].to_vec();
+                self.write_log(&line);
+                cut = i + 1;
+            }
+            i += 1;
+        }
+        let rest = carry.split_off(cut);
+        if rest.len() >= LOG_CARRY_MAX {
+            self.write_log(&rest);
+        } else {
+            self.carry = rest;
+        }
+    }
+    /// Scrubbed, capped, flushed append. Past the cap nothing more is written, but every byte is still counted
+    /// (the ring keeps the true total, `dropped` says what the file is missing).
+    fn write_log(&mut self, bytes: &[u8]) {
+        let Some(log) = self.log.as_mut() else { return };
+        let room = log.cap.saturating_sub(log.written);
+        let take = bytes.len().min(room);
+        if take < bytes.len() {
+            log.truncated = true;
+            log.dropped += bytes.len() - take;
+        }
+        if take == 0 {
+            return;
+        }
+        let mut bytes = &bytes[..take];
+        let mut newline = false;
+        if let Some((last, rest)) = bytes.split_last() {
+            if *last == b'\n' {
+                newline = true;
+                bytes = rest;
+            }
+        }
+        let mut text = crate::scrub::scrub(&reev_context::clean_terminal(&String::from_utf8_lossy(bytes)));
+        if newline {
+            text.push('\n');
+        }
+        if std::io::Write::write_all(&mut log.file, text.as_bytes()).is_err() {
+            log.dropped += take;
+            return;
+        }
+        let _ = std::io::Write::flush(&mut log.file);
+        log.written += take;
+        if log.head.len() < TASK_OUTPUT_HEAD_BYTES {
+            let room = TASK_OUTPUT_HEAD_BYTES - log.head.len();
+            let n = text.len().min(room);
+            log.head.extend_from_slice(&text.as_bytes()[..n]);
+        }
+    }
+    /// Write the last partial line and flush; called when the job exits.
+    fn finish_log(&mut self) {
+        let carry = std::mem::take(&mut self.carry);
+        if !carry.is_empty() {
+            self.write_log(&carry);
+        }
+        if let Some(log) = self.log.as_mut() {
+            let _ = std::io::Write::flush(&mut log.file);
+        }
     }
 }
 
@@ -107,6 +239,12 @@ impl Jobs {
     pub fn shared() -> Arc<Jobs> {
         static J: std::sync::OnceLock<Arc<Jobs>> = std::sync::OnceLock::new();
         J.get_or_init(|| Arc::new(Jobs::default())).clone()
+    }
+    /// Point the job-log tee at the app's data directory (`files_dir/exec`) and prune stale logs. The host
+    /// calls this once at startup; returns how many old files were removed. Not calling it leaves the tee off.
+    pub fn set_log_root(&self, root: PathBuf) -> usize {
+        *crate::lock_recover(&LOG_ROOT) = Some(root.clone());
+        prune_logs(&root, JOB_RETENTION)
     }
     pub fn set_notifier(&self, n: Option<JobNotifier>) {
         *crate::lock_recover(&self.notifier) = n;
@@ -187,6 +325,32 @@ impl Drop for Jobs {
     fn drop(&mut self) {
         self.kill_running(None);
     }
+}
+
+/// Drop log files (and then the empty session dirs holding them) older than `age`.
+fn prune_logs(root: &std::path::Path, age: Duration) -> usize {
+    let mut n = 0;
+    let Ok(dirs) = std::fs::read_dir(root) else { return 0 };
+    for d in dirs.flatten() {
+        let p = d.path();
+        if !p.is_dir() {
+            continue;
+        }
+        let Ok(files) = std::fs::read_dir(&p) else { continue };
+        for f in files.flatten() {
+            let fp = f.path();
+            let old = f
+                .metadata()
+                .and_then(|m| m.modified())
+                .map(|t| t.elapsed().map(|e| e >= age).unwrap_or(false))
+                .unwrap_or(false);
+            if old && std::fs::remove_file(&fp).is_ok() {
+                n += 1;
+            }
+        }
+        let _ = std::fs::remove_dir(&p); // only succeeds when the session dir is now empty
+    }
+    n
 }
 
 fn kill_group(pid: u32) {
@@ -326,7 +490,9 @@ impl Tool for Bash {
 
         if bool_arg(&input, "run_in_background").unwrap_or(false) {
             let id = format!("bg_{}", self.jobs.next.fetch_add(1, Ordering::SeqCst) + 1);
-            let st = Arc::new(Mutex::new(JobState { pid, command: command.to_string(), owner: ctx as *const ToolCtx as usize, session_id: crate::lock_recover(&ctx.call).session_id.clone(), ..Default::default() }));
+            let session_id = crate::lock_recover(&ctx.call).session_id.clone();
+            let log = open_job_log(&session_id, &id);
+            let st = Arc::new(Mutex::new(JobState { pid, command: command.to_string(), owner: ctx as *const ToolCtx as usize, session_id, log, ..Default::default() }));
             self.jobs.prune_older_than(JOB_RETENTION);
             crate::lock_recover(&self.jobs.map).insert(id.clone(), st.clone());
             let notifier = crate::lock_recover(&self.jobs.notifier).clone();
@@ -342,6 +508,7 @@ impl Tool for Bash {
                 let code = child.wait().ok().and_then(|s| s.code()).unwrap_or(-1);
                 let ev = {
                     let mut s = crate::lock_recover(&st);
+                    s.finish_log();
                     s.exit = Some(code);
                     s.finished = Some(Instant::now());
                     let from = s.buf.len().saturating_sub(4096);
@@ -494,8 +661,17 @@ impl Tool for TaskOutput {
             Some(c) => format!("failed (exit {c})"),
             None => "running".to_string(),
         };
-        Ok(ToolOutput::ok(format!("[{status}] {}\n{}", s.command, reev_context::clean_terminal(&body)))
-            .with_meta(json!({"task_id":id,"status":status,"exitCode":s.exit,"untrusted":true,"origin":"agent"})))
+        let mut meta = json!({
+            "task_id": id, "status": status, "exitCode": s.exit, "untrusted": true, "origin": "agent",
+            "output": s.log.as_ref().map(|l| String::from_utf8_lossy(&l.head).into_owned()).unwrap_or_default(),
+            "truncated": s.log.as_ref().map(|l| l.truncated).unwrap_or(false),
+            "droppedBytes": s.log.as_ref().map(|l| l.dropped).unwrap_or(0),
+        });
+        // the path is real or absent: no log, no invented location
+        if let Some(l) = &s.log {
+            meta["outputPath"] = json!(l.path.display().to_string());
+        }
+        Ok(ToolOutput::ok(format!("[{status}] {}\n{}", s.command, reev_context::clean_terminal(&body))).with_meta(meta))
     }
 }
 
@@ -536,6 +712,9 @@ impl Tool for TaskStop {
 mod tests {
     use super::*;
     use crate::{ctx_for_tests, Registry};
+
+    /// The log root is process-wide, so tests that set it take turns.
+    static TEE_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn runs_and_tracks_cwd() {
@@ -711,5 +890,99 @@ mod tests {
         s.append(b"zzz");
         assert_eq!((s.base, s.buf.len(), s.end()), (3, JOB_TAIL_BYTES, JOB_TAIL_BYTES + 3));
         assert!(s.buf.ends_with(b"zzz"));
+    }
+
+    #[test]
+    fn the_log_tee_is_off_until_the_host_sets_a_root() {
+        let _g = crate::lock_recover(&TEE_LOCK);
+        *crate::lock_recover(&LOG_ROOT) = None;
+        let d = tempfile::tempdir().unwrap();
+        let ctx = ctx_for_tests(d.path());
+        let r = Registry::with_builtin();
+        let o = r.execute(&ctx, "Bash", json!({"command":"echo hi","run_in_background":true}));
+        let id = o.meta["backgroundTaskId"].as_str().unwrap().to_string();
+        let out = r.execute(&ctx, "TaskOutput", json!({"task_id": id, "block": true, "timeout": 10000}));
+        assert!(!out.is_error, "{}", out.text);
+        assert!(out.meta.get("outputPath").is_none(), "no root, no invented path: {}", out.meta);
+        assert_eq!(out.meta["truncated"], json!(false));
+        assert_eq!(out.meta["droppedBytes"], json!(0));
+        assert!(!d.path().join("exec").exists(), "the tee must not create a directory of its own");
+    }
+
+    #[test]
+    fn a_split_escape_sequence_reaches_the_file_as_one_cleaned_line() {
+        let _g = crate::lock_recover(&TEE_LOCK);
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("exec");
+        std::fs::create_dir_all(&root).unwrap();
+        *crate::lock_recover(&LOG_ROOT) = Some(root.clone());
+        let mut st = JobState { session_id: "ses_1".into(), command: "x".into(), log: open_job_log("ses_1", "bg_1"), ..Default::default() };
+        assert!(st.log.is_some(), "the tee must be on once a root is set");
+        // the write boundary cuts the ANSI sequence in half
+        st.append(b"plain \x1b[3");
+        st.append(b"1mred\x1b[0m\n");
+        st.append(b"no newline at the end");
+        st.finish_log();
+        let path = st.log.as_ref().unwrap().path.clone();
+        let file = std::fs::read_to_string(&path).unwrap();
+        let expected = crate::scrub::scrub(&reev_context::clean_terminal("plain \x1b[31mred\x1b[0m\nno newline at the end"));
+        assert_eq!(file, expected, "the file must hold exactly what the ring's tail would show");
+        assert!(!file.contains('\u{1b}'), "no raw escape may reach the file: {file:?}");
+        assert!(file.contains("plain red"), "{file:?}");
+        *crate::lock_recover(&LOG_ROOT) = None;
+    }
+
+    #[test]
+    fn the_cap_stops_the_write_and_keeps_counting() {
+        let _g = crate::lock_recover(&TEE_LOCK);
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("exec");
+        std::fs::create_dir_all(&root).unwrap();
+        *crate::lock_recover(&LOG_ROOT) = Some(root.clone());
+        let mut st = JobState { session_id: "ses_2".into(), command: "x".into(), log: open_job_log("ses_2", "bg_2"), ..Default::default() };
+        if let Some(l) = st.log.as_mut() {
+            l.cap = 8; // unit-level cap so the arithmetic is visible; production uses MAX_CAPTURE_BYTES
+        }
+        st.append(b"0123456789\n"); // 11 raw bytes into an 8 byte cap
+        st.append(b"tail\n");
+        st.finish_log();
+        let log = st.log.as_ref().unwrap();
+        assert_eq!(log.written, 8, "the write must stop at the cap");
+        assert!(log.truncated);
+        assert_eq!(log.dropped, 11 + 5 - 8, "every byte past the cap is still counted");
+        assert_eq!(st.end(), 11 + 5, "the ring keeps the true total");
+        assert_eq!(std::fs::read_to_string(&log.path).unwrap().len(), 8);
+        *crate::lock_recover(&LOG_ROOT) = None;
+    }
+
+    #[test]
+    fn a_runaway_job_is_capped_on_disk_and_still_read_to_the_end() {
+        let _g = crate::lock_recover(&TEE_LOCK);
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("exec");
+        std::fs::create_dir_all(&root).unwrap();
+        *crate::lock_recover(&LOG_ROOT) = Some(root.clone());
+        let ctx = ctx_for_tests(d.path());
+        let r = Registry::with_builtin();
+        // 12 MB through the pipe: past the 10 MB cap. If the reader ever stopped, the child would block on a
+        // full pipe and never exit, so a completed job with a clean exit code is the proof the read kept going.
+        let o = r.execute(&ctx, "Bash", json!({"command":"head -c 12000000 /dev/zero | tr '\\0' 'a'","run_in_background":true}));
+        let id = o.meta["backgroundTaskId"].as_str().unwrap().to_string();
+        let out = r.execute(&ctx, "TaskOutput", json!({"task_id": id, "block": true, "timeout": 60000}));
+        assert!(!out.is_error, "{}", out.text);
+        assert_eq!(out.meta["status"], json!("completed"), "the job must finish: {}", out.text);
+        assert_eq!(out.meta["exitCode"], json!(0));
+        assert_eq!(out.meta["truncated"], json!(true), "past the cap the file is declared truncated");
+        let path = out.meta["outputPath"].as_str().expect("a real log path").to_string();
+        assert!(path.starts_with(root.to_str().unwrap()), "{path}");
+        assert_eq!(std::fs::metadata(&path).unwrap().len() as usize, MAX_CAPTURE_BYTES, "the file stops at the cap");
+        assert!(out.meta["droppedBytes"].as_u64().unwrap() > 0, "{}", out.meta);
+        let listed = Jobs::shared().list(None);
+        let job = listed.iter().find(|j| j.id == id).unwrap();
+        assert!(job.total_bytes > MAX_CAPTURE_BYTES, "total_bytes stays the true total: {}", job.total_bytes);
+        // the file holds the cap, everything else is counted: written + dropped == the true total
+        assert_eq!(job.total_bytes as u64, MAX_CAPTURE_BYTES as u64 + out.meta["droppedBytes"].as_u64().unwrap());
+        assert!(job.total_bytes > 12_000_000, "the whole 12 MB went through the reader: {}", job.total_bytes);
+        *crate::lock_recover(&LOG_ROOT) = None;
     }
 }

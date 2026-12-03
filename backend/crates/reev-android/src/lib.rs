@@ -289,6 +289,8 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
         }
         // User-chosen folders (all-files access mode), persisted in files_dir/user-roots.json.
         user_roots::init(&cfg.files_dir);
+        // Background Bash job logs: <files_dir>/exec/<sessionId>/<jobId>-stdout.log, pruned on start.
+        reev_agent_tools::bash::Jobs::shared().set_log_root(cfg.files_dir.join("exec"));
         // First run: make the default workspace the active workspace so host/access/getActiveWorkspace,
         // the Files panel and the agent tools' sandbox all agree on one root.
         user_roots::ensure_active_default(&workspace);

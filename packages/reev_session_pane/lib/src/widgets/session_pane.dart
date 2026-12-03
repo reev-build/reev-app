@@ -15,6 +15,7 @@ import 'task_list.dart';
 import 'pane_header.dart';
 import 'permission_dock.dart';
 import 'question_dock.dart';
+import 'subscription_error_panel.dart';
 import 'timeline.dart';
 
 /// Session screen, laid out like the original app: flat header, task list,
@@ -220,20 +221,30 @@ class _BodyState extends State<_Body> {
                   child: notice,
                 ),
               Expanded(
-                child: TimelineView(
-                  rows: st.rows,
-                  hasOlder: st.hasOlder,
-                  onLoadOlder: c.loadOlder,
-                  padding: EdgeInsets.only(
-                      top: widget.embedded
-                          ? 8
-                          : (notice != null
-                              ? 8
-                              : ((st.tasks.isEmpty || !widget.showTaskList)
-                                  ? headerH + 37
-                                  : 8)),
-                      bottom: 8),
-                ),
+                child: st.subscriptionError != null
+                    // Reference SessionSubscriptionErrorPanel: a subscription
+                    // that failed terminally replaces the conversation, so the
+                    // user sees the error and a way back instead of a list
+                    // that will never update.
+                    ? SubscriptionErrorPanel(
+                        key: const Key('subscription-error-panel'),
+                        error: st.subscriptionError!,
+                        onReconnect: c.reconnect,
+                      )
+                    : TimelineView(
+                        rows: st.rows,
+                        hasOlder: st.hasOlder,
+                        onLoadOlder: c.loadOlder,
+                        padding: EdgeInsets.only(
+                            top: widget.embedded
+                                ? 8
+                                : (notice != null
+                                    ? 8
+                                    : ((st.tasks.isEmpty || !widget.showTaskList)
+                                        ? headerH + 37
+                                        : 8)),
+                            bottom: 8),
+                      ),
               ),
             ])),
             // Scrolled content fades out under the floating header so text

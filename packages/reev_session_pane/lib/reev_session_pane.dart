@@ -53,6 +53,7 @@ export 'src/widgets/gen_ui_card.dart';
 export 'src/widgets/gen_ui_webview.dart' show GenUiWebViewHandle, GenUiWebViewFactory;
 export 'src/logic/chat_error.dart';
 export 'src/widgets/chat_error_banner.dart';
+export 'src/widgets/subscription_error_panel.dart';
 export 'src/widgets/elapsed_label.dart';
 export 'src/widgets/change_summary_panel.dart';
 export 'src/widgets/workflow_permission.dart';

@@ -214,6 +214,7 @@ class SessionPaneState {
     this.permission,
     this.hookAdmission,
     this.pendingRecoveryCount = 0,
+    this.subscriptionError,
     this.question,
     this.queuePaused = false,
     this.quotaBanner,
@@ -256,6 +257,12 @@ class SessionPaneState {
   /// Commands the persisted ledger has no proof about: sent, never confirmed,
   /// and absent from this snapshot. Drives the recovery banner.
   final int pendingRecoveryCount;
+
+  /// Terminal subscription failure (reference SessionSubscriptionErrorPanel):
+  /// the pane replaces the timeline with the error and a reconnect action.
+  /// Null means the subscription is fine; a transient outage stays on the
+  /// connection bar instead.
+  final String? subscriptionError;
 
   /// Pending ask-user questionnaire, docked in the composer slot.
   final QuestionPrompt? question;

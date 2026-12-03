@@ -174,6 +174,7 @@ class StateSessionController implements pane.SessionPaneController {
         mode: s.mode,
         banners: _engineBanners.values.toList(),
         connecting: s.connecting,
+        subscriptionError: s.subscriptionError,
         hasOlder: s.hasOlder,
         modelLabel: s.modelLabel,
         contextUsage: s.contextUsage,
@@ -380,6 +381,7 @@ class StateSessionController implements pane.SessionPaneController {
         mode: s.mode,
         banners: s.banners,
         connecting: s.connecting,
+        subscriptionError: s.subscriptionError,
         hookAdmission: s.hookAdmission,
         pendingRecoveryCount: 0);
   }
@@ -411,6 +413,7 @@ class StateSessionController implements pane.SessionPaneController {
         mode: s.mode,
         banners: s.banners,
         connecting: s.connecting,
+        subscriptionError: s.subscriptionError,
         hasOlder: s.hasOlder,
         modelLabel: s.modelLabel,
         contextUsage: s.contextUsage,
@@ -481,6 +484,7 @@ class StateSessionController implements pane.SessionPaneController {
         mode: s.mode,
         banners: s.banners,
         connecting: s.connecting,
+        subscriptionError: s.subscriptionError,
         hasOlder: s.hasOlder,
         modelLabel: s.modelLabel,
         contextUsage: s.contextUsage,
@@ -555,6 +559,13 @@ class StateSessionController implements pane.SessionPaneController {
       question: questionPrompt(),
       hookAdmission: _hookAdmission,
       pendingRecoveryCount: _reconcilePendingRecovery(snap),
+      // A failed subscription replaces the conversation (reference
+      // SessionSubscriptionErrorPanel). Only a real error text shows it; the
+      // connection bar owns the transient case.
+      subscriptionError:
+          st.status == rs.ConversationStatus.error && st.lastError != null
+              ? st.lastError
+              : null,
       // Original queue panel: paused banner only while items wait.
       queuePaused: (snap?.rest['queue'] is Map &&
               (snap!.rest['queue'] as Map)['autoDrain'] == false) &&
@@ -895,6 +906,7 @@ class StateSessionController implements pane.SessionPaneController {
       mode: s.mode,
       banners: s.banners,
       connecting: s.connecting,
+      subscriptionError: s.subscriptionError,
       hasOlder: s.hasOlder,
       modelLabel: s.modelLabel,
       contextUsage: s.contextUsage,
@@ -1054,6 +1066,7 @@ class StateSessionController implements pane.SessionPaneController {
         mode: mode,
         banners: s.banners,
         connecting: s.connecting,
+        subscriptionError: s.subscriptionError,
         hasOlder: s.hasOlder,
         modelLabel: s.modelLabel,
         contextUsage: s.contextUsage,

@@ -732,8 +732,11 @@ ToolCardSpec buildWorkflowDraftRow(ToolCallRow r, ToolContext c) {
       if (d is Map) diags.add(d);
     }
   }
-  final errCount =
-      raw?['errorCount'] is int ? raw!['errorCount'] as int : diags.length;
+  // Fallback like parseCreateWorkflowDisplay: code 9099 entries are notices,
+  // not errors, so they stay out of the error count.
+  final errCount = raw?['errorCount'] is int
+      ? raw!['errorCount'] as int
+      : diags.where((d) => d['code'] != 9099).length;
   final compileErrors = diags.isNotEmpty;
   final flagged = {
     for (final d in diags)

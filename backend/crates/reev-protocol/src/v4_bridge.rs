@@ -405,7 +405,10 @@ impl V4Bridge {
                     "title": j["description"].as_str().or(j["command"].as_str()).unwrap_or(""),
                     "status": status, "startedAt": j["startedAt"], "cancellable": j["cancellable"] == true && status == "running",
                     "anchorRowId": Value::Null});
-                if let Some(e) = j.get("endedAt").filter(|v| v.is_number()) {
+                // The engine stamps a finished background job with `completedAt` (engine.rs: TaskOutput
+                // result, TaskStop, and the lost-on-restart sweep). Reading only `endedAt` left every
+                // finished work rendering with no end time; `endedAt` stays as the fallback name.
+                if let Some(e) = j.get("completedAt").or_else(|| j.get("endedAt")).filter(|v| v.is_number()) {
                     w["endedAt"] = e.clone();
                 }
                 Some(w)
@@ -520,6 +523,37 @@ mod tests {
         assert!(matches!(&p[0][0], Delta::StateUpdated { patch } if patch["backgroundWorks"][0]["workId"] == "b1" && patch["backgroundWorks"][0]["status"] == "running"));
         assert!(b.background_patch("s1", &jobs).is_none());
     }
+
+    #[test]
+    fn background_patch_reaches_the_end_time_the_engine_writes() {
+        let b = V4Bridge::new();
+        let entry = |p: Vec<Vec<Delta>>| match &p[0][0] {
+            Delta::StateUpdated { patch } => patch["backgroundWorks"][0].clone(),
+            x => panic!("{x:?}"),
+        };
+        let job = |extra: Value| {
+            let mut j = json!({"taskId": "b1", "taskKind": "bash", "command": "make", "status": "completed",
+                "cancellable": false, "startedAt": 5});
+            for (k, v) in extra.as_object().unwrap() {
+                j[k] = v.clone();
+            }
+            json!([j])
+        };
+        // the engine's own key
+        let w = entry(b.background_patch("s1", &job(json!({"completedAt": 900}))).unwrap());
+        assert_eq!(w["endedAt"], 900, "{w}");
+        assert_eq!(w["status"], "resultPending");
+        // still accepts the other name, and a fresh bridge sees a change when only the end lands
+        let w = entry(b.background_patch("s2", &job(json!({"endedAt": 901}))).unwrap());
+        assert_eq!(w["endedAt"], 901, "{w}");
+        // a non-numeric stamp is not an end time
+        let w = entry(b.background_patch("s3", &job(json!({"completedAt": "later"}))).unwrap());
+        assert!(w.get("endedAt").is_none(), "{w}");
+        // nothing to stamp: the key stays absent, not null
+        let w = entry(b.background_patch("s4", &job(json!({}))).unwrap());
+        assert!(w.get("endedAt").is_none(), "{w}");
+    }
+
     #[test]
     fn row_ids_follow_publisher() {
         let b = V4Bridge::new();

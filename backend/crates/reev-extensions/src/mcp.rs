@@ -236,7 +236,27 @@ pub fn save(home: &Path, project: Option<&Path>, action: &str, name: &str, confi
             let root = read_obj(&path).unwrap_or_default();
             let mut map = server_map(&root, Source::Zcode);
             if action == "upsert" {
-                map.insert(name.to_string(), config.filter(|c| c.is_object()).ok_or("Missing MCP config for upsert action")?.clone());
+                let mut next = config.filter(|c| c.is_object()).ok_or("Missing MCP config for upsert action")?.clone();
+                // `enabled` is a sibling of the config keys in the stored entry, and the settings form
+                // edits only config. Replacing the entry wholesale would drop a stored disable and
+                // silently re-enable a server the user turned off (a disabled server can still carry
+                // credentials and a remote endpoint). Precedence: the call's `enabled` argument, then
+                // an `enabled`/`enable` flag inside the incoming config, then the stored value.
+                let stored_disabled = map.get(name).map(|c| !is_enabled(c)).unwrap_or(false);
+                let incoming_flag = next.get("enabled").or_else(|| next.get("enable")).and_then(|v| v.as_bool());
+                let keep_disabled = match (enabled, incoming_flag) {
+                    (Some(e), _) => !e,
+                    (None, Some(f)) => !f,
+                    (None, None) => stored_disabled,
+                };
+                if let Some(o) = next.as_object_mut() {
+                    o.remove("enable");
+                    o.remove("enabled");
+                    if keep_disabled {
+                        o.insert("enabled".into(), json!(false));
+                    }
+                }
+                map.insert(name.to_string(), next);
             } else {
                 map.remove(name);
             }

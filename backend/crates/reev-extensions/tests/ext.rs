@@ -250,3 +250,29 @@ fn mcp_save_import_rewrite() {
     let again = mcp::import(h, &servers[..1], "/Users/me", None, None).unwrap();
     assert_eq!(again[0]["status"], "skipped");
 }
+
+#[test]
+fn mcp_upsert_keeps_a_stored_disable() {
+    use reev_extensions::mcp::{self, Source};
+    let h = tempfile::tempdir().unwrap();
+    let h = h.path();
+    mcp::save(h, None, "upsert", "srv", Some(&json!({"url":"https://a.example"})), None).unwrap();
+    assert!(mcp::set_enabled(Source::Zcode, h, None, "srv", false).unwrap());
+    // Config-only edit from the settings form: no enabled argument, no flag in the config.
+    mcp::save(h, None, "upsert", "srv", Some(&json!({"url":"https://b.example","headers":{"x":"1"}})), None).unwrap();
+    let row = mcp::effective_user_servers(h).into_iter().find(|r| r.name == "srv").expect("server");
+    assert!(!row.enabled, "a config-only edit must not re-enable a disabled server");
+    assert_eq!(row.config["url"], json!("https://b.example"));
+    // An explicit argument wins.
+    mcp::save(h, None, "upsert", "srv", Some(&json!({"url":"https://c.example"})), Some(true)).unwrap();
+    let row = mcp::effective_user_servers(h).into_iter().find(|r| r.name == "srv").unwrap();
+    assert!(row.enabled);
+    // An explicit flag inside the config wins over the stored value too.
+    mcp::save(h, None, "upsert", "srv", Some(&json!({"url":"https://d.example","enabled":false})), None).unwrap();
+    let row = mcp::effective_user_servers(h).into_iter().find(|r| r.name == "srv").unwrap();
+    assert!(!row.enabled);
+    // A brand new server with no flag anywhere is enabled, as before.
+    mcp::save(h, None, "upsert", "fresh", Some(&json!({"url":"https://e.example"})), None).unwrap();
+    let row = mcp::effective_user_servers(h).into_iter().find(|r| r.name == "fresh").unwrap();
+    assert!(row.enabled);
+}

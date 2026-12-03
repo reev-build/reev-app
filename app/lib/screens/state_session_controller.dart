@@ -527,6 +527,11 @@ class StateSessionController implements pane.SessionPaneController {
                     input: d,
                     kind: i.toolName,
                     title: reasonTitle.isNotEmpty ? reasonTitle : i.summary,
+                    // Raw display payload (create_workflow etc.); the pane
+                    // parses and validates it, the shell knows no schema.
+                    displayPayload: i.payload['display'] is Map
+                        ? (i.payload['display'] as Map).cast<String, dynamic>()
+                        : null,
                   ),
                   onSettingsChange: (c) => _onWorkflowSettings(i.interactionId, c),
                   onSettingsBlockedChange: (b) =>

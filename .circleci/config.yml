@@ -22,7 +22,10 @@ jobs:
   dart-gates:
     docker:
       - image: cimg/android:2024.01.1
-    resource_class: medium
+    # large, not medium: on medium (4 GB) the Dart test step was killed
+    # silently mid-suite on pipeline #43 (log ends without a summary), the
+    # same memory ceiling the local box hit. 8 GB keeps the gates honest.
+    resource_class: large
     steps:
       - checkout
       - restore_cache:

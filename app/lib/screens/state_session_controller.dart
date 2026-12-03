@@ -7,6 +7,7 @@ import 'package:reev_session_pane/reev_session_pane.dart' as pane;
 import 'package:reev_state/reev_state.dart' as rs;
 
 import '../shell/access_mode.dart';
+import '../shell/workflow_permission_header.dart';
 
 String _normOptionName(String s) =>
     s.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
@@ -87,6 +88,7 @@ class StateSessionController implements pane.SessionPaneController {
     required this.loadOlderFn,
     required this.stopFn,
     this.resolveFn,
+    this.resolveContentFn,
     this.resolveUserInputFn,
     this.queueCommandFn,
     this.hookCommandFn,
@@ -341,6 +343,39 @@ class StateSessionController implements pane.SessionPaneController {
   /// Resolves a permission through ReevInteractionCommands. Null when the
   /// transport is not the WS one (tests, fixtures).
   final Future<void> Function(rs.PendingInteraction i, String optionId, String? freeText)? resolveFn;
+
+  /// Same answer, plus the workflow confirmation's adjusted settings
+  /// ({subagent_model, max_concurrency}) as `content`. Null = the workflow
+  /// settings block is not shown (hide-by-default when unwired).
+  final Future<void> Function(rs.PendingInteraction i, String optionId,
+      String? freeText, Map<String, dynamic> content)? resolveContentFn;
+
+  /// Workflow confirmation draft per prompt id: only set while the user's
+  /// settings differ from the request (null content = nothing changed).
+  final Map<String, Map<String, dynamic>> _wfContent = {};
+
+  /// Prompt ids whose picked subagent model is unavailable: allowOnce and
+  /// allowAlways stay disabled until another pick (deny/custom never gated).
+  final Set<String> _wfBlocked = {};
+
+  void _onWorkflowSettings(String id, pane.WorkflowAskSettingsContent? c) {
+    final json = c?.toJson();
+    if (json == null || json.isEmpty) {
+      _wfContent.remove(id);
+    } else {
+      _wfContent[id] = Map<String, dynamic>.from(json);
+    }
+  }
+
+  void _onWorkflowBlocked(String id, bool blocked) {
+    final changed = blocked ? _wfBlocked.add(id) : _wfBlocked.remove(id);
+    if (!changed) return;
+    // The block reports from its own build/update; republish after the frame.
+    scheduleMicrotask(() {
+      final c = _lastConv;
+      if (c != null) update(c);
+    });
+  }
   /// Resolves a userInput through ReevInteractionCommands.resolveUserInput.
   final Future<void> Function(rs.PendingInteraction i, String action,
       {Map<String, dynamic>? content, String? optionId, String? freeText})? resolveUserInputFn;
@@ -451,10 +486,18 @@ class StateSessionController implements pane.SessionPaneController {
       if (first != null) continue;
       String labelFor(String kind, String name) =>
           permOptionLabelFn?.call(kind, name) ?? name;
+      final wfRequest = resolveContentFn != null &&
+              i.detail is Map &&
+              isWorkflowPermissionToolName(i.toolName)
+          ? i
+          : null;
+      final wfBlocked = wfRequest != null && _wfBlocked.contains(i.interactionId);
       final opts = <pane.PermissionOption>[
         for (final o in i.permissionOptions)
           pane.PermissionOption(o.optionId, labelFor(o.kind, o.label),
-              freeText: o.kind == 'custom' && i.allowsFreeText),
+              freeText: o.kind == 'custom' && i.allowsFreeText,
+              enabled: !(wfBlocked &&
+                  (o.kind == 'allowOnce' || o.kind == 'allowAlways'))),
       ];
       final full = i.fullAccessOption;
       if (full != null && !opts.any((o) => o.id == full.optionId)) {
@@ -474,6 +517,21 @@ class StateSessionController implements pane.SessionPaneController {
               i.toolName ??
               '',
           detail: dockDetail(d is String ? d : reasonDetail),
+          header: wfRequest == null
+              ? null
+              : WorkflowPermissionHeader(
+                  key: ValueKey('wf-perm-${i.interactionId}'),
+                  sessionId: sessionId,
+                  request: pane.WorkflowPermissionRequest(
+                    requestId: i.interactionId,
+                    input: d,
+                    kind: i.toolName,
+                    title: reasonTitle.isNotEmpty ? reasonTitle : i.summary,
+                  ),
+                  onSettingsChange: (c) => _onWorkflowSettings(i.interactionId, c),
+                  onSettingsBlockedChange: (b) =>
+                      _onWorkflowBlocked(i.interactionId, b),
+                ),
           risk: switch (i.riskLevel) {
             'high' => pane.PermissionRisk.high,
             'low' => pane.PermissionRisk.low,
@@ -740,7 +798,21 @@ class StateSessionController implements pane.SessionPaneController {
     final f = resolveFn;
     final i = _interactions[promptId];
     if (f == null || i == null) return;
-    await f(i, optionId, (text != null && text.isNotEmpty) ? text : null);
+    final freeText = (text != null && text.isNotEmpty) ? text : null;
+    // Settings ride only on a changed workflow allow; everything else is the
+    // bare answer with no content key.
+    final isAllow = i.permissionOptions.any((o) =>
+        o.optionId == optionId &&
+        (o.kind == 'allowOnce' || o.kind == 'allowAlways'));
+    final content = isAllow ? _wfContent[promptId] : null;
+    final withContent = resolveContentFn;
+    _wfContent.remove(promptId);
+    _wfBlocked.remove(promptId);
+    if (content != null && withContent != null) {
+      await withContent(i, optionId, freeText, content);
+      return;
+    }
+    await f(i, optionId, freeText);
   }
 
   @override

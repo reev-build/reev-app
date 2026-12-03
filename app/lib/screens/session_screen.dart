@@ -127,6 +127,22 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               ).resolvePermission(id, i, optionId, freeText: text);
             }
           : null,
+      resolveContentFn:
+          ref.read(rs.conversationTransportProvider)
+              is rs.ReevWsConversationTransport
+          ? (i, optionId, text, content) async {
+              final t =
+                  ref.read(rs.conversationTransportProvider)
+                      as rs.ReevWsConversationTransport;
+              await rs.ReevInteractionCommands(t).resolvePermission(
+                id,
+                i,
+                optionId,
+                freeText: text,
+                content: content,
+              );
+            }
+          : null,
       resolveUserInputFn:
           ref.read(rs.conversationTransportProvider)
               is rs.ReevWsConversationTransport

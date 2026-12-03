@@ -137,13 +137,15 @@ class ReevInteractionCommands {
 
   /// Permission: `optionId` names the chosen option (allowOnce | allowAlways | deny | fullAccess | custom
   /// id from the item). There is no literal "always" decision. [freeText] only when the item allows it.
+  /// [content] (optional) rides on an allow answer only, e.g. the workflow confirmation's adjusted settings
+  /// {subagent_model, max_concurrency}; null = nothing changed, no key sent.
   Future<ResolveOutcome> resolvePermission(String sessionId, PendingInteraction i, String optionId,
-      {String? freeText, String? commandId}) {
+      {String? freeText, Map<String, dynamic>? content, String? commandId}) {
     if (i.kind != InteractionKind.permission) throw ArgumentError('not a permission interaction');
     final known = {...i.permissionOptions.map((o) => o.optionId), if (i.fullAccessOption != null) i.fullAccessOption!.optionId};
     if (!known.contains(optionId)) throw ArgumentError('unknown optionId $optionId');
     if (freeText != null && !i.allowsFreeText) throw ArgumentError('this permission does not accept freeText');
-    return _resolve(sessionId, i.interactionId, {'optionId': optionId, if (freeText != null) 'freeText': freeText}, commandId);
+    return _resolve(sessionId, i.interactionId, {'optionId': optionId, if (freeText != null) 'freeText': freeText, if (content != null) 'content': content}, commandId);
   }
 
   /// userInput / elicitation: `action` accept|decline|cancel, `content` e.g.

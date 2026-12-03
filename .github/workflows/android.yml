@@ -1,10 +1,9 @@
 name: android-debug-apk
 # Replaces the paused Codemagic path: universal debug APK built on ubuntu-latest.
-# Triggers: manual dispatch + pushes to wip-stack while we iterate (nothing else).
+# Triggers: manual dispatch only. Push trigger removed while runner allocation is
+# failing on this account; re-add `push: {branches: [wip-stack]}` when it clears.
 on:
   workflow_dispatch:
-  push:
-    branches: [wip-stack]
 concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: true

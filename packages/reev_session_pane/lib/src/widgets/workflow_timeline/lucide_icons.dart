@@ -23,6 +23,13 @@ enum LucideGlyph {
   undo2,
   brain,
   check,
+  ellipsis,
+  file,
+  fileText,
+  chartLine,
+  table,
+  gauge,
+  squareKanban,
 }
 
 class LucideGlyphPainter extends CustomPainter {
@@ -205,6 +212,83 @@ class LucideGlyphPainter extends CustomPainter {
         path.arcToPoint(const Offset(14.5, 20),
             radius: const Radius.circular(5.5), clockwise: true);
         path.lineTo(11, 20);
+      case LucideGlyph.ellipsis:
+        // lucide v1.17.0 ellipsis (verified against the published SVG).
+        path.addOval(Rect.fromCircle(center: const Offset(12, 12), radius: 1));
+        path.addOval(Rect.fromCircle(center: const Offset(19, 12), radius: 1));
+        path.addOval(Rect.fromCircle(center: const Offset(5, 12), radius: 1));
+      case LucideGlyph.file:
+      case LucideGlyph.fileText:
+        // lucide v1.17.0 file / file-text (verified against the published SVGs).
+        path.moveTo(6, 22);
+        path.arcToPoint(const Offset(4, 20),
+            radius: const Radius.circular(2), clockwise: true);
+        path.lineTo(4, 4);
+        path.arcToPoint(const Offset(6, 2),
+            radius: const Radius.circular(2), clockwise: true);
+        path.lineTo(14, 2);
+        path.arcToPoint(const Offset(15.704, 2.706),
+            radius: const Radius.circular(2.4), clockwise: true);
+        path.lineTo(19.292, 6.294);
+        path.arcToPoint(const Offset(20, 8),
+            radius: const Radius.circular(2.4), clockwise: true);
+        path.lineTo(20, 20);
+        path.arcToPoint(const Offset(18, 22),
+            radius: const Radius.circular(2), clockwise: true);
+        path.close();
+        path.moveTo(14, 2);
+        path.lineTo(14, 7);
+        path.arcToPoint(const Offset(15, 8),
+            radius: const Radius.circular(1), clockwise: false);
+        path.lineTo(20, 8);
+        if (glyph == LucideGlyph.fileText) {
+          path.moveTo(10, 9);
+          path.lineTo(8, 9);
+          path.moveTo(16, 13);
+          path.lineTo(8, 13);
+          path.moveTo(16, 17);
+          path.lineTo(8, 17);
+        }
+      case LucideGlyph.chartLine:
+        // lucide v1.17.0 chart-line.
+        path.moveTo(3, 3);
+        path.lineTo(3, 19);
+        path.arcToPoint(const Offset(5, 21),
+            radius: const Radius.circular(2), clockwise: false);
+        path.lineTo(21, 21);
+        path.moveTo(19, 9);
+        path.lineTo(14, 14);
+        path.lineTo(10, 10);
+        path.lineTo(7, 13);
+      case LucideGlyph.table:
+        // lucide v1.17.0 table.
+        path.moveTo(12, 3);
+        path.lineTo(12, 21);
+        path.addRRect(RRect.fromRectAndRadius(
+            const Rect.fromLTWH(3, 3, 18, 18), const Radius.circular(2)));
+        path.moveTo(3, 9);
+        path.lineTo(21, 9);
+        path.moveTo(3, 15);
+        path.lineTo(21, 15);
+      case LucideGlyph.gauge:
+        // lucide v1.17.0 gauge.
+        path.moveTo(12, 14);
+        path.lineTo(16, 10);
+        path.moveTo(3.34, 19);
+        path.arcToPoint(const Offset(20.66, 19),
+            radius: const Radius.circular(10),
+            largeArc: true,
+            clockwise: true);
+      case LucideGlyph.squareKanban:
+        // lucide v1.17.0 square-kanban.
+        path.addRRect(RRect.fromRectAndRadius(
+            const Rect.fromLTWH(3, 3, 18, 18), const Radius.circular(2)));
+        path.moveTo(8, 7);
+        path.lineTo(8, 14);
+        path.moveTo(12, 7);
+        path.lineTo(12, 11);
+        path.moveTo(16, 7);
+        path.lineTo(16, 16);
     }
     canvas.drawPath(path, p);
   }

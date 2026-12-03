@@ -42,6 +42,10 @@ const Map<String, Map<String, String>> _pluralsEn = {
     'one': '{count} hole',
     'other': '{count} holes',
   },
+  'chatToolCallWorkflowRunArtifactsPresetItems': {
+    'one': '{count} item',
+    'other': '{count} items',
+  },
 };
 
 const Map<String, Map<String, String>> _pluralsAr = {
@@ -116,6 +120,14 @@ const Map<String, Map<String, String>> _pluralsAr = {
     'few': '{count} استدعاءات',
     'many': '{count} استدعاءً',
     'other': '{count} استدعاءً',
+  },
+  'chatToolCallWorkflowRunArtifactsPresetItems': {
+    'zero': 'لا عناصر',
+    'one': 'عنصر واحد',
+    'two': 'عنصران',
+    'few': '{count} عناصر',
+    'many': '{count} عنصرًا',
+    'other': '{count} عنصر',
   },
 };
 
@@ -286,6 +298,18 @@ class PaneStrings {
     'chatToolbarThoughtLevelValueXhigh': 'Extra high',
     'chatToolbarThoughtLevelValueMax': 'Max',
     'chatToolbarThoughtLevelValueUltra': 'Ultra',
+    // Workflow artifact surfaces (artifactPresentation.tsx message ids).
+    'chatToolCallWorkflowRunArtifactsKindFile': 'File',
+    'chatToolCallWorkflowRunArtifactsKindMarkdown': 'Document',
+    'chatToolCallWorkflowRunArtifactsKindChart': 'Chart',
+    'chatToolCallWorkflowRunArtifactsKindTable': 'Table',
+    'chatToolCallWorkflowRunArtifactsKindMetrics': 'Metrics',
+    'chatToolCallWorkflowRunArtifactsKindBoard': 'Board',
+    'chatToolCallWorkflowRunArtifactsOpen': 'Open artifact',
+    'chatToolCallWorkflowRunArtifactsVersion': 'v{version}',
+    'chatToolCallWorkflowRunArtifactsVersionTail': 'v{version}',
+    'chatBackgroundResultWorkflowArtifactsMore': '+{count}',
+    'chatToolCallWorkflowCompletionMoreArtifacts': '{count} more',
     'modelTrajectoryTitle': 'Model trajectory',
     'modelTrajectoryEmpty': 'No model calls recorded (only Reev Agent writes model-io)',
     'modelTrajectorySearchPlaceholder': 'Search trajectory content\u2026',
@@ -734,6 +758,18 @@ class PaneStrings {
     'chatToolCallWorkflowRunSettingsModelUnavailable': 'غير متاح',
     'chatToolbarThoughtLevelTooltip': 'مستوى التفكير',
     'chatToolbarThoughtLevelPlaceholder': 'اختر مستوى التفكير',
+    // Workflow artifact surfaces (en-US.ts wording; zcode ships no Arabic).
+    'chatToolCallWorkflowRunArtifactsKindFile': 'ملف',
+    'chatToolCallWorkflowRunArtifactsKindMarkdown': 'مستند',
+    'chatToolCallWorkflowRunArtifactsKindChart': 'رسم بياني',
+    'chatToolCallWorkflowRunArtifactsKindTable': 'جدول',
+    'chatToolCallWorkflowRunArtifactsKindMetrics': 'مقاييس',
+    'chatToolCallWorkflowRunArtifactsKindBoard': 'لوحة',
+    'chatToolCallWorkflowRunArtifactsOpen': 'فتح الناتج',
+    'chatToolCallWorkflowRunArtifactsVersion': 'ن{version}',
+    'chatToolCallWorkflowRunArtifactsVersionTail': 'ن{version}',
+    'chatBackgroundResultWorkflowArtifactsMore': '+{count}',
+    'chatToolCallWorkflowCompletionMoreArtifacts': '{count} أخرى',
     'chatToolbarThoughtLevelValueOff': 'إيقاف',
     'chatToolbarThoughtLevelValueOn': 'تشغيل',
     'chatToolbarThoughtLevelValueMinimal': 'أدنى',

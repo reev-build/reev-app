@@ -35,6 +35,8 @@ export 'src/logic/workflow_settings_model_choices.dart'
         WorkflowCatalogModel,
         WorkflowSettingsModelCatalog,
         buildWorkflowSettingsModelCatalog;
+export 'src/logic/workflow_artifacts.dart';
+export 'src/widgets/workflow_timeline/artifacts.dart';
 export 'src/logic/thought_levels.dart' show ThoughtLevelOption;
 export 'src/screens/screen_strings.dart';
 export 'src/screens/screen_scaffold.dart';

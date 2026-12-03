@@ -41,11 +41,17 @@ fn is_summary_prompt(last: &str) -> bool {
 // ---------------------------------------------------------------- A. history context
 const NEEDLE: &str = "K-7731";
 #[derive(Default)]
-struct Recall { reqs: Mutex<Vec<Vec<Row>>>, seen: Arc<Mutex<Vec<String>>>, asked_after_compaction: Mutex<u32>, found: Mutex<u32>, summaries: Mutex<u32> }
+struct Recall { reqs: Mutex<Vec<Vec<Row>>>, seen: Arc<Mutex<Vec<String>>>, asked_after_compaction: Mutex<u32>, found: Mutex<u32>, summaries: Mutex<u32>, summary_tokens: Mutex<f64> }
 impl ModelClient for Recall {
     fn stream(&self, req: &ModelRequest, _c: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         let last = req.messages.last().map(|m| m.text()).unwrap_or_default();
-        if is_summary_prompt(&last) { *self.summaries.lock().unwrap() += 1; emit(ModelEvent::Text("ملخص قصير بدون تفاصيل".into())); return Ok(StopReason::EndTurn); }
+        if is_summary_prompt(&last) {
+            *self.summaries.lock().unwrap() += 1;
+            // a summary call is billed like any other request: count its input, which is the whole history plus the prompt
+            *self.summary_tokens.lock().unwrap() += req.messages.iter().map(|m| tok(&(format!("{:?}", m.role), m.kind.clone(), m.text()))).sum::<f64>();
+            emit(ModelEvent::Text("ملخص قصير بدون تفاصيل".into()));
+            return Ok(StopReason::EndTurn);
+        }
         { // the host index: every user turn the model has been shown
             let mut s = self.seen.lock().unwrap();
             for m in req.messages.iter().filter(|m| m.role == Role::User && m.kind.is_none()) { let t = m.text(); if !s.contains(&t) { s.push(t); } }
@@ -73,10 +79,10 @@ impl HistoryContextProvider for Index {
         (!hits.is_empty()).then(|| format!("## Related history\n{}", hits.iter().map(|h| format!("- {}", h.1)).collect::<Vec<_>>().join("\n")))
     }
 }
-fn run_hist(mode: u8) -> (f64, f64, f64, u32, u32, u32) {
+fn run_hist(mode: u8) -> (f64, f64, f64, u32, u32, u32, f64) {
     let m = Arc::new(Recall::default());
     let mut cfg = EngineConfig::new(Arc::new(MemStore::default()), m.clone(), Arc::new(FakeTools));
-    cfg.context_window = Some(1000); // deliberately pathological: below reserve+buffer the reference formula yields 0, so this fixture compacts on every turn. Recall must survive the worst case.
+    cfg.context_window = Some(1000); // deliberately pathological: below reserve+buffer the reference formula is 0 (compact every turn); the 25% floor makes it 250, still ~10 compactions in 32 turns. Recall must survive heavy compaction.
     cfg.history_context = match mode { 0 => None, 1 => Some(HistoryContextCfg::new(Arc::new(Index(m.seen.clone())))), _ => Some(HistoryContextCfg::new(Arc::new(Index(m.seen.clone()))).always()) };
     let e = Engine::new(cfg);
     let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
@@ -93,15 +99,17 @@ fn run_hist(mode: u8) -> (f64, f64, f64, u32, u32, u32) {
     }
     let r = m.reqs.lock().unwrap().clone();
     let (cost, hit, tpr) = bill(&r);
-    let (a, f, sc) = (*m.asked_after_compaction.lock().unwrap(), *m.found.lock().unwrap(), *m.summaries.lock().unwrap());
-    (cost, hit, tpr, a, f, sc)
+    let (a, f, sc, st) = (*m.asked_after_compaction.lock().unwrap(), *m.found.lock().unwrap(), *m.summaries.lock().unwrap(), *m.summary_tokens.lock().unwrap());
+    (cost, hit, tpr, a, f, sc, st)
 }
 #[test]
 fn a_history_context_recall_vs_cost() {
     let rows: Vec<_> = [("off", 0u8), ("on-reference (default trigger)", 1), ("always", 2)].iter().map(|(n, k)| (*n, run_hist(*k))).collect();
-    let base = rows[0].1 .0;
-    println!("\n| history context | recall after compaction | tokens/request | prefix-cache hit | relative cost |\n|---|---|---|---|---|");
-    for (n, (c, h, t, a, f, s)) in &rows { println!("| {n} | {f}/{a} | {t:.0} | {:.1}% | {:.2}x | (summary calls: {s})", h * 100.0, c / base); }
+    // summary calls are side requests billed at full price: the turn-only bill hides them, so count them in
+    let full = |r: &(f64, f64, f64, u32, u32, u32, f64)| r.0 + 1.25 * r.6;
+    let base = full(&rows[0].1);
+    println!("\n| history context | recall after compaction | tokens/request | prefix-cache hit | summary calls | summary tokens | relative cost incl. summaries |\n|---|---|---|---|---|---|---|");
+    for (n, r) in &rows { println!("| {n} | {}/{} | {:.0} | {:.1}% | {} | {:.0} | {:.2}x |", r.4, r.3, r.2, r.1 * 100.0, r.5, r.6, full(r) / base); }
     let (off, onr, alw) = (&rows[0].1, &rows[1].1, &rows[2].1);
     // the fixture must actually reach the compaction prompt in every mode, or the recall columns are vacuous
     assert!(rows.iter().all(|r| r.1 .5 >= 1), "every mode reaches compaction");

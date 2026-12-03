@@ -181,12 +181,23 @@ pub fn mobile_threshold_percent() -> Option<usize> {
     (n > 0 && n <= 100).then_some(n)
 }
 
-/// `getAutoCompactThreshold`: (window - reserve - buffer), scaled by the percent when below 100.
+/// Floor for the auto-compact trigger, as a percent of the context window.
+///
+/// Deliberate deviation from the reference `policy.js`, which is `Math.max(0, effectiveWindow - buffer)`. For any
+/// window at or below reserve + buffer (34,000 today) the reference threshold is 0, so `estimated >= threshold`
+/// is true on every turn and the engine compacts the whole history every single turn. Measured at a 1,000-token
+/// window: 31 summary calls in 32 turns, 84% of all input tokens spent on summaries, prefix cache down to 9.5%.
+/// The floor only binds in that broken case: at a real window the reference threshold sits far above it
+/// (200k window: 166,000 against a 50,000 floor), so normal sessions are unaffected.
+pub const AUTOCOMPACT_MIN_THRESHOLD_PCT: usize = 25;
+
+/// `getAutoCompactThreshold`: (window - reserve - buffer), scaled by the percent when below 100, never below
+/// `AUTOCOMPACT_MIN_THRESHOLD_PCT` of the window.
 /// `pct_override` is the caller's setting; `None` falls back to the env override, then 100.
 pub fn auto_compact_threshold(context_window: usize, max_output_tokens: Option<usize>, pct_override: Option<usize>) -> usize {
     let reserve = max_output_tokens.unwrap_or(AUTOCOMPACT_OUTPUT_RESERVE_TOKENS).min(PREFLIGHT_AUTOCOMPACT_OUTPUT_RESERVE_TOKENS);
     let effective_window = context_window.saturating_sub(reserve.min(context_window));
-    let threshold = effective_window.saturating_sub(AUTOCOMPACT_BUFFER_TOKENS);
+    let threshold = effective_window.saturating_sub(AUTOCOMPACT_BUFFER_TOKENS).max(context_window * AUTOCOMPACT_MIN_THRESHOLD_PCT / 100);
     let pct = pct_override.or_else(mobile_threshold_percent).unwrap_or(100);
     if pct >= 100 { threshold } else { threshold * pct / 100 }
 }
@@ -199,12 +210,24 @@ mod threshold_tests {
     fn threshold_reserves_output_then_buffer() {
         // 200k window: 200000 - 21000 reserve = 179000, minus 13000 buffer
         assert_eq!(auto_compact_threshold(200_000, None, None), 166_000);
-        // small window: the reserve and buffer cannot make it negative
-        assert_eq!(auto_compact_threshold(32_000, None, None), 0);
+        // small window: the reference formula yields 0 here; the floor keeps it at 25% of the window
+        assert_eq!(auto_compact_threshold(32_000, None, None), 8_000);
         assert_eq!(auto_compact_threshold(60_000, None, None), 26_000);
         // a caller percent below 100 scales the threshold, never the raw window
         assert_eq!(auto_compact_threshold(200_000, None, Some(50)), 83_000);
         // a bigger declared max output is capped at the preflight reserve
         assert_eq!(auto_compact_threshold(200_000, Some(64_000), None), 166_000);
+    }
+
+    #[test]
+    fn threshold_floor_keeps_a_small_window_from_compacting_every_turn() {
+        // 16k window with a large declared output reserve: reserve caps at the window, so the reference formula is 0
+        assert_eq!(auto_compact_threshold(16_000, Some(64_000), None), 4_000);
+        assert_eq!(auto_compact_threshold(1_000, None, None), 250);
+        // the floor never binds at a normal window
+        assert_eq!(auto_compact_threshold(200_000, None, None), 166_000);
+        assert_eq!(auto_compact_threshold(60_000, None, None), 26_000);
+        // a caller percent still scales the floored threshold
+        assert_eq!(auto_compact_threshold(16_000, Some(64_000), Some(50)), 2_000);
     }
 }

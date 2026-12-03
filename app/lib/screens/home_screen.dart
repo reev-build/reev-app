@@ -16,6 +16,16 @@ import '../shell/client_actions.dart';
 
 /// Original mobile home: greeting, composer card, suggestion chips. Draft
 /// composer (sessionId null): first send creates the session.
+/// Home screen pixel spec (points), from the old app's screenshot.
+const double kHomeGreetingTop = 306.7;
+const double kHomeGreetingHeight = 25.3;
+const double kHomeGreetingToCard = 52.7;
+const double kHomeCardToChips = 24; // card bottom to chip top (visual)
+const Color kHomeDarkPage = Color(0xFF000000);
+const Color kHomeDarkCard = Color(0xFF0A0A0A);
+const double kHomeCardRadius = 21.3;
+const double kHomeProjectZone = 55.3;
+
 class HomeScreen extends StatelessWidget {
   const HomeScreen({
     super.key,
@@ -61,34 +71,30 @@ class HomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final r = context.r;
     final colors = context.colors;
-    final top = MediaQuery.viewPaddingOf(context).top + 56;
+    // Pixel spec measured from the old app's screenshot (360x800 pt, y from the
+    // top of the screen incl. the status bar): greeting band y 306.7 to 332,
+    // card top 384.7 (52.7 below the greeting), chips 22 under the card.
+    // Fixed offsets, no Spacers: the content sits in the upper two thirds.
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return ColoredBox(
-      color: colors.background,
-      // Empty-chat layout: the composer sits at the bottom like the chat
-      // state; the greeting is centred in the free space above it. Scrolls when
-      // the keyboard or 2.0x text leaves too little room.
+      color: dark ? kHomeDarkPage : colors.background,
       child: CustomScrollView(
         key: const ValueKey('home.scroll'),
         slivers: [
-          SliverFillRemaining(
-            hasScrollBody: false,
+          SliverToBoxAdapter(
             child: Padding(
               padding: EdgeInsetsDirectional.fromSTEB(
                 16,
-                top,
+                kHomeGreetingTop,
                 16,
                 16 + MediaQuery.viewPaddingOf(context).bottom,
               ),
               child: Column(
                 children: [
-                  const Spacer(),
                   _TimeGreeting(clock: greetingClock),
-                  const Spacer(),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: kHomeGreetingToCard),
                   _composer(context, r, colors),
-                  // Original: suggested prompts sit below the composer
-                  // (mt-6) in the draft/empty state.
-                  const SizedBox(height: 24),
+                  const SizedBox(height: kHomeCardToChips - 8),
                   _SuggestionChips(onOpenAutomations: onOpenAutomations),
                 ],
               ),
@@ -100,6 +106,7 @@ class HomeScreen extends StatelessWidget {
   }
 
   Widget _composer(BuildContext context, ReevL10n r, ReevColors colors) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return Column(
         children: [
           Consumer(
@@ -112,54 +119,72 @@ class HomeScreen extends StatelessWidget {
               onManageModels: onManageModels ?? () => openModelSetup(context),
               onSent: onSent,
               accessControl: accessControl,
+              cardStyle: Theme.of(context).brightness == Brightness.dark
+                  ? const ReevComposerCardStyle(
+                      fill: kHomeDarkCard,
+                      radius: kHomeCardRadius,
+                      innerFill: Color(0xFF121212),
+                      innerBorder: Color(0xFF242424),
+                      innerTopRadius: 16,
+                      innerPadding: EdgeInsetsDirectional.fromSTEB(5.5, 7.4, 5.5, 6),
+                      fieldFontSize: 13,
+                      fieldLineHeight: 20 / 13,
+                      hintColor: Color(0xFF666666),
+                      fieldInset: 2.8,
+                      fieldToToolbar: 5.3,
+                      sendDiameter: 41.3,
+                      sendFill: Color(0xFF898989),
+                      sendIconColor: Color(0xFF070707),
+                      sendIconSize: 22,
+                      plusSize: 20,
+                      toolbarTextColor: Color(0xFFF8F8F8),
+                      toolbarDimColor: Color(0xFF8D8D8D),
+                      toolbarFontSize: 14,
+                    )
+                  : null,
             // Original mobile home: the project/folder selector is the
             // composer card's header row (design-kit header slot).
             header: onBrowseFolder == null
                 ? null
-                : Align(
-                    alignment: AlignmentDirectional.centerStart,
+                : Padding(
+                    padding: const EdgeInsetsDirectional.only(start: 19, end: 16),
                     child: Semantics(
                       button: true,
                       label: r.directoryBrowserTitle,
                       child: InkWell(
                         key: const ValueKey('home.browseFolder'),
-                        borderRadius: context.shape.lgRadius,
                         onTap: onBrowseFolder,
-                        child: Container(
-                          constraints: const BoxConstraints(minHeight: 48),
-                          padding: const EdgeInsetsDirectional.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            borderRadius: context.shape.lgRadius,
-                            border: Border.all(color: colors.border),
-                          ),
+                        // Plain full-width row, no border (old app): folder icon,
+                        // label, chevron. Zone 1 is 55.3pt tall (spec).
+                        child: SizedBox(
+                          height: kHomeProjectZone,
                           child: Row(
-                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(
-                                Icons.folder_outlined,
-                                size: 18,
-                                color: colors.foregroundSubtle,
-                              ),
-                              const SizedBox(width: 8),
+                              Icon(Icons.folder_outlined,
+                                  size: 16,
+                                  color: dark
+                                      ? const Color(0xFF8E8E8E)
+                                      : colors.foregroundSubtle),
+                              const SizedBox(width: 7),
                               Flexible(
                                 child: Text(
                                   workspaceLabel ?? r.directoryBrowserTitle,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: context.typography.sm.copyWith(
-                                    color: colors.foreground,
-                                  ),
+                                      fontSize: 13.3,
+                                      color: dark
+                                          ? const Color(0xFFF0F0F0)
+                                          : colors.foreground),
                                 ),
                               ),
                               const SizedBox(width: 4),
-                              Icon(
-                                Icons.chevron_right,
-                                size: 16,
-                                color: colors.foregroundSubtle,
-                              ),
+                              Icon(Icons.expand_more,
+                                  size: 16,
+                                  color: dark
+                                      ? const Color(0xFF7F7F7F)
+                                      : colors.foregroundSubtle),
+                              const Spacer(),
                             ],
                           ),
                         ),
@@ -217,7 +242,7 @@ class _SuggestionChips extends ConsumerWidget {
         children: [
           for (final (icon, label, onTap) in items) ...[
             _SuggestionChip(icon: icon, label: label, onTap: onTap),
-            if (icon != items.last.$1) const SizedBox(width: 8),
+            if (icon != items.last.$1) const SizedBox(width: 16.7),
           ],
         ],
       ),
@@ -238,6 +263,7 @@ class _SuggestionChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return Semantics(
       button: true,
       label: label,
@@ -245,30 +271,39 @@ class _SuggestionChip extends StatelessWidget {
         key: ValueKey('home.suggestion.$label'),
         borderRadius: context.shape.lgRadius,
         onTap: onTap,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 48),
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 12,
-            vertical: 6,
-          ),
-          decoration: BoxDecoration(
-            borderRadius: context.shape.lgRadius,
-            border: Border.all(color: colors.border),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 18, color: colors.foregroundSubtle),
-              const SizedBox(width: 8),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: context.typography.sm.copyWith(
-                  color: colors.foreground,
-                ),
+        // 48dp tap box around the 32pt visual chip.
+        child: SizedBox(
+          height: 48,
+          child: Center(
+            child: Container(
+              height: 32,
+              padding: const EdgeInsetsDirectional.only(start: 14.7, end: 14.7),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(6.2),
+                border: Border.all(
+                    color: dark ? const Color(0xFF1F1F1F) : colors.border),
               ),
-            ],
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon,
+                      size: 14,
+                      color: dark
+                          ? const Color(0xFFB2B2B2)
+                          : colors.foregroundSubtle),
+                  const SizedBox(width: 8.7),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.typography.sm.copyWith(
+                      fontSize: 13.3,
+                      color: dark ? const Color(0xFFB2B2B2) : colors.foreground,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -405,11 +440,21 @@ class _TimeGreetingState extends State<_TimeGreeting> {
                     : h >= 18 && h < 23
                         ? r.chatEmptyGreetingEvening
                         : r.chatEmptyGreetingLateNight;
-    return Text(
-      text,
-      key: const ValueKey('home.greeting'),
-      textAlign: TextAlign.center,
-      style: Theme.of(context).textTheme.titleLarge,
-    );
+    // One line always (old app): long bands scale down instead of wrapping.
+    return SizedBox(
+      height: kHomeGreetingHeight,
+      child: FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(
+        text,
+        key: const ValueKey('home.greeting'),
+        maxLines: 1,
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+            fontSize: 24,
+            fontWeight: FontWeight.w500,
+            height: kHomeGreetingHeight / 24),
+      ),
+    ));
   }
 }

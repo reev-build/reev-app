@@ -12,7 +12,16 @@ class ComposerPillMenu<T> extends StatelessWidget {
     required this.onSelected,
     required this.semanticLabel,
     this.triggerLabel,
+    this.triggerSuffix,
+    this.labelStyle,
+    this.suffixStyle,
+    this.chevronSize = 18,
   });
+  /// Dimmer text after the label (the model switcher's thought level, "On").
+  final String? triggerSuffix;
+  final TextStyle? labelStyle;
+  final TextStyle? suffixStyle;
+  final double chevronSize;
   final String? triggerLabel;
   final List<ReevOption<T>> options;
   final T selected;
@@ -44,9 +53,13 @@ class ComposerPillMenu<T> extends StatelessWidget {
               Flexible(
                 child: Text(triggerLabel ?? current.label,
                     overflow: TextOverflow.ellipsis,
-                    style: type.base.copyWith(color: colors.foregroundSubtle, fontWeight: FontWeight.w500)),
+                    style: labelStyle ?? type.base.copyWith(color: colors.foregroundSubtle, fontWeight: FontWeight.w500)),
               ),
-              Icon(Icons.expand_more, size: 18, color: colors.foregroundSubtle),
+              if (triggerSuffix != null) ...[
+                const SizedBox(width: 5),
+                Text(triggerSuffix!, maxLines: 1, style: suffixStyle ?? labelStyle),
+              ],
+              Icon(Icons.expand_more, size: chevronSize, color: colors.foregroundSubtle),
             ]),
           ),
         ),

@@ -83,6 +83,7 @@ class ReevComposerView extends ConsumerStatefulWidget {
     this.focusNode,
     this.accessControl,
     this.header,
+    this.cardStyle,
     this.onClientAction,
     this.onSent,
     this.onManageModels,
@@ -102,6 +103,9 @@ class ReevComposerView extends ConsumerStatefulWidget {
 
   /// Row above the field inside the composer card (project selector).
   final Widget? header;
+
+  /// Flat card override (phone home); null keeps the glass card.
+  final ReevComposerCardStyle? cardStyle;
 
   /// Opens the platform picker; the app then calls
   /// `composerFlowProvider(key).notifier.addAttachment(id, name)`.
@@ -601,10 +605,29 @@ class _State extends ConsumerState<ReevComposerView> {
             const manageValue = '__manage_models__';
             final manageLabel = Localizations.of<ReevL10n>(context, ReevL10n)
                 ?.chatToolbarModelManageModels;
+            // Home card: one switcher "name  level  v" (model + dimmer
+            // thought level); the thought choices ride in the same menu.
+            final fold = widget.cardStyle != null && cur.thoughtLevels.length >= 2;
+            final st = widget.cardStyle;
+            final ti = sel.thoughtIndex;
             return ComposerPillMenu<String>(
               semanticLabel: l.model,
               selected: '${sel.providerId}|${sel.modelId}',
               triggerLabel: cur.label,
+              triggerSuffix: fold && ti != null && ti >= 0 && ti < cur.thoughtLevels.length
+                  ? cur.thoughtLevels[ti]
+                  : null,
+              labelStyle: st?.toolbarFontSize == null
+                  ? null
+                  : Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      fontSize: st!.toolbarFontSize,
+                      color: st.toolbarTextColor),
+              suffixStyle: st?.toolbarFontSize == null
+                  ? null
+                  : Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      fontSize: st!.toolbarFontSize,
+                      color: st.toolbarDimColor),
+              chevronSize: st?.toolbarFontSize == null ? 18 : 16,
               options: [
                 if (widget.onManageModels != null && manageLabel != null)
                   ReevOption(value: manageValue, label: manageLabel),
@@ -615,11 +638,27 @@ class _State extends ConsumerState<ReevComposerView> {
                         ? '${m.label} · ${prov(m.providerId)}'
                         : m.label,
                   ),
+                if (fold)
+                  for (var i = 0; i < cur.thoughtLevels.length; i++)
+                    ReevOption(
+                        value: '__thought__|$i',
+                        label: '${l.thought}: ${cur.thoughtLevels[i]}'),
               ],
-              onSelected: (v) => v == manageValue
-                  ? widget.onManageModels?.call()
-                  : _pickModel(catalog, draftN,
-                      all.firstWhere((m) => '${m.providerId}|${m.id}' == v)),
+              onSelected: (v) {
+                if (v == manageValue) {
+                  widget.onManageModels?.call();
+                } else if (v.startsWith('__thought__|')) {
+                  final i = int.parse(v.split('|')[1]);
+                  draftN.selectThought(sel, i);
+                  if (_k.sessionId != null) {
+                    unawaited(commitModelConfig(ref, _k.sessionId!, cur,
+                        thoughtIndex: i));
+                  }
+                } else {
+                  _pickModel(catalog, draftN,
+                      all.firstWhere((m) => '${m.providerId}|${m.id}' == v));
+                }
+              },
             );
           },
         ),
@@ -640,13 +679,24 @@ class _State extends ConsumerState<ReevComposerView> {
                   constraints: const BoxConstraints(minHeight: 48),
                   padding: const EdgeInsetsDirectional.symmetric(horizontal: 8),
                   alignment: AlignmentDirectional.centerStart,
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: ctx.typography.sm
-                        .copyWith(color: ctx.colors.foreground),
-                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: ctx.typography.sm.copyWith(
+                            color: widget.cardStyle?.toolbarTextColor ??
+                                ctx.colors.foreground,
+                            fontSize: widget.cardStyle?.toolbarFontSize),
+                      ),
+                    ),
+                    if (widget.cardStyle != null)
+                      Icon(Icons.expand_more,
+                          size: 16,
+                          color: widget.cardStyle?.toolbarDimColor ??
+                              ctx.colors.foregroundSubtle),
+                  ]),
                 ),
               ),
             );
@@ -658,7 +708,9 @@ class _State extends ConsumerState<ReevComposerView> {
             final m = catalog
                 .modelsOf(sel.providerId)
                 .firstWhere((m) => m.id == sel.modelId);
-            if (m.thoughtLevels.length < 2) return const SizedBox.shrink();
+            if (m.thoughtLevels.length < 2 || widget.cardStyle != null) {
+              return const SizedBox.shrink();
+            }
             return ComposerPillMenu<int>(
               semanticLabel: l.thought,
               selected: sel.thoughtIndex,
@@ -679,6 +731,25 @@ class _State extends ConsumerState<ReevComposerView> {
     // One compact row: ring (fixed) | model (3) | thought (2); long names
     // ellipsize inside their pill instead of wrapping to a second row.
     final toolbar = <Widget>[
+      if (widget.cardStyle?.toolbarFontSize != null)
+        Row(
+          children: [
+            if (widget.accessControl != null) widget.accessControl!,
+            Expanded(
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  for (var i = 0; i < items.length; i++)
+                    if (items[i] is! SizedBox)
+                      ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 220),
+                          child: items[i]),
+                ]),
+              ),
+            ),
+          ],
+        )
+      else
       Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -760,6 +831,7 @@ class _State extends ConsumerState<ReevComposerView> {
       suggestionsFor: _src.suggestionsFor,
       toolbar: toolbar,
       header: widget.header,
+      cardStyle: widget.cardStyle,
       // Trigger hints + search note under the suggestion popup (original
       // composer shortcuts row), from the canonical l10n catalog. English
       // literals stand in when no ReevL10n delegate is above (bare tests).

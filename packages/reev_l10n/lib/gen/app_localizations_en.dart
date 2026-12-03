@@ -24759,7 +24759,7 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String get runtimeResetConfirmBody =>
-      'This deletes all chats, sessions and local app data on this phone. Your files and settings stay. This cannot be undone.';
+      'This clears the local engine state and caches on this phone so it can start fresh. Your chats, files, settings and sign-ins stay. To erase everything, use Android\'s Clear data.';
 
   @override
   String get runtimeResetConfirmAction => 'Reset and restart';

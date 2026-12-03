@@ -172,9 +172,9 @@ class WorkspaceShell extends ConsumerWidget {
                 ref.read(homeDraftResetProvider.notifier).state++;
               }
             },
-            onOpenNotifications: () => context.push(Routes.notifications),
+            onToggleTerminal: n.toggleTerminal,
+            terminalOpen: chrome.terminal,
             onShare: _shareAction(ref, path),
-            notificationCount: ref.watch(_notificationCountProvider),
             onToggleSidePane: n.toggleSidePane,
           ),
         if (chrome.terminal)

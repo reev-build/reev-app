@@ -4,8 +4,8 @@ import 'package:reev_design/reev_design.dart';
 import '../l10n/app_localization.dart';
 
 /// Original WorkspaceHeaderMobileControls: four floating circular ghost
-/// buttons (44px). Leading pair: sidebar toggle, new task. Trailing pair:
-/// terminal toggle, side pane toggle. Flat (no blur): the glass budget stays
+/// buttons (44px). Leading pair: sidebar toggle, terminal toggle. Trailing
+/// pair: new task, side pane toggle (Ahmed's confirmed set, 11:50). Flat (no blur): the glass budget stays
 /// with whatever screen owns a ReevGlassHeader.
 class MobileHeaderControls extends StatelessWidget {
   const MobileHeaderControls({
@@ -15,8 +15,8 @@ class MobileHeaderControls extends StatelessWidget {
     required this.onToggleSidebar,
     required this.onNewTask,
     required this.onToggleSidePane,
-    required this.onOpenNotifications,
-    this.notificationCount = 0,
+    required this.onToggleTerminal,
+    this.terminalOpen = false,
     this.onShare,
   });
 
@@ -26,10 +26,10 @@ class MobileHeaderControls extends StatelessWidget {
   final VoidCallback onToggleSidebar,
       onNewTask,
       onToggleSidePane,
-      onOpenNotifications;
+      onToggleTerminal;
 
-  /// Pending-intervention count badged on the bell (0 = no badge).
-  final int notificationCount;
+  /// Terminal dock open (button shows pressed).
+  final bool terminalOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -72,12 +72,13 @@ class MobileHeaderControls extends StatelessWidget {
           onTap: onToggleSidebar,
           pressed: sidebarOpen,
         ),
-        
         _Btn(
-            k: 'newTask',
-            icon: Icons.add_comment_outlined,
-            label: r.sidebarNewTask,
-            onTap: onNewTask),
+          k: 'terminal',
+          icon: Icons.terminal,
+          label: r.quickPickCommandToggleTerminal,
+          onTap: onToggleTerminal,
+          pressed: terminalOpen,
+        ),
         const Spacer(),
         if (onShare != null)
           _Btn(
@@ -87,14 +88,10 @@ class MobileHeaderControls extends StatelessWidget {
             onTap: onShare!,
           ),
         _Btn(
-          k: 'notifications',
-          icon: notificationCount > 0
-              ? Icons.notifications_active_outlined
-              : Icons.notifications_none,
-          label: r.browserPermissionNotifications,
-          onTap: onOpenNotifications,
-          badge: notificationCount,
-        ),
+            k: 'newTask',
+            icon: Icons.add_comment_outlined,
+            label: r.sidebarNewTask,
+            onTap: onNewTask),
         _Btn(
           k: 'sidePane',
           icon: sidePaneOpen ? Icons.view_sidebar : Icons.view_sidebar_outlined,

@@ -232,7 +232,7 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
         uiFontSizeProvider.overrideWith(
             (_) => double.tryParse(widget.repo.kv.getItem(AppearanceKeys.fontSize) ?? '') ?? 14),
         localeProvider.overrideWith(
-            (_) => Locale(widget.repo.kv.getItem(AppearanceKeys.locale) ?? 'ar')),
+            (_) => Locale(widget.repo.kv.getItem(AppearanceKeys.locale) ?? 'en')),
         followupModeProvider.overrideWith(
             (_) => widget.repo.kv.getItem(followupModeKey) ?? 'queue'),
         subagentMaxConcurrentProvider.overrideWith((_) =>

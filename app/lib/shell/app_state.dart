@@ -20,7 +20,7 @@ abstract final class AppearanceKeys {
 }
 
 final uiFontSizeProvider = StateProvider<double>((_) => 14);
-final localeProvider = StateProvider<Locale>((_) => const Locale('ar'));
+final localeProvider = StateProvider<Locale>((_) => const Locale('en'));
 
 /// Interaction behavior (original: zcodeInteractionBehavior, the app-level
 /// source of truth): 'queue' (default) or 'guide'. The pane syncs it to the

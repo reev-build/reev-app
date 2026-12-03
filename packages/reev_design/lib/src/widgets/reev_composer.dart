@@ -165,6 +165,60 @@ class ReevSuggestionHint {
 /// @-mention / slash popup, attach and send/stop buttons. Enter inserts a
 /// newline (mobile); sending is the explicit button. Input font is >= 16
 /// (mobileInputSafe). All labels are passed in (localized by the app).
+/// Flat card override for one screen (the phone home): a literal fill, radius,
+/// optional hairline border and padding instead of the glass card.
+class ReevComposerCardStyle {
+  const ReevComposerCardStyle({
+    required this.fill,
+    required this.radius,
+    this.border,
+    this.padding,
+    this.minHeight,
+    this.innerFill,
+    this.innerBorder,
+    this.innerPadding,
+    this.innerTopRadius,
+    this.fieldFontSize,
+    this.fieldLineHeight,
+    this.hintColor,
+    this.fieldInset = 0,
+    this.fieldToToolbar = 0,
+    this.sendDiameter,
+    this.sendFill,
+    this.sendIconColor,
+    this.sendIconSize,
+    this.plusSize,
+    this.toolbarTextColor,
+    this.toolbarDimColor,
+    this.toolbarFontSize,
+  });
+  /// Toolbar model switcher text: name colour, dim (thought level, chevron).
+  final Color? toolbarTextColor, toolbarDimColor;
+  final double? toolbarFontSize;
+  /// Top corner radius of the inner input box (bottom follows [radius]).
+  final double? innerTopRadius;
+
+  /// Field text size / line-height multiplier / hint colour (null = ambient).
+  final double? fieldFontSize, fieldLineHeight;
+  final Color? hintColor;
+
+  /// Extra start inset of the field, gap between field and toolbar.
+  final double fieldInset, fieldToToolbar;
+
+  /// Send circle and plus glyph geometry (null = default). The 48dp tap box
+  /// stays around a smaller circle.
+  final double? sendDiameter, sendIconSize, plusSize;
+  final Color? sendFill, sendIconColor;
+  final Color fill;
+  final Color? innerFill;
+  final Color? innerBorder;
+  final EdgeInsetsGeometry? innerPadding;
+  final double radius;
+  final Color? border;
+  final EdgeInsetsGeometry? padding;
+  final double? minHeight;
+}
+
 class ReevComposer extends StatefulWidget {
   const ReevComposer({
     super.key,
@@ -180,6 +234,7 @@ class ReevComposer extends StatefulWidget {
     this.suggestionsFor,
     this.toolbar = const [],
     this.header,
+    this.cardStyle,
     this.footerHints = const [],
     this.footerNote,
     this.focusNode,
@@ -213,6 +268,9 @@ class ReevComposer extends StatefulWidget {
 
   /// Optional row above the field inside the card (project selector).
   final Widget? header;
+
+  /// Flat card override (home screen); null keeps the glass card.
+  final ReevComposerCardStyle? cardStyle;
 
   /// Hints shown under the suggestion list (trigger + localized label).
   final List<ReevSuggestionHint> footerHints;
@@ -343,28 +401,73 @@ class _ReevComposerState extends State<ReevComposer> {
         maxLines: widget.maxLines,
         keyboardType: TextInputType.multiline,
         textInputAction: TextInputAction.newline,
-        style: typography.mobileInputSafe.copyWith(color: colors.foreground),
+        style: typography.mobileInputSafe.copyWith(
+            color: colors.foreground,
+            fontSize: widget.cardStyle?.fieldFontSize,
+            height: widget.cardStyle?.fieldLineHeight),
         cursorColor: colors.brand,
         decoration: InputDecoration(
           isCollapsed: true,
           border: InputBorder.none,
           hintText: widget.hint,
           hintStyle: typography.mobileInputSafe.copyWith(
-            color: reevLegibleText(
-              colors.foregroundSubtle,
-              colors.input,
-              colors.foreground,
-            ),
+            color: widget.cardStyle?.hintColor ??
+                reevLegibleText(
+                  colors.foregroundSubtle,
+                  colors.input,
+                  colors.foreground,
+                ),
+            fontSize: widget.cardStyle?.fieldFontSize,
+            height: widget.cardStyle?.fieldLineHeight,
           ),
-          constraints: const BoxConstraints(
-            minHeight: ReevSpacing.minTouchTarget,
-          ),
-          contentPadding: const EdgeInsetsDirectional.symmetric(
-            vertical: ReevSpacing.s2,
-          ),
+          constraints: widget.cardStyle?.fieldFontSize != null
+              ? null
+              : const BoxConstraints(minHeight: ReevSpacing.minTouchTarget),
+          contentPadding: widget.cardStyle?.fieldFontSize != null
+              ? EdgeInsetsDirectional.only(
+                  start: widget.cardStyle!.fieldInset)
+              : const EdgeInsetsDirectional.symmetric(
+                  vertical: ReevSpacing.s2,
+                ),
         ),
       ),
     );
+    final toolbarRow = Row(
+                children: [
+                  Semantics(
+                    button: true,
+                    label: widget.attachLabel,
+                    onTap: widget.onAttach,
+                    excludeSemantics: true,
+
+                    child: InkWell(
+                      onTap: widget.onAttach,
+                      borderRadius: context.shape.xlRadius,
+                      child: SizedBox(
+                        width: ReevSpacing.minTouchTarget,
+                        height: ReevSpacing.minTouchTarget,
+                        child: Icon(Icons.add,
+                            size: widget.cardStyle?.plusSize,
+                            color: colors.foregroundSubtle),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Row(
+                      children: [
+                        for (final t in widget.toolbar) Flexible(child: t),
+                      ],
+                    ),
+                  ),
+                  _SendStop(
+                    running: widget.running,
+                    enabled: widget.running ? widget.onStop != null : canSend,
+                    onPressed: widget.running ? widget.onStop : widget.onSend,
+                    label: widget.running ? widget.stopLabel : widget.sendLabel,
+                    style: widget.cardStyle,
+                  ),
+                ],
+              );
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -417,57 +520,85 @@ class _ReevComposerState extends State<ReevComposer> {
               ],
             ),
           ),
-        ReevFakeGlass(
-          borderRadius: context.shape.x3lRadius,
-          padding: const EdgeInsetsDirectional.fromSTEB(
-            ReevSpacing.s3,
-            ReevSpacing.s2,
-            ReevSpacing.s2,
-            ReevSpacing.s1,
-          ),
-          child: Column(
+        _cardWrap(
+          context,
+          Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (widget.header != null) widget.header!,
-              if (widget.attachments != null) widget.attachments!,
-              fieldWidget,
-              Row(
-                children: [
-                  Semantics(
-                    button: true,
-                    label: widget.attachLabel,
-                    onTap: widget.onAttach,
-                    excludeSemantics: true,
-
-                    child: InkWell(
-                      onTap: widget.onAttach,
-                      borderRadius: context.shape.xlRadius,
-                      child: SizedBox(
-                        width: ReevSpacing.minTouchTarget,
-                        height: ReevSpacing.minTouchTarget,
-                        child: Icon(Icons.add, color: colors.foregroundSubtle),
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: Row(
-                      children: [
-                        for (final t in widget.toolbar) Flexible(child: t),
-                      ],
-                    ),
-                  ),
-                  _SendStop(
-                    running: widget.running,
-                    enabled: widget.running ? widget.onStop != null : canSend,
-                    onPressed: widget.running ? widget.onStop : widget.onSend,
-                    label: widget.running ? widget.stopLabel : widget.sendLabel,
-                  ),
-                ],
-              ),
+              ..._cardBody(context, field: fieldWidget, toolbar: toolbarRow),
             ],
           ),
         ),
       ],
+    );
+  }
+}
+
+extension on _ReevComposerState {
+  /// Card children. Glass card: header, attachments, field, toolbar in a flat
+  /// column. Flat card with an inner box: the header sits on the outer card and
+  /// the field + toolbar live in the inner rounded box, flush to the card edges.
+  List<Widget> _cardBody(BuildContext context,
+      {required Widget field, required Widget toolbar}) {
+    final st = widget.cardStyle;
+    if (st?.innerFill == null) {
+      return [
+        if (widget.header != null) widget.header!,
+        if (widget.attachments != null) widget.attachments!,
+        field,
+        toolbar,
+      ];
+    }
+    return [
+      if (widget.header != null) widget.header!,
+      Container(
+        padding: st!.innerPadding,
+        decoration: BoxDecoration(
+          color: st.innerFill,
+          borderRadius: BorderRadius.only(
+            topLeft: Radius.circular(st.innerTopRadius ?? st.radius),
+            topRight: Radius.circular(st.innerTopRadius ?? st.radius),
+            bottomLeft: Radius.circular(st.radius),
+            bottomRight: Radius.circular(st.radius),
+          ),
+          border: st.innerBorder == null ? null : Border.all(color: st.innerBorder!, width: 1),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.attachments != null) widget.attachments!,
+            field,
+            if (st.fieldToToolbar > 0) SizedBox(height: st.fieldToToolbar),
+            toolbar,
+          ],
+        ),
+      ),
+    ];
+  }
+
+  Widget _cardWrap(BuildContext context, Widget child) {
+    final st = widget.cardStyle;
+    if (st == null) {
+      return ReevFakeGlass(
+        borderRadius: context.shape.x3lRadius,
+        padding: const EdgeInsetsDirectional.fromSTEB(
+          ReevSpacing.s3,
+          ReevSpacing.s2,
+          ReevSpacing.s2,
+          ReevSpacing.s1,
+        ),
+        child: child,
+      );
+    }
+    return Container(
+      constraints: BoxConstraints(minHeight: st.minHeight ?? 0),
+      padding: st.padding,
+      decoration: BoxDecoration(
+        color: st.fill,
+        borderRadius: BorderRadius.circular(st.radius),
+        border: st.border == null ? null : Border.all(color: st.border!, width: 1),
+      ),
+      child: child,
     );
   }
 }
@@ -478,7 +609,9 @@ class _SendStop extends StatelessWidget {
     required this.enabled,
     required this.onPressed,
     required this.label,
+    this.style,
   });
+  final ReevComposerCardStyle? style;
   final bool running;
   final bool enabled;
   final VoidCallback? onPressed;
@@ -504,19 +637,21 @@ class _SendStop extends StatelessWidget {
             child: Opacity(
               opacity: enabled ? 1 : 0.4,
               child: Container(
-                width: 36,
-                height: 36,
+                width: style?.sendDiameter ?? 36,
+                height: style?.sendDiameter ?? 36,
                 decoration: BoxDecoration(
-                  color: running ? colors.destructive : colors.primary,
+                  color: running
+                      ? colors.destructive
+                      : (style?.sendFill ?? colors.primary),
                   shape: BoxShape.circle,
                 ),
                 // Up arrow: direction-neutral, so no RTL mirroring needed.
                 child: Icon(
                   running ? Icons.stop_rounded : Icons.arrow_upward,
-                  size: 20,
+                  size: style?.sendIconSize ?? 20,
                   color: running
                       ? colors.destructiveForeground
-                      : colors.primaryForeground,
+                      : (style?.sendIconColor ?? colors.primaryForeground),
                 ),
               ),
             ),

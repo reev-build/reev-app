@@ -101,7 +101,14 @@ void main() {
       }
       final composer = t.getRect(find.byType(ReevComposerView));
       final greeting = t.getRect(find.byKey(const ValueKey('home.greeting')));
-      expect(composer.bottom, greaterThan(844 * 0.85));
+      // Old-app spec: the card sits in the upper two thirds, 52.7pt under the
+      // greeting band (not pinned to the bottom).
+      final specTop =
+          kHomeGreetingTop + kHomeGreetingHeight + kHomeGreetingToCard;
+      expect(composer.top, greaterThanOrEqualTo(specTop - 1));
+      // Greeting is always one line, so the card sits at the spec top.
+      expect(composer.top, lessThan(specTop + 3));
+      expect(composer.bottom, lessThan(844 * 0.75));
       expect(greeting.bottom, lessThan(composer.top));
       expect(t.takeException(), isNull);
       await expectLater(find.byKey(const Key('shot')),

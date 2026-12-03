@@ -16986,10 +16986,10 @@ class ReevL10nAr extends ReevL10n {
   String get chatEmptyDescriptionAfterWorkspace => '';
 
   @override
-  String get chatEmptyGreetingMorningEarly => 'صباح الخير، جاهز متى كنت جاهزًا';
+  String get chatEmptyGreetingMorningEarly => 'صباح الخير، جاهز لك';
 
   @override
-  String get chatEmptyGreetingMorning => 'صباح الخير، كيف يمكنني المساعدة؟';
+  String get chatEmptyGreetingMorning => 'صباح الخير، كيف أساعدك؟';
 
   @override
   String get chatEmptyGreetingNoon => 'استراحة الظهيرة؟';
@@ -17001,7 +17001,7 @@ class ReevL10nAr extends ReevL10n {
   String get chatEmptyGreetingEvening => 'مساء الخير، عمل رائع اليوم';
 
   @override
-  String get chatEmptyGreetingLateNight => 'الوقت متأخر، تذكّر أن تعتني بنفسك.';
+  String get chatEmptyGreetingLateNight => 'الوقت متأخر، اعتنِ بنفسك.';
 
   @override
   String get chatDraftSuggestedPromptRecentCommits =>
@@ -24702,7 +24702,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get runtimeResetConfirmBody =>
-      'سيؤدي هذا إلى حذف جميع المحادثات والجلسات وبيانات التطبيق المحلية على هذا الهاتف. تبقى ملفاتك وإعداداتك كما هي. لا يمكن التراجع عن ذلك.';
+      'سيؤدي هذا إلى مسح حالة المحرك المحلي والذاكرة المؤقتة على هذا الهاتف ليبدأ من جديد. تبقى محادثاتك وملفاتك وإعداداتك وحسابات الدخول كما هي. لحذف كل شيء، استخدم «مسح البيانات» من إعدادات أندرويد.';
 
   @override
   String get runtimeResetConfirmAction => 'إعادة الضبط وإعادة التشغيل';

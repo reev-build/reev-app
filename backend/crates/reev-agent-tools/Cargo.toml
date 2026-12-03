@@ -6,6 +6,7 @@ description = "REEV agent tools runtime (Rust port of the zcode CLI tool layer):
 
 [dependencies]
 serde_json = { version = "1", features = ["preserve_order"] }
+log = "0.4"
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 ignore = "0.4"
 reev-context = { path = "../reev-context" }

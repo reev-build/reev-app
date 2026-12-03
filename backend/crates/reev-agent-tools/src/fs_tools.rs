@@ -612,9 +612,13 @@ impl Tool for Write {
         path_of(ctx, input).into_iter().collect()
     }
     fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
-        let path = ctx.resolve(str_arg(&input, "file_path")?);
+        let raw = str_arg(&input, "file_path")?;
+        let path = ctx.resolve(raw);
         let content = str_arg(&input, "content")?;
         let key = path.to_string_lossy().to_string();
+        // Device-debug marker: shows the real write target (post-remap) against the session cwd,
+        // so an empty Files panel can be told apart from a write outside the workspace.
+        log::info!(target: "REEV", "REEV_WRITE resolved={} cwd={} input={raw:?}", crate::canon_existing(&path).display(), ctx.cwd().display());
         if path.is_dir() {
             return Err(ToolError::InvalidInput(format!("{key} is a directory")));
         }
@@ -734,6 +738,42 @@ impl Tool for MultiEdit {
 mod tests {
     use super::*;
     use crate::{ctx_for_tests, Registry};
+
+    #[test]
+    fn root_remap_sends_files_dir_writes_into_workspace() {
+        // Device 29d3c22: a relative Write ran under the app files dir (outside the workspace the
+        // Files panel shows), so the panel stayed empty. The remap routes such paths into workspace.
+        let d = tempfile::tempdir().unwrap();
+        let files = d.path().join("files");
+        let ws = files.join("workspace");
+        fs::create_dir_all(&ws).unwrap();
+        let ctx = ctx_for_tests(&files); // cwd = files dir (a persisted pre-workspace cwd)
+        ctx.set_root_remap(files.clone(), ws.clone());
+        let r = Registry::with_builtin();
+        // relative path under the old cwd lands in the workspace
+        let w = r.execute(&ctx, "Write", json!({"file_path":"a.txt","content":"hi"}));
+        assert!(!w.is_error, "{}", w.text);
+        assert!(ws.join("a.txt").is_file(), "relative write should land in workspace");
+        assert!(!files.join("a.txt").exists());
+        // absolute path under the files dir but outside the workspace is remapped too
+        let abs = files.join("docs").join("b.txt");
+        let w2 = r.execute(&ctx, "Write", json!({"file_path":abs.to_str().unwrap(),"content":"yo"}));
+        assert!(!w2.is_error, "{}", w2.text);
+        assert!(ws.join("docs").join("b.txt").is_file(), "absolute write should land in workspace");
+        // Read resolves through the same remap
+        let rd = r.execute(&ctx, "Read", json!({"file_path":"a.txt"}));
+        assert!(rd.text.contains("hi"), "{}", rd.text);
+        // paths already inside the workspace stay put
+        let c = ws.join("c.txt");
+        let w3 = r.execute(&ctx, "Write", json!({"file_path":c.to_str().unwrap(),"content":"z"}));
+        assert!(!w3.is_error, "{}", w3.text);
+        assert!(c.is_file());
+        // a path outside the files dir is untouched by the remap (the sandbox still refuses it)
+        let other = d.path().join("other.txt");
+        let w4 = r.execute(&ctx, "Write", json!({"file_path":other.to_str().unwrap(),"content":"q"}));
+        assert!(w4.is_error && w4.text.contains("outside the workspace sandbox"), "{}", w4.text);
+        assert!(!other.exists() && !ws.join("..").join("other.txt").exists());
+    }
 
     #[test]
     fn edit_over_huge_file_is_refused_before_reading() {

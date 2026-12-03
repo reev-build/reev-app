@@ -64,8 +64,21 @@ impl Tool for BrowserTool {
             session_context: "live".into(),
             ..Default::default()
         };
-        let mut result = self.exec.execute(command, &rc).map_err(ToolError::Failed)?;
+        let method = command.get("method").and_then(Value::as_str).unwrap_or("?").to_string();
+        let mut result = match self.exec.execute(command, &rc) {
+            Ok(r) => r,
+            Err(e) => {
+                // Device-debug marker: the REAL error (backend unavailable / timeout / bridge)
+                // reaches logcat; without this the model only saw a generic failure card (29d3c22).
+                log::info!(target: "REEV", "REEV_BROWSER error method={method} err={e}");
+                return Err(ToolError::Failed(e));
+            }
+        };
         let is_err = !result.get("ok").and_then(Value::as_bool).unwrap_or(false);
+        if is_err {
+            let err = result.get("error").cloned().unwrap_or(Value::Null);
+            log::info!(target: "REEV", "REEV_BROWSER error method={method} result_err={err}");
+        }
         self.save_image(&mut result);
         let text = serde_json::to_string(&result).unwrap_or_default();
         Ok(ToolOutput { text, is_error: is_err, meta: result })

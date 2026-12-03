@@ -95,7 +95,7 @@ fn exit_plan_mode_always_asks_even_in_yolo_with_overlay_and_after_allow_always()
         let id = session(&e, "yolo", true);
         run(&e, &id);
         if decision == "deny" {
-            assert_eq!(*asked.lock().unwrap(), 2, "asked each time, yolo does not skip it");
+            assert_eq!(*asked.lock().unwrap(), 1, "asked once, yolo does not skip it; the identical same-turn retry is blocked without a new card");
             assert!(outputs(&e, &id).iter().all(|o| o.contains("denied by user")));
             let info = e.handle_wire("session/read", json!({"sessionId": id})).unwrap();
             assert_eq!(info["settings"]["mode"]["planEnabled"], true, "denied: still read-only");

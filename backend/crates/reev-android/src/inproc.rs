@@ -433,7 +433,15 @@ pub fn build_production_agent(
     }
     let tools = AgentTools::new(
         reg,
-        ToolsConfig { extra_roots: vec![workspace.to_path_buf(), files_dir.to_path_buf(), cache_dir.to_path_buf()], dyn_roots: Some(reev_agent_tools::runtime::DynRoots(crate::user_roots::source())), ..Default::default() },
+        ToolsConfig {
+            extra_roots: vec![workspace.to_path_buf(), files_dir.to_path_buf(), cache_dir.to_path_buf()],
+            dyn_roots: Some(reev_agent_tools::runtime::DynRoots(crate::user_roots::source())),
+            // Anchor: resolved paths under the files dir but outside the workspace (absolute paths
+            // the model builds from stale session info, relative paths in a pre-workspace resumed
+            // session) are rewritten into the workspace, where the Files panel and terminal look.
+            root_remap: Some((files_dir.to_path_buf(), workspace.to_path_buf())),
+            ..Default::default()
+        },
     )
     // the agent's own harness config (ask/deny rules + custom tools); lives inside files_dir, a sandbox root
     .with_harness(reev_agent_tools::admin::Harness::load(files_dir.join("agent").join("harness.json")))

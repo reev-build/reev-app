@@ -39,6 +39,9 @@ pub struct ToolsConfig {
     pub simple_schemas: Option<bool>,
     /// Default critical list (`critical.rs`) forced to the user in every mode. None = on; Some(false) turns it off.
     pub critical_ask: Option<bool>,
+    /// Device anchor (Android): (app files dir, workspace root). Resolved paths under the files
+    /// dir but outside the workspace are rewritten into the workspace; see ToolCtx::set_root_remap.
+    pub root_remap: Option<(std::path::PathBuf, std::path::PathBuf)>,
 }
 
 pub struct AgentTools {
@@ -284,6 +287,9 @@ impl AgentTools {
             .or_insert_with(|| {
                 let mut c = ToolCtx::new(&ctx.cwd, self.perms(Mode::Yolo, &ctx.cwd), Arc::new(crate::perm::DenyAsker));
                 c.manage_mode = false;
+                if let Some((f, t)) = &self.cfg.root_remap {
+                    c.set_root_remap(f.clone(), t.clone());
+                }
                 *c.history.lock().unwrap_or_else(|e| e.into_inner()) = self.history.clone();
                 Arc::new(c)
             })

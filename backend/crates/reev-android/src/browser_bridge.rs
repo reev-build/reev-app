@@ -22,6 +22,9 @@ impl CallbackBridge {
     /// Where requests go (the JNI trampoline into Kotlin). Unset = no WebView host yet: requests are dropped and
     /// the engine side times out / reports backend_unavailable, same as an absent stdio peer.
     pub fn set_request_sink(&self, sink: Option<RequestSink>) {
+        // Device-debug marker: on 29d3c22 the Browser tool failed fast, which means the Kotlin
+        // host never attached (or detached). This line proves which side ran.
+        log::info!(target: "REEV", "REEV_BROWSER host {}", if sink.is_some() { "attached" } else { "detached" });
         *crate::lock_recover(&self.sink) = sink;
     }
 

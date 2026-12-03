@@ -219,6 +219,12 @@ pub struct Session {
     /// Denied tool calls (name+input hash -> deny count), to cap approval-card loops: after a
     /// user deny the same call may be retried at most once before it is refused without asking.
     denied: Mutex<HashMap<u64, u32>>,
+    /// Turn-scoped deny memory: (turn_id, classes). An identical call (Exact) or any call to the
+    /// same host (Host, across WebFetch/Browser/Bash) the user denied this turn is refused without
+    /// a new card. A second user deny in one turn aborts the turn (see abort_turn).
+    turn_denies: Mutex<(String, Vec<DenyClass>)>,
+    /// Set to the running turn's id when the second user deny lands; the tool loop ends the turn.
+    abort_turn: Mutex<Option<String>>,
     pub pending_perms: Mutex<Vec<String>>,
     pub todos: crate::types::TodoHandle,
     /// background shell tasks seen in tool results (`ZCodeBackgroundTaskInfo` objects)
@@ -353,6 +359,63 @@ fn browser_nav_allowed(call: &ToolCall, grants: &std::collections::HashSet<Strin
         Some("back" | "forward" | "reload") => grants.iter().any(|g| g.starts_with("browser:nav:")),
         _ => false,
     }
+}
+
+/// What a user deny blocks for the rest of the turn: the identical call, or every network call
+/// to the same host (curl -> wget -> python -> node fallback chains raise one card each without
+/// this; device 29d3c22).
+#[derive(Clone, Debug, PartialEq)]
+enum DenyClass {
+    Exact(u64),
+    Host(String),
+}
+
+/// The host a network-ish call targets, when it can be parsed: WebFetch's url, a Browser
+/// command's url, or the first http(s) URL in a Bash command line.
+fn net_host(call: &ToolCall) -> Option<String> {
+    match call.name.as_str() {
+        "WebFetch" => call.input.get("url").and_then(Value::as_str).and_then(host_of_loose),
+        "Browser" => call.input.pointer("/command/url").and_then(Value::as_str).and_then(host_of_loose),
+        "Bash" => call.input.get("command").and_then(Value::as_str).and_then(|c| bash_hosts(c).into_iter().next()),
+        _ => None,
+    }
+}
+
+/// Every host a call reaches: all URLs for Bash, the single target host otherwise.
+fn net_hosts_all(call: &ToolCall) -> Vec<String> {
+    if call.name.as_str() == "Bash" {
+        call.input.get("command").and_then(Value::as_str).map(bash_hosts).unwrap_or_default()
+    } else {
+        net_host(call).into_iter().collect()
+    }
+}
+
+/// Every http(s) host mentioned in a Bash command line (for an all-hosts-approved check).
+fn bash_hosts(cmd: &str) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    let mut rest = cmd;
+    while let Some(i) = rest.find("://") {
+        let scheme = &rest[..i];
+        let scheme_start = scheme.rfind(|c: char| !c.is_ascii_alphabetic()).map(|j| j + 1).unwrap_or(0);
+        if matches!(&scheme[scheme_start..], "http" | "https") {
+            if let Some(h) = host_of_loose(&rest[scheme_start..]) {
+                if !out.contains(&h) {
+                    out.push(h);
+                }
+            }
+        }
+        rest = &rest[i + 3..];
+    }
+    out
+}
+
+/// Loose host extraction: scheme://[user@]host[:port][/...] -> lowercase host without port.
+fn host_of_loose(url: &str) -> Option<String> {
+    let rest = url.split("://").nth(1)?;
+    let auth = rest.split(['/', '?', '#', ' ', '"', '\'', ')']).next()?;
+    let auth = auth.rsplit('@').next().unwrap_or(auth);
+    let h = auth.split(':').next().unwrap_or(auth).to_lowercase();
+    if h.is_empty() { None } else { Some(h) }
 }
 
 fn adoptable_session_id(id: &str) -> bool {
@@ -540,6 +603,18 @@ impl Engine {
 
     pub fn resume_session(&self, id: &str) -> Result<Value, RpcError> {
         let s = self.get(id)?;
+        // Anchor a persisted pre-workspace cwd the same way session/create anchors a requested
+        // one: the resumed session's tools, shell and model-visible cwd all follow meta.cwd, and
+        // a files-dir root predating the workspace anchor otherwise keeps writes invisible to the
+        // Files panel (device 29d3c22). Same canonical compare (Android symlink spellings).
+        if let Some(ws) = self.0.cfg.default_cwd.clone() {
+            let canon = |p: &str| std::fs::canonicalize(p).unwrap_or_else(|_| std::path::PathBuf::from(p));
+            let old = s.meta.lock().unwrap_or_else(|e| e.into_inner()).cwd.clone();
+            if (old.trim().is_empty() || canon(&ws).starts_with(canon(&old))) && canon(&ws) != canon(&old) {
+                s.meta.lock().unwrap_or_else(|e| e.into_inner()).cwd = ws;
+                self.persist_meta(&s);
+            }
+        }
         let mut st = s.status.lock().unwrap_or_else(|e| e.into_inner());
         if *st == Status::Closed {
             *st = Status::Idle;
@@ -1310,6 +1385,14 @@ impl Engine {
                     Decision::Deny(r) => {
                         self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched);
                         self.record_tool(s, call, ToolOutput { content: format!("Permission denied: {r}"), is_error: true }, turn_id, now_ms());
+                        // A second user deny this turn aborts the turn: fill the remaining
+                        // calls and stop instead of letting the model retry through them.
+                        let abort = s.abort_turn.lock().unwrap_or_else(|e| e.into_inner()).take();
+                        if abort.as_deref() == Some(turn_id) {
+                            self.fill_missing_results(s, &calls[i + 1..], "turn stopped after repeated user denies", turn_id);
+                            outcome = "denied";
+                            break 'turn;
+                        }
                     }
                 }
             }
@@ -2042,6 +2125,26 @@ impl Engine {
             PermissionNeed::Allow => Decision::Allow,
             PermissionNeed::Deny(r) => Decision::Deny(r),
             PermissionNeed::Ask { title, detail, edit, dangerous } => {
+                let deny_key = {
+                    use std::hash::{Hash, Hasher};
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    call.name.hash(&mut h);
+                    call.input.to_string().hash(&mut h);
+                    h.finish()
+                };
+                // Turn-scoped deny memory: an identical call, or any call to a host the user
+                // already denied this turn, is refused without a new card. Checked before the
+                // grant chain so a fresh deny beats a stale session grant (device 29d3c22: a
+                // deny did not stop curl -> wget -> python -> node fallback retries).
+                {
+                    let td = s.turn_denies.lock().unwrap_or_else(|e| e.into_inner());
+                    if td.0 == turn_id && td.1.iter().any(|c| match c {
+                        DenyClass::Exact(k) => *k == deny_key,
+                        DenyClass::Host(h) => net_host(call).as_deref() == Some(h.as_str()),
+                    }) {
+                        return Decision::Deny("denied by user earlier this turn (same action or same host); not asking again. Do not retry equivalent commands; report what is blocked.".into());
+                    }
+                }
                 let skip = match mode {
                     // Full access and 2P: never ask (2P's only restriction is read-only DB, enforced by its tools)
                     Mode::Yolo | Mode::Twop => !forced_ask,
@@ -2060,6 +2163,17 @@ impl Engine {
                         Some("read-grant")
                     } else if browser_nav_allowed(call, &grants) {
                         Some("nav-grant")
+                    } else if match call.name.as_str() {
+                        // A Bash command is covered only when EVERY host it mentions was approved.
+                        "Bash" => call.input.get("command").and_then(Value::as_str).map_or(false, |c| {
+                            let hs = bash_hosts(c);
+                            !hs.is_empty() && hs.iter().all(|h| grants.contains(&format!("net:{h}")))
+                        }),
+                        _ => net_host(call).map_or(false, |h| grants.contains(&format!("net:{h}"))),
+                    } {
+                        // One approved host covers the whole turn's tools: approving
+                        // example.com in Browser covers a later WebFetch or curl to it.
+                        Some("net-grant")
                     } else {
                         None
                     };
@@ -2079,13 +2193,6 @@ impl Engine {
                 }
                 // Approval-card loop cap: an identical call the user already denied twice is
                 // refused without a new card (a deny may be retried at most once).
-                let deny_key = {
-                    use std::hash::{Hash, Hasher};
-                    let mut h = std::collections::hash_map::DefaultHasher::new();
-                    call.name.hash(&mut h);
-                    call.input.to_string().hash(&mut h);
-                    h.finish()
-                };
                 if s.denied.lock().unwrap_or_else(|e| e.into_inner()).get(&deny_key).copied().unwrap_or(0) >= 2 {
                     return Decision::Deny("denied by user (same call already denied; not asking again)".into());
                 }
@@ -2119,16 +2226,41 @@ impl Engine {
                 // Browser approvals chain (approval once per session or domain): one approved read
                 // covers later reads; approving a page change implies reads (the user sent the agent
                 // to that page) and navigations chain per origin.
-                if matches!(d, Decision::Allow) && call.name == "Browser" {
+                if matches!(d, Decision::Allow) {
                     let mut grants = s.allow.lock().unwrap_or_else(|e| e.into_inner());
-                    grants.insert("browser:read".to_string());
-                    if let Some(g) = browser_nav_grant(call) {
-                        log::info!(target: "REEV", "REEV_BROWSER granted {g}");
-                        grants.insert(g);
+                    if call.name == "Browser" {
+                        grants.insert("browser:read".to_string());
+                        if let Some(g) = browser_nav_grant(call) {
+                            log::info!(target: "REEV", "REEV_BROWSER granted {g}");
+                            grants.insert(g);
+                        }
+                    }
+                    // Approving a network call approves its host for the session across tools.
+                    for h in net_hosts_all(call) {
+                        grants.insert(format!("net:{h}"));
                     }
                 }
                 if matches!(&d, Decision::Deny(r) if r == "denied by user") {
                     *s.denied.lock().unwrap_or_else(|e| e.into_inner()).entry(deny_key).or_insert(0) += 1;
+                    let mut td = s.turn_denies.lock().unwrap_or_else(|e| e.into_inner());
+                    if td.0 != turn_id {
+                        *td = (turn_id.to_string(), vec![]);
+                    }
+                    let deny_count = td.1.iter().filter(|c| matches!(c, DenyClass::Exact(_))).count() + 1;
+                    td.1.push(DenyClass::Exact(deny_key));
+                    for h in net_hosts_all(call) {
+                        if !td.1.contains(&DenyClass::Host(h.clone())) {
+                            td.1.push(DenyClass::Host(h));
+                        }
+                    }
+                    drop(td);
+                    // The model sees the reason in the tool result, so it must say what to do next.
+                    return if deny_count >= 2 {
+                        *s.abort_turn.lock().unwrap_or_else(|e| e.into_inner()) = Some(turn_id.to_string());
+                        Decision::Deny("denied by user (2nd deny this turn); the turn was stopped. Do not retry.".into())
+                    } else {
+                        Decision::Deny("denied by user. Do not retry this action or an equivalent one (same host or same command) this turn; report what is blocked and ask how to proceed.".into())
+                    };
                 }
                 d
             }
@@ -2846,6 +2978,8 @@ impl Session {
             cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
             allow: Mutex::default(),
             denied: Mutex::default(),
+            turn_denies: Mutex::default(),
+            abort_turn: Mutex::new(None),
             pending_perms: Mutex::default(),
             todos: Arc::new(Mutex::new(todos0)),
             bg: Mutex::new(bg0),
@@ -3023,6 +3157,43 @@ impl EngineConfig {
     /// The current model catalog: the live source when wired, else the static list.
     pub fn catalog_now(&self) -> Vec<Value> {
         match &self.catalog_fn { Some(f) => f(), None => self.catalog.clone() }
+    }
+}
+
+#[cfg(test)]
+mod resume_anchor_tests {
+    use crate::testing::{FakeTools, ScriptedModel};
+    use crate::MemStore;
+    use crate::{Engine, EngineConfig};
+    use serde_json::json;
+    use std::sync::Arc;
+
+    #[test]
+    fn resume_anchors_persisted_pre_workspace_cwd() {
+        // Device 29d3c22: a session persisted before the app set workspacePath resumed with the
+        // files dir as cwd, so relative Writes landed outside the workspace (Files panel empty).
+        let d = tempfile::tempdir().unwrap();
+        let files = d.path().join("files");
+        let ws = files.join("workspace");
+        std::fs::create_dir_all(&ws).unwrap();
+        let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), Arc::new(ScriptedModel::new(vec![])), Arc::new(FakeTools));
+        cfg.default_cwd = Some(ws.to_string_lossy().into_owned());
+        let e = Engine::new(cfg);
+        let id = e.handle("session/create", json!({"cwd": ws.to_string_lossy()})).unwrap()["sessionId"].as_str().unwrap().to_string();
+        // simulate the old persisted meta: cwd is the pre-workspace files root
+        let s = e.get(&id).unwrap();
+        s.meta.lock().unwrap_or_else(|e| e.into_inner()).cwd = files.to_string_lossy().into_owned();
+        e.persist_meta(&s);
+        e.resume_session(&id).unwrap();
+        let canon = |p: &std::path::Path| std::fs::canonicalize(p).unwrap();
+        assert_eq!(s.meta.lock().unwrap_or_else(|e| e.into_inner()).cwd, canon(&ws).to_string_lossy());
+        // an unrelated cwd outside the workspace root is left alone
+        let other = d.path().join("elsewhere");
+        std::fs::create_dir_all(&other).unwrap();
+        s.meta.lock().unwrap_or_else(|e| e.into_inner()).cwd = canon(&other).to_string_lossy().into_owned();
+        e.persist_meta(&s);
+        e.resume_session(&id).unwrap();
+        assert_eq!(s.meta.lock().unwrap_or_else(|e| e.into_inner()).cwd, canon(&other).to_string_lossy());
     }
 }
 

@@ -317,6 +317,9 @@ impl Tool for Bash {
             }
         }
         let cwd = ctx.shell_cwd();
+        // Device-debug marker: the shell's real working directory, so an empty `ls` can be told
+        // apart from a write that landed somewhere else (device 29d3c22 files-panel bug).
+        log::info!(target: "REEV", "REEV_BASH cwd={}", cwd.display());
         let mut child = spawn(ctx, command, &cwd).map_err(|e| ToolError::Io(format!("failed to spawn shell: {e}")))?;
         let pid = child.id();
         let mut stdout = child.stdout.take().expect("piped");

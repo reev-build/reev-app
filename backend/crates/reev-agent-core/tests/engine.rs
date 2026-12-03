@@ -619,7 +619,9 @@ fn denied_call_is_retried_at_most_once() {
     let id = new_session(&e);
     e.handle("session/send", json!({"sessionId": id, "text": "w"})).unwrap();
     assert!(e.wait_idle(&id, Duration::from_secs(5)));
-    assert_eq!(asks.load(std::sync::atomic::Ordering::SeqCst), 2, "initial ask plus at most one retry");
+    // Turn-scoped deny: the identical retry is refused without a new card for the rest of the
+    // turn (the session-wide cap still applies across later turns).
+    assert_eq!(asks.load(std::sync::atomic::Ordering::SeqCst), 1, "initial ask only; same-turn retries never raise a card");
     let m = e.handle("session/messages", json!({"sessionId": id})).unwrap();
     let outs: Vec<&str> = m["messages"].as_array().unwrap().iter().filter(|x| x["role"] == "tool").map(|x| x["parts"][0]["output"].as_str().unwrap()).collect();
     assert!(outs.last().unwrap().contains("not asking again") || outs.last().unwrap().contains("[loop guard]"), "{outs:?}");

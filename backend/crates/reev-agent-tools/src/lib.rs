@@ -200,6 +200,35 @@ pub struct ToolCtx {
     pub call: Mutex<CallInfo>,
     /// rewind hook (snapshot before/after every file edit); None = no history
     pub history: Mutex<Option<Arc<dyn ports::FileHistoryPort>>>,
+    /// Device anchor (Android): (app files dir, workspace root), both canonical. A resolved path
+    /// under the files dir but outside the workspace is rewritten into the workspace, so absolute
+    /// paths the model builds from stale session info and relative paths in a pre-workspace
+    /// session both land where the Files panel and the terminal look.
+    root_remap: Mutex<Option<(PathBuf, PathBuf)>>,
+}
+
+/// Canonicalize the nearest existing ancestor and re-append the missing tail (the path itself may
+/// not exist yet, e.g. a Write target). Android reaches the same files dir as /data/user/0/... and
+/// /data/data/... via a symlink; a lexical compare misses the other spelling (overlay-105 lesson).
+pub(crate) fn canon_existing(p: &Path) -> PathBuf {
+    let mut missing: Vec<std::ffi::OsString> = Vec::new();
+    let mut cur = p;
+    loop {
+        if let Ok(c) = std::fs::canonicalize(cur) {
+            let mut out = c;
+            for part in missing.iter().rev() {
+                out.push(part);
+            }
+            return out;
+        }
+        match cur.file_name() {
+            Some(name) => {
+                missing.push(name.to_os_string());
+                cur = cur.parent().unwrap_or(Path::new("/"));
+            }
+            None => return p.to_path_buf(),
+        }
+    }
 }
 
 /// Rust counterpart of the reference `ToolExecutionContext` fields the contract tools read.
@@ -265,6 +294,7 @@ impl ToolCtx {
             ext_cancel: Mutex::new(None),
             prefetch: prefetch::Prefetch::new(),
             call: Mutex::new(CallInfo::default()),
+            root_remap: Mutex::new(None),
             history: Mutex::new(None),
         }
     }
@@ -314,11 +344,27 @@ impl ToolCtx {
     pub fn cancelled(&self) -> bool {
         self.cancel.load(Ordering::SeqCst) || crate::lock_recover(&self.ext_cancel).as_ref().map(|c| c.load(Ordering::SeqCst)).unwrap_or(false)
     }
-    /// Resolve a (possibly relative) path against the session cwd, lexically normalised.
+    /// The device root remap, stored canonical (see `canon_existing`).
+    pub fn set_root_remap(&self, from: PathBuf, to: PathBuf) {
+        *crate::lock_recover(&self.root_remap) = Some((canon_existing(&from), canon_existing(&to)));
+    }
+    /// Resolve a (possibly relative) path against the session cwd, lexically normalised, then
+    /// remapped into the workspace when it lands under the app files dir but outside it.
     pub fn resolve(&self, p: &str) -> PathBuf {
         let pb = Path::new(p);
         let joined = if pb.is_absolute() { pb.to_path_buf() } else { self.cwd().join(pb) };
-        perm::normalize(&joined)
+        self.remap_into_workspace(perm::normalize(&joined))
+    }
+    fn remap_into_workspace(&self, n: PathBuf) -> PathBuf {
+        let pair = crate::lock_recover(&self.root_remap).clone();
+        let Some((from, to)) = pair else { return n };
+        let c = canon_existing(&n);
+        if c.starts_with(&from) && !c.starts_with(&to) {
+            if let Ok(rel) = c.strip_prefix(&from) {
+                return to.join(rel);
+            }
+        }
+        n
     }
 }
 

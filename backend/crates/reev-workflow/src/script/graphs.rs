@@ -358,6 +358,8 @@ pub mod record {
         pub events: Vec<Json>,
         pub artifact: Option<Json>,
         pub error: Option<String>,
+        /// Call-site locs per site id, captured from JS stack frames by the driver (source coords).
+        pub locs: std::collections::BTreeMap<String, (u32, u32)>,
         /// True when at least one parked site was settled by a stub (i.e. always, when the script
         /// asks anything) — kept per run so the union can say WHERE policies diverged.
         pub stubbed_sites: Vec<String>,
@@ -491,7 +493,8 @@ pub mod record {
         stubbed.sort();
         stubbed.dedup();
         let events = events.lock().unwrap_or_else(|x| x.into_inner()).clone();
-        Ok(Recording { status, nodes, actors, events, artifact, error, stubbed_sites: stubbed })
+        let locs = d.site_locs().into_iter().collect();
+        Ok(Recording { status, nodes, actors, events, artifact, error, stubbed_sites: stubbed, locs })
     }
 
     #[cfg(test)]
@@ -551,6 +554,13 @@ pub mod project {
         SiteLoc { line: 1, column: 1 }
     }
 
+    fn loc_of(locs: &std::collections::BTreeMap<String, (u32, u32)>, facade_site_id: &str) -> SiteLoc {
+        locs
+            .get(facade_site_id)
+            .map(|&(line, column)| SiteLoc { line, column })
+            .unwrap_or_else(placeholder_loc)
+    }
+
     fn json_type(v: &serde_json::Value) -> &'static str {
         match v {
             serde_json::Value::Null => "null",
@@ -596,7 +606,7 @@ pub mod project {
         let mut lanes: Vec<Lane> = r
             .actors
             .iter()
-            .map(|a| Lane { id: ref_id(&a.site_id), name: a.name.clone(), name_pattern: None, loc: None, families: None })
+            .map(|a| Lane { id: ref_id(&a.site_id), name: a.name.clone(), name_pattern: None, loc: r.locs.get(&a.site_id).map(|&(line, column)| SiteLoc { line, column }), families: None })
             .collect();
         let lane_name: BTreeMap<String, String> = r
             .actors
@@ -654,6 +664,7 @@ pub mod project {
                 NodeKind::Report | NodeKind::Artifact => continue,
             };
             let id = ref_id(&n.site_id);
+            let step_loc = loc_of(&r.locs, &n.site_id);
             let label = match n.kind {
                 NodeKind::Ask => lane_name.get(&lane).cloned().unwrap_or_else(|| id.clone()),
                 _ => n.input.as_ref().and_then(|i| i.get("op")).and_then(serde_json::Value::as_str).unwrap_or(&id).to_string(),
@@ -664,15 +675,15 @@ pub mod project {
                 kind,
                 label,
                 label_pattern: None,
-                loc: placeholder_loc(),
                 lane: lane.clone(),
                 lanes: None,
                 source: None,
-                region: if out.steps.is_empty() { SEQ_ROOT.to_string() } else { SEQ_ROOT.to_string() },
+                region: SEQ_ROOT.to_string(),
                 certainty: Certainty::Always,
                 phase: phase.clone(),
                 repeat: None,
                 fill: None,
+                loc: step_loc,
             });
             let fid = format!("{}@{}", id, n.ordinal);
             out.flow_nodes.push(FlowNode {
@@ -748,12 +759,13 @@ pub mod project {
                 let name = e.get("name").and_then(serde_json::Value::as_str).unwrap_or("").to_string();
                 if !site.is_empty() && hole_seen.insert(site.clone()) {
                     out.holes.push(FlowHole { site_id: site.clone(), name: name.clone(), type_text: "unknown".into(), phase: None, tail: None });
+                    let hole_loc = loc_of(&r.locs, &site);
                     out.steps.push(Step {
                         id: site.clone(),
                         kind: StepKind::Hole,
                         label: name,
                         label_pattern: None,
-                        loc: placeholder_loc(),
+                        loc: hole_loc,
                         lane: MAIN_LANE.into(),
                         lanes: None,
                         source: None,
@@ -787,6 +799,12 @@ pub mod project {
         for l in other.lanes {
             if have_l.insert(l.id.clone()) {
                 base.lanes.push(l);
+            } else if l.loc.is_some() {
+                if let Some(b) = base.lanes.iter_mut().find(|b| b.id == l.id) {
+                    if b.loc.is_none() {
+                        b.loc = l.loc;
+                    }
+                }
             }
         }
         let mut have_p: BTreeSet<String> = base.phases.iter().map(|p| p.id.clone()).collect();
@@ -838,6 +856,55 @@ pub mod project {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    /// QuickJS's frame column lands on the last-evaluated argument sub-expression when the call
+    /// has non-trivial args (`b.ask("build " + plan)` -> the `plan` column), while the reference's
+    /// static analyzer reports the callee start. Snap each captured column to the rightmost
+    /// call-expression start (`ident(`) at or before it on the same source line. Hole sites are
+    /// lowered by strip (columns shift), so their locs stay approximate — documented divergence.
+    fn adjust_locs(script: &str, graphs: &mut AnalysisGraphs) {
+        let lines: Vec<&str> = script.lines().collect();
+        let snap = |loc: &mut SiteLoc| {
+            let Some(line) = lines.get(loc.line as usize - 1) else { return };
+            let mut best: Option<u32> = None;
+            let bytes = line.as_bytes();
+            let mut i = 0usize;
+            while i < bytes.len() {
+                let c = bytes[i] as char;
+                if c == '(' {
+                    // walk back over the identifier
+                    let mut j = i;
+                    while j > 0 && {
+                        let p = bytes[j - 1] as char;
+                        p.is_ascii_alphanumeric() || p == '_' || p == '$'
+                    } {
+                        j -= 1;
+                    }
+                    if j < i {
+                        let col = (j + 1) as u32;
+                        if col <= loc.column {
+                            best = Some(col);
+                        }
+                    }
+                }
+                i += 1;
+                if i as u32 > loc.column + 1 {
+                    break;
+                }
+            }
+            if let Some(col) = best {
+                loc.column = col;
+            }
+        };
+        for s in &mut graphs.causality.steps {
+            snap(&mut s.loc);
+        }
+        for l in &mut graphs.causality.lanes {
+            if let Some(loc) = &mut l.loc {
+                snap(loc);
             }
         }
     }
@@ -930,7 +997,9 @@ pub mod project {
             holes: if base.holes.is_empty() { None } else { Some(base.holes) },
         };
         let handoff = HandoffGraph { participants, handoffs };
-        Ok(AnalysisGraphs { causality, flow, handoff, union_runs: 3, stub_decided: stubbed_any })
+        let mut graphs = AnalysisGraphs { causality, flow, handoff, union_runs: 3, stub_decided: stubbed_any };
+        adjust_locs(script_ts, &mut graphs);
+        Ok(graphs)
     }
 
 

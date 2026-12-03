@@ -41,6 +41,35 @@ fn lock_engine(m: &Mutex<Engine>) -> MutexGuard<'_, Engine> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Parse a QuickJS `Error().stack` for the CALL-SITE frame: frames are innermost-first, the
+/// innermost is the facade wrapper itself (its body sits in the prelude's eval), the next
+/// `eval_script` frame is the script's call expression. The driver wraps the script with one
+/// leading line, so source line = captured line - 1.
+fn call_site_from_stack(stack: &str) -> Option<(u32, u32)> {
+    let mut frames = stack.lines().filter_map(|l| {
+        let l = l.trim();
+        let rest = l.strip_prefix("at ")?;
+        let open = rest.rfind("(eval_script:")?;
+        let coords = &rest[open + "(eval_script:".len()..rest.len().saturating_sub(1)];
+        let (line, col) = coords.split_once(':')?;
+        Some((line.parse::<u32>().ok()?, col.parse::<u32>().ok()?))
+    });
+    let _wrapper = frames.next()?;
+    let (line, col) = frames.next()?;
+    Some((line.saturating_sub(1), col))
+}
+
+fn record_site_loc(sh: &Shared, site: &str, stack: &Option<String>) {
+    if std::env::var("REEV_DEBUG_STACK").is_ok() {
+        if let Some(st) = stack {
+            eprintln!("RAW STACK for {site}:\n{st}\n---");
+        }
+    }
+    if let Some(loc) = stack.as_deref().and_then(call_site_from_stack) {
+        sh.locs.borrow_mut().entry(site.to_string()).or_insert(loc);
+    }
+}
+
 /// What a `drive()` call left behind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DriveOutcome {
@@ -56,13 +85,19 @@ const PRELUDE: &str = r#"
 globalThis.log = (m) => __reev_log(String(m));
 globalThis.report = (item, artifactId) => __reev_report(item, artifactId === undefined ? null : String(artifactId));
 globalThis.agent = (name, persona) => {
-  const id = __reev_agent(name === undefined ? null : String(name), persona === undefined ? null : persona);
+  const id = __reev_agent(name === undefined ? null : String(name), persona === undefined ? null : persona, (new Error()).stack);
   return {
-    ask: (a, b) => new Promise((res, rej) =>
-      b === undefined ? __reev_ask(id, null, String(a), res, rej) : __reev_ask(id, a, String(b), res, rej)),
+    ask: (a, b) => {
+      const __stack = (new Error()).stack;
+      return new Promise((res, rej) =>
+        b === undefined ? __reev_ask(id, null, String(a), __stack, res, rej) : __reev_ask(id, a, String(b), __stack, res, rej));
+    },
   };
 };
-const __read = (op) => (...args) => new Promise((res, rej) => __reev_read(op, args, res, rej));
+const __read = (op) => (...args) => {
+  const __stack = (new Error()).stack;
+  return new Promise((res, rej) => __reev_read(op, args, __stack, res, rej));
+};
 globalThis.files = { glob: __read("glob"), read: __read("read"), grep: __read("grep") };
 globalThis.git = { changedFiles: __read("git-changed-files"), diff: __read("git-diff"), status: __read("git-status"), log: __read("git-log") };
 globalThis.world = { run: __read("run") };
@@ -70,8 +105,9 @@ globalThis.__host = {
   hole: (siteId, name, prompt, evaluate, body) => {
     if (typeof body === "function") return Promise.resolve().then(() => body());
     const run = (code) => Promise.resolve().then(() => evaluate("(" + code + ")")()) ;
+    const __stack = (new Error()).stack;
     return new Promise((res, rej) =>
-      __reev_hole(siteId, name === undefined ? null : String(name), prompt === undefined ? null : String(prompt), res, rej)
+      __reev_hole(siteId, name === undefined ? null : String(name), prompt === undefined ? null : String(prompt), __stack, res, rej)
     ).then((ans) => run(ans.code));
   },
 };
@@ -82,6 +118,9 @@ globalThis.__host = {
 #[derive(Clone)]
 struct Shared {
     engine: Arc<Mutex<Engine>>,
+    /// o121: first captured call-site loc per minted site id (line, column) in SOURCE coordinates
+    /// (the driver's wrapper prepends one line; adjusted at capture).
+    locs: Rc<RefCell<HashMap<String, (u32, u32)>>>,
     resolvers: Rc<RefCell<HashMap<Ticket, (Persistent<Function<'static>>, Persistent<Function<'static>>)>>>,
     counters: Rc<RefCell<HashMap<&'static str, u64>>>,
     completion: Rc<RefCell<Option<Result<Json, String>>>>,
@@ -151,6 +190,7 @@ impl ScriptDriver {
             engine,
             resolvers: Rc::new(RefCell::new(HashMap::new())),
             counters: Rc::new(RefCell::new(HashMap::new())),
+            locs: Rc::new(RefCell::new(HashMap::new())),
             completion: Rc::new(RefCell::new(None)),
         };
         let driver = ScriptDriver { inner: Some(ScriptDriverInner { shared, ctx, script: Some(js), started: false, args: None }) };
@@ -165,6 +205,12 @@ impl ScriptDriver {
     }
 
     /// Read access to the engine between `drive()` calls.
+    /// o121: captured call-site locs per minted site id (source coordinates).
+    pub fn site_locs(&self) -> Vec<(String, (u32, u32))> {
+        let inner = self.inner.as_ref().expect("driver consumed");
+        inner.shared.locs.borrow().iter().map(|(k, v)| (k.clone(), *v)).collect()
+    }
+
     pub fn with_engine<R>(&self, f: impl FnOnce(&Engine) -> R) -> R {
         f(&lock_engine(&self.inner.as_ref().expect("driver consumed").shared.engine))
     }
@@ -333,8 +379,9 @@ impl ScriptDriver {
             }))?;
 
             let shared3 = sh.clone();
-            g.set("__reev_agent", Function::new(ctx.clone(), move |ctx2: Ctx, name: Option<String>, persona: Option<Value>| -> rquickjs::Result<String> {
+            g.set("__reev_agent", Function::new(ctx.clone(), move |ctx2: Ctx, name: Option<String>, persona: Option<Value>, stack: Option<String>| -> rquickjs::Result<String> {
                 let site = shared3.site("agent");
+                record_site_loc(&shared3, &site, &stack);
                 let persona_json = persona.map(|p| js_to_json(p));
                 match lock_engine(&shared3.engine).create_actor(&site, name.as_deref(), persona_json.as_ref()) {
                     Ok(id) => Ok(id),
@@ -343,8 +390,9 @@ impl ScriptDriver {
             }))?;
 
             let shared4 = sh.clone();
-            g.set("__reev_ask", Function::new(ctx.clone(), move |ctx2: Ctx, actor_id: String, schema: Option<Value>, instructions: String, resolve: Persistent<Function<'static>>, reject: Persistent<Function<'static>>| -> rquickjs::Result<()> {
+            g.set("__reev_ask", Function::new(ctx.clone(), move |ctx2: Ctx, actor_id: String, schema: Option<Value>, instructions: String, stack: Option<String>, resolve: Persistent<Function<'static>>, reject: Persistent<Function<'static>>| -> rquickjs::Result<()> {
                 let site = shared4.site("ask");
+                record_site_loc(&shared4, &site, &stack);
                 let schema_json = schema.map(js_to_json);
                 // Strip lowering emits .ask({"$schema": <json>}, instructions); unwrap it.
                 let schema_json = schema_json.and_then(|mut s| s.as_object_mut().and_then(|o| o.remove("$schema")));
@@ -360,8 +408,9 @@ impl ScriptDriver {
             }))?;
 
             let shared5 = sh.clone();
-            g.set("__reev_read", Function::new(ctx.clone(), move |op: String, args: Vec<Value>, resolve: Persistent<Function<'static>>, reject: Persistent<Function<'static>>| -> rquickjs::Result<()> {
+            g.set("__reev_read", Function::new(ctx.clone(), move |op: String, args: Vec<Value>, stack: Option<String>, resolve: Persistent<Function<'static>>, reject: Persistent<Function<'static>>| -> rquickjs::Result<()> {
                 let site = shared5.site("read");
+                record_site_loc(&shared5, &site, &stack);
                 let args_json: Vec<Json> = args.into_iter().map(js_to_json).collect();
                 let ticket = lock_engine(&shared5.engine).world_read(&site, &op, args_json);
                 shared5.resolvers.borrow_mut().insert(ticket, (resolve, reject));
@@ -372,7 +421,8 @@ impl ScriptDriver {
             // `hole-reached`; a site filled earlier answers from the engine's memory. The ticket
             // settles with `{code}` through `drain_settled`, like any other.
             let shared6 = sh.clone();
-            g.set("__reev_hole", Function::new(ctx.clone(), move |site: String, name: Option<String>, prompt: Option<String>, resolve: Persistent<Function<'static>>, reject: Persistent<Function<'static>>| {
+            g.set("__reev_hole", Function::new(ctx.clone(), move |site: String, name: Option<String>, prompt: Option<String>, stack: Option<String>, resolve: Persistent<Function<'static>>, reject: Persistent<Function<'static>>| {
+                record_site_loc(&shared6, &site, &stack);
                 let ticket = lock_engine(&shared6.engine).hole(&site, name.as_deref().unwrap_or(""), prompt.as_deref());
                 shared6.resolvers.borrow_mut().insert(ticket, (resolve, reject));
             }))?;

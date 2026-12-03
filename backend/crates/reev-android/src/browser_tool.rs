@@ -53,7 +53,7 @@ impl Tool for BrowserTool {
     fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
         let command = input.get("command").cloned().ok_or_else(|| ToolError::InvalidInput("command is required".into()))?;
         validate::command(&command).map_err(|v| ToolError::InvalidInput(v.iter().take(3).map(|x| x.to_string()).collect::<Vec<_>>().join("; ")))?;
-        let sid = ctx.call.lock().unwrap().session_id.clone();
+        let sid = crate::lock_recover(&ctx.call).session_id.clone();
         let cwd = ctx.cwd().to_string_lossy().into_owned();
         let rc = MobileBrowserRequestContext {
             request_id: reev_agent_tools::browser::uuid_v4(),

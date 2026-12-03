@@ -581,7 +581,7 @@ pub struct SkillRegistrySvc(
 );
 impl reev_protocol::services::Service for SkillRegistrySvc {
     fn set_dispatch(&self, d: reev_protocol::services::DispatchFn) {
-        *self.2.lock().unwrap() = Some(d);
+        *crate::lock_recover(&self.2) = Some(d);
     }
     fn channel(&self) -> &'static str { "skill-registry" }
     fn commands(&self) -> &'static [&'static str] {
@@ -595,13 +595,13 @@ impl reev_protocol::services::Service for SkillRegistrySvc {
         use reev_protocol::services::svc_err;
         let ws = p.get("workspacePath").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(PathBuf::from);
         let key = ws.clone().unwrap_or_else(|| self.0.home.clone());
-        let mut map = self.1.lock().unwrap();
+        let mut map = crate::lock_recover(&self.1);
         let reg = map.entry(key.clone()).or_insert_with(|| {
             let mut r = Registry::new(&self.0.home, &key, None, None);
             r.initialize();
             r
         });
-        let dispatch = self.2.lock().unwrap().clone();
+        let dispatch = crate::lock_recover(&self.2).clone();
         if matches!(c, "getSkill" | "listSkills" | "getStats") {
             reg.sync_install_states(dispatch.as_ref());
         }

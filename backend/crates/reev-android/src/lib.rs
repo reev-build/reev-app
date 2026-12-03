@@ -1,5 +1,13 @@
 //! In-process host for the device: hub (WS) + `runtime` supervisor channel.
 //! Safe core in `HubRuntime`; `ffi` is the thin C ABI; `jni_glue` (android only) maps to Kotlin.
+
+/// Lock poisoning is self-healing for this state (it is rebuilt or re-read on the next call), so
+/// recover the guard instead of cascading a panic from an unrelated thread - the same wedge class
+/// as the engine (overlay 103) and tools (overlay 104) fixes.
+#[allow(dead_code)]
+pub(crate) fn lock_recover<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
 mod ffi;
 pub mod commit_message;
 pub mod micro;

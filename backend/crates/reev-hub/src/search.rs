@@ -57,7 +57,7 @@ impl SearchWorker {
     /// Call after session writes: runs `search.sync` on the worker at most once per `min_gap`.
     pub fn request_sync(&self, min_gap: Duration) -> bool {
         {
-            let mut l = self.last_sync.lock().unwrap();
+            let mut l = crate::lock_recover(&self.last_sync);
             if l.is_some_and(|t| t.elapsed() < min_gap) {
                 return false;
             }

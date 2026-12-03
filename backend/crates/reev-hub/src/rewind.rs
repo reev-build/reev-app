@@ -19,7 +19,7 @@ impl SnapshotRewinder {
 
 impl FileRewinder for SnapshotRewinder {
     fn rewind(&self, session_id: &str, from_turn_id: &str, dry_run: bool) -> Result<Value, String> {
-        let store = self.store.lock().unwrap();
+        let store = crate::lock_recover(&self.store);
         let mut snaps = store.list(&Filter { session_id: Some(session_id), ..Default::default() }).map_err(|e| e.to_string())?;
         snaps.sort_by_key(|s| s.id.0);
         let from = snaps.iter().position(|s| s.turn_id == from_turn_id);

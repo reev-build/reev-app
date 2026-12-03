@@ -13,7 +13,7 @@ pub fn start_json(cfg: &str) -> String {
         Ok(c) => c,
         Err(e) => return serde_json::json!({"ok": false, "error": format!("bad config: {e}")}).to_string(),
     };
-    let mut g = RUNTIME.lock().unwrap();
+    let mut g = crate::lock_recover(&RUNTIME);
     if let Some(r) = g.as_ref() {
         return serde_json::json!({"ok": true, "port": r.info.port, "token": r.info.token, "already": true}).to_string();
     }
@@ -28,13 +28,13 @@ pub fn start_json(cfg: &str) -> String {
 }
 
 pub fn stop_all() {
-    if let Some(mut r) = RUNTIME.lock().unwrap().take() {
+    if let Some(mut r) = crate::lock_recover(&RUNTIME).take() {
         r.stop();
     }
 }
 
 pub fn state_json() -> String {
-    match RUNTIME.lock().unwrap().as_ref() {
+    match crate::lock_recover(&RUNTIME).as_ref() {
         Some(r) => {
             let reg = r.registry();
             let get = |m: &str| reg.dispatch(m, serde_json::json!({})).and_then(Result::ok);
@@ -53,7 +53,7 @@ pub fn state_json() -> String {
 }
 
 pub fn selftest_json() -> String {
-    match RUNTIME.lock().unwrap().as_ref() {
+    match crate::lock_recover(&RUNTIME).as_ref() {
         Some(r) => r.selftest(),
         None => "{\"ok\":false,\"error\":\"not started\"}".into(),
     }

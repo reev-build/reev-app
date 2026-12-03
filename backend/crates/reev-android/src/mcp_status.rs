@@ -85,7 +85,7 @@ fn cache() -> &'static Mutex<HashMap<String, Snap>> {
 }
 
 fn cached(name: &str) -> Option<Snap> {
-    cache().lock().unwrap().get(name).cloned()
+    crate::lock_recover(cache()).get(name).cloned()
 }
 
 /// Cheap identity of the server config for cache reuse decisions.
@@ -226,7 +226,7 @@ impl McpStatus {
             let fp = fingerprint(r);
             if !r.enabled {
                 let snap = Snap { fp, ..Snap::new("disabled", transport) };
-                cache().lock().unwrap().insert(r.name.clone(), snap.clone());
+                crate::lock_recover(cache()).insert(r.name.clone(), snap.clone());
                 out.insert(r.name.clone(), snap);
                 continue;
             }
@@ -244,7 +244,7 @@ impl McpStatus {
                             ),
                         )
                     };
-                    cache().lock().unwrap().insert(r.name.clone(), snap.clone());
+                    crate::lock_recover(cache()).insert(r.name.clone(), snap.clone());
                     out.insert(r.name.clone(), snap);
                     continue;
                 }
@@ -265,7 +265,7 @@ impl McpStatus {
                     Ok(n) => Snap { status: "connected", tool_count: n, fp, ..Snap::new("connected", transport) },
                     Err((kind, e)) => Snap { fp, ..Snap::failed(transport, kind, e) },
                 };
-                cache().lock().unwrap().insert(name, snap.clone());
+                crate::lock_recover(cache()).insert(name, snap.clone());
                 let _ = tx.send(snap);
             });
             pending.push((r.name.clone(), rx));
@@ -283,7 +283,7 @@ impl McpStatus {
                     // Still working: report "connecting" now and cache it; the
                     // worker thread overwrites the cache when it finishes.
                     if let Some(s) = out.get(&name) {
-                        cache().lock().unwrap().insert(name.clone(), s.clone());
+                        crate::lock_recover(cache()).insert(name.clone(), s.clone());
                     }
                 }
             }

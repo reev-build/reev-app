@@ -4,6 +4,14 @@
 //! + settings family (setting, credential, provider-settings, model-selection, oauth)
 //! + extensions (skills, subagents, commands, hooks, output-style, mcp-sync, plugins, mention-catalog)
 //! + optional `runtime` (Node CLI supervisor).
+
+/// Lock poisoning is self-healing for this state (it is rebuilt or re-read on the next call), so
+/// recover the guard instead of cascading a panic from an unrelated thread - the same wedge class
+/// as the engine (overlay 103) and tools (overlay 104) fixes.
+#[allow(dead_code)]
+pub(crate) fn lock_recover<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
 use reev_protocol::services::ServiceRegistry;
 use reev_extensions::plugin_management::{AgentClient, PluginManagementSvc};
 #[cfg(feature = "node")]
@@ -60,7 +68,7 @@ impl LazyCliAgent {
     }
     /// The single shared CLI process (spawned on first use, respawned after it dies).
     pub fn client(&self) -> Result<Arc<CliClient>, (String, String)> {
-        let mut g = self.cur.lock().unwrap();
+        let mut g = crate::lock_recover(&self.cur);
         if let Some(c) = g.as_ref() {
             if !c.is_closed() {
                 return Ok(c.clone());
@@ -75,7 +83,7 @@ impl LazyCliAgent {
         Ok(c)
     }
     pub fn shutdown(&self) {
-        if let Some(c) = self.cur.lock().unwrap().take() {
+        if let Some(c) = crate::lock_recover(&self.cur).take() {
             c.kill();
         }
     }

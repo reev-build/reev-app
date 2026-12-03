@@ -22,12 +22,12 @@ impl CallbackBridge {
     /// Where requests go (the JNI trampoline into Kotlin). Unset = no WebView host yet: requests are dropped and
     /// the engine side times out / reports backend_unavailable, same as an absent stdio peer.
     pub fn set_request_sink(&self, sink: Option<RequestSink>) {
-        *self.sink.lock().unwrap() = sink;
+        *crate::lock_recover(&self.sink) = sink;
     }
 
     /// A response line from the host.
     pub fn deliver_response(&self, line: &str) {
-        let hs: Vec<Handler> = self.handlers.lock().unwrap().iter().map(|(_, h)| h.clone()).collect();
+        let hs: Vec<Handler> = crate::lock_recover(&self.handlers).iter().map(|(_, h)| h.clone()).collect();
         let mut l = line.to_string();
         if !l.ends_with('\n') {
             l.push('\n');
@@ -40,25 +40,25 @@ impl CallbackBridge {
 
 impl MobileBrowserBridge for CallbackBridge {
     fn write_request(&self, payload: &str) {
-        let sink = self.sink.lock().unwrap().clone();
+        let sink = crate::lock_recover(&self.sink).clone();
         if let Some(s) = sink {
             s(payload);
         }
     }
 
     fn is_attached(&self) -> bool {
-        self.sink.lock().unwrap().is_some()
+        crate::lock_recover(&self.sink).is_some()
     }
 
     fn on_response(&self, handler: Arc<dyn Fn(&str) + Send + Sync>) -> Box<dyn FnOnce() + Send> {
         let id = {
-            let mut n = self.next.lock().unwrap();
+            let mut n = crate::lock_recover(&self.next);
             *n += 1;
             *n
         };
-        self.handlers.lock().unwrap().push((id, handler));
+        crate::lock_recover(&self.handlers).push((id, handler));
         let hs = self.handlers.clone();
-        Box::new(move || hs.lock().unwrap().retain(|(i, _)| *i != id))
+        Box::new(move || crate::lock_recover(&hs).retain(|(i, _)| *i != id))
     }
 }
 

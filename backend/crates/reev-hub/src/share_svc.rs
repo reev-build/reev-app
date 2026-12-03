@@ -84,7 +84,7 @@ impl ShareSvc {
             .ok_or_else(|| svc_err("fault.service.unavailable", "share bridge not bound to a hub yet"))?;
         let sink = self.progress_sink.clone();
         let progress = Box::new(move |p: &cs::service::ConversationSharePublishProgress| {
-            if let Some(s) = sink.lock().unwrap().as_ref() {
+            if let Some(s) = crate::lock_recover(&sink).as_ref() {
                 if let Ok(v) = serde_json::to_value(p) {
                     s("conversation-share", "publishProgress", v);
                 }
@@ -103,12 +103,12 @@ impl ShareSvc {
             },
             Some(progress),
         );
-        if let Some(d) = self.dispatch.lock().unwrap().clone() {
+        if let Some(d) = crate::lock_recover(&self.dispatch).clone() {
             svc = svc.with_session_creator(Arc::new(HubSessionCreator { dispatch: d }));
         }
         let isink = self.import_progress_sink.clone();
         svc.set_import_progress(Some(Box::new(move |p: &cs::service::ConversationShareImportProgress| {
-            if let Some(s) = isink.lock().unwrap().as_ref() {
+            if let Some(s) = crate::lock_recover(&isink).as_ref() {
                 if let Ok(v) = serde_json::to_value(p) {
                     s("conversation-share", "importProgress", v);
                 }
@@ -126,11 +126,11 @@ impl Service for ShareSvc {
         cs::COMMANDS
     }
     fn set_event_sink(&self, sink: reev_protocol::services::EventSink) {
-        *self.progress_sink.lock().unwrap() = Some(sink.clone());
-        *self.import_progress_sink.lock().unwrap() = Some(sink);
+        *crate::lock_recover(&self.progress_sink) = Some(sink.clone());
+        *crate::lock_recover(&self.import_progress_sink) = Some(sink);
     }
     fn set_dispatch(&self, d: reev_protocol::services::DispatchFn) {
-        *self.dispatch.lock().unwrap() = Some(d);
+        *crate::lock_recover(&self.dispatch) = Some(d);
     }
     fn call(&self, command: &str, params: Value) -> SvcResult {
         match command {
@@ -254,7 +254,7 @@ pub fn register(
             conversation_workspace_root: conversation_workspace_root.to_string_lossy().into(),
         },
     });
-    SHARE_FOR_BIND.lock().unwrap().replace(Arc::downgrade(&svc));
+    crate::lock_recover(&SHARE_FOR_BIND).replace(Arc::downgrade(&svc));
     r.register(svc);
 }
 
@@ -264,7 +264,7 @@ static SHARE_FOR_BIND: Mutex<Option<std::sync::Weak<ShareSvc>>> = Mutex::new(Non
 /// runtime after `Hub::new` (the registry is built before the hub exists).
 pub fn bind_hub(hub: &reev_protocol::hub::Hub) {
     let bridge: Arc<dyn cs::bridge::ConversationRowsBridge> = Arc::new(crate::rows_bridge::HubRowsBridge::new(hub.clone()));
-    if let Some(svc) = SHARE_FOR_BIND.lock().unwrap().as_ref().and_then(std::sync::Weak::upgrade) {
+    if let Some(svc) = crate::lock_recover(&SHARE_FOR_BIND).as_ref().and_then(std::sync::Weak::upgrade) {
         let _ = svc.bridge.set(bridge);
     }
 }

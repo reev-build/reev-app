@@ -1,5 +1,13 @@
 //! Extension services (skills, commands, subagents, plugins, hooks, output styles)
 //! ported from the original `packages/services` contract. Pure std + serde_json.
+
+/// Lock poisoning is self-healing for this state (it is rebuilt or re-read on the next call), so
+/// recover the guard instead of cascading a panic from an unrelated thread - the same wedge class
+/// as the engine (overlay 103) and tools (overlay 104) fixes.
+#[allow(dead_code)]
+pub(crate) fn lock_recover<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
 pub mod agent_runtime;
 pub mod automations;
 pub mod archive;

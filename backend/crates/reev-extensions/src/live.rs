@@ -58,7 +58,7 @@ pub fn announcement(d: &Delta, new: &Snapshot) -> Option<String> {
 pub struct Tracker { inner: Mutex<BTreeMap<String, Snapshot>> }
 impl Tracker {
     pub fn poll(&self, key: &str, list: &[Skill]) -> Option<(u64, String)> {
-        let mut g = self.inner.lock().unwrap();
+        let mut g = crate::lock_recover(&self.inner);
         let prev = g.get(key).cloned().unwrap_or_default();
         let cur = snapshot_of(list, prev.version + 1);
         let d = diff(&prev, &cur);
@@ -67,5 +67,5 @@ impl Tracker {
         g.insert(key.to_string(), cur);
         Some((v, text))
     }
-    pub fn forget(&self, key: &str) { self.inner.lock().unwrap().remove(key); }
+    pub fn forget(&self, key: &str) { crate::lock_recover(&self.inner).remove(key); }
 }

@@ -92,6 +92,7 @@ class StateSessionController implements pane.SessionPaneController {
     this.resolveUserInputFn,
     this.queueCommandFn,
     this.hookCommandFn,
+    this.cancelWorkFn,
     this.modeCommandFn,
     this.editUserQueryFn,
     this.retryTurnFn,
@@ -104,11 +105,15 @@ class StateSessionController implements pane.SessionPaneController {
     this.permOptionLabelFn,
     this.showReasoningFn,
     this.hookGateEnabled = false,
+    this.pendingLedger,
     this.events,
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now {
     _evSub = events?.listen(_onHubEvent);
   }
+
+  /// Persisted ids of commands sent but never confirmed. Null in tests.
+  final rs.PendingCommandsLedger? pendingLedger;
 
   /// Hub event stream (WS client events). Engine banners arrive here as
   /// `session.updated` (payload.kind context_cleared | history_context).
@@ -174,7 +179,12 @@ class StateSessionController implements pane.SessionPaneController {
         contextUsage: s.contextUsage,
         permission: s.permission,
         hookAdmission: s.hookAdmission,
-        question: s.question);
+        question: s.question,
+        running: s.running,
+        goalObjective: s.goalObjective,
+        goalIteration: s.goalIteration,
+        queued: s.queued,
+        backgroundWorks: s.backgroundWorks);
   }
   final DateTime Function() _now;
   final String sessionId;
@@ -196,6 +206,22 @@ class StateSessionController implements pane.SessionPaneController {
   /// Sends switchCollaborationMode (CAS: baseRevision). Payload {mode: id}.
   final Future<void> Function(String modeId, int? baseRevision)?
       modeCommandFn;
+
+  /// v4 `cancelBackgroundWork {workId}`. Null when the transport is not WS.
+  final Future<void> Function(String workId)? cancelWorkFn;
+
+  @override
+  Future<void> cancelBackgroundWork(String workId) async {
+    final f = cancelWorkFn;
+    if (f == null) return;
+    try {
+      await f(workId);
+    } catch (e) {
+      // The server's ack is the truth; a rejected cancel changes nothing on
+      // screen and the next snapshot restores the row's real state.
+      debugPrint('[reev.session] cancelBackgroundWork $workId failed: $e');
+    }
+  }
 
   /// Sends editUserQuery (CAS: baseRevision). Payload
   /// {target: {rowId, entityId}, newText}. Null when not the WS transport.
@@ -307,6 +333,57 @@ class StateSessionController implements pane.SessionPaneController {
         workspaceIdentity: wi is String ? wi : null);
   }
 
+  /// Ledger entries for this session with no proof either way: sent, never
+  /// confirmed, and absent from the snapshot. Entries the snapshot proves are
+  /// settled here, using the same comparison the optimistic-command reconcile
+  /// uses (rs.commandConfirmation) rather than a second one.
+  int _reconcilePendingRecovery(rs.ConversationSnapshot? snap) {
+    final ledger = pendingLedger;
+    if (ledger == null) return 0;
+    final entries = ledger.forSession(sessionId);
+    if (entries.isEmpty) return 0;
+    if (snap != null) {
+      final (:acked, :inputIds) = rs.commandConfirmation(snap);
+      final unknown = <Map<String, dynamic>>[];
+      for (final e in entries) {
+        final id = '${e['commandId']}';
+        if (acked.contains(id) || inputIds.contains(id)) {
+          ledger.settle(id);
+        } else {
+          unknown.add(e);
+        }
+      }
+      _pendingRecovery = unknown.length;
+      return _pendingRecovery;
+    }
+    _pendingRecovery = entries.length;
+    return _pendingRecovery;
+  }
+
+  int _pendingRecovery = 0;
+
+  /// The user has seen the banner: forget these ids rather than nag forever.
+  Future<void> dismissPendingRecovery() async {
+    final ledger = pendingLedger;
+    if (ledger != null) {
+      for (final e in ledger.forSession(sessionId)) {
+        ledger.settle('${e['commandId']}');
+      }
+    }
+    _pendingRecovery = 0;
+    final s = _state.value;
+    _state.value = pane.SessionPaneState(
+        title: s.title,
+        rows: s.rows,
+        tasks: s.tasks,
+        capabilities: s.capabilities,
+        mode: s.mode,
+        banners: s.banners,
+        connecting: s.connecting,
+        hookAdmission: s.hookAdmission,
+        pendingRecoveryCount: 0);
+  }
+
   @override
   Future<void> reviewWorkspaceHooks() async {
     final a = _hookAdmission;
@@ -337,7 +414,12 @@ class StateSessionController implements pane.SessionPaneController {
         hasOlder: s.hasOlder,
         modelLabel: s.modelLabel,
         contextUsage: s.contextUsage,
-        permission: s.permission);
+        permission: s.permission,
+        running: s.running,
+        goalObjective: s.goalObjective,
+        goalIteration: s.goalIteration,
+        queued: s.queued,
+        backgroundWorks: s.backgroundWorks);
   }
 
   /// Resolves a permission through ReevInteractionCommands. Null when the
@@ -404,7 +486,12 @@ class StateSessionController implements pane.SessionPaneController {
         contextUsage: s.contextUsage,
         permission: s.permission,
         hookAdmission: s.hookAdmission,
-        question: s.question);
+        question: s.question,
+        running: s.running,
+        goalObjective: s.goalObjective,
+        goalIteration: s.goalIteration,
+        queued: s.queued,
+        backgroundWorks: s.backgroundWorks);
   }
   final _state = ValueNotifier<pane.SessionPaneState>(
       const pane.SessionPaneState(connecting: true));
@@ -454,6 +541,10 @@ class StateSessionController implements pane.SessionPaneController {
       mode: _mode,
       rows: _applyReasoningVisibility(_lastTimelineRows = [
         ..._groupedRows(rows),
+        // Live child sessions from the v4 subagent projection. The row id IS
+        // the engine's childSessionId, so the tap opens the session the
+        // engine mounted (never a host-side run id).
+        for (final a in _subagentRows(snap)) a,
         // Queued (not yet sent) user messages render as cards after the
         // timeline rows, like the original bottom-dock queue panel.
         for (final q in snap?.queueItems ?? const <Map<String, dynamic>>[])
@@ -463,6 +554,7 @@ class StateSessionController implements pane.SessionPaneController {
       permission: permissionPrompt(snap?.pendingInteractions ?? const []),
       question: questionPrompt(),
       hookAdmission: _hookAdmission,
+      pendingRecoveryCount: _reconcilePendingRecovery(snap),
       // Original queue panel: paused banner only while items wait.
       queuePaused: (snap?.rest['queue'] is Map &&
               (snap!.rest['queue'] as Map)['autoDrain'] == false) &&
@@ -470,7 +562,122 @@ class StateSessionController implements pane.SessionPaneController {
       // Engine payload banners (session.updated), merged on every rebuild.
       banners: _engineBanners.values.toList(),
       quotaBanner: _quotaInfo(snap?.rest['quotaBanner']),
+      running: canStop,
+      goalObjective: _goalObjective(snap),
+      goalIteration: _goalIteration(snap),
+      queued: snap?.queueItems.length ?? 0,
+      backgroundWorks: _backgroundWorkItems(snap),
     );
+  }
+
+  /// Titles seen while a child was running, so its row keeps the same label
+  /// after it ends (the projection only carries titles for live children).
+  final Map<String, String> _childTitles = {};
+
+  /// Child sessions as timeline rows, one per childSessionId: live ones
+  /// first, then the ones that have ended, so a finished child stays
+  /// reachable (reference: the agent summary row persists after the run).
+  List<pane.SubagentRow> _subagentRows(rs.ConversationSnapshot? snap) {
+    if (snap == null) return const [];
+    final out = <pane.SubagentRow>[];
+    final running = <String>{};
+    for (final a in snap.runningSubagents) {
+      final id = '${a['childSessionId'] ?? ''}';
+      if (id.isEmpty || !running.add(id)) continue;
+      final title = '${a['title'] ?? a['subagentType'] ?? ''}';
+      final label = title.isEmpty ? id : title;
+      _childTitles[id] = label;
+      out.add(pane.SubagentRow(id, title: label));
+    }
+    // Ended children: ids the engine has mounted that are not running now.
+    // Capped so a long session cannot bury the conversation in stale rows.
+    final ended = snap.subagentChildSessionIds
+        .where((id) => !running.contains(id))
+        .toList()
+        .reversed
+        .take(6);
+    for (final id in ended) {
+      // A child whose title was never observed would render as an engine id,
+      // which no user should ever see. Suppressed until the projection carries
+      // titles for ended children (BE ask filed with Main, delta 185); when it
+      // lands this branch is dead code and the row returns with its real title.
+      final title = _childTitles[id];
+      if (title == null) continue;
+      out.add(pane.SubagentRow(id, title: title, ended: true));
+    }
+    return out;
+  }
+
+  /// `snapshot.goal.objective` (v4 GoalState). Empty/absent hides the line.
+  static String? _goalObjective(rs.ConversationSnapshot? snap) {
+    final g = snap?.rest['goal'];
+    if (g is! Map) return null;
+    final o = g['objective'];
+    if (o is! String || o.trim().isEmpty) return null;
+    return o.trim();
+  }
+
+  static int? _goalIteration(rs.ConversationSnapshot? snap) {
+    final g = snap?.rest['goal'];
+    if (g is! Map) return null;
+    final i = g['iteration'];
+    return i is int ? i : null;
+  }
+
+  /// Running background works for the status panel, joined to
+  /// `workflowRuns.runs` by workId ≡ runId (v4 protocol: the workflow work's
+  /// workId *is* the run's runId). Rows follow the projection's order and keep
+  /// its active statuses (pending counts as active: the run started, the first
+  /// node has not dispatched). A running work with no run row (a CLI old
+  /// enough not to send `workflowRuns`) still shows, appended after the joined
+  /// rows; a work that is neither joined nor running is not shown at all.
+  /// Read-only: no cancel, no open target.
+  static List<pane.BackgroundWorkItem> _backgroundWorkItems(
+      rs.ConversationSnapshot? snap) {
+    if (snap == null) return const [];
+    final worksById = <String, Map<String, dynamic>>{
+      for (final w in snap.backgroundWorks)
+        if (w['workId'] != null) '${w['workId']}': w
+    };
+    final out = <pane.BackgroundWorkItem>[];
+    final joined = <String>{};
+    final runs = snap.workflowRuns?['runs'];
+    if (runs is List) {
+      for (final r in runs) {
+        if (r is! Map) continue;
+        final status = '${r['status'] ?? ''}';
+        if (status != 'running' && status != 'pending') continue;
+        final runId = '${r['runId'] ?? ''}';
+        if (runId.isEmpty) continue;
+        final w = worksById[runId];
+        if (w != null) joined.add(runId);
+        final title = _workTitle(w) ?? _workTitle(r) ?? runId;
+          out.add(pane.BackgroundWorkItem(runId, title,
+            kind: w?['kind'] is String ? w!['kind'] as String : 'workflow',
+            settled: r['nodesSettled'] is int ? r['nodesSettled'] as int : null,
+            total: r['nodesTotal'] is int ? r['nodesTotal'] as int : null,
+            // Cancellable only while the WORK is running and the wire did not
+            // say otherwise. A pending or completed run is not cancellable.
+            cancellable: w != null &&
+                '${w['status'] ?? ''}' == 'running' &&
+                w['cancellable'] != false));
+      }
+    }
+    for (final w in snap.backgroundWorks) {
+      final id = '${w['workId'] ?? ''}';
+      if (id.isEmpty || joined.contains(id)) continue;
+      if ('${w['status'] ?? ''}' != 'running') continue;
+      out.add(pane.BackgroundWorkItem(id, _workTitle(w) ?? id,
+          kind: w['kind'] is String ? w['kind'] as String : null,
+          cancellable: w['cancellable'] != false));
+    }
+    return out;
+  }
+
+  static String? _workTitle(Map? m) {
+    final t = m?['title'];
+    if (t is! String || t.trim().isEmpty) return null;
+    return t.trim();
   }
 
   /// First pending `permission` interaction as the pane's dock prompt.
@@ -696,6 +903,11 @@ class StateSessionController implements pane.SessionPaneController {
       question: s.question,
       queuePaused: s.queuePaused,
       quotaBanner: s.quotaBanner,
+      running: s.running,
+      goalObjective: s.goalObjective,
+      goalIteration: s.goalIteration,
+      queued: s.queued,
+      backgroundWorks: s.backgroundWorks,
     );
   }
 
@@ -768,7 +980,9 @@ class StateSessionController implements pane.SessionPaneController {
       case 'turnHeader':
         return pane.TurnHeaderRow(id, turnIndex: 0);
       case 'userInput':
-        return pane.UserInputRow(id, text: text);
+        return pane.UserInputRow(id,
+            text: text,
+            origin: (r['origin'] as String?) ?? 'realUser');
       case 'assistantText':
         return pane.AssistantTextRow(id,
             markdown: text, streaming: r['state'] == 'streaming');
@@ -787,6 +1001,8 @@ class StateSessionController implements pane.SessionPaneController {
         return pane.ToolCallRow(id,
             toolName: '${r['toolName'] ?? r['name'] ?? ''}',
             running: r['status'] == 'running' || r['status'] == 'pending',
+            // Failed or awaiting the user: the group must not hide it.
+            needsAction: _toolNeedsAction(r),
             payload: {
               // tool-cards builders parse inputText as (partial) JSON.
               if (input != null) 'input': jsonEncode(input),
@@ -801,6 +1017,19 @@ class StateSessionController implements pane.SessionPaneController {
       default:
         return pane.UnknownRow(id, '${r['kind']}');
     }
+  }
+
+  /// A tool call the user has to act on: it errored, or it is parked waiting
+  /// for approval. Reads the server's own status/error fields only.
+  static bool _toolNeedsAction(rs.Row r) {
+    final status = r['status'];
+    if (status == 'error' ||
+        status == 'failed' ||
+        status == 'awaitingApproval' ||
+        status == 'awaiting_approval') {
+      return true;
+    }
+    return r['error'] != null;
   }
 
   // The pane's own composer is replaced by reev_composer, so these are only
@@ -830,7 +1059,12 @@ class StateSessionController implements pane.SessionPaneController {
         contextUsage: s.contextUsage,
         permission: s.permission,
         hookAdmission: s.hookAdmission,
-        question: s.question);
+        question: s.question,
+        running: s.running,
+        goalObjective: s.goalObjective,
+        goalIteration: s.goalIteration,
+        queued: s.queued,
+        backgroundWorks: s.backgroundWorks);
     final f = modeCommandFn;
     if (f == null) return;
     await f(modeId(mode), _revision);

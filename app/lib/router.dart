@@ -7,7 +7,7 @@ import 'package:reev_settings/reev_settings.dart' show SettingsSectionId;
 import 'l10n/app_localization.dart';
 import 'page_transitions.dart';
 import 'screens/placeholder.dart';
-import 'screens/conversation_screen.dart' show activeComposerBaseProvider;
+import 'screens/active_composer_base.dart';
 import 'screens/marketplace_screen.dart';
 import 'screens/review_screen.dart';
 import 'screens/session_screen.dart';

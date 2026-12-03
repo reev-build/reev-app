@@ -13,9 +13,16 @@ class TurnHeaderRow extends ConversationRow {
 enum SendStatus { sent, pending, failed }
 
 class UserInputRow extends ConversationRow {
-  const UserInputRow(super.id, {required this.text, this.status = SendStatus.sent});
+  const UserInputRow(super.id,
+      {required this.text, this.status = SendStatus.sent, this.origin = 'realUser'});
   final String text;
   final SendStatus status;
+
+  /// Wire `origin`. Only `realUser` rows are queries the user typed; the
+  /// projection also carries background/goal/mailbox context as user rows.
+  final String origin;
+
+  bool get isRealUser => origin == 'realUser';
 }
 
 /// Assistant text lifecycle (original v4 row.state).
@@ -60,15 +67,29 @@ class ReasoningRow extends ConversationRow {
 /// tool-card builder mounted via [ToolCardBuilder].
 class ToolCallRow extends ConversationRow {
   const ToolCallRow(super.id,
-      {required this.toolName, this.payload = const {}, this.running = false});
+      {required this.toolName,
+      this.payload = const {},
+      this.running = false,
+      this.needsAction = false});
   final String toolName;
   final Map<String, Object?> payload;
   final bool running;
+
+  /// The call failed or is waiting on the user (approval / retry). Such a row
+  /// renders even when its turn group is collapsed: a failure the user cannot
+  /// see is worse than a dead control. Set by the controller from the tool's
+  /// own status - never inferred from the input payload.
+  final bool needsAction;
 }
 
 class SubagentRow extends ConversationRow {
-  const SubagentRow(super.id, {required this.title});
+  const SubagentRow(super.id, {required this.title, this.ended = false});
   final String title;
+
+  /// The child session has finished. The row stays so the child is still
+  /// reachable (reference: the agent summary row persists); it renders as
+  /// finished rather than as running work.
+  final bool ended;
 }
 
 class ArtifactRow extends ConversationRow {

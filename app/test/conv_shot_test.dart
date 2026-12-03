@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart' hide Row;
 import 'package:reev_app/app.dart';
 import 'package:reev_app/router.dart';
 import 'package:reev_app/shell/app_state.dart';
-import 'package:reev_app/screens/conversation_screen.dart';
+import 'package:reev_app/screens/active_composer_base.dart';
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
@@ -174,6 +174,98 @@ void main() {
       Directory('/tmp/shot').createSync(recursive: true);
       File('/tmp/shot/session_running_en.png').writeAsBytesSync(bytes!.buffer.asUint8List());
     });
+    debugPrint('EXC ${t.takeException()}');
+  });
+
+  testWidgets('turn navigator shot (wide pane)', (t) async {
+    t.view.physicalSize = const Size(2200, 1400);
+    t.view.devicePixelRatio = 2;
+    addTearDown(t.view.reset);
+    final tr = _Transport();
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        localeProvider.overrideWith((_) => const Locale('en')),
+        conversationTransportProvider.overrideWithValue(tr),
+        composerPortProvider.overrideWithValue(_Port()),
+        modelCatalogProvider.overrideWithValue(const ModelCatalog(
+            [ProviderOption('deepseek', 'DeepSeek')], [
+          ModelOption('deepseek', 'deepseek-v3.2', 'deepseek-v3.2',
+              thoughtLevels: ['Off', 'On'],
+              thoughtValues: ['off', 'on'],
+              defaultThought: 'on')
+        ])),
+        themeModeProvider.overrideWith((_) => ReevThemeMode.zaiDark),
+        activeComposerBaseProvider.overrideWith((_) => (
+              workspace: const WorkspaceKey('/w'),
+              scope: const ComposerScope('mobile', 'host', null),
+            )),
+      ],
+      child: RepaintBoundary(
+          key: const Key('shot'),
+          child: ReevApp(router: buildRouter(initialLocation: Routes.session('s1')))),
+    ));
+    await t.pump(const Duration(milliseconds: 400));
+    final rows = <Row>[];
+    var id = 0;
+    const qs = [
+      'Set up the Flutter workspace and check the build',
+      'Why does login fail on Android?',
+      'Add a settings page with the MCP servers list',
+      'Summarize what changed in the last hour',
+      'Now run the tests and tell me what broke',
+      'Draft a reply to the customer email',
+    ];
+    for (var i = 0; i < qs.length; i++) {
+      rows.add({'rowId': ++id, 'kind': 'turnHeader', 'turnId': 't$i'});
+      rows.add({'rowId': ++id, 'kind': 'userInput', 'origin': 'realUser', 'text': qs[i], 'turnId': 't$i'});
+      rows.add({'rowId': ++id, 'kind': 'assistantText', 'text': 'Answer $i: ${'detail ' * 40}', 'turnId': 't$i'});
+    }
+    tr.onFrame!('sub1', snap(rows));
+    for (var i = 0; i < 10; i++) { await t.pump(const Duration(milliseconds: 150)); }
+    expect(find.byKey(const ValueKey('turn-nav-rail')), findsOneWidget);
+    var bars = 0;
+    for (var i = 0; i < 12; i++) {
+      if (find.byKey(ValueKey('turn-nav-item-$i')).evaluate().isNotEmpty) bars++;
+    }
+    await t.runAsync(() async {
+      final b = t.renderObject<RenderRepaintBoundary>(find.byKey(const Key('shot')));
+      final img = await b.toImage(pixelRatio: 2);
+      final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
+      Directory('/tmp/shot').createSync(recursive: true);
+      File('/tmp/shot/turn_nav_en.png').writeAsBytesSync(bytes!.buffer.asUint8List());
+    });
+    // The rail must never draw over the content column: measured against the
+    // laid-out text rects, not hardcoded offsets.
+    final barRects = <Rect>[];
+    for (var i = 0; i < 20; i++) {
+      final f = find.byKey(ValueKey('turn-nav-item-$i'));
+      if (f.evaluate().isEmpty) continue;
+      barRects.add(t.getRect(f));
+    }
+    expect(barRects, isNotEmpty);
+    final contentRects = <Rect>[
+      for (final e in find.textContaining('Answer ').evaluate())
+        if (e.renderObject is RenderBox)
+          (e.renderObject as RenderBox).localToGlobal(Offset.zero) &
+              (e.renderObject as RenderBox).size,
+      for (final q in qs)
+        if (find.text(q).evaluate().isNotEmpty) t.getRect(find.text(q)),
+    ];
+    expect(contentRects, isNotEmpty);
+    for (final bar in barRects) {
+      for (final content in contentRects) {
+        expect(bar.overlaps(content), isFalse,
+            reason: 'bar $bar overlaps content $content');
+      }
+    }
+
+    // Behaviour: tapping the first bar brings the oldest query on screen.
+    expect(find.text(qs.first), findsNothing);
+    await t.tap(find.byKey(const ValueKey('turn-nav-item-0')));
+    for (var i = 0; i < 120; i++) {
+      await t.pump(const Duration(milliseconds: 16));
+    }
+    expect(find.text(qs.first), findsOneWidget);
     debugPrint('EXC ${t.takeException()}');
   });
 }

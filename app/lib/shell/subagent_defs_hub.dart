@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reev_settings/reev_settings.dart';
 
-import '../screens/conversation_screen.dart' show activeComposerBaseProvider;
+import '../screens/active_composer_base.dart';
 import 'host_services.dart';
 
 /// Subagent DEFINITIONS for the settings Subagents page (host/subagents:
@@ -98,6 +98,18 @@ final subagentModelChoicesProvider =
             ]
           : const <String>[];
       final levels = [for (final v in vals) (value: v, label: v)];
+      // Optional sibling `map`: "low=minimal" (wire value -> display value).
+      final rawMap = rl is Map ? rl['map'] : null;
+      final levelMap = <String, String>{};
+      if (rawMap is String) {
+        for (final part in rawMap.split(RegExp(r'[,;\n]'))) {
+          final i = part.indexOf('=');
+          if (i > 0) {
+            final k = part.substring(0, i).trim(), v = part.substring(i + 1).trim();
+            if (k.isNotEmpty && v.isNotEmpty) levelMap[k] = v;
+          }
+        }
+      }
       out.add(
         SubagentModelChoice(
           providerId: pid,
@@ -105,6 +117,7 @@ final subagentModelChoicesProvider =
           modelId: mid,
           label: label.isEmpty ? mid : label,
           levels: levels,
+          levelMap: levelMap,
         ),
       );
     }

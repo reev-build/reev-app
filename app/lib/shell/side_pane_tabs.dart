@@ -7,7 +7,7 @@ import 'package:reev_file_explorer/reev_file_explorer.dart';
 
 import '../screens/git_screen.dart';
 import '../screens/session_screen.dart';
-import '../screens/conversation_screen.dart' show activeComposerBaseProvider;
+import '../screens/active_composer_base.dart';
 import 'browser_pane.dart';
 import 'plugins/plugin_pane_host.dart';
 import 'plan_pane.dart';
@@ -37,7 +37,7 @@ import 'slots.dart';
 /// trajectory, plugin market, developer tools, web view, browser-use,
 /// bash output, subagent, selection chat, plan detail, plugin UI and
 /// workflow tabs: those open a labelled placeholder until their tracks land.
-enum PaneTabKind { files, review, terminal, diff, browser, plan, selectionChat, plugin, other }
+enum PaneTabKind { files, review, terminal, diff, browser, plan, selectionChat, subagent, plugin, other }
 
 class PaneTab {
   const PaneTab(this.id, this.kind, this.title,
@@ -288,6 +288,12 @@ class _Body extends ConsumerWidget {
             _Stub(tab.path ?? '');
       case PaneTabKind.selectionChat:
         return SessionScreen(sessionId: tab.sessionId ?? '', embedded: true);
+      case PaneTabKind.subagent:
+        // Reference SubagentSessionSidePane: the child session's own pane,
+        // read-only (`readOnly` on its SessionPane). Our embedded
+        // SessionScreen is that pane.
+        return SessionScreen(
+            sessionId: tab.sessionId ?? '', embedded: true, readOnly: true);
       case PaneTabKind.plan:
         return PlanDetailPane(
           sessionId: tab.sessionId ?? '',
@@ -322,6 +328,10 @@ class _Files extends ConsumerStatefulWidget {
   @override
   ConsumerState<_Files> createState() => _FilesState();
 }
+
+/// A PDF by extension. The doc preview resolves the kind from the bytes, but
+/// this branch only decides which widget to build, before any read.
+bool _isPdf(String path) => path.toLowerCase().endsWith('.pdf');
 
 class _FilesState extends ConsumerState<_Files> {
   FileTreeController? _c;
@@ -605,12 +615,36 @@ class _FilesState extends ConsumerState<_Files> {
                 if (rpc == null) {
                   return Center(child: Text(widget.strings.viewerMissing));
                 }
+                final host = docPreviewHostFor(rpc);
+                final labels = docLabelsOf(ctx, ctx.r);
+                // PDF preview needs the pdfrx platform view, which lives in
+                // reev_pdf_preview. That package is not wired into the app
+                // yet, so a PDF gets an honest one-line state instead of a
+                // spinner or a blank pane. Every other document kind is
+                // unchanged.
+                if (_isPdf(_source!.path)) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          Localizations.localeOf(ctx).languageCode == 'ar'
+                              ? 'معاينة PDF غير متاحة بعد.'
+                              : 'PDF preview is not available yet.',
+                          key: const ValueKey('pdf-unavailable'),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ),
+                  );
+                }
                 return DocumentPreviewPane(
                   key: ValueKey('doc:${_source!.path}'),
                   path: _source!.path,
-                  host: docPreviewHostFor(rpc),
+                  host: host,
                   dark: Theme.of(ctx).brightness == Brightness.dark,
-                  labels: docLabelsOf(ctx, ctx.r),
+                  labels: labels,
                 );
               }
             : null,

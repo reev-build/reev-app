@@ -179,6 +179,24 @@ class ApiRetryInfo {
   final int maxRetries;
 }
 
+/// One running background work, as the status panel shows it.
+///
+/// Read-only: no tap target, no cancel (the ws client has no
+/// `cancelBackgroundWork`). [workId] is the join key against the session's
+/// `workflowRuns` projection (`workId` ≡ `runId` in the v4 protocol).
+class BackgroundWorkItem {
+  const BackgroundWorkItem(this.workId, this.title,
+      {this.kind, this.settled, this.total, this.cancellable = false});
+  final String workId;
+  final String title;
+  final String? kind;
+  final int? settled;
+  final int? total;
+
+  /// Running and cancellable per the wire (`cancellable !== false`).
+  final bool cancellable;
+}
+
 class SessionPaneState {
   const SessionPaneState({
     this.connection = ConnectionStatus.online,
@@ -195,9 +213,15 @@ class SessionPaneState {
     this.contextUsage,
     this.permission,
     this.hookAdmission,
+    this.pendingRecoveryCount = 0,
     this.question,
     this.queuePaused = false,
     this.quotaBanner,
+    this.running = false,
+    this.goalObjective,
+    this.goalIteration,
+    this.queued = 0,
+    this.backgroundWorks = const [],
   });
   final ConnectionStatus connection;
   final ApiRetryInfo? apiRetry;
@@ -229,8 +253,29 @@ class SessionPaneState {
   /// the host has not dismissed the banner for this session + bundle digest.
   final SessionHookAdmission? hookAdmission;
 
+  /// Commands the persisted ledger has no proof about: sent, never confirmed,
+  /// and absent from this snapshot. Drives the recovery banner.
+  final int pendingRecoveryCount;
+
   /// Pending ask-user questionnaire, docked in the composer slot.
   final QuestionPrompt? question;
+
+  /// A turn is in flight (wire `control.canStop`). Drives the status panel's
+  /// working/idle line only; it is not a send-capability signal.
+  final bool running;
+
+  /// `snapshot.goal.objective` / `.iteration` (v4 GoalState). Null hides the
+  /// goal line. The panel is read-only: no pause/resume, since our ws client
+  /// has no goal command.
+  final String? goalObjective;
+  final int? goalIteration;
+
+  /// Queued (not yet sent) inputs. The queue panel already renders the cards;
+  /// the status panel shows the bare count, like the reference's `+N`.
+  final int queued;
+
+  /// Running background works for the status panel. Empty hides the section.
+  final List<BackgroundWorkItem> backgroundWorks;
 }
 
 /// A chip attached to the composer (file, mention, image). Rendered in a strip

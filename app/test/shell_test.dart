@@ -7,7 +7,7 @@ import 'package:reev_app/shell/side_pane_tabs.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart' show Scaffold;
 import 'package:reev_app/app.dart';
-import 'package:reev_app/screens/conversation_screen.dart'
+import 'package:reev_app/screens/active_composer_base.dart'
     show activeComposerBaseProvider;
 import 'package:reev_state/reev_state.dart';
 import 'package:reev_app/l10n/app_localization.dart';

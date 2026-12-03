@@ -7,6 +7,8 @@ ConversationRepository make(FakeTransport t, FakeClock c, List<ConversationState
     ConversationRepository(sessionId: 's1', transport: t, clock: c, onState: sink.add);
 
 void main() {
+  group('backgroundWorks', _backgroundWorksTests);
+  group('subagents', _subagentsTests);
   group('applyDelta (canonical semantics)', () {
     test('append/upsert/delta/removed', () {
       var s = snap(1, [userRow(1), asstRow(2, 'he')]);
@@ -392,5 +394,45 @@ void markStoppedLocallyTests() {
       expect(r2.state.snapshot, isNull);
       await r.close();
     });
+  });
+}
+
+void _backgroundWorksTests() {
+  test('snapshot exposes backgroundWorks from the wire rest map', () {
+    final s = ConversationSnapshot(seq: 1, rest: {
+      'backgroundWorks': [
+        {'workId': 'w1', 'kind': 'bash', 'title': 'npm run dev', 'status': 'running'},
+        {'workId': 'w2', 'kind': 'agent', 'title': 'review', 'status': 'done'},
+      ]
+    });
+    expect(s.backgroundWorks, hasLength(2));
+    expect(s.backgroundWorks.first['workId'], 'w1');
+    final empty = ConversationSnapshot(seq: 1);
+    expect(empty.backgroundWorks, isEmpty);
+  });
+}
+
+void _subagentsTests() {
+  test('running subagents carry the engine childSessionId', () {
+    final s = ConversationSnapshot(seq: 1, rest: {
+      'subagents': {
+        'revision': 4,
+        'childSessionIds': ['child-1', 'child-2'],
+        'running': [
+          {'childSessionId': 'child-1', 'subagentType': 'explore', 'title': 'Map the settings lane'},
+        ],
+        'endedTotal': 3,
+      },
+    });
+    expect(s.runningSubagents, hasLength(1));
+    expect(s.runningSubagents.first['childSessionId'], 'child-1');
+    expect(s.subagentChildSessionIds, {'child-1', 'child-2'});
+  });
+
+  test('no projection: empty, never throws', () {
+    final s = ConversationSnapshot(seq: 1, rest: const {});
+    expect(s.runningSubagents, isEmpty);
+    expect(s.subagentChildSessionIds, isEmpty);
+    expect(s.subagents, isNull);
   });
 }

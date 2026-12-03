@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_state/reev_state.dart';
-import '../screens/conversation_screen.dart' show activeComposerBaseProvider;
+import '../screens/active_composer_base.dart';
 import 'host_services.dart';
 import 'mention_hub.dart';
 

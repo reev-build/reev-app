@@ -20,7 +20,7 @@ import 'client_actions.dart';
 import 'notifications_center.dart';
 import 'share_hub.dart';
 import 'share_sheet.dart';
-import '../screens/conversation_screen.dart' show activeComposerBaseProvider;
+import '../screens/active_composer_base.dart';
 
 /// Share action for session routes when the hub can publish (delta-41).
 /// Computed in build (not a provider) so navigation always re-evaluates.

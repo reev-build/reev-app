@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Row;
 import 'package:reev_app/app.dart';
 import 'package:reev_app/router.dart';
-import 'package:reev_app/screens/conversation_screen.dart' show activeComposerBaseProvider;
+import 'package:reev_app/screens/active_composer_base.dart';
 import 'package:reev_app/screens/state_session_controller.dart';
 import 'package:reev_app/shell/app_state.dart';
 import 'package:reev_app/shell/services.dart';

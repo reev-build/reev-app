@@ -29,7 +29,7 @@ import '../shell/markdown_context.dart';
 import '../shell/mermaid_wiring.dart';
 import '../shell/conversation_composer_style.dart';
 import '../sidebar/sidebar.dart' show sanitizeSessionTitle;
-import 'conversation_screen.dart' show activeComposerBaseProvider;
+import 'active_composer_base.dart';
 import '../shell/no_model_banner.dart';
 import 'home_screen.dart' show composerLabels;
 import 'state_session_controller.dart';
@@ -50,8 +50,15 @@ class SessionScreen extends ConsumerStatefulWidget {
     super.key,
     required this.sessionId,
     this.embedded = false,
+    this.readOnly = false,
   });
   final String sessionId;
+
+  /// Read-only view of someone else's session (subagent side tabs). The
+  /// transcript, its Worked group and scrolling stay; the composer is not
+  /// rendered at all and the row actions are not offered. Default false, so
+  /// every existing caller is unchanged.
+  final bool readOnly;
 
   /// Hosted in a side-pane tab (selection side chat): bare SessionPane, no
   /// shell chrome callbacks.
@@ -317,6 +324,27 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               }
             }
           : null,
+      cancelWorkFn:
+          ref.read(rs.conversationTransportProvider)
+              is rs.ReevWsConversationTransport
+          ? (workId) async {
+              final t =
+                  ref.read(rs.conversationTransportProvider)
+                      as rs.ReevWsConversationTransport;
+              final ack = await t.sendCommand(
+                type: 'cancelBackgroundWork',
+                sessionId: id,
+                payload: {'workId': workId},
+                commandId: rs.newCommandId(),
+              );
+              if (!ack.isAdmitted && ack.status != 'noop') {
+                throw rs.TransportError(
+                  rs.TransportErrorKind.other,
+                  'cancelBackgroundWork ${ack.status} ${ack.reasonCode ?? ''}',
+                );
+              }
+            }
+          : null,
       modeCommandFn:
           ref.read(rs.conversationTransportProvider)
               is rs.ReevWsConversationTransport
@@ -340,6 +368,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
             }
           : null,
       hookGateEnabled: ref.read(hookReviewGateProvider),
+      // Crash-recovery ledger: ids of commands sent but never confirmed.
+      pendingLedger: ref.read(rs.pendingCommandsLedgerProvider),
     );
     _sub = ref.listenManual(rs.conversationProvider(id), (_, n) {
       _c.update(n);
@@ -417,6 +447,23 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     }
   }
 
+  /// Opens [id] (an engine childSessionId) in a subagent side tab. Shared by
+  /// the subagent row and by tool cards whose result spawned a child session.
+  void _openChildSession(String id) {
+    if (id.isEmpty) return;
+    // Label the tab with the subagent's own title; a raw childSessionId in
+    // the strip reads like an error.
+    final title = _c.state.value.rows
+            .whereType<SubagentRow>()
+            .where((r) => r.id == id)
+            .map((r) => r.title)
+            .firstOrNull ??
+        id;
+    ref.read(paneTabsProvider.notifier).open(
+        PaneTab('subagent.$id', PaneTabKind.subagent, title, sessionId: id));
+    ref.read(chromeProvider.notifier).openSidePane();
+  }
+
   Widget? _row(BuildContext context, ConversationRow row, Widget def) {
     final raw = _c.rawRow(row.id);
     if (raw == null) return null;
@@ -425,15 +472,17 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       // Render-level gate too: a reasoning row that survives the
       // controller filter still respects the setting (default off).
       showReasoning: ref.read(showReasoningProvider),
-      onEditUserInput: _c.editUserQueryFn == null
+      onEditUserInput: widget.readOnly || _c.editUserQueryFn == null
           ? null
           : (rowId) => _editUserMessage(context, '$rowId'),
-      onForkAssistant: _c.forkAssistantFn == null
+      onForkAssistant: widget.readOnly || _c.forkAssistantFn == null
           ? null
           : (rowId) => _forkAssistant(context, '$rowId'),
-      onSpeakAssistant: (rowId, text) => ref
-          .read(speakingReplyProvider.notifier)
-          .toggle(widget.sessionId, rowId, text),
+      onSpeakAssistant: widget.readOnly
+          ? null
+          : (rowId, text) => ref
+              .read(speakingReplyProvider.notifier)
+              .toggle(widget.sessionId, rowId, text),
       speakingRowId: () {
         final s = ref.read(speakingReplyProvider);
         return s?.sessionId == widget.sessionId ? s!.rowId : null;
@@ -444,6 +493,12 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           workspacePath:
               ref.read(activeComposerBaseProvider)?.workspace.path ?? '',
           l10n: tc.ToolStrings(Localizations.localeOf(ctx).languageCode),
+          // Read-only child panes: no card action may reach into the session.
+          readOnly: widget.readOnly,
+          // A child-session card opens the engine's childSessionId in a side
+          // tab, the same route a subagent row takes (reference
+          // SubagentSessionSidePane). Null in read-only panes.
+          openChildSession: widget.readOnly ? null : _openChildSession,
         );
         final spec = _tools.build(call, tctx);
         // Plan / exit-plan cards use the original switch-mode card; "View
@@ -458,7 +513,9 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               key: ValueKey('tool.${row.id}'),
               markdown: md,
               l10n: tctx.l10n,
-              onOpenDetail: () {
+              // Read-only: the plan card keeps its body and its copy button
+              // and loses the action that opens a detail tab.
+              onOpenDetail: widget.readOnly ? null : () {
                 ref
                     .read(paneTabsProvider.notifier)
                     .open(
@@ -488,6 +545,9 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   }
 
   Widget _composer(BuildContext context, ComposerSlot slot) {
+    // Read-only: no composer widget at all. A disabled one still says "you
+    // could type here if only", which is the dead control we keep rejecting.
+    if (widget.readOnly) return const SizedBox.shrink();
     final ask = _c.userInput;
     if (ask != null && ask.kind == rs.InteractionKind.userInput) {
       return Padding(
@@ -774,6 +834,48 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     }
   }
 
+  /// Reference ConversationStatusPanel, mounted above the composer dock.
+  /// In-flow, never floating: the reference floats it at the pane's top edge,
+  /// which in a single-column phone layout would draw over the timeline.
+  /// Sections tonight: working/idle, goal, queued count, background works.
+  /// File changes are absent: their source is the workspace git state, which
+  /// this route does not carry (the reference reads gitWorktreeChangeSummary,
+  /// not the conversation snapshot), and a guessed summary is worse than none.
+  Widget? _statusPanel(BuildContext context, SessionPaneState st) {
+    // Banners win: a rate-limit warning and a paused queue are things the user
+    // must act on; the status card is context, so it yields the whole panel
+    // rather than stacking under them (phone: five blocks left the timeline a
+    // single line).
+    if (st.quotaBanner != null || st.queuePaused) return null;
+    // Reference: `if (!model.hasContent) return null`. Without this every idle
+    // session would carry a permanent "Idle" card above the composer.
+    final hasContent = st.running ||
+        st.goalObjective != null ||
+        st.queued > 0 ||
+        st.backgroundWorks.isNotEmpty;
+    if (!hasContent) return null;
+    return ReevStatusPanel(
+      // Only offer Stop when the transport can actually send the command;
+      // the row additionally requires a running, cancellable work.
+      onCancelWork: _c.cancelWorkFn == null ? null : _c.cancelBackgroundWork,
+      running: st.running,
+      goalObjective: st.goalObjective,
+      goalIteration: st.goalIteration,
+      queued: st.queued,
+      works: [
+        for (final w in st.backgroundWorks)
+          ReevBackgroundWorkItem(
+            workId: w.workId,
+            title: w.title,
+            kind: w.kind,
+            settled: w.settled,
+            total: w.total,
+            cancellable: w.cancellable,
+          ),
+      ],
+    );
+  }
+
   Widget _pane(BuildContext context, ChromeNotifier chrome) {
     return ValueListenableBuilder<SessionPaneState>(
       valueListenable: _c.state,
@@ -792,6 +894,16 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       genUiSessionId: widget.sessionId,
       rowBuilder: _row,
       composerBuilder: _composer,
+      statusPanelBuilder: _statusPanel,
+      // A command sent but never confirmed is worse than a dead control when
+      // the user does not know it exists: say so, let them dismiss. No resend
+      // until the payload is persisted (see the morning list). The pane puts
+      // this below the header, inside the conversation area.
+      topNoticeBuilder: (ctx, st) => st.pendingRecoveryCount == 0
+          ? null
+          : ReevPendingCommandRecoveryBanner(
+              onDismiss: () => _c.dismissPendingRecovery(),
+            ),
       embedded: widget.embedded,
       headerStyle: conversationHeaderStyle(context),
       markdownBuilder: (ctx, md, streaming) =>
@@ -800,6 +912,10 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           ? const SessionPaneHost()
           : SessionPaneHost(
               onToggleSidebar: chrome.toggleSidebar,
+              // A subagent row's id is the engine's childSessionId; open that
+              // child session in a side tab (reference
+              // SubagentSessionSidePane -> SessionPane(childSessionId)).
+              onOpenSubagent: _openChildSession,
               onNewTask: () {
                 chrome.closeOverlays();
                 final base = ref.read(activeComposerBaseProvider);

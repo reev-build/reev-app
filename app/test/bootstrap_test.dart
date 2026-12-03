@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart' hide Row;
 import 'package:reev_app/bootstrap.dart';
 import 'package:reev_app/shell/background_notifier.dart' show runtimeRestartProvider;
 import 'package:reev_app/screens/connect_screen.dart';
-import 'package:reev_app/screens/conversation_screen.dart' show activeComposerBaseProvider;
+import 'package:reev_app/screens/active_composer_base.dart';
 import 'package:reev_app/screens/state_session_controller.dart';
 import 'package:reev_app/shell/connection.dart';
 import 'package:reev_app/shell/connection_store.dart';

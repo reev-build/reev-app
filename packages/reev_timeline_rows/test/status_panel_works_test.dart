@@ -1,0 +1,111 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:reev_design/reev_design.dart';
+import 'package:reev_timeline_rows/reev_timeline_rows.dart';
+
+Widget app(Widget child, {bool rtl = false}) {
+  return MaterialApp(
+    theme: ReevTheme.zaiLight(),
+    debugShowCheckedModeBanner: false,
+    locale: Locale(rtl ? 'ar' : 'en'),
+    builder: (context, c) => Directionality(
+      textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
+      child: c!,
+    ),
+    home: Scaffold(
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: SizedBox(width: 390, child: child),
+      ),
+    ),
+  );
+}
+
+void main() {
+  testWidgets('works section is absent when there is no running work', (t) async {
+    await t.pumpWidget(app(const ReevStatusPanel(running: true)));
+    expect(find.byKey(const Key('status-panel-works-header')), findsNothing);
+    expect(find.text('Background work (0)'), findsNothing);
+  });
+
+  testWidgets('works section: header carries the count, rows carry title and steps',
+      (t) async {
+    await t.pumpWidget(app(const ReevStatusPanel(running: true, works: [
+      ReevBackgroundWorkItem(
+          workId: 'run-1', title: 'Migrate settings to the new schema', kind: 'workflow', settled: 3, total: 5),
+      ReevBackgroundWorkItem(workId: 'run-2', title: 'pnpm test --filter session', kind: 'bash'),
+    ])));
+    expect(find.text('Background work (2)'), findsOneWidget);
+    expect(find.text('Migrate settings to the new schema'), findsOneWidget);
+    expect(find.text('pnpm test --filter session'), findsOneWidget);
+    expect(find.text('\u20663/5\u2069'), findsOneWidget);
+  });
+
+  testWidgets('works rows are read-only: no button, no tap target, no cancel',
+      (t) async {
+    await t.pumpWidget(app(const ReevStatusPanel(running: true, works: [
+      ReevBackgroundWorkItem(workId: 'run-1', title: 'A running workflow', kind: 'workflow'),
+    ])));
+    // The whole panel, not just the section: the reference hides Stop when no
+    // cancel handler is wired, and we have no cancelBackgroundWork at all.
+    expect(find.byType(ButtonStyleButton), findsNothing);
+    expect(find.byType(InkWell), findsNothing);
+    expect(find.byType(GestureDetector), findsNothing);
+    expect(find.bySemanticsLabel(RegExp('stop|cancel', caseSensitive: false)), findsNothing);
+  });
+
+  testWidgets('Arabic header keeps the count and the Arabic wording', (t) async {
+    await t.pumpWidget(app(
+        const ReevStatusPanel(running: true, works: [
+          ReevBackgroundWorkItem(workId: 'run-1', title: 'مهمة'),
+        ]),
+        rtl: true));
+    expect(find.text('العمل في الخلفية (1)'), findsOneWidget);
+  });
+
+  testWidgets('Stop shows only for a running, cancellable work with a handler',
+      (t) async {
+    final cancelled = <String>[];
+    await t.pumpWidget(app(ReevStatusPanel(
+      running: true,
+      onCancelWork: cancelled.add,
+      works: const [
+        ReevBackgroundWorkItem(workId: 'run-1', title: 'Running work', cancellable: true),
+        ReevBackgroundWorkItem(workId: 'run-2', title: 'Finished work'),
+      ],
+    )));
+    expect(find.byKey(const Key('status-panel-work-stop-run-1')), findsOneWidget);
+    expect(find.byKey(const Key('status-panel-work-stop-run-2')), findsNothing);
+    await t.tap(find.byKey(const Key('status-panel-work-stop-run-1')));
+    expect(cancelled, ['run-1']);
+  });
+
+  testWidgets('no handler means no Stop anywhere, even on a cancellable work',
+      (t) async {
+    await t.pumpWidget(app(const ReevStatusPanel(running: true, works: [
+      ReevBackgroundWorkItem(workId: 'run-1', title: 'Running work', cancellable: true),
+    ])));
+    expect(find.byKey(const Key('status-panel-work-stop-run-1')), findsNothing);
+    expect(find.byType(TextButton), findsNothing);
+  });
+
+  testWidgets('every work row has the same height, with or without Stop',
+      (t) async {
+    await t.pumpWidget(app(ReevStatusPanel(
+      running: true,
+      onCancelWork: (id) {},
+      works: const [
+        ReevBackgroundWorkItem(workId: 'run-1', title: 'Running and cancellable', cancellable: true),
+        ReevBackgroundWorkItem(workId: 'run-2', title: 'Running, not cancellable'),
+        ReevBackgroundWorkItem(workId: 'run-3', title: 'Short', cancellable: true),
+      ],
+    )));
+    final heights = [
+      for (final id in ['run-1', 'run-2', 'run-3'])
+        t.getSize(find.byKey(Key('status-panel-work-$id'))).height
+    ];
+    expect(heights.toSet(), hasLength(1),
+        reason: 'a work row must not change height when Stop appears or goes');
+    expect(heights.first, greaterThanOrEqualTo(44));
+  });
+}

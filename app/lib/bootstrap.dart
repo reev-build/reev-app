@@ -17,7 +17,7 @@ import 'l10n/app_localization.dart';
 import 'shell/db_profile_hub.dart';
 import 'router.dart';
 import 'screens/connect_screen.dart';
-import 'screens/conversation_screen.dart' show activeComposerBaseProvider;
+import 'screens/active_composer_base.dart';
 import 'shell/no_model_banner.dart';
 import 'shell/model_registry_hub.dart';
 import 'shell/host_services.dart' show hostRpcProvider;

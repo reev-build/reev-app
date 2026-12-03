@@ -386,8 +386,18 @@ class RowView extends StatelessWidget {
           padding: const EdgeInsetsDirectional.fromSTEB(9, 0, 9, 0),
           child: rc.toolCardBuilder?.call(context, r) ?? GenericToolCard(row: r),
         ),
-      SubagentRow r => _tapCard(r.id, Icons.account_tree_outlined, r.title,
-          rc.host.onOpenSubagent),
+      SubagentRow r => _tapCard(
+          r.id,
+          Icons.account_tree_outlined,
+          r.title,
+          rc.host.onOpenSubagent,
+          // A finished child is not running work: no spinner, a muted
+          // "Finished" state, and it still opens (read-only child pane).
+          trailing: r.ended
+              ? Text(PaneStrings.of(context).t('subagentFinished'),
+                  style: th.textTheme.labelSmall
+                      ?.copyWith(color: context.colors.foregroundSubtle))
+              : null),
       ArtifactRow r => _tapCard(
           r.id, Icons.description_outlined, r.title, rc.host.onOpenArtifact),
       TimelineMarkerRow r => Padding(
@@ -404,13 +414,16 @@ class RowView extends StatelessWidget {
     };
   }
 
-  Widget _tapCard(String id, IconData icon, String title, void Function(String)? cb) =>
+  Widget _tapCard(String id, IconData icon, String title,
+          void Function(String)? cb,
+          {Widget? trailing}) =>
       Padding(
         padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 12, 4),
         child: Card(
           child: ListTile(
             leading: Icon(icon),
             title: Text(title),
+            trailing: trailing,
             onTap: cb == null ? null : () => cb(id),
           ),
         ),
@@ -510,7 +523,11 @@ class _WorkedForState extends State<_WorkedFor> {
   @override
   Widget build(BuildContext context) {
     final row = widget.row;
-    final toolItems = row.items.whereType<ToolCallRow>().toList();
+    final allTools = row.items.whereType<ToolCallRow>().toList();
+    // Rows the user must act on never hide behind the collapse: a failed call
+    // or a waiting approval has to be visible while the group is closed.
+    final attentionTools = allTools.where((r) => r.needsAction).toList();
+    final toolItems = allTools.where((r) => !r.needsAction).toList();
     final thoughts = row.items.whereType<ReasoningRow>().toList();
     final other = row.items
         .where((r) => r is! ToolCallRow && r is! ReasoningRow)
@@ -534,14 +551,45 @@ class _WorkedForState extends State<_WorkedFor> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 if (showThoughts) for (final r in thoughts) ThoughtRow(row: r),
                 if (toolItems.isNotEmpty)
-                  toolRowsFor(context, toolItems, segmentRunning: row.running),
+                  // Host-supplied builder wins: the app's real tool cards
+                  // (readOnly gate, child-session opener, family renderers)
+                  // instead of the pane's name-only rows. Falls back to the
+                  // generic list when no builder is provided (headless/tests).
+                  _toolItems(context, rc, toolItems, row.running),
               ]),
             ),
           ),
         ),
+      // Always visible, collapsed or not.
+      if (attentionTools.isNotEmpty)
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(9, 0, 9, 0),
+          child: _toolItems(context, rc, attentionTools, row.running),
+        ),
       for (final r in other) RowView(r),
     ]);
   }
+}
+
+/// Tool rows through the host's own card builder when one is supplied (the
+/// app's real cards: readOnly gate, child-session opener, family renderers),
+/// falling back to the pane's generic name-only list (headless/tests).
+Widget _toolItems(BuildContext context, RowRenderContext rc,
+    List<ToolCallRow> items, bool running) {
+  if (rc.rowBuilder == null) {
+    return toolRowsFor(context, items, segmentRunning: running);
+  }
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final r in items)
+        Builder(
+          builder: (c) =>
+              rc.rowBuilder!(c, r, const SizedBox.shrink()) ??
+              toolRowsFor(c, [r], segmentRunning: running),
+        ),
+    ],
+  );
 }
 
 /// Adapts pane timeline rows to reev_tool_cards and renders them through

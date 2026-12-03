@@ -4,6 +4,7 @@ import 'package:reev_design/reev_design.dart';
 import '../l10n/strings.dart';
 import '../model/rows.dart';
 import 'row_view.dart';
+import 'turn_navigator.dart';
 
 /// Reverse list so growth at the bottom never shifts scroll (perf report).
 /// Stable keys + RepaintBoundary per row. Rows are given oldest-first; the
@@ -43,9 +44,20 @@ class _TimelineViewState extends State<TimelineView> {
   static const _step = 150;
   int _window = _step;
 
+  // Turn navigator (query map): keys per real user query, the query at the
+  // reading position, and a memoised item list.
+  final _rowKeys = <String, GlobalKey>{};
+  final _viewportKey = GlobalKey();
+  int _active = 0;
+  bool _activeQueued = false;
+  List<ConversationRow>? _itemsFor;
+  List<TurnNavigatorItem> _items = const [];
+
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(_scheduleActive);
+    _scroll.addListener(_maybeAutoLoadOlder);
     _scroll.addListener(() {
       final atBottom = _scroll.offset < 80;
       if (atBottom != _atBottom) {
@@ -91,6 +103,107 @@ class _TimelineViewState extends State<TimelineView> {
     }
   }
 
+  void _scheduleActive() {
+    if (_activeQueued) return;
+    _activeQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _activeQueued = false;
+      _recomputeActive();
+    });
+  }
+
+  void _recomputeActive() {
+    if (!mounted || _items.length < 2) return;
+    final vp = _viewportKey.currentContext?.findRenderObject();
+    if (vp is! RenderBox || !vp.hasSize) return;
+    final idx = resolveActiveTurnIndex(
+      rowIds: [for (final i in _items) i.rowId],
+      keysByRowId: _rowKeys,
+      viewport: vp,
+      thresholdY: vp.size.height * 0.33,
+    );
+    if (idx != _active) setState(() => _active = idx);
+  }
+
+  List<TurnNavigatorItem> _railItems(PaneStrings s) {
+    final rows = _rows;
+    if (identical(_itemsFor, rows)) return _items;
+    _itemsFor = rows;
+    return _items = buildTurnNavigatorItems(rows, s);
+  }
+
+  /// Grows the mounted window so an older query can be jumped to, then scrolls
+  /// to it. Rows older than the loaded window are not reachable from the rail
+  /// (they are not loaded yet).
+  Future<void> _jumpToTurn(String rowId) async {
+    final idx = _indexById(rowId);
+    if (idx == null) return;
+    final total = _rows.length;
+    final needed = total - idx + 8;
+    if (needed > _window) {
+      setState(() {
+        _window = needed;
+        _frozenLastId = null;
+      });
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+    }
+    await TurnNavigatorJump(
+      controller: _scroll,
+      keysByRowId: _rowKeys,
+      rowIds: [for (final i in _items) i.rowId],
+    ).jumpTo(rowId);
+    _recomputeActive();
+  }
+
+  void _showTurnPreview(TurnNavigatorItem item, BuildContext railContext) {
+    final colors = railContext.colors;
+    showDialog<void>(
+      context: railContext,
+      barrierColor: Colors.transparent,
+      builder: (c) => Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.only(start: 64),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 320),
+            child: Material(
+              color: colors.card,
+              elevation: 8,
+              borderRadius: BorderRadius.circular(12),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(item.userPreview,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontWeight: FontWeight.w500,
+                            fontSize: 14,
+                            color: colors.foreground)),
+                    const SizedBox(height: 8),
+                    Text(item.assistantPreview,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: item.kind == TurnPreviewKind.text
+                              ? colors.foreground.withValues(alpha: 0.8)
+                              : colors.foregroundSubtle,
+                        )),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   void dispose() {
     _scroll.dispose();
@@ -126,6 +239,32 @@ class _TimelineViewState extends State<TimelineView> {
     }
   }
 
+  /// Paging at the top of the history (reference: ConversationTimeline calls
+  /// loadOlder from its scroll handler). Growing the mounted window is local
+  /// and instant; fetching an older page asks the host. Reversed list, so
+  /// reaching the top is offset == maxScrollExtent and prepended rows never
+  /// shift what is being read.
+  bool _autoLoading = false;
+  void _maybeAutoLoadOlder() {
+    if (_autoLoading || !mounted) return;
+    if (!_scroll.hasClients) return;
+    final p = _scroll.position;
+    if (p.maxScrollExtent <= 0 || p.pixels < p.maxScrollExtent - 24) return;
+    final total = _rows.length;
+    final base = total - (total < _window ? total : _window);
+    if (base > 0) {
+      _autoLoading = true;
+      setState(() => _window += _step);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _autoLoading = false);
+      return;
+    }
+    if (!widget.hasOlder || widget.onLoadOlder == null) return;
+    _autoLoading = true;
+    Future.sync(() => widget.onLoadOlder!()).whenComplete(() {
+      _autoLoading = false;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = PaneStrings.of(context);
@@ -147,11 +286,28 @@ class _TimelineViewState extends State<TimelineView> {
       final over = _scroll.position.maxScrollExtent > 0.5;
       if (over == _fits) setState(() => _fits = !over);
     });
-    return Stack(
+    final navItems = _railItems(s);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scheduleActive());
+    return LayoutBuilder(builder: (ctx, constraints) {
+      // The rail lives in its own gutter: when it is shown the content column
+      // is inset by its width so no bar can ever draw over a message.
+      final railVisible = navItems.length >= 2 &&
+          constraints.maxWidth >= kTurnNavigatorMinWidthPx;
+      final gutter = railVisible ? TurnNavigatorRail.gutterWidth : 0.0;
+      final rtl = Directionality.of(ctx) == TextDirection.rtl;
+      final listPadding = EdgeInsets.fromLTRB(
+        widget.padding.left + (rtl ? 0 : gutter),
+        widget.padding.top,
+        widget.padding.right + (rtl ? gutter : 0),
+        widget.padding.bottom,
+      );
+      return Stack(
       children: [
         SelectionArea(
-          child: ListView.builder(
+          child: KeyedSubtree(
             key: const Key('timeline'),
+            child: ListView.builder(
+            key: _viewportKey,
             controller: _scroll,
             reverse: true,
             // Short conversations start under the header (top-aligned, as in
@@ -160,7 +316,7 @@ class _TimelineViewState extends State<TimelineView> {
             // to the top of the Stack); _fits flips off once the measured
             // scroll extent shows an overflow.
             shrinkWrap: _fits && total <= _neverFitsRows,
-            padding: widget.padding,
+            padding: listPadding,
             itemCount: n + extra,
             findChildIndexCallback: (k) {
               if (k is ValueKey<String>) {
@@ -186,12 +342,24 @@ class _TimelineViewState extends State<TimelineView> {
                 );
               }
               final row = _rows[total - 1 - i];
+              final view = RowView(row);
+              if (row is UserInputRow && row.isRealUser) {
+                return RepaintBoundary(
+                  key: ValueKey<String>(row.id),
+                  child: KeyedSubtree(
+                    key: _rowKeys.putIfAbsent(
+                        row.id, () => GlobalKey(debugLabel: 'turn-${row.id}')),
+                    child: view,
+                  ),
+                );
+              }
               return RepaintBoundary(
                 key: ValueKey<String>(row.id),
-                child: RowView(row),
+                child: view,
               );
             },
           ),
+        ),
         ),
         if (!_atBottom)
           Positioned(
@@ -232,7 +400,23 @@ class _TimelineViewState extends State<TimelineView> {
               ),
             ),
           ),
+        if (navItems.length >= 2)
+          PositionedDirectional(
+            start: 0,
+            top: 0,
+            bottom: 0,
+            child: TurnNavigatorRail(
+              items: navItems,
+              activeIndex:
+                  _active.clamp(0, navItems.isEmpty ? 0 : navItems.length - 1),
+              width: constraints.maxWidth,
+              strings: s,
+              onJump: (item) => _jumpToTurn(item.rowId),
+              onPreview: _showTurnPreview,
+            ),
+          ),
       ],
     );
+    });
   }
 }

@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reev_state/reev_state.dart' show KvStore, kvStoreProvider;
 
 import '../l10n/app_localization.dart';
-import '../screens/conversation_screen.dart' show activeComposerBaseProvider;
+import '../screens/active_composer_base.dart';
 import 'busy_aggregator.dart';
 import 'demo.dart' show kReevDemo;
 import 'host_services.dart';

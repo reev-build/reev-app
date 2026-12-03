@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reev_settings/reev_settings.dart';
 
 import 'host_services.dart';
-import '../screens/conversation_screen.dart' show activeComposerBaseProvider;
+import '../screens/active_composer_base.dart';
 import 'services.dart';
 
 /// Live skills for the settings Skills section: the skill registry

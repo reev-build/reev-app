@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart' show Icons, ListTile;
@@ -11,7 +12,7 @@ import '../l10n/app_localization.dart';
 import '../sidebar/connected_sidebar.dart' show archivedSessionsProvider, ArchivedSessionRow, setSessionFlag;
 import '../router.dart';
 import '../shell/app_state.dart';
-import 'conversation_screen.dart' show activeComposerBaseProvider;
+import 'active_composer_base.dart';
 import '../shell/followup_sync.dart';
 import '../shell/host_services.dart';
 import '../shell/hub_error_text.dart';
@@ -30,6 +31,21 @@ import '../shell/subagent_limits.dart';
 /// Settings route body: the phone hub from reev_settings, with appearance
 /// (theme, UI font size, language) mirrored into the app providers. Other
 /// services plug in through the controller later.
+/// Settings env from the platform the app is actually running on. Pure so the
+/// gate can be tested from both directions without a desktop build.
+SettingsEnv settingsEnvFor(TargetPlatform platform, {bool isWeb = false}) {
+  final desktop = !isWeb &&
+      (platform == TargetPlatform.macOS ||
+          platform == TargetPlatform.windows ||
+          platform == TargetPlatform.linux);
+  return SettingsEnv(
+    isDesktop: desktop,
+    isWindows: platform == TargetPlatform.windows,
+    isLinux: platform == TargetPlatform.linux,
+    isMac: platform == TargetPlatform.macOS,
+  );
+}
+
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key, this.controller, this.initialSection});
   final SettingsController? controller;
@@ -254,11 +270,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     _c.onSubagentToggle = (item, v) async {
       final ok = await setSubagentEnabled(ref, item, v);
       ref.invalidate(subagentDefsProvider);
-      if (!ok && mounted) {
-        ReevToaster.show(context,
-            message: hubErrorText(context, 'fault.service.unavailable'),
-            kind: ReevToastKind.warning);
-      }
+      if (!mounted) return null;
+      return ok ? null : hubErrorText(context, 'fault.service.unavailable');
+    };
+    _c.onSubagentsRefresh = () async {
+      ref.invalidate(subagentDefsProvider);
     };
     _c.onSubagentModelOverride = (item, sel) => setSubagentModelOverride(ref, item, sel);
     // Discover + connectivity test run in the hub (it holds the stored key).
@@ -410,7 +426,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       }
       return err;
     };
-    _c.onMcpRefresh = () async => ref.invalidate(mcpServersProvider);
+    _c.onMcpRefresh = () async {
+      ref.invalidate(mcpServersProvider);
+      // Await the reload so the section spinner tracks the real refresh
+      // and a hub failure surfaces where the action happened.
+      await ref.read(mcpServersProvider.future);
+    };
     // Slash commands (host/commands): form edits ride the hub file
     // commands; every mutation reloads the list so rows reflect the parsed
     // file, and a toggle failure reloads (reverting the optimistic row).
@@ -617,6 +638,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     final subModels = ref.watch(subagentModelChoicesProvider);
     _c.subagentModels = subModels.valueOrNull ?? const [];
     _c.subagentModelsLoading = subModels.isLoading;
+    final defs = ref.watch(subagentDefsProvider);
+    _c.subagentsLoading = defs.isLoading && !defs.hasValue;
+    _c.subagentsError = defs.hasError ? '${defs.error}' : _c.subagentsError;
     ref.listen(subagentDefsProvider, (_, next) {
       _c.update((s) {
         s.subagentDefsLoad = loadStateOf(
@@ -776,6 +800,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       Expanded(
         child: SettingsPage(
           controller: _c,
+          // The real platform. Without this the page keeps its default env
+          // (isDesktop false), which hides Computer use and Remote devices on
+          // every target, desktop included.
+          env: settingsEnvFor(defaultTargetPlatform, isWeb: kIsWeb),
           onHubChanged: (h) {
             if (h != _atHub) setState(() => _atHub = h);
           },

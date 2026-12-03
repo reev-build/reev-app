@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reev_app/screens/conversation_screen.dart'
+import 'package:reev_app/screens/active_composer_base.dart'
     show activeComposerBaseProvider;
 import 'package:reev_app/shell/host_services.dart';
 import 'package:reev_app/shell/skills_hub.dart';

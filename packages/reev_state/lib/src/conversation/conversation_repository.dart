@@ -17,6 +17,30 @@ const acceptedInputCommandTypes = {'sendText', 'editUserQuery'};
 
 bool requiresAcceptedInputProjection(String type) => acceptedInputCommandTypes.contains(type);
 
+/// Command ids a snapshot proves are accounted for, in the two shapes the
+/// reconcile needs: [acked] (the server still lists it, or a user row exists)
+/// and [inputIds] (it is queued, or a real user row exists). One definition,
+/// shared by the optimistic-command reconcile and the crash-recovery banner.
+({Set<String> acked, Set<String> inputIds}) commandConfirmation(
+    ConversationSnapshot s) {
+  final acked = <String>{
+    for (final c in s.pendingCommands)
+      if (c['commandId'] is String) c['commandId'] as String,
+  };
+  final inputIds = <String>{};
+  for (final i in s.queueItems) {
+    final id = i['sourceCommandId'];
+    if (id is String) inputIds.add(id);
+  }
+  for (final r in s.rows.window) {
+    if (r['kind'] == 'userInput' && r['sourceCommandId'] is String) {
+      acked.add(r['sourceCommandId'] as String);
+      if (r['origin'] == 'realUser') inputIds.add(r['sourceCommandId'] as String);
+    }
+  }
+  return (acked: acked, inputIds: inputIds);
+}
+
 enum ConversationStatus { connecting, live, error, closed }
 
 class ConversationState {
@@ -377,18 +401,7 @@ class ConversationRepository {
 
   void _reconcile(ConversationSnapshot s) {
     if (_state.optimisticCommands.isNotEmpty) {
-      final acked = s.pendingCommands.map((c) => c['commandId'] as String).toSet();
-      final inputIds = <String>{};
-      for (final i in s.queueItems) {
-        final id = i['sourceCommandId'];
-        if (id is String) inputIds.add(id);
-      }
-      for (final r in s.rows.window) {
-        if (r['kind'] == 'userInput' && r['sourceCommandId'] is String) {
-          acked.add(r['sourceCommandId'] as String);
-          if (r['origin'] == 'realUser') inputIds.add(r['sourceCommandId'] as String);
-        }
-      }
+      final (:acked, :inputIds) = commandConfirmation(s);
       final remaining = _state.optimisticCommands
           .where((c) => requiresAcceptedInputProjection(c.type)
               ? !inputIds.contains(c.commandId)

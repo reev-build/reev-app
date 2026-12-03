@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reev_settings/reev_settings.dart';
 
 import 'host_services.dart';
-import '../screens/conversation_screen.dart' show activeComposerBaseProvider;
+import '../screens/active_composer_base.dart';
 
 /// Live installed plugins for the settings Plugins tab: plugins/overview
 /// (PluginsSvc in reevex) is the catalog of record. The page used to

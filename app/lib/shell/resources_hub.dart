@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reev_settings/reev_settings.dart';
 
 import 'host_services.dart';
-import '../screens/conversation_screen.dart' show activeComposerBaseProvider;
+import '../screens/active_composer_base.dart';
 
 // Slash commands + hooks + workspace hook trust for the settings Commands
 // and Hooks sections (host/commands, host/hooks channels, reev-extensions

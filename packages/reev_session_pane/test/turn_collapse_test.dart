@@ -43,6 +43,51 @@ void main() {
     await t.pump(const Duration(milliseconds: 600));
     expect(find.text('Read'), findsOneWidget, reason: 'tap expands');
   });
+
+  testWidgets('a failed call stays visible while the group is collapsed',
+      (t) async {
+    t.view.physicalSize = const Size(360, 800);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.reset);
+    SessionPaneState st({required bool needsAction}) => SessionPaneState(
+          title: 't',
+          modelLabel: 'm',
+          rows: [
+            const UserInputRow('u1', text: 'go'),
+            WorkedForRow('w1', seconds: 6, items: [
+              const ToolCallRow('t1', toolName: 'Read',
+                  payload: {'path': 'a.dart'}),
+              ToolCallRow('t2', toolName: 'Bash', needsAction: needsAction),
+            ]),
+            const AssistantTextRow('a1', markdown: 'final answer',
+                timeLabel: '01:00 PM'),
+          ],
+        );
+    final c = FixtureController(st(needsAction: false));
+    await t.pumpWidget(MaterialApp(
+      theme: ReevTheme.zaiDark(),
+      localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
+      home: SessionPane(controller: c),
+    ));
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('Worked for'), findsOneWidget);
+    expect(find.text('Read'), findsNothing, reason: 'collapsed on completion');
+    expect(find.text('Terminal'), findsNothing, reason: 'nothing to act on yet');
+
+    // Same call, now failed or waiting on the user.
+    (c.state as ValueNotifier<SessionPaneState>).value = st(needsAction: true);
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('Worked for'), findsOneWidget);
+    expect(find.text('Terminal'), findsOneWidget,
+        reason: 'an action item must not hide behind the collapse');
+    expect(find.text('Read'), findsNothing,
+        reason: 'ordinary rows stay collapsed');
+
+    await t.tap(find.textContaining('Worked for'));
+    await t.pump(const Duration(milliseconds: 600));
+    expect(find.text('Read'), findsOneWidget, reason: 'tap expands');
+    expect(find.text('Terminal'), findsOneWidget);
+  });
 }
 
 void scrollOffTests() {

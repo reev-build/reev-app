@@ -7,7 +7,7 @@ import 'package:reev_design/reev_design.dart';
 import '../l10n/app_localization.dart';
 
 import '../router.dart';
-import '../screens/conversation_screen.dart' show activeComposerBaseProvider;
+import '../screens/active_composer_base.dart';
 import '../shell/app_state.dart';
 import '../shell/services.dart';
 import 'sidebar.dart';

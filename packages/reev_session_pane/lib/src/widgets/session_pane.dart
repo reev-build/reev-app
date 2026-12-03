@@ -32,6 +32,8 @@ class SessionPane extends StatelessWidget {
     this.onWhiteboardMentionSelected,
     this.rowBuilder,
     this.composerBuilder,
+    this.statusPanelBuilder,
+    this.topNoticeBuilder,
     this.showTaskList = true,
     this.embedded = false,
     this.headerStyle,
@@ -41,6 +43,16 @@ class SessionPane extends StatelessWidget {
   });
   final RowBuilder? rowBuilder;
   final ComposerBuilder? composerBuilder;
+
+  /// Session status card above the composer dock (reference
+  /// ConversationStatusPanel). The app supplies it so this package stays free
+  /// of reev_timeline_rows; null renders nothing.
+  final Widget? Function(BuildContext, SessionPaneState)? statusPanelBuilder;
+
+  /// Notice above the conversation, below the header (reference puts the
+  /// pending-command recovery banner in the conversation area). Null renders
+  /// nothing.
+  final Widget? Function(BuildContext, SessionPaneState)? topNoticeBuilder;
   final SessionPaneController controller;
   final ToolCardBuilder? toolCardBuilder;
   final MarkdownBuilder? markdownBuilder;
@@ -57,6 +69,9 @@ class SessionPane extends StatelessWidget {
 
   /// Optional restyle of the floating header (null = default look).
   final PaneHeaderStyle? headerStyle;
+
+  /// Notice above the conversation, below the header. Null renders nothing.
+
   /// @ / # / $ mention provider (composer). Null: [chipSource] legacy panel.
   final ComposerMentionSource? mentionSource;
 
@@ -90,12 +105,14 @@ class SessionPane extends StatelessWidget {
             st: st,
             chipSource: chipSource,
             composerBuilder: composerBuilder,
+            statusPanelBuilder: statusPanelBuilder,
             showTaskList: showTaskList,
             mentionSource: mentionSource,
             slashSource: slashSource,
             onWhiteboardMentionSelected: onWhiteboardMentionSelected,
             embedded: embedded,
-            headerStyle: headerStyle),
+            headerStyle: headerStyle,
+            topNoticeBuilder: topNoticeBuilder),
       ),
     );
   }
@@ -107,16 +124,20 @@ class _Body extends StatefulWidget {
       required this.st,
       this.chipSource,
       this.composerBuilder,
+      this.statusPanelBuilder,
       this.showTaskList = true,
       this.embedded = false,
       this.headerStyle,
+      this.topNoticeBuilder,
       this.mentionSource,
       this.slashSource,
       this.onWhiteboardMentionSelected});
   final bool showTaskList;
   final bool embedded;
   final PaneHeaderStyle? headerStyle;
+  final Widget? Function(BuildContext, SessionPaneState)? topNoticeBuilder;
   final ComposerBuilder? composerBuilder;
+  final Widget? Function(BuildContext, SessionPaneState)? statusPanelBuilder;
   final ComposerMentionSource? mentionSource;
   final ComposerSlashSource? slashSource;
   final void Function(String boardId)? onWhiteboardMentionSelected;
@@ -171,7 +192,11 @@ class _BodyState extends State<_Body> {
     final s = PaneStrings.of(context);
     final st = widget.st;
     final c = widget.controller;
+    // Null = nothing to show: no padding, no empty card (reference hides the
+    // whole panel when the model has no live content).
+    final statusPanel = widget.statusPanelBuilder?.call(context, st);
     final host = RowRenderContext.of(context).host;
+    final notice = widget.topNoticeBuilder?.call(context, st);
     final headerH = widget.embedded
         ? 0.0
         : MediaQuery.viewPaddingOf(context).top + PaneHeader.stripHeight;
@@ -185,7 +210,15 @@ class _BodyState extends State<_Body> {
               if (st.tasks.isNotEmpty && widget.showTaskList) ...[
                 SizedBox(height: headerH),
                 Semantics(container: true, sortKey: const OrdinalSortKey(0.5), child: TaskListPanel(tasks: st.tasks)),
-              ],
+              ] else if (notice != null)
+                // Clear the floating header before the notice; the notice
+                // then takes its own height and the list starts below it.
+                SizedBox(height: headerH),
+              if (notice != null)
+                Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(10, 0, 10, 4),
+                  child: notice,
+                ),
               Expanded(
                 child: TimelineView(
                   rows: st.rows,
@@ -194,9 +227,11 @@ class _BodyState extends State<_Body> {
                   padding: EdgeInsets.only(
                       top: widget.embedded
                           ? 8
-                          : ((st.tasks.isEmpty || !widget.showTaskList)
-                              ? headerH + 37
-                              : 8),
+                          : (notice != null
+                              ? 8
+                              : ((st.tasks.isEmpty || !widget.showTaskList)
+                                  ? headerH + 37
+                                  : 8)),
                       bottom: 8),
                 ),
               ),
@@ -429,6 +464,11 @@ class _BodyState extends State<_Body> {
                     child: Text(s.t('resume')),
                   )),
                 )),
+          ),
+        if (statusPanel != null)
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(10, 2, 10, 4),
+            child: statusPanel,
           ),
         if (st.permission != null)
           PermissionDock(

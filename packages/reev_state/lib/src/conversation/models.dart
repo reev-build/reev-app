@@ -64,6 +64,32 @@ class ConversationSnapshot {
   List<Map<String, dynamic>> get pendingCommands =>
       (rest['pendingCommands'] as List? ?? const []).cast<Map<String, dynamic>>();
 
+  /// `snapshot.backgroundWorks`: running background jobs for the session
+  /// (`{workId, kind, title, status}` per the v4 protocol). Rendered by the
+  /// status panel in the reference, not as its own list.
+  List<Map<String, dynamic>> get backgroundWorks =>
+      (rest['backgroundWorks'] as List? ?? const []).cast<Map<String, dynamic>>();
+
+  /// `snapshot.subagents`: the v4 subagent projection
+  /// (`{revision, childSessionIds: string[], running: [...], endedTotal}`).
+  Map<String, dynamic>? get subagents =>
+      rest['subagents'] as Map<String, dynamic>?;
+
+  /// `subagents.running`: the live child sessions. Each entry carries the
+  /// engine's own `childSessionId` - the id the child session is mounted
+  /// under, which is what a side tab has to open. Nothing here is a
+  /// client-side alias.
+  List<Map<String, dynamic>> get runningSubagents =>
+      ((subagents?['running']) as List? ?? const [])
+          .cast<Map<String, dynamic>>();
+
+  /// `subagents.childSessionIds`: every child session the engine has mounted
+  /// for this conversation, running or ended.
+  Set<String> get subagentChildSessionIds => {
+        for (final id in (subagents?['childSessionIds'] as List? ?? const []))
+          if (id is String) id
+      };
+
   ConversationSnapshot copyWith({
     int? seq,
     RowsWindow? rows,

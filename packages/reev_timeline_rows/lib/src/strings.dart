@@ -51,6 +51,12 @@ const _en = <String, String>{
   'chat.goalVerification.complete': 'Goal complete, ending task',
   'chat.summaryPanel.goalIterationValue': 'Iteration {count}',
   'chat.goalBanner.label': 'Goal',
+  // Status panel works header: en 'Background work (%d)' / ar
+  // 'العمل في الخلفية (%d)'. {count} carries the %d. Fold into the ARB via
+  // the i18n pipeline (this table is the package stand-in).
+  'chat.backgroundWorks.header': 'Background work ({count})',
+  // Reference's own key for the works Stop control (chat.statusPanel.runningStop).
+  'chat.statusPanel.runningStop': 'Stop',
   'chat.reasoning.thinking': 'Thinking',
   'chat.reasoning.thought': 'Thought',
   // Message action bar (reference ConversationRowView MessageActions).
@@ -74,7 +80,7 @@ const _en = <String, String>{
   'chat.hooks.source.project': 'Workspace',
   'chat.hooks.source.plugin': 'Plugin',
   'chat.pendingCommand.resend': 'Send again',
-  'chat.pendingCommand.dismiss': 'Later',
+  'chat.pendingCommand.dismiss': 'Dismiss',
   'chat.quota.action.upgrade': 'Upgrade',
   'chat.quota.close': 'Close',
   'chat.opening.workingForYou': 'Wait — we are working for you…',
@@ -97,7 +103,7 @@ const _en = <String, String>{
   'chat.row.size.bytes': '{n} B',
   'chat.row.size.kb': '{n} KB',
   'chat.row.size.mb': '{n} MB',
-  'chat.pendingCommand.discarded': 'An input submitted before the CLI restarted did not reach the conversation. Confirm whether to send it again.',
+  'chat.pendingCommand.discarded': 'An input sent before the app restarted could not be confirmed as sent. Check the conversation before sending it again.',
   'chat.modelChange.switched': 'Model switched {from} → {to}',
   'chat.quota.startPlan.modelVeryLow': '{model} has {percent} of its plan quota remaining ({remaining} tokens).',
   'chat.quota.startPlan.modelExhausted': 'All available quota for {model} has been used up. Switch models or upgrade your plan.',
@@ -145,6 +151,8 @@ const _ar = <String, String>{
   'chat.goalVerification.complete': 'اكتمل الهدف، إنهاء المهمة',
   'chat.summaryPanel.goalIterationValue': 'التكرار {count}',
   'chat.goalBanner.label': 'الهدف',
+  'chat.backgroundWorks.header': 'العمل في الخلفية ({count})',
+  'chat.statusPanel.runningStop': 'إيقاف',
   'chat.reasoning.thinking': 'يفكّر',
   'chat.reasoning.thought': 'فكّر',
   // Arabic values machine drafted: add to the native review list.
@@ -168,7 +176,7 @@ const _ar = <String, String>{
   'chat.hooks.source.project': 'مساحة العمل',
   'chat.hooks.source.plugin': 'إضافة',
   'chat.pendingCommand.resend': 'إرسال مرة أخرى',
-  'chat.pendingCommand.dismiss': 'لاحقًا',
+  'chat.pendingCommand.dismiss': 'تم',
   'chat.quota.action.upgrade': 'ترقية',
   'chat.quota.close': 'إغلاق',
   'chat.opening.workingForYou': 'لحظة، نعمل من أجلك…',
@@ -191,7 +199,7 @@ const _ar = <String, String>{
   'chat.row.size.bytes': '{n} بايت',
   'chat.row.size.kb': '{n} ك.ب',
   'chat.row.size.mb': '{n} م.ب',
-  'chat.pendingCommand.discarded': 'لم يصل إدخال أُرسل قبل إعادة تشغيل CLI إلى المحادثة. أكّد ما إذا كنت تريد إرساله مرة أخرى.',
+  'chat.pendingCommand.discarded': 'تعذّر التأكد من وصول إدخال أُرسل قبل إعادة تشغيل التطبيق. راجع المحادثة قبل إرساله مرة أخرى.',
   'chat.modelChange.switched': 'تم تبديل النموذج \u2068{from}\u2069 ← \u2068{to}\u2069',
   'chat.quota.startPlan.modelVeryLow': 'بقي لدى \u2068{model}\u2069 {percent} من حصة الخطة (\u2068{remaining}\u2069 رمز).',
   'chat.quota.startPlan.modelExhausted': 'استُنفدت كل الحصة المتاحة لـ \u2068{model}\u2069. بدّل النموذج أو رقِّ خطتك.',

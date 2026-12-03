@@ -5,7 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Row;
-import 'package:reev_app/screens/conversation_screen.dart'
+import 'package:reev_app/screens/active_composer_base.dart'
     show activeComposerBaseProvider;
 import 'package:reev_app/screens/home_screen.dart';
 import 'package:reev_app/shell/mobile_header.dart';

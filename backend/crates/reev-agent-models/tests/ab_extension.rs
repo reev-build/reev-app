@@ -29,14 +29,23 @@ fn bill(reqs: &[Vec<Row>]) -> (f64, f64, f64) {
     (cost, cached / total.max(1.0), total / reqs.len().max(1) as f64)
 }
 
+/// The summary request is recognized by its prompt, never by the caller. If the compaction prompt changes
+/// shape again the fixture must fail loudly instead of silently counting a summary call as a user turn
+/// (that is exactly how the 102 regression hid: the 5 KB prompt became an ordinary user turn).
+fn is_summary_prompt(last: &str) -> bool {
+    last.starts_with("CRITICAL: Respond with TEXT ONLY")
+        || last.starts_with("Your task is to create a detailed summary")
+        || last.starts_with("Summarize the conversation")
+}
+
 // ---------------------------------------------------------------- A. history context
 const NEEDLE: &str = "K-7731";
 #[derive(Default)]
-struct Recall { reqs: Mutex<Vec<Vec<Row>>>, seen: Arc<Mutex<Vec<String>>>, asked_after_compaction: Mutex<u32>, found: Mutex<u32> }
+struct Recall { reqs: Mutex<Vec<Vec<Row>>>, seen: Arc<Mutex<Vec<String>>>, asked_after_compaction: Mutex<u32>, found: Mutex<u32>, summaries: Mutex<u32> }
 impl ModelClient for Recall {
     fn stream(&self, req: &ModelRequest, _c: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         let last = req.messages.last().map(|m| m.text()).unwrap_or_default();
-        if last.starts_with("Summarize the conversation") { emit(ModelEvent::Text("ملخص قصير بدون تفاصيل".into())); return Ok(StopReason::EndTurn); }
+        if is_summary_prompt(&last) { *self.summaries.lock().unwrap() += 1; emit(ModelEvent::Text("ملخص قصير بدون تفاصيل".into())); return Ok(StopReason::EndTurn); }
         { // the host index: every user turn the model has been shown
             let mut s = self.seen.lock().unwrap();
             for m in req.messages.iter().filter(|m| m.role == Role::User && m.kind.is_none()) { let t = m.text(); if !s.contains(&t) { s.push(t); } }
@@ -64,10 +73,10 @@ impl HistoryContextProvider for Index {
         (!hits.is_empty()).then(|| format!("## Related history\n{}", hits.iter().map(|h| format!("- {}", h.1)).collect::<Vec<_>>().join("\n")))
     }
 }
-fn run_hist(mode: u8) -> (f64, f64, f64, u32, u32) {
+fn run_hist(mode: u8) -> (f64, f64, f64, u32, u32, u32) {
     let m = Arc::new(Recall::default());
     let mut cfg = EngineConfig::new(Arc::new(MemStore::default()), m.clone(), Arc::new(FakeTools));
-    cfg.context_window = Some(1000);
+    cfg.context_window = Some(1000); // deliberately pathological: below reserve+buffer the reference formula yields 0, so this fixture compacts on every turn. Recall must survive the worst case.
     cfg.history_context = match mode { 0 => None, 1 => Some(HistoryContextCfg::new(Arc::new(Index(m.seen.clone())))), _ => Some(HistoryContextCfg::new(Arc::new(Index(m.seen.clone()))).always()) };
     let e = Engine::new(cfg);
     let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
@@ -84,16 +93,18 @@ fn run_hist(mode: u8) -> (f64, f64, f64, u32, u32) {
     }
     let r = m.reqs.lock().unwrap().clone();
     let (cost, hit, tpr) = bill(&r);
-    let (a, f) = (*m.asked_after_compaction.lock().unwrap(), *m.found.lock().unwrap());
-    (cost, hit, tpr, a, f)
+    let (a, f, sc) = (*m.asked_after_compaction.lock().unwrap(), *m.found.lock().unwrap(), *m.summaries.lock().unwrap());
+    (cost, hit, tpr, a, f, sc)
 }
 #[test]
 fn a_history_context_recall_vs_cost() {
     let rows: Vec<_> = [("off", 0u8), ("on-reference (default trigger)", 1), ("always", 2)].iter().map(|(n, k)| (*n, run_hist(*k))).collect();
     let base = rows[0].1 .0;
     println!("\n| history context | recall after compaction | tokens/request | prefix-cache hit | relative cost |\n|---|---|---|---|---|");
-    for (n, (c, h, t, a, f)) in &rows { println!("| {n} | {f}/{a} | {t:.0} | {:.1}% | {:.2}x |", h * 100.0, c / base); }
+    for (n, (c, h, t, a, f, s)) in &rows { println!("| {n} | {f}/{a} | {t:.0} | {:.1}% | {:.2}x | (summary calls: {s})", h * 100.0, c / base); }
     let (off, onr, alw) = (&rows[0].1, &rows[1].1, &rows[2].1);
+    // the fixture must actually reach the compaction prompt in every mode, or the recall columns are vacuous
+    assert!(rows.iter().all(|r| r.1 .5 >= 1), "every mode reaches compaction");
     assert!(off.3 >= 3, "questions were asked after compaction");
     assert!(onr.4 > off.4, "on-reference recalls more than off");
     assert!(alw.4 >= onr.4, "always never recalls less than on-reference");
@@ -117,7 +128,7 @@ struct Wants { reqs: Mutex<Vec<Vec<Row>>>, want_turn: Mutex<bool>, got: Mutex<bo
 impl ModelClient for Wants {
     fn stream(&self, req: &ModelRequest, _c: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         let last = req.messages.last().map(|m| m.text()).unwrap_or_default();
-        if last.starts_with("Summarize the conversation") { emit(ModelEvent::Text("ملخص".into())); return Ok(StopReason::EndTurn); }
+        if is_summary_prompt(&last) { emit(ModelEvent::Text("ملخص".into())); return Ok(StopReason::EndTurn); }
         let mut rows: Vec<Row> = vec![("tools".into(), None, req.tools.iter().map(|t| format!("{}{}{}", t.name, t.description, t.input_schema)).collect::<Vec<_>>().join("|"))];
         rows.extend(req.messages.iter().map(|m| (format!("{:?}", m.role), m.kind.clone(), m.text())));
         self.reqs.lock().unwrap().push(rows);
@@ -176,4 +187,58 @@ fn c_full_view_rebuild_cost_per_request() {
         for _ in 0..reps { std::hint::black_box(model_view(&msgs)); }
         println!("| {n} | {:.2} ms |", t.elapsed().as_secs_f64() * 1000.0 / reps as f64);
     }
+}
+
+// ---------------------------------------------------------------- D. prefix cache
+/// Records every request with its system prompt, so a volatile prefix shows up as a diff rather than as a bill.
+#[derive(Default)]
+struct Cache { reqs: Mutex<Vec<(Option<String>, Vec<Row>)>>, summaries: Mutex<u32> }
+impl ModelClient for Cache {
+    fn stream(&self, req: &ModelRequest, _c: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
+        let last = req.messages.last().map(|m| m.text()).unwrap_or_default();
+        for m in req.messages.iter() {
+            if m.text().starts_with("CRITICAL: Respond with TEXT ONLY") {
+                assert_eq!(m.kind.as_deref(), Some("compactPrompt"), "the compact prompt must not look like a user turn: retrieval indexes user turns");
+            }
+        }
+        if is_summary_prompt(&last) { *self.summaries.lock().unwrap() += 1; emit(ModelEvent::Text("ملخص".into())); return Ok(StopReason::EndTurn); }
+        self.reqs.lock().unwrap().push((req.system.clone(), req.messages.iter().map(|m| (format!("{:?}", m.role), m.kind.clone(), m.text())).collect()));
+        emit(ModelEvent::Text("تمام ".repeat(10)));
+        Ok(StopReason::EndTurn)
+    }
+}
+
+/// The prompt is part of the cacheable prefix: a token count, a threshold, a timestamp or a session id in it
+/// makes every request a fresh prefix. Compaction may move the message prefix once per compaction; it must
+/// not move the system prompt at all, and the bill must stay in the same range as an uncompacted session.
+#[test]
+fn d_prefix_cache_survives_compaction() {
+    let m = Arc::new(Cache::default());
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::default()), m.clone(), Arc::new(FakeTools));
+    cfg.context_window = Some(200_000); // a real window: the reference formula puts the trigger far above this fixture
+    cfg.system_prompt = Some("You are REEV, the on-device agent. Reply in the language the user writes in.".into());
+    cfg.reply_language_rule = true; // the one block the engine appends to the system prompt
+    let e = Engine::new(cfg);
+    let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    for i in 0..24 {
+        if i == 12 {
+            let r = e.handle("session/compact", json!({"sessionId": id})).unwrap();
+            assert_eq!(r["compacted"], json!(true), "the fixture compacts");
+        }
+        e.handle("session/send", json!({"sessionId": id, "text": format!("سؤال {i} {}", "كلام ".repeat(60))})).unwrap();
+        assert!(e.wait_idle(&id, Duration::from_secs(10)));
+    }
+    let reqs = m.reqs.lock().unwrap().clone();
+    let rows: Vec<Vec<Row>> = reqs.iter().map(|r| r.1.clone()).collect();
+    let (cost, hit, tpr) = bill(&rows);
+    let first = reqs[0].0.clone();
+    assert!(first.is_some(), "the fixture runs with a system prompt, or the prefix check is vacuous");
+    println!("\n| requests | system prompt | tokens/request | prefix-cache hit | summaries | cost |\n|---|---|---|---|---|---|");
+    println!("| {} | {} chars | {tpr:.0} | {:.1}% | {} | {cost:.0} |", reqs.len(), first.as_deref().map(str::len).unwrap_or(0), hit * 100.0, *m.summaries.lock().unwrap());
+    for (i, (sys, _)) in reqs.iter().enumerate() {
+        assert_eq!(sys, &first, "request {i} has a different system prompt: something volatile entered the cacheable prefix");
+    }
+    assert!(*m.summaries.lock().unwrap() >= 1, "the fixture reaches compaction");
+    assert!(hit >= 0.80, "prefix-cache hit {:.1}% below the 80% floor", hit * 100.0);
+    assert!(tpr <= 1_200.0, "tokens/request {tpr:.0} above the 1200 ceiling");
 }

@@ -16,6 +16,14 @@ use std::sync::{Arc, Mutex};
 
 pub const COMPACT_PROMPT: &str = "Summarize the conversation so far so work can continue from the summary alone. Keep: the user's goals, decisions, file paths, commands run, errors and open tasks. Reply in the language the user used (for example Arabic). Output only the summary.";
 
+/// The summary instruction as a message. `kind` is set because the instruction is not something the user said:
+/// anything that indexes user turns (history retrieval, the session index) must never see it as history.
+fn compact_instruction() -> Message {
+    let mut m = Message::user(COMPACT_PROMPT, None);
+    m.kind = Some("compactPrompt".into());
+    m
+}
+
 pub trait Summarizer: Send + Sync {
     /// Summarize `msgs` (which may start with an earlier compaction summary).
     fn summarize(&self, msgs: &[Message], cancel: &Cancel) -> Result<String, String>;
@@ -33,7 +41,7 @@ pub struct ModelSummarizer {
 impl Summarizer for ModelSummarizer {
     fn summarize(&self, msgs: &[Message], cancel: &Cancel) -> Result<String, String> {
         let mut m = msgs.to_vec();
-        m.push(Message::user(COMPACT_PROMPT, None));
+        m.push(compact_instruction());
         let req = ModelRequest { model: self.model.clone(), model_selection: None, thought_level: Some("disabled".into()), system: self.system.clone(), messages: m.into(), tools: vec![] };
         let mut out = String::new();
         self.client.stream(&req, cancel, &mut |ev| if let ModelEvent::Text(t) = ev { out.push_str(&t) }).map_err(|e| e.to_string())?;
@@ -43,7 +51,7 @@ impl Summarizer for ModelSummarizer {
     fn summarize_with(&self, template: Option<&ModelRequest>, msgs: &[Message], cancel: &Cancel) -> Result<String, String> {
         let Some(t) = template else { return self.summarize(msgs, cancel) };
         let mut m = msgs.to_vec();
-        m.push(Message::user(COMPACT_PROMPT, None));
+        m.push(compact_instruction());
         let mut sel = t.model_selection.clone().filter(|v| v.is_object());
         if let Some(v) = sel.as_mut() {
             if !v.get("options").is_some_and(|o| o.is_object()) { v["options"] = serde_json::json!({}); }

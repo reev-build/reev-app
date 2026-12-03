@@ -2702,7 +2702,11 @@ impl Engine {
         let mut msgs = old.to_vec();
         let focus = instructions.map(str::trim).filter(|f| !f.is_empty()).map(|f| f.chars().take(4000).collect::<String>());
         // Reference `buildCompactPrompt`: preamble + nine-section spec + focus block + trailer.
-        msgs.push(Message::user(&crate::compact_prompt::compact_prompt(focus.as_deref()), None));
+        // The instruction is not a user turn: mark it so history retrieval and the history index never
+        // treat the (5 KB) compact prompt as something the user said.
+        let mut cm = Message::user(&crate::compact_prompt::compact_prompt(focus.as_deref()), None);
+        cm.kind = Some("compactPrompt".into());
+        msgs.push(cm);
         let meta = s.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
         // Reuse the cached prefix: same frozen tool block, system, thinking level and model selection as the turn
         // requests; the summary instruction is the last user message and `toolChoice: none` forbids tool calls.

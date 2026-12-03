@@ -21,6 +21,7 @@ import '../shell/model_registry_hub.dart';
 import '../shell/db_profile_hub.dart';
 import '../shell/provider_hub.dart';
 import '../shell/plugins_settings_hub.dart';
+import '../shell/resources_hub.dart';
 import '../shell/skills_hub.dart';
 import '../shell/subagent_defs_hub.dart';
 import '../shell/settings_prefs.dart';
@@ -86,6 +87,65 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     if (seededDb != null) _c.update((s) => s.dbProfile = seededDb);
     final seededMcp = ref.read(mcpServersProvider).valueOrNull;
     if (seededMcp != null) _c.update((s) => s.mcpServers = seededMcp);
+    final seededCommands = ref.read(commandsListProvider).valueOrNull;
+    if (seededCommands != null) {
+      _c.update((s) => s.commands = seededCommands);
+    }
+    final seededHooks = ref.read(hooksListProvider).valueOrNull;
+    if (seededHooks != null) {
+      _c.update((s) {
+        s.hooks = seededHooks.hooks;
+        s.hooksEnabled = seededHooks.hooksEnabled;
+      });
+    }
+    final seededTrust = ref.read(hookTrustProvider).valueOrNull;
+    if (seededTrust != null) {
+      _c.update((s) => s.workspaceHookTrust = seededTrust);
+    }
+    // Seed the load states too: like skills, a list fetched before
+    // Settings opened must not leave its section on the connecting state.
+    _c.update((s) {
+      s.subagentDefsLoad = loadStateOf(
+        ref.read(subagentDefsProvider),
+        retry: () async => ref.invalidate(subagentDefsProvider),
+      );
+      s.providersListLoad = loadStateOf(
+        ref.read(providersListProvider),
+        retry: () async => ref.invalidate(providersListProvider),
+      );
+      s.mcpServersLoad = loadStateOf(
+        ref.read(mcpServersProvider),
+        retry: () async => ref.invalidate(mcpServersProvider),
+      );
+      s.mcpPendingPinsLoad = loadStateOf(
+        ref.read(mcpPendingPinsProvider),
+        retry: () async => ref.invalidate(mcpPendingPinsProvider),
+      );
+      s.pluginsListLoad = loadStateOf(
+        ref.read(pluginsListProvider),
+        retry: () async => ref.invalidate(pluginsListProvider),
+      );
+      s.storePluginsListLoad = loadStateOf(
+        ref.read(storePluginsListProvider),
+        retry: () async => ref.invalidate(storePluginsListProvider),
+      );
+      s.pluginMarketplacesLoad = loadStateOf(
+        ref.read(pluginMarketplacesProvider),
+        retry: () async => ref.invalidate(pluginMarketplacesProvider),
+      );
+      s.commandsLoad = loadStateOf(
+        ref.read(commandsListProvider),
+        retry: () async => ref.invalidate(commandsListProvider),
+      );
+      s.hooksLoad = loadStateOf(
+        ref.read(hooksListProvider),
+        retry: () async => ref.invalidate(hooksListProvider),
+      );
+      s.hookTrustLoad = loadStateOf(
+        ref.read(hookTrustProvider),
+        retry: () async => ref.invalidate(hookTrustProvider),
+      );
+    });
     final seededPins = ref.read(mcpPendingPinsProvider).valueOrNull;
     if (seededPins != null && seededPins.isNotEmpty) {
       _c.update((s) => s.mcpPendingPins = seededPins);
@@ -317,7 +377,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     // MCP servers (hub mcp-sync + mcp/list): persist add/edit, then reload
     // statuses; a failure reloads too (reverting the optimistic row).
     _c.onMcpSave = (item, config) async {
-      final err = await saveMcpServer(ref.read(hostRpcProvider), item.name, config);
+      final err = await saveMcpServer(
+        ref.read(hostRpcProvider),
+        item.name,
+        config,
+        enabled: item.enabled,
+      );
       ref.invalidate(mcpServersProvider);
       if (err != null && mounted) {
         ReevToaster.show(context,
@@ -346,6 +411,118 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       return err;
     };
     _c.onMcpRefresh = () async => ref.invalidate(mcpServersProvider);
+    // Slash commands (host/commands): form edits ride the hub file
+    // commands; every mutation reloads the list so rows reflect the parsed
+    // file, and a toggle failure reloads (reverting the optimistic row).
+    _c.onCommandsRefresh = () async => ref.invalidate(commandsListProvider);
+    _c.onCommandSave = (editing, next) async {
+      final err = await saveCommand(ref, editing, next);
+      ref.invalidate(commandsListProvider);
+      if (err != null) {
+        if (!context.mounted) return err;
+        ReevToaster.show(context,
+            message: hubErrorText(context, err),
+            kind: ReevToastKind.warning);
+      }
+      return err;
+    };
+    _c.onCommandDelete = (item) async {
+      final err = await deleteCommand(ref, item);
+      ref.invalidate(commandsListProvider);
+      return err;
+    };
+    _c.onCommandToggle = (item, v) async {
+      final ok = await setCommandEnabled(ref, item, v);
+      if (!ok) {
+        ref.invalidate(commandsListProvider);
+        if (mounted) {
+          ReevToaster.show(context,
+              message: hubErrorText(context, 'fault.service.unavailable'),
+              kind: ReevToastKind.warning);
+        }
+      }
+    };
+    // Hooks (host/hooks): saveHooks rewrites the whole hooks array; each
+    // edited hook is serialized with hookItemToHub, which merges over the
+    // raw row it was loaded from so keys the form hides survive the save.
+    _c.onHooksRefresh = () async => ref.invalidate(hooksListProvider);
+    Future<String?> saveHooksWith(
+      List<HookItem> Function(List<HookItem> list) f,
+    ) async {
+      final current =
+          ref.read(hooksListProvider).valueOrNull?.hooks ?? _c.hooks;
+      final err = await saveHooksList(ref, f(current));
+      ref.invalidate(hooksListProvider);
+      if (err != null) {
+        if (!context.mounted) return err;
+        ReevToaster.show(context,
+            message: hubErrorText(context, err),
+            kind: ReevToastKind.warning);
+      }
+      return err;
+    }
+    _c.onHookSave = (editing, next) => saveHooksWith((list) {
+      if (editing == null) return [...list, next];
+      final i = list.indexOf(editing);
+      if (i < 0) return list;
+      return [for (var j = 0; j < list.length; j++) j == i ? next : list[j]];
+    });
+    _c.onHookDelete = (item) => saveHooksWith(
+      (list) => [for (final h in list) if (!identical(h, item)) h],
+    );
+    _c.onHookToggle = (item, v) => saveHooksWith(
+      (list) => [
+        for (final h in list)
+          identical(h, item) ? h.copyWith(enabled: v) : h,
+      ],
+    );
+    // Workspace hook trust (host/hooks workspaceStatus/trust/revokeTrust):
+    // workspace hooks stay inert until their declaration digest is trusted.
+    _c.onHookTrustRefresh = () async => ref.invalidate(hookTrustProvider);
+    _c.onHookTrustGrant = (item) async {
+      final err = await grantHookTrust(ref, item);
+      ref.invalidate(hookTrustProvider);
+      return err;
+    };
+    _c.onHookTrustRevoke = (item) async {
+      final err = await revokeHookTrust(ref, item);
+      ref.invalidate(hookTrustProvider);
+      return err;
+    };
+    // Browser control + computer use ride the plugins channel (reference
+    // BrowserSettingsSection / ComputerUseSection): each switch toggles its
+    // official plugin; a failure reverts the row in the section.
+    PluginItem findPlugin(String id) {
+      for (final p in _c.plugins) {
+        if (p.id == id || p.name == id) return p;
+      }
+      return PluginItem(name: id, version: '');
+    }
+    Future<String?> togglePlugin(String id, String shortName, bool v) async {
+      var item = findPlugin(id);
+      if (item.id == null && item.name == id) {
+        for (final p in _c.plugins) {
+          if (p.name == shortName) {
+            item = p;
+            break;
+          }
+        }
+      }
+      final ok = await setPluginEnabled(ref, item, v);
+      ref.invalidate(pluginsListProvider);
+      if (!ok) {
+        if (mounted) {
+          ReevToaster.show(context,
+              message: hubErrorText(context, 'fault.service.unavailable'),
+              kind: ReevToastKind.warning);
+        }
+        return hubErrorText(context, 'fault.service.unavailable');
+      }
+      return null;
+    }
+    _c.onBrowserControlChanged =
+        (v) => togglePlugin('browser-use@zcode-plugins-official', 'browser-use', v);
+    _c.onComputerUseChanged = (v) => togglePlugin('zcode-cua', 'zcode-cua', v);
   }
 
   /// Maps skillsListProvider onto the controller's skills load state:
@@ -441,42 +618,131 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     _c.subagentModels = subModels.valueOrNull ?? const [];
     _c.subagentModelsLoading = subModels.isLoading;
     ref.listen(subagentDefsProvider, (_, next) {
-      final items = next.valueOrNull;
-      if (items != null) _c.update((s) => s.subagents = items);
+      _c.update((s) {
+        s.subagentDefsLoad = loadStateOf(
+          next,
+          retry: () async => ref.invalidate(subagentDefsProvider),
+        );
+        final items = next.valueOrNull;
+        if (items != null) s.subagents = items;
+      });
     });
     // Live skills list replaces the placeholder rows once the hub answers.
     // Loading and error states map through too - valueOrNull alone dropped
     // both and left the section sitting on a misleading empty list.
     ref.listen(skillsListProvider, (_, next) => _applySkillsValue(next));
     // Live installed plugins (host/plugins/getOverview) replace the list.
+    // The browser-control and computer-use switches derive from this list
+    // (reference: both read the official plugin's enabled state).
     ref.listen(pluginsListProvider, (_, next) {
       final items = next.valueOrNull;
-      if (items != null) _c.update((s) => s.plugins = items);
+      if (items != null) {
+        _c.update((s) {
+          s.pluginsListLoad = loadStateOf(
+            next,
+            retry: () async => ref.invalidate(pluginsListProvider),
+          );
+          s.plugins = items;
+          for (final p in items) {
+            if (p.id == 'browser-use@zcode-plugins-official' ||
+                p.name == 'browser-use') {
+              s.browserControlEnabled = p.enabled;
+            }
+            if (p.id == 'zcode-cua' || p.name == 'zcode-cua') {
+              s.computerUseEnabled = p.enabled;
+            }
+          }
+        });
+      }
+    });
+    // Slash commands, hooks and workspace hook trust ride the hub channels.
+    ref.listen(commandsListProvider, (_, next) {
+      _c.update((s) {
+        s.commandsLoad = loadStateOf(
+          next,
+          retry: () async => ref.invalidate(commandsListProvider),
+        );
+        final items = next.valueOrNull;
+        if (items != null) s.commands = items;
+      });
+    });
+    ref.listen(hooksListProvider, (_, next) {
+      _c.update((s) {
+        s.hooksLoad = loadStateOf(
+          next,
+          retry: () async => ref.invalidate(hooksListProvider),
+        );
+        final v = next.valueOrNull;
+        if (v != null) {
+          s.hooks = v.hooks;
+          s.hooksEnabled = v.hooksEnabled;
+        }
+      });
+    });
+    ref.listen(hookTrustProvider, (_, next) {
+      _c.update((s) {
+        s.hookTrustLoad = loadStateOf(
+          next,
+          retry: () async => ref.invalidate(hookTrustProvider),
+        );
+        final items = next.valueOrNull;
+        if (items != null) s.workspaceHookTrust = items;
+      });
     });
     ref.listen(storePluginsListProvider, (_, next) {
-      final items = next.valueOrNull;
-      if (items != null) _c.update((s) => s.availablePlugins = items);
+      _c.update((s) {
+        s.storePluginsListLoad = loadStateOf(
+          next,
+          retry: () async => ref.invalidate(storePluginsListProvider),
+        );
+        final items = next.valueOrNull;
+        if (items != null) s.availablePlugins = items;
+      });
     });
     ref.listen(pluginMarketplacesProvider, (_, next) {
-      final items = next.valueOrNull;
-      if (items != null) _c.update((s) => s.marketplaces = items);
+      _c.update((s) {
+        s.pluginMarketplacesLoad = loadStateOf(
+          next,
+          retry: () async => ref.invalidate(pluginMarketplacesProvider),
+        );
+        final items = next.valueOrNull;
+        if (items != null) s.marketplaces = items;
+      });
     });
     ref.listen(archivedSessionsProvider, (_, rows) => _setArchived(rows));
     ref.listen(allFilesAccessProvider, (_, v) {
       if (_c.allFilesAccess != v) _c.update((s) => s.allFilesAccess = v);
     });
     ref.listen(providersListProvider, (_, next) {
-      final items = next.valueOrNull;
-      if (items != null) _c.update((s) => s.providers = items);
+      _c.update((s) {
+        s.providersListLoad = loadStateOf(
+          next,
+          retry: () async => ref.invalidate(providersListProvider),
+        );
+        final items = next.valueOrNull;
+        if (items != null) s.providers = items;
+      });
     });
     // Live MCP servers (hub mcp-sync + mcp/list) replace the empty list.
     ref.listen(mcpServersProvider, (_, next) {
-      final items = next.valueOrNull;
-      if (items != null) _c.update((s) => s.mcpServers = items);
+      _c.update((s) {
+        s.mcpServersLoad = loadStateOf(
+          next,
+          retry: () async => ref.invalidate(mcpServersProvider),
+        );
+        final items = next.valueOrNull;
+        if (items != null) s.mcpServers = items;
+      });
     });
     ref.listen(mcpPendingPinsProvider, (_, next) {
-      final items = next.valueOrNull;
-      if (items != null) _c.update((s) => s.mcpPendingPins = items);
+      _c.update((s) {
+        s.mcpPendingPinsLoad = loadStateOf(
+          next,
+          retry: () async => ref.invalidate(mcpPendingPinsProvider),
+        );
+        final items = next.valueOrNull;
+        if (items != null) s.mcpPendingPins = items;
+      });
     });
     // SafeArea: content must clear the status bar and the system nav bar
     // (emulator a11y: top tiles drew under the status bar, last row cut off).

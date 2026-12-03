@@ -13674,11 +13674,7 @@ class ReevL10nAr extends ReevL10n {
   String get settingsUsageSectionDescription =>
       'مبنية على سجل جلسات التطبيق المحلي.';
 
-  @override
-  String get settingsUsageTabAppUsage => 'استخدام التطبيق';
 
-  @override
-  String get settingsUsageTabCodingPlan => 'الخطة الفردية';
 
   @override
   String get settingsUsageSectionDescriptionRemote =>

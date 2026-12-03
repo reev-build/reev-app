@@ -243,6 +243,9 @@ Widget settingsScopeField(
 
 // ---------------------------------------------------------------- MCP
 
+/// Transports the reference form offers (mcpSettingsShared.ts FormState).
+const mcpTransportTypes = ['stdio', 'sse', 'http', 'streamableHttp'];
+
 class McpFormValue {
   McpFormValue({
     this.name = '',
@@ -250,35 +253,147 @@ class McpFormValue {
     this.command = '',
     this.args = '',
     this.url = '',
+    this.headers = '',
     this.timeoutMs = '',
     this.protocol = '',
     this.env = '',
+    this.oauth = '',
     this.workspace = false,
+    this.config,
   });
-  String name, type, command, args, url, timeoutMs, protocol, env;
+  String name, type, command, args, url, headers, timeoutMs, protocol, env;
+
+  /// Authorization config as JSON text (reference keeps it hidden and
+  /// round-trips it; there is no form control for it).
+  String oauth;
   bool workspace;
+
+  /// Raw config the form was opened with; [mcpFormConfig] merges over it
+  /// so keys the form does not show survive the round-trip.
+  Map<String, Object?>? config;
 }
 
-/// Form value -> mcp-sync server config object (overlay 84 contract: stdio
-/// {command, args?, env?} or remote {type, url, headers?}).
-Map<String, Object?> mcpFormConfig(McpFormValue v) {
-  Map<String, Object?>? env() {
-    final out = <String, Object?>{};
-    for (final line in v.env.split('\n')) {
-      final i = line.indexOf('=');
-      if (i > 0) out[line.substring(0, i).trim()] = line.substring(i + 1).trim();
+/// Parses an env / headers / oauth JSON text field. Null when empty or
+/// invalid; [mcpJsonFieldValid] blocks save on invalid text, so a null
+/// here only ever means "not set".
+Map<String, Object?>? _jsonObject(String text) {
+  final t = text.trim();
+  if (t.isEmpty) return null;
+  try {
+    final v = jsonDecode(t);
+    if (v is Map) return v.cast<String, Object?>();
+  } catch (_) {}
+  return null;
+}
+
+/// Save-time validation for the JSON text fields (reference: invalid JSON
+/// is ignored while typing and rejected on save).
+bool mcpJsonFieldValid(String text) {
+  final t = text.trim();
+  if (t.isEmpty) return true;
+  try {
+    return jsonDecode(t) is Map;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// config map -> form value (reference serverToForm in mcpSettingsShared.ts):
+/// type inference (sse / streamableHttp / stdio when a command is set, else
+/// http), env, headers and oauth as pretty JSON text, timeoutMs kept (the
+/// legacy `timeout` key is accepted on read), unknown protocolVersion
+/// values normalized to unset (= auto). The raw [config] rides along so
+/// [mcpFormConfig] can preserve keys the form does not show.
+McpFormValue mcpFormFromConfig(String name, Map config, {bool workspace = false}) {
+  String str(String k) => '${config[k] ?? ''}';
+  String jsonText(String k) {
+    final v = config[k];
+    if (v is Map && v.isNotEmpty) {
+      return const JsonEncoder.withIndent('  ').convert(v);
     }
-    return out.isEmpty ? null : out;
+    return '';
   }
 
-  if (v.type == 'stdio') {
-    return {
-      'command': v.command.trim(),
-      if (v.args.trim().isNotEmpty) 'args': v.args.trim().split(RegExp(r'\s+')),
-      if (env() != null) 'env': env(),
-    };
+  final t = str('type');
+  final type = t == 'sse'
+      ? 'sse'
+      : t == 'streamableHttp'
+          ? 'streamableHttp'
+          : str('command').isNotEmpty
+              ? 'stdio'
+              : 'http';
+  final timeout = config['timeoutMs'] ?? config['timeout'];
+  final pv = config['protocolVersion'];
+  final a = config['args'];
+  return McpFormValue(
+    name: name,
+    type: type,
+    command: str('command'),
+    args: a is List ? a.join(' ') : str('args'),
+    url: str('url'),
+    headers: jsonText('headers'),
+    env: jsonText('env'),
+    oauth: jsonText('oauth'),
+    timeoutMs: timeout is num
+        ? '${timeout.toInt()}'
+        : int.tryParse('$timeout'.trim()) != null
+            ? '$timeout'.trim()
+            : '',
+    protocol: pv == 'legacy' ? 'legacy' : pv == '2026-07-28' ? '2026-07-28' : '',
+    workspace: workspace,
+    config: config.cast<String, Object?>(),
+  );
+}
+
+/// Form value -> mcp-sync server config object (reference formToConfig in
+/// mcpSettingsShared.ts): stdio {type, command, args, env?, timeoutMs?,
+/// protocolVersion?} or remote {type, url, headers?, oauth?, timeoutMs?,
+/// protocolVersion?}. Starts from the raw config the form was opened with
+/// and rewrites only the keys the form owns, so unknown keys survive.
+Map<String, Object?> mcpFormConfig(McpFormValue v) {
+  final out = <String, Object?>{...?v.config};
+  // Keys the form owns are rewritten from the current values below;
+  // `timeout` is the legacy alias of timeoutMs and never written back.
+  for (final k in const [
+    'type',
+    'command',
+    'args',
+    'env',
+    'url',
+    'headers',
+    'oauth',
+    'timeoutMs',
+    'timeout',
+    'protocolVersion',
+  ]) {
+    out.remove(k);
   }
-  return {'type': v.type, 'url': v.url.trim()};
+  final parsedTimeout = int.tryParse(v.timeoutMs.trim());
+  final timeoutMs =
+      parsedTimeout != null && parsedTimeout > 0 ? parsedTimeout : null;
+  final protocol = switch (v.protocol) {
+    'legacy' => 'legacy',
+    '2026-07-28' || 'v2' => '2026-07-28',
+    _ => null,
+  };
+  out['type'] = v.type;
+  if (v.type == 'stdio') {
+    out['command'] = v.command.trim();
+    out['args'] = v.args.trim().isEmpty
+        ? <String>[]
+        : v.args.trim().split(RegExp(r'\s+'));
+    final env = _jsonObject(v.env);
+    if (env != null) out['env'] = env;
+  } else {
+    out['url'] = v.url.trim();
+    final headers = _jsonObject(v.headers);
+    if (headers != null) out['headers'] = headers;
+    final oauth = _jsonObject(v.oauth);
+    if (oauth != null) out['oauth'] = oauth;
+  }
+  if (timeoutMs != null) out['timeoutMs'] = timeoutMs;
+  if (protocol != null) out['protocolVersion'] = protocol;
+  return out;
 }
 
 class McpServerForm extends StatefulWidget {
@@ -303,11 +418,21 @@ class McpServerForm extends StatefulWidget {
 }
 
 class _McpServerFormState extends State<McpServerForm> {
-  late final McpFormValue v = widget.initial ?? McpFormValue();
+  // An edit opened with the raw config preloads every field from it
+  // (reference serverToForm), so headers, env, oauth, timeoutMs and
+  // protocolVersion survive an edit instead of being reset to empty.
+  late final McpFormValue v = widget.initial?.config != null
+      ? mcpFormFromConfig(
+          widget.initial!.name,
+          widget.initial!.config!,
+          workspace: widget.initial!.workspace,
+        )
+      : (widget.initial ?? McpFormValue());
   late final _name = TextEditingController(text: v.name);
   late final _command = TextEditingController(text: v.command);
   late final _args = TextEditingController(text: v.args);
   late final _url = TextEditingController(text: v.url);
+  late final _headers = TextEditingController(text: v.headers);
   late final _timeout = TextEditingController(text: v.timeoutMs);
   late final _env = TextEditingController(text: v.env);
   late final _json = TextEditingController();
@@ -317,7 +442,16 @@ class _McpServerFormState extends State<McpServerForm> {
 
   @override
   void dispose() {
-    for (final c in [_name, _command, _args, _url, _timeout, _env, _json]) {
+    for (final c in [
+      _name,
+      _command,
+      _args,
+      _url,
+      _headers,
+      _timeout,
+      _env,
+      _json,
+    ]) {
       c.dispose();
     }
     super.dispose();
@@ -329,6 +463,7 @@ class _McpServerFormState extends State<McpServerForm> {
       ..command = _command.text
       ..args = _args.text
       ..url = _url.text
+      ..headers = _headers.text
       ..timeoutMs = _timeout.text
       ..env = _env.text;
   }
@@ -337,42 +472,68 @@ class _McpServerFormState extends State<McpServerForm> {
       _name.text.trim().isNotEmpty &&
       (v.type == 'stdio'
           ? _command.text.trim().isNotEmpty
-          : _url.text.trim().isNotEmpty);
+          : _url.text.trim().isNotEmpty) &&
+      mcpJsonFieldValid(_env.text) &&
+      mcpJsonFieldValid(_headers.text);
 
-  /// form -> JSON draft, same keys as the original `formToJsonDraft`.
+  /// form -> JSON draft (reference formToJsonDraft): the full config the
+  /// save path writes, under the server name.
   String _toJson() {
     _sync();
-    final m = <String, Object?>{
-      v.type == 'stdio' ? 'command' : 'url': v.type == 'stdio'
-          ? v.command
-          : v.url,
-      'type': v.type,
-      if (v.type == 'stdio' && v.args.trim().isNotEmpty)
-        'args': v.args.trim().split(RegExp(r'\s+')),
-      if (v.timeoutMs.trim().isNotEmpty)
-        'timeout': int.tryParse(v.timeoutMs.trim()) ?? v.timeoutMs,
-    };
+    final name = v.name.trim().isEmpty ? 'my-mcp-server' : v.name.trim();
     return const JsonEncoder.withIndent(
       '  ',
-    ).convert({v.name.isEmpty ? 'server' : v.name: m});
+    ).convert({name: mcpFormConfig(v)});
   }
 
-  /// JSON draft -> form. Accepts `{name: {...}}` or `{mcpServers: {name: {...}}}`.
+  /// JSON draft -> form (reference jsonDraftToForm): accepts
+  /// `{name: {...}}`, `{mcpServers: {name: {...}}}` or a bare config object;
+  /// timeoutMs, oauth and protocolVersion survive the trip through the
+  /// form instead of being swallowed.
   bool _fromJson() {
     try {
       var o = jsonDecode(_json.text);
       if (o is! Map) throw const FormatException();
-      if (o['mcpServers'] is Map) o = o['mcpServers'];
-      final e = (o as Map).entries.first;
-      final m = e.value as Map;
-      _name.text = '${e.key}';
-      final isUrl = m['url'] != null;
-      v.type = isUrl ? 'sse' : 'stdio';
-      _command.text = '${m['command'] ?? ''}';
-      _url.text = '${m['url'] ?? ''}';
-      final a = m['args'];
-      _args.text = a is List ? a.join(' ') : '';
-      _timeout.text = '${m['timeout'] ?? ''}';
+      String name = v.name.trim();
+      Object? config = o;
+      Map? wrapper = o['mcpServers'] is Map ? o['mcpServers'] as Map : null;
+      wrapper ??= (o['type'] == null &&
+              o['command'] == null &&
+              o['url'] == null &&
+              o.entries.where((e) => e.value is Map).length == 1)
+          ? o
+          : null;
+      if (wrapper != null) {
+        final entries = wrapper.entries.where((e) => e.value is Map).toList();
+        if (entries.length != 1) throw const FormatException();
+        name = '${entries.single.key}';
+        config = entries.single.value;
+      }
+      if (config is! Map) throw const FormatException();
+      final next = mcpFormFromConfig(
+        name.isEmpty ? 'my-mcp-server' : name,
+        config,
+        workspace: v.workspace,
+      );
+      v
+        ..name = next.name
+        ..type = next.type
+        ..command = next.command
+        ..args = next.args
+        ..url = next.url
+        ..headers = next.headers
+        ..env = next.env
+        ..oauth = next.oauth
+        ..timeoutMs = next.timeoutMs
+        ..protocol = next.protocol
+        ..config = next.config;
+      _name.text = next.name;
+      _command.text = next.command;
+      _args.text = next.args;
+      _url.text = next.url;
+      _headers.text = next.headers;
+      _timeout.text = next.timeoutMs;
+      _env.text = next.env;
       setState(() => _jsonError = null);
       return true;
     } catch (_) {
@@ -383,7 +544,7 @@ class _McpServerFormState extends State<McpServerForm> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([_name, _command, _url, _json]),
+    listenable: Listenable.merge([_name, _command, _url, _headers, _env, _json]),
     builder: (context, _) => _buildForm(context),
   );
 
@@ -456,6 +617,10 @@ class _McpServerFormState extends State<McpServerForm> {
                 items: [
                   (value: 'stdio', label: l.settingsMcpFormTypeStdio),
                   (value: 'sse', label: l.settingsMcpFormTypeSse),
+                  // No l10n keys exist for the two HTTP transports yet;
+                  // Latin protocol names, like the JSON tab label.
+                  (value: 'http', label: 'HTTP'),
+                  (value: 'streamableHttp', label: 'Streamable HTTP'),
                 ],
                 value: v.type,
                 onChanged: (x) => setState(() => v.type = x),
@@ -500,7 +665,10 @@ class _McpServerFormState extends State<McpServerForm> {
                     value: 'legacy',
                     label: l.settingsMcpFormProtocolVersionLegacy,
                   ),
-                  (value: 'v2', label: l.settingsMcpFormProtocolVersionModern),
+                  (
+                    value: '2026-07-28',
+                    label: l.settingsMcpFormProtocolVersionModern,
+                  ),
                 ],
                 value: v.protocol,
                 onChanged: (x) => setState(() => v.protocol = x),
@@ -544,9 +712,15 @@ class _McpServerFormState extends State<McpServerForm> {
               label: v.type == 'stdio'
                   ? l.settingsMcpFormEnvOptional
                   : l.settingsMcpFormHeadersOptional,
-              controller: _env,
+              controller: v.type == 'stdio' ? _env : _headers,
               mono: true,
               lines: 4,
+              error:
+                  (v.type == 'stdio'
+                          ? mcpJsonFieldValid(_env.text)
+                          : mcpJsonFieldValid(_headers.text))
+                      ? null
+                      : l.settingsMcpFormJsonParseError,
               hint: v.type == 'stdio'
                   ? '{\n  "MY_API_KEY": "your-key"\n}'
                   : '{\n  "Authorization": "Bearer your-token"\n}',
@@ -578,11 +752,19 @@ class CommandForm extends StatefulWidget {
     this.initial,
     required this.onSave,
     required this.onClose,
+    this.onDelete,
   });
   final SectionScope scope;
   final CommandFormValue? initial;
-  final ValueChanged<CommandFormValue> onSave;
+
+  /// Returns an error text to show, or null when saved (subagent pattern:
+  /// the hub write runs in the section's callback and its error lands here).
+  final Future<String?> Function(CommandFormValue v) onSave;
   final VoidCallback onClose;
+
+  /// Edit only; the form runs the confirm dialog (reference CommandForm
+  /// footer delete) and returns an error text or null when deleted.
+  final Future<String?> Function()? onDelete;
   @override
   State<CommandForm> createState() => _CommandFormState();
 }
@@ -593,6 +775,8 @@ class _CommandFormState extends State<CommandForm> {
   late final _desc = TextEditingController(text: v.description);
   late final _hint = TextEditingController(text: v.argumentHint);
   late final _prompt = TextEditingController(text: v.prompt);
+  bool _saving = false;
+  String? _saveError;
 
   @override
   void dispose() {
@@ -605,9 +789,60 @@ class _CommandFormState extends State<CommandForm> {
   String? get _nameError {
     final n = _name.text.trim();
     if (n.isEmpty) return null;
-    if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(n))
+    if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(n)) {
       return widget.scope.l.settingsCommandsFormValidationNameCharacters;
+    }
+    if (n.length > 50) {
+      return widget.scope.l.settingsCommandsFormValidationNameLength('50', '1');
+    }
     return null;
+  }
+
+  Future<void> _save() async {
+    setState(() {
+      _saving = true;
+      _saveError = null;
+    });
+    v
+      ..name = _name.text.trim()
+      ..description = _desc.text.trim()
+      ..argumentHint = _hint.text.trim()
+      ..prompt = _prompt.text;
+    final err = await widget.onSave(v);
+    if (!mounted) return;
+    setState(() {
+      _saving = false;
+      _saveError = err;
+    });
+  }
+
+  Future<void> _delete() async {
+    final l = widget.scope.l;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l.settingsCommandsDeleteTitle),
+        content: Text(l.settingsCommandsDeleteDescription(_name.text.trim())),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(l.commonCancel),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(l.commonDelete),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _saving = true);
+    final err = await widget.onDelete!();
+    if (!mounted) return;
+    setState(() {
+      _saving = false;
+      _saveError = err;
+    });
   }
 
   @override
@@ -621,19 +856,21 @@ class _CommandFormState extends State<CommandForm> {
         title: editing ? l.settingsCommandsEdit : l.settingsCommandsAddNew,
         description: editing ? l.settingsCommandsEditDescription : null,
         canSave:
+            !_saving &&
             _name.text.trim().isNotEmpty &&
             _nameError == null &&
             _prompt.text.trim().isNotEmpty,
         onClose: widget.onClose,
-        onSave: () {
-          v
-            ..name = _name.text.trim()
-            ..description = _desc.text.trim()
-            ..argumentHint = _hint.text.trim()
-            ..prompt = _prompt.text;
-          widget.onSave(v);
-        },
+        onSave: _save,
+        onDelete: widget.onDelete == null ? null : _delete,
         children: [
+          if (_saveError != null)
+            Text(
+              _saveError!,
+              style: context.typography.sm.copyWith(
+                color: context.colors.destructive,
+              ),
+            ),
           settingsScopeField(
             widget.scope,
             v.workspace,
@@ -675,23 +912,32 @@ class HookFormValue {
   HookFormValue({
     this.event = 'PreToolUse',
     this.matcher = '',
-    this.runner = 'command',
+    this.type = 'process',
     this.command = '',
+    this.args = '',
+    this.shell = '',
+    this.runAsync = false,
     this.timeout = '',
+    this.statusMessage = '',
+    this.customJson = '',
     this.workspace = false,
+    this.enabled = true,
   });
-  String event, matcher, runner, command, timeout;
-  bool workspace;
+  String event, matcher, type, command, args, shell, timeout, statusMessage,
+      customJson;
+  bool runAsync, workspace, enabled;
 }
 
+/// Reference HookForm HOOK_EVENTS: SessionEnd and Notification do not exist
+/// there; PermissionRequest and PostToolUseFailure do.
 const settingsHookEvents = [
-  'PreToolUse',
-  'PostToolUse',
-  'UserPromptSubmit',
   'SessionStart',
-  'SessionEnd',
+  'UserPromptSubmit',
+  'PreToolUse',
+  'PermissionRequest',
+  'PostToolUse',
+  'PostToolUseFailure',
   'Stop',
-  'Notification',
 ];
 
 class HookForm extends StatefulWidget {
@@ -701,11 +947,18 @@ class HookForm extends StatefulWidget {
     this.initial,
     required this.onSave,
     required this.onClose,
+    this.onDelete,
   });
   final SectionScope scope;
   final HookFormValue? initial;
-  final ValueChanged<HookFormValue> onSave;
+
+  /// Returns an error text to show, or null when saved.
+  final Future<String?> Function(HookFormValue v) onSave;
   final VoidCallback onClose;
+
+  /// Edit only; the form runs the confirm dialog and returns an error text
+  /// or null when deleted.
+  final Future<String?> Function()? onDelete;
   @override
   State<HookForm> createState() => _HookFormState();
 }
@@ -714,14 +967,94 @@ class _HookFormState extends State<HookForm> {
   late final v = widget.initial ?? HookFormValue();
   late final _matcher = TextEditingController(text: v.matcher);
   late final _command = TextEditingController(text: v.command);
+  late final _args = TextEditingController(text: v.args);
+  late final _shell = TextEditingController(text: v.shell);
   late final _timeout = TextEditingController(text: v.timeout);
+  late final _status = TextEditingController(text: v.statusMessage);
+  late final _custom = TextEditingController(text: v.customJson);
+  bool _saving = false;
+  String? _saveError;
 
   @override
   void dispose() {
-    for (final c in [_matcher, _command, _timeout]) {
+    for (final c in [
+      _matcher,
+      _command,
+      _args,
+      _shell,
+      _timeout,
+      _status,
+      _custom,
+    ]) {
       c.dispose();
     }
     super.dispose();
+  }
+
+  /// Reference custom JSON validation: empty is fine, otherwise it must be
+  /// a JSON object (not an array, not a scalar).
+  String? get _customError {
+    final t = _custom.text.trim();
+    if (t.isEmpty) return null;
+    final l = widget.scope.l;
+    Object? parsed;
+    try {
+      parsed = jsonDecode(t);
+    } catch (_) {
+      return l.settingsHooksCustomJsonParseError;
+    }
+    if (parsed is! Map) return l.settingsHooksCustomJsonObjectError;
+    return null;
+  }
+
+  Future<void> _save() async {
+    setState(() {
+      _saving = true;
+      _saveError = null;
+    });
+    v
+      ..matcher = _matcher.text.trim()
+      ..command = _command.text.trim()
+      ..args = _args.text
+      ..shell = _shell.text.trim()
+      ..timeout = _timeout.text.trim()
+      ..statusMessage = _status.text.trim()
+      ..customJson = _custom.text.trim();
+    final err = await widget.onSave(v);
+    if (!mounted) return;
+    setState(() {
+      _saving = false;
+      _saveError = err;
+    });
+  }
+
+  Future<void> _delete() async {
+    final l = widget.scope.l;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l.settingsHooksDelete),
+        content: Text(l.settingsHooksDeleteDescription(v.event)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(l.commonCancel),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(l.commonDelete),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _saving = true);
+    final err = await widget.onDelete!();
+    if (!mounted) return;
+    setState(() {
+      _saving = false;
+      _saveError = err;
+    });
   }
 
   @override
@@ -729,21 +1062,26 @@ class _HookFormState extends State<HookForm> {
     final l = widget.scope.l;
     final editing = widget.initial != null;
     return ListenableBuilder(
-      listenable: _command,
+      listenable: Listenable.merge([_command, _custom]),
       builder: (context, _) => SettingsFormPage(
         scope: widget.scope,
         title: editing ? l.settingsHooksEdit : l.settingsHooksAdd,
         backLabel: l.settingsHooksBackToList,
-        canSave: _command.text.trim().isNotEmpty,
+        canSave:
+            !_saving &&
+            _command.text.trim().isNotEmpty &&
+            _customError == null,
         onClose: widget.onClose,
-        onSave: () {
-          v
-            ..matcher = _matcher.text.trim()
-            ..command = _command.text.trim()
-            ..timeout = _timeout.text.trim();
-          widget.onSave(v);
-        },
+        onSave: _save,
+        onDelete: widget.onDelete == null ? null : _delete,
         children: [
+          if (_saveError != null)
+            Text(
+              _saveError!,
+              style: context.typography.sm.copyWith(
+                color: context.colors.destructive,
+              ),
+            ),
           settingsScopeField(
             widget.scope,
             v.workspace,
@@ -777,11 +1115,11 @@ class _HookFormState extends State<HookForm> {
               alignment: AlignmentDirectional.centerStart,
               child: SettingsSegmentedTabs<String>(
                 items: [
-                  (value: 'command', label: l.settingsHooksTypeCommand),
                   (value: 'process', label: l.settingsHooksTypeProcess),
+                  (value: 'command', label: l.settingsHooksTypeCommand),
                 ],
-                value: v.runner,
-                onChanged: (x) => setState(() => v.runner = x),
+                value: v.type,
+                onChanged: (x) => setState(() => v.type = x),
               ),
             ),
           ),
@@ -792,12 +1130,55 @@ class _HookFormState extends State<HookForm> {
             mono: true,
             lines: 2,
           ),
+          // Reference: process runners take args (one per line); command
+          // runners take a shell override and an async switch.
+          if (v.type == 'process')
+            SettingsFormField(
+              label: l.settingsHooksArgs,
+              controller: _args,
+              hint: l.settingsHooksArgsPlaceholder,
+              helper: l.settingsHooksArgsHint,
+              mono: true,
+              lines: 4,
+            )
+          else ...[
+            SettingsFormField(
+              label: l.settingsHooksShell,
+              controller: _shell,
+              hint: l.settingsHooksShellPlaceholder,
+              mono: true,
+            ),
+            SettingsFormLabeled(
+              label: l.settingsHooksAsync,
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: SettingsSwitch(
+                  value: v.runAsync,
+                  label: l.settingsHooksAsync,
+                  onChanged: (x) => setState(() => v.runAsync = x),
+                ),
+              ),
+            ),
+          ],
+          // Reference advanced section: timeout, status message, custom JSON.
           SettingsFormField(
             label: l.settingsHooksTimeout,
             controller: _timeout,
             mono: true,
             keyboardType: TextInputType.number,
             helper: l.settingsHooksTimeoutHint,
+          ),
+          SettingsFormField(
+            label: l.settingsHooksStatusMessage,
+            controller: _status,
+            hint: l.settingsHooksStatusMessagePlaceholder,
+          ),
+          SettingsFormField(
+            label: l.settingsHooksCustomJson,
+            controller: _custom,
+            mono: true,
+            lines: 4,
+            error: _customError,
           ),
         ],
       ),

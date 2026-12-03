@@ -122,6 +122,56 @@ void main() {
     expect(await saveMcpServer(null, 'x', const {}), isNotNull);
   });
 
+  test('editing a disabled server keeps it disabled (hub read-back)',
+      () async {
+    // Fake hub with the audited upsert semantics: it replaces the whole
+    // entry with the incoming config and keeps enabled only when the call
+    // passes it. The glue must say what it means.
+    final store = <String, Map<String, dynamic>>{
+      'off': {
+        'name': 'off',
+        'config': {'command': 'srv'},
+        'enabled': false,
+        'source': 'zcode',
+      },
+    };
+    Future<Object?> rpc(String m, Map<String, dynamic> p) async {
+      if (m == 'host/mcp-sync/saveMcpToUserDirectory') {
+        final name = p['name'] as String;
+        if (p['action'] == 'upsert') {
+          store[name] = {
+            'name': name,
+            'config': p['config'],
+            'enabled': p.containsKey('enabled') ? p['enabled'] : true,
+            'source': 'zcode',
+          };
+        } else if (p['action'] == 'set-enabled') {
+          store[name]!['enabled'] = p['enabled'];
+        }
+        return {'success': true};
+      }
+      if (m == 'host/mcp-sync/loadMcpFromUserDirectory') {
+        return {'servers': store.values.toList()};
+      }
+      throw UnsupportedError(m);
+    }
+
+    final err = await saveMcpServer(
+      rpc,
+      'off',
+      {'command': 'srv', 'env': {'A': '1'}},
+      enabled: false,
+    );
+    expect(err, isNull);
+    // Read back from the hub, not from any local field.
+    final loaded =
+        await rpc('host/mcp-sync/loadMcpFromUserDirectory', const {}) as Map;
+    final off =
+        (loaded['servers'] as List).singleWhere((s) => s['name'] == 'off');
+    expect(off['enabled'], isFalse);
+    expect((off['config'] as Map)['env'], {'A': '1'});
+  });
+
   test('toggleMcpServer posts the set-enabled action', () async {
     Map<String, dynamic>? sent;
     Future<Object?> rpc(String m, Map<String, dynamic> p) async {

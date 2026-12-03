@@ -4003,8 +4003,6 @@
   "settingsModelProviderPresetTitle": "المزوّدون",
   "settingsUsageSectionTitle": "إحصاءات الاستخدام",
   "settingsUsageSectionDescription": "مبنية على سجل جلسات التطبيق المحلي.",
-  "settingsUsageTabAppUsage": "استخدام التطبيق",
-  "settingsUsageTabCodingPlan": "الخطة الفردية",
   "settingsUsageSectionDescriptionRemote": "مزامنة من واجهة مراقبة المزوّد المحدد للحصول على استخدام الرموز والأدوات الفعلي.",
   "settingsUsageRemoteTokenHint": "من واجهة استخدام نماذج المزوّد المحدد",
   "settingsUsageCalls": "الاستدعاءات",

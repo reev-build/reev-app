@@ -23412,17 +23412,7 @@ abstract class ReevL10n {
   /// **'Built from local app session history.'**
   String get settingsUsageSectionDescription;
 
-  /// Source key: settings.usage.tab.appUsage
-  ///
-  /// In en, this message translates to:
-  /// **'App usage'**
-  String get settingsUsageTabAppUsage;
 
-  /// Source key: settings.usage.tab.codingPlan
-  ///
-  /// In en, this message translates to:
-  /// **'Individual Plan'**
-  String get settingsUsageTabCodingPlan;
 
   /// Source key: settings.usage.sectionDescriptionRemote
   ///

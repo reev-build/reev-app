@@ -42,7 +42,10 @@ class _MemorySectionState extends State<MemorySection> {
               control: switchControl(
                 l.settingsMemoryWorkspaceMemory,
                 sc.memoryEnabled,
-                (v) => sc.update((s) => s.memoryEnabled = v),
+                (v) {
+                  sc.update((s) => s.memoryEnabled = v);
+                  sc.onMemoryEnabledChanged?.call(v);
+                },
               ),
             ),
           ],
@@ -77,16 +80,19 @@ class _MemorySectionState extends State<MemorySection> {
                           description: l.settingsMemoryViewerDescription,
                         ),
                       ),
-                      ReevButton(
-                        label: l.settingsMemoryViewerRefresh,
-                        variant: ReevButtonVariant.ghost,
-                        icon: Icon(
-                          Icons.refresh,
-                          size: 16,
-                          color: c.foreground,
+                      // No hub memory channel exists yet: without a
+                      // refresh hook the button is hidden, not dead.
+                      if (sc.onMemoryRefresh != null)
+                        ReevButton(
+                          label: l.settingsMemoryViewerRefresh,
+                          variant: ReevButtonVariant.ghost,
+                          icon: Icon(
+                            Icons.refresh,
+                            size: 16,
+                            color: c.foreground,
+                          ),
+                          onPressed: () => sc.onMemoryRefresh!(),
                         ),
-                        onPressed: null,
-                      ),
                     ],
                   ),
                   const SizedBox(height: 12),
@@ -165,6 +171,7 @@ class BrowserSection extends StatelessWidget {
       String desc,
       String action, {
       bool destructive = false,
+      Future<String?> Function()? onPressed,
     }) => SettingsRow(
       wide: true,
       label: title,
@@ -174,7 +181,7 @@ class BrowserSection extends StatelessWidget {
         variant: destructive
             ? ReevButtonVariant.destructive
             : ReevButtonVariant.secondary,
-        onPressed: null,
+        onPressed: onPressed == null ? null : () => onPressed(),
       ),
     );
     return SectionStack(
@@ -187,14 +194,24 @@ class BrowserSection extends StatelessWidget {
               control: switchControl(
                 l.settingsBrowserControlTitle,
                 sc.browserControlEnabled,
-                (v) => sc.update((s) => s.browserControlEnabled = v),
+                // Reference BrowserSettingsSection: toggles the browser-use
+                // plugin; a failure restores the previous value.
+                (v) async {
+                  sc.update((s) => s.browserControlEnabled = v);
+                  final err = await sc.onBrowserControlChanged?.call(v);
+                  if (err != null) {
+                    sc.update((s) => s.browserControlEnabled = !v);
+                  }
+                },
               ),
             ),
-            actionRow(
-              l.settingsBrowserImportTitle,
-              l.settingsBrowserImportDescription,
-              l.settingsBrowserImportAction,
-            ),
+            if (scope.env.isDesktop && sc.onBrowserImport != null)
+              actionRow(
+                l.settingsBrowserImportTitle,
+                l.settingsBrowserImportDescription,
+                l.settingsBrowserImportAction,
+                onPressed: sc.onBrowserImport,
+              ),
           ],
         ),
         Column(
@@ -211,7 +228,10 @@ class BrowserSection extends StatelessWidget {
                   control: switchControl(
                     l.settingsEmbeddedBrowserAllowInsecureCertificates,
                     sc.allowInsecureCerts,
-                    (v) => sc.update((s) => s.allowInsecureCerts = v),
+                    (v) {
+                      sc.update((s) => s.allowInsecureCerts = v);
+                      sc.onAllowInsecureCertsChanged?.call(v);
+                    },
                   ),
                 ),
               ],
@@ -230,20 +250,25 @@ class BrowserSection extends StatelessWidget {
                   color: c.foregroundSubtle,
                 ),
               )
-            else
+            else if (sc.onBrowserClearCache != null ||
+                sc.onBrowserClearAll != null)
               SettingsGroupCard(
                 children: [
-                  actionRow(
-                    l.settingsBrowserClearCacheTitle,
-                    l.settingsBrowserClearCacheDescription,
-                    l.settingsBrowserClearCacheAction,
-                  ),
-                  actionRow(
-                    l.settingsBrowserClearAllTitle,
-                    l.settingsBrowserClearAllDescription,
-                    l.settingsBrowserClearAllAction,
-                    destructive: true,
-                  ),
+                  if (sc.onBrowserClearCache != null)
+                    actionRow(
+                      l.settingsBrowserClearCacheTitle,
+                      l.settingsBrowserClearCacheDescription,
+                      l.settingsBrowserClearCacheAction,
+                      onPressed: sc.onBrowserClearCache,
+                    ),
+                  if (sc.onBrowserClearAll != null)
+                    actionRow(
+                      l.settingsBrowserClearAllTitle,
+                      l.settingsBrowserClearAllDescription,
+                      l.settingsBrowserClearAllAction,
+                      destructive: true,
+                      onPressed: sc.onBrowserClearAll,
+                    ),
                 ],
               ),
           ],
@@ -267,19 +292,25 @@ class ComputerUseSection extends StatelessWidget {
         title: l.settingsComputerUseUnsupportedTitle,
       );
     }
-    Widget perm(String name, String purpose, bool granted) =>
-        SettingsResourceRow(
-          title: name,
-          subtitle: purpose,
-          trailing: Flexible(
-            child: SettingsStatusBadge(
-              tone: granted ? SettingsTone.green : SettingsTone.amber,
-              label: granted
-                  ? l.cuaPermissionStatusGranted
-                  : l.cuaPermissionStatusMissing,
-            ),
-          ),
-        );
+    Widget perm(CuaPermissionItem p) => SettingsResourceRow(
+      title: p.name,
+      subtitle: p.purpose,
+      // No Flexible wrapper: SettingsResourceRow places trailing under an
+      // Align (not a Flex), so a Flexible here throws. The badge sizes
+      // itself and its own label ellipsis handles long text.
+      trailing: SettingsStatusBadge(
+        tone: p.granted == null
+            ? SettingsTone.muted
+            : p.granted!
+                ? SettingsTone.green
+                : SettingsTone.amber,
+        label: p.granted == null
+            ? l.cuaPermissionStatusUnknown
+            : p.granted!
+                ? l.cuaPermissionStatusGranted
+                : l.cuaPermissionStatusMissing,
+      ),
+    );
     return SectionStack(
       children: [
         SettingsGroupCard(
@@ -290,35 +321,45 @@ class ComputerUseSection extends StatelessWidget {
               control: switchControl(
                 l.settingsComputerUseToggleLabel,
                 sc.computerUseEnabled,
-                (v) => sc.update((s) => s.computerUseEnabled = v),
+                // Reference ComputerUseSection: toggles the zcode-cua
+                // plugin; a failure restores the previous value.
+                (v) async {
+                  sc.update((s) => s.computerUseEnabled = v);
+                  final err = await sc.onComputerUseChanged?.call(v);
+                  if (err != null) {
+                    sc.update((s) => s.computerUseEnabled = !v);
+                  }
+                },
               ),
             ),
             SettingsRow(
               label: l.settingsComputerUseComposerEntryLabel,
-              control: switchControl(
-                l.settingsComputerUseComposerEntryLabel,
-                sc.computerUseComposerEntry,
-                (v) => sc.update((s) => s.computerUseComposerEntry = v),
+              control: SettingsSwitch(
+                label: l.settingsComputerUseComposerEntryLabel,
+                value: sc.computerUseComposerEntry,
+                // Disabled while the master switch is off (SettingsSwitch
+                // takes a nullable onChanged; switchControl does not).
+                onChanged: sc.computerUseEnabled
+                    ? (v) {
+                        sc.update(
+                          (s) => s.computerUseComposerEntry = v,
+                        );
+                        sc.onComputerUseComposerEntryChanged?.call(v);
+                      }
+                    : null,
               ),
             ),
           ],
         ),
-        if (sc.computerUseEnabled && scope.env.isMac)
+        // Permissions render only from the live probe result; nothing is
+        // hardcoded and the group stays hidden until a probe lands.
+        if (sc.computerUseEnabled &&
+            scope.env.isMac &&
+            sc.cuaPermissions.isNotEmpty)
           SettingsResourceGroup(
             title: l.cuaPermissionStatusUnknown,
-            count: 2,
-            children: [
-              perm(
-                l.cuaPermissionPermAccessibility,
-                l.cuaPermissionPermAccessibilityPurpose,
-                true,
-              ),
-              perm(
-                l.cuaPermissionPermScreenRecording,
-                l.cuaPermissionPermScreenRecordingPurpose,
-                false,
-              ),
-            ],
+            count: sc.cuaPermissions.length,
+            children: [for (final p in sc.cuaPermissions) perm(p)],
           ),
       ],
     );
@@ -522,20 +563,17 @@ class _ShortcutsSectionState extends State<ShortcutsSection> {
   }
 }
 
-/// Port of `UsageStatsSection` (app usage tab): stat cards, trend bars, heatmap-lite.
-class UsageSection extends StatefulWidget {
+/// Port of `UsageStatsSection`: stat cards, trend bars, heatmap-lite.
+/// The reference hides provider accounts / coding plans / quota for local
+/// standalone apps, so the "plan" tab is not ported - this is the app-usage
+/// view only.
+class UsageSection extends StatelessWidget {
   const UsageSection({super.key, required this.scope});
   final SectionScope scope;
   @override
-  State<UsageSection> createState() => _UsageSectionState();
-}
-
-class _UsageSectionState extends State<UsageSection> {
-  String _tab = 'app';
-  @override
   Widget build(BuildContext context) {
-    final l = widget.scope.l;
-    final u = widget.scope.c.usage;
+    final l = scope.l;
+    final u = scope.c.usage;
     final c = context.colors;
     final t = context.typography;
     String fmt(int n) => formatCount(n);
@@ -566,18 +604,7 @@ class _UsageSectionState extends State<UsageSection> {
     return SectionStack(
       gap: 16,
       children: [
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: SettingsSegmentedTabs<String>(
-            items: [
-              (value: 'app', label: l.settingsUsageTabAppUsage),
-              (value: 'plan', label: l.settingsUsageTabCodingPlan),
-            ],
-            value: _tab,
-            onChanged: (v) => setState(() => _tab = v),
-          ),
-        ),
-        if (u == null || _tab == 'plan')
+        if (u == null)
           SettingsEmpty(
             icon: Icons.bar_chart,
             title: l.settingsUsageEmptyTitle,

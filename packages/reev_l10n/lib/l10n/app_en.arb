@@ -17741,14 +17741,6 @@
   "@settingsUsageSectionDescription": {
     "description": "Source key: settings.usage.sectionDescription"
   },
-  "settingsUsageTabAppUsage": "App usage",
-  "@settingsUsageTabAppUsage": {
-    "description": "Source key: settings.usage.tab.appUsage"
-  },
-  "settingsUsageTabCodingPlan": "Individual Plan",
-  "@settingsUsageTabCodingPlan": {
-    "description": "Source key: settings.usage.tab.codingPlan"
-  },
   "settingsUsageSectionDescriptionRemote": "Synced from the selected provider monitor API for real token and tool usage.",
   "@settingsUsageSectionDescriptionRemote": {
     "description": "Source key: settings.usage.sectionDescriptionRemote"

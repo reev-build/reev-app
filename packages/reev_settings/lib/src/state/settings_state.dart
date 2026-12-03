@@ -30,6 +30,7 @@ class McpServerItem {
     this.url = '',
     this.enabled = true,
     this.editable = true,
+    this.rawConfig = const {},
   });
   final String name;
   final String type;
@@ -55,6 +56,11 @@ class McpServerItem {
   final String command;
   final String args;
   final String url;
+
+  /// The raw hub config map, unmodified. The edit form preloads through
+  /// mcpFormFromConfig and mcpFormConfig merges over it, so keys the form
+  /// does not show (headers, oauth, env, unknown extras) survive a save.
+  final Map rawConfig;
 }
 
 /// Phase of one hub-backed list load: connecting until the hub answers,
@@ -115,6 +121,8 @@ class SkillItem {
     this.installState = 'ready',
     this.skillClass = 'a',
     this.builtIn = false,
+    this.pluginId = '',
+    this.pluginName = '',
   });
   final String name;
 
@@ -133,6 +141,12 @@ class SkillItem {
 
   /// ready | needs-install (class-b skills with tool requirements).
   final String installState;
+
+  /// Owning plugin on plugin-scope rows (hub skill-registry sends both
+  /// keys on every row, JSON null elsewhere): the skills lane groups
+  /// plugin rows by these. Empty when absent.
+  final String pluginId;
+  final String pluginName;
 
   /// a | b (bundle classification).
   final String skillClass;
@@ -161,10 +175,56 @@ class CommandItem {
     required this.name,
     this.description,
     this.scopeIsWorkspace = false,
+    this.argumentHint = '',
+    this.prompt = '',
+    this.enabled = true,
+    this.filePath = '',
+    this.scope = 'user',
+    this.pluginName,
+    this.editable = true,
   });
   final String name;
   final String? description;
   final bool scopeIsWorkspace;
+
+  /// Reference CommandCard: the hint renders next to the /name.
+  final String argumentHint;
+
+  /// Slash-command body (the .md file's prompt). The form requires it and
+  /// the hub's write/updateCommandFile persists it - dropping it here is
+  /// what used to make a saved command lose its prompt.
+  final String prompt;
+
+  /// Reference CommandCard row switch (commands/setCommandEnabled).
+  final bool enabled;
+
+  /// Hub file path; deleteCommandFile and setCommandEnabled address the
+  /// command by it.
+  final String filePath;
+
+  /// user | workspace | plugin | skill | runtime (commands/listAll groups).
+  final String scope;
+
+  /// Plugin group label for plugin-scope rows.
+  final String? pluginName;
+
+  /// Reference isEditableUserCommand: only zcode-source user/workspace
+  /// commands open the form; plugin, skill, runtime and imported
+  /// (source "agents") rows are read-only.
+  final bool editable;
+
+  CommandItem copyWith({bool? enabled}) => CommandItem(
+    name: name,
+    description: description,
+    scopeIsWorkspace: scopeIsWorkspace,
+    argumentHint: argumentHint,
+    prompt: prompt,
+    enabled: enabled ?? this.enabled,
+    filePath: filePath,
+    scope: scope,
+    pluginName: pluginName,
+    editable: editable,
+  );
 }
 
 class HookItem {
@@ -172,10 +232,116 @@ class HookItem {
     required this.event,
     required this.command,
     this.scopeIsWorkspace = false,
+    this.matcher = '',
+    this.type = 'process',
+    this.args = const [],
+    this.shell = '',
+    this.runAsync = false,
+    this.timeout,
+    this.statusMessage = '',
+    this.custom,
+    this.enabled = true,
+    this.raw = const {},
   });
   final String event;
   final String command;
   final bool scopeIsWorkspace;
+
+  /// Tool/glob matcher (reference HookForm; empty = all).
+  final String matcher;
+
+  /// process | command (reference HookType). Process runs with [args];
+  /// command runs through [shell] and may run [runAsync].
+  final String type;
+  final List<String> args;
+
+  /// Shell override for command-type hooks. The reference also allows the
+  /// legacy boolean `shell: true`; that form is preserved through [raw],
+  /// never edited here.
+  final String shell;
+  final bool runAsync;
+
+  /// Seconds; null falls back to the reference default (60) on save.
+  final int? timeout;
+  final String statusMessage;
+
+  /// Reference custom JSON object (advanced).
+  final Map<String, Object?>? custom;
+
+  /// Reference HooksList row switch. The hub persists the whole list
+  /// (saveHooks), so toggling re-saves the list with this flipped.
+  final bool enabled;
+
+  /// The exact hub row this hook was loaded from. Save starts from it and
+  /// overlays edited fields, so keys the form does not show survive the
+  /// round-trip.
+  final Map<String, Object?> raw;
+
+  HookItem copyWith({
+    String? event,
+    String? command,
+    bool? scopeIsWorkspace,
+    String? matcher,
+    String? type,
+    List<String>? args,
+    String? shell,
+    bool? runAsync,
+    int? timeout,
+    String? statusMessage,
+    Map<String, Object?>? custom,
+    bool? enabled,
+    Map<String, Object?>? raw,
+  }) => HookItem(
+    event: event ?? this.event,
+    command: command ?? this.command,
+    scopeIsWorkspace: scopeIsWorkspace ?? this.scopeIsWorkspace,
+    matcher: matcher ?? this.matcher,
+    type: type ?? this.type,
+    args: args ?? this.args,
+    shell: shell ?? this.shell,
+    runAsync: runAsync ?? this.runAsync,
+    timeout: timeout ?? this.timeout,
+    statusMessage: statusMessage ?? this.statusMessage,
+    custom: custom ?? this.custom,
+    enabled: enabled ?? this.enabled,
+    raw: raw ?? this.raw,
+  );
+}
+
+/// One workspace hook declaration's trust state (hub hooks channel
+/// workspaceStatus / trust / revokeTrust, rpc.rs:667-675): a workspace
+/// hook's switch stays locked until its declaration digest is trusted.
+class HookTrustItem {
+  const HookTrustItem({
+    required this.digest,
+    this.trusted = false,
+    this.event = '',
+    this.command = '',
+  });
+
+  /// hookDeclarationDigest the trust commands address.
+  final String digest;
+  final bool trusted;
+  final String event, command;
+}
+
+/// Live macOS permission state for computer use (reference
+/// cuaPermissionService). The permission group renders only from this
+/// list and stays hidden while it is empty - never a hardcoded status.
+class CuaPermissionItem {
+  const CuaPermissionItem({
+    required this.id,
+    required this.name,
+    required this.purpose,
+    this.granted,
+  });
+
+  /// accessibility | screenRecording.
+  final String id;
+  final String name, purpose;
+
+  /// null = unknown (probe pending).
+  final bool? granted;
 }
 
 class PluginItem {
@@ -736,6 +902,7 @@ class SettingsController extends ChangeNotifier {
     this.terminalFontFamily = '',
     this.dataBaseDir = '~',
     this.memoryEnabled = true,
+    this.hooksEnabled = true,
     this.browserControlEnabled = false,
     this.allowInsecureCerts = false,
     this.computerUseEnabled = false,
@@ -795,6 +962,10 @@ class SettingsController extends ChangeNotifier {
   String terminalFontFamily;
   String dataBaseDir;
   bool memoryEnabled;
+
+  /// Master hooks switch (hub hooks/loadHooks `hooksEnabled`, legacy
+  /// disableAllHooks inverted). Persisted through onHooksEnabledToggle.
+  bool hooksEnabled;
   bool browserControlEnabled;
   bool allowInsecureCerts;
   bool computerUseEnabled;
@@ -807,6 +978,26 @@ class SettingsController extends ChangeNotifier {
   /// connecting / loading / error + retry instead of an empty list that
   /// may be a failed or in-flight fetch. Mapped by the app glue.
   LoadState skillsLoad = const LoadState(LoadPhase.connecting);
+
+  /// Same load-state treatment for the remaining hub-backed lists (second
+  /// pass after skills): the app glue maps each provider through
+  /// loadStateOf so the sections can render connecting / loading /
+  /// error + retry instead of a misleading empty list.
+  LoadState subagentDefsLoad = const LoadState(LoadPhase.connecting);
+  LoadState providersListLoad = const LoadState(LoadPhase.connecting);
+  LoadState mcpServersLoad = const LoadState(LoadPhase.connecting);
+  LoadState mcpPendingPinsLoad = const LoadState(LoadPhase.connecting);
+  LoadState pluginsListLoad = const LoadState(LoadPhase.connecting);
+  LoadState storePluginsListLoad = const LoadState(LoadPhase.connecting);
+  LoadState pluginMarketplacesLoad = const LoadState(LoadPhase.connecting);
+
+  /// Commands / hooks / workspace hook-trust load states (resources_hub
+  /// commandsListProvider / hooksListProvider / hookTrustProvider). Same
+  /// reason as the seven above: a list that renders only the loaded value
+  /// can only show empty, and empty is indistinguishable from failed.
+  LoadState commandsLoad = const LoadState(LoadPhase.connecting);
+  LoadState hooksLoad = const LoadState(LoadPhase.connecting);
+  LoadState hookTrustLoad = const LoadState(LoadPhase.connecting);
   List<CommandItem> commands;
   List<HookItem> hooks;
   List<PluginItem> plugins;
@@ -961,6 +1152,60 @@ class SettingsController extends ChangeNotifier {
   Future<String?> Function(PluginItem item)? onPluginUpdate;
   Future<void> Function()? onPluginsRefresh;
 
+  /// Commands (app layer, hub commands channel: listAll / writeCommandFile
+  /// / updateCommandFile / deleteCommandFile / setCommandEnabled). Save
+  /// gets the item being edited (null = create) and returns an error text
+  /// or null; the app reloads [commands] afterwards. Without hooks the
+  /// section is read-only.
+  Future<void> Function()? onCommandsRefresh;
+  Future<String?> Function(CommandItem? editing, CommandItem next)?
+  onCommandSave;
+  Future<String?> Function(CommandItem item)? onCommandDelete;
+  void Function(CommandItem item, bool enabled)? onCommandToggle;
+
+  /// Hooks (app layer, hub hooks channel: loadHooks / saveHooks). Same
+  /// contract as commands; toggle re-saves the whole list with the row
+  /// flipped and returns an error text or null.
+  Future<void> Function()? onHooksRefresh;
+  Future<String?> Function(HookItem? editing, HookItem next)? onHookSave;
+  Future<String?> Function(HookItem item)? onHookDelete;
+  Future<String?> Function(HookItem item, bool enabled)? onHookToggle;
+
+  /// Master hooks switch (legacy disableAllHooks, inverted).
+  void Function(bool enabled)? onHooksEnabledToggle;
+
+  /// Workspace hook trust (hub hooks workspaceStatus / trust /
+  /// revokeTrust). Empty list hides the trust notice.
+  List<HookTrustItem> workspaceHookTrust = const [];
+  Future<void> Function()? onHookTrustRefresh;
+  Future<String?> Function(HookTrustItem item)? onHookTrustGrant;
+  Future<String?> Function(HookTrustItem item)? onHookTrustRevoke;
+
+  /// Memory page: the switch persists (app KV) and notifies the consumer;
+  /// the viewer reloads through [onMemoryRefresh]. While onMemoryRefresh
+  /// is null the refresh action is hidden (no hub memory channel yet).
+  void Function(bool enabled)? onMemoryEnabledChanged;
+  Future<void> Function()? onMemoryRefresh;
+
+  /// Browser control switch: toggles the browser-use plugin through
+  /// plugins/setPluginEnabled (reference BrowserSettingsSection). Returns
+  /// an error text or null. [onAllowInsecureCertsChanged] persists the
+  /// embedded-browser cert switch. Import / clear actions render only
+  /// when their hook exists (no channel on the phone).
+  Future<String?> Function(bool enabled)? onBrowserControlChanged;
+  void Function(bool enabled)? onAllowInsecureCertsChanged;
+  Future<String?> Function()? onBrowserImport;
+  Future<String?> Function()? onBrowserClearCache;
+  Future<String?> Function()? onBrowserClearAll;
+
+  /// Computer use: the master switch toggles the zcode-cua plugin through
+  /// plugins/setPluginEnabled; the composer entry switch persists
+  /// separately (reference ComputerUseSection). [cuaPermissions] is the
+  /// live macOS probe result; empty hides the permission group.
+  Future<String?> Function(bool enabled)? onComputerUseChanged;
+  void Function(bool enabled)? onComputerUseComposerEntryChanged;
+  List<CuaPermissionItem> cuaPermissions = const [];
+
   /// Max concurrent subagents (1..16). The app persists it and pushes it to
   /// the engine from [onSubagentMaxConcurrentChanged].
   int subagentMaxConcurrent;
@@ -988,25 +1233,12 @@ class SettingsController extends ChangeNotifier {
     // No placeholder rows: the page renders the live skill-registry
     // catalog, and shows its empty state until the hub answers.
     skills: const [],
-    commands: const [
-      CommandItem(
-        name: 'review',
-        description: 'Review the current diff for bugs.',
-      ),
-      CommandItem(
-        name: 'ship',
-        description: 'Run tests, commit and push.',
-        scopeIsWorkspace: true,
-      ),
-    ],
-    hooks: const [
-      HookItem(event: 'PreToolUse', command: 'scripts/guard.sh'),
-      HookItem(
-        event: 'Stop',
-        command: 'notify-send done',
-        scopeIsWorkspace: true,
-      ),
-    ],
+    // No placeholder rows: the page renders the live commands/listAll
+    // catalog, and shows its empty state until the hub answers.
+    commands: const [],
+    // No placeholder rows: the page renders the live hooks/loadHooks list,
+    // and shows its empty state until the hub answers.
+    hooks: const [],
     // No placeholder rows: the page renders the live plugins/overview
     // list, and shows its empty state until the hub answers.
     plugins: const [],
@@ -1045,18 +1277,9 @@ class SettingsController extends ChangeNotifier {
         baseUrl: 'http://127.0.0.1:11434/v1',
       ),
     ],
-    memoryFiles: const [
-      MemoryFileItem(
-        path: 'project/architecture.md',
-        updatedAt: '2026-11-28',
-        body: '# Architecture\nMonorepo with desktop, mobile and CLI.',
-      ),
-      MemoryFileItem(
-        path: 'user/preferences.md',
-        updatedAt: '2026-11-30',
-        body: 'Prefers concise answers.',
-      ),
-    ],
+    // No placeholder rows: the viewer lists the real memory catalog once
+    // a source exists, and shows its empty state until then.
+    memoryFiles: const [],
     usage: const UsageSnapshot(
       totalTokens: 18420000,
       peakTokens: 2310000,
@@ -1077,7 +1300,22 @@ class SettingsController extends ChangeNotifier {
       ShortcutItem(command: 'Open settings', binding: 'Ctrl+,'),
       ShortcutItem(command: 'Toggle sidebar', binding: 'Ctrl+B'),
     ],
-  );
+  )
+  // A fixture that provides a list is a completed load by definition:
+  // every hub-backed load state seeds ready so a section opened on the
+  // default fixture renders its rows or its empty state, never a spinner
+  // that animates forever and times pumpAndSettle out.
+  ..skillsLoad = const LoadState(LoadPhase.ready)
+  ..subagentDefsLoad = const LoadState(LoadPhase.ready)
+  ..providersListLoad = const LoadState(LoadPhase.ready)
+  ..mcpServersLoad = const LoadState(LoadPhase.ready)
+  ..mcpPendingPinsLoad = const LoadState(LoadPhase.ready)
+  ..pluginsListLoad = const LoadState(LoadPhase.ready)
+  ..storePluginsListLoad = const LoadState(LoadPhase.ready)
+  ..pluginMarketplacesLoad = const LoadState(LoadPhase.ready)
+  ..commandsLoad = const LoadState(LoadPhase.ready)
+  ..hooksLoad = const LoadState(LoadPhase.ready)
+  ..hookTrustLoad = const LoadState(LoadPhase.ready);
 }
 
 /// Maps one `host/skill-registry/listSkills` response row to a [SkillItem].
@@ -1105,6 +1343,10 @@ SkillItem skillItemFromRegistryRow(Map e) {
     installState: str('installState').isEmpty ? 'ready' : str('installState'),
     skillClass: str('skillClass').isEmpty ? 'a' : str('skillClass'),
     builtIn: e['builtin'] == true,
+    // The hub sends both keys on every row (strings on plugin rows, JSON
+    // null elsewhere) - plain null-to-empty coercion, no presence check.
+    pluginId: str('pluginId'),
+    pluginName: str('pluginName'),
   );
 }
 
@@ -1113,6 +1355,136 @@ List<SkillItem> skillItemsFromRegistryRows(List rows) => [
   for (final e in rows)
     if (e is Map) skillItemFromRegistryRow(e),
 ];
+
+/// Maps one commands/listAll row to a [CommandItem]. BE-confirmed row
+/// shape (2026-12-03): the path key is filePath (skill rows are built with
+/// path internally and the merge maps them to filePath), and prompt is
+/// present on command-source rows only, never on skill or runtime rows.
+CommandItem commandItemFromHub(Map e) {
+  String str(String k) => '${e[k] ?? ''}';
+  var scope = str('scope');
+  if (scope.isEmpty) scope = str('source');
+  if (scope.isEmpty) scope = 'user';
+  return CommandItem(
+    name: str('name'),
+    description: str('description').isEmpty ? null : str('description'),
+    argumentHint: str('argumentHint'),
+    prompt: str('prompt'),
+    enabled: e['enabled'] != false,
+    filePath: str('filePath'),
+    scope: scope,
+    scopeIsWorkspace: scope == 'workspace',
+    pluginName: str('plugin').isEmpty ? null : str('plugin'),
+    // Reference isEditableUserCommand: only user/workspace commands from
+    // the zcode source open the form.
+    editable:
+        (scope == 'user' || scope == 'workspace') && str('source') != 'agents',
+  );
+}
+
+/// Maps one hooks/loadHooks row to a [HookItem], keeping the raw row for
+/// the save round-trip. BE-confirmed keys (hooks::from_legacy, 2026-12-03):
+/// id, event, matcher?, type, command, url?, headers?, prompt?, builtin?,
+/// params?, args?, async?, shell?, statusMessage?, timeout? (seconds),
+/// enabled (default true). command is always present and may be empty, so
+/// its absence is not a signal. Keys the form does not edit (url, headers,
+/// prompt, builtin, params, id) stay in raw and round-trip through
+/// hookItemToHub.
+HookItem hookItemFromHub(Map e) {
+  String str(String k) => '${e[k] ?? ''}';
+  final raw = <String, Object?>{
+    for (final k in e.keys) '$k': e[k],
+  };
+  final t = str('type');
+  return HookItem(
+    event: str('event').isEmpty ? 'PreToolUse' : str('event'),
+    matcher: str('matcher'),
+    type: t == 'command' ? 'command' : 'process',
+    command: str('command'),
+    args: e['args'] is List
+        ? [for (final a in e['args'] as List) '$a']
+        : const [],
+    // A legacy boolean `shell: true` stays in raw and round-trips; the
+    // form only edits the string form.
+    shell: e['shell'] is String ? e['shell'] as String : '',
+    runAsync: e['async'] == true,
+    timeout: (e['timeout'] as num?)?.toInt(),
+    statusMessage: str('statusMessage'),
+    custom:
+        e['custom'] is Map ? (e['custom'] as Map).cast<String, Object?>() : null,
+    enabled: e['enabled'] != false,
+    scopeIsWorkspace: str('scope') == 'workspace',
+    raw: raw,
+  );
+}
+
+/// Serializes a [HookItem] for hooks/saveHooks. Starts from the hub row
+/// the hook was loaded from ([HookItem.raw]) so keys the form does not
+/// edit survive the round-trip, then overlays the edited fields. A field
+/// the user cleared is removed, which is the edit itself.
+Map<String, Object?> hookItemToHub(HookItem h) {
+  final out = <String, Object?>{...h.raw};
+  out['event'] = h.event;
+  if (h.matcher.isEmpty) {
+    out.remove('matcher');
+  } else {
+    out['matcher'] = h.matcher;
+  }
+  out['type'] = h.type;
+  out['command'] = h.command;
+  if (h.type == 'process') {
+    if (h.args.isEmpty) {
+      out.remove('args');
+    } else {
+      out['args'] = h.args;
+    }
+    out.remove('async');
+    out.remove('shell');
+  } else {
+    out.remove('args');
+    if (h.runAsync) {
+      out['async'] = true;
+    } else {
+      out.remove('async');
+    }
+    if (h.shell.isNotEmpty) {
+      out['shell'] = h.shell;
+    } else if (h.raw['shell'] is! bool) {
+      out.remove('shell');
+    }
+  }
+  out['timeout'] = h.timeout ?? 60;
+  if (h.statusMessage.isEmpty) {
+    out.remove('statusMessage');
+  } else {
+    out['statusMessage'] = h.statusMessage;
+  }
+  if (h.custom == null) {
+    out.remove('custom');
+  } else {
+    out['custom'] = h.custom;
+  }
+  out['enabled'] = h.enabled;
+  return out;
+}
+
+/// Maps one hooks/workspaceStatus row to a [HookTrustItem]. The row shape
+/// (hook_trust::status) is not in the audited tarball; digest and trusted
+/// are defensive across the plausible keys.
+/// Maps one hooks workspaceStatus row to a [HookTrustItem]. BE-confirmed
+/// row shape (2026-12-03): the digest key is hookDeclarationDigest and the
+/// state key is trustState with exactly trusted | untrusted | storeInvalid.
+/// An invalid trust store reports storeInvalid for every hook and nothing
+/// runs, so anything but 'trusted' renders as not trusted.
+HookTrustItem hookTrustItemFromHub(Map e) {
+  String str(String k) => '${e[k] ?? ''}';
+  return HookTrustItem(
+    digest: str('hookDeclarationDigest'),
+    trusted: str('trustState') == 'trusted',
+    event: str('event'),
+    command: str('command'),
+  );
+}
 
 /// Merges one persisted mcp-sync server row with its live mcp/list status
 /// snapshot into an [McpServerItem]. This is the shipping mapping: app glue
@@ -1159,6 +1531,7 @@ McpServerItem mcpServerItemFromHub(Map server, Map snap) {
         ? (config['args'] as List).join(' ')
         : str(config, 'args'),
     url: str(config, 'url'),
+    rawConfig: Map.unmodifiable(config),
     enabled: enabled,
     // Reference canEdit: only zcode-source servers open the form.
     editable: str(server, 'source') != 'agents',

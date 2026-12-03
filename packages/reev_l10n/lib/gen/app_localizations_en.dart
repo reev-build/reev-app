@@ -13689,11 +13689,7 @@ class ReevL10nEn extends ReevL10n {
   String get settingsUsageSectionDescription =>
       'Built from local app session history.';
 
-  @override
-  String get settingsUsageTabAppUsage => 'App usage';
 
-  @override
-  String get settingsUsageTabCodingPlan => 'Individual Plan';
 
   @override
   String get settingsUsageSectionDescriptionRemote =>

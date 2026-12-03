@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'mcp_section.dart';
 import 'subagent_form.dart';
 import 'subagent_model_override.dart';
@@ -147,125 +149,408 @@ Widget _scopeBadge(SectionScope s, {required bool workspace}) =>
       label: workspace ? s.l.settingsScopeWorkspace : s.l.settingsScopeUser,
     );
 
-class CommandsSection extends StatelessWidget {
+class CommandsSection extends StatefulWidget {
   const CommandsSection({super.key, required this.scope});
   final SectionScope scope;
   @override
+  State<CommandsSection> createState() => _CommandsSectionState();
+}
+
+class _CommandsSectionState extends State<CommandsSection> {
+  final _q = TextEditingController();
+  bool _formOpen = false;
+  CommandItem? _editing;
+
+  @override
+  void dispose() {
+    _q.dispose();
+    super.dispose();
+  }
+
+  void _open(CommandItem? item) => setState(() {
+    _formOpen = true;
+    _editing = item;
+  });
+  void _close() => setState(() {
+    _formOpen = false;
+    _editing = null;
+  });
+
+  Widget _form(BuildContext context) {
+    final c = widget.scope.c;
+    final item = _editing;
+    return CommandForm(
+      scope: widget.scope,
+      initial: item == null
+          ? null
+          : CommandFormValue(
+              name: item.name,
+              description: item.description ?? '',
+              argumentHint: item.argumentHint,
+              prompt: item.prompt,
+              workspace: item.scopeIsWorkspace,
+            ),
+      onClose: _close,
+      onSave: (v) async {
+        final next = CommandItem(
+          name: v.name,
+          description: v.description.isEmpty ? null : v.description,
+          argumentHint: v.argumentHint,
+          prompt: v.prompt,
+          scopeIsWorkspace: v.workspace,
+          scope: v.workspace ? 'workspace' : 'user',
+          enabled: item?.enabled ?? true,
+          filePath: item?.filePath ?? '',
+        );
+        final save = c.onCommandSave;
+        final err = save == null
+            ? 'fault.service.unavailable'
+            : await save(item, next);
+        if (err == null) _close();
+        return err;
+      },
+      onDelete: item == null || c.onCommandDelete == null
+          ? null
+          : () async {
+              final err = await c.onCommandDelete!(item);
+              if (err == null) _close();
+              return err;
+            },
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final l = scope.l;
-    return _ResourceSection<CommandItem>(
-      scope: scope,
-      formBuilder: (context, item, close) => CommandForm(
-        scope: scope,
-        initial: item == null
-            ? null
-            : CommandFormValue(
-                name: item.name,
-                description: item.description ?? '',
-                workspace: item.scopeIsWorkspace,
+    final l = widget.scope.l;
+    final c = widget.scope.c;
+    if (_formOpen) return _form(context);
+    final writable = c.onCommandSave != null;
+    return ListenableBuilder(
+      listenable: _q,
+      builder: (context, _) {
+        final q = _q.text.trim().toLowerCase();
+        final shown = [
+          for (final i in c.commands)
+            if (q.isEmpty ||
+                i.name.toLowerCase().contains(q) ||
+                (i.description ?? '').toLowerCase().contains(q))
+              i,
+        ];
+        return SectionStack(
+          gap: 16,
+          children: [
+            ResourceSectionHeader(
+              description: l.settingsCommandsDescription,
+              actions: SettingsResourceHeaderActions(
+                onNew: writable ? () => _open(null) : null,
+                newLabel: l.settingsCommandsAddNew,
               ),
-        onClose: close,
-        onSave: (v) {
-          final next = CommandItem(
-            name: v.name,
-            description: v.description.isEmpty ? null : v.description,
-            scopeIsWorkspace: v.workspace,
-          );
-          scope.c.update(
-            (s) => s.commands = item == null
-                ? [...s.commands, next]
-                : [for (final k in s.commands) k == item ? next : k],
-          );
-          close();
-        },
-      ),
-      description: l.settingsCommandsDescription,
-      searchHint: l.settingsCommandsSearchPlaceholder,
-      items: scope.c.commands,
-      matches: (i, q) =>
-          i.name.toLowerCase().contains(q) ||
-          (i.description ?? '').toLowerCase().contains(q),
-      groupTitle: l.settingsPluginCommandsInstalled,
-      emptyTitle: l.settingsPluginCommandsEmptyInstalledTitle,
-      emptyBody: l.settingsPluginCommandsEmptyInstalledDescription,
-      searchEmpty: l.settingsPluginCommandsSearchEmpty,
-      emptyIcon: Icons.terminal,
-      newLabel: l.settingsCommandsAddNew,
-      rowBuilder: (context, i) => SettingsResourceRow(
-        title: '/${i.name}',
-        subtitle: i.description,
-        badges: [_scopeBadge(scope, workspace: i.scopeIsWorkspace)],
-        trailing: Icon(
-          Icons.chevron_right,
-          color: context.colors.foregroundSubtle,
-          textDirection: Directionality.of(context),
-        ),
-      ),
+            ),
+            SettingsSearchField(
+              controller: _q,
+              hint: l.settingsCommandsSearchPlaceholder,
+              clearLabel: l.settingsSearchClear,
+            ),
+            if (c.commandsLoad.phase != LoadPhase.ready)
+              SettingsLoadStateBody(load: c.commandsLoad)
+            else if (c.commands.isEmpty)
+              SettingsEmpty(
+                icon: Icons.terminal,
+                title: l.settingsPluginCommandsEmptyInstalledTitle,
+                body: l.settingsPluginCommandsEmptyInstalledDescription,
+              )
+            else if (shown.isEmpty)
+              SettingsEmpty(
+                icon: Icons.search_off,
+                title: l.settingsPluginCommandsSearchEmpty,
+              )
+            else
+              SettingsResourceGroup(
+                title: l.settingsPluginCommandsInstalled,
+                count: shown.length,
+                children: [
+                  for (final i in shown) _row(context, i, writable),
+                ],
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _row(BuildContext context, CommandItem i, bool writable) {
+    final l = widget.scope.l;
+    final c = widget.scope.c;
+    final canEdit = writable && i.editable;
+    return SettingsResourceRow(
+      title: i.argumentHint.isEmpty
+          ? '/${i.name}'
+          : '/${i.name} ${i.argumentHint}',
+      subtitle: i.description ?? l.settingsCommandsNoDescription,
+      onTap: canEdit ? () => _open(i) : null,
+      badges: [
+        if (i.scopeIsWorkspace)
+          _scopeBadge(widget.scope, workspace: true)
+        else if (i.scope != 'user')
+          SettingsBadge(i.pluginName ?? i.scope),
+      ],
+      trailing: c.onCommandToggle != null &&
+              (i.scope == 'user' || i.scopeIsWorkspace) &&
+              i.filePath.isNotEmpty
+          ? SettingsSwitch(
+              value: i.enabled,
+              label: '/${i.name}',
+              onChanged: (v) {
+                c.update(
+                  (s) => s.commands = [
+                    for (final k in s.commands)
+                      k == i ? k.copyWith(enabled: v) : k,
+                  ],
+                );
+                c.onCommandToggle!(i, v);
+              },
+            )
+          : (canEdit
+              ? Icon(
+                  Icons.chevron_right,
+                  color: context.colors.foregroundSubtle,
+                  textDirection: Directionality.of(context),
+                )
+              : null),
     );
   }
 }
 
-class HooksSection extends StatelessWidget {
+class HooksSection extends StatefulWidget {
   const HooksSection({super.key, required this.scope});
   final SectionScope scope;
   @override
+  State<HooksSection> createState() => _HooksSectionState();
+}
+
+class _HooksSectionState extends State<HooksSection> {
+  final _q = TextEditingController();
+  bool _formOpen = false;
+  HookItem? _editing;
+
+  @override
+  void dispose() {
+    _q.dispose();
+    super.dispose();
+  }
+
+  void _open(HookItem? item) => setState(() {
+    _formOpen = true;
+    _editing = item;
+  });
+  void _close() => setState(() {
+    _formOpen = false;
+    _editing = null;
+  });
+
+  Widget _form(BuildContext context) {
+    final c = widget.scope.c;
+    final item = _editing;
+    return HookForm(
+      scope: widget.scope,
+      initial: item == null
+          ? null
+          : HookFormValue(
+              event: item.event,
+              matcher: item.matcher,
+              type: item.type,
+              command: item.command,
+              args: item.args.join('\n'),
+              shell: item.shell,
+              runAsync: item.runAsync,
+              timeout: item.timeout == null ? '' : '${item.timeout}',
+              statusMessage: item.statusMessage,
+              customJson: item.custom == null
+                  ? ''
+                  : const JsonEncoder.withIndent('  ').convert(item.custom),
+              workspace: item.scopeIsWorkspace,
+              enabled: item.enabled,
+            ),
+      onClose: _close,
+      onSave: (v) async {
+        final next = HookItem(
+          event: v.event,
+          matcher: v.matcher,
+          type: v.type,
+          command: v.command,
+          args: [
+            for (final line in v.args.split('\n'))
+              if (line.trim().isNotEmpty) line.trim(),
+          ],
+          shell: v.shell,
+          runAsync: v.runAsync,
+          timeout: int.tryParse(v.timeout),
+          statusMessage: v.statusMessage,
+          custom: v.customJson.isEmpty
+              ? null
+              : (jsonDecode(v.customJson) as Map).cast<String, Object?>(),
+          scopeIsWorkspace: v.workspace,
+          enabled: v.enabled,
+          // Round-trip: keys the form does not edit survive the save.
+          raw: item?.raw ?? const {},
+        );
+        final save = c.onHookSave;
+        final err = save == null
+            ? 'fault.service.unavailable'
+            : await save(item, next);
+        if (err == null) _close();
+        return err;
+      },
+      onDelete: item == null || c.onHookDelete == null
+          ? null
+          : () async {
+              final err = await c.onHookDelete!(item);
+              if (err == null) _close();
+              return err;
+            },
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final l = scope.l;
-    return _ResourceSection<HookItem>(
-      scope: scope,
-      formBuilder: (context, item, close) => HookForm(
-        scope: scope,
-        initial: item == null
-            ? null
-            : HookFormValue(
-                event: item.event,
-                command: item.command,
-                workspace: item.scopeIsWorkspace,
+    final l = widget.scope.l;
+    final c = widget.scope.c;
+    if (_formOpen) return _form(context);
+    final writable = c.onHookSave != null;
+    return ListenableBuilder(
+      listenable: _q,
+      builder: (context, _) {
+        final q = _q.text.trim().toLowerCase();
+        final shown = [
+          for (final i in c.hooks)
+            if (q.isEmpty ||
+                i.event.toLowerCase().contains(q) ||
+                i.command.toLowerCase().contains(q) ||
+                i.matcher.toLowerCase().contains(q))
+              i,
+        ];
+        return SectionStack(
+          gap: 16,
+          children: [
+            ResourceSectionHeader(
+              description: l.settingsHooksDescription,
+              actions: SettingsResourceHeaderActions(
+                onNew: writable ? () => _open(null) : null,
+                newLabel: l.settingsHooksAdd,
               ),
-        onClose: close,
-        onSave: (v) {
-          final next = HookItem(
-            event: v.event,
-            command: v.command,
-            scopeIsWorkspace: v.workspace,
-          );
-          scope.c.update(
-            (s) => s.hooks = item == null
-                ? [...s.hooks, next]
-                : [for (final k in s.hooks) k == item ? next : k],
-          );
-          close();
-        },
-      ),
-      description: l.settingsHooksDescription,
-      searchHint: l.settingsHooksSearchPlaceholder,
-      items: scope.c.hooks,
-      matches: (i, q) =>
-          i.event.toLowerCase().contains(q) ||
-          i.command.toLowerCase().contains(q),
-      groupTitle: l.settingsHooksGroupConfigured,
-      emptyTitle: l.settingsPluginHooksEmptyInstalledTitle,
-      emptyBody: l.settingsPluginHooksEmptyInstalledDescription,
-      searchEmpty: l.settingsHooksSearchEmpty,
-      emptyIcon: Icons.anchor,
-      newLabel: l.settingsHooksAdd,
-      rowBuilder: (context, i) => SettingsResourceRow(
-        title: i.event,
-        subtitle: i.command,
-        badges: [_scopeBadge(scope, workspace: i.scopeIsWorkspace)],
-        trailing: Icon(
-          Icons.chevron_right,
-          color: context.colors.foregroundSubtle,
-        ),
-      ),
-      extraGroups: (_) => [
-        Text(
-          l.settingsHooksSessionSnapshot,
-          style: context.typography.base.copyWith(
-            color: context.colors.foregroundSubtle,
+            ),
+            SettingsSearchField(
+              controller: _q,
+              hint: l.settingsHooksSearchPlaceholder,
+              clearLabel: l.settingsSearchClear,
+            ),
+            if (c.hookTrustLoad.phase == LoadPhase.error)
+              SettingsLoadStateBody(load: c.hookTrustLoad)
+            else if (c.workspaceHookTrust.isNotEmpty)
+              _trustCard(context),
+            if (c.hooksLoad.phase != LoadPhase.ready)
+              SettingsLoadStateBody(load: c.hooksLoad)
+            else if (c.hooks.isEmpty)
+              SettingsEmpty(
+                icon: Icons.anchor,
+                title: l.settingsPluginHooksEmptyInstalledTitle,
+                body: l.settingsPluginHooksEmptyInstalledDescription,
+              )
+            else if (shown.isEmpty)
+              SettingsEmpty(
+                icon: Icons.search_off,
+                title: l.settingsHooksSearchEmpty,
+              )
+            else
+              SettingsResourceGroup(
+                title: l.settingsHooksGroupConfigured,
+                count: shown.length,
+                children: [for (final i in shown) _row(context, i, writable)],
+              ),
+            Text(
+              l.settingsHooksSessionSnapshot,
+              style: context.typography.base.copyWith(
+                color: context.colors.foregroundSubtle,
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  /// Workspace hook trust (reference WorkspaceHookTrustNotice + the locked
+  /// switch in HooksList): workspace hooks stay inert until their
+  /// declaration digest is trusted here.
+  Widget _trustCard(BuildContext context) {
+    final l = widget.scope.l;
+    final c = widget.scope.c;
+    return SettingsGroupCard(
+      children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: 18,
+            vertical: 10,
+          ),
+          child: Text(
+            l.settingsHooksReviewNotice,
+            style: context.typography.sm.copyWith(
+              color: context.colors.foregroundSubtle,
+              height: 1.4,
+            ),
           ),
         ),
+        for (final t in c.workspaceHookTrust)
+          SettingsRow(
+            label: t.event.isEmpty ? t.digest : t.event,
+            description: t.command,
+            control: SettingsPillButton(
+              label: t.trusted ? l.commonDelete : l.settingsHooksReviewTrust,
+              primary: !t.trusted,
+              onPressed: () async {
+                if (t.trusted) {
+                  await c.onHookTrustRevoke?.call(t);
+                } else {
+                  await c.onHookTrustGrant?.call(t);
+                }
+                await c.onHookTrustRefresh?.call();
+              },
+            ),
+          ),
       ],
+    );
+  }
+
+  Widget _row(BuildContext context, HookItem i, bool writable) {
+    final c = widget.scope.c;
+    final canEdit = writable;
+    return SettingsResourceRow(
+      title: i.event,
+      subtitle: i.matcher.isEmpty ? i.command : '${i.matcher} · ${i.command}',
+      onTap: canEdit ? () => _open(i) : null,
+      badges: [
+        if (i.scopeIsWorkspace) _scopeBadge(widget.scope, workspace: true),
+      ],
+      trailing: c.onHookToggle != null
+          ? SettingsSwitch(
+              value: i.enabled,
+              label: i.event,
+              onChanged: (v) async {
+                final err = await c.onHookToggle!(i, v);
+                if (err == null) {
+                  c.update(
+                    (s) => s.hooks = [
+                      for (final k in s.hooks)
+                        k == i ? k.copyWith(enabled: v) : k,
+                    ],
+                  );
+                }
+              },
+            )
+          : Icon(
+              Icons.chevron_right,
+              color: context.colors.foregroundSubtle,
+            ),
     );
   }
 }

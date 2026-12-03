@@ -72,13 +72,21 @@ Future<String?> deleteMcpServer(HostRpc? rpc, String name) async {
 /// Persist one add/edit: mcp-sync saveMcpToUserDirectory {action: upsert}.
 /// Returns an error text, or null on success.
 Future<String?> saveMcpServer(
-    HostRpc? rpc, String name, Map<String, Object?> config) async {
+  HostRpc? rpc,
+  String name,
+  Map<String, Object?> config, {
+  bool? enabled,
+}) async {
   if (rpc == null) return 'fault.service.unavailable';
   try {
     await rpc('host/mcp-sync/saveMcpToUserDirectory', {
       'action': 'upsert',
       'name': name,
       'config': config,
+      // The caller knows the server's enabled state at save time; say it
+      // rather than rely on the callee's default (an upsert that drops the
+      // flag silently re-enables a disabled server - auth surface).
+      if (enabled != null) 'enabled': enabled,
     });
     return null;
   } catch (e) {

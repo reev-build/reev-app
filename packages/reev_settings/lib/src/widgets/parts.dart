@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_l10n/reev_l10n.dart';
 
+import '../state/settings_state.dart';
+
 /// Content column of every settings screen: `mx-auto max-w-4xl px-4 lg:px-8`.
 const double settingsContentMaxWidth = 896;
 
@@ -1088,6 +1090,92 @@ class SettingsCountStepper extends StatelessWidget {
             onPressed: value >= max ? null : () => onChanged(value + 1),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// House pattern for hub-backed list load states: connecting / loading /
+/// error + retry, so a list never renders a failed or in-flight fetch as a
+/// misleading empty list.
+///
+/// Connecting and loading render identically on purpose: both mean "no
+/// answer yet" and neither carries more information than that. The retry
+/// hook is attached in EVERY phase by loadStateOf, so the error Retry
+/// always works when the state was mapped through it.
+///
+/// [hasStaleContent] picks the mode. The default (false) is for lists that
+/// start empty: loading replaces the list area, error replaces it with the
+/// message + Retry. Set it true when the caller keeps rendering its last
+/// good rows underneath (loadStateOf reports loading during a background
+/// refresh and error after a failed one, even with the rows still
+/// attached): connecting/loading then renders only a quiet progress line
+/// and error renders a compact banner, both meant to sit over the rows.
+class SettingsLoadStateBody extends StatelessWidget {
+  const SettingsLoadStateBody({
+    super.key,
+    required this.load,
+    this.hasStaleContent = false,
+  });
+  final LoadState load;
+
+  /// True when the caller renders its last good rows underneath: loading
+  /// becomes a quiet line and error a banner instead of replacing the list.
+  final bool hasStaleContent;
+  @override
+  Widget build(BuildContext context) {
+    final l = ReevL10n.of(context);
+    final c = context.colors;
+    final t = context.typography;
+    if (load.phase == LoadPhase.error) {
+      final row = Row(
+        children: [
+          Expanded(
+            child: Text(
+              load.error ?? '',
+              style: t.sm.copyWith(color: c.destructive),
+            ),
+          ),
+          const SizedBox(width: 12),
+          SettingsPillButton(
+            label: l.commonRetry,
+            onPressed: load.retry == null ? null : () => load.retry!(),
+          ),
+        ],
+      );
+      if (!hasStaleContent) {
+        return Padding(
+          padding: const EdgeInsetsDirectional.symmetric(vertical: 16),
+          child: row,
+        );
+      }
+      return Container(
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: 12,
+          vertical: 8,
+        ),
+        decoration: BoxDecoration(
+          color: c.card,
+          borderRadius: context.shape.mdRadius,
+          border: Border.all(color: c.border),
+        ),
+        child: row,
+      );
+    }
+    if (hasStaleContent) {
+      // Quiet indicator over live rows: a thin line, no layout shift.
+      return const SizedBox(
+        height: 2,
+        child: LinearProgressIndicator(backgroundColor: Color(0x00000000)),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsetsDirectional.symmetric(vertical: 16),
+      child: Center(
+        child: Text(
+          l.commonLoading,
+          style: t.sm.copyWith(color: c.foregroundSubtle),
+        ),
       ),
     );
   }

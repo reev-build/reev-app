@@ -203,6 +203,17 @@ impl NativeWebSearch {
 }
 impl SearchProvider for NativeWebSearch {
     fn search(&self, query: &str, allowed: &[String], blocked: &[String]) -> Result<Vec<SearchHit>, String> {
+        // Log the real error before ChainSearch drops it for the fallback's: on device the chain
+        // otherwise reports only the last provider's failure.
+        self.search_inner(query, allowed, blocked).map_err(|e| {
+            let qlog: String = query.chars().take(80).collect();
+            log::info!(target: "REEV", "REEV_SEARCH native q={qlog:?} error: {e}");
+            e
+        })
+    }
+}
+impl NativeWebSearch {
+    fn search_inner(&self, query: &str, allowed: &[String], blocked: &[String]) -> Result<Vec<SearchHit>, String> {
         let (ep, auth) = (self.resolver)().map_err(|e| e.to_string())?;
         if ep.api_type != ApiType::AnthropicMessages { return Err("WebSearch needs an Anthropic-compatible provider (z.ai, bigmodel.cn, deepseek.com)".into()); }
         let body = serde_json::to_vec(&Self::request_body(&ep.model_id, query, allowed, blocked, self.max_uses)).map_err(|e| e.to_string())?;
@@ -257,7 +268,16 @@ impl<C: reev_agent_tools::web::HttpClient> reev_agent_tools::web::SearchProvider
     fn search(&self, query: &str, _allowed: &[String], _blocked: &[String]) -> Result<Vec<reev_agent_tools::web::SearchHit>, String> {
         let url = format!("https://html.duckduckgo.com/html/?q={}", url_encode(query));
         let qlog: String = query.chars().take(80).collect();
-        let resp = self.http.get(&url, 2 * 1024 * 1024).map_err(|e| format!("fallback search failed: {e}"))?;
+        let resp = match self.http.get(&url, 2 * 1024 * 1024) {
+            Ok(r) => r,
+            Err(e) => {
+                // Device-debug marker on the failure path too: an egress-guard deny, DNS or TLS
+                // error used to return silently here, so logcat showed no REEV_SEARCH line at all
+                // and the model only saw a bare "network restrictions" message.
+                log::info!(target: "REEV", "REEV_SEARCH fallback q={qlog:?} error: {e}");
+                return Err(format!("fallback search failed: {e}"));
+            }
+        };
         if resp.status >= 400 {
             log::info!(target: "REEV", "REEV_SEARCH fallback q={qlog:?} HTTP {}", resp.status);
             return Err(format!("fallback search HTTP {}", resp.status));
@@ -389,6 +409,22 @@ mod fallback_tests {
         fn get(&self, url: &str, _: usize) -> Result<reev_agent_tools::web::HttpResponse, String> {
             Ok(reev_agent_tools::web::HttpResponse { status: self.1, final_url: url.to_string(), content_type: "text/html".into(), body: self.0.as_bytes().to_vec(), redirect_location: None })
         }
+    }
+
+    struct FailHttp(&'static str);
+    impl reev_agent_tools::web::HttpClient for FailHttp {
+        fn get(&self, _: &str, _: usize) -> Result<reev_agent_tools::web::HttpResponse, String> {
+            Err(self.0.to_string())
+        }
+    }
+
+    #[test]
+    fn transport_error_is_returned_verbatim() {
+        // Device (894ebcf): the egress guard denied html.duckduckgo.com and the model only saw a
+        // paraphrase; the fallback must return the guard's real error text so the cause is visible.
+        let s = HtmlFallbackSearch { http: std::sync::Arc::new(FailHttp("egress blocked: host 'html.duckduckgo.com' is not on the allowlist (default-deny)")) };
+        let e = reev_agent_tools::web::SearchProvider::search(&s, "flutter", &[], &[]).unwrap_err();
+        assert!(e.contains("egress blocked: host 'html.duckduckgo.com'"), "{e}");
     }
 
     #[test]

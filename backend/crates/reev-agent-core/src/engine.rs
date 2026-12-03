@@ -323,6 +323,38 @@ fn browser_read_method(call: &ToolCall) -> bool {
         )
 }
 
+/// Page-changing commands are approved per origin ("browser:nav:<origin>" grant): one approved
+/// navigation covers later navigations on the same origin for the session. back/forward/reload
+/// carry no URL; they pass once any origin was approved this session (they steer a tab the user
+/// already let the agent open).
+fn browser_nav_grant(call: &ToolCall) -> Option<String> {
+    if call.name != "Browser" {
+        return None;
+    }
+    let method = call.input.pointer("/command/method").and_then(Value::as_str)?;
+    if !matches!(method, "navigate" | "newTab") {
+        return None;
+    }
+    let url = call.input.pointer("/command/url").and_then(Value::as_str)?;
+    let scheme = url.split("://").next()?;
+    let host = url.split("://").nth(1)?.split(['/', '?', '#']).next()?.to_lowercase();
+    if host.is_empty() {
+        return None;
+    }
+    Some(format!("browser:nav:{scheme}://{host}"))
+}
+
+fn browser_nav_allowed(call: &ToolCall, grants: &std::collections::HashSet<String>) -> bool {
+    if call.name != "Browser" {
+        return false;
+    }
+    match call.input.pointer("/command/method").and_then(Value::as_str) {
+        Some("navigate" | "newTab") => browser_nav_grant(call).map_or(false, |g| grants.contains(&g)),
+        Some("back" | "forward" | "reload") => grants.iter().any(|g| g.starts_with("browser:nav:")),
+        _ => false,
+    }
+}
+
 fn adoptable_session_id(id: &str) -> bool {
     id.strip_prefix("sess_")
         .or_else(|| id.strip_prefix("ses_"))
@@ -2018,12 +2050,16 @@ impl Engine {
                     Mode::Edit => edit,
                     Mode::Build | Mode::Plan => false,
                 };
-                if !exit_plan
-                    && (skip
-                        || s.allow.lock().unwrap_or_else(|e| e.into_inner()).contains(grant_key(&call.name))
-                        || (browser_read_method(call) && s.allow.lock().unwrap_or_else(|e| e.into_inner()).contains("browser:read")))
                 {
-                    return Decision::Allow;
+                    let grants = s.allow.lock().unwrap_or_else(|e| e.into_inner());
+                    if !exit_plan
+                        && (skip
+                            || grants.contains(grant_key(&call.name))
+                            || (browser_read_method(call) && grants.contains("browser:read"))
+                            || browser_nav_allowed(call, &grants))
+                    {
+                        return Decision::Allow;
+                    }
                 }
                 // Approval-card loop cap: an identical call the user already denied twice is
                 // refused without a new card (a deny may be retried at most once).
@@ -2064,9 +2100,15 @@ impl Engine {
                     let sid = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
                     tools.allow_for_session(&sid, &call.name, None);
                 }
-                // One approval covers passive browser reads for the rest of the session.
-                if matches!(d, Decision::Allow) && browser_read_method(call) {
-                    s.allow.lock().unwrap_or_else(|e| e.into_inner()).insert("browser:read".to_string());
+                // Browser approvals chain (approval once per session or domain): one approved read
+                // covers later reads; approving a page change implies reads (the user sent the agent
+                // to that page) and navigations chain per origin.
+                if matches!(d, Decision::Allow) && call.name == "Browser" {
+                    let mut grants = s.allow.lock().unwrap_or_else(|e| e.into_inner());
+                    grants.insert("browser:read".to_string());
+                    if let Some(g) = browser_nav_grant(call) {
+                        grants.insert(g);
+                    }
                 }
                 if matches!(&d, Decision::Deny(r) if r == "denied by user") {
                     *s.denied.lock().unwrap_or_else(|e| e.into_inner()).entry(deny_key).or_insert(0) += 1;

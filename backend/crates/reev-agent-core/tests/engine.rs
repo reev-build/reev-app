@@ -571,6 +571,34 @@ fn browser_reads_ask_once_per_session_writes_still_ask() {
 }
 
 #[test]
+fn browser_navigation_chains_per_origin_and_implies_reads() {
+    // Device (894ebcf): "open example.com" raised 3 cards (newTab, navigate, snapshot). One approved
+    // navigation now covers later same-origin navigations and passive reads for the session.
+    let steps = vec![
+        vec![tc("n1", "Browser", json!({"command": {"method": "newTab", "url": "https://example.com"}}))],
+        vec![tc("n2", "Browser", json!({"command": {"method": "navigate", "url": "https://example.com/page"}}))],
+        vec![tc("s1", "Browser", json!({"command": {"method": "snapshot"}}))],
+        vec![tc("s2", "Browser", json!({"command": {"method": "getState"}}))],
+        vec![tc("n3", "Browser", json!({"command": {"method": "navigate", "url": "https://other.org/"}}))],
+        vec![ModelEvent::Text("done".into())],
+    ];
+    let (e, _) = engine_with(steps, Arc::new(MemStore::new()));
+    let asks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let a2 = asks.clone();
+    let e2 = e.clone();
+    e.set_request_handler(Arc::new(move |id, _, _| {
+        a2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let e3 = e2.clone();
+        std::thread::spawn(move || e3.respond(&id, json!({"decision": "allow"})));
+    }));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "browse"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    // cards: newTab (first, grants example.com + reads) and navigate to other.org (new origin)
+    assert_eq!(asks.load(std::sync::atomic::Ordering::SeqCst), 2, "same-origin navigate and reads are chained, new origin asks");
+}
+
+#[test]
 fn denied_call_is_retried_at_most_once() {
     // Device bug: after Deny the model re-issued the same call and each retry raised a new card.
     let steps = vec![

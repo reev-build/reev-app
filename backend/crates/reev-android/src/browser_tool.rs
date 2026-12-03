@@ -39,7 +39,7 @@ impl Tool for BrowserTool {
         "Browser"
     }
     fn description(&self) -> String {
-        "Control the in-app browser (Android WebView). Input: {\"command\": {\"method\": ...}}. Supported methods: newTab, navigate {url}, back, forward, reload, getState, snapshot {maxElements?}, screenshot (saved to a PNG file, the path is returned), click {x,y}, type {text}, press {key: Enter|Backspace|Escape|Tab|Arrow*}, scroll {scrollX,scrollY}, waitFor {selector|text|textGone, timeoutMs?}, browserViewportSet {width,height}, getConsoleLogs, close, closeSession. Element refs, evaluate and playwright locators are not supported. Only http/https to public hosts.".into()
+        "Control the in-app browser (Android WebView). Input: {\"command\": {\"method\": ...}}. Supported methods: newTab, navigate {url}, back, forward, reload, getState (tab url/title/history/viewport only, no page text), snapshot {maxElements?} (reads the page text; use this for questions about page content), screenshot (saved to a PNG file, the path is returned), click {x,y}, type {text}, press {key: Enter|Backspace|Escape|Tab|Arrow*}, scroll {scrollX,scrollY}, waitFor {selector|text|textGone, timeoutMs?}, browserViewportSet {width,height}, getConsoleLogs, close, closeSession. Element refs, evaluate and playwright locators are not supported. Only http/https to public hosts.".into()
     }
     fn input_schema(&self) -> Value {
         json!({"type": "object", "properties": {"command": {"type": "object", "description": "A BrowserCommand: an object with a `method` and that method's fields", "properties": {"method": {"type": "string"}}, "required": ["method"]}}, "required": ["command"]})

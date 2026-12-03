@@ -385,6 +385,7 @@ pub fn build_production_agent(
         wf
     };
     let egress_policy = Arc::new(reev_agent_tools::egress::EgressPolicy::new());
+    seed_fixed_egress_hosts(&egress_policy);
     reg.register(Arc::new(WebFetch {
         http: reev_agent_tools::egress::EgressGuard::wrap(Arc::new(UreqHttpClient::with_policy(egress_policy.clone())), egress_policy.clone()),
         allow_private: false,
@@ -598,6 +599,14 @@ pub fn build_production_agent(
     Ok((agent, eng))
 }
 
+/// Hosts the app's own code calls regardless of model input, seeded onto the default-deny egress
+/// policy. The WebSearch HTML fallback queries one fixed provider endpoint (chosen by us, never by
+/// the model), so denying it only breaks WebSearch - device 894ebcf failed exactly this way, with
+/// no approval card because EgressApproval turns only model-chosen WebFetch hosts into an Ask.
+fn seed_fixed_egress_hosts(policy: &reev_agent_tools::egress::EgressPolicy) {
+    policy.allow_host("html.duckduckgo.com");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -605,6 +614,14 @@ mod tests {
     use reev_agent_core::{Engine, EngineConfig, InProcessClient, MemStore, ModelEvent};
     use serde_json::json;
     use std::time::Duration;
+
+    #[test]
+    fn fixed_search_host_is_seeded_but_model_hosts_stay_denied() {
+        let policy = reev_agent_tools::egress::EgressPolicy::new();
+        seed_fixed_egress_hosts(&policy);
+        assert!(policy.check_url("https://html.duckduckgo.com/html/?q=flutter").is_ok());
+        assert!(policy.check_url("https://anything-else.example.com/").is_err());
+    }
 
     #[test]
     fn local_provider_net_guard_opts_in_only_configured_local_hosts() {

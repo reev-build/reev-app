@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -130,10 +131,221 @@ class _State extends ConsumerState<ReevComposerView> {
     port: ref.read(composerPortProvider),
     commands: () =>
         slashCommandsFrom(ref.read(workspaceConfigProvider(_k.workspace))),
-    onChanged: _c.refresh,
+    onChanged: () {
+      _c.refresh();
+      _actionMenu?.markNeedsBuild();
+    },
     titles: widget.labels.titles,
     catalog: () => ref.read(mentionCatalogProvider),
   );
+
+  // Original ChatPromptActionMenu: the "+" button opens the ADD menu
+  // (Attachments / Goal / Workflow + plugin and file previews) instead of
+  // going straight to the file picker.
+  OverlayEntry? _actionMenu;
+  final GlobalKey _anchorKey = GlobalKey();
+
+  void _toggleActionMenu() {
+    if (_actionMenu != null) {
+      _closeActionMenu();
+    } else {
+      _openActionMenu();
+    }
+  }
+
+  void _closeActionMenu() {
+    _actionMenu?.remove();
+    _actionMenu = null;
+  }
+
+  void _openActionMenu() {
+    final box = _anchorKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
+    final rect = box.localToGlobal(Offset.zero) & box.size;
+    // Prime the async file search; results arrive via onChanged ->
+    // markNeedsBuild while the menu is open.
+    _src.suggestionsFor('@', '');
+    _actionMenu = OverlayEntry(
+      builder: (context) {
+        final size = MediaQuery.sizeOf(context);
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _closeActionMenu,
+                child: const SizedBox.expand(),
+              ),
+            ),
+            Positioned(
+              left: rect.left,
+              width: rect.width,
+              bottom: size.height - rect.top + 8,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: math.min(380, size.height * 0.45),
+                ),
+                child: _buildActionMenu(context),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+    Overlay.of(context).insert(_actionMenu!);
+  }
+
+  void _insertQuickCommand(String name) {
+    _closeActionMenu();
+    _c.insertChip(
+        ReevComposerChip(kind: ReevChipKind.command, label: name, id: name));
+  }
+
+  void _pickMenuSuggestion(ReevSuggestion s) {
+    if (!s.enabled) return;
+    _closeActionMenu();
+    _c.insertChip(s.chip);
+  }
+
+  Widget _buildActionMenu(BuildContext context) {
+    final colors = context.colors;
+    final l10n = Localizations.of<ReevL10n>(context, ReevL10n);
+    final addTitle = l10n?.chatComposerAddSection ?? 'Add';
+    final searching = l10n?.chatMentionCategoryLoading ?? 'Searching...';
+    // Reference: /goal only for a new session's empty draft; /workflow for
+    // any empty draft when the CLI catalog carries the command.
+    final emptyDraft = _c.text.isEmpty;
+    final addRows = <Widget>[
+      if (widget.onAttach != null)
+        _menuRow(
+          context,
+          icon: Icons.attach_file,
+          label: l10n?.chatComposerAttachment ?? 'Attachments',
+          onTap: () {
+            _closeActionMenu();
+            widget.onAttach?.call();
+          },
+        ),
+      if (emptyDraft && _k.sessionId == null)
+        _menuRow(
+          context,
+          icon: Icons.track_changes,
+          label: l10n?.chatGoalBannerLabel ?? 'Goal',
+          onTap: () => _insertQuickCommand('goal'),
+        ),
+      if (emptyDraft &&
+          _src.commands().any((c) =>
+              c.name.toLowerCase() == 'workflow' ||
+              (c.path?.toLowerCase() ?? '') == 'workflow'))
+        _menuRow(
+          context,
+          icon: Icons.account_tree_outlined,
+          label: l10n?.chatComposerAddWorkflow ?? 'Workflow',
+          onTap: () => _insertQuickCommand('workflow'),
+        ),
+    ];
+    final sugg = _src.suggestionsFor('@', '');
+    final plugins = sugg
+        .where((s) => s.group == widget.labels.titles.plugins)
+        .toList();
+    final files =
+        sugg.where((s) => s.group == widget.labels.titles.files).toList();
+    return Material(
+      color: colors.card,
+      elevation: 8,
+      borderRadius: context.shape.lgRadius,
+      clipBehavior: Clip.antiAlias,
+      child: ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsetsDirectional.symmetric(
+            vertical: ReevSpacing.s1),
+        children: [
+          if (addRows.isNotEmpty) ...[
+            ReevPillList(label: addTitle, children: const []),
+            ...addRows,
+          ],
+          ReevPillList(label: widget.labels.titles.plugins, children: const []),
+          if (plugins.isEmpty)
+            _menuRow(context,
+                icon: Icons.extension_outlined, label: searching, onTap: null)
+          else
+            for (final s in plugins)
+              _menuRow(
+                context,
+                icon: Icons.extension_outlined,
+                label: s.chip.label,
+                subtitle: s.subtitle,
+                onTap: () => _pickMenuSuggestion(s),
+              ),
+          ReevPillList(label: widget.labels.titles.files, children: const []),
+          if (files.isEmpty)
+            _menuRow(context,
+                icon: Icons.insert_drive_file_outlined,
+                label: searching,
+                onTap: null)
+          else
+            for (final s in files)
+              _menuRow(
+                context,
+                icon: s.chip.id?.endsWith('/') == true
+                    ? Icons.folder_outlined
+                    : Icons.insert_drive_file_outlined,
+                label: s.chip.label,
+                subtitle: s.subtitle,
+                onTap: () => _pickMenuSuggestion(s),
+              ),
+        ],
+      ),
+    );
+  }
+
+  Widget _menuRow(
+    BuildContext context, {
+    required IconData icon,
+    required String label,
+    String? subtitle,
+    VoidCallback? onTap,
+  }) {
+    final colors = context.colors;
+    final type = context.typography;
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      label: label,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          constraints:
+              const BoxConstraints(minHeight: ReevSpacing.minTouchTarget),
+          padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: ReevSpacing.s3),
+          child: Row(
+            children: [
+              Icon(icon, size: 18, color: colors.foregroundSubtle),
+              const SizedBox(width: ReevSpacing.s2),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: type.sm.copyWith(color: colors.foreground),
+                ),
+              ),
+              if (subtitle != null)
+                Flexible(
+                  child: Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: type.xs.copyWith(color: colors.foregroundSubtle),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   void didUpdateWidget(ReevComposerView old) {
@@ -152,6 +364,7 @@ class _State extends ConsumerState<ReevComposerView> {
   @override
   void dispose() {
     _bus?.cancel();
+    _closeActionMenu();
     _src.dispose();
     _draftN.flush();
     _c.removeListener(_onText);
@@ -426,7 +639,9 @@ class _State extends ConsumerState<ReevComposerView> {
           }))
           : null,
       onStop: showStop ? () => unawaited(flow.stop()) : null,
-      onAttach: widget.onAttach,
+      // "+" opens the ADD action menu (original ChatPromptActionMenu);
+      // the menu's Attachments row calls widget.onAttach.
+      onAttach: _toggleActionMenu,
       suggestionsFor: _src.suggestionsFor,
       toolbar: toolbar,
       header: widget.header,
@@ -450,6 +665,7 @@ class _State extends ConsumerState<ReevComposerView> {
               'Type to search plugins, files, and chats',
     );
 
+    final anchored = KeyedSubtree(key: _anchorKey, child: composer);
     return CallbackShortcuts(
       bindings: {
         // Esc stops generation (not while a dialog/suggestion owns Escape).
@@ -484,7 +700,7 @@ class _State extends ConsumerState<ReevComposerView> {
               padding: const EdgeInsetsDirectional.only(bottom: ReevSpacing.s2),
               child: strip,
             ),
-          composer,
+          anchored,
         ],
       ),
     );

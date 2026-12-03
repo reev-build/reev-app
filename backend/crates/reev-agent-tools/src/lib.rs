@@ -584,6 +584,23 @@ impl Registry {
         self.execute_inner(ctx, name, input, false, applied)
     }
 
+    /// TS browser-permission path: prepare the model's input, fold the permission answer's
+    /// `content` adjustments into it ([`Tool::apply_input_adjustments`]), then execute the
+    /// adjusted input, so the handler, run-start and the journal need no change. Adjustment
+    /// failures map to the tool's business-failure output, like validation failures.
+    pub fn execute_with_adjustments(&self, ctx: &ToolCtx, name: &str, input: Value, adjustments: &Value) -> ToolOutput {
+        let prepared = match self.prepare_input(ctx, name, &input) {
+            Ok(p) => p,
+            Err(o) => return o,
+        };
+        let Some(tool) = self.tools.get(name) else { return ToolOutput::err(format!("Unknown tool: {name}")) };
+        let adjusted = match tool.apply_input_adjustments(ctx, &prepared, adjustments) {
+            Ok(a) => a,
+            Err(f) => return workflow_create::handler_failure_output(&f),
+        };
+        self.execute_inner(ctx, name, adjusted.input, false, adjusted.applied.as_ref())
+    }
+
     fn execute_inner(&self, ctx: &ToolCtx, name: &str, input: Value, prepare: bool, applied: Option<&Value>) -> ToolOutput {
         // DeferredToolCall resolves at the dispatch boundary (TS `resolveDeferredToolCall`):
         // failures keep the wrapper identity and never touch the target's lifecycle.

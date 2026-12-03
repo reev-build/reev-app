@@ -544,6 +544,27 @@ impl ToolRuntime for AgentTools {
     }
 
     fn execute(&self, call: &ToolCall, ctx: &ToolContext, cancel: &Cancel) -> CoreOutput {
+        self.run_call(call, ctx, cancel, None)
+    }
+    /// Engine adjustments hook: the permission answer's `content` folded into the resolved input
+    /// (TS `applyInputAdjustments`); tools without adjustable settings run unchanged.
+    fn execute_with_adjustments(&self, call: &ToolCall, ctx: &ToolContext, cancel: &Cancel, adjustments: &serde_json::Value) -> CoreOutput {
+        self.run_call(call, ctx, cancel, Some(adjustments))
+    }
+
+    /// Engine `output_media` hook (merged-75 core). Off by default so the crate still builds
+    /// against cores without the trait method; enable `output-media-hooks` once it is the base.
+    #[cfg(feature = "output-media-hooks")]
+    fn output_media(&self, call: &ToolCall) -> Vec<serde_json::Value> {
+        self.take_output_media(&call.id)
+    }
+}
+
+
+impl AgentTools {
+    /// Shared body of `execute` / `execute_with_adjustments`: per-call stamping, then the
+    /// registry dispatch (plain, or folding `adjustments` into the resolved input).
+    fn run_call(&self, call: &ToolCall, ctx: &ToolContext, cancel: &Cancel, adjustments: Option<&serde_json::Value>) -> CoreOutput {
         let sess = self.session(ctx);
         // the engine owns the todo list (persisted + broadcast): mirror it in and out
         let todo_tool = matches!(call.name.as_str(), "TodoWrite" | "TodoRead");
@@ -563,7 +584,10 @@ impl ToolRuntime for AgentTools {
             info.session_kind = ctx.session_kind.as_str().to_string();
             info.runtime_scope = ctx.session_kind.runtime_scope().to_string();
         }
-        let o = crate::read_recover(&self.registry).execute(&sess, &call.name, call.input.clone());
+        let o = match adjustments {
+            Some(adj) => crate::read_recover(&self.registry).execute_with_adjustments(&sess, &call.name, call.input.clone(), adj),
+            None => crate::read_recover(&self.registry).execute(&sess, &call.name, call.input.clone()),
+        };
         *sess.ext_cancel.lock().unwrap_or_else(|e| e.into_inner()) = None;
         if call.name == "TodoWrite" && !o.is_error {
             *ctx.todos.lock().unwrap_or_else(|e| e.into_inner()) = sess.todos.lock().unwrap_or_else(|e| e.into_inner()).iter().map(todo_to_value).collect();
@@ -579,16 +603,6 @@ impl ToolRuntime for AgentTools {
         }
         CoreOutput { content: o.text, is_error: o.is_error }
     }
-    /// Engine `output_media` hook (merged-75 core). Off by default so the crate still builds
-    /// against cores without the trait method; enable `output-media-hooks` once it is the base.
-    #[cfg(feature = "output-media-hooks")]
-    fn output_media(&self, call: &ToolCall) -> Vec<serde_json::Value> {
-        self.take_output_media(&call.id)
-    }
-}
-
-
-impl AgentTools {
     /// Shared tail of approval_preview / approval_preview_ctx: adapt the input the way
     /// execution does, resolve the gate, map onto ApprovalPreview.
     fn preview_for(&self, t: &dyn crate::Tool, call: &ToolCall) -> Option<ApprovalPreview> {

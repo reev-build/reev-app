@@ -432,7 +432,10 @@ fn adoptable_session_id(id: &str) -> bool {
 pub struct Engine(pub(crate) Arc<Inner>);
 
 enum Decision {
-    Allow,
+    /// Approved. Carries the permission answer's optional `content` map (the workflow
+    /// confirmation's settings, zcode `onRespond` content): folded into the resolved input
+    /// via the tools layer's `execute_with_adjustments` before the handler runs.
+    Allow(Option<Value>),
     /// Approved by a PermissionRequest hook with a replacement input (executed form only).
     AllowModified(Value),
     Deny(String),
@@ -1375,12 +1378,18 @@ impl Engine {
                 }
                 match decision {
                     Decision::AllowModified(_) => unreachable!("handled above"),
-                    Decision::Allow if par => batch.push(call),
-                    Decision::Allow => {
+                    Decision::Allow(c) if par && c.is_none() => batch.push(call),
+                    Decision::Allow(c) => {
+                        // Adjustments take the sequential path (tools that accept them are never
+                        // parallel-safe); flush so batch order is preserved when one slips through.
+                        self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched);
                         self.set_phase_loose(s, TurnPhase::ExecutingTools);
                         self.emit(s, "tool.started", json!({"turnId": turn_id, "id": call.id, "name": call.name}));
                         let t0 = now_ms();
-                        let out = self.0.cfg.tools.execute(call, &ctx, &cancel);
+                        let out = match &c {
+                            Some(adj) => self.0.cfg.tools.execute_with_adjustments(call, &ctx, &cancel, adj),
+                            None => self.0.cfg.tools.execute(call, &ctx, &cancel),
+                        };
                         self.maybe_prefetch(call, &out, &ctx);
                         let out = self.fence_untrusted(call, out);
                         self.record_tool(s, call, out, turn_id, t0);
@@ -2121,11 +2130,11 @@ impl Engine {
             s.allow.lock().unwrap_or_else(|e| e.into_inner()).remove(grant_key(&call.name));
         }
         if exempt && !matches!(need, PermissionNeed::Deny(_)) {
-            return Decision::Allow;
+            return Decision::Allow(None);
         }
         match need {
             PermissionNeed::Allow if exit_plan => self.ask_host(s, call, "Approve plan", &call.input.to_string(), false, cancel, turn_id, None),
-            PermissionNeed::Allow => Decision::Allow,
+            PermissionNeed::Allow => Decision::Allow(None),
             PermissionNeed::Deny(r) => Decision::Deny(r),
             PermissionNeed::Ask { title, detail, edit, dangerous } => {
                 let deny_key = {
@@ -2188,7 +2197,7 @@ impl Engine {
                             let m = call.input.pointer("/command/method").and_then(Value::as_str).unwrap_or("?");
                             log::info!(target: "REEV", "REEV_BROWSER auto-allow method={m} via={}", via.unwrap_or("?"));
                         }
-                        return Decision::Allow;
+                        return Decision::Allow(None);
                     }
                     if call.name == "Browser" {
                         let m = call.input.pointer("/command/method").and_then(Value::as_str).unwrap_or("?");
@@ -2209,7 +2218,7 @@ impl Engine {
                         Some(PermissionHookDecision::Allow { updated_input }) if !(exit_plan || forced_ask || always) => {
                             return match updated_input {
                                 Some(v) => Decision::AllowModified(v),
-                                None => Decision::Allow,
+                                None => Decision::Allow(None),
                             };
                         }
                         _ => {}
@@ -2219,18 +2228,18 @@ impl Engine {
                 let pv = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tools.approval_preview_ctx(call, ctx))).ok().flatten();
                 if let Some(pv) = &pv {
                     if pv.proceed && !(exit_plan || forced_ask || always) {
-                        return Decision::Allow;
+                        return Decision::Allow(None);
                     }
                 }
                 let d = self.ask_host(s, call, &title, &detail, dangerous, cancel, turn_id, pv.as_ref());
-                if always && matches!(d, Decision::Allow) {
+                if always && matches!(d, Decision::Allow(_)) {
                     let sid = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
                     tools.allow_for_session(&sid, &call.name, None);
                 }
                 // Browser approvals chain (approval once per session or domain): one approved read
                 // covers later reads; approving a page change implies reads (the user sent the agent
                 // to that page) and navigations chain per origin.
-                if matches!(d, Decision::Allow) {
+                if matches!(d, Decision::Allow(_)) {
                     let mut grants = s.allow.lock().unwrap_or_else(|e| e.into_inner());
                     if call.name == "Browser" {
                         grants.insert("browser:read".to_string());
@@ -2388,11 +2397,19 @@ impl Engine {
                 let always = matches!(oid, Some("allow_session") | Some("allow_always") | Some("allowAlways") | Some("always"))
                     || matches!(d, "allowAlways" | "always" | "allow_always")
                     || v.get("permissionUpdates").and_then(Value::as_array).map_or(false, |a| !a.is_empty());
+                // Confirmation-window content (zcode `onRespond` content): an optional settings
+                // map the shell attached to the answer; forwarded on Allow to the tool's
+                // applyInputAdjustments. Objects only - a malformed content is dropped, not denied.
+                let content = inner
+                    .get("content")
+                    .or_else(|| v.get("content"))
+                    .cloned()
+                    .filter(|c| c.is_object());
                 match if always && matches!(d, "allow" | "allow_session" | "allow_always" | "allowOnce") { "allowAlways" } else { d } {
-                    "allow" | "allowOnce" | "approved" | "selected" | "allow_once" => (Decision::Allow, "allow"),
+                    "allow" | "allowOnce" | "approved" | "selected" | "allow_once" => (Decision::Allow(content.clone()), "allow"),
                     "allowAlways" | "always" | "allow_session" | "allow_always" => {
                         s.allow.lock().unwrap_or_else(|e| e.into_inner()).insert(grant_key(&call.name).to_string());
-                        (Decision::Allow, "allowAlways")
+                        (Decision::Allow(content), "allowAlways")
                     }
                     _ => (Decision::Deny("denied by user".into()), "deny"),
                 }

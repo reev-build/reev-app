@@ -220,6 +220,13 @@ pub trait ToolRuntime: Send + Sync {
         Value::Null
     }
     fn execute(&self, call: &ToolCall, ctx: &ToolContext, cancel: &Cancel) -> ToolOutput;
+    /// TS `applyInputAdjustments` + adjusted handler: the permission answer's `content` map
+    /// (confirmation-window settings, e.g. workflow `{subagent_model, max_concurrency}`) folded
+    /// into the resolved input before the handler runs. Default: the tool layer has no
+    /// adjustable settings; the adjustments are ignored and the call runs as-is.
+    fn execute_with_adjustments(&self, call: &ToolCall, ctx: &ToolContext, cancel: &Cancel, _adjustments: &Value) -> ToolOutput {
+        self.execute(call, ctx, cancel)
+    }
     /// The session was stopped: kill its background processes (state is kept). Default: nothing.
     fn stop_session(&self, _session_id: &str) {}
     /// The session was closed: drop per-session state and kill its processes. Default: nothing.

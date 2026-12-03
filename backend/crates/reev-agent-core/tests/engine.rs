@@ -1812,3 +1812,55 @@ fn json_first_message_gets_no_first_input_title() {
     let info = e.handle("session/read", json!({"sessionId": id})).unwrap();
     assert_eq!(info["session"]["title"].as_str().unwrap_or(""), "rename the output file");
 }
+
+struct AdjustCapture {
+    seen: Mutex<Vec<(String, Option<Value>)>>,
+}
+impl ToolRuntime for AdjustCapture {
+    fn specs(&self) -> Vec<ToolSpec> { FakeTools.specs() }
+    fn permission(&self, c: &ToolCall, x: &ToolContext) -> PermissionNeed { FakeTools.permission(c, x) }
+    fn is_mutating(&self, c: &ToolCall) -> bool { FakeTools.is_mutating(c) }
+    fn execute(&self, c: &ToolCall, ctx: &ToolContext, cancel: &Cancel) -> ToolOutput {
+        self.seen.lock().unwrap().push((c.id.clone(), None));
+        FakeTools.execute(c, ctx, cancel)
+    }
+    fn execute_with_adjustments(&self, c: &ToolCall, ctx: &ToolContext, cancel: &Cancel, adjustments: &Value) -> ToolOutput {
+        self.seen.lock().unwrap().push((c.id.clone(), Some(adjustments.clone())));
+        FakeTools.execute(c, ctx, cancel)
+    }
+}
+
+#[test]
+fn permission_answer_content_reaches_execute_with_adjustments() {
+    // The permission answer's `content` map is folded into the tool input via
+    // execute_with_adjustments; bare answers and non-object content run the plain execute path.
+    let object = json!({"subagentModel": "glm-4.6", "maxConcurrency": 4});
+    for (answer, want) in [
+        (json!({"decision": "allow", "content": object.clone()}), Some(object.clone())),
+        (json!({"optionId": "allow_session", "response": {"decision": "allow", "optionId": "allow_session", "content": object.clone()}}), Some(object.clone())),
+        (json!({"decision": "allow"}), None),
+        (json!({"decision": "allow", "content": "not-an-object"}), None),
+    ] {
+        let steps = vec![
+            vec![tc("c1", "write", json!({"p": 1}))],
+            vec![ModelEvent::Text("ok".into())],
+        ];
+        let m = Arc::new(ScriptedModel::new(steps));
+        let cap = Arc::new(AdjustCapture { seen: Mutex::new(vec![]) });
+        let e = Engine::new(EngineConfig::new(Arc::new(MemStore::new()), m, cap.clone()));
+        let e2 = e.clone();
+        let reply = answer.clone();
+        e.set_request_handler(Arc::new(move |id, method, _| {
+            assert_eq!(method, "interaction/requestPermission");
+            let e3 = e2.clone();
+            let reply = reply.clone();
+            std::thread::spawn(move || e3.respond(&id, reply));
+        }));
+        let id = new_session(&e);
+        e.handle("session/send", json!({"sessionId": id, "text": "w"})).unwrap();
+        assert!(e.wait_idle(&id, Duration::from_secs(5)), "answer {answer}");
+        let seen = cap.seen.lock().unwrap();
+        assert_eq!(seen.len(), 1, "answer {answer}");
+        assert_eq!(seen[0].1, want, "answer {answer}");
+    }
+}

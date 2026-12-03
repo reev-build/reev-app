@@ -524,12 +524,28 @@ pub fn build_production_agent(
             fn read_entity_profile(&self, entity_id: i64, entity_type: Option<&str>) -> Result<Value, (String, String)> {
                 self.0.db_profile.read_entity_profile(entity_id, entity_type)
             }
+            fn read_rules(&self) -> Result<Value, (String, String)> {
+                self.0.db_profile.read_rules()
+            }
+            fn lookup_entities(&self, entity_type: &str, id: Option<i64>, value: Option<&str>, limit: Option<i64>) -> Result<Value, (String, String)> {
+                self.0.db_profile.lookup_entities(entity_type, id, value, limit)
+            }
+            fn read_relation(&self, from_table: &str, to_table: &str) -> Result<Value, (String, String)> {
+                self.0.db_profile.read_relation(from_table, to_table)
+            }
+            fn read_status(&self, entity_type: Option<&str>, entity_ids: Option<&[i64]>) -> Result<Value, (String, String)> {
+                self.0.db_profile.read_entity_statuses(entity_type, entity_ids)
+            }
         }
         let db_port: Arc<dyn reev_agent_tools::ports::DbQueryPort> = Arc::new(DbPortAdapter(services_arc.clone()));
         reg.register(Arc::new(reev_agent_tools::db_tools::DbQueryTool { port: db_port.clone() }));
         reg.register(Arc::new(reev_agent_tools::db_tools::DbSchemaTool { port: db_port.clone() }));
         reg.register(Arc::new(reev_agent_tools::db_tools::DbSearchTool { port: db_port.clone() }));
-        reg.register(Arc::new(reev_agent_tools::db_tools::DbProfileTool { port: db_port }));
+        reg.register(Arc::new(reev_agent_tools::db_tools::DbProfileTool { port: db_port.clone() }));
+        reg.register(Arc::new(reev_agent_tools::db_tools::DbRulesTool { port: db_port.clone() }));
+        reg.register(Arc::new(reev_agent_tools::db_tools::DbLookupTool { port: db_port.clone() }));
+        reg.register(Arc::new(reev_agent_tools::db_tools::DbRelationTool { port: db_port.clone() }));
+        reg.register(Arc::new(reev_agent_tools::db_tools::DbStatusTool { port: db_port }));
     }
     // Doctor: harness self-diagnostics. Built-in cache-layout check runs over a snapshot of the
     // registered tool defs (the system prompt is assembled per session by the engine, so only

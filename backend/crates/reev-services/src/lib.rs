@@ -52,6 +52,8 @@ pub mod db_arabic;
 pub mod db_domain;
 pub mod db_search;
 pub mod db_entities;
+pub mod db_meta;
+pub mod db_meta_tools;
 pub mod error;
 pub mod fsutil;
 pub mod highspeed;

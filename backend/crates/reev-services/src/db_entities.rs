@@ -7,6 +7,7 @@
 //! available (soft: a failed dictionary read must never fail the tool).
 
 use crate::db_domain::{DbDomainProfile, DbDomainTable};
+use crate::db_meta::{table_key, translate_cell, DbTranslationContext};
 use serde_json::{json, Map, Value};
 
 /// Columns that identify a person (police number / code / serial) - what tells two people with
@@ -54,6 +55,7 @@ pub fn shape_search_row(
     profile: &DbDomainProfile,
     lookup_columns: &[(String, String)],
     entity_type: Option<&str>,
+    ctx: Option<&DbTranslationContext>,
 ) -> Value {
     let pk = entity
         .columns
@@ -84,8 +86,10 @@ pub fn shape_search_row(
                 dates.insert(key.clone(), value.clone());
             }
         } else {
-            // §34.25: Custody = 0 is the legacy marker - null, not a raw zero.
-            attributes.insert(key.clone(), if key == "Custody" && value == &json!(0) { Value::Null } else { value.clone() });
+            // §34.25: Custody = 0 is the legacy marker - null, not a raw zero. Every other
+            // enum cell is translated through the dictionary when one was read (soft: no
+            // dictionary means the raw value, never a guessed label).
+            attributes.insert(key.clone(), translate_cell(ctx, &table_key(&entity.schema, &entity.name), key, value));
         }
     }
     let _ = lookup_columns;
@@ -108,6 +112,7 @@ pub fn shape_profile_row(
     row: &Map<String, Value>,
     entity: &DbDomainTable,
     profile: &DbDomainProfile,
+    ctx: Option<&DbTranslationContext>,
 ) -> Value {
     let pk = entity
         .columns
@@ -127,7 +132,7 @@ pub fn shape_profile_row(
         }
         fields.insert(
             key.clone(),
-            if key == "Custody" && value == &json!(0) { Value::Null } else { value.clone() },
+            translate_cell(ctx, &table_key(&entity.schema, &entity.name), key, value),
         );
     }
     json!({
@@ -201,7 +206,7 @@ mod tests {
         row.insert("ArrivalDate".into(), json!("2026-01-02T00:00:00"));
         row.insert("Custody".into(), json!(0));
         row.insert("__label_GovernorateId".into(), json!("الجيزة"));
-        let shaped = shape_search_row(&row, entity, &profile, &[], None);
+        let shaped = shape_search_row(&row, entity, &profile, &[], None, None);
         assert_eq!(shaped["entityId"], json!(7));
         assert_eq!(shaped["display"], json!("أحمد محمد"));
         assert_eq!(shaped["identifiers"]["PoliceNumber"], json!("12345"));
@@ -218,7 +223,7 @@ mod tests {
         let mut row = Map::new();
         row.insert("Id".into(), json!(1));
         row.insert("Name".into(), json!("x"));
-        let shaped = shape_search_row(&row, entity, &profile, &[], Some("officer"));
+        let shaped = shape_search_row(&row, entity, &profile, &[], Some("officer"), None);
         assert_eq!(shaped["entityType"], json!("officer"));
     }
 
@@ -231,7 +236,7 @@ mod tests {
         row.insert("Name".into(), json!("محمد"));
         row.insert("Custody".into(), json!(0));
         row.insert("__label_GovernorateId".into(), json!("القاهرة"));
-        let shaped = shape_profile_row(&row, entity, &profile);
+        let shaped = shape_profile_row(&row, entity, &profile, None);
         assert_eq!(shaped["entityId"], json!(116));
         assert_eq!(shaped["fields"]["Name"], json!("محمد"));
         assert_eq!(shaped["fields"]["Custody"], Value::Null);

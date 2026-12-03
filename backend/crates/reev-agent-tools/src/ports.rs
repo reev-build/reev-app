@@ -465,4 +465,24 @@ pub trait DbQueryPort: Send + Sync {
     fn search_entities(&self, query: &str, limit: Option<i64>, entity_type: Option<&str>) -> Result<Value, (String, String)>;
     /// Full record: {entityId, display, fields, labels, children, elapsedMs}.
     fn read_entity_profile(&self, entity_id: i64, entity_type: Option<&str>) -> Result<Value, (String, String)>;
+    /// Meta.BusinessRules: {rules, truncated, ruleCount, elapsedMs}. The rendered text is Arabic
+    /// and budgeted at 60KB; `truncated` says the rule set is incomplete.
+    fn read_rules(&self) -> Result<Value, (String, String)> {
+        Err(("unsupported".into(), "readRules is not supported by this host".into()))
+    }
+    /// Id <-> reference name inside the entity's key-graph scope:
+    /// {matches: [{id, display, table}], searchedTable, truncated, elapsedMs}.
+    fn lookup_entities(&self, _entity_type: &str, _id: Option<i64>, _value: Option<&str>, _limit: Option<i64>) -> Result<Value, (String, String)> {
+        Err(("unsupported".into(), "lookupEntities is not supported by this host".into()))
+    }
+    /// Ready JOIN path between two tables from the real FK graph:
+    /// {path, viaTable, joinColumns, elapsedMs}.
+    fn read_relation(&self, _from_table: &str, _to_table: &str) -> Result<Value, (String, String)> {
+        Err(("unsupported".into(), "readRelation is not supported by this host".into()))
+    }
+    /// Status of many entities in one call:
+    /// {date, rows: [{entityType, entityId, display, status, since, endDate}], truncated, elapsedMs}.
+    fn read_status(&self, _entity_type: Option<&str>, _entity_ids: Option<&[i64]>) -> Result<Value, (String, String)> {
+        Err(("unsupported".into(), "readStatus is not supported by this host".into()))
+    }
 }

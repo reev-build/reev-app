@@ -370,6 +370,282 @@ impl Tool for DbProfileTool {
     }
 }
 
+// ---------------------------------------------------------------- meta tools (o144b)
+//
+// Reference: apps/zcode-cli/packages/core/src/tool/handlers/db-meta.ts. Same gates as the other
+// 2P tools (mode, then profile), same verbatim guidance, and the same rule that a tool never
+// points the model at a capability this host does not have.
+
+fn reject_unknown(input: &Value, tool: &str, allowed: &[&str]) -> Result<(), ToolError> {
+    if let Some(obj) = input.as_object() {
+        for key in obj.keys() {
+            if !allowed.contains(&key.as_str()) {
+                return Err(ToolError::InvalidInput(format!("unknown {tool} argument {key:?}")));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub struct DbRulesTool {
+    pub port: Arc<dyn DbQueryPort>,
+}
+
+impl Tool for DbRulesTool {
+    fn name(&self) -> &str {
+        "DbRules"
+    }
+    fn description(&self) -> String {
+        "Read the business rules, data gotchas, golden queries (ready SQL for common questions) \
+         and the readme of the remote database. Call this ONCE at the start of any database \
+         conversation: it teaches you the schema conventions (e.g. active state = open history \
+         row, departed recruits need IS NULL filters) and provides ready-made SQL for frequent \
+         questions so you do not write fragile joins from scratch."
+            .into()
+    }
+    fn input_schema(&self) -> Value {
+        json!({"type":"object","properties":{},"additionalProperties":false})
+    }
+    fn kind(&self) -> ToolKind {
+        ToolKind::Read
+    }
+    fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
+        mode_gate(ctx, "DbRules")?;
+        profile_gate(&self.port, "DbRules")?;
+        reject_unknown(&input, "DbRules", &[])?;
+        let result = match self.port.read_rules() {
+            Ok(v) => v,
+            Err((code, message)) => return Err(ToolError::Failed(format!("{code}: {message}"))),
+        };
+        let count = result["ruleCount"].as_i64().unwrap_or(0);
+        let elapsed = result["elapsedMs"].as_u64().unwrap_or(0);
+        let suffix = if result["truncated"] == true { " — truncated at 60KB; ask for a specific category if missing" } else { "" };
+        let rules = result["rules"].as_str().unwrap_or("");
+        Ok(ToolOutput::ok(format!("Business rules ({count}, {elapsed}ms){suffix}:\n\n{rules}")).with_meta(result))
+    }
+}
+
+pub struct DbLookupTool {
+    pub port: Arc<dyn DbQueryPort>,
+}
+
+impl Tool for DbLookupTool {
+    fn name(&self) -> &str {
+        "DbLookup"
+    }
+    fn description(&self) -> String {
+        "Translate between entity Ids and human names in the reference tables (governorates, \
+         serving units, battalions, companies, qualifications, intakes, officer states). \
+         Use it when a question mentions a place/unit name and you need its Id for a WHERE clause, \
+         or when a query returned an Id and you need to show its name. Saves you from writing \
+         extra DbQuery calls just to resolve references. Search is Arabic-normalized (hamza/alef \
+         variants, ta marbuta, alef maqsura all match)."
+            .into()
+    }
+    fn input_schema(&self) -> Value {
+        json!({"type":"object","properties":{
+            "entityType":{"type":"string","enum":ENTITY_TYPES,"description":"The main entity whose reference tables to search."},
+            "id":{"type":"number","description":"Translate this Id into its display name (searches all lookups)."},
+            "value":{"type":"string","description":"Search reference names by this fragment (Arabic-normalized)."},
+            "limit":{"type":"number","description":"Max matches (1-50, default 20)."}
+        },"required":["entityType"],"additionalProperties":false})
+    }
+    fn kind(&self) -> ToolKind {
+        ToolKind::Read
+    }
+    fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
+        mode_gate(ctx, "DbLookup")?;
+        profile_gate(&self.port, "DbLookup")?;
+        reject_unknown(&input, "DbLookup", &["entityType", "id", "value", "limit"])?;
+        let entity_type = match input.get("entityType").and_then(Value::as_str) {
+            Some(t) if ENTITY_TYPES.contains(&t) => t,
+            Some(t) => return Err(ToolError::InvalidInput(format!("unknown entityType {t:?}"))),
+            None => return Err(ToolError::InvalidInput("entityType is required".into())),
+        };
+        let id = match input.get("id").and_then(Value::as_i64) {
+            Some(id) if id > 0 => Some(id),
+            Some(_) => return Err(ToolError::InvalidInput("id must be a positive integer".into())),
+            None => None,
+        };
+        let value = input.get("value").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+        if let Some(v) = value {
+            if v.chars().count() > 300 {
+                return Err(ToolError::InvalidInput("value too long (max 300 chars)".into()));
+            }
+        }
+        let limit = input.get("limit").and_then(Value::as_i64);
+        if let Some(l) = limit {
+            if !(1..=50).contains(&l) {
+                return Err(ToolError::InvalidInput("limit must be between 1 and 50".into()));
+            }
+        }
+        if id.is_none() && value.is_none() {
+            return Err(ToolError::InvalidInput("either id (translate to name) or value (search by name) is required".into()));
+        }
+        let result = match self.port.lookup_entities(entity_type, id, value, limit) {
+            Ok(v) => v,
+            Err((code, message)) => return Err(ToolError::Failed(format!("{code}: {message}"))),
+        };
+        let matches = result["matches"].as_array().cloned().unwrap_or_default();
+        let elapsed = result["elapsedMs"].as_u64().unwrap_or(0);
+        if matches.is_empty() {
+            return Ok(ToolOutput::ok(format!(
+                "No lookup matches ({elapsed}ms). The value may belong to a table without a label column (e.g. batches), \
+                 or the name spelling differs — try DbSearch on the main entity instead."
+            ))
+            .with_meta(result));
+        }
+        let searched = result["searchedTable"].as_str().unwrap_or("lookup tables");
+        let plus = if result["truncated"] == true { "+" } else { "" };
+        let mut lines = vec![format!("Found {}{plus} match(es) in {searched} ({elapsed}ms):", matches.len()), String::new()];
+        for m in &matches {
+            lines.push(format!(
+                "- **{}** (Id: {}) — {}",
+                m["display"].as_str().map(str::to_string).unwrap_or_else(|| m["display"].to_string()),
+                m["id"].as_i64().map(|i| i.to_string()).unwrap_or_default(),
+                m["table"].as_str().unwrap_or("")
+            ));
+        }
+        Ok(ToolOutput::ok(lines.join("\n")).with_meta(result))
+    }
+}
+
+pub struct DbRelationTool {
+    pub port: Arc<dyn DbQueryPort>,
+}
+
+impl Tool for DbRelationTool {
+    fn name(&self) -> &str {
+        "DbRelation"
+    }
+    fn description(&self) -> String {
+        "Return a ready-to-run JOIN between two tables of the remote database, computed from \
+         the actual foreign-key graph (direct FK or via a shared junction table). Use it when \
+         you need to combine data from two tables (e.g. recruits with their governorates, or \
+         recruits with their state histories) and want the exact join columns without guessing."
+            .into()
+    }
+    fn input_schema(&self) -> Value {
+        json!({"type":"object","properties":{
+            "fromTable":{"type":"string","description":"First table (name or schema.table)."},
+            "toTable":{"type":"string","description":"Second table (name or schema.table)."}
+        },"required":["fromTable","toTable"],"additionalProperties":false})
+    }
+    fn kind(&self) -> ToolKind {
+        ToolKind::Read
+    }
+    fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
+        mode_gate(ctx, "DbRelation")?;
+        profile_gate(&self.port, "DbRelation")?;
+        reject_unknown(&input, "DbRelation", &["fromTable", "toTable"])?;
+        let read = |key: &str| -> Result<String, ToolError> {
+            let v = input.get(key).and_then(Value::as_str).map(str::trim).unwrap_or("");
+            if v.is_empty() {
+                return Err(ToolError::InvalidInput(format!("{key} is required")));
+            }
+            if v.chars().count() > 120 {
+                return Err(ToolError::InvalidInput(format!("{key} too long (max 120 chars)")));
+            }
+            Ok(v.to_string())
+        };
+        let from = read("fromTable")?;
+        let to = read("toTable")?;
+        let result = match self.port.read_relation(&from, &to) {
+            Ok(v) => v,
+            Err((code, message)) => return Err(ToolError::Failed(format!("{code}: {message}"))),
+        };
+        let elapsed = result["elapsedMs"].as_u64().unwrap_or(0);
+        let via = match result["viaTable"].as_str() {
+            Some(v) if !v.is_empty() => format!(" via {v}"),
+            _ => " (direct FK)".to_string(),
+        };
+        let columns = result["joinColumns"]
+            .as_array()
+            .map(|c| c.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
+            .unwrap_or_default();
+        let path = result["path"].as_str().unwrap_or("");
+        Ok(ToolOutput::ok(format!("JOIN path{via} ({elapsed}ms):\n\n```sql\n{path}\n```\nJoin columns: {columns}")).with_meta(result))
+    }
+}
+
+pub struct DbStatusTool {
+    pub port: Arc<dyn DbQueryPort>,
+}
+
+impl Tool for DbStatusTool {
+    fn name(&self) -> &str {
+        "DbStatus"
+    }
+    fn description(&self) -> String {
+        "Get the current status of many entities in ONE call. Use it for 'what is the status of \
+         these recruits/officers today?' — it applies the correct semantics per entity type \
+         (recruits: open period with end-date-as-return; police/officers: daily point-in-time \
+         records) and returns Arabic labels. Optionally pass entityIds to limit, or entityType \
+         to switch (recruit/centerforce/police/officer/temporary). 'موجود' means no active \
+         history row — never a stored State=1."
+            .into()
+    }
+    fn input_schema(&self) -> Value {
+        json!({"type":"object","properties":{
+            "entityType":{"type":"string","enum":ENTITY_TYPES,"description":"Which entity type to report (default recruit)."},
+            "entityIds":{"type":"array","items":{"type":"number"},"description":"Limit the report to these ids (max 100)."}
+        },"additionalProperties":false})
+    }
+    fn kind(&self) -> ToolKind {
+        ToolKind::Read
+    }
+    fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
+        mode_gate(ctx, "DbStatus")?;
+        profile_gate(&self.port, "DbStatus")?;
+        reject_unknown(&input, "DbStatus", &["entityType", "entityIds"])?;
+        let entity_type = match input.get("entityType").and_then(Value::as_str) {
+            Some(t) if ENTITY_TYPES.contains(&t) => Some(t),
+            Some(t) => return Err(ToolError::InvalidInput(format!("unknown entityType {t:?}"))),
+            None => None,
+        };
+        let entity_ids: Option<Vec<i64>> = match input.get("entityIds") {
+            None | Some(Value::Null) => None,
+            Some(Value::Array(items)) => {
+                if items.len() > 100 {
+                    return Err(ToolError::InvalidInput("entityIds accepts at most 100 ids".into()));
+                }
+                let mut out = Vec::with_capacity(items.len());
+                for item in items {
+                    match item.as_i64() {
+                        Some(id) if id > 0 => out.push(id),
+                        _ => return Err(ToolError::InvalidInput("entityIds must be positive integers".into())),
+                    }
+                }
+                Some(out)
+            }
+            Some(_) => return Err(ToolError::InvalidInput("entityIds must be an array of positive integers".into())),
+        };
+        let result = match self.port.read_status(entity_type, entity_ids.as_deref()) {
+            Ok(v) => v,
+            // The reference's own wording for a host whose server bundle predates DbStatus.
+            Err((code, _)) if code == "unsupported" => {
+                return Err(ToolError::Failed("DbStatus is not supported by this host (old server bundle).".into()))
+            }
+            Err((code, message)) => return Err(ToolError::Failed(format!("{code}: {message}"))),
+        };
+        let rows = result["rows"].as_array().cloned().unwrap_or_default();
+        let date = result["date"].as_str().unwrap_or("");
+        let elapsed = result["elapsedMs"].as_u64().unwrap_or(0);
+        let suffix = if result["truncated"] == true { " (truncated at 100)" } else { "" };
+        let noun = if rows.len() == 1 { "entity" } else { "entities" };
+        let mut lines = vec![format!("Statuses on {date}{suffix} — {} {noun} ({elapsed}ms):", rows.len()), String::new()];
+        for row in &rows {
+            let display = row["display"].as_str().map(str::to_string).unwrap_or_else(|| row["display"].to_string());
+            let id = row["entityId"].as_i64().map(|i| i.to_string()).unwrap_or_default();
+            let status = row["status"].as_str().unwrap_or("");
+            let since = row["since"].as_str().map(|s| format!(" (since {s})")).unwrap_or_default();
+            let until = row["endDate"].as_str().map(|s| format!(" (until {s})")).unwrap_or_default();
+            lines.push(format!("- **{display}** (Id: {id}) → **{status}**{since}{until}"));
+        }
+        Ok(ToolOutput::ok(lines.join("\n")).with_meta(result))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -414,6 +690,179 @@ mod tests {
             "rowCount": 1,
             "elapsedMs": 3
         })
+    }
+
+    /// Port for the meta tools: each capability answers with a prepared payload, and a missing
+    /// capability answers like a host that never implemented it.
+    struct MetaPort {
+        rules: Option<Value>,
+        lookup: Option<Value>,
+        relation: Option<Value>,
+        status: Option<Result<Value, (String, String)>>,
+    }
+    impl DbQueryPort for MetaPort {
+        fn available(&self) -> bool {
+            true
+        }
+        fn query(&self, _sql: &str) -> Result<Value, (String, String)> {
+            Err(("query_failed".into(), "unused".into()))
+        }
+        fn schema(&self, _scope: Option<&str>) -> Result<Value, (String, String)> {
+            Err(("query_failed".into(), "unused".into()))
+        }
+        fn search_entities(&self, _q: &str, _l: Option<i64>, _t: Option<&str>) -> Result<Value, (String, String)> {
+            Err(("query_failed".into(), "unused".into()))
+        }
+        fn read_entity_profile(&self, _id: i64, _t: Option<&str>) -> Result<Value, (String, String)> {
+            Err(("query_failed".into(), "unused".into()))
+        }
+        fn read_rules(&self) -> Result<Value, (String, String)> {
+            match &self.rules {
+                Some(v) => Ok(v.clone()),
+                None => Err(("unsupported".into(), "readRules is not supported by this host".into())),
+            }
+        }
+        fn lookup_entities(&self, _e: &str, _id: Option<i64>, _v: Option<&str>, _l: Option<i64>) -> Result<Value, (String, String)> {
+            match &self.lookup {
+                Some(v) => Ok(v.clone()),
+                None => Err(("unsupported".into(), "lookupEntities is not supported by this host".into())),
+            }
+        }
+        fn read_relation(&self, _f: &str, _t: &str) -> Result<Value, (String, String)> {
+            match &self.relation {
+                Some(v) => Ok(v.clone()),
+                None => Err(("unsupported".into(), "readRelation is not supported by this host".into())),
+            }
+        }
+        fn read_status(&self, _e: Option<&str>, _ids: Option<&[i64]>) -> Result<Value, (String, String)> {
+            match &self.status {
+                Some(v) => v.clone(),
+                None => Err(("unsupported".into(), "readStatus is not supported by this host".into())),
+            }
+        }
+    }
+
+    fn meta_port() -> MetaPort {
+        MetaPort {
+            rules: Some(serde_json::json!({
+                "rules": "## قواعد العمل\n### GQ1\nالاستعلام",
+                "truncated": false,
+                "ruleCount": 1,
+                "elapsedMs": 4
+            })),
+            lookup: Some(serde_json::json!({
+                "matches": [{"id": 12, "display": "دمياط", "table": "dbo.Governorates"}],
+                "searchedTable": "dbo.Governorates",
+                "truncated": false,
+                "elapsedMs": 6
+            })),
+            relation: Some(serde_json::json!({
+                "path": "SELECT * FROM [dbo].[NewRecruits] AS a\nJOIN [dbo].[Governorates] AS b ON b.[Id] = a.[GovernorateId];",
+                "viaTable": null,
+                "joinColumns": ["GovernorateId", "Id"],
+                "elapsedMs": 8
+            })),
+            status: Some(Ok(serde_json::json!({
+                "date": "2026-12-03",
+                "rows": [{"entityType": "recruit", "entityId": 7, "display": "أحمد", "status": "مسجل", "since": "2026-01-02", "endDate": null}],
+                "truncated": false,
+                "elapsedMs": 9
+            }))),
+        }
+    }
+
+    #[test]
+    fn dbrules_renders_the_header_and_declares_truncation() {
+        let port: Arc<dyn DbQueryPort> = Arc::new(meta_port());
+        let tool = DbRulesTool { port };
+        let out = tool.call(&ctx(EngineMode::Twop), serde_json::json!({})).expect("rules render");
+        let text = out.text.clone();
+        assert!(text.starts_with("Business rules (1, 4ms):"), "{text}");
+        assert!(text.contains("## قواعد العمل"), "{text}");
+
+        let truncated: Arc<dyn DbQueryPort> = Arc::new(MetaPort {
+            rules: Some(serde_json::json!({"rules": "x", "truncated": true, "ruleCount": 40, "elapsedMs": 2})),
+            lookup: None,
+            relation: None,
+            status: None,
+        });
+        let tool = DbRulesTool { port: truncated };
+        let out = tool.call(&ctx(EngineMode::Twop), serde_json::json!({})).expect("truncated rules render");
+        assert!(out.text.clone().contains("truncated at 60KB"), "the cap is declared, not silent: {}", out.text.clone());
+    }
+
+    #[test]
+    fn dbrules_rejects_arguments_and_is_twop_only() {
+        let port: Arc<dyn DbQueryPort> = Arc::new(meta_port());
+        let tool = DbRulesTool { port: port.clone() };
+        assert!(tool.call(&ctx(EngineMode::Twop), serde_json::json!({"category": "Readme"})).is_err(), "DbRules takes no arguments");
+        let err = tool.call(&ctx(EngineMode::Build), serde_json::json!({})).expect_err("build mode is gated");
+        assert!(err.to_string().contains("only in 2P Mode"), "{err}");
+    }
+
+    #[test]
+    fn dblookup_needs_an_id_or_a_value_and_renders_matches() {
+        let port: Arc<dyn DbQueryPort> = Arc::new(meta_port());
+        let tool = DbLookupTool { port };
+        let err = tool.call(&ctx(EngineMode::Twop), serde_json::json!({"entityType": "recruit"})).expect_err("id or value");
+        assert!(err.to_string().contains("either id (translate to name) or value (search by name) is required"), "{err}");
+        assert!(tool.call(&ctx(EngineMode::Twop), serde_json::json!({"entityType": "recruit", "limit": 4})).is_err());
+        assert!(tool.call(&ctx(EngineMode::Twop), serde_json::json!({"entityType": "not-an-entity", "id": 1})).is_err());
+        let out = tool.call(&ctx(EngineMode::Twop), serde_json::json!({"entityType": "recruit", "value": "دمياط"})).expect("lookup renders");
+        let text = out.text.clone();
+        assert!(text.starts_with("Found 1 match(es) in dbo.Governorates (6ms):"), "{text}");
+        assert!(text.contains("- **دمياط** (Id: 12) — dbo.Governorates"), "{text}");
+    }
+
+    #[test]
+    fn dblookup_zero_matches_names_the_next_step() {
+        let port: Arc<dyn DbQueryPort> = Arc::new(MetaPort {
+            rules: None,
+            lookup: Some(serde_json::json!({"matches": [], "searchedTable": null, "truncated": false, "elapsedMs": 5})),
+            relation: None,
+            status: None,
+        });
+        let tool = DbLookupTool { port };
+        let out = tool.call(&ctx(EngineMode::Twop), serde_json::json!({"entityType": "recruit", "value": "zzz"})).expect("empty lookup");
+        assert!(out.text.clone().contains("try DbSearch on the main entity instead"), "{}", out.text.clone());
+    }
+
+    #[test]
+    fn dbrelation_renders_a_runnable_fence_and_the_join_columns() {
+        let port: Arc<dyn DbQueryPort> = Arc::new(meta_port());
+        let tool = DbRelationTool { port };
+        let out = tool.call(&ctx(EngineMode::Twop), serde_json::json!({"fromTable": "NewRecruits", "toTable": "Governorates"})).expect("relation renders");
+        let text = out.text.clone();
+        assert!(text.starts_with("JOIN path (direct FK) (8ms):"), "{text}");
+        assert!(text.contains("```sql"), "{text}");
+        assert!(text.contains("Join columns: GovernorateId, Id"), "{text}");
+        assert!(tool.call(&ctx(EngineMode::Twop), serde_json::json!({"fromTable": "NewRecruits"})).is_err(), "toTable is required");
+    }
+
+    #[test]
+    fn dbstatus_renders_rows_and_maps_an_old_bundle_honestly() {
+        let port: Arc<dyn DbQueryPort> = Arc::new(meta_port());
+        let tool = DbStatusTool { port };
+        let out = tool.call(&ctx(EngineMode::Twop), serde_json::json!({"entityIds": [7]})).expect("status renders");
+        let text = out.text.clone();
+        assert!(text.starts_with("Statuses on 2026-12-03 — 1 entity (9ms):"), "{text}");
+        assert!(text.contains("- **أحمد** (Id: 7) → **مسجل** (since 2026-01-02)"), "{text}");
+
+        // A host that never implemented readStatus gets the reference's own wording, not a dead end.
+        let old: Arc<dyn DbQueryPort> = Arc::new(MetaPort { rules: None, lookup: None, relation: None, status: None });
+        let tool = DbStatusTool { port: old };
+        let err = tool.call(&ctx(EngineMode::Twop), serde_json::json!({})).expect_err("old bundle");
+        assert!(err.to_string().contains("DbStatus is not supported by this host (old server bundle)."), "{err}");
+    }
+
+    #[test]
+    fn dbstatus_rejects_bad_id_lists() {
+        let port: Arc<dyn DbQueryPort> = Arc::new(meta_port());
+        let tool = DbStatusTool { port };
+        assert!(tool.call(&ctx(EngineMode::Twop), serde_json::json!({"entityIds": [0]})).is_err(), "ids are positive");
+        assert!(tool.call(&ctx(EngineMode::Twop), serde_json::json!({"entityIds": "7"})).is_err(), "entityIds is an array");
+        let many: Vec<i64> = (1..=101).collect();
+        assert!(tool.call(&ctx(EngineMode::Twop), serde_json::json!({"entityIds": many})).is_err(), "100 ids max");
     }
 
     #[test]

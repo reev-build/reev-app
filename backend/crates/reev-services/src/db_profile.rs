@@ -77,6 +77,8 @@ enum DbReq {
     Query { fingerprint: String, cfg: ConnCfg, sql: String, resp: SyncSender<Result<Value, (String, String)>> },
     Schema { fingerprint: String, cfg: ConnCfg, resp: SyncSender<Result<Value, (String, String)>> },
     PQuery { fingerprint: String, cfg: ConnCfg, sql: String, params: Vec<crate::db_search::PParam>, resp: SyncSender<Result<Value, (String, String)>> },
+    /// Meta reads (Meta.DataDictionary, Meta.BusinessRules) with the wider caps.
+    QueryMeta { fingerprint: String, cfg: ConnCfg, sql: String, resp: SyncSender<Result<Value, (String, String)>> },
 }
 
 struct TestOutcome {
@@ -109,7 +111,23 @@ fn worker_loop(rx: Receiver<DbReq>) {
                         Ok(c) => c,
                         Err(e) => return Err(e),
                     };
-                    let (r, poisoned) = run_query(client, &sql).await;
+                    let (r, poisoned) = run_query(client, &sql, QUERY_CAPS).await;
+                    if poisoned {
+                        pool = None;
+                    } else if let Some(p) = pool.as_mut() {
+                        p.last_used = Instant::now();
+                    }
+                    r
+                });
+                let _ = resp.send(out);
+            }
+            DbReq::QueryMeta { fingerprint, cfg, sql, resp } => {
+                let out = rt.block_on(async {
+                    let client = match pooled_client(&mut pool, &fingerprint, &cfg).await {
+                        Ok(c) => c,
+                        Err(e) => return Err(e),
+                    };
+                    let (r, poisoned) = run_query(client, &sql, META_CAPS).await;
                     if poisoned {
                         pool = None;
                     } else if let Some(p) = pool.as_mut() {
@@ -229,11 +247,13 @@ pub struct DbProfileService {
     worker: Mutex<Option<std::sync::mpsc::Sender<DbReq>>>,
     /// Domain catalog cache (reference: 60s TTL, invalidated when the profile changes).
     domain_cache: Mutex<Option<(Instant, Vec<crate::db_domain::DbDomainTable>, String)>>,
+    /// Arabic dictionary cache (reference: one read per profile lifecycle, 300s TTL).
+    meta_cache: Mutex<Option<(Instant, String, crate::db_meta::DbTranslationContext)>>,
 }
 
 impl DbProfileService {
     pub fn new(root: PathBuf) -> Self {
-        DbProfileService { root, worker: Mutex::new(None), domain_cache: Mutex::new(None) }
+        DbProfileService { root, worker: Mutex::new(None), domain_cache: Mutex::new(None), meta_cache: Mutex::new(None) }
     }
 
     fn worker_tx(&self) -> std::sync::mpsc::Sender<DbReq> {
@@ -423,6 +443,42 @@ impl DbProfileService {
         }
     }
 
+    /// The Arabic dictionary (Meta.DataDictionary), read once per profile lifecycle and cached for
+    /// 300s. SOFT failure by design: a missing Meta schema or a failed read returns None and the
+    /// tools keep working with raw values - they never claim a translation happened.
+    pub fn dictionary(&self) -> Option<crate::db_meta::DbTranslationContext> {
+        let profile = self.read_profile()?;
+        if !self.secret_ready() {
+            return None;
+        }
+        let cfg = self.resolve_conn(None).ok()?;
+        let fingerprint = profile_fingerprint(&cfg, &profile);
+        {
+            let g = self.meta_cache.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((at, cached_fp, ctx)) = g.as_ref() {
+                if cached_fp == &fingerprint && at.elapsed() < META_TTL {
+                    return Some(ctx.clone());
+                }
+            }
+        }
+        let read = match self.meta_query(crate::db_meta::DICTIONARY_SQL) {
+            Ok(v) => v,
+            Err((code, message)) => {
+                // Declared, not silent: the tools render raw values and say nothing was translated.
+                log::warn!("REEV_DB dictionary unavailable ({code}): {message}");
+                return None;
+            }
+        };
+        let rows = read["rows"].as_array().cloned().unwrap_or_default();
+        if rows.is_empty() {
+            log::info!("REEV_DB dictionary empty - enum columns stay raw");
+            return None;
+        }
+        let ctx = crate::db_meta::build_context(&rows);
+        *self.meta_cache.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), fingerprint, ctx.clone()));
+        Some(ctx)
+    }
+
     // ---- DbQueryPort backing (called by the reev-android adapter; errors are (code, message)) ----
 
     /// availability.available: profile file valid + secret present.
@@ -438,15 +494,7 @@ impl DbProfileService {
         }
         let cfg = self.resolve_conn(None).map_err(|e| ("db_profile_missing".into(), e.to_string()))?;
         // updatedAt is in the fingerprint: every save reconnects (reference invalidateDbPool).
-        let fingerprint = format!(
-            "{}|{}|{}|{}|{}|{}",
-            cfg.host,
-            cfg.port,
-            cfg.username,
-            cfg.database,
-            cfg.encrypt,
-            profile["updatedAt"].as_str().unwrap_or("")
-        );
+        let fingerprint = profile_fingerprint(&cfg, &profile);
         let (rtx, rrx) = std::sync::mpsc::sync_channel(1);
         if self.worker_tx().send(make(fingerprint, cfg, rtx)).is_err() {
             return Err(("db_unavailable".into(), "db worker unavailable".into()));
@@ -465,6 +513,14 @@ impl DbProfileService {
         self.pooled_req(|fingerprint, cfg, resp| DbReq::Query { fingerprint, cfg, sql: sql.to_string(), resp })
     }
 
+    /// Read-only meta query with the wider row/char caps (dictionary, business rules).
+    pub fn meta_query(&self, sql: &str) -> Result<Value, (String, String)> {
+        if let Err(kw) = assert_read_only(sql) {
+            return Err(("read_only_violation".into(), format!("2P mode is read-only - statement blocked ({kw})")));
+        }
+        self.pooled_req(|fingerprint, cfg, resp| DbReq::QueryMeta { fingerprint, cfg, sql: sql.to_string(), resp })
+    }
+
     /// Catalog summary: every user table with columns, types, nullability, PK flags.
     pub fn schema(&self, _scope: Option<&str>) -> Result<Value, (String, String)> {
         self.pooled_req(|fingerprint, cfg, resp| DbReq::Schema { fingerprint, cfg, resp })
@@ -480,7 +536,33 @@ impl DbProfileService {
 
 const MAX_ROWS: usize = 200;
 const MAX_RESULT_CHARS: usize = 64 * 1024;
+/// Row/char caps for one result set. A query page is 200 rows / 64KB; the meta reads (dictionary,
+/// business rules) legitimately return more - the dictionary is thousands of rows and the rules
+/// are budgeted at 60KB by the service - so they get their own generous cap, still declared.
+#[derive(Clone, Copy)]
+struct Caps {
+    rows: usize,
+    chars: usize,
+}
+const QUERY_CAPS: Caps = Caps { rows: MAX_ROWS, chars: MAX_RESULT_CHARS };
+const META_CAPS: Caps = Caps { rows: 5_000, chars: 2 * 1024 * 1024 };
 const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
+/// Dictionary cache TTL (reference dbMetaService: 300s).
+const META_TTL: Duration = Duration::from_secs(300);
+
+/// Pool/cache key: the connection fields plus the profile's updatedAt, so every save reconnects
+/// and re-reads the dictionary.
+fn profile_fingerprint(cfg: &ConnCfg, profile: &Value) -> String {
+    format!(
+        "{}|{}|{}|{}|{}|{}",
+        cfg.host,
+        cfg.port,
+        cfg.username,
+        cfg.database,
+        cfg.encrypt,
+        profile["updatedAt"].as_str().unwrap_or("")
+    )
+}
 
 /// Reference FORBIDDEN_SQL_KEYWORDS (dbQueryService.ts) - the port, including the sp_/xp_
 /// prefix convention and the comment/quote stripping before matching.
@@ -686,10 +768,10 @@ async fn connect_client(cfg: &ConnCfg) -> Result<PooledClient, (String, String)>
 /// Run one read-only query on a pooled connection. A poisoned connection (mid-stream timeout or
 /// transport error while draining a truncated result) is reported with `poisoned` so the worker
 /// drops it instead of reusing it.
-async fn run_query(client: &mut PooledClient, sql: &str) -> (Result<Value, (String, String)>, bool) {
+async fn run_query(client: &mut PooledClient, sql: &str, caps: Caps) -> (Result<Value, (String, String)>, bool) {
     let t0 = Instant::now();
     match tokio::time::timeout(LOGIN_AND_QUERY_TIMEOUT, client.simple_query(sql)).await {
-        Ok(Ok(s)) => collect_rows(s, t0).await,
+        Ok(Ok(s)) => collect_rows(s, t0, caps).await,
         Ok(Err(e)) => (Err(("query_failed".into(), e.to_string())), true),
         Err(_) => (Err(("query_timeout".into(), "query exceeded 15s".into())), true),
     }
@@ -708,7 +790,7 @@ async fn run_pquery(client: &mut PooledClient, sql: &str, params: &[crate::db_se
         }
     }
     match tokio::time::timeout(LOGIN_AND_QUERY_TIMEOUT, client.query(sql, &refs)).await {
-        Ok(Ok(s)) => collect_rows(s, t0).await,
+        Ok(Ok(s)) => collect_rows(s, t0, QUERY_CAPS).await,
         Ok(Err(e)) => (Err(("query_failed".into(), e.to_string())), true),
         Err(_) => (Err(("query_timeout".into(), "query exceeded 15s".into())), true),
     }
@@ -716,7 +798,7 @@ async fn run_pquery(client: &mut PooledClient, sql: &str, params: &[crate::db_se
 
 /// Shared row collection for both query paths: first result set only, 200-row / 64KB caps with
 /// truncation declared, and the stream always drained so a pooled connection stays usable.
-async fn collect_rows(mut stream: tiberius::QueryStream<'_>, t0: Instant) -> (Result<Value, (String, String)>, bool) {
+async fn collect_rows(mut stream: tiberius::QueryStream<'_>, t0: Instant, caps: Caps) -> (Result<Value, (String, String)>, bool) {
     use futures_util::TryStreamExt;
     let mut columns: Vec<Value> = vec![];
     let mut rows: Vec<Value> = vec![];
@@ -738,7 +820,7 @@ async fn collect_rows(mut stream: tiberius::QueryStream<'_>, t0: Instant) -> (Re
                 if columns.is_empty() {
                     columns = row.columns().iter().map(|c| json!({"name": c.name(), "type": format!("{:?}", c.column_type())})).collect();
                 }
-                if rows.len() >= MAX_ROWS {
+                if rows.len() >= caps.rows {
                     truncated = true;
                     continue; // keep draining so the pooled connection stays usable
                 }
@@ -747,7 +829,7 @@ async fn collect_rows(mut stream: tiberius::QueryStream<'_>, t0: Instant) -> (Re
                 for (col, cell) in row.cells() {
                     let v = serialize_cell(cell);
                     let len = v.as_str().map(|s| s.len()).unwrap_or_else(|| v.to_string().len());
-                    if chars + len > MAX_RESULT_CHARS {
+                    if chars + len > caps.chars {
                         truncated = true;
                         overflow = true;
                         break;
@@ -775,7 +857,7 @@ async fn collect_rows(mut stream: tiberius::QueryStream<'_>, t0: Instant) -> (Re
 
 async fn run_schema(client: &mut PooledClient) -> (Result<Value, (String, String)>, bool) {
     let t0 = Instant::now();
-    let (r, poisoned) = run_query(client, SCHEMA_SQL).await;
+    let (r, poisoned) = run_query(client, SCHEMA_SQL, QUERY_CAPS).await;
     let v = match r {
         Ok(v) => v,
         Err(e) => return (Err(e), poisoned),
@@ -885,7 +967,7 @@ impl DbProfileService {
     }
 
     /// Catalog with a short TTL. A changed profile invalidates it (save/clear clear the cache).
-    fn domain_catalog(&self) -> Result<(Vec<crate::db_domain::DbDomainTable>, String), (String, String)> {
+    pub(crate) fn domain_catalog(&self) -> Result<(Vec<crate::db_domain::DbDomainTable>, String), (String, String)> {
         {
             let g = self.domain_cache.lock().unwrap_or_else(|e| e.into_inner());
             if let Some((at, tables, fingerprint)) = g.as_ref() {
@@ -906,6 +988,7 @@ impl DbProfileService {
 
     fn invalidate_domain_cache(&self) {
         *self.domain_cache.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.meta_cache.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
     /// Resolve the entity table for a search/profile call: explicit type, else derived from the
@@ -969,13 +1052,14 @@ impl DbProfileService {
         profile: &crate::db_domain::DbDomainProfile,
         entity_type: Option<&str>,
     ) -> Vec<Value> {
+        let dictionary = self.dictionary();
         result["rows"]
             .as_array()
             .cloned()
             .unwrap_or_default()
             .iter()
             .filter_map(|r| r.as_object())
-            .map(|row| crate::db_entities::shape_search_row(row, entity, profile, &[], entity_type))
+            .map(|row| crate::db_entities::shape_search_row(row, entity, profile, &[], entity_type, dictionary.as_ref()))
             .collect()
     }
 
@@ -1072,7 +1156,8 @@ impl DbProfileService {
             return Err(("entity_not_found".into(), format!("no {} with id {entity_id}", entity.name)));
         };
         let record_obj = record.as_object().cloned().unwrap_or_default();
-        let mut shaped = crate::db_entities::shape_profile_row(&record_obj, &entity, &profile);
+        let dictionary = self.dictionary();
+        let mut shaped = crate::db_entities::shape_profile_row(&record_obj, &entity, &profile, dictionary.as_ref());
 
         // Child tables: one query each (usually 3-6), newest first, capped with the cap declared.
         let mut children = serde_json::Map::new();
@@ -1094,17 +1179,15 @@ impl DbProfileService {
                         .unwrap_or_default()
                         .into_iter()
                         .map(|row| {
+                            // Child cells go through the same dictionary as the main row: enum
+                            // values become Arabic labels, Custody = 0 stays null, and a missing
+                            // dictionary leaves the raw value in place.
                             let mut obj = row.as_object().cloned().unwrap_or_default();
-                            for (_k, v) in obj.iter_mut() {
-                                if v == &json!(0) {
-                                    // only the Custody legacy marker is nulled below; keep others
-                                }
+                            let child_key = crate::db_meta::table_key(&child.schema, &child.name);
+                            for (k, v) in obj.iter_mut() {
+                                *v = crate::db_meta::translate_cell(dictionary.as_ref(), &child_key, k, v);
                             }
-                            let mut shaped = Value::Object(obj);
-                            if shaped.get("Custody") == Some(&json!(0)) {
-                                shaped["Custody"] = Value::Null;
-                            }
-                            shaped
+                            Value::Object(obj)
                         })
                         .collect();
                     if !shaped_rows.is_empty() {

@@ -14,6 +14,7 @@ import 'app.dart';
 import 'shell/plugins/plugin_pane_host.dart';
 import 'shell/plugins/plugins_hub.dart';
 import 'l10n/app_localization.dart';
+import 'shell/db_profile_hub.dart';
 import 'router.dart';
 import 'screens/connect_screen.dart';
 import 'screens/conversation_screen.dart' show activeComposerBaseProvider;
@@ -524,6 +525,7 @@ class _HomeHero extends ConsumerWidget {
         accessControl: AccessModeDropdown(
           key: const Key('access-mode'),
           current: ref.watch(draftAccessModeProvider),
+          twopAvailable: ref.watch(twopAvailableProvider),
           onSelected: (m) => _applyDraftMode(context, ref, m),
           tooltip: PaneStrings.of(context).t('mode'),
           child: AccessModeTrigger(

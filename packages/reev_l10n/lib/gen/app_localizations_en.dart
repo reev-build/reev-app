@@ -1094,7 +1094,7 @@ class ReevL10nEn extends ReevL10n {
   String get settingsDbSave => 'Save';
 
   @override
-  String get settingsDbSaved => 'Saved ✓';
+  String get settingsDbSaved => 'Saved';
 
   @override
   String get settingsDbSaveFailed => 'Save failed';
@@ -1104,7 +1104,7 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsDbTestOk(String latency, String version) {
-    return 'Connected ✓ ${latency}ms — SQL Server $version';
+    return 'Connected ${latency}ms — SQL Server $version';
   }
 
   @override
@@ -1186,7 +1186,7 @@ class ReevL10nEn extends ReevL10n {
   @override
   String settingsExecutionTestAuthenticated(
       String host, String latency, String port) {
-    return '✓ SSH login succeeded to $host:$port and executed a command (${latency}ms) — authentication works';
+    return 'SSH login succeeded to $host:$port and executed a command (${latency}ms) — authentication works';
   }
 
   @override
@@ -1196,7 +1196,7 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String get settingsExecutionPasswordSavedHint =>
-      'Saved ✓ — type a new password to replace it';
+      'Saved — type a new password to replace it';
 
   @override
   String get settingsExecutionConnect => 'Connect app';
@@ -1207,7 +1207,7 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsExecutionConnectOk(String latency) {
-    return '✓ App-level connection established and verified (${latency}ms) — agent commands run through it';
+    return 'App-level connection established and verified (${latency}ms) — agent commands run through it';
   }
 
   @override
@@ -27439,4 +27439,14 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String get settingsMcpPinsDismiss => 'Dismiss';
+
+  @override
+  String get settingsDbStatusReady => '2P Mode ready';
+
+  @override
+  String get settingsDbStatusUnavailable => '2P Mode unavailable';
+
+  @override
+  String get settingsDbValidation =>
+      'Host, port (1-65535), username and database are required.';
 }

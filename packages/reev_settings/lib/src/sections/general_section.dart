@@ -4,6 +4,7 @@ import 'package:reev_design/reev_design.dart';
 import '../state/settings_state.dart';
 import '../widgets/parts.dart';
 import 'common.dart';
+import 'db_profile_section.dart';
 
 /// Port of `GeneralSectionContent` (settingsPageHelpers.tsx). Row order and
 /// grouping follow the source: language, interface mode, terminal, tool search,
@@ -357,6 +358,7 @@ class GeneralSection extends StatelessWidget {
             ),
           ],
         ),
+        if (c.dbProfile != null) DbProfileSection(scope: scope),
       ],
     );
   }

@@ -1368,7 +1368,7 @@
   "@settingsDbSave": {
     "description": "Source key: settings.db.save"
   },
-  "settingsDbSaved": "Saved ✓",
+  "settingsDbSaved": "Saved",
   "@settingsDbSaved": {
     "description": "Source key: settings.db.saved"
   },
@@ -1380,7 +1380,7 @@
   "@settingsDbTest": {
     "description": "Source key: settings.db.test"
   },
-  "settingsDbTestOk": "Connected ✓ {latency}ms — SQL Server {version}",
+  "settingsDbTestOk": "Connected {latency}ms — SQL Server {version}",
   "@settingsDbTestOk": {
     "description": "Source key: settings.db.testOk",
     "placeholders": {
@@ -1484,7 +1484,7 @@
   "@settingsExecutionPasswordNote": {
     "description": "Source key: settings.execution.passwordNote"
   },
-  "settingsExecutionTestAuthenticated": "✓ SSH login succeeded to {host}:{port} and executed a command ({latency}ms) — authentication works",
+  "settingsExecutionTestAuthenticated": "SSH login succeeded to {host}:{port} and executed a command ({latency}ms) — authentication works",
   "@settingsExecutionTestAuthenticated": {
     "description": "Source key: settings.execution.testAuthenticated",
     "placeholders": {
@@ -1508,7 +1508,7 @@
       }
     }
   },
-  "settingsExecutionPasswordSavedHint": "Saved ✓ — type a new password to replace it",
+  "settingsExecutionPasswordSavedHint": "Saved — type a new password to replace it",
   "@settingsExecutionPasswordSavedHint": {
     "description": "Source key: settings.execution.passwordSavedHint"
   },
@@ -1520,7 +1520,7 @@
   "@settingsExecutionConnecting": {
     "description": "Source key: settings.execution.connecting"
   },
-  "settingsExecutionConnectOk": "✓ App-level connection established and verified ({latency}ms) — agent commands run through it",
+  "settingsExecutionConnectOk": "App-level connection established and verified ({latency}ms) — agent commands run through it",
   "@settingsExecutionConnectOk": {
     "description": "Source key: settings.execution.connectOk",
     "placeholders": {
@@ -35012,5 +35012,17 @@
   "settingsMcpPinsStatusNew": "New",
   "settingsMcpPinsStatusChanged": "Changed",
   "settingsMcpPinsApprove": "Approve",
-  "settingsMcpPinsDismiss": "Dismiss"
+  "settingsMcpPinsDismiss": "Dismiss",
+  "settingsDbStatusReady": "2P Mode ready",
+  "@settingsDbStatusReady": {
+    "description": "2P Mode available (db-profile availability.available)"
+  },
+  "settingsDbStatusUnavailable": "2P Mode unavailable",
+  "@settingsDbStatusUnavailable": {
+    "description": "2P Mode not available yet"
+  },
+  "settingsDbValidation": "Host, port (1-65535), username and database are required.",
+  "@settingsDbValidation": {
+    "description": "Remote database form validation"
+  }
 }

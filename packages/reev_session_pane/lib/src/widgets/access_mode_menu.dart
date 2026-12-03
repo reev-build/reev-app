@@ -38,8 +38,14 @@ class AccessModeDropdown extends StatelessWidget {
     required this.child,
     this.tooltip,
     this.enabled = true,
+    this.twopAvailable = true,
   });
   final ApprovalMode current;
+
+  /// 2P (remote database) is offered only while the hub says it is usable
+  /// (db-profile availability.available). The row stays when 2P is already
+  /// the current mode so the selection is never invisible.
+  final bool twopAvailable;
   final ValueChanged<ApprovalMode> onSelected;
 
   /// The anchor visual. Taps are handled by the dropdown; the child should
@@ -106,6 +112,7 @@ class AccessModeDropdown extends StatelessWidget {
               delegate: _CardLayoutDelegate(left: left, bottom: bottom),
               child: AccessModeCard(
                 current: current,
+                twopAvailable: twopAvailable,
                 onSelected: (m) => Navigator.of(dialogContext).pop(m),
               ),
             ),
@@ -241,8 +248,14 @@ class _ShieldAlertPainter extends CustomPainter {
 
 /// The measured card itself, also used directly by golden tests.
 class AccessModeCard extends StatelessWidget {
-  const AccessModeCard({super.key, required this.current, this.onSelected});
+  const AccessModeCard({
+    super.key,
+    required this.current,
+    this.onSelected,
+    this.twopAvailable = true,
+  });
   final ApprovalMode current;
+  final bool twopAvailable;
   final ValueChanged<ApprovalMode>? onSelected;
 
   // Measured from the reference recording (+-1pt).
@@ -290,6 +303,7 @@ class AccessModeCard extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: _vPad),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             for (final m in AccessModeDropdown.displayOrder) ...[
+              if (m != ApprovalMode.twop || twopAvailable || current == m) ...[
               if (m == AccessModeDropdown.displayOrder[1])
                 const Divider(height: 1, thickness: 1, color: _dividerColor),
               InkWell(
@@ -342,6 +356,7 @@ class AccessModeCard extends StatelessWidget {
                   ),
                 ),
               ),
+              ],
             ],
           ]),
         ),

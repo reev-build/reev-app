@@ -28045,4 +28045,14 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get settingsMcpPinsDismiss => 'إخفاء';
+
+  @override
+  String get settingsDbStatusReady => 'وضع 2P جاهز';
+
+  @override
+  String get settingsDbStatusUnavailable => 'وضع 2P غير متاح';
+
+  @override
+  String get settingsDbValidation =>
+      'المضيف والمنفذ (١–٦٥٥٣٥) واسم المستخدم وقاعدة البيانات حقول مطلوبة.';
 }

@@ -18,6 +18,7 @@ import '../shell/hub_error_text.dart';
 import '../shell/mcp_hub.dart';
 import '../shell/all_files_access.dart';
 import '../shell/model_registry_hub.dart';
+import '../shell/db_profile_hub.dart';
 import '../shell/provider_hub.dart';
 import '../shell/plugins_settings_hub.dart';
 import '../shell/skills_hub.dart';
@@ -81,6 +82,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     final seededSubagents = ref.read(subagentDefsProvider).valueOrNull;
     if (seededSubagents != null) _c.update((s) => s.subagents = seededSubagents);
     _applySkillsValue(ref.read(skillsListProvider));
+    final seededDb = ref.read(dbProfileProvider).valueOrNull;
+    if (seededDb != null) _c.update((s) => s.dbProfile = seededDb);
     final seededMcp = ref.read(mcpServersProvider).valueOrNull;
     if (seededMcp != null) _c.update((s) => s.mcpServers = seededMcp);
     final seededPins = ref.read(mcpPendingPinsProvider).valueOrNull;
@@ -144,6 +147,48 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     _c.onModelMetaSave = (p, m, meta) => viaHub((r) => setModelConfig(r, p, m, meta));
     _c.onProviderSetEnabled = (id, v) => viaHub((r) => setProviderEnabled(r, id, v));
     _c.onProvidersRefresh = () async => ref.invalidate(providersListProvider);
+    // Remote Database (2P Mode): save answers the fresh bundle; test runs
+    // against the unsaved form values; blank password keeps the secret.
+    _c.onDbProfileSave = (d) async {
+      final rpc = ref.read(hostRpcProvider);
+      if (rpc == null) {
+        return (error: hubErrorText(context, 'fault.service.unavailable'), bundle: null);
+      }
+      try {
+        final b = await saveDbProfile(rpc, d);
+        ref.invalidate(dbProfileProvider);
+        return (error: null, bundle: b);
+      } catch (e) {
+        if (!mounted) return (error: e.toString(), bundle: null);
+        return (error: hubErrorText(context, e), bundle: null);
+      }
+    };
+    _c.onDbProfileTest = (d) async {
+      final rpc = ref.read(hostRpcProvider);
+      if (rpc == null) {
+        return (error: hubErrorText(context, 'fault.service.unavailable'), test: null);
+      }
+      try {
+        final t = await testDbProfile(rpc, d);
+        ref.invalidate(dbProfileProvider);
+        return (error: null, test: t);
+      } catch (e) {
+        if (!mounted) return (error: e.toString(), test: null);
+        return (error: hubErrorText(context, e), test: null);
+      }
+    };
+    _c.onDbProfileClear = () async {
+      final rpc = ref.read(hostRpcProvider);
+      if (rpc == null) return hubErrorText(context, 'fault.service.unavailable');
+      try {
+        await clearDbProfile(rpc);
+        ref.invalidate(dbProfileProvider);
+        return null;
+      } catch (e) {
+        if (!mounted) return e.toString();
+        return hubErrorText(context, e);
+      }
+    };
     _c.onSubagentSave = (editing, next) => saveSubagent(ref, editing, next);
     _c.onSubagentDelete = (item) => deleteSubagent(ref, item);
     _c.onSubagentToggle = (item, v) async {
@@ -388,6 +433,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   @override
   Widget build(BuildContext context) {
     final r = context.r;
+    ref.listen(dbProfileProvider, (_, next) {
+      final b = next.valueOrNull;
+      if (b != null) _c.update((s) => s.dbProfile = b);
+    });
     final subModels = ref.watch(subagentModelChoicesProvider);
     _c.subagentModels = subModels.valueOrNull ?? const [];
     _c.subagentModelsLoading = subModels.isLoading;

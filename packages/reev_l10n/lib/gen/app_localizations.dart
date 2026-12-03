@@ -2068,7 +2068,7 @@ abstract class ReevL10n {
   /// Source key: settings.db.saved
   ///
   /// In en, this message translates to:
-  /// **'Saved ✓'**
+  /// **'Saved'**
   String get settingsDbSaved;
 
   /// Source key: settings.db.saveFailed
@@ -2086,7 +2086,7 @@ abstract class ReevL10n {
   /// Source key: settings.db.testOk
   ///
   /// In en, this message translates to:
-  /// **'Connected ✓ {latency}ms — SQL Server {version}'**
+  /// **'Connected {latency}ms — SQL Server {version}'**
   String settingsDbTestOk(String latency, String version);
 
   /// Source key: settings.db.testFailed
@@ -2230,7 +2230,7 @@ abstract class ReevL10n {
   /// Source key: settings.execution.testAuthenticated
   ///
   /// In en, this message translates to:
-  /// **'✓ SSH login succeeded to {host}:{port} and executed a command ({latency}ms) — authentication works'**
+  /// **'SSH login succeeded to {host}:{port} and executed a command ({latency}ms) — authentication works'**
   String settingsExecutionTestAuthenticated(
       String host, String latency, String port);
 
@@ -2243,7 +2243,7 @@ abstract class ReevL10n {
   /// Source key: settings.execution.passwordSavedHint
   ///
   /// In en, this message translates to:
-  /// **'Saved ✓ — type a new password to replace it'**
+  /// **'Saved — type a new password to replace it'**
   String get settingsExecutionPasswordSavedHint;
 
   /// Source key: settings.execution.connect
@@ -2261,7 +2261,7 @@ abstract class ReevL10n {
   /// Source key: settings.execution.connectOk
   ///
   /// In en, this message translates to:
-  /// **'✓ App-level connection established and verified ({latency}ms) — agent commands run through it'**
+  /// **'App-level connection established and verified ({latency}ms) — agent commands run through it'**
   String settingsExecutionConnectOk(String latency);
 
   /// Source key: settings.execution.connectStill
@@ -45180,6 +45180,24 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Dismiss'**
   String get settingsMcpPinsDismiss;
+
+  /// 2P Mode available (db-profile availability.available)
+  ///
+  /// In en, this message translates to:
+  /// **'2P Mode ready'**
+  String get settingsDbStatusReady;
+
+  /// 2P Mode not available yet
+  ///
+  /// In en, this message translates to:
+  /// **'2P Mode unavailable'**
+  String get settingsDbStatusUnavailable;
+
+  /// Remote database form validation
+  ///
+  /// In en, this message translates to:
+  /// **'Host, port (1-65535), username and database are required.'**
+  String get settingsDbValidation;
 }
 
 class _ReevL10nDelegate extends LocalizationsDelegate<ReevL10n> {

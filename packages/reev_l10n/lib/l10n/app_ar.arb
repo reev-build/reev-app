@@ -7497,5 +7497,8 @@
   "settingsMcpPinsStatusNew": "جديدة",
   "settingsMcpPinsStatusChanged": "تغيّرت",
   "settingsMcpPinsApprove": "موافقة",
-  "settingsMcpPinsDismiss": "إخفاء"
+  "settingsMcpPinsDismiss": "إخفاء",
+  "settingsDbStatusReady": "وضع 2P جاهز",
+  "settingsDbStatusUnavailable": "وضع 2P غير متاح",
+  "settingsDbValidation": "المضيف والمنفذ (١–٦٥٥٣٥) واسم المستخدم وقاعدة البيانات حقول مطلوبة."
 }

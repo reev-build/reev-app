@@ -14,6 +14,7 @@ import 'package:reev_tool_cards/reev_tool_cards.dart' as tc;
 import '../l10n/app_localization.dart';
 import 'quota_text.dart';
 import '../router.dart';
+import '../shell/db_profile_hub.dart';
 import '../shell/app_state.dart';
 import '../shell/followup_sync.dart';
 import '../shell/hub_error_text.dart';
@@ -528,6 +529,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         accessControl: AccessModeDropdown(
           key: const Key('access-mode'),
           current: slot.state.mode,
+          twopAvailable: ref.watch(twopAvailableProvider),
           onSelected: (m) => _onModeSelected(context, slot.controller, m),
           tooltip: PaneStrings.of(context).t('mode'),
           child: AccessModeTrigger(

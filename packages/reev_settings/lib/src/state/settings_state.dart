@@ -1,4 +1,6 @@
 import 'package:flutter/foundation.dart';
+import 'db_profile.dart';
+export 'db_profile.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 enum SettingsLocalePref { system, en, ar }
@@ -816,6 +818,17 @@ class SettingsController extends ChangeNotifier {
   List<ShortcutItem> shortcuts;
   String? userName;
   String appVersion;
+
+  /// Remote Database (2P Mode) profile (hub host/db-profile). The section
+  /// renders only while `dbProfile.availability.visible`. Hooks return an
+  /// error text or null; save returns the fresh bundle.
+  DbProfileBundle? dbProfile;
+  Future<({String? error, DbProfileBundle? bundle})> Function(
+    DbProfileDraft draft,
+  )? onDbProfileSave;
+  Future<({String? error, DbLastTest? test})> Function(DbProfileDraft draft)?
+      onDbProfileTest;
+  Future<String?> Function()? onDbProfileClear;
 
   /// Apply a mutation and notify. Call sites pass the app-service write too.
   /// Live-service hook (app layer): called when the user toggles a skill.

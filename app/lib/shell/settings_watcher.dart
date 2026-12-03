@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reev_state/reev_state.dart' as rs;
 
 import 'host_services.dart';
+import 'db_profile_hub.dart';
 import 'host_terminal.dart'
     show hostConnectionStatesProvider, hostEventsProvider;
 import 'model_registry_hub.dart';
@@ -21,7 +22,7 @@ final settingsViewWatcherProvider = Provider<void>((ref) {
   final events = ref.watch(hostEventsProvider);
   if (rpc == null || events == null) return;
 
-  const channels = ['provider-settings', 'model-selection'];
+  const channels = ['provider-settings', 'model-selection', 'db-profile'];
   var subscribed = false;
 
   Future<void> subscribe() async {
@@ -43,6 +44,8 @@ final settingsViewWatcherProvider = Provider<void>((ref) {
       if (ch == 'provider-settings') {
         ref.invalidate(providersListProvider);
         ref.invalidate(registryModelCatalogProvider);
+      } else if (ch == 'db-profile') {
+        ref.invalidate(dbProfileProvider);
       } else if (ch == 'model-selection') {
         ref.invalidate(registryModelCatalogProvider);
       }

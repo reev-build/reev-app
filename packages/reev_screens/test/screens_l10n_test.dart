@@ -29,7 +29,7 @@ void main() {
   });
   test('Western digits in Arabic turn label', () async {
     final ar = await load('ar');
-    expect(ar.rewindTurn(7), 'الدورة 7');
+    expect(ar.rewindTurn(7), 'الجولة 7');
   });
   test('terminalExited / tableSaved isolate placeholders in Arabic, apostrophes survive in English', () async {
     final ar = await load('ar');

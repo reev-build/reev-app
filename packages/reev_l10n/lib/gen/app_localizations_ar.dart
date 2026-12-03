@@ -15384,7 +15384,7 @@ class ReevL10nAr extends ReevL10n {
       'أنشئ خطافًا لتشغيل أوامر أثناء أحداث دورة حياة المهمة.';
 
   @override
-  String get settingsPluginNoWorkspace => 'افتح مساحة عمل لإدارة الإمكانات.';
+  String get settingsPluginNoWorkspace => 'افتح مساحة عمل لإدارة القدرات.';
 
   @override
   String get settingsPluginScopeUnavailableFallback =>
@@ -17163,7 +17163,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get chatPlaceholderNewTaskMobile =>
-      'اسأل Reev أي شيء، @ لإضافة سياق، / للأوامر أو الإمكانات';
+      'اسأل Reev أي شيء، @ لإضافة سياق، / للأوامر أو القدرات';
 
   @override
   String get chatPlaceholderFollowUpAsk => 'اطلب تعديلات إضافية';
@@ -20866,7 +20866,7 @@ class ReevL10nAr extends ReevL10n {
   String get chatMentionSessionsSearchHint => 'اكتب للبحث في الجلسات الحديثة';
 
   @override
-  String get chatSlashTitle => 'الأوامر والإمكانات';
+  String get chatSlashTitle => 'الأوامر والقدرات';
 
   @override
   String get chatSlashSearchHint =>

@@ -208,5 +208,5 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
         /** The only filesDir paths resetLocalState deletes (engine state and scratch; all regenerate). */
         private val RESET_DELETE = listOf(
             "agent/usage.db", "agent/route_outcomes.db", "agent/recall.sqlite", "agent/mailbox",
-            "snapshots", ".zcode/v2", "empty-openssl.cnf", "selftest.txt") }
+            "snapshots", "empty-openssl.cnf", "selftest.txt") }
 }

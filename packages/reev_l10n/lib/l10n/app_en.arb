@@ -32791,7 +32791,7 @@
   "@runtimeStartFailed": {
     "description": "Source key: runtime.runtimeStartFailed"
   },
-  "runtimeResetLabel": "Reset local data",
+  "runtimeResetLabel": "Reset local engine",
   "@runtimeResetLabel": {
     "description": "Source key: runtime.runtimeResetLabel"
   },
@@ -32803,7 +32803,7 @@
   "@runtimeResetConfirmBody": {
     "description": "Source key: runtime.runtimeResetConfirmBody"
   },
-  "runtimeResetConfirmAction": "Delete and restart",
+  "runtimeResetConfirmAction": "Reset and restart",
   "@runtimeResetConfirmAction": {
     "description": "Source key: runtime.runtimeResetConfirmAction"
   },

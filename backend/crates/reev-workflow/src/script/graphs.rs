@@ -523,6 +523,68 @@ pub mod record {
     }
 }
 
+/// o128: one `.map(` fanout call whose callback body mentions a site primitive. Span =
+/// (receiver line, receiver column, end line). Text heuristic like the 9099 warning scan:
+/// paren matching does not skip strings/comments; conventional style is exact.
+pub struct FanoutSpan {
+    pub line: u32,
+    pub col: u32,
+    pub end_line: u32,
+    /// The callback creates an agent — recorded flat (the reference rejects fixed-name
+    /// agents in loops/fanouts with 9006); the 9099 warning stays for this case.
+    pub has_agent: bool,
+    /// The callback body has an explicit `return` — the reference marks the tail's join
+    /// edge via "return" then (an expression-bodied callback joins without via).
+    pub has_return: bool,
+}
+
+/// `.map(` calls whose callback text mentions a site primitive (`.ask(`, `world.`, `agent(`),
+/// in source order. Shared by the recording analyzer's region building and the 9099 warning so
+/// the warning can never linger over a case the analyzer actually handles.
+pub fn fanout_map_spans(script: &str) -> Vec<FanoutSpan> {
+    let bytes = script.as_bytes();
+    let mut out = Vec::new();
+    let mut search_from = 0usize;
+    while let Some(off) = script[search_from..].find(".map(") {
+        let at = search_from + off;
+        let open = at + 4;
+        let mut depth = 0i32;
+        let mut end = None;
+        for (i, &b) in bytes.iter().enumerate().skip(open) {
+            match b {
+                b'(' | b'{' | b'[' => depth += 1,
+                b')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = Some(i);
+                        break;
+                    }
+                }
+                b'}' | b']' => depth -= 1,
+                _ => {}
+            }
+        }
+        let inner = &script[open + 1..end.unwrap_or(script.len())];
+        if inner.contains(".ask(") || inner.contains("agent(") || inner.contains("world.") {
+            // receiver start: walk back over the identifier before the dot
+            let mut rs = at;
+            while rs > 0 && (bytes[rs - 1].is_ascii_alphanumeric() || matches!(bytes[rs - 1], b'_' | b'$')) {
+                rs -= 1;
+            }
+            let line = script[..rs].matches('\n').count() as u32 + 1;
+            let line_start = script[..rs].rfind('\n').map(|i| i + 1).unwrap_or(0) as u32;
+            let col = rs as u32 - line_start + 1;
+            let end_line = match end {
+                Some(e) => script[..e].matches('\n').count() as u32 + 1,
+                None => script.matches('\n').count() as u32 + 1,
+            };
+            out.push(FanoutSpan { line, col, end_line, has_agent: inner.contains("agent("), has_return: inner.contains("return") });
+        }
+        search_from = end.unwrap_or(script.len()).max(at + 5);
+    }
+    out
+}
+
 #[cfg(feature = "quickjs")]
 pub mod project {
     //! Journal -> projection graphs (o121), reference semantics where the recording can see them:
@@ -1121,6 +1183,179 @@ pub mod project {
         }
     }
 
+    /// o128: Array.map fanout regions (reference region kind "fanout", label "map"). Steps
+    /// inside the callback get the innermost fanout region, repeat "serial" and certainty
+    /// Maybe (the reference marks fanout bodies maybe: the array can be empty). Causality:
+    /// self-carry per direct site and NO fifo between the body's sites — fanout iterations
+    /// are independent. Flow: outside next-edges into the head become "fork", the tail's
+    /// outward next route becomes "join" (via "return" when the callback body returns
+    /// explicitly), and entry jumps to the sink for the zero-item path. The causality sink
+    /// is fed by the tail when nothing else feeds it (reference: the join feeds the sink).
+    fn apply_fanout_regions(script: &str, graphs: &mut AnalysisGraphs) {
+        let spans = super::fanout_map_spans(script);
+        if spans.is_empty() || graphs.causality.steps.is_empty() {
+            return;
+        }
+        let loops = loop_spans(script);
+        let contains = |line: u32, sp: &super::FanoutSpan| sp.line <= line && line <= sp.end_line;
+        let size = |sp: &super::FanoutSpan| sp.end_line - sp.line;
+        // used spans: contain at least one non-Hole step
+        let used: Vec<bool> = spans
+            .iter()
+            .map(|sp| graphs.causality.steps.iter().any(|s| s.kind != StepKind::Hole && contains(s.loc.line, sp)))
+            .collect();
+        if !used.iter().any(|u| *u) {
+            return;
+        }
+        let mut region_id: Vec<Option<String>> = vec![None; spans.len()];
+        let mut n = 0u32;
+        for (i, u) in used.iter().enumerate() {
+            if *u {
+                n += 1;
+                region_id[i] = Some(format!("fanout#{n}"));
+            }
+        }
+        // used loop spans with their region ids, recomputed with apply_loop_regions' rule
+        let mut loop_regions: Vec<((u32, u32, u32), String)> = vec![];
+        {
+            let mut ln = 0u32;
+            for sp in &loops {
+                let lused = graphs.causality.steps.iter().any(|s| sp.0 <= s.loc.line && s.loc.line <= sp.2);
+                if lused {
+                    ln += 1;
+                    loop_regions.push((*sp, format!("loop#{ln}")));
+                }
+            }
+        }
+        // parent: innermost used fanout or loop span strictly containing this span
+        let parent_of = |i: usize| -> String {
+            let mut best: Option<String> = None;
+            let mut best_size = u32::MAX;
+            for (j, sp) in spans.iter().enumerate() {
+                if j == i || !used[j] {
+                    continue;
+                }
+                if sp.line < spans[i].line && spans[i].end_line <= sp.end_line && size(sp) < best_size {
+                    best = region_id[j].clone();
+                    best_size = size(sp);
+                }
+            }
+            for (lp, lid) in &loop_regions {
+                if lp.0 < spans[i].line && spans[i].end_line <= lp.2 && lp.2 - lp.0 < best_size {
+                    best = Some(lid.clone());
+                    best_size = lp.2 - lp.0;
+                }
+            }
+            best.unwrap_or_else(|| SEQ_ROOT.to_string())
+        };
+        for (i, sp) in spans.iter().enumerate() {
+            if !used[i] {
+                continue;
+            }
+            graphs.causality.regions.push(Region {
+                id: region_id[i].clone().unwrap(),
+                kind: RegionKind::Fanout,
+                parent: Some(parent_of(i)),
+                loc: Some(SiteLoc { line: sp.line, column: sp.col }),
+                bound: None,
+                label: Some("map".into()),
+            });
+        }
+        // steps: innermost fanout wins; a step already in a loop region is stolen only when
+        // the fanout span is strictly inside that loop's span (fanout-in-loop).
+        for s in &mut graphs.causality.steps {
+            if s.kind == StepKind::Hole {
+                continue;
+            }
+            let mut inner: Option<usize> = None;
+            for (i, sp) in spans.iter().enumerate() {
+                if used[i] && contains(s.loc.line, sp) {
+                    if inner.is_none_or(|b| size(&spans[i]) < size(&spans[b])) {
+                        inner = Some(i);
+                    }
+                }
+            }
+            let Some(i) = inner else { continue };
+            let steal = if s.region == SEQ_ROOT {
+                true
+            } else {
+                loop_regions
+                    .iter()
+                    .any(|(lp, lid)| *lid == s.region && lp.0 < spans[i].line && spans[i].end_line <= lp.2)
+            };
+            if steal {
+                s.region = region_id[i].clone().unwrap();
+                s.repeat = Some(RepeatKind::Serial);
+                s.certainty = Certainty::Maybe;
+            }
+        }
+        // per used span with DIRECT body steps: carry, fifo removal, fork/join flow edges
+        let chain: Vec<String> = graphs.flow.nodes.iter().map(|n| n.id.clone()).collect();
+        for (i, sp) in spans.iter().enumerate() {
+            if !used[i] {
+                continue;
+            }
+            let rid = region_id[i].clone().unwrap();
+            let body: Vec<String> = graphs
+                .causality
+                .steps
+                .iter()
+                .filter(|s| s.kind != StepKind::Hole && s.region == rid)
+                .map(|s| s.id.clone())
+                .collect();
+            if body.is_empty() {
+                continue;
+            }
+            let (head_site, tail_site) = (body[0].clone(), body[body.len() - 1].clone());
+            // self-carry per body site (iterations of one site carry into the next iteration)
+            for site in &body {
+                if !graphs.causality.edges.iter().any(|e| e.from == *site && e.to == *site && e.kind == OrderKind::Carry) {
+                    graphs.causality.edges.push(OrderEdge {
+                        from: site.clone(),
+                        to: site.clone(),
+                        kind: OrderKind::Carry,
+                        certainty: Certainty::Maybe,
+                        exact: None,
+                    });
+                }
+            }
+            // fanout iterations are independent: no fifo between the body's sites
+            graphs.causality.edges.retain(|e| {
+                !(e.kind == OrderKind::Fifo && body.iter().any(|b| *b == e.from) && body.iter().any(|b| *b == e.to))
+            });
+            let head_node = format!("{head_site}@1");
+            let tail_node = format!("{tail_site}@1");
+            let body_node = |id: &str| body.iter().any(|b| *b == id.split('@').next().unwrap_or(id));
+            // outside -> head next-edges fork; the tail's outward next route joins
+            for e in &mut graphs.flow.edges {
+                if e.kind == FlowEdgeKind::Next && e.to == head_node && !body_node(&e.from) {
+                    e.kind = FlowEdgeKind::Fork;
+                }
+                if e.kind == FlowEdgeKind::Next && e.from == tail_node && !body_node(&e.to) {
+                    e.kind = FlowEdgeKind::Join;
+                    if sp.has_return {
+                        e.via = Some(FlowVia::Return);
+                    }
+                }
+            }
+            // zero-item path: the node before the head skips the fanout entirely (reference:
+            // entry jumps to the sink via "return" when the fanout heads the script)
+            let pre = match chain.iter().position(|n| *n == head_node) {
+                Some(0) | None => "entry".to_string(),
+                Some(p) => chain[p - 1].clone(),
+            };
+            if pre == "entry"
+                && !graphs.flow.edges.iter().any(|e| e.from == "entry" && e.to == "sink")
+            {
+                graphs.flow.edges.push(FlowEdge { from: "entry".into(), to: "sink".into(), kind: FlowEdgeKind::Jump, via: Some(FlowVia::Return) });
+            }
+            // the join feeds the sink when nothing else does
+            if graphs.causality.sink.is_none() {
+                graphs.causality.sink = Some(Sink { fed_by: vec![tail_site.clone()] });
+            }
+        }
+    }
+
     /// o127: the driver mints site ids per run in EXECUTION order, so policy arms that reach
     /// call sites in different orders assign the same id to different sites and the union would
     /// merge them into one bogus step. Renumber canonically across ALL runs before projection:
@@ -1335,6 +1570,7 @@ pub mod project {
         let mut graphs = AnalysisGraphs { causality, flow, handoff, union_runs: 3, stub_decided: stubbed_any };
         adjust_locs(script_ts, &mut graphs);
         apply_loop_regions(script_ts, &mut graphs);
+        apply_fanout_regions(script_ts, &mut graphs);
         Ok(graphs)
     }
 

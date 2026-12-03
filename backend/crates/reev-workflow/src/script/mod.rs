@@ -117,49 +117,22 @@ fn duplicate_agent_names(tokens: &[strip::Token]) -> Vec<Diagnostic> {
     out
 }
 
-/// o127: Array.map fanout regions (reference region kind "fanout") are not yet built by the
-/// recording analyzer — sites inside the callback are recorded flat in the enclosing region.
-/// Report that honestly instead of letting the graph look complete: one warning per `.map(`
-/// call whose callback body text mentions a site primitive (`.ask(`, `agent(`, `world.`) is
-/// flattened. Text heuristic: paren matching does not skip strings/comments, so a `.map(`
-/// inside a string literal can false-positive; that is preferred over silently flattening.
+/// o127/o128: Array.map fanout regions ARE built by the recording analyzer (o128), so the
+/// 9099 warning fires only where the recording still flattens: an agent created inside the
+/// callback (the reference rejects fixed-name agents in loops/fanouts with 9006; the
+/// recording keeps one lane). Shares its span scan with the analyzer
+/// (graphs::fanout_map_spans), so the warning can never linger over a case the analyzer
+/// handles — a warning that outlives its cause teaches the user to ignore the list.
 fn fanout_warnings(script: &str) -> Vec<Diagnostic> {
-    let bytes = script.as_bytes();
-    let mut out = Vec::new();
-    let mut search_from = 0usize;
-    while let Some(off) = script[search_from..].find(".map(") {
-        let at = search_from + off;
-        let open = at + 4; // index of '('
-        // scan to the matching close paren
-        let mut depth = 0i32;
-        let mut end = None;
-        for (i, &b) in bytes.iter().enumerate().skip(open) {
-            match b {
-                b'(' | b'{' | b'[' => depth += 1,
-                b')' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        end = Some(i);
-                        break;
-                    }
-                }
-                b'}' | b']' => depth -= 1,
-                _ => {}
-            }
-        }
-        let inner = &script[open + 1..end.unwrap_or(script.len())];
-        if inner.contains(".ask(") || inner.contains("agent(") || inner.contains("world.") {
-            let line = script[..at].matches('\n').count() as u32 + 1;
-            let col = at as u32 - script[..at].rfind('\n').map(|i| i as u32).unwrap_or(0);
-            out.push(Diagnostic {
-                line,
-                column: col,
-                message: "Array.map fanout is recorded flat: steps inside the callback are not grouped into a fanout region yet (code 9099)".to_string(),
-            });
-        }
-        search_from = end.unwrap_or(script.len()).max(at + 5);
-    }
-    out
+    graphs::fanout_map_spans(script)
+        .into_iter()
+        .filter(|sp| sp.has_agent)
+        .map(|sp| Diagnostic {
+            line: sp.line,
+            column: sp.col,
+            message: "Array.map callback creates an agent: the fanout region is recorded, but agents created inside the callback are not supported (code 9099)".to_string(),
+        })
+        .collect()
 }
 
 impl ScriptFrontEnd for TsFrontEnd {
@@ -311,19 +284,26 @@ mod tests {
     }
 
     #[test]
-    fn fanout_map_with_sites_warns_but_stays_ok() {
+    fn fanout_warning_fires_only_for_unhandled_cases() {
         let f = TsFrontEnd;
+        // o128: a plain fanout over asks is handled (region built) — no warning
         let a = f.analyze(
-            "const w = agent(\"w\");\nconst rs = await Promise.all(items.map(async (it) => w.ask(it)));\nreturn rs;",
+            "const w = agent(\"w\");\nconst items: string[] = [\"a\"];\nconst rs = await Promise.all(items.map(async (it: string) => w.ask(it)));\nreturn rs;",
             None,
         );
         assert!(a.ok, "{:?}", a.diagnostics);
-        assert_eq!(a.warnings.len(), 1);
-        assert_eq!(a.warnings[0].line, 2);
-        assert!(a.warnings[0].message.contains("fanout"));
+        assert!(a.warnings.is_empty(), "{:?}", a.warnings);
+        // an agent created inside the callback is still flattened — the warning says so
+        let b = f.analyze(
+            "const items: string[] = [\"a\"];\nconst rs = await Promise.all(items.map(async (it: string) => { const w = agent(\"w\"); return w.ask(it); }));\nreturn rs;",
+            None,
+        );
+        assert_eq!(b.warnings.len(), 1);
+        assert_eq!(b.warnings[0].line, 2);
+        assert!(b.warnings[0].message.contains("agent"));
         // a .map whose callback has no site primitive does not warn
-        let b = f.analyze("const ys = xs.map((x) => x + 1);\nreturn ys;", None);
-        assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+        let c = f.analyze("const ys = xs.map((x) => x + 1);\nreturn ys;", None);
+        assert!(c.warnings.is_empty(), "{:?}", c.warnings);
     }
 
 }

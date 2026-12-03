@@ -142,3 +142,14 @@ fn divergent_policy_arms_keep_canonical_site_ids() {
     assert_eq!(loc("ask#3"), (5, reev_workflow::script::graphs::Certainty::Maybe));
 }
 
+
+
+#[test]
+fn fanout_matches_reference() {
+    check("fanout");
+}
+
+#[test]
+fn two_site_fanout_matches_reference() {
+    check("fanout2");
+}

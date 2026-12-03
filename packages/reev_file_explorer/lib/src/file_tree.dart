@@ -4,11 +4,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
 import 'file_tree_row.dart';
+import 'hit_target.dart';
 import 'model.dart';
 import 'strings.dart';
 
 class GitSnapshot {
-  const GitSnapshot({required this.available, this.changes = const [], this.ignoredPaths = const []});
+  const GitSnapshot({
+    required this.available,
+    this.changes = const [],
+    this.ignoredPaths = const [],
+  });
   final bool available;
   final List<GitChange> changes;
   final List<String> ignoredPaths;
@@ -75,7 +80,11 @@ class FileTreeController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> loadDirectory(String path, int depth, {bool silent = false}) async {
+  Future<void> loadDirectory(
+    String path,
+    int depth, {
+    bool silent = false,
+  }) async {
     if (_loading.contains(path)) return;
     if (!silent) _loading.add(path);
     _errors.remove(path);
@@ -127,7 +136,10 @@ class FileTreeController extends ChangeNotifier {
   }
 
   Future<void> revealSearchDirectory(TreeRow row) async {
-    final paths = searchDirectoryRevealPaths(workspacePath: workspacePath, directoryPath: row.path);
+    final paths = searchDirectoryRevealPaths(
+      workspacePath: workspacePath,
+      directoryPath: row.path,
+    );
     if (paths.isEmpty) return;
     selectedPath = row.path;
     expanded.addAll(paths);
@@ -145,7 +157,10 @@ class FileTreeController extends ChangeNotifier {
   void setQuery(String q) {
     _query = q;
     notifyListeners();
-    if (q.trim().isNotEmpty && _index == null && searchIndex != null && !searchLoading) {
+    if (q.trim().isNotEmpty &&
+        _index == null &&
+        searchIndex != null &&
+        !searchLoading) {
       searchLoading = true;
       searchIndex!().then((v) => _index = v).whenComplete(() {
         searchLoading = false;
@@ -159,7 +174,8 @@ class FileTreeController extends ChangeNotifier {
     notifyListeners();
     final dirs = _loaded.toList();
     await Future.wait([
-      for (final d in dirs) loadDirectory(d, directoryChildDepth(workspacePath, d)),
+      for (final d in dirs)
+        loadDirectory(d, directoryChildDepth(workspacePath, d)),
       _loadGit(),
     ]);
     _index = null;
@@ -178,10 +194,17 @@ class FileTreeController extends ChangeNotifier {
       final idx = _index;
       if (idx == null) return const [];
       final q = _query.trim().toLowerCase();
-      final matches = idx.where((e) => e.relativePath.toLowerCase().contains(q)).toList();
+      final matches = idx
+          .where((e) => e.relativePath.toLowerCase().contains(q))
+          .toList();
       final rows = rowsFromSearchEntries(matches);
       return showChangedOnly
-          ? filterTreeRows(rows: rows, searchQuery: '', changedOnly: true, statusByPath: gitStatusByPath)
+          ? filterTreeRows(
+              rows: rows,
+              searchQuery: '',
+              changedOnly: true,
+              statusByPath: gitStatusByPath,
+            )
           : rows;
     }
     final rows = flattenTreeRows(
@@ -272,22 +295,30 @@ class _FileTreeState extends State<FileTree> {
   }
 
   Widget _row(TreeRow r, ExplorerStrings s) {
-    final own = gitStatusFor(c.gitStatusByPath, r.path) ??
-        (c.ignoredPathSet.contains(normalizePath(r.path)) ? GitStatus.ignored : null);
+    final own =
+        gitStatusFor(c.gitStatusByPath, r.path) ??
+        (c.ignoredPathSet.contains(normalizePath(r.path))
+            ? GitStatus.ignored
+            : null);
     return FileTreeRowView(
       row: r,
       strings: s,
-      selected: c.selectedPath != null && pathsEqual(c.selectedPath!, r.path) ||
-          (widget.activePreviewPath != null && pathsEqual(widget.activePreviewPath!, r.path)),
+      selected:
+          c.selectedPath != null && pathsEqual(c.selectedPath!, r.path) ||
+          (widget.activePreviewPath != null &&
+              pathsEqual(widget.activePreviewPath!, r.path)),
       gitStatus: own,
-      directoryStatuses: r.isDirectory ? directoryGitStatuses(c.gitStatusByPath, r.path) : const [],
+      directoryStatuses: r.isDirectory
+          ? directoryGitStatuses(c.gitStatusByPath, r.path)
+          : const [],
       canOpenInBrowser: isHtmlFile(r) && widget.onOpenBrowserUrl != null,
       onSelect: (x) => c.select(x.path),
       onToggle: (x) => c.toggle(x),
       onOpen: _openRow,
       onMenuAction: (row, a) {
         if (a == RowMenuAction.open) _openRow(row);
-        if (a == RowMenuAction.openInBrowser) widget.onOpenBrowserUrl?.call(row.path);
+        if (a == RowMenuAction.openInBrowser)
+          widget.onOpenBrowserUrl?.call(row.path);
         widget.onMenuAction?.call(row, a);
       },
     );
@@ -308,11 +339,17 @@ class _FileTreeState extends State<FileTree> {
     );
     final title = (widget.workspaceName?.trim().isNotEmpty ?? false)
         ? widget.workspaceName!.trim()
-        : (pathLeaf(c.workspacePath).isNotEmpty ? pathLeaf(c.workspacePath) : s.workspaceTitle);
+        : (pathLeaf(c.workspacePath).isNotEmpty
+              ? pathLeaf(c.workspacePath)
+              : s.workspaceTitle);
 
     Widget body;
     if (c.rootError != null && !c.hasQuery) {
-      body = _Notice(icon: Icons.error_outline, title: s.readFailed, description: c.rootError);
+      body = _Notice(
+        icon: Icons.error_outline,
+        title: s.readFailed,
+        description: c.rootError,
+      );
     } else if (c.initialLoading || c.searchBusy) {
       body = _Notice(icon: Icons.autorenew, title: s.loading);
     } else if (rows.isEmpty) {
@@ -340,7 +377,10 @@ class _FileTreeState extends State<FileTree> {
                 child: ColoredBox(
                   color: colors.background,
                   child: Column(
-                    children: [for (final f in sticky) SizedBox(height: rowH, child: _row(f.row, s))],
+                    children: [
+                      for (final f in sticky)
+                        SizedBox(height: rowH, child: _row(f.row, s)),
+                    ],
                   ),
                 ),
               ),
@@ -363,11 +403,16 @@ class _FileTreeState extends State<FileTree> {
                   onTap: widget.onClose,
                   borderRadius: context.shape.xlRadius,
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 10,
+                    ),
                     child: Row(
                       children: [
                         Icon(
-                          Directionality.of(context) == TextDirection.rtl ? Icons.arrow_forward : Icons.arrow_back,
+                          Directionality.of(context) == TextDirection.rtl
+                              ? Icons.arrow_forward
+                              : Icons.arrow_back,
                           textDirection: TextDirection.ltr,
                           size: 16,
                           color: colors.foregroundSubtle,
@@ -378,7 +423,9 @@ class _FileTreeState extends State<FileTree> {
                             s.backToTasks,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: t.base.copyWith(color: colors.foregroundSubtle),
+                            style: t.base.copyWith(
+                              color: colors.foregroundSubtle,
+                            ),
                           ),
                         ),
                       ],
@@ -409,7 +456,12 @@ class _FileTreeState extends State<FileTree> {
                 children: [
                   Expanded(
                     child: Padding(
-                      padding: const EdgeInsetsDirectional.only(start: 10, end: 2, top: 4, bottom: 4),
+                      padding: const EdgeInsetsDirectional.only(
+                        start: 10,
+                        end: 2,
+                        top: 4,
+                        bottom: 4,
+                      ),
                       child: Text(
                         title,
                         maxLines: 1,
@@ -429,7 +481,9 @@ class _FileTreeState extends State<FileTree> {
                   if (c.gitAvailable)
                     _IconBtn(
                       icon: Icons.commit,
-                      tooltip: c.showChangedOnly ? s.showAllFiles : s.showChangedFiles,
+                      tooltip: c.showChangedOnly
+                          ? s.showAllFiles
+                          : s.showChangedFiles,
                       active: c.showChangedOnly,
                       onTap: () => c.setShowChangedOnly(!c.showChangedOnly),
                     ),
@@ -472,7 +526,10 @@ class _Notice extends StatelessWidget {
               Text(
                 title,
                 textAlign: TextAlign.center,
-                style: t.base.copyWith(fontWeight: FontWeight.w500, color: colors.foregroundSubtle),
+                style: t.base.copyWith(
+                  fontWeight: FontWeight.w500,
+                  color: colors.foregroundSubtle,
+                ),
               ),
               if (description != null) ...[
                 const SizedBox(height: 8),
@@ -530,15 +587,29 @@ class _SearchField extends StatelessWidget {
             hintStyle: t.base.copyWith(color: colors.foregroundSubtlest),
             filled: false,
             contentPadding: const EdgeInsets.symmetric(vertical: 0),
-            prefixIcon: Icon(Icons.search, size: 14, color: colors.foregroundSubtlest),
-            prefixIconConstraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            prefixIcon: Icon(
+              Icons.search,
+              size: 14,
+              color: colors.foregroundSubtlest,
+            ),
+            prefixIconConstraints: const BoxConstraints(
+              minWidth: 28,
+              minHeight: 28,
+            ),
             suffixIcon: showClear
                 ? IconButton(
                     tooltip: clearLabel,
                     padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                    constraints: const BoxConstraints(
+                      minWidth: 28,
+                      minHeight: 28,
+                    ),
                     onPressed: onClear,
-                    icon: Icon(Icons.close, size: 12, color: colors.foregroundSubtlest),
+                    icon: Icon(
+                      Icons.close,
+                      size: 12,
+                      color: colors.foregroundSubtlest,
+                    ),
                   )
                 : null,
             enabledBorder: b(colors.inputBorder),
@@ -567,23 +638,30 @@ class _IconBtn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return Tooltip(
-      message: tooltip,
-      child: Semantics(
-        button: true,
-        toggled: active,
-        label: tooltip,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: context.shape.lgRadius,
-          child: Container(
-            width: 28,
-            height: 28,
-            decoration: BoxDecoration(
-              color: active ? colors.selected : null,
-              borderRadius: context.shape.lgRadius,
+    return MinHitTarget(
+      minSize: 48,
+      child: Tooltip(
+        message: tooltip,
+        child: Semantics(
+          button: true,
+          toggled: active,
+          label: tooltip,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: context.shape.lgRadius,
+            child: Container(
+              width: 28,
+              height: 28,
+              decoration: BoxDecoration(
+                color: active ? colors.selected : null,
+                borderRadius: context.shape.lgRadius,
+              ),
+              child: Icon(
+                icon,
+                size: 14,
+                color: active ? colors.foreground : colors.foregroundSubtle,
+              ),
             ),
-            child: Icon(icon, size: 14, color: active ? colors.foreground : colors.foregroundSubtle),
           ),
         ),
       ),
@@ -592,7 +670,11 @@ class _IconBtn extends StatelessWidget {
 }
 
 class _MoreMenu extends StatelessWidget {
-  const _MoreMenu({required this.strings, this.onOpenInFileManager, this.onCopyPath});
+  const _MoreMenu({
+    required this.strings,
+    this.onOpenInFileManager,
+    this.onCopyPath,
+  });
   final ExplorerStrings strings;
   final VoidCallback? onOpenInFileManager;
   final VoidCallback? onCopyPath;
@@ -609,26 +691,37 @@ class _MoreMenu extends StatelessWidget {
         borderRadius: context.shape.xlRadius,
         side: BorderSide(color: context.glass.surfaceBorder),
       ),
-      onSelected: (v) => v == 0 ? onOpenInFileManager?.call() : onCopyPath?.call(),
+      onSelected: (v) =>
+          v == 0 ? onOpenInFileManager?.call() : onCopyPath?.call(),
       itemBuilder: (_) => [
         PopupMenuItem(
           value: 0,
           enabled: onOpenInFileManager != null,
           height: 36,
-          child: Row(children: [
-            Icon(Icons.folder_open, size: 16, color: colors.foreground),
-            const SizedBox(width: 8),
-            Text(strings.reveal, style: t.base.copyWith(color: colors.foreground)),
-          ]),
+          child: Row(
+            children: [
+              Icon(Icons.folder_open, size: 16, color: colors.foreground),
+              const SizedBox(width: 8),
+              Text(
+                strings.reveal,
+                style: t.base.copyWith(color: colors.foreground),
+              ),
+            ],
+          ),
         ),
         PopupMenuItem(
           value: 1,
           height: 36,
-          child: Row(children: [
-            Icon(Icons.copy, size: 16, color: colors.foreground),
-            const SizedBox(width: 8),
-            Text(strings.copyPath, style: t.base.copyWith(color: colors.foreground)),
-          ]),
+          child: Row(
+            children: [
+              Icon(Icons.copy, size: 16, color: colors.foreground),
+              const SizedBox(width: 8),
+              Text(
+                strings.copyPath,
+                style: t.base.copyWith(color: colors.foreground),
+              ),
+            ],
+          ),
         ),
       ],
       child: SizedBox(

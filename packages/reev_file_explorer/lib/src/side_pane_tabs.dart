@@ -575,15 +575,25 @@ class _SidePaneTabOverviewState extends State<SidePaneTabOverview> {
                         ),
                       ),
                       if (close != null)
-                        InkWell(
-                          onTap: () => close(tab.id),
-                          child: SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: Icon(
-                              Icons.close,
-                              size: 12,
-                              color: colors.foregroundSubtle,
+                        MinHitTarget(
+                          minSize: 48,
+                          child: Tooltip(
+                            message: s.tabClose,
+                            child: Semantics(
+                              button: true,
+                              label: s.tabClose,
+                              child: InkWell(
+                                onTap: () => close(tab.id),
+                                child: SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: Icon(
+                                    Icons.close,
+                                    size: 12,
+                                    color: colors.foregroundSubtle,
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),

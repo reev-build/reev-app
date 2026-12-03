@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
 import 'bidi_text.dart';
+import 'hit_target.dart';
 import 'model.dart';
 import 'strings.dart';
 
@@ -12,11 +13,24 @@ Color fadeColor(Color c, double factor) => c.withValues(alpha: c.a * factor);
 enum ViewerContentState { loading, ready, missing, binary, imageUnavailable }
 
 class ViewerContent {
-  const ViewerContent.loading() : state = ViewerContentState.loading, text = '', truncated = false;
-  const ViewerContent.ready(this.text, {this.truncated = false}) : state = ViewerContentState.ready;
-  const ViewerContent.missing() : state = ViewerContentState.missing, text = '', truncated = false;
-  const ViewerContent.binary() : state = ViewerContentState.binary, text = '', truncated = false;
-  const ViewerContent.imageUnavailable() : state = ViewerContentState.imageUnavailable, text = '', truncated = false;
+  const ViewerContent.loading()
+    : state = ViewerContentState.loading,
+      text = '',
+      truncated = false;
+  const ViewerContent.ready(this.text, {this.truncated = false})
+    : state = ViewerContentState.ready;
+  const ViewerContent.missing()
+    : state = ViewerContentState.missing,
+      text = '',
+      truncated = false;
+  const ViewerContent.binary()
+    : state = ViewerContentState.binary,
+      text = '',
+      truncated = false;
+  const ViewerContent.imageUnavailable()
+    : state = ViewerContentState.imageUnavailable,
+      text = '',
+      truncated = false;
   final ViewerContentState state;
   final String text;
 
@@ -55,9 +69,13 @@ class CodeViewerEntry extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final t = context.typography;
-    final rel = workspacePath == null ? source.path : relativePath(workspacePath!, source.path);
+    final rel = workspacePath == null
+        ? source.path
+        : relativePath(workspacePath!, source.path);
     final header = Container(
-      height: onEdit != null ? math.max(treeHeader(context), 48) : treeHeader(context),
+      height: onEdit != null
+          ? math.max(treeHeader(context), 48)
+          : treeHeader(context),
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
         color: fadeColor(colors.surface, 0.3),
@@ -65,13 +83,20 @@ class CodeViewerEntry extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.description_outlined, size: 16, color: colors.foregroundSubtle),
+          Icon(
+            Icons.description_outlined,
+            size: 16,
+            color: colors.foregroundSubtle,
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: BidiName(
               rel,
               isPath: true,
-              style: t.base.copyWith(color: colors.foreground, fontWeight: FontWeight.w500),
+              style: t.base.copyWith(
+                color: colors.foreground,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ),
           if (onEdit != null)
@@ -80,16 +105,39 @@ class CodeViewerEntry extends StatelessWidget {
               child: InkWell(
                 onTap: onEdit,
                 borderRadius: context.shape.lgRadius,
-                child: SizedBox(width: 48, height: 48, child: Icon(Icons.edit_outlined, size: 16, color: colors.foregroundSubtle)),
+                child: SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: Icon(
+                    Icons.edit_outlined,
+                    size: 16,
+                    color: colors.foregroundSubtle,
+                  ),
+                ),
               ),
             ),
           if (onClose != null)
-            Tooltip(
-              message: strings.viewerClose,
-              child: InkWell(
-                onTap: onClose,
-                borderRadius: context.shape.lgRadius,
-                child: SizedBox(width: 28, height: 28, child: Icon(Icons.close, size: 14, color: colors.foregroundSubtle)),
+            MinHitTarget(
+              minSize: 48,
+              child: Tooltip(
+                message: strings.viewerClose,
+                child: Semantics(
+                  button: true,
+                  label: strings.viewerClose,
+                  child: InkWell(
+                    onTap: onClose,
+                    borderRadius: context.shape.lgRadius,
+                    child: SizedBox(
+                      width: 28,
+                      height: 28,
+                      child: Icon(
+                        Icons.close,
+                        size: 14,
+                        color: colors.foregroundSubtle,
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
         ],
@@ -104,7 +152,11 @@ class CodeViewerEntry extends StatelessWidget {
           children: [
             Icon(i, size: 24, color: colors.foregroundSubtlest),
             const SizedBox(height: 12),
-            Text(m, textAlign: TextAlign.center, style: t.base.copyWith(color: colors.foregroundSubtle)),
+            Text(
+              m,
+              textAlign: TextAlign.center,
+              style: t.base.copyWith(color: colors.foregroundSubtle),
+            ),
           ],
         ),
       ),
@@ -119,7 +171,10 @@ class CodeViewerEntry extends StatelessWidget {
       case ViewerContentState.binary:
         body = msg(Icons.data_object, strings.viewerBinary);
       case ViewerContentState.imageUnavailable:
-        body = msg(Icons.image_not_supported_outlined, strings.viewerImageUnavailable);
+        body = msg(
+          Icons.image_not_supported_outlined,
+          strings.viewerImageUnavailable,
+        );
       case ViewerContentState.ready:
         body = source.kind == ViewerKind.image && imageBuilder != null
             ? Builder(builder: imageBuilder!)
@@ -183,9 +238,14 @@ class _CodeBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final style = context.typography.monoBase.copyWith(color: colors.foreground, height: 1.5);
+    final style = context.typography.monoBase.copyWith(
+      color: colors.foreground,
+      height: 1.5,
+    );
     final lines = text.split('\n');
-    final gutterW = (lines.length.toString().length * 9.0 + 20) * MediaQuery.textScalerOf(context).scale(1);
+    final gutterW =
+        (lines.length.toString().length * 9.0 + 20) *
+        MediaQuery.textScalerOf(context).scale(1);
     return Directionality(
       textDirection: TextDirection.ltr,
       child: ListView.builder(
@@ -198,10 +258,20 @@ class _CodeBody extends StatelessWidget {
               width: gutterW,
               child: Padding(
                 padding: const EdgeInsets.only(right: 12),
-                child: Text('${i + 1}', textAlign: TextAlign.right, style: style.copyWith(color: colors.foregroundSubtlest)),
+                child: Text(
+                  '${i + 1}',
+                  textAlign: TextAlign.right,
+                  style: style.copyWith(color: colors.foregroundSubtlest),
+                ),
               ),
             ),
-            Expanded(child: Text(lines[i].isEmpty ? ' ' : lines[i], style: style, softWrap: true)),
+            Expanded(
+              child: Text(
+                lines[i].isEmpty ? ' ' : lines[i],
+                style: style,
+                softWrap: true,
+              ),
+            ),
           ],
         ),
       ),

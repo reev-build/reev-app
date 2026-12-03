@@ -3,6 +3,7 @@ import 'package:reev_design/reev_design.dart';
 
 import 'code_viewer_entry.dart';
 import 'file_tree.dart';
+import 'hit_target.dart';
 import 'file_tree_row.dart';
 import 'model.dart';
 import 'strings.dart';
@@ -84,13 +85,18 @@ class _FileManagerPaneState extends State<FileManagerPane> {
         final narrow = widget.mobileOverlay || box.maxWidth < 384;
         final pref = widget.navigationOpenPreference;
         final open = narrow
-            ? (_compactOverride ?? pref ?? (!widget.mobileOverlay || widget.source == null))
+            ? (_compactOverride ??
+                  pref ??
+                  (!widget.mobileOverlay || widget.source == null))
             : (_compactOverride ?? pref ?? true);
-        final canNavigate = widget.source == null || widget.source!.path.isNotEmpty;
+        final canNavigate =
+            widget.source == null || widget.source!.path.isNotEmpty;
         final showNav = canNavigate && open;
         final navOnly = showNav && narrow;
         final maxDir = navOnly ? box.maxWidth : box.maxWidth * 0.6;
-        final dirW = navOnly ? box.maxWidth : _dirWidth.clamp(160.0, maxDir < 160 ? 160.0 : maxDir);
+        final dirW = navOnly
+            ? box.maxWidth
+            : _dirWidth.clamp(160.0, maxDir < 160 ? 160.0 : maxDir);
         final headerH = CodeViewerEntry.treeHeader(context);
 
         final nav = SizedBox(
@@ -129,11 +135,17 @@ class _FileManagerPaneState extends State<FileManagerPane> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.folder_open, size: 24, color: colors.foregroundSubtle),
+                      Icon(
+                        Icons.folder_open,
+                        size: 24,
+                        color: colors.foregroundSubtle,
+                      ),
                       const SizedBox(height: 12),
-                      Text(s.fileManagerEmpty,
-                          textAlign: TextAlign.center,
-                          style: t.base.copyWith(color: colors.foregroundSubtle)),
+                      Text(
+                        s.fileManagerEmpty,
+                        textAlign: TextAlign.center,
+                        style: t.base.copyWith(color: colors.foregroundSubtle),
+                      ),
                     ],
                   ),
                 ),
@@ -158,10 +170,14 @@ class _FileManagerPaneState extends State<FileManagerPane> {
                             padding: const EdgeInsets.symmetric(horizontal: 12),
                             child: Semantics(
                               header: true,
-                              child: Text(s.fileManagerTitle,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: t.base.copyWith(color: colors.foregroundSubtle)),
+                              child: Text(
+                                s.fileManagerTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: t.base.copyWith(
+                                  color: colors.foregroundSubtle,
+                                ),
+                              ),
                             ),
                           )
                         : const SizedBox.shrink(),
@@ -170,29 +186,40 @@ class _FileManagerPaneState extends State<FileManagerPane> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6),
                       decoration: BoxDecoration(
-                        border: BorderDirectional(start: BorderSide(color: colors.border)),
+                        border: BorderDirectional(
+                          start: BorderSide(color: colors.border),
+                        ),
                       ),
                       alignment: Alignment.center,
-                      child: Tooltip(
-                        message: showNav ? s.hideNavigation : s.showNavigation,
-                        child: Semantics(
-                          button: true,
-                          expanded: showNav,
-                          label: showNav ? s.hideNavigation : s.showNavigation,
-                          child: InkWell(
-                            borderRadius: context.shape.lgRadius,
-                            onTap: () => _toggle(showNav),
-                            child: SizedBox(
-                              width: 28,
-                              height: 28,
-                              child: Icon(
-                                // Panel sits at the end edge: icon flips with direction.
-                                (showNav != (Directionality.of(context) == TextDirection.rtl))
-                                    ? Icons.keyboard_double_arrow_right
-                                    : Icons.keyboard_double_arrow_left,
-                                textDirection: TextDirection.ltr,
-                                size: 16,
-                                color: colors.foregroundSubtle,
+                      child: MinHitTarget(
+                        minSize: 48,
+                        child: Tooltip(
+                          message: showNav
+                              ? s.hideNavigation
+                              : s.showNavigation,
+                          child: Semantics(
+                            button: true,
+                            expanded: showNav,
+                            label: showNav
+                                ? s.hideNavigation
+                                : s.showNavigation,
+                            child: InkWell(
+                              borderRadius: context.shape.lgRadius,
+                              onTap: () => _toggle(showNav),
+                              child: SizedBox(
+                                width: 28,
+                                height: 28,
+                                child: Icon(
+                                  // Panel sits at the end edge: icon flips with direction.
+                                  (showNav !=
+                                          (Directionality.of(context) ==
+                                              TextDirection.rtl))
+                                      ? Icons.keyboard_double_arrow_right
+                                      : Icons.keyboard_double_arrow_left,
+                                  textDirection: TextDirection.ltr,
+                                  size: 16,
+                                  color: colors.foregroundSubtle,
+                                ),
                               ),
                             ),
                           ),
@@ -210,14 +237,21 @@ class _FileManagerPaneState extends State<FileManagerPane> {
                     _NavResizeHandle(
                       label: s.resizeNavigation,
                       // Positive = grow START pane (preview) -> shrink directory.
-                      onDelta: (d) => setState(() => _dirWidth = (_dirWidth - d).clamp(160.0, box.maxWidth * 0.6)),
+                      onDelta: (d) => setState(
+                        () => _dirWidth = (_dirWidth - d).clamp(
+                          160.0,
+                          box.maxWidth * 0.6,
+                        ),
+                      ),
                     ),
                   if (showNav)
                     DecoratedBox(
                       position: DecorationPosition.foreground,
                       decoration: BoxDecoration(
                         border: BorderDirectional(
-                          start: navOnly ? BorderSide.none : BorderSide(color: colors.border),
+                          start: navOnly
+                              ? BorderSide.none
+                              : BorderSide(color: colors.border),
                         ),
                       ),
                       child: nav,
@@ -264,7 +298,10 @@ class _NavResizeHandleState extends State<_NavResizeHandle> {
           child: SizedBox(
             width: 8,
             child: Center(
-              child: Container(width: _active ? 2 : 1, color: _active ? colors.inputBorderFocused : Colors.transparent),
+              child: Container(
+                width: _active ? 2 : 1,
+                color: _active ? colors.inputBorderFocused : Colors.transparent,
+              ),
             ),
           ),
         ),

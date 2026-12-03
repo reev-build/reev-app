@@ -194,3 +194,56 @@ Future<ProviderWrite> setModelLabel(
     return (_err(e), null);
   }
 }
+
+/// Model discovery (hub `provider-settings/discoverModels`): the hub reads the
+/// saved base URL, API format and stored key and lists the provider's model
+/// ids, so the key never leaves the hub. Throws with the hub's error text so
+/// the Discover sheet can show why it is empty.
+Future<List<DiscoveredModelItem>?> discoverModels(
+  HostRpc rpc,
+  String providerId,
+) async {
+  final r = await rpc('host/provider-settings/discoverModels', {
+    'args': [providerId],
+  });
+  if (r is! Map) throw Exception('unexpected discover response');
+  if (r['success'] == false) {
+    final e = r['error'];
+    throw Exception(e is Map ? '${e['message'] ?? ''}' : '${e ?? ''}');
+  }
+  final rows = r['models'] is List ? r['models'] as List : const [];
+  int? asInt(Object? v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+  String labels(Object? v) => v is List ? v.join(', ') : '${v ?? ''}';
+  return [
+    for (final m in rows)
+      if (m is String && m.isNotEmpty)
+        DiscoveredModelItem(id: m)
+      else if (m is Map && '${m['id'] ?? m['modelId'] ?? ''}'.isNotEmpty)
+        DiscoveredModelItem(
+          id: '${m['id'] ?? m['modelId']}',
+          contextWindow: asInt(m['contextWindow'] ?? m['context_length']),
+          inputLabel: labels(m['input'] ?? m['inputModalities']),
+          outputLabel: labels(m['output'] ?? m['outputModalities']),
+        ),
+  ];
+}
+
+/// Connectivity test (hub `provider-settings/testModelConnectivity`). Returns
+/// null on success, else the error text (the page shows it with the identity).
+Future<String?> testModelConnectivity(
+  HostRpc rpc,
+  String providerId,
+  String modelId,
+) async {
+  try {
+    final r = await rpc('host/provider-settings/testModelConnectivity', {
+      'args': [providerId, modelId],
+    });
+    if (r is Map && r['success'] == true) return null;
+    final e = r is Map ? r['error'] : null;
+    final msg = e is Map ? '${e['message'] ?? ''}' : '${e ?? ''}';
+    return msg.isEmpty ? 'test failed' : msg;
+  } catch (e) {
+    return _err(e);
+  }
+}

@@ -140,6 +140,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     _c.onModelDelete = (p, m) => viaHub((r) => deleteModel(r, p, m));
     _c.onModelLabel = (p, m, t) => viaHub((r) => setModelLabel(r, p, m, t));
     _c.onProvidersRefresh = () async => ref.invalidate(providersListProvider);
+    // Discover + connectivity test run in the hub (it holds the stored key).
+    _c.onModelsDiscover = (id) async {
+      final rpc = ref.read(hostRpcProvider);
+      if (rpc == null) throw Exception(hubErrorText(context, 'fault.service.unavailable'));
+      return discoverModels(rpc, id);
+    };
+    _c.onModelTest = (id, model) async {
+      final rpc = ref.read(hostRpcProvider);
+      if (rpc == null) return hubErrorText(context, 'fault.service.unavailable');
+      return testModelConnectivity(rpc, id, model);
+    };
     _c.onSkillToggle = (item, v) async {
       final ok = await setSkillEnabled(ref, item, v);
       ref.invalidate(skillsListProvider);

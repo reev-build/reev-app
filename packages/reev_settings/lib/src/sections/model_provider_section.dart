@@ -51,6 +51,9 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
   String? _error;
   bool _busy = false;
   bool _picker = false;
+  // Create failure, shown in the picker itself (the old card-level _error was
+  // invisible below the fold and showed up later on an unrelated provider).
+  String? _createError;
   bool _keyVisible = false;
   final Set<String> _testing = {};
   String? _testFeedback;
@@ -146,7 +149,10 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
                 label: l.settingsModelProviderAdd,
                 icon: Icons.add,
                 primary: true,
-                onPressed: () => setState(() => _picker = true),
+                onPressed: () => setState(() {
+                  _picker = true;
+                  _createError = null;
+                }),
               ),
             ],
           ),
@@ -510,7 +516,7 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
           : () => _c.onProviderSave!(
               sel.id,
               ProviderDraft(
-                name: _name.text.trim(),
+                name: _name.text.trim().isEmpty ? sel.name : _name.text.trim(),
                 baseUrl: _url.text.trim(),
                 apiKey: _key.text,
                 apiFormat: _format,
@@ -948,6 +954,17 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (_createError != null)
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 0),
+            child: Text(
+              l.settingsModelProviderProviderSaveFailure(
+                l.settingsModelProviderAddPureCustom,
+                _createError!,
+              ),
+              style: t.sm.copyWith(color: c.destructive),
+            ),
+          ),
         Row(
           children: [
             IconButton(
@@ -1024,28 +1041,59 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
   );
 
   Future<void> _create(ProviderDraft draft) async {
-    await _run(
-      _c.onProviderCreate == null ? null : () => _c.onProviderCreate!(draft),
-      () {
-        final id = 'custom-${DateTime.now().microsecondsSinceEpoch}';
-        _c.update((s) {
-          s.providers = [
-            ...s.providers,
-            ProviderItem(
-              id: id,
-              name: draft.name.isEmpty
-                  ? widget.scope.l.settingsModelProviderAddPureCustom
-                  : draft.name,
-              status: ProviderStatus.notConfigured,
-              baseUrl: draft.baseUrl,
-              apiFormat: draft.apiFormat,
-            ),
-          ];
-        });
-        _selected = id;
-      },
-    );
-    if (mounted) setState(() => _picker = false);
+    // The hub rejects an empty providerName, so a blank-name draft (pure custom)
+    // gets the localized default; the user renames it on the card afterwards.
+    final named = draft.name.trim().isEmpty
+        ? ProviderDraft(
+            name: widget.scope.l.settingsModelProviderAddPureCustom,
+            baseUrl: draft.baseUrl,
+            apiKey: draft.apiKey,
+            apiFormat: draft.apiFormat,
+            modelId: draft.modelId,
+          )
+        : draft;
+    final hook = _c.onProviderCreate;
+    final before = {for (final p in _c.providers) p.id};
+    setState(() {
+      _busy = true;
+      _createError = null;
+      _error = null;
+    });
+    String? err;
+    if (hook == null) {
+      final id = 'custom-${DateTime.now().microsecondsSinceEpoch}';
+      _c.update((s) {
+        s.providers = [
+          ...s.providers,
+          ProviderItem(
+            id: id,
+            name: named.name,
+            status: ProviderStatus.notConfigured,
+            baseUrl: named.baseUrl,
+            apiFormat: named.apiFormat,
+          ),
+        ];
+      });
+      _selected = id;
+    } else {
+      err = await hook(named);
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      if (err != null) {
+        // Stay in the picker so the failure is on screen.
+        _createError = err;
+        return;
+      }
+      // Select the provider the hub just added (its id is new).
+      final added = _c.providers.where((p) => !before.contains(p.id)).firstOrNull;
+      if (added != null) {
+        _selected = added.id;
+        _loaded = null;
+      }
+      _picker = false;
+    });
   }
 }
 
@@ -1558,6 +1606,7 @@ class _DiscoverSheetState extends State<_DiscoverSheet> {
   List<DiscoveredModelItem>? _models;
   final Set<String> _selected = {};
   bool _loading = true;
+  String? _failure;
 
   @override
   void initState() {
@@ -1576,15 +1625,27 @@ class _DiscoverSheetState extends State<_DiscoverSheet> {
     if (fetch == null) {
       setState(() {
         _models = null;
+        _failure = widget.l.settingsModelProviderTestModelProviderUnavailable;
         _loading = false;
       });
       return;
     }
-    setState(() => _loading = true);
-    final result = await fetch();
+    setState(() {
+      _loading = true;
+      _failure = null;
+    });
+    List<DiscoveredModelItem>? result;
+    String? failure;
+    try {
+      result = await fetch();
+      if (result == null) failure = widget.l.settingsModelProviderTestModelFailed;
+    } catch (e) {
+      failure = '$e'.replaceFirst('Exception: ', '');
+    }
     if (!mounted) return;
     setState(() {
       _models = result;
+      _failure = failure;
       _loading = false;
     });
   }
@@ -1642,10 +1703,30 @@ class _DiscoverSheetState extends State<_DiscoverSheet> {
                   ? Center(
                       child: Padding(
                         padding: const EdgeInsets.all(24),
-                        child: Text(
-                          l.settingsModelProviderDiscoveryEmpty,
-                          textAlign: TextAlign.center,
-                          style: t.base.copyWith(color: c.foregroundSubtle),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _failure ??
+                                  (_models == null
+                                      ? l.settingsModelProviderDiscoveryEmpty
+                                      : l.settingsModelProviderModelsEmpty),
+                              textAlign: TextAlign.center,
+                              style: t.base.copyWith(
+                                color: _failure != null
+                                    ? c.destructive
+                                    : c.foregroundSubtle,
+                              ),
+                            ),
+                            if (widget.fetch != null) ...[
+                              const SizedBox(height: 12),
+                              SettingsPillButton(
+                                label: l.settingsModelProviderRefresh,
+                                icon: Icons.refresh,
+                                onPressed: _load,
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                     )

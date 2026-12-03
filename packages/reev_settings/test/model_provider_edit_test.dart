@@ -204,4 +204,119 @@ void main() {
     expect(c.providers.single.metaFor('acme-a').contextWindow, 128000);
     expect(realException(t), isNull);
   });
+
+  testWidgets('Custom endpoint sends a non-empty providerName and selects the new provider',
+      (t) async {
+    final c = SettingsController.fixture();
+    ProviderDraft? created;
+    c.onProviderCreate = (d) async {
+      created = d;
+      // The hub appends the provider and returns the view.
+      c.update((s) => s.providers = [
+            ...s.providers,
+            ProviderItem(
+              id: 'personal-custom-1',
+              name: d.name,
+              status: ProviderStatus.notConfigured,
+            ),
+          ]);
+      return null;
+    };
+    c.providers = const [
+      ProviderItem(id: 'p1', name: 'Groq', status: ProviderStatus.connected),
+    ];
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.modelProvider, controller: c),
+      const Size(1200, 1600),
+    );
+    await t.tap(find.text('Add provider'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Custom endpoint'));
+    await t.pumpAndSettle();
+    expect(created?.name, isNotEmpty);
+    expect(created?.name, 'Custom endpoint');
+    // Back on a card, and it is the NEW provider's card.
+    final nameField = tester_nameField(t);
+    expect(nameField, 'Custom endpoint');
+    expect(realException(t), isNull);
+  });
+
+  testWidgets('create failure stays visible in the picker, not on another card',
+      (t) async {
+    final c = SettingsController.fixture();
+    c.onProviderCreate = (d) async => 'providerName must be non-empty';
+    c.providers = const [
+      ProviderItem(id: 'p1', name: 'Groq', status: ProviderStatus.connected),
+    ];
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.modelProvider, controller: c),
+      const Size(1200, 1600),
+    );
+    await t.tap(find.text('Add provider'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Custom endpoint'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('providerName must be non-empty'), findsOneWidget);
+    expect(find.text('Custom endpoint'), findsWidgets); // still in the picker
+    expect(realException(t), isNull);
+  });
+
+  testWidgets('discover sheet shows the failure reason with a Refresh retry',
+      (t) async {
+    final c = SettingsController.fixture();
+    var calls = 0;
+    c.onModelsDiscover = (id) async {
+      calls++;
+      if (calls == 1) throw Exception('HTTP 401 from provider');
+      return const [DiscoveredModelItem(id: 'acme-a')];
+    };
+    c.providers = const [
+      ProviderItem(
+        id: 'p1',
+        name: 'Mine',
+        status: ProviderStatus.connected,
+        baseUrl: 'https://a.example/v1',
+      ),
+    ];
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.modelProvider, controller: c),
+      const Size(1200, 1600),
+    );
+    await t.tap(find.text('Discover models'));
+    await t.pumpAndSettle();
+    final sheet = find.byType(BottomSheet);
+    expect(find.descendant(of: sheet, matching: find.text('HTTP 401 from provider')), findsOneWidget);
+    expect(find.descendant(of: sheet, matching: find.textContaining('Press Discover')), findsNothing);
+    await t.tap(find.descendant(of: sheet, matching: find.text('Refresh')));
+    await t.pumpAndSettle();
+    expect(find.descendant(of: sheet, matching: find.text('acme-a')), findsOneWidget);
+    expect(calls, 2);
+    expect(realException(t), isNull);
+  });
+
+  testWidgets('Discover with no hook explains instead of an inert prompt',
+      (t) async {
+    final c = SettingsController.fixture();
+    c.providers = const [
+      ProviderItem(id: 'p1', name: 'Mine', status: ProviderStatus.connected),
+    ];
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.modelProvider, controller: c),
+      const Size(1200, 1600),
+    );
+    await t.tap(find.text('Discover models'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Press Discover'), findsNothing);
+    expect(find.textContaining('unavailable'), findsOneWidget);
+    expect(realException(t), isNull);
+  });
+}
+
+String tester_nameField(WidgetTester t) {
+  final fields = find.byType(EditableText);
+  return t.widget<EditableText>(fields.first).controller.text;
 }

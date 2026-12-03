@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import '../tokens/reev_bidi.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -746,8 +747,18 @@ class ReevSidebarGroupedList extends StatefulWidget {
     this.newChatLabel = '',
     this.moreLabel = '',
     this.collapsedProjectIds = const {},
+    this.scrollable = false,
+    this.padding = EdgeInsets.zero,
   });
   final List<ReevSidebarProjectData> projects;
+
+  /// When true the list owns its scroll view and builds rows lazily
+  /// (ListView.builder over a flattened heading/project/task sequence).
+  /// When false it stays a shrink-wrapped Column for embedding.
+  final bool scrollable;
+
+  /// Scroll padding, used only when [scrollable].
+  final EdgeInsetsGeometry padding;
 
   /// Tasks and chats that belong to no project.
   final List<ReevSidebarTaskData> looseTasks;
@@ -785,8 +796,87 @@ class _ReevSidebarGroupedListState extends State<ReevSidebarGroupedList> {
         : () => widget.onTaskLongPress!(t.id),
   );
 
+  Widget _guided(BuildContext context, Widget row) => Padding(
+    padding: const EdgeInsetsDirectional.only(start: 14),
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        border: BorderDirectional(
+          start: BorderSide(
+            color: context.colors.border.withValues(alpha: 0.6),
+          ),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(start: 6),
+        child: row,
+      ),
+    ),
+  );
+
+  Widget _lazy(BuildContext context) {
+    // One CustomScrollView: each project is a sliver group (header + an
+    // animated, lazily built task sliver) so only visible rows are built and
+    // collapse/expand still animates the height.
+    final slivers = <Widget>[];
+    if (widget.projects.isNotEmpty) {
+      slivers.add(SliverToBoxAdapter(child: ReevSidebarHeading(widget.projectsLabel)));
+      for (final p in widget.projects) {
+        final expanded = !_collapsed.contains(p.id);
+        slivers.add(
+          SliverMainAxisGroup(
+            key: ValueKey('reev-sb-group-${p.id}'),
+            slivers: [
+              SliverToBoxAdapter(
+                child: ReevSidebarProjectHeader(
+                  name: p.name,
+                  count: p.tasks.length,
+                  expanded: expanded,
+                  unread: p.unread,
+                  pinned: p.pinned,
+                  hostTag: p.hostTag,
+                  newChatLabel: widget.newChatLabel,
+                  moreLabel: widget.moreLabel,
+                  onNewChat: widget.onNewChat == null
+                      ? null
+                      : () => widget.onNewChat!(p.id),
+                  onMore: widget.onMore == null
+                      ? null
+                      : () => widget.onMore!(p.id),
+                  onToggle: () => setState(() {
+                    if (!_collapsed.remove(p.id)) _collapsed.add(p.id);
+                  }),
+                ),
+              ),
+              _ReevCollapsibleSliver(
+                expanded: expanded,
+                sliver: SliverList.builder(
+                  itemCount: p.tasks.length,
+                  itemBuilder: (context, i) =>
+                      _guided(context, _row(p.tasks[i])),
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+    }
+    if (widget.looseTasks.isNotEmpty) {
+      slivers.add(SliverToBoxAdapter(child: ReevSidebarHeading(widget.chatsLabel)));
+      slivers.add(
+        SliverList.builder(
+          itemCount: widget.looseTasks.length,
+          itemBuilder: (context, i) => _row(widget.looseTasks[i]),
+        ),
+      );
+    }
+    return CustomScrollView(
+      slivers: [SliverPadding(padding: widget.padding, sliver: SliverMainAxisGroup(slivers: slivers))],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (widget.scrollable) return _lazy(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -823,6 +913,150 @@ class _ReevSidebarGroupedListState extends State<ReevSidebarGroupedList> {
           for (final t in widget.looseTasks) _row(t),
         ],
       ],
+    );
+  }
+}
+
+/// Collapses/expands a sliver with the same height animation as
+/// [ReevAnimatedSize]: the child sliver is clipped to an animated fraction of
+/// its extent, and not built at all while fully collapsed.
+class _ReevCollapsibleSliver extends StatefulWidget {
+  const _ReevCollapsibleSliver({required this.expanded, required this.sliver});
+  final bool expanded;
+  final Widget sliver;
+
+  @override
+  State<_ReevCollapsibleSliver> createState() => _ReevCollapsibleSliverState();
+}
+
+class _ReevCollapsibleSliverState extends State<_ReevCollapsibleSliver>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: ReevMotion.baseD,
+    value: widget.expanded ? 1 : 0,
+  );
+  late final Animation<double> _curve = CurvedAnimation(
+    parent: _c,
+    curve: ReevMotion.curveOut,
+  );
+
+  @override
+  void didUpdateWidget(_ReevCollapsibleSliver old) {
+    super.didUpdateWidget(old);
+    if (old.expanded == widget.expanded) return;
+    if (context.motion.reduceMotion) {
+      _c.value = widget.expanded ? 1 : 0;
+    } else if (widget.expanded) {
+      _c.forward();
+    } else {
+      _c.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _c,
+    builder: (context, _) {
+      if (_c.isDismissed) {
+        return const SliverToBoxAdapter(child: SizedBox.shrink());
+      }
+      return _SliverSizeFactor(factor: _curve.value, sliver: widget.sliver);
+    },
+  );
+}
+
+class _SliverSizeFactor extends SingleChildRenderObjectWidget {
+  const _SliverSizeFactor({required this.factor, required Widget sliver})
+    : super(child: sliver);
+  final double factor;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderSliverSizeFactor(factor);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderSliverSizeFactor r) {
+    r.factor = factor;
+  }
+}
+
+class _RenderSliverSizeFactor extends RenderProxySliver {
+  _RenderSliverSizeFactor(this._factor);
+  double _factor;
+  set factor(double v) {
+    if (v == _factor) return;
+    _factor = v;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    final c = child;
+    if (c == null) {
+      geometry = SliverGeometry.zero;
+      return;
+    }
+    c.layout(constraints, parentUsesSize: true);
+    final g = c.geometry!;
+    if (_factor >= 1) {
+      geometry = g;
+      return;
+    }
+    final f = _factor.clamp(0.0, 1.0);
+    final scrollExtent = g.scrollExtent * f;
+    final paint = (scrollExtent - constraints.scrollOffset).clamp(
+      0.0,
+      g.paintExtent < constraints.remainingPaintExtent
+          ? g.paintExtent
+          : constraints.remainingPaintExtent,
+    );
+    geometry = SliverGeometry(
+      scrollExtent: scrollExtent,
+      paintExtent: paint,
+      layoutExtent: paint,
+      maxPaintExtent: scrollExtent,
+      cacheExtent: g.cacheExtent,
+      hasVisualOverflow: true,
+    );
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final c = child;
+    if (c == null || !c.geometry!.visible || geometry!.paintExtent <= 0) return;
+    if (_factor >= 1) {
+      context.paintChild(c, offset);
+      return;
+    }
+    final size = constraints.axis == Axis.vertical
+        ? Size(constraints.crossAxisExtent, geometry!.paintExtent)
+        : Size(geometry!.paintExtent, constraints.crossAxisExtent);
+    context.pushClipRect(
+      needsCompositing,
+      offset,
+      Offset.zero & size,
+      (context, offset) => context.paintChild(c, offset),
+    );
+  }
+
+  @override
+  bool hitTestChildren(
+    SliverHitTestResult result, {
+    required double mainAxisPosition,
+    required double crossAxisPosition,
+  }) {
+    if (mainAxisPosition >= geometry!.paintExtent) return false;
+    return super.hitTestChildren(
+      result,
+      mainAxisPosition: mainAxisPosition,
+      crossAxisPosition: crossAxisPosition,
     );
   }
 }

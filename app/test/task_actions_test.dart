@@ -164,4 +164,28 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('No tasks found'), findsOneWidget);
   });
+
+  testWidgets('L: search sheet builds only visible rows for 1000 tasks', (t) async {
+    t.view.physicalSize = const Size(390 * 3, 844 * 3);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    final many = [
+      for (var i = 0; i < 1000; i++) SidebarTask(id: 'm$i', title: 'Task number $i'),
+    ];
+    await t.pumpWidget(_wrap(Builder(
+      builder: (ctx) => FilledButton(
+        onPressed: () => showTaskSearchSheet(
+            context: ctx, projects: const [], looseTasks: many, onOpenTask: (_) {}),
+        child: const Text('open'),
+      ),
+    )));
+    await t.pump(const Duration(milliseconds: 100));
+    await t.tap(find.text('open'));
+    await t.pumpAndSettle();
+    final built = find.byType(ReevSidebarTaskRow).evaluate().length;
+    // ignore: avoid_print
+    print('SEARCH_COUNT built rows: $built of 1000');
+    expect(built, lessThan(30));
+    expect(built, greaterThan(0));
+  });
 }

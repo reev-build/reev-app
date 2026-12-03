@@ -292,11 +292,15 @@ class _PickerState extends State<_Picker> {
                         ),
                       ),
                     )
-                  : ListView(
-                      shrinkWrap: true,
-                      children: [
-                        for (final b in list)
-                          ReevPillRow(
+                  // Reference GitBranchSwitcher: CommandList `max-h-72` (288).
+                  : ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 288),
+                      child: ReevLazyShrinkList.builder(
+                        minItemExtent: ReevPill.hitHeight,
+                        itemCount: list.length,
+                        itemBuilder: (context, i) {
+                          final b = list[i];
+                          return ReevPillRow(
                             title: '\u2066${b.name}\u2069',
                             selected: b.isCurrent,
                             onTap: c.mutationPending
@@ -310,8 +314,9 @@ class _PickerState extends State<_Picker> {
                                     'files': strings.files(widget.dirty),
                                   })
                                 : null,
-                          ),
-                      ],
+                          );
+                        },
+                      ),
                     ),
             ),
             if (widget.showFooter) ...[

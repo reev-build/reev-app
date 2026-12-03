@@ -131,6 +131,42 @@ class _ProvidersSceneState extends State<_ProvidersScene> {
 }
 
 void main() {
+  testWidgets('L: 500 models build only the visible rows', (t) async {
+    t.view.physicalSize = const Size(382, 850);
+    t.view.devicePixelRatio = 1.0625;
+    addTearDown(t.view.reset);
+    final models = [
+      for (var i = 0; i < 500; i++) ModelSheetEntry(id: 'm$i', label: 'model-$i'),
+    ];
+    await t.pumpWidget(MaterialApp(
+      theme: ReevTheme.zaiDark(),
+      home: Scaffold(
+        body: Align(
+          alignment: Alignment.bottomRight,
+          child: SizedBox(
+            width: 290,
+            child: ModelSheet(
+              provider: fixtureProvider,
+              models: models,
+              providers: fixtureProviders,
+              selectedModelId: 'm0',
+              activeProviderId: 'regolo',
+              effortLevels: const ['Min', 'Low', 'Medium', 'High', 'Max'],
+              effortIndex: 4,
+            ),
+          ),
+        ),
+      ),
+    ));
+    await t.pump();
+    final built = find.byWidgetPredicate(
+        (w) => w.key is Key && (w.key.toString().contains('model-row-'))).evaluate().length;
+    // ignore: avoid_print
+    print('MODEL_COUNT built rows: $built of 500');
+    expect(built, lessThan(40));
+    expect(built, greaterThan(0));
+  });
+
   Future<void> shot(WidgetTester t, String name,
       {bool flipToProviders = false}) async {
     const sz = Size(360, 800);

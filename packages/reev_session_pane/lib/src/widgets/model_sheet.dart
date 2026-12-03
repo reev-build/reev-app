@@ -237,10 +237,12 @@ class _ModelSheetState extends State<ModelSheet> {
                   color: ModelSheet._labelColor)),
         ),
       ),
-      Flexible(
-        child: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            for (final m in w.models)
+      _lazyRows(
+        count: w.models.length,
+        extent: 34.9,
+        row: (i) {
+            final m = w.models[i];
+            return
               InkWell(
                 key: Key('model-row-${m.id}'),
                 onTap: w.onModel == null ? null : () => w.onModel!(m),
@@ -265,9 +267,8 @@ class _ModelSheetState extends State<ModelSheet> {
                       ),
                   ]),
                 ),
-              ),
-          ]),
-        ),
+              );
+        },
       ),
       const Divider(
           height: 1, thickness: 1, color: ModelSheet._dividerColor),
@@ -328,10 +329,12 @@ class _ModelSheetState extends State<ModelSheet> {
       ),
       const Divider(
           height: 1, thickness: 1, color: ModelSheet._dividerColor),
-      Flexible(
-        child: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            for (final p in w.providers)
+      _lazyRows(
+        count: w.providers.length,
+        extent: 32,
+        row: (i) {
+            final p = w.providers[i];
+            return
               InkWell(
                 key: Key('provider-row-${p.id}'),
                 onTap:
@@ -357,9 +360,8 @@ class _ModelSheetState extends State<ModelSheet> {
                       ),
                   ]),
                 ),
-              ),
-          ]),
-        ),
+              );
+        },
       ),
       const Divider(
           height: 1, thickness: 1, color: ModelSheet._dividerColor),
@@ -381,6 +383,31 @@ class _ModelSheetState extends State<ModelSheet> {
       ),
     ]);
   }
+
+  /// Lazy fixed-height rows that keep the old look: the list is as tall as
+  /// its rows up to the space available, then scrolls (only visible rows
+  /// are built).
+  Widget _lazyRows({
+    required int count,
+    required double extent,
+    required Widget Function(int) row,
+  }) =>
+      Flexible(
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final h = count * extent;
+            return SizedBox(
+              height: h < box.maxHeight ? h : box.maxHeight,
+              child: ListView.builder(
+                padding: EdgeInsets.zero,
+                itemExtent: extent,
+                itemCount: count,
+                itemBuilder: (_, i) => row(i),
+              ),
+            );
+          },
+        ),
+      );
 
   Widget _chip(String text) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 5.6, vertical: 1.9),

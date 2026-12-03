@@ -215,51 +215,60 @@ class ReevSidebar extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: ListView(
-              padding: const EdgeInsetsDirectional.fromSTEB(8, 8, 8, 8),
-              children: [
-                if (loading)
-                  Semantics(
-                    liveRegion: true,
-                    label: r.taskListTitle,
-                    child: const SizedBox(height: 40),
-                  )
-                else if (projects.isNotEmpty)
-                  ReevSidebarGroupedList(
-                    projects: [
-                      for (final p in projects)
-                        ReevSidebarProjectData(
-                          id: p.id,
-                          name: p.name,
-                          hostTag: p.hostTag,
-                          pinned: p.pinned,
-                          tasks: [for (final t in p.tasks) _groupTask(t)],
-                        ),
+            child: loading
+                ? ListView(
+                    padding: const EdgeInsetsDirectional.fromSTEB(8, 8, 8, 8),
+                    children: [
+                      Semantics(
+                        liveRegion: true,
+                        label: r.taskListTitle,
+                        child: const SizedBox(height: 40),
+                      ),
                     ],
-                    looseTasks: const [],
-                    projectsLabel: r.sidebarProjects,
-                    chatsLabel: r.sidebarChats,
-                    selectedTaskId: selectedId,
-                    onSelectTask: onOpenTask,
-                    onTaskLongPress: onTaskAction,
-                    onNewChat: onNewTaskInProject,
-                    newChatLabel: r.sidebarNewTask,
-                    moreLabel: r.commonMore,
                   )
-                else
-                  for (final t in tasks)
-                    _TaskCard(
-                      key: ValueKey('sb.task.${t.id}'),
-                      task: t,
-                      title: t.title.isEmpty ? r.taskListUntitled : t.title,
-                      selected: t.id == selectedId,
-                      onTap: () => onOpenTask(t.id),
-                      onLongPress: onTaskAction == null
-                          ? null
-                          : () => onTaskAction!(t.id),
-                    ),
-              ],
-            ),
+                : projects.isNotEmpty
+                    ? ReevSidebarGroupedList(
+                        scrollable: true,
+                        padding:
+                            const EdgeInsetsDirectional.fromSTEB(8, 8, 8, 8),
+                        projects: [
+                          for (final p in projects)
+                            ReevSidebarProjectData(
+                              id: p.id,
+                              name: p.name,
+                              hostTag: p.hostTag,
+                              pinned: p.pinned,
+                              tasks: [for (final t in p.tasks) _groupTask(t)],
+                            ),
+                        ],
+                        looseTasks: const [],
+                        projectsLabel: r.sidebarProjects,
+                        chatsLabel: r.sidebarChats,
+                        selectedTaskId: selectedId,
+                        onSelectTask: onOpenTask,
+                        onTaskLongPress: onTaskAction,
+                        onNewChat: onNewTaskInProject,
+                        newChatLabel: r.sidebarNewTask,
+                        moreLabel: r.commonMore,
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsetsDirectional.fromSTEB(8, 8, 8, 8),
+                        itemCount: tasks.length,
+                        itemBuilder: (context, i) {
+                          final t = tasks[i];
+                          return _TaskCard(
+                            key: ValueKey('sb.task.${t.id}'),
+                            task: t,
+                            title:
+                                t.title.isEmpty ? r.taskListUntitled : t.title,
+                            selected: t.id == selectedId,
+                            onTap: () => onOpenTask(t.id),
+                            onLongPress: onTaskAction == null
+                                ? null
+                                : () => onTaskAction!(t.id),
+                          );
+                        },
+                      ),
           ),
           Padding(
             padding: EdgeInsetsDirectional.fromSTEB(8, 8, 8, 8 + safe.bottom),

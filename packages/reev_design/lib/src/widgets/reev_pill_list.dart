@@ -219,3 +219,39 @@ class ReevPillList extends StatelessWidget {
     );
   }
 }
+
+/// A content-sized list that stays lazy. A plain `ListView(shrinkWrap: true)`
+/// builds every row to measure itself. This one knows each row is at least
+/// [minItemExtent] tall: when the rows certainly overflow the available
+/// height it is an ordinary lazy ListView that fills that height (the same
+/// size shrink-wrapping would have produced), and only a list short enough to
+/// fit shrink-wraps, which is cheap by definition.
+class ReevLazyShrinkList extends StatelessWidget {
+  const ReevLazyShrinkList.builder({
+    super.key,
+    required this.itemCount,
+    required this.itemBuilder,
+    required this.minItemExtent,
+    this.padding,
+  });
+  final int itemCount;
+  final IndexedWidgetBuilder itemBuilder;
+  final double minItemExtent;
+  final EdgeInsetsGeometry? padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, box) {
+        final overflows =
+            box.maxHeight.isFinite && itemCount * minItemExtent >= box.maxHeight;
+        return ListView.builder(
+          shrinkWrap: !overflows,
+          padding: padding,
+          itemCount: itemCount,
+          itemBuilder: itemBuilder,
+        );
+      },
+    );
+  }
+}

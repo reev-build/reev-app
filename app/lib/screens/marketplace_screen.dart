@@ -21,6 +21,14 @@ class MarketplaceScreen extends ConsumerStatefulWidget {
 class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
   _Segment _seg = _Segment.public;
   String _q = '';
+  final _qc = TextEditingController();
+
+  @override
+  void dispose() {
+    _qc.dispose();
+    super.dispose();
+  }
+
   final _busy = <String>{};
   String? _error;
 
@@ -103,18 +111,17 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
           ),
         );
 
-    Widget section(String title, List<StorePlugin> items) => Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 16, bottom: 8),
-              child: Text(title,
-                  style: t.lg.copyWith(color: c.foreground, fontWeight: FontWeight.w600)),
-            ),
-            Divider(height: 1, color: c.border.withValues(alpha: 0.6)),
-            for (final p in items) _card(context, p),
-          ],
-        );
+    // Flat widget list (title, divider, cards) so the ListView below can
+    // build only the visible plugin cards.
+    List<Widget> section(String title, List<StorePlugin> items) => [
+          Padding(
+            padding: const EdgeInsets.only(top: 16, bottom: 8),
+            child: Text(title,
+                style: t.lg.copyWith(color: c.foreground, fontWeight: FontWeight.w600)),
+          ),
+          Divider(height: 1, color: c.border.withValues(alpha: 0.6)),
+          for (final p in items) _card(context, p),
+        ];
 
     final body = <Widget>[];
     if (loading) {
@@ -143,7 +150,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
       if (res.isEmpty) {
         body.add(_note(r.settingsPluginsStoreSearchEmpty));
       } else {
-        body.add(section(r.settingsPluginsStoreSearchResults(res.length), res));
+        body.addAll(section(r.settingsPluginsStoreSearchResults(res.length), res));
       }
     } else if (inSeg.isEmpty) {
       body.add(_note(_seg == _Segment.community
@@ -167,7 +174,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
         });
       for (final k in keys) {
         final items = groups[k]!..sort((a, b) => a.displayName.compareTo(b.displayName));
-        body.add(section(_seg == _Segment.personal ? k : _categoryLabel(r, k), items));
+        body.addAll(section(_seg == _Segment.personal ? k : _categoryLabel(r, k), items));
       }
     }
 
@@ -191,9 +198,8 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
         ],
       ),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-          children: [
+        child: Builder(builder: (context) {
+          final header = <Widget>[
             Wrap(children: [
               pill(r.settingsPluginsStoreSegmentPublic, _Segment.public),
               pill(r.settingsPluginsStoreSegmentCommunity, _Segment.community),
@@ -201,6 +207,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
             ]),
             const SizedBox(height: 4),
             TextField(
+              controller: _qc,
               onChanged: (v) => setState(() => _q = v),
               style: t.base.copyWith(color: c.foreground),
               decoration: InputDecoration(
@@ -225,9 +232,14 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
                 child: Text(r.settingsPluginsToggleFailed(_error!),
                     style: t.base.copyWith(color: c.destructive)),
               ),
-            ...body,
-          ],
-        ),
+          ];
+          return ListView.builder(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            itemCount: header.length + body.length,
+            itemBuilder: (context, i) =>
+                i < header.length ? header[i] : body[i - header.length],
+          );
+        }),
       ),
     );
   }

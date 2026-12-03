@@ -212,6 +212,19 @@ void main() {
       await t.tap(find.text(en.dirSelect));
       expect(picked, '/home/u');
     });
+    testWidgets('L: 2000 subdirectories build only the visible rows', (t) async {
+      await t.pumpWidget(host(
+        DirectoryBrowser(service: _ManyDirs(), strings: en, initialPath: '/home/u', onSelect: (_) {}),
+        theme: lightTheme(), width: 420, height: 560,
+      ));
+      await t.pumpAndSettle();
+      final built = find.byWidgetPredicate((w) => w.key.toString().contains("'dir-/home/u/d")).evaluate().length;
+      // ignore: avoid_print
+      print('DIR_COUNT built rows: $built of 2000');
+      expect(built, greaterThan(0));
+      expect(built, lessThan(40));
+      expect(find.text('..'), findsOneWidget);
+    });
     testWidgets('hidden toggle re-reads with includeHidden', (t) async {
       final svc = _Dirs();
       await t.pumpWidget(host(
@@ -436,4 +449,12 @@ class _Dirs implements DirectoryService {
     }
     throw 'ENOENT: $path';
   }
+}
+
+class _ManyDirs extends _Dirs {
+  @override
+  Future<List<DirEntry>> readDirectory(String path, {bool includeHidden = false}) async => [
+    for (var i = 0; i < 2000; i++)
+      DirEntry(path: '/home/u/d$i', name: 'd$i', type: EntryType.directory),
+  ];
 }

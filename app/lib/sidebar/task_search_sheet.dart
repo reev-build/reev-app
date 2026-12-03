@@ -100,22 +100,23 @@ class _TaskSearchSheetState extends State<_TaskSearchSheet> {
                             .copyWith(color: colors.foregroundSubtle),
                       ),
                     )
-                  : ListView(
+                  : ListView.builder(
                       padding: const EdgeInsetsDirectional.fromSTEB(8, 0, 8, 8),
-                      children: [
-                        for (final e in results)
-                          ReevSidebarTaskRow(
-                            key: ValueKey('tasksearch.${e.task.id}'),
-                            title: e.task.title.isEmpty
-                                ? r.taskListUntitled
-                                : e.task.title,
-                            time: e.task.time,
-                            status: e.task.statusColor,
-                            unread: e.task.unread,
-                            projectName: e.project,
-                            onTap: () => widget.onOpenTask(e.task.id),
-                          ),
-                      ],
+                      itemCount: results.length,
+                      itemBuilder: (context, i) {
+                        final e = results[i];
+                        return ReevSidebarTaskRow(
+                          key: ValueKey('tasksearch.${e.task.id}'),
+                          title: e.task.title.isEmpty
+                              ? r.taskListUntitled
+                              : e.task.title,
+                          time: e.task.time,
+                          status: e.task.statusColor,
+                          unread: e.task.unread,
+                          projectName: e.project,
+                          onTap: () => widget.onOpenTask(e.task.id),
+                        );
+                      },
                     ),
             ),
           ],

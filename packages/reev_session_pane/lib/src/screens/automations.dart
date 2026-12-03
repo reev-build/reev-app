@@ -654,13 +654,14 @@ class _AutomationsScreenState extends State<AutomationsScreen> {
           illustration: const ReevPanda(breathing: true),
           title: s.t('inboxEmpty'));
     }
-    return ListView(
+    return ListView.builder(
       key: const Key('inbox-list'),
       padding:
           const EdgeInsetsDirectional.symmetric(horizontal: ReevSpacing.s4),
-      children: [
-        for (final i in _d.inbox)
-          Semantics(
+      itemCount: _d.inbox.length,
+      itemBuilder: (context, index) {
+        final i = _d.inbox[index];
+        return Semantics(
             button: true,
             label:
                 '${i.automationName}. ${_kindLabel(s, i.kind)}. ${i.body}${i.read ? '' : ', ${s.t('inboxUnread', {
@@ -721,8 +722,8 @@ class _AutomationsScreenState extends State<AutomationsScreen> {
                 ),
               ),
             ),
-          ),
-      ],
+          );
+      },
     );
   }
 

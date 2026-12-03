@@ -108,31 +108,38 @@ class _DirectoryBrowserState extends State<DirectoryBrowser> {
         border: widget.embedded ? null : Border.all(color: colors.border),
       ),
       clipBehavior: Clip.antiAlias,
-      child: ListView(
-        padding: EdgeInsets.zero,
-        children: [
-          if (_current.isNotEmpty && _current != '/')
-            _DirRow(icon: Icons.folder_outlined, label: '..', height: 40, onTap: _up),
-          if (_loading)
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(s.loading, textAlign: TextAlign.center, style: t.base.copyWith(color: colors.foregroundSubtle)),
-            )
-          else if (_entries.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(s.dirNoSubdirs, textAlign: TextAlign.center, style: t.base.copyWith(color: colors.foregroundSubtle)),
-            )
-          else
-            for (final e in _entries)
-              _DirRow(
-                key: ValueKey('dir-${e.path}'),
-                icon: isSymlinkDirectory(e) ? Icons.drive_file_move_outlined : Icons.folder_outlined,
-                label: e.name,
-                onTap: () => _navigate(e.path),
-              ),
-        ],
-      ),
+      child: Builder(builder: (context) {
+        final hasUp = _current.isNotEmpty && _current != '/';
+        final placeholder = _loading || _entries.isEmpty;
+        final count = (hasUp ? 1 : 0) + (placeholder ? 1 : _entries.length);
+        return ListView.builder(
+          padding: EdgeInsets.zero,
+          itemCount: count,
+          itemBuilder: (context, i) {
+            if (hasUp) {
+              if (i == 0) {
+                return _DirRow(icon: Icons.folder_outlined, label: '..', height: 40, onTap: _up);
+              }
+              i--;
+            }
+            if (placeholder) {
+              return Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(_loading ? s.loading : s.dirNoSubdirs,
+                    textAlign: TextAlign.center,
+                    style: t.base.copyWith(color: colors.foregroundSubtle)),
+              );
+            }
+            final e = _entries[i];
+            return _DirRow(
+              key: ValueKey('dir-${e.path}'),
+              icon: isSymlinkDirectory(e) ? Icons.drive_file_move_outlined : Icons.folder_outlined,
+              label: e.name,
+              onTap: () => _navigate(e.path),
+            );
+          },
+        );
+      }),
     );
 
     final field = Row(

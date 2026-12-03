@@ -175,7 +175,11 @@ jobs:
           command: |
             set -e
             app/android/scripts/check_apk_abis.sh reev-universal-debug.apk "arm64-v8a x86_64"
+            ls -l reev-universal-debug.apk
             sha256sum reev-universal-debug.apk
+      - store_artifacts:
+          path: dart-test.log
+          destination: dart-test.log
       - store_artifacts:
           path: reev-universal-debug.apk
           destination: reev-universal-debug.apk
@@ -195,10 +199,15 @@ jobs:
       - run:
           name: Dart test
           command: |
+            set -e
+            # teed to dart-test.log (stored below) so the FIRST exception
+            # survives; the log viewer only tails. --reporter expanded prints
+            # full failures inline.
+            exec > >(tee dart-test.log) 2>&1
             rc=0
             for d in packages/reev_l10n packages/reev_session_pane packages/reev_design packages/reev_composer app; do
               echo "=== test $d"
-              (cd "$d" && flutter test --no-pub) || rc=1
+              (cd "$d" && flutter test --no-pub --reporter expanded) || rc=1
             done
             exit $rc
 

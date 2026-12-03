@@ -1,7 +1,7 @@
 version: 2.1
 # CircleCI lane for wip-stack: Dart/Flutter test suites + universal debug APK.
 # Chosen over GitHub Actions (runner allocation failing on the account) and
-# Codemagic (app cannot see codemagic.yaml). Main's call, 2026-12-03.
+# Codemagic (app cannot see codemagic.yaml).
 #
 # Manual intent: NO scheduled triggers are defined. The job is filtered to run
 # on branch wip-stack only; every other branch is skipped. CircleCI has no
@@ -163,7 +163,7 @@ jobs:
       # (arm64-v8a + x86_64); foreign dartjni ABIs are packaging-excluded.
       # ORDER MATTERS: the APK is the deliverable. Build, guard and store it
       # BEFORE the quality gates so a lint or a flaky test can never block the
-      # artifact he is waiting for (main's call, 2026-12-03).
+      # artifact he is waiting for.
       - run:
           name: universal debug APK
           command: |
@@ -181,33 +181,12 @@ jobs:
             # the device from assets/builtin_skills/). Count and index must be visible.
             unzip -l reev-universal-debug.apk | grep -c "assets/builtin_skills/" || true
             unzip -l reev-universal-debug.apk | grep "assets/builtin_skills/index.json" || true
-      # Per-architecture APKs (user's call, 2026-12-03): he installs the arm64
-      # file; x86_64 keeps building for the emulator lane but is never sent to
-      # him. Both are guarded to exactly one ABI each.
-      - run:
-          name: split-per-abi debug APKs (arm64 + x86_64)
-          command: |
-            set -e
-            cd app && flutter build apk --debug --split-per-abi
-            cd ..
-            cp app/build/app/outputs/flutter-apk/app-arm64-v8a-debug.apk reev-arm64-v8a-debug.apk
-            cp app/build/app/outputs/flutter-apk/app-x86_64-debug.apk reev-x86_64-debug.apk
-            app/android/scripts/check_apk_abis.sh reev-arm64-v8a-debug.apk "arm64-v8a"
-            app/android/scripts/check_apk_abis.sh reev-x86_64-debug.apk "x86_64"
-            ls -l reev-arm64-v8a-debug.apk reev-x86_64-debug.apk
-            sha256sum reev-arm64-v8a-debug.apk reev-x86_64-debug.apk
       - store_artifacts:
           path: dart-test.log
           destination: dart-test.log
       - store_artifacts:
           path: reev-universal-debug.apk
           destination: reev-universal-debug.apk
-      - store_artifacts:
-          path: reev-arm64-v8a-debug.apk
-          destination: reev-arm64-v8a-debug.apk
-      - store_artifacts:
-          path: reev-x86_64-debug.apk
-          destination: reev-x86_64-debug.apk
 
       # Quality gates after the artifact. --no-fatal-infos --no-fatal-warnings:
       # lint noise reports but does not fail; error-level diagnostics still
@@ -252,8 +231,32 @@ jobs:
           command: |
             cd packages/reev_settings && flutter test --no-pub
 
-  # Flutter-only render lane (his standing instruction: all heavy compute on
-  # CircleCI, and a render failure must never block the APK job). Runs golden
+      # Per-architecture APKs: he installs the arm64 file; x86_64 keeps
+      # building for the emulator lane but is never sent to him. Two separate
+      # target-platform builds, NOT --split-per-abi: the app module pins ndk
+      # abiFilters (arm64-v8a, x86_64) and gradle rejects splits.abi filters on
+      # top of that ("Conflicting configuration"). Runs after the test gates so
+      # a packaging problem can never hide the Dart test result.
+      - run:
+          name: per-architecture debug APKs (arm64 + x86_64)
+          command: |
+            set -e
+            cd app && flutter build apk --debug --target-platform android-arm64
+            cd .. && cp app/build/app/outputs/flutter-apk/app-debug.apk reev-arm64-v8a-debug.apk
+            cd app && flutter build apk --debug --target-platform android-x64
+            cd .. && cp app/build/app/outputs/flutter-apk/app-debug.apk reev-x86_64-debug.apk
+            app/android/scripts/check_apk_abis.sh reev-arm64-v8a-debug.apk "arm64-v8a"
+            app/android/scripts/check_apk_abis.sh reev-x86_64-debug.apk "x86_64"
+            ls -l reev-arm64-v8a-debug.apk reev-x86_64-debug.apk
+            sha256sum reev-arm64-v8a-debug.apk reev-x86_64-debug.apk
+      - store_artifacts:
+          path: reev-arm64-v8a-debug.apk
+          destination: reev-arm64-v8a-debug.apk
+      - store_artifacts:
+          path: reev-x86_64-debug.apk
+          destination: reev-x86_64-debug.apk
+
+  # Flutter-only render lane (heavy compute stays on CircleCI, and a render failure must never block the APK job). Runs golden
   # and shot tests with --update-goldens and stores the PNGs as artifacts.
   # No Android SDK, NDK or Rust needed. parallelism 1 until the render set is
   # known to be big: shards only save wall-clock, not credits (each shard

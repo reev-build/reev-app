@@ -101,7 +101,8 @@ impl Services {
                     self.emit("setting", "onDidChange", v);
                 }
             }
-            ("provider-settings", m) if m != "getView" && m != "refresh" => {
+            // Read-only probes are not mutations: no onDidChange fan-out.
+            ("provider-settings", m) if m != "getView" && m != "refresh" && m != "discoverModels" && m != "testModelConnectivity" => {
                 // The event payload is always the full updated view (reference facade onDidChange
                 // semantics), independent of the individual mutation's own return value.
                 if let Ok(v) = self.providers.get_view() {
@@ -228,6 +229,8 @@ impl Services {
             "renamePersonalModel" => p.rename_personal_model(s(a, 0)?, s(a, 1)?, s(a, 2)?),
             "setPersonalModelLabel" => p.set_personal_model_label(s(a, 0)?, s(a, 1)?, s(a, 2)?),
             "deletePersonalModel" => p.delete_personal_model(s(a, 0)?, s(a, 1)?),
+            "discoverModels" => p.discover_models(s(a, 0)?, a.get(1).filter(|v| !v.is_null())),
+            "testModelConnectivity" => p.test_model_connectivity(s(a, 0)?, s(a, 1)?),
             "setPersonalModelEnabled" => p.set_personal_model_enabled(s(a, 0)?, s(a, 1)?, arg(a, 2)?.as_bool().ok_or_else(|| ServiceError::Invalid("enabled must be boolean".into()))?),
             m => Err(ServiceError::UnknownMethod(format!("provider-settings.{m}"))),
         }

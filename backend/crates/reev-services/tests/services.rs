@@ -334,3 +334,27 @@ fn overlay_without_api_key_keeps_the_stored_key() {
     let t = std::fs::read_to_string(&file).unwrap();
     assert!(t.contains("sk-NEW") && !t.contains("sk-KEEP"), "{t}");
 }
+
+#[test]
+fn provider_settings_blank_name_and_probes() {
+    let d = tempfile::tempdir().unwrap();
+    let s = svc(&d);
+    // Shell Save sends {"providerName": ""} when the field is left blank: not an error (TS parity),
+    // the label falls back to the template id / "new-provider".
+    let r = s.call("provider-settings", "createPersonalProvider", &[json!({"providerName": "  ", "initialConfig": {}})]).unwrap();
+    let pid = r["providerId"].as_str().unwrap().to_string();
+    assert_eq!(r["view"]["providers"][0]["providerName"], json!("new-provider"));
+    let r = s.call("provider-settings", "createPersonalProvider", &[json!({"templateId": "openai", "initialConfig": {}})]).unwrap();
+    assert_eq!(r["view"]["providers"][1]["providerName"], json!("openai"));
+    // discoverModels / testModelConnectivity are read-only probes: failures come back in the
+    // {success:false,error:{message}} envelope, never as proto errors, and publish no onDidChange.
+    let v = s.call("provider-settings", "discoverModels", &[json!(pid)]).unwrap();
+    assert_eq!(v["success"], json!(false)); // no baseUrl saved
+    assert!(v["error"]["message"].as_str().unwrap().contains("baseUrl"));
+    let v = s.call("provider-settings", "discoverModels", &[json!("nope")]).unwrap();
+    assert_eq!(v["success"], json!(false));
+    assert!(v["error"]["message"].as_str().unwrap().contains("not found"));
+    assert!(s.call("provider-settings", "testModelConnectivity", &[json!(pid)]).is_err()); // missing modelId arg
+    let v = s.call("provider-settings", "testModelConnectivity", &[json!("nope"), json!("m")]).unwrap();
+    assert_eq!(v["success"], json!(false));
+}

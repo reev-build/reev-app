@@ -1,0 +1,369 @@
+//! provider-settings `discoverModels` / `testModelConnectivity` backing (hub side).
+//!
+//! The settings page owns the form; the hub owns the network. A discover or test call resolves the
+//! target (saved provider config, optionally overlaid with the unsaved draft), then issues ONE
+//! bounded request: the api key never leaves the host and DNS resolution is bounded by a watchdog
+//! (ureq times out on connect/read but NOT on getaddrinfo).
+//!
+//! Reference: 9router/Codex usage probes and the TS `providerSettingsConnectivity.ts` facade, whose
+//! result shape (`{success, error?.message}`) is reused via
+//! `model_provider::test_provider_settings_connectivity`.
+
+use crate::oauth_providers::{HttpClient, HttpRequest};
+use serde_json::{json, Value};
+use std::time::Duration;
+
+/// Whole-call budget for a discover/test probe, including DNS resolution.
+pub const DISCOVER_TIMEOUT: Duration = Duration::from_secs(15);
+pub const TEST_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Resolved probe target: where to ask and how to authenticate.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Target {
+    pub base_url: String,
+    /// `openai-chat-completions` | `openai-responses` | `anthropic-messages` (api.type / draft.apiFormat).
+    pub api_type: String,
+    pub api_key: Option<String>,
+}
+
+impl Target {
+    /// Saved provider config (`{api:{type,baseUrl}, access:{apiKey}}`); missing pieces are reported, not guessed.
+    pub fn from_config(config: &Value) -> Result<Self, String> {
+        let base_url = config
+            .get("api")
+            .and_then(|a| a.get("baseUrl"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if base_url.is_empty() {
+            return Err("provider has no baseUrl".into());
+        }
+        let api_type = config
+            .get("api")
+            .and_then(|a| a.get("type"))
+            .and_then(Value::as_str)
+            .unwrap_or("openai-chat-completions")
+            .to_string();
+        let api_key = config
+            .get("access")
+            .and_then(|a| a.get("apiKey"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|k| !k.is_empty())
+            .map(String::from);
+        Ok(Self { base_url, api_type, api_key })
+    }
+
+    /// Unsaved draft overlay (`{baseUrl?, apiFormat?, apiKey?}`); an empty apiKey keeps the stored one.
+    pub fn overlay_draft(&mut self, draft: &Value) -> Result<(), String> {
+        if let Some(b) = draft.get("baseUrl").and_then(Value::as_str).map(str::trim).filter(|b| !b.is_empty()) {
+            self.base_url = b.to_string();
+        }
+        if let Some(f) = draft.get("apiFormat").and_then(Value::as_str).map(str::trim).filter(|f| !f.is_empty()) {
+            self.api_type = f.to_string();
+        }
+        if let Some(k) = draft.get("apiKey").and_then(Value::as_str).map(str::trim).filter(|k| !k.is_empty()) {
+            self.api_key = Some(k.to_string());
+        }
+        if self.base_url.trim().is_empty() {
+            return Err("baseUrl must be non-empty".into());
+        }
+        Ok(())
+    }
+
+    fn is_anthropic(&self) -> bool {
+        self.api_type.contains("anthropic")
+    }
+
+    /// Versioned API root: Anthropic endpoints live under `/v1`; a base that already ends in `/v1`
+    /// (OpenAI convention) is used as-is.
+    fn api_root(&self) -> String {
+        let b = self.base_url.trim_end_matches('/');
+        if self.is_anthropic() && !b.ends_with("/v1") {
+            format!("{b}/v1")
+        } else {
+            b.to_string()
+        }
+    }
+
+    fn auth_headers(&self) -> Vec<(String, String)> {
+        let mut h = vec![];
+        if let Some(k) = &self.api_key {
+            if self.is_anthropic() {
+                h.push(("x-api-key".into(), k.clone()));
+                h.push(("anthropic-version".into(), "2023-06-01".into()));
+            } else {
+                h.push(("Authorization".into(), format!("Bearer {k}")));
+            }
+        }
+        h
+    }
+
+    fn models_request(&self) -> HttpRequest {
+        HttpRequest {
+            method: "GET",
+            url: format!("{}/models", self.api_root()),
+            headers: self.auth_headers(),
+            body: None,
+            timeout_ms: DISCOVER_TIMEOUT.as_millis() as u64,
+        }
+    }
+
+    /// Smallest billable probe the api format accepts (max_tokens 1; Responses floor is 16).
+    fn test_request(&self, model_id: &str) -> HttpRequest {
+        let root = self.api_root();
+        let (url, body) = if self.is_anthropic() {
+            (
+                format!("{root}/messages"),
+                json!({"model": model_id, "max_tokens": 1, "messages": [{"role": "user", "content": "ping"}]}),
+            )
+        } else if self.api_type.contains("responses") {
+            (
+                format!("{root}/responses"),
+                json!({"model": model_id, "input": "ping", "max_output_tokens": 16, "stream": false}),
+            )
+        } else {
+            (
+                format!("{root}/chat/completions"),
+                json!({"model": model_id, "messages": [{"role": "user", "content": "ping"}], "max_tokens": 1, "stream": false}),
+            )
+        };
+        let mut headers = self.auth_headers();
+        headers.push(("Content-Type".into(), "application/json".into()));
+        HttpRequest { method: "POST", url, headers, body: Some(body.to_string()), timeout_ms: TEST_TIMEOUT.as_millis() as u64 }
+    }
+}
+
+/// Runs `f` on a worker thread and abandons it after `dur`: a DNS hang inside ureq must not pin the
+/// hub, and a panic must surface as an error, not silence. Mirrors the sign-in exchange watchdog.
+pub fn run_with_timeout<T, F>(dur: Duration, what: &str, f: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    let (tx, rx) = std::sync::mpsc::channel();
+    let label = what.to_string();
+    let label2 = label.clone();
+    std::thread::spawn(move || {
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
+            .unwrap_or_else(|_| Err(format!("{label2}: the request worker stopped unexpectedly")));
+        let _ = tx.send(r);
+    });
+    rx.recv_timeout(dur)
+        .map_err(|_| format!("{label}: no answer within {}s (DNS, connect or read)", dur.as_secs()))?
+}
+
+fn status_error(prefix: &str, status: u16, body: &str) -> String {
+    let snippet: String = body.chars().take(200).collect();
+    if snippet.trim().is_empty() {
+        format!("{prefix}: HTTP {status}")
+    } else {
+        format!("{prefix}: HTTP {status}: {}", snippet.trim())
+    }
+}
+
+/// GET {base}/models per api format; returns the `{success, models|[{id,name}]|error}` envelope.
+pub fn discover_models_with(client: std::sync::Arc<dyn HttpClient>, target: &Target) -> Value {
+    let req = target.models_request();
+    match run_with_timeout(DISCOVER_TIMEOUT, "discoverModels", move || client.send(req).map_err(|e| e)) {
+        Err(message) => return json!({"success": false, "error": {"message": message}}),
+        Ok(resp) => {
+            if !(200..300).contains(&resp.status) {
+                return json!({"success": false, "error": {"message": status_error("discoverModels", resp.status, &resp.body)}});
+            }
+            let parsed: Value = match serde_json::from_str(&resp.body) {
+                Ok(v) => v,
+                Err(e) => return json!({"success": false, "error": {"message": format!("discoverModels: response is not JSON ({e})")}}),
+            };
+            let models: Vec<Value> = parsed
+                .get("data")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|m| {
+                            let id = m.get("id").and_then(Value::as_str)?;
+                            let name = m.get("display_name").and_then(Value::as_str).unwrap_or(id);
+                            Some(json!({"id": id, "name": name}))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            json!({"success": true, "models": models})
+        }
+    }
+}
+
+/// Tiny real completion; `Ok(())` only on a 2xx, every other outcome is a readable error.
+pub fn test_connectivity_with(client: std::sync::Arc<dyn HttpClient>, target: &Target, model_id: &str) -> Result<(), String> {
+    let req = target.test_request(model_id);
+    let resp = run_with_timeout(TEST_TIMEOUT, "testModelConnectivity", move || client.send(req).map_err(|e| e))?;
+    if (200..300).contains(&resp.status) {
+        Ok(())
+    } else {
+        Err(status_error("testModelConnectivity", resp.status, &resp.body))
+    }
+}
+
+/// Hosts the user pointed a provider at on purpose (a home Ollama, a lab box): the net guard's
+/// opt-in list, same policy as the model stack's. Exact hosts only, never suffixes.
+pub fn allow_local_hosts(base_urls: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for url in base_urls {
+        let Some(rest) = url.split("://").nth(1) else { continue };
+        let authority = rest.split('/').next().unwrap_or("");
+        let host = if let Some(h) = authority.strip_prefix('[').and_then(|a| a.split(']').next()) {
+            h.to_string()
+        } else {
+            authority.split(':').next().unwrap_or("").to_string()
+        };
+        if host.is_empty() {
+            continue;
+        }
+        let local = match host.parse::<std::net::IpAddr>() {
+            Ok(std::net::IpAddr::V4(v)) => v.is_private() || v.is_loopback() || v.is_link_local(),
+            Ok(std::net::IpAddr::V6(v)) => v.is_loopback() || v.is_unique_local() || v.is_unicast_link_local(),
+            Err(_) => {
+                let h = host.to_ascii_lowercase();
+                h == "localhost" || h.ends_with(".lan") || h.ends_with(".local") || h.ends_with(".internal")
+            }
+        };
+        if local && !out.iter().any(|x| x == &host) {
+            out.push(host);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::oauth_providers::HttpResponse;
+    use std::sync::{Arc, Mutex};
+
+    type Rec = Arc<Mutex<Option<(String, Vec<(String, String)>, Option<String>)>>>;
+
+    struct Fake {
+        resp: Result<HttpResponse, String>,
+        rec: Rec,
+    }
+    fn fake(resp: Result<HttpResponse, String>) -> (Arc<dyn HttpClient>, Rec) {
+        let rec: Rec = Arc::new(Mutex::new(None));
+        (Arc::new(Fake { resp, rec: rec.clone() }), rec)
+    }
+    impl HttpClient for Fake {
+        fn send(&self, r: HttpRequest) -> Result<HttpResponse, String> {
+            *self.rec.lock().unwrap() = Some((r.url.clone(), r.headers.clone(), r.body.clone()));
+            match &self.resp {
+                Ok(r) => Ok(HttpResponse { status: r.status, body: r.body.clone() }),
+                Err(e) => Err(e.clone()),
+            }
+        }
+    }
+
+    fn openai() -> Target {
+        Target { base_url: "https://api.openai.com/v1".into(), api_type: "openai-chat-completions".into(), api_key: Some("sk-test".into()) }
+    }
+
+    #[test]
+    fn discover_openai_parses_ids() {
+        let (f, rec) = fake(Ok(HttpResponse { status: 200, body: r#"{"data":[{"id":"gpt-5"},{"id":"gpt-5-codex"}]}"#.into() }));
+        let v = discover_models_with(f, &openai());
+        assert_eq!(v["success"], json!(true));
+        let ids: Vec<&str> = v["models"].as_array().unwrap().iter().filter_map(|m| m["id"].as_str()).collect();
+        assert_eq!(ids, ["gpt-5", "gpt-5-codex"]);
+        let (url, headers, _) = rec.lock().unwrap().take().unwrap();
+        assert_eq!(url, "https://api.openai.com/v1/models");
+        assert!(headers.contains(&("Authorization".into(), "Bearer sk-test".into())));
+    }
+
+    #[test]
+    fn discover_anthropic_uses_v1_and_x_api_key() {
+        let (f, rec) = fake(Ok(HttpResponse { status: 200, body: r#"{"data":[{"id":"claude-opus-4-8","display_name":"Claude Opus 4.8"}]}"#.into() }));
+        let t = Target { base_url: "https://api.anthropic.com".into(), api_type: "anthropic-messages".into(), api_key: Some("k".into()) };
+        let v = discover_models_with(f, &t);
+        assert_eq!(v["success"], json!(true));
+        assert_eq!(v["models"][0]["name"], json!("Claude Opus 4.8"));
+        let (url, headers, _) = rec.lock().unwrap().take().unwrap();
+        assert_eq!(url, "https://api.anthropic.com/v1/models");
+        assert!(headers.contains(&("x-api-key".into(), "k".into())));
+        assert!(headers.contains(&("anthropic-version".into(), "2023-06-01".into())));
+    }
+
+    #[test]
+    fn discover_http_error_is_reported_not_thrown() {
+        let (f, _) = fake(Ok(HttpResponse { status: 401, body: r#"{"error":{"message":"bad key"}}"#.into() }));
+        let v = discover_models_with(f, &openai());
+        assert_eq!(v["success"], json!(false));
+        assert!(v["error"]["message"].as_str().unwrap().contains("401"), "{}", v["error"]["message"]);
+    }
+
+    #[test]
+    fn target_from_config_and_draft_overlay() {
+        let cfg = json!({"api": {"type": "anthropic-messages", "baseUrl": "https://api.anthropic.com"}, "access": {"apiKey": "saved"}});
+        let mut t = Target::from_config(&cfg).unwrap();
+        assert_eq!(t.api_key.as_deref(), Some("saved"));
+        t.overlay_draft(&json!({"apiFormat": "openai-responses", "apiKey": "  "})).unwrap();
+        // blank draft key keeps the stored one; apiFormat wins
+        assert_eq!(t.api_type, "openai-responses");
+        assert_eq!(t.api_key.as_deref(), Some("saved"));
+        t.overlay_draft(&json!({"baseUrl": " https://x.example/v1/ ", "apiKey": "new"})).unwrap();
+        assert_eq!(t.base_url, "https://x.example/v1/");
+        assert_eq!(t.api_key.as_deref(), Some("new"));
+        assert!(Target::from_config(&json!({})).is_err());
+    }
+
+    #[test]
+    fn test_connectivity_chat_completions_body() {
+        let (f, rec) = fake(Ok(HttpResponse { status: 200, body: "{}".into() }));
+        test_connectivity_with(f, &openai(), "gpt-5").unwrap();
+        let (url, _, body) = rec.lock().unwrap().take().unwrap();
+        assert_eq!(url, "https://api.openai.com/v1/chat/completions");
+        let body: Value = serde_json::from_str(body.as_deref().unwrap()).unwrap();
+        assert_eq!(body["model"], json!("gpt-5"));
+        assert_eq!(body["max_tokens"], json!(1));
+    }
+
+    #[test]
+    fn test_connectivity_anthropic_message_body() {
+        let (f, rec) = fake(Ok(HttpResponse { status: 200, body: "{}".into() }));
+        let t = Target { base_url: "https://api.anthropic.com/".into(), api_type: "anthropic-messages".into(), api_key: None };
+        test_connectivity_with(f, &t, "claude-opus-4-8").unwrap();
+        let (url, headers, body) = rec.lock().unwrap().take().unwrap();
+        assert_eq!(url, "https://api.anthropic.com/v1/messages");
+        let body: Value = serde_json::from_str(body.as_deref().unwrap()).unwrap();
+        assert_eq!(body["max_tokens"], json!(1));
+        // no key -> no auth header
+        assert!(!headers.iter().any(|(k, _)| k == "x-api-key"));
+    }
+
+    #[test]
+    fn test_connectivity_error_carries_status_and_snippet() {
+        let (f, _) = fake(Ok(HttpResponse { status: 404, body: "model not found".into() }));
+        let e = test_connectivity_with(f, &openai(), "nope").unwrap_err();
+        assert!(e.contains("404") && e.contains("model not found"), "{e}");
+    }
+
+    #[test]
+    fn watchdog_bounds_dns_hangs_and_panics() {
+        let e = run_with_timeout(Duration::from_millis(50), "probe", || {
+            std::thread::sleep(Duration::from_secs(30));
+            Ok(())
+        })
+        .unwrap_err();
+        assert!(e.contains("no answer within"), "{e}");
+        let e = run_with_timeout(Duration::from_secs(5), "probe", || -> Result<(), String> { panic!("boom") }).unwrap_err();
+        assert!(e.contains("stopped unexpectedly"), "{e}");
+    }
+
+    #[test]
+    fn allow_local_hosts_opts_in_only_literal_local_targets() {
+        let hosts = allow_local_hosts(vec![
+            "http://192.168.1.20:11434".into(),
+            "http://localhost:1234/v1".into(),
+            "https://api.openai.com/v1".into(),
+            "http://nas.lan".into(),
+        ]);
+        assert_eq!(hosts, ["192.168.1.20", "localhost", "nas.lan"]);
+    }
+}

@@ -60,6 +60,7 @@ pub mod paths;
 pub mod project;
 pub mod project_token;
 pub mod provider_config;
+pub mod provider_connect;
 pub mod providers_api;
 pub mod remote_projects;
 pub mod rpc;

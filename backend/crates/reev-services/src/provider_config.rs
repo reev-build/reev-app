@@ -243,7 +243,16 @@ impl ProviderConfigService {
 
     pub fn create_personal_provider(&self, input: &Value) -> ServiceResult<Value> {
         let template = input.get("templateId").and_then(|x| x.as_str()).map(String::from);
-        let name = input.get("providerName").and_then(|x| x.as_str()).map(String::from);
+        // Reference facade (config-service.ts createPersonalProvider): providerName is optional and
+        // a blank one is not an error — the label falls back to the template name, else "new-provider".
+        // The Rust port has no template table, so the template id stands in for its display name.
+        let name = input
+            .get("providerName")
+            .and_then(|x| x.as_str())
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .map(String::from)
+            .or_else(|| Some(template.clone().unwrap_or_else(|| "new-provider".into())));
         let initial = input.get("initialConfig").cloned().unwrap_or_else(|| json!({}));
         if !initial.is_object() {
             return inv("initialConfig must be an object");
@@ -260,7 +269,6 @@ impl ProviderConfigService {
                 rule.insert("templateId".into(), json!(t));
             }
             if let Some(n) = &name {
-                nonempty("providerName", n)?;
                 rule.insert("providerName".into(), json!(n));
             }
             rule.insert("config".into(), initial.clone());
@@ -303,6 +311,77 @@ impl ProviderConfigService {
             Ok(())
         })?;
         self.get_view()
+    }
+
+    /// `provider-settings.discoverModels(providerId[, draft])`: GET {baseUrl}/models through the
+    /// hub (key never leaves the host). Saved config is the target; the draft overlays unsaved edits.
+    pub fn discover_models(&self, provider_id: &str, draft: Option<&Value>) -> ServiceResult<Value> {
+        let target = self.probe_target(provider_id, draft)?;
+        match target {
+            Err(message) => Ok(json!({"success": false, "error": {"message": message}})),
+            Ok(t) => {
+                Ok(crate::provider_connect::discover_models_with(self.probe_client(), &t))
+            }
+        }
+    }
+
+    /// `provider-settings.testModelConnectivity(providerId, modelId)`: one tiny completion through
+    /// the reference facade's result shape (`{success, error?.message}`).
+    pub fn test_model_connectivity(&self, provider_id: &str, model_id: &str) -> ServiceResult<Value> {
+        nonempty("modelId", model_id)?;
+        let target = self.probe_target(provider_id, None)?;
+        let client = self.probe_client();
+        let pid = provider_id.to_string();
+        let mid = model_id.to_string();
+        let executor = move |_ws: &str, _id: Option<&str>, _p: &str, _m: &str| -> Result<(), String> {
+            match &target {
+                Err(e) => Err(e.clone()),
+                Ok(t) => crate::provider_connect::test_connectivity_with(client.clone(), t, &mid),
+            }
+        };
+        Ok(crate::model_provider::test_provider_settings_connectivity(&executor, "", None, &pid, model_id))
+    }
+
+    /// Resolve the probe target: the saved provider's config, overlaid with the unsaved draft.
+    fn probe_target(&self, provider_id: &str, draft: Option<&Value>) -> ServiceResult<Result<crate::provider_connect::Target, String>> {
+        let d = self.read_doc()?;
+        let p = d.providers.iter().find(|p| p["providerId"].as_str() == Some(provider_id));
+        let saved = match (p, draft) {
+            (Some(p), _) => p["config"].clone(),
+            (None, Some(dr)) if dr.get("baseUrl").and_then(Value::as_str).is_some_and(|b| !b.trim().is_empty()) => json!({}),
+            (None, _) => return Ok(Err(format!("provider {provider_id:?} not found and no draft baseUrl given"))),
+        };
+        let mut t = match crate::provider_connect::Target::from_config(&saved) {
+            Ok(t) => t,
+            Err(e) => match draft {
+                // A draft with a baseUrl can stand alone (provider not saved yet / no baseUrl stored).
+                Some(_) => crate::provider_connect::Target { base_url: String::new(), api_type: "openai-chat-completions".into(), api_key: None },
+                None => return Ok(Err(e)),
+            },
+        };
+        if let Some(dr) = draft {
+            if let Err(e) = t.overlay_draft(dr) {
+                return Ok(Err(e));
+            }
+        }
+        Ok(Ok(t))
+    }
+
+    /// Guarded HTTP for probes: the user's own provider config is the opt-in list for intentional
+    /// local providers (same policy as the model stack).
+    fn probe_client(&self) -> std::sync::Arc<dyn crate::oauth_providers::HttpClient> {
+        let urls: Vec<String> = self
+            .read_doc()
+            .map(|d| {
+                d.providers
+                    .iter()
+                    .filter_map(|p| p["config"]["api"]["baseUrl"].as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default();
+        std::sync::Arc::new(crate::http_ureq::UreqClient::guarded_with(crate::net_guard::NetGuardConfig {
+            allow_local: crate::provider_connect::allow_local_hosts(urls),
+        }))
     }
 
     pub fn delete_personal_provider(&self, provider_id: &str) -> ServiceResult<Value> {

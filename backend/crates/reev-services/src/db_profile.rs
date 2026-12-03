@@ -76,6 +76,7 @@ enum DbReq {
     Test { cfg: ConnCfg, resp: SyncSender<TestOutcome> },
     Query { fingerprint: String, cfg: ConnCfg, sql: String, resp: SyncSender<Result<Value, (String, String)>> },
     Schema { fingerprint: String, cfg: ConnCfg, resp: SyncSender<Result<Value, (String, String)>> },
+    PQuery { fingerprint: String, cfg: ConnCfg, sql: String, params: Vec<crate::db_search::PParam>, resp: SyncSender<Result<Value, (String, String)>> },
 }
 
 struct TestOutcome {
@@ -125,6 +126,22 @@ fn worker_loop(rx: Receiver<DbReq>) {
                         Err(e) => return Err(e),
                     };
                     let (r, poisoned) = run_schema(client).await;
+                    if poisoned {
+                        pool = None;
+                    } else if let Some(p) = pool.as_mut() {
+                        p.last_used = Instant::now();
+                    }
+                    r
+                });
+                let _ = resp.send(out);
+            }
+            DbReq::PQuery { fingerprint, cfg, sql, params, resp } => {
+                let out = rt.block_on(async {
+                    let client = match pooled_client(&mut pool, &fingerprint, &cfg).await {
+                        Ok(c) => c,
+                        Err(e) => return Err(e),
+                    };
+                    let (r, poisoned) = run_pquery(client, &sql, &params).await;
                     if poisoned {
                         pool = None;
                     } else if let Some(p) = pool.as_mut() {
@@ -210,11 +227,13 @@ async fn test_connection(cfg: ConnCfg) -> TestOutcome {
 pub struct DbProfileService {
     root: PathBuf,
     worker: Mutex<Option<std::sync::mpsc::Sender<DbReq>>>,
+    /// Domain catalog cache (reference: 60s TTL, invalidated when the profile changes).
+    domain_cache: Mutex<Option<(Instant, Vec<crate::db_domain::DbDomainTable>, String)>>,
 }
 
 impl DbProfileService {
     pub fn new(root: PathBuf) -> Self {
-        DbProfileService { root, worker: Mutex::new(None) }
+        DbProfileService { root, worker: Mutex::new(None), domain_cache: Mutex::new(None) }
     }
 
     fn worker_tx(&self) -> std::sync::mpsc::Sender<DbReq> {
@@ -332,6 +351,8 @@ impl DbProfileService {
         if let Some(p) = system_prompt {
             atomic_write(&system_prompt_file(&self.root), p.as_bytes(), true)?;
         }
+        // A saved profile may point at a different database: the domain catalog cache is stale.
+        self.invalidate_domain_cache();
         Ok(self.bundle())
     }
 
@@ -343,6 +364,7 @@ impl DbProfileService {
                 Err(e) => return Err(ServiceError::Io(e)),
             }
         }
+        self.invalidate_domain_cache();
         Ok(json!({"ok": true}))
     }
 
@@ -665,13 +687,37 @@ async fn connect_client(cfg: &ConnCfg) -> Result<PooledClient, (String, String)>
 /// transport error while draining a truncated result) is reported with `poisoned` so the worker
 /// drops it instead of reusing it.
 async fn run_query(client: &mut PooledClient, sql: &str) -> (Result<Value, (String, String)>, bool) {
-    use futures_util::TryStreamExt;
     let t0 = Instant::now();
-    let mut stream = match tokio::time::timeout(LOGIN_AND_QUERY_TIMEOUT, client.simple_query(sql)).await {
-        Ok(Ok(s)) => s,
-        Ok(Err(e)) => return (Err(("query_failed".into(), e.to_string())), true),
-        Err(_) => return (Err(("query_timeout".into(), "query exceeded 15s".into())), true),
-    };
+    match tokio::time::timeout(LOGIN_AND_QUERY_TIMEOUT, client.simple_query(sql)).await {
+        Ok(Ok(s)) => collect_rows(s, t0).await,
+        Ok(Err(e)) => (Err(("query_failed".into(), e.to_string())), true),
+        Err(_) => (Err(("query_timeout".into(), "query exceeded 15s".into())), true),
+    }
+}
+
+/// Parameterized query path for the domain tools (DbSearch/DbProfile/...): every Arabic literal
+/// travels as a bound parameter because the driver mangles Arabic text inside the SQL body
+/// (reference §34.21). DbQuery keeps `simple_query` - the model writes that SQL itself.
+async fn run_pquery(client: &mut PooledClient, sql: &str, params: &[crate::db_search::PParam]) -> (Result<Value, (String, String)>, bool) {
+    let t0 = Instant::now();
+    let mut refs: Vec<&dyn tiberius::ToSql> = Vec::with_capacity(params.len());
+    for p in params {
+        match p {
+            crate::db_search::PParam::Str(s) => refs.push(s as &dyn tiberius::ToSql),
+            crate::db_search::PParam::Int(i) => refs.push(i as &dyn tiberius::ToSql),
+        }
+    }
+    match tokio::time::timeout(LOGIN_AND_QUERY_TIMEOUT, client.query(sql, &refs)).await {
+        Ok(Ok(s)) => collect_rows(s, t0).await,
+        Ok(Err(e)) => (Err(("query_failed".into(), e.to_string())), true),
+        Err(_) => (Err(("query_timeout".into(), "query exceeded 15s".into())), true),
+    }
+}
+
+/// Shared row collection for both query paths: first result set only, 200-row / 64KB caps with
+/// truncation declared, and the stream always drained so a pooled connection stays usable.
+async fn collect_rows(mut stream: tiberius::QueryStream<'_>, t0: Instant) -> (Result<Value, (String, String)>, bool) {
+    use futures_util::TryStreamExt;
     let mut columns: Vec<Value> = vec![];
     let mut rows: Vec<Value> = vec![];
     let mut chars = 0usize;
@@ -814,5 +860,270 @@ mod read_only_tests {
         assert!(assert_read_only("select sp_count from t").is_err());
         // a bare "sp" word matches the reference's prefix regex too (\bsp[a-z0-9_]*) - rejected on purpose
         assert!(assert_read_only("select 1 as sp").is_err());
+    }
+}
+
+// ---------------------------------------------------------------- 2P domain tools (o144a)
+//
+// Reference: packages/server/src/dbSearchService.ts. Every value that comes from the user or
+// from Arabic text travels as a bound parameter; identifiers come from the sys catalogs.
+
+use crate::db_search::PParam;
+
+impl DbProfileService {
+    /// Parameterized read-only query. Domain tools only - DbQuery keeps `simple_query` because
+    /// the model writes that SQL itself.
+    pub fn pquery(&self, sql: &str, params: Vec<PParam>) -> Result<Value, (String, String)> {
+        if let Err(kw) = assert_read_only(sql) {
+            return Err(("read_only_violation".into(), format!("2P mode is read-only - statement blocked ({kw})")));
+        }
+        self.pooled_req(|fingerprint, cfg, resp| DbReq::PQuery { fingerprint, cfg, sql: sql.to_string(), params, resp })
+    }
+
+    fn run_plan(&self, plan: &crate::db_search::SqlPlan) -> Result<Value, (String, String)> {
+        self.pquery(&plan.sql, plan.params.clone())
+    }
+
+    /// Catalog with a short TTL. A changed profile invalidates it (save/clear clear the cache).
+    fn domain_catalog(&self) -> Result<(Vec<crate::db_domain::DbDomainTable>, String), (String, String)> {
+        {
+            let g = self.domain_cache.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((at, tables, fingerprint)) = g.as_ref() {
+                if at.elapsed() < std::time::Duration::from_secs(60) {
+                    return Ok((tables.clone(), fingerprint.clone()));
+                }
+            }
+        }
+        let columns = self.query(crate::db_domain::CATALOG_COLUMNS_SQL)?;
+        let counts = self.query(crate::db_domain::CATALOG_ROWS_SQL)?;
+        let column_rows = columns["rows"].as_array().cloned().unwrap_or_default();
+        let count_rows = counts["rows"].as_array().cloned().unwrap_or_default();
+        let (tables, fingerprint) = crate::db_domain::build_catalog(&column_rows, &count_rows);
+        let mut g = self.domain_cache.lock().unwrap_or_else(|e| e.into_inner());
+        *g = Some((Instant::now(), tables.clone(), fingerprint.clone()));
+        Ok((tables, fingerprint))
+    }
+
+    fn invalidate_domain_cache(&self) {
+        *self.domain_cache.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    /// Resolve the entity table for a search/profile call: explicit type, else derived from the
+    /// query text, else the top entity.
+    fn resolve_entity(
+        &self,
+        tables: &[crate::db_domain::DbDomainTable],
+        profile: &crate::db_domain::DbDomainProfile,
+        entity_type: Option<&str>,
+        query: &str,
+    ) -> crate::db_domain::DbDomainTable {
+        let resolved = entity_type
+            .map(str::to_string)
+            .or_else(|| crate::db_search::derive_entity_type_from_query(query).map(str::to_string));
+        let target = resolved
+            .and_then(|t| crate::db_domain::DB_ENTITY_TABLE_MAP.iter().find(|(k, _)| *k == t).map(|(_, v)| v.to_string()))
+            .unwrap_or_else(|| profile.entity.name.clone());
+        tables
+            .iter()
+            .find(|t| t.name.eq_ignore_ascii_case(&target))
+            .cloned()
+            .unwrap_or_else(|| profile.entity.clone())
+    }
+
+    /// §34.21: with no explicit type, find which of the five entity tables holds this id.
+    fn detect_entity_type_by_id(&self, tables: &[crate::db_domain::DbDomainTable], entity_id: i64) -> Option<String> {
+        let mut selects: Vec<String> = vec![];
+        let mut types: Vec<String> = vec![];
+        for (entity_type, table_name) in crate::db_domain::DB_ENTITY_TABLE_MAP {
+            let Some(table) = tables.iter().find(|t| t.name.eq_ignore_ascii_case(table_name)) else { continue };
+            let pk = table
+                .columns
+                .iter()
+                .find(|c| c.is_primary_key)
+                .map(|c| c.name.clone())
+                .unwrap_or_else(|| "Id".to_string());
+            // The entity type is a fixed literal from our own map (never user text).
+            selects.push(format!(
+                "SELECT N'{entity_type}' AS entity_type, COUNT(*) AS n FROM {} WHERE {} = @P1",
+                crate::db_domain::qualified_name(&table.schema, &table.name),
+                crate::db_domain::quote_identifier(&pk)
+            ));
+            types.push(entity_type.to_string());
+        }
+        if selects.is_empty() {
+            return None;
+        }
+        let sql = selects.join(" UNION ALL ");
+        let Ok(result) = self.pquery(&sql, vec![PParam::Int(entity_id)]) else { return None };
+        result["rows"].as_array().and_then(|rows| {
+            rows.iter()
+                .find(|r| r["n"].as_i64().unwrap_or(0) > 0)
+                .and_then(|r| r["entity_type"].as_str().map(str::to_string))
+        })
+    }
+
+    fn shape_search_rows(
+        &self,
+        result: &Value,
+        entity: &crate::db_domain::DbDomainTable,
+        profile: &crate::db_domain::DbDomainProfile,
+        entity_type: Option<&str>,
+    ) -> Vec<Value> {
+        result["rows"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|r| r.as_object())
+            .map(|row| crate::db_entities::shape_search_row(row, entity, profile, &[], entity_type))
+            .collect()
+    }
+
+    fn search_one_type(
+        &self,
+        tables: &[crate::db_domain::DbDomainTable],
+        profile: &crate::db_domain::DbDomainProfile,
+        query: &str,
+        limit: i64,
+        entity_type: &str,
+    ) -> Result<(i64, Vec<Value>, Vec<String>), (String, String)> {
+        let entity = self.resolve_entity(tables, profile, Some(entity_type), "");
+        let searchable: Vec<String> = profile
+            .searchable_columns
+            .iter()
+            .filter(|c| entity.columns.iter().any(|ec| &ec.name == *c))
+            .cloned()
+            .collect();
+        if searchable.is_empty() {
+            return Err(("domain_not_configured".into(), format!("{} has no searchable text columns", entity.name)));
+        }
+        let lookups = crate::db_search::lookups_for_entity(&entity, tables, profile);
+        let count = self.run_plan(&crate::db_search::build_count_sql(&entity, &searchable, query))?;
+        let total = count["rows"].as_array().and_then(|r| r.first()).and_then(|r| r["total"].as_i64()).unwrap_or(0);
+        let rows_plan = crate::db_search::build_search_sql(&entity, &lookups, &searchable, query, limit);
+        let rows = self.run_plan(&rows_plan)?;
+        let shaped = self.shape_search_rows(&rows, &entity, profile, Some(entity_type));
+        Ok((total, shaped, searchable))
+    }
+
+    /// Normalized entity search. With no `entity_type` all five entity tables are searched and
+    /// every row is tagged with its type (§34.22: a search confined to NewRecruits answered
+    /// "no matches" for an officer who exists - a false zero).
+    pub fn search_entities(&self, query: &str, limit: Option<i64>, entity_type: Option<&str>) -> Result<Value, (String, String)> {
+        let started = Instant::now();
+        let raw = query.trim();
+        if raw.is_empty() {
+            return Err(("invalid_input".into(), "search query is empty".into()));
+        }
+        let (tables, fingerprint) = self.domain_catalog()?;
+        let profile = crate::db_domain::detect_domain(&tables, &fingerprint)
+            .ok_or_else(|| ("domain_not_configured".into(), "no tables with a detectable key graph".into()))?;
+        let limit = limit.unwrap_or(crate::db_search::DEFAULT_SEARCH_ROWS).clamp(1, crate::db_search::MAX_SEARCH_ROWS);
+        let mut searched_columns: Vec<String> = vec![];
+        let (total, mut rows) = match entity_type {
+            Some(t) => {
+                let (total, rows, cols) = self.search_one_type(&tables, &profile, raw, limit, t)?;
+                searched_columns = cols;
+                (total, rows)
+            }
+            None => {
+                let mut total = 0i64;
+                let mut rows: Vec<Value> = vec![];
+                for (t, _) in crate::db_domain::DB_ENTITY_TABLE_MAP {
+                    // One broken/missing entity table must not sink the whole search.
+                    if let Ok((n, mut part, cols)) = self.search_one_type(&tables, &profile, raw, limit, t) {
+                        total += n;
+                        for c in cols {
+                            if !searched_columns.contains(&c) {
+                                searched_columns.push(c);
+                            }
+                        }
+                        rows.append(&mut part);
+                    }
+                }
+                (total, rows)
+            }
+        };
+        rows.sort_by(|a, b| a["display"].as_str().unwrap_or("").cmp(b["display"].as_str().unwrap_or("")));
+        let truncated = total as usize > rows.len();
+        rows.truncate(limit as usize);
+        Ok(json!({
+            "total": total,
+            "shown": rows.len(),
+            "truncated": truncated,
+            "rows": rows,
+            "searchedColumns": searched_columns,
+            "elapsedMs": started.elapsed().as_millis() as u64,
+        }))
+    }
+
+    /// Full record: the entity row with lookup labels plus every related history table.
+    pub fn read_entity_profile(&self, entity_id: i64, entity_type: Option<&str>) -> Result<Value, (String, String)> {
+        let started = Instant::now();
+        let (tables, fingerprint) = self.domain_catalog()?;
+        let profile = crate::db_domain::detect_domain(&tables, &fingerprint)
+            .ok_or_else(|| ("domain_not_configured".into(), "no tables with a detectable key graph".into()))?;
+        let detected = entity_type.map(str::to_string).or_else(|| self.detect_entity_type_by_id(&tables, entity_id));
+        let entity = self.resolve_entity(&tables, &profile, detected.as_deref(), "");
+        let lookups = crate::db_search::lookups_for_entity(&entity, &tables, &profile);
+        let plan = crate::db_search::build_profile_sql(&entity, &lookups, entity_id);
+        let result = self.run_plan(&plan)?;
+        let Some(record) = result["rows"].as_array().and_then(|r| r.first()).cloned() else {
+            return Err(("entity_not_found".into(), format!("no {} with id {entity_id}", entity.name)));
+        };
+        let record_obj = record.as_object().cloned().unwrap_or_default();
+        let mut shaped = crate::db_entities::shape_profile_row(&record_obj, &entity, &profile);
+
+        // Child tables: one query each (usually 3-6), newest first, capped with the cap declared.
+        let mut children = serde_json::Map::new();
+        for child in tables.iter() {
+            if child.schema == entity.schema && child.name == entity.name {
+                continue;
+            }
+            let Some(fk) = child.columns.iter().find_map(|c| {
+                c.references.as_ref().filter(|r| r.schema == entity.schema && r.table == entity.name).map(|_| c.name.clone())
+            }) else {
+                continue;
+            };
+            let child_plan = crate::db_search::build_child_sql(child, &fk, entity_id, crate::db_search::MAX_CHILD_ROWS);
+            match self.run_plan(&child_plan) {
+                Ok(rows) => {
+                    let mut shaped_rows: Vec<Value> = rows["rows"]
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|row| {
+                            let mut obj = row.as_object().cloned().unwrap_or_default();
+                            for (_k, v) in obj.iter_mut() {
+                                if v == &json!(0) {
+                                    // only the Custody legacy marker is nulled below; keep others
+                                }
+                            }
+                            let mut shaped = Value::Object(obj);
+                            if shaped.get("Custody") == Some(&json!(0)) {
+                                shaped["Custody"] = Value::Null;
+                            }
+                            shaped
+                        })
+                        .collect();
+                    if !shaped_rows.is_empty() {
+                        crate::db_entities::order_child_rows(&mut shaped_rows);
+                        let capped = shaped_rows.len() as i64 >= crate::db_search::MAX_CHILD_ROWS;
+                        children.insert(
+                            child.name.clone(),
+                            json!({"rows": shaped_rows, "truncated": capped}),
+                        );
+                    }
+                }
+                // A broken child table must not sink the whole record - it is named, not hidden.
+                Err((code, message)) => {
+                    children.insert(child.name.clone(), json!({"error": format!("{code}: {message}")}));
+                }
+            }
+        }
+        shaped["children"] = Value::Object(children);
+        shaped["elapsedMs"] = json!(started.elapsed().as_millis() as u64);
+        Ok(shaped)
     }
 }

@@ -518,10 +518,18 @@ pub fn build_production_agent(
             fn schema(&self, scope: Option<&str>) -> Result<Value, (String, String)> {
                 self.0.db_profile.schema(scope)
             }
+            fn search_entities(&self, query: &str, limit: Option<i64>, entity_type: Option<&str>) -> Result<Value, (String, String)> {
+                self.0.db_profile.search_entities(query, limit, entity_type)
+            }
+            fn read_entity_profile(&self, entity_id: i64, entity_type: Option<&str>) -> Result<Value, (String, String)> {
+                self.0.db_profile.read_entity_profile(entity_id, entity_type)
+            }
         }
         let db_port: Arc<dyn reev_agent_tools::ports::DbQueryPort> = Arc::new(DbPortAdapter(services_arc.clone()));
         reg.register(Arc::new(reev_agent_tools::db_tools::DbQueryTool { port: db_port.clone() }));
-        reg.register(Arc::new(reev_agent_tools::db_tools::DbSchemaTool { port: db_port }));
+        reg.register(Arc::new(reev_agent_tools::db_tools::DbSchemaTool { port: db_port.clone() }));
+        reg.register(Arc::new(reev_agent_tools::db_tools::DbSearchTool { port: db_port.clone() }));
+        reg.register(Arc::new(reev_agent_tools::db_tools::DbProfileTool { port: db_port }));
     }
     // Doctor: harness self-diagnostics. Built-in cache-layout check runs over a snapshot of the
     // registered tool defs (the system prompt is assembled per session by the engine, so only

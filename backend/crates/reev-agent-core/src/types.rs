@@ -240,7 +240,7 @@ pub const ACTOR_ONLY_TOOLS: [&str; 2] = ["submit_result", "escalate"];
 /// 2P mode (spec §34) database tools: surfaced only when the session mode is `twop` (the
 /// reference does not register them otherwise; our registry is shared, so the engine filters
 /// the surface per session mode). The handlers re-check mode + profile at call time.
-pub const TWOP_DB_TOOLS: [&str; 2] = ["DbQuery", "DbSchema"];
+pub const TWOP_DB_TOOLS: [&str; 4] = ["DbQuery", "DbSchema", "DbSearch", "DbProfile"];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

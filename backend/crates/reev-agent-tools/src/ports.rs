@@ -460,4 +460,9 @@ pub trait DbQueryPort: Send + Sync {
     fn query(&self, sql: &str) -> Result<Value, (String, String)>;
     /// Schema summary from the catalogs: {schema (compact text), truncated, tableCount, elapsedMs}.
     fn schema(&self, scope: Option<&str>) -> Result<Value, (String, String)>;
+    /// Normalized person search: {total, shown, truncated, rows[], searchedColumns, elapsedMs}.
+    /// With no `entity_type` all five entity tables are searched and rows carry `entityType`.
+    fn search_entities(&self, query: &str, limit: Option<i64>, entity_type: Option<&str>) -> Result<Value, (String, String)>;
+    /// Full record: {entityId, display, fields, labels, children, elapsedMs}.
+    fn read_entity_profile(&self, entity_id: i64, entity_type: Option<&str>) -> Result<Value, (String, String)>;
 }

@@ -260,7 +260,7 @@ jobs:
             exec > >(tee render.log) 2>&1
             OUT="renders/shard-$CIRCLE_NODE_INDEX"
             mkdir -p "$OUT"
-            for d in packages/reev_session_pane packages/reev_design packages/reev_composer app; do
+            for d in packages/reev_session_pane packages/reev_design packages/reev_composer packages/reev_settings app; do
               [ -d "$d/test" ] || continue
               FILES=$(cd "$d" && circleci tests glob "test/**/*golden*_test.dart" "test/**/*shot*_test.dart" | circleci tests split --split-by=timings)
               [ -n "$FILES" ] || continue

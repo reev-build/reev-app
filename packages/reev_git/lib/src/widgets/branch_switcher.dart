@@ -577,6 +577,14 @@ class _AssistState extends State<GitBranchAssistDialog> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       if (blocked) ...[
+                        // Reference: warning banner above the files panel
+                        // (`space-y-5` = 20 between them).
+                        GitNotice(
+                          message: strings.t(
+                            'git.branchSwitcher.blockedDialog.helper',
+                          ),
+                        ),
+                        const SizedBox(height: 20),
                         GitPanel(
                           child: GitAffectedFilesList(
                             label: strings.t(
@@ -589,11 +597,6 @@ class _AssistState extends State<GitBranchAssistDialog> {
                             files: st.affectedFiles,
                             strings: strings,
                           ),
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          strings.t('git.branchSwitcher.blockedDialog.helper'),
-                          style: t.sm.copyWith(color: colors.foregroundSubtle),
                         ),
                       ] else ...[
                         GitPanel(

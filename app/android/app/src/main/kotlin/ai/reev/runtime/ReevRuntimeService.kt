@@ -47,7 +47,20 @@ class ReevRuntimeService : Service() {
             .addAction(Notification.Action.Builder(null, "Stop", stop).build()).build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(1, n)
         startError.set(null)
+        // Relaunch with the process (and so this service and its hub) still alive: the hub is already running and
+        // `endpoint` is current. Starting again would run ReevNative.start a second time; a refusal there goes to
+        // fail() + stopSelf(), whose onDestroy stops the RUNNING hub and clears the endpoint that Dart just read.
+        // So: keep the live hub, and only announce it again.
+        if (endpoint.get() != null) {
+            val alive = try { JSONObject(ReevNative.state()).optString("state") != "crashed" } catch (_: Throwable) { false }
+            if (alive) { sendBroadcast(Intent("ai.reev.RUNTIME_READY").setPackage(packageName)); return START_NOT_STICKY }
+            endpoint.set(null)
+            try { ReevNative.stop() } catch (_: Throwable) {}
+        }
         io.execute {
+            // A second start queued behind one that was still in flight (Retry, relaunch while starting): the first
+            // already published the endpoint, so adopt it instead of starting the engine twice.
+            if (endpoint.get() != null) { sendBroadcast(Intent("ai.reev.RUNTIME_READY").setPackage(packageName)); return@execute }
             // Attach BEFORE start: the engine can issue browser requests the moment it
             // boots (restored automations resume at engine start), long before
             // RUNTIME_READY; attaching after start() returned raced those requests
@@ -85,6 +98,8 @@ class ReevRuntimeService : Service() {
     // Android 15+: only dataSync/mediaProcessing time out, specialUse does not. Keep onTimeout for safety.
     override fun onTimeout(startId: Int, fgsType: Int) { stopSelf() }
     override fun onBind(i: Intent?): IBinder = binder
+    // Lifecycle decision: the service OUTLIVES the activity on purpose (agents keep running with the app swiped away;
+    // the notification has Stop and the idle-stop setting ends it). A relaunch ADOPTS the live hub (guard above).
     override fun onDestroy() { endpoint.set(null); runCatching { ReevNative.browserAttach(null) }; runCatching { ReevNative.setNotifier(null) }; runCatching { ReevNative.stop() }; io.shutdownNow(); super.onDestroy() }
 }
 

@@ -64,7 +64,8 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final dir = await getApplicationSupportDirectory();
   final kv = await FileKvStore.open(File('${dir.path}/reev_prefs.json'));
-  final repo = ConnectionRepository(kv);
+  final repo = ConnectionRepository(kv,
+      embeddedLocal: !kReevDemo && kReevEmbedded && Platform.isAndroid);
   final embedded = await startEmbeddedHub(repo.clientId());
   runApp(ReevBootstrap(
     repo: repo,

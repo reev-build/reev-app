@@ -98,6 +98,7 @@ class WorkflowPermissionRequest {
     this.input,
     this.displayKind,
     this.causalityGraph,
+    this.displayPayload,
     this.kind,
     this.title,
   });
@@ -112,6 +113,11 @@ class WorkflowPermissionRequest {
 
   /// request.display?.causalityGraph.
   final WorkflowGraph? causalityGraph;
+
+  /// The raw display payload record (request.display), passed through
+  /// verbatim; the pane parses it with parseCreateWorkflowDisplay
+  /// (create_workflow_display.dart) for the result card.
+  final Object? displayPayload;
 
   /// Wire tool name / kind / title for the amend and fill matchers.
   final String? kind;

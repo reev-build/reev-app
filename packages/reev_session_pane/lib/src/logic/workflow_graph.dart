@@ -51,6 +51,9 @@ class WorkflowStep {
     this.repeat,
     this.fill,
     this.label,
+    this.labelPattern,
+    this.line,
+    this.column,
   });
   final String id;
   final String kind;
@@ -64,13 +67,30 @@ class WorkflowStep {
 
   /// Display label of the step (ask text / read target).
   final String? label;
+
+  /// Static name shape when the label fell back (display `labelPattern`).
+  final NamePattern? labelPattern;
+
+  /// 1-based script position (display `line`/`column`); absent when the
+  /// producer could not place the site.
+  final int? line;
+  final int? column;
+
+  /// The position is inherited from the site this step was expanded from
+  /// (display `source` set on a may-set lane copy), so it is approximate.
+  bool get locationIsApproximate => source != null;
 }
 
 class WorkflowLane {
-  const WorkflowLane({required this.id, this.name, this.namePattern});
+  const WorkflowLane(
+      {required this.id, this.name, this.namePattern, this.line, this.column});
   final String id;
   final String? name;
   final NamePattern? namePattern;
+
+  /// 1-based script position of the lane declaration (display `line`/`column`).
+  final int? line;
+  final int? column;
 }
 
 class ParticipantMember {
@@ -113,9 +133,19 @@ class WorkflowHandoff {
 }
 
 class WorkflowPhase {
-  const WorkflowPhase({required this.id, this.name, this.alongside, this.fill});
+  const WorkflowPhase(
+      {required this.id,
+      this.name,
+      this.alongside,
+      this.fill,
+      this.line,
+      this.column});
   final String id;
   final String? name;
+
+  /// 1-based script position of the phase marker (display `line`/`column`).
+  final int? line;
+  final int? column;
 
   /// Phase ids that run alongside this one (display `alongside`).
   final List<String>? alongside;
@@ -124,7 +154,12 @@ class WorkflowPhase {
   final String? fill;
 
   WorkflowPhase copyWith({List<String>? alongside}) => WorkflowPhase(
-      id: id, name: name, alongside: alongside ?? this.alongside, fill: fill);
+      id: id,
+      name: name,
+      alongside: alongside ?? this.alongside,
+      fill: fill,
+      line: line,
+      column: column);
 }
 
 class WorkflowPhaseEdge {
@@ -142,8 +177,18 @@ class WorkflowPhaseStream {
 
 /// An open hole listed by the display payload (`holes[]`).
 class WorkflowDisplayHole {
-  const WorkflowDisplayHole({required this.siteId, this.tail = false});
+  const WorkflowDisplayHole(
+      {required this.siteId, this.name, this.type, this.phase, this.tail = false});
   final String siteId;
+
+  /// Literal hole name (display `name`).
+  final String? name;
+
+  /// The hole's type source text (display `type`).
+  final String? type;
+
+  /// The hole's own phase id (display `phase`).
+  final String? phase;
   final bool tail;
 }
 
@@ -159,6 +204,7 @@ class WorkflowGraph {
     this.holes,
     this.exits,
     this.sink,
+    this.truncated = false,
   });
   final List<WorkflowStep> steps;
   final List<WorkflowLane> lanes;
@@ -169,7 +215,14 @@ class WorkflowGraph {
   final List<WorkflowPhaseStream>? phaseStreams;
   final List<WorkflowDisplayHole>? holes;
   final List<String>? exits;
-  final String? sink;
+
+  /// Display `sink`: phase ids the control flow may end in (array per the
+  /// share validator).
+  final List<String>? sink;
+
+  /// Display `causalityGraph.truncated`: the graph was bounded and entries
+  /// were omitted.
+  final bool truncated;
 
   WorkflowGraph copyWith({
     List<WorkflowStep>? steps,
@@ -190,6 +243,7 @@ class WorkflowGraph {
         holes: holes,
         exits: exits ?? this.exits,
         sink: sink,
+        truncated: truncated,
       );
 }
 
@@ -586,7 +640,8 @@ WorkflowGraph withImplicitPhase(WorkflowGraph graph) {
       for (final s in graph.steps)
         WorkflowStep(
             id: s.id, kind: s.kind, lane: s.lane, phase: implicitPhaseId,
-            source: s.source, repeat: s.repeat, fill: s.fill, label: s.label),
+            source: s.source, repeat: s.repeat, fill: s.fill, label: s.label,
+            labelPattern: s.labelPattern, line: s.line, column: s.column),
     ],
     lanes: graph.lanes,
     participants: [

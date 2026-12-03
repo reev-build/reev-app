@@ -71,7 +71,7 @@ void main() {
     const bare = WorkflowGraph(
       steps: [WorkflowStep(id: 's', kind: 'ask', lane: 'a1')],
       participants: [WorkflowParticipant(id: 'c', lane: 'a1', phase: 'unphased', steps: ['s'])],
-      sink: 'out',
+      sink: ['out'],
     );
     final g = withImplicitPhase(bare);
     expect(g.phases!.single.id, implicitPhaseId);

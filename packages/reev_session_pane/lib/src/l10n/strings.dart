@@ -50,9 +50,21 @@ const Map<String, Map<String, String>> _pluralsEn = {
     'one': '{count} item',
     'other': '{count} items',
   },
+  'chatToolCallWorkflowFeedbackCount': {
+    'one': '{count} note',
+    'other': '{count} notes',
+  },
 };
 
 const Map<String, Map<String, String>> _pluralsAr = {
+  'chatToolCallWorkflowFeedbackCount': {
+    'zero': 'لا ملاحظات',
+    'one': 'ملاحظة واحدة',
+    'two': 'ملاحظتان',
+    'few': '{count} ملاحظات',
+    'many': '{count} ملاحظة',
+    'other': '{count} ملاحظة',
+  },
   'chatToolCallWorkflowTimelineRounds': {
     'zero': 'تمت زيارته {count} مرة',
     'one': 'تمت زيارته مرة واحدة',
@@ -572,6 +584,23 @@ class PaneStrings {
     'wfAllowForSessionAdjusted': 'This run with the adjusted settings; later runs are not asked and carry their own',
     'wfAllowForSessionDescription': 'Do not ask again for workflows in this session',
     'wfAllowOnceAdjusted': 'Run once with the adjusted settings',
+    // create_workflow result card (en verbatim from en-US.ts unless INFERRED).
+    'wfResultCompiled': 'compiled',
+    'wfResultToFix': '{count} to fix',
+    'wfResultNotRun': 'not run',
+    'wfFeedbackTitle': 'Compiler feedback',
+    'wfFeedbackLede': 'Typecheck did not pass, so nothing ran. The feedback went back to the model to revise and resubmit.',
+    'wfFeedbackRule': 'rule {code}',
+    'wfTruncated': 'Some diagnostics were omitted.',
+    'wfGraphTruncated': 'Graph too large — some participants were omitted.',
+    // INFERRED: the original never renders a graphless row (no payload, no
+    // row); this is the pane's honest empty state for the reference "no site
+    // could be analysed" case.
+    'wfEmptyGraph': 'No workflow steps could be analysed from this script.',
+    // INFERRED: the payload carries no approximate flag; a step with `source`
+    // is a may-set expansion copy whose position is inherited from the site it
+    // was expanded from, so the card marks it approximate.
+    'wfLocApprox': 'Approximate location: inherited from the site this step was expanded from.',
     'copyDetails': 'Copy details', 'detailsCopied': 'Details copied',
     'offlineMsg': 'You are offline. Messages send when you reconnect.',
     'reconnectingMsg': 'Reconnecting...', 'reconnect': 'Reconnect',
@@ -1055,6 +1084,16 @@ class PaneStrings {
     'wfAllowForSessionAdjusted': 'هذا التشغيل بالإعدادات المعدّلة؛ التشغيلات اللاحقة لا تُسأل وتحمل إعداداتها الخاصة',
     'wfAllowForSessionDescription': 'لا تسأل مرة أخرى عن مسارات العمل في هذه الجلسة',
     'wfAllowOnceAdjusted': 'تشغيل مرة واحدة بالإعدادات المعدّلة',
+    'wfResultCompiled': 'تم التصريف',
+    'wfResultToFix': '{count} بانتظار الإصلاح',
+    'wfResultNotRun': 'لم يُشغَّل',
+    'wfFeedbackTitle': 'ملاحظات المصرِّف',
+    'wfFeedbackLede': 'لم ينجح فحص الأنواع، فلم يعمل شيء. عادت الملاحظات إلى النموذج ليراجعها ويعيد الإرسال.',
+    'wfFeedbackRule': 'القاعدة {code}',
+    'wfTruncated': 'حُذفت بعض الملاحظات.',
+    'wfGraphTruncated': 'الرسم أكبر من الحد، فحُذف بعض الوكلاء.',
+    'wfEmptyGraph': 'تعذَّر تحليل أي خطوة من هذا السكربت.',
+    'wfLocApprox': 'موضع تقريبي: موروث من الموقع الذي فُرِّعت منه هذه الخطوة.',
     'copyDetails': 'نسخ التفاصيل', 'detailsCopied': 'تم نسخ التفاصيل',
     'offlineMsg': 'أنت غير متصل. سترسل الرسائل عند إعادة الاتصال.',
     'reconnectingMsg': 'جارٍ إعادة الاتصال...', 'reconnect': 'إعادة الاتصال',

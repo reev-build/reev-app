@@ -56,6 +56,8 @@ export 'src/widgets/chat_error_banner.dart';
 export 'src/widgets/elapsed_label.dart';
 export 'src/widgets/change_summary_panel.dart';
 export 'src/widgets/workflow_permission.dart';
+export 'src/widgets/workflow_result_card.dart';
+export 'src/logic/create_workflow_display.dart';
 export 'src/widgets/save_workflow_permission.dart';
 export 'src/logic/workflow_input.dart';
 export 'src/logic/remote_connection_error.dart';

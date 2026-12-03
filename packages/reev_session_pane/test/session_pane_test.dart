@@ -28,9 +28,9 @@ void main() {
     expect(find.text('Edit'), findsOneWidget);
     expect(find.text('Terminal'), findsNWidgets(2));
     await t.pumpWidget(host(FixtureController(toolsFixture())));
-    expect(find.text('Worked for 9 s · 5 tools'), findsOneWidget);
+    expect(find.text('Worked for 9 s'), findsOneWidget);
     expect(find.text('Terminal'), findsNothing);
-    await t.tap(find.text('Worked for 9 s · 5 tools'));
+    await t.tap(find.text('Worked for 9 s'));
     await t.pump();
     expect(find.text('Explore'), findsOneWidget);
     expect(find.textContaining('2 files'), findsOneWidget);
@@ -544,8 +544,8 @@ void longSessionTest() {
     );
     await t.pumpWidget(host(FixtureController(st)));
     await t.pump(const Duration(milliseconds: 300));
-    expect(find.text('Worked for 6 s · 4 tools'), findsOneWidget);
-    await t.tap(find.text('Worked for 6 s · 4 tools'));
+    expect(find.text('Worked for 6 s'), findsOneWidget);
+    await t.tap(find.text('Worked for 6 s'));
     await t.pump(const Duration(milliseconds: 800));
     expect(find.byKey(const Key('cua-group-toggle')), findsOneWidget);
     expect(find.text('Computer Use'), findsOneWidget);

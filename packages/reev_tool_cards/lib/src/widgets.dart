@@ -53,6 +53,9 @@ class ToolCard extends StatefulWidget {
   /// Icon + tool name only (user ruling 8:14 PM). Details live in the expanded body.
   final bool nameOnly;
 
+  /// o125 server sub-label; replaces the builder's summary text when set.
+  final String? subLabel;
+
   /// Row min height. 28 = tight list; the whole row is the tap target.
   final double rowHeight;
   const ToolCard(
@@ -64,6 +67,7 @@ class ToolCard extends StatefulWidget {
       this.childrenBody,
       this.showIcon = true,
       this.nameOnly = false,
+      this.subLabel,
       this.rowHeight = 44});
   @override
   State<ToolCard> createState() => _ToolCardState();
@@ -113,11 +117,17 @@ class _ToolCardState extends State<ToolCard> {
         fontFamily: ReevTypography.monoFamily,
         package: 'reev_design',
         fontFamilyFallback: ReevTypography.monoFallback);
-    final showSecondary =
+    final sub = widget.subLabel?.trim() ?? '';
+    final hasSub = sub.isNotEmpty;
+    final showSecondary = !hasSub &&
         s.secondaryText != null && !(s.hideSecondaryWhenOpen && _open);
-    final primaryStr = _open && s.expandedPrimaryText != null
+    final primaryRaw = _open && s.expandedPrimaryText != null
         ? s.expandedPrimaryText!
         : s.primaryText;
+    // No "Terminal Terminal": a primary that repeats the kind label is empty.
+    final primaryStr = hasSub
+        ? (sub.length > 120 ? sub.substring(0, 120) : sub)
+        : (primaryRaw == s.kindLabel ? '' : primaryRaw);
     final run = s.isRunning;
     final white = const Color(0xFFFFFFFF);
     Color tc(Color normal) => run ? white : normal;
@@ -195,7 +205,7 @@ class _ToolCardState extends State<ToolCard> {
         Icon(s.icon, size: 16, color: c.subtlest),
         const SizedBox(width: 8),
       ],
-      if (!widget.nameOnly && s.fileChip && primaryStr.isNotEmpty) ...[
+      if (!widget.nameOnly && s.fileChip && !hasSub && primaryStr.isNotEmpty) ...[
         seg(lead),
         FileExtIcon(name: primaryStr),
         const SizedBox(width: 6),
@@ -1006,6 +1016,7 @@ class ToolRowList extends StatelessWidget {
 
   /// Plain compact rows: icon + tool name, 28px tall, no gaps.
   final bool nameOnly;
+  final bool showToolCount;
   const ToolRowList({
     super.key,
     required this.rows,
@@ -1017,6 +1028,7 @@ class ToolRowList extends StatelessWidget {
     this.onSummaryAction,
     this.turn,
     this.nameOnly = true,
+    this.showToolCount = true,
   });
   @override
   Widget build(BuildContext context) {
@@ -1030,6 +1042,7 @@ class ToolRowList extends StatelessWidget {
               id: row.toolCallId,
               spec: registry.build(row, ctx),
               nameOnly: nameOnly,
+              subLabel: row.subLabel,
               rowHeight: nameOnly ? 28 : 44,
               store: store,
               onSummaryAction: onSummaryAction),
@@ -1049,6 +1062,7 @@ class ToolRowList extends StatelessWidget {
         duration: t.duration,
         defaultOpen: t.defaultOpen,
         toolCount: rows.length,
+        showToolCount: showToolCount,
         l10n: ctx.l10n,
         child: list);
   }

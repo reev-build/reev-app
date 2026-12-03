@@ -180,14 +180,14 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
     final port = ref.read(composerPortProvider);
 
     state = state.copyWith(submitting: true, held: null, error: null, errorDetail: null);
-    // Optimistic input: clear first, restore on failure.
-    _draft.clear();
-    final cleared = draft; // revision marker: unchanged object while user is idle
+    // Old app (video): the typed text stays visible while the send is in
+    // flight and clears only when the hub confirms it. Failure paths leave the
+    // draft as it is (restore() only re-applies it if it was cleared meanwhile).
     final conv = arg.sessionId == null ? null : ref.read(conversationProvider(arg.sessionId!).notifier);
     conv?.markCommandPending(commandId, 'sendText');
 
     void restore() {
-      if (identical(draft, cleared) || draft.isEmpty) _draft.update((_) => submitted);
+      if (draft.isEmpty) _draft.update((_) => submitted);
     }
 
     try {
@@ -208,6 +208,8 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
           for (final id in submittedUploadIds) {
             _uploads.remove(id);
           }
+          // Confirmed: clear unless the user already changed the text.
+          if (draft.text == submitted.text) _draft.clear();
           _draft.flush();
           // Draft promotion (emulator a4238f1): the hub can answer a send on
           // a prewarmed draft id with its canonical session id. Alias

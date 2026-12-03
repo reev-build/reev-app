@@ -191,7 +191,11 @@ class ReevComposerCardStyle {
     this.toolbarTextColor,
     this.toolbarDimColor,
     this.toolbarFontSize,
+    this.sendActiveFill,
+    this.sendActiveIconColor,
   });
+  /// Send circle once there is something to send (old app: white, black arrow).
+  final Color? sendActiveFill, sendActiveIconColor;
   /// Toolbar model switcher text: name colour, dim (thought level, chevron).
   final Color? toolbarTextColor, toolbarDimColor;
   final double? toolbarFontSize;
@@ -235,6 +239,7 @@ class ReevComposer extends StatefulWidget {
     this.toolbar = const [],
     this.header,
     this.cardStyle,
+    this.sending = false,
     this.footerHints = const [],
     this.footerNote,
     this.focusNode,
@@ -271,6 +276,9 @@ class ReevComposer extends StatefulWidget {
 
   /// Flat card override (home screen); null keeps the glass card.
   final ReevComposerCardStyle? cardStyle;
+
+  /// A send is in flight: the send circle shows a spinner instead of the arrow.
+  final bool sending;
 
   /// Hints shown under the suggestion list (trigger + localized label).
   final List<ReevSuggestionHint> footerHints;
@@ -465,6 +473,7 @@ class _ReevComposerState extends State<ReevComposer> {
                     onPressed: widget.running ? widget.onStop : widget.onSend,
                     label: widget.running ? widget.stopLabel : widget.sendLabel,
                     style: widget.cardStyle,
+                    sending: widget.sending,
                   ),
                 ],
               );
@@ -610,7 +619,9 @@ class _SendStop extends StatelessWidget {
     required this.onPressed,
     required this.label,
     this.style,
+    this.sending = false,
   });
+  final bool sending;
   final ReevComposerCardStyle? style;
   final bool running;
   final bool enabled;
@@ -635,23 +646,33 @@ class _SendStop extends StatelessWidget {
           height: ReevSpacing.minTouchTarget,
           child: Center(
             child: Opacity(
-              opacity: enabled ? 1 : 0.4,
+              opacity: (enabled || sending) ? 1 : 0.4,
               child: Container(
                 width: style?.sendDiameter ?? 36,
                 height: style?.sendDiameter ?? 36,
                 decoration: BoxDecoration(
                   color: running
                       ? colors.destructive
-                      : (style?.sendFill ?? colors.primary),
+                      : (enabled
+                          ? (style?.sendActiveFill ?? style?.sendFill ?? colors.primary)
+                          : (style?.sendFill ?? colors.primary)),
                   shape: BoxShape.circle,
                 ),
                 // Up arrow: direction-neutral, so no RTL mirroring needed.
-                child: Icon(
+                child: sending && !running
+                    ? Center(
+                        child: _SpokeSpinner(
+                            color: style?.sendIconColor ??
+                                colors.primaryForeground),
+                      )
+                    : Icon(
                   running ? Icons.stop_rounded : Icons.arrow_upward,
                   size: style?.sendIconSize ?? 20,
                   color: running
                       ? colors.destructiveForeground
-                      : (style?.sendIconColor ?? colors.primaryForeground),
+                      : (enabled
+                          ? (style?.sendActiveIconColor ?? style?.sendIconColor ?? colors.primaryForeground)
+                          : (style?.sendIconColor ?? colors.primaryForeground)),
                 ),
               ),
             ),
@@ -851,4 +872,58 @@ class _SuggFooter extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Eight-spoke spinner (old app send circle while the send is in flight).
+class _SpokeSpinner extends StatefulWidget {
+  const _SpokeSpinner({required this.color});
+  final Color color;
+  @override
+  State<_SpokeSpinner> createState() => _SpokeSpinnerState();
+}
+
+class _SpokeSpinnerState extends State<_SpokeSpinner>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 800))
+    ..repeat();
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: 20,
+        height: 20,
+        child: AnimatedBuilder(
+          animation: _c,
+          builder: (_, _) => CustomPaint(
+              painter: _SpokePainter(widget.color, (_c.value * 8).floor())),
+        ),
+      );
+}
+
+class _SpokePainter extends CustomPainter {
+  _SpokePainter(this.color, this.head);
+  final Color color;
+  final int head;
+  @override
+  void paint(Canvas c, Size z) {
+    final center = Offset(z.width / 2, z.height / 2);
+    for (var i = 0; i < 8; i++) {
+      final age = (head - i) % 8; // 0 = brightest
+      final p = Paint()
+        ..color = color.withValues(alpha: 1 - age * 0.11)
+        ..strokeWidth = 2
+        ..strokeCap = StrokeCap.round;
+      final a = i * math.pi / 4;
+      final d = Offset(math.sin(a), -math.cos(a));
+      c.drawLine(center + d * 5, center + d * 9, p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SpokePainter o) => o.head != head || o.color != color;
 }

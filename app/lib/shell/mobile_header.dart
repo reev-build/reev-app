@@ -38,6 +38,7 @@ class MobileHeaderControls extends StatelessWidget {
     return Stack(children: [
       // Readability scrim: session content scrolls under these floating
       // controls; fade it out behind them (no blur, per the glass budget).
+      if (Theme.of(context).brightness != Brightness.dark)
       PositionedDirectional(
         top: 0,
         start: 0,
@@ -58,65 +59,138 @@ class MobileHeaderControls extends StatelessWidget {
           ),
         ),
       ),
+      // Video-measured geometry (pt): ring centres x 29.3 / 73.6 and, from the
+      // end edge, 31.1 / 75.4 (glyph margins 21.7 / 23.6, 44.3 pitch), centre y
+      // 64.1 under a ~36pt status bar. Hit boxes are 44.3 x 48 (adjacent rings
+      // leave no room for 48 wide).
       PositionedDirectional(
-      top: top + 4,
-      start: 8,
-      end: 8,
-      child: Row(children: [
-        _Btn(
-          k: 'sidebar',
-          // Directional icons: panel on the start edge mirrors in RTL.
-          icon: sidebarOpen ? Icons.view_sidebar : Icons.view_sidebar_outlined,
-          panelAtStart: true,
-          label: r.workspaceSidebarToggleSidebar,
-          onTap: onToggleSidebar,
-          pressed: sidebarOpen,
-        ),
-        _Btn(
-          k: 'terminal',
-          icon: Icons.terminal,
-          label: r.quickPickCommandToggleTerminal,
-          onTap: onToggleTerminal,
-          pressed: terminalOpen,
-        ),
-        const Spacer(),
-        if (onShare != null)
+        top: top + 4,
+        start: 7.15,
+        end: 9,
+        child: Row(children: [
           _Btn(
-            k: 'share',
-            icon: Icons.ios_share,
-            label: r.conversationShareTrigger,
-            onTap: onShare!,
+            k: 'sidebar',
+            glyph: _Glyph.sidebar,
+            label: r.workspaceSidebarToggleSidebar,
+            onTap: onToggleSidebar,
+            pressed: sidebarOpen,
           ),
-        _Btn(
-            k: 'newTask',
-            icon: Icons.add_comment_outlined,
-            label: r.sidebarNewTask,
-            onTap: onNewTask),
-        _Btn(
-          k: 'sidePane',
-          icon: sidePaneOpen ? Icons.view_sidebar : Icons.view_sidebar_outlined,
-          panelAtStart: false,
-          label: sidePaneOpen ? r.sidePaneCollapse : r.sidePaneExpand,
-          onTap: onToggleSidePane,
-          pressed: sidePaneOpen,
-        ),
-      ]),
+          _Btn(
+              k: 'newTask',
+              glyph: _Glyph.chatPlus,
+              label: r.sidebarNewTask,
+              onTap: onNewTask),
+          const Spacer(),
+          if (onShare != null)
+            _Btn(
+              k: 'share',
+              icon: Icons.ios_share,
+              label: r.conversationShareTrigger,
+              onTap: onShare!,
+            ),
+          _Btn(
+            k: 'terminal',
+            glyph: _Glyph.terminal,
+            label: r.quickPickCommandToggleTerminal,
+            onTap: onToggleTerminal,
+            pressed: terminalOpen,
+          ),
+          _Btn(
+            k: 'sidePane',
+            glyph: _Glyph.sidePane,
+            label: sidePaneOpen ? r.sidePaneCollapse : r.sidePaneExpand,
+            onTap: onToggleSidePane,
+            pressed: sidePaneOpen,
+          ),
+        ]),
       ),
     ]);
   }
 }
 
+enum _Glyph { sidebar, sidePane, chatPlus, terminal }
+
+/// 15pt outline glyphs from the old app (rounded-square panel with an arrow,
+/// chat bubble with a plus, terminal prompt), stroke 1.6.
+class _GlyphPainter extends CustomPainter {
+  _GlyphPainter(this.glyph, this.color, this.flip);
+  final _Glyph glyph;
+  final Color color;
+  final bool flip;
+  @override
+  void paint(Canvas c, Size z) {
+    final p = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    if (flip) {
+      c.translate(z.width, 0);
+      c.scale(-1, 1);
+    }
+    final w = z.width, h = z.height;
+    final box = RRect.fromRectAndRadius(
+        Rect.fromLTWH(0.8, 0.8, w - 1.6, h - 1.6), const Radius.circular(4));
+    switch (glyph) {
+      case _Glyph.sidebar: // panel on the left, arrow pointing right
+        c.drawRRect(box, p);
+        c.drawLine(Offset(w * 0.36, 0.8), Offset(w * 0.36, h - 0.8), p);
+        c.drawPath(
+            Path()
+              ..moveTo(w * 0.55, h * 0.36)
+              ..lineTo(w * 0.7, h * 0.5)
+              ..lineTo(w * 0.55, h * 0.64),
+            p);
+      case _Glyph.sidePane: // panel on the right, arrow pointing left
+        c.drawRRect(box, p);
+        c.drawLine(Offset(w * 0.64, 0.8), Offset(w * 0.64, h - 0.8), p);
+        c.drawPath(
+            Path()
+              ..moveTo(w * 0.45, h * 0.36)
+              ..lineTo(w * 0.3, h * 0.5)
+              ..lineTo(w * 0.45, h * 0.64),
+            p);
+      case _Glyph.terminal:
+        c.drawRRect(box, p);
+        c.drawPath(
+            Path()
+              ..moveTo(w * 0.27, h * 0.34)
+              ..lineTo(w * 0.42, h * 0.46)
+              ..lineTo(w * 0.27, h * 0.58),
+            p);
+        c.drawLine(Offset(w * 0.5, h * 0.68), Offset(w * 0.74, h * 0.68), p);
+      case _Glyph.chatPlus:
+        final bubble = Path()
+          ..addOval(Rect.fromCircle(
+              center: Offset(w / 2, h / 2 - 0.3), radius: w / 2 - 0.9))
+          ..moveTo(w * 0.2, h * 0.78)
+          ..lineTo(w * 0.1, h - 0.8)
+          ..lineTo(w * 0.34, h * 0.9);
+        c.drawPath(bubble, p);
+        c.drawLine(Offset(w / 2, h * 0.3), Offset(w / 2, h * 0.7), p);
+        c.drawLine(Offset(w * 0.3, h / 2), Offset(w * 0.7, h / 2), p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_GlyphPainter o) =>
+      o.glyph != glyph || o.color != color || o.flip != flip;
+}
+
 class _Btn extends StatelessWidget {
   const _Btn(
       {required this.k,
-      required this.icon,
+      this.icon,
+      this.glyph,
       required this.label,
       required this.onTap,
       this.pressed,
       this.panelAtStart,
       this.badge = 0});
   final String k;
-  final IconData icon;
+  final IconData? icon;
+  final _Glyph? glyph;
   final String label;
   final VoidCallback onTap;
   final bool? pressed;
@@ -143,24 +217,39 @@ class _Btn extends StatelessWidget {
         key: ValueKey('hdr.$k'),
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
-        // Matches the original capture: 44x44 circles (visual), 48x48 hit
-        // areas (Android a11y minimum), y=4.
+        // Original capture: a flat, faint 43pt ring around a 15pt outline
+        // glyph. 44.3 x 48 hit area.
         child: SizedBox(
-          width: 48,
+          width: 44.3,
           height: 48,
           child: Center(
             child: Container(
-              width: 44,
-              height: 44,
+              width: 43,
+              height: 43,
+              alignment: Alignment.center,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: glass.surfaceTint,
-                border: Border.all(color: glass.surfaceBorder),
+                border: Border.all(
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? const Color(0xFF141416)
+                        : glass.surfaceBorder),
               ),
-              child: Transform.flip(
-                flipX: mirror,
-                child: Icon(icon, size: 20, color: colors.foreground),
-              ),
+              child: glyph != null
+                  ? CustomPaint(
+                      size: const Size(15.1, 15.1),
+                      painter: _GlyphPainter(
+                          glyph!,
+                          pressed == true
+                              ? colors.foreground
+                              : (Theme.of(context).brightness ==
+                                      Brightness.dark
+                                  ? const Color(0xFFA8A8A8)
+                                  : colors.foreground),
+                          (glyph == _Glyph.sidebar || glyph == _Glyph.sidePane)
+                              ? rtl
+                              : false),
+                    )
+                  : Icon(icon, size: 18, color: colors.foreground),
             ),
           ),
         ),

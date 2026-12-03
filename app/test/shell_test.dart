@@ -61,9 +61,9 @@ void main() {
     expect(c.read(chromeProvider).sidebar, isFalse);
   });
 
-  testWidgets('terminal button is gone from the header', (t) async {
+  testWidgets('header carries the terminal button (slot 3, old-app order)', (t) async {
     await pump(t, lang: 'en');
-    expect(btn('terminal'), findsNothing);
+    expect(btn('terminal'), findsOneWidget);
   });
 
   for (final rtl in [false, true]) {

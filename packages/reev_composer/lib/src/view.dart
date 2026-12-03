@@ -141,6 +141,13 @@ class _State extends ConsumerState<ReevComposerView> {
   /// here so the turn-end refocus has a stable target.
   FocusNode get _focus => widget.focusNode ?? (_ownedFocus ??= FocusNode());
 
+  bool _focused = false;
+  void _onFocus() {
+    if (_focused != _focus.hasFocus && mounted) {
+      setState(() => _focused = _focus.hasFocus);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -149,6 +156,7 @@ class _State extends ConsumerState<ReevComposerView> {
       text: ref.read(composerDraftProvider(_k.scope)).text,
     );
     _c.addListener(_onText);
+    _focus.addListener(_onFocus);
     _src = _newSource();
     _bus = ref.read(composerCommandBusProvider).inserts.listen(_onInsert);
   }
@@ -478,6 +486,7 @@ class _State extends ConsumerState<ReevComposerView> {
     _src.dispose();
     _draftN.flush();
     _c.removeListener(_onText);
+    _focus.removeListener(_onFocus);
     _c.dispose();
     _ownedFocus?.dispose();
     super.dispose();
@@ -628,6 +637,8 @@ class _State extends ConsumerState<ReevComposerView> {
                       fontSize: st!.toolbarFontSize,
                       color: st.toolbarDimColor),
               chevronSize: st?.toolbarFontSize == null ? 18 : 16,
+              collapsed: st?.toolbarFontSize != null && _focused,
+              collapsedColor: st?.toolbarDimColor,
               options: [
                 if (widget.onManageModels != null && manageLabel != null)
                   ReevOption(value: manageValue, label: manageLabel),
@@ -832,6 +843,7 @@ class _State extends ConsumerState<ReevComposerView> {
       toolbar: toolbar,
       header: widget.header,
       cardStyle: widget.cardStyle,
+      sending: flowState.submitting,
       // Trigger hints + search note under the suggestion popup (original
       // composer shortcuts row), from the canonical l10n catalog. English
       // literals stand in when no ReevL10n delegate is above (bare tests).

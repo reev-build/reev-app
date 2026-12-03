@@ -62,6 +62,23 @@ class ReevApp extends ConsumerStatefulWidget {
   ConsumerState<ReevApp> createState() => _ReevAppState();
 }
 
+/// The old app's dark screens are pure black (video: #000 on home and the
+/// conversation), the token is #161616. Applied at the app level only, and
+/// only to the stock dark background, so other variants keep their own.
+ThemeData _pureBlack(ThemeData t) {
+  final c = t.extension<ReevColors>();
+  if (c == null || c.background != const Color(0xFF161616)) return t;
+  const black = Color(0xFF000000);
+  return t.copyWith(
+    scaffoldBackgroundColor: black,
+    canvasColor: black,
+    extensions: [
+      for (final e in t.extensions.values)
+        if (e is ReevColors) c.copyWith(background: black) else e,
+    ],
+  );
+}
+
 class _ReevAppState extends ConsumerState<ReevApp> {
   late final GoRouter _router = widget.router ?? buildRouter();
 
@@ -77,8 +94,9 @@ class _ReevAppState extends ConsumerState<ReevApp> {
     // redeclaration here and no system fonts.
     final light = ReevThemes.byIdTheme(ref.watch(lightVariantProvider), uiFontSize: size)
         .copyWith(pageTransitionsTheme: reevPageTransitions);
-    final dark = ReevThemes.byIdTheme(ref.watch(darkVariantProvider), uiFontSize: size)
-        .copyWith(pageTransitionsTheme: reevPageTransitions);
+    final dark = _pureBlack(
+        ReevThemes.byIdTheme(ref.watch(darkVariantProvider), uiFontSize: size)
+            .copyWith(pageTransitionsTheme: reevPageTransitions));
     final dim = mode == ReevThemeMode.system
         ? (platform == Brightness.dark ? ThemeMode.dark : ThemeMode.light)
         : (mode == ReevThemeMode.zaiDark ? ThemeMode.dark : ThemeMode.light);

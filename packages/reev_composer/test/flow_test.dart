@@ -47,14 +47,14 @@ class Env {
 }
 
 void main() {
-  test('send clears draft optimistically before the ACK and marks pending', () async {
+  test('send keeps the draft visible until the ACK, then clears; marks pending', () async {
     final e = Env();
     await e.live();
     e.draftN.setText('hello');
     final gate = e.port.gate = Completer<SendResult>();
     final f = e.flow.submit();
     await pump();
-    expect(e.draft.text, '');
+    expect(e.draft.text, 'hello'); // old app: text stays while sending
     expect(e.overlay.single.type, 'sendText');
     expect(e.c.read(composerFlowProvider(e.key)).submitting, isTrue);
     expect(e.flow.canSend, isFalse); // no double submit

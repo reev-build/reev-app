@@ -208,6 +208,10 @@ class ToolCallRow {
   final bool backgrounded;
   final int? startedAt, endedAt;
 
+  /// o125 (optional, <=120 chars): the server's one-line summary shown after
+  /// the tool name. Null -> the builders' own summary from the input.
+  final String? subLabel;
+
   const ToolCallRow({
     required this.toolCallId,
     required this.toolName,
@@ -222,6 +226,7 @@ class ToolCallRow {
     this.backgrounded = false,
     this.startedAt,
     this.endedAt,
+    this.subLabel,
   });
 
   Map<String, Object?> get inputMap => _asMap(input) ?? const {};
@@ -248,6 +253,7 @@ class ToolCallRow {
       backgrounded: j['backgrounded'] == true,
       startedAt: _int(j['startedAt']),
       endedAt: _int(j['endedAt']),
+      subLabel: _str(j['subLabel']),
     );
   }
 

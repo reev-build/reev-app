@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
@@ -33,6 +34,7 @@ class RecordingWsTransport extends ReevWsConversationTransport {
               throw StateError('offline test transport'),
         ));
   final sent = <(String, String?, Map<String, dynamic>)>[];
+  bool hang = false;
   @override
   Future<CommandAckResult> sendCommand({
     required String type,
@@ -44,6 +46,7 @@ class RecordingWsTransport extends ReevWsConversationTransport {
     bool checkBase = true,
   }) async {
     sent.add((type, sessionId, payload));
+    if (hang) await Completer<void>().future;
     return CommandAckResult(commandId ?? 'cmd-1', 'accepted', 1);
   }
 }
@@ -53,14 +56,20 @@ ReevComposerCommands cmds(ReevWsConversationTransport tr) =>
         attachments: (id) => throw StateError('no attachments in test'));
 
 
+class HangPort extends FakePort {
+  @override
+  Future<SendResult> sendText(SendTextRequest r) => Completer<SendResult>().future;
+}
+
 void main() {
   setUpAll(loadReevTestFonts);
-  for (final loc in ['en', 'ar']) {
-    testWidgets('home shot 360x800 dpr3 $loc dark', (t) async {
+  for (final st in ['idle', 'focus', 'typed', 'sending'])
+  for (final loc in st == 'idle' ? ['en', 'ar'] : ['en']) {
+    testWidgets('home shot 360x800 dpr3 $loc dark $st', (t) async {
       t.view.physicalSize = const Size(1080, 2400);
       t.view.devicePixelRatio = 3;
       addTearDown(t.view.reset);
-      final tr = RecordingWsTransport();
+      final tr = RecordingWsTransport()..hang = st == 'sending';
       await t.pumpWidget(ProviderScope(
         overrides: [
           localeProvider.overrideWith((_) => Locale(loc)),
@@ -73,7 +82,7 @@ void main() {
           ])),
           activeWorkspaceIdProvider.overrideWith((_) => 'ws-1'),
           composerCommandsProvider.overrideWithValue(cmds(tr)),
-          composerPortProvider.overrideWithValue(FakePort()),
+          composerPortProvider.overrideWithValue(st == 'sending' ? HangPort() : FakePort()),
           conversationTransportProvider.overrideWithValue(tr),
           activeComposerBaseProvider.overrideWith((_) => (
                 workspace: const WorkspaceKey('/w'),
@@ -89,12 +98,13 @@ void main() {
             ...GlobalMaterialLocalizations.delegates,
           ],
           home: Builder(builder: (context) => Scaffold(
+            resizeToAvoidBottomInset: false,
             body: RepaintBoundary(
               key: const Key('shot'),
               child: MediaQuery(
                data: MediaQuery.of(context).copyWith(
-                   padding: const EdgeInsets.only(top: 38),
-                   viewPadding: const EdgeInsets.only(top: 38)),
+                   padding: const EdgeInsets.only(top: 36),
+                   viewPadding: const EdgeInsets.only(top: 36)),
                child: Stack(children: [
                 Positioned.fill(child: HomeScreen(
                 composerKey: const ComposerKey(
@@ -127,11 +137,28 @@ void main() {
         await t.pump(const Duration(milliseconds: 100));
       }
       for (final w in t.widgetList<Text>(find.byType(Text))) { if ((w.data ?? '').contains('deepseek') || w.data=='On') { final r = t.getRect(find.byWidget(w)); debugPrint('TXT ${w.data} $r ${w.style?.color}'); } }
+      if (st != 'idle') {
+        t.view.viewInsets = const FakeViewPadding(bottom: 3 * 300);
+        await t.tap(find.byType(TextField));
+        for (var i = 0; i < 8; i++) {
+          await t.pump(const Duration(milliseconds: 100));
+        }
+      }
+      if (st == 'typed' || st == 'sending') {
+        await t.enterText(find.byType(TextField), 'Fix the login bug');
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      if (st == 'sending') {
+        await t.tap(find.byIcon(Icons.arrow_upward));
+        for (var i = 0; i < 12; i++) {
+          await t.pump(const Duration(milliseconds: 100));
+        }
+      }
       await t.runAsync(() async {
         final b = t.renderObject<RenderRepaintBoundary>(find.byKey(const Key('shot')));
         final img = await b.toImage(pixelRatio: 3);
         final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
-        File('/tmp/shot/home_${loc}_360x800_dpr3.png').writeAsBytesSync(bytes!.buffer.asUint8List());
+        File('/tmp/shot/home_${loc}_360x800_dpr3${st == 'idle' ? '' : '_$st'}.png').writeAsBytesSync(bytes!.buffer.asUint8List());
       });
     });
   }

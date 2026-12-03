@@ -25,6 +25,8 @@ const Color kHomeDarkPage = Color(0xFF000000);
 const Color kHomeDarkCard = Color(0xFF0A0A0A);
 const double kHomeCardRadius = 21.3;
 const double kHomeProjectZone = 55.3;
+const double kHomeFocusLift = 82.2;
+const double kHomeFocusNarrow = 14.2;
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({
@@ -76,17 +78,23 @@ class HomeScreen extends StatelessWidget {
     // card top 384.7 (52.7 below the greeting), chips 22 under the card.
     // Fixed offsets, no Spacers: the content sits in the upper two thirds.
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final kb = MediaQuery.viewInsetsOf(context).bottom > 0;
     return ColoredBox(
       color: dark ? kHomeDarkPage : colors.background,
-      child: CustomScrollView(
+      child: _FocusBuilder(
+        builder: (context, focused) => CustomScrollView(
         key: const ValueKey('home.scroll'),
         slivers: [
           SliverToBoxAdapter(
-            child: Padding(
+            // Old app, composer focused with the keyboard up: the whole block
+            // moves up 82.2pt and the right edge pulls in 14.2pt (video).
+            child: AnimatedPadding(
+              duration: const Duration(milliseconds: 250),
+              curve: Curves.easeOutCubic,
               padding: EdgeInsetsDirectional.fromSTEB(
                 16,
-                kHomeGreetingTop,
-                16,
+                focused && kb ? kHomeGreetingTop - kHomeFocusLift : kHomeGreetingTop,
+                focused && kb ? 16 + kHomeFocusNarrow : 16,
                 16 + MediaQuery.viewPaddingOf(context).bottom,
               ),
               child: Column(
@@ -101,6 +109,7 @@ class HomeScreen extends StatelessWidget {
             ),
           ),
         ],
+      ),
       ),
     );
   }
@@ -135,6 +144,8 @@ class HomeScreen extends StatelessWidget {
                       sendDiameter: 41.3,
                       sendFill: Color(0xFF898989),
                       sendIconColor: Color(0xFF070707),
+                      sendActiveFill: Color(0xFFFFFFFF),
+                      sendActiveIconColor: Color(0xFF000000),
                       sendIconSize: 22,
                       plusSize: 20,
                       toolbarTextColor: Color(0xFFF8F8F8),
@@ -457,4 +468,24 @@ class _TimeGreetingState extends State<_TimeGreeting> {
       ),
     ));
   }
+}
+
+/// Rebuilds its child when focus enters or leaves the subtree (the composer's
+/// field), so the home layout can react to it.
+class _FocusBuilder extends StatefulWidget {
+  const _FocusBuilder({required this.builder});
+  final Widget Function(BuildContext, bool focused) builder;
+  @override
+  State<_FocusBuilder> createState() => _FocusBuilderState();
+}
+
+class _FocusBuilderState extends State<_FocusBuilder> {
+  bool _f = false;
+  @override
+  Widget build(BuildContext context) => Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onFocusChange: (v) => setState(() => _f = v),
+        child: widget.builder(context, _f),
+      );
 }

@@ -62,7 +62,7 @@ final chromeProvider =
 /// timeline can filter reasoning rows (reference default: off; only each
 /// turn's first reasoning row shows). SettingsScreen keeps this in sync with
 /// the persisted SettingsController value.
-final showReasoningProvider = StateProvider<bool>((_) => false);
+final showReasoningProvider = StateProvider<bool>((_) => true);
 
 /// Bumped by the header "new task" button on home: HomeScreen is keyed with
 /// this counter, so the draft composer is recreated from the (cleared) draft.

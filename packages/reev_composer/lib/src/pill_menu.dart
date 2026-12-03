@@ -16,7 +16,13 @@ class ComposerPillMenu<T> extends StatelessWidget {
     this.labelStyle,
     this.suffixStyle,
     this.chevronSize = 18,
+    this.collapsed = false,
+    this.collapsedColor,
   });
+  /// Focused home composer: the trigger shrinks to a cube icon plus a green
+  /// bar (old app). Still opens the same menu.
+  final bool collapsed;
+  final Color? collapsedColor;
   /// Dimmer text after the label (the model switcher's thought level, "On").
   final String? triggerSuffix;
   final TextStyle? labelStyle;
@@ -49,7 +55,22 @@ class ComposerPillMenu<T> extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: ReevPill.hitHeight, minWidth: ReevPill.hitHeight),
           child: Padding(
             padding: const EdgeInsetsDirectional.symmetric(horizontal: ReevSpacing.s2),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
+            child: collapsed
+                ? Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.view_in_ar_outlined,
+                        size: 16,
+                        color: collapsedColor ?? colors.foregroundSubtle),
+                    const SizedBox(width: 6),
+                    Container(
+                      width: 2.8,
+                      height: 14.1,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF4ABB71),
+                        borderRadius: BorderRadius.circular(1.4),
+                      ),
+                    ),
+                  ])
+                : Row(mainAxisSize: MainAxisSize.min, children: [
               Flexible(
                 child: Text(triggerLabel ?? current.label,
                     overflow: TextOverflow.ellipsis,

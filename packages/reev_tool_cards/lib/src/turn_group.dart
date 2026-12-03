@@ -36,6 +36,10 @@ class TurnGroupHeader extends StatefulWidget {
 
   /// When > 0 and the turn is finished, the label ends with "· N tools".
   final int toolCount;
+
+  /// Append "· N tools" to the finished label (default true). The phone
+  /// shell turns it off: the old app shows only "Worked for 17 s".
+  final bool showToolCount;
   final ToolStrings l10n;
   const TurnGroupHeader({
     super.key,
@@ -44,6 +48,7 @@ class TurnGroupHeader extends StatefulWidget {
     required this.child,
     this.defaultOpen = false,
     this.toolCount = 0,
+    this.showToolCount = true,
     this.l10n = const ToolStrings('en'),
   });
   @override
@@ -65,7 +70,7 @@ class _TurnGroupHeaderState extends State<TurnGroupHeader> {
       TurnState.interrupted => l.t('interrupted'),
     };
     final finished = widget.state != TurnState.working;
-    if (!finished || widget.toolCount <= 0) return base;
+    if (!finished || widget.toolCount <= 0 || !widget.showToolCount) return base;
     return '$base \u00b7 ${l.f('toolsCount', widget.toolCount.toString())}';
   }
 
@@ -93,7 +98,7 @@ class _TurnGroupHeaderState extends State<TurnGroupHeader> {
                       child: Text(_label(),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: c.subtle))),
+                          style: TextStyle(color: c.subtle, fontSize: 13, height: 20 / 13))),
                   ...[
                     const SizedBox(width: 8),
                     Opacity(

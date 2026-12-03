@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../interfaces/controller.dart';
@@ -8,6 +9,7 @@ import '../logic/gen_ui_references.dart';
 import '../model/rows.dart';
 import 'package:reev_design/reev_design.dart';
 import 'bidi.dart';
+import 'thought_row.dart';
 import 'cua_group.dart';
 import 'gen_ui_card.dart';
 import 'min_hit_target.dart';
@@ -365,10 +367,8 @@ class RowView extends StatelessWidget {
         ),
       ReasoningRow r => rc.showReasoning
           ? Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 12, 4),
-              child: AutoDirText('${s.t('reasoning')}: ${r.text}',
-                  style: th.textTheme.bodySmall
-                      ?.copyWith(fontStyle: FontStyle.italic)))
+              padding: const EdgeInsetsDirectional.fromSTEB(9, 0, 9, 0),
+              child: ThoughtRow(row: r))
           : const SizedBox.shrink(),
       ToolCallRow r => Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(9, 0, 9, 0),
@@ -447,27 +447,84 @@ class GenericToolCard extends StatelessWidget {
 /// through the integrated reev_tool_cards ToolRowList with the
 /// "Worked for N s / Working for N s" header; non-tool items (rare) render
 /// below via RowView.
-class _WorkedFor extends StatelessWidget {
+class _WorkedFor extends StatefulWidget {
   const _WorkedFor(this.row);
   final WorkedForRow row;
   @override
+  State<_WorkedFor> createState() => _WorkedForState();
+}
+
+class _WorkedForState extends State<_WorkedFor> {
+  Timer? _tick;
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(_WorkedFor old) {
+    super.didUpdateWidget(old);
+    _sync();
+  }
+
+  void _sync() {
+    final want = widget.row.running && widget.row.startedAt != null;
+    if (want && _tick == null) {
+      _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
+    } else if (!want) {
+      _tick?.cancel();
+      _tick = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  int get _seconds {
+    final r = widget.row;
+    if (r.running && r.startedAt != null) {
+      final s = DateTime.now().difference(r.startedAt!).inSeconds;
+      return s < 0 ? 0 : s;
+    }
+    return r.seconds;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final row = widget.row;
     final toolItems = row.items.whereType<ToolCallRow>().toList();
-    final other = row.items.where((r) => r is! ToolCallRow).toList();
+    final thoughts = row.items.whereType<ReasoningRow>().toList();
+    final other = row.items
+        .where((r) => r is! ToolCallRow && r is! ReasoningRow)
+        .toList();
+    final rc = RowRenderContext.of(context);
+    final showThoughts = thoughts.isNotEmpty && rc.showReasoning;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (toolItems.isNotEmpty)
+      if (toolItems.isNotEmpty || showThoughts)
         Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(9, 0, 9, 0),
           // Re-create the group when the turn finishes so it collapses.
           // Key('worked-for'): a11y tests target the group toggle by key.
           child: KeyedSubtree(
             key: ValueKey('turn-${row.running}'),
-            child: toolRowsFor(context, toolItems,
-                segmentRunning: row.running,
-                turn: tc.TurnInfo(
-                    row.running ? tc.TurnState.working : tc.TurnState.worked,
-                    duration: row.seconds > 0 ? Duration(seconds: row.seconds) : null,
-                    defaultOpen: row.running)),
+            child: tc.TurnGroupHeader(
+              state: row.running ? tc.TurnState.working : tc.TurnState.worked,
+              duration: _seconds > 0 ? Duration(seconds: _seconds) : null,
+              defaultOpen: row.running,
+              showToolCount: false,
+              l10n: tc.ToolStrings(Localizations.localeOf(context).languageCode),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                if (showThoughts) for (final r in thoughts) ThoughtRow(row: r),
+                if (toolItems.isNotEmpty)
+                  toolRowsFor(context, toolItems, segmentRunning: row.running),
+              ]),
+            ),
           ),
         ),
       for (final r in other) RowView(r),
@@ -491,7 +548,8 @@ Widget toolRowsFor(BuildContext context, List<ToolCallRow> rows,
       registry: registry,
       ctx: ctx,
       segmentRunning: segmentRunning,
-      nameOnly: true,
+      nameOnly: false,
+      showToolCount: false,
       turn: turn,
     );
   }
@@ -544,11 +602,21 @@ Widget toolRowsFor(BuildContext context, List<ToolCallRow> rows,
       duration: t.duration,
       defaultOpen: t.defaultOpen,
       toolCount: rows.length,
+      showToolCount: false,
       l10n: ctx.l10n,
       child: list);
 }
 
 /// Last running card's title (or the last card's), matching tool-cards'
+
+Object? _decodeInput(Object? raw) {
+  if (raw is! String || raw.isEmpty) return raw;
+  try {
+    return jsonDecode(raw);
+  } catch (_) {
+    return null;
+  }
+}
 
 /// Pane ToolCallRow -> tool-cards ToolCallRow. The pane payload is sparse;
 /// read fields defensively and fall back to a plain running/success row.
@@ -561,6 +629,12 @@ tc.ToolCallRow adaptToolRow(ToolCallRow r) => tc.ToolCallRow(
               ? tc.ToolRowStatus.error
               : tc.ToolRowStatus.success,
       inputText: r.payload['input'] as String?,
+      // The row builders read the decoded map; without it the command /
+      // path sub-label never shows (inputText alone leaves inputMap empty).
+      input: _decodeInput(r.payload['input']),
+      subLabel: r.payload['subLabel'] as String?,
+      startedAt: (r.payload['startedAt'] as num?)?.toInt(),
+      endedAt: (r.payload['endedAt'] as num?)?.toInt(),
       outputText: r.payload['output'] as String?,
       errorMessage: r.payload['error'] as String?,
       outputPreview: r.payload['preview'] as String?,

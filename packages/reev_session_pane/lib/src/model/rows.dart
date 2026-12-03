@@ -44,8 +44,16 @@ class QueuedInputRow extends ConversationRow {
 }
 
 class ReasoningRow extends ConversationRow {
-  const ReasoningRow(super.id, {required this.text});
+  const ReasoningRow(super.id,
+      {required this.text, this.durationMs, this.createdAt, this.streaming = false});
   final String text;
+
+  /// o125 (optional): closed reasoning duration. Null -> "a few seconds".
+  final int? durationMs;
+
+  /// While [streaming], the label ticks locally from this instant.
+  final DateTime? createdAt;
+  final bool streaming;
 }
 
 /// Tool calls are opaque to the pane: [toolName] + [payload] are handed to the
@@ -86,8 +94,15 @@ class UnknownRow extends ConversationRow {
 /// one turn, hidden until expanded (original app behavior).
 class WorkedForRow extends ConversationRow {
   const WorkedForRow(super.id,
-      {required this.seconds, this.items = const [], this.running = false});
+      {required this.seconds,
+      this.items = const [],
+      this.running = false,
+      this.startedAt});
   final int seconds;
+
+  /// o125 (optional): control.activeWorks[0].startedAt. While [running] the
+  /// header ticks locally from it; null -> [seconds] is shown as given.
+  final DateTime? startedAt;
   final List<ConversationRow> items;
   final bool running;
 }

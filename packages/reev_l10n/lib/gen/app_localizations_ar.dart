@@ -27028,6 +27028,14 @@ class ReevL10nAr extends ReevL10n {
   }
 
   @override
+  String get settingsSubagentsSaveConflict =>
+      'يوجد وكيل فرعي بهذا الاسم بالفعل.';
+
+  @override
+  String get settingsSubagentsSaveFailed =>
+      'تعذّر حفظ الوكيل الفرعي. حاول مرة أخرى.';
+
+  @override
   String settingsSubagentsFooterSummary(int count, String enabled) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

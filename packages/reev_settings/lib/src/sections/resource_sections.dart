@@ -1,4 +1,5 @@
 import 'mcp_section.dart';
+import 'subagent_form.dart';
 import 'plugins_section.dart' show PluginsListSection;
 import 'plugins_store_section.dart' show PluginsStoreSection;
 export 'mcp_section.dart';
@@ -105,7 +106,10 @@ class _ResourceSectionState<T> extends State<_ResourceSection<T>> {
               hint: widget.searchHint,
               clearLabel: l.settingsSearchClear,
             ),
-            if (widget.items.isEmpty)
+            if (widget.items.isEmpty &&
+                (widget.extraGroups?.call(query).isNotEmpty ?? false))
+              const SizedBox.shrink()
+            else if (widget.items.isEmpty)
               SettingsEmpty(
                 icon: widget.emptyIcon,
                 title: widget.emptyTitle,
@@ -340,20 +344,13 @@ class SubagentsSection extends StatelessWidget {
           ? SettingsSwitch(
               value: s.enabled,
               label: l.settingsSubagentsToggleAria(s.name),
-              onChanged: (v) => scope.c.update(
-                (c) => c.subagents = [
-                  for (final k in c.subagents)
-                    k == s
-                        ? SubagentItem(
-                            name: k.name,
-                            description: k.description,
-                            toolsCount: k.toolsCount,
-                            builtIn: k.builtIn,
-                            enabled: v,
-                          )
-                        : k,
-                ],
-              ),
+              onChanged: (v) {
+                scope.c.update((c) => c.subagents = [
+                      for (final k in c.subagents)
+                        k == s ? k.copyWith(enabled: v) : k
+                    ]);
+                scope.c.onSubagentToggle?.call(s, v);
+              },
             )
           : null,
     );
@@ -404,6 +401,25 @@ class SubagentsSection extends StatelessWidget {
       searchEmpty: l.settingsSubagentsEmpty,
       emptyIcon: Icons.smart_toy_outlined,
       newLabel: l.settingsSubagentsAddNew,
+      formBuilder: scope.c.onSubagentSave == null
+          ? null
+          : (context, item, close) => SubagentForm(
+                scope: scope,
+                initial: item,
+                onClose: close,
+                onSave: (next) async {
+                  final err = await scope.c.onSubagentSave!(item, next);
+                  if (err == null) close();
+                  return err;
+                },
+                onDelete: item == null || scope.c.onSubagentDelete == null
+                    ? null
+                    : () async {
+                        final err = await scope.c.onSubagentDelete!(item);
+                        if (err == null) close();
+                        return err;
+                      },
+              ),
       rowBuilder: (context, s) => row(s, toggle: true),
       extraGroups: (q) {
         final b = [

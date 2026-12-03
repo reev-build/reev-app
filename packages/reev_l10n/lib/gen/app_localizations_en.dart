@@ -26466,6 +26466,14 @@ class ReevL10nEn extends ReevL10n {
   }
 
   @override
+  String get settingsSubagentsSaveConflict =>
+      'A subagent with this name already exists.';
+
+  @override
+  String get settingsSubagentsSaveFailed =>
+      'Could not save the subagent. Try again.';
+
+  @override
   String settingsSubagentsFooterSummary(int count, String enabled) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

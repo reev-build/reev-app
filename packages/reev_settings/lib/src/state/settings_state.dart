@@ -294,6 +294,15 @@ class SubagentItem {
     this.toolsCount,
     this.builtIn = false,
     this.enabled = true,
+    this.id,
+    this.path,
+    this.color,
+    this.systemPrompt = '',
+    this.tools,
+    this.injectAgentsMd = true,
+    this.scopeIsWorkspace = false,
+    this.fromPlugin = false,
+    this.extra = const {},
   });
   final String name;
   final String? description;
@@ -302,6 +311,35 @@ class SubagentItem {
   final int? toolsCount;
   final bool builtIn;
   final bool enabled;
+
+  /// Hub fields (host/subagents/list). [id] and [path] address the agent for
+  /// setEnabled / updateAgent / deleteAgent. [tools] null or ['*'] = all.
+  final String? id, path, color;
+  final String systemPrompt;
+  final List<String>? tools;
+  final bool injectAgentsMd, scopeIsWorkspace, fromPlugin;
+
+  /// Hub config keys the form does not edit (model, permissionMode,
+  /// maxTurns, skills, disallowedTools, background). Kept and re-sent on
+  /// update so an edit never drops them.
+  final Map<String, Object?> extra;
+
+  SubagentItem copyWith({bool? enabled}) => SubagentItem(
+    name: name,
+    description: description,
+    toolsCount: toolsCount,
+    builtIn: builtIn,
+    enabled: enabled ?? this.enabled,
+    id: id,
+    path: path,
+    color: color,
+    systemPrompt: systemPrompt,
+    tools: tools,
+    injectAgentsMd: injectAgentsMd,
+    scopeIsWorkspace: scopeIsWorkspace,
+    fromPlugin: fromPlugin,
+    extra: extra,
+  );
 }
 
 enum ProviderStatus { connected, notConfigured, error }
@@ -659,6 +697,15 @@ class SettingsController extends ChangeNotifier {
   Future<String?> Function(SkillItem item)? onSkillDelete;
   void Function()? onSkillCreate;
   void Function()? onSkillImport;
+
+  /// Subagent definitions (app layer, host/subagents). Save gets the item
+  /// being edited (null = create); each returns an error text or null, and
+  /// the app reloads [subagents] afterwards. Without a hook the Add entry is
+  /// hidden and edits stay local.
+  Future<String?> Function(SubagentItem? editing, SubagentItem next)?
+  onSubagentSave;
+  Future<String?> Function(SubagentItem item)? onSubagentDelete;
+  void Function(SubagentItem item, bool enabled)? onSubagentToggle;
 
   /// Provider hooks (app layer, hub provider-settings). Each returns an error
   /// text, or null on success; the app reloads [providers] afterwards.

@@ -4330,6 +4330,8 @@
   "settingsSubagentsTableModel": "النموذج",
   "settingsSubagentsTableTools": "الأدوات",
   "settingsSubagentsTableEnabled": "مفعّل",
+  "settingsSubagentsSaveConflict": "يوجد وكيل فرعي بهذا الاسم بالفعل.",
+  "settingsSubagentsSaveFailed": "تعذّر حفظ الوكيل الفرعي. حاول مرة أخرى.",
   "settingsSubagentsFooterSummary": "{count, plural, zero{{count} وكيلًا فرعيًا · ⁨{enabled}⁩ مفعّلين} one{وكيل فرعي واحد · ⁨{enabled}⁩ مفعّلين} two{وكيلان فرعيان · ⁨{enabled}⁩ مفعّلين} few{{count} وكلاء فرعيين · ⁨{enabled}⁩ مفعّلين} many{{count} وكيلًا فرعيًا · ⁨{enabled}⁩ مفعّلين} other{{count} وكيلًا فرعيًا · ⁨{enabled}⁩ مفعّلين}}",
   "settingsSubagentsToolsCount": "{count, plural, zero{لا أدوات} one{أداة واحدة} two{أداتان} few{{count} أدوات} many{{count} أداة} other{{count} أداة}}",
   "settingsSubagentsToolsInherit": "وراثة الأدوات",

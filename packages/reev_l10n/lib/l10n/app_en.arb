@@ -34255,6 +34255,10 @@
       }
     }
   },
+  "settingsSubagentsSaveConflict": "A subagent with this name already exists.",
+  "@settingsSubagentsSaveConflict": {},
+  "settingsSubagentsSaveFailed": "Could not save the subagent. Try again.",
+  "@settingsSubagentsSaveFailed": {},
   "settingsSubagentsFooterSummary": "{count, plural, one{{count} subagent · {enabled} enabled} other{{count} subagents · {enabled} enabled}}",
   "@settingsSubagentsFooterSummary": {
     "description": "Source key: settings.subagents.footerSummary",

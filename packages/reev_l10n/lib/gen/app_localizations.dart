@@ -43573,6 +43573,18 @@ abstract class ReevL10n {
   /// **'{count, plural, one{{count} skill · {enabled} enabled} other{{count} skills · {enabled} enabled}}'**
   String settingsSkillsFooterSummary(int count, String enabled);
 
+  /// No description provided for @settingsSubagentsSaveConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'A subagent with this name already exists.'**
+  String get settingsSubagentsSaveConflict;
+
+  /// No description provided for @settingsSubagentsSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save the subagent. Try again.'**
+  String get settingsSubagentsSaveFailed;
+
   /// Source key: settings.subagents.footerSummary
   ///
   /// In en, this message translates to:

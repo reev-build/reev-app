@@ -21,6 +21,7 @@ import '../shell/model_registry_hub.dart';
 import '../shell/provider_hub.dart';
 import '../shell/plugins_settings_hub.dart';
 import '../shell/skills_hub.dart';
+import '../shell/subagent_defs_hub.dart';
 import '../shell/settings_prefs.dart';
 import '../shell/subagent_limits.dart';
 
@@ -77,6 +78,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     if (seededProviders != null) {
       _c.update((s) => s.providers = seededProviders);
     }
+    final seededSubagents = ref.read(subagentDefsProvider).valueOrNull;
+    if (seededSubagents != null) _c.update((s) => s.subagents = seededSubagents);
     final seededSkills = ref.read(skillsListProvider).valueOrNull;
     if (seededSkills != null) _c.update((s) => s.skills = seededSkills);
     final seededMcp = ref.read(mcpServersProvider).valueOrNull;
@@ -140,6 +143,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     _c.onModelDelete = (p, m) => viaHub((r) => deleteModel(r, p, m));
     _c.onModelLabel = (p, m, t) => viaHub((r) => setModelLabel(r, p, m, t));
     _c.onProvidersRefresh = () async => ref.invalidate(providersListProvider);
+    _c.onSubagentSave = (editing, next) => saveSubagent(ref, editing, next);
+    _c.onSubagentDelete = (item) => deleteSubagent(ref, item);
+    _c.onSubagentToggle = (item, v) async {
+      final ok = await setSubagentEnabled(ref, item, v);
+      ref.invalidate(subagentDefsProvider);
+      if (!ok && mounted) {
+        ReevToaster.show(context,
+            message: hubErrorText(context, 'fault.service.unavailable'),
+            kind: ReevToastKind.warning);
+      }
+    };
     // Discover + connectivity test run in the hub (it holds the stored key).
     _c.onModelsDiscover = (id) async {
       final rpc = ref.read(hostRpcProvider);
@@ -358,6 +372,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   @override
   Widget build(BuildContext context) {
     final r = context.r;
+    ref.listen(subagentDefsProvider, (_, next) {
+      final items = next.valueOrNull;
+      if (items != null) _c.update((s) => s.subagents = items);
+    });
     // Live skills list replaces the placeholder rows once the hub answers.
     ref.listen(skillsListProvider, (_, next) {
       final items = next.valueOrNull;

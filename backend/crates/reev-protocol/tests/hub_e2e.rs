@@ -357,6 +357,29 @@ async fn command_accept_duplicate_stale_and_query() {
     assert!(e.is_err() || e.unwrap()["status"] == "rejected");
 }
 
+// createSession carries attachment refs under firstInput (v4 attachment-ref.ts). An unknown ref must
+// reject the create: a session opened with a first input that silently lost its file is a wrong turn the
+// user cannot see. sendText keeps the original's drop.
+#[tokio::test]
+async fn create_session_rejects_an_unknown_attachment_ref() {
+    let mut t = start(vec![]).await;
+    let e = t
+        .call(
+            "v4/command",
+            envelope(
+                "cmd-att",
+                "createSession",
+                json!({"workspaceId": "/w", "firstInput": {"text": "hi", "attachments": [
+                    {"ref": "u-unknown", "fileName": "a.txt", "mime": "text/plain", "bytes": 1}]}}),
+                json!({"sessionId": null}),
+            ),
+        )
+        .await;
+    let (code, msg) = e.expect_err("an unknown attachment ref must reject the create");
+    assert_eq!(code, "proto.invalidPayload");
+    assert!(msg.contains("attachment ref not found: u-unknown"), "{msg}");
+}
+
 #[tokio::test]
 async fn ui_owned_slash_command_returns_client_action() {
     let mut t = start_cfg(|cfg| {

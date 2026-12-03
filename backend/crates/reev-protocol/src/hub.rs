@@ -1990,21 +1990,21 @@ impl Handler for ConnHandler {
                 if !raw.is_object() {
                     return Err(invalid("params"));
                 }
-                // sendText attachments: committed upload refs become files on disk (REEV_ATTACH_DIR/files) the
-                // engine hands to the model as `[Attachment: <path>]`; an unknown/expired ref is dropped.
+                // v4 attachment refs: committed upload refs become files on disk (REEV_ATTACH_DIR/files) the
+                // engine hands to the model as `[Attachment: <path>]`. sendText carries them at
+                // /payload/attachments, createSession at /payload/firstInput/attachments. sendText keeps the
+                // original's drop of an unknown ref; createSession rejects, because a first input that lost
+                // its file silently is a turn the user cannot see was wrong.
                 let mut raw = raw;
-                if raw.get("type").and_then(Value::as_str) == Some("sendText") {
-                    let dir = std::env::var_os("REEV_ATTACH_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("reev-attach"));
-                    if let Some(atts) = raw.pointer_mut("/payload/attachments").and_then(Value::as_array_mut) {
-                        let up = hub.uploads.lock().unwrap_or_else(|e| e.into_inner());
-                        for a in atts.iter_mut() {
-                            let r = a.get("ref").and_then(Value::as_str).unwrap_or("").to_string();
-                            if let Some(path) = up.materialize(&r, &dir) {
-                                a["ref"] = json!(path.to_string_lossy());
-                                if a.get("bytes").is_none() { a["bytes"] = json!(up.blob(&r).map(|b| b.bytes.len()).unwrap_or(0)); }
-                            }
-                        }
-                    }
+                let create = raw.get("type").and_then(Value::as_str) == Some("createSession");
+                let dir = std::env::var_os("REEV_ATTACH_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("reev-attach"));
+                let missing = {
+                    let up = hub.uploads.lock().unwrap_or_else(|e| e.into_inner());
+                    crate::attachments::materialize_command_refs(&mut raw, &up, &dir)
+                };
+                if create && !missing.is_empty() {
+                    log::info!(target: "REEV", "REEV_V4_ATTACH reject cmd=createSession missing={}", missing.len()); // logcat marker
+                    return Err(invalid(&format!("attachment ref not found: {}", missing[0])));
                 }
                 if let Some(cid) = raw.get("clientId").and_then(Value::as_str) {
                     scope

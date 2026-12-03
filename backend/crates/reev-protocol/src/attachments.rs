@@ -557,6 +557,40 @@ impl UploadStore {
     }
 }
 
+/// v4 attachment refs on a command payload become real files the engine can read: each committed
+/// upload ref is replaced by the absolute path `materialize` wrote, so the engine's `map_attachments`
+/// turns it into `[Attachment: <path>]`.
+///
+/// `sendText` carries them at `/payload/attachments`; `createSession` at `/payload/firstInput/attachments`
+/// (v4 `createSession.firstInput.attachments`, `attachment-ref.ts`). Returns the refs that resolved to
+/// nothing so the caller decides: `sendText` keeps the original's drop, `createSession` rejects - a first
+/// input that silently lost its file is a turn the user cannot see was wrong.
+/// A ref that is already an existing absolute path is not a loss (a client that resolved it itself).
+pub fn materialize_command_refs(raw: &mut Value, up: &UploadStore, dir: &std::path::Path) -> Vec<String> {
+    let ptr = match raw.get("type").and_then(Value::as_str) {
+        Some("sendText") => "/payload/attachments",
+        Some("createSession") => "/payload/firstInput/attachments",
+        _ => return vec![],
+    };
+    let mut missing = vec![];
+    let Some(atts) = raw.pointer_mut(ptr).and_then(Value::as_array_mut) else { return missing };
+    for a in atts.iter_mut() {
+        let r = a.get("ref").and_then(Value::as_str).unwrap_or("").to_string();
+        if let Some(path) = up.materialize(&r, dir) {
+            a["ref"] = json!(path.to_string_lossy());
+            if a.get("bytes").is_none() {
+                a["bytes"] = json!(up.blob(&r).map(|b| b.bytes.len()).unwrap_or(0));
+            }
+        } else {
+            let p = std::path::Path::new(&r);
+            if !(p.is_absolute() && p.is_file()) {
+                missing.push(r);
+            }
+        }
+    }
+    missing
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -579,6 +613,35 @@ mod tests {
             total_chunks: chunks,
             checksum: sha(data),
         }
+    }
+
+    #[test]
+    fn create_session_attachment_refs_become_paths_and_unknown_refs_are_reported() {
+        let dir = std::env::temp_dir().join(format!("reev-att-cmd-test-{}", std::process::id()));
+        let mut s = UploadStore::with_dir(dir.clone(), DEFAULT_BLOB_TTL_MS);
+        let t = Instant::now();
+        let data = b"hello";
+        s.begin(1, bp("u9", data, 1), t).unwrap();
+        s.chunk(1, "u9", "s1", 0, &base64_encode(data), t).unwrap();
+        let rf = s.commit(1, "u9", "s1", t).unwrap()["ref"].as_str().unwrap().to_string();
+
+        let out = dir.join("out");
+        // v4 createSession carries the refs under firstInput, not at the payload root.
+        let mut raw = json!({"type": "createSession", "payload": {"firstInput": {"text": "hi",
+            "attachments": [{"ref": rf, "fileName": "a.txt", "mime": "text/plain"}]}}});
+        let missing = materialize_command_refs(&mut raw, &s, &out);
+        assert!(missing.is_empty());
+        let p = raw.pointer("/payload/firstInput/attachments/0/ref").unwrap().as_str().unwrap().to_string();
+        assert!(std::path::Path::new(&p).is_absolute());
+        assert_eq!(std::fs::read(&p).unwrap(), data);
+        assert_eq!(*raw.pointer("/payload/firstInput/attachments/0/bytes").unwrap(), json!(5));
+
+        // sendText keeps its own pointer; an unknown ref is reported rather than vanishing.
+        let mut send = json!({"type": "sendText", "payload": {"text": "x", "attachments": [{"ref": "u-nope"}]}});
+        assert_eq!(materialize_command_refs(&mut send, &s, &out), vec!["u-nope".to_string()]);
+        // A ref that is already an existing absolute path is not a loss (client resolved it itself).
+        let mut again = json!({"type": "createSession", "payload": {"firstInput": {"attachments": [{"ref": p.clone()}]}}});
+        assert!(materialize_command_refs(&mut again, &s, &out).is_empty());
     }
 
     #[test]

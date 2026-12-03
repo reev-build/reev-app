@@ -545,7 +545,18 @@ impl CommandExecutor for EngineExecutor {
             p["thoughtLevel"] = json!(t);
         }
         let plan = env.payload.pointer("/firstInput/planEnabled").or_else(|| env.payload.pointer("/config/planEnabled")).and_then(Value::as_bool);
+        // v4 createSession.firstInput: text, attachments, modelSelection, mode, planEnabled. Attachments
+        // reach the model only through the send below, so they ride it (already materialized to paths by
+        // the hub). A first input may be files with no text.
+        let first_atts: Vec<Value> = env.payload.pointer("/firstInput/attachments").and_then(Value::as_array).cloned().unwrap_or_default();
         let first = env.payload.pointer("/firstInput/text").and_then(Value::as_str).map(str::to_string);
+        let first = if first.is_none() && !first_atts.is_empty() { Some(String::new()) } else { first };
+        // v4 createSession.mcpServers (runtime-startup config that cannot be backfilled after the first
+        // send). This host connects MCP servers host-wide from the user's config files, not per session, so
+        // the key is not forwarded: say so in the log rather than acking as if the servers were connected.
+        if let Some(servers) = env.payload.get("mcpServers").and_then(Value::as_array).filter(|s| !s.is_empty()) {
+            log::info!("REEV_V4_ACK cmd=createSession mcpServers=notConnected count={}", servers.len()); // logcat marker
+        }
         let r = self.raw("createSession", p);
         match &r {
             Ok(_) => log::info!("REEV_V4_ACK cmd=createSession result=accepted"), // logcat marker
@@ -561,7 +572,11 @@ impl CommandExecutor for EngineExecutor {
                 }
                 let mut input = None;
                 if let (Some(t), Some(id)) = (first, sid.as_ref()) {
-                    match self.raw("sendMessage", json!({"sessionId": id, "text": t})) {
+                    let mut sp = json!({"sessionId": id, "text": t});
+                    if !first_atts.is_empty() {
+                        sp["attachments"] = json!(first_atts);
+                    }
+                    match self.raw("sendMessage", sp) {
                         Err((c, m)) => {
                             log::info!("REEV_V4_ACK cmd=sendMessage result=err code={c}"); // logcat marker
                             return Self::fail(&c, &m);
@@ -893,6 +908,66 @@ mod create_session_result_tests {
         assert_eq!(res["sessionId"], json!("s-new"));
         assert_eq!(res["input"]["delivery"], json!("startNow"));
         assert_eq!(res["input"]["inputId"], json!("cmd-1"));
+    }
+
+    /// Records every engine call so a test can prove what actually reached the runtime.
+    struct Rec(Mutex<Vec<(String, Value)>>);
+    impl Service for Rec {
+        fn channel(&self) -> &'static str { "zcode-session" }
+        fn commands(&self) -> &'static [&'static str] { &["createSession", "sendMessage"] }
+        fn call(&self, c: &str, p: Value) -> SvcResult {
+            self.0.lock().unwrap().push((c.to_string(), p));
+            match c {
+                "createSession" => Ok(json!({"sessionId": "s-new", "session": {"sessionId": "s-new"}})),
+                "sendMessage" => Ok(json!({"accepted": true, "sessionId": "s-new"})),
+                _ => Err(("fault.x".into(), "nope".into())),
+            }
+        }
+    }
+    fn recorder() -> (EngineExecutor, Arc<Rec>) {
+        let rec = Arc::new(Rec(Mutex::new(vec![])));
+        let mut r = ServiceRegistry::new();
+        r.register(rec.clone());
+        (EngineExecutor { services: r, bridge: Mutex::new(None) }, rec)
+    }
+    fn sent(rec: &Rec) -> Value {
+        rec.0.lock().unwrap().iter().find(|(c, _)| c == "sendMessage").map(|(_, p)| p.clone()).expect("first input reached the runtime")
+    }
+
+    // v4 createSession.firstInput.attachments used to be dropped twice: the hub materialized refs only for
+    // sendText, and the executor sent the first input without them. A file picked into a new task reached
+    // the model as nothing, with an accepted ack.
+    #[test]
+    fn create_session_forwards_first_input_attachments_to_the_runtime() {
+        let (ex, rec) = recorder();
+        let env: CommandEnvelope = serde_json::from_value(json!({
+            "commandId": "cmd-3", "clientId": "k", "sessionId": null, "type": "createSession",
+            "payload": {"workspaceId": "/w", "firstInput": {"text": "look at this",
+                "attachments": [{"ref": "/tmp/a/a.txt", "fileName": "a.txt", "mime": "text/plain", "bytes": 5}]}},
+            "issuedAt": 1,
+        })).unwrap();
+        let out = ex.execute_detached(&env);
+        assert_eq!(out.status, crate::command::AckStatus::Accepted);
+        let s = sent(&rec);
+        assert_eq!(s["text"], json!("look at this"));
+        assert_eq!(s["attachments"][0]["ref"], json!("/tmp/a/a.txt"));
+        assert_eq!(s["attachments"][0]["fileName"], json!("a.txt"));
+    }
+
+    // A first input that is only files (no text) still has to reach the runtime.
+    #[test]
+    fn create_session_sends_a_files_only_first_input() {
+        let (ex, rec) = recorder();
+        let env: CommandEnvelope = serde_json::from_value(json!({
+            "commandId": "cmd-4", "clientId": "k", "sessionId": null, "type": "createSession",
+            "payload": {"workspaceId": "/w", "firstInput": {"attachments": [{"ref": "/tmp/a/b.png", "fileName": "b.png", "mime": "image/png", "bytes": 9}]}},
+            "issuedAt": 1,
+        })).unwrap();
+        let out = ex.execute_detached(&env);
+        assert_eq!(out.status, crate::command::AckStatus::Accepted);
+        let s = sent(&rec);
+        assert_eq!(s["text"], json!(""));
+        assert_eq!(s["attachments"][0]["fileName"], json!("b.png"));
     }
 
     #[test]

@@ -1,0 +1,78 @@
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:reev_app/shell/attach.dart';
+
+void main() {
+  test('mime map covers the common types', () {
+    expect(attachmentMimeFor('png'), 'image/png');
+    expect(attachmentMimeFor('JPG'), 'image/jpeg');
+    expect(attachmentMimeFor('jpeg'), 'image/jpeg');
+    expect(attachmentMimeFor('gif'), 'image/gif');
+    expect(attachmentMimeFor('webp'), 'image/webp');
+    expect(attachmentMimeFor('heic'), 'image/heic');
+    expect(attachmentMimeFor('pdf'), 'application/pdf');
+    expect(attachmentMimeFor('txt'), 'text/plain');
+    expect(attachmentMimeFor('csv'), 'text/csv');
+    expect(attachmentMimeFor('md'), 'text/markdown');
+    expect(attachmentMimeFor('json'), 'application/json');
+    expect(attachmentMimeFor('.docx'), contains('wordprocessingml'));
+    expect(attachmentMimeFor('xlsx'), contains('spreadsheetml'));
+    expect(attachmentMimeFor('pptx'), contains('presentationml'));
+  });
+
+  test('unknown or missing extension is octet-stream, never application/<ext>', () {
+    expect(attachmentMimeFor('xyz'), 'application/octet-stream');
+    expect(attachmentMimeFor(''), 'application/octet-stream');
+    expect(attachmentMimeFor(null), 'application/octet-stream');
+  });
+
+  test('size check is exact at the 20 MiB boundary and needs no bytes', () {
+    const max = 20 * 1024 * 1024;
+    expect(attachmentOversized(max), isFalse);
+    expect(attachmentOversized(max + 1), isTrue);
+    expect(attachmentOversized(0), isFalse);
+  });
+
+  test('oversized pick is never read and is added without registering bytes', () async {
+    var reads = 0;
+    final registered = <String>[];
+    final added = <String>[];
+    await ingestPickedAttachment(
+      id: 'up-1',
+      name: 'big.bin',
+      extension: 'bin',
+      sizeBytes: 20 * 1024 * 1024 + 1,
+      readBytes: () async {
+        reads++;
+        return Uint8List(1);
+      },
+      register: (b, m) => registered.add(m),
+      add: (id, n) async => added.add(n),
+      mounted: () => true,
+    );
+    expect(reads, 0);
+    expect(registered, isEmpty);
+    expect(added, ['big.bin']);
+  });
+
+  test('in-limit pick is read once and registered with the real mime', () async {
+    var reads = 0;
+    final registered = <String>[];
+    await ingestPickedAttachment(
+      id: 'up-2',
+      name: 'a.png',
+      extension: 'png',
+      sizeBytes: 1024,
+      readBytes: () async {
+        reads++;
+        return Uint8List(4);
+      },
+      register: (b, m) => registered.add(m),
+      add: (id, n) async {},
+      mounted: () => true,
+    );
+    expect(reads, 1);
+    expect(registered, ['image/png']);
+  });
+}

@@ -19,7 +19,7 @@ class PaneHeaderStyle {
   final double? glyphSize;
   final Color? glyphColor;
 
-  /// When set, rings are transparent with this border colour (no glass fill).
+  /// When set, the ring is a flat filled disc of this colour (no rim, no glass).
   final Color? flatRingColor;
   final TextStyle? titleStyle;
   final bool centerTitleGroup;
@@ -162,8 +162,8 @@ class _Round extends StatelessWidget {
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: flat != null ? null : const Color(0x9E161616),
-                      border: Border.all(color: flat ?? const Color(0x0DFFFFFF)),
+                      color: flat ?? const Color(0x9E161616),
+                      border: flat != null ? null : Border.all(color: const Color(0x0DFFFFFF)),
                     ),
                     child: glyph,
                   )

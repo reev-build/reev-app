@@ -227,13 +227,13 @@ class _Btn extends StatelessWidget {
               width: 43,
               height: 43,
               alignment: Alignment.center,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                    color: Theme.of(context).brightness == Brightness.dark
-                        ? const Color(0xFF141416)
-                        : glass.surfaceBorder),
-              ),
+              // Video frames: a filled disc (#141416 on black), no rim.
+              decoration: Theme.of(context).brightness == Brightness.dark
+                  ? const BoxDecoration(
+                      shape: BoxShape.circle, color: Color(0xFF141416))
+                  : BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: glass.surfaceBorder)),
               child: glyph != null
                   ? CustomPaint(
                       size: const Size(15.1, 15.1),

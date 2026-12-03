@@ -234,11 +234,17 @@ class RowView extends StatelessWidget {
               margin: const EdgeInsetsDirectional.fromSTEB(48, 8, 10, 0),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               decoration: BoxDecoration(
-                color: colors.input,
+                // Video (dark): near-black bubble (#101010) with a thin
+                // #1E1E1E border; light theme keeps the input tokens.
+                color: th.brightness == Brightness.dark
+                    ? const Color(0xFF101010)
+                    : colors.input,
                 border: Border.all(
                     color: r.status == SendStatus.failed
                         ? colors.destructive
-                        : colors.inputBorder),
+                        : (th.brightness == Brightness.dark
+                            ? const Color(0xFF1E1E1E)
+                            : colors.inputBorder)),
                 // original: flat end edge, radius on the start side only
                 borderRadius: const BorderRadiusDirectional.only(
                   topStart: Radius.circular(12),

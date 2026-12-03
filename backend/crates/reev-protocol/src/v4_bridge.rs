@@ -243,9 +243,16 @@ impl V4Bridge {
                         _ => title.to_string(),
                     };
                     let detail = if d["input"].is_null() { d["detail"].clone() } else { d["input"].clone() };
-                    json!({"kind": "permission", "toolCallId": d["toolCallId"], "toolName": d["toolName"],
+                    let mut pl = json!({"kind": "permission", "toolCallId": d["toolCallId"], "toolName": d["toolName"],
                         "summary": d["reason"].as_str().or(d["title"].as_str()).unwrap_or(""), "detail": detail,
-                        "riskLevel": d["riskLevel"].as_str().unwrap_or("medium"), "reason": reason, "options": opts})
+                        "riskLevel": d["riskLevel"].as_str().unwrap_or("medium"), "reason": reason, "options": opts});
+                    // The engine's approval-preview `display` rides the permission event
+                    // (engine.rs); forward it untouched so the pane can render the rich
+                    // confirmation card (the CLI wire does the same, wire.rs).
+                    if let Some(disp) = d.get("display").filter(|x| !x.is_null()) {
+                        pl["display"] = disp.clone();
+                    }
+                    pl
                 } else {
                     json!({"kind": "userInput", "prompt": d["prompt"].as_str().unwrap_or(""), "freeText": true})
                 };
@@ -402,6 +409,16 @@ mod tests {
         }
         let p = run(&b, ev("permission.requested", 3, json!({"requestId": "perm-1", "toolName": "write"})));
         assert_eq!(p.len(), 1);
+        // the engine's approval-preview display reaches the pane payload untouched
+        let disp = json!({"title": "Write file", "diff": {"path": "/w/a.txt"}});
+        let p2 = run(&b, ev("permission.requested", 4, json!({"requestId": "perm-2", "toolName": "write", "display": disp})));
+        let p2_pending = match &p2[0] { Delta::StateUpdated { patch } => patch["pendingInteractions"].clone(), x => panic!("{x:?}") };
+        assert_eq!(p2_pending[1]["payload"]["display"], disp);
+        let p3 = run(&b, ev("permission.requested", 5, json!({"requestId": "perm-3", "toolName": "write", "display": Value::Null})));
+        let p3_pending = match &p3[0] { Delta::StateUpdated { patch } => patch["pendingInteractions"].clone(), x => panic!("{x:?}") };
+        assert!(p3_pending[2]["payload"].get("display").is_none());
+        run(&b, ev("permission.resolved", 6, json!({"requestId": "perm-2"})));
+        run(&b, ev("permission.resolved", 7, json!({"requestId": "perm-3"})));
         let q = run(&b, ev("permission.resolved", 4, json!({"requestId": "perm-1"})));
         assert!(matches!(&q[0], Delta::StateUpdated { patch } if patch["pendingInteractions"] == json!([])));
         let e = run(&b, ev("turn.completed", 5, json!({})));

@@ -24695,17 +24695,17 @@ class ReevL10nAr extends ReevL10n {
   String get runtimeStartFailed => 'تعذّر تشغيل المحرك المحلي.';
 
   @override
-  String get runtimeResetLabel => 'إعادة ضبط البيانات المحلية';
+  String get runtimeResetLabel => 'إعادة ضبط المحرك المحلي';
 
   @override
-  String get runtimeResetConfirmTitle => 'إعادة ضبط البيانات المحلية؟';
+  String get runtimeResetConfirmTitle => 'إعادة ضبط المحرك المحلي؟';
 
   @override
   String get runtimeResetConfirmBody =>
       'سيؤدي هذا إلى حذف جميع المحادثات والجلسات وبيانات التطبيق المحلية على هذا الهاتف. تبقى ملفاتك وإعداداتك كما هي. لا يمكن التراجع عن ذلك.';
 
   @override
-  String get runtimeResetConfirmAction => 'حذف وإعادة التشغيل';
+  String get runtimeResetConfirmAction => 'إعادة الضبط وإعادة التشغيل';
 
   @override
   String get runtimeResetFailed => 'تعذّرت إعادة ضبط البيانات المحلية.';

@@ -32795,7 +32795,7 @@
   "@runtimeResetLabel": {
     "description": "Source key: runtime.runtimeResetLabel"
   },
-  "runtimeResetConfirmTitle": "Reset local data?",
+  "runtimeResetConfirmTitle": "Reset local engine?",
   "@runtimeResetConfirmTitle": {
     "description": "Source key: runtime.runtimeResetConfirmTitle"
   },

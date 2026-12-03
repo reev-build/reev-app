@@ -42615,13 +42615,13 @@ abstract class ReevL10n {
   /// Source key: runtime.runtimeResetLabel
   ///
   /// In en, this message translates to:
-  /// **'Reset local data'**
+  /// **'Reset local engine'**
   String get runtimeResetLabel;
 
   /// Source key: runtime.runtimeResetConfirmTitle
   ///
   /// In en, this message translates to:
-  /// **'Reset local data?'**
+  /// **'Reset local engine?'**
   String get runtimeResetConfirmTitle;
 
   /// Source key: runtime.runtimeResetConfirmBody
@@ -42633,7 +42633,7 @@ abstract class ReevL10n {
   /// Source key: runtime.runtimeResetConfirmAction
   ///
   /// In en, this message translates to:
-  /// **'Delete and restart'**
+  /// **'Reset and restart'**
   String get runtimeResetConfirmAction;
 
   /// Source key: runtime.runtimeResetFailed

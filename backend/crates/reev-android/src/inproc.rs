@@ -400,6 +400,33 @@ pub fn build_production_agent(
     };
     let egress_policy = Arc::new(reev_agent_tools::egress::EgressPolicy::new());
     seed_fixed_egress_hosts(&egress_policy);
+    // Cron tools (CronCreate/List/Update/Delete) over the extensions scheduler. Gated on the
+    // shell-published device UTC offset (.zcode/tz_offset.json, written before ReevNative.start):
+    // no valid file at startup = the tools are not registered at all, and a read failure at
+    // schedule time refuses with an explicit error. Never a silent UTC schedule (app-shell contract).
+    {
+        fn now_ms() -> i64 {
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+        }
+        let zcode = files_dir.join(".zcode");
+        match reev_extensions::tz_offset::live_offset_min(&zcode, now_ms()) {
+            Ok(off) => {
+                log::info!(target: "REEV", "REEV_TZ offset {off}min from .zcode/tz_offset.json; Cron* tools registered");
+                let tz_zcode = zcode.clone();
+                let port: Arc<dyn reev_agent_tools::ports::AutomationPort> = Arc::new(reev_hub::ports_glue::SchedulerAutomationPort::new(
+                    zcode.join("v2"),
+                    workspace.to_string_lossy().into_owned(),
+                    Arc::new(now_ms),
+                    Arc::new(move || reev_extensions::tz_offset::live_offset_min(&tz_zcode, now_ms())),
+                ));
+                reg.register(Arc::new(reev_agent_tools::automation::CronCreateTool { port: port.clone() }));
+                reg.register(Arc::new(reev_agent_tools::automation::CronListTool { port: port.clone() }));
+                reg.register(Arc::new(reev_agent_tools::automation::CronUpdateTool { port: port.clone() }));
+                reg.register(Arc::new(reev_agent_tools::automation::CronDeleteTool { port }));
+            }
+            Err(e) => log::warn!(target: "REEV", "REEV_TZ {e}; Cron* tools NOT registered"),
+        }
+    }
     reg.register(Arc::new(WebFetch {
         http: reev_agent_tools::egress::EgressGuard::wrap(Arc::new(UreqHttpClient::with_policy(egress_policy.clone())), egress_policy.clone()),
         allow_private: false,

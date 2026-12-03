@@ -4,7 +4,7 @@ use serde_json::json;
 use std::sync::Arc;
 
 fn port(dir: &std::path::Path) -> SchedulerAutomationPort {
-    SchedulerAutomationPort::new(dir.to_path_buf(), "/ws".into(), Arc::new(|| 1_700_000_000_000), Arc::new(|| 120))
+    SchedulerAutomationPort::new(dir.to_path_buf(), "/ws".into(), Arc::new(|| 1_700_000_000_000), Arc::new(|| Ok(120)))
 }
 
 #[test]
@@ -31,7 +31,7 @@ fn cron_create_list_update_delete() {
     assert_eq!((u["automationId"].clone(), u["title"].clone(), u["cronExpr"].clone()), (json!(id), json!("water 6"), json!("*/6 * * * *")));
     assert!(p.update(json!({"id": "missing", "title": "x"})).is_err());
     // other workspace is invisible
-    let other = SchedulerAutomationPort::new(d.clone(), "/other".into(), Arc::new(|| 1), Arc::new(|| 0));
+    let other = SchedulerAutomationPort::new(d.clone(), "/other".into(), Arc::new(|| 1), Arc::new(|| Ok(0)));
     assert!(other.list().unwrap().is_empty());
     assert!(!other.delete(&id).unwrap());
     assert!(p.delete(&id).unwrap());

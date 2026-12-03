@@ -219,7 +219,7 @@ fn find_waiting_hole(snap: &FillRunSnapshot, run_id: &str, hole_id: &str) -> Res
     match snap.run_status.as_deref() {
         Some("stopped") => {
             return Err(not_waiting(&format!(
-                "run {run_id} is stopped ({}), so nothing is waiting at {hole_id}. Continue it with ResumeWorkflowRun first; the hole will ask again once the script reaches it.",
+                "run {run_id} is stopped ({}), so nothing is waiting at {hole_id}. Resuming a stopped run is not available in this build (ResumeWorkflowRun is not ported yet); start a fresh run from the same script with CreateWorkflow instead; it re-executes every step, including the ones that already ran.",
                 snap.stop_reason.as_deref().unwrap_or("unknown reason")
             )))
         }
@@ -752,7 +752,8 @@ mod tests {
         *p.snap.lock().unwrap() = Some(s);
         let e = t.resolve_input(&ctx, &inp).unwrap_err();
         assert_eq!(e.error_code, 32);
-        assert_eq!(e.message, "hole_not_waiting: run r is stopped (user), so nothing is waiting at hole#a. Continue it with ResumeWorkflowRun first; the hole will ask again once the script reaches it. Nothing was filled.");
+        // Device-path honesty: ResumeWorkflowRun is not ported, so the text must not name it.
+        assert_eq!(e.message, "hole_not_waiting: run r is stopped (user), so nothing is waiting at hole#a. Resuming a stopped run is not available in this build (ResumeWorkflowRun is not ported yet); start a fresh run from the same script with CreateWorkflow instead; it re-executes every step, including the ones that already ran. Nothing was filled.");
         let mut s = snap();
         s.run_status = Some("completed".into());
         *p.snap.lock().unwrap() = Some(s);

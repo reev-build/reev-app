@@ -18,13 +18,15 @@ pub struct SchedulerAutomationPort {
     pub workspace: String,
     /// Epoch ms.
     pub now: Arc<dyn Fn() -> i64 + Send + Sync>,
-    /// Local UTC offset in minutes (Rust has no tz database; the host supplies it).
-    pub tz_offset_min: Arc<dyn Fn() -> i64 + Send + Sync>,
+    /// Local UTC offset in minutes (Rust has no tz database; the host supplies it). Returns Err
+    /// when the offset is unknown (device tz file missing/unparseable): scheduling is refused,
+    /// never silently computed on UTC (app-shell contract, reev_extensions::tz_offset).
+    pub tz_offset_min: Arc<dyn Fn() -> Result<i64, String> + Send + Sync>,
     seq: AtomicU64,
 }
 
 impl SchedulerAutomationPort {
-    pub fn new(dir: std::path::PathBuf, workspace: String, now: Arc<dyn Fn() -> i64 + Send + Sync>, tz_offset_min: Arc<dyn Fn() -> i64 + Send + Sync>) -> Self {
+    pub fn new(dir: std::path::PathBuf, workspace: String, now: Arc<dyn Fn() -> i64 + Send + Sync>, tz_offset_min: Arc<dyn Fn() -> Result<i64, String> + Send + Sync>) -> Self {
         Self { dir, workspace, now, tz_offset_min, seq: AtomicU64::new(0) }
     }
     fn sch(&self) -> Scheduler { Scheduler::new(&self.dir) }
@@ -34,7 +36,7 @@ impl SchedulerAutomationPort {
     /// One-shots become `runAt`; `maxRuns > 1` is not representable and is refused.
     fn schedule_from(&self, input: &Value, existing: Option<&Value>) -> Result<Option<(Value, bool)>, String> {
         let now = (self.now)();
-        let tz = (self.tz_offset_min)();
+        let tz = (self.tz_offset_min)()?;
         let off_s = tz * 60;
         let cron = input["cron"].as_str().filter(|c| !c.trim().is_empty());
         let delay = input["delayMinutes"].as_i64().filter(|d| *d > 0);

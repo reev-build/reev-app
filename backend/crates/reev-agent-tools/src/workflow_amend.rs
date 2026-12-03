@@ -490,7 +490,7 @@ impl AmendWorkflow {
             return None;
         }
         let run_id = p.run_id();
-        Some(err(error_code::SCRIPT_UNCHANGED, format!("workflow_script_unchanged: {} is byte-for-byte the script run {run_id} was started with, so amending it would repeat that run exactly. Edit the file first, then call AmendWorkflow again with the same `path`; to change only the settings, pass them and omit `path`; to continue a stopped run under the same script, use ResumeWorkflowRun. Nothing was stopped or created.", described.unwrap_or(path))))
+        Some(err(error_code::SCRIPT_UNCHANGED, format!("workflow_script_unchanged: {} is byte-for-byte the script run {run_id} was started with, so amending it would repeat that run exactly. Edit the file first, then call AmendWorkflow again with the same `path`; to change only the settings, pass them and omit `path`; to continue a stopped run under the same script, resuming is not available in this build (ResumeWorkflowRun is not ported yet); submit the script as a fresh run with CreateWorkflow. Nothing was stopped or created.", described.unwrap_or(path))))
     }
 }
 
@@ -1317,7 +1317,7 @@ mod tests {
         let port = Arc::new(FakePort::new().task("r1", snap("sess-1")).script("r1", "same"));
         let t = tool(Some(port));
         let m = msg(t.resolve_input(&ctx, &json!({"run_id": "r1", "path": "w.dwf.ts"})));
-        assert_eq!(m, "workflow_script_unchanged: w.dwf.ts is byte-for-byte the script run r1 was started with, so amending it would repeat that run exactly. Edit the file first, then call AmendWorkflow again with the same `path`; to change only the settings, pass them and omit `path`; to continue a stopped run under the same script, use ResumeWorkflowRun. Nothing was stopped or created.");
+        assert_eq!(m, "workflow_script_unchanged: w.dwf.ts is byte-for-byte the script run r1 was started with, so amending it would repeat that run exactly. Edit the file first, then call AmendWorkflow again with the same `path`; to change only the settings, pass them and omit `path`; to continue a stopped run under the same script, resuming is not available in this build (ResumeWorkflowRun is not ported yet); submit the script as a fresh run with CreateWorkflow. Nothing was stopped or created.");
         // a setting alongside (null counts) makes an unchanged script legitimate
         assert!(t.resolve_input(&ctx, &json!({"run_id": "r1", "path": "w.dwf.ts", "max_concurrency": null})).is_ok());
         let out = t.resolve_input(&ctx, &json!({"run_id": "r1", "path": "e.dwf.ts"})).unwrap();

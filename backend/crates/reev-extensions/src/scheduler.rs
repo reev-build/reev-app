@@ -135,9 +135,23 @@ impl Scheduler {
         Ok(true)
     }
 
-    fn next_fire(a: &Value, after_ms: i64) -> Option<i64> {
+    /// Effective UTC offset in seconds for time computations. The app-shell-published live
+    /// offset (.zcode/tz_offset.json, sibling of this store's v2 dir) wins, so crons keep firing
+    /// at the same LOCAL wall-clock time across DST and travel; the schedule's stored
+    /// tzOffsetMin is the last-known-zone fallback when the file is gone, so existing
+    /// automations never silently stop. Scheduling (creation) still refuses without the file.
+    fn effective_offset_s(&self, stored_min: i64, now_ms: i64) -> i64 {
+        let live = self
+            .path
+            .parent()
+            .and_then(|v2| v2.parent())
+            .and_then(|zcode| crate::tz_offset::live_offset_min(zcode, now_ms).ok());
+        live.unwrap_or(stored_min) * 60
+    }
+
+    fn next_fire(&self, a: &Value, after_ms: i64) -> Option<i64> {
         let sch = &a["schedule"];
-        let off_s = sch["tzOffsetMin"].as_i64().unwrap_or(0) * 60;
+        let off_s = self.effective_offset_s(sch["tzOffsetMin"].as_i64().unwrap_or(0), after_ms);
         if let Some(c) = sch["cron"].as_str() {
             return sched::compute_next_run_at(c, after_ms, off_s).ok().flatten();
         }
@@ -156,7 +170,7 @@ impl Scheduler {
         d.automations.iter().map(|a| {
             let mut a = a.clone();
             let base = u(&a, "lastRunMs").or(u(&a, "createdMs")).unwrap_or(now_ms);
-            a["nextRunMs"] = Self::next_fire(&a, base).map(|n| json!(n)).unwrap_or(Value::Null);
+            a["nextRunMs"] = self.next_fire(&a, base).map(|n| json!(n)).unwrap_or(Value::Null);
             a["lastRun"] = d.runs.iter().rev().find(|r| r["automationId"] == a["id"]).cloned().unwrap_or(Value::Null);
             a
         }).collect()
@@ -222,7 +236,7 @@ impl Scheduler {
             let base = u(a, "lastRunMs").or(u(a, "createdMs")).unwrap();
             let mut fires = vec![];
             let mut cur = base;
-            while let Some(n) = Self::next_fire(a, cur) {
+            while let Some(n) = self.next_fire(a, cur) {
                 if n > now_ms || fires.len() >= 10_000 { break }
                 fires.push(n);
                 cur = n;
@@ -349,6 +363,7 @@ impl Scheduler {
         if d.settings["muted"] == true { return Ok(None) }
         if let Some(q) = d.settings.get("quietHours") {
             let (a, b, off) = (q["startHour"].as_i64().unwrap_or(0), q["endHour"].as_i64().unwrap_or(0), q["tzOffsetMin"].as_i64().unwrap_or(0));
+            let off = self.effective_offset_s(off, now_ms) / 60;
             let h = (now_ms.div_euclid(3_600_000) + off.div_euclid(60)).rem_euclid(24);
             let quiet = if a <= b { h >= a && h < b } else { h >= a || h < b };
             if quiet && kind != "approval" { return Ok(None) }

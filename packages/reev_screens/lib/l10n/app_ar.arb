@@ -244,6 +244,7 @@
  "sidePaneSemantics": "اللوحة الجانبية",
  "terminalStartFailed": "تعذّر بدء الطرفية",
  "terminalUnavailable": "الطرفية غير متاحة",
+ "terminalLocalShellHint": "طرفية محلية تفاعلية. تظهر عمليات تشغيل أوامر الوكيل في المحادثة وليس هنا.",
  "terminalExited": "انتهت العملية (الرمز ⁨{code}⁩)",
  "terminalRun": "تشغيل",
  "tableSaved": "تم حفظ ⁨{name}⁩",

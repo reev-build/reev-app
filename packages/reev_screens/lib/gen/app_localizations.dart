@@ -1562,6 +1562,12 @@ abstract class ScreensL10n {
   /// **'Terminal unavailable'**
   String get terminalUnavailable;
 
+  /// No description provided for @terminalLocalShellHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Interactive local shell. The agent\'\'s command runs appear in the chat, not here.'**
+  String get terminalLocalShellHint;
+
   /// No description provided for @terminalExited.
   ///
   /// In en, this message translates to:

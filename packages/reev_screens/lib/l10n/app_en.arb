@@ -656,6 +656,8 @@
  "@terminalStartFailed": {},
  "terminalUnavailable": "Terminal unavailable",
  "@terminalUnavailable": {},
+ "terminalLocalShellHint": "Interactive local shell. The agent''s command runs appear in the chat, not here.",
+ "@terminalLocalShellHint": {},
  "terminalExited": "Process exited (code {code})",
  "@terminalExited": {
   "placeholders": {

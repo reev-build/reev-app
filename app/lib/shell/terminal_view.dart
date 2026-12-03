@@ -121,41 +121,58 @@ class _TerminalViewState extends ConsumerState<TerminalView> {
     }
 
     final lines = _scrollback.lines;
+    // The scrollback always holds at least one (possibly empty) line.
+    final hasOutput =
+        lines.any((l) => l.any((sp) => sp.text.trim().isNotEmpty));
     return Column(children: [
       Expanded(
-        // Shell output is LTR regardless of the UI locale.
-        child: Directionality(
-          textDirection: TextDirection.ltr,
-          child: ColoredBox(
-            color: colors.background,
-            child: ListView.builder(
-              reverse: true, // pinned to the newest line
-              padding: const EdgeInsetsDirectional.all(ReevSpacing.s2),
-              itemCount: lines.length,
-              itemBuilder: (_, ri) {
-                final spans = lines[lines.length - 1 - ri];
-                return SelectableText.rich(
-                  TextSpan(
-                    style: mono,
-                    children: [
-                      if (spans.isEmpty) const TextSpan(text: ' '),
-                      for (final sp in spans)
-                        TextSpan(
-                          text: sp.text,
-                          style: mono.copyWith(
-                            color: sp.style.fg ?? mono.color,
-                            backgroundColor: sp.style.bg,
-                            fontWeight: sp.style.bold
-                                ? FontWeight.w700
-                                : mono.fontWeight,
-                          ),
-                        ),
-                    ],
+        child: ColoredBox(
+          color: colors.background,
+          // Empty state: explain the scope (tester note: the tab shows the
+          // local interactive shell only, not the agent's command runs).
+          child: !hasOutput
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.all(ReevSpacing.s3),
+                    child: Text(
+                      ScreensL10n.of(context).terminalLocalShellHint,
+                      textAlign: TextAlign.center,
+                      style: context.typography.sm
+                          .copyWith(color: colors.foregroundSubtle),
+                    ),
                   ),
-                );
-              },
-            ),
-          ),
+                )
+              // Shell output is LTR regardless of the UI locale.
+              : Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: ListView.builder(
+                    reverse: true, // pinned to the newest line
+                    padding: const EdgeInsetsDirectional.all(ReevSpacing.s2),
+                    itemCount: lines.length,
+                    itemBuilder: (_, ri) {
+                      final spans = lines[lines.length - 1 - ri];
+                      return SelectableText.rich(
+                        TextSpan(
+                          style: mono,
+                          children: [
+                            if (spans.isEmpty) const TextSpan(text: ' '),
+                            for (final sp in spans)
+                              TextSpan(
+                                text: sp.text,
+                                style: mono.copyWith(
+                                  color: sp.style.fg ?? mono.color,
+                                  backgroundColor: sp.style.bg,
+                                  fontWeight: sp.style.bold
+                                      ? FontWeight.w700
+                                      : mono.fontWeight,
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
         ),
       ),
       ColoredBox(

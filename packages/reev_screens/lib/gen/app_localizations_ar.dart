@@ -848,6 +848,10 @@ class ScreensL10nAr extends ScreensL10n {
   String get terminalUnavailable => 'الطرفية غير متاحة';
 
   @override
+  String get terminalLocalShellHint =>
+      'طرفية محلية تفاعلية. تظهر عمليات تشغيل أوامر الوكيل في المحادثة وليس هنا.';
+
+  @override
   String terminalExited(String code) {
     return 'انتهت العملية (الرمز ⁨$code⁩)';
   }

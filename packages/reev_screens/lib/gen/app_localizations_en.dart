@@ -840,6 +840,10 @@ class ScreensL10nEn extends ScreensL10n {
   String get terminalUnavailable => 'Terminal unavailable';
 
   @override
+  String get terminalLocalShellHint =>
+      'Interactive local shell. The agent\'s command runs appear in the chat, not here.';
+
+  @override
   String terminalExited(String code) {
     return 'Process exited (code $code)';
   }

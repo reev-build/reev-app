@@ -124,6 +124,44 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('empty terminal shows the local-shell scope hint, en+ar',
+      (t) async {
+    for (final (locale, expected) in [
+      (const Locale('en'), 'Interactive local shell.'),
+      (const Locale('ar'), 'طرفية محلية تفاعلية.'),
+    ]) {
+      t.view.physicalSize = const Size(390 * 2, 844 * 2);
+      t.view.devicePixelRatio = 2;
+      addTearDown(t.view.reset);
+      Future<Object?> rpc(String method, Map<String, dynamic> params) async {
+        if (method == 'host/terminal/create') {
+          return {'id': '0', 'shell': '/bin/zsh'};
+        }
+        return {'data': '', 'exited': false, 'exitCode': null};
+      }
+
+      await t.pumpWidget(ProviderScope(
+        child: MaterialApp(
+          theme: ReevTheme.zaiDark(),
+          locale: locale,
+          supportedLocales: AppL10n.supportedLocales,
+          localizationsDelegates: AppL10n.delegates,
+          home: Scaffold(
+            body: TerminalView(
+              workspacePath: '/w',
+              terminals: HostTerminals(rpc, null),
+            ),
+          ),
+        ),
+      ));
+      for (var i = 0; i < 4; i++) {
+        await t.pump(const Duration(milliseconds: 250));
+      }
+      expect(find.textContaining(expected), findsOneWidget);
+      expect(t.takeException(), isNull);
+    }
+  });
+
   for (final (name, locale) in [
     ('en', const Locale('en')),
     ('ar', const Locale('ar')),

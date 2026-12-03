@@ -109,7 +109,7 @@ impl CliClient {
         let (ncb, rcb) = (o.on_notification.clone(), o.on_request.clone());
         std::thread::spawn(move || {
             read_lines(stdout, |line| {
-                *l2.lock().unwrap() = std::time::Instant::now();
+                *crate::lock_recover(&l2) = std::time::Instant::now();
                 let Ok(v) = serde_json::from_str::<Value>(&line) else { return };
                 let id = v.get("id").cloned();
                 if let Some(m) = v.get("method").and_then(Value::as_str) {
@@ -121,7 +121,7 @@ impl CliClient {
                     return;
                 }
                 let Some(n) = id.as_ref().and_then(Value::as_u64) else { return };
-                let tx = p2.lock().unwrap().remove(&n);
+                let tx = crate::lock_recover(&p2).remove(&n);
                 if let Some(tx) = tx {
                     let r = if let Some(e) = v.get("error") {
                         Err(CliError::Remote {
@@ -137,15 +137,15 @@ impl CliClient {
             });
             // stdout EOF: fail everything in flight.
             let reason = "CLI stdout closed".to_string();
-            *c2.lock().unwrap() = Some(reason.clone());
-            for (_, tx) in p2.lock().unwrap().drain() {
+            *crate::lock_recover(&c2) = Some(reason.clone());
+            for (_, tx) in crate::lock_recover(&p2).drain() {
                 let _ = tx.send(Err(CliError::Closed(reason.clone())));
             }
         });
         let t2 = tail.clone();
         std::thread::spawn(move || {
             read_lines(stderr, |l| {
-                let mut t = t2.lock().unwrap();
+                let mut t = crate::lock_recover(&t2);
                 t.push(l);
                 if t.len() > 200 {
                     t.remove(0);
@@ -164,37 +164,37 @@ impl CliClient {
     }
 
     fn send(&self, v: &Value) -> Result<(), CliError> {
-        if let Some(r) = self.closed.lock().unwrap().clone() {
+        if let Some(r) = crate::lock_recover(&self.closed).clone() {
             return Err(CliError::Closed(r));
         }
         let mut line = v.to_string();
         line.push('\n');
-        let mut w = self.stdin.lock().unwrap();
+        let mut w = crate::lock_recover(&self.stdin);
         w.write_all(line.as_bytes()).and_then(|_| w.flush()).map_err(|e| CliError::Io(e.to_string()))
     }
 
     pub fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, CliError> {
         let id = {
-            let mut n = self.next_id.lock().unwrap();
+            let mut n = crate::lock_recover(&self.next_id);
             let id = *n;
             *n += 1;
             id
         };
         let (tx, rx) = channel();
-        self.pending.lock().unwrap().insert(id, tx);
-        *self.last_traffic.lock().unwrap() = std::time::Instant::now();
+        crate::lock_recover(&self.pending).insert(id, tx);
+        *crate::lock_recover(&self.last_traffic) = std::time::Instant::now();
         let mut frame = json!({"id": id, "method": method});
         if !params.is_null() {
             frame["params"] = params;
         }
         if let Err(e) = self.send(&frame) {
-            self.pending.lock().unwrap().remove(&id);
+            crate::lock_recover(&self.pending).remove(&id);
             return Err(e);
         }
         match rx.recv_timeout(timeout) {
             Ok(r) => r,
             Err(RecvTimeoutError::Timeout) => {
-                self.pending.lock().unwrap().remove(&id);
+                crate::lock_recover(&self.pending).remove(&id);
                 Err(CliError::Timeout(method.into()))
             }
             Err(RecvTimeoutError::Disconnected) => Err(CliError::Closed("dropped".into())),
@@ -215,26 +215,26 @@ impl CliClient {
         self.send(&json!({"id": id, "error": {"code": code, "message": message}}))
     }
     pub fn pending_count(&self) -> usize {
-        self.pending.lock().unwrap().len()
+        crate::lock_recover(&self.pending).len()
     }
     pub fn is_closed(&self) -> bool {
-        self.closed.lock().unwrap().is_some() || self.child.lock().unwrap().try_wait().map(|s| s.is_some()).unwrap_or(true)
+        crate::lock_recover(&self.closed).is_some() || crate::lock_recover(&self.child).try_wait().map(|s| s.is_some()).unwrap_or(true)
     }
     /// Seconds since the last frame in either direction (idle-reclaim signal).
     pub fn idle_for(&self) -> Duration {
-        self.last_traffic.lock().unwrap().elapsed()
+        crate::lock_recover(&self.last_traffic).elapsed()
     }
     pub fn stderr_tail(&self) -> Vec<String> {
-        self.stderr_tail.lock().unwrap().clone()
+        crate::lock_recover(&self.stderr_tail).clone()
     }
     pub fn kill(&self) {
-        let _ = self.child.lock().unwrap().kill();
+        let _ = crate::lock_recover(&self.child).kill();
     }
 }
 
 impl Drop for CliClient {
     fn drop(&mut self) {
-        let _ = self.child.lock().unwrap().kill();
+        let _ = crate::lock_recover(&self.child).kill();
     }
 }
 

@@ -62,6 +62,15 @@ pub mod wire;
 #[cfg(feature = "ws")]
 pub mod ws;
 
+
+/// Lock poisoning is self-healing for this state (it is rebuilt or re-read on the next call), so
+/// recover the guard instead of cascading a panic from an unrelated thread - the same wedge class
+/// as the engine (overlay 103), tools (104) and android/hub/extensions (107) fixes.
+#[allow(dead_code)]
+pub(crate) fn lock_recover<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// V4 wire protocol version. Hello / clientHello carry exactly this value.
 pub const PROTOCOL_VERSION: u32 = 3;
 /// Versions this build can speak. Exactly one today; the handshake reports the list on mismatch.

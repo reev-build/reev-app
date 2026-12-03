@@ -126,7 +126,7 @@ impl HighlightService {
             None => std::fs::read_to_string(&path)
                 .map_err(|e| format!("cannot read {path}: {e}"))?,
         };
-        let n = self.index.lock().unwrap().index_file(&path, &text);
+        let n = crate::lock_recover(&self.index).index_file(&path, &text);
         Ok(json!({"path": path, "symbols": n}))
     }
 
@@ -134,7 +134,7 @@ impl HighlightService {
         let o = p.as_object().ok_or("params")?;
         let query = req_str(o, "query").map_err(|e| e.1)?;
         let limit = o.get("limit").and_then(Value::as_u64).unwrap_or(20) as usize;
-        let hits = self.index.lock().unwrap().search(&query, limit);
+        let hits = crate::lock_recover(&self.index).search(&query, limit);
         Ok(json!({
             "hits": hits.iter().map(|h| json!({
                 "file": h.file,
@@ -184,7 +184,7 @@ impl HighlightService {
             "symbolsRemove" => {
                 let o = p.as_object().ok_or("params")?;
                 let path = req_str(o, "path").map_err(|e| e.1)?;
-                let removed = self.index.lock().unwrap().remove_file(&path);
+                let removed = crate::lock_recover(&self.index).remove_file(&path);
                 Ok(json!({"removed": removed}))
             }
             "symbolsSearch" => self.symbols_search(&p),
@@ -194,7 +194,7 @@ impl HighlightService {
                     .and_then(|o| o.get("maxChars"))
                     .and_then(Value::as_u64)
                     .unwrap_or(8192) as usize;
-                let outline = self.index.lock().unwrap().outline(max);
+                let outline = crate::lock_recover(&self.index).outline(max);
                 Ok(json!({"outline": outline}))
             }
             "classes" => Ok(json!({"classes": reev_highlight::CLASSES})),

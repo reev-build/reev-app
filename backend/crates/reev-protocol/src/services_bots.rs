@@ -111,10 +111,10 @@ struct MemoryQueueCards {
 }
 impl GroupQueueCardStore for MemoryQueueCards {
     fn read(&self, key: &str) -> Result<Option<Value>, String> {
-        Ok(self.entries.lock().unwrap().get(key).cloned())
+        Ok(crate::lock_recover(&self.entries).get(key).cloned())
     }
     fn mutate(&self, key: &str, update: &dyn Fn(&Value) -> Value) -> Result<Option<Value>, String> {
-        let mut entries = self.entries.lock().unwrap();
+        let mut entries = crate::lock_recover(&self.entries);
         let current = entries.get(key).cloned().unwrap_or_else(|| json!({"status": "waiting"}));
         let next = update(&current);
         entries.insert(key.to_string(), next.clone());

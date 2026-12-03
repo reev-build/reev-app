@@ -225,7 +225,7 @@ struct Term {
 
 impl Term {
     fn state(&self) -> (bool, Option<i32>) {
-        let e = self.exited.lock().unwrap();
+        let e = crate::lock_recover(&self.exited);
         (e.is_some(), e.as_ref().map(|x| x.code))
     }
 }
@@ -270,7 +270,7 @@ impl TerminalService {
             .cloned()
             .ok_or_else(|| format!("Terminal not found: {id}"))?;
         let Some(caller) = super::current_conn() else { return Ok(t) };
-        let mut o = t.owner.lock().unwrap();
+        let mut o = crate::lock_recover(&t.owner);
         match *o {
             Owner::Open => Ok(t.clone()),
             Owner::Conn(c) if c == caller => Ok(t.clone()),
@@ -285,7 +285,7 @@ impl TerminalService {
     /// Kill the shell and, on a pty, its whole process group (it leads its own session there).
     /// Pipe-mode children share our process group, so only the child itself is signalled.
     fn kill_tree(t: &Term) {
-        let mut c = t.child.lock().unwrap();
+        let mut c = crate::lock_recover(&t.child);
         // the crate forbids unsafe, so signal the group through kill(1): `kill -KILL -- -<pgid>`
         #[cfg(unix)]
         if c.is_pty() {
@@ -304,7 +304,7 @@ impl TerminalService {
         self.terms
             .lock()
             .unwrap()
-            .retain(|_, t| t.exited.lock().unwrap().as_ref().map_or(true, |e| e.at_ms >= cutoff));
+            .retain(|_, t| crate::lock_recover(&t.exited).as_ref().map_or(true, |e| e.at_ms >= cutoff));
     }
 
     #[cfg(test)]
@@ -313,13 +313,13 @@ impl TerminalService {
     }
 
     fn dispose(&self, id: &str) {
-        if let Some(t) = self.terms.lock().unwrap().remove(id) {
+        if let Some(t) = crate::lock_recover(&self.terms).remove(id) {
             Self::kill_tree(&t);
         }
     }
 
     fn push_event(&self, event: &str, data: Value) {
-        if let Some(f) = self.sink.lock().unwrap().as_ref() {
+        if let Some(f) = crate::lock_recover(&self.sink).as_ref() {
             f("terminal", event, data);
         } else {
             log::debug!(target: "REEV", "terminal: no event sink; dropped {event} frame");
@@ -329,18 +329,18 @@ impl TerminalService {
     /// Synchronously mark terminals whose child already exited, so the live cap is not
     /// charged for shells the 25ms exit-watcher has not noticed yet.
     fn reap_exited(&self) {
-        for (id, t) in self.terms.lock().unwrap().iter() {
-            if t.exited.lock().unwrap().is_some() {
+        for (id, t) in crate::lock_recover(&self.terms).iter() {
+            if crate::lock_recover(&t.exited).is_some() {
                 continue;
             }
-            let code = match t.child.lock().unwrap().try_wait_code() {
+            let code = match crate::lock_recover(&t.child).try_wait_code() {
                 Ok(c) => c,
                 // a wait error is not an exit; leave the terminal alone
                 Err(_) => continue,
             };
             if let Some(code) = code {
-                t.ring.lock().unwrap().set_cap(EXIT_TAIL);
-                *t.exited.lock().unwrap() = Some(ExitRec { code, at_ms: now_ms() });
+                crate::lock_recover(&t.ring).set_cap(EXIT_TAIL);
+                *crate::lock_recover(&t.exited) = Some(ExitRec { code, at_ms: now_ms() });
                 log::info!(target: "REEV", "terminal: id={id} reaped at create (code={code})");
                 self.push_event("exit", json!({"id": id, "exitCode": code}));
             }
@@ -350,7 +350,7 @@ impl TerminalService {
     fn create(&self, p: &Value) -> Result<Value, String> {
         self.prune();
         self.reap_exited();
-        if self.terms.lock().unwrap().values().filter(|t| !t.state().0).count() >= MAX_LIVE_TERMINALS {
+        if crate::lock_recover(&self.terms).values().filter(|t| !t.state().0).count() >= MAX_LIVE_TERMINALS {
             return Err(format!("Too many terminals (max {MAX_LIVE_TERMINALS})"));
         }
         let o = p.as_object().ok_or("params")?;
@@ -486,7 +486,7 @@ impl TerminalService {
     ) -> Result<Value, String> {
         let mode = if child.is_pty() { "pty" } else { "pipe" };
         let id = {
-            let mut n = self.next.lock().unwrap();
+            let mut n = crate::lock_recover(&self.next);
             let id = n.to_string();
             *n += 1;
             id
@@ -509,7 +509,7 @@ impl TerminalService {
             rows,
             created_ms: now_ms(),
         });
-        self.terms.lock().unwrap().insert(id.clone(), term.clone());
+        crate::lock_recover(&self.terms).insert(id.clone(), term.clone());
 
         // Reader threads: raw bytes into the offset ring; live frames push only
         // while subscribed (the ring always keeps the bounded buffer).
@@ -525,7 +525,7 @@ impl TerminalService {
             let mut err_streak = 0u32;
             let code = loop {
                 {
-                    let mut child = exit_term.child.lock().unwrap();
+                    let mut child = crate::lock_recover(&exit_term.child);
                     match child.try_wait_code() {
                         Ok(Some(code)) => break code,
                         Ok(None) => {
@@ -545,10 +545,10 @@ impl TerminalService {
                 std::thread::sleep(std::time::Duration::from_millis(25));
             };
             // lock order is push -> ring -> exited everywhere (reap_exited matches)
-            let _g = exit_term.push.lock().unwrap();
-            exit_term.ring.lock().unwrap().set_cap(EXIT_TAIL);
+            let _g = crate::lock_recover(&exit_term.push);
+            crate::lock_recover(&exit_term.ring).set_cap(EXIT_TAIL);
             {
-                let mut exited = exit_term.exited.lock().unwrap();
+                let mut exited = crate::lock_recover(&exit_term.exited);
                 if exited.is_some() {
                     // reap_exited() (create-time cap accounting) already recorded and announced it
                     return;
@@ -559,17 +559,17 @@ impl TerminalService {
                 });
             }
             log::info!(target: "REEV", "terminal: id={id_e} exited code={code}");
-            if let Some(f) = sink_e.lock().unwrap().as_ref() {
+            if let Some(f) = crate::lock_recover(&sink_e).as_ref() {
                 f("terminal", "exit", json!({"id": id_e, "exitCode": code}));
             }
         });
 
         std::thread::sleep(std::time::Duration::from_millis(200));
         // copy the record out first so the exited lock is never held while the ring lock is taken
-        let early_exit = *term.exited.lock().unwrap();
+        let early_exit = *crate::lock_recover(&term.exited);
         if let Some(rec) = early_exit {
-            let tail = String::from_utf8_lossy(&term.ring.lock().unwrap().tail(512)).trim().to_string();
-            self.terms.lock().unwrap().remove(&id);
+            let tail = String::from_utf8_lossy(&crate::lock_recover(&term.ring).tail(512)).trim().to_string();
+            crate::lock_recover(&self.terms).remove(&id);
             let err = if tail.is_empty() {
                 format!("Terminal shell '{shell}' exited immediately (code {})", rec.code)
             } else {
@@ -612,10 +612,10 @@ impl TerminalService {
                         }
                         let chunk = &buf[..n];
                         // Lock order push -> ring, matching subscribe/attach.
-                        let _g = term.push.lock().unwrap();
-                        let offset = term.ring.lock().unwrap().append(chunk);
+                        let _g = crate::lock_recover(&term.push);
+                        let offset = crate::lock_recover(&term.ring).append(chunk);
                         if term.subscribed.load(Ordering::SeqCst) {
-                            if let Some(f) = sink_r.lock().unwrap().as_ref() {
+                            if let Some(f) = crate::lock_recover(&sink_r).as_ref() {
                                 log::debug!(target: "REEV", "terminal: push data id={id} offset={offset} bytes={n}");
                                 f(
                                     "terminal",
@@ -640,7 +640,7 @@ impl TerminalService {
         let id = req_str(o, "id").map_err(|e| e.1)?;
         let from = o.get("fromOffset").and_then(Value::as_u64);
         let t = self.get(&id)?;
-        let ring = t.ring.lock().unwrap();
+        let ring = crate::lock_recover(&t.ring);
         let (start, bytes) = ring.read_from(from.unwrap_or_else(|| ring.base()));
         let next = ring.next_offset();
         drop(ring);
@@ -670,9 +670,9 @@ impl TerminalService {
         let t = self.get_for(&id, true)?;
         // push -> ring lock order; subscribing under the push lock keeps the
         // replay strictly older than any live frame.
-        let _g = t.push.lock().unwrap();
+        let _g = crate::lock_recover(&t.push);
         let (base, next, replay) = {
-            let ring = t.ring.lock().unwrap();
+            let ring = crate::lock_recover(&t.ring);
             let (start, bytes) = ring.read_from(from.unwrap_or_else(|| ring.base()));
             (ring.base(), ring.next_offset(), (start, bytes))
         };
@@ -705,17 +705,17 @@ impl TerminalService {
     /// retained for 24h. Shared with the agent's background-job tool.
     fn list(&self) -> Value {
         self.prune();
-        let terms = self.terms.lock().unwrap();
+        let terms = crate::lock_recover(&self.terms);
         let mut out: Vec<Value> = terms
             .iter()
-            .filter(|(_, t)| match (super::current_conn(), *t.owner.lock().unwrap()) {
+            .filter(|(_, t)| match (super::current_conn(), *crate::lock_recover(&t.owner)) {
                 (Some(c), Owner::Conn(o)) => c == o,
                 _ => true,
             })
             .map(|(id, t)| {
-                let e = t.exited.lock().unwrap();
+                let e = crate::lock_recover(&t.exited);
                 let (base, next) = {
-                    let ring = t.ring.lock().unwrap();
+                    let ring = crate::lock_recover(&t.ring);
                     (ring.base(), ring.next_offset())
                 };
                 json!({
@@ -744,7 +744,7 @@ impl Service for TerminalService {
     }
 
     fn set_event_sink(&self, sink: super::EventSink) {
-        *self.sink.lock().unwrap() = Some(sink);
+        *crate::lock_recover(&self.sink) = Some(sink);
     }
 
     fn connection_closed(&self, conn: u64) {
@@ -753,22 +753,22 @@ impl Service for TerminalService {
             .lock()
             .unwrap()
             .values()
-            .filter(|t| *t.owner.lock().unwrap() == Owner::Conn(conn))
+            .filter(|t| *crate::lock_recover(&t.owner) == Owner::Conn(conn))
             .cloned()
             .collect();
         for t in owned {
             let g = {
-                let mut n = self.gen.lock().unwrap();
+                let mut n = crate::lock_recover(&self.gen);
                 *n += 1;
                 *n
             };
-            *t.owner.lock().unwrap() = Owner::Orphan(g);
+            *crate::lock_recover(&t.owner) = Owner::Orphan(g);
             t.subscribed.store(false, Ordering::SeqCst);
             let ms = self.orphan_kill_ms;
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(ms));
                 // still orphaned by the same disconnect (no connection re-attached) and alive: kill
-                if *t.owner.lock().unwrap() == Owner::Orphan(g) && !t.state().0 {
+                if *crate::lock_recover(&t.owner) == Owner::Orphan(g) && !t.state().0 {
                     TerminalService::kill_tree(&t);
                 }
             });
@@ -807,7 +807,7 @@ impl TerminalService {
                 let id = req_str(o, "id").map_err(|e| e.1)?;
                 let data = req_str(o, "data").map_err(|e| e.1)?;
                 let t = self.get(&id)?;
-                let mut w = t.writer.lock().unwrap();
+                let mut w = crate::lock_recover(&t.writer);
                 w.write_all(data.as_bytes()).map_err(|e| e.to_string())?;
                 w.flush().map_err(|e| e.to_string())?;
                 log::debug!(target: "REEV", "terminal: write id={id} bytes={}", data.len());
@@ -819,7 +819,7 @@ impl TerminalService {
                 let cols = o.get("cols").and_then(Value::as_u64).ok_or("cols")? as u16;
                 let rows = o.get("rows").and_then(Value::as_u64).ok_or("rows")? as u16;
                 let t = self.get(&id)?;
-                if let Some(m) = t.master.lock().unwrap().as_mut() {
+                if let Some(m) = crate::lock_recover(&t.master).as_mut() {
                     m.resize(PtySize {
                         rows,
                         cols,

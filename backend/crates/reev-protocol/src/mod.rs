@@ -197,7 +197,7 @@ impl ZCodeSessionService {
         f: impl FnOnce(&mut Sess) -> Result<R, (String, String)>,
     ) -> Result<R, (String, String)> {
         let id = sid(p)?;
-        let mut st = self.st.lock().unwrap();
+        let mut st = crate::lock_recover(&self.st);
         let s = st
             .sessions
             .get_mut(&id)
@@ -267,7 +267,7 @@ impl Service for ZCodeSessionService {
                     Some(m) => check_mode(m)?,
                 };
                 let deferred = p.get("persistence").and_then(Value::as_str) == Some("deferred");
-                let mut st = self.st.lock().unwrap();
+                let mut st = crate::lock_recover(&self.st);
                 let id = match p.get("sessionId").and_then(Value::as_str) {
                     Some(i) if !i.is_empty() => i.to_string(),
                     _ => {
@@ -335,7 +335,7 @@ impl Service for ZCodeSessionService {
             "listSessions" => {
                 let (_, _, key) = target(&p)?;
                 let limit = p.get("limit").and_then(Value::as_u64).unwrap_or(u64::MAX) as usize;
-                let st = self.st.lock().unwrap();
+                let st = crate::lock_recover(&self.st);
                 let mut v: Vec<&Sess> = st
                     .sessions
                     .values()
@@ -388,13 +388,13 @@ impl Service for ZCodeSessionService {
             "closeSession" => {
                 target(&p)?;
                 let id = sid(&p)?;
-                self.st.lock().unwrap().sessions.remove(&id);
+                crate::lock_recover(&self.st).sessions.remove(&id);
                 Ok(Value::Null)
             }
             "closeDeferredDraftSession" => {
                 target(&p)?;
                 let id = sid(&p)?;
-                let mut st = self.st.lock().unwrap();
+                let mut st = crate::lock_recover(&self.st);
                 let is_draft = st.sessions.get(&id).map(|s| s.deferred).unwrap_or(false);
                 if is_draft {
                     st.sessions.remove(&id);

@@ -332,7 +332,7 @@ impl SessionBackend for AgentBackend {
             };
             let rid = p.get("requestId").and_then(Value::as_str).unwrap_or("").to_string();
             let options = p.get("options").and_then(Value::as_array).cloned().unwrap_or_default();
-            pending.lock().unwrap().insert(rid, PendingInteraction { protocol_id: id, permission_options: options });
+            crate::lock_recover(&pending).insert(rid, PendingInteraction { protocol_id: id, permission_options: options });
             let sid = p.get("sessionId").cloned().unwrap_or(Value::Null);
             sink("zcode-session", "event", json!({"sessionId": sid, "event": {"type": kind, "request": p}}));
         }));
@@ -343,11 +343,11 @@ impl SessionBackend for AgentBackend {
     fn resolve_interaction(&self, p: Value) -> SvcResult {
         let rid = p.get("requestId").or_else(|| p.get("interactionId")).and_then(Value::as_str).ok_or_else(|| invalid("requestId"))?.to_string();
         let ans = p.get("answer").cloned().unwrap_or_else(|| p.clone());
-        let pend = self.pending.lock().unwrap().remove(&rid).ok_or_else(|| svc_err("fault.session.interactionNotPending", &rid))?;
+        let pend = crate::lock_recover(&self.pending).remove(&rid).ok_or_else(|| svc_err("fault.session.interactionNotPending", &rid))?;
         let result = if let Some(opt) = ans.get("optionId").and_then(Value::as_str) {
             let o = pend.permission_options.iter().find(|o| o.get("optionId").and_then(Value::as_str) == Some(opt));
             let Some(o) = o else {
-                self.pending.lock().unwrap().insert(rid.clone(), pend);
+                crate::lock_recover(&self.pending).insert(rid.clone(), pend);
                 return Err(invalid("optionId"));
             };
             let mut r = o.get("response").cloned().unwrap_or_else(|| json!({"decision": "deny"}));
@@ -441,7 +441,7 @@ impl ZCodeSessionService {
         f: impl FnOnce(&mut Sess) -> Result<R, (String, String)>,
     ) -> Result<R, (String, String)> {
         let id = sid(p)?;
-        let mut st = self.st.lock().unwrap();
+        let mut st = crate::lock_recover(&self.st);
         let s = st
             .sessions
             .get_mut(&id)
@@ -561,7 +561,7 @@ impl Service for ZCodeSessionService {
                     Some(m) => check_mode(m)?,
                 };
                 let deferred = p.get("persistence").and_then(Value::as_str) == Some("deferred");
-                let mut st = self.st.lock().unwrap();
+                let mut st = crate::lock_recover(&self.st);
                 let id = match p.get("sessionId").and_then(Value::as_str) {
                     Some(i) if !i.is_empty() => i.to_string(),
                     _ => {
@@ -619,7 +619,7 @@ impl Service for ZCodeSessionService {
                     .filter(|s| !s.is_empty())
                     .ok_or_else(|| invalid("sessionId"))?;
                 let (ws, mode, model, thought) = {
-                    let st = self.st.lock().unwrap();
+                    let st = crate::lock_recover(&self.st);
                     let s = st
                         .sessions
                         .get(parent_id)
@@ -671,7 +671,7 @@ impl Service for ZCodeSessionService {
             "listSessions" => {
                 let (_, _, key) = target(&p)?;
                 let limit = p.get("limit").and_then(Value::as_u64).unwrap_or(u64::MAX) as usize;
-                let st = self.st.lock().unwrap();
+                let st = crate::lock_recover(&self.st);
                 let mut v: Vec<&Sess> = st
                     .sessions
                     .values()
@@ -724,13 +724,13 @@ impl Service for ZCodeSessionService {
             "closeSession" => {
                 target(&p)?;
                 let id = sid(&p)?;
-                self.st.lock().unwrap().sessions.remove(&id);
+                crate::lock_recover(&self.st).sessions.remove(&id);
                 Ok(Value::Null)
             }
             "closeDeferredDraftSession" => {
                 target(&p)?;
                 let id = sid(&p)?;
-                let mut st = self.st.lock().unwrap();
+                let mut st = crate::lock_recover(&self.st);
                 let is_draft = st.sessions.get(&id).map(|s| s.deferred).unwrap_or(false);
                 if is_draft {
                     st.sessions.remove(&id);

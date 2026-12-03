@@ -56,9 +56,9 @@ impl WatcherService {
 
     /// Move callback events into pending, then promote past-debounce pending to ready.
     fn flush_ready(state: &Arc<Mutex<WatchState>>) {
-        let mut s = state.lock().unwrap();
+        let mut s = crate::lock_recover(&state);
         let (incoming, at) = {
-            let mut c = s.cb_cell.lock().unwrap();
+            let mut c = crate::lock_recover(&s.cb_cell);
             (c.0.drain(..).collect::<Vec<_>>(), c.1)
         };
         if !incoming.is_empty() {
@@ -105,7 +105,7 @@ impl WatcherService {
                 if let Ok(ev) = res {
                     let mapped = Self::map_event(&ev.kind, &ev.paths);
                     if !mapped.is_empty() {
-                        let mut c = cb_cell2.lock().unwrap();
+                        let mut c = crate::lock_recover(&cb_cell2);
                         c.0.extend(mapped);
                         c.1 = Instant::now();
                     }
@@ -123,12 +123,12 @@ impl WatcherService {
             _watcher: watcher,
         }));
         let id = {
-            let mut n = self.next.lock().unwrap();
+            let mut n = crate::lock_recover(&self.next);
             let id = n.to_string();
             *n += 1;
             id
         };
-        self.watches.lock().unwrap().insert(id.clone(), state.clone());
+        crate::lock_recover(&self.watches).insert(id.clone(), state.clone());
         // Push pump: debounced batches go out as `file-watcher/events {id, events}` while the
         // hub sink is installed (the original `onDynamicEvents`). Stops when the watch is removed.
         let weak = Arc::downgrade(&state);
@@ -138,7 +138,7 @@ impl WatcherService {
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_millis(50));
             let Some(st) = weak.upgrade() else { break };
-            let Some(f) = sink.lock().unwrap().clone() else {
+            let Some(f) = crate::lock_recover(&sink).clone() else {
                 continue;
             };
             Self::flush_ready(&st);
@@ -163,7 +163,7 @@ impl Service for WatcherService {
     }
 
     fn set_event_sink(&self, sink: super::EventSink) {
-        *self.sink.lock().unwrap() = Some(sink);
+        *crate::lock_recover(&self.sink) = Some(sink);
     }
 
     fn commands(&self) -> &'static [&'static str] {
@@ -185,7 +185,7 @@ impl WatcherService {
             "unwatch" => {
                 let o = p.as_object().ok_or("params")?;
                 let id = req_str(o, "id").map_err(|e| e.1)?;
-                self.watches.lock().unwrap().remove(&id);
+                crate::lock_recover(&self.watches).remove(&id);
                 Ok(Value::Null)
             }
             // Stopgap for the events phase: drains debounced events.
@@ -200,7 +200,7 @@ impl WatcherService {
                     .cloned()
                     .ok_or_else(|| format!("Watch not found: {id}"))?;
                 Self::flush_ready(&state);
-                let mut s = state.lock().unwrap();
+                let mut s = crate::lock_recover(&state);
                 let events: Vec<Value> = s
                     .ready
                     .drain(..)

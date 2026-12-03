@@ -217,7 +217,7 @@ impl EngineExecutor {
             }
             Err((c, m)) => {
                 if noted.is_some() {
-                    if let Some(b) = self.bridge.lock().unwrap().as_ref() {
+                    if let Some(b) = crate::lock_recover(&self.bridge).as_ref() {
                         b.drop_input_source(sid, text);
                     }
                 }
@@ -516,7 +516,7 @@ impl EngineExecutor {
 
 impl CommandExecutor for EngineExecutor {
     fn set_v4_bridge(&self, bridge: &Arc<crate::v4_bridge::V4Bridge>) {
-        *self.bridge.lock().unwrap() = Some(bridge.clone());
+        *crate::lock_recover(&self.bridge) = Some(bridge.clone());
     }
     fn execute_detached(&self, env: &CommandEnvelope) -> ExecResult {
         if env.kind != CommandType::CreateSession {
@@ -714,7 +714,7 @@ mod hook_cmd_tests {
         fn channel(&self) -> &'static str { "hooks" }
         fn commands(&self) -> &'static [&'static str] { &["workspaceStatus", "trust", "revokeTrust"] }
         fn call(&self, c: &str, p: Value) -> SvcResult {
-            let mut t = self.0.lock().unwrap();
+            let mut t = crate::lock_recover(&self.0);
             let d = p["hookDeclarationDigest"].as_str().unwrap_or("").to_string();
             match c {
                 "workspaceStatus" => {
@@ -758,10 +758,10 @@ mod hook_cmd_tests {
         tgt["generation"] = json!(1);
         let r = go("respondWorkspaceHookReview", with(tgt.clone(), "decision", json!({"action": "trust_selected", "reviewItemIds": [D1]})));
         assert_eq!(r.status, crate::command::AckStatus::Accepted, "{:?}", r.reason_code);
-        assert_eq!(*h.0.lock().unwrap(), vec![D1.to_string()]);
+        assert_eq!(*crate::lock_recover(&h.0), vec![D1.to_string()]);
         let r = go("revokeWorkspaceHookTrust", with(base(), "hookDeclarationDigests", json!([D1])));
         assert_eq!(r.status, crate::command::AckStatus::Accepted);
-        assert!(h.0.lock().unwrap().is_empty());
+        assert!(crate::lock_recover(&h.0).is_empty());
         // stale bundle / wrong session / unknown digest / duplicate
         let stale = with(with(base(), "bundleDigest", json!("a".repeat(64))), "hookDeclarationDigests", json!([D1]));
         assert_eq!(go("revokeWorkspaceHookTrust", stale).reason_code.as_deref(), Some("workspace_hooks_snapshot_mismatch"));

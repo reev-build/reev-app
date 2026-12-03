@@ -632,7 +632,7 @@ impl GitService {
     }
 
     fn run_git_status(&self, res: &Resolution) -> Result<GitOutput, String> {
-        let collapsed = self.collapsed_untracked.lock().unwrap().contains(&res.repo_root);
+        let collapsed = crate::lock_recover(&self.collapsed_untracked).contains(&res.repo_root);
         let mode = if collapsed { "normal" } else { "all" };
         let result = execute_git_status(res, mode)?;
         if collapsed || !result.output_truncated {

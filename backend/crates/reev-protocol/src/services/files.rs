@@ -494,7 +494,7 @@ impl FileService {
     fn check_file_exists(&self, path: &str) -> bool {
         let now = Instant::now();
         {
-            let cache = self.existence.lock().unwrap();
+            let cache = crate::lock_recover(&self.existence);
             if let Some((exists, at)) = cache.get(path) {
                 if now.duration_since(*at) < FILE_EXISTENCE_CACHE_TTL {
                     return *exists;
@@ -502,8 +502,8 @@ impl FileService {
             }
         }
         let exists = std::fs::metadata(path).map(|m| m.is_file()).unwrap_or(false);
-        let mut cache = self.existence.lock().unwrap();
-        let mut order = self.existence_order.lock().unwrap();
+        let mut cache = crate::lock_recover(&self.existence);
+        let mut order = crate::lock_recover(&self.existence_order);
         cache.retain(|_, (_, at)| now.duration_since(*at) < FILE_EXISTENCE_CACHE_TTL);
         order.retain(|p| cache.contains_key(p));
         cache.insert(path.to_string(), (exists, now));
@@ -522,7 +522,7 @@ impl FileService {
     fn ensure_index(&self, root: &Path, key: &str, refresh: bool) -> Result<(), String> {
         let signature = format!("{}\n{}", root.display(), ignore_fingerprint(root));
         {
-            let indices = self.indices.lock().unwrap();
+            let indices = crate::lock_recover(&self.indices);
             if let Some(index) = indices.get(key) {
                 if !refresh && index.signature == signature && index.at.elapsed() < INDEX_TTL {
                     return Ok(());
@@ -537,9 +537,9 @@ impl FileService {
             packed,
             entries,
         };
-        let mut indices = self.indices.lock().unwrap();
+        let mut indices = crate::lock_recover(&self.indices);
         indices.retain(|_, i| i.at.elapsed() < INDEX_TTL);
-        let mut order = self.index_order.lock().unwrap();
+        let mut order = crate::lock_recover(&self.index_order);
         order.retain(|k| indices.contains_key(k));
         order.retain(|k| k != key);
         indices.insert(key.to_string(), index);
@@ -556,7 +556,7 @@ impl FileService {
     }
 
     fn with_index<R>(&self, key: &str, f: impl FnOnce(&WorkspaceIndex) -> R) -> Result<R, String> {
-        let indices = self.indices.lock().unwrap();
+        let indices = crate::lock_recover(&self.indices);
         let index = indices
             .get(key)
             .ok_or_else(|| "workspace file index missing".to_string())?;
@@ -661,13 +661,13 @@ impl FileService {
         let path_buf = PathBuf::from(path);
         assert_editable_text(content.as_bytes())?;
         let lock = {
-            let mut locks = self.write_locks.lock().unwrap();
+            let mut locks = crate::lock_recover(&self.write_locks);
             locks
                 .entry(path_buf.clone())
                 .or_insert_with(|| std::sync::Arc::new(Mutex::new(())))
                 .clone()
         };
-        let _guard = lock.lock().unwrap();
+        let _guard = crate::lock_recover(&lock);
         let meta = std::fs::metadata(&path_buf).ok();
         match expected {
             None => {

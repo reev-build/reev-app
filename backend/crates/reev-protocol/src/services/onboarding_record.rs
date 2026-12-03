@@ -156,7 +156,7 @@ impl Service for OnboardingRecordService {
                     let o = p.as_object().ok_or("params")?;
                     let device_mid = o.get("deviceMid").and_then(Value::as_str).ok_or("deviceMid")?;
                     let entry = o.get("entry").cloned().ok_or("entry")?;
-                    let _guard = self.write_lock.lock().unwrap();
+                    let _guard = crate::lock_recover(&self.write_lock);
                     let mut file = read_record_file(&path).unwrap_or_else(|| new_file(device_mid));
                     // deviceMid in the file is authoritative once written.
                     let mut record: Map<String, Value> = Map::new();
@@ -199,7 +199,7 @@ impl Service for OnboardingRecordService {
                 "dismissOnboarding" => {
                     let o = p.as_object().ok_or("params")?;
                     let device_mid = o.get("deviceMid").and_then(Value::as_str).ok_or("deviceMid")?;
-                    let _guard = self.write_lock.lock().unwrap();
+                    let _guard = crate::lock_recover(&self.write_lock);
                     let mut file = read_record_file(&path).unwrap_or_else(|| new_file(device_mid));
                     if file["entries"]
                         .as_array()
@@ -229,7 +229,7 @@ impl Service for OnboardingRecordService {
                     let Some(uid) = user_id else {
                         return Ok(Value::Null); // anonymous: idempotent no-op
                     };
-                    let _guard = self.write_lock.lock().unwrap();
+                    let _guard = crate::lock_recover(&self.write_lock);
                     let Some(mut file) = read_record_file(&path) else {
                         return Ok(Value::Null);
                     };
@@ -302,7 +302,7 @@ impl Service for OnboardingRecordService {
                 "updateRecordPreferences" => {
                     let o = p.as_object().ok_or("params")?;
                     let patch = o.get("patch").cloned().unwrap_or(p.clone());
-                    let _guard = self.write_lock.lock().unwrap();
+                    let _guard = crate::lock_recover(&self.write_lock);
                     let Some(mut file) = read_record_file(&path) else {
                         return Ok(Value::Null);
                     };
@@ -324,7 +324,7 @@ impl Service for OnboardingRecordService {
                 }
                 "getRecords" => Ok(json!(read_record_file(&path))),
                 "clearRecords" => {
-                    let _guard = self.write_lock.lock().unwrap();
+                    let _guard = crate::lock_recover(&self.write_lock);
                     let _ = fs::remove_file(&path);
                     Ok(Value::Null)
                 }

@@ -67,7 +67,7 @@ impl V4Bridge {
     /// Record the validated `source` of an admitted `sendText` before the engine emits
     /// `turn.started` for it. Consumed (once) by the matching userInput row.
     pub fn note_input_source(&self, session_id: &str, text: &str, source: Value) {
-        let mut g = self.s.lock().unwrap();
+        let mut g = crate::lock_recover(&self.s);
         g.entry(session_id.to_string())
             .or_default()
             .pending_sources
@@ -76,7 +76,7 @@ impl V4Bridge {
 
     /// Drop a pending source whose prompt failed to reach the engine.
     pub fn drop_input_source(&self, session_id: &str, text: &str) {
-        let mut g = self.s.lock().unwrap();
+        let mut g = crate::lock_recover(&self.s);
         if let Some(st) = g.get_mut(session_id) {
             if let Some(i) = st.pending_sources.iter().rposition(|(t, _)| t == text) {
                 st.pending_sources.remove(i);
@@ -114,7 +114,7 @@ impl V4Bridge {
             ("session.titleUpdated", _) => "title.updated",
             (t, _) => t,
         };
-        let mut g = self.s.lock().unwrap();
+        let mut g = crate::lock_recover(&self.s);
         let st = g.entry(sid.clone()).or_default();
         if st.next < publisher_next_row {
             st.next = publisher_next_row;
@@ -307,7 +307,7 @@ impl V4Bridge {
             "SessionStart" | "UserPromptSubmit" | "PermissionRequest" | "Stop" => "assistantWork",
             _ => return None,
         };
-        let mut g = self.s.lock().unwrap();
+        let mut g = crate::lock_recover(&self.s);
         let st = g.entry(sid.to_string()).or_default();
         if st.next < publisher_next_row {
             st.next = publisher_next_row;
@@ -352,7 +352,7 @@ impl V4Bridge {
                 Some(w)
             })
             .collect();
-        let mut g = self.s.lock().unwrap();
+        let mut g = crate::lock_recover(&self.s);
         let st = g.entry(sid.to_string()).or_default();
         if st.bg == list {
             return None;
@@ -363,7 +363,7 @@ impl V4Bridge {
 
     /// Forget a closed session's bookkeeping.
     pub fn forget(&self, sid: &str) {
-        self.s.lock().unwrap().remove(sid);
+        crate::lock_recover(&self.s).remove(sid);
     }
 }
 

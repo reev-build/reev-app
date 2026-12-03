@@ -162,4 +162,51 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+
+  testWidgets('no overflow at 2.0x text, ar', (t) async {
+    t.view.physicalSize = const Size(390, 844);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final tr = RecordingWsTransport();
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        localeProvider.overrideWith((_) => const Locale('ar')),
+        activeWorkspaceIdProvider.overrideWith((_) => 'ws-1'),
+        composerCommandsProvider.overrideWithValue(cmds(tr)),
+        composerPortProvider.overrideWithValue(FakePort()),
+        conversationTransportProvider.overrideWithValue(tr),
+        activeComposerBaseProvider.overrideWith((_) => (
+              workspace: const WorkspaceKey('/w'),
+              scope: const ComposerScope('mobile', 'host', null),
+            )),
+      ],
+      child: MaterialApp(
+        theme: ReevTheme.zaiDark(),
+        locale: const Locale('ar'),
+        supportedLocales: const [Locale('en'), Locale('ar')],
+        localizationsDelegates: const [
+          ...ReevL10n.localizationsDelegates,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(2.0)),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: HomeScreen(
+            composerKey: const ComposerKey(
+                WorkspaceKey('/w'), ComposerScope('mobile', 'host', null), null),
+            greetingClock: () => DateTime(2026, 1, 1, 15),
+            onOpenAutomations: () {},
+          ),
+        ),
+      ),
+    ));
+    for (var i = 0; i < 6; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byKey(const ValueKey('home.suggestions')), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
 }

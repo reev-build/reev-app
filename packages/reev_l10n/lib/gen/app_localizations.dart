@@ -42594,6 +42594,18 @@ abstract class ReevL10n {
   /// **'Not allowed right now.'**
   String get composerBlocked;
 
+  /// Source key: composer.connectionLost
+  ///
+  /// In en, this message translates to:
+  /// **'Connection lost. Reconnecting…'**
+  String get composerConnectionLost;
+
+  /// Source key: composer.noWorkspace
+  ///
+  /// In en, this message translates to:
+  /// **'No folder selected for this chat.'**
+  String get composerNoWorkspace;
+
   /// Source key: git.changeContext.openFile
   ///
   /// In en, this message translates to:

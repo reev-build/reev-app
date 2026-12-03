@@ -32779,6 +32779,14 @@
   "@composerBlocked": {
     "description": "Source key: composer.blocked"
   },
+  "composerConnectionLost": "Connection lost. Reconnecting…",
+  "@composerConnectionLost": {
+    "description": "Source key: composer.connectionLost"
+  },
+  "composerNoWorkspace": "No folder selected for this chat.",
+  "@composerNoWorkspace": {
+    "description": "Source key: composer.noWorkspace"
+  },
   "gitChangeContextOpenFile": "Open file",
   "@gitChangeContextOpenFile": {
     "description": "Source key: git.changeContext.openFile"

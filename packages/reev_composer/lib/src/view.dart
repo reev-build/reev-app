@@ -16,6 +16,23 @@ import 'port.dart';
 import 'suggestions.dart';
 
 /// All user-visible strings (localized by the app).
+/// The composer's red send-failure line. 'blocked' and the two known causes
+/// have their own strings; anything else is the generic line plus the raw
+/// technical reason in parentheses (isolated so it stays LTR inside Arabic).
+String sendErrorText(ComposerLabels l, String? error, String? detail) {
+  switch (error) {
+    case 'blocked':
+      return l.blocked;
+    case 'connection':
+      return l.connectionLost;
+    case 'noWorkspace':
+      return l.noWorkspace;
+    default:
+      final d = detail?.trim();
+      return d == null || d.isEmpty ? l.sendFailed : '${l.sendFailed} (\u2066$d\u2069)';
+  }
+}
+
 class ComposerLabels {
   const ComposerLabels({
     required this.hint,
@@ -33,6 +50,8 @@ class ComposerLabels {
     required this.heldCancel,
     required this.sendFailed,
     required this.blocked,
+    required this.connectionLost,
+    required this.noWorkspace,
     required this.titles,
     required this.contextTitle,
     required this.contextDescription,
@@ -46,6 +65,10 @@ class ComposerLabels {
   /// Whole strings per file name: "Remove {name}" and "{name}, failed".
   final String Function(String name) remove, failed;
   final String heldTitle, heldClear, heldKeep, heldCancel, sendFailed, blocked;
+
+  /// Send-failure lines: socket/runtime down (the flow retries when it can
+  /// prove nothing was sent) and a draft with no workspace folder.
+  final String connectionLost, noWorkspace;
 }
 
 /// ReevComposer wired to reev_state: draft persistence, optimistic send,
@@ -780,7 +803,7 @@ class _State extends ConsumerState<ReevComposerView> {
             Padding(
               padding: const EdgeInsetsDirectional.only(bottom: ReevSpacing.s2),
               child: Text(
-                flowState.error == 'blocked' ? l.blocked : l.sendFailed,
+                sendErrorText(l, flowState.error, flowState.errorDetail),
                 key: const ValueKey('composer-error'),
                 style: context.typography.sm.copyWith(
                   color: context.colors.destructive,

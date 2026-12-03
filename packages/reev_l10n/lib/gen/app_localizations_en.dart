@@ -24743,6 +24743,12 @@ class ReevL10nEn extends ReevL10n {
   String get composerBlocked => 'Not allowed right now.';
 
   @override
+  String get composerConnectionLost => 'Connection lost. Reconnecting…';
+
+  @override
+  String get composerNoWorkspace => 'No folder selected for this chat.';
+
+  @override
   String get gitChangeContextOpenFile => 'Open file';
 
   @override

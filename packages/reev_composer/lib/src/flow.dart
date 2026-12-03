@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reev_state/reev_state.dart';
 
@@ -29,12 +32,16 @@ class HeldConfirmation {
 }
 
 class ComposerFlowState {
-  const ComposerFlowState({this.submitting = false, this.held, this.error, this.clientAction, this.createdSessionId});
+  const ComposerFlowState({this.submitting = false, this.held, this.error, this.errorDetail, this.clientAction, this.createdSessionId});
   final bool submitting;
   final HeldConfirmation? held;
 
-  /// Last send failure kind: 'blocked' | 'transport'. Cleared on next submit.
+  /// Last send failure kind: 'blocked' | 'connection' | 'noWorkspace' |
+  /// 'transport'. Cleared on next submit.
   final String? error;
+
+  /// Short raw technical reason for 'transport' (shown in parentheses).
+  final String? errorDetail;
 
   /// Delta-39: hub-intercepted UI-owned slash command awaiting app-side
   /// handling ({type, sessionId, ...}). Consumed via [clearClientAction].
@@ -43,16 +50,43 @@ class ComposerFlowState {
   /// Canonical session id the last accepted send reported (draft promotion
   /// or createSession). Lets the host navigate/adopt the real id.
   final String? createdSessionId;
-  ComposerFlowState copyWith({bool? submitting, Object? held = _k, Object? error = _k, Object? clientAction = _k, Object? createdSessionId = _k}) =>
+  ComposerFlowState copyWith({bool? submitting, Object? held = _k, Object? error = _k, Object? errorDetail = _k, Object? clientAction = _k, Object? createdSessionId = _k}) =>
       ComposerFlowState(
           submitting: submitting ?? this.submitting,
           held: identical(held, _k) ? this.held : held as HeldConfirmation?,
           error: identical(error, _k) ? this.error : error as String?,
+          errorDetail: identical(errorDetail, _k) ? this.errorDetail : errorDetail as String?,
           clientAction: identical(clientAction, _k) ? this.clientAction : clientAction as Map<String, dynamic>?,
           createdSessionId: identical(createdSessionId, _k) ? this.createdSessionId : createdSessionId as String?);
 }
 
 const Object _k = Object();
+
+/// How a thrown send error is shown. 'connection' = socket/runtime down;
+/// [notSent] means the transport proved nothing left the app (safe to retry).
+class SendFailure {
+  const SendFailure(this.kind, this.detail, {this.notSent = false});
+  final String kind;
+  final String detail;
+  final bool notSent;
+}
+
+const _detailMax = 80;
+
+SendFailure classifySendError(Object e) {
+  var detail = e is TransportError ? '${e.kind.name}: ${e.message}' : '$e';
+  detail = detail.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (detail.length > _detailMax) detail = '${detail.substring(0, _detailMax - 1)}…';
+  if (e is ArgumentError && '${e.message}'.contains('workspaceId')) {
+    return SendFailure('noWorkspace', detail);
+  }
+  if (e is TransportError &&
+      (e.kind == TransportErrorKind.runtimeRecycled || e.kind == TransportErrorKind.runtimeUnavailable)) {
+    return SendFailure('connection', detail, notSent: e.message.contains('not connected'));
+  }
+  if (e is TimeoutException) return SendFailure('connection', detail);
+  return SendFailure('transport', detail);
+}
 
 enum SubmitResult { sent, notSent, needsConfirmation, failed }
 
@@ -74,12 +108,21 @@ final composerFlowProvider = NotifierProvider.autoDispose
 class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, ComposerKey> {
   bool _disposed = false;
   final Set<String> _inflight = {};
+  Timer? _retry;
+
+  /// Waits before each automatic re-send after a "not connected" failure
+  /// (nothing left the app). After the last one the generic line shows.
+  @visibleForTesting
+  static List<Duration> retryDelays = const [Duration(seconds: 2), Duration(seconds: 4), Duration(seconds: 8)];
 
   @override
   ComposerFlowState build(ComposerKey arg) {
     // Uploads are autoDispose; keep them alive as long as the composer is.
     ref.listen(attachmentUploadsProvider(arg.scope), (_, _) {});
-    ref.onDispose(() => _disposed = true);
+    ref.onDispose(() {
+      _disposed = true;
+      _retry?.cancel();
+    });
     // Attachments picked before the session existed (original: `waitingSession`)
     // or orphaned by a previous instance start as soon as a session id exists.
     if (arg.sessionId != null) {
@@ -120,7 +163,9 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
     HeldDisposition? disposition,
     List<String>? expectedHeldQueueItemIds,
     String? text,
+    int retryAttempt = 0,
   }) async {
+    _retry?.cancel();
     if (!canSend) return SubmitResult.notSent;
     final view = session;
     if (view.routingMode == 'choice' && disposition == null) {
@@ -134,7 +179,7 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
     final commandId = ref.read(composerPortProvider).newCommandId();
     final port = ref.read(composerPortProvider);
 
-    state = state.copyWith(submitting: true, held: null, error: null);
+    state = state.copyWith(submitting: true, held: null, error: null, errorDetail: null);
     // Optimistic input: clear first, restore on failure.
     _draft.clear();
     final cleared = draft; // revision marker: unchanged object while user is idle
@@ -193,11 +238,31 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
       }
     } catch (e) {
       // A transport failure is not proof the server never admitted it (lost
-      // ACK): do NOT replay. Settle the overlay, restore the text, and let
-      // snapshot recovery decide (acceptedInput watchdog is not armed).
+      // ACK): do NOT replay, except when the transport proves nothing was
+      // sent ("not connected"): then one bounded auto-retry once it is back.
+      // Settle the overlay and restore the text either way.
       conv?.settleCommand(commandId);
       restore();
-      state = state.copyWith(submitting: false, error: 'transport');
+      final f = classifySendError(e);
+      debugPrint('[reev.composer] send failed kind=${f.kind} notSent=${f.notSent} attempt=$retryAttempt: $e');
+      final canRetry = f.notSent && retryAttempt < retryDelays.length;
+      state = state.copyWith(
+          submitting: false,
+          error: f.kind == 'connection' && !canRetry && f.notSent ? 'transport' : f.kind,
+          errorDetail: f.detail);
+      if (canRetry) {
+        _retry = Timer(retryDelays[retryAttempt], () {
+          if (_disposed || state.submitting || state.error != 'connection') return;
+          // Only while the restored draft is what we sent (user did not edit).
+          if (draft.text.trim() != submitted.text.trim()) return;
+          unawaited(submit(
+              delivery: delivery,
+              disposition: disposition,
+              expectedHeldQueueItemIds: expectedHeldQueueItemIds,
+              text: text,
+              retryAttempt: retryAttempt + 1));
+        });
+      }
       return SubmitResult.failed;
     }
   }

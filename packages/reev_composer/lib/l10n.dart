@@ -35,6 +35,8 @@ ComposerLabels composerLabelsFrom(
       heldCancel: l.commonCancel,
       sendFailed: l.composerSendFailed,
       blocked: l.composerBlocked,
+      connectionLost: l.composerConnectionLost,
+      noWorkspace: l.composerNoWorkspace,
       titles: SuggestionTitles(
         commands: l.chatSlashCommandsTitle,
         agents: l.chatSlashSubagentsTitle,

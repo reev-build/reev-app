@@ -24686,6 +24686,12 @@ class ReevL10nAr extends ReevL10n {
   String get composerBlocked => 'غير مسموح حاليًا.';
 
   @override
+  String get composerConnectionLost => 'الاتصال قفل. بحاول أوصل تاني…';
+
+  @override
+  String get composerNoWorkspace => 'مفيش مجلد متحدد للمحادثة دي.';
+
+  @override
   String get gitChangeContextOpenFile => 'فتح الملف';
 
   @override

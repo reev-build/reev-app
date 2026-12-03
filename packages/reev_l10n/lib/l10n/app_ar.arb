@@ -7123,6 +7123,8 @@
   "composerHeldKeep": "إبقاء الطابور والإرسال",
   "composerSendFailed": "تعذّر الإرسال. تمت استعادة نصك.",
   "composerBlocked": "غير مسموح حاليًا.",
+  "composerConnectionLost": "الاتصال قفل. بحاول أوصل تاني…",
+  "composerNoWorkspace": "مفيش مجلد متحدد للمحادثة دي.",
   "gitChangeContextOpenFile": "فتح الملف",
   "chatRowTasksChip": "المهام ⁨{done}⁩/{total}",
   "chatRowWorkedForTools": "عمل لمدة {seconds} ث · ⁨{tools}⁩",

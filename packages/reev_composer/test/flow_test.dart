@@ -116,6 +116,101 @@ void main() {
     expect(e.c.read(composerFlowProvider(e.key)).error, 'transport');
   });
 
+  group('send failure classes', () {
+    const notConnected = TransportError(
+        TransportErrorKind.runtimeRecycled, 'fault.websocket.connectionClosed: not connected');
+    setUp(() => ComposerFlow.retryDelays = const [Duration(milliseconds: 10)]);
+    tearDown(() => ComposerFlow.retryDelays = const [Duration(seconds: 2), Duration(seconds: 4), Duration(seconds: 8)]);
+
+    test('classifier', () {
+      expect(classifySendError(notConnected).kind, 'connection');
+      expect(classifySendError(notConnected).notSent, isTrue);
+      final mid = classifySendError(const TransportError(TransportErrorKind.runtimeRecycled, 'fault.websocket.connectionClosed'));
+      expect(mid.kind, 'connection');
+      expect(mid.notSent, isFalse);
+      expect(classifySendError(ArgumentError('createSession needs workspaceId')).kind, 'noWorkspace');
+      expect(classifySendError(StateError('x' * 200)).detail.length, lessThanOrEqualTo(80));
+    });
+
+    test('not connected: keeps the draft, shows connection, re-sends once back', () async {
+      final e = Env();
+      await e.live();
+      e.draftN.setText('hello');
+      e.port.sendError = notConnected;
+      expect(await e.flow.submit(), SubmitResult.failed);
+      expect(e.draft.text, 'hello');
+      expect(e.c.read(composerFlowProvider(e.key)).error, 'connection');
+      e.port.sendError = null; // connection is back
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      await pump();
+      expect(e.port.sent.length, 2);
+      expect(e.port.sent.last.text, 'hello');
+      expect(e.draft.text, '');
+      expect(e.c.read(composerFlowProvider(e.key)).error, isNull);
+    });
+
+    test('retry is bounded: still down after the last delay shows the generic line + reason', () async {
+      final e = Env();
+      await e.live();
+      e.draftN.setText('hello');
+      e.port.sendError = notConnected;
+      await e.flow.submit();
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      await pump();
+      expect(e.port.sent.length, 2); // original + one retry, then stop
+      final st = e.c.read(composerFlowProvider(e.key));
+      expect(st.error, 'transport');
+      expect(st.errorDetail, contains('not connected'));
+      expect(e.draft.text, 'hello');
+    });
+
+    test('editing the draft cancels the auto re-send', () async {
+      final e = Env();
+      await e.live();
+      e.draftN.setText('hello');
+      e.port.sendError = notConnected;
+      await e.flow.submit();
+      e.draftN.setText('hello world');
+      e.port.sendError = null;
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(e.port.sent.length, 1);
+      expect(e.draft.text, 'hello world');
+    });
+
+    test('a failure that may have reached the server is never auto re-sent', () async {
+      final e = Env();
+      await e.live();
+      e.draftN.setText('hello');
+      e.port.sendError = const TransportError(TransportErrorKind.runtimeRecycled, 'fault.websocket.connectionClosed');
+      await e.flow.submit();
+      e.port.sendError = null;
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(e.port.sent.length, 1);
+      expect(e.c.read(composerFlowProvider(e.key)).error, 'connection');
+      expect(e.draft.text, 'hello');
+    });
+
+    test('missing workspace', () async {
+      final e = Env();
+      await e.live();
+      e.draftN.setText('hello');
+      e.port.sendError = ArgumentError('createSession needs workspaceId');
+      await e.flow.submit();
+      expect(e.c.read(composerFlowProvider(e.key)).error, 'noWorkspace');
+    });
+
+    test('other errors keep the raw reason (truncated) for the line', () async {
+      final e = Env();
+      await e.live();
+      e.draftN.setText('hello');
+      e.port.sendError = StateError('socket exploded');
+      await e.flow.submit();
+      final st = e.c.read(composerFlowProvider(e.key));
+      expect(st.error, 'transport');
+      expect(st.errorDetail, contains('socket exploded'));
+    });
+  });
+
   test('accepted input arms the projection watchdog (overlay kept until projected)', () async {
     final e = Env();
     await e.live();

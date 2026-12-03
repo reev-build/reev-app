@@ -140,6 +140,53 @@ fn load_secret(dir: &Path) -> std::io::Result<String> {
     Ok(s)
 }
 
+/// o124: the hub publishes its CURRENT endpoint every start (`<files>/.zcode/endpoint.json`).
+/// Port and token rotate per start by design, so any client-persisted endpoint is stale by
+/// construction; this file is the always-fresh source of truth (the RUNTIME_READY broadcast stays
+/// the primary channel). Atomic write (tmp + rename), 0600 like the hub secret. A write failure
+/// never blocks the start: the broadcast path still works.
+fn endpoint_file(files_dir: &Path) -> std::path::PathBuf {
+    files_dir.join(".zcode").join("endpoint.json")
+}
+
+fn write_endpoint(files_dir: &Path, port: u16, token: &str) -> std::io::Result<()> {
+    let dir = files_dir.join(".zcode");
+    fs::create_dir_all(&dir)?;
+    let body = serde_json::json!({
+        "version": 1,
+        "port": port,
+        "token": token,
+        "pid": std::process::id(),
+        "started_at": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0),
+    });
+    let tmp = dir.join("endpoint.json.tmp");
+    {
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut f = opts.open(&tmp)?;
+        use std::io::Write;
+        f.write_all(serde_json::to_string(&body).unwrap_or_default().as_bytes())?;
+        f.sync_all()?;
+    }
+    fs::rename(&tmp, endpoint_file(files_dir))
+}
+
+/// Remove our own endpoint file on clean stop. A stale file must not outlive the hub: compare the
+/// token first so a second runtime in the same files dir never deletes the live one's file.
+fn remove_endpoint_if_ours(files_dir: &Path, token: &str) {
+    let p = endpoint_file(files_dir);
+    let Ok(t) = fs::read_to_string(&p) else { return };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&t) else { return };
+    if v.get("token").and_then(serde_json::Value::as_str) == Some(token) {
+        let _ = fs::remove_file(&p);
+    }
+}
+
 impl HubRuntime {
     pub fn start(cfg: StartConfig) -> Result<Self, String> {
         Self::start_with_model(cfg, None)
@@ -444,6 +491,10 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
         if cfg.start_node && !inproc_mode {
             sup.start();
         }
+        match write_endpoint(&cfg.files_dir, port, &token) {
+            Ok(()) => log::info!("REEV_HUB_START endpoint written port={}", port),
+            Err(x) => log::warn!("REEV_HUB_START endpoint write failed: {x}"),
+        }
         Ok(Self {
             info: StartInfo { port, token },
             registry,
@@ -488,6 +539,7 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
+        remove_endpoint_if_ours(&self.files_dir, &self.info.token);
     }
 }
 
@@ -628,5 +680,32 @@ mod sidebar_seed_tests {
         let got = stored_summaries(d.path(), &wsp).unwrap();
         assert!(got.iter().any(|s| s.session_id == id), "{} summaries", got.len());
         assert!(stored_summaries(d.path(), "/elsewhere").unwrap().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod endpoint_tests {
+    use super::*;
+
+    #[test]
+    fn endpoint_file_is_written_read_back_and_removed_only_for_its_owner() {
+        let d = std::env::temp_dir().join(format!("reev-endpoint-test-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        write_endpoint(&d, 4141, "tok-a").unwrap();
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(endpoint_file(&d)).unwrap()).unwrap();
+        assert_eq!(v["port"], 4141);
+        assert_eq!(v["token"], "tok-a");
+        assert_eq!(v["pid"], std::process::id());
+        assert!(v["started_at"].as_u64().unwrap() > 0);
+        // a second start overwrites: the file is always the CURRENT endpoint
+        write_endpoint(&d, 4242, "tok-b").unwrap();
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(endpoint_file(&d)).unwrap()).unwrap();
+        assert_eq!((v["port"].as_u64().unwrap(), v["token"].as_str().unwrap()), (4242, "tok-b"));
+        // the older runtime's stop does not delete the newer one's file
+        remove_endpoint_if_ours(&d, "tok-a");
+        assert!(endpoint_file(&d).is_file());
+        remove_endpoint_if_ours(&d, "tok-b");
+        assert!(!endpoint_file(&d).exists());
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

@@ -115,7 +115,7 @@ pub fn run(port: u16, token: &str, engine: Option<Engine>, mock: bool, files_dir
             let n = c.pushes.iter().filter(|p| p.contains("zcode-session") && p.contains("session.event")).count();
             step("streamEvents(zcode-session pushes)", if n > 0 { Ok(format!("{n} session.event frames pushed")) } else { Err(format!("no session.event frames ({} other pushes)", c.pushes.len())) });
             // tool-call latency: one turn = Read + Bash, scripted model (no network), real tools; cwd = files dir
-            let _ = std::fs::write(files_dir.join("selftest.txt"), "selftest file\n");
+            // the mock agent's scripted Read fixture is written by build_mock_agent itself (<workspace>/selftest.txt)
             let r = match &engine {
                 Some(e) => (|| -> Result<String, String> {
                     let v = e.handle("session/create", json!({"cwd": files_dir.to_string_lossy()})).map_err(|e| e.to_string())?;
@@ -133,7 +133,10 @@ pub fn run(port: u16, token: &str, engine: Option<Engine>, mock: bool, files_dir
                     if results >= 2 && bash_ok && read_ok {
                         Ok(format!("turn(Read+Bash) {ms} ms for {results} tool results"))
                     } else {
-                        Err(format!("tool turn incomplete: results={results} bash_ok={bash_ok} read_ok={read_ok} ({ms} ms)"))
+                        Err(format!("tool turn incomplete: results={results} bash_ok={bash_ok} read_ok={read_ok} ({ms} ms) | read snippet: {}", {
+                            let k = ev.find("\"t1\"").unwrap_or(0);
+                            &ev[k..(k + 600).min(ev.len())]
+                        }))
                     }
                 })(),
                 None => Err("no engine".into()),

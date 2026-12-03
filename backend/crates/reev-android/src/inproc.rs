@@ -156,7 +156,12 @@ pub fn build_mock_agent(
     workspace: &std::path::Path,
 ) -> std::io::Result<(Arc<InProcAgent>, reev_agent_core::Engine)> {
     use reev_agent_core::{testing::ScriptedModel, ModelEvent, ToolCall};
-    let read = files_dir.join("selftest.txt");
+    // Inside the workspace: the mock builder mirrors production root_remap (files_dir -> workspace),
+    // so an absolute path under files_dir but outside the workspace would be remapped away. The
+    // fixture is owned here so the scripted Read path and the file can never disagree.
+    let _ = std::fs::create_dir_all(workspace);
+    let _ = std::fs::write(workspace.join("selftest.txt"), "selftest file\n");
+    let read = workspace.join("selftest.txt");
     // order matters (scripted, consumed turn by turn): 1 pong turn, then one tool turn (Read + Bash), then pongs
     let mut steps = vec![
         vec![ModelEvent::Text("pong".into())],
@@ -902,3 +907,4 @@ mod tests {
         assert!(ev.contains("turn.failed") || ev.contains("error"), "{ev}");
     }
 }
+

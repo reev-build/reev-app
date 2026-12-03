@@ -152,6 +152,20 @@ pub(crate) struct QItem {
     /// editUserQuery: attachments / quotes / highspeed card carried onto the user message
     pub intent: Option<Value>,
     pub exec: Option<Arc<ExecCfg>>,
+    /// The v4 `requestedDelivery` the client was admitted with (`startNow | queue | guide`), echoed back on the
+    /// item so a client can tell a guide from a queued follow-up. None for inputs the engine made itself
+    /// (goal continuation, mailbox delivery) - no client admitted them, so none is invented.
+    pub delivery: Option<String>,
+}
+
+/// Queue item as the client sees it: id, text, and the admitted delivery when there was one. The key is
+/// absent, never null, when nothing was admitted.
+pub(crate) fn queue_item_json(i: &QItem) -> Value {
+    let mut v = json!({"queueItemId": i.id, "text": i.text});
+    if let Some(d) = &i.delivery {
+        v["delivery"] = json!(d);
+    }
+    v
 }
 
 /// Parallel-batch counters for one turn (delta L); reported on the turn-completed event.
@@ -694,7 +708,7 @@ impl Engine {
             "session": crate::rpc::info(&meta, st),
             "status": st,
             "phase": *s.phase.lock().unwrap_or_else(|e| e.into_inner()),
-            "queue": q.items.iter().map(|i| json!({"queueItemId": i.id, "text": i.text})).collect::<Vec<_>>(),
+            "queue": q.items.iter().map(queue_item_json).collect::<Vec<_>>(),
             "pendingPermissions": *s.pending_perms.lock().unwrap_or_else(|e| e.into_inner()),
             "lastSeq": s.next_seq.load(Ordering::SeqCst).saturating_sub(1),
         })
@@ -832,6 +846,12 @@ impl Engine {
     }
 
     pub(crate) fn send_item(&self, id: &str, text: &str, intent: Option<Value>, exec: Option<Arc<ExecCfg>>) -> Result<Value, RpcError> {
+        self.send_item_delivered(id, text, intent, exec, None)
+    }
+
+    /// `send_item` with the client's admitted `requestedDelivery` (`startNow | queue | guide`) carried onto the
+    /// queue item, so the item can say what the client asked for instead of the engine guessing.
+    pub(crate) fn send_item_delivered(&self, id: &str, text: &str, intent: Option<Value>, exec: Option<Arc<ExecCfg>>, delivery: Option<String>) -> Result<Value, RpcError> {
         let has_extra = intent.as_ref().map_or(false, |i| ["attachments", "conversationQuotes"].iter().any(|k| i[*k].as_array().map_or(false, |a| !a.is_empty())) || i["mentionText"].as_str().map_or(false, |m| !m.is_empty()));
         if text.trim().is_empty() && !has_extra {
             return Err(RpcError::invalid("empty input"));
@@ -842,7 +862,7 @@ impl Engine {
         }
         // the one place the widget state is appended; everything shown to the user strips it again
         let text = &self.with_gen_ui_state(&s, text);
-        let item = QItem { id: new_id("q"), text: text.to_string(), forced: false, intent, exec };
+        let item = QItem { id: new_id("q"), text: text.to_string(), forced: false, intent, exec, delivery };
         let mut q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
         if q.running {
             q.items.push_back(item.clone());

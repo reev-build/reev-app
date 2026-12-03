@@ -12,7 +12,7 @@ fn not_found(what: &str, id: &str) -> RpcError {
 
 impl Engine {
     pub(crate) fn emit_queue(&self, s: &Arc<Session>) {
-        let items: Vec<Value> = s.queue.lock().unwrap_or_else(|e| e.into_inner()).items.iter().map(|i| json!({"queueItemId": i.id, "text": i.text})).collect();
+        let items: Vec<Value> = s.queue.lock().unwrap_or_else(|e| e.into_inner()).items.iter().map(queue_item_json).collect();
         self.emit(s, "queue.updated", json!({"length": items.len(), "items": items}));
     }
 
@@ -20,7 +20,7 @@ impl Engine {
         let s = self.get(id)?;
         let (items, running) = {
             let q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
-            (q.items.iter().map(|i| json!({"queueItemId": i.id, "text": i.text})).collect::<Vec<_>>(), q.running)
+            (q.items.iter().map(queue_item_json).collect::<Vec<_>>(), q.running)
         };
         let m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
         Ok(json!({"items": items, "running": running, "followupMode": if m.followup_mode == "queue" { "queue" } else { "guide" }, "autoDrain": !m.auto_drain_off}))
@@ -482,6 +482,7 @@ impl Engine {
                     forced: true,
                     intent: None,
                     exec: None,
+                    delivery: None,
                 });
             }
         }

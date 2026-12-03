@@ -255,18 +255,22 @@ impl Engine {
             "session/send" => {
                 let t = s(&p, &["content", "text", "prompt", "input", "message"]).ok_or_else(|| RpcError::invalid("text required"))?;
                 let atts: Vec<Value> = p.get("attachments").and_then(Value::as_array).cloned().unwrap_or_default();
-                // v4 `requestedDelivery` (startNow | queue | guide) rides the input. Validate it here so a bad
-                // value fails loudly instead of being ignored; acting on it is the queue's job, which is why
-                // `guide` is carried but not yet honored (next delivery slice).
-                match p.get("requestedDelivery").and_then(Value::as_str) {
-                    None | Some("startNow") | Some("queue") => {}
-                    Some("guide") => log::info!("REEV_SEND delivery=guide pending session={}", sid(&p)?), // logcat marker
+                // v4 `requestedDelivery` (startNow | queue | guide) rides the input and is echoed on the queue item.
+                // A value the engine does not know fails loudly instead of being ignored.
+                let delivery = match p.get("requestedDelivery").and_then(Value::as_str) {
+                    None => None,
+                    Some(v @ ("startNow" | "queue" | "guide")) => {
+                        if v == "guide" {
+                            log::info!("REEV_SEND delivery=guide pending session={}", sid(&p)?); // logcat marker
+                        }
+                        Some(v.to_string())
+                    }
                     Some(other) => return Err(RpcError::invalid(format!("unknown requestedDelivery {other}"))),
-                }
+                };
                 match p.get("mentions").and_then(Value::as_array).filter(|m| !m.is_empty()) {
-                    Some(m) => self.send_rich(sid(&p)?, t, m, &atts),
-                    None if !atts.is_empty() => self.send_rich(sid(&p)?, t, &[], &atts),
-                    None => self.send(sid(&p)?, t),
+                    Some(m) => self.send_rich(sid(&p)?, t, m, &atts, delivery),
+                    None if !atts.is_empty() => self.send_rich(sid(&p)?, t, &[], &atts, delivery),
+                    None => self.send_item_delivered(sid(&p)?, t, None, None, delivery),
                 }
             }
             "memory/propose" => self.memory_propose(sid(&p)?, s(&p, &["topic"]).unwrap_or("general"), s(&p, &["text", "content"]).ok_or_else(|| RpcError::invalid("text required"))?),

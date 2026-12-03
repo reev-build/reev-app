@@ -108,7 +108,9 @@ void main() {
       expect(find.byKey(const Key('mention-panel')), findsOneWidget);
       expect(src.queries.last, 'ma');
       expect(find.byKey(const Key('suggestion-option-f1')), findsOneWidget);
-      expect(t.getSize(find.byKey(const Key('suggestion-option-f1'))).height, greaterThanOrEqualTo(44));
+      // Video-measured row pitch is 35px in the 382px-wide recording = 33pt on
+      // the 360pt screen (old app trades the 44pt touch target for density).
+      expect(t.getSize(find.byKey(const Key('suggestion-option-f1'))).height, greaterThanOrEqualTo(33));
       await t.tap(find.byKey(const Key('suggestion-option-f1')));
       await t.pump();
       expect(find.byKey(const Key('mention-panel')), findsNothing);

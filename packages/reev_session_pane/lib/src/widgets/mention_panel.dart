@@ -2,12 +2,17 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
 /// Shared suggestion panel for the @ / # / $ mention triggers and the /
-/// slash picker. Port of mentions/components/MentionPanel.tsx: rounded-2xl
-/// bordered menu surface, section headers only when more than one group (or
-/// a session group under `#`), loading / error / empty status rows, hint
-/// footer while the query is empty, and a selected row that follows keyboard
-/// navigation. Rows are 44px for touch (the original 34px row is pointer
-/// sized); max height 224 like the original max-h-56.
+/// slash picker (reference: screen recording of the old app, t=147.5-155.5s,
+/// 382x850 px measured on a 360pt screen, 1px = 0.94pt, +-1pt). All four
+/// panels share one chrome, only the data source and the search-hint string
+/// differ: full-width #101010 card (no border, r15.1pt) directly above the
+/// composer; section labels 10.4pt w600 ls1.2 #878787; option rows 33pt
+/// pitch with inline name 13.2pt w600 #E0E0E0 + description 10.8pt #6E6E6E
+/// (disabled #666/#555); selected row bg #1C1C1C r7.5pt; footer ALWAYS
+/// visible (even with an active query): 1px #1A1A1A divider, search icon,
+/// hint 11.8pt #6E6E6E (wraps 2 lines), and a circular jump-to-bottom
+/// button (#1C1C1C, arrow #9A9A9A). Measured row pitch 33pt is below the
+/// 44pt touch target the previous port used; flagged as an a11y tradeoff.
 class PromptSuggestionOption {
   const PromptSuggestionOption({
     required this.id,
@@ -48,7 +53,7 @@ class PromptSuggestionSection {
   final bool showHeader;
 }
 
-class PromptSuggestionPanel extends StatelessWidget {
+class PromptSuggestionPanel extends StatefulWidget {
   const PromptSuggestionPanel({
     super.key,
     required this.title,
@@ -77,7 +82,27 @@ class PromptSuggestionPanel extends StatelessWidget {
   final String emptyText;
 
   @override
+  State<PromptSuggestionPanel> createState() => _PromptSuggestionPanelState();
+}
+
+class _PromptSuggestionPanelState extends State<PromptSuggestionPanel> {
+  final ScrollController _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final title = widget.title;
+    final sections = widget.sections;
+    final selectedIndex = widget.selectedIndex;
+    final hasActiveQuery = widget.hasActiveQuery;
+    final onSelect = widget.onSelect;
+    final description = widget.description;
+    final emptyText = widget.emptyText;
     final c = context.colors;
     final showHeaders =
         sections.length > 1 || sections.any((s) => s.showHeader);
@@ -88,19 +113,16 @@ class PromptSuggestionPanel extends StatelessWidget {
       if (showHeaders && section.title.trim().isNotEmpty) {
         rows.add(Padding(
           key: Key('suggestion-section-${section.id}'),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: SizedBox(
-            height: 32,
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: Text(section.title.toUpperCase(),
-                  maxLines: 1,
-                  style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.6,
-                      color: c.foregroundSubtle)),
-            ),
+          padding: const EdgeInsets.fromLTRB(17.9, 11.3, 17.9, 7.5),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(section.title.toUpperCase(),
+                maxLines: 1,
+                style: const TextStyle(
+                    fontSize: 10.4,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 1.2,
+                    color: Color(0xFF878787))),
           ),
         ));
       }
@@ -115,11 +137,8 @@ class PromptSuggestionPanel extends StatelessWidget {
           key: Key('suggestion-status-${section.id}'),
           text: section.loadingText ?? section.emptyText,
           color: c.foregroundSubtle,
-          lead: SizedBox(
-              width: 14,
-              height: 14,
-              child: CircularProgressIndicator(
-                  strokeWidth: 1.5, color: c.foregroundSubtle)),
+          lead: const Icon(Icons.auto_awesome,
+              size: 13, color: Color(0xFF7A7A7A)),
         ));
       } else if (section.options.isEmpty) {
         rows.add(_StatusRow(
@@ -142,6 +161,7 @@ class PromptSuggestionPanel extends StatelessWidget {
     final Widget body;
     if (rows.isNotEmpty) {
       body = ListView(
+        controller: _scroll,
         shrinkWrap: true,
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
         children: rows,
@@ -163,29 +183,49 @@ class PromptSuggestionPanel extends StatelessWidget {
         label: title,
         liveRegion: sections.any((s) => s.loading || s.errorText != null),
         child: Container(
-          constraints: const BoxConstraints(maxHeight: 224),
+          constraints: const BoxConstraints(maxHeight: 273),
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
-            color: c.menu,
-            border: Border.all(color: c.border),
-            borderRadius: BorderRadius.circular(16),
+            color: const Color(0xFF101010),
+            borderRadius: BorderRadius.circular(15.1),
           ),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Flexible(child: body),
-            if (!hasActiveQuery && description.isNotEmpty)
+            if (description.isNotEmpty) ...[
+              const Divider(
+                  height: 1, thickness: 1, color: Color(0xFF1A1A1A)),
               Padding(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 child: Row(children: [
-                  Icon(Icons.info_outline, size: 16, color: c.foreground),
+                  const Icon(Icons.search,
+                      size: 12.2, color: Color(0xFF6E6E6E)),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(description,
-                        style:
-                            TextStyle(fontSize: 13, color: c.foregroundSubtle)),
+                        style: const TextStyle(
+                            fontSize: 11.8, color: Color(0xFF6E6E6E))),
                   ),
+                  InkWell(
+                      key: const Key('suggestion-jump-bottom'),
+                      onTap: () => _scroll.animateTo(
+                          _scroll.position.maxScrollExtent,
+                          duration: const Duration(milliseconds: 150),
+                          curve: Curves.easeOut),
+                      borderRadius: BorderRadius.circular(12.2),
+                      child: Container(
+                        width: 24.5,
+                        height: 24.5,
+                        decoration: BoxDecoration(
+                            color: const Color(0xFF1C1C1C),
+                            borderRadius: BorderRadius.circular(12.2)),
+                        child: const Icon(Icons.arrow_downward,
+                            size: 13, color: Color(0xFF9A9A9A)),
+                      ),
+                    ),
                 ]),
               ),
+            ],
           ]),
         ),
       ),
@@ -253,13 +293,11 @@ class _OptionRow extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
           onTap: onTap,
-          child: Opacity(
-            opacity: disabled ? 0.5 : 1,
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 44),
+          child: Container(
+              constraints: const BoxConstraints(minHeight: 33),
               decoration: BoxDecoration(
-                color: selected ? c.selected : null,
-                borderRadius: BorderRadius.circular(12),
+                color: selected ? const Color(0xFF1C1C1C) : null,
+                borderRadius: BorderRadius.circular(7.5),
               ),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
               child: Row(children: [
@@ -272,9 +310,11 @@ class _OptionRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          color: c.foreground)),
+                          fontSize: 13.2,
+                          fontWeight: FontWeight.w600,
+                          color: disabled
+                              ? const Color(0xFF666666)
+                              : const Color(0xFFE0E0E0))),
                 ),
                 if (description.isNotEmpty) ...[
                   const SizedBox(width: 8),
@@ -283,13 +323,15 @@ class _OptionRow extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                            fontSize: 12, color: c.foregroundSubtlest)),
+                            fontSize: 10.8,
+                            color: disabled
+                                ? const Color(0xFF555555)
+                                : const Color(0xFF6E6E6E))),
                   ),
                 ],
               ]),
             ),
           ),
-        ),
       ),
     );
   }

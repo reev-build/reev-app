@@ -202,6 +202,18 @@ jobs:
             done
             exit $rc
 
+      # reev_settings as its own steps so its result is attributed separately
+      # and one package's red does not hide the rest. All gate steps run after
+      # store_artifacts, so no gate can block the APK artifact.
+      - run:
+          name: Dart analyze (reev_settings)
+          command: |
+            cd packages/reev_settings && flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings
+      - run:
+          name: Dart test (reev_settings)
+          command: |
+            cd packages/reev_settings && flutter test --no-pub
+
   # Flutter-only render lane (his standing instruction: all heavy compute on
   # CircleCI, and a render failure must never block the APK job). Runs golden
   # and shot tests with --update-goldens and stores the PNGs as artifacts.

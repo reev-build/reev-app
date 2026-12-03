@@ -216,6 +216,9 @@ pub struct Session {
     pub phase: Mutex<TurnPhase>,
     cancel: Mutex<Cancel>,
     allow: Mutex<HashSet<String>>,
+    /// Denied tool calls (name+input hash -> deny count), to cap approval-card loops: after a
+    /// user deny the same call may be retried at most once before it is refused without asking.
+    denied: Mutex<HashMap<u64, u32>>,
     pub pending_perms: Mutex<Vec<String>>,
     pub todos: crate::types::TodoHandle,
     /// background shell tasks seen in tool results (`ZCodeBackgroundTaskInfo` objects)
@@ -308,6 +311,16 @@ fn grant_key(name: &str) -> &str {
         "Write" | "Edit" | "MultiEdit" => "fs:edit",
         other => other,
     }
+}
+
+/// Passive WebView observation: approved once per session (the "browser:read" grant), while
+/// page-changing commands keep asking per target. "Always allow" on Browser covers everything.
+fn browser_read_method(call: &ToolCall) -> bool {
+    call.name == "Browser"
+        && matches!(
+            call.input.pointer("/command/method").and_then(Value::as_str),
+            Some("getState" | "snapshot" | "screenshot" | "getConsoleLogs" | "waitFor")
+        )
 }
 
 fn adoptable_session_id(id: &str) -> bool {
@@ -2005,8 +2018,24 @@ impl Engine {
                     Mode::Edit => edit,
                     Mode::Build | Mode::Plan => false,
                 };
-                if !exit_plan && (skip || s.allow.lock().unwrap_or_else(|e| e.into_inner()).contains(grant_key(&call.name))) {
+                if !exit_plan
+                    && (skip
+                        || s.allow.lock().unwrap_or_else(|e| e.into_inner()).contains(grant_key(&call.name))
+                        || (browser_read_method(call) && s.allow.lock().unwrap_or_else(|e| e.into_inner()).contains("browser:read")))
+                {
                     return Decision::Allow;
+                }
+                // Approval-card loop cap: an identical call the user already denied twice is
+                // refused without a new card (a deny may be retried at most once).
+                let deny_key = {
+                    use std::hash::{Hash, Hasher};
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    call.name.hash(&mut h);
+                    call.input.to_string().hash(&mut h);
+                    h.finish()
+                };
+                if s.denied.lock().unwrap_or_else(|e| e.into_inner()).get(&deny_key).copied().unwrap_or(0) >= 2 {
+                    return Decision::Deny("denied by user (same call already denied; not asking again)".into());
                 }
                 // PermissionRequest hooks answer before the user is asked. A deny always holds; an allow can never stand in for
                 // the user where approval is mandatory (alwaysAsk tools, taint-forced asks, leaving plan mode).
@@ -2034,6 +2063,13 @@ impl Engine {
                 if always && matches!(d, Decision::Allow) {
                     let sid = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
                     tools.allow_for_session(&sid, &call.name, None);
+                }
+                // One approval covers passive browser reads for the rest of the session.
+                if matches!(d, Decision::Allow) && browser_read_method(call) {
+                    s.allow.lock().unwrap_or_else(|e| e.into_inner()).insert("browser:read".to_string());
+                }
+                if matches!(&d, Decision::Deny(r) if r == "denied by user") {
+                    *s.denied.lock().unwrap_or_else(|e| e.into_inner()).entry(deny_key).or_insert(0) += 1;
                 }
                 d
             }
@@ -2750,6 +2786,7 @@ impl Session {
             phase: Mutex::new(TurnPhase::Idle),
             cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
             allow: Mutex::default(),
+            denied: Mutex::default(),
             pending_perms: Mutex::default(),
             todos: Arc::new(Mutex::new(todos0)),
             bg: Mutex::new(bg0),

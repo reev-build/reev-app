@@ -168,8 +168,17 @@ impl Engine {
                 });
                 let raw_cwd = ws.as_ref().and_then(|w| w.get("workspacePath")).and_then(Value::as_str).or_else(|| s(&p, &["cwd", "workspacePath"])).unwrap_or("").trim();
                 // No cwd from the caller: use the host's default workspace root when one is configured
-                // (Android); `"."` stays the fallback elsewhere.
-                let cwd = if raw_cwd.is_empty() { self.0.cfg.default_cwd.clone().unwrap_or_else(|| ".".to_string()) } else { raw_cwd.to_string() };
+                // (Android); `"."` stays the fallback elsewhere. With a default root configured, a
+                // requested cwd that is the default root or one of its ancestors is anchored to the
+                // default root instead: the Android app passes the app files dir as workspacePath,
+                // while the Files panel and the terminal list `<files>/workspace`, so writes landed
+                // in a folder the panel never shows. A cwd inside the default root (subfolder) or in
+                // a user-chosen root outside it is kept as requested.
+                let cwd = match &self.0.cfg.default_cwd {
+                    Some(ws) if raw_cwd.is_empty() || std::path::Path::new(ws.as_str()).starts_with(raw_cwd) => ws.clone(),
+                    _ if raw_cwd.is_empty() => ".".to_string(),
+                    _ => raw_cwd.to_string(),
+                };
                 let (model, sel) = model_of(&p);
                 let imported = p.get("importedHistory").cloned().unwrap_or(Value::Null);
                 Engine::validate_imported_history(&imported)?;

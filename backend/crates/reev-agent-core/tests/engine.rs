@@ -533,6 +533,71 @@ fn model_title_replaces_first_input_title_in_arabic() {
 }
 
 #[test]
+fn browser_reads_ask_once_per_session_writes_still_ask() {
+    // Device bug: every Browser read (snapshot/getState) raised its own approval card.
+    let calls = |methods: &[&str]| -> Vec<Vec<ModelEvent>> {
+        let mut v: Vec<Vec<ModelEvent>> = methods.iter().map(|m| vec![tc(&format!("b-{m}"), "Browser", json!({"command": {"method": m}}))]).collect();
+        v.push(vec![ModelEvent::Text("done".into())]);
+        v
+    };
+    let (e, _) = engine_with(calls(&["getState", "snapshot", "getState"]), Arc::new(MemStore::new()));
+    let asks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let a2 = asks.clone();
+    let e2 = e.clone();
+    e.set_request_handler(Arc::new(move |id, _, _| {
+        a2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let e3 = e2.clone();
+        std::thread::spawn(move || e3.respond(&id, json!({"decision": "allow"})));
+    }));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "browse"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    assert_eq!(asks.load(std::sync::atomic::Ordering::SeqCst), 1, "one read approval covers the session");
+
+    // page-changing commands are not covered by the read grant
+    let (e, _) = engine_with(calls(&["navigate", "navigate"]), Arc::new(MemStore::new()));
+    let asks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let a2 = asks.clone();
+    let e2 = e.clone();
+    e.set_request_handler(Arc::new(move |id, _, _| {
+        a2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let e3 = e2.clone();
+        std::thread::spawn(move || e3.respond(&id, json!({"decision": "allow"})));
+    }));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "browse"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    assert_eq!(asks.load(std::sync::atomic::Ordering::SeqCst), 2, "navigate still asks per call without Always allow");
+}
+
+#[test]
+fn denied_call_is_retried_at_most_once() {
+    // Device bug: after Deny the model re-issued the same call and each retry raised a new card.
+    let steps = vec![
+        vec![tc("w1", "write", json!({"f": 1}))],
+        vec![tc("w2", "write", json!({"f": 1}))],
+        vec![tc("w3", "write", json!({"f": 1}))],
+        vec![ModelEvent::Text("done".into())],
+    ];
+    let (e, _) = engine_with(steps, Arc::new(MemStore::new()));
+    let asks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let a2 = asks.clone();
+    let e2 = e.clone();
+    e.set_request_handler(Arc::new(move |id, _, _| {
+        a2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let e3 = e2.clone();
+        std::thread::spawn(move || e3.respond(&id, json!({"decision": "deny"})));
+    }));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "w"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    assert_eq!(asks.load(std::sync::atomic::Ordering::SeqCst), 2, "initial ask plus at most one retry");
+    let m = e.handle("session/messages", json!({"sessionId": id})).unwrap();
+    let outs: Vec<&str> = m["messages"].as_array().unwrap().iter().filter(|x| x["role"] == "tool").map(|x| x["parts"][0]["output"].as_str().unwrap()).collect();
+    assert!(outs.last().unwrap().contains("not asking again") || outs.last().unwrap().contains("[loop guard]"), "{outs:?}");
+}
+
+#[test]
 fn model_title_that_is_json_is_rejected() {
     // Device bug: the sidebar showed a raw {"tool": ...} blob as the session title when the
     // model answered the title prompt with a tool-call-shaped JSON document.
@@ -1605,10 +1670,36 @@ fn session_create_without_cwd_uses_default_cwd() {
     let id = e.handle("session/create", json!({"cwd": ""})).unwrap()["sessionId"].as_str().unwrap().to_string();
     let s = e.handle("session/read", json!({"sessionId": id})).unwrap();
     assert_eq!(s["session"]["cwd"], "/default-ws");
-    // explicit cwd still wins
+    // explicit cwd outside the default root still wins (user-chosen root)
     let id = e.handle("session/create", json!({"cwd": "/explicit"})).unwrap()["sessionId"].as_str().unwrap().to_string();
     let s = e.handle("session/read", json!({"sessionId": id})).unwrap();
     assert_eq!(s["session"]["cwd"], "/explicit");
+}
+
+#[test]
+fn session_create_with_ancestor_cwd_anchors_to_default_workspace() {
+    // Device bug (Android): the app passes the files dir as workspacePath while the Files panel
+    // and terminal list <files>/workspace, so Write/Edit landed in a folder the panel never shows.
+    let m = Arc::new(ScriptedModel::new(vec![]));
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m, Arc::new(FakeTools));
+    cfg.default_cwd = Some("/data/app/files/workspace".into());
+    let e = Engine::new(cfg);
+    // ancestor of the default root (the files dir) -> anchored to the panel's folder
+    let id = e.handle("session/create", json!({"workspacePath": "/data/app/files", "workspaceKey": "files"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    let s = e.handle("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(s["session"]["cwd"], "/data/app/files/workspace");
+    // trailing-slash variant of the ancestor
+    let id = e.handle("session/create", json!({"cwd": "/data/app/files/"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    let s = e.handle("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(s["session"]["cwd"], "/data/app/files/workspace");
+    // a subfolder inside the workspace is kept
+    let id = e.handle("session/create", json!({"cwd": "/data/app/files/workspace/project"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    let s = e.handle("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(s["session"]["cwd"], "/data/app/files/workspace/project");
+    // an unrelated root is kept
+    let id = e.handle("session/create", json!({"cwd": "/sdcard/DCIM"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    let s = e.handle("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(s["session"]["cwd"], "/sdcard/DCIM");
 }
 
 #[test]

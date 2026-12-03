@@ -45,11 +45,15 @@ impl ModelClient for ScriptedModel {
 pub struct FakeTools;
 impl ToolRuntime for FakeTools {
     fn specs(&self) -> Vec<ToolSpec> {
-        ["echo", "write", "slow", "pwait", "todo", "ask", "agent", "Bash", "TaskStop", "TaskOutput"].iter().map(|n| ToolSpec { name: n.to_string(), description: n.to_string(), input_schema: serde_json::json!({"type":"object"}) }).collect()
+        ["echo", "write", "slow", "pwait", "todo", "ask", "agent", "Bash", "TaskStop", "TaskOutput", "Browser"].iter().map(|n| ToolSpec { name: n.to_string(), description: n.to_string(), input_schema: serde_json::json!({"type":"object"}) }).collect()
     }
     fn permission(&self, c: &ToolCall, _: &ToolContext) -> PermissionNeed {
         match c.name.as_str() {
             "write" => PermissionNeed::Ask { title: "Write file".into(), detail: c.input.to_string(), edit: true, dangerous: c.input["danger"] == true },
+            "Browser" => {
+                let m = c.input.pointer("/command/method").and_then(serde_json::Value::as_str).unwrap_or("run");
+                PermissionNeed::Ask { title: format!("Browser: {m}"), detail: m.to_string(), edit: false, dangerous: false }
+            }
             "echo" | "slow" | "pwait" | "todo" | "ask" | "agent" | "Bash" | "TaskStop" | "TaskOutput" => PermissionNeed::Allow,
             _ => PermissionNeed::Deny("unknown tool".into()),
         }

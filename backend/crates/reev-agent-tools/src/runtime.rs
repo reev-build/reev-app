@@ -5,6 +5,7 @@ use crate::perm::{is_dangerous_command, is_safe_readonly_command, Decision, Mode
 use crate::{Registry, TodoItem, Tool, ToolCtx, ToolKind};
 use reev_agent_core::traits::{ApprovalPreview, PermissionNeed, ToolContext, ToolOutput as CoreOutput, ToolRuntime};
 use reev_agent_core::types::{Cancel, ToolCall, ToolSpec};
+use serde_json::Value;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard};
@@ -458,6 +459,25 @@ impl ToolRuntime for AgentTools {
             Decision::Allow => PermissionNeed::Allow,
             Decision::Deny(why) => PermissionNeed::Deny(why),
             Decision::Ask => {
+                // Browser: name the action, never dump the raw command JSON on the card.
+                if call.name == "Browser" {
+                    let method = input.pointer("/command/method").and_then(Value::as_str).unwrap_or("run");
+                    let title = format!("Browser: {method}");
+                    let detail = input
+                        .pointer("/command/url")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                        .unwrap_or_else(|| match method {
+                            "getState" => "Read the current page state".into(),
+                            "snapshot" => "Read the page content".into(),
+                            "screenshot" => "Take a screenshot of the page".into(),
+                            "getConsoleLogs" => "Read the page console logs".into(),
+                            "waitFor" => "Wait for page content".into(),
+                            other => other.to_string(),
+                        });
+                    let dangerous = !matches!(method, "getState" | "snapshot" | "screenshot" | "getConsoleLogs" | "waitFor");
+                    return PermissionNeed::Ask { title, detail, edit: false, dangerous };
+                }
                 let detail = target.clone().unwrap_or_else(|| call.input.to_string());
                 let title = match kind {
                     ToolKind::Admin => format!("Change agent configuration: {}", t.name()),

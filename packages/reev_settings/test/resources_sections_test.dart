@@ -73,6 +73,8 @@ void main() {
       );
       await t.tap(find.text('/review [file]'));
       await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Save'));
+      await t.pumpAndSettle();
       await t.tap(find.text('Save'));
       await t.pumpAndSettle();
       expect(saved, isNotNull);
@@ -122,6 +124,8 @@ void main() {
       await t.tap(find.text('Delete'));
       await t.pumpAndSettle();
       // Confirm dialog (settingsCommandsDeleteDescription).
+      await t.ensureVisible(find.text('Delete').last);
+      await t.pumpAndSettle();
       await t.tap(find.text('Delete').last);
       await t.pumpAndSettle();
       expect(deleted, isNotNull);

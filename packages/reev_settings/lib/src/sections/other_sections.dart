@@ -241,8 +241,15 @@ class BrowserSection extends StatelessWidget {
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SettingsSubheading(title: l.settingsBrowserDataSection),
-            const SizedBox(height: 12),
+            // The hub has no browser-data commands yet (BE channel pending),
+            // so on a desktop with nothing wired the whole group stays
+            // hidden rather than a heading over an empty body.
+            if (!scope.env.isDesktop ||
+                sc.onBrowserClearCache != null ||
+                sc.onBrowserClearAll != null) ...[
+              SettingsSubheading(title: l.settingsBrowserDataSection),
+              const SizedBox(height: 12),
+            ],
             if (!scope.env.isDesktop)
               Text(
                 l.settingsBrowserDesktopOnly,

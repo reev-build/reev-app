@@ -491,50 +491,84 @@ class SettingsSegmentedTabs<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Container(
-      height: 36,
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final i in items)
-              Semantics(
-                button: true,
-                selected: i.value == value,
-                child: InkWell(
+    final style = context.typography.base.copyWith(fontWeight: FontWeight.w500);
+    final chips = [
+      for (final i in items)
+        Semantics(
+          button: true,
+          selected: i.value == value,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(999),
+            onTap: () => onChanged(i.value),
+            child: IntrinsicWidth(
+              // In the Wrap branch children get a bounded line width and
+              // the chip's Align would expand to fill it, stretching every
+              // chip across the line. IntrinsicWidth pins the chip to its
+              // text-plus-padding width there; in the scroll-row branch the
+              // width is already unbounded, so this is pixel-identical.
+              child: Container(
+                height: 32,
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: 12,
+                ),
+                alignment: AlignmentDirectional.center,
+                decoration: BoxDecoration(
+                  color: i.value == value ? c.selected : null,
                   borderRadius: BorderRadius.circular(999),
-                  onTap: () => onChanged(i.value),
-                  child: Container(
-                    height: 32,
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 12,
-                    ),
-                    alignment: AlignmentDirectional.center,
-                    decoration: BoxDecoration(
-                      color: i.value == value ? c.selected : null,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      i.label,
-                      style: context.typography.base.copyWith(
-                        fontWeight: FontWeight.w500,
-                        color: i.value == value
-                            ? c.foreground
-                            : c.foregroundSubtle,
-                      ),
-                    ),
+                ),
+                child: Text(
+                  i.label,
+                  style: style.copyWith(
+                    color: i.value == value
+                        ? c.foreground
+                        : c.foregroundSubtle,
                   ),
                 ),
               ),
-          ],
+            ),
+          ),
         ),
-      ),
+    ];
+    return LayoutBuilder(
+      builder: (context, bc) {
+        // Measure the chips exactly as the chip Containers lay them out:
+        // label width at this style and text scale, plus 12px padding per
+        // side, plus the 2px track padding per side. When the set fits, the
+        // track is the old fixed-height scroll row, pixel for pixel; when it
+        // would overflow, the chips wrap instead of clipping the trailing
+        // chip mid-glyph.
+        final dir = Directionality.of(context);
+        final scaler = MediaQuery.textScalerOf(context);
+        var needed = 4.0;
+        for (final i in items) {
+          final tp = TextPainter(
+            text: TextSpan(text: i.label, style: style),
+            textDirection: dir,
+            textScaler: scaler,
+            maxLines: 1,
+          )..layout();
+          needed += tp.width + 24;
+          tp.dispose();
+        }
+        final fits = needed <= bc.maxWidth;
+        return Container(
+          height: fits ? 36 : null,
+          padding: const EdgeInsets.all(2),
+          decoration: BoxDecoration(
+            color: c.surface,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: fits
+              ? SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: chips,
+                  ),
+                )
+              : Wrap(children: chips),
+        );
+      },
     );
   }
 }

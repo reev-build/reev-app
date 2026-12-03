@@ -330,8 +330,30 @@ void main() {
   });
 
   group('sub-page forms', () {
-    Future<void> openNew(WidgetTester t, SettingsSectionId s, {bool rtl = false}) async {
-      await pumpAt(t, settingsApp(section: s, rtl: rtl), phone);
+    // The shipping screen always wires hub callbacks, and New is hidden
+    // unless they are wired, so form fixtures represent the wired path.
+    SettingsController wiredController() {
+      final c = SettingsController.fixture();
+      c.onCommandSave = (editing, next) async => null;
+      c.onCommandDelete = (item) async => null;
+      c.onHookSave = (editing, next) async => null;
+      c.onHookDelete = (item) async => null;
+      c.onMcpSave = (item, config) async => null;
+      return c;
+    }
+
+    Future<void> openNew(WidgetTester t, SettingsSectionId s,
+        {bool rtl = false, double textScale = 1}) async {
+      await pumpAt(
+        t,
+        settingsApp(
+          section: s,
+          rtl: rtl,
+          textScale: textScale,
+          controller: wiredController(),
+        ),
+        phone,
+      );
       await t.tap(find.byType(SettingsPillButton).last);
       await t.pumpAndSettle();
     }
@@ -370,9 +392,7 @@ void main() {
       testWidgets('${s.name} form ar dark 390 + 2x no overflow', (t) async {
         await openNew(t, s, rtl: true);
         await expectLater(find.byType(SettingsPage), matchesGoldenFile('goldens/form_${s.name}_ar_dark_390.png'));
-        await pumpAt(t, settingsApp(section: s, rtl: true, textScale: 2), phone);
-        await t.tap(find.byType(SettingsPillButton).last);
-        await t.pumpAndSettle();
+        await openNew(t, s, rtl: true, textScale: 2);
         expect(realException(t), isNull);
       });
     }

@@ -44,8 +44,9 @@ void main() {
     expect(g.items.whereType<ToolCallRow>(), hasLength(2));
     expect(rows.whereType<AssistantTextRow>(), hasLength(1));
     expect(rows.whereType<AssistantTextRow>().single.markdown, 'Fixed.');
-    // Group sits where the first grouped row was (after user input).
-    expect(rows.indexOf(g), 2);
+    // Group sits where the first grouped row was (right after the user input;
+    // turnHeader rows are not emitted since the delta-18/104 de-clutter).
+    expect(rows.indexOf(g), 1);
     c.dispose();
   });
 

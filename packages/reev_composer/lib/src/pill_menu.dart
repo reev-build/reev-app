@@ -57,9 +57,9 @@ class ComposerPillMenu<T> extends StatelessWidget {
             padding: const EdgeInsetsDirectional.symmetric(horizontal: ReevSpacing.s2),
             child: collapsed
                 ? Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(Icons.view_in_ar_outlined,
-                        size: 16,
-                        color: collapsedColor ?? colors.foregroundSubtle),
+                    CustomPaint(
+                        size: const Size.square(16),
+                        painter: _CubePainter(collapsedColor ?? colors.foregroundSubtle)),
                     const SizedBox(width: 6),
                     Container(
                       width: 2.8,
@@ -115,4 +115,43 @@ class _PillEntryState<T> extends State<_PillEntry<T>> {
         ),
     ]);
   }
+}
+
+
+/// Solid outlined cube (video model glyph): hexagon outline plus the three
+/// inner edges. Replaces the Material view_in_ar glyph, whose dashed corner
+/// brackets read as a scan icon.
+class _CubePainter extends CustomPainter {
+  _CubePainter(this.color);
+  final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 24);
+    final p = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8
+      ..strokeJoin = StrokeJoin.round
+      ..strokeCap = StrokeCap.round;
+    final hex = Path()
+      ..moveTo(12, 2.5)
+      ..lineTo(20.5, 7.25)
+      ..lineTo(20.5, 16.75)
+      ..lineTo(12, 21.5)
+      ..lineTo(3.5, 16.75)
+      ..lineTo(3.5, 7.25)
+      ..close();
+    canvas.drawPath(hex, p);
+    canvas.drawPath(
+        Path()
+          ..moveTo(3.5, 7.25)
+          ..lineTo(12, 12)
+          ..lineTo(20.5, 7.25)
+          ..moveTo(12, 12)
+          ..lineTo(12, 21.5),
+        p);
+  }
+
+  @override
+  bool shouldRepaint(_CubePainter o) => o.color != color;
 }

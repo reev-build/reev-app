@@ -241,14 +241,15 @@ jobs:
           name: per-architecture debug APKs (arm64 + x86_64)
           command: |
             set -e
-            # Wipe the previous APK output before EACH build: gradle's
-            # incremental zip writer edits an existing APK in place, deleting
-            # the other ABI's entries from the central directory but leaving
-            # ~79 MB of dead bytes in the file (pipeline #28 arm64 artifact).
-            rm -rf app/build/app/outputs/flutter-apk
+            # Wipe the whole app build tree before EACH build: gradle's
+            # incremental zip writer reuses in-place packaging state (outputs
+            # AND intermediates); on pipeline #29 it again left ~79 MB of dead
+            # bytes in the arm64 APK even with flutter-apk/ wiped, and the
+            # size guard caught it.
+            rm -rf app/build/app
             cd app && flutter build apk --debug --target-platform android-arm64
             cd .. && cp app/build/app/outputs/flutter-apk/app-debug.apk reev-arm64-v8a-debug.apk
-            rm -rf app/build/app/outputs/flutter-apk
+            rm -rf app/build/app
             cd app && flutter build apk --debug --target-platform android-x64
             cd .. && cp app/build/app/outputs/flutter-apk/app-debug.apk reev-x86_64-debug.apk
             app/android/scripts/check_apk_abis.sh reev-arm64-v8a-debug.apk "arm64-v8a"

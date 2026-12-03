@@ -103,7 +103,19 @@ class NewTaskSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = PaneStrings.of(context);
     final w = MediaQuery.sizeOf(context).width * panelWidthFraction;
-    return Align(
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    // The recording's one animated sheet: the drawer slides in from the
+    // leading edge and settles within ~100ms (t=167.55-167.95 smear). Every
+    // other sheet pops in fully formed inside one 50ms step, so they stay
+    // instant.
+    return TweenAnimationBuilder<Offset>(
+      tween: Tween(
+          begin: Offset(rtl ? 1 : -1, 0), end: Offset.zero),
+      duration: const Duration(milliseconds: 100),
+      curve: Curves.easeOut,
+      builder: (context, slide, child) =>
+          FractionalTranslation(translation: slide, child: child),
+      child: Align(
       alignment: AlignmentDirectional.centerStart,
       child: Container(
         key: const Key('new-task-sheet'),
@@ -268,6 +280,7 @@ class NewTaskSheet extends StatelessWidget {
             ),
           ),
         ]),
+      ),
       ),
     );
   }

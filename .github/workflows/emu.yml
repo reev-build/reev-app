@@ -159,7 +159,7 @@ jobs:
       - name: release APK
         working-directory: app
         run: flutter build apk --release
-      - run: cp app/build/app/outputs/flutter-apk/app-release.apk reev-universal-release.apk && ls -la reev-universal-*-release.apk
+      - run: cp app/build/app/outputs/flutter-apk/app-release.apk reev-universal-release.apk && ls -la reev-universal-release.apk
       - name: ABI guard
         run: |
           app/android/scripts/check_apk_abis.sh reev-universal-debug.apk "arm64-v8a x86_64"

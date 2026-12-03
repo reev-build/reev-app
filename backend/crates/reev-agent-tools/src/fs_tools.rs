@@ -55,6 +55,25 @@ fn read_utf8(path: &Path) -> Result<String, ToolError> {
     String::from_utf8(bytes).map_err(|_| ToolError::InvalidInput(format!("{} is not valid UTF-8 text", path.display())))
 }
 
+/// Write/Edit/MultiEdit read the whole existing file into memory (freshness hash, matchers,
+/// diff). An uncapped read of a huge file can OOM the app on device, so editing an existing
+/// file is capped; creating a new file is unaffected.
+pub const EDIT_MAX_FILE_SIZE_BYTES: u64 = 10 * 1024 * 1024;
+
+fn read_utf8_for_edit(path: &Path) -> Result<String, ToolError> {
+    let meta = fs::metadata(path).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => ToolError::NotFound(format!("File does not exist: {}", path.display())),
+        _ => ToolError::Io(format!("{}: {e}", path.display())),
+    })?;
+    if meta.len() > EDIT_MAX_FILE_SIZE_BYTES {
+        return Err(ToolError::InvalidInput(format!(
+            "File is {} bytes (max {EDIT_MAX_FILE_SIZE_BYTES} for Write/Edit over an existing file). Grep to locate the section, Read the range, and rewrite it with a targeted command.",
+            meta.len()
+        )));
+    }
+    read_utf8(path)
+}
+
 fn base64(data: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
@@ -600,7 +619,7 @@ impl Tool for Write {
             return Err(ToolError::InvalidInput(format!("{key} is a directory")));
         }
         if path.exists() {
-            let old = read_utf8(&path)?;
+            let old = read_utf8_for_edit(&path)?;
             check_fresh(ctx, &key, &old)?;
             commit(ctx, &path, &key, content)?;
             let diff = reev_context::edit_result(&key, &old, content, 3);
@@ -649,7 +668,7 @@ impl Tool for Edit {
             }
             return Err(ToolError::NotFound(format!("File does not exist: {key}")));
         }
-        let content = read_utf8(&path)?;
+        let content = read_utf8_for_edit(&path)?;
         if old.is_empty() {
             if content.trim().is_empty() {
                 commit(ctx, &path, &key, new)?;
@@ -696,7 +715,7 @@ impl Tool for MultiEdit {
             return Err(ToolError::InvalidInput("`edits` must not be empty".into()));
         }
         let key = path.to_string_lossy().to_string();
-        let content = read_utf8(&path)?;
+        let content = read_utf8_for_edit(&path)?;
         check_fresh(ctx, &key, &content)?;
         let mut cur = content.clone();
         for (i, e) in edits.iter().enumerate() {
@@ -715,6 +734,26 @@ impl Tool for MultiEdit {
 mod tests {
     use super::*;
     use crate::{ctx_for_tests, Registry};
+
+    #[test]
+    fn edit_over_huge_file_is_refused_before_reading() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = ctx_for_tests(d.path());
+        let r = Registry::with_builtin();
+        let p = d.path().join("big.log");
+        fs::write(&p, vec![b'a'; (EDIT_MAX_FILE_SIZE_BYTES + 1) as usize]).unwrap();
+        let ps = p.to_str().unwrap();
+        let e = r.execute(&ctx, "Edit", json!({"file_path":ps,"old_string":"a","new_string":"b"}));
+        assert!(e.is_error && e.text.contains("max"), "{}", e.text);
+        let w = r.execute(&ctx, "Write", json!({"file_path":ps,"content":"x"}));
+        assert!(w.is_error && w.text.contains("max"), "{}", w.text);
+        let m = r.execute(&ctx, "MultiEdit", json!({"file_path":ps,"edits":[{"old_string":"a","new_string":"b"}]}));
+        assert!(m.is_error && m.text.contains("max"), "{}", m.text);
+        // creating a new file is unaffected
+        let np = d.path().join("new.txt");
+        let w = r.execute(&ctx, "Write", json!({"file_path":np.to_str().unwrap(),"content":"x"}));
+        assert!(!w.is_error, "{}", w.text);
+    }
 
     #[test]
     fn read_write_edit_flow() {

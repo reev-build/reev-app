@@ -523,6 +523,148 @@ pub mod record {
     }
 }
 
+/// o130: one branch arm (a braced then / else block, or the holder of an `else if` chain).
+/// Positions are 1-based (line, column) in the author's script.
+#[derive(Debug, Clone)]
+pub struct IfArm {
+    /// Region loc: the `{` of a block arm, the `if` keyword of an else-if holder.
+    pub loc: (u32, u32),
+    pub end: (u32, u32),
+    /// True for the else-if holder (it only contains the nested arms).
+    pub holder: bool,
+}
+
+/// One if / else-if / else chain: the condition texts and the LEAF arms (blocks with bodies).
+#[derive(Debug, Clone)]
+pub struct IfStmt {
+    pub start: (u32, u32),
+    pub end: (u32, u32),
+    /// Condition source spans as ((start line, col), (end line, col)), one per `if`/`else if`.
+    pub conds: Vec<((u32, u32), (u32, u32))>,
+    /// Indices into the arm list of each leaf block arm, in source order.
+    pub leaves: Vec<usize>,
+    pub has_else: bool,
+}
+
+fn ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_' || b == b'$'
+}
+
+fn word_at(script: &str, at: usize, w: &str) -> bool {
+    let b = script.as_bytes();
+    script[at..].starts_with(w) && (at + w.len() >= b.len() || !ident_byte(b[at + w.len()])) && (at == 0 || !ident_byte(b[at - 1]))
+}
+
+/// `if` statements with braced bodies (braceless bodies are not recognised: no region, the
+/// recording keeps them in the enclosing region). Text heuristic: strings/comments containing
+/// `if (...) {` can false-positive; harmless unless a recorded step lies inside.
+pub fn if_statements(script: &str) -> (Vec<IfArm>, Vec<IfStmt>) {
+    use super::{line_col, match_close};
+    let bytes = script.as_bytes();
+    let mut arms: Vec<IfArm> = vec![];
+    let mut stmts: Vec<IfStmt> = vec![];
+    let mut consumed: std::collections::BTreeSet<usize> = Default::default();
+    let skip_ws = |mut i: usize| {
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        i
+    };
+    let mut from = 0;
+    while let Some(off) = script[from..].find("if") {
+        let at = from + off;
+        from = at + 2;
+        if consumed.contains(&at) || !word_at(script, at, "if") {
+            continue;
+        }
+        let mut stmt = IfStmt { start: line_col(script, at), end: (0, 0), conds: vec![], leaves: vec![], has_else: false };
+        let mut cur = at; // position of the current `if` keyword
+        let mut holders: Vec<usize> = vec![];
+        let mut end_byte;
+        let ok = loop {
+            let open = skip_ws(cur + 2);
+            if open >= bytes.len() || bytes[open] != b'(' {
+                break false;
+            }
+            let Some(close) = match_close(bytes, open) else { break false };
+            stmt.conds.push((line_col(script, open + 1), line_col(script, close)));
+            let b = skip_ws(close + 1);
+            if b >= bytes.len() || bytes[b] != b'{' {
+                break false;
+            }
+            let Some(bc) = match_close(bytes, b) else { break false };
+            arms.push(IfArm { loc: line_col(script, b), end: line_col(script, bc), holder: false });
+            stmt.leaves.push(arms.len() - 1);
+            end_byte = bc + 1;
+            let e = skip_ws(end_byte);
+            if e < bytes.len() && word_at(script, e, "else") {
+                let n = skip_ws(e + 4);
+                if n < bytes.len() && word_at(script, n, "if") {
+                    consumed.insert(n);
+                    arms.push(IfArm { loc: line_col(script, n), end: (0, 0), holder: true });
+                    holders.push(arms.len() - 1);
+                    cur = n;
+                    continue;
+                }
+                if n < bytes.len() && bytes[n] == b'{' {
+                    if let Some(ec) = match_close(bytes, n) {
+                        arms.push(IfArm { loc: line_col(script, n), end: line_col(script, ec), holder: false });
+                        stmt.leaves.push(arms.len() - 1);
+                        stmt.has_else = true;
+                        end_byte = ec + 1;
+                    }
+                }
+            }
+            break true;
+        };
+        if !ok {
+            // malformed / braceless: drop what this chain pushed
+            for h in &holders {
+                arms[*h].end = (0, 0);
+            }
+            if stmt.leaves.is_empty() {
+                continue;
+            }
+            end_byte = arms[*stmt.leaves.last().unwrap()].end.0 as usize; // unused below
+            let _ = end_byte;
+        }
+        stmt.end = line_col(script, {
+            // end of the last leaf (its closing brace)
+            let last = *stmt.leaves.last().unwrap();
+            let (l, c) = arms[last].end;
+            let mut off = 0usize;
+            for _ in 1..l {
+                off += script[off..].find('\n').map(|n| n + 1).unwrap_or(0);
+            }
+            off + c as usize - 1
+        });
+        for h in &holders {
+            arms[*h].end = stmt.end;
+        }
+        stmts.push(stmt);
+    }
+    (arms, stmts)
+}
+
+/// o130: braced if/else arms that mention a site primitive in the source but hold NO recorded
+/// step. The recording runs the script against stub policies; an arm no policy reaches leaves
+/// no trace in the graph, so the graph would look complete while missing it. Returns each such
+/// arm's (line, column) so the caller can surface it (code 9099) instead of staying silent.
+pub fn unreached_branch_arms(script: &str, g: &AnalysisGraphs) -> Vec<(u32, u32)> {
+    let (arms, _) = if_statements(script);
+    let lines: Vec<&str> = script.lines().collect();
+    let mut out = vec![];
+    for a in arms.iter().filter(|a| !a.holder) {
+        let text = (a.loc.0..=a.end.0).filter_map(|l| lines.get(l as usize - 1)).copied().collect::<Vec<_>>().join("\n");
+        let has_site = text.contains(".ask(") || text.contains("world.") || text.contains("agent(");
+        let has_step = g.causality.steps.iter().any(|s| a.loc <= (s.loc.line, s.loc.column) && (s.loc.line, s.loc.column) <= a.end);
+        if has_site && !has_step {
+            out.push(a.loc);
+        }
+    }
+    out
+}
+
 /// o128: one `.map(` fanout call whose callback body mentions a site primitive. Span =
 /// (receiver line, receiver column, end line). Text heuristic like the 9099 warning scan:
 /// paren matching does not skip strings/comments; conventional style is exact.
@@ -951,6 +1093,9 @@ pub mod project {
         let lines: Vec<&str> = script.lines().collect();
         let snap = |loc: &mut SiteLoc| {
             let Some(line) = lines.get(loc.line as usize - 1) else { return };
+            // o130: the stripped JS drops each line's leading indentation, so a raw column inside an
+            // indented block is short by that indent; restore it before snapping to the call.
+            loc.column += (line.len() - line.trim_start().len()) as u32;
             let mut best: Option<u32> = None;
             let bytes = line.as_bytes();
             let mut i = 0usize;
@@ -1356,6 +1501,284 @@ pub mod project {
         }
     }
 
+    /// o130: if/else branch regions (reference kind "branch", one region per braced arm, id in
+    /// source order of the arm's loc; else-if chains nest through a holder region at the `if`
+    /// keyword). Steps in an arm get the innermost arm's region and certainty Maybe. Causality:
+    /// the first step of each leaf arm gets a `control` edge from every step the condition
+    /// depends on (text taint: identifiers assigned from asks/world reads, or asks in the
+    /// condition itself); fifo between consecutive steps of a lane is rebuilt for lanes that
+    /// hold branch steps (no skip edges across a branch). Flow (only for statements wholly
+    /// outside loops/fanouts): P -branch-> each leaf arm head, P -branch-> after when there is no
+    /// final else (a jump to the sink when nothing follows), arm tails flow to after.
+    fn apply_branch_regions(script: &str, graphs: &mut AnalysisGraphs) {
+        let (arms, stmts) = super::if_statements(script);
+        if arms.is_empty() || graphs.causality.steps.is_empty() {
+            return;
+        }
+        let pos = |s: &Step| (s.loc.line, s.loc.column);
+        let inside = |p: (u32, u32), a: &super::IfArm| a.loc <= p && p <= a.end;
+        let used: Vec<bool> =
+            arms.iter().map(|a| graphs.causality.steps.iter().any(|s| s.kind != StepKind::Hole && inside(pos(s), a))).collect();
+        if !used.iter().any(|u| *u) {
+            return;
+        }
+        let mut order: Vec<usize> = (0..arms.len()).filter(|i| used[*i]).collect();
+        order.sort_by_key(|i| arms[*i].loc);
+        let mut rid: Vec<Option<String>> = vec![None; arms.len()];
+        for (n, i) in order.iter().enumerate() {
+            rid[*i] = Some(format!("branch#{}", n + 1));
+        }
+        // enclosing loop / fanout regions (line granularity), ids recomputed like their builders
+        let mut outer: Vec<(u32, u32, String)> = vec![]; // (first line, last line, region id)
+        {
+            let mut n = 0;
+            for sp in loop_spans(script) {
+                if graphs.causality.steps.iter().any(|s| sp.0 <= s.loc.line && s.loc.line <= sp.2) {
+                    n += 1;
+                    outer.push((sp.0, sp.2, format!("loop#{n}")));
+                }
+            }
+            let mut n = 0;
+            for sp in super::fanout_map_spans(script) {
+                if graphs.causality.steps.iter().any(|s| s.kind != StepKind::Hole && sp.line <= s.loc.line && s.loc.line <= sp.end_line) {
+                    n += 1;
+                    outer.push((sp.line, sp.end_line, format!("fanout#{n}")));
+                }
+            }
+        }
+        let size = |i: usize| (arms[i].end.0 - arms[i].loc.0, arms[i].end.1 as i64 - arms[i].loc.1 as i64);
+        for &i in &order {
+            let a = &arms[i];
+            let mut best: Option<(usize, (u32, i64))> = None;
+            for &j in &order {
+                if j != i && arms[j].loc < a.loc && a.end <= arms[j].end && best.is_none_or(|(_, sz)| size(j) < sz) {
+                    best = Some((j, size(j)));
+                }
+            }
+            let mut parent = best.and_then(|(j, _)| rid[j].clone());
+            let mut psize = best.map(|(j, _)| (arms[j].end.0 - arms[j].loc.0) as i64).unwrap_or(i64::MAX);
+            for (l0, l1, id) in &outer {
+                if *l0 < a.loc.0 && a.end.0 <= *l1 && ((l1 - l0) as i64) < psize {
+                    parent = Some(id.clone());
+                    psize = (l1 - l0) as i64;
+                }
+            }
+            graphs.causality.regions.push(Region {
+                id: rid[i].clone().unwrap(),
+                kind: RegionKind::Branch,
+                parent: Some(parent.unwrap_or_else(|| SEQ_ROOT.to_string())),
+                loc: Some(SiteLoc { line: a.loc.0, column: a.loc.1 }),
+                bound: None,
+                label: None,
+            });
+        }
+        // steps -> innermost used arm
+        for st in &mut graphs.causality.steps {
+            if st.kind == StepKind::Hole {
+                continue;
+            }
+            let p = (st.loc.line, st.loc.column);
+            let Some(i) = order.iter().copied().filter(|&i| inside(p, &arms[i])).max_by_key(|&i| arms[i].loc) else { continue };
+            let take = if st.region == SEQ_ROOT {
+                true
+            } else {
+                // a loop/fanout region keeps the step when it sits INSIDE the arm
+                outer.iter().find(|o| o.2 == st.region).map(|o| arms[i].loc.0 > o.0).unwrap_or(false)
+            };
+            if take {
+                st.region = rid[i].clone().unwrap();
+                st.certainty = Certainty::Maybe;
+            }
+        }
+        // ---- causality: taint sources per statement, control edges, lane fifo rebuild ----
+        let step_ids_on_line = |line: u32, g: &AnalysisGraphs| -> Vec<String> {
+            g.causality.steps.iter().filter(|s| s.kind != StepKind::Hole && s.loc.line == line).map(|s| s.id.clone()).collect()
+        };
+        let lines: Vec<&str> = script.lines().collect();
+        let idents = |t: &str| -> Vec<String> {
+            let b = t.as_bytes();
+            let mut out = vec![];
+            let mut i = 0;
+            while i < b.len() {
+                if super::ident_byte(b[i]) && !b[i].is_ascii_digit() {
+                    let st = i;
+                    while i < b.len() && super::ident_byte(b[i]) {
+                        i += 1;
+                    }
+                    if st == 0 || b[st - 1] != b'.' {
+                        out.push(t[st..i].to_string());
+                    }
+                } else {
+                    i += 1;
+                }
+            }
+            out
+        };
+        for stmt in &stmts {
+            let leaf_used: Vec<usize> = stmt.leaves.iter().copied().filter(|i| used[*i]).collect();
+            if leaf_used.is_empty() {
+                continue;
+            }
+            // taint map from assignment lines before the statement
+            let mut taint: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+            for (ln, text) in lines.iter().enumerate() {
+                let ln = ln as u32 + 1;
+                if ln >= stmt.start.0 {
+                    break;
+                }
+                let t = text.trim_start();
+                let t = ["const ", "let ", "var "].iter().find_map(|k| t.strip_prefix(k)).unwrap_or(t);
+                let Some(eq) = t.find('=') else { continue };
+                if t[eq..].starts_with("==") || t[eq..].starts_with("=>") {
+                    continue;
+                }
+                let lhs = t[..eq].trim();
+                if lhs.is_empty() || !lhs.bytes().all(super::ident_byte) {
+                    continue;
+                }
+                let mut srcs: BTreeSet<String> = step_ids_on_line(ln, graphs).into_iter().collect();
+                for id in idents(&t[eq + 1..]) {
+                    if let Some(ts) = taint.get(&id) {
+                        srcs.extend(ts.iter().cloned());
+                    }
+                }
+                if !srcs.is_empty() {
+                    taint.entry(lhs.to_string()).or_default().extend(srcs);
+                }
+            }
+            let mut sources: BTreeSet<String> = BTreeSet::new();
+            for (cs, ce) in &stmt.conds {
+                for ln in cs.0..=ce.0 {
+                    sources.extend(step_ids_on_line(ln, graphs));
+                    if let Some(text) = lines.get(ln as usize - 1) {
+                        for id in idents(text) {
+                            if let Some(ts) = taint.get(&id) {
+                                sources.extend(ts.iter().cloned());
+                            }
+                        }
+                    }
+                }
+            }
+            for &li in &leaf_used {
+                let first = graphs
+                    .causality
+                    .steps
+                    .iter()
+                    .filter(|s| s.kind != StepKind::Hole && inside((s.loc.line, s.loc.column), &arms[li]))
+                    .min_by_key(|s| (s.loc.line, s.loc.column))
+                    .map(|s| s.id.clone());
+                let Some(first) = first else { continue };
+                for src in &sources {
+                    if *src == first {
+                        continue;
+                    }
+                    graphs.causality.edges.retain(|e| !(e.from == *src && e.to == first && e.kind == OrderKind::Fifo));
+                    if !graphs.causality.edges.iter().any(|e| e.from == *src && e.to == first && e.kind == OrderKind::Control) {
+                        graphs.causality.edges.push(OrderEdge { from: src.clone(), to: first.clone(), kind: OrderKind::Control, certainty: Certainty::Maybe, exact: None });
+                    }
+                }
+            }
+        }
+        // lane fifo rebuild for lanes holding branch steps: consecutive steps only
+        let branch_ids: BTreeSet<String> = (1..=order.len()).map(|n| format!("branch#{n}")).collect();
+        let lanes_with: BTreeSet<String> =
+            graphs.causality.steps.iter().filter(|s| branch_ids.contains(&s.region)).map(|s| s.lane.clone()).collect();
+        for lane in lanes_with {
+            let mut seq: Vec<(u32, u32, String, Certainty)> = graphs
+                .causality
+                .steps
+                .iter()
+                .filter(|s| s.lane == lane && s.kind != StepKind::Hole)
+                .map(|s| (s.loc.line, s.loc.column, s.id.clone(), s.certainty))
+                .collect();
+            seq.sort_by_key(|x| (x.0, x.1));
+            let ids: BTreeSet<String> = seq.iter().map(|x| x.2.clone()).collect();
+            graphs.causality.edges.retain(|e| !(e.kind == OrderKind::Fifo && ids.contains(&e.from) && ids.contains(&e.to)));
+            for w in seq.windows(2) {
+                let (a, b) = (&w[0], &w[1]);
+                let linked = graphs.causality.edges.iter().any(|e| e.from == a.2 && e.to == b.2);
+                if !linked {
+                    let cert = if a.3 == Certainty::Maybe || b.3 == Certainty::Maybe { Certainty::Maybe } else { Certainty::Always };
+                    graphs.causality.edges.push(OrderEdge { from: a.2.clone(), to: b.2.clone(), kind: OrderKind::Fifo, certainty: cert, exact: None });
+                }
+            }
+        }
+        // ---- flow ----
+        let in_outer = |l: u32| outer.iter().any(|o| o.0 <= l && l <= o.1);
+        let mut chain: Vec<(u32, u32, String)> = graphs
+            .flow
+            .nodes
+            .iter()
+            .filter_map(|n| {
+                let site = n.id.split('@').next().unwrap_or(&n.id);
+                graphs.causality.steps.iter().find(|s| s.id == site).map(|s| (s.loc.line, s.loc.column, n.id.clone()))
+            })
+            .collect();
+        chain.sort();
+        for stmt in &stmts {
+            let leaf_used: Vec<usize> = stmt.leaves.iter().copied().filter(|i| used[*i]).collect();
+            if leaf_used.is_empty() || in_outer(stmt.start.0) {
+                continue;
+            }
+            let span = super::IfArm { loc: stmt.start, end: stmt.end, holder: false };
+            let inner: Vec<&(u32, u32, String)> = chain.iter().filter(|c| inside((c.0, c.1), &span)).collect();
+            if inner.is_empty() || inner.iter().any(|c| in_outer(c.0)) {
+                continue;
+            }
+            let first_idx = chain.iter().position(|c| c.2 == inner[0].2).unwrap();
+            let last_idx = chain.iter().position(|c| c.2 == inner[inner.len() - 1].2).unwrap();
+            let pre = if first_idx == 0 { "entry".to_string() } else { chain[first_idx - 1].2.clone() };
+            let after: Option<String> = chain.get(last_idx + 1).map(|c| c.2.clone());
+            let inner_ids: BTreeSet<String> = inner.iter().map(|c| c.2.clone()).collect();
+            let arm_nodes = |li: usize| -> Vec<String> {
+                chain.iter().filter(|c| inside((c.0, c.1), &arms[li])).map(|c| c.2.clone()).collect()
+            };
+            // drop the recording's union routes into / out of / across the statement
+            graphs.flow.edges.retain(|e| {
+                if e.kind != FlowEdgeKind::Next {
+                    return true;
+                }
+                let into = e.from == pre && (inner_ids.contains(&e.to) || after.as_deref() == Some(e.to.as_str()) || (after.is_none() && e.to == "sink"));
+                let across = inner_ids.contains(&e.from) && e.to != "sink" && !inner_ids.contains(&e.to) || (inner_ids.contains(&e.from) && inner_ids.contains(&e.to) && {
+                    let (fa, fb) = (leaf_used.iter().find(|&&li| arm_nodes(li).contains(&e.from)), leaf_used.iter().find(|&&li| arm_nodes(li).contains(&e.to)));
+                    fa != fb
+                });
+                !(into || across)
+            });
+            let tail_to_sink = chain.last().and_then(|c| {
+                graphs.flow.edges.iter().find(|e| e.from == c.2 && e.to == "sink" && matches!(e.kind, FlowEdgeKind::Jump | FlowEdgeKind::Next)).map(|e| (e.kind, e.via))
+            });
+            let mut add = |from: String, to: String, kind: FlowEdgeKind, via: Option<FlowVia>| {
+                if !graphs.flow.edges.iter().any(|e| e.from == from && e.to == to && e.kind == kind) {
+                    graphs.flow.edges.push(FlowEdge { from, to, kind, via });
+                }
+            };
+            for &li in &leaf_used {
+                let nodes = arm_nodes(li);
+                let (Some(head), Some(tail)) = (nodes.first().cloned(), nodes.last().cloned()) else { continue };
+                add(pre.clone(), head, FlowEdgeKind::Branch, None);
+                match &after {
+                    Some(a) => add(tail, a.clone(), FlowEdgeKind::Next, None),
+                    None => {
+                        if let Some((k, v)) = tail_to_sink {
+                            add(tail, "sink".into(), k, v);
+                        }
+                    }
+                }
+            }
+            if !stmt.has_else {
+                match &after {
+                    Some(a) => add(pre.clone(), a.clone(), FlowEdgeKind::Branch, None),
+                    None => {
+                        if let Some((k, v)) = tail_to_sink {
+                            add(pre.clone(), "sink".into(), k, v);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// o127: the driver mints site ids per run in EXECUTION order, so policy arms that reach
     /// call sites in different orders assign the same id to different sites and the union would
     /// merge them into one bogus step. Renumber canonically across ALL runs before projection:
@@ -1571,6 +1994,18 @@ pub mod project {
         adjust_locs(script_ts, &mut graphs);
         apply_loop_regions(script_ts, &mut graphs);
         apply_fanout_regions(script_ts, &mut graphs);
+        apply_branch_regions(script_ts, &mut graphs);
+        // o130: with a top-level `return` the flow reaches the sink THROUGH it (jump via return),
+        // whether or not the returned value comes from the last site; without one the last node
+        // falls through (next).
+        if script_ts.lines().any(|l| l.starts_with("return")) {
+            for e in &mut graphs.flow.edges {
+                if e.to == "sink" && e.kind == FlowEdgeKind::Next {
+                    e.kind = FlowEdgeKind::Jump;
+                    e.via = Some(FlowVia::Return);
+                }
+            }
+        }
         Ok(graphs)
     }
 

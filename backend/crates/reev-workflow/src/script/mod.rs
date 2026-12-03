@@ -122,7 +122,7 @@ const EACH_METHODS: [&str; 13] = [
     "findLastIndex", "reduce", "reduceRight", "sort",
 ];
 
-fn match_close(bytes: &[u8], open: usize) -> Option<usize> {
+pub(crate) fn match_close(bytes: &[u8], open: usize) -> Option<usize> {
     let (mut depth, mut i) = (0i32, open);
     let mut quote: Option<u8> = None;
     while i < bytes.len() {
@@ -151,7 +151,7 @@ fn match_close(bytes: &[u8], open: usize) -> Option<usize> {
     None
 }
 
-fn line_col(script: &str, at: usize) -> (u32, u32) {
+pub(crate) fn line_col(script: &str, at: usize) -> (u32, u32) {
     let line = script[..at].matches('\n').count() as u32 + 1;
     let start = script[..at].rfind('\n').map(|i| i + 1).unwrap_or(0);
     (line, (at - start) as u32 + 1)

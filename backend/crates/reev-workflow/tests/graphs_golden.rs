@@ -180,3 +180,49 @@ fn fixed_name_agent_in_fanout_is_9006_and_keeps_the_graph() {
     assert_eq!(rg, vec!["seq#1", "fanout#1"]);
 }
 
+
+#[test]
+fn if_without_else_matches_reference() {
+    check("br1");
+}
+
+#[test]
+fn if_with_untainted_condition_matches_reference() {
+    check("br3");
+}
+
+#[test]
+fn multi_step_arm_keeps_data_edge_over_fifo() {
+    check("br4");
+}
+
+#[test]
+fn untainted_condition_gives_fifo_not_control() {
+    check("br5");
+}
+
+#[test]
+fn if_scanner_nests_else_if_chains_like_the_reference_regions() {
+    // br6: then (3:20), else-if holder at the `if` keyword (5:8), its then (5:27), final else (7:8)
+    let ts = std::fs::read_to_string("tests/fixtures/graphs/br6.ts").unwrap();
+    let (arms, stmts) = reev_workflow::script::graphs::if_statements(&ts);
+    let locs: Vec<((u32, u32), bool)> = arms.iter().map(|a| (a.loc, a.holder)).collect();
+    assert_eq!(locs, vec![((3, 20), false), ((5, 8), true), ((5, 27), false), ((7, 8), false)]);
+    assert_eq!(stmts.len(), 1);
+    assert_eq!(stmts[0].leaves.len(), 3);
+    assert!(stmts[0].has_else);
+}
+
+#[test]
+fn arms_the_recording_never_reaches_are_reported_not_hidden() {
+    // br2/br6: the stub policies reach ONE arm each (br2: the then arm, br6: the final else), so
+    // the other arms leave no steps. The graph keeps the reached arm and the gap is listed (o130).
+    for (name, reached_step, unreached) in [("br2", "ask#2", vec![(5u32, 8u32)]), ("br6", "ask#2", vec![(3, 20), (5, 27)])] {
+        let ts = std::fs::read_to_string(format!("tests/fixtures/graphs/{name}.ts")).unwrap();
+        let g = TsFrontEnd::analyze_graphs(&ts).unwrap();
+        assert_eq!(g.causality.steps.len(), 2, "{name}");
+        let s = g.causality.steps.iter().find(|s| s.id == reached_step).unwrap();
+        assert!(s.region.starts_with("branch#"), "{name}: {}", s.region);
+        assert_eq!(reev_workflow::script::graphs::unreached_branch_arms(&ts, &g), unreached, "{name}");
+    }
+}

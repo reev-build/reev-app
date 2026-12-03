@@ -1175,6 +1175,23 @@ mod tests {
         assert!(d.get("causalityGraph").is_some());
     }
 
+    /// o130: an if/else arm the recording never reaches is listed as a 9099 notice (not an
+    /// error: ok stays true, errorCount stays 0) so the graph does not look complete.
+    #[cfg(feature = "run-host")]
+    #[test]
+    fn unreached_branch_arm_is_a_notice_not_an_error() {
+        let a = FrontEndAnalyzer(reev_workflow::script::TsFrontEnd);
+        let script = "const w = agent(\"w\");\nconst first = await w.ask(\"go\");\nif (first) {\n  await w.ask(\"yes arm\");\n} else {\n  await w.ask(\"no arm\");\n}\nreturn \"done\";";
+        let r = a.analyze(script);
+        assert!(r.ok);
+        let notices: Vec<_> = r.diagnostics.iter().filter(|d| d.code == Some(9099)).collect();
+        assert_eq!(notices.len(), 1);
+        assert_eq!((notices[0].line, notices[0].column), (5, 8));
+        let d = a.display(&r, "CreateWorkflow").unwrap();
+        assert_eq!(d["ok"], json!(true));
+        assert_eq!(d["errorCount"], json!(0));
+    }
+
     /// o123: display data comes from the REAL recording path (TsFrontEnd::analyze_graphs runs the
     /// script against the stub world three times and projects the journal), never a fixture.
     #[cfg(feature = "run-host")]

@@ -154,6 +154,8 @@ impl<F: reev_workflow::service::ScriptFrontEnd + Send + Sync> WorkflowScriptAnal
         let graphs = if keep_graph { self.0.analyze_graphs(script) } else { None }.filter(|g| {
             !g.causality.steps.is_empty() || !g.causality.lanes.is_empty() || g.flow.holes.as_ref().map(|h| !h.is_empty()).unwrap_or(false)
         });
+        // o130: arms the recording never reached are missing from the graph; say so (9099 notice)
+        let unreached: Vec<(u32, u32)> = graphs.as_ref().map(|g| reev_workflow::script::graphs::unreached_branch_arms(script, g)).unwrap_or_default();
         let mut raw = json!({ "scriptHash": a.script_hash });
         if let Some(g) = graphs {
             raw["graphs"] = serde_json::to_value(g).unwrap_or(Value::Null);
@@ -169,6 +171,12 @@ impl<F: reev_workflow::service::ScriptFrontEnd + Send + Sync> WorkflowScriptAnal
                     line: d.line,
                     column: d.column,
                     message: d.message.clone(),
+                }))
+                .chain(unreached.iter().map(|&(line, column)| WorkflowDiagnostic {
+                    code: Some(ANALYSIS_WARNING_FANOUT_FLAT),
+                    line,
+                    column,
+                    message: "this if/else branch was not reached by the analysis run: the steps inside it are missing from the graph (code 9099)".to_string(),
                 }))
                 .chain(a.warnings.iter().map(|d| WorkflowDiagnostic {
                     code: Some(ANALYSIS_WARNING_FANOUT_FLAT),

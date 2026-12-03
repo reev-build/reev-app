@@ -13,6 +13,7 @@ import 'mention_hub.dart';
 /// is what makes draft-session attachments work after prewarm).
 class AttachmentRegistry {
   final _items = <String, _Pending>{};
+  final _tooLarge = <String>{};
 
   void register(String uploadId, Uint8List bytes,
           {required String? Function() sessionId,
@@ -20,6 +21,10 @@ class AttachmentRegistry {
       _items[uploadId] = _Pending(bytes, sessionId, mime);
 
   Future<PickedAttachment> resolve(String uploadId) async {
+    if (_tooLarge.contains(uploadId)) {
+      throw const TransportError(
+          TransportErrorKind.other, 'fault.attachment.tooLarge');
+    }
     final p = _items[uploadId];
     if (p == null) throw StateError('attachment $uploadId not registered');
     final sid = p.sessionId();
@@ -30,7 +35,14 @@ class AttachmentRegistry {
     return PickedAttachment(p.bytes, sessionId: sid, mime: p.mime);
   }
 
-  void forget(String uploadId) => _items.remove(uploadId);
+  /// A pick over the upload limit: no bytes are held; the upload fails with
+  /// the typed too-large fault so the composer can show the honest text.
+  void markTooLarge(String uploadId) => _tooLarge.add(uploadId);
+
+  void forget(String uploadId) {
+    _items.remove(uploadId);
+    _tooLarge.remove(uploadId);
+  }
 }
 
 class _Pending {

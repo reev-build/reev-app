@@ -53,6 +53,9 @@ class FakePort implements ComposerPort {
   Future<String> uploadAttachment(String id, String name, void Function(double) onProgress) async {
     onProgress(.5);
     if (name.startsWith('bad')) throw StateError('x');
+    if (name.startsWith('huge')) {
+      throw const TransportError(TransportErrorKind.other, 'fault.attachment.tooLarge');
+    }
     return 'ref-$id';
   }
 }

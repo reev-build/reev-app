@@ -368,6 +368,19 @@ void main() {
     expect(h.port.sent, isEmpty);
   });
 
+  testWidgets('too-large upload shows its own text; generic failure does not', (tester) async {
+    final h = H();
+    await h.mount(tester);
+    final flow = h.c.read(composerFlowProvider(key).notifier);
+    await flow.addAttachment('b', 'bad.zip');
+    await tester.pump();
+    expect(find.byKey(const ValueKey('composer-attachment-too-large')), findsNothing);
+    await flow.addAttachment('c', 'huge.bin');
+    await tester.pump();
+    expect(find.byKey(const ValueKey('composer-attachment-too-large')), findsOneWidget);
+    expect(find.text('File is too large. The limit is 20 MB.'), findsOneWidget);
+  });
+
   for (final width in [390.0, 412.0, 430.0]) {
     for (final scale in [1.0, 2.0]) {
       testWidgets(

@@ -48,10 +48,13 @@ Future<void> ingestPickedAttachment({
   required int sizeBytes,
   required Future<Uint8List> Function() readBytes,
   required void Function(Uint8List bytes, String mime) register,
+  required void Function() reject,
   required Future<void> Function(String id, String name) add,
   required bool Function() mounted,
 }) async {
-  if (!attachmentOversized(sizeBytes)) {
+  if (attachmentOversized(sizeBytes)) {
+    reject();
+  } else {
     final bytes = await readBytes();
     if (!mounted()) return;
     register(bytes, attachmentMimeFor(extension));
@@ -117,6 +120,7 @@ Future<void> pickComposerAttachment(
     register: (bytes, mime) => ref
         .read(attachmentRegistryProvider)
         .register(id, bytes, sessionId: () => key.sessionId, mime: mime),
+    reject: () => ref.read(attachmentRegistryProvider).markTooLarge(id),
     add: (id, name) =>
         ref.read(composerFlowProvider(key).notifier).addAttachment(id, name),
     mounted: () => context.mounted,

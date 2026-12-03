@@ -258,8 +258,9 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
         if (!_disposed && uploads.any((u) => u.id == id)) _uploads.progress(id, p);
       });
       if (!_disposed && uploads.any((u) => u.id == id)) _uploads.done(id, r);
-    } catch (_) {
-      if (!_disposed && uploads.any((u) => u.id == id)) _uploads.fail(id, 'upload');
+    } catch (e) {
+      final big = e is TransportError && e.message.contains('attachment.tooLarge');
+      if (!_disposed && uploads.any((u) => u.id == id)) _uploads.fail(id, big ? 'tooLarge' : 'upload');
     } finally {
       _inflight.remove(id);
     }

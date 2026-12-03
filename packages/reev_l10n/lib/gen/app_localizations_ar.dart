@@ -24651,6 +24651,10 @@ class ReevL10nAr extends ReevL10n {
   String get composerAttach => 'إرفاق';
 
   @override
+  String get composerAttachmentTooLarge =>
+      'الملف كبير جدًا. الحد الأقصى 20 ميجابايت.';
+
+  @override
   String get composerModel => 'النموذج';
 
   @override

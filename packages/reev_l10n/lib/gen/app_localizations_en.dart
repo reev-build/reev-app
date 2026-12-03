@@ -24708,6 +24708,10 @@ class ReevL10nEn extends ReevL10n {
   String get composerAttach => 'Attach';
 
   @override
+  String get composerAttachmentTooLarge =>
+      'File is too large. The limit is 20 MB.';
+
+  @override
   String get composerModel => 'Model';
 
   @override

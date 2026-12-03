@@ -32735,6 +32735,10 @@
   "@composerAttach": {
     "description": "Source key: composer.attach"
   },
+  "composerAttachmentTooLarge": "File is too large. The limit is 20 MB.",
+  "@composerAttachmentTooLarge": {
+    "description": "Shown when a picked attachment exceeds the 20 MB upload limit"
+  },
   "composerModel": "Model",
   "@composerModel": {
     "description": "Source key: composer.model"

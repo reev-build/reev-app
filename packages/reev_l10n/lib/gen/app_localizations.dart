@@ -42528,6 +42528,12 @@ abstract class ReevL10n {
   /// **'Attach'**
   String get composerAttach;
 
+  /// Shown when a picked attachment exceeds the 20 MB upload limit
+  ///
+  /// In en, this message translates to:
+  /// **'File is too large. The limit is 20 MB.'**
+  String get composerAttachmentTooLarge;
+
   /// Source key: composer.model
   ///
   /// In en, this message translates to:

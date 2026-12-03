@@ -670,12 +670,21 @@ class _State extends ConsumerState<ReevComposerView> {
 
     // Attachments live OUTSIDE/above the composer card in one horizontal
     // strip (user ruling): the composer itself keeps its natural size.
+    final tooLargeText =
+        Localizations.of<ReevL10n>(context, ReevL10n)
+                ?.composerAttachmentTooLarge ??
+            'File is too large. The limit is 20 MB.';
+    final anyTooLarge = uploads.any((u) =>
+        u.status == UploadStatus.failed && u.errorKind == 'tooLarge');
     final strip = uploads.isEmpty
         ? null
         : ReevAttachmentStrip(
             compact: true,
             removeLabelFor: l.remove,
-            failedLabelFor: l.failed,
+            failedLabelFor: (name) =>
+                uploads.any((u) => u.name == name && u.errorKind == 'tooLarge')
+                    ? '$name, $tooLargeText'
+                    : l.failed(name),
             onRemove: (a) => flow.removeAttachment(a.id),
             attachments: [
               for (final u in uploads)
@@ -773,6 +782,17 @@ class _State extends ConsumerState<ReevComposerView> {
               child: Text(
                 flowState.error == 'blocked' ? l.blocked : l.sendFailed,
                 key: const ValueKey('composer-error'),
+                style: context.typography.sm.copyWith(
+                  color: context.colors.destructive,
+                ),
+              ),
+            ),
+          if (anyTooLarge)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(bottom: ReevSpacing.s2),
+              child: Text(
+                tooLargeText,
+                key: const ValueKey('composer-attachment-too-large'),
                 style: context.typography.sm.copyWith(
                   color: context.colors.destructive,
                 ),

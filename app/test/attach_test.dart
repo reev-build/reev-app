@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_app/shell/attach.dart';
+import 'package:reev_app/shell/services.dart';
+import 'package:reev_state/reev_state.dart';
 
 void main() {
   test('mime map covers the common types', () {
@@ -38,6 +40,7 @@ void main() {
     var reads = 0;
     final registered = <String>[];
     final added = <String>[];
+    var rejected = 0;
     await ingestPickedAttachment(
       id: 'up-1',
       name: 'big.bin',
@@ -48,12 +51,14 @@ void main() {
         return Uint8List(1);
       },
       register: (b, m) => registered.add(m),
+      reject: () => rejected++,
       add: (id, n) async => added.add(n),
       mounted: () => true,
     );
     expect(reads, 0);
     expect(registered, isEmpty);
     expect(added, ['big.bin']);
+    expect(rejected, 1);
   });
 
   test('in-limit pick is read once and registered with the real mime', () async {
@@ -69,10 +74,22 @@ void main() {
         return Uint8List(4);
       },
       register: (b, m) => registered.add(m),
+      reject: () => fail('must not reject'),
       add: (id, n) async {},
       mounted: () => true,
     );
     expect(reads, 1);
     expect(registered, ['image/png']);
+  });
+
+  test('registry resolves a too-large id with the typed fault, not a StateError', () async {
+    final r = AttachmentRegistry()..markTooLarge('u1');
+    await expectLater(
+      r.resolve('u1'),
+      throwsA(isA<TransportError>()
+          .having((e) => e.message, 'message', contains('attachment.tooLarge'))),
+    );
+    r.forget('u1');
+    await expectLater(r.resolve('u1'), throwsA(isA<StateError>()));
   });
 }

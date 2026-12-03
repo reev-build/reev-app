@@ -7112,6 +7112,7 @@
   "composerRemove": "إزالة ⁨{name}⁩",
   "composerAttachmentFailed": "⁨{name}⁩، فشل",
   "composerAttach": "إرفاق",
+  "composerAttachmentTooLarge": "الملف كبير جدًا. الحد الأقصى 20 ميجابايت.",
   "composerModel": "النموذج",
   "composerHeldTitle": "الرسائل في الطابور متوقفة مؤقتًا",
   "composerHeldClear": "مسح الطابور والإرسال",

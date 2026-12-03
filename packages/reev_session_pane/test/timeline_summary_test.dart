@@ -71,7 +71,25 @@ void main() {
       expect(() => parseModelPickerValue('nomodel'), throwsFormatException);
       expect(() => parseModelPickerValue('/mod'), throwsFormatException);
       expect(() => parseModelPickerValue('prov/'), throwsFormatException);
-      expect(() => parseModelPickerValue('prov/\$low'), throwsFormatException);
+    });
+
+    test('a "\$" at the model segment\'s edges stays part of the model id', () {
+      // model-selection.ts: a level only exists when "\$" splits the rest
+      // into two non-empty segments.
+      expect(parseModelPickerValue('prov/\$low').modelId, '\$low');
+      expect(parseModelPickerValue('prov/mod\$').modelId, 'mod\$');
+    });
+
+    test('custom: values decode before the canonical parse', () {
+      expect(encodeCustomModelValue('p', 'm'), 'custom:p:m');
+      expect(encodeCustomModelValue('p'), 'custom:p');
+      expect(encodeCustomModelValue('my prov', 'm x'), 'custom:my%20prov:m%20x');
+      final decoded = parseModelPickerValue('custom:my%20prov:m%20x');
+      expect(decoded.providerId, 'my prov');
+      expect(decoded.modelId, 'm x');
+      final legacy = parseModelPickerValue('custom:builtin:zai:glm-4.6');
+      expect(legacy.providerId, 'builtin:zai');
+      expect(legacy.modelId, 'glm-4.6');
     });
 
     test('format is the inverse', () {
@@ -81,13 +99,17 @@ void main() {
         'p/m\$low',
       );
       expect(formatModelPickerValue(const ParsedModelPicker(providerId: 'p', modelId: 'm')), 'p/m');
-      expect(encodeCustomModelValue('p', 'm'), 'p/m');
     });
 
     test('label: resolved provider name wins, else bare modelId (never the id)', () {
       expect(formatProviderModelLabel('p1', 'Acme', 'gpt-x'), 'Acme/gpt-x');
       expect(formatProviderModelLabel('p1', null, 'gpt-x'), 'gpt-x');
       expect(formatProviderModelLabel('p1', '', 'gpt-x'), 'gpt-x');
+      // Built-in plan families never fold the plan word into the model name.
+      expect(
+        formatProviderModelLabel('account:zai-start-plan', 'Z.ai Start Plan', 'glm-4.6'),
+        'glm-4.6',
+      );
     });
   });
 
@@ -137,12 +159,14 @@ void main() {
 
     test('text and tooltip share the one sentence; canonical only in tooltip', () {
       final label = describeWorkflowSubagentModel('p1/gpt-x\$high', deps);
+      // The default table maps high -> its thoughtLevel message id (echoed
+      // by fmt); a level without a table entry would stay raw.
       expect(workflowSubagentModelText(fmt, label),
-          'chat.toolCall.workflow.subagentModel.withLevel level=high model=Acme/gpt-x');
+          'chat.toolCall.workflow.subagentModel.withLevel level=chat.toolbar.thoughtLevel.value.high model=Acme/gpt-x');
       expect(
         workflowSubagentModelTooltip(fmt, label),
         'chat.toolCall.workflow.subagentModel.tooltip '
-        'model=chat.toolCall.workflow.subagentModel.withLevel level=high model=Acme/gpt-x'
+        'model=chat.toolCall.workflow.subagentModel.withLevel level=chat.toolbar.thoughtLevel.value.high model=Acme/gpt-x'
         '\np1/gpt-x\$high',
       );
     });

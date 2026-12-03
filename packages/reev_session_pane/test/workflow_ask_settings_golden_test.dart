@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;
 import 'package:reev_design/reev_design.dart';
+import 'package:reev_session_pane/src/logic/thought_levels.dart';
 import 'package:reev_session_pane/src/logic/workflow_input.dart';
 import 'package:reev_session_pane/src/logic/workflow_settings_model_choices.dart';
 import 'package:reev_session_pane/src/l10n/strings.dart';
@@ -17,11 +18,11 @@ class _GoldenSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = PaneStrings.of(context);
-    choices() => WorkflowSettingsModelChoices<Object?>(
+    choices() => WorkflowSettingsModelChoices<ThoughtLevelOption>(
           formatMessage: (id, [values]) => values == null
               ? s.t(paneMessageKey(id))
               : s.tf(paneMessageKey(id), values.map((k, v) => MapEntry(k, '$v'))),
-          catalog: const WorkflowSettingsModelCatalog<Object?>(ready: true),
+          catalog: const WorkflowSettingsModelCatalog<ThoughtLevelOption>(ready: true),
           sessionModel: null,
         );
     return Column(

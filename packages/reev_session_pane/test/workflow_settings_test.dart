@@ -336,7 +336,7 @@ void main() {
 
     const listed = ModelSelectGroup(
       key: 'g1',
-      items: [ModelSelectGroupItem(key: 'k1', value: 'p1/gpt-x', name: 'gpt-x')],
+      items: [ModelSelectGroupItem(key: 'k1', value: 'custom:p1:gpt-x', name: 'gpt-x')],
     );
 
     test('loading and noCatalog', () {
@@ -370,7 +370,7 @@ void main() {
       final face = choices(groups: [listed]).describe(
         const ConcreteSettingsModel(providerId: 'p1', modelId: 'gpt-x', level: 'low'),
       );
-      expect(face.value, 'p1/gpt-x');
+      expect(face.value, 'custom:p1:gpt-x');
       expect(face.triggerLabel, 'Acme/gpt-x');
       expect(face.unavailable, false);
       expect(face.thoughtOption, 'thought(p1/gpt-x@low)');

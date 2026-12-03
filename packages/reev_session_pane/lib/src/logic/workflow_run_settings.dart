@@ -202,12 +202,22 @@ String? workflowRunSettingsConsequenceId(RunStatus status, WorkflowRunSettingsCh
 /// V4CapabilityUnsupportedError).
 const String _capabilityUnsupportedFault = 'fault.command.capabilityUnsupported';
 
-/// INFERRED: WORKFLOW_RUN_SETTINGS_REJECTED_FAULT_PREFIX and the rejection
-/// reason enum come from @zcode/shared (not in the export). The reference only
-/// names `compile_failed` and `start_failed`; unknown suffixes fall to
-/// `generic`, so a wrong list degrades to generic copy, never to a crash.
-const String workflowRunSettingsRejectedFaultPrefix = 'fault.workflowRunSettings.rejected.';
-const Set<String> _knownRejectionReasons = {'compile_failed', 'start_failed'};
+/// WORKFLOW_RUN_SETTINGS_REJECTED_FAULT_PREFIX and the rejection reason enum
+/// (zcode-protocol-v4/workflow-run-settings-command.ts, verified against
+/// zai-org/ZCode v4.0.0). Unknown suffixes fall to `generic`, never to a
+/// crash.
+const String workflowRunSettingsRejectedFaultPrefix =
+    'fault.command.workflowRunSettingsRejected.';
+const Set<String> _knownRejectionReasons = {
+  'not_found',
+  'not_configurable',
+  'unchanged',
+  'script_missing',
+  'model_unavailable',
+  'compile_failed',
+  'missing_boundaries',
+  'start_failed',
+};
 
 /// Command ack subset used here.
 class CommandAck {

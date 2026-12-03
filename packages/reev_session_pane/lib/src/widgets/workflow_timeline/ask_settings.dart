@@ -1,15 +1,17 @@
-/// WorkflowAskSettingsParts.tsx + the non-interactive branches of
-/// WorkflowAskSettingsLines.tsx: the confirmation window's two run settings
-/// as sentences whose values are controls — "Subagents run on [model ▾]
-/// [thinking ▾]" and "At most [- 4 +] subagents at once · default 13".
+/// WorkflowAskSettingsParts.tsx + WorkflowAskSettingsLines.tsx: the
+/// confirmation window's two run settings as sentences whose values are
+/// controls — "Subagents run on [model ▾] [thinking ▾]" and
+/// "At most [- 4 +] subagents at once · default 13".
 ///
-/// Scope ruling (parent, 2026-12-02): the pane has no model catalog
-/// integration, so `selectable` (adjustable && !noCatalog) is always false
-/// here and the model line always renders the original's non-selectable
-/// text branch — it says what will happen, never offers a control the agent
-/// could not serve. The selectable branch (ModelConfigSelect +
-/// ThoughtLevelCycleControl) is a documented post-100% gap: both sources
-/// are absent from every drop. Nothing here is a substitute control.
+/// The model line has both of the original's branches. Without a catalog
+/// (`selectable` false) it renders the non-selectable sentence — it says
+/// what will happen, never offers a control the agent could not serve.
+/// With a catalog (the host passes one built by
+/// buildWorkflowSettingsModelCatalog) the sentence's value becomes the
+/// ModelConfigSelect / ThoughtLevelCycleControl chips of
+/// ask_model_chips.dart; a selected model the loaded catalog no longer
+/// lists blocks Allow (onBlockedChange) until the user picks another — the
+/// same rule as the settings popover's Apply.
 ///
 /// Untouched values sit quietly in the sentence; a changed line goes
 /// medium-weight and grows a "· was X ↺" tail whose ↺ returns the line to
@@ -23,10 +25,12 @@ import 'package:reev_design/reev_design.dart';
 
 import '../../l10n/strings.dart';
 import '../../logic/subagent_model_label.dart';
+import '../../logic/thought_levels.dart';
 import '../../logic/workflow_ask_settings.dart';
 import '../../logic/workflow_input.dart';
 import '../../logic/workflow_run_settings.dart';
 import '../../logic/workflow_settings_model_choices.dart';
+import 'ask_model_chips.dart';
 import 'card_chrome.dart';
 import 'lucide_icons.dart';
 
@@ -317,11 +321,10 @@ class WorkflowAskPlainSettings extends StatelessWidget {
   }
 }
 
-/// WorkflowAskSettings (the non-interactive pane scope): the model sentence
-/// plus the bound sentence. The model sentence's text branch is the
-/// original's `!selectable` rendering, verbatim; the selectable branch
-/// (ModelConfigSelect + ThoughtLevelCycleControl) is deferred — see the
-/// library doc.
+/// WorkflowAskSettings: the model sentence plus the bound sentence. The
+/// model sentence offers the picker chips exactly when the host's catalog
+/// can serve them (selectable = adjustable.subagentModel && !noCatalog);
+/// otherwise it renders the original's `!selectable` sentence, verbatim.
 class WorkflowAskSettings extends StatefulWidget {
   const WorkflowAskSettings({
     super.key,
@@ -331,6 +334,7 @@ class WorkflowAskSettings extends StatefulWidget {
     required this.choices,
     required this.scriptNamesModels,
     this.hasSessionModel = false,
+    this.onBlockedChange,
     this.onContentChange,
   });
 
@@ -341,11 +345,16 @@ class WorkflowAskSettings extends StatefulWidget {
   /// one).
   final Object? input;
 
-  /// The model choices surface. In the pane this is always built from a
-  /// no-catalog snapshot (no registry integration), so the model sentence
-  /// never offers a picker.
-  final WorkflowSettingsModelChoices<Object?> choices;
+  /// The model choices surface. A no-catalog snapshot keeps the model
+  /// sentence non-selectable; a real catalog (the host's registry) turns
+  /// its value into the picker chips.
+  final WorkflowSettingsModelChoices<ThoughtLevelOption> choices;
   final bool scriptNamesModels;
+
+  /// The selected model is still unavailable after the catalog loaded:
+  /// Allow waits for the user to pick another (the original's
+  /// onBlockedChange, the one effect the window has).
+  final ValueChanged<bool>? onBlockedChange;
 
   /// `scope.sessionModel !== undefined`: the session model's name is known,
   /// so the session entry carries its name + badge.
@@ -363,9 +372,42 @@ class _WorkflowAskSettingsState extends State<WorkflowAskSettings> {
   late final WorkflowRunSettingsDraft _initial = initialWorkflowAskSettingsDraft(
       widget.input, widget.adjustable.defaultConcurrency);
   late WorkflowRunSettingsDraft _draft = _initial;
+  bool? _lastBlocked;
+
+  @override
+  void initState() {
+    super.initState();
+    _reportBlocked();
+  }
+
+  @override
+  void didUpdateWidget(covariant WorkflowAskSettings oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _reportBlocked();
+  }
+
+  bool get _blocked {
+    final selectable = widget.adjustable.subagentModel && !widget.choices.noCatalog;
+    return selectable && widget.choices.describe(_draft.model).unavailable;
+  }
+
+  /// The window's only effect: the blocked flag depends on the async model
+  /// list, not on one user gesture, so it is reported when it settles, not
+  /// chased per render.
+  void _reportBlocked() {
+    final blocked = _blocked;
+    if (blocked == _lastBlocked) return;
+    _lastBlocked = blocked;
+    final callback = widget.onBlockedChange;
+    if (callback == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) callback(blocked);
+    });
+  }
 
   void _update(WorkflowRunSettingsDraft next) {
     setState(() => _draft = next);
+    _reportBlocked();
     widget.onContentChange?.call(workflowAskSettingsContent(
         _initial, next, widget.adjustable.defaultConcurrency));
   }
@@ -404,46 +446,104 @@ class _WorkflowAskSettingsState extends State<WorkflowAskSettings> {
     final changed = workflowAskSettingsChangedLines(
         _initial, _draft, widget.adjustable.defaultConcurrency);
     final model = _draft.model;
-    // selectable = adjustable.subagentModel && !choices.noCatalog. In the
-    // pane choices are always no-catalog, so only the text branch below is
-    // reachable; the interactive branch is the documented gap.
+    final choices = widget.choices;
+    // selectable = adjustable.subagentModel && !choices.noCatalog: only a
+    // served catalog turns the sentence's value into a control.
+    final selectable = widget.adjustable.subagentModel && !choices.noCatalog;
     final lead = s.t(widget.scriptNamesModels
         ? 'chatPermissionWorkflowSettingsModelLeadDefault'
         : 'chatPermissionWorkflowSettingsModelLead');
-    final Widget modelLine = _AskLine(
-      testId: 'workflow-permission-settings-model',
-      changed: changed.model,
-      children: [
-        if (model is SessionSettingsModel) ...[
-          Text(
-            s.t(widget.scriptNamesModels
-                ? 'chatPermissionWorkflowSettingsModelNoCatalogDefault'
-                : 'chatPermissionWorkflowSettingsModelNoCatalog'),
-            style: t.sm.copyWith(color: c.foregroundSubtle),
+    final Widget modelLine;
+    if (selectable) {
+      final face = choices.describe(model);
+      final tooltip = _labelOf(model).tooltip;
+      final thought = face.thoughtOption;
+      modelLine = _AskLine(
+        testId: 'workflow-permission-settings-model',
+        changed: changed.model,
+        children: [
+          Text(lead, style: t.sm.copyWith(color: c.foregroundSubtle)),
+          WorkflowAskModelChip(
+            triggerLabel: face.triggerLabel,
+            leadingItems: [choices.sessionModelItem],
+            groups: choices.groups,
+            normalizedValue: face.value,
+            onValueChange: (value) =>
+                _update(_draft.copyWith(model: choices.pick(value, model))),
+            badge: model is SessionSettingsModel
+                ? WorkflowAskBadge(label: choices.sessionBadge)
+                : face.unavailable
+                    ? WorkflowAskBadge(
+                        label: s.t('chatToolCallWorkflowRunSettingsModelUnavailable'),
+                        warning: true,
+                      )
+                    : null,
+            changed: changed.model,
+            disabled: widget.disabled || choices.loading,
+            tooltip: tooltip,
           ),
-          Text(
-            '· ${s.t('chatPermissionWorkflowSettingsModelNoCatalogReason')}',
-            style: t.sm.copyWith(color: c.foregroundSubtlest),
-          ),
-        ] else ...[
-          Builder(builder: (context) {
-            final current = _labelOf(model);
-            final text = Text(
-              '$lead ${current.text}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: t.sm.copyWith(
-                color: c.foregroundSubtle,
-                fontWeight: changed.model ? FontWeight.w500 : null,
-              ),
-            );
-            return current.tooltip == null
-                ? text
-                : Tooltip(message: current.tooltip!, child: text);
-          }),
+          // The thought chip belongs to a concrete model with levels; the
+          // session model's levels are the session's own business.
+          if (thought != null && model is ConcreteSettingsModel)
+            WorkflowAskThoughtChip(
+              option: thought,
+              changed: changed.model,
+              disabled: widget.disabled,
+              onValueChange: (level) {
+                if (level != model.level) {
+                  _update(_draft.copyWith(
+                      model: ConcreteSettingsModel(
+                          providerId: model.providerId,
+                          modelId: model.modelId,
+                          level: level)));
+                }
+              },
+            ),
+          if (changed.model)
+            WorkflowAskWasTail(
+              disabled: widget.disabled,
+              onReset: () => _update(_draft.copyWith(model: _initial.model)),
+              testId: 'workflow-permission-settings-model',
+              value: _labelOf(_initial.model).text,
+            ),
         ],
-      ],
-    );
+      );
+    } else {
+      modelLine = _AskLine(
+        testId: 'workflow-permission-settings-model',
+        changed: changed.model,
+        children: [
+          if (model is SessionSettingsModel) ...[
+            Text(
+              s.t(widget.scriptNamesModels
+                  ? 'chatPermissionWorkflowSettingsModelNoCatalogDefault'
+                  : 'chatPermissionWorkflowSettingsModelNoCatalog'),
+              style: t.sm.copyWith(color: c.foregroundSubtle),
+            ),
+            Text(
+              '· ${s.t('chatPermissionWorkflowSettingsModelNoCatalogReason')}',
+              style: t.sm.copyWith(color: c.foregroundSubtlest),
+            ),
+          ] else ...[
+            Builder(builder: (context) {
+              final current = _labelOf(model);
+              final text = Text(
+                '$lead ${current.text}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.sm.copyWith(
+                  color: c.foregroundSubtle,
+                  fontWeight: changed.model ? FontWeight.w500 : null,
+                ),
+              );
+              return current.tooltip == null
+                  ? text
+                  : Tooltip(message: current.tooltip!, child: text);
+            }),
+          ],
+        ],
+      );
+    }
     return Column(
       key: const Key('workflow-permission-settings'),
       crossAxisAlignment: CrossAxisAlignment.start,

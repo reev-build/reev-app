@@ -8,6 +8,7 @@ import 'package:reev_design/reev_design.dart';
 
 import '../l10n/strings.dart';
 import '../logic/subagent_model_label.dart';
+import '../logic/thought_levels.dart';
 import '../logic/timeline_summary.dart';
 import '../logic/workflow_graph.dart';
 import '../logic/workflow_ask_settings.dart'
@@ -144,6 +145,9 @@ class WorkflowPermissionBlock extends StatefulWidget {
     required this.request,
     this.settingsDisabled = false,
     this.onSettingsChange,
+    this.modelCatalog,
+    this.sessionModel,
+    this.onSettingsBlockedChange,
   });
 
   final WorkflowPermissionRequest request;
@@ -155,6 +159,19 @@ class WorkflowPermissionBlock extends StatefulWidget {
   /// Original onContentChange (nullable draft): the adjustable settings'
   /// draft, or null on reset; the host merges it into the tool input.
   final ValueChanged<WorkflowAskSettingsContent?>? onSettingsChange;
+
+  /// The host's registry model catalog (build one with
+  /// buildWorkflowSettingsModelCatalog). While it is null the adjustable
+  /// model line stays the non-selectable sentence: never offer a picker
+  /// the agent could not serve.
+  final WorkflowSettingsModelCatalog<ThoughtLevelOption>? modelCatalog;
+
+  /// The session's current model (the "session model" entry's name).
+  final ({String providerId, String modelId})? sessionModel;
+
+  /// The picked model is still unavailable after the catalog loaded: Allow
+  /// waits for another pick (the original's onBlockedChange).
+  final ValueChanged<bool>? onSettingsBlockedChange;
 
   @override
   State<WorkflowPermissionBlock> createState() =>
@@ -286,21 +303,27 @@ class _WorkflowPermissionBlockState extends State<WorkflowPermissionBlock> {
           else
             WorkflowAskSettings(
               key: ValueKey('workflow-ask-${widget.request.requestId}'),
-              // Pane has no model catalog: the adjustable model line is the
-              // non-selectable sentence (hasModelScope always false).
-              adjustable: WorkflowAdjustableSettings(
-                subagentModel: false,
-                defaultConcurrency: adjustable.defaultConcurrency,
-              ),
+              // Without a host catalog the adjustable model line stays the
+              // non-selectable sentence; with one it takes the input's own
+              // subagent_model flag.
+              adjustable: widget.modelCatalog == null
+                  ? WorkflowAdjustableSettings(
+                      subagentModel: false,
+                      defaultConcurrency: adjustable.defaultConcurrency,
+                    )
+                  : adjustable,
               disabled: widget.settingsDisabled,
               input: input,
-              choices: WorkflowSettingsModelChoices<Object?>(
+              choices: WorkflowSettingsModelChoices<ThoughtLevelOption>(
                 formatMessage: format,
-                catalog: const WorkflowSettingsModelCatalog<Object?>(
-                    ready: true),
-                sessionModel: null,
+                catalog: widget.modelCatalog ??
+                    const WorkflowSettingsModelCatalog<ThoughtLevelOption>(
+                        ready: true),
+                sessionModel: widget.sessionModel,
               ),
               scriptNamesModels: namesModels,
+              hasSessionModel: widget.sessionModel != null,
+              onBlockedChange: widget.onSettingsBlockedChange,
               onContentChange: widget.onSettingsChange,
             ),
           if (saved != null) WorkflowSavedSourceBadge(saved: saved),

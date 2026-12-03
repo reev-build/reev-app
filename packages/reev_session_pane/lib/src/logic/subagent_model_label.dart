@@ -4,6 +4,7 @@
 // card, detail pane) share this one pure function. The canonical string lives
 // only in the tooltip. Pure: injected formatMessage / providerName.
 import 'model_picker_codec.dart';
+import 'thought_levels.dart' as thought_levels;
 
 typedef FormatMessage = String Function(String id, [Map<String, Object>? values]);
 
@@ -24,7 +25,7 @@ class WorkflowSubagentModelDeps {
   const WorkflowSubagentModelDeps({
     required this.formatMessage,
     this.providerName,
-    this.thoughtLevelLabelId = noThoughtLevelLabelId,
+    this.thoughtLevelLabelId = thought_levels.thoughtLevelLabelId,
   });
   final FormatMessage formatMessage;
 

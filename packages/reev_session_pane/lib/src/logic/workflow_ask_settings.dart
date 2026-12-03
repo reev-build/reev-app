@@ -5,16 +5,19 @@
 // reply's `content`, in the tool's own field names and three states.
 import 'workflow_run_settings.dart';
 
-/// INFERRED: createWorkflowInput.readWorkflowSubagentModel is not in the export.
-/// Reads the tool input's `subagent_model` (field name from the Allow content).
+/// createWorkflowInput.readWorkflowSubagentModel (verified against
+/// zai-org/ZCode v4.0.0): reads the tool input's `subagent_model`, a trimmed
+/// non-empty string (Amend's null and absent both mean "no model to say").
 String? readWorkflowSubagentModel(Object? input) {
   if (input is! Map) return null;
   final v = input['subagent_model'];
   return v is String && v.trim().isNotEmpty ? v : null;
 }
 
-/// INFERRED: createWorkflowInput.readWorkflowMaxConcurrency. Reads
-/// `max_concurrency` as a positive integer.
+/// createWorkflowInput.readWorkflowMaxConcurrency (verified against
+/// zai-org/ZCode v4.0.0): reads `max_concurrency` as a positive integer
+/// (Amend's null and absent both mean "no limit to say"). The double branch
+/// is the Dart interop superset of the original's Number.isInteger check.
 int? readWorkflowMaxConcurrency(Object? input) {
   if (input is! Map) return null;
   final v = input['max_concurrency'];

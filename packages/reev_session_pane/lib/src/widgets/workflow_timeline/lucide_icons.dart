@@ -21,6 +21,8 @@ enum LucideGlyph {
   minus,
   plus,
   undo2,
+  brain,
+  check,
 }
 
 class LucideGlyphPainter extends CustomPainter {
@@ -157,6 +159,41 @@ class LucideGlyphPainter extends CustomPainter {
         path.lineTo(19, 12);
         path.moveTo(12, 5);
         path.lineTo(12, 19);
+      case LucideGlyph.brain:
+        // lucide v1.17.0 brain (verified against the published SVG).
+        path.moveTo(12, 18);
+        path.lineTo(12, 5);
+        path.moveTo(15, 13);
+        path.arcToPoint(const Offset(12, 9),
+            radius: const Radius.circular(4.17), clockwise: true);
+        path.arcToPoint(const Offset(9, 13),
+            radius: const Radius.circular(4.17), clockwise: true);
+        path.moveTo(17.598, 6.5);
+        path.arcToPoint(const Offset(12, 5),
+            radius: const Radius.circular(3), largeArc: true, clockwise: false);
+        path.arcToPoint(const Offset(6.402, 6.5),
+            radius: const Radius.circular(3), largeArc: true, clockwise: false);
+        path.moveTo(17.997, 5.125);
+        path.arcToPoint(const Offset(20.523, 10.895),
+            radius: const Radius.circular(4), clockwise: true);
+        path.moveTo(18, 18);
+        path.arcToPoint(const Offset(20, 10.536),
+            radius: const Radius.circular(4), clockwise: false);
+        path.moveTo(19.967, 17.483);
+        path.arcToPoint(const Offset(12, 18),
+            radius: const Radius.circular(4), largeArc: true, clockwise: true);
+        path.arcToPoint(const Offset(4.033, 17.483),
+            radius: const Radius.circular(4), largeArc: true, clockwise: true);
+        path.moveTo(6, 18);
+        path.arcToPoint(const Offset(4, 10.536),
+            radius: const Radius.circular(4), clockwise: true);
+        path.moveTo(6.003, 5.125);
+        path.arcToPoint(const Offset(3.477, 10.895),
+            radius: const Radius.circular(4), clockwise: false);
+      case LucideGlyph.check:
+        path.moveTo(20, 6);
+        path.lineTo(9, 17);
+        path.lineTo(4, 12);
       case LucideGlyph.undo2:
         path.moveTo(9, 14);
         path.lineTo(4, 9);

@@ -6,6 +6,7 @@
 // level" rule. If each surface wrote its own, one day the confirm window would
 // offer models the popover does not.
 import 'model_picker_codec.dart';
+import 'thought_levels.dart';
 import 'subagent_model_label.dart';
 import 'workflow_run_settings.dart';
 
@@ -213,4 +214,80 @@ class WorkflowSettingsModelChoices<T> {
       level: level,
     );
   }
+}
+
+/// One registry model, as plain data a host maps its own catalog into (the
+/// app's composer ModelCatalog: providerId, modelId, the reasoning wire
+/// values). The original reads the registry view; the pane keeps the seam.
+class WorkflowCatalogModel {
+  const WorkflowCatalogModel({
+    required this.providerId,
+    required this.modelId,
+    this.thoughtValues = const [],
+  });
+  final String providerId;
+  final String modelId;
+
+  /// optionSpecs.reasoningLevel.values, in registry order. Empty: no levels.
+  final List<String> thoughtValues;
+}
+
+/// buildRegistryModelSelectGroups + resolveModelThoughtOption +
+/// completeNewModelSelection, folded into one catalog builder for hosts:
+/// one group per provider (item names are the raw modelIds, the original's
+/// `name: modelId`), item values the `custom:` codec. Switching models takes
+/// the registry default thought level = the LAST reasoning value
+/// (completeNewModelSelection's `values.at(-1)`).
+WorkflowSettingsModelCatalog<ThoughtLevelOption> buildWorkflowSettingsModelCatalog({
+  required List<({String providerId, String providerName})> providers,
+  required List<WorkflowCatalogModel> models,
+  required String Function(String dottedId) format,
+}) {
+  String? providerName(String providerId) {
+    for (final p in providers) {
+      if (p.providerId == providerId) return p.providerName;
+    }
+    return null;
+  }
+
+  WorkflowCatalogModel? find(String providerId, String modelId) {
+    for (final m in models) {
+      if (m.providerId == providerId && m.modelId == modelId) return m;
+    }
+    return null;
+  }
+
+  return WorkflowSettingsModelCatalog<ThoughtLevelOption>(
+    ready: true,
+    groups: [
+      for (final p in providers)
+        ModelSelectGroup(
+          key: 'registry-provider:${p.providerId}',
+          label: p.providerName,
+          items: [
+            for (final m in models)
+              if (m.providerId == p.providerId)
+                ModelSelectGroupItem(
+                  key: 'registry-provider:${p.providerId}:${m.modelId}',
+                  value: encodeCustomModelValue(m.providerId, m.modelId),
+                  name: m.modelId,
+                ),
+          ],
+        ),
+    ],
+    providerName: providerName,
+    thoughtOptionFor: ({required providerId, required modelId, currentLevel}) {
+      final m = find(providerId, modelId);
+      if (m == null || m.thoughtValues.isEmpty) return null;
+      return resolveThoughtLevelOption(
+        values: m.thoughtValues,
+        currentLevel: currentLevel,
+        format: format,
+      );
+    },
+    defaultThoughtLevelFor: (providerId, modelId) {
+      final values = find(providerId, modelId)?.thoughtValues;
+      return values == null || values.isEmpty ? null : values.last;
+    },
+  );
 }

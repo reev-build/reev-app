@@ -55,16 +55,20 @@ jobs:
             export PATH="$HOME/flutter/bin:$PATH"
             SDK="${ANDROID_HOME:-$HOME/Android/sdk}"
             SDKM="$SDK/cmdline-tools/latest/bin/sdkmanager"
-            yes | "$SDKM" --licenses >/dev/null || true
+            # stdin from < <(yes), not `yes |`: under bash -eo pipefail a pipeline
+            # with yes dies with 141 (SIGPIPE) the moment sdkmanager exits.
+            "$SDKM" --licenses >/dev/null < <(yes) || true
             PKGS="platforms;android-36 build-tools;36.0.0 $NDK_PACKAGE"
             # Flutter pins its own compileSdk/NDK in the Gradle plugin; install
             # whatever this Flutter version asks for so gradle finds it.
             FCOMPILE=$(grep -rhoP 'compileSdk(Version)?\s*[:=]\s*\K[0-9]+' "$HOME/flutter/packages/flutter_tools/gradle" 2>/dev/null | sort -u | head -1 || true)
-            [ -n "$FCOMPILE" ] && [ "$FCOMPILE" != "36" ] && PKGS="$PKGS platforms;android-$FCOMPILE"
+            # if-form, not `a && b && c`: a false test would exit 1 and set -e
+            # would kill the step for a non-reason.
+            if [ -n "$FCOMPILE" ] && [ "$FCOMPILE" != "36" ]; then PKGS="$PKGS platforms;android-$FCOMPILE"; fi
             FNDK=$(grep -rhoP 'ndkVersion\s*[:=]?\s*"\K[0-9][0-9.]+' "$HOME/flutter/packages/flutter_tools/gradle" 2>/dev/null | sort -u | head -1 || true)
-            [ -n "$FNDK" ] && [ "$FNDK" != "28.2.13676358" ] && PKGS="$PKGS ndk;$FNDK"
+            if [ -n "$FNDK" ] && [ "$FNDK" != "28.2.13676358" ]; then PKGS="$PKGS ndk;$FNDK"; fi
             echo "installing: $PKGS"
-            yes | "$SDKM" $PKGS >/dev/null
+            "$SDKM" $PKGS >/dev/null < <(yes)
             ls "$SDK/platforms" "$SDK/ndk"
       - save_cache:
           name: Save Android SDK components cache

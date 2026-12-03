@@ -114,9 +114,8 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
                 r.success(mapOf("state" to state, "error" to (err ?: if (state == "crashed") detail else null), "detail" to detail))
             }
             "resetLocalState" -> {
-                // Stops the hub, then deletes engine/agent state, chats and sessions from filesDir, and empties
-                // cacheDir. NOT touched: reev_prefs.json (settings, saved connection), filesDir/workspace
-                // (his workspace files) and filesDir/attachments.
+                // Stops the hub, then deletes engine/agent state, chats and sessions from filesDir and empties cacheDir.
+                // KEEP_ON_RESET (settings, workspace/ = the user's files, attachments/) is never touched.
                 val c: android.content.Context? = ctx ?: activity
                 if (c == null) r.error("RESET_FAILED", "no context", null)
                 else try {
@@ -125,8 +124,7 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
                     ReevRuntimeService.endpoint.set(null)
                     ReevRuntimeService.startError.set(null)
                     var ok = true
-                    val keep = setOf("reev_prefs.json", "workspace", "attachments")
-                    c.filesDir.listFiles()?.forEach { if (it.name !in keep && !it.deleteRecursively()) ok = false }
+                    c.filesDir.listFiles()?.forEach { if (it.name !in KEEP_ON_RESET && !it.deleteRecursively()) ok = false }
                     c.cacheDir.listFiles()?.forEach { if (!it.deleteRecursively()) ok = false }
                     r.success(ok)
                 } catch (t: Throwable) { r.error("RESET_FAILED", t.message ?: t.javaClass.simpleName, null) }
@@ -199,5 +197,7 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
             else -> r.notImplemented()
         }
     }
-    companion object { private const val PERM_REQ = 7301; private const val PERM_STORAGE = 7302; private const val PICK_REQ = 7303 }
+    companion object { private const val PERM_REQ = 7301; private const val PERM_STORAGE = 7302; private const val PICK_REQ = 7303
+        /** filesDir children resetLocalState must never delete: settings, the user's workspace files, attachments. */
+        private val KEEP_ON_RESET = setOf("reev_prefs.json", "workspace", "attachments") }
 }

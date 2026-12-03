@@ -42627,7 +42627,7 @@ abstract class ReevL10n {
   /// Source key: runtime.runtimeResetConfirmBody
   ///
   /// In en, this message translates to:
-  /// **'This deletes all chats, sessions and local files stored by the app on this phone. Your settings stay. This cannot be undone.'**
+  /// **'This deletes all chats, sessions and local app data on this phone. Your files and settings stay. This cannot be undone.'**
   String get runtimeResetConfirmBody;
 
   /// Source key: runtime.runtimeResetConfirmAction

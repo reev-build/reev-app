@@ -132,6 +132,60 @@ void main() {
     expect(repo.load(), isNull);
   });
 
+  group('change server returns to local mode', () {
+    tearDown(() => embeddedStartError.value = null);
+    final local = HubConnection(uri: Uri.parse('ws://127.0.0.1:5555'), token: 'local-tok', clientId: 'app-1');
+
+    testWidgets('embedded start works: no relaunch, saved connection cleared, no connect screen', (t) async {
+      final repo = ConnectionRepository(MemoryKvStore())..save(conn);
+      var starts = 0;
+      final uris = <Uri>[];
+      await t.pumpWidget(ReevBootstrap(
+        repo: repo,
+        envFactory: (c) {
+          uris.add(c.uri);
+          // first (manual) connection fails to list; the local one works
+          return _env({
+            'workspaces': [
+              {'workspacePath': '/work/a', 'label': 'a', 'kind': 'local', 'connectionState': 'online'},
+            ],
+          }, fail: c.uri == conn.uri)(c);
+        },
+        embeddedStarter: () async {
+          starts++;
+          return local;
+        },
+      ));
+      await _settle(t);
+      expect(find.byKey(const ValueKey('home.changeServer')), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('home.changeServer')));
+      await _settle(t);
+      expect(starts, 1);
+      expect(repo.load(), isNull);
+      expect(find.byType(ConnectScreen), findsNothing);
+      expect(uris.last, local.uri);
+      expect(find.byType(ReevComposerView), findsOneWidget);
+    });
+
+    testWidgets('embedded start fails: failed panel with the reason, not the old connection', (t) async {
+      final repo = ConnectionRepository(MemoryKvStore())..save(conn);
+      await t.pumpWidget(ReevBootstrap(
+        repo: repo,
+        envFactory: _env(const {'workspaces': []}, fail: true),
+        embeddedStarter: () async {
+          embeddedStartError.value = 'hub did not become ready within 20s';
+          return null;
+        },
+      ));
+      await _settle(t);
+      await t.tap(find.byKey(const ValueKey('home.changeServer')));
+      await _settle(t);
+      expect(find.byType(RuntimeStartFailedPanel), findsOneWidget);
+      expect(find.text('hub did not become ready within 20s'), findsOneWidget);
+      expect(repo.load(), isNull);
+    });
+  });
+
   group('StateSessionController permissions', () {
     final pending = [
       {

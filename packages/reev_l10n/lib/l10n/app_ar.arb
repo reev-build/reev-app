@@ -7488,5 +7488,12 @@
   "homeSuggestionErrorFixPrompt": "ابحث عن الأخطاء المُبلغ عنها وحدّد أسبابها الجذرية وطبّق إصلاحات مركّزة.",
   "homeSuggestionPptLabel": "إنشاء PPT",
   "homeSuggestionPptPrompt": "أنشئ عرض PowerPoint نظيفًا من الموضوع والنقاط الرئيسية المطلوبة.",
-  "homeSuggestionIdleTaskLabel": "مهمة وقت الخمول"
+  "homeSuggestionIdleTaskLabel": "مهمة وقت الخمول",
+  "settingsMcpPinsPendingTitle": "{count, plural, zero{لا أدوات بانتظار الموافقة} one{أداة واحدة بانتظار الموافقة} two{أداتان بانتظار الموافقة} few{{count} أدوات بانتظار الموافقة} many{{count} أداة بانتظار الموافقة} other{{count} أداة بانتظار الموافقة}}",
+  "@settingsMcpPinsPendingTitle": {"placeholders": {"count": {"type": "int"}}},
+  "settingsMcpPinsPendingDescription": "خادم MCP متصل يعرض أدوات لم توافق عليها بعد. لن يعمل أي منها قبل الموافقة.",
+  "settingsMcpPinsStatusNew": "جديدة",
+  "settingsMcpPinsStatusChanged": "تغيّرت",
+  "settingsMcpPinsApprove": "موافقة",
+  "settingsMcpPinsDismiss": "إخفاء"
 }

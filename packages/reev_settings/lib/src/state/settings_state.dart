@@ -161,6 +161,36 @@ class PluginItem {
   final String installPath;
 }
 
+/// One withheld MCP tool from host/mcp-pins/pending (contract pinned with
+/// the BE lane 2026-12-03): [{server, tool, status, description}] with
+/// status "new" | "changed".
+class McpPendingPinItem {
+  const McpPendingPinItem({
+    required this.server,
+    required this.tool,
+    required this.status,
+    this.description,
+  });
+  final String server;
+  final String tool;
+
+  /// new | changed (rug-pull defense: a changed hash means the server
+  /// altered a previously approved tool).
+  final String status;
+  final String? description;
+}
+
+/// Shared mapping (app glue shell/mcp_hub.dart calls this).
+McpPendingPinItem mcpPendingPinFromHub(Map e) {
+  String str(String k) => '${e[k] ?? ''}';
+  return McpPendingPinItem(
+    server: str('server'),
+    tool: str('tool'),
+    status: str('status') == 'changed' ? 'changed' : 'new',
+    description: str('description').isEmpty ? null : str('description'),
+  );
+}
+
 /// One marketplace entry from plugins/overview availablePlugins
 /// (plugins_agent.rs: {id "name@marketplace", name, marketplace, installed,
 ///  description?, version?, listing?}).
@@ -693,6 +723,14 @@ class SettingsController extends ChangeNotifier {
   void Function(McpServerItem item, bool enabled)? onMcpToggle;
   Future<String?> Function(McpServerItem item)? onMcpDelete;
   Future<void> Function()? onMcpRefresh;
+
+  /// Withheld MCP tools (host/mcp-pins/pending). Approve releases them to
+  /// the live runtime (host/mcp-pins/approveLive); names == null approves
+  /// every pending tool of the server. Returns an error text or null.
+  List<McpPendingPinItem> mcpPendingPins = const [];
+  Future<String?> Function(String server, List<String>? names)?
+      onMcpPinApprove;
+  Future<void> Function()? onMcpPinsRefresh;
 
   /// Plugin rows (plugins/setEnabled, plugins/uninstall, plugins/update)
   /// plus the store entry. Uninstall/update return an error text or null.

@@ -6,6 +6,7 @@ import 'package:reev_design/reev_design.dart';
 
 import '../state/settings_state.dart';
 import '../widgets/parts.dart';
+import 'mcp_pins_card.dart';
 import 'common.dart';
 import 'forms.dart';
 
@@ -213,6 +214,11 @@ class _McpSectionState extends State<McpSection> {
               newLabel: l.settingsMcpCreateOpen,
             ),
           ),
+          // Withheld-tool approval gate (pinning): above the list, per the
+          // parent's placement instruction. Gated here, not inside the
+          // card: SectionStack charges a gap for every child.
+          if (_c.mcpPendingPins.isNotEmpty)
+            McpPendingPinsCard(scope: widget.scope),
           SettingsSearchField(
             controller: _q,
             hint: l.settingsMcpSearchPlaceholder,

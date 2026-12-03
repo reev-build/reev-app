@@ -27404,4 +27404,31 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String get homeSuggestionIdleTaskLabel => 'Idle-time task';
+
+  @override
+  String settingsMcpPinsPendingTitle(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count tools waiting for approval',
+      one: '$count tool waiting for approval',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get settingsMcpPinsPendingDescription =>
+      'A connected MCP server offers tools you have not approved yet. Nothing runs until you approve it.';
+
+  @override
+  String get settingsMcpPinsStatusNew => 'New';
+
+  @override
+  String get settingsMcpPinsStatusChanged => 'Changed';
+
+  @override
+  String get settingsMcpPinsApprove => 'Approve';
+
+  @override
+  String get settingsMcpPinsDismiss => 'Dismiss';
 }

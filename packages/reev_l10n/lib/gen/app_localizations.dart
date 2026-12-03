@@ -45132,6 +45132,42 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Idle-time task'**
   String get homeSuggestionIdleTaskLabel;
+
+  /// No description provided for @settingsMcpPinsPendingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} tool waiting for approval} other{{count} tools waiting for approval}}'**
+  String settingsMcpPinsPendingTitle(int count);
+
+  /// No description provided for @settingsMcpPinsPendingDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'A connected MCP server offers tools you have not approved yet. Nothing runs until you approve it.'**
+  String get settingsMcpPinsPendingDescription;
+
+  /// No description provided for @settingsMcpPinsStatusNew.
+  ///
+  /// In en, this message translates to:
+  /// **'New'**
+  String get settingsMcpPinsStatusNew;
+
+  /// No description provided for @settingsMcpPinsStatusChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Changed'**
+  String get settingsMcpPinsStatusChanged;
+
+  /// No description provided for @settingsMcpPinsApprove.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve'**
+  String get settingsMcpPinsApprove;
+
+  /// No description provided for @settingsMcpPinsDismiss.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss'**
+  String get settingsMcpPinsDismiss;
 }
 
 class _ReevL10nDelegate extends LocalizationsDelegate<ReevL10n> {

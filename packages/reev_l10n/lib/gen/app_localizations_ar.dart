@@ -28006,4 +28006,35 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get homeSuggestionIdleTaskLabel => 'مهمة وقت الخمول';
+
+  @override
+  String settingsMcpPinsPendingTitle(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count أداة بانتظار الموافقة',
+      many: '$count أداة بانتظار الموافقة',
+      few: '$count أدوات بانتظار الموافقة',
+      two: 'أداتان بانتظار الموافقة',
+      one: 'أداة واحدة بانتظار الموافقة',
+      zero: 'لا أدوات بانتظار الموافقة',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get settingsMcpPinsPendingDescription =>
+      'خادم MCP متصل يعرض أدوات لم توافق عليها بعد. لن يعمل أي منها قبل الموافقة.';
+
+  @override
+  String get settingsMcpPinsStatusNew => 'جديدة';
+
+  @override
+  String get settingsMcpPinsStatusChanged => 'تغيّرت';
+
+  @override
+  String get settingsMcpPinsApprove => 'موافقة';
+
+  @override
+  String get settingsMcpPinsDismiss => 'إخفاء';
 }

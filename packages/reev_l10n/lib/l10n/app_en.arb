@@ -35001,5 +35001,12 @@
   "homeSuggestionErrorFixPrompt": "Find the reported errors, identify their root causes, and apply focused fixes.",
   "homeSuggestionPptLabel": "PPT Creation",
   "homeSuggestionPptPrompt": "Create a clean PowerPoint presentation from the requested topic and key points.",
-  "homeSuggestionIdleTaskLabel": "Idle-time task"
+  "homeSuggestionIdleTaskLabel": "Idle-time task",
+  "settingsMcpPinsPendingTitle": "{count, plural, one{{count} tool waiting for approval} other{{count} tools waiting for approval}}",
+  "@settingsMcpPinsPendingTitle": {"placeholders": {"count": {"type": "int"}}},
+  "settingsMcpPinsPendingDescription": "A connected MCP server offers tools you have not approved yet. Nothing runs until you approve it.",
+  "settingsMcpPinsStatusNew": "New",
+  "settingsMcpPinsStatusChanged": "Changed",
+  "settingsMcpPinsApprove": "Approve",
+  "settingsMcpPinsDismiss": "Dismiss"
 }

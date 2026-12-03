@@ -93,3 +93,36 @@ final mcpServersProvider = FutureProvider<List<McpServerItem>>((ref) async {
   if (rpc == null) return const [];
   return loadMcpServers(rpc);
 });
+
+/// Withheld MCP tools (host/mcp-pins/pending, contract pinned 2026-12-03):
+/// [{server, tool, status new|changed, description}].
+final mcpPendingPinsProvider =
+    FutureProvider<List<McpPendingPinItem>>((ref) async {
+  final rpc = ref.watch(hostRpcProvider);
+  if (rpc == null) return const [];
+  final res = await rpc('host/mcp-pins/pending', const {});
+  final rows = res is List ? res : const [];
+  return [
+    for (final e in rows)
+      if (e is Map) mcpPendingPinFromHub(e),
+  ];
+});
+
+/// Approve withheld tools (host/mcp-pins/approveLive): writes the pins
+/// from the manager's own tool infos and registers the released tools
+/// into the live runtime registry. names == null approves the server's
+/// whole pending set. Returns an error text or null.
+Future<String?> approveMcpPins(
+    WidgetRef ref, String server, List<String>? names) async {
+  final rpc = ref.read(hostRpcProvider);
+  if (rpc == null) return 'host unavailable';
+  try {
+    await rpc('host/mcp-pins/approveLive', {
+      'server': server,
+      if (names != null) 'names': names,
+    });
+    return null;
+  } catch (e) {
+    return '$e';
+  }
+}

@@ -81,6 +81,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     if (seededSkills != null) _c.update((s) => s.skills = seededSkills);
     final seededMcp = ref.read(mcpServersProvider).valueOrNull;
     if (seededMcp != null) _c.update((s) => s.mcpServers = seededMcp);
+    final seededPins = ref.read(mcpPendingPinsProvider).valueOrNull;
+    if (seededPins != null && seededPins.isNotEmpty) {
+      _c.update((s) => s.mcpPendingPins = seededPins);
+    }
     final seededPlugins = ref.read(pluginsListProvider).valueOrNull;
     if (seededPlugins != null) _c.update((s) => s.plugins = seededPlugins);
     final seededStore = ref.read(storePluginsListProvider).valueOrNull;
@@ -168,6 +172,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       return err;
     };
     _c.onPluginsRefresh = () async => ref.invalidate(pluginsListProvider);
+    // Pin approval releases tools into the live runtime; the MCP list and
+    // statuses reload so tool counts pick them up.
+    _c.onMcpPinApprove = (server, names) async {
+      final err = await approveMcpPins(ref, server, names);
+      ref.invalidate(mcpPendingPinsProvider);
+      ref.invalidate(mcpServersProvider);
+      return err;
+    };
+    _c.onMcpPinsRefresh = () async => ref.invalidate(mcpPendingPinsProvider);
     // Store page: install from a marketplace and manage sources. Every
     // mutation invalidates the overview so the lists reload.
     _c.onPluginInstall = (item) async {
@@ -355,6 +368,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     ref.listen(mcpServersProvider, (_, next) {
       final items = next.valueOrNull;
       if (items != null) _c.update((s) => s.mcpServers = items);
+    });
+    ref.listen(mcpPendingPinsProvider, (_, next) {
+      final items = next.valueOrNull;
+      if (items != null) _c.update((s) => s.mcpPendingPins = items);
     });
     // SafeArea: content must clear the status bar and the system nav bar
     // (emulator a11y: top tiles drew under the status bar, last row cut off).

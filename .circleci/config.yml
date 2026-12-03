@@ -242,6 +242,10 @@ jobs:
           name: render goldens/shots (shard $CIRCLE_NODE_INDEX of $CIRCLE_NODE_TOTAL)
           command: |
             set -e
+            # Whole step teed to render.log (stored as an artifact below) so the
+            # FIRST exception survives; the log viewer only tails the output.
+            # --reporter expanded prints full failures inline.
+            exec > >(tee render.log) 2>&1
             OUT="renders/shard-$CIRCLE_NODE_INDEX"
             mkdir -p "$OUT"
             for d in packages/reev_session_pane packages/reev_design packages/reev_composer app; do
@@ -249,12 +253,27 @@ jobs:
               FILES=$(cd "$d" && circleci tests glob "test/**/*golden*_test.dart" "test/**/*shot*_test.dart" | circleci tests split --split-by=timings)
               [ -n "$FILES" ] || continue
               echo "=== $d: $FILES"
-              (cd "$d" && flutter test --no-pub --update-goldens $FILES)
+              (cd "$d" && flutter test --no-pub --update-goldens --reporter expanded $FILES)
               mkdir -p "$OUT/$d"
               cp -r "$d/test/goldens" "$OUT/$d/" 2>/dev/null || true
             done
             cp -r /tmp/shot "$OUT/shot" 2>/dev/null || true
             find "$OUT" -name '*.png' | wc -l
+      - run:
+          name: package renders + log (zip)
+          when: always
+          command: |
+            if ! command -v zip >/dev/null 2>&1; then
+              sudo apt-get update -qq && sudo apt-get install -y -qq zip
+            fi
+            zip -rq renders.zip renders render.log 2>/dev/null || true
+            ls -la renders.zip 2>/dev/null || true
+      - store_artifacts:
+          path: render.log
+          destination: render.log
+      - store_artifacts:
+          path: renders.zip
+          destination: renders.zip
       - store_artifacts:
           path: renders
           destination: renders

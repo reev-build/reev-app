@@ -10,6 +10,7 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   material_ui: ^1.12.0
+  flutter_riverpod: ^2.6.1
   reev_design:
     path: ../reev_design
   reev_l10n:

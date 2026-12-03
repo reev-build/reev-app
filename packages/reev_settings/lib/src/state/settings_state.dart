@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 enum SettingsLocalePref { system, en, ar }
 
@@ -52,6 +53,51 @@ class McpServerItem {
   final String command;
   final String args;
   final String url;
+}
+
+/// Phase of one hub-backed list load: connecting until the hub answers,
+/// loading while a fetch is in flight, ready with data, error with a
+/// message and a retry.
+enum LoadPhase { connecting, loading, ready, error }
+
+/// Load state of one hub-backed settings list. Every list surface reads
+/// [phase], [error] and [retry] from this one shape instead of dropping
+/// loading and error through `valueOrNull` and sitting on a misleading
+/// empty list.
+class LoadState {
+  const LoadState(this.phase, {this.error, this.retry});
+  final LoadPhase phase;
+  final String? error;
+
+  /// Re-run the fetch (app glue invalidates the backing provider).
+  final Future<void> Function()? retry;
+}
+
+/// Maps one hub-backed list fetch to a [LoadState]: no provider value at
+/// all or a data value of null (hub not connected) is connecting, an
+/// in-flight fetch is loading, an error carries its message with the
+/// "Exception: " prefix stripped, data is ready. [retry] is attached in
+/// every phase so a surface can offer it wherever it helps (a connecting
+/// state that never resolves earns it too). The single mapping every
+/// settings list surface uses; app glue calls it from provider listeners.
+LoadState loadStateOf<T>(
+  AsyncValue<T>? value, {
+  Future<void> Function()? retry,
+}) {
+  if (value != null && value.hasError) {
+    var message = '${value.error}';
+    const prefix = 'Exception: ';
+    if (message.startsWith(prefix)) {
+      message = message.substring(prefix.length);
+    }
+    return LoadState(LoadPhase.error, error: message, retry: retry);
+  }
+  if (value == null) return LoadState(LoadPhase.connecting, retry: retry);
+  if (value.isLoading) return LoadState(LoadPhase.loading, retry: retry);
+  if (value.valueOrNull == null) {
+    return LoadState(LoadPhase.connecting, retry: retry);
+  }
+  return LoadState(LoadPhase.ready, retry: retry);
 }
 
 class SkillItem {
@@ -753,6 +799,12 @@ class SettingsController extends ChangeNotifier {
   bool computerUseComposerEntry;
   List<McpServerItem> mcpServers;
   List<SkillItem> skills;
+
+  /// Skills list load state (host/skill-registry/listSkills via
+  /// shell/skills_hub.dart skillsListProvider); the section renders
+  /// connecting / loading / error + retry instead of an empty list that
+  /// may be a failed or in-flight fetch. Mapped by the app glue.
+  LoadState skillsLoad = const LoadState(LoadPhase.connecting);
   List<CommandItem> commands;
   List<HookItem> hooks;
   List<PluginItem> plugins;

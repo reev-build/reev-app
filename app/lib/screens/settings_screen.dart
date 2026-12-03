@@ -80,8 +80,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     }
     final seededSubagents = ref.read(subagentDefsProvider).valueOrNull;
     if (seededSubagents != null) _c.update((s) => s.subagents = seededSubagents);
-    final seededSkills = ref.read(skillsListProvider).valueOrNull;
-    if (seededSkills != null) _c.update((s) => s.skills = seededSkills);
+    _applySkillsValue(ref.read(skillsListProvider));
     final seededMcp = ref.read(mcpServersProvider).valueOrNull;
     if (seededMcp != null) _c.update((s) => s.mcpServers = seededMcp);
     final seededPins = ref.read(mcpPendingPinsProvider).valueOrNull;
@@ -304,6 +303,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     _c.onMcpRefresh = () async => ref.invalidate(mcpServersProvider);
   }
 
+  /// Maps skillsListProvider onto the controller's skills load state:
+  /// no value yet (no hub rpc) is connecting, an in-flight fetch is loading,
+  /// an error carries its message for the retry row, data is ready.
+  void _applySkillsValue(AsyncValue<List<SkillItem>?> next) {
+    _c.update((s) {
+      s.skillsLoad = loadStateOf(
+        next,
+        retry: () async => ref.invalidate(skillsListProvider),
+      );
+      final items = next.valueOrNull;
+      if (items != null) s.skills = items;
+    });
+  }
+
   void _setArchived(List<ArchivedSessionRow> rows) {
     String day(int? ms) => ms == null
         ? ''
@@ -383,10 +396,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       if (items != null) _c.update((s) => s.subagents = items);
     });
     // Live skills list replaces the placeholder rows once the hub answers.
-    ref.listen(skillsListProvider, (_, next) {
-      final items = next.valueOrNull;
-      if (items != null) _c.update((s) => s.skills = items);
-    });
+    // Loading and error states map through too - valueOrNull alone dropped
+    // both and left the section sitting on a misleading empty list.
+    ref.listen(skillsListProvider, (_, next) => _applySkillsValue(next));
     // Live installed plugins (host/plugins/getOverview) replace the list.
     ref.listen(pluginsListProvider, (_, next) {
       final items = next.valueOrNull;

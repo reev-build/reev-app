@@ -206,6 +206,17 @@ mod tests {
     }
 
     #[test]
+    fn format_is_idempotent() {
+        let raw = "<analysis>thinking</analysis>\n\n<summary>\n1. Primary Request and Intent:\n   port the engine\n</summary>";
+        let once = format_compact_summary(raw);
+        let twice = format_compact_summary(&once);
+        assert_eq!(once, twice, "a second pass must change nothing");
+        // an already-formatted summary is byte-identical, including its heading
+        let done = "Summary:\n1. Primary Request and Intent:\n   port the engine";
+        assert_eq!(format_compact_summary(done), done);
+    }
+
+    #[test]
     fn format_keeps_a_reply_with_no_tags() {
         // a model that ignores the tag must still produce a usable summary
         assert_eq!(format_compact_summary("  ملخص بسيط بدون وسوم  "), "ملخص بسيط بدون وسوم");

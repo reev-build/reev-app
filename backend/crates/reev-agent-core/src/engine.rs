@@ -3095,10 +3095,29 @@ fn with_tool_choice_none(sel: Option<Value>) -> Option<Value> {
 pub fn model_view(all: &[Message]) -> Vec<Message> {
     let Some(b) = all.iter().rposition(|m| m.kind.as_deref() == Some("compactSummary")) else { return all.to_vec() };
     let k = all[b].keep_from.as_ref().and_then(|id| all.iter().position(|m| m.id == *id)).filter(|k| *k < b).unwrap_or(b);
-    let mut v = vec![all[b].clone()];
+    let mut v = vec![clean_summary(&all[b])];
     v.extend(all[k..b].iter().cloned());
     v.extend(all[b + 1..].iter().cloned());
     v
+}
+
+/// A stored summary row written before `format_compact_summary` existed still carries the model's `<analysis>`
+/// block. Format on the way out so those rows reach the model in the current shape without a migration.
+/// Idempotent: an already-formatted summary comes back byte-identical, so a row formatted here and later
+/// rewritten is not double-wrapped.
+fn clean_summary(m: &Message) -> Message {
+    let text = m.text();
+    let clean = crate::compact_prompt::format_compact_summary(&text);
+    if clean == text {
+        return m.clone();
+    }
+    let mut out = m.clone();
+    for p in out.parts.iter_mut() {
+        if let Part::Text { text } = p {
+            *text = clean.clone();
+        }
+    }
+    out
 }
 
 /// Cheap token estimate (chars/3 is conservative for Arabic and code; ASCII prose is ~4).

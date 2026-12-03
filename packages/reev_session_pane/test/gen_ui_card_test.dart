@@ -7,7 +7,7 @@ import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 
 class _FakeHost implements GenUiHost {
-  _FakeHost({this.online = true, this.fragment = '<div>app</div>'});
+  _FakeHost({this.online = true}) : fragment = '<div>app</div>';
   final String fragment;
   @override
   final bool online;

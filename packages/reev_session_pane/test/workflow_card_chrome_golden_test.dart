@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/src/logic/workflow_graph.dart';
 import 'package:reev_session_pane/src/widgets/workflow_timeline/card_chrome.dart';

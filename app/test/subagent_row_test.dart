@@ -1,4 +1,3 @@
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
@@ -46,7 +45,7 @@ void main() {
       await t.pump();
       expect(t.takeException(), isNull);
       final inc = find.byTooltip('Increase');
-      expect(tester_enabled(t, inc), isFalse);
+      expect(testerEnabled(t, inc), isFalse);
       await t.tap(find.byTooltip('Decrease'));
       await t.pump();
       expect(c.subagentMaxConcurrent, 15);
@@ -60,5 +59,5 @@ void main() {
   }
 }
 
-bool tester_enabled(WidgetTester t, Finder f) =>
+bool testerEnabled(WidgetTester t, Finder f) =>
     t.widget<IconButton>(find.ancestor(of: f, matching: find.byType(IconButton))).onPressed != null;

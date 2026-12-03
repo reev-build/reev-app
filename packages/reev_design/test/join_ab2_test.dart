@@ -8,11 +8,11 @@ void main() {
     t.view.physicalSize = const Size(780, 140 * 4);
     t.view.devicePixelRatio = 2;
     addTearDown(t.view.reset);
-    final mk = ([TextSelection? sel]) {
+    TextEditingController mk([TextSelection? sel]) {
       final c = TextEditingController(text: text);
       if (sel != null) c.selection = sel;
       return c;
-    };
+    }
     await t.pumpWidget(
       MaterialApp(
         theme: ReevTheme.zaiDark(),

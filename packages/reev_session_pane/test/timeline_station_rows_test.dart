@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
-import 'package:reev_session_pane/src/logic/status_dots.dart';
 import 'package:reev_session_pane/src/logic/timeline_geometry.dart';
 import 'package:reev_session_pane/src/logic/timeline_holes.dart';
 import 'package:reev_session_pane/src/logic/timeline_ledge.dart';

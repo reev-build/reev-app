@@ -9,15 +9,12 @@ import 'package:reev_app/screens/conversation_screen.dart'
     show activeComposerBaseProvider;
 import 'package:reev_app/screens/home_screen.dart';
 import 'package:reev_app/shell/mobile_header.dart';
-import 'package:reev_app/shell/access_mode.dart';
 import 'package:reev_app/shell/app_state.dart';
 import 'package:reev_app/shell/services.dart';
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
 import 'package:reev_l10n/reev_l10n.dart';
-import 'package:reev_session_pane/reev_session_pane.dart'
-    show AccessModeDropdown, AccessModeTrigger, ApprovalMode, PaneStrings;
 import 'package:reev_state/reev_state.dart';
 
 import 'support.dart';
@@ -63,7 +60,7 @@ class HangPort extends FakePort {
 
 void main() {
   setUpAll(loadReevTestFonts);
-  for (final st in ['idle', 'focus', 'typed', 'sending'])
+  for (final st in ['idle', 'focus', 'typed', 'sending']) {
   for (final loc in st == 'idle' ? ['en', 'ar'] : ['en']) {
     testWidgets('home shot 360x800 dpr3 $loc dark $st', (t) async {
       t.view.physicalSize = const Size(1080, 2400);
@@ -161,5 +158,6 @@ void main() {
         File('/tmp/shot/home_${loc}_360x800_dpr3${st == 'idle' ? '' : '_$st'}.png').writeAsBytesSync(bytes!.buffer.asUint8List());
       });
     });
+  }
   }
 }

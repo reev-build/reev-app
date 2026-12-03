@@ -1,6 +1,5 @@
 // Screen-reader traversal order (TalkBack/VoiceOver swipe order), LTR and RTL.
 import 'package:flutter/rendering.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';

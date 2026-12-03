@@ -1,6 +1,5 @@
 // Bridge host tests: handshake, size clamp, state save, follow-up and
 // open-link gesture/confirm rules, presentation, method allowlist.
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';

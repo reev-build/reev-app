@@ -1,6 +1,5 @@
 // Turn-complete transition collapses the work group in place; tapping the
 // "Worked for" row expands it again.
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';

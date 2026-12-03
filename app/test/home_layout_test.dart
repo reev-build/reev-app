@@ -4,15 +4,12 @@ import 'package:material_ui/material_ui.dart' hide Row;
 import 'package:reev_app/screens/conversation_screen.dart'
     show activeComposerBaseProvider;
 import 'package:reev_app/screens/home_screen.dart';
-import 'package:reev_app/shell/access_mode.dart';
 import 'package:reev_app/shell/app_state.dart';
 import 'package:reev_app/shell/services.dart';
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
 import 'package:reev_l10n/reev_l10n.dart';
-import 'package:reev_session_pane/reev_session_pane.dart'
-    show AccessModeDropdown, AccessModeTrigger, ApprovalMode, PaneStrings;
 import 'package:reev_state/reev_state.dart';
 
 import 'support.dart';

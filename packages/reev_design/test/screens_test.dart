@@ -92,7 +92,7 @@ const files = [
 ];
 
 const subagents = [
-  const ReevSubagent(
+  ReevSubagent(
     id: 'a',
     name: 'design-system',
     detail: 'editing lib/src/widgets/reev_usage.dart',
@@ -106,7 +106,7 @@ const subagents = [
       ),
     ],
   ),
-  const ReevSubagent(
+  ReevSubagent(
     id: 'b',
     name: 'session-pane',
     status: ReevSubagentStatus.queued,

@@ -32,7 +32,7 @@ void main() {
       sessionId: target.sessionId,
       canSend: () => true,
       online: () => true,
-      sendUserMessage: (_, __) async {},
+      sendUserMessage: (_, _) async {},
     );
   });
 
@@ -78,7 +78,7 @@ void main() {
       sessionId: target.sessionId,
       canSend: () => true,
       online: () => true,
-      sendUserMessage: (_, __) async {},
+      sendUserMessage: (_, _) async {},
     );
     final seen = <GenUiWidgetState?>[];
     final sub = h.onStateChanged(target).listen(seen.add);

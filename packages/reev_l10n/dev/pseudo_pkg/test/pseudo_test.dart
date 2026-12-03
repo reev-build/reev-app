@@ -1,7 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reev_pseudo_l10n/gen/pseudo_localizations.dart';
+// Relative import on purpose: this nested dev package gets no `pub get` in CI,
+// so a package:self URI never resolves there and fails `flutter analyze`.
+// package:material_ui is NOT used here for the same reason: reev_l10n's
+// package_config (the one the analyzer sees for this nested package) does not
+// include it, so any material_ui import is an unresolvable URI in CI.
+import '../lib/gen/pseudo_localizations.dart';
 
 void main() {
   test('pseudo locales exist', () {

@@ -1,7 +1,6 @@
 // TalkBack/VoiceOver on tool calls and worked groups: one stop per tool call
 // with a name and state, chronological order, expand state announced.
 import 'package:flutter/rendering.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';

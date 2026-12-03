@@ -4,7 +4,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Row;
-import 'package:reev_app/l10n/app_localization.dart';
 import 'package:reev_app/app.dart';
 import 'package:reev_app/router.dart';
 import 'package:reev_app/shell/app_state.dart';

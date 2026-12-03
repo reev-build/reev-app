@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/src/logic/create_workflow_display.dart';
 import 'package:reev_session_pane/src/widgets/workflow_result_card.dart';

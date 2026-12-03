@@ -1,4 +1,3 @@
-import 'package:flutter/widgets.dart' hide Row;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_session_pane/reev_session_pane.dart' show PermissionRisk;

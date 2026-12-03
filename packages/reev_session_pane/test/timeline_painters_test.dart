@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
-import 'package:reev_session_pane/src/logic/stage_lamps.dart';
 import 'package:reev_session_pane/src/logic/status_dots.dart';
 import 'package:reev_session_pane/src/logic/stream_chevrons.dart';
 import 'package:reev_session_pane/src/logic/timeline_arcs.dart';

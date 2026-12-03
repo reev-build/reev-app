@@ -1,5 +1,4 @@
 import 'package:reev_screens/reev_screens.dart' show lookupScreensL10n;
-import 'package:flutter/widgets.dart' show Locale;
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';

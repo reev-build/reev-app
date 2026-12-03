@@ -39,7 +39,7 @@ Widget _shot(Widget app) => RepaintBoundary(key: const Key('shot'), child: app);
 
 void main() {
   // ---- goldens: 3 phone sizes x en/ar ----
-  for (final sc in [1.0, 2.0])
+  for (final sc in [1.0, 2.0]) {
     group('scale $sc', () {
       setUp(() => _scale = sc);
       tearDown(() => _scale = 1.0);
@@ -143,6 +143,7 @@ void main() {
         }
       }
     });
+  }
 
   // ---- behaviour ----
   testWidgets(

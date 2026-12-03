@@ -331,23 +331,21 @@ class _ReviewSheetBodyState extends State<ReviewSheetBody> {
         ),
         const SizedBox(height: ReevSpacing.s1),
         Expanded(
-          child: ListView(
-            children: [
-              ReevPillList(
-                children: [
-                  for (final f in c.listed)
-                    _FileRow(c, f, () => setState(() => _open = f)),
-                ],
-              ),
-              if (c.hiddenCount > 0)
-                Padding(
-                  padding: const EdgeInsetsDirectional.all(ReevSpacing.s3),
-                  child: Text(
-                    s.t('moreFiles', {'n': c.hiddenCount}),
-                    style: t.sm.copyWith(color: colors.foregroundSubtle),
-                  ),
+          child: ListView.builder(
+            itemCount: c.listed.length + (c.hiddenCount > 0 ? 1 : 0),
+            itemBuilder: (context, i) {
+              if (i < c.listed.length) {
+                final f = c.listed[i];
+                return _FileRow(c, f, () => setState(() => _open = f));
+              }
+              return Padding(
+                padding: const EdgeInsetsDirectional.all(ReevSpacing.s3),
+                child: Text(
+                  s.t('moreFiles', {'n': c.hiddenCount}),
+                  style: t.sm.copyWith(color: colors.foregroundSubtle),
                 ),
-            ],
+              );
+            },
           ),
         ),
       ],

@@ -183,10 +183,19 @@ fn engine_executor_command_arms() {
 fn create_session_command_without_session_id() {
     use reev_protocol::command::{parse_command_envelope, AckStatus};
     let (h, _engine, _t) = boot(vec![]);
-    let env = parse_command_envelope(&json!({"commandId": "c1", "clientId": "cl", "sessionId": null, "type": "createSession", "payload": {"workspaceId": "/w", "sessionId": "new-1"}, "issuedAt": 1})).unwrap();
+    // An adoptable id (ses_/sess_ prefix + safe charset) is taken as-is and echoed.
+    let env = parse_command_envelope(&json!({"commandId": "c1", "clientId": "cl", "sessionId": null, "type": "createSession", "payload": {"workspaceId": "/w", "sessionId": "sess_new-1"}, "issuedAt": 1})).unwrap();
     let r = h.config().executor.execute_detached(&env);
     assert_eq!(r.status, AckStatus::Accepted, "{:?}", r.message);
-    assert_eq!(r.result.unwrap()["sessionId"], "new-1");
+    assert_eq!(r.result.unwrap()["sessionId"], "sess_new-1");
+    assert!(h.config().services.dispatch("host/zcode-session/readSession", json!({"sessionId": "sess_new-1"})).unwrap().is_ok());
+    // A non-adoptable id is created under a fresh engine id with an alias: the ack reports
+    // the real id, and reads by the requested id still resolve through the alias.
+    let env = parse_command_envelope(&json!({"commandId": "c1a", "clientId": "cl", "sessionId": null, "type": "createSession", "payload": {"workspaceId": "/w", "sessionId": "new-1"}, "issuedAt": 1})).unwrap();
+    let r = h.config().executor.execute_detached(&env);
+    assert_eq!(r.status, AckStatus::Accepted, "{:?}", r.message);
+    let real = r.result.unwrap()["sessionId"].as_str().unwrap().to_string();
+    assert!(real.starts_with("ses_"), "{real}");
     assert!(h.config().services.dispatch("host/zcode-session/readSession", json!({"sessionId": "new-1"})).unwrap().is_ok());
     let env = parse_command_envelope(&json!({"commandId": "c2", "clientId": "cl", "sessionId": null, "type": "createSession", "payload": {}, "issuedAt": 1})).unwrap();
     assert_eq!(h.config().executor.execute_detached(&env).status, AckStatus::Failed);
@@ -207,6 +216,7 @@ fn send_text_admission_delivery_and_held_queue() {
     use reev_protocol::command::{parse_command_envelope, AckStatus};
     use reev_protocol::publisher::{ConversationPublisher, PublisherOptions, SessionSeed};
     let (h, engine, _t) = boot(vec![
+        vec![ModelEvent::Text("with attachment".into())],
         vec![ModelEvent::ToolCall(ToolCall { id: "c1".into(), name: "slow".into(), input: json!({}) })],
         vec![ModelEvent::Text("one".into())],
         vec![ModelEvent::Text("two".into())],
@@ -221,11 +231,12 @@ fn send_text_admission_delivery_and_held_queue() {
         let env = parse_command_envelope(&json!({"commandId": format!("c{k}"), "clientId": "cl", "sessionId": id, "type": kind, "payload": payload, "issuedAt": 1, "baseRevision": 0, "baseLogEpoch": "e1"})).unwrap();
         h.config().executor.execute(&env, &pubr)
     };
-    // empty input and attachments are refused loudly
+    // empty input is refused loudly; attachments are forwarded to the engine
     let r = run("sendText", json!({"text": "  "}));
     assert_eq!((r.status, r.reason_code.as_deref()), (AckStatus::Failed, Some("proto.invalidPayload")));
     let r = run("sendText", json!({"text": "x", "attachments": [{"attachmentId": "a"}]}));
-    assert_eq!(r.reason_code.as_deref(), Some("fault.command.notImplemented"));
+    assert_eq!(r.status, AckStatus::Accepted, "{:?}", r.message);
+    assert!(engine.wait_idle(&id, Duration::from_secs(10)));
     // idle: starts now, ack carries inputAccepted
     let r = run("sendText", json!({"text": "go", "mode": "plan"}));
     assert_eq!(r.status, AckStatus::Accepted);

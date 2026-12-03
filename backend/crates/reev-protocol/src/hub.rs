@@ -407,7 +407,7 @@ fn feed(
     sid: &str,
     f: impl FnOnce(u64, Option<&str>) -> Option<Vec<Vec<Delta>>>,
 ) {
-    let mut g = st.lock().unwrap();
+    let mut g = st.lock().unwrap_or_else(|e| e.into_inner());
     if g.ensure_session(cfg, sid).is_err() {
         g.epoch_n += 1;
         let epoch = new_epoch(cfg, g.epoch_n);
@@ -434,7 +434,7 @@ fn feed(
 /// `read` is the engine's readSession result (workspace key, created time), `Null` when unavailable.
 fn index_sync(st: &Arc<Mutex<State>>, cfg: &Arc<HubConfig>, sid: &str, read: &Value) {
     use reev_index::{ConversationFacts, PendingFact, PendingKind, SessionPhase, SummaryExtra, TitleSource};
-    let mut g = st.lock().unwrap();
+    let mut g = st.lock().unwrap_or_else(|e| e.into_inner());
     let ws = match g.session_ws.get(sid) {
         Some(w) => w.clone(),
         None => {
@@ -977,7 +977,7 @@ impl Hub {
                 payload: json!({"channel": channel, "event": event, "data": data}),
             }
             .to_json();
-            let st = st.lock().unwrap();
+            let st = st.lock().unwrap_or_else(|e| e.into_inner());
             for (conn, tx) in st.conns.iter() {
                 if st.subs.get(conn).map_or(false, |s| s.contains(channel) || (channel == "model" && s.contains("zcode-session"))) {
                     let _ = tx.send(Out::Text(text.clone()));
@@ -1008,7 +1008,7 @@ impl Hub {
         deltas: Vec<Delta>,
         o: IngestOpts,
     ) -> Result<(), (String, String)> {
-        let mut st = self.st.lock().unwrap();
+        let mut st = self.st.lock().unwrap_or_else(|e| e.into_inner());
         st.ingest(&self.cfg, sid, vec![deltas], &o)?;
         if !o.hidden {
             st.flush_session(&self.cfg, sid, None, &o);
@@ -1022,7 +1022,7 @@ impl Hub {
         workspace_id: &str,
         f: impl FnOnce(&mut reev_index::SessionsIndexPublisher) -> R,
     ) -> Result<R, (String, String)> {
-        let mut st = self.st.lock().unwrap();
+        let mut st = self.st.lock().unwrap_or_else(|e| e.into_inner());
         st.ensure_index(&self.cfg, workspace_id)?;
         let r = f(st.index.get_mut(workspace_id).unwrap());
         st.flush_index(&self.cfg);
@@ -1035,12 +1035,12 @@ impl Hub {
 
     /// Test/read access to a workspace's index publisher.
     pub fn with_index<R>(&self, workspace_id: &str, f: impl FnOnce(&reev_index::SessionsIndexPublisher) -> R) -> Option<R> {
-        self.st.lock().unwrap().index.get(workspace_id).map(f)
+        self.st.lock().unwrap_or_else(|e| e.into_inner()).index.get(workspace_id).map(f)
     }
 
     /// New projection and epoch for a session (server restart / rehydrate).
     pub fn bump_epoch(&self, sid: &str) {
-        let mut st = self.st.lock().unwrap();
+        let mut st = self.st.lock().unwrap_or_else(|e| e.into_inner());
         st.epoch_n += 1;
         let epoch = new_epoch(&self.cfg, st.epoch_n);
         if let Some(seed) = self.cfg.provider.load(sid) {
@@ -1057,7 +1057,7 @@ impl Hub {
     }
 
     pub fn kill_connections(&self) {
-        for tx in self.st.lock().unwrap().conns.values() {
+        for tx in self.st.lock().unwrap_or_else(|e| e.into_inner()).conns.values() {
             let _ = tx.send(Out::Close);
         }
     }
@@ -1067,14 +1067,14 @@ impl Hub {
         crate::publisher::HELD_CHOICE.store(on, std::sync::atomic::Ordering::SeqCst);
     }
     pub fn set_refuse(&self, on: bool) {
-        self.st.lock().unwrap().refuse = on;
+        self.st.lock().unwrap_or_else(|e| e.into_inner()).refuse = on;
     }
     /// Commands accepted from now on record their events but lose live delivery.
     pub fn set_withhold(&self, on: bool) {
-        self.st.lock().unwrap().withhold = on;
+        self.st.lock().unwrap_or_else(|e| e.into_inner()).withhold = on;
     }
     pub fn stats(&self) -> (usize, usize) {
-        let st = self.st.lock().unwrap();
+        let st = self.st.lock().unwrap_or_else(|e| e.into_inner());
         (
             st.conns.len(),
             st.sessions
@@ -1089,7 +1089,7 @@ impl Hub {
         sid: &str,
         f: impl FnOnce(&ConversationPublisher) -> R,
     ) -> Option<R> {
-        self.st.lock().unwrap().sessions.get(sid).map(f)
+        self.st.lock().unwrap_or_else(|e| e.into_inner()).sessions.get(sid).map(f)
     }
 
     // ── network ──
@@ -1099,7 +1099,7 @@ impl Hub {
         tokio::spawn(async move {
             loop {
                 let next = {
-                    let mut st = hub.st.lock().unwrap();
+                    let mut st = hub.st.lock().unwrap_or_else(|e| e.into_inner());
                     let sids: Vec<String> = st.sessions.keys().cloned().collect();
                     let now = Instant::now();
                     for sid in sids {
@@ -1124,7 +1124,7 @@ impl Hub {
 
     fn deliver_post(&self, conn: u64) {
         WAKE.notify_one();
-        let mut st = self.st.lock().unwrap();
+        let mut st = self.st.lock().unwrap_or_else(|e| e.into_inner());
         let items = st.post.remove(&conn).unwrap_or_default();
         for (sid, r) in items {
             st.deliver(&self.cfg, &sid, r, &IngestOpts::default());
@@ -1145,7 +1145,7 @@ impl Hub {
                 continue;
             };
             let peer = peer_addr.ip().to_string();
-            if self.st.lock().unwrap().refuse {
+            if self.st.lock().unwrap_or_else(|e| e.into_inner()).refuse {
                 drop(stream);
                 self.emit(json!({"ev": "refused"}));
                 continue;
@@ -1174,7 +1174,7 @@ impl Hub {
         let tier_w = tier_slot.clone();
         let cb = move |req: &Request, resp: Response| match check_upgrade_dev(req, &cfg2, devices.as_deref(), &peer) {
             Ok(t) => {
-                *tier_w.lock().unwrap() = t;
+                *tier_w.lock().unwrap_or_else(|e| e.into_inner()) = t;
                 Ok(resp)
             }
             Err(code) => {
@@ -1196,8 +1196,8 @@ impl Hub {
         self.emit(json!({"ev": "conn_open", "conn": conn}));
         let (tx, mut rx) = ConnTx::new(self.cfg.conn_queue_cap_bytes);
         let wtx = tx.clone();
-        self.st.lock().unwrap().conns.insert(conn, tx);
-        let tier = *tier_slot.lock().unwrap();
+        self.st.lock().unwrap_or_else(|e| e.into_inner()).conns.insert(conn, tx);
+        let tier = *tier_slot.lock().unwrap_or_else(|e| e.into_inner());
         let handler = ConnHandler {
             hub: self.clone(),
             conn,
@@ -1260,9 +1260,20 @@ impl Hub {
                     match m {
                         Ws::Text(t) => match rpc::parse(&t) {
                             Ok(Message::Request { id, method, params }) => {
-                                let out = dispatch(&mut scope, &handler, id, &method, params, now_ms());
+                                // A panicking handler must not kill the connection (and, via mutex
+                                // poisoning, the whole hub): answer the request with an error and
+                                // keep serving. Locks tolerate poison; this is the last line.
+                                let out = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                    dispatch(&mut scope, &handler, id, &method, params, now_ms())
+                                })) {
+                                    Ok(o) => o,
+                                    Err(_) => {
+                                        self.emit(json!({"ev": "handler_panic", "conn": conn, "method": method}));
+                                        Message::error(id, "fault.internal", "handler panicked", None)
+                                    }
+                                };
                                 let _ = wtx.send(Out::Reply(out.to_json()));
-                                if !compress_on && self.st.lock().unwrap().bw.get(&conn).map_or(false, |b| b.compress) {
+                                if !compress_on && self.st.lock().unwrap_or_else(|e| e.into_inner()).bw.get(&conn).map_or(false, |b| b.compress) {
                                     // the negotiate ack went out as text; everything after is a deflate stream
                                     compress_on = true;
                                     let _ = wtx.send(Out::Compress);
@@ -1293,8 +1304,8 @@ impl Hub {
         }
         self.emit(json!({"ev": "conn_close", "conn": conn}));
         self.cfg.services.connection_closed(conn);
-        self.uploads.lock().unwrap().drop_connection(conn);
-        let mut st = self.st.lock().unwrap();
+        self.uploads.lock().unwrap_or_else(|e| e.into_inner()).drop_connection(conn);
+        let mut st = self.st.lock().unwrap_or_else(|e| e.into_inner());
         st.conns.remove(&conn);
         st.subs.remove(&conn);
         st.post.remove(&conn);
@@ -1333,7 +1344,7 @@ impl Hub {
         let t = o.get("target").and_then(Value::as_object).ok_or_else(|| invalid("target"))?;
         let rid = t.get("rowId").and_then(Value::as_u64).ok_or_else(|| invalid("target.rowId"))?;
         let eid = t.get("entityId").and_then(Value::as_str).ok_or_else(|| invalid("target.entityId"))?;
-        let mut st = self.st.lock().unwrap();
+        let mut st = self.st.lock().unwrap_or_else(|e| e.into_inner());
         st.ensure_session(&self.cfg, sid)?;
         let pubr = &st.sessions[sid];
         let row = pubr
@@ -1370,7 +1381,7 @@ impl Hub {
             .ok_or_else(|| err(authz, "not authorized"))?;
         let _ = att;
         drop(st);
-        let up = self.uploads.lock().unwrap();
+        let up = self.uploads.lock().unwrap_or_else(|e| e.into_inner());
         let blob = up
             .blob(rf)
             .filter(|b| b.session_id == sid)
@@ -1400,7 +1411,7 @@ impl Hub {
 
     /// `rowsRange` for in-process callers (the share bridge); same result as the wire query.
     pub fn rows_range_of(&self, sid: &str, before: Option<u64>, limit: usize) -> HResult {
-        let mut st = self.st.lock().unwrap();
+        let mut st = self.st.lock().unwrap_or_else(|e| e.into_inner());
         st.ensure_session(&self.cfg, sid)?;
         Ok(st.sessions[sid].rows_range(before, limit))
     }
@@ -1418,7 +1429,7 @@ impl Hub {
         let req = |k: &str| s(k).filter(|v| !v.is_empty()).ok_or_else(|| invalid(k));
         let u = |k: &str| o.get(k).and_then(Value::as_u64).ok_or_else(|| invalid(k));
         let now = Instant::now();
-        let mut up = self.uploads.lock().unwrap();
+        let mut up = self.uploads.lock().unwrap_or_else(|e| e.into_inner());
         match m {
             "v4/attachment/begin" => {
                 check_keys(
@@ -1552,7 +1563,7 @@ impl Hub {
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| root.to_string());
         self.emit(json!({"ev": "search", "refresh": refresh}));
-        let mut c = self.fsx.lock().unwrap();
+        let mut c = self.fsx.lock().unwrap_or_else(|e| e.into_inner());
         let idx = c.get(&key, &canon, refresh, Instant::now());
         let entries: Vec<Value> = crate::fsearch::search(idx, query, limit)
             .iter()
@@ -1689,7 +1700,7 @@ impl Handler for ConnHandler {
                 .iter()
                 .map(|c| c.as_str().map(String::from).ok_or_else(|| invalid("channels")))
                 .collect::<Result<_, _>>()?;
-            let mut st = hub.st.lock().unwrap();
+            let mut st = hub.st.lock().unwrap_or_else(|e| e.into_inner());
             let set = st.subs.entry(self.conn).or_default();
             for c in chans {
                 if m == "host/_subscribe" {
@@ -1716,7 +1727,7 @@ impl Handler for ConnHandler {
             if let Err(f) = scope.require_ready() {
                 return Err(err(f.0, "handshake required"));
             }
-            let mut st = hub.st.lock().unwrap();
+            let mut st = hub.st.lock().unwrap_or_else(|e| e.into_inner());
             if m == BLOB_RANGE {
                 let id = p.get("id").and_then(Value::as_str).ok_or_else(|| invalid("id"))?;
                 let off = p.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
@@ -1743,7 +1754,7 @@ impl Handler for ConnHandler {
         if m == PROJECT_LIST {
             return hub.project_list(p);
         }
-        let mut st = hub.st.lock().unwrap();
+        let mut st = hub.st.lock().unwrap_or_else(|e| e.into_inner());
         match m {
             method::SUBSCRIBE => {
                 let o = p.as_object().ok_or_else(|| invalid("params"))?;

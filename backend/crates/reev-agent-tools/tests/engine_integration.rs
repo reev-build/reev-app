@@ -76,3 +76,26 @@ fn manage_providers_over_real_registry() {
     assert_eq!(t.kind_for(&serde_json::json!({"action":"get"})), reev_agent_tools::ToolKind::Read);
     assert_eq!(t.kind_for(&serde_json::json!({"action":"remove"})), reev_agent_tools::ToolKind::Admin);
 }
+
+#[test]
+fn bash_cd_does_not_move_write_root() {
+    // Device bug (dea841b, pre-overlay-94): a Write landed in the shell's cwd instead of the
+    // session workspace root — the Files panel and terminal use the workspace root.
+    let d = tempfile::tempdir().unwrap();
+    let cwd = d.path().to_string_lossy().to_string();
+    std::fs::create_dir_all(d.path().join("subdir")).unwrap();
+    let steps = vec![
+        vec![tc("c1", "Bash", json!({"command": "cd subdir"}))],
+        vec![tc("c2", "Write", json!({"file_path": "a.txt", "content": "x\n"}))],
+        vec![ModelEvent::Text("done".into())],
+    ];
+    let model = Arc::new(ScriptedModel::new(steps));
+    let tools = Arc::new(AgentTools::builtin(ToolsConfig::default()));
+    let e = Engine::new(EngineConfig::new(Arc::new(MemStore::new()), model, tools));
+    e.set_request_handler(Arc::new(|_, _, _| {}));
+    let sid = e.handle("session/create", json!({"cwd": cwd, "mode": "yolo"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    e.handle("session/send", json!({"sessionId": sid, "text": "go"})).unwrap();
+    assert!(e.wait_idle(&sid, Duration::from_secs(20)));
+    assert_eq!(std::fs::read_to_string(d.path().join("a.txt")).unwrap(), "x\n", "Write resolves against the session root");
+    assert!(!d.path().join("subdir/a.txt").exists(), "Write must not follow the Bash cd");
+}

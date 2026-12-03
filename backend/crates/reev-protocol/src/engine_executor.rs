@@ -70,12 +70,12 @@ impl EngineExecutor {
     /// matches the live foreground execution is a noop, never a kill of whatever happens
     /// to be running now. No expected id (older shells) stops unconditionally.
     fn stop_session(&self, sid: &str, session: &ConversationPublisher, env: &CommandEnvelope) -> ExecResult {
+        let works = session.snapshot().state.get("control").and_then(|c| c.get("activeWorks")).and_then(Value::as_array);
+        let live: Vec<String> = works
+            .map(|a| a.iter().filter_map(|w| w.get("foregroundExecutionId").and_then(Value::as_str)).filter(|id| !id.is_empty()).map(str::to_string).collect())
+            .unwrap_or_default();
         if let Some(expected) = Self::str_of(env, "expectedForegroundExecutionId") {
-            let works = session.snapshot().state.get("control").and_then(|c| c.get("activeWorks")).and_then(Value::as_array);
-            let live: Vec<&str> = works
-                .map(|a| a.iter().filter_map(|w| w.get("foregroundExecutionId").and_then(Value::as_str)).filter(|id| !id.is_empty()).collect())
-                .unwrap_or_default();
-            if !live.contains(&expected) {
+            if !live.iter().any(|id| id == expected) {
                 log::info!("REEV_V4_ACK cmd=stop result=noop reason=foregroundExecutionMismatch"); // logcat marker
                 let mut r = ExecResult::accepted(vec![]);
                 r.status = crate::command::AckStatus::Noop;
@@ -83,18 +83,32 @@ impl EngineExecutor {
                 return r;
             }
         }
-        match self.raw("stopSession", json!({"sessionId": sid})) {
-            Ok(v) => {
-                log::info!("REEV_V4_ACK cmd=stop result=accepted stopped={}", v["stopped"].as_bool().unwrap_or(false)); // logcat marker
-                let mut r = ExecResult::accepted(vec![]);
-                r.result = Some(json!({"type": "stop", "stopped": v["stopped"].as_bool().unwrap_or(false)}));
-                r
+        // Reference runtime-command-queue.ts stopActiveForegroundExecution: stop is an instant
+        // abort-signal flip, never a wait on the turn. Mirror that on the wire: the engine stop
+        // runs on its own thread so a stalled engine/kill path can never hold the v4 ACK — the
+        // hub executes commands inline while holding its state lock, and on device this path
+        // once stalled mid-dispatch with a Bash tool sleeping: no ACK, 15 s client timeout.
+        // The engine stores the cancel flag before touching tool teardown, so the running tool
+        // is killed even when a later step wedges; this thread alone absorbs any wedge.
+        let services = self.services.clone();
+        let stop_sid = sid.to_string();
+        log::info!("REEV_V4_ACK cmd=stop result=dispatched"); // logcat marker
+        let spawned = std::thread::Builder::new().name(format!("v4-stop-{stop_sid}")).spawn(move || {
+            match services.dispatch("host/zcode-session/stopSession", json!({"sessionId": stop_sid})) {
+                Some(Ok(_)) => log::info!("REEV_V4_ACK cmd=stop result=accepted"), // logcat marker
+                Some(Err((c, _))) => log::info!("REEV_V4_ACK cmd=stop result=err code={c}"), // logcat marker
+                None => log::info!("REEV_V4_ACK cmd=stop result=err code=fault.command.notImplemented"), // logcat marker
             }
-            Err((c, m)) => {
-                log::info!("REEV_V4_ACK cmd=stop result=err code={c}"); // logcat marker
-                Self::fail(&c, &m)
-            }
+        });
+        if let Err(e) = spawned {
+            log::info!("REEV_V4_ACK cmd=stop result=err code=fault.command.executionFailed"); // logcat marker
+            return Self::fail("fault.command.executionFailed", &format!("stop dispatch failed: {e}"));
         }
+        // Reference truth for the ack: an active (not yet aborted) foreground execution is
+        // stopped, anything else is idle. live comes from the publisher snapshot above.
+        let mut r = ExecResult::accepted(vec![]);
+        r.result = Some(json!({"type": "stop", "stopped": !live.is_empty()}));
+        r
     }
     fn str_of<'a>(env: &'a CommandEnvelope, k: &str) -> Option<&'a str> {
         env.payload.get(k).and_then(Value::as_str).filter(|s| !s.is_empty())
@@ -930,6 +944,18 @@ mod stop_cmd_tests {
     fn env(payload: Value) -> CommandEnvelope {
         serde_json::from_value(json!({"commandId": "c", "clientId": "k", "sessionId": "s1", "type": "stop", "payload": payload, "issuedAt": 1})).unwrap()
     }
+    /// The engine stop is dispatched on its own thread (the ACK must never wait on it),
+    /// so tests wait for the recorded call instead of asserting right after execute().
+    fn recorded(rec: &StopRec, n: usize) -> bool {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::time::Instant::now() < end {
+            if rec.0.lock().unwrap().len() >= n {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        false
+    }
     fn running(p: &mut ConversationPublisher, exec_id: &str) {
         let mut m = serde_json::Map::new();
         m.insert("control".into(), json!({"phase": "running", "sessionEnded": false, "canStop": true, "stopState": "none",
@@ -944,7 +970,7 @@ mod stop_cmd_tests {
         let r = ex.execute(&env(json!({"expectedForegroundExecutionId": "turn-1"})), &p);
         assert_eq!(r.status, AckStatus::Accepted);
         assert_eq!(r.result.as_ref().unwrap()["stopped"], json!(true));
-        assert_eq!(rec.0.lock().unwrap().len(), 1);
+        assert!(recorded(&rec, 1), "engine stop dispatched");
         assert_eq!(rec.0.lock().unwrap()[0]["sessionId"], json!("s1"));
     }
 
@@ -965,7 +991,7 @@ mod stop_cmd_tests {
         // legacy shells send no expected id: stop whatever is running
         let r = ex.execute(&env(json!({})), &p);
         assert_eq!(r.status, AckStatus::Accepted);
-        assert_eq!(rec.0.lock().unwrap().len(), 1);
+        assert!(recorded(&rec, 1), "engine stop dispatched");
         // turn ended: activeWorks cleared, a late aimed stop noops
         let mut m = serde_json::Map::new();
         m.insert("control".into(), json!({"phase": "completedInterrupted", "sessionEnded": false, "canStop": false, "stopState": "none",
@@ -973,6 +999,7 @@ mod stop_cmd_tests {
         p.ingest(vec![Delta::StateUpdated { patch: m }], false, Instant::now()).unwrap();
         let r = ex.execute(&env(json!({"expectedForegroundExecutionId": "turn-1"})), &p);
         assert_eq!(r.status, AckStatus::Noop);
+        std::thread::sleep(std::time::Duration::from_millis(50));
         assert_eq!(rec.0.lock().unwrap().len(), 1);
     }
 }

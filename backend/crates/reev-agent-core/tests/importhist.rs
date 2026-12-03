@@ -11,18 +11,18 @@ fn eng(script: Vec<Vec<ModelEvent>>) -> Engine {
 fn shared_context_is_one_hidden_model_visible_message_with_provenance() {
     let e = eng(vec![]);
     let r = e
-        .handle("session/create", json!({"cwd": "/w", "sessionId": "s1", "importedHistory": {"source": "sharedContext", "title": "من المشاركة", "markdown": "سياق مشترك: الخطة", "createdAt": 1000, "provenance": {"shareId": "sh1"}}}))
+        .handle("session/create", json!({"cwd": "/w", "sessionId": "sess_s1", "importedHistory": {"source": "sharedContext", "title": "من المشاركة", "markdown": "سياق مشترك: الخطة", "createdAt": 1000, "provenance": {"shareId": "sh1"}}}))
         .unwrap();
-    assert_eq!(r["sessionId"], "s1");
+    assert_eq!(r["sessionId"], "sess_s1");
     assert_eq!(r["session"]["title"], "من المشاركة");
-    let msgs = e.handle("session/messages", json!({"sessionId": "s1"})).unwrap();
+    let msgs = e.handle("session/messages", json!({"sessionId": "sess_s1"})).unwrap();
     let all = msgs.as_array().cloned().or_else(|| msgs["messages"].as_array().cloned()).unwrap();
     assert_eq!(all.len(), 1);
     assert_eq!(all[0]["role"], "user");
-    let ev = e.handle("session/events", json!({"sessionId": "s1"})).unwrap();
+    let ev = e.handle("session/events", json!({"sessionId": "sess_s1"})).unwrap();
     let evs = ev.as_array().cloned().or_else(|| ev["events"].as_array().cloned()).unwrap();
     let imp = evs.iter().find(|x| x["type"] == "session.historyImported").expect("import event");
-    assert_eq!(imp["data"]["provenance"]["contextId"], "legacy-shared-context-s1");
+    assert_eq!(imp["data"]["provenance"]["contextId"], "legacy-shared-context-sess_s1");
     assert_eq!(imp["data"]["provenance"]["status"], "pending");
     assert!(evs.iter().all(|x| x["type"] != "message.added"), "hidden from the UI");
 }
@@ -31,9 +31,9 @@ fn shared_context_is_one_hidden_model_visible_message_with_provenance() {
 fn model_sees_the_shared_context_on_the_next_turn() {
     let m = Arc::new(ScriptedModel::new(vec![vec![ModelEvent::Text("ok".into())]]));
     let e = Engine::new(EngineConfig::new(Arc::new(MemStore::new()), m.clone(), Arc::new(FakeTools)));
-    e.handle("session/create", json!({"cwd": "/w", "sessionId": "s2", "importedHistory": {"source": "sharedContext", "markdown": "SHARED-CTX-MARK", "provenance": {"shareId": "x", "contextId": "c9", "status": "ready"}}})).unwrap();
-    e.handle("session/send", json!({"sessionId": "s2", "text": "hi"})).unwrap();
-    assert!(e.wait_idle("s2", std::time::Duration::from_secs(5)));
+    e.handle("session/create", json!({"cwd": "/w", "sessionId": "sess_s2", "importedHistory": {"source": "sharedContext", "markdown": "SHARED-CTX-MARK", "provenance": {"shareId": "x", "contextId": "c9", "status": "ready"}}})).unwrap();
+    e.handle("session/send", json!({"sessionId": "sess_s2", "text": "hi"})).unwrap();
+    assert!(e.wait_idle("sess_s2", std::time::Duration::from_secs(5)));
     let reqs = m.requests.lock().unwrap().clone();
     assert!(reqs.iter().any(|r| r.messages.iter().any(|x| x.text().contains("SHARED-CTX-MARK"))));
 }

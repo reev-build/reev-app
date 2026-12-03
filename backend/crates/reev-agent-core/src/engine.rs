@@ -2564,6 +2564,12 @@ impl Engine {
         if t.is_empty() {
             return;
         }
+        // Never title from a machine payload: a model that answers the title prompt with a
+        // tool-call-shaped JSON document (observed on device: the sidebar showed the raw
+        // {"tool": ...} blob) must not replace the first-input title.
+        if (t.starts_with('{') || t.starts_with('[')) && serde_json::from_str::<Value>(&t).is_ok() {
+            return;
+        }
         let t = text::make_title(&t, 60);
         let prev = {
             let mut m = s.meta.lock().unwrap_or_else(|e| e.into_inner());

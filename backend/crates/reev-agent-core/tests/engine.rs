@@ -533,6 +533,28 @@ fn model_title_replaces_first_input_title_in_arabic() {
 }
 
 #[test]
+fn model_title_that_is_json_is_rejected() {
+    // Device bug: the sidebar showed a raw {"tool": ...} blob as the session title when the
+    // model answered the title prompt with a tool-call-shaped JSON document.
+    let steps = vec![
+        vec![ModelEvent::Text("done".into())],
+        vec![ModelEvent::Text("{\"tool\": \"Bash\", \"shell\": \"sleep 60\", \"args\": {}}".into())],
+    ];
+    let m = Arc::new(ScriptedModel::new(steps));
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m, Arc::new(FakeTools));
+    cfg.generate_titles = true;
+    let e = Engine::new(cfg);
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "run sleep 60"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let s = e.handle_wire("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(s["session"]["title"], "run sleep 60");
+    let ev = e.handle_wire("session/events", json!({"sessionId": id})).unwrap();
+    let t: Vec<&Value> = ev["events"].as_array().unwrap().iter().filter(|x| x["type"] == "session.titleUpdated").collect();
+    assert!(t.iter().all(|x| x["payload"]["source"] != "model"), "no model title from a JSON blob: {t:?}");
+}
+
+#[test]
 fn subagent_runs_child_session_and_returns_its_text() {
     // parent step 1 calls the agent tool; the child consumes step 2; parent step 3 finishes
     let steps = vec![vec![tc("a1", "agent", json!({"p": "لخص الملف"}))], vec![ModelEvent::Text("ملخص الابن".into())], vec![ModelEvent::Text("done".into())]];

@@ -230,10 +230,30 @@ class ReevBrowserHost(private val ctx: Context, private val reply: (String) -> U
 
     companion object {
         private const val TAG = "ReevBrowserHost"
-        // Fixed snippet: elements in DOM order with refs e1..eN, bounded attributes only (spec s.4).
-        const val SNAPSHOT_JS = """(()=>{const max=__MAX__;const out=[];let i=0;const A=['id','name','type','href','role','aria-label','placeholder','alt','title'];
-for(const e of document.querySelectorAll('a,button,input,select,textarea,[role],h1,h2,h3,label')){if(i>=max)break;i++;const r=e.getBoundingClientRect();const at={};for(const k of A){const v=e.getAttribute(k);if(v!=null)at[k]=v.slice(0,200)}
-out.push({ref:'e'+i,tag:e.tagName.toLowerCase(),role:e.getAttribute('role')||undefined,name:(e.getAttribute('aria-label')||'').slice(0,200)||undefined,text:(e.innerText||'').slice(0,200)||undefined,selector:e.id?'#'+e.id:e.tagName.toLowerCase(),xpath:'',rect:{x:r.x,y:r.y,width:r.width,height:r.height},inViewport:r.bottom>0&&r.top<innerHeight,attributes:at})}
-return JSON.stringify({url:location.href,title:document.title,dom:((document.body&&document.body.innerText)||'').slice(0,20000),elements:out,truncated:document.querySelectorAll('a,button,input,select,textarea,[role],h1,h2,h3,label').length>max})})()"""
+        // Fixed snippet: flattened DOM walk as the protocol node array (shared
+        // browser-use/snapshot.ts: dom is an optional array of
+        // {tag, depth, inViewport, ref?, role?, name?, text?, attributes?}).
+        // refs e1..eN go to interactive elements only (same set as `elements`),
+        // strings bounded, total nodes bounded by __MAX__ (spec s.4).
+        const val SNAPSHOT_JS = """(()=>{const max=__MAX__;const out=[];let i=0;let refN=0;
+const INTER='a,button,input,select,textarea,[role]';const SKIP=['script','style','noscript','svg','path','head','meta','link','br','hr'];
+const A=['id','name','type','href','role','aria-label','placeholder','alt','title'];
+function walk(e,d){if(i>=max)return;const tag=e.tagName.toLowerCase();if(SKIP.indexOf(tag)>=0)return;i++;
+const r=e.getBoundingClientRect();const interactive=e.matches(INTER);
+const n={tag:tag,depth:d,inViewport:r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth};
+if(interactive){refN++;n.ref='e'+refN}
+const role=e.getAttribute('role');if(role)n.role=role;
+const al=e.getAttribute('aria-label');if(al)n.name=al.slice(0,200);
+let own='';for(const c of e.childNodes){if(c.nodeType===3)own+=c.textContent+' '}
+own=own.replace(/\s+/g,' ').trim();if(own)n.text=own.slice(0,200);
+const at={};for(const k of A){const v=e.getAttribute(k);if(v!=null)at[k]=v.slice(0,200)}
+if(Object.keys(at).length)n.attributes=at;
+out.push(n);
+for(const c of e.children)walk(c,d+1)}
+if(document.body)walk(document.body,0);
+const els=[];let j=0;
+for(const e of document.querySelectorAll('a,button,input,select,textarea,[role],h1,h2,h3,label')){if(j>=max)break;j++;const r=e.getBoundingClientRect();const at={};for(const k of A){const v=e.getAttribute(k);if(v!=null)at[k]=v.slice(0,200)}
+els.push({ref:'e'+j,tag:e.tagName.toLowerCase(),role:e.getAttribute('role')||undefined,name:(e.getAttribute('aria-label')||'').slice(0,200)||undefined,text:(e.innerText||'').slice(0,200)||undefined,selector:e.id?'#'+e.id:e.tagName.toLowerCase(),xpath:'',rect:{x:r.x,y:r.y,width:r.width,height:r.height},inViewport:r.bottom>0&&r.top<innerHeight,attributes:at})}
+return JSON.stringify({url:location.href,title:document.title,dom:out,elements:els,truncated:i>=max})})()"""
     }
 }

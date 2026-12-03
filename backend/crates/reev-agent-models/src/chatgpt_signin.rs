@@ -15,7 +15,7 @@ use reev_agent_auth::chatgpt::{ChatGpt, PendingAuth, Registration, PROVIDER_KEY}
 use reev_agent_auth::codex_legacy::{CodexLegacy, CodexPending, CodexRefresher, CODEX_PORT};
 use reev_agent_auth::http::Http;
 use reev_agent_auth::manager::AuthManager;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -26,14 +26,25 @@ const PENDING_TTL: Duration = Duration::from_secs(600);
 const MAX_PENDING: usize = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Target { Official, CodexLegacy }
+pub enum Target { Official, CodexLegacy, CodexPlan }
 impl Target {
-    pub fn token_key(self) -> &'static str { match self { Self::Official => PROVIDER_KEY, Self::CodexLegacy => "chatgpt-codex" } }
+    pub fn token_key(self) -> &'static str { match self { Self::Official | Self::CodexPlan => PROVIDER_KEY, Self::CodexLegacy => "chatgpt-codex" } }
+    /// The siwc flow carries the plan-usage scope; the Codex flows request identity scopes only
+    /// (plan gating is server-side), so a valid token is the entitlement signal there.
+    fn requires_plan_scope(self) -> bool { matches!(self, Self::Official) }
 }
 
 /// Entitlement check: a usable (refreshable) token set that carries the plan scope.
 pub fn plan_entitled(auth: &AuthManager, key: &str) -> bool {
     match auth.load_token_set(key) { Ok(t) => t.has_scope(reev_agent_auth::chatgpt::SCOPE_PLAN_USAGE) || key != PROVIDER_KEY, Err(_) => false }
+}
+
+/// Target-aware entitlement: siwc requires the plan scope, Codex flows accept any valid token.
+fn entitled_for(auth: &AuthManager, target: Target) -> bool {
+    match auth.load_token_set(target.token_key()) {
+        Ok(t) => !target.requires_plan_scope() || t.has_scope(reev_agent_auth::chatgpt::SCOPE_PLAN_USAGE),
+        Err(_) => false,
+    }
 }
 
 pub struct ChatGptAccountSource { auth: Arc<AuthManager>, builtin: Vec<Value>, target: Target }
@@ -43,7 +54,7 @@ impl ChatGptAccountSource {
 impl AccountSource for ChatGptAccountSource {
     fn snapshot(&self) -> Result<Vec<Value>, String> {
         let mut rules = fail_closed_account_rules(&self.builtin);
-        if plan_entitled(&self.auth, self.target.token_key()) {
+        if entitled_for(&self.auth, self.target) {
             if let Some(r) = rules.iter_mut().find(|r| r["providerId"] == PLAN_PROVIDER_ID) {
                 let cfg = &mut r["config"];
                 match self.target {
@@ -53,6 +64,11 @@ impl AccountSource for ChatGptAccountSource {
                     }
                     Target::CodexLegacy => {
                         cfg["access"] = json!({"type": "chatgpt-account", "accountType": "chatgpt-codex", "entitled": true});
+                    }
+                    // Device path: the builtin rule already points at the Codex backend with the
+                    // `chatgpt` account key the Codex sign-in saves under; only the flag changes.
+                    Target::CodexPlan => {
+                        cfg["access"]["entitled"] = json!(true);
                     }
                 }
             }
@@ -88,11 +104,142 @@ struct Parts {
     results: Arc<Mutex<HashMap<String, Value>>>,
     /// Pending-sign-in lifetime; also the loopback listener's serve deadline. PENDING_TTL in production.
     ttl: Duration,
+    /// Last successful quota fetch (9router/Claude cache ~5 min to dodge provider 429s).
+    quota_cache: Arc<Mutex<Option<(Instant, Value)>>>,
 }
 pub struct ChatGptSignIn {
     p: Parts,
 }
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
+
+
+/// ChatGPT plan usage probe (9router's Codex quota tracker): GET the Codex backend usage endpoint
+/// with the saved access token. `chatgpt-account-id` is sent when the token carries it; the
+/// reset-credits endpoints (not used here) are the ones that also require OpenAI-Beta/originator.
+pub const QUOTA_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
+/// Whole-call budget, DNS included (ureq cannot time out getaddrinfo).
+const QUOTA_TIMEOUT: Duration = Duration::from_secs(20);
+/// Cached this long to keep provider 429s away; `force` bypasses.
+const QUOTA_CACHE_TTL: Duration = Duration::from_secs(300);
+
+/// One rate-limit window as the shell renders it: used/remaining percent + when it resets.
+fn quota_window(w: &Value) -> Option<Value> {
+    let used = w.get("used_percent").or_else(|| w.get("percent_used")).and_then(Value::as_f64)?;
+    let used = used.clamp(0.0, 100.0);
+    let reset_at = w.get("reset_at").or_else(|| w.get("resets_at")).or_else(|| w.get("resetAt")).and_then(reset_iso);
+    Some(json!({"usedPercent": used, "remainingPercent": (100.0 - used).max(0.0), "resetAt": reset_at,
+                "limitReached": w.get("limit_reached").and_then(Value::as_bool).unwrap_or(false)}))
+}
+
+/// reset_at comes as epoch seconds (Codex) or an ISO string; both become ISO. None if unparseable.
+fn reset_iso(v: &Value) -> Option<Value> {
+    match v {
+        Value::Number(n) => n.as_i64().map(|s| json!(epoch_to_iso(if s < 1_000_000_000_000 { s } else { s / 1000 }))),
+        Value::String(t) => {
+            if t.chars().all(|c| c.is_ascii_digit()) {
+                t.parse::<i64>().ok().map(|s| json!(epoch_to_iso(if s < 1_000_000_000_000 { s } else { s / 1000 })))
+            } else {
+                Some(json!(t))
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Seconds since the Unix epoch -> `YYYY-MM-DDTHH:MM:SSZ` (UTC). Days-from-civil inverse.
+fn epoch_to_iso(secs: i64) -> String {
+    let days = secs.div_euclid(86_400);
+    let sod = secs.rem_euclid(86_400);
+    // Howard Hinnant's civil_from_days
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", y, m, d, sod / 3600, (sod % 3600) / 60, sod % 60)
+}
+
+/// Normalized quota payload (also the shape on a transport/parse failure).
+fn quota_error(message: &str) -> Value {
+    json!({"success": false, "error": {"message": message, "code": message.split(':').next().unwrap_or("chatgpt.failed")}})
+}
+
+impl ChatGptSignIn {
+    /// `provider.auth.chatgpt.quota {force?}` -> `{success:true, plan, limitReached, resetCredits,
+    /// quotas:{session?, weekly?}}` | `{success:false, error:{message, code}}`.
+    pub fn quota(&self, args: &Value) -> Value {
+        let force = args["force"].as_bool().unwrap_or(false);
+        if !force {
+            if let Some((at, v)) = &*lock(&self.p.quota_cache) {
+                if at.elapsed() < QUOTA_CACHE_TTL {
+                    return v.clone();
+                }
+            }
+        }
+        let v = self.fetch_quota();
+        if v["success"] == json!(true) {
+            *lock(&self.p.quota_cache) = Some((Instant::now(), v.clone()));
+        }
+        v
+    }
+
+    fn fetch_quota(&self) -> Value {
+        let t = match self.p.auth.load_token_set(PROVIDER_KEY) {
+            Ok(t) => t,
+            Err(_) => return quota_error("chatgpt.notSignedIn: sign in with ChatGPT first"),
+        };
+        let mut headers: Vec<(String, String)> = vec![
+            ("Authorization".into(), format!("Bearer {}", t.access_token)),
+            ("Accept".into(), "application/json".into()),
+            ("originator".into(), "codex_cli_rs".into()),
+        ];
+        if let Some(id) = t.account.account_id {
+            headers.push(("chatgpt-account-id".into(), id));
+        }
+        let http = Http::new("reev/reev-agent-auth");
+        let r = run_with_timeout(QUOTA_TIMEOUT, move || {
+            http.request("GET", QUOTA_URL, &headers.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect::<Vec<_>>(), reev_agent_auth::http::Body::None)
+                .map_err(|e| format!("chatgpt.network: could not reach ChatGPT, check the connection ({e})"))
+        });
+        let resp = match r {
+            Ok(r) => r,
+            Err(e) => return quota_error(&e),
+        };
+        if !(200..300).contains(&resp.status) {
+            return quota_error(&format!("chatgpt.network: the usage endpoint answered HTTP {}", resp.status));
+        }
+        let data: Value = match serde_json::from_str(&resp.body) {
+            Ok(v) => v,
+            Err(e) => return quota_error(&format!("chatgpt.failed: the usage response was not JSON ({e})")),
+        };
+        normalize_quota_body(&data)
+    }
+}
+
+/// wham/usage body -> the shell's quota shape. Pure; unit-tested without network.
+#[doc(hidden)]
+pub fn normalize_quota_body(data: &Value) -> Value {
+    let rl = data.get("rate_limit").cloned().unwrap_or_else(|| json!({}));
+    let mut quotas = Map::new();
+    if let Some(w) = rl.get("primary_window").and_then(quota_window) {
+        quotas.insert("session".into(), w);
+    }
+    if let Some(w) = rl.get("secondary_window").and_then(quota_window) {
+        quotas.insert("weekly".into(), w);
+    }
+    let limit_reached = rl.get("limit_reached").and_then(Value::as_bool).unwrap_or(false);
+    let credits = data.get("rate_limit_reset_credits").and_then(|c| c.get("available_count")).and_then(Value::as_i64).unwrap_or(0);
+    json!({"success": true,
+           "plan": data.get("plan_type").cloned().unwrap_or(Value::Null),
+           "limitReached": limit_reached,
+           "resetCredits": {"availableCount": credits},
+           "quotas": Value::Object(quotas)})
+}
 
 /// A friendly, stable error: `<code>: <message>`. Codes: chatgpt.network, chatgpt.denied, chatgpt.expired,
 /// chatgpt.invalidState, chatgpt.notEntitled, chatgpt.listenerUnavailable, chatgpt.failed.
@@ -230,7 +377,7 @@ impl ChatGptSignIn {
     /// Official siwc dynamic-client flow. Registers `chatgpt` as the refresher for the `chatgpt` key.
     pub fn new(auth: Arc<AuthManager>, chatgpt: Arc<ChatGpt>, runtime: Option<Arc<ProviderRuntime>>) -> Self {
         auth.register(PROVIDER_KEY, chatgpt.clone());
-        Self { p: Parts { auth, engine: Engine::Official(chatgpt), runtime, pending: Default::default(), results: Default::default(), ttl: PENDING_TTL } }
+        Self { p: Parts { auth, engine: Engine::Official(chatgpt), runtime, pending: Default::default(), results: Default::default(), ttl: PENDING_TTL, quota_cache: Default::default() } }
     }
 
     /// Codex-CLI-shaped browser flow (the 9router/Codex login): public client id, loopback port 1455,
@@ -238,7 +385,7 @@ impl ChatGptSignIn {
     /// the Codex-backend headers and refresh keep working unchanged.
     pub fn new_codex(auth: Arc<AuthManager>, legacy: Arc<CodexLegacy>, http: Arc<Http>, runtime: Option<Arc<ProviderRuntime>>) -> Self {
         auth.register(PROVIDER_KEY, Arc::new(CodexRefresher { legacy: (*legacy).clone(), http: (*http).clone() }));
-        Self { p: Parts { auth, engine: Engine::Codex { legacy, http }, runtime, pending: Default::default(), results: Default::default(), ttl: PENDING_TTL } }
+        Self { p: Parts { auth, engine: Engine::Codex { legacy, http }, runtime, pending: Default::default(), results: Default::default(), ttl: PENDING_TTL, quota_cache: Default::default() } }
     }
 
     /// Test hook: shorten the pending TTL so expiry paths are exercisable without a 10-minute wait.
@@ -403,6 +550,7 @@ impl ChatGptSignIn {
             "provider.auth.chatgpt.poll" => self.poll(args),
             "provider.auth.chatgpt.status" => Ok(self.status()),
             "provider.auth.chatgpt.signOut" => self.sign_out(),
+            "provider.auth.chatgpt.quota" => Ok(self.quota(args)),
             _ => Err(format!("unknown method {method}")),
         }
     }

@@ -259,3 +259,63 @@ fn exchange_watchdog_turns_hangs_and_panics_into_terminal_errors() {
     let err: Result<i32, String> = run_with_timeout(Duration::from_millis(500), || Err("chatgpt.denied: no".into()));
     assert!(err.unwrap_err().contains("chatgpt.denied"));
 }
+
+#[test]
+fn codex_plan_target_is_entitled_by_an_identity_scoped_token_under_chatgpt() {
+    let r = rig(Target::CodexPlan);
+    assert!(listed(&r).is_empty(), "signed out: fail closed");
+    // The device Codex sign-in saves identity scopes only, under the "chatgpt" key.
+    r.auth.save(PROVIDER_KEY, &tok("chatgpt", &["openid", "email", "offline_access"], 3600)).unwrap();
+    r.rt.refresh("t");
+    assert_eq!(listed(&r), [PLAN_PROVIDER_ID], "identity-scoped Codex token entitles the plan provider");
+    let sel = format!("{:?}", r.dir.find_selection(&json!({"providerId": PLAN_PROVIDER_ID, "modelId": "gpt-5-codex"})).unwrap());
+    assert!(sel.contains("chatgpt.com/backend-api/codex"), "Codex backend: {sel}");
+    let plan = r.dir.find_selection(&json!({"providerId": PLAN_PROVIDER_ID, "modelId": "gpt-5-codex"})).unwrap().rule;
+    assert_eq!(plan["config"]["access"]["accountType"], json!("chatgpt"), "token lookup key matches the sign-in storage");
+    assert_eq!(plan["config"]["access"]["type"], json!("chatgpt-account"));
+}
+
+#[test]
+fn quota_normalization_matches_the_codex_usage_body() {
+    let v = normalize_quota_body(&json!({
+        "plan_type": "plus",
+        "rate_limit": {
+            "limit_reached": false,
+            "primary_window": {"used_percent": 37, "reset_at": 1_800_000_000, "limit_window_seconds": 18_000},
+            "secondary_window": {"used_percent": 12, "reset_at": 1_800_604_800, "limit_window_seconds": 604_800}
+        },
+        "rate_limit_reset_credits": {"available_count": 2}
+    }));
+    assert_eq!(v["success"], json!(true));
+    assert_eq!(v["plan"], json!("plus"));
+    assert_eq!(v["quotas"]["session"]["usedPercent"], json!(37.0));
+    assert_eq!(v["quotas"]["session"]["remainingPercent"], json!(63.0));
+    assert_eq!(v["quotas"]["session"]["resetAt"], json!("2027-01-15T08:00:00Z"));
+    assert_eq!(v["quotas"]["weekly"]["usedPercent"], json!(12.0));
+    assert_eq!(v["resetCredits"]["availableCount"], json!(2));
+    // empty / partial bodies stay well-formed
+    let v = normalize_quota_body(&json!({}));
+    assert_eq!(v["success"], json!(true));
+    assert_eq!(v["quotas"], json!({}));
+}
+
+#[test]
+fn quota_requires_sign_in_and_reports_it() {
+    let r = rig(Target::CodexPlan);
+    let v = r.si.call("provider.auth.chatgpt.quota", &json!({})).unwrap();
+    assert_eq!(v["success"], json!(false));
+    assert!(v["error"]["message"].as_str().unwrap().starts_with("chatgpt.notSignedIn"), "{}", v["error"]["message"]);
+}
+
+#[test]
+fn account_view_entries_list_only_entitled_plan_models() {
+    let r = rig(Target::CodexPlan);
+    assert!(reev_agent_models::runtime::account_provider_view_entries(&r.dir).is_empty(), "fail-closed: nothing listed");
+    r.auth.save(PROVIDER_KEY, &tok("chatgpt", &["openid"], 3600)).unwrap();
+    r.rt.refresh("t");
+    let v = reev_agent_models::runtime::account_provider_view_entries(&r.dir);
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0]["providerId"], json!(PLAN_PROVIDER_ID));
+    let ids: Vec<&str> = v[0]["models"].as_array().unwrap().iter().filter_map(|m| m["modelId"].as_str()).collect();
+    assert_eq!(ids, ["gpt-5-codex", "gpt-5"]);
+}

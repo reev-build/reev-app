@@ -6,6 +6,24 @@ use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+/// Model-selection view entries for entitled sign-in account providers (`account:chatgpt-plan`, ...):
+/// the picker lists them before personal providers, each builtin model selectable. Fail-closed
+/// account providers are never listed.
+pub fn account_provider_view_entries(dir: &ProviderDirectory) -> Vec<Value> {
+    dir.list_all()
+        .iter()
+        .filter(|p| is_account_rule(p) && p["config"]["access"]["entitled"] != json!(false))
+        .map(|p| {
+            let models: Vec<Value> = p["config"]["builtinModelIds"]
+                .as_array()
+                .map(|ms| ms.iter().filter_map(|m| m.as_str()).map(|m| json!({"modelId": m, "enabled": true, "manual": false, "config": Value::Null})).collect())
+                .unwrap_or_default();
+            json!({"providerId": p["providerId"], "providerName": p["providerName"], "models": models})
+        })
+        .filter(|p| !p["models"].as_array().is_some_and(|m| m.is_empty()))
+        .collect()
+}
+
 pub fn is_account_rule(rule: &Value) -> bool {
     rule["providerId"].as_str().is_some_and(|i| i.starts_with("account:"))
         || matches!(rule["config"]["access"]["type"].as_str(), Some("zhipu-account") | Some("chatgpt-account"))

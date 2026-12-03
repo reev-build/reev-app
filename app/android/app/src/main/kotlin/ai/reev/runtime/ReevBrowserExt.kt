@@ -1,5 +1,5 @@
-// SKELETON, not compiled (CI is the gate). Native WebView side of the browser extensions, command names as pinned
-// by Main 4:22 PM. No addJavascriptInterface (host R6): page-side state (errors, perf timing, storage) is PULLED
+// Native WebView side of the browser extensions (delta 28 contract: BROWSER_EXTENSIONS.md; result keys as read by
+// browser_runtime.js: events/entries/cookies/storage/session/throttle/patterns). No addJavascriptInterface (host R6): page-side state (errors, perf timing, storage) is PULLED
 // with evaluateJavascript from a page-side shim, so page errors are still captured.
 package ai.reev.runtime
 
@@ -21,19 +21,19 @@ class ReevBrowserExt(
             private set
         @Synchronized fun add(j: JSONObject) { j.put("seq", ++seq); q.addLast(j); while (q.size > max) { q.removeFirst(); dropped++ } }
         @Synchronized fun clear() { q.clear() }
-        @Synchronized fun read(since: Long, limit: Int, keep: (JSONObject) -> Boolean): JSONObject {
+        @Synchronized fun read(since: Long, limit: Int, key: String = "events", keep: (JSONObject) -> Boolean): JSONObject {
             val out = JSONArray(); var last = since
             for (j in q) { if (j.getLong("seq") <= since || !keep(j)) continue; if (out.length() >= limit) break; out.put(j); last = j.getLong("seq") }
-            return JSONObject().put("events", out).put("nextSeq", if (out.length() == 0) maxOf(since, seq) else last).put("dropped", dropped)
+            return JSONObject().put(key, out).put("nextSeq", if (out.length() == 0) maxOf(since, seq) else last).put("dropped", dropped)
         }
     }
     class Throttle(val offline: Boolean, val latencyMs: Int, val downKbps: Int, val upKbps: Int)
     class TabExt {
         val net = Ring(500); val console = Ring(1000); val errors = Ring(1000)
         @Volatile var watching = false; @Volatile var bodyMax = 0; @Volatile var textOnly = true
-        @Volatile var patterns: List<Regex> = emptyList(); var rawPatterns: List<String> = emptyList()
+        @Volatile var patterns: List<ReevBlockMatch.Rule> = emptyList(); var rawPatterns: List<String> = emptyList()
         @Volatile var preset = "none"; @Volatile var blockedCount = 0; @Volatile var throttle: Throttle? = null
-        var defaultUa: String? = null; @Volatile var dpr = 1.0; @Volatile var touch = false; var shimOn = false
+        var defaultUa: String? = null; @Volatile var uaOverride: String? = null; @Volatile var dpr = 1.0; @Volatile var touch = false; var shimOn = false
     }
     private val exts = HashMap<String, TabExt>()
     fun ext(key: String): TabExt = synchronized(exts) { exts.getOrPut(key) { TabExt() } }
@@ -42,13 +42,10 @@ class ReevBrowserExt(
 
     companion object {
         const val MAX_PATTERNS = 200
-        /** Page-side shim: collects errors/unhandled rejections in window.__reevErr (pulled by getPageErrors) + DPR/touch overrides. */
-        const val SHIM_JS = """(()=>{try{if(window.__reevH)return;window.__reevH=1;window.__reevErr=[];window.__reevErrSeq=0;
-const p=(t,m,s,l,c,st)=>{if(window.__reevErr.length>=1000)window.__reevErr.shift();window.__reevErr.push({type:t,message:String(m).slice(0,4000),source:s||'',line:l||0,col:c||0,stack:st?String(st).slice(0,4000):'',ts:Date.now(),pseq:++window.__reevErrSeq})};
-addEventListener('error',e=>p('error',e.message,e.filename,e.lineno,e.colno,e.error&&e.error.stack));
-addEventListener('unhandledrejection',e=>{const r=e.reason;p('unhandledrejection',r&&r.message||r,'',0,0,r&&r.stack)});
-const d=window.__reevDpr;if(d)Object.defineProperty(window,'devicePixelRatio',{get:()=>d,configurable:true});
-if(window.__reevTouch){Object.defineProperty(navigator,'maxTouchPoints',{get:()=>5,configurable:true});window.ontouchstart=null}}catch(e){}})()"""
+        /** Page-side shim: DPR/touch overrides only (re-applied on every page start; not guaranteed before inline head scripts).
+         *  Page errors come from onConsoleMessage ("Uncaught ..."), which is reliable and survives navigation. */
+        const val SHIM_JS = """(()=>{try{const d=window.__reevDpr;if(d)Object.defineProperty(window,'devicePixelRatio',{get:()=>d,configurable:true});
+if(window.__reevTouch){Object.defineProperty(navigator,'maxTouchPoints',{get:()=>5,configurable:true})}}catch(e){}})()"""
         fun glob(g: String): Regex = Regex("^" + g.split("*").joinToString(".*") { Regex.escape(it) } + "$", RegexOption.IGNORE_CASE)
     }
 
@@ -56,7 +53,7 @@ if(window.__reevTouch){Object.defineProperty(navigator,'maxTouchPoints',{get:()=
     /** First thing in shouldInterceptRequest (after checkUrl). Non-null replaces the network fetch. */
     fun intercept(key: String, r: WebResourceRequest): WebResourceResponse? {
         val e = ext(key); val url = r.url.toString()
-        val hit = e.patterns.any { it.containsMatchIn(url) }
+        val hit = ReevBlockMatch.blocked(e.patterns, url)
         if (e.watching) e.net.add(JSONObject().put("ts", System.currentTimeMillis()).put("url", url).put("method", r.method)
             .put("resourceType", typeOf(r)).put("mainFrame", r.isForMainFrame).put("headers", JSONObject(r.requestHeaders as Map<*, *>))
             .put("blocked", hit).put("hasGesture", r.hasGesture()))
@@ -78,11 +75,14 @@ if(window.__reevTouch){Object.defineProperty(navigator,'maxTouchPoints',{get:()=
     /** WebViewClient.onPageStarted: install the shim (before most page scripts; not guaranteed for inline head scripts). */
     fun onPageStarted(key: String, web: WebView) {
         val e = ext(key)
-        web.evaluateJavascript("window.__reevDpr=${e.dpr};window.__reevTouch=${e.touch};" + SHIM_JS, null)
+        if (e.dpr != 1.0 || e.touch) web.evaluateJavascript("window.__reevDpr=${e.dpr};window.__reevTouch=${e.touch};" + SHIM_JS, null)
     }
     fun onConsole(key: String, m: ConsoleMessage) {
-        ext(key).console.add(JSONObject().put("ts", System.currentTimeMillis()).put("level", lvl(m.messageLevel()))
-            .put("message", m.message().take(4000)).put("source", m.sourceId() ?: "").put("line", m.lineNumber()))
+        val e = ext(key); val level = lvl(m.messageLevel()); val text = m.message().take(4000); val ts = System.currentTimeMillis()
+        e.console.add(JSONObject().put("ts", ts).put("level", level).put("text", text).put("url", m.sourceId() ?: "").put("line", m.lineNumber()).put("column", 0))
+        // Uncaught exceptions and unhandled rejections reach the page as ERROR console messages with this prefix.
+        if (level == "error" && text.startsWith("Uncaught"))
+            e.errors.add(JSONObject().put("ts", ts).put("message", text).put("stack", "").put("url", m.sourceId() ?: "").put("line", m.lineNumber()).put("column", 0))
     }
     private fun lvl(l: ConsoleMessage.MessageLevel) = when (l) { ConsoleMessage.MessageLevel.ERROR -> "error"; ConsoleMessage.MessageLevel.WARNING -> "warn"
         ConsoleMessage.MessageLevel.DEBUG -> "debug"; ConsoleMessage.MessageLevel.TIP -> "info"; else -> "log" }
@@ -108,28 +108,28 @@ if(window.__reevTouch){Object.defineProperty(navigator,'maxTouchPoints',{get:()=
             "getNetworkEvents" -> { val g = cmd.optString("urlGlob").takeIf { it.isNotEmpty() }?.let { glob(it) }; val m = cmd.optString("httpMethod").uppercase(); val t = cmd.optString("resourceType")
                 val r = e.net.read(cmd.optLong("sinceSeq", 0), cmd.optInt("limit", 100).coerceIn(1, 500)) { j ->
                     (g == null || g.containsMatchIn(j.optString("url"))) && (m.isEmpty() || j.optString("method") == m) && (t.isEmpty() || j.optString("resourceType") == t) }
-                r.put("timing", perfTiming(key)) }
+                r.put("timing", perfTiming(key)).put("bodiesCaptured", false) }
             "setBlockList" -> { val a = cmd.getJSONArray("patterns"); require(a.length() <= MAX_PATTERNS) { "too many patterns" }
                 val raw = (0 until a.length()).map { a.getString(it) }; require(raw.all { it.isNotBlank() && it.length <= 500 }) { "bad pattern" }
-                e.patterns = raw.map { glob(it).let { rx -> Regex(rx.pattern.removePrefix("^").removeSuffix("$"), RegexOption.IGNORE_CASE) } }; e.rawPatterns = raw
+                e.patterns = raw.map { ReevBlockMatch.parse(it) }; e.rawPatterns = raw
                 JSONObject().put("patterns", JSONArray(raw)).put("blockedCount", e.blockedCount) }
             "getBlockList" -> JSONObject().put("patterns", JSONArray(e.rawPatterns)).put("blockedCount", e.blockedCount)
             "clearBlockList" -> { e.patterns = emptyList(); e.rawPatterns = emptyList(); JSONObject().put("patterns", JSONArray()) }
             "getConsoleLogs" -> { val lv = cmd.optJSONArray("levels")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }
-                e.console.read(cmd.optLong("sinceSeq", 0), cmd.optInt("limit", 200).coerceIn(1, 1000)) { lv == null || it.optString("level") in lv } }
-            "clearConsoleLogs" -> { e.console.clear(); e.errors.clear(); onUi { webOf(key).evaluateJavascript("window.__reevErr=[]", null) }; JSONObject() }
-            "getPageErrors" -> { pullErrors(key, e); e.errors.read(cmd.optLong("sinceSeq", 0), cmd.optInt("limit", 200).coerceIn(1, 1000)) { true } }
+                e.console.read(cmd.optLong("sinceSeq", 0), cmd.optInt("limit", 200).coerceIn(1, 1000), "entries") { lv == null || it.optString("level") in lv } }
+            "clearConsoleLogs" -> { e.console.clear(); e.errors.clear(); JSONObject() }
+            "getPageErrors" -> e.errors.read(cmd.optLong("sinceSeq", 0), cmd.optInt("limit", 200).coerceIn(1, 1000), "entries") { true }
             "getCookies" -> JSONObject().put("cookies", cookies(key, cmd)).put("note", "httpOnly/expiry/SameSite are not exposed by CookieManager")
-            "setCookie" -> { val u = checkUrl(cmd.getString("url")); setCookie(u, cmd); onUi { CookieManager.getInstance().flush() }; JSONObject() }
+            "setCookie" -> { val u = checkUrl(if (cmd.has("url")) cmd.getString("url") else "https://" + cmd.getString("domain").trimStart('.')); setCookie(u, cmd); onUi { CookieManager.getInstance().flush() }; JSONObject() }
             "clearCookies" -> { clearCookies(key, cmd); JSONObject() }
-            "getStorage" -> JSONObject().put("items", storageGet(key, cmd.getString("area")))
+            "getStorage" -> { sameOrigin(key, cmd.optString("origin")); JSONObject().put("storage", storageGet(key, cmd.getString("area"))) }
             "setStorageItem" -> { storageOp(key, cmd.getString("area"), "setItem", cmd.getString("key"), cmd.getString("value")); JSONObject() }
             "removeStorageItem" -> { storageOp(key, cmd.getString("area"), "removeItem", cmd.getString("key"), null); JSONObject() }
             "clearStorage" -> { storageOp(key, cmd.getString("area"), "clear", null, null); JSONObject() }
-            "exportSession" -> exportSession(key)
+            "exportSession" -> JSONObject().put("session", exportSession(key))
             "importSession" -> importSession(key, cmd)
             "setUserAgent" -> { val web = webOf(key); val ua = if (cmd.optBoolean("reset")) null else cmd.getString("userAgent").ifEmpty { null }
-                onUi { if (e.defaultUa == null) e.defaultUa = web.settings.userAgentString; web.settings.userAgentString = ua ?: e.defaultUa }
+                onUi { if (e.defaultUa == null) e.defaultUa = web.settings.userAgentString; web.settings.userAgentString = ua ?: e.defaultUa }; e.uaOverride = ua
                 JSONObject().put("userAgent", ua ?: JSONObject.NULL).put("note", "applies from the next navigation") }
             "setDeviceMetrics" -> { if (cmd.optBoolean("reset")) { e.dpr = 1.0; e.touch = false; JSONObject().put("emulating", false).put("note", "viewport restored by browserViewportSet") }
                 else { val w = cmd.getInt("width"); val h = cmd.getInt("height"); require(w in 320..3840 && h in 320..2160) { "viewport out of range" }
@@ -143,18 +143,17 @@ if(window.__reevTouch){Object.defineProperty(navigator,'maxTouchPoints',{get:()=
             else -> null
         }
     }
-    private fun throttleJson(e: TabExt) = JSONObject().put("throttle", e.throttle?.let { JSONObject().put("preset", e.preset).put("offline", it.offline).put("latencyMs", it.latencyMs).put("downKbps", it.downKbps).put("upKbps", it.upKbps) } ?: JSONObject.NULL)
-        .put("note", "offline blocks every request; latencyMs delays each intercepted request; throughput is not shaped")
+    private fun throttleJson(e: TabExt): JSONObject {
+        val t = e.throttle
+        val o = JSONObject().put("preset", if (t == null) "none" else e.preset).put("offline", t?.offline ?: false).put("latencyMs", t?.latencyMs ?: 0)
+            .put("downKbps", t?.downKbps ?: 0).put("upKbps", t?.upKbps ?: 0)
+        return JSONObject().put("throttle", o).put("note", "offline answers every request with 503; latencyMs delays each request; throughput (downKbps/upKbps) is recorded but NOT shaped")
+    }
+    /** Extra page-state fields (schema page_state): blockedCount, userAgent override, active throttle preset. */
+    fun stateExtras(key: String, into: JSONObject): JSONObject { val e = ext(key)
+        into.put("blockedCount", e.blockedCount); e.uaOverride?.let { into.put("userAgent", it) }; if (e.throttle != null) into.put("networkThrottle", e.preset); return into }
 
     private fun applyPageOverrides(key: String, e: TabExt) { onUi { webOf(key).evaluateJavascript("window.__reevDpr=${e.dpr};window.__reevTouch=${e.touch};try{Object.defineProperty(window,'devicePixelRatio',{get:()=>${e.dpr},configurable:true})}catch(x){}", null) } }
-    @Volatile private var lastPseq = HashMap<String, Long>()
-    private fun pullErrors(key: String, e: TabExt) {
-        val raw: JSONArray? = try { evalJson(key, "JSON.stringify({e:window.__reevErr||[]})").optJSONArray("e") } catch (x: Exception) { null }
-        val arr = raw ?: return
-        val seen = synchronized(lastPseq) { lastPseq[key] ?: 0L }; var max = seen
-        for (i in 0 until arr.length()) { val j = arr.getJSONObject(i); val p = j.optLong("pseq"); if (p <= seen) continue; max = maxOf(max, p); j.remove("pseq"); e.errors.add(j) }
-        synchronized(lastPseq) { lastPseq[key] = max }
-    }
     /** status/size/duration for finished resources (PerformanceResourceTiming), pulled with no bridge. */
     private fun perfTiming(key: String): JSONArray = try {
         evalJson(key, "JSON.stringify({t:performance.getEntriesByType('resource').slice(-300).map(r=>({url:r.name,status:r.responseStatus||0,initiator:r.initiatorType,startMs:Math.round(r.startTime),durationMs:Math.round(r.duration),transferSize:r.transferSize||0}))})").optJSONArray("t") ?: JSONArray()
@@ -191,9 +190,18 @@ if(window.__reevTouch){Object.defineProperty(navigator,'maxTouchPoints',{get:()=
     }
     private fun area(a: String): String = when (a) { "local" -> "localStorage"; "session" -> "sessionStorage"; else -> throw IllegalArgumentException("area must be local|session") }
     private fun storageGet(key: String, a: String): JSONObject = evalJson(key, "JSON.stringify(Object.assign({},${area(a)}))")
+    /** Storage is reachable only for the page's own origin; a different `origin` is refused, never silently ignored. */
+    private fun sameOrigin(key: String, origin: String) {
+        val cur = (onUi { webOf(key).url } as String?) ?: throw IllegalStateException("no page loaded")
+        if (origin.isEmpty()) return
+        val u = java.net.URI(cur); val here = "${u.scheme}://${u.authority}"
+        require(origin.trimEnd('/').equals(here, ignoreCase = true)) { "storage is only readable for the current origin ($here), not $origin" }
+    }
     private fun storageOp(key: String, a: String, op: String, k: String?, v: String?) {
         val args = listOfNotNull(k, v).joinToString(",") { JSONObject.quote(it) }
-        onUi { webOf(key).evaluateJavascript("try{${area(a)}.$op($args)}catch(e){}", null) }
+        // Report failure (opaque origin on about:blank, quota) instead of answering ok for a write that did not happen.
+        val r = evalJson(key, "(()=>{try{${area(a)}.$op($args);return JSON.stringify({ok:true})}catch(e){return JSON.stringify({ok:false,m:String(e)})}})()")
+        require(r.optBoolean("ok")) { "storage write failed: " + r.optString("m", "no page loaded") }
     }
     private fun exportSession(key: String): JSONObject {
         val url = (onUi { webOf(key).url } as String?) ?: throw IllegalStateException("no page loaded")

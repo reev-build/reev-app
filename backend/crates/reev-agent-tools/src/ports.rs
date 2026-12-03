@@ -446,3 +446,18 @@ pub mod fakes {
     }
 
 }
+
+/// 2P mode (spec §34): remote database access. Same architecture as BrowserControlPort: the
+/// tools (DbQuery/DbSchema/...) call the port; the connection and credentials never leave the
+/// host process. Errors travel as (code, message) with the reference codes
+/// (db_unavailable, db_profile_missing, read_only_violation, query_timeout, connection_failed,
+/// query_failed) so the model can act on them.
+pub trait DbQueryPort: Send + Sync {
+    /// availability.available: profile file valid + secret present.
+    fn available(&self) -> bool;
+    /// Read-only SELECT. Caps (200 rows / 64KB) are enforced by the implementation; truncation
+    /// is declared in the result ({columns, rows, truncated, rowCount, elapsedMs}).
+    fn query(&self, sql: &str) -> Result<Value, (String, String)>;
+    /// Schema summary from the catalogs: {schema (compact text), truncated, tableCount, elapsedMs}.
+    fn schema(&self, scope: Option<&str>) -> Result<Value, (String, String)>;
+}

@@ -288,7 +288,7 @@ impl AgentTools {
     /// approval; sandbox roots, protected paths and deny rules still apply.
     pub fn session(&self, ctx: &ToolContext) -> Arc<ToolCtx> {
         let mut m = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
-        m.entry(ctx.session_id.clone())
+        let c = m.entry(ctx.session_id.clone())
             .or_insert_with(|| {
                 let mut c = ToolCtx::new(&ctx.cwd, self.perms(Mode::Yolo, &ctx.cwd), Arc::new(crate::perm::DenyAsker));
                 c.manage_mode = false;
@@ -298,7 +298,11 @@ impl AgentTools {
                 *c.history.lock().unwrap_or_else(|e| e.into_inner()) = self.history.clone();
                 Arc::new(c)
             })
-            .clone()
+            .clone();
+        // The mode can change mid-session (composer switch); stamp it on every call so
+        // mode-gated tools (2P DbQuery/DbSchema) see the live value.
+        *c.session_mode.lock().unwrap_or_else(|e| e.into_inner()) = ctx.mode;
+        c
     }
     /// The session was stopped: kill the background processes it started (state is kept).
     pub fn stop_session(&self, session_id: &str) {
@@ -658,7 +662,7 @@ mod tests {
     }
 
     fn tctx(sid: &str, cwd: &str) -> ToolContext {
-        ToolContext { turn_id: String::new(), session_id: sid.into(), cwd: cwd.into(), mode: reev_agent_core::types::Mode::Build, todos: Default::default(), input: None, subagents: None, session_kind: reev_agent_core::types::SessionKind::Main }
+        ToolContext { turn_id: String::new(), session_id: sid.into(), cwd: cwd.into(), mode: reev_agent_core::types::Mode::Build, todos: Default::default(), input: None, subagents: None, session_kind: Default::default() }
     }
 
     fn call(name: &str, input: serde_json::Value) -> ToolCall {

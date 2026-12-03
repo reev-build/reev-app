@@ -503,6 +503,26 @@ pub fn build_production_agent(
     let mut skill_tool = reev_agent_tools::skill_tool::SkillTool::standard(files_dir, Some(workspace));
     skill_tool.roots.push(("builtin".into(), files_dir.join(".zcode").join("assets").join("builtin_skills")));
     reg.register(Arc::new(skill_tool));
+    // 2P mode (spec §34): DbQueryPort backed by the db-profile service. The tools are registered
+    // unconditionally (the registry is shared across sessions); the engine surfaces them only in
+    // twop sessions, and the handlers re-check mode + profile with the reference's guidance text.
+    {
+        struct DbPortAdapter(Arc<reev_services::rpc::Services>);
+        impl reev_agent_tools::ports::DbQueryPort for DbPortAdapter {
+            fn available(&self) -> bool {
+                self.0.db_profile.db_available()
+            }
+            fn query(&self, sql: &str) -> Result<Value, (String, String)> {
+                self.0.db_profile.query(sql)
+            }
+            fn schema(&self, scope: Option<&str>) -> Result<Value, (String, String)> {
+                self.0.db_profile.schema(scope)
+            }
+        }
+        let db_port: Arc<dyn reev_agent_tools::ports::DbQueryPort> = Arc::new(DbPortAdapter(services_arc.clone()));
+        reg.register(Arc::new(reev_agent_tools::db_tools::DbQueryTool { port: db_port.clone() }));
+        reg.register(Arc::new(reev_agent_tools::db_tools::DbSchemaTool { port: db_port }));
+    }
     // Doctor: harness self-diagnostics. Built-in cache-layout check runs over a snapshot of the
     // registered tool defs (the system prompt is assembled per session by the engine, so only
     // the tools half is checked from here), plus host probes: sessions-root writable, provider

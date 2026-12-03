@@ -2749,6 +2749,7 @@ dependencies = [
  "base64",
  "cipher",
  "flate2",
+ "futures-util",
  "libc",
  "log",
  "rand",

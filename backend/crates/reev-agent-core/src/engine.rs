@@ -1704,6 +1704,12 @@ impl Engine {
         if s.meta.lock().unwrap_or_else(|e| e.into_inner()).kind() != SessionKind::WorkflowActor {
             live.retain(|t| !ACTOR_ONLY_TOOLS.contains(&t.name.as_str()));
         }
+        // 2P tools ride only in twop mode (reference §34 includeDbTools; shared registry, so the
+        // surface is filtered per session mode - switching modes changes the set through the
+        // normal snapshot/hold logic below).
+        if s.meta.lock().unwrap_or_else(|e| e.into_inner()).mode != Mode::Twop {
+            live.retain(|t| !TWOP_DB_TOOLS.contains(&t.name.as_str()));
+        }
         if self.0.cfg.tool_output_trim_tokens.is_some() {
             live.push(ToolSpec { name: crate::trim::GET_TOOL.into(), description: "Read part of a tool result that was trimmed. Args: id (the id in the trim marker), offset (tokens, default 0), limit (tokens).".into(), input_schema: json!({"type": "object", "properties": {"id": {"type": "string"}, "offset": {"type": "integer"}, "limit": {"type": "integer"}}, "required": ["id"]}) });
         }

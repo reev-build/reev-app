@@ -74,6 +74,8 @@ pub struct ConnCfg {
 
 enum DbReq {
     Test { cfg: ConnCfg, resp: SyncSender<TestOutcome> },
+    Query { fingerprint: String, cfg: ConnCfg, sql: String, resp: SyncSender<Result<Value, (String, String)>> },
+    Schema { fingerprint: String, cfg: ConnCfg, resp: SyncSender<Result<Value, (String, String)>> },
 }
 
 struct TestOutcome {
@@ -91,14 +93,61 @@ fn worker_loop(rx: Receiver<DbReq>) {
             return;
         }
     };
+    // One reusable connection; the profile fingerprint (incl. updatedAt) forces a reconnect on
+    // every save, and an idle connection is reopened after POOL_IDLE_TIMEOUT.
+    let mut pool: Option<PoolEntry> = None;
     for req in rx {
         match req {
             DbReq::Test { cfg, resp } => {
                 let out = rt.block_on(test_connection(cfg));
                 let _ = resp.send(out);
             }
+            DbReq::Query { fingerprint, cfg, sql, resp } => {
+                let out = rt.block_on(async {
+                    let client = match pooled_client(&mut pool, &fingerprint, &cfg).await {
+                        Ok(c) => c,
+                        Err(e) => return Err(e),
+                    };
+                    let (r, poisoned) = run_query(client, &sql).await;
+                    if poisoned {
+                        pool = None;
+                    } else if let Some(p) = pool.as_mut() {
+                        p.last_used = Instant::now();
+                    }
+                    r
+                });
+                let _ = resp.send(out);
+            }
+            DbReq::Schema { fingerprint, cfg, resp } => {
+                let out = rt.block_on(async {
+                    let client = match pooled_client(&mut pool, &fingerprint, &cfg).await {
+                        Ok(c) => c,
+                        Err(e) => return Err(e),
+                    };
+                    let (r, poisoned) = run_schema(client).await;
+                    if poisoned {
+                        pool = None;
+                    } else if let Some(p) = pool.as_mut() {
+                        p.last_used = Instant::now();
+                    }
+                    r
+                });
+                let _ = resp.send(out);
+            }
         }
     }
+}
+
+async fn pooled_client<'a>(pool: &'a mut Option<PoolEntry>, fingerprint: &str, cfg: &ConnCfg) -> Result<&'a mut PooledClient, (String, String)> {
+    let fresh = match pool.as_ref() {
+        Some(p) if p.fingerprint == fingerprint && p.last_used.elapsed() < POOL_IDLE_TIMEOUT => false,
+        _ => true,
+    };
+    if fresh {
+        let client = connect_client(cfg).await?;
+        *pool = Some(PoolEntry { fingerprint: fingerprint.to_string(), client, last_used: Instant::now() });
+    }
+    Ok(&mut pool.as_mut().unwrap().client)
 }
 
 fn tiberius_config(cfg: &ConnCfg) -> tiberius::Config {
@@ -350,5 +399,420 @@ impl DbProfileService {
             "test" => self.test(a.first().filter(|v| !v.is_null())),
             m => Err(ServiceError::UnknownMethod(format!("db-profile.{m}"))),
         }
+    }
+
+    // ---- DbQueryPort backing (called by the reev-android adapter; errors are (code, message)) ----
+
+    /// availability.available: profile file valid + secret present.
+    pub fn db_available(&self) -> bool {
+        let p = self.read_profile();
+        self.availability(p.as_ref())["available"] == true
+    }
+
+    fn pooled_req(&self, make: impl FnOnce(String, ConnCfg, SyncSender<Result<Value, (String, String)>>) -> DbReq) -> Result<Value, (String, String)> {
+        let profile = self.read_profile().ok_or_else(|| ("db_profile_missing".into(), "configure the 2P profile first".into()))?;
+        if !self.secret_ready() {
+            return Err(("db_unavailable".into(), "the 2P database secret is missing - re-enter the password in Settings".into()));
+        }
+        let cfg = self.resolve_conn(None).map_err(|e| ("db_profile_missing".into(), e.to_string()))?;
+        // updatedAt is in the fingerprint: every save reconnects (reference invalidateDbPool).
+        let fingerprint = format!(
+            "{}|{}|{}|{}|{}|{}",
+            cfg.host,
+            cfg.port,
+            cfg.username,
+            cfg.database,
+            cfg.encrypt,
+            profile["updatedAt"].as_str().unwrap_or("")
+        );
+        let (rtx, rrx) = std::sync::mpsc::sync_channel(1);
+        if self.worker_tx().send(make(fingerprint, cfg, rtx)).is_err() {
+            return Err(("db_unavailable".into(), "db worker unavailable".into()));
+        }
+        match rrx.recv_timeout(WATCHDOG) {
+            Ok(r) => r,
+            Err(_) => Err(("query_timeout".into(), "request exceeded the watchdog".into())),
+        }
+    }
+
+    /// Read-only SELECT with the reference caps. Write/DDL is rejected before any network work.
+    pub fn query(&self, sql: &str) -> Result<Value, (String, String)> {
+        if let Err(kw) = assert_read_only(sql) {
+            return Err(("read_only_violation".into(), format!("2P mode is read-only - statement blocked ({kw})")));
+        }
+        self.pooled_req(|fingerprint, cfg, resp| DbReq::Query { fingerprint, cfg, sql: sql.to_string(), resp })
+    }
+
+    /// Catalog summary: every user table with columns, types, nullability, PK flags.
+    pub fn schema(&self, _scope: Option<&str>) -> Result<Value, (String, String)> {
+        self.pooled_req(|fingerprint, cfg, resp| DbReq::Schema { fingerprint, cfg, resp })
+    }
+}
+
+// ---------------------------------------------------------------- 2P query path (o143)
+//
+// Reference: packages/server/src/dbQueryService.ts. The pool is a single reusable connection on
+// the worker thread (the worker serializes requests; a chat is not OLTP - the reference pool's
+// max 3 exists for concurrent HTTP requests, which the single-worker channel already serializes).
+// The pool key is the profile fingerprint INCLUDING updatedAt, so every save reconnects.
+
+const MAX_ROWS: usize = 200;
+const MAX_RESULT_CHARS: usize = 64 * 1024;
+const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// Reference FORBIDDEN_SQL_KEYWORDS (dbQueryService.ts) - the port, including the sp_/xp_
+/// prefix convention and the comment/quote stripping before matching.
+const FORBIDDEN_SQL_KEYWORDS: [&str; 26] = [
+    "insert", "update", "delete", "merge", "drop", "alter", "create", "truncate", "exec", "execute", "grant", "revoke", "deny",
+    "backup", "restore", "sp_", "xp_", "shutdown", "begin tran", "commit", "rollback", "dbcc", "bulk insert", "openrowset",
+    "openquery", "opendatasource",
+];
+
+/// Strip -- line comments, /* */ blocks and '...' string bodies (with '' escapes), lowercase.
+/// Without this "select -- drop" is refused falsely and "update" inside a string passes.
+fn strip_sql(sql: &str) -> String {
+    let cs: Vec<char> = sql.chars().collect();
+    let mut out = String::with_capacity(cs.len());
+    let mut i = 0;
+    while i < cs.len() {
+        let c = cs[i];
+        if c == '-' && i + 1 < cs.len() && cs[i + 1] == '-' {
+            while i < cs.len() && cs[i] != '\n' {
+                i += 1;
+            }
+            out.push(' ');
+        } else if c == '/' && i + 1 < cs.len() && cs[i + 1] == '*' {
+            i += 2;
+            while i + 1 < cs.len() && !(cs[i] == '*' && cs[i + 1] == '/') {
+                i += 1;
+            }
+            i = (i + 2).min(cs.len());
+            out.push(' ');
+        } else if c == '\'' {
+            i += 1;
+            while i < cs.len() {
+                if cs[i] == '\'' {
+                    if i + 1 < cs.len() && cs[i + 1] == '\'' {
+                        i += 2;
+                        continue;
+                    }
+                    break;
+                }
+                i += 1;
+            }
+            i = (i + 1).min(cs.len());
+            out.push_str("''");
+        } else {
+            out.push(c.to_ascii_lowercase());
+            i += 1;
+        }
+    }
+    out
+}
+
+fn word_boundary_match(hay: &str, word: &str) -> bool {
+    // \b<word>\b where the word may contain a space (matched as \s+); a trailing "_" means
+    // prefix match of identifiers (\bsp[a-z0-9_]*).
+    let pattern = if let Some(stem) = word.strip_suffix('_') {
+        format!(r"\b{}[a-z0-9_]*", regex::escape(stem))
+    } else {
+        let body = word.split(' ').map(regex::escape).collect::<Vec<_>>().join(r"\s+");
+        format!(r"\b{}\b", body)
+    };
+    regex::Regex::new(&pattern).map(|r| r.is_match(hay)).unwrap_or(false)
+}
+
+/// Read-only enforcement (reference assertReadOnlyQuery). Err carries the offending keyword.
+pub fn assert_read_only(sql: &str) -> Result<(), String> {
+    let stripped = strip_sql(sql);
+    for kw in FORBIDDEN_SQL_KEYWORDS {
+        if word_boundary_match(&stripped, kw) {
+            return Err(kw.to_string());
+        }
+    }
+    Ok(())
+}
+
+fn civil(days_from_epoch: i64) -> (i64, u32, u32) {
+    let z = days_from_epoch + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let (d, mo) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+    (if mo <= 2 { y + 1 } else { y }, mo as u32, d as u32)
+}
+
+fn fmt_hms(total_secs: u64, millis: u32) -> String {
+    let (h, m, s) = (total_secs / 3600, (total_secs % 3600) / 60, total_secs % 60);
+    if millis > 0 {
+        format!("{h:02}:{m:02}:{s:02}.{millis:03}")
+    } else {
+        format!("{h:02}:{m:02}:{s:02}")
+    }
+}
+
+/// TDS date/time types without a chrono dep. Date: days since 0001-01-01; DateTime: days since
+/// 1900-01-01 + 1/300s fragments; SmallDateTime: days + minute fragments; Time: 10^-scale s.
+fn fmt_date(days_since_0001: i64) -> String {
+    let (y, mo, d) = civil(days_since_0001 - 719_162);
+    format!("{y:04}-{mo:02}-{d:02}")
+}
+
+fn fmt_time(increments: u64, scale: u8) -> String {
+    let scale = scale.min(7) as u32;
+    let unit = 10u64.pow(scale);
+    let secs = increments / unit;
+    let frac = increments % unit;
+    let millis = (frac as u128 * 1000 / unit as u128) as u32;
+    fmt_hms(secs, millis)
+}
+
+fn fmt_datetime(days_since_1900: i64, secs: u64, millis: u32) -> String {
+    let (y, mo, d) = civil(days_since_1900 - 25_567);
+    format!("{y:04}-{mo:02}-{d:02} {}", fmt_hms(secs, millis))
+}
+
+fn serialize_cell(cd: &tiberius::ColumnData) -> Value {
+    use tiberius::ColumnData as C;
+    match cd {
+        C::U8(v) => v.map(|n| json!(n)).unwrap_or(Value::Null),
+        C::I16(v) => v.map(|n| json!(n)).unwrap_or(Value::Null),
+        C::I32(v) => v.map(|n| json!(n)).unwrap_or(Value::Null),
+        C::I64(v) => v.map(|n| json!(n)).unwrap_or(Value::Null),
+        C::F32(v) => v.and_then(|f| if f.is_finite() { Some(json!(f)) } else { None }).unwrap_or(Value::Null),
+        C::F64(v) => v.and_then(|f| if f.is_finite() { Some(json!(f)) } else { None }).unwrap_or(Value::Null),
+        C::Bit(v) => v.map(|b| json!(b)).unwrap_or(Value::Null),
+        C::String(v) => v.as_ref().map(|s| json!(s.as_ref())).unwrap_or(Value::Null),
+        C::Guid(v) => v.map(|g| json!(g.to_string())).unwrap_or(Value::Null),
+        C::Binary(v) => v.as_ref().map(|b| json!(base64::Engine::encode(&base64::engine::general_purpose::STANDARD, b.as_ref()))).unwrap_or(Value::Null),
+        // Exact decimal as string: an f64 conversion would lose precision silently.
+        C::Numeric(v) => v.as_ref().map(|n| json!(n.to_string())).unwrap_or(Value::Null),
+        C::Xml(v) => v.as_ref().map(|x| json!(x.as_ref().to_string())).unwrap_or(Value::Null),
+        C::DateTime(v) => v
+            .map(|dt| {
+                let secs = (dt.seconds_fragments() / 300) as u64;
+                let millis = ((dt.seconds_fragments() % 300) as u64 * 1000 / 300) as u32;
+                json!(fmt_datetime(dt.days() as i64, secs, millis))
+            })
+            .unwrap_or(Value::Null),
+        C::SmallDateTime(v) => v
+            .map(|dt| {
+                let secs = (dt.seconds_fragments() / 300) as u64;
+                let millis = ((dt.seconds_fragments() % 300) as u64 * 1000 / 300) as u32;
+                json!(fmt_datetime(dt.days() as i64, secs, millis))
+            })
+            .unwrap_or(Value::Null),
+        C::Time(v) => v.map(|t| json!(fmt_time(t.increments(), t.scale()))).unwrap_or(Value::Null),
+        C::Date(v) => v.map(|d| json!(fmt_date(d.days() as i64))).unwrap_or(Value::Null),
+        C::DateTime2(v) => v
+            .map(|dt| json!(format!("{} {}", fmt_date(dt.date().days() as i64), fmt_time(dt.time().increments(), dt.time().scale()))))
+            .unwrap_or(Value::Null),
+        C::DateTimeOffset(v) => v
+            .map(|dt| {
+                let d2 = dt.datetime2();
+                let off = dt.offset() as i64;
+                json!(format!(
+                    "{} {} {}{:02}:{:02}",
+                    fmt_date(d2.date().days() as i64),
+                    fmt_time(d2.time().increments(), d2.time().scale()),
+                    if off < 0 { "-" } else { "+" },
+                    off.abs() / 60,
+                    off.abs() % 60
+                ))
+            })
+            .unwrap_or(Value::Null),
+    }
+}
+
+type PooledClient = tiberius::Client<tokio_util::compat::Compat<tokio::net::TcpStream>>;
+
+struct PoolEntry {
+    fingerprint: String,
+    client: PooledClient,
+    last_used: Instant,
+}
+
+const SCHEMA_SQL: &str = "SELECT s.name AS [schema], t.name AS [table], c.name AS [column], ty.name AS [type], c.is_nullable, CASE WHEN kc.column_id IS NULL THEN 0 ELSE 1 END AS [pk] \
+FROM sys.tables t \
+JOIN sys.schemas s ON s.schema_id = t.schema_id \
+JOIN sys.columns c ON c.object_id = t.object_id \
+JOIN sys.types ty ON ty.user_type_id = c.user_type_id \
+LEFT JOIN (SELECT ic.object_id, ic.column_id FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id WHERE i.is_primary_key = 1) kc \
+ON kc.object_id = t.object_id AND kc.column_id = c.column_id \
+WHERE t.is_ms_shipped = 0 \
+ORDER BY s.name, t.name, c.column_id";
+
+async fn connect_client(cfg: &ConnCfg) -> Result<PooledClient, (String, String)> {
+    use tokio_util::compat::TokioAsyncWriteCompatExt;
+    let addr = (cfg.host.as_str(), cfg.port);
+    let tcp = match tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::TcpStream::connect(addr)).await {
+        Ok(Ok(t)) => t,
+        Ok(Err(e)) => return Err(("connection_failed".into(), e.to_string())),
+        Err(_) => return Err(("query_timeout".into(), "TCP connect exceeded 15s".into())),
+    };
+    let _ = tcp.set_nodelay(true);
+    match tokio::time::timeout(LOGIN_AND_QUERY_TIMEOUT, tiberius::Client::connect(tiberius_config(cfg), tcp.compat_write())).await {
+        Ok(Ok(c)) => Ok(c),
+        Ok(Err(e)) => Err(("connection_failed".into(), format!("login: {e}"))),
+        Err(_) => Err(("query_timeout".into(), "login exceeded 15s".into())),
+    }
+}
+
+/// Run one read-only query on a pooled connection. A poisoned connection (mid-stream timeout or
+/// transport error while draining a truncated result) is reported with `poisoned` so the worker
+/// drops it instead of reusing it.
+async fn run_query(client: &mut PooledClient, sql: &str) -> (Result<Value, (String, String)>, bool) {
+    use futures_util::TryStreamExt;
+    let t0 = Instant::now();
+    let mut stream = match tokio::time::timeout(LOGIN_AND_QUERY_TIMEOUT, client.simple_query(sql)).await {
+        Ok(Ok(s)) => s,
+        Ok(Err(e)) => return (Err(("query_failed".into(), e.to_string())), true),
+        Err(_) => return (Err(("query_timeout".into(), "query exceeded 15s".into())), true),
+    };
+    let mut columns: Vec<Value> = vec![];
+    let mut rows: Vec<Value> = vec![];
+    let mut chars = 0usize;
+    let mut truncated = false;
+    let mut done_sets = false;
+    loop {
+        let item = match tokio::time::timeout(LOGIN_AND_QUERY_TIMEOUT, stream.try_next()).await {
+            Ok(Ok(i)) => i,
+            Ok(Err(e)) => return (Err(("query_failed".into(), e.to_string())), true),
+            Err(_) => return (Err(("query_timeout".into(), "query exceeded 15s".into())), true),
+        };
+        let Some(item) = item else { break };
+        match item {
+            tiberius::QueryItem::Row(row) => {
+                if done_sets {
+                    continue; // only the first result set is surfaced (DbQuery contract)
+                }
+                if columns.is_empty() {
+                    columns = row.columns().iter().map(|c| json!({"name": c.name(), "type": format!("{:?}", c.column_type())})).collect();
+                }
+                if rows.len() >= MAX_ROWS {
+                    truncated = true;
+                    continue; // keep draining so the pooled connection stays usable
+                }
+                let mut obj = serde_json::Map::new();
+                let mut overflow = false;
+                for (col, cell) in row.cells() {
+                    let v = serialize_cell(cell);
+                    let len = v.as_str().map(|s| s.len()).unwrap_or_else(|| v.to_string().len());
+                    if chars + len > MAX_RESULT_CHARS {
+                        truncated = true;
+                        overflow = true;
+                        break;
+                    }
+                    chars += len;
+                    obj.insert(col.name().to_string(), v);
+                }
+                if overflow {
+                    continue; // drain the rest
+                }
+                rows.push(Value::Object(obj));
+            }
+            tiberius::QueryItem::Metadata(_) => {
+                if !rows.is_empty() {
+                    done_sets = true;
+                }
+            }
+        }
+    }
+    (
+        Ok(json!({"columns": columns, "rows": rows, "truncated": truncated, "rowCount": rows.len(), "elapsedMs": t0.elapsed().as_millis() as u64})),
+        false,
+    )
+}
+
+async fn run_schema(client: &mut PooledClient) -> (Result<Value, (String, String)>, bool) {
+    let t0 = Instant::now();
+    let (r, poisoned) = run_query(client, SCHEMA_SQL).await;
+    let v = match r {
+        Ok(v) => v,
+        Err(e) => return (Err(e), poisoned),
+    };
+    let mut out = String::new();
+    let mut tables: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
+    for row in v["rows"].as_array().cloned().unwrap_or_default() {
+        let key = format!("{}.{}", row["schema"].as_str().unwrap_or(""), row["table"].as_str().unwrap_or(""));
+        let ty = row["type"].as_str().unwrap_or("");
+        let mut spec = format!("{} {}{}", row["column"].as_str().unwrap_or(""), ty, if row["is_nullable"] == true { "?" } else { "" });
+        if row["pk"] == json!(1) {
+            spec.push_str(" PK");
+        }
+        tables.entry(key).or_default().push(spec);
+    }
+    let table_count = tables.len();
+    let mut truncated = false;
+    for (name, cols) in &tables {
+        let line = format!("{name}({})\n", cols.join(", "));
+        if out.len() + line.len() > MAX_RESULT_CHARS {
+            truncated = true;
+            break;
+        }
+        out.push_str(&line);
+    }
+    (Ok(json!({"schema": out, "truncated": truncated, "tableCount": table_count, "elapsedMs": t0.elapsed().as_millis() as u64})), poisoned)
+}
+
+#[cfg(test)]
+mod read_only_tests {
+    use super::assert_read_only;
+
+    #[test]
+    fn selects_pass() {
+        assert!(assert_read_only("SELECT TOP 10 * FROM dbo.T").is_ok());
+        assert!(assert_read_only("  with x as (select 1 as a) select * from x").is_ok());
+        assert!(assert_read_only("SELECT a FROM t ORDER BY 1").is_ok());
+    }
+
+    #[test]
+    fn comments_and_strings_are_stripped_first() {
+        // "select -- drop" must not be refused; "update" inside a string must pass.
+        assert!(assert_read_only("select 1 -- drop table t").is_ok());
+        assert!(assert_read_only("select 'update' as word").is_ok());
+        assert!(assert_read_only("select /* delete */ 1").is_ok());
+        assert!(assert_read_only("select 'it''s' as s").is_ok());
+    }
+
+    #[test]
+    fn writes_and_ddl_are_rejected() {
+        for sql in [
+            "insert into t values (1)",
+            "UPDATE t set a = 1",
+            "delete from t",
+            "merge into t using s on 1=1",
+            "drop table t",
+            "alter table t add c int",
+            "create table t (a int)",
+            "truncate table t",
+            "exec sp_who",
+            "execute dbo.thing",
+            "grant select on t to u",
+            "backup database d to disk = 'x'",
+            "shutdown",
+            "begin tran",
+            "commit",
+            "rollback",
+            "dbcc checkdb",
+            "bulk insert t from 'x'",
+            "select * from openrowset('x')",
+            "select * from openquery(link, 'x')",
+        ] {
+            assert!(assert_read_only(sql).is_err(), "should be rejected: {sql}");
+        }
+    }
+
+    #[test]
+    fn sp_and_xp_are_prefix_matches() {
+        assert!(assert_read_only("sp_helpdb").is_err());
+        assert!(assert_read_only("xp_cmdshell 'dir'").is_err());
+        // a column named "sp_count" is also a prefix match - same as the reference
+        assert!(assert_read_only("select sp_count from t").is_err());
+        // a bare "sp" word matches the reference's prefix regex too (\bsp[a-z0-9_]*) - rejected on purpose
+        assert!(assert_read_only("select 1 as sp").is_err());
     }
 }

@@ -78,6 +78,7 @@ pub mod session_context;
 pub mod semantic;
 pub mod simple;
 pub mod skill_tool;
+pub mod db_tools;
 pub mod streaming;
 pub mod planner;
 pub mod orchestrator;
@@ -189,6 +190,8 @@ pub struct ToolCtx {
     pub session_allow: Mutex<HashSet<String>>,
     /// mode before EnterPlanMode
     pub prev_mode: Mutex<Option<perm::Mode>>,
+    /// Live engine mode stamped from ToolContext on every call (2P tools gate on Mode::Twop).
+    pub session_mode: Mutex<reev_agent_core::types::Mode>,
     /// false when an external engine owns the permission mode (EnterPlanMode/ExitPlanMode then only record state)
     pub manage_mode: bool,
     /// cancel flag of the caller (engine), checked in addition to `cancel`
@@ -290,6 +293,7 @@ impl ToolCtx {
             asker,
             session_allow: Mutex::new(HashSet::new()),
             prev_mode: Mutex::new(None),
+            session_mode: Mutex::new(reev_agent_core::types::Mode::Build),
             manage_mode: true,
             ext_cancel: Mutex::new(None),
             prefetch: prefetch::Prefetch::new(),

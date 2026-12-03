@@ -333,7 +333,9 @@ pub fn build_production_agent(
     ));
 
     let mut reg = Registry::with_builtin();
-    // SessionSearch (FTS5 over past sessions); scope "this" needs current_session set per turn (engine hook TODO)
+    // SessionSearch (FTS5 over past sessions); scope "this" reads the per-call session id the
+    // engine stamps on the tool context, with this process-wide handle as a fallback for hosts
+    // that do not stamp (EgressApproval refreshes it before every tool executes).
     let session_search = reev_agent_tools::session_search::SessionSearch::new(files_dir.join("agent").join("sessions"));
     let current_session = session_search.current_session();
     reg.register(Arc::new(session_search));

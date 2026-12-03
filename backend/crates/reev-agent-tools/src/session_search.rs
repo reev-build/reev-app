@@ -30,7 +30,8 @@ impl SessionSearch {
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Self { root: root.into(), current: Arc::new(Mutex::new(None)), idx: Mutex::new(None) }
     }
-    /// Handle the host updates with the id of the running session (enables `scope: "this"`).
+    /// Fallback for hosts that do not stamp CallInfo: the running session's id (scope "this").
+    /// The stamped per-call id on the tool context takes precedence; this handle is process-wide.
     pub fn current_session(&self) -> Arc<Mutex<Option<String>>> {
         self.current.clone()
     }
@@ -171,12 +172,15 @@ impl Tool for SessionSearch {
     fn permission_target(&self, _input: &Value) -> Option<String> {
         None
     }
-    fn call(&self, _ctx: &ToolCtx, input: Value) -> ToolResult {
+    fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
         let q = str_arg(&input, "query")?;
         let limit = num_arg(&input, "limit").unwrap_or(DEFAULT_LIMIT as i64).clamp(1, 30);
         let scope_this = input.get("scope").and_then(Value::as_str) == Some("this");
         let role = input.get("role").and_then(Value::as_str).map(str::to_string);
-        let cur = crate::lock_recover(&self.current).clone();
+        // The engine stamps the per-call session id on the context; only fall back to the shared
+        // host handle when it is absent (the shared handle races when sessions run concurrently).
+        let stamped = crate::lock_recover(&ctx.call).session_id.clone();
+        let cur = if !stamped.is_empty() { Some(stamped) } else { crate::lock_recover(&self.current).clone() };
         if scope_this && cur.is_none() {
             return Err(ToolError::InvalidInput("scope \"this\" needs a running session id; use scope \"all\"".into()));
         }
@@ -283,6 +287,19 @@ mod tests {
         assert!(matches!(t.call(&ctx, json!({"query":"! ?"})), Err(ToolError::InvalidInput(_))));
         // index still alive
         assert!(t.call(&ctx, json!({"query":"scheduler"})).unwrap().text.contains("s2"));
+    }
+
+    #[test]
+    fn scope_this_prefers_the_stamped_call_context() {
+        // The engine stamps the per-call session id on the tool context; the shared host handle is
+        // only a fallback and must not override the stamp (it races across concurrent sessions).
+        let (d, t, ctx) = setup();
+        let p = d.path().join("s2/messages.jsonl");
+        std::fs::write(&p, text("user", "stamped context lookup").to_string() + "\n").unwrap();
+        *t.current_session().lock().unwrap() = Some("s1".into());
+        crate::lock_recover(&ctx.call).session_id = "s2".into();
+        let o = t.call(&ctx, json!({"query":"stamped","scope":"this"})).unwrap();
+        assert!(o.text.contains("s2"), "{}", o.text);
     }
 
     #[test]

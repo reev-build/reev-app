@@ -15,7 +15,7 @@ pub const UNKNOWN_LANE: &str = "unknown";
 pub const SINK_ID: &str = "sink";
 /// Phase id when the script declares no phase vocabulary.
 pub const UNPHASED: &str = "unphased";
-/// The reference's root sequence region id; nested regions collapse here in the recording (v1).
+/// The reference's root sequence region id; loop regions are added by apply_loop_regions.
 pub const SEQ_ROOT: &str = "seq#1";
 /// Fan-out families expand per member up to this count, then collapse to one `many` card.
 pub const FANOUT_EXPAND_CAP: u32 = 8;
@@ -532,7 +532,7 @@ pub mod project {
     //! from the static analyzer (documented, golden-diff-normalized): step `label` is the lane
     //! name (the binding identifier is invisible at runtime), `loc` is a placeholder until the
     //! facade captures call sites, `certainty` is coverage over the 3 policy runs (static
-    //! reachability in the reference), nested regions collapse to `seq#1`, and `may-throw` only
+    //! reachability in the reference), loop regions come from a static source scan (apply_loop_regions), and `may-throw` only
     //! covers arms some policy run actually failed.
     use super::record::{record_run, Recording, StubPolicy};
     use super::*;
@@ -644,13 +644,15 @@ pub mod project {
                     }
                 }
                 if let Some(c) = &current {
-                    phase_of_site.insert(n.site_id.clone(), c.clone());
+                    // o126: a repeated (looped) site keeps the phase of its FIRST execution
+                    phase_of_site.entry(n.site_id.clone()).or_insert_with(|| c.clone());
                 }
             }
         }
 
         let mut has_world = false;
-        let mut issue_instances: Vec<(String, String)> = vec![]; // (flow node id, site ref id), run order
+        let mut issue_instances: Vec<(String, String)> = vec![]; // (flow node id, site ref id), first appearance per site
+        let mut seen_sites: BTreeSet<String> = BTreeSet::new(); // o126: one step/flow node per call site
         for n in &r.nodes {
             let (kind, lane) = match n.kind {
                 NodeKind::Ask => (
@@ -664,6 +666,9 @@ pub mod project {
                 NodeKind::Report | NodeKind::Artifact => continue,
             };
             let id = ref_id(&n.site_id);
+            if !seen_sites.insert(id.clone()) {
+                continue; // o126: a loop's repeat executions of one call site collapse to its first node
+            }
             let step_loc = loc_of(&r.locs, &n.site_id);
             let label = match n.kind {
                 NodeKind::Ask => lane_name.get(&lane).cloned().unwrap_or_else(|| id.clone()),
@@ -742,13 +747,28 @@ pub mod project {
                 let mut fed: Vec<String> = vec![];
                 for n in &r.nodes {
                     if matches!(n.kind, NodeKind::Ask | NodeKind::WorldRead) && n.status == NodeStatus::Completed && n.result.as_ref() == Some(a) {
-                        fed.push(ref_id(&n.site_id));
+                        let id = ref_id(&n.site_id);
+                        if fed.contains(&id) {
+                            continue; // o126: one feeder per site, not per execution
+                        }
+                        fed.push(id);
                         out.flow_edges.push(FlowEdge { from: format!("{}@{}", ref_id(&n.site_id), n.ordinal), to: "sink".into(), kind: FlowEdgeKind::Jump, via: Some(FlowVia::Return) });
                     }
                 }
                 if !fed.is_empty() {
                     out.sink = Some(Sink { fed_by: fed });
                 }
+            }
+        }
+        // o126: a script that ends without returning the last site's result still reaches the
+        // sink — straight-line fall-through (reference flow edge kind "next"). Completed runs
+        // only: a policy-failed run reaches the sink through its may-throw edges, not fall-through.
+        if r.status == crate::types::RunStatus::Completed {
+            if let Some((last_fid, _)) = issue_instances.last() {
+            let lf = last_fid.clone();
+            if !out.flow_edges.iter().any(|e| e.from == lf && e.to == "sink") {
+                out.flow_edges.push(FlowEdge { from: lf, to: "sink".into(), kind: FlowEdgeKind::Next, via: None });
+            }
             }
         }
         // Open holes (no fills occur in analysis recordings).
@@ -909,6 +929,198 @@ pub mod project {
         }
     }
 
+    /// o126: static loop scan — the recording can't see control flow, so loop regions come from
+    /// the source: `for`/`while` headers at line start + brace matching give (header line,
+    /// column, end line), 1-based. Heuristic: a lone brace inside a string/comment can shift an
+    /// end line; conventional braced-loop style is exact. Brace-less one-line bodies get no span.
+    fn loop_spans(script: &str) -> Vec<(u32, u32, u32)> {
+        let lines: Vec<&str> = script.lines().collect();
+        let mut spans = vec![];
+        for (i, line) in lines.iter().enumerate() {
+            let t = line.trim_start();
+            let kw = if t.starts_with("for") {
+                Some(3)
+            } else if t.starts_with("while") {
+                Some(5)
+            } else {
+                None
+            };
+            let Some(n) = kw else { continue };
+            let boundary = t.chars().nth(n).is_some_and(|c| !(c.is_ascii_alphanumeric() || c == '_' || c == '$'));
+            if !boundary {
+                continue;
+            }
+            let mut depth = 0i32;
+            let mut started = false;
+            let mut end = i;
+            'scan: for (li, l) in lines.iter().enumerate().skip(i) {
+                for c in l.chars() {
+                    if c == '{' {
+                        depth += 1;
+                        started = true;
+                    } else if c == '}' {
+                        depth -= 1;
+                    }
+                    if started && depth == 0 {
+                        end = li;
+                        break 'scan;
+                    }
+                }
+            }
+            if started {
+                spans.push((i as u32 + 1, (line.len() - t.len()) as u32 + 1, end as u32 + 1));
+            }
+        }
+        spans.sort_by_key(|s| s.0);
+        spans
+    }
+
+    /// o126: assign loop regions onto the recorded union (reference: causality-graph-types.ts).
+    /// A step whose call-site line falls inside a span joins its innermost loop region with
+    /// `repeat: serial`; each region with body sites adds a causality `carry` edge body-tail ->
+    /// body-head and flow `loop` (tail -> head) plus `exit` edges (tail -> after-region and
+    /// pre-head -> after-region, replacing the tail's plain next/fall-through route). Region
+    /// numbering follows header source order, matching the reference's static walk.
+    fn apply_loop_regions(script: &str, graphs: &mut AnalysisGraphs) {
+        let spans = loop_spans(script);
+        if spans.is_empty() || graphs.causality.steps.is_empty() {
+            return;
+        }
+        let step_line = |s: &Step| s.loc.line;
+        let contains = |sp: &(u32, u32, u32), line: u32| sp.0 <= line && line <= sp.2;
+        // a span is used when it contains at least one step's call site (directly or via nesting)
+        let used: Vec<bool> = spans
+            .iter()
+            .map(|sp| graphs.causality.steps.iter().any(|s| contains(sp, step_line(s))))
+            .collect();
+        if !used.iter().any(|u| *u) {
+            return;
+        }
+        // region ids in header source order over used spans
+        let mut region_id: Vec<Option<String>> = vec![None; spans.len()];
+        let mut n = 0u32;
+        for (i, u) in used.iter().enumerate() {
+            if *u {
+                n += 1;
+                region_id[i] = Some(format!("loop#{n}"));
+            }
+        }
+        // parent: innermost other used span strictly containing this span's header
+        let parent_of = |i: usize| -> Option<String> {
+            let mut best: Option<usize> = None;
+            for (j, sp) in spans.iter().enumerate() {
+                if j == i || !used[j] {
+                    continue;
+                }
+                if sp.0 < spans[i].0 && contains(sp, spans[i].2) {
+                    if best.is_none_or(|b| (sp.2 - sp.0) < (spans[b].2 - spans[b].0)) {
+                        best = Some(j);
+                    }
+                }
+            }
+            best.and_then(|b| region_id[b].clone())
+        };
+        for (i, sp) in spans.iter().enumerate() {
+            if !used[i] {
+                continue;
+            }
+            graphs.causality.regions.push(Region {
+                id: region_id[i].clone().unwrap(),
+                kind: RegionKind::Loop,
+                parent: Some(parent_of(i).unwrap_or_else(|| SEQ_ROOT.to_string())),
+                loc: Some(SiteLoc { line: sp.0, column: sp.1 }),
+                bound: None,
+                label: None,
+            });
+        }
+        // innermost used span per step; region + repeat
+        let mut span_of_step: Vec<Option<usize>> = vec![];
+        for s in &mut graphs.causality.steps {
+            let mut inner: Option<usize> = None;
+            for (i, sp) in spans.iter().enumerate() {
+                if used[i] && contains(sp, s.loc.line) {
+                    if inner.is_none_or(|b| (sp.2 - sp.0) < (spans[b].2 - spans[b].0)) {
+                        inner = Some(i);
+                    }
+                }
+            }
+            if let Some(i) = inner {
+                if s.kind != StepKind::Hole {
+                    s.region = region_id[i].clone().unwrap();
+                    s.repeat = Some(RepeatKind::Serial);
+                }
+            }
+            span_of_step.push(inner);
+        }
+        // per used span with DIRECT body steps: carry + flow loop/exit edges
+        let chain: Vec<String> = graphs.flow.nodes.iter().map(|n| n.id.clone()).collect();
+        let node_site = |node_id: &str| node_id.split('@').next().unwrap_or(node_id).to_string();
+        for (i, _sp) in spans.iter().enumerate() {
+            if !used[i] {
+                continue;
+            }
+            let body: Vec<String> = graphs
+                .causality
+                .steps
+                .iter()
+                .enumerate()
+                .filter(|(si, s)| span_of_step[*si] == Some(i) && s.kind != StepKind::Hole)
+                .map(|(_, s)| s.id.clone())
+                .collect();
+            if body.is_empty() {
+                continue;
+            }
+            let (head_site, tail_site) = (body[0].clone(), body[body.len() - 1].clone());
+            // carry: body tail -> body head (dedup against existing edges)
+            if !graphs.causality.edges.iter().any(|e| e.from == tail_site && e.to == head_site && e.kind == OrderKind::Carry) {
+                graphs.causality.edges.push(OrderEdge {
+                    from: tail_site.clone(),
+                    to: head_site.clone(),
+                    kind: OrderKind::Carry,
+                    certainty: Certainty::Maybe,
+                    exact: None,
+                });
+            }
+            let head_node = format!("{head_site}@1");
+            let tail_node = format!("{tail_site}@1");
+            // after-node: first chain node after the tail whose site is outside this span
+            let tail_pos = chain.iter().position(|n| *n == tail_node);
+            let after: String = match tail_pos {
+                Some(p) => chain[p + 1..]
+                    .iter()
+                    .find(|n| {
+                        let site = node_site(n);
+                        graphs
+                            .causality
+                            .steps
+                            .iter()
+                            .find(|s| s.id == site)
+                            .is_none_or(|s| !contains(&spans[i], s.loc.line))
+                    })
+                    .cloned()
+                    .unwrap_or_else(|| "sink".into()),
+                None => "sink".into(),
+            };
+            let pre = match chain.iter().position(|n| *n == head_node) {
+                Some(0) | None => "entry".to_string(),
+                Some(p) => chain[p - 1].clone(),
+            };
+            // the tail's plain next route to the after-node becomes the region's exit route
+            graphs.flow.edges.retain(|e| !(e.from == tail_node && e.to == after && e.kind == FlowEdgeKind::Next));
+            for (from, to, kind) in [
+                (tail_node.clone(), head_node.clone(), FlowEdgeKind::Loop),
+                (tail_node.clone(), after.clone(), FlowEdgeKind::Exit),
+                (pre, after.clone(), FlowEdgeKind::Exit),
+            ] {
+                if (from != to || kind == FlowEdgeKind::Loop)
+                    && !graphs.flow.edges.iter().any(|e| e.from == from && e.to == to && e.kind == kind)
+                {
+                    graphs.flow.edges.push(FlowEdge { from, to, kind, via: None });
+                }
+            }
+        }
+    }
+
     /// Bounded multi-path recording (cap: 3 runs — approve / deny / mixed), unioned. Steps only
     /// some policies reached are `maybe`; `stub_decided` flags any policy-settled branch.
     pub fn analyze_recorded(script_ts: &str) -> Result<AnalysisGraphs, WorkflowError> {
@@ -999,6 +1211,7 @@ pub mod project {
         let handoff = HandoffGraph { participants, handoffs };
         let mut graphs = AnalysisGraphs { causality, flow, handoff, union_runs: 3, stub_decided: stubbed_any };
         adjust_locs(script_ts, &mut graphs);
+        apply_loop_regions(script_ts, &mut graphs);
         Ok(graphs)
     }
 

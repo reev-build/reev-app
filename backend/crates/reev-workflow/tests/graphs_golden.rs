@@ -39,9 +39,13 @@ fn normalize(v: &Value) -> Value {
 
 fn sorted(v: &Value) -> Value {
     // array order differs between a static walk and recorded run order; compare as multisets by
-    // sorting array elements on their JSON text.
+    // sorting array elements on their JSON text. Object KEYS are canonicalized (sorted) first:
+    // key order is not wire semantics, and the array sort key (JSON text) must not depend on it.
     match v {
-        Value::Object(m) => Value::Object(m.iter().map(|(k, val)| (k.clone(), sorted(val))).collect()),
+        Value::Object(m) => {
+            let canon: serde_json::Map<String, Value> = m.iter().map(|(k, val)| (k.clone(), sorted(val))).collect::<std::collections::BTreeMap<_, _>>().into_iter().collect();
+            Value::Object(canon)
+        }
         Value::Array(a) => {
             let mut items: Vec<Value> = a.iter().map(sorted).collect();
             items.sort_by_key(|x| x.to_string());
@@ -93,3 +97,25 @@ fn branch_matches_reference_modulo_recording_semantics() {
     let second = g.causality.steps.iter().find(|s| s.id == "ask#2").unwrap();
     assert_eq!(second.certainty, reev_workflow::script::graphs::Certainty::Maybe);
 }
+
+#[test]
+fn loop_matches_reference() {
+    check("loop");
+}
+
+
+#[test]
+fn nested_loops_match_reference() {
+    check("nested");
+}
+
+#[test]
+fn two_site_loop_body_matches_reference() {
+    check("twosite");
+}
+
+#[test]
+fn loop_with_trailing_site_matches_reference() {
+    check("looptrail");
+}
+

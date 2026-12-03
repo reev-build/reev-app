@@ -123,6 +123,10 @@ struct Shared {
     locs: Rc<RefCell<HashMap<String, (u32, u32)>>>,
     resolvers: Rc<RefCell<HashMap<Ticket, (Persistent<Function<'static>>, Persistent<Function<'static>>)>>>,
     counters: Rc<RefCell<HashMap<&'static str, u64>>>,
+    /// o126: site identity is the CALL SITE, not the execution — (kind, loc, lane/name key) ->
+    /// minted id. A site executed inside a loop keeps one id, giving the projection the
+    /// reference's one-step-per-site + repeat semantics.
+    sites_by_loc: Rc<RefCell<HashMap<(&'static str, (u32, u32), String), String>>>,
     completion: Rc<RefCell<Option<Result<Json, String>>>>,
 }
 
@@ -132,6 +136,21 @@ impl Shared {
         let n = c.entry(kind).or_insert(0);
         *n += 1;
         format!("{kind}#{n}")
+    }
+    /// o126: mint by call-site identity when the stack yields a loc (the common case), per
+    /// execution otherwise (no loc captured — e.g. stripped code paths).
+    fn site_at(&self, kind: &'static str, lane_key: &str, stack: &Option<String>) -> String {
+        let Some(loc) = stack.as_deref().and_then(call_site_from_stack) else {
+            return self.site(kind);
+        };
+        let key = (kind, loc, lane_key.to_string());
+        if let Some(s) = self.sites_by_loc.borrow().get(&key) {
+            return s.clone();
+        }
+        let s = self.site(kind);
+        self.sites_by_loc.borrow_mut().insert(key, s.clone());
+        self.locs.borrow_mut().entry(s.clone()).or_insert(loc);
+        s
     }
 }
 
@@ -190,6 +209,7 @@ impl ScriptDriver {
             engine,
             resolvers: Rc::new(RefCell::new(HashMap::new())),
             counters: Rc::new(RefCell::new(HashMap::new())),
+            sites_by_loc: Rc::new(RefCell::new(HashMap::new())),
             locs: Rc::new(RefCell::new(HashMap::new())),
             completion: Rc::new(RefCell::new(None)),
         };
@@ -380,8 +400,10 @@ impl ScriptDriver {
 
             let shared3 = sh.clone();
             g.set("__reev_agent", Function::new(ctx.clone(), move |ctx2: Ctx, name: Option<String>, persona: Option<Value>, stack: Option<String>| -> rquickjs::Result<String> {
-                let site = shared3.site("agent");
-                record_site_loc(&shared3, &site, &stack);
+                // distinct names are distinct lanes even at one call site (per-element names
+                // in a fan-out); the fixed-name-in-loop shape the reference rejects (9006)
+                // merges into one lane here, which is equally unusable, just quieter.
+                let site = shared3.site_at("agent", name.as_deref().unwrap_or(""), &stack);
                 let persona_json = persona.map(|p| js_to_json(p));
                 match lock_engine(&shared3.engine).create_actor(&site, name.as_deref(), persona_json.as_ref()) {
                     Ok(id) => Ok(id),
@@ -391,8 +413,9 @@ impl ScriptDriver {
 
             let shared4 = sh.clone();
             g.set("__reev_ask", Function::new(ctx.clone(), move |ctx2: Ctx, actor_id: String, schema: Option<Value>, instructions: String, stack: Option<String>, resolve: Persistent<Function<'static>>, reject: Persistent<Function<'static>>| -> rquickjs::Result<()> {
-                let site = shared4.site("ask");
-                record_site_loc(&shared4, &site, &stack);
+                // keyed by (loc, lane): one site in a helper fn called with two actors is one
+                // call site per lane, matching the reference's per-(site,lane) steps.
+                let site = shared4.site_at("ask", &actor_id, &stack);
                 let schema_json = schema.map(js_to_json);
                 // Strip lowering emits .ask({"$schema": <json>}, instructions); unwrap it.
                 let schema_json = schema_json.and_then(|mut s| s.as_object_mut().and_then(|o| o.remove("$schema")));
@@ -409,8 +432,7 @@ impl ScriptDriver {
 
             let shared5 = sh.clone();
             g.set("__reev_read", Function::new(ctx.clone(), move |op: String, args: Vec<Value>, stack: Option<String>, resolve: Persistent<Function<'static>>, reject: Persistent<Function<'static>>| -> rquickjs::Result<()> {
-                let site = shared5.site("read");
-                record_site_loc(&shared5, &site, &stack);
+                let site = shared5.site_at("read", "", &stack);
                 let args_json: Vec<Json> = args.into_iter().map(js_to_json).collect();
                 let ticket = lock_engine(&shared5.engine).world_read(&site, &op, args_json);
                 shared5.resolvers.borrow_mut().insert(ticket, (resolve, reject));

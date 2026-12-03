@@ -65,8 +65,8 @@ const CREDENTIAL: &[&str] = &["load", "save", "delete"];
 const PROVIDER_SETTINGS: &[&str] = &[
     "getView", "refresh", "createPersonalProvider", "savePersonalProviderOverlay", "deletePersonalProvider",
     "reorderPersonalProviders", "reorderPersonalModels", "addPersonalModel", "renamePersonalModel",
-    "deletePersonalModel", "setPersonalModelEnabled", "setPersonalModelLabel",
-    "discoverModels", "testModelConnectivity",
+    "deletePersonalModel", "setPersonalModelEnabled", "setPersonalModelLabel", "setPersonalModelConfig",
+    "setPersonalProviderEnabled", "discoverModels", "testModelConnectivity",
 ];
 const MODEL_SELECTION: &[&str] = &["getView", "setDefault"];
 const OAUTH: &[&str] = &[

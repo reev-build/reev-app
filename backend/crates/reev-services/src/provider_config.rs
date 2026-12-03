@@ -5,6 +5,7 @@ use crate::fsutil::{atomic_write, backup_corrupt, with_file_lock};
 use crate::{ServiceError, ServiceResult};
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::Mutex;
 
 const SCHEMA_VERSION: i64 = 1;
@@ -198,11 +199,19 @@ pub fn validate_selection(v: &Value) -> ServiceResult<()> {
 pub struct ProviderConfigService {
     file: PathBuf,
     queue: Mutex<()>,
+    /// Entitled sign-in account providers (e.g. `account:chatgpt-plan`) for the model-selection
+    /// view; supplied by the device wiring, which owns the provider directory.
+    account_models: Mutex<Option<Arc<dyn Fn() -> Vec<Value> + Send + Sync>>>,
 }
 
 impl ProviderConfigService {
     pub fn new(file: PathBuf) -> Self {
-        Self { file, queue: Mutex::new(()) }
+        Self { file, queue: Mutex::new(()), account_models: Mutex::new(None) }
+    }
+
+    /// Device wiring: entitled account providers to merge into the model-selection view.
+    pub fn set_account_models(&self, f: Arc<dyn Fn() -> Vec<Value> + Send + Sync>) {
+        *self.account_models.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
     }
     fn read_doc(&self) -> ServiceResult<Doc> {
         let raw = match std::fs::read_to_string(&self.file) {
@@ -582,6 +591,41 @@ impl ProviderConfigService {
         self.get_view()
     }
 
+    /// `provider-settings.setPersonalModelConfig`: merge the model editor's metadata patch into the
+    /// model rule's config (displayName, contextWindow, maxOutputTokens, inputModalities,
+    /// reasoningLevels, reasoningMapping; null deletes a key). Unknown keys are rejected so a client
+    /// typo never lands silently. Returns the full provider-settings view (reference facade shape).
+    pub fn set_personal_model_config(&self, provider_id: &str, model_id: &str, patch: &Value) -> ServiceResult<Value> {
+        const KEYS: [&str; 6] = ["displayName", "contextWindow", "maxOutputTokens", "inputModalities", "reasoningLevels", "reasoningMapping"];
+        let patch = patch.as_object().ok_or_else(|| ServiceError::Invalid("patch must be an object".into()))?;
+        for k in patch.keys() {
+            if !KEYS.contains(&k.as_str()) {
+                return Err(ServiceError::Invalid(format!("unknown model config key {k:?}")));
+            }
+        }
+        self.update(|d| {
+            if !d.providers.iter().any(|p| p["providerId"] == provider_id) {
+                return Err(ServiceError::NotFound(format!("provider {provider_id} not found")));
+            }
+            let rule = d.manual_model_rules.iter_mut().chain(d.provider_model_rules.iter_mut()).find(|r| r["providerId"] == provider_id && r["modelId"] == model_id);
+            match rule {
+                Some(r) => {
+                    if !r["config"].is_object() { r["config"] = json!({}); }
+                    let c = r["config"].as_object_mut().unwrap();
+                    for (k, v) in patch {
+                        if v.is_null() { c.remove(k); } else { c.insert(k.clone(), v.clone()); }
+                    }
+                }
+                None => {
+                    let cfg: Map<String, Value> = patch.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect();
+                    d.provider_model_rules.push(json!({"providerId": provider_id, "modelId": model_id, "config": Value::Object(cfg)}));
+                }
+            }
+            Ok(())
+        })?;
+        self.get_view()
+    }
+
     pub fn set_default_model_selection(&self, selection: Option<&Value>) -> ServiceResult<Value> {
         if let Some(s) = selection {
             validate_selection(s)?;
@@ -597,8 +641,16 @@ impl ProviderConfigService {
     pub fn model_selection_view(&self) -> ServiceResult<Value> {
         let _g = self.queue.lock().unwrap_or_else(|e| e.into_inner());
         let d = self.read_doc()?;
+        // Entitled sign-in accounts list first (reference facade ranks them before personal providers).
+        let mut providers: Vec<Value> = self
+            .account_models
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|f| f())
+            .unwrap_or_default();
         let v = view(&d);
-        let providers: Vec<Value> = v["providers"]
+        let doc_providers: Vec<Value> = v["providers"]
             .as_array()
             .map(|a| {
                 a.iter()
@@ -611,6 +663,11 @@ impl ProviderConfigService {
                     .collect()
             })
             .unwrap_or_default();
+        for p in doc_providers {
+            if !providers.iter().any(|x| x["providerId"] == p["providerId"]) {
+                providers.push(p);
+            }
+        }
         Ok(json!({"providers": providers, "defaultModelSelection": d.default_model_selection}))
     }
 }

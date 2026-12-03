@@ -291,11 +291,33 @@ pub fn build_production_agent(
         // `account_deactivated` on auth.openai.com for this account. Tokens are stored under `chatgpt`
         // so the account:chatgpt-plan rule, Codex-backend headers and refresh are unchanged.
         // RPCs are served on host channel provider.auth.chatgpt via the join-channel installed in reev_hub.
+        // Entitlement runtime: publishes the account:chatgpt-plan rule (gpt-5-codex, gpt-5 on the
+        // Codex backend) as usable once the sign-in token exists, and re-publishes on sign-in/out.
+        // CodexPlan = token key "chatgpt" over the Codex backend (what the Codex sign-in saves);
+        // neither existing Target fits device storage (Official rewrites the base URL to
+        // api.openai.com, CodexLegacy reads a "chatgpt-codex" key nothing saves).
+        let account_runtime = Arc::new(reev_agent_models::runtime::ProviderRuntime::new(
+            dir.clone(),
+            Some(Arc::new(reev_agent_models::chatgpt_signin::ChatGptAccountSource::new(
+                auth_mgr.clone(),
+                &dir,
+                reev_agent_models::chatgpt_signin::Target::CodexPlan,
+            ))),
+        ));
+        account_runtime.start();
+        // The picker's model list (provider-settings/model-selection channels on `tokens`) reads the
+        // old provider_config Doc; entitled sign-in accounts (ChatGPT plan) merge in from the directory.
+        {
+            let dir = dir.clone();
+            tokens.set_account_models(std::sync::Arc::new(move || {
+                reev_agent_models::runtime::account_provider_view_entries(&dir)
+            }));
+        }
         let signin = Arc::new(reev_agent_models::chatgpt_signin::ChatGptSignIn::new_codex(
             auth_mgr.clone(),
             Arc::new(reev_agent_auth::codex_legacy::CodexLegacy::default()),
             Arc::new(reev_agent_auth::http::Http::new("reev/reev-agent-auth")),
-            None,
+            Some(account_runtime),
         ));
         reev_hub::set_chatgpt_handler(Arc::new(move |m, a| signin.call(m, a)));
     }

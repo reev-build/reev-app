@@ -118,6 +118,11 @@ impl Services {
         Ok(r)
     }
 
+    /// Device wiring: entitled account providers (directory-backed) merged into model-selection getView.
+    pub fn set_account_models(&self, f: std::sync::Arc<dyn Fn() -> Vec<Value> + Send + Sync>) {
+        self.providers.set_account_models(f);
+    }
+
     fn dispatch(&self, channel: &str, method: &str, a: &[Value]) -> ServiceResult<Value> {
         match channel {
             "setting" => self.setting(method, a),
@@ -229,6 +234,8 @@ impl Services {
             "renamePersonalModel" => p.rename_personal_model(s(a, 0)?, s(a, 1)?, s(a, 2)?),
             "setPersonalModelLabel" => p.set_personal_model_label(s(a, 0)?, s(a, 1)?, s(a, 2)?),
             "deletePersonalModel" => p.delete_personal_model(s(a, 0)?, s(a, 1)?),
+            "setPersonalModelConfig" => p.set_personal_model_config(s(a, 0)?, s(a, 1)?, arg(a, 2)?),
+            "setPersonalProviderEnabled" => p.save_personal_provider_overlay_meta_enabled(s(a, 0)?, arg(a, 1)?.as_bool().ok_or_else(|| ServiceError::Invalid("enabled must be boolean".into()))?),
             "discoverModels" => p.discover_models(s(a, 0)?, a.get(1).filter(|v| !v.is_null())),
             "testModelConnectivity" => p.test_model_connectivity(s(a, 0)?, s(a, 1)?),
             "setPersonalModelEnabled" => p.set_personal_model_enabled(s(a, 0)?, s(a, 1)?, arg(a, 2)?.as_bool().ok_or_else(|| ServiceError::Invalid("enabled must be boolean".into()))?),

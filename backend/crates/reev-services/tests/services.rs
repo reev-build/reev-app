@@ -358,3 +358,54 @@ fn provider_settings_blank_name_and_probes() {
     let v = s.call("provider-settings", "testModelConnectivity", &[json!("nope"), json!("m")]).unwrap();
     assert_eq!(v["success"], json!(false));
 }
+
+#[test]
+fn model_selection_view_merges_entitled_account_providers_first() {
+    let d = tempfile::tempdir().unwrap();
+    let s = svc(&d);
+    s.set_account_models(std::sync::Arc::new(|| {
+        vec![json!({"providerId": "account:chatgpt-plan", "providerName": "ChatGPT plan",
+                    "models": [{"modelId": "gpt-5-codex", "enabled": true, "manual": false, "config": null},
+                               {"modelId": "gpt-5", "enabled": true, "manual": false, "config": null}]})]
+    }));
+    let r = s.call("provider-settings", "createPersonalProvider", &[json!({"providerName": "Mine", "initialConfig": {}})]).unwrap();
+    let pid = r["providerId"].as_str().unwrap().to_string();
+    s.call("provider-settings", "addPersonalModel", &[json!(pid), json!("glm-5"), json!({})]).unwrap();
+    let v = s.call("model-selection", "getView", &[]).unwrap();
+    let ids: Vec<&str> = v["providers"].as_array().unwrap().iter().filter_map(|p| p["providerId"].as_str()).collect();
+    assert_eq!(ids, ["account:chatgpt-plan", pid.as_str()], "account providers first, then personal");
+    assert_eq!(v["providers"][0]["models"][0]["modelId"], json!("gpt-5-codex"));
+    // the account default round-trips through the Doc
+    s.call("model-selection", "setDefault", &[json!({"providerId": "account:chatgpt-plan", "modelId": "gpt-5-codex"})]).unwrap();
+    let v = s.call("model-selection", "getView", &[]).unwrap();
+    assert_eq!(v["defaultModelSelection"], json!({"providerId": "account:chatgpt-plan", "modelId": "gpt-5-codex"}));
+    // no duplicate when the hook re-lists an id already present
+    let v = s.call("model-selection", "getView", &[]).unwrap();
+    assert_eq!(v["providers"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn set_personal_model_config_and_provider_enabled() {
+    let d = tempfile::tempdir().unwrap();
+    let s = svc(&d);
+    let r = s.call("provider-settings", "createPersonalProvider", &[json!({"providerName": "Mine", "initialConfig": {}})]).unwrap();
+    let pid = r["providerId"].as_str().unwrap().to_string();
+    s.call("provider-settings", "addPersonalModel", &[json!(pid), json!("glm-5"), json!({})]).unwrap();
+    // metadata patch merges; null deletes; unknown keys are rejected loudly
+    let v = s.call("provider-settings", "setPersonalModelConfig", &[json!(pid), json!("glm-5"), json!({"displayName": "GLM Five", "contextWindow": 200000, "reasoningLevels": ["low","high"]})]).unwrap();
+    let m = &v["providers"][0]["models"][0];
+    assert_eq!(m["config"]["displayName"], json!("GLM Five"));
+    assert_eq!(m["config"]["contextWindow"], json!(200000));
+    let v = s.call("provider-settings", "setPersonalModelConfig", &[json!(pid), json!("glm-5"), json!({"displayName": null})]).unwrap();
+    assert!(v["providers"][0]["models"][0]["config"].get("displayName").is_none());
+    assert!(s.call("provider-settings", "setPersonalModelConfig", &[json!(pid), json!("glm-5"), json!({"typo": 1})]).is_err());
+    assert!(s.call("provider-settings", "setPersonalModelConfig", &[json!("nope"), json!("glm-5"), json!({})]).is_err());
+    // provider-level enable switch
+    let v = s.call("provider-settings", "setPersonalProviderEnabled", &[json!(pid), json!(false)]).unwrap();
+    assert_eq!(v["providers"][0]["enabled"], json!(false));
+    let v = s.call("model-selection", "getView", &[]).unwrap();
+    assert!(v["providers"].as_array().unwrap().is_empty(), "a disabled provider leaves the picker");
+    s.call("provider-settings", "setPersonalProviderEnabled", &[json!(pid), json!(true)]).unwrap();
+    let v = s.call("model-selection", "getView", &[]).unwrap();
+    assert_eq!(v["providers"].as_array().unwrap().len(), 1);
+}

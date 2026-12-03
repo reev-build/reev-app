@@ -119,26 +119,28 @@ fn escalate_no_active_ask_and_budget() {
     let o = b.escalate("s1", "actor#1@1", None, "ق?", None, 1, &mut rec).unwrap();
     assert!(matches!(o, EscalateOutcome::Refused { reason: "no_active_ask", .. }));
     b.ask_started("s1");
+    // The budget is per-ask: three escalations park and are answered inside one ask, the
+    // fourth is refused. (Withdrawing mid-ask is the cancelAsk path below, not this one:
+    // startAsk RESETS the budget, so a park->startAsk loop would never exhaust it.)
     for _ in 0..MAX_ESCALATIONS_PER_ASK {
-        // each parks, then the next ask_started withdraws it: the caller is failed with the
-    // verbatim cancellation wording (a rejected call, like the reference's rejected deferred)
         let b2 = &b;
         std::thread::scope(|s| {
             let h = s.spawn(|| {
                 let mut rec = |_: Value| Ok(());
                 b2.escalate("s1", "actor#1@1", Some("poet"), "سؤال", Some("  "), 2, &mut rec)
             });
-            // wait for the park, then withdraw via a new ask
-            for _ in 0..100 {
-                if !b2.pending_questions().is_empty() {
+            let mut qid = String::new();
+            for _ in 0..2000 {
+                if let Some(first) = b2.pending_questions().first() {
+                    qid = first["qid"].as_str().unwrap().to_string();
                     break;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
-            b2.ask_started("s1"); // new ask withdraws the parked question
-            let r = h.join().unwrap();
-            let e = r.unwrap_err();
-            assert!(e.starts_with("Escalation dwfq-") && e.ends_with("was cancelled along with its ask."), "{e}");
+            assert!(!qid.is_empty(), "escalation never parked");
+            assert!(matches!(b2.resolve(&qid, "الجواب"), ResolveOutcome::Resolved { .. }));
+            let r = h.join().unwrap().unwrap();
+            assert!(matches!(r, EscalateOutcome::Answered { .. }));
         });
     }
     let o = b.escalate("s1", "actor#1@1", None, "q", None, 3, &mut rec).unwrap();
@@ -149,6 +151,28 @@ fn escalate_no_active_ask_and_budget() {
         }
         _ => panic!("expected budget refusal"),
     }
+    // A new ask resets the budget (reference startAsk): this escalate parks instead of being
+    // refused. cancelAsk then withdraws it, and the parked caller is failed with the verbatim
+    // cancellation wording (a rejected call, like the reference's rejected deferred).
+    b.ask_started("s1");
+    let b2 = &b;
+    std::thread::scope(|s| {
+        let h = s.spawn(|| {
+            let mut rec = |_: Value| Ok(());
+            b2.escalate("s1", "actor#1@1", Some("poet"), "سؤال", Some("  "), 2, &mut rec)
+        });
+        for _ in 0..2000 {
+            if !b2.pending_questions().is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(!b2.pending_questions().is_empty(), "escalation never parked after budget reset");
+        b2.ask_finished("s1"); // cancelAsk withdraws the parked question
+        let r = h.join().unwrap();
+        let e = r.unwrap_err();
+        assert!(e.starts_with("Escalation dwfq-") && e.ends_with("was cancelled along with its ask."), "{e}");
+    });
 }
 
 #[test]

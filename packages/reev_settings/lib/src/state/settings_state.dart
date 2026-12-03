@@ -121,6 +121,90 @@ class SubagentItem {
 
 enum ProviderStatus { connected, notConfigured, error }
 
+/// Per-model metadata edited in the model editor sheet (reference:
+/// ProviderModelMetadataDialog). All fields optional except [enabled];
+/// a missing entry in [ProviderItem.modelMeta] means defaults.
+class ProviderModelMeta {
+  const ProviderModelMeta({
+    this.contextWindow,
+    this.maxOutputTokens,
+    this.enabled = true,
+    this.inputModalities = const {'text'},
+    this.reasoningLevels = const [],
+    this.reasoningMapping = '',
+  });
+
+  /// Context capacity in tokens (settingsModelProviderContextWindow).
+  final int? contextWindow;
+  final int? maxOutputTokens;
+  final bool enabled;
+
+  /// Subset of text | image | video | audio | pdf; 'text' is required.
+  final Set<String> inputModalities;
+
+  /// Ordered low-to-high reasoning level ids.
+  final List<String> reasoningLevels;
+
+  /// CEL-style mapping expression (reference: reasoning level mapping).
+  final String reasoningMapping;
+
+  ProviderModelMeta copyWith({
+    int? contextWindow,
+    int? maxOutputTokens,
+    bool? enabled,
+    Set<String>? inputModalities,
+    List<String>? reasoningLevels,
+    String? reasoningMapping,
+  }) => ProviderModelMeta(
+    contextWindow: contextWindow ?? this.contextWindow,
+    maxOutputTokens: maxOutputTokens ?? this.maxOutputTokens,
+    enabled: enabled ?? this.enabled,
+    inputModalities: inputModalities ?? this.inputModalities,
+    reasoningLevels: reasoningLevels ?? this.reasoningLevels,
+    reasoningMapping: reasoningMapping ?? this.reasoningMapping,
+  );
+}
+
+/// One entry of the add-provider template catalog (reference:
+/// ProviderTemplatePicker templates). Ship-time catalog data, not layout.
+class ProviderTemplateItem {
+  const ProviderTemplateItem({
+    required this.id,
+    required this.name,
+    required this.baseUrl,
+    required this.apiFormat,
+    this.apiKeyUrl = '',
+    this.official = false,
+  });
+  final String id;
+  final String name;
+  final String baseUrl;
+
+  /// openai-chat-completions | openai-responses | anthropic-messages.
+  final String apiFormat;
+
+  /// Where the user gets an API key ("Get API key" link); empty hides it.
+  final String apiKeyUrl;
+
+  /// Reference: OFFICIAL_PROVIDER_TEMPLATE_IDS group renders first.
+  final bool official;
+}
+
+/// One row of a provider model-discovery result (reference: model-list fetch
+/// after the API key is saved).
+class DiscoveredModelItem {
+  const DiscoveredModelItem({
+    required this.id,
+    this.contextWindow,
+    this.inputLabel = '',
+    this.outputLabel = '',
+  });
+  final String id;
+  final int? contextWindow;
+  final String inputLabel;
+  final String outputLabel;
+}
+
 class ProviderItem {
   const ProviderItem({
     required this.id,
@@ -132,6 +216,8 @@ class ProviderItem {
     this.builtIn = false,
     this.apiKeySet = false,
     this.modelLabels = const {},
+    this.enabled = true,
+    this.modelMeta = const {},
   });
   final String id;
   final String name;
@@ -147,6 +233,16 @@ class ProviderItem {
 
   /// modelId -> display name (only models that have one).
   final Map<String, String> modelLabels;
+
+  /// Provider-level enable toggle (reference: enable/disable provider).
+  final bool enabled;
+
+  /// modelId -> per-model metadata (context window, modalities, ...).
+  final Map<String, ProviderModelMeta> modelMeta;
+
+  ProviderModelMeta metaFor(String modelId) =>
+      modelMeta[modelId] ?? const ProviderModelMeta();
+
   ProviderItem copyWithModels(List<String> m) => ProviderItem(
     id: id,
     name: name,
@@ -157,6 +253,31 @@ class ProviderItem {
     builtIn: builtIn,
     apiKeySet: apiKeySet,
     modelLabels: modelLabels,
+    enabled: enabled,
+    modelMeta: modelMeta,
+  );
+
+  ProviderItem copyWith({
+    String? name,
+    ProviderStatus? status,
+    String? baseUrl,
+    String? apiFormat,
+    bool? apiKeySet,
+    bool? enabled,
+    Map<String, String>? modelLabels,
+    Map<String, ProviderModelMeta>? modelMeta,
+  }) => ProviderItem(
+    id: id,
+    name: name ?? this.name,
+    status: status ?? this.status,
+    models: models,
+    baseUrl: baseUrl ?? this.baseUrl,
+    apiFormat: apiFormat ?? this.apiFormat,
+    builtIn: builtIn,
+    apiKeySet: apiKeySet ?? this.apiKeySet,
+    modelLabels: modelLabels ?? this.modelLabels,
+    enabled: enabled ?? this.enabled,
+    modelMeta: modelMeta ?? this.modelMeta,
   );
 }
 
@@ -356,6 +477,39 @@ class SettingsController extends ChangeNotifier {
   Future<void> Function()? onProvidersRefresh;
   Future<String?> Function(String providerId, String modelId, String label)?
       onModelLabel;
+
+  /// Redesign hooks (app layer, hub provider-settings). All optional; without
+  /// a hook the edit stays local so the screen still works.
+  Future<String?> Function(String id, bool enabled)? onProviderSetEnabled;
+  Future<String?> Function(String providerId, String modelId, bool enabled)?
+      onModelSetEnabled;
+  Future<String?> Function(String providerId, List<String> modelIds)?
+      onModelReorder;
+
+  /// Connectivity test. Returns null on success, an error text otherwise.
+  /// Without a hook the row reports the provider-unavailable message.
+  Future<String?> Function(String providerId, String modelId)? onModelTest;
+
+  /// Persist model metadata (context window, modalities, reasoning).
+  Future<String?> Function(
+    String providerId,
+    String modelId,
+    ProviderModelMeta meta,
+  )?
+      onModelMetaSave;
+
+  /// Model discovery: returns the provider's model list, or null when the
+  /// backend has no discovery for this provider.
+  Future<List<DiscoveredModelItem>?> Function(String providerId)?
+      onModelsDiscover;
+
+  /// Live template catalog override for the add-provider picker; null uses
+  /// the ship-time catalog in provider_catalog.dart.
+  List<ProviderTemplateItem>? providerTemplates;
+
+  /// Opens an external URL (the template's "Get API key" page). Without a
+  /// hook the link button is hidden.
+  Future<void> Function(String url)? onLaunchUrl;
 
   /// All-files access: null hides the row (no plugin info yet).
   bool? allFilesAccess;

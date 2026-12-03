@@ -2318,6 +2318,7 @@ dependencies = [
  "base64",
  "fancy-regex",
  "flate2",
+ "log",
  "reev-agent-auth",
  "reev-agent-core",
  "reev-agent-tools",

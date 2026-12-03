@@ -256,12 +256,28 @@ pub struct HtmlFallbackSearch<C: reev_agent_tools::web::HttpClient> {
 impl<C: reev_agent_tools::web::HttpClient> reev_agent_tools::web::SearchProvider for HtmlFallbackSearch<C> {
     fn search(&self, query: &str, _allowed: &[String], _blocked: &[String]) -> Result<Vec<reev_agent_tools::web::SearchHit>, String> {
         let url = format!("https://html.duckduckgo.com/html/?q={}", url_encode(query));
+        let qlog: String = query.chars().take(80).collect();
         let resp = self.http.get(&url, 2 * 1024 * 1024).map_err(|e| format!("fallback search failed: {e}"))?;
         if resp.status >= 400 {
+            log::info!(target: "REEV", "REEV_SEARCH fallback q={qlog:?} HTTP {}", resp.status);
             return Err(format!("fallback search HTTP {}", resp.status));
         }
         let html = String::from_utf8_lossy(&resp.body).into_owned();
-        Ok(parse_ddg_results(&html))
+        let hits = parse_ddg_results(&html);
+        // Device-debug marker: lets the shell agent tell "the fallback queried and parsed N hits"
+        // apart from "the model later chose WebFetch on its own" from logcat alone.
+        log::info!(target: "REEV", "REEV_SEARCH fallback q={qlog:?} status={} bytes={} hits={}", resp.status, html.len(), hits.len());
+        if hits.is_empty() {
+            // DDG answers bot-looking clients with a 200 anomaly/challenge page that parses to zero
+            // hits; an empty Ok masquerades as "No results found." and the model then fetches random
+            // pages instead. Surface it as a soft error with the diagnostics.
+            return Err(format!(
+                "fallback parsed 0 results (HTTP {}, {} bytes) - likely an anti-bot or regional page, not a real empty result; retry or use WebFetch on a known URL",
+                resp.status,
+                html.len()
+            ));
+        }
+        Ok(hits)
     }
 }
 
@@ -366,5 +382,30 @@ mod fallback_tests {
     fn url_codec_roundtrip() {
         assert_eq!(url_encode("a b/c?d=e&f"), "a+b%2Fc%3Fd%3De%26f");
         assert_eq!(url_decode("https%3A%2F%2Fa.com%2Fx%3Fa%3D1%26b%3D2"), "https://a.com/x?a=1&b=2");
+    }
+
+    struct StubHttp(&'static str, u16);
+    impl reev_agent_tools::web::HttpClient for StubHttp {
+        fn get(&self, url: &str, _: usize) -> Result<reev_agent_tools::web::HttpResponse, String> {
+            Ok(reev_agent_tools::web::HttpResponse { status: self.1, final_url: url.to_string(), content_type: "text/html".into(), body: self.0.as_bytes().to_vec(), redirect_location: None })
+        }
+    }
+
+    #[test]
+    fn anomaly_page_is_a_soft_error_not_an_empty_ok() {
+        // DDG answers bot-looking clients with a 200 challenge page that parses to zero hits;
+        // it must surface as an error, not as a misleading "No results found."
+        let s = HtmlFallbackSearch { http: std::sync::Arc::new(StubHttp("<html><body>anomaly</body></html>", 200)) };
+        let e = reev_agent_tools::web::SearchProvider::search(&s, "flutter", &[], &[]).unwrap_err();
+        assert!(e.contains("0 results"), "{e}");
+    }
+
+    #[test]
+    fn result_page_returns_hits() {
+        let html = r#"<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2F">Example</a>"#;
+        let s = HtmlFallbackSearch { http: std::sync::Arc::new(StubHttp(html, 200)) };
+        let hits = reev_agent_tools::web::SearchProvider::search(&s, "flutter", &[], &[]).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].url, "https://example.com/");
     }
 }

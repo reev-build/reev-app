@@ -28,6 +28,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 fancy-regex = "0.13"
 thiserror = "1"
 base64 = "0.22"
+log = "0.4"
 reev-context = { path = "../reev-context" }
 reev-services = { path = "../reev-services" }
 reev-agent-core = { path = "../reev-agent-core" }

@@ -53,6 +53,11 @@ const _en = <String, String>{
   'chat.goalBanner.label': 'Goal',
   'chat.reasoning.thinking': 'Thinking',
   'chat.reasoning.thought': 'Thought',
+  // Message action bar (reference ConversationRowView MessageActions).
+  'chat.message.copy': 'Copy',
+  'chat.message.copy.copied': 'Copied',
+  'chat.message.edit': 'Edit',
+  'chat.message.fork': 'Fork',
   'chat.reasoning.durationFewSeconds': 'a few seconds',
   'chat.reasoning.durationSeconds': '{seconds} seconds',
   'chat.hooks.label': 'Hooks',
@@ -139,6 +144,11 @@ const _ar = <String, String>{
   'chat.goalBanner.label': 'الهدف',
   'chat.reasoning.thinking': 'يفكّر',
   'chat.reasoning.thought': 'فكّر',
+  // Arabic values machine drafted: add to the native review list.
+  'chat.message.copy': 'نسخ',
+  'chat.message.copy.copied': 'تم النسخ',
+  'chat.message.edit': 'تعديل',
+  'chat.message.fork': 'تفريع',
   'chat.reasoning.durationFewSeconds': 'بضع ثوانٍ',
   'chat.reasoning.durationSeconds': '{seconds} ثانية',
   'chat.hooks.label': 'الخطافات',

@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart' hide ReevQuotaBanner;
@@ -279,5 +280,65 @@ void main() {
   testWidgets('Arabic strings resolve in RTL', (t) async {
     await t.pumpWidget(app(ReevConversationRowView(row: marker({'type': 'compact', 'origin': 'manual', 'status': 'success'})), rtl: true));
     expect(find.text('تم ضغط السياق'), findsOneWidget);
+  });
+  testWidgets('message actions: copy writes the clipboard and swaps to a check', (t) async {
+    final logs = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        logs.add('${call.arguments['text']}');
+      }
+      return null;
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null));
+    await t.pumpWidget(app(
+        ReevConversationRowView(row: base('assistantText', {'text': 'the answer'})),
+        rtl: false));
+    await t.tap(find.byIcon(Icons.content_copy));
+    await t.pump();
+    expect(logs, ['the answer']);
+    expect(find.byIcon(Icons.check), findsOneWidget);
+    // 1200ms later the check reverts to the copy icon.
+    await t.pump(const Duration(milliseconds: 1300));
+    expect(find.byIcon(Icons.content_copy), findsOneWidget);
+  });
+
+  testWidgets('assistant actions only on complete; user rows always copy', (t) async {
+    for (final state in ['streaming', 'interrupted', 'failed']) {
+      await t.pumpWidget(app(
+          ReevConversationRowView(row: base('assistantText', {'text': 'x', 'state': state})),
+          rtl: false));
+      expect(find.byIcon(Icons.content_copy), findsNothing, reason: state);
+    }
+    await t.pumpWidget(app(
+        ReevConversationRowView(row: base('assistantText', {'text': 'x', 'state': 'complete'})),
+        rtl: false));
+    expect(find.byIcon(Icons.content_copy), findsOneWidget);
+    // User rows always offer copy, edit only with a host callback.
+    await t.pumpWidget(app(
+        ReevConversationRowView(row: base('userInput', {'text': 'hello'})),
+        rtl: false));
+    expect(find.byIcon(Icons.content_copy), findsOneWidget);
+    expect(find.byIcon(Icons.edit_outlined), findsNothing);
+  });
+
+  testWidgets('edit and fork fire with the wire row id', (t) async {
+    var edited = -1;
+    var forked = -1;
+    await t.pumpWidget(app(
+        Column(children: [
+          ReevConversationRowView(
+              row: base('userInput', {'text': 'hello'}),
+              onEditUserInput: (id) => edited = id),
+          ReevConversationRowView(
+              row: base('assistantText', {'text': 'answer'}),
+              onForkAssistant: (id) => forked = id),
+        ]),
+        rtl: false));
+    await t.tap(find.byIcon(Icons.edit_outlined));
+    await t.tap(find.byIcon(Icons.call_split));
+    expect(edited, 7);
+    expect(forked, 7);
   });
 }

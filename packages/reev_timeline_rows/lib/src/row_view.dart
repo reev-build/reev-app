@@ -17,6 +17,8 @@ class ReevConversationRowView extends StatelessWidget {
     this.assistantTextBuilder,
     this.toolRenderer,
     this.showReasoning = true,
+    this.onEditUserInput,
+    this.onForkAssistant,
   });
   final RowMap row;
   final void Function(String parentSessionId, int parentRowId)? onNavigateToRow;
@@ -24,6 +26,11 @@ class ReevConversationRowView extends StatelessWidget {
   final Widget Function(BuildContext, String, bool)? assistantTextBuilder;
   final Widget? Function(BuildContext, ToolCallView)? toolRenderer;
   final bool showReasoning;
+
+  /// Host actions (reference: edit/fork render only when the host supplies
+  /// them). Keyed by the row's wire id.
+  final void Function(int rowId)? onEditUserInput;
+  final void Function(int rowId)? onForkAssistant;
 
   static const kinds = [
     'turnHeader', 'userInput', 'assistantText', 'reasoning', 'toolCall',
@@ -34,8 +41,13 @@ class ReevConversationRowView extends StatelessWidget {
   Widget build(BuildContext context) {
     final child = switch (row['kind']) {
       'turnHeader' => ReevTurnHeaderRow(view: TurnHeaderView(row)),
-      'userInput' => ReevUserInputRow(view: UserInputView(row)),
-      'assistantText' => ReevAssistantTextRow(view: AssistantTextView(row), textBuilder: assistantTextBuilder),
+      'userInput' => ReevUserInputRow(
+          view: UserInputView(row),
+          onEdit: onEditUserInput == null ? null : () => onEditUserInput!(UserInputView(row).rowId)),
+      'assistantText' => ReevAssistantTextRow(
+          view: AssistantTextView(row),
+          textBuilder: assistantTextBuilder,
+          onFork: onForkAssistant == null ? null : () => onForkAssistant!(AssistantTextView(row).rowId)),
       'reasoning' => showReasoning ? ReevReasoningRowView(view: ReasoningView(row)) : null,
       'toolCall' => ReevToolCallRow(view: ToolCallView(row), rendererFor: toolRenderer),
       'artifact' => ReevArtifactRow(view: ArtifactView(row)),

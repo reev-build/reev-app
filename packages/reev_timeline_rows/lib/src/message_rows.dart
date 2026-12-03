@@ -1,9 +1,99 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_design/reev_design.dart';
 
 import 'strings.dart';
 import 'views.dart';
+
+/// Message action bar (reference ConversationRowView MessageActions): ghost
+/// 14px icons, always visible on touch (the reference shows the bar
+/// unconditionally on hover:none devices; this package is touch-only).
+/// Hit areas stay 48dp per the design rules. Copy swaps to a check for
+/// 1200ms, like the reference CopyRowAction.
+class ReevMessageActions extends StatelessWidget {
+  const ReevMessageActions({
+    super.key,
+    required this.copyText,
+    this.onEdit,
+    this.onFork,
+    this.alignment = MainAxisAlignment.start,
+  });
+  final String copyText;
+  final VoidCallback? onEdit;
+  final VoidCallback? onFork;
+  final MainAxisAlignment alignment;
+  @override
+  Widget build(BuildContext context) {
+    final t = ReevRowStrings.of(context);
+    return Row(mainAxisAlignment: alignment, children: [
+      _CopyAction(text: copyText, label: t('chat.message.copy'), copiedLabel: t('chat.message.copy.copied')),
+      if (onEdit != null)
+        _GhostAction(icon: Icons.edit_outlined, label: t('chat.message.edit'), onTap: onEdit!),
+      if (onFork != null)
+        _GhostAction(icon: Icons.call_split, label: t('chat.message.fork'), onTap: onFork!),
+    ]);
+  }
+}
+
+class _CopyAction extends StatefulWidget {
+  const _CopyAction({required this.text, required this.label, required this.copiedLabel});
+  final String text;
+  final String label;
+  final String copiedLabel;
+  @override
+  State<_CopyAction> createState() => _CopyActionState();
+}
+
+class _CopyActionState extends State<_CopyAction> {
+  bool _copied = false;
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return _GhostAction(
+      icon: _copied ? Icons.check : Icons.content_copy,
+      color: _copied ? colors.success : null,
+      label: _copied ? widget.copiedLabel : widget.label,
+      onTap: widget.text.isEmpty
+          ? null
+          : () async {
+              await Clipboard.setData(ClipboardData(text: widget.text));
+              if (!mounted) return;
+              setState(() => _copied = true);
+              Future.delayed(const Duration(milliseconds: 1200), () {
+                if (mounted) setState(() => _copied = false);
+              });
+            },
+    );
+  }
+}
+
+class _GhostAction extends StatelessWidget {
+  const _GhostAction({required this.icon, required this.label, this.onTap, this.color});
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  final Color? color;
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Semantics(
+      button: true,
+      label: label,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+              minWidth: ReevSpacing.minTouchTarget, minHeight: ReevSpacing.minTouchTarget),
+          child: Tooltip(
+            message: label,
+            child: Icon(icon, size: 14, color: color ?? colors.foregroundSubtle),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// turnHeader. The original renders a muted one-line "turn · origin · state"
 /// under a bottom border (it is a boundary marker, not a card).
@@ -29,8 +119,12 @@ class ReevTurnHeaderRow extends StatelessWidget {
 /// userInput: bubble at the end edge; non-user origins get a small origin
 /// label; engine-appended epilogue folds into a disclosure; guided steer tag.
 class ReevUserInputRow extends StatefulWidget {
-  const ReevUserInputRow({super.key, required this.view});
+  const ReevUserInputRow({super.key, required this.view, this.onEdit});
   final UserInputView view;
+
+  /// Edit entry (reference: only when the host supplies onEdit). Null hides
+  /// the edit action; copy is always offered.
+  final VoidCallback? onEdit;
   @override
   State<ReevUserInputRow> createState() => _ReevUserInputRowState();
 }
@@ -97,6 +191,12 @@ class _ReevUserInputRowState extends State<ReevUserInputRow> {
                   ],
                 ),
         ),
+        // Reference: the action bar is always visible on touch devices.
+        ReevMessageActions(
+          copyText: v.text,
+          onEdit: widget.onEdit,
+          alignment: MainAxisAlignment.end,
+        ),
       ],
     );
   }
@@ -106,9 +206,13 @@ class _ReevUserInputRowState extends State<ReevUserInputRow> {
 /// selectable plain text. Streaming shows the working dot; interrupted and
 /// failed end states get a muted note.
 class ReevAssistantTextRow extends StatelessWidget {
-  const ReevAssistantTextRow({super.key, required this.view, this.textBuilder});
+  const ReevAssistantTextRow({super.key, required this.view, this.textBuilder, this.onFork});
   final AssistantTextView view;
   final Widget Function(BuildContext, String text, bool streaming)? textBuilder;
+
+  /// Fork entry (reference: only when the host supplies onFork). Null hides
+  /// the fork action; copy is always offered once the turn completes.
+  final VoidCallback? onFork;
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
@@ -141,6 +245,10 @@ class ReevAssistantTextRow extends StatelessWidget {
               ),
             ),
           ),
+        // Reference: the action bar shows only on complete assistant text
+        // (never streaming, interrupted or failed), always visible on touch.
+        if (view.state == 'complete')
+          ReevMessageActions(copyText: view.text, onFork: onFork),
       ],
     );
   }

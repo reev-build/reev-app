@@ -479,3 +479,40 @@ fn db_profile_clear_and_test_connection_failure() {
     assert_eq!(v["availability"]["available"], json!(false));
     assert!(std::fs::metadata(d.path().join(".zcode/v2/db-secret")).is_err());
 }
+
+#[test]
+fn model_config_keys_whitelist_and_new_flags() {
+    let d = tempfile::tempdir().unwrap();
+    let s = svc(&d);
+    let r = s.call("provider-settings", "createPersonalProvider", &[json!({"providerName": "P", "initialConfig": {"access": {"apiKey": "sk-X", "baseUrl": "https://x"}}})]).unwrap();
+    let pid = r["providerId"].as_str().unwrap().to_string();
+    s.call("provider-settings", "addPersonalModel", &[json!(pid), json!("m1"), json!({"enabled": true})]).unwrap();
+
+    // The three supports* flags and useRecommendedConfig are accepted (they were rejected before).
+    s.call("provider-settings", "setPersonalModelConfig", &[json!(pid), json!("m1"), json!({
+        "supportsJsonSchemaOutput": true, "supportsNativeWebSearch": true,
+        "supportsMidConversationSystem": false, "useRecommendedConfig": true
+    })]).unwrap();
+    let v = s.call("provider-settings", "getView", &[]).unwrap();
+    let props = &v["providers"][0]["models"][0]["config"]["properties"];
+    assert_eq!(props["supportsJsonSchemaOutput"], true);
+    assert_eq!(props["supportsNativeWebSearch"], true);
+    assert_eq!(props["supportsMidConversationSystem"], false);
+    // useRecommendedConfig is a rule flag, not a model property, so it never leaks into config.
+    assert!(v["providers"][0]["models"][0]["config"].get("useRecommendedConfig").is_none());
+
+    // A null key clears the stored override, which is what the editor sends with the switch on.
+    s.call("provider-settings", "setPersonalModelConfig", &[json!(pid), json!("m1"), json!({"contextWindow": 200000})]).unwrap();
+    s.call("provider-settings", "setPersonalModelConfig", &[json!(pid), json!("m1"), json!({"contextWindow": null})]).unwrap();
+    let v = s.call("provider-settings", "getView", &[]).unwrap();
+    assert!(v["providers"][0]["models"][0]["config"]["properties"].get("contextWindow").is_none());
+
+    // Unknown keys stay loud on both write paths.
+    assert!(matches!(s.call("provider-settings", "setPersonalModelConfig", &[json!(pid), json!("m1"), json!({"contxtWindow": 1})]), Err(ServiceError::Invalid(_))));
+    assert!(matches!(s.call("provider-settings", "addPersonalModel", &[json!(pid), json!("m2"), json!({"contxtWindow": 1})]), Err(ServiceError::Invalid(_))));
+    // A non-boolean switch is rejected too.
+    assert!(matches!(s.call("provider-settings", "setPersonalModelConfig", &[json!(pid), json!("m1"), json!({"useRecommendedConfig": "yes"})]), Err(ServiceError::Invalid(_))));
+    // The add path accepts the same keys, and an empty config stays valid.
+    s.call("provider-settings", "addPersonalModel", &[json!(pid), json!("m3"), json!({})]).unwrap();
+    s.call("provider-settings", "addPersonalModel", &[json!(pid), json!("m4"), json!({"useRecommendedConfig": true, "contextWindow": 1000})]).unwrap();
+}

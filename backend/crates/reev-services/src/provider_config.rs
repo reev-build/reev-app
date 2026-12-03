@@ -156,6 +156,33 @@ impl Doc {
     }
 }
 
+/// Keys the model editor may write into a model rule's config. Anything else is a client typo and is
+/// rejected loudly rather than stored: a key that is silently dropped or silently kept surfaces weeks
+/// later as a setting that will not stick. `useRecommendedConfig` is a boolean switch, not a value;
+/// with it on, a null key clears the stored override (null deletes a key in the merge below).
+pub const MODEL_CONFIG_KEYS: [&str; 11] = [
+    "enabled", "displayName", "contextWindow", "maxOutputTokens", "inputModalities", "reasoningLevels",
+    "reasoningMapping", "supportsJsonSchemaOutput", "supportsNativeWebSearch",
+    "supportsMidConversationSystem", "useRecommendedConfig",
+];
+
+pub fn validate_model_config_keys(cfg: &Value) -> ServiceResult<()> {
+    let Some(o) = cfg.as_object() else {
+        return Err(ServiceError::Invalid("model config must be an object".into()));
+    };
+    for k in o.keys() {
+        if !MODEL_CONFIG_KEYS.contains(&k.as_str()) {
+            return Err(ServiceError::Invalid(format!("unknown model config key {k:?}")));
+        }
+    }
+    if let Some(v) = o.get("useRecommendedConfig") {
+        if !v.is_null() && !v.is_boolean() {
+            return Err(ServiceError::Invalid("useRecommendedConfig must be a boolean".into()));
+        }
+    }
+    Ok(())
+}
+
 fn rule_ids(r: &Value) -> ServiceResult<(String, String)> {
     let o = r.as_object().ok_or_else(|| ServiceError::Invalid("model rule must be an object".into()))?;
     for k in o.keys() {
@@ -459,6 +486,9 @@ impl ProviderConfigService {
 
     pub fn add_personal_model(&self, provider_id: &str, model_id: &str, config: &Value) -> ServiceResult<Value> {
         nonempty("modelId", model_id)?;
+        // Same whitelist as the editor's save path: a new model's config goes through the same rule
+        // shape, so an unknown key must fail here too instead of landing unvalidated.
+        validate_model_config_keys(config)?;
         self.update(|d| {
             let cfg = Self::provider_mut(d, provider_id)?;
             let mut ids = Self::id_list(cfg, "personalModelIds");
@@ -593,16 +623,14 @@ impl ProviderConfigService {
 
     /// `provider-settings.setPersonalModelConfig`: merge the model editor's metadata patch into the
     /// model rule's config (displayName, contextWindow, maxOutputTokens, inputModalities,
-    /// reasoningLevels, reasoningMapping; null deletes a key). Unknown keys are rejected so a client
-    /// typo never lands silently. Returns the full provider-settings view (reference facade shape).
+    /// reasoningLevels, reasoningMapping, supportsJsonSchemaOutput, supportsNativeWebSearch,
+    /// supportsMidConversationSystem, useRecommendedConfig; null deletes a key, which is what
+    /// clearing an override means once useRecommendedConfig is on). Unknown keys are rejected so a
+    /// client typo never lands silently. Returns the full provider-settings view (reference facade
+    /// shape).
     pub fn set_personal_model_config(&self, provider_id: &str, model_id: &str, patch: &Value) -> ServiceResult<Value> {
-        const KEYS: [&str; 6] = ["displayName", "contextWindow", "maxOutputTokens", "inputModalities", "reasoningLevels", "reasoningMapping"];
         let patch = patch.as_object().ok_or_else(|| ServiceError::Invalid("patch must be an object".into()))?;
-        for k in patch.keys() {
-            if !KEYS.contains(&k.as_str()) {
-                return Err(ServiceError::Invalid(format!("unknown model config key {k:?}")));
-            }
-        }
+        validate_model_config_keys(&Value::Object(patch.clone()))?;
         self.update(|d| {
             if !d.providers.iter().any(|p| p["providerId"] == provider_id) {
                 return Err(ServiceError::NotFound(format!("provider {provider_id} not found")));
@@ -763,7 +791,7 @@ fn nested_model_config(cfg: Option<&Value>) -> Value {
             option_specs.insert("reasoningLevel".into(), Value::Object(rl));
         }
         for (k, v) in f {
-            if !["enabled", "displayName", "contextWindow", "supportsJsonSchemaOutput", "supportsNativeWebSearch", "supportsMidConversationSystem", "inputModalities", "maxOutputTokens", "reasoningLevels", "reasoningMapping"].contains(&k.as_str()) {
+            if !["enabled", "displayName", "contextWindow", "supportsJsonSchemaOutput", "supportsNativeWebSearch", "supportsMidConversationSystem", "inputModalities", "maxOutputTokens", "reasoningLevels", "reasoningMapping", "useRecommendedConfig"].contains(&k.as_str()) {
                 out.insert(k.clone(), v.clone());
             }
         }

@@ -32709,6 +32709,14 @@
   "@explorerViewerEdit": {
     "description": "Source key: explorer.viewerEdit"
   },
+  "explorerViewerOpenExternal": "Open in another app",
+  "@explorerViewerOpenExternal": {
+    "description": "Source key: explorer.viewerOpenExternal"
+  },
+  "explorerViewerOpenExternalFailed": "No app was found to open this file.",
+  "@explorerViewerOpenExternalFailed": {
+    "description": "Source key: explorer.viewerOpenExternalFailed"
+  },
   "purchaseDialogTitle": "Upgrade plan",
   "@purchaseDialogTitle": {
     "description": "Source key: purchase.dialog.title"

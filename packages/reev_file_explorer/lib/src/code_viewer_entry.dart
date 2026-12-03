@@ -54,6 +54,8 @@ class CodeViewerEntry extends StatelessWidget {
     this.onEdit,
     this.workspacePath,
     this.imageBuilder,
+    this.documentBuilder,
+    this.onOpenExternal,
   });
   final ViewerSource source;
   final ViewerContent content;
@@ -65,6 +67,12 @@ class CodeViewerEntry extends StatelessWidget {
   final String? workspacePath;
   final WidgetBuilder? imageBuilder;
 
+  /// Rich body for ViewerKind.document (docx/pptx/xlsx) once content is ready.
+  final WidgetBuilder? documentBuilder;
+
+  /// Hands the file to another app (header action + the binary-state button).
+  final VoidCallback? onOpenExternal;
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
@@ -73,7 +81,7 @@ class CodeViewerEntry extends StatelessWidget {
         ? source.path
         : relativePath(workspacePath!, source.path);
     final header = Container(
-      height: onEdit != null
+      height: (onEdit != null || onOpenExternal != null)
           ? math.max(treeHeader(context), 48)
           : treeHeader(context),
       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -99,6 +107,28 @@ class CodeViewerEntry extends StatelessWidget {
               ),
             ),
           ),
+          if (onOpenExternal != null)
+            Tooltip(
+              message: strings.viewerOpenExternal,
+              child: Semantics(
+                button: true,
+                label: strings.viewerOpenExternal,
+                child: InkWell(
+                  key: const ValueKey('viewer-open-external'),
+                  onTap: onOpenExternal,
+                  borderRadius: context.shape.lgRadius,
+                  child: SizedBox(
+                    width: 48,
+                    height: 48,
+                    child: Icon(
+                      Icons.open_in_new,
+                      size: 16,
+                      color: colors.foregroundSubtle,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           if (onEdit != null)
             Tooltip(
               message: strings.viewerEdit,
@@ -144,7 +174,7 @@ class CodeViewerEntry extends StatelessWidget {
       ),
     );
 
-    Widget msg(IconData i, String m) => Center(
+    Widget msg(IconData i, String m, {bool action = false}) => Center(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -157,6 +187,16 @@ class CodeViewerEntry extends StatelessWidget {
               textAlign: TextAlign.center,
               style: t.base.copyWith(color: colors.foregroundSubtle),
             ),
+            if (action && onOpenExternal != null) ...[
+              const SizedBox(height: 12),
+              TextButton.icon(
+                key: const ValueKey('viewer-open-external-body'),
+                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                onPressed: onOpenExternal,
+                icon: const Icon(Icons.open_in_new, size: 16),
+                label: Text(strings.viewerOpenExternal),
+              ),
+            ],
           ],
         ),
       ),
@@ -169,15 +209,18 @@ class CodeViewerEntry extends StatelessWidget {
       case ViewerContentState.missing:
         body = msg(Icons.error_outline, strings.viewerMissing);
       case ViewerContentState.binary:
-        body = msg(Icons.data_object, strings.viewerBinary);
+        body = msg(Icons.data_object, strings.viewerBinary, action: true);
       case ViewerContentState.imageUnavailable:
         body = msg(
           Icons.image_not_supported_outlined,
           strings.viewerImageUnavailable,
+          action: true,
         );
       case ViewerContentState.ready:
         body = source.kind == ViewerKind.image && imageBuilder != null
             ? Builder(builder: imageBuilder!)
+            : source.kind == ViewerKind.document && documentBuilder != null
+            ? Builder(builder: documentBuilder!)
             : _CodeBody(text: content.text);
     }
     return Column(

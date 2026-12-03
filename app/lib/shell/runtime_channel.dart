@@ -96,6 +96,18 @@ class ReevRuntimeChannel {
     }
   }
 
+  /// Hands one file to another app (chooser, content:// URI with a read
+  /// grant). False when nothing can open it. Without the plugin: false.
+  Future<bool> openExternal(String path) async {
+    try {
+      return await _ch.invokeMethod<bool>('openExternal', {'path': path}) ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// System folder picker. Null = cancelled. Throws [PlatformException]
   /// (UNSUPPORTED_FOLDER, BUSY, NO_ACTIVITY) or [MissingPluginException].
   Future<String?> pickFolder() async {

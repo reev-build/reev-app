@@ -16,8 +16,12 @@ import 'app_state.dart';
 import 'host_services.dart';
 import 'media_preview_host.dart';
 import 'hub_error_text.dart';
+import 'all_files_access.dart';
 import 'files_ops.dart';
 import 'file_image_preview.dart';
+import 'doc_preview_host.dart';
+import 'runtime_channel.dart';
+import 'package:reev_doc_preview/reev_doc_preview.dart' show DocumentPreviewPane;
 import 'host_watcher.dart';
 import 'terminal_view.dart';
 import 'services.dart';
@@ -465,6 +469,11 @@ class _FilesState extends ConsumerState<_Files> {
     });
     final gen = ++_loadGen;
     _imageBytes = null;
+    if (src.kind == ViewerKind.document) {
+      // docx/pptx/xlsx: DocumentPreviewPane reads and renders by itself.
+      setState(() => _content = const ViewerContent.ready(''));
+      return;
+    }
     if (src.kind == ViewerKind.image) {
       // Image: read the bytes and render them. A READ failure shows the
       // "can't read" state (and the grant flow for outside-root refusals); a
@@ -480,7 +489,9 @@ class _FilesState extends ConsumerState<_Files> {
       } catch (e) {
         if (gen != _loadGen || !mounted) return;
         setState(() => _content = const ViewerContent.missing());
-        if (isOutsideRootError(e)) {
+        if (needsFilesGrant(
+            granted: ref.read(allFilesAccessProvider),
+            outsideRoot: isOutsideRootError(e))) {
           showFilesError(context, ref, e, onGranted: () => _c?.refresh());
         }
       }
@@ -513,10 +524,21 @@ class _FilesState extends ConsumerState<_Files> {
     } catch (e) {
       if (gen == _loadGen && mounted) {
         setState(() => _content = const ViewerContent.missing());
-        if (isOutsideRootError(e)) {
+        if (needsFilesGrant(
+            granted: ref.read(allFilesAccessProvider),
+            outsideRoot: isOutsideRootError(e))) {
           showFilesError(context, ref, e, onGranted: () => _c?.refresh());
         }
       }
+    }
+  }
+
+  Future<void> _openExternal(String path) async {
+    final ok = await ReevRuntimeChannel().openExternal(path);
+    if (!ok && mounted) {
+      ReevToaster.show(context,
+          message: widget.strings.viewerOpenExternalFailed,
+          kind: ReevToastKind.warning);
     }
   }
 
@@ -577,6 +599,27 @@ class _FilesState extends ConsumerState<_Files> {
         mobileOverlay: true,
         source: _source,
         content: _content,
+        documentBuilder: _source?.kind == ViewerKind.document
+            ? (ctx) {
+                final rpc = ref.read(hostRpcProvider);
+                if (rpc == null) {
+                  return Center(child: Text(widget.strings.viewerMissing));
+                }
+                return DocumentPreviewPane(
+                  key: ValueKey('doc:${_source!.path}'),
+                  path: _source!.path,
+                  host: docPreviewHostFor(rpc),
+                  dark: Theme.of(ctx).brightness == Brightness.dark,
+                  labels: docLabelsOf(ctx, ctx.r),
+                );
+              }
+            : null,
+        onOpenExternal: _source != null &&
+                (_source!.kind == ViewerKind.document ||
+                    _source!.kind == ViewerKind.image ||
+                    _content.state == ViewerContentState.binary)
+            ? () => _openExternal(_source!.path)
+            : null,
         imageBuilder: _imageBytes == null
             ? null
             : (_) => FileImagePreview(

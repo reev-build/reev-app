@@ -24634,6 +24634,13 @@ class ReevL10nAr extends ReevL10n {
   String get explorerViewerEdit => 'تعديل الملف';
 
   @override
+  String get explorerViewerOpenExternal => 'فتح في تطبيق آخر';
+
+  @override
+  String get explorerViewerOpenExternalFailed =>
+      'لم يتم العثور على تطبيق لفتح هذا الملف.';
+
+  @override
   String get purchaseDialogTitle => 'ترقية الخطة';
 
   @override

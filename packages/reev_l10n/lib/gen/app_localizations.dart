@@ -42504,6 +42504,18 @@ abstract class ReevL10n {
   /// **'Edit file'**
   String get explorerViewerEdit;
 
+  /// Source key: explorer.viewerOpenExternal
+  ///
+  /// In en, this message translates to:
+  /// **'Open in another app'**
+  String get explorerViewerOpenExternal;
+
+  /// Source key: explorer.viewerOpenExternalFailed
+  ///
+  /// In en, this message translates to:
+  /// **'No app was found to open this file.'**
+  String get explorerViewerOpenExternalFailed;
+
   /// Source key: purchase.dialog.title
   ///
   /// In en, this message translates to:

@@ -7108,6 +7108,8 @@
   "explorerViewerBinary": "يبدو أن هذا الملف بيانات ثنائية ولا يمكن عرضه كشيفرة بعد.",
   "explorerViewerImageUnavailable": "معاينة الصورة غير متاحة حاليًا.",
   "explorerViewerEdit": "تعديل الملف",
+  "explorerViewerOpenExternal": "فتح في تطبيق آخر",
+  "explorerViewerOpenExternalFailed": "لم يتم العثور على تطبيق لفتح هذا الملف.",
   "purchaseDialogTitle": "ترقية الخطة",
   "purchaseLoadErrorGoToWebsite": "تعذّر تحميل صفحة الشراء داخل التطبيق. تابع على الموقع لإتمام عملية الشراء.",
   "purchaseOpenWebsite": "فتح الموقع",

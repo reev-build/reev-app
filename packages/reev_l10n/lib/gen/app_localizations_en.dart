@@ -24691,6 +24691,13 @@ class ReevL10nEn extends ReevL10n {
   String get explorerViewerEdit => 'Edit file';
 
   @override
+  String get explorerViewerOpenExternal => 'Open in another app';
+
+  @override
+  String get explorerViewerOpenExternalFailed =>
+      'No app was found to open this file.';
+
+  @override
   String get purchaseDialogTitle => 'Upgrade plan';
 
   @override

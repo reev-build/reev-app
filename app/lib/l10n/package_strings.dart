@@ -67,6 +67,8 @@ ExplorerStrings explorerStringsOf(ReevL10n r) => ExplorerStrings(
       viewerBinary: r.explorerViewerBinary,
       viewerImageUnavailable: r.explorerViewerImageUnavailable,
       viewerEdit: r.explorerViewerEdit,
+      viewerOpenExternal: r.explorerViewerOpenExternal,
+      viewerOpenExternalFailed: r.explorerViewerOpenExternalFailed,
       edit: ExplorerEditLabels(
         rename: r.settingsSourceRenameSource,
         delete: r.commonDelete,

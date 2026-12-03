@@ -30,7 +30,8 @@ final fileImageLoaderProvider = Provider<FileImageLoader?>((ref) {
 
 typedef RangeReader = Future<Object?> Function(int offset, int length);
 
-Future<Uint8List> readImageInChunks(RangeReader read) async {
+Future<Uint8List> readImageInChunks(RangeReader read,
+    {int maxBytes = kImageMaxBytes}) async {
   final out = BytesBuilder(copy: false);
   var offset = 0;
   while (true) {
@@ -42,8 +43,8 @@ Future<Uint8List> readImageInChunks(RangeReader read) async {
     if (chunk.isEmpty) break;
     out.add(chunk);
     offset += chunk.length;
-    if (offset > kImageMaxBytes) {
-      throw const FormatException('image too large to preview');
+    if (offset > maxBytes) {
+      throw const FormatException('file too large to preview');
     }
   }
   return out.takeBytes();

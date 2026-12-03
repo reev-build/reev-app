@@ -10,6 +10,7 @@
 //     so callers re-check hasAllFilesAccess() when the app resumes
 //   pickFolder() -> opens the system folder picker and returns {"path": "/storage/emulated/0/..."} or null if cancelled.
 //       Errors: UNSUPPORTED_FOLDER (provider folder with no filesystem path), NO_ACTIVITY, BUSY.
+//   openExternal(path) -> true when the chooser started (ACTION_VIEW via FileProvider content:// URI), false when no app/activity or path unreadable
 //   setSecure(bool) -> FLAG_SECURE on the activity (screens that show keys; also blanks the recents thumbnail)
 // The token only travels over this in-process channel. Never log it or put it in an Intent, prefs or a notification.
 package ai.reev.runtime
@@ -120,6 +121,24 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
                     r.success(false)
                 } else if (pendingStorage != null) r.success(false)
                 else { pendingStorage = r; a.requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE), PERM_STORAGE) }
+            }
+            "openExternal" -> {
+                val a = activity
+                val path = call.argument<String>("path")
+                if (a == null || path == null) r.success(false)
+                else try {
+                    val f = java.io.File(path)
+                    val uri = androidx.core.content.FileProvider.getUriForFile(a, a.packageName + ".reevfiles", f)
+                    val mime = android.webkit.MimeTypeMap.getSingleton()
+                        .getMimeTypeFromExtension(f.extension.lowercase()) ?: "*/*"
+                    val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    val chooser = Intent.createChooser(view, null)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    chooser.clipData = android.content.ClipData.newRawUri(f.name, uri)
+                    a.startActivity(chooser)
+                    r.success(true)
+                } catch (e: Exception) { r.success(false) }
             }
             "pickFolder" -> {
                 val a = activity

@@ -51,6 +51,16 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- "Open in another app": serves one picked file by content:// with a per-intent read grant (ReevPlugin openExternal). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.reevfiles"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/reev_file_paths"/>
+        </provider>
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

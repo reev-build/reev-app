@@ -27,6 +27,8 @@ class FileManagerPane extends StatefulWidget {
     this.onNavigate,
     this.onCloseViewer,
     this.imageBuilder,
+    this.documentBuilder,
+    this.onOpenExternal,
     this.onOpenBrowserUrl,
     this.onMenuAction,
     this.onEdit,
@@ -45,6 +47,8 @@ class FileManagerPane extends StatefulWidget {
   final ValueChanged<ViewerSource>? onNavigate;
   final VoidCallback? onCloseViewer;
   final WidgetBuilder? imageBuilder;
+  final WidgetBuilder? documentBuilder;
+  final VoidCallback? onOpenExternal;
   final ValueChanged<String>? onOpenBrowserUrl;
   final void Function(TreeRow, RowMenuAction)? onMenuAction;
   final VoidCallback? onEdit;
@@ -128,6 +132,8 @@ class _FileManagerPaneState extends State<FileManagerPane> {
                 onEdit: widget.onEdit,
                 workspacePath: widget.controller.workspacePath,
                 imageBuilder: widget.imageBuilder,
+                documentBuilder: widget.documentBuilder,
+                onOpenExternal: widget.onOpenExternal,
               )
             : Center(
                 child: Padding(

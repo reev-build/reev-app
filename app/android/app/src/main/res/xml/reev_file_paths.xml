@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- root-path: the files pane opens files anywhere under all-files access. The provider is not exported; a URI is only reachable through an intent we build, with a one-shot read grant. -->
+<paths>
+    <root-path name="root" path="."/>
+</paths>

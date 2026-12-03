@@ -28,6 +28,7 @@ dependencies:
   reev_state: {path: ../packages/reev_state}
   reev_l10n: {path: ../packages/reev_l10n}
   reev_media_preview: {path: ../packages/reev_media_preview}
+  reev_doc_preview: {path: ../packages/reev_doc_preview}
   reev_screens: {path: ../packages/reev_screens}
   reev_file_explorer: {path: ../packages/reev_file_explorer}
   reev_composer: {path: ../packages/reev_composer}

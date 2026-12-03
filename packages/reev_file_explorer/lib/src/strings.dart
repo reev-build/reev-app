@@ -82,6 +82,8 @@ class ExplorerStrings {
     required this.viewerBinary,
     required this.viewerImageUnavailable,
     required this.viewerEdit,
+    required this.viewerOpenExternal,
+    required this.viewerOpenExternalFailed,
     this.edit,
   });
 
@@ -102,6 +104,7 @@ class ExplorerStrings {
   final String tabCodeViewer, tabDiff;
   final String viewerClose, viewerLoading, viewerMissing, viewerBinary;
   final String viewerImageUnavailable, viewerEdit;
+  final String viewerOpenExternal, viewerOpenExternalFailed;
 
   /// Truncated-file chip: label + detail with {size} interpolation
   /// (canonical: fileViewerTruncatedChip / fileViewerTruncatedDetail).
@@ -170,6 +173,8 @@ class ExplorerStrings {
     viewerBinary: 'This file looks like binary data and cannot be previewed as code yet.',
     viewerImageUnavailable: 'This image preview is currently unavailable.',
     viewerEdit: 'Edit file',
+    viewerOpenExternal: 'Open in another app',
+    viewerOpenExternalFailed: 'No app was found to open this file.',
   );
 
   /// Arabic (MSA) machine draft. Needs native review (todo-translate list).
@@ -235,6 +240,8 @@ class ExplorerStrings {
     viewerBinary: 'يبدو أن هذا الملف بيانات ثنائية ولا يمكن عرضه كشيفرة بعد.',
     viewerImageUnavailable: 'معاينة الصورة غير متاحة حاليًا.',
     viewerEdit: 'تعديل الملف',
+    viewerOpenExternal: 'فتح في تطبيق آخر',
+    viewerOpenExternalFailed: 'لم يتم العثور على تطبيق لفتح هذا الملف.',
   );
 
   String gitLabel(String status) => switch (status) {

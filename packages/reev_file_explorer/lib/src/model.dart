@@ -381,7 +381,7 @@ List<StickyFolder> stickyFolders({
 bool isHtmlFile(TreeRow r) => !r.isDirectory && RegExp(r'\.(?:html|htm)$', caseSensitive: false).hasMatch(r.path);
 
 /// Source kinds the preview pane understands (codeViewer.ts subset).
-enum ViewerKind { file, image, media }
+enum ViewerKind { file, image, media, document }
 
 class ViewerSource {
   const ViewerSource({required this.kind, required this.title, required this.path, this.mediaType});
@@ -396,6 +396,7 @@ const _imageTypes = {
   'webp': 'image/webp', 'bmp': 'image/bmp', 'ico': 'image/x-icon', 'avif': 'image/avif',
   'svg': 'image/svg+xml',
 };
+const _documentExt = {'docx', 'pptx', 'xlsx', 'xlsm'};
 const _mediaExt = {'mp4', 'webm', 'mov', 'mkv', 'mp3', 'wav', 'ogg', 'm4a', 'flac'};
 
 String? _ext(String p) {
@@ -414,6 +415,9 @@ ViewerSource viewerSourceForFile(String path) {
   }
   if (ext != null && _mediaExt.contains(ext)) {
     return ViewerSource(kind: ViewerKind.media, title: title, path: path);
+  }
+  if (ext != null && _documentExt.contains(ext)) {
+    return ViewerSource(kind: ViewerKind.document, title: title, path: path);
   }
   return ViewerSource(kind: ViewerKind.file, title: title, path: path);
 }

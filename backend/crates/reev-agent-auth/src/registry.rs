@@ -144,6 +144,46 @@ struct Persisted {
     models: BTreeMap<String, Vec<ModelEntry>>,
 }
 
+/// Lenient per-entry decode (open-time fail-open): `Some((persisted, dropped-entry notes))`
+/// when the file is JSON with an object shape; `None` when it is not even that (whole-file
+/// quarantine). Entries that fail to decode are dropped with a note each, the rest are kept.
+fn parse_persisted_lenient(raw: &str) -> Option<(Persisted, Vec<String>)> {
+    let v: serde_json::Value = serde_json::from_str(raw).ok()?;
+    let obj = v.as_object()?;
+    let version = obj.get("version").and_then(|x| x.as_u64()).unwrap_or(0) as u32;
+    let mut dropped: Vec<String> = vec![];
+    let mut providers: Vec<ProviderConfig> = vec![];
+    match obj.get("providers") {
+        None => {}
+        Some(serde_json::Value::Array(a)) => {
+            for (i, e) in a.iter().enumerate() {
+                match serde_json::from_value::<ProviderConfig>(e.clone()) {
+                    Ok(c) => providers.push(c),
+                    Err(err) => {
+                        let id = e.get("id").and_then(|x| x.as_str()).map(str::to_string).unwrap_or_else(|| format!("entry #{}", i + 1));
+                        dropped.push(format!("{id}: {err}"));
+                    }
+                }
+            }
+        }
+        Some(_) => return None,
+    }
+    let models = match obj.get("models") {
+        None => BTreeMap::new(),
+        Some(m) => match serde_json::from_value::<BTreeMap<String, Vec<ModelEntry>>>(m.clone()) {
+            Ok(mm) => mm,
+            Err(err) => {
+                dropped.push(format!("models: {err}"));
+                BTreeMap::new()
+            }
+        },
+    };
+    if dropped.is_empty() {
+        return None; // strict parse failed but nothing identifiable to drop: whole-file quarantine
+    }
+    Some((Persisted { version, providers, models }, dropped))
+}
+
 pub fn builtin_presets() -> Vec<ProviderConfig> {
     let mk = |id: &str, name: &str, proto: Protocol, base: &str, auth: AuthSpec, models: ModelSource| ProviderConfig {
         id: id.into(), name: name.into(), protocol: proto, base_url: base.into(), auth, headers: BTreeMap::new(), models,
@@ -179,11 +219,42 @@ impl ProviderRegistry {
             listeners: Mutex::new(vec![]), pending: Mutex::new(BTreeMap::new()), write_lock: Mutex::new(()),
             quarantine: Mutex::new(None),
         };
-        // Fail-open first snapshot (quarantine pattern, quarantine.rs): a corrupt providers file
-        // left by an older build must not brick app start. It is renamed to providers.json.bak
-        // (recoverable) and the hub comes up on builtin presets. `reload` keeps the strict read,
+        // Fail-open first snapshot (quarantine pattern, quarantine.rs), per entry where possible:
+        // a file that no longer parses is quarantined whole to providers.json.bak and the hub
+        // starts on builtin presets; a file that parses but carries entries that fail to decode
+        // loses ONLY those entries (the original is quarantined to .bak, the sanitized file is
+        // written back so the note fires once, not every start). `reload` keeps the strict read,
         // so a transient bad write later keeps the last good snapshot instead of resetting.
-        let (p, note) = crate::quarantine::read_json_fail_open::<Persisted>(&r.path, "providers file").map_err(|e| AuthError::Storage(e.to_string()))?;
+        let (p, note) = match r.read_raw()? {
+            None => (Persisted::default(), None),
+            Some(raw) => match serde_json::from_str::<Persisted>(&raw) {
+                Ok(p) => (p, None),
+                Err(strict_err) => match parse_persisted_lenient(&raw) {
+                    Some((p, dropped)) => {
+                        let bak = r.path.with_file_name("providers.json.bak");
+                        let moved = std::fs::rename(&r.path, &bak).is_ok();
+                        if moved {
+                            let _ = atomic_write(&r.path, serde_json::to_string_pretty(&p).unwrap_or_default().as_bytes());
+                        }
+                        let where_ = if moved { bak.display().to_string() } else { r.path.display().to_string() };
+                        (p, Some(format!(
+                            "providers file: {} entr{} dropped, the rest kept ({strict_err}); original quarantined to {where_}. Dropped: {}",
+                            dropped.len(), if dropped.len() == 1 { "y" } else { "ies" }, dropped.join("; ")
+                        )))
+                    }
+                    None => {
+                        let bak = r.path.with_file_name("providers.json.bak");
+                        let moved = std::fs::rename(&r.path, &bak).is_ok();
+                        let note = if moved {
+                            format!("providers file: corrupt state file quarantined to {} (parse error: {strict_err}); running on defaults. The original is preserved at that path for manual recovery.", bak.display())
+                        } else {
+                            format!("providers file: corrupt state file at {} (parse error: {strict_err}); quarantine rename failed, running on defaults.", r.path.display())
+                        };
+                        (Persisted::default(), Some(note))
+                    }
+                },
+            },
+        };
         *r.quarantine.lock().unwrap_or_else(|e| e.into_inner()) = note;
         let snap = r.build_snapshot_from(p, 0)?;
         *r.state.write().unwrap() = Arc::new(snap);
@@ -205,6 +276,23 @@ impl ProviderRegistry {
         self.listeners.lock().unwrap().push(Box::new(f));
     }
 
+    /// Append a start/recovery note (quarantine slot, drained by the hub into the log).
+    fn note(&self, n: String) {
+        let mut g = self.quarantine.lock().unwrap_or_else(|e| e.into_inner());
+        match g.as_mut() {
+            Some(x) => { x.push('\n'); x.push_str(&n); }
+            None => *g = Some(n),
+        }
+    }
+
+    fn read_raw(&self) -> Result<Option<String>> {
+        match std::fs::read_to_string(&self.path) {
+            Ok(s) => Ok(Some(s)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(AuthError::Storage(e.to_string())),
+        }
+    }
+
     fn read_persisted(&self) -> Result<Persisted> {
         match std::fs::read_to_string(&self.path) {
             Ok(s) => serde_json::from_str(&s).map_err(|e| AuthError::Storage(format!("providers file: {e}"))),
@@ -221,7 +309,11 @@ impl ProviderRegistry {
     fn build_snapshot_from(&self, p: Persisted, revision: u64) -> Result<Snapshot> {
         let mut cfgs: BTreeMap<String, ProviderConfig> = builtin_presets().into_iter().map(|c| (c.id.clone(), c)).collect();
         for c in p.providers {
-            validate_config(&c, Actor::User)?;
+            // A config that fails validation costs that one provider, visibly, never the app.
+            if let Err(e) = validate_config(&c, Actor::User) {
+                self.note(format!("providers file: provider '{}' was disabled ({e}); fix or remove its entry in {}", c.id, self.path.display()));
+                continue;
+            }
             cfgs.insert(c.id.clone(), c);
         }
         let cat = self.catalog.get();

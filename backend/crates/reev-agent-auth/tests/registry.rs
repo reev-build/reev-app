@@ -222,3 +222,29 @@ fn valid_and_absent_providers_files_open_without_a_note() {
     assert!(r2.take_quarantine_note().is_none());
     assert!(r2.snapshot().providers.contains_key("acme"));
 }
+
+#[test]
+fn per_entry_fail_open_drops_only_the_bad_entries() {
+    let d = tmp("per-entry");
+    let good = cfg("acme", "https://api.acme.example/v1");
+    // "bad" fails ProviderConfig decode (missing required fields); "badentry" decodes but fails validation (id charset)
+    let file = json!({"version": 1, "providers": [good, {"id": "nvidia-mine"}, {"id": "Bad Entry", "name": "x", "protocol": "openai-chat", "base_url": "https://b.example/v1", "auth": {"type": "none"}, "headers": {}, "models": {"static_models": [], "live_url": null, "catalog_id": null}, "enabled": true, "default_model": null, "origin": "user", "notes": ""}], "models": {}});
+    std::fs::write(d.join("providers.json"), file.to_string()).unwrap();
+    let cat = Arc::new(CatalogStore::open("http://127.0.0.1:1/x", d.join("cat"), 3600).unwrap());
+    let auth = Arc::new(AuthManager::new(Arc::new(MemoryTokenStore::default())));
+    let r = ProviderRegistry::open(d.join("providers.json"), cat, auth, Arc::new(Secrets(BTreeMap::new()))).unwrap();
+    let snap = r.snapshot();
+    assert!(snap.providers.contains_key("acme"), "the good entry survives");
+    assert!(!snap.providers.contains_key("nvidia-mine") && !snap.providers.contains_key("Bad Entry"), "only the bad entries drop");
+    let note = r.take_quarantine_note().expect("a note");
+    assert!(note.contains("nvidia-mine"), "the note names the dropped decode failure: {note}");
+    assert!(note.contains("Bad Entry") && note.contains("disabled"), "the note names the validation-disabled entry: {note}");
+    // original preserved; sanitized file written back so the note fires once
+    let bak = std::fs::read_to_string(d.join("providers.json.bak")).unwrap();
+    assert!(bak.contains("nvidia-mine") && bak.contains("Bad Entry"));
+    let cur: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(d.join("providers.json")).unwrap()).unwrap();
+    // parse-dropped entries are written out of the file; validation-disabled ones stay in the
+    // file (dropped in memory only) so a later schema can revive them
+    let kept: Vec<&str> = cur["providers"].as_array().unwrap().iter().map(|e| e["id"].as_str().unwrap()).collect();
+    assert_eq!(kept, ["acme", "Bad Entry"]);
+}

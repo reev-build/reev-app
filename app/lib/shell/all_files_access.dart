@@ -16,7 +16,25 @@ import 'runtime_channel.dart';
 /// Current all-files access (null until first checked).
 final allFilesAccessProvider = StateProvider<bool?>((ref) => null);
 
-const _promptedKey = 'reev.files.prompted.v1';
+/// How many times the user dismissed the first-run prompt (v2: the old
+/// `prompted.v1` flag was written before the dialog showed, so cancelling once
+/// - or any early return - meant never asking again; it is ignored now).
+const _declinesKey = 'reev.files.declines.v2';
+
+/// The first-run prompt reappears on each launch until access is granted or
+/// the user has dismissed it this many times. Settings > Files and any read
+/// failure caused by missing access still offer the grant flow afterwards.
+const kMaxFilesPromptDeclines = 3;
+
+/// Pure decision: show the first-run prompt?
+bool shouldPromptAllFiles({required bool? granted, required int declines}) =>
+    granted == false && declines < kMaxFilesPromptDeclines;
+
+/// A read failure should route to the grant flow when the hub refused the path
+/// as outside its roots, or when Android all-files access is known missing
+/// (a denied read on shared storage often surfaces as a generic error).
+bool needsFilesGrant({required bool? granted, required bool outsideRoot}) =>
+    outsideRoot || granted == false;
 
 /// Re-entrancy guard: bootstrap can call [maybePromptAllFiles] again (retry
 /// path) while the first call is still awaiting the channel or the dialog.
@@ -32,26 +50,23 @@ Future<void> requestAllFilesAccess(WidgetRef ref) async {
   await refreshAllFilesAccess(ref);
 }
 
-/// First run only: ask once, explaining why. Settings > Files stays the
-/// place to change it later.
+/// Asks (with an explanation) while access is missing. A decline is counted;
+/// the flag is NOT written until the user actually taps Grant. Re-entrant safe.
 Future<void> maybePromptAllFiles(WidgetRef ref) async {
-  // The persisted flag is set before the dialog shows, so any answer -
-  // including Cancel - is remembered and the prompt appears once per install.
   if (_promptInFlight) return;
   _promptInFlight = true;
   try {
     final kv = ref.read(kvStoreProvider);
-    if (kv.getItem(_promptedKey) != null) return;
+    final declines = int.tryParse(kv.getItem(_declinesKey) ?? '') ?? 0;
     await refreshAllFilesAccess(ref);
-    if (ref.read(allFilesAccessProvider) != false) {
-      kv.setItem(_promptedKey, '1');
+    if (!shouldPromptAllFiles(
+        granted: ref.read(allFilesAccessProvider), declines: declines)) {
       return;
     }
     await Future<void>.delayed(const Duration(milliseconds: 1200));
     // The overlay sits below the Navigator, so Navigator.of/showDialog resolve.
     final ctx = rootKey.currentState?.overlay?.context;
     if (ctx == null || !ctx.mounted) return;
-    kv.setItem(_promptedKey, '1');
     final r = ctx.r;
     final go = await showDialog<bool>(
       context: ctx,
@@ -70,11 +85,38 @@ Future<void> maybePromptAllFiles(WidgetRef ref) async {
         ],
       ),
     );
-    if (go == true) await requestAllFilesAccess(ref);
+    if (go == true) {
+      // Opens the system "All files access" screen (ReevPlugin.kt).
+      await requestAllFilesAccess(ref);
+    } else {
+      kv.setItem(_declinesKey, '${declines + 1}');
+    }
   } catch (_) {
     // No kv (tests) or no plugin: nothing to ask.
   } finally {
     _promptInFlight = false;
+  }
+}
+
+/// App-wide: re-reads the grant whenever the app resumes (back from the system
+/// screen), not only while Settings is open. Read once from bootstrap.
+final allFilesAccessWatcherProvider = Provider<void>((ref) {
+  final obs = _ResumeObserver(() {
+    final c = ReevRuntimeChannel();
+    c.hasAllFilesAccess().then((v) {
+      ref.read(allFilesAccessProvider.notifier).state = v;
+    });
+  });
+  WidgetsBinding.instance.addObserver(obs);
+  ref.onDispose(() => WidgetsBinding.instance.removeObserver(obs));
+});
+
+class _ResumeObserver with WidgetsBindingObserver {
+  _ResumeObserver(this.onResume);
+  final void Function() onResume;
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) onResume();
   }
 }
 

@@ -101,7 +101,8 @@ Future<bool> askConfirm(BuildContext context,
 Future<void> showFilesError(BuildContext context, WidgetRef ref, Object e,
     {required VoidCallback onGranted}) async {
   final r = context.r;
-  if (isOutsideRootError(e)) {
+  if (needsFilesGrant(
+      granted: ref.read(allFilesAccessProvider), outsideRoot: isOutsideRootError(e))) {
     final go = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(

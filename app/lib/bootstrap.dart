@@ -354,7 +354,10 @@ class _ConnectedState extends ConsumerState<_Connected> {
       _applyDemoRoute();
       // The engine does not persist the subagent cap: push the app's value.
       if (!kReevDemo) unawaited(pushSubagentLimits(ref));
-      if (!kReevDemo) unawaited(maybePromptAllFiles(ref));
+      if (!kReevDemo) {
+        ref.read(allFilesAccessWatcherProvider);
+        unawaited(maybePromptAllFiles(ref));
+      }
       setState(() => _load = _Load.ready);
     } catch (_) {
       if (mounted) setState(() => _load = _Load.failed);

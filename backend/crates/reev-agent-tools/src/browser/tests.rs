@@ -246,6 +246,37 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_dom_as_string_is_coerced_to_a_text_node() {
+        // Device 3a0d21b: the Kotlin host returns snapshot.dom as one string; the protocol schema
+        // wants an array of nodes, so every snapshot failed schema validation (execution_error).
+        let bridge = FakeBridge::new();
+        let exec = executor::MobileBrowserExecutor::new(bridge.clone(), Some(2000), None);
+        let b2 = bridge.clone();
+        let h = std::thread::spawn(move || {
+            for _ in 0..200 {
+                if let Some(line) = b2.sent.lock().unwrap().last() {
+                    let payload: Value = serde_json::from_str(line.strip_prefix(crate::browser::REQUEST_PREFIX).unwrap()).unwrap();
+                    let id = payload["id"].as_str().unwrap().to_string();
+                    b2.respond(&format!("{}{}\n", crate::browser::RESPONSE_PREFIX,
+                        json!({"id": id, "result": {"ok": true, "elapsedMs": 3,
+                            "snapshot": {"url": "https://example.com/", "title": "Example",
+                                "dom": "Example Domain This domain is for examples",
+                                "elements": [], "truncated": false}}})));
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        });
+        let result = exec.execute(json!({"method": "snapshot"}), &ctx()).unwrap();
+        h.join().unwrap();
+        assert_eq!(result["ok"], true, "{result}");
+        let dom = result["snapshot"]["dom"].as_array().unwrap();
+        assert_eq!(dom.len(), 1);
+        assert_eq!(dom[0]["tag"], "#text");
+        assert!(dom[0]["text"].as_str().unwrap().contains("Example Domain"));
+    }
+
+    #[test]
     fn executor_list_descriptor() {
         let bridge = FakeBridge::new();
         let exec = executor::MobileBrowserExecutor::new(bridge.clone(), Some(500), None);

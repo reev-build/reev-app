@@ -368,6 +368,9 @@ fn browser_nav_allowed(call: &ToolCall, grants: &std::collections::HashSet<Strin
 enum DenyClass {
     Exact(u64),
     Host(String),
+    /// Every call of one tool this turn. Used for Browser: commands like newTab carry no URL, so
+    /// a host class cannot cover the follow-up navigate to the same page (device 3a0d21b).
+    Tool(String),
 }
 
 /// The host a network-ish call targets, when it can be parsed: WebFetch's url, a Browser
@@ -2141,6 +2144,7 @@ impl Engine {
                     if td.0 == turn_id && td.1.iter().any(|c| match c {
                         DenyClass::Exact(k) => *k == deny_key,
                         DenyClass::Host(h) => net_host(call).as_deref() == Some(h.as_str()),
+                        DenyClass::Tool(t) => call.name == *t,
                     }) {
                         return Decision::Deny("denied by user earlier this turn (same action or same host); not asking again. Do not retry equivalent commands; report what is blocked.".into());
                     }
@@ -2252,6 +2256,11 @@ impl Engine {
                         if !td.1.contains(&DenyClass::Host(h.clone())) {
                             td.1.push(DenyClass::Host(h));
                         }
+                    }
+                    // A denied Browser command covers the whole tool for the turn: newTab has no
+                    // URL, so host classes alone cannot stop the navigate retry after it.
+                    if call.name == "Browser" && !td.1.contains(&DenyClass::Tool("Browser".into())) {
+                        td.1.push(DenyClass::Tool("Browser".into()));
                     }
                     drop(td);
                     // The model sees the reason in the tool result, so it must say what to do next.

@@ -75,6 +75,22 @@ fn deny_blocks_same_host_retries_without_new_cards() {
 }
 
 #[test]
+fn deny_of_newtab_blocks_browser_retries_this_turn() {
+    // Device 3a0d21b: newTab carries no URL, so a host-scoped deny could not cover the follow-up
+    // navigate; one more card appeared before the run stopped. A Browser deny now covers the tool.
+    let steps = vec![
+        vec![tc("1", "Browser", json!({"command": {"method": "newTab"}}))],
+        vec![nav("2", "https://example.com/")],
+        vec![ModelEvent::Text("done".into())],
+    ];
+    let (e, rec) = engine(steps, "deny");
+    run(&e);
+    let r = rec.lock().unwrap();
+    assert_eq!(r.asked, 1, "the navigate retry after a denied newTab must not raise a second card");
+    assert!(r.ran.is_empty());
+}
+
+#[test]
 fn second_deny_aborts_the_turn() {
     let steps = vec![
         vec![bash("1", "curl -s https://a.example.com/")],

@@ -183,8 +183,20 @@ impl MobileBrowserExecutor {
         let Some(id) = parsed.get("id").and_then(Value::as_str) else { return };
         let entry = { crate::lock_recover(&self.pending).remove(id) };
         let Some(entry) = entry else { return };
-        let result = match validate::command_result(parsed.get("result").unwrap_or(&Value::Null)) {
-            Ok(()) => parsed.get("result").cloned().unwrap_or(Value::Null),
+        let mut result_value = parsed.get("result").cloned().unwrap_or(Value::Null);
+        // Device 3a0d21b: the Kotlin WebView host returns snapshot.dom as one text string where
+        // the protocol (shared/src/browser-use/snapshot.ts) has an array of nodes. Coerce it into
+        // a single text node so DOM reads work instead of failing schema validation.
+        if let Some(dom) = result_value.pointer("/snapshot/dom").and_then(Value::as_str) {
+            if let Some(l) = &self.logger {
+                l.warn("browser host returned snapshot.dom as a string; coerced to a text node");
+            }
+            result_value["snapshot"]["dom"] = json!([{
+                "tag": "#text", "depth": 0, "inViewport": true, "text": dom,
+            }]);
+        }
+        let result = match validate::command_result(&result_value) {
+            Ok(()) => result_value,
             Err(violations) => {
                 let detail = violations
                     .iter()
@@ -192,6 +204,9 @@ impl MobileBrowserExecutor {
                     .map(|v| v.to_string())
                     .collect::<Vec<_>>()
                     .join("; ");
+                if let Some(l) = &self.logger {
+                    l.warn(&format!("browser backend returned invalid result: {detail}"));
+                }
                 json!({
                     "ok": false,
                     "error": {"code": "execution_error",

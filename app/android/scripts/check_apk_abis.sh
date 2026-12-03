@@ -71,3 +71,24 @@ if [ "$fail" -ne 0 ]; then
   exit 1
 fi
 echo "OK: $apk mode=$mode ABIs=[$(printf '%s' "$have" | tr '\n' ' ')] required .so present per ABI, no unknown libraries"
+
+# Dead-gap guard: an incremental in-place zip rewrite can delete entries from
+# the central directory while leaving their bytes in the file. Everything
+# above checks the directory; this checks the file. Healthy overhead (local
+# headers, alignment padding, signing block, central directory) measured at
+# ~335 KB on the universal debug APK; the limit is 1 MiB.
+python3 - "$apk" <<'PYEOF'
+import os, sys, zipfile
+apk = sys.argv[1]
+with zipfile.ZipFile(apk) as z:
+    csum = sum(i.compress_size for i in z.infolist())
+overhead = os.path.getsize(apk) - csum
+if overhead > 1048576:
+    print(
+        f"check_apk_abis: {apk}: {overhead} bytes outside its zip entries "
+        f"(limit 1048576): dead bytes from an in-place rewrite; delete the "
+        f"output APK and rebuild",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+PYEOF

@@ -1,0 +1,83 @@
+name: android-debug-apk
+# Replaces the paused Codemagic path: universal debug APK built on ubuntu-latest.
+# Triggers: manual dispatch + pushes to wip-stack while we iterate (nothing else).
+on:
+  workflow_dispatch:
+  push:
+    branches: [wip-stack]
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_RELEASE_LTO: "off"
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+jobs:
+  apk-universal-debug:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.90.0
+        with: { targets: "aarch64-linux-android,x86_64-linux-android" }
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with: { ndk-version: r28c, add-to-path: false }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: "backend -> target", key: "universal" }
+      - uses: taiki-e/install-action@v2
+        with: { tool: cargo-ndk }
+      - name: cargo ndk reev-android (arm64-v8a + x86_64)
+        working-directory: backend
+        env: { ANDROID_NDK_HOME: "${{ steps.ndk.outputs.ndk-path }}" }
+        run: |
+          set -e
+          cargo ndk -t arm64-v8a -o ../jniLibs build --release -p reev-android --no-default-features
+          cargo ndk -t x86_64 -o ../jniLibs build --release -p reev-android --no-default-features
+          ls -laR ../jniLibs
+          mkdir -p ../app/android/app/src/main/jniLibs
+          cp -r ../jniLibs/* ../app/android/app/src/main/jniLibs/
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { cache-read-only: false }
+      - name: Dart pub get
+        run: |
+          set -e
+          for d in packages/* app; do (cd "$d" && flutter pub get); done
+      - name: Dart analyze
+        run: |
+          rc=0
+          for d in packages/reev_l10n packages/reev_session_pane packages/reev_design packages/reev_composer app; do
+            echo "=== analyze $d"
+            (cd "$d" && flutter analyze --no-pub) || rc=1
+          done
+          exit $rc
+      - name: Dart test
+        run: |
+          rc=0
+          for d in packages/reev_l10n packages/reev_session_pane packages/reev_design packages/reev_composer app; do
+            echo "=== test $d"
+            (cd "$d" && flutter test --no-pub) || rc=1
+          done
+          exit $rc
+      # No --target-platform: gradle pins the APK to exactly the supported ABIs
+      # (arm64-v8a + x86_64); foreign dartjni ABIs are packaging-excluded.
+      - name: universal debug APK
+        working-directory: app
+        run: flutter build apk --debug
+      - name: ABI guard
+        run: |
+          cp app/build/app/outputs/flutter-apk/app-debug.apk reev-universal-debug.apk
+          app/android/scripts/check_apk_abis.sh reev-universal-debug.apk "arm64-v8a x86_64"
+          sha256sum reev-universal-debug.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: "reev-universal-debug", path: "reev-universal-debug.apk", retention-days: 14 }
+      - name: run summary
+        run: |
+          echo "## reev-universal-debug.apk" >> "$GITHUB_STEP_SUMMARY"
+          echo "Download from this run's artifacts: reev-universal-debug" >> "$GITHUB_STEP_SUMMARY"
+          echo "- run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
+          echo '- `#artifacts` at the bottom of the run page' >> "$GITHUB_STEP_SUMMARY"

@@ -603,6 +603,7 @@ class _State extends ConsumerState<ReevComposerView> {
         title: l.contextTitle,
         description: l.contextDescription,
         semanticLabel: l.contextUsage,
+        showEmpty: widget.cardStyle?.compactModelGlyph == true,
       ),
       if (sel != null)
         Builder(
@@ -642,7 +643,8 @@ class _State extends ConsumerState<ReevComposerView> {
                       fontSize: st!.toolbarFontSize,
                       color: st.toolbarDimColor),
               chevronSize: st?.toolbarFontSize == null ? 18 : 16,
-              collapsed: st?.toolbarFontSize != null && _focused,
+              collapsed: st?.compactModelGlyph == true ||
+                  (st?.toolbarFontSize != null && _focused),
               collapsedColor: st?.toolbarDimColor,
               options: [
                 if (widget.onManageModels != null && manageLabel != null)
@@ -747,7 +749,27 @@ class _State extends ConsumerState<ReevComposerView> {
     // One compact row: ring (fixed) | model (3) | thought (2); long names
     // ellipsize inside their pill instead of wrapping to a second row.
     final toolbar = <Widget>[
-      if (widget.cardStyle?.toolbarFontSize != null)
+      if (widget.cardStyle?.compactModelGlyph == true)
+        // Old-app conversation toolbar: [shield] ...... [ring] [cube|bar].
+        Row(
+          children: [
+            if (widget.accessControl != null) widget.accessControl!,
+            Expanded(
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    for (final w in items)
+                      if (!(w is SizedBox && w.width == 0 && w.height == 0)) w,
+                  ]),
+                ),
+              ),
+            ),
+          ],
+        )
+      else if (widget.cardStyle?.toolbarFontSize != null)
         Row(
           children: [
             if (widget.accessControl != null) widget.accessControl!,

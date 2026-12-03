@@ -218,6 +218,19 @@ void main() {
     expect(find.text('Model switched a/b → p/m'), findsOneWidget);
   });
 
+  testWidgets('compact action bar is 33dp tall', (t) async {
+    // 33dp is the VIDEO value (bubble to next row 59.4pt). The 48dp
+    // touch-target floor was consciously set aside per Main (1:07); revisit
+    // if this ships to real users.
+    await t.pumpWidget(app(const ReevMessageActions(copyText: 'x', compact: true), rtl: false));
+    expect(t.getSize(find.byType(ReevMessageActions)).height, 33);
+    // Video pitch: glyph centres 28.3pt apart (copy to anchor).
+    await t.pumpWidget(app(const ReevMessageActions(copyText: 'x', compact: true, showAnchor: true), rtl: false));
+    final c = t.getCenter(find.byIcon(Icons.content_copy)).dx;
+    final a = t.getCenter(find.byIcon(Icons.anchor)).dx;
+    expect((a - c).abs(), closeTo(28.3, 0.5));
+  });
+
   testWidgets('forkNotice navigates only when handler provided', (t) async {
     String? got;
     await t.pumpWidget(app(ReevConversationRowView(

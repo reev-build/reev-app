@@ -513,8 +513,10 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   Widget _composerBody(BuildContext context, ComposerSlot slot,
       dynamic base) {
     return Padding(
-      // Old-app geometry (spec): box margin 7.5 left, 21.7 right.
-      padding: const EdgeInsetsDirectional.fromSTEB(7.5, 4, 21.7, 8),
+      // Old-app geometry (spec): box margin 7.5 left, 21.7 right. Bottom:
+      // the box floats 26.4pt above the screen edge (video: box bottom at
+      // 822px of 850, x 0.9424).
+      padding: const EdgeInsetsDirectional.fromSTEB(7.5, 4, 21.7, 26.4),
       child: ReevComposerView(
         cardStyle: conversationComposerCardStyle(context),
         composerKey: ComposerKey(base.workspace, base.scope, widget.sessionId),

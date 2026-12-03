@@ -63,7 +63,11 @@ class AssistantTextView extends RowBase {
         state = _s(r['state'], 'complete'),
         model = _n(r['model']),
         copyText = _n(r['copyText']),
+        createdAtMs = _validMs((r['createdAt'] as num?)?.toInt()),
         hideActions = r['hideActions'] == true;
+  /// Row creation time (epoch ms) when the hub supplies it; drives the
+  /// timestamp next to the action icons.
+  final int? createdAtMs;
   final String text;
   final String state;
   final String? model;
@@ -187,3 +191,6 @@ class TimelineMarkerView extends RowBase {
   String? str(String k) => marker[k] is String ? marker[k] as String : null;
   int? integer(String k) => _i(marker[k]);
 }
+
+/// Hub stamps createdAt 0 when the engine event had no time: malformed, draw none.
+int? _validMs(int? v) => (v == null || v <= 0) ? null : v;

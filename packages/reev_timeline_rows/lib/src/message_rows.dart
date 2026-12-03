@@ -20,7 +20,24 @@ class ReevMessageActions extends StatelessWidget {
     this.onSpeak,
     this.speaking = false,
     this.alignment = MainAxisAlignment.start,
+    this.compact = false,
+    this.showAnchor = false,
+    this.onAnchor,
+    this.timeText,
   });
+
+  /// Assistant bar (old app): copy, anchor, timestamp. The anchor is always
+  /// drawn when [showAnchor] (measured spacing) and disabled until the host
+  /// supplies [onAnchor].
+  final bool showAnchor;
+  final VoidCallback? onAnchor;
+  final String? timeText;
+
+  /// Old-app spacing: the bar lays out 33dp tall (icon centred) instead of
+  /// 48. 33dp is the video-measured value (bubble to next row 59.4pt); the
+  /// 48dp accessibility floor was consciously set aside. Revisit if this
+  /// ships to real users.
+  final bool compact;
   final String copyText;
   final VoidCallback? onEdit;
   final VoidCallback? onFork;
@@ -33,8 +50,8 @@ class ReevMessageActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ReevRowStrings.of(context);
-    return Row(mainAxisAlignment: alignment, children: [
-      _CopyAction(text: copyText, label: t('chat.message.copy'), copiedLabel: t('chat.message.copy.copied')),
+    final bar = Row(mainAxisAlignment: alignment, children: [
+      _CopyAction(compact: compact, text: copyText, label: t('chat.message.copy'), copiedLabel: t('chat.message.copy.copied')),
       if (onEdit != null)
         _GhostAction(icon: Icons.edit_outlined, label: t('chat.message.edit'), onTap: onEdit!),
       if (onSpeak != null)
@@ -45,12 +62,26 @@ class ReevMessageActions extends StatelessWidget {
             onTap: onSpeak!),
       if (onFork != null)
         _GhostAction(icon: Icons.call_split, label: t('chat.message.fork'), onTap: onFork!),
+      if (showAnchor)
+        _GhostAction(compact: compact, icon: Icons.anchor, label: t('chat.message.anchor'), onTap: onAnchor),
+      if (timeText != null)
+        Padding(
+          padding: EdgeInsetsDirectional.only(start: compact ? 3.7 : 4),
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: Text(timeText!,
+                maxLines: 1,
+                style: context.typography.sm.copyWith(color: context.colors.foregroundSubtle)),
+          ),
+        ),
     ]);
+    return bar;
   }
 }
 
 class _CopyAction extends StatefulWidget {
-  const _CopyAction({required this.text, required this.label, required this.copiedLabel});
+  const _CopyAction({required this.compact, required this.text, required this.label, required this.copiedLabel});
+  final bool compact;
   final String text;
   final String label;
   final String copiedLabel;
@@ -64,6 +95,7 @@ class _CopyActionState extends State<_CopyAction> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     return _GhostAction(
+      compact: widget.compact,
       icon: _copied ? Icons.check : Icons.content_copy,
       color: _copied ? colors.success : null,
       label: _copied ? widget.copiedLabel : widget.label,
@@ -82,7 +114,11 @@ class _CopyActionState extends State<_CopyAction> {
 }
 
 class _GhostAction extends StatelessWidget {
-  const _GhostAction({super.key, required this.icon, required this.label, this.onTap, this.color});
+  /// Compact bar: glyph pitch 28.3pt (video frame at 92 s: centres 30px apart
+  /// x 0.9424) instead of the 48dp box. Same conscious trade-off as the 33dp
+  /// height.
+  final bool compact;
+  const _GhostAction({super.key, this.compact = false, required this.icon, required this.label, this.onTap, this.color});
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
@@ -96,8 +132,9 @@ class _GhostAction extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(
-              minWidth: ReevSpacing.minTouchTarget, minHeight: ReevSpacing.minTouchTarget),
+          constraints: BoxConstraints(
+              minWidth: compact ? 28.3 : ReevSpacing.minTouchTarget,
+              minHeight: compact ? 33 : ReevSpacing.minTouchTarget),
           child: Tooltip(
             message: label,
             child: Icon(icon, size: 14, color: color ?? colors.foregroundSubtle),
@@ -180,6 +217,13 @@ class _ReevUserInputRowState extends State<ReevUserInputRow> {
             ),
           ),
         ReevUserBubble(
+          // Old app (dark): near-black bubble, thin border.
+          fillColor: Theme.of(context).brightness == Brightness.dark
+              ? const Color(0xFF101010)
+              : null,
+          borderColor: Theme.of(context).brightness == Brightness.dark
+              ? const Color(0xFF1E1E1E)
+              : null,
           text: visible,
           attachments: [
             for (final a in v.attachments) ReevChip(kind: ReevChipKind.file, label: '\u2066$a\u2069'),
@@ -209,6 +253,7 @@ class _ReevUserInputRowState extends State<ReevUserInputRow> {
           copyText: v.text,
           onEdit: widget.onEdit,
           alignment: MainAxisAlignment.end,
+          compact: true,
         ),
       ],
     );
@@ -267,7 +312,18 @@ class ReevAssistantTextRow extends StatelessWidget {
         // (never streaming, interrupted or failed), always visible on touch.
         if (view.state == 'complete' && !view.hideActions)
           ReevMessageActions(
-              copyText: view.copyText ?? view.text, onFork: onFork, onSpeak: onSpeak, speaking: speaking),
+              copyText: view.copyText ?? view.text,
+              onFork: onFork,
+              onSpeak: onSpeak,
+              speaking: speaking,
+              showAnchor: true,
+              compact: true,
+              timeText: view.createdAtMs == null
+                  ? null
+                  : MaterialLocalizations.of(context).formatTimeOfDay(
+                      TimeOfDay.fromDateTime(
+                          DateTime.fromMillisecondsSinceEpoch(view.createdAtMs!)),
+                      alwaysUse24HourFormat: false)),
       ],
     );
   }

@@ -26,8 +26,13 @@ class ComposerContextUsage extends StatelessWidget {
     required this.title,
     required this.description,
     required this.semanticLabel,
+    this.showEmpty = false,
   });
   final TaskUsage? usage;
+
+  /// Old-app toolbar draws the ring in every frame: with no usage it is a dim,
+  /// empty, inert ring (no arc, no menu, no invented number).
+  final bool showEmpty;
   final String title, description;
 
   /// Whole localized sentence, e.g. "Context usage 12.3K of 200K".
@@ -36,7 +41,25 @@ class ComposerContextUsage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final u = usage;
-    if (u == null || u.size <= 0) return const SizedBox.shrink();
+    if (u == null || u.size <= 0) {
+      if (!showEmpty) return const SizedBox.shrink();
+      return ExcludeSemantics(
+        child: SizedBox(
+          key: const ValueKey('context-usage-empty'),
+          width: ReevSpacing.minTouchTarget,
+          height: ReevSpacing.minTouchTarget,
+          child: Center(
+            child: CustomPaint(
+              size: const Size.square(18),
+              painter: _Ring(
+                  fraction: 0,
+                  track: context.colors.border,
+                  color: context.colors.foregroundSubtle),
+            ),
+          ),
+        ),
+      );
+    }
     final colors = context.colors;
     final pct = u.fraction;
     final used = compactTokens(u.used), total = compactTokens(u.size);

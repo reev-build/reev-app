@@ -1,15 +1,100 @@
 version: 2.1
-# CircleCI lane for wip-stack: Dart/Flutter test suites + universal debug APK.
+# CircleCI lane for wip-stack: Dart/Flutter test gates + golden renders.
+# NO APK is built on push (standing order: nothing gets built or published
+# until Ahmed says "build"). Per-arch debug APKs (arm64 + x86_64) live in the
+# on-demand-apk workflow, gated on the build_apk pipeline parameter - trigger
+# it from the CircleCI "Trigger pipeline" button with build_apk=true.
 # Chosen over GitHub Actions (runner allocation failing on the account) and
 # Codemagic (app cannot see codemagic.yaml).
 #
-# Manual intent: NO scheduled triggers are defined. The job is filtered to run
-# on branch wip-stack only; every other branch is skipped. CircleCI has no
-# in-config "manual only" switch - to stop webhook builds entirely, toggle the
-# project trigger in CircleCI project settings.
+# Manual intent: NO scheduled triggers are defined. Jobs are filtered to run
+# on branch wip-stack only; every other branch is skipped.
+
+parameters:
+  build_apk:
+    type: boolean
+    default: false
 
 jobs:
-  build-universal-debug-apk:
+  # Quality gates. --no-fatal-infos --no-fatal-warnings: lint noise reports
+  # but does not fail; error-level diagnostics still exit 1 (verified locally
+  # on Flutter 3.50.1). No Android SDK, NDK or Rust needed.
+  dart-gates:
+    docker:
+      - image: cimg/android:2024.01.1
+    resource_class: medium
+    steps:
+      - checkout
+      - restore_cache:
+          name: Flutter SDK cache
+          key: v1-flutter-sdk
+      - run:
+          name: Flutter SDK (stable)
+          command: |
+            set -e
+            if [ ! -x "$HOME/flutter/bin/flutter" ]; then
+              git clone --depth 1 -b stable https://github.com/flutter/flutter.git "$HOME/flutter"
+            fi
+            echo 'export PATH="$HOME/flutter/bin:$PATH"' >> "$BASH_ENV"
+            export PATH="$HOME/flutter/bin:$PATH"
+            flutter --version
+      - save_cache:
+          name: Save Flutter SDK cache
+          key: v1-flutter-sdk
+          paths:
+            - ~/flutter
+      - run:
+          name: Dart pub get
+          command: |
+            set -e
+            for d in packages/* app; do (cd "$d" && flutter pub get); done
+      - run:
+          name: Dart analyze
+          command: |
+            rc=0
+            for d in packages/reev_l10n packages/reev_session_pane packages/reev_design packages/reev_composer app; do
+              echo "=== analyze $d"
+              (cd "$d" && flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings) || rc=1
+            done
+            exit $rc
+      - run:
+          name: Dart test
+          command: |
+            set -e
+            # teed to dart-test.log (stored below) so the FIRST exception
+            # survives; the log viewer only tails. --reporter expanded prints
+            # full failures inline.
+            exec > >(tee dart-test.log) 2>&1
+            rc=0
+            for d in packages/reev_l10n packages/reev_session_pane packages/reev_design packages/reev_composer app; do
+              echo "=== test $d"
+              (cd "$d" && flutter test --no-pub --reporter expanded) || rc=1
+            done
+            if [ $rc -ne 0 ]; then
+              echo "=== FIRST FAILURE (from dart-test.log)"
+              grep -n -m1 -B2 -A25 "Some tests failed\|\[E\]" dart-test.log || true
+            fi
+            exit $rc
+      - store_artifacts:
+          path: dart-test.log
+          destination: dart-test.log
+      # reev_settings as its own steps so its result is attributed separately
+      # and one package's red does not hide the rest.
+      - run:
+          name: Dart analyze (reev_settings)
+          command: |
+            cd packages/reev_settings && flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings
+      - run:
+          name: Dart test (reev_settings)
+          command: |
+            cd packages/reev_settings && flutter test --no-pub
+
+  # ON DEMAND ONLY (build_apk=true). Per-architecture APKs: he installs the
+  # arm64 file; x86_64 keeps building for the emulator lane but is never sent
+  # to him. Two separate target-platform builds, NOT --split-per-abi: the app
+  # module pins ndk abiFilters (arm64-v8a, x86_64) and gradle rejects
+  # splits.abi filters on top of that ("Conflicting configuration").
+  build-per-arch-debug-apk:
     docker:
       # cimg/android ships JDK 17 + Android SDK + sdkmanager. SDK 36 and the
       # NDK pins below are installed in a cached step.
@@ -132,6 +217,7 @@ jobs:
             command -v cargo-ndk >/dev/null 2>&1 || cargo install cargo-ndk --locked
       - run:
           name: cargo ndk reev-android (arm64-v8a + x86_64)
+          no_output_timeout: 30m
           command: |
             set -e
             . "$HOME/.cargo/env"
@@ -159,86 +245,9 @@ jobs:
           command: |
             set -e
             for d in packages/* app; do (cd "$d" && flutter pub get); done
-      # No --target-platform: gradle pins the APK to exactly the supported ABIs
-      # (arm64-v8a + x86_64); foreign dartjni ABIs are packaging-excluded.
-      # ORDER MATTERS: the APK is the deliverable. Build, guard and store it
-      # BEFORE the quality gates so a lint or a flaky test can never block the
-      # artifact he is waiting for.
-      - run:
-          name: universal debug APK
-          command: |
-            set -e
-            cd app && flutter build apk --debug
-            cd .. && cp app/build/app/outputs/flutter-apk/app-debug.apk reev-universal-debug.apk
-      - run:
-          name: ABI guard
-          command: |
-            set -e
-            app/android/scripts/check_apk_abis.sh reev-universal-debug.apk "arm64-v8a x86_64"
-            ls -l reev-universal-debug.apk
-            sha256sum reev-universal-debug.apk
-            # Builtin-skills bundle must ride inside the APK (ReevBuiltinSkills seeds
-            # the device from assets/builtin_skills/). Count and index must be visible.
-            unzip -l reev-universal-debug.apk | grep -c "assets/builtin_skills/" || true
-            unzip -l reev-universal-debug.apk | grep "assets/builtin_skills/index.json" || true
-      - store_artifacts:
-          path: dart-test.log
-          destination: dart-test.log
-      - store_artifacts:
-          path: reev-universal-debug.apk
-          destination: reev-universal-debug.apk
-
-      # Quality gates after the artifact. --no-fatal-infos --no-fatal-warnings:
-      # lint noise reports but does not fail; error-level diagnostics still
-      # exit 1 (verified locally on Flutter 3.50.1).
-      - run:
-          name: Dart analyze
-          command: |
-            rc=0
-            for d in packages/reev_l10n packages/reev_session_pane packages/reev_design packages/reev_composer app; do
-              echo "=== analyze $d"
-              (cd "$d" && flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings) || rc=1
-            done
-            exit $rc
-      - run:
-          name: Dart test
-          command: |
-            set -e
-            # teed to dart-test.log (stored below) so the FIRST exception
-            # survives; the log viewer only tails. --reporter expanded prints
-            # full failures inline.
-            exec > >(tee dart-test.log) 2>&1
-            rc=0
-            for d in packages/reev_l10n packages/reev_session_pane packages/reev_design packages/reev_composer app; do
-              echo "=== test $d"
-              (cd "$d" && flutter test --no-pub --reporter expanded) || rc=1
-            done
-            if [ $rc -ne 0 ]; then
-              echo "=== FIRST FAILURE (from dart-test.log)"
-              grep -n -m1 -B2 -A25 "Some tests failed\|\[E\]" dart-test.log || true
-            fi
-            exit $rc
-
-      # reev_settings as its own steps so its result is attributed separately
-      # and one package's red does not hide the rest. All gate steps run after
-      # store_artifacts, so no gate can block the APK artifact.
-      - run:
-          name: Dart analyze (reev_settings)
-          command: |
-            cd packages/reev_settings && flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings
-      - run:
-          name: Dart test (reev_settings)
-          command: |
-            cd packages/reev_settings && flutter test --no-pub
-
-      # Per-architecture APKs: he installs the arm64 file; x86_64 keeps
-      # building for the emulator lane but is never sent to him. Two separate
-      # target-platform builds, NOT --split-per-abi: the app module pins ndk
-      # abiFilters (arm64-v8a, x86_64) and gradle rejects splits.abi filters on
-      # top of that ("Conflicting configuration"). Runs after the test gates so
-      # a packaging problem can never hide the Dart test result.
       - run:
           name: per-architecture debug APKs (arm64 + x86_64)
+          no_output_timeout: 30m
           command: |
             set -e
             # Wipe the whole app build tree before EACH build: gradle's
@@ -256,6 +265,10 @@ jobs:
             app/android/scripts/check_apk_abis.sh reev-x86_64-debug.apk "x86_64"
             ls -l reev-arm64-v8a-debug.apk reev-x86_64-debug.apk
             sha256sum reev-arm64-v8a-debug.apk reev-x86_64-debug.apk
+            # Builtin-skills bundle must ride inside the APK (ReevBuiltinSkills seeds
+            # the device from assets/builtin_skills/). Count and index must be visible.
+            unzip -l reev-arm64-v8a-debug.apk | grep -c "assets/builtin_skills/" || true
+            unzip -l reev-arm64-v8a-debug.apk | grep "assets/builtin_skills/index.json" || true
       - store_artifacts:
           path: reev-arm64-v8a-debug.apk
           destination: reev-arm64-v8a-debug.apk
@@ -340,16 +353,25 @@ jobs:
 
 workflows:
   version: 2
-  wip-stack-apk:
+  wip-stack:
     # Runs on pushes to branch wip-stack only; no scheduled triggers.
     # Both jobs start together (no requires): a render failure can never block
-    # the APK job.
+    # the test gates.
     jobs:
-      - build-universal-debug-apk:
+      - dart-gates:
           filters:
             branches:
               only: wip-stack
       - golden-render:
+          filters:
+            branches:
+              only: wip-stack
+  on-demand-apk:
+    # Only runs when triggered with the build_apk pipeline parameter set to
+    # true (CircleCI "Trigger pipeline" button / API). Never on plain pushes.
+    when: << pipeline.parameters.build_apk >>
+    jobs:
+      - build-per-arch-debug-apk:
           filters:
             branches:
               only: wip-stack

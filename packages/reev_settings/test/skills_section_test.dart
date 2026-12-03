@@ -106,7 +106,7 @@ void main() {
     );
     await t.tap(find.text('pdf').first);
     await t.pumpAndSettle();
-    expect(find.text('Slug'), findsOneWidget);
+    expect(find.text('Slug'), findsNothing); // registry has no slug
     expect(find.text('/data/.zcode/assets/builtin_skills/pdf'), findsOneWidget);
     expect(find.text('Enabled'), findsOneWidget);
     // Detail switch toggles through the same hook.
@@ -115,6 +115,92 @@ void main() {
     expect(toggled, ['pdf/false']);
     expect(c.skills.first.enabled, isFalse);
     expect(realException(t), isNull);
+  });
+
+  testWidgets('plugin-scope rows have no enable switch (builtin rows do)',
+      (t) async {
+    final c = SettingsController.fixture()
+      ..skills = const [SkillItem(name: 'computer-use', scope: 'plugin')];
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.skill, controller: c),
+      phone,
+    );
+    expect(find.byType(ReevSwitch), findsNothing);
+    await t.tap(find.text('computer-use'));
+    await t.pumpAndSettle();
+    expect(find.byType(ReevSwitch), findsNothing); // detail view too
+    c.skills = _catalog();
+  });
+
+  testWidgets('connecting and loading show a spinner, not the empty state',
+      (t) async {
+    for (final st in [LoadPhase.connecting, LoadPhase.loading]) {
+      final c = SettingsController.fixture()
+        ..skills = const []
+        ..skillsLoad = LoadState(st);
+      // The spinner animates forever, so pumpAt's pumpAndSettle would time
+      // out: pump a fixed frame instead.
+      t.view.physicalSize = phone;
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(
+        settingsApp(section: SettingsSectionId.skill, controller: c),
+      );
+      await t.pump(const Duration(milliseconds: 100));
+      expect(find.byKey(const ValueKey('skills-loading')), findsOneWidget);
+      expect(find.text('No skills installed'), findsNothing);
+    }
+  });
+
+  testWidgets('error shows the message and Retry calls skillsLoad.retry',
+      (t) async {
+    var retried = 0;
+    final c = SettingsController.fixture()
+      ..skills = const []
+      ..skillsLoad = LoadState(
+        LoadPhase.error,
+        error: 'unknown channel host/skill-registry',
+        retry: () async => retried++,
+      );
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.skill, controller: c),
+      phone,
+    );
+    expect(find.text('unknown channel host/skill-registry'), findsOneWidget);
+    expect(find.text('No skills installed'), findsNothing);
+    await t.tap(find.text('Retry'));
+    await t.pumpAndSettle();
+    expect(retried, 1);
+  });
+
+  testWidgets('error with stale rows keeps the rows and shows a banner',
+      (t) async {
+    final c = SettingsController.fixture()
+      ..skills = _catalog()
+      ..skillsLoad = const LoadState(LoadPhase.error, error: 'rpc failed');
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.skill, controller: c),
+      phone,
+    );
+    expect(find.text('rpc failed'), findsOneWidget);
+    expect(find.text('review'), findsOneWidget);
+  });
+
+  testWidgets('ready and empty is the only state that says no skills',
+      (t) async {
+    final c = SettingsController.fixture()
+      ..skills = const []
+      ..skillsLoad = const LoadState(LoadPhase.ready);
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.skill, controller: c),
+      phone,
+    );
+    expect(find.byKey(const ValueKey('skills-loading')), findsNothing);
+    expect(find.text('Retry'), findsNothing);
   });
 
   testWidgets('delete asks for confirmation and calls onSkillDelete',
@@ -197,7 +283,9 @@ void main() {
       t,
       settingsApp(
         section: SettingsSectionId.skill,
-        controller: SettingsController.fixture(),
+        // Registry answered with nothing: the only state that may say so.
+        controller: SettingsController.fixture()
+          ..skillsLoad = const LoadState(LoadPhase.ready),
       ),
       phone,
     );

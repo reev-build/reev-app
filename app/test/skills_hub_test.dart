@@ -100,4 +100,15 @@ void main() {
     final items = await c.read(skillsListProvider.future);
     expect(items, isNull);
   });
+
+  test('an rpc failure surfaces as a provider error, not null or empty',
+      () async {
+    final c = ProviderContainer(overrides: [
+      activeComposerBaseProvider.overrideWith((ref) => null),
+      hostRpcProvider.overrideWithValue((m, p) async => throw Exception('boom')),
+    ]);
+    addTearDown(c.dispose);
+    await expectLater(c.read(skillsListProvider.future), throwsException);
+    expect(c.read(skillsListProvider).hasError, isTrue);
+  });
 }

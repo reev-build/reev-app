@@ -16,7 +16,9 @@ import 'common.dart';
 /// The page renders the live catalog from host/skill-registry/listSkills
 /// (the 51-skill builtin bundle plus user/workspace skills); the app layer
 /// feeds it through SettingsController.skills. Until the hub answers the
-/// list is honestly empty - no placeholder rows.
+/// list is honestly empty - no placeholder rows. Connecting, loading and
+/// error are distinct states (SettingsController.skillsLoad.phase) so a dead
+/// route never reads as "no skills installed".
 ///
 /// Reference flows with no REEV backend are cut and flagged: the "open path"
 /// file-manager action (paths render as mono text), and the import scan.
@@ -157,7 +159,22 @@ class _SkillsSectionState extends State<SkillsSection> {
                 color: context.colors.destructive,
               ),
             ),
-          if (all.isEmpty)
+          // A failed load keeps whatever list is already shown (stale rows
+          // beat a blank page) and puts the error above it with a retry.
+          if (_c.skillsLoad.phase == LoadPhase.error && all.isNotEmpty)
+            _errorBanner(),
+          if (all.isEmpty && _c.skillsLoad.phase == LoadPhase.error)
+            SettingsEmpty(
+              icon: Icons.error_outline,
+              title: l.rewardsLoadFailed,
+              body: _c.skillsLoad.error,
+              action: _retryButton(),
+            )
+          else if (all.isEmpty &&
+              (_c.skillsLoad.phase == LoadPhase.connecting ||
+                  _c.skillsLoad.phase == LoadPhase.loading))
+            _loading()
+          else if (all.isEmpty)
             SettingsEmpty(
               icon: Icons.auto_fix_high_outlined,
               title: l.settingsPluginSkillsEmptyInstalledTitle,
@@ -194,6 +211,57 @@ class _SkillsSectionState extends State<SkillsSection> {
     );
   }
 
+  Widget _retryButton() {
+    final retry = _c.skillsLoad.retry;
+    return SettingsPillButton(
+      label: widget.scope.l.commonRetry,
+      icon: Icons.refresh,
+      onPressed: retry == null ? null : () => retry(),
+    );
+  }
+
+  Widget _errorBanner() {
+    final c = context.colors;
+    return Row(
+      children: [
+        Icon(Icons.error_outline, size: 18, color: c.destructive),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            _c.skillsLoad.error ?? widget.scope.l.rewardsLoadFailed,
+            style: context.typography.sm.copyWith(color: c.destructive),
+          ),
+        ),
+        _retryButton(),
+      ],
+    );
+  }
+
+  Widget _loading() {
+    final l = widget.scope.l;
+    final connecting = _c.skillsLoad.phase == LoadPhase.connecting;
+    return Padding(
+      key: const ValueKey('skills-loading'),
+      padding: const EdgeInsetsDirectional.symmetric(vertical: 32),
+      child: Column(
+        children: [
+          const SizedBox(
+            width: 20,
+            height: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            connecting ? l.settingsMcpPluginConnecting : l.commonLoading,
+            style: context.typography.sm.copyWith(
+              color: context.colors.foregroundSubtle,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _row(SkillItem item) {
     final l = widget.scope.l;
     final c = context.colors;
@@ -223,11 +291,13 @@ class _SkillsSectionState extends State<SkillsSection> {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SettingsSwitch(
-            value: item.enabled,
-            label: item.name,
-            onChanged: (v) => _toggle(item, v),
-          ),
+          // Plugin-managed skills are toggled by their plugin, not here.
+          if (item.scope != 'plugin')
+            SettingsSwitch(
+              value: item.enabled,
+              label: item.name,
+              onChanged: (v) => _toggle(item, v),
+            ),
           if (!item.builtIn && item.scope != 'plugin')
             IconButton(
               visualDensity: VisualDensity.compact,
@@ -300,11 +370,12 @@ class _SkillsSectionState extends State<SkillsSection> {
                 ),
               ),
             ),
-            SettingsSwitch(
-              value: item.enabled,
-              label: item.name,
-              onChanged: (v) => _toggle(item, v),
-            ),
+            if (item.scope != 'plugin')
+              SettingsSwitch(
+                value: item.enabled,
+                label: item.name,
+                onChanged: (v) => _toggle(item, v),
+              ),
           ],
         ),
         Container(
@@ -331,11 +402,8 @@ class _SkillsSectionState extends State<SkillsSection> {
                     : l.settingsSkillsDetailDisabled,
               ),
               field(l.settingsSkillsDetailVersion, item.version, mono: true),
-              field(
-                l.settingsSkillsDetailSlug,
-                item.id ?? item.name,
-                mono: true,
-              ),
+              // No Slug field: the registry payload carries no slug, and the
+              // hub id is not one (showing it here was wrong data).
               field(l.settingsSkillsDetailOwnerId, item.author),
               field(l.settingsSkillsDetailPath, item.installPath, mono: true),
               if (_error != null)

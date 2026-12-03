@@ -11,6 +11,7 @@ unsafe_code = "forbid"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "1"
+log = "0.4"
 reev-context = { path = "../reev-context" }
 unicode-normalization = "0.1" # pure Rust, already in the workspace (reev-services)
 

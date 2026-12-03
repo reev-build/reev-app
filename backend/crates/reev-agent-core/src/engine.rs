@@ -2052,13 +2052,29 @@ impl Engine {
                 };
                 {
                     let grants = s.allow.lock().unwrap_or_else(|e| e.into_inner());
-                    if !exit_plan
-                        && (skip
-                            || grants.contains(grant_key(&call.name))
-                            || (browser_read_method(call) && grants.contains("browser:read"))
-                            || browser_nav_allowed(call, &grants))
-                    {
+                    let via = if skip {
+                        Some("mode")
+                    } else if grants.contains(grant_key(&call.name)) {
+                        Some("always-session")
+                    } else if browser_read_method(call) && grants.contains("browser:read") {
+                        Some("read-grant")
+                    } else if browser_nav_allowed(call, &grants) {
+                        Some("nav-grant")
+                    } else {
+                        None
+                    };
+                    if !exit_plan && via.is_some() {
+                        // Device-debug marker: if a card repeats on device, logcat shows whether the
+                        // grant path ran at all and which grant covered the call.
+                        if call.name == "Browser" {
+                            let m = call.input.pointer("/command/method").and_then(Value::as_str).unwrap_or("?");
+                            log::info!(target: "REEV", "REEV_BROWSER auto-allow method={m} via={}", via.unwrap_or("?"));
+                        }
                         return Decision::Allow;
+                    }
+                    if call.name == "Browser" {
+                        let m = call.input.pointer("/command/method").and_then(Value::as_str).unwrap_or("?");
+                        log::info!(target: "REEV", "REEV_BROWSER ask method={m}");
                     }
                 }
                 // Approval-card loop cap: an identical call the user already denied twice is
@@ -2107,6 +2123,7 @@ impl Engine {
                     let mut grants = s.allow.lock().unwrap_or_else(|e| e.into_inner());
                     grants.insert("browser:read".to_string());
                     if let Some(g) = browser_nav_grant(call) {
+                        log::info!(target: "REEV", "REEV_BROWSER granted {g}");
                         grants.insert(g);
                     }
                 }

@@ -61,11 +61,30 @@ fn requested_delivery_is_validated_and_guide_is_accepted() {
 }
 
 /// Blocks inside the model call until released, so a turn is genuinely running when the next input arrives.
+/// `entered` counts calls that have reached the model, so a test waits for the call to be in flight instead of
+/// racing the turn's own pre-step queue drain.
 struct Gated {
     gate: Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
+    entered: std::sync::atomic::AtomicUsize,
+}
+impl Gated {
+    fn new(gate: Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>) -> Self {
+        Self { gate, entered: std::sync::atomic::AtomicUsize::new(0) }
+    }
+}
+/// Waits until the model has been entered `n` times; panics rather than letting a test race the drain.
+fn wait_entered(g: &Gated, n: usize) {
+    for _ in 0..500 {
+        if g.entered.load(std::sync::atomic::Ordering::SeqCst) >= n {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("the model call never started");
 }
 impl ModelClient for Gated {
     fn stream(&self, _r: &ModelRequest, _c: &Cancel, e: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
+        self.entered.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let (l, cv) = &*self.gate;
         let mut open = l.lock().unwrap();
         while !*open {
@@ -81,16 +100,11 @@ impl ModelClient for Gated {
 #[test]
 fn a_guide_queued_during_a_running_turn_carries_its_admitted_delivery() {
     let gate = Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
-    let e = eng(Arc::new(Gated { gate: gate.clone() }));
+    let g = Arc::new(Gated::new(gate.clone()));
+    let e = eng(g.clone());
     let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
     e.handle("session/send", json!({"sessionId": id, "text": "first"})).unwrap();
-    let mut running = false;
-    for _ in 0..200 {
-        running = e.handle("session/queue", json!({"sessionId": id})).unwrap()["running"] == true;
-        if running { break; }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    assert!(running, "the first turn never started");
+    wait_entered(&g, 1);
     let r = e.handle("session/send", json!({"sessionId": id, "text": "hint", "requestedDelivery": "guide"})).unwrap();
     assert_eq!(r["queued"], true, "{r}");
     let q = e.handle("session/queue", json!({"sessionId": id})).unwrap();
@@ -106,4 +120,60 @@ fn a_guide_queued_during_a_running_turn_carries_its_admitted_delivery() {
         cv.notify_all();
     }
     assert!(e.wait_idle(&id, Duration::from_secs(10)));
+}
+
+// Reference rule: a guide that carries attachments is never a guide - it is admitted as a plain queued follow-up.
+#[test]
+fn a_guide_with_an_attachment_is_admitted_as_queue() {
+    let gate = Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+    let g = Arc::new(Gated::new(gate.clone()));
+    let e = eng(g.clone());
+    let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    e.handle("session/send", json!({"sessionId": id, "text": "first"})).unwrap();
+    wait_entered(&g, 1);
+    e.handle("session/send", json!({"sessionId": id, "text": "look",
+        "requestedDelivery": "guide",
+        "attachments": [{"ref": "/x/a.txt", "fileName": "a.txt", "mime": "text/plain", "bytes": 1}]})).unwrap();
+    let q = e.handle("session/queue", json!({"sessionId": id})).unwrap();
+    assert_eq!(q["items"][0]["delivery"], json!("queue"), "a guide with an attachment must not stay a guide: {q}");
+    {
+        let (l, cv) = &*gate;
+        *l.lock().unwrap() = true;
+        cv.notify_all();
+    }
+    assert!(e.wait_idle(&id, Duration::from_secs(10)));
+}
+
+// A guide steers into the running turn even when the session's follow-up mode is "queue": it is delivered before
+// the next model step of the SAME turn instead of waiting for the turn to end.
+#[test]
+fn a_guide_steers_before_the_next_model_step_with_followup_mode_queue() {
+    use reev_agent_core::{ModelEvent, ToolCall};
+    let mut sm = ScriptedModel::new(vec![
+        vec![ModelEvent::ToolCall(ToolCall { id: "c1".into(), name: "probe".into(), input: json!({}) })],
+        vec![ModelEvent::Text("done".into())],
+    ]);
+    sm.delay_ms = 150;
+    let m = Arc::new(sm);
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m.clone(), Arc::new(FakeTools));
+    cfg.mailbox = None;
+    let e = Engine::new(cfg);
+    let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    e.handle("session/setFollowupMode", json!({"sessionId": id, "mode": "queue"})).unwrap();
+    e.handle("session/send", json!({"sessionId": id, "text": "first"})).unwrap();
+    let mut running = false;
+    for _ in 0..200 {
+        running = e.handle("session/queue", json!({"sessionId": id})).unwrap()["running"] == true;
+        if running { break; }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(running, "the first turn never started");
+    e.handle("session/send", json!({"sessionId": id, "text": "hint", "requestedDelivery": "guide"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(10)));
+    let reqs = m.requests.lock().unwrap().clone();
+    assert!(reqs.len() >= 2, "the turn must take a second model step: {}", reqs.len());
+    let second: Vec<String> = reqs[1].messages.iter().filter(|x| x.role == Role::User).map(|x| x.text()).collect();
+    assert!(second.iter().any(|t| t.contains("hint")), "the guide must be delivered before the next model step: {second:?}");
+    let ev = e.handle("session/events", json!({"sessionId": id})).unwrap().to_string();
+    assert_eq!(ev.matches("turn.started").count(), 1, "a steered guide must not start a second turn: {ev}");
 }

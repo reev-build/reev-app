@@ -168,6 +168,52 @@ pub(crate) fn queue_item_json(i: &QItem) -> Value {
     v
 }
 
+/// Drain decision for one model step when the session's follow-up mode is "queue" and the turn is past its first
+/// step: a per-send guide is injected before this model step instead of waiting for the turn to end, but only
+/// guides at the FRONT of the queue - a guide behind an older plain input would overtake it, so it is demoted to
+/// a plain follow-up and reported (reference: `guide.noToolBoundary`). Returns how many front items to drain.
+pub(crate) fn drain_steerable_front(q: &mut std::collections::VecDeque<QItem>) -> usize {
+    let n = q.iter().take_while(|i| i.delivery.as_deref() == Some("guide")).count();
+    let blocked = q.iter().skip(n).filter(|i| i.delivery.as_deref() == Some("guide")).count();
+    if blocked > 0 {
+        for i in q.iter_mut().skip(n) {
+            if i.delivery.as_deref() == Some("guide") {
+                i.delivery = Some("queue".to_string());
+            }
+        }
+        log::info!("REEV_GUIDE fallback reason=guide.noToolBoundary count={blocked}"); // logcat marker
+    }
+    n
+}
+
+#[cfg(test)]
+mod steer_front_tests {
+    use super::*;
+    use std::collections::VecDeque;
+
+    fn item(id: &str, delivery: Option<&str>) -> QItem {
+        QItem { id: id.into(), text: id.into(), forced: false, intent: None, exec: None, delivery: delivery.map(str::to_string) }
+    }
+
+    #[test]
+    fn front_guides_drain_and_a_blocked_guide_falls_back_to_queue() {
+        // guides at the front go, in admission order
+        let mut q = VecDeque::from(vec![item("a", Some("guide")), item("b", Some("guide"))]);
+        assert_eq!(drain_steerable_front(&mut q), 2);
+        // an older plain input is a barrier: nothing drains and the guide behind it becomes a plain follow-up
+        let mut q = VecDeque::from(vec![item("a", None), item("b", Some("guide"))]);
+        assert_eq!(drain_steerable_front(&mut q), 0);
+        assert_eq!(q[1].delivery.as_deref(), Some("queue"));
+        // a guide in front of a barrier still goes; the one behind it falls back
+        let mut q = VecDeque::from(vec![item("a", Some("guide")), item("b", None), item("c", Some("guide"))]);
+        assert_eq!(drain_steerable_front(&mut q), 1);
+        assert_eq!(q[2].delivery.as_deref(), Some("queue"));
+        // nothing queued
+        let mut q = VecDeque::new();
+        assert_eq!(drain_steerable_front(&mut q), 0);
+    }
+}
+
 /// Parallel-batch counters for one turn (delta L); reported on the turn-completed event.
 #[derive(Default)]
 struct BatchStats {
@@ -862,9 +908,24 @@ impl Engine {
         }
         // the one place the widget state is appended; everything shown to the user strips it again
         let text = &self.with_gen_ui_state(&s, text);
-        let item = QItem { id: new_id("q"), text: text.to_string(), forced: false, intent, exec, delivery };
+        // Reference rule: a guide that carries attachments is never a guide - a steer cannot carry files, so it
+        // is admitted as a plain queued follow-up instead of silently becoming a fast one.
+        let has_att = intent.as_ref().map_or(false, |i| i["attachments"].as_array().map_or(false, |a| !a.is_empty()));
+        let mut delivery = delivery;
+        if delivery.as_deref() == Some("guide") && has_att {
+            log::info!("REEV_GUIDE fallback reason=guide.attachments"); // logcat marker
+            delivery = Some("queue".to_string());
+        }
+        let mut item = QItem { id: new_id("q"), text: text.to_string(), forced: false, intent, exec, delivery };
         let mut q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
         if q.running {
+            // A turn already being stopped cannot take a steer: the guide falls back to the queue.
+            if item.delivery.as_deref() == Some("guide")
+                && s.cancel.lock().unwrap_or_else(|e| e.into_inner()).load(Ordering::SeqCst)
+            {
+                log::info!("REEV_GUIDE fallback reason=guide.turnInterrupted"); // logcat marker
+                item.delivery = Some("queue".to_string());
+            }
             q.items.push_back(item.clone());
             let n = q.items.len();
             drop(q);
@@ -1001,7 +1062,9 @@ impl Engine {
                 } else if steps == 0 {
                     q.items.pop_front().into_iter().collect()
                 } else {
-                    vec![]
+                    // A per-send guide steers even when the session's follow-up mode is "queue".
+                    let n = drain_steerable_front(&mut q.items);
+                    q.items.drain(..n).collect()
                 }
             };
             if !drained.is_empty() {

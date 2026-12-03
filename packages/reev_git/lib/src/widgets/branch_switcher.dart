@@ -634,7 +634,18 @@ class _AssistState extends State<GitBranchAssistDialog> {
                             ],
                           ),
                         ),
-                        const SizedBox(height: 16),
+                        // Reference commit step (GitBranchDialogs.tsx,
+                        // space-y-5 = 20 between the panel, the identity
+                        // warning banner and the message block).
+                        if (!hasIdentity) ...[
+                          const SizedBox(height: 20),
+                          GitNotice(
+                            message: strings.t(
+                              'git.branchSwitcher.commitDialog.identityMissing',
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 20),
                         Text(
                           strings.t(
                             'git.branchSwitcher.commitDialog.messageLabel',
@@ -668,16 +679,8 @@ class _AssistState extends State<GitBranchAssistDialog> {
                           ),
                           style: t.sm.copyWith(color: colors.foregroundSubtle),
                         ),
-                        if (!hasIdentity) ...[
-                          const SizedBox(height: 8),
-                          GitNotice(
-                            message: strings.t(
-                              'git.branchSwitcher.commitDialog.identityMissing',
-                            ),
-                          ),
-                        ],
                         if (c.commitError != null) ...[
-                          const SizedBox(height: 8),
+                          const SizedBox(height: 20),
                           Text(
                             c.commitError!,
                             style: t.base.copyWith(

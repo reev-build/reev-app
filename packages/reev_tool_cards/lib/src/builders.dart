@@ -5,7 +5,6 @@ import 'identity.dart';
 import 'model.dart';
 import 'partial_json.dart';
 import 'spec.dart';
-import 'workflow_run.dart';
 
 String _s(Object? o) => o is String ? o : (o == null ? '' : '$o');
 String _clip(String s, [int n = 200]) {
@@ -287,30 +286,6 @@ ToolCardSpec buildAgent(ToolCallRow r, ToolContext c) {
       action: r.toolCallId);
 }
 
-ToolCardSpec buildAsk(ToolCallRow r, ToolContext c) {
-  final i = effectiveInput(r);
-  final qs = i['questions'] is List ? i['questions'] as List : const [];
-  final running = r.status == ToolRowStatus.running ||
-      r.status == ToolRowStatus.inputStreaming ||
-      r.status == ToolRowStatus.pendingApproval;
-  final texts = [
-    for (final q in qs)
-      if (q is Map) _s(q['question'])
-  ];
-  // original ask-question.tsx: "Asking questions"/"Asked", secondary "{n} questions",
-  // toggle only when not running, body = questions list under a left border.
-  final base = _base(r, c,
-      kind: running ? c.l10n.t('asking') : c.l10n.t('asked'),
-      icon: Icons.help_outline,
-      primary: '',
-      secondary: running ? null : c.l10n.f('questionsCount', '${qs.length}'),
-      body: BodyKind.questions,
-      bodyText: '',
-      canToggle: !running,
-      forceLtr: false);
-  return base.withQuestions(texts);
-}
-
 ToolCardSpec buildSkill(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
   final running = r.status == ToolRowStatus.running ||
@@ -348,15 +323,6 @@ ToolCardSpec buildTaskControl(ToolCallRow r, ToolContext c) {
       primary: _s(i['task_id']),
       secondary: sec.isEmpty ? null : sec);
 }
-
-ToolCardSpec buildGoal(ToolCallRow r, ToolContext c) => _base(r, c,
-    kind: c.l10n.t('goal'),
-    icon: Icons.flag_outlined,
-    secondary: r.status == ToolRowStatus.error
-        ? null
-        : statusLabel(cardStatusOf(r.status), c.l10n),
-    primary: _clip(_s(effectiveInput(r)['content']), 120),
-    forceLtr: false);
 
 /// Provisional builders for families whose original renderer source was not
 /// available at build time (cua, submit-result, workflow question / rows).
@@ -597,12 +563,6 @@ ToolCardSpec buildRepl(ToolCallRow r, ToolContext c) => _base(r, c,
         : _clip(_s(effectiveInput(r)['code']), 120),
     body: BodyKind.code);
 
-ToolCardSpec buildSession(ToolCallRow r, ToolContext c) => _base(r, c,
-    kind: c.l10n.t('session'),
-    icon: Icons.history,
-    primary: _clip(
-        _s(effectiveInput(r)['query'] ?? effectiveInput(r)['strategy']), 100));
-
 ToolCardSpec buildAutomation(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
   return _base(r, c,
@@ -612,38 +572,8 @@ ToolCardSpec buildAutomation(ToolCallRow r, ToolContext c) {
       secondary: _clip(_s(i['task']), 80));
 }
 
-ToolCardSpec buildToolSearch(ToolCallRow r, ToolContext c) => _base(r, c,
-    kind: c.l10n.t('tool'),
-    icon: Icons.manage_search,
-    primary: _s(effectiveInput(r)['query']));
-
-ToolCardSpec buildGetWorkflowRun(
-    ToolCallRow r, ToolContext c, WorkflowRunView run) {
-  final l = WorkflowStrings(c.l10n.locale);
-  final summary = (run.summary ?? '').isNotEmpty
-      ? run.summary!
-      : l.t('steps', {
-          'done': run.nodesCompleted + run.nodesFailed,
-          'total': run.nodesObserved
-        });
-  return _base(r, c,
-      kind: l.t('fetched'),
-      icon: Icons.speed,
-      primary: '${run.label ?? l.t('fallbackName')} · $summary',
-      separator: true,
-      forceLtr: false,
-      body: BodyKind.workflowRun,
-      data: [run]);
-}
-
 ToolCardSpec buildWorkflow(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
-  if (r.toolName.toLowerCase() == 'getworkflowrun' &&
-      r.display is OtherDisplay &&
-      r.status == ToolRowStatus.success) {
-    final run = WorkflowRunView.tryParse((r.display as OtherDisplay).raw);
-    if (run != null) return buildGetWorkflowRun(r, c, run);
-  }
   final tn = r.toolName.toLowerCase();
   if (tn == 'createworkflow' ||
       tn == 'fillworkflowhole' ||
@@ -651,61 +581,10 @@ ToolCardSpec buildWorkflow(ToolCallRow r, ToolContext c) {
       tn == 'draftworkflowrow') {
     return buildWorkflowDraftRow(r, c);
   }
-  final ws = WorkflowStrings(c.l10n.locale);
-  final running = r.status == ToolRowStatus.running ||
-      r.status == ToolRowStatus.inputStreaming;
-  if (tn == 'listworkflowruns') {
-    final list = r.display is OtherDisplay
-        ? WorkflowRunList.tryParse((r.display as OtherDisplay).raw)
-        : null;
-    final n = list?.runs.length ?? 0;
-    return _base(r, c,
-        kind: ws.t(running ? 'lr.listing' : 'lr.listed'),
-        icon: Icons.history,
-        primary: list == null
-            ? ''
-            : (n == 0
-                ? ws.t('lr.empty')
-                : ws.t(n == 1 ? 'lr.countOne' : 'lr.count', {'count': n})),
-        forceLtr: false,
-        body: list != null && n > 0 ? BodyKind.workflowRuns : BodyKind.code,
-        data: list != null && n > 0 ? [list] : const []);
-  }
-  if (tn == 'resumeworkflowrun') {
-    final raw =
-        r.display is OtherDisplay ? (r.display as OtherDisplay).raw : null;
-    final runId = raw != null &&
-            (raw['kind'] == 'resume_workflow_run' ||
-                raw['kind'] == 'resume-workflow-run') &&
-            raw['runId'] is String
-        ? raw['runId'] as String
-        : null;
-    return _base(r, c,
-        kind: ws.t(running ? 'rr.resuming' : 'rr.label'),
-        icon: Icons.replay,
-        primary: runId ?? '',
-        secondary: runId == null ? null : ws.t('rr.bg'),
-        secondaryMono: false,
-        body: BodyKind.code,
-        bodyText: runId == null ? null : '',
-        data: const []);
-  }
-  if (tn == 'getworkflowrun' &&
-      (r.status == ToolRowStatus.running ||
-          r.status == ToolRowStatus.inputStreaming)) {
-    return _base(r, c,
-        kind: WorkflowStrings(c.l10n.locale).t('fetching'),
-        icon: Icons.speed,
-        body: BodyKind.none);
-  }
   return _base(r, c,
-      kind: r.toolName.toLowerCase().contains('save')
-          ? (r.status == ToolRowStatus.running
-              ? 'Saving workflow'
-              : 'Saved workflow')
-          : (r.status == ToolRowStatus.running
-              ? 'Validating workflow'
-              : c.l10n.t('workflow')),
+      kind: r.status == ToolRowStatus.running
+          ? 'Validating workflow'
+          : c.l10n.t('workflow'),
       icon: Icons.account_tree_outlined,
       detail: r.toolName,
       primary: _s(i['name'] ?? i['run_id'] ?? i['id']));
@@ -831,15 +710,12 @@ SpecBuilder builderFor(ToolFamily f) => switch (f) {
       ToolFamily.search => buildSearch,
       ToolFamily.webFetch => buildWebFetch,
       ToolFamily.todo => buildTodo,
-      ToolFamily.goal => buildGoal,
       ToolFamily.message => buildMessage,
       ToolFamily.taskControl => buildTaskControl,
       ToolFamily.agent => buildAgent,
       ToolFamily.skill => buildSkill,
       ToolFamily.workflow => buildWorkflow,
       ToolFamily.nodeRepl => buildRepl,
-      ToolFamily.askUserQuestion => buildAsk,
-      ToolFamily.sessionContext => buildSession,
       ToolFamily.planGuidance => buildPlan,
       ToolFamily.switchMode => buildPlan,
       ToolFamily.mcp => buildMcp,
@@ -847,7 +723,6 @@ SpecBuilder builderFor(ToolFamily f) => switch (f) {
       ToolFamily.submitResult => buildSubmitResult,
       ToolFamily.workflowQuestion => buildWorkflowQuestion,
       ToolFamily.escalate => buildEscalate,
-      ToolFamily.toolSearch => buildToolSearch,
       ToolFamily.automation => buildAutomation,
       ToolFamily.unknown => buildFallback,
     };

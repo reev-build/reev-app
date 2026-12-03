@@ -33,13 +33,6 @@ void main() {
     expect(AutomationSummary.parseCron('not json'), isNull);
   });
 
-  test('off-peak parsing requires id', () {
-    expect(AutomationSummary.parseOffPeak('{"task":{"title":"x"}}'), isNull);
-    final t = AutomationSummary.parseOffPeak('{"offPeakTaskId":"t1","queuePosition":3}')!;
-    expect(describeOffPeak(t, en), '#3 in queue · Runs in this session');
-    expect(describeOffPeak(const AutomationSummary(id: 'q'), en),
-        'Queued for idle-time compute · Runs in this session');
-  });
 
   testWidgets('open pill passes id; disabled without handler', (t) async {
     String? got;
@@ -65,11 +58,6 @@ void main() {
                 l10n: l,
                 summary: const AutomationSummary(
                     id: 'a1', title: 'Nightly report', cronExpr: '30 9 * * 1-5'),
-                onOpen: (_) {}),
-            AutomationCard(
-                l10n: l,
-                offPeak: true,
-                summary: const AutomationSummary(id: 't1', title: 'Index repo', queuePosition: 3),
                 onOpen: (_) {}),
           ]),
           ar: ar));

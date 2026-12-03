@@ -24,7 +24,6 @@ class ToolStrings {
     'task': 'Task output',
     'taskStop': 'Stop task',
     'sending': 'Sending',
-    'goal': 'Goal',
     'cua': 'Computer use',
     'submitResult': 'Submit result',
     'wfQuestion': 'Workflow question',
@@ -70,11 +69,6 @@ class ToolStrings {
     'autoDefault': 'Scheduled task',
     'autoCreated': 'Created',
     'autoOpen': 'Go to scheduled tasks',
-    'opDefault': 'Idle-time task',
-    'opQueued': 'Queued for idle-time compute',
-    'opQueuedAt': '#{n} in queue',
-    'opHint': 'Runs in this session',
-    'opOpen': 'Go to idle-time tasks',
     'schHourly': 'Every hour at :{m}',
     'schDaily': 'Daily at {t}',
     'schWeekdays': 'Every weekday at {t}',
@@ -90,7 +84,6 @@ class ToolStrings {
     'am': 'AM',
     'pm': 'PM',
     'repl': 'Node.js',
-    'session': 'Session context',
     'tool': 'Tool',
     'automation': 'Automation',
     'workflow': 'Workflow',
@@ -132,10 +125,6 @@ class ToolStrings {
     'fetching': 'Fetching',
     'fetch': 'Fetch',
     'subagent': 'SubAgent',
-    'asking': 'Asking questions',
-    'asked': 'Asked',
-    'questionsCount': '{d} questions',
-    'noAnswer': 'No answer provided',
     'skillRunning': 'Running skill',
     'skillRan': 'Ran skill',
     'todoUpdating': 'Updating todos',
@@ -187,7 +176,6 @@ class ToolStrings {
     'skill': 'مهارة',
     'message': 'رسالة',
     'task': 'مهمة',
-    'goal': 'هدف',
     'cua': 'استخدام الحاسوب',
     'submitResult': 'إرسال النتيجة',
     'wfQuestion': 'سؤال سير العمل',
@@ -233,11 +221,6 @@ class ToolStrings {
     'autoDefault': 'مهمة مجدولة',
     'autoCreated': 'تم الإنشاء',
     'autoOpen': 'الانتقال إلى المهام المجدولة',
-    'opDefault': 'مهمة وقت الخمول',
-    'opQueued': 'في قائمة الانتظار لوقت الخمول',
-    'opQueuedAt': 'رقم {n} في الانتظار',
-    'opHint': 'تعمل في هذه الجلسة',
-    'opOpen': 'الانتقال إلى مهام وقت الخمول',
     'schHourly': 'كل ساعة عند الدقيقة :{m}',
     'schDaily': 'يوميًا الساعة {t}',
     'schWeekdays': 'كل يوم عمل الساعة {t}',
@@ -253,7 +236,6 @@ class ToolStrings {
     'am': 'ص',
     'pm': 'م',
     'repl': 'Node',
-    'session': 'سياق',
     'tool': 'أداة',
     'automation': 'أتمتة',
     'workflow': 'سير عمل',
@@ -295,10 +277,6 @@ class ToolStrings {
     'fetching': 'جارٍ الجلب',
     'fetch': 'جلب',
     'subagent': 'وكيل فرعي',
-    'asking': 'جارٍ طرح الأسئلة',
-    'asked': 'تم السؤال',
-    'questionsCount': '{d} أسئلة',
-    'noAnswer': 'لا توجد إجابة',
     'skillRunning': 'جارٍ تشغيل المهارة',
     'skillRan': 'تم تشغيل المهارة',
     'todoUpdating': 'جارٍ تحديث المهام',
@@ -356,7 +334,6 @@ class ToolContext {
 
 enum BodyKind {
   sections,
-  questions,
   none,
   text,
   code,
@@ -366,9 +343,7 @@ enum BodyKind {
   keyValue,
   children,
   execute,
-  mcp,
-  workflowRun,
-  workflowRuns
+  mcp
 }
 
 /// Immutable description every card produces. Pure data so cards are unit-testable.
@@ -396,7 +371,6 @@ class ToolCardSpec {
   final bool
       showFailureStatus; // 'Failed' word with error tooltip, only when failed
   final bool isRunning;
-  final List<String> questions; // ask-question body
   final bool
       separator; // '·' between kind label and summary (Explore/Agent/MCP)
   final bool fileChip; // Read: language/file icon before the file name
@@ -426,7 +400,6 @@ class ToolCardSpec {
     this.secondaryMono = false,
     this.showFailureStatus = false,
     this.isRunning = false,
-    this.questions = const [],
     this.expandedPrimaryText,
     this.primaryTag,
     this.separator = false,
@@ -438,38 +411,7 @@ class ToolCardSpec {
       (bodyKind == BodyKind.execute ||
           (bodyKind == BodyKind.sections && bodyData.isNotEmpty) ||
           bodyKind == BodyKind.mcp ||
-          bodyKind == BodyKind.questions ||
           (bodyKind != BodyKind.none &&
               (bodyText?.isNotEmpty == true || bodyData.isNotEmpty)));
 }
 
-extension ToolCardSpecQuestions on ToolCardSpec {
-  ToolCardSpec withQuestions(List<String> q) => ToolCardSpec(
-        icon: icon,
-        kindLabel: kindLabel,
-        kindDetail: kindDetail,
-        primaryText: primaryText,
-        secondaryText: secondaryText,
-        diffCount: diffCount,
-        status: status,
-        statusLabel: statusLabel,
-        bodyKind: bodyKind,
-        bodyText: bodyText,
-        bodyData: bodyData,
-        errorText: errorText,
-        truncated: truncated,
-        autoOpen: autoOpen,
-        autoCollapseOnComplete: autoCollapseOnComplete,
-        forceLtr: forceLtr,
-        summaryActionId: summaryActionId,
-        canToggle: canToggle,
-        hideSecondaryWhenOpen: hideSecondaryWhenOpen,
-        secondaryMono: secondaryMono,
-        showFailureStatus: showFailureStatus,
-        isRunning: isRunning,
-        questions: q,
-        expandedPrimaryText: expandedPrimaryText,
-        separator: separator,
-        fileChip: fileChip,
-      );
-}

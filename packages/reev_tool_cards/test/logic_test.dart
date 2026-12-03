@@ -159,7 +159,6 @@ void main() {
         'SendMessage',
         'TaskOutput',
         'TaskStop',
-        'AskUserQuestion',
         'ExitPlanMode',
         'mcp__a__b',
         'js',
@@ -168,8 +167,6 @@ void main() {
         'Zzz',
         '',
         'ToolSearch',
-        'GoalRead',
-        'ReadSessionContext'
       ];
       final inputs = <Object?>[
         null,

@@ -224,20 +224,13 @@ void extraTests() {
     expect(s, '1 fetch, 1 search, 2 files');
   });
 
-  test('web fetch / agent: not toggleable; ask: questions body', () {
+  test('web fetch / agent: not toggleable', () {
     final f = reg.build(mk('f', 'WebFetch', {'url': ' https://a.b '}), ctx);
     expect(f.canToggle, false);
     expect(f.primaryText, 'https://a.b');
     final a = reg.build(mk('a', 'Agent', {'description': 'd', 'subagent_type': 'x'}), ctx);
     expect(a.kindLabel, 'SubAgent');
     expect(a.hasBody, false);
-    final q = reg.build(mk('q', 'AskUserQuestion', {'questions': [{'question': 'Why?'}]}), ctx);
-    expect(q.kindLabel, 'Asked');
-    expect(q.secondaryText, '1 questions');
-    expect(q.questions, ['Why?']);
-    final run = reg.build(mk('q', 'AskUserQuestion', {'questions': []}, ToolRowStatus.running), ctx);
-    expect(run.kindLabel, 'Asking questions');
-    expect(run.canToggle, false);
   });
 
   testWidgets('ToolRowList wraps in TurnGroupHeader and group expands',
@@ -263,7 +256,7 @@ void extraTests() {
     expect(find.text('a.ts'), findsOneWidget);
   });
 
-  testWidgets('golden: turn group + explore + agent/fetch/ask', (t) async {
+  testWidgets('golden: turn group + explore + agent/fetch', (t) async {
     await t.binding.setSurfaceSize(const Size(380, 420));
     addTearDown(() => t.binding.setSurfaceSize(null));
     final list = [
@@ -271,7 +264,6 @@ void extraTests() {
       mk('r2', 'Grep', {'pattern': 'foo'}),
       mk('w', 'WebFetch', {'url': 'https://example.com/docs'}),
       mk('a', 'Agent', {'description': 'Audit the repo', 'subagent_type': 'explorer'}),
-      mk('q', 'AskUserQuestion', {'questions': [{'question': 'Which package manager?'}]}),
     ];
     await t.pumpWidget(RepaintBoundary(
         key: const ValueKey('g2'),
@@ -286,8 +278,6 @@ void extraTests() {
     await t.tap(find.textContaining('Worked for 1 m 42 s'));
     await t.pumpAndSettle();
     await t.tap(find.text('Explore'));
-    await t.pumpAndSettle();
-    await t.tap(find.text('Asked'));
     await t.pumpAndSettle();
     await expectLater(find.byKey(const ValueKey('g2')),
         matchesGoldenFile('goldens/turn_explore_group.png'));

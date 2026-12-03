@@ -11,6 +11,5 @@
  "unknown": {"toolCallId":"t10","toolName":"BrandNewTool","status":"error","input":{"a":1},"error":{"code":"E","message":"it broke"}},
  "bad_display": {"toolCallId":"t11","toolName":"Bash","status":"success","input":{"command":"x"},"output":{"text":"hi","display":{"kind":"bash","stdout":12,"exitCode":"zz"}}},
  "web": {"toolCallId":"t12","toolName":"WebFetch","status":"success","input":{"url":"https://example.com"},"output":{"text":"page"}},
- "search": {"toolCallId":"t13","toolName":"Grep","status":"success","input":{"pattern":"foo","path":"/ws/src"},"output":{"text":"x"}},
- "ask": {"toolCallId":"t14","toolName":"AskUserQuestion","status":"success","input":{"questions":[{"question":"Which DB?"},{"question":"b"}]}}
+ "search": {"toolCallId":"t13","toolName":"Grep","status":"success","input":{"pattern":"foo","path":"/ws/src"},"output":{"text":"x"}}
 }

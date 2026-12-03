@@ -10,14 +10,12 @@ void main() {
     final ctx = ToolContext(workspacePath: '/ws', l10n: ToolStrings(locale));
     for (final name in [
       'Read', 'Write', 'Edit', 'Bash', 'Glob', 'Grep', 'WebSearch', 'WebFetch',
-      'TodoWrite', 'TodoRead', 'GoalRead', 'SendMessage', 'RespondToCoordinator',
-      'TaskOutput', 'TaskStop', 'Agent', 'Task', 'spawn_agent', 'Skill',
-      'CreateWorkflow', 'AmendWorkflow', 'FillWorkflowHole', 'SaveWorkflow',
-      'ListSavedWorkflows', 'GetWorkflowRun', 'ListWorkflowRuns',
-      'EvalWorkflowSnippet', 'ResumeWorkflowRun', 'ResolveWorkflowQuestion',
-      'ListModels', 'js', 'js_reset', 'AskUserQuestion', 'ReadSessionContext',
-      'EnterPlanMode', 'ExitPlanMode', 'ToolSearch', 'CronCreate',
-      'OffPeakCreate', 'escalate', 'submit_result', 'ApplyPatch', 'MultiEdit',
+      'TodoWrite', 'TodoRead', 'SendMessage', 'RespondToCoordinator',
+      'TaskOutput', 'TaskStop', 'Agent', 'Task', 'Skill',
+      'CreateWorkflow', 'FillWorkflowHole',
+      'EvalWorkflowSnippet', 'ResolveWorkflowQuestion',
+      'js', 'EnterPlanMode', 'ExitPlanMode', 'CronCreate',
+      'escalate', 'submit_result', 'ApplyPatch', 'MultiEdit',
       'mcp__fs__read', 'mcp__computer_use__left_click',
       'mcp__plugin_zcode_cua_computer_use__type', 'TotallyUnknownTool',
     ]) {

@@ -115,15 +115,7 @@ sealed class ToolDisplay {
         case 'respond_to_coordinator':
         case 'cua':
         case 'create-workflow':
-        case 'get_workflow_run':
-        case 'list_workflow_runs':
-        case 'resume_workflow_run':
-        case 'get-workflow-run':
-        case 'list-workflow-runs':
         case 'eval-workflow-snippet':
-        case 'saved-workflow-list':
-        case 'list-models':
-        case 'resume-workflow-run':
           return OtherDisplay('${m['kind'] ?? m['type']}', m);
       }
       return null;

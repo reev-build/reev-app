@@ -9,7 +9,6 @@ class AutomationSummary {
   final String? ruleUnit;
   final int? ruleInterval;
   final bool? recurring;
-  final int? queuePosition;
   const AutomationSummary({
     this.id,
     this.title,
@@ -17,7 +16,6 @@ class AutomationSummary {
     this.ruleUnit,
     this.ruleInterval,
     this.recurring,
-    this.queuePosition,
   });
 
   static Map? _asMap(dynamic v) {
@@ -57,20 +55,6 @@ class AutomationSummary {
     );
   }
 
-  /// Mirrors readOffPeakCreateTaskOutputSummary: needs an offPeakTaskId.
-  static AutomationSummary? parseOffPeak(dynamic output) {
-    var m = _asMap(output);
-    if (m == null) return null;
-    m = _asMap(m['task']) ?? m;
-    final id = _str(m['offPeakTaskId']);
-    if (id == null) return null;
-    final q = m['queuePosition'];
-    return AutomationSummary(
-      id: id,
-      title: _str(m['title']),
-      queuePosition: q is num && q > 0 ? q.toInt() : null,
-    );
-  }
 }
 
 String _fill(String s, Map<String, Object> v) =>
@@ -133,24 +117,16 @@ String describeSchedule(AutomationSummary a, ToolStrings l) {
       : _fill(l.t('schDaily'), {'t': t});
 }
 
-String describeOffPeak(AutomationSummary a, ToolStrings l) {
-  final base = a.queuePosition != null
-      ? _fill(l.t('opQueuedAt'), {'n': a.queuePosition!})
-      : l.t('opQueued');
-  return '$base · ${l.t('opHint')}';
-}
 
-/// Static tail card for CronCreate/CronUpdate and OffPeakCreate: icon tile,
+/// Static tail card for CronCreate/CronUpdate: icon tile,
 /// title + schedule/status line, and a "Go to ..." pill (disabled with no handler).
 class AutomationCard extends StatelessWidget {
-  final bool offPeak;
   final AutomationSummary summary;
   final void Function(String? id)? onOpen;
   final ToolStrings l10n;
   const AutomationCard({
     super.key,
     required this.summary,
-    this.offPeak = false,
     this.onOpen,
     this.l10n = const ToolStrings('en'),
   });
@@ -159,9 +135,9 @@ class AutomationCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = ToolCardTheme.of(context);
     final l = l10n;
-    final title = summary.title ?? l.t(offPeak ? 'opDefault' : 'autoDefault');
+    final title = summary.title ?? l.t('autoDefault');
     final line =
-        offPeak ? describeOffPeak(summary, l) : describeSchedule(summary, l);
+        describeSchedule(summary, l);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: ReevFakeGlass(
@@ -170,7 +146,7 @@ class AutomationCard extends StatelessWidget {
         child: LayoutBuilder(builder: (context, box) {
           final narrow = box.maxWidth < 480;
           final button = ReevButton(
-              label: l.t(offPeak ? 'opOpen' : 'autoOpen'),
+              label: l.t('autoOpen'),
               size: ReevButtonSize.compact,
               onPressed: onOpen == null ? null : () => onOpen!(summary.id));
           final head = Row(children: [
@@ -179,7 +155,7 @@ class AutomationCard extends StatelessWidget {
               height: 40,
               decoration: BoxDecoration(
                   color: c.panel, borderRadius: BorderRadius.circular(12)),
-              child: Icon(offPeak ? Icons.nightlight_outlined : Icons.schedule,
+              child: Icon(Icons.schedule,
                   size: 20, color: c.subtle),
             ),
             const SizedBox(width: 12),

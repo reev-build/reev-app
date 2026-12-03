@@ -12,7 +12,6 @@ import 'spec.dart';
 import 'theme.dart';
 import 'identity.dart';
 import 'turn_group.dart';
-import 'workflow_run.dart';
 
 /// Bounded LRU of expanded state keyed by toolCallId (no global ever-growing map).
 class OpenStateStore {
@@ -392,31 +391,8 @@ class ToolCardBody extends StatelessWidget {
         return _ExecutePanel(spec: spec, l: l);
       case BodyKind.mcp:
         return McpBody(spec: spec, l: l);
-      case BodyKind.workflowRuns:
-        return WorkflowRunListBody(
-            list: spec.bodyData.first as WorkflowRunList,
-            l: WorkflowStrings(l.locale));
-      case BodyKind.workflowRun:
-        return WorkflowRunBody(
-            run: spec.bodyData.first as WorkflowRunView,
-            l: WorkflowStrings(l.locale));
       case BodyKind.children:
         return children ?? const SizedBox.shrink();
-      case BodyKind.questions:
-        return _TreeIndent(
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          for (final q in spec.questions)
-            Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text(q,
-                    style: TextStyle(
-                        color: c.foreground,
-                        fontWeight: FontWeight.w500,
-                        height: 20 / 13))),
-          if (spec.questions.isEmpty)
-            Text(l.t('noAnswer'), style: TextStyle(color: c.subtle)),
-        ]));
       case BodyKind.diff:
         kids.add(DiffView(hunks: spec.bodyData.cast<DiffHunk>()));
       case BodyKind.todo:

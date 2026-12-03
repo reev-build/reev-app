@@ -5,6 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
 import '../state/settings_state.dart';
+
+import 'skills_section.dart' show SkillsSection;
+export 'skills_section.dart' show SkillsSection;
 import '../widgets/parts.dart';
 import 'common.dart';
 import 'forms.dart';
@@ -253,68 +256,6 @@ class McpSection extends StatelessWidget {
                 ),
         );
       },
-    );
-  }
-}
-
-class SkillsSection extends StatelessWidget {
-  const SkillsSection({super.key, required this.scope});
-  final SectionScope scope;
-  @override
-  Widget build(BuildContext context) {
-    final l = scope.l;
-    String scopeLabel(String s) => switch (s) {
-      'workspace' => l.settingsScopeWorkspace,
-      'plugin' => l.settingsSkillsScopePlugin,
-      _ => l.settingsScopeUser,
-    };
-    return _ResourceSection<SkillItem>(
-      scope: scope,
-      description: l.settingsSkillsDescription,
-      searchHint: l.settingsSkillsSearchPlaceholder,
-      items: scope.c.skills,
-      matches: (i, q) =>
-          i.name.toLowerCase().contains(q) ||
-          (i.description ?? '').toLowerCase().contains(q),
-      groupTitle: l.settingsPluginSkillsInstalled,
-      emptyTitle: l.settingsPluginSkillsEmptyInstalledTitle,
-      emptyBody: l.settingsPluginSkillsEmptyInstalledDescription,
-      searchEmpty: l.settingsPluginSkillsSearchEmpty,
-      emptyIcon: Icons.auto_fix_high_outlined,
-      newLabel: l.settingsPluginSkillsNewSkill,
-      rowBuilder: (context, i) => SettingsResourceRow(
-        title: i.name,
-        subtitle: i.description ?? l.settingsSkillsNoDescription,
-        badges: [
-          SettingsScopeBadge(
-            scope: i.scope == 'workspace'
-                ? SettingsScope.workspace
-                : SettingsScope.user,
-            label: scopeLabel(i.scope),
-          ),
-        ],
-        trailing: SettingsSwitch(
-          value: i.enabled,
-          label: i.name,
-          onChanged: (v) {
-            scope.c.update(
-              (s) => s.skills = [
-                for (final k in s.skills)
-                  k == i
-                      ? SkillItem(
-                          name: k.name,
-                          id: k.id,
-                          description: k.description,
-                          scope: k.scope,
-                          enabled: v,
-                        )
-                      : k,
-              ],
-            );
-            scope.c.onSkillToggle?.call(i, v);
-          },
-        ),
-      ),
     );
   }
 }

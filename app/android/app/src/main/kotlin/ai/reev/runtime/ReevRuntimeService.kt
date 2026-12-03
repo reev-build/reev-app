@@ -66,6 +66,13 @@ class ReevRuntimeService : Service() {
             // RUNTIME_READY; attaching after start() returned raced those requests
             // into "no WebView host attached" (device finding, 29d3c22).
             ReevNative.browserAttach(ReevBrowserHost(applicationContext) { ReevNative.browserReply(it) }.also { browser = it })
+            // Built-in skills: APK assets -> <filesDir>/.zcode/assets/builtin_skills (where the registry reads).
+            // Idempotent (skips when index.json is unchanged). A failure must not stop the hub: the skills
+            // page would be empty, but chat and the rest still work, so log and carry on.
+            try {
+                val n = ReevBuiltinSkills.seed(File(applicationInfo.sourceDir), filesDir)
+                android.util.Log.i("ReevRuntime", "builtin-skills seed: " + (n?.toString() ?: "no bundle in APK"))
+            } catch (t: Throwable) { android.util.Log.w("ReevRuntime", "builtin-skills seed failed: " + t.message) }
             val ca = ReevCaBundle.build(File("/system/etc/security/cacerts"), File(filesDir, "reev-ca-bundle.pem"))
             val cfg = JSONObject().put("filesDir", filesDir.absolutePath).put("cacheDir", cacheDir.absolutePath)
                 .put("nativeDir", applicationInfo.nativeLibraryDir).put("workspace", File(filesDir, "workspace").absolutePath)

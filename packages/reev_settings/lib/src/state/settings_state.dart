@@ -51,16 +51,51 @@ class SkillItem {
     this.description,
     this.scope = 'user',
     this.enabled = true,
+    this.version = '',
+    this.author = '',
+    this.installPath = '',
+    this.installState = 'ready',
+    this.skillClass = 'a',
+    this.builtIn = false,
   });
   final String name;
 
-  /// Hub skill id (host/skills/* commands); defaults to [name] when absent.
+  /// Hub skill id (host/skill-registry/* commands); defaults to [name].
   final String? id;
   final String? description;
 
-  /// user | workspace | plugin
+  /// builtin | user | workspace | plugin (host/skill-registry scopes).
   final String scope;
   final bool enabled;
+
+  /// Detail-view fields (reference: SkillDetailField set). Empty = hidden.
+  final String version;
+  final String author;
+  final String installPath;
+
+  /// ready | needs-install (class-b skills with tool requirements).
+  final String installState;
+
+  /// a | b (bundle classification).
+  final String skillClass;
+
+  /// Ships in the builtin bundle: no delete action (reference: plugin-scope
+  /// rows have no delete; the bundle is managed by the app, not the user).
+  final bool builtIn;
+
+  SkillItem copyWith({bool? enabled}) => SkillItem(
+    name: name,
+    id: id,
+    description: description,
+    scope: scope,
+    enabled: enabled ?? this.enabled,
+    version: version,
+    author: author,
+    installPath: installPath,
+    installState: installState,
+    skillClass: skillClass,
+    builtIn: builtIn,
+  );
 }
 
 class CommandItem {
@@ -467,6 +502,14 @@ class SettingsController extends ChangeNotifier {
   /// and reloads on failure.
   void Function(SkillItem item, bool enabled)? onSkillToggle;
 
+  /// Skills page (app layer, host/skill-registry). All optional; without a
+  /// hook the matching action is hidden (new/import) or local-only (delete
+  /// keeps the row removed locally, refresh is a no-op).
+  Future<void> Function()? onSkillsRefresh;
+  Future<String?> Function(SkillItem item)? onSkillDelete;
+  void Function()? onSkillCreate;
+  void Function()? onSkillImport;
+
   /// Provider hooks (app layer, hub provider-settings). Each returns an error
   /// text, or null on success; the app reloads [providers] afterwards.
   Future<String?> Function(ProviderDraft d)? onProviderCreate;
@@ -568,18 +611,9 @@ class SettingsController extends ChangeNotifier {
         pluginName: 'Browser Use',
       ),
     ],
-    skills: const [
-      SkillItem(
-        name: 'pdf-tools',
-        description: 'Read, split and merge PDF files.',
-      ),
-      SkillItem(
-        name: 'release-notes',
-        description: 'Draft release notes from merged PRs.',
-        scope: 'workspace',
-      ),
-      SkillItem(name: 'computer-use', scope: 'plugin'),
-    ],
+    // No placeholder rows: the page renders the live skill-registry
+    // catalog, and shows its empty state until the hub answers.
+    skills: const [],
     commands: const [
       CommandItem(
         name: 'review',
@@ -683,3 +717,37 @@ class SettingsController extends ChangeNotifier {
     ],
   );
 }
+
+/// Maps one `host/skill-registry/listSkills` response row to a [SkillItem].
+/// The registry (backend skill_registry.rs `installed()` + `load_bundle()`)
+/// is the catalog of record: it carries the 51-skill builtin bundle plus
+/// user/workspace skills, keyed on the home dir, so it answers without an
+/// active workspace. App glue (shell/skills_hub.dart) calls this so the
+/// page and its tests share one mapping.
+SkillItem skillItemFromRegistryRow(Map e) {
+  String str(String k) => '${e[k] ?? ''}';
+  return SkillItem(
+    id: str('id'),
+    name: str('name').isEmpty ? str('id') : str('name'),
+    description: str('description').isEmpty ? null : str('description'),
+    scope: switch (str('scope')) {
+      'builtin' => 'builtin',
+      'workspace' => 'workspace',
+      'plugin' => 'plugin',
+      _ => 'user',
+    },
+    enabled: e['enabled'] != false,
+    version: str('version'),
+    author: str('author'),
+    installPath: str('installPath'),
+    installState: str('installState').isEmpty ? 'ready' : str('installState'),
+    skillClass: str('skillClass').isEmpty ? 'a' : str('skillClass'),
+    builtIn: e['builtin'] == true,
+  );
+}
+
+/// Maps the `skills` array of a listSkills response.
+List<SkillItem> skillItemsFromRegistryRows(List rows) => [
+  for (final e in rows)
+    if (e is Map) skillItemFromRegistryRow(e),
+];

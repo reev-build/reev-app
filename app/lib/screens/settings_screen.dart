@@ -11,6 +11,7 @@ import '../l10n/app_localization.dart';
 import '../sidebar/connected_sidebar.dart' show archivedSessionsProvider, ArchivedSessionRow, setSessionFlag;
 import '../router.dart';
 import '../shell/app_state.dart';
+import 'conversation_screen.dart' show activeComposerBaseProvider;
 import '../shell/followup_sync.dart';
 import '../shell/host_services.dart';
 import '../shell/hub_error_text.dart';
@@ -132,6 +133,34 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             message: hubErrorText(context, 'fault.service.unavailable'),
             kind: ReevToastKind.warning);
       }
+    };
+    // Reference header actions with a backend: refresh rescans the roots,
+    // delete uninstalls. Import stays hidden (no picker flow ported) and
+    // create stays hidden (the registry has no create command).
+    _c.onSkillsRefresh = () async {
+      final rpc = ref.read(hostRpcProvider);
+      if (rpc == null) return;
+      final ws = ref.read(activeComposerBaseProvider)?.workspace;
+      final ok = await refreshSkills(rpc, ws?.path);
+      ref.invalidate(skillsListProvider);
+      if (!ok && mounted) {
+        ReevToaster.show(context,
+            message: hubErrorText(context, 'fault.service.unavailable'),
+            kind: ReevToastKind.warning);
+      }
+    };
+    _c.onSkillDelete = (item) async {
+      final rpc = ref.read(hostRpcProvider);
+      if (rpc == null) return hubErrorText(context, 'fault.service.unavailable');
+      final ws = ref.read(activeComposerBaseProvider)?.workspace;
+      final ok = await uninstallSkill(rpc, ws?.path, item);
+      ref.invalidate(skillsListProvider);
+      if (!ok && mounted) {
+        ReevToaster.show(context,
+            message: hubErrorText(context, 'fault.service.unavailable'),
+            kind: ReevToastKind.warning);
+      }
+      return ok ? null : hubErrorText(context, 'fault.service.unavailable');
     };
     // MCP servers (hub mcp-sync + mcp/list): persist add/edit, then reload
     // statuses; a failure reloads too (reverting the optimistic row).

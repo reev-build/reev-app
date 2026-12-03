@@ -205,3 +205,30 @@ fn real_bundle_loads() {
     let class_b = skills.iter().filter(|s| s["skillClass"] == "b").count();
     assert_eq!(gated, class_b);
 }
+
+/// Clean-install proof: REEV_SEEDED_HOME is a filesDir populated ONLY by the Android first-launch
+/// seeding (ReevBuiltinSkills.seed from a real APK zip). No symlink, no bundle env override, no
+/// fixture: the registry must find every built-in skill at `<home>/.zcode/assets/builtin_skills`.
+#[test]
+fn seeded_home_lists_every_builtin_skill() {
+    let Ok(home) = std::env::var("REEV_SEEDED_HOME") else { return };
+    assert!(std::env::var("REEV_BUILTIN_SKILLS_BUNDLE").is_err(), "unset REEV_BUILTIN_SKILLS_BUNDLE");
+    let home = std::path::PathBuf::from(home);
+    let dir = home.join(".zcode/assets/builtin_skills");
+    assert!(!fs::symlink_metadata(&dir).unwrap().file_type().is_symlink());
+    let idx: Value = serde_json::from_str(&fs::read_to_string(dir.join("index.json")).unwrap()).unwrap();
+    let expected = idx["skills"].as_array().unwrap().len();
+    assert_eq!(expected, 51);
+    let ws = tempfile::tempdir().unwrap();
+    let mut r = ServiceRegistry::with_defaults();
+    register_all(&mut r, home.clone());
+    let l = call(&r, "host/skill-registry/listSkills", json!({"workspacePath": ws.path().to_string_lossy().to_string()}));
+    let skills = l["skills"].as_array().unwrap();
+    let from_bundle: Vec<&Value> = skills.iter().filter(|s| idx["skills"].as_array().unwrap().iter().any(|b| b["id"] == s["id"])).collect();
+    println!("LISTSKILLS total={} bundle_listed={}", skills.len(), from_bundle.len());
+    assert_eq!(from_bundle.len(), 51);
+    for b in idx["skills"].as_array().unwrap() {
+        let id = b["id"].as_str().unwrap();
+        assert!(dir.join(id).join("SKILL.md").is_file(), "{id} has no SKILL.md on disk");
+    }
+}

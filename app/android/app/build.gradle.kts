@@ -78,6 +78,26 @@ android {
     }
 }
 
+// Built-in skills bundle: ONE source of truth at <repo>/backend/assets/builtin_skills. A Sync task
+// mirrors it into a generated assets dir on every build (Gradle compares the source tree's
+// contents, so an edit to the backend bundle re-runs it, and a deleted skill is removed from the
+// copy). The APK then carries assets/builtin_skills/; ReevBuiltinSkills seeds it onto the device
+// on first launch. Nothing is copied into the repo. A missing bundle fails the build: shipping an
+// APK with an empty skills page is the bug this prevents.
+val builtinSkillsSrc = rootProject.projectDir.resolve("../../backend/assets/builtin_skills")
+val builtinSkillsGen = layout.buildDirectory.dir("generated/builtinSkills")
+val syncBuiltinSkills by tasks.registering(Sync::class) {
+    from(builtinSkillsSrc)
+    into(builtinSkillsGen.map { it.dir("builtin_skills") })
+    doFirst {
+        if (!builtinSkillsSrc.resolve("index.json").isFile) {
+            throw GradleException("built-in skills bundle missing: expected index.json in $builtinSkillsSrc")
+        }
+    }
+}
+android.sourceSets.getByName("main").assets.srcDir(builtinSkillsGen)
+tasks.named("preBuild") { dependsOn(syncBuiltinSkills) }
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17

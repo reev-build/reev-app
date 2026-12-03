@@ -104,14 +104,16 @@ pub fn android_webview_descriptor() -> Value {
                 {"id": "scroll", "description": "Scroll viewport by scrollX/scrollY pixel deltas"},
                 {"id": "waitFor", "description": "Wait for selector or text (or text gone) up to timeoutMs"},
                 {"id": "playwright", "description": "Only waitForLoadState and waitForTimeout actions are implemented"},
-                // delta 28 bridge extensions (PARTIAL where noted; shell implements natively)
+                // delta 28 bridge extensions (PARTIAL where noted; shell implements natively).
+                // throttle is intentionally NOT advertised: offline (503) and added latency work, but
+                // throughput is not shaped, so the facade hides setNetworkThrottle/getNetworkThrottle.
+                // The command variants and result keys still exist for backends that do shape throughput.
                 {"id": "network", "description": "Watch requests (PARTIAL: no response bodies, no 2xx response headers; success timing via PerformanceResourceTiming)"},
                 {"id": "blocking", "description": "Glob/domain block list evaluated in shouldInterceptRequest; blockedCount in tab state"},
-                {"id": "console", "description": "console.* via onConsoleMessage (ring 1000) and page errors pulled from an injected buffer"},
+                {"id": "console", "description": "console.* via onConsoleMessage (ring 1000); page errors pulled from an injected buffer (PARTIAL)"},
                 {"id": "cookies", "description": "CookieManager get/set/clear (PARTIAL: httpOnly/expiry/SameSite not readable)"},
                 {"id": "storage", "description": "localStorage/sessionStorage via evaluateJavascript (current origin only)"},
                 {"id": "emulation", "description": "userAgent from next navigation; device metrics as viewport + page-level dpr/touch overrides (PARTIAL)"},
-                {"id": "throttle", "description": "offline (503) and added latency; throughput not shaped (PARTIAL)"},
             ],
         },
         "apiSupportOverrides": {

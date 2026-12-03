@@ -653,7 +653,7 @@ mod tests {
     }
 
     fn tctx(sid: &str, cwd: &str) -> ToolContext {
-        ToolContext { turn_id: String::new(), session_id: sid.into(), cwd: cwd.into(), mode: reev_agent_core::types::Mode::Build, todos: Default::default(), input: None, subagents: None, session_kind: Default::default() }
+        ToolContext { turn_id: String::new(), session_id: sid.into(), cwd: cwd.into(), mode: reev_agent_core::types::Mode::Build, todos: Default::default(), input: None, subagents: None, session_kind: reev_agent_core::types::SessionKind::Main }
     }
 
     fn call(name: &str, input: serde_json::Value) -> ToolCall {

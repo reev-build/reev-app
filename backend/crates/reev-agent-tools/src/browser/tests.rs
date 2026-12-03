@@ -88,9 +88,10 @@ mod tests {
         validate::backend_descriptor(&executor::android_webview_descriptor()).unwrap();
         let d = executor::android_webview_descriptor();
         let ids: Vec<&str> = d["capabilities"]["tab"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
-        for id in ["network", "blocking", "console", "cookies", "storage", "emulation", "throttle"] {
+        for id in ["network", "blocking", "console", "cookies", "storage", "emulation"] {
             assert!(ids.contains(&id), "iab descriptor missing {id}");
         }
+        assert!(!ids.contains(&"throttle"), "throttle must not be advertised (throughput not shaped)");
         for m in ["getNetworkEvents", "setBlockList", "getConsoleLogs", "exportSession", "setNetworkThrottle"] {
             assert!(!repl_bridge::is_auto_screenshot_trigger_command(&json!({"method": m})));
         }

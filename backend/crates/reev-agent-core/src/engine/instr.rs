@@ -87,6 +87,33 @@ impl Engine {
         }
     }
 
+    /// Once per session: tell the model which agent types the Agent tool can launch. The tool's own
+    /// description points at a `<system-reminder>` listing; without this the pointer names nothing.
+    /// Frozen like the instruction block - emitted once and never recomputed or withdrawn (the profile
+    /// set is fixed for the session; no deltas, no removals). A resumed session that already carries the
+    /// block skips it: the transcript is the record, not the in-memory flag.
+    pub(crate) fn announce_agent_listing(&self, s: &Arc<Session>, turn_id: &str) {
+        let Some(f) = self.0.cfg.agent_listing.clone() else { return };
+        if s.agent_listing_done.load(Ordering::SeqCst) {
+            return;
+        }
+        if s.messages.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|m| m.kind.as_deref() == Some("agentListing")) {
+            s.agent_listing_done.store(true, Ordering::SeqCst);
+            return;
+        }
+        let cwd = s.meta.lock().unwrap_or_else(|e| e.into_inner()).cwd.clone();
+        let text = f(&cwd).unwrap_or_default();
+        // one attempt per session either way: a failure must not re-scan the agent dirs every step
+        s.agent_listing_done.store(true, Ordering::SeqCst);
+        if text.trim().is_empty() {
+            log::info!(target: "REEV", "REEV_AGENT_LISTING skipped reason=empty cwd={cwd}");
+            return;
+        }
+        let mut m = Message::user(&format!("<system-reminder>\n{text}\n</system-reminder>"), Some(turn_id.to_string()));
+        m.kind = Some("agentListing".into());
+        self.append_message_hidden(s, m);
+    }
+
     /// Step boundary (all tool results of the previous step are in): append queued reminders as ONE message.
     pub(crate) fn flush_reminders(&self, s: &Arc<Session>, turn_id: &str) {
         let r: Vec<String> = std::mem::take(&mut *s.pending_reminders.lock().unwrap_or_else(|e| e.into_inner()));

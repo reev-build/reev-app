@@ -116,6 +116,12 @@ pub struct EngineConfig {
     /// `cwd -> skill names` currently installed. A change after the first turn appends ONE new `skillsLive` message
     /// (append-only, so the cached prefix is kept); the frozen tool block is not touched.
     pub skills_live: Option<Arc<dyn Fn(&str) -> Vec<String> + Send + Sync>>,
+    /// `cwd -> agent-listing block` for the Agent tool's `<system-reminder>` announcement (the heading and the
+    /// `- name: description (Tools: ...)` lines are the provider's). Emitted ONCE per session, frozen, never
+    /// recomputed or withdrawn: the profile set is fixed for the session and there are no deltas. None = the
+    /// tool description's "listed in <system-reminder> messages" points at nothing, which is why a host that
+    /// registers the Agent tool installs this. The host gates it on the Agent tool being present.
+    pub agent_listing: Option<Arc<dyn Fn(&str) -> Option<String> + Send + Sync>>,
     pub model_gate: Option<Arc<dyn Fn(Option<&str>, Option<&Value>) -> Result<(), String> + Send + Sync>>,
     /// Opt-in gen-ui (option B): one state-context append on user send, stripped for display, plus the prompt block.
     pub gen_ui: Option<crate::genui::GenUiCfg>,
@@ -131,7 +137,7 @@ pub struct EngineConfig {
 
 impl EngineConfig {
     pub fn new(store: Arc<dyn SessionStore>, model: Arc<dyn ModelClient>, tools: Arc<dyn ToolRuntime>) -> Self {
-        Self { store, model, tools, default_model: None, system_prompt: None, default_cwd: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 100, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], catalog_fn: None, generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, mention_reader: None, breaker: None, memory_extract: None, tier_ladder: None, session_reference_reminder: true, memory_store: None, memory_approval: true, subagent_limits: subwatch::SubagentLimits::default(), sanitize_untrusted_output: true, untrusted_output_cap_chars: 60_000, gen_ui: None, normalize_user_input: false, reply_language_rule: false }
+        Self { store, model, tools, default_model: None, system_prompt: None, default_cwd: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 100, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], catalog_fn: None, generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, agent_listing: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, mention_reader: None, breaker: None, memory_extract: None, tier_ladder: None, session_reference_reminder: true, memory_store: None, memory_approval: true, subagent_limits: subwatch::SubagentLimits::default(), sanitize_untrusted_output: true, untrusted_output_cap_chars: 60_000, gen_ui: None, normalize_user_input: false, reply_language_rule: false }
     }
 }
 
@@ -254,6 +260,8 @@ pub struct Session {
     pub sub_run: Mutex<Option<subruns::SubRun>>,
     /// Per-turn live probes: last seen project-instructions hash and skill-name set (None until the first turn).
     pub live_seen: Mutex<(Option<String>, Option<Vec<String>>)>,
+    /// The agent listing went out (or the transcript already carried it): one announcement per session.
+    pub agent_listing_done: AtomicBool,
     /// Circuit breaker state (None until the first feed; only used when `EngineConfig.breaker` is set).
     pub breaker: Mutex<Option<crate::breaker::Breaker>>,
     pub memx: Mutex<memextract::MemxState>,
@@ -1080,6 +1088,7 @@ impl Engine {
                 outcome = "interrupted"; // a stop/handoff directive ends the run before another model request
                 break;
             }
+            self.announce_agent_listing(s, &turn_id);
             self.flush_reminders(s, &turn_id);
             self.micro_step(s, &turn_id);
             // response boundary: a queued model switch takes effect before the next request is built
@@ -2616,7 +2625,7 @@ impl Engine {
             let n = estimate_tokens(std::slice::from_ref(m));
             match m.kind.as_deref() {
                 Some("compactSummary") => summary += n,
-                Some("instructionsNested") | Some("sharedContext") | Some("skillsLive") | Some("hookContext") | Some("historyContext") => instr += n,
+                Some("instructionsNested") | Some("sharedContext") | Some("skillsLive") | Some("hookContext") | Some("historyContext") | Some("agentListing") => instr += n,
                 _ => msgs += n,
             }
         }
@@ -3033,6 +3042,7 @@ impl Session {
             pending_reminders: Mutex::new(vec![]),
             sub_run: Mutex::new(None),
             live_seen: Mutex::new((None, None)),
+            agent_listing_done: AtomicBool::new(false),
             breaker: Mutex::new(None),
             memx: Mutex::default(),
             tier_state: Mutex::new(None),

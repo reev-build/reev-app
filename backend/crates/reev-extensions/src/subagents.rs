@@ -340,19 +340,96 @@ pub fn create_built_in_agents(state: &Value) -> Vec<Value> {
     vec![
         built(
             "general-purpose",
-            "General-purpose agent for researching complex questions, searching for code, and executing multi-step tasks.",
+            "General-purpose agent for researching complex questions, searching for code, and executing multi-step tasks. When you are searching for a keyword or file and are not confident that you will find the right match in the first few tries use this agent to perform the search for you.",
             "blue",
             true,
             json!(["*"]),
         ),
         built(
             "Explore",
-            "Read-only search agent for broad fan-out searches.",
+            "Read-only search agent for broad fan-out searches - when answering means sweeping many files, directories, or naming conventions and you only need the conclusion, not the file dumps. It reads excerpts rather than whole files, so it locates code; it doesn't review or audit it. Specify search breadth: \"medium\" for moderate exploration, \"very thorough\" for multiple locations and naming conventions.",
             "cyan",
             false,
             json!(["Bash", "Glob", "Grep", "Read", "WebFetch", "WebSearch", "TodoWrite"]),
         ),
     ]
+}
+
+/// Tools every subagent loses: it has no plan-approval surface of its own, so exposing the plan
+/// tools would park the parent turn on a confirmation nobody can give (tool-policy.ts
+/// SUBAGENT_CHILD_FORCED_DISALLOWED_TOOLS).
+const SUBAGENT_FORCED_DISALLOWED: [&str; 2] = ["EnterPlanMode", "ExitPlanMode"];
+
+/// One `disallowedTools` rule -> the tool name it names (`tool-visibility.ts` `getToolRuleName`):
+/// the text before a `(spec)` suffix, with the one alias the reference knows (`web_search`).
+fn tool_rule_name(rule: &str) -> String {
+    let t = rule.trim();
+    let name = t.split('(').next().unwrap_or(t).trim();
+    if name == "web_search" { "WebSearch".to_string() } else { name.to_string() }
+}
+
+/// The blocked-name set, including the Agent/Task pair: `Task` is the Claude-Code-compatible alias of
+/// `Agent` in this contract, so a profile that disallows one must not advertise the other - the listing
+/// would otherwise name a tool the profile meant to hide (permission-shaped, not cosmetic). The
+/// reference has no such alias; this only ever hides more.
+fn disallowed_names(v: Option<&Value>) -> Vec<String> {
+    let mut out: Vec<String> = v
+        .and_then(Value::as_array)
+        .map(|rules| rules.iter().filter_map(Value::as_str).map(tool_rule_name).collect())
+        .unwrap_or_default();
+    if out.iter().any(|n| n == "Agent" || n == "Task") {
+        out.push("Agent".into());
+        out.push("Task".into());
+    }
+    out
+}
+
+/// The model-facing agent listing (`formatAgentProfilesForPrompt` in subagent/profile.ts, the
+/// initial `agent_listing_delta` body): one `- name: description (Tools: a, b)` line per ENABLED
+/// profile, sorted by name as the reference sorts its initial attachment. `None` when nothing is
+/// enabled, so the caller can skip the reminder instead of sending an empty heading.
+pub fn agent_listing_block(agents: &[Value]) -> Option<String> {
+    let mut active: Vec<&Value> = agents
+        .iter()
+        .filter(|a| a.get("enabled").and_then(Value::as_bool).unwrap_or(true))
+        .collect();
+    // Plain name order, not localeCompare: no ICU here, and every built-in name is ASCII. A
+    // non-ASCII user name could order differently than the reference - accepted.
+    active.sort_by_key(|a| a["name"].as_str().unwrap_or("").to_string());
+    let lines: Vec<String> = active
+        .iter()
+        .filter_map(|a| {
+            let name = a["name"].as_str()?.trim();
+            if name.is_empty() {
+                return None;
+            }
+            let description = a["description"].as_str().unwrap_or("").trim();
+            let mut line = format!("- {name}: {description}");
+            if let Some(tools) = a.get("tools").and_then(Value::as_array) {
+                let blocked = disallowed_names(a.get("disallowedTools"));
+                let names: Vec<&str> = tools
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .filter(|t| {
+                        let n = tool_rule_name(t);
+                        !SUBAGENT_FORCED_DISALLOWED.contains(&n.as_str()) && !blocked.iter().any(|b| *b == n)
+                    })
+                    .collect();
+                // no tool list at all -> no parenthetical (reference: `toolText ? ... : ""`)
+                if !names.is_empty() {
+                    line.push_str(&format!(" (Tools: {})", names.join(", ")));
+                }
+            }
+            Some(line)
+        })
+        .collect();
+    if lines.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "Available agent types and the tools they have access to:\n{}",
+        lines.join("\n")
+    ))
 }
 
 /// `.md`/`.markdown` paths under root, first level only unless `recursive`

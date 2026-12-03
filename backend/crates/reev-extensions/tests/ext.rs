@@ -4,6 +4,49 @@ use std::collections::HashSet;
 use std::fs;
 
 #[test]
+fn agent_listing_block_lists_enabled_profiles_with_their_tools() {
+    // the two built-ins, as the store creates them
+    let agents = subagents::create_built_in_agents(&json!({}));
+    let block = subagents::agent_listing_block(&agents).expect("two built-ins are enabled");
+    let lines: Vec<&str> = block.lines().collect();
+    assert_eq!(lines[0], "Available agent types and the tools they have access to:");
+    // sorted by name: Explore before general-purpose
+    assert!(lines[1].starts_with("- Explore: "), "{block}");
+    assert!(lines[1].ends_with("(Tools: Bash, Glob, Grep, Read, WebFetch, WebSearch, TodoWrite)"), "{block}");
+    assert!(lines[2].starts_with("- general-purpose: ") && lines[2].ends_with("(Tools: *)"), "{block}");
+    assert_eq!(lines.len(), 3, "{block}");
+
+    // a disabled profile is not offered to the model
+    let mut off = agents.clone();
+    assert_eq!(off[0]["name"], "general-purpose", "built-ins: general-purpose first");
+    off[0]["enabled"] = json!(false);
+    let block = subagents::agent_listing_block(&off).unwrap();
+    assert!(!block.contains("general-purpose"), "{block}");
+
+    // disallowedTools and the forced plan-tool disallow are filtered out of the tool text
+    let custom = json!([{"name": "reviewer", "description": "reviews", "enabled": true,
+        "tools": ["Read", "ExitPlanMode", "EnterPlanMode", "Write"], "disallowedTools": ["Write"]}]);
+    let block = subagents::agent_listing_block(custom.as_array().unwrap()).unwrap();
+    assert_eq!(block, "Available agent types and the tools they have access to:\n- reviewer: reviews (Tools: Read)");
+
+    // a rule with a spec names the tool; the Agent/Task alias pair hides together; web_search aliases
+    let rules = json!([{"name": "r", "description": "d", "enabled": true,
+        "tools": ["Bash", "Read", "Agent", "web_search"],
+        "disallowedTools": ["Bash(git:*)", "Task", "web_search"]}]);
+    assert_eq!(
+        subagents::agent_listing_block(rules.as_array().unwrap()).unwrap().lines().nth(1).unwrap(),
+        "- r: d (Tools: Read)"
+    );
+
+    // a profile with no tool list gets no parenthetical; nothing enabled -> no block at all
+    let bare = json!([{"name": "n", "description": "d", "enabled": true}]);
+    assert_eq!(subagents::agent_listing_block(bare.as_array().unwrap()).unwrap().lines().nth(1).unwrap(), "- n: d");
+    assert!(subagents::agent_listing_block(&[]).is_none());
+    let off2 = json!([{"name": "x", "description": "d", "enabled": false}]);
+    assert!(subagents::agent_listing_block(off2.as_array().unwrap()).is_none());
+}
+
+#[test]
 fn frontmatter_basics() {
     let (fm, body) = frontmatter::split(
         "\u{feff}---\r\nname: a\r\ntools: [Read, \"Bash(git: *)\", x]\r\n---\r\nhello",

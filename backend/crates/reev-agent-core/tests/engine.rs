@@ -19,6 +19,41 @@ fn kinds(e: &Engine, id: &str) -> Vec<String> {
 }
 
 #[test]
+fn agent_listing_goes_out_once_and_stays() {
+    let m = Arc::new(ScriptedModel::new(vec![vec![ModelEvent::Text("ok".into())], vec![ModelEvent::Text("again".into())]]));
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m.clone(), Arc::new(FakeTools));
+    cfg.agent_listing = Some(Arc::new(|cwd: &str| {
+        Some(format!("Available agent types and the tools they have access to:\n- general-purpose: all round work (Tools: *) [{cwd}]"))
+    }));
+    let e = Engine::new(cfg);
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    // it reaches the model, wrapped as a system reminder, and carries the session cwd
+    {
+        let reqs = m.requests.lock().unwrap();
+        let hit = reqs[0].messages.iter().filter(|x| x.text().contains("Available agent types")).collect::<Vec<_>>();
+        assert_eq!(hit.len(), 1, "one listing in the first request");
+        assert!(hit[0].text().starts_with("<system-reminder>") && hit[0].text().ends_with("</system-reminder>"));
+        assert!(hit[0].text().contains("[/w]"), "cwd is passed to the provider: {}", hit[0].text());
+    }
+    // a second turn does not announce it again
+    e.handle("session/send", json!({"sessionId": id, "text": "again"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    {
+        let reqs = m.requests.lock().unwrap();
+        let last = reqs.last().unwrap();
+        assert_eq!(last.messages.iter().filter(|x| x.text().contains("Available agent types")).count(), 1, "still exactly one");
+    }
+    let msgs = e.handle("session/messages", json!({"sessionId": id})).unwrap();
+    let listings = msgs["messages"].as_array().unwrap().iter().filter(|x| x["kind"] == "agentListing").count();
+    assert_eq!(listings, 1, "{msgs}");
+    // and it is counted as instructions context, not as a user message
+    let b = e.context_breakdown(&id).unwrap();
+    assert!(b["breakdown"]["memoryInstructions"].as_u64().unwrap() > 0, "{b}");
+}
+
+#[test]
 fn simple_turn_and_arabic_title() {
     let (e, _) = engine_with(vec![vec![ModelEvent::Text("أهلاً ".into()), ModelEvent::Text("بيك".into()), ModelEvent::Usage(Usage { input_tokens: 5, output_tokens: 2, ..Default::default() })]], Arc::new(MemStore::new()));
     let id = new_session(&e);

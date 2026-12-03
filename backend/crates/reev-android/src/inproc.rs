@@ -614,6 +614,9 @@ pub fn build_production_agent(
     let store = reev_agent_core::FileStore::new(files_dir.join("agent").join("sessions"))?;
     // review/generateCommitMessage: short non-streaming call through the same metered/recorded client stack
     reev_protocol::services::review_github::set_commit_message_gen(crate::commit_message::generator(model.clone()));
+    // Does this host register the Agent tool? The agent-listing reminder is only true if it does
+    // (reference: `tools.some(name === "Agent")`), so read it before `tools` is erased into the runtime.
+    let agent_tool_live = reev_agent_core::ToolRuntime::specs(&*tools).iter().any(|t| t.name == "Agent");
     let tools: Arc<dyn reev_agent_core::ToolRuntime> = Arc::new(crate::egress_approval::EgressApproval::new(tools, egress_policy).with_current_session(current_session));
     let mut ecfg = reev_agent_core::EngineConfig::new(Arc::new(store), model, tools);
     // Sessions created without a cwd land in the default Android workspace root (tool cwd == workspace root).
@@ -645,6 +648,14 @@ pub fn build_production_agent(
     {
         let f = files_dir.to_path_buf();
         ecfg.skills_live = Some(Arc::new(move |cwd: &str| crate::skills_glue::skills_live(&f, cwd)));
+    }
+    // Agent listing: the Agent tool's description points the model at a <system-reminder> listing of the
+    // types it can launch, so a host that registers Agent has to supply it. Installed only when the tool is
+    // actually registered (same gate as the reference: tools.some(name === "Agent")); the block itself comes
+    // from the same profile discovery the mention catalog uses.
+    if agent_tool_live {
+        let env = reev_extensions::rpc::Env { home: files_dir.to_path_buf() };
+        ecfg.agent_listing = Some(Arc::new(move |cwd: &str| env.agent_listing(Some(std::path::Path::new(cwd)))));
     }
     ecfg.nested_instructions = Some(Arc::new(|cwd: &str, p: &str, loaded: &std::collections::HashSet<String>| crate::instr_glue::nested_instructions(cwd, p, loaded)));
     // Memory extractor: one side call per completed turn, proposals only (engine approval gate stays on).

@@ -98,7 +98,7 @@ impl Env {
             &self.read_set("skills-disabled.json"),
         )
     }
-    fn agents(&self, ws: Option<&Path>) -> (Vec<Value>, Vec<Value>) {
+    pub fn agents(&self, ws: Option<&Path>) -> (Vec<Value>, Vec<Value>) {
         // Mention-catalog view: canonical profiles only (no runtime aliases).
         let state = subagents::read_state(&self.storage());
         let builtins = subagents::create_built_in_agents(&state);
@@ -124,6 +124,13 @@ impl Env {
             [builtins, user_agents, ws_agents, plugin_profiles].concat(),
         );
         (subagents::attach_enabled_state(all, &state), diags)
+    }
+    /// The Agent tool's `<system-reminder>` listing: every enabled profile with its tool surface,
+    /// from the same discovery the mention catalog uses, so a type the UI offers is a type the model
+    /// is told about. `None` when nothing is enabled.
+    pub fn agent_listing(&self, ws: Option<&Path>) -> Option<String> {
+        let (agents, _) = self.agents(ws);
+        subagents::agent_listing_block(&agents)
     }
     fn commands(&self, ws: Option<&Path>) -> Vec<Value> {
         let disabled = self.read_set("commands-disabled.json");

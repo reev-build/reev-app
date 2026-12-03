@@ -755,6 +755,24 @@ mod tests {
         assert!(!d.path().join("gen-ui/widgets/hello.txt").exists(), "must not leak into the gen-ui output root");
     }
 
+    /// Device regression (894ebcf): the app creates the session through request_hub with the
+    /// files dir spelled via a symlink (/data/user/0/... vs /data/data/...). The anchor must
+    /// compare canonical paths so the cwd shown to the model is <files>/workspace.
+    #[test]
+    fn create_with_symlinked_files_dir_anchors_to_workspace() {
+        let d = tempfile::tempdir().unwrap();
+        let files = d.path().join("real").join("files");
+        let ws = files.join("workspace");
+        std::fs::create_dir_all(&ws).unwrap();
+        let link = d.path().join("link");
+        std::os::unix::fs::symlink(d.path().join("real"), &link).unwrap();
+        let (a, eng) = build_agent(&files, &d.path().join("cache"), &ws, Arc::new(ScriptedModel::new(vec![]))).unwrap();
+        let raw = link.join("files").to_string_lossy().to_string();
+        let sid = sid_of(&a.request_hub("session/create", json!({"workspacePath": raw, "workspaceKey": "files"})).unwrap());
+        let s = eng.handle("session/read", json!({"sessionId": sid})).unwrap();
+        assert_eq!(s["session"]["cwd"], json!(ws.to_string_lossy().as_ref()), "symlinked files dir must anchor to the workspace");
+    }
+
     /// Bug A: Stop mid-run must abort the turn — kill the foreground Bash process group and end
     /// with turn.interrupted, not leave the run spinning.
     #[test]

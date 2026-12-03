@@ -173,9 +173,14 @@ impl Engine {
                 // default root instead: the Android app passes the app files dir as workspacePath,
                 // while the Files panel and the terminal list `<files>/workspace`, so writes landed
                 // in a folder the panel never shows. A cwd inside the default root (subfolder) or in
-                // a user-chosen root outside it is kept as requested.
+                // a user-chosen root outside it is kept as requested. The compare is canonical:
+                // Android reaches the same files dir as /data/user/0/... and /data/data/... via a
+                // symlink, and the two spellings must anchor the same way (device: overlay-99's
+                // string compare missed the symlinked spelling and sessions kept the files dir).
+                let canon = |p: &str| std::fs::canonicalize(p).unwrap_or_else(|_| std::path::PathBuf::from(p));
                 let cwd = match &self.0.cfg.default_cwd {
-                    Some(ws) if raw_cwd.is_empty() || std::path::Path::new(ws.as_str()).starts_with(raw_cwd) => ws.clone(),
+                    Some(ws) if raw_cwd.is_empty() => ws.clone(),
+                    Some(ws) if canon(ws).starts_with(canon(raw_cwd)) => ws.clone(),
                     _ if raw_cwd.is_empty() => ".".to_string(),
                     _ => raw_cwd.to_string(),
                 };

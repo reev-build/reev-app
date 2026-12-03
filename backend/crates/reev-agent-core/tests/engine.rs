@@ -1703,6 +1703,26 @@ fn session_create_with_ancestor_cwd_anchors_to_default_workspace() {
 }
 
 #[test]
+fn session_create_anchors_symlinked_ancestor() {
+    // Device regression (894ebcf): the app passes /data/user/0/.../files while the runtime default
+    // is /data/data/.../files/workspace - the same dir via symlink. The anchor must compare
+    // canonical paths, or the session keeps the files dir and writes bypass the Files panel.
+    let d = tempfile::tempdir().unwrap();
+    let files = d.path().join("real").join("files");
+    std::fs::create_dir_all(files.join("workspace")).unwrap();
+    let link = d.path().join("link");
+    std::os::unix::fs::symlink(d.path().join("real"), &link).unwrap();
+    let m = Arc::new(ScriptedModel::new(vec![]));
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m, Arc::new(FakeTools));
+    cfg.default_cwd = Some(files.join("workspace").to_string_lossy().into_owned());
+    let e = Engine::new(cfg);
+    let raw = link.join("files").to_string_lossy().to_string();
+    let id = e.handle("session/create", json!({"workspacePath": raw, "workspaceKey": "files"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    let s = e.handle("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(s["session"]["cwd"], json!(files.join("workspace").to_string_lossy()));
+}
+
+#[test]
 fn session_create_without_cwd_and_no_default_keeps_dot() {
     let (e, _) = engine_with(vec![], Arc::new(MemStore::new()));
     let id = e.handle("session/create", json!({})).unwrap()["sessionId"].as_str().unwrap().to_string();

@@ -338,8 +338,11 @@ impl SessionBackend for AgentBackend {
         }));
     }
 
-    /// `{requestId, answer:{optionId}}` for permissions (also accepts top-level `optionId`), or
-    /// `{requestId, answer:{action:"accept"|"decline"|"cancel", content?, reason?}}` for user input.
+    /// `{requestId, answer:{optionId, content?}}` for permissions (also accepts top-level
+    /// `optionId`), or `{requestId, answer:{action:"accept"|"decline"|"cancel", content?, reason?}}`
+    /// for user input. On permission answers an optional `content` map (the workflow
+    /// confirmation's `{subagent_model, max_concurrency}` settings, zcode `onRespond(...,
+    /// content)`) is forwarded verbatim; the engine owns validation and semantics.
     fn resolve_interaction(&self, p: Value) -> SvcResult {
         let rid = p.get("requestId").or_else(|| p.get("interactionId")).and_then(Value::as_str).ok_or_else(|| invalid("requestId"))?.to_string();
         let ans = p.get("answer").cloned().unwrap_or_else(|| p.clone());
@@ -352,6 +355,11 @@ impl SessionBackend for AgentBackend {
             };
             let mut r = o.get("response").cloned().unwrap_or_else(|| json!({"decision": "deny"}));
             r["optionId"] = json!(opt);
+            // Workflow confirmation settings ride the allow answer as an optional content
+            // map ({subagent_model, max_concurrency}); forward it untouched when present.
+            if let Some(c) = ans.get("content") {
+                r["content"] = c.clone();
+            }
             r
         } else {
             let action = ans.get("action").and_then(Value::as_str).unwrap_or("cancel");
@@ -967,6 +975,58 @@ mod tests {
             .unwrap(),
             json!(true)
         );
+    }
+    #[test]
+    fn permission_answer_forwards_content_verbatim() {
+        use reev_agent_core::{AgentClient, AgentError, HostRequestFn, NotifyFn};
+        #[derive(Default)]
+        struct Capture {
+            responses: Mutex<Vec<(Value, Value)>>,
+        }
+        impl AgentClient for Capture {
+            fn request(&self, _: &str, _: Value) -> Result<Value, AgentError> {
+                unreachable!("resolve only responds")
+            }
+            fn respond(&self, id: &Value, result: Value) {
+                self.responses.lock().unwrap().push((id.clone(), result));
+            }
+            fn respond_error(&self, _: &Value, _: i64, _: &str) {}
+            fn set_notification_handler(&self, _: NotifyFn) {}
+            fn set_request_handler(&self, _: HostRequestFn) {}
+            fn close(&self) {}
+        }
+        let cap = Arc::new(Capture::default());
+        let b = AgentBackend::new(cap.clone());
+        let opt = |id: &str, decision: &str| {
+            json!({"optionId": id, "kind": id, "name": id, "response": {"decision": decision, "optionId": id}})
+        };
+        let pend = |b: &AgentBackend, rid: &str, pid: i64| {
+            crate::lock_recover(&b.pending).insert(
+                rid.to_string(),
+                PendingInteraction { protocol_id: json!(pid), permission_options: vec![opt("allow_once", "allow"), opt("deny", "deny")] },
+            );
+        };
+        // Allow answer carrying the workflow confirmation's settings map: forwarded untouched.
+        pend(&b, "perm-1", 7);
+        b.resolve_interaction(json!({"requestId": "perm-1", "answer": {"optionId": "allow_once", "content": {"subagent_model": "glm-4.6", "max_concurrency": 3}}}))
+            .unwrap();
+        // Bare allow answer: no content key appears.
+        pend(&b, "perm-2", 8);
+        b.resolve_interaction(json!({"requestId": "perm-2", "answer": {"optionId": "allow_once"}})).unwrap();
+        // Content rides whatever option it arrived with; the bridge does not gate it to allow.
+        pend(&b, "perm-3", 9);
+        b.resolve_interaction(json!({"requestId": "perm-3", "answer": {"optionId": "deny", "content": {"note": "x"}}}))
+            .unwrap();
+        let got = cap.responses.lock().unwrap().clone();
+        assert_eq!(got.len(), 3);
+        assert_eq!(got[0].0, json!(7));
+        assert_eq!(got[0].1["decision"], "allow");
+        assert_eq!(got[0].1["optionId"], "allow_once");
+        assert_eq!(got[0].1["content"], json!({"subagent_model": "glm-4.6", "max_concurrency": 3}));
+        assert_eq!(got[1].0, json!(8));
+        assert!(got[1].1.get("content").is_none(), "bare answer gains no content key");
+        assert_eq!(got[2].1["decision"], "deny");
+        assert_eq!(got[2].1["content"], json!({"note": "x"}));
     }
     #[test]
     fn model_and_workspace_calls() {

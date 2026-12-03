@@ -1,13 +1,29 @@
 #!/usr/bin/env bash
 # check_apk_abis.sh APK "abi1[ abi2 ...]"
 # Fail the build if the APK's lib/ tree does not contain EXACTLY the expected ABI
-# directories, or if any expected ABI misses one of the four required .so files.
+# directories, if a required .so is missing, or if an unknown .so appears.
 # Dec 2026: a stray lib/arm64-v8a/libdartjni.so made the x64 APK installable on arm64
 # phones, which then died at launch with no useful log. This is the permanent guard.
+#
+# Debug APKs differ from release: no libapp.so (JIT, Dart runs from the kernel
+# snapshot) and Flutter embeds libVkLayer_khronos_validation.so. Both are normal.
 set -euo pipefail
 
 apk="${1:?usage: check_apk_abis.sh APK \"abi1[ abi2]\"}"
 expected="${2:?expected ABI list}"
+
+case "$apk" in
+  *-debug.apk)
+    mode=debug
+    required="libflutter.so libreev_android.so"
+    allowed_extra="libdartjni.so libVkLayer_khronos_validation.so"
+    ;;
+  *)
+    mode=release
+    required="libapp.so libdartjni.so libflutter.so libreev_android.so"
+    allowed_extra="libVkLayer_khronos_validation.so"
+    ;;
+esac
 
 # One listing, kept in memory: a piped grep -q SIGPIPEs unzip and pipefail would
 # misreport a found file as missing.
@@ -30,8 +46,18 @@ if [ -n "$missing" ]; then
   fail=1
 fi
 
+# Every .so in the APK must be required or explicitly allowed for this mode.
+known="$(printf '%s\n' $required $allowed_extra | sort -u)"
+for entry in $(printf '%s\n' "$list" | grep '^lib/.*\.so$' || true); do
+  so="$(basename "$entry")"
+  if ! grep -qx "$so" <<<"$known"; then
+    echo "FAIL: $apk carries unknown native library $entry"
+    fail=1
+  fi
+done
+
 for abi in $expected; do
-  for so in libapp.so libdartjni.so libflutter.so libreev_android.so; do
+  for so in $required; do
     if ! grep -qx "lib/$abi/$so" <<<"$list"; then
       echo "FAIL: $apk missing lib/$abi/$so"
       fail=1
@@ -44,4 +70,4 @@ if [ "$fail" -ne 0 ]; then
   printf '%s\n' "$list" | grep '^lib/' || echo "  (no lib/ entries at all)"
   exit 1
 fi
-echo "OK: $apk ABIs=[$(printf '%s' "$have" | tr '\n' ' ')] all four .so present per ABI"
+echo "OK: $apk mode=$mode ABIs=[$(printf '%s' "$have" | tr '\n' ' ')] required .so present per ABI, no unknown libraries"

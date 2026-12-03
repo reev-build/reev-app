@@ -193,7 +193,14 @@ class ReevComposerCardStyle {
     this.toolbarFontSize,
     this.sendActiveFill,
     this.sendActiveIconColor,
+    this.stopFill,
+    this.stopIconColor,
+    this.stopIconSize,
   });
+  /// Stop button while running (old app conversation: dark disc, light
+  /// rounded square). Null fill keeps the destructive-red stop.
+  final Color? stopFill, stopIconColor;
+  final double? stopIconSize;
   /// Send circle once there is something to send (old app: white, black arrow).
   final Color? sendActiveFill, sendActiveIconColor;
   /// Toolbar model switcher text: name colour, dim (thought level, chevron).
@@ -555,6 +562,7 @@ extension on _ReevComposerState {
         if (widget.header != null) widget.header!,
         if (widget.attachments != null) widget.attachments!,
         field,
+        if (st != null && st.fieldToToolbar > 0) SizedBox(height: st.fieldToToolbar),
         toolbar,
       ];
     }
@@ -652,7 +660,7 @@ class _SendStop extends StatelessWidget {
                 height: style?.sendDiameter ?? 36,
                 decoration: BoxDecoration(
                   color: running
-                      ? colors.destructive
+                      ? (style?.stopFill ?? colors.destructive)
                       : (enabled
                           ? (style?.sendActiveFill ?? style?.sendFill ?? colors.primary)
                           : (style?.sendFill ?? colors.primary)),
@@ -665,7 +673,17 @@ class _SendStop extends StatelessWidget {
                             color: style?.sendIconColor ??
                                 colors.primaryForeground),
                       )
-                    : Icon(
+                    : (running && style?.stopFill != null)
+                        ? Center(
+                            child: Container(
+                              width: style?.stopIconSize ?? 12.5,
+                              height: style?.stopIconSize ?? 12.5,
+                              decoration: BoxDecoration(
+                                  color: style?.stopIconColor ?? colors.foreground,
+                                  borderRadius: BorderRadius.circular(3)),
+                            ),
+                          )
+                        : Icon(
                   running ? Icons.stop_rounded : Icons.arrow_upward,
                   size: style?.sendIconSize ?? 20,
                   color: running

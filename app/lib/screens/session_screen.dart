@@ -25,6 +25,8 @@ import '../shell/services.dart';
 import '../shell/side_pane_tabs.dart';
 import '../shell/speech_output_controller.dart';
 import '../shell/markdown_context.dart';
+import '../shell/conversation_composer_style.dart';
+import '../sidebar/sidebar.dart' show sanitizeSessionTitle;
 import 'conversation_screen.dart' show activeComposerBaseProvider;
 import '../shell/no_model_banner.dart';
 import 'home_screen.dart' show composerLabels;
@@ -511,8 +513,10 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   Widget _composerBody(BuildContext context, ComposerSlot slot,
       dynamic base) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+      // Old-app geometry (spec): box margin 7.5 left, 21.7 right.
+      padding: const EdgeInsetsDirectional.fromSTEB(7.5, 4, 21.7, 8),
       child: ReevComposerView(
+        cardStyle: conversationComposerCardStyle(context),
         composerKey: ComposerKey(base.workspace, base.scope, widget.sessionId),
         labels: composerLabels(context.r, hint: ComposerHintKind.followUp),
         onAttach: () => pickComposerAttachment(context, ref,
@@ -621,6 +625,22 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
 
   /// "Reev" with no active workspace, else project name, else folder label.
   String _headerTitle() {
+    // Old app: the header shows the session's own title; fall back to the
+    // workspace/project label while it is still untitled.
+    final base0 = ref.watch(activeComposerBaseProvider);
+    if (base0 != null) {
+      try {
+        for (final s
+            in ref.watch(rs.sessionsIndexProvider(base0.workspace)).ordered) {
+          if ('${s['sessionId']}' == widget.sessionId) {
+            final t = sanitizeSessionTitle('${s['title'] ?? ''}').trim();
+            if (t.isNotEmpty) return t;
+          }
+        }
+      } on UnimplementedError {
+        // Sessions transport not wired (bare harness): use the label below.
+      }
+    }
     final id = ref.watch(activeWorkspaceIdProvider);
     if (id == null) return 'Reev';
     final ws = ref
@@ -790,6 +810,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                 context.go(Routes.home);
               },
               onToggleSidePane: chrome.toggleSidePane,
+              onToggleTerminal: chrome.toggleTerminal,
+              onOpenWorkspace: chrome.openSidePane,
               onEditUserMessage: _c.editUserQueryFn == null
                   ? null
                   : (rowId) => _editUserMessage(context, rowId),

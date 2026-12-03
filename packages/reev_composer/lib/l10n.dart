@@ -20,6 +20,7 @@ ComposerLabels composerLabelsFrom(
         ComposerHintKind.followUp => l.chatPlaceholderFollowUpAsk,
         ComposerHintKind.newTask => mobile ? l.chatPlaceholderNewTaskMobile : l.chatPlaceholderNewTask,
       },
+      queueHint: hint == ComposerHintKind.followUp ? l.chatPlaceholderFollowUpQueue : null,
       send: l.chatSend,
       stop: l.chatStop,
       attach: l.composerAttach,

@@ -98,6 +98,13 @@ void main() {
         localeProvider.overrideWith((_) => const Locale('en')),
         conversationTransportProvider.overrideWithValue(tr),
         composerPortProvider.overrideWithValue(_Port()),
+        modelCatalogProvider.overrideWithValue(const ModelCatalog(
+            [ProviderOption('deepseek', 'DeepSeek')], [
+          ModelOption('deepseek', 'deepseek-v3.2', 'deepseek-v3.2',
+              thoughtLevels: ['Off', 'On'],
+              thoughtValues: ['off', 'on'],
+              defaultThought: 'on')
+        ])),
         themeModeProvider.overrideWith((_) => ReevThemeMode.zaiDark),
         activeComposerBaseProvider.overrideWith((_) => (
               workspace: const WorkspaceKey('/w'),
@@ -132,6 +139,13 @@ void main() {
         localeProvider.overrideWith((_) => const Locale('en')),
         conversationTransportProvider.overrideWithValue(tr),
         composerPortProvider.overrideWithValue(_Port()),
+        modelCatalogProvider.overrideWithValue(const ModelCatalog(
+            [ProviderOption('deepseek', 'DeepSeek')], [
+          ModelOption('deepseek', 'deepseek-v3.2', 'deepseek-v3.2',
+              thoughtLevels: ['Off', 'On'],
+              thoughtValues: ['off', 'on'],
+              defaultThought: 'on')
+        ])),
         themeModeProvider.overrideWith((_) => ReevThemeMode.zaiDark),
         activeComposerBaseProvider.overrideWith((_) => (
               workspace: const WorkspaceKey('/w'),

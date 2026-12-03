@@ -56,7 +56,12 @@ class ComposerLabels {
     required this.contextTitle,
     required this.contextDescription,
     required this.contextUsage,
+    this.queueHint,
   });
+
+  /// Placeholder while a turn runs (old app: "Keep typing to queue ...").
+  /// Null keeps [hint].
+  final String? queueHint;
   final SuggestionTitles titles;
   final String contextTitle, contextDescription;
   final String Function(String used, int total) contextUsage;
@@ -813,7 +818,7 @@ class _State extends ConsumerState<ReevComposerView> {
     final composer = ReevComposer(
       controller: _c,
       focusNode: _focus,
-      hint: l.hint,
+      hint: (flow.session.canStop && l.queueHint != null) ? l.queueHint! : l.hint,
       sendLabel: l.send,
       stopLabel: l.stop,
       attachLabel: l.attach,

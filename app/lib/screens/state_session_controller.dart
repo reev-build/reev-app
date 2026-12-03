@@ -441,6 +441,7 @@ class StateSessionController implements pane.SessionPaneController {
       ..clear()
       ..addEntries(annotated.map((r) => MapEntry('${r['rowId']}', r)));
     final control = snap?.rest['control'];
+    _activeWorkStartMs = _firstActiveWorkStart(control);
     final canStop = control is Map && control['canStop'] == true;
     _state.value = pane.SessionPaneState(
       title: _headerTitle,
@@ -578,6 +579,16 @@ class StateSessionController implements pane.SessionPaneController {
   final Map<String, int> _turnStartMs = {};
   final Map<String, int> _turnFrozenSec = {};
 
+  /// o125 (optional): control.activeWorks[0].startedAt in epoch ms, or null.
+  int? _activeWorkStartMs;
+  static int? _firstActiveWorkStart(Object? control) {
+    if (control is! Map) return null;
+    final w = control['activeWorks'];
+    if (w is! List || w.isEmpty || w.first is! Map) return null;
+    final v = (w.first as Map)['startedAt'];
+    return v is num ? v.toInt() : null;
+  }
+
   static const _workKinds = {'toolCall', 'reasoning', 'assistantText'};
 
   /// Copies wire rows so that in any turn with more than one assistantText
@@ -694,9 +705,18 @@ class StateSessionController implements pane.SessionPaneController {
     while (i < rows.length) {
       final r = rows[i];
       final kind = r['kind'];
+      // The old app's work group opens with the turn's first Thought row,
+      // so a reasoning row that precedes tool calls starts the group too.
       final startsGroup = kind == 'toolCall' ||
-          (kind == 'assistantText' && _hasToolLater(rows, i));
+          ((kind == 'assistantText' || kind == 'reasoning') &&
+              _hasToolLater(rows, i));
       if (!startsGroup) {
+        // The old app draws no "turn . ." boundary line; the header row is
+        // only a hairline marker, so it is not emitted.
+        if (kind == 'turnHeader') {
+          i++;
+          continue;
+        }
         out.add(skeleton(r));
         i++;
         continue;
@@ -725,9 +745,16 @@ class StateSessionController implements pane.SessionPaneController {
         }
         if (rj['state'] == 'streaming') running = true;
       }
+      // A running turn takes its start from the server's activeWorks entry
+      // when present (also what the frozen duration is measured from).
+      final aw = _activeWorkStartMs;
+      if (running && aw != null) _turnStartMs[turn] = aw;
       out.add(pane.WorkedForRow('worked:$turn',
           seconds: _turnSeconds(turn, running),
           running: running,
+          startedAt: running && aw != null
+              ? DateTime.fromMillisecondsSinceEpoch(aw)
+              : null,
           items: items));
       i = j;
     }
@@ -746,7 +773,15 @@ class StateSessionController implements pane.SessionPaneController {
         return pane.AssistantTextRow(id,
             markdown: text, streaming: r['state'] == 'streaming');
       case 'reasoning':
-        return pane.ReasoningRow(id, text: text);
+        return pane.ReasoningRow(id,
+            text: text,
+            // o125 (optional): absent today -> "a few seconds".
+            durationMs: (r['durationMs'] as num?)?.toInt(),
+            streaming: r['state'] == 'streaming',
+            createdAt: (r['createdAt'] as num?) == null
+                ? null
+                : DateTime.fromMillisecondsSinceEpoch(
+                    (r['createdAt'] as num).toInt()));
       case 'toolCall':
         final input = r['input'];
         return pane.ToolCallRow(id,
@@ -758,6 +793,10 @@ class StateSessionController implements pane.SessionPaneController {
               if (r['output'] != null) 'output': '${r['output']}',
               if (r['error'] != null) 'error': '${r['error']}',
               if (r['outputPreview'] != null) 'preview': '${r['outputPreview']}',
+              // o125 (optional): server sub-label, startedAt/endedAt.
+              if (r['subLabel'] is String) 'subLabel': r['subLabel'],
+              if (r['startedAt'] is num) 'startedAt': r['startedAt'],
+              if (r['endedAt'] is num) 'endedAt': r['endedAt'],
             });
       default:
         return pane.UnknownRow(id, '${r['kind']}');

@@ -181,12 +181,33 @@ jobs:
             # the device from assets/builtin_skills/). Count and index must be visible.
             unzip -l reev-universal-debug.apk | grep -c "assets/builtin_skills/" || true
             unzip -l reev-universal-debug.apk | grep "assets/builtin_skills/index.json" || true
+      # Per-architecture APKs (user's call, 2026-12-03): he installs the arm64
+      # file; x86_64 keeps building for the emulator lane but is never sent to
+      # him. Both are guarded to exactly one ABI each.
+      - run:
+          name: split-per-abi debug APKs (arm64 + x86_64)
+          command: |
+            set -e
+            cd app && flutter build apk --debug --split-per-abi
+            cd ..
+            cp app/build/app/outputs/flutter-apk/app-arm64-v8a-debug.apk reev-arm64-v8a-debug.apk
+            cp app/build/app/outputs/flutter-apk/app-x86_64-debug.apk reev-x86_64-debug.apk
+            app/android/scripts/check_apk_abis.sh reev-arm64-v8a-debug.apk "arm64-v8a"
+            app/android/scripts/check_apk_abis.sh reev-x86_64-debug.apk "x86_64"
+            ls -l reev-arm64-v8a-debug.apk reev-x86_64-debug.apk
+            sha256sum reev-arm64-v8a-debug.apk reev-x86_64-debug.apk
       - store_artifacts:
           path: dart-test.log
           destination: dart-test.log
       - store_artifacts:
           path: reev-universal-debug.apk
           destination: reev-universal-debug.apk
+      - store_artifacts:
+          path: reev-arm64-v8a-debug.apk
+          destination: reev-arm64-v8a-debug.apk
+      - store_artifacts:
+          path: reev-x86_64-debug.apk
+          destination: reev-x86_64-debug.apk
 
       # Quality gates after the artifact. --no-fatal-infos --no-fatal-warnings:
       # lint noise reports but does not fail; error-level diagnostics still

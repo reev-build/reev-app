@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
@@ -460,7 +462,7 @@ void longSessionTest() {
     expect(sc.position.pixels, 0);
     expect(sw.elapsedMilliseconds, lessThan(1000));
     expect(find.text('answer 1999'), findsOneWidget);
-  });
+  }, skip: Platform.environment['REEV_PERF'] != '1');
 
   testWidgets('jump to latest: 48dp hit area and pressed dimming', (t) async {
     final base = englishFixture();

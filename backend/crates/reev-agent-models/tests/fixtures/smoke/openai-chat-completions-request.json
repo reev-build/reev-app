@@ -14,5 +14,13 @@
   "stream_options": {
     "include_usage": true
   },
-  "max_tokens": 32000
+  "thinking": {
+    "type": "enabled"
+  },
+  "enable_thinking": true,
+  "reasoning_effort": "high",
+  "reasoning": {
+    "effort": "high"
+  },
+  "max_completion_tokens": 32000
 }

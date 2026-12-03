@@ -152,21 +152,27 @@ mod tests {
         assert_eq!(b["max_completion_tokens"].as_u64().or(b["max_tokens"].as_u64()), Some(100));
     }
     #[test]
-    fn unknown_openai_compatible_model_gets_no_reasoning_params() {
+    fn chat_completions_body_emits_max_completion_tokens() {
+        // Revision 34's chat-completions catch-all maps the output budget to max_completion_tokens
+        // and derives thinking.type from the level. Emitting max_tokens here is what a provider
+        // would reject as an unknown parameter, so this row is asserted directly.
         let r = ModelRules::builtin();
         let m = r.resolve("meta/llama-3.1-70b-instruct", ApiType::OpenAiChat, "https://integrate.api.nvidia.com/v1").unwrap();
-        for lvl in ["enabled", "disabled", "high"] {
-            let b = m.maps.apply(&json!({"model":"x"}), lvl, 100).unwrap();
-            for k in ["thinking", "enable_thinking", "reasoning_effort", "reasoning", "max_completion_tokens"] { assert!(b.get(k).is_none(), "{k} leaked: {b}"); }
-            assert_eq!(b["max_tokens"], 100);
+        for (lvl, want) in [("enabled", "enabled"), ("high", "enabled"), ("disabled", "disabled")] {
+            let b = m.maps.apply(&json!({"model": "x"}), lvl, 100).unwrap();
+            assert_eq!(b["max_completion_tokens"], 100, "{lvl}: {b}");
+            assert!(b.get("max_tokens").is_none(), "{lvl}: max_tokens must not be emitted: {b}");
+            assert_eq!(b["thinking"]["type"], want, "{lvl}: {b}");
         }
-        // models that declare reasoning still get it
+        // A model that declares reasoning levels still gets its own provider map.
         let q = r.resolve("qwen3.6-plus", ApiType::OpenAiChat, "https://x.example/v1").unwrap();
         assert_eq!(q.maps.apply(&json!({}), "enabled", 10).unwrap()["enable_thinking"], true);
+        // Responses: the catch-all derives reasoning.effort, with disabled -> none and enabled -> high.
+        let u = r.resolve("some-model", ApiType::OpenAiResponses, "https://x.example/v1").unwrap();
+        assert_eq!(u.maps.apply(&json!({}), "high", 10).unwrap()["reasoning"]["effort"], "high");
+        assert_eq!(u.maps.apply(&json!({}), "disabled", 10).unwrap()["reasoning"]["effort"], "none");
         let c = r.resolve("gpt-5-codex", ApiType::OpenAiResponses, "https://chatgpt.com/backend-api/codex").unwrap();
         assert_eq!(c.maps.apply(&json!({}), "high", 10).unwrap()["reasoning"]["effort"], "high");
-        let u = r.resolve("some-model", ApiType::OpenAiResponses, "https://x.example/v1").unwrap();
-        assert!(u.maps.apply(&json!({}), "high", 10).unwrap().get("reasoning").is_none());
     }
     #[test]
     fn full_anchoring_and_overrides() {

@@ -86,6 +86,8 @@ struct Parts {
     pending: Arc<Mutex<HashMap<String, (PendingKind, Instant)>>>,
     /// Outcome of loopback sign-ins by state: `{status: "done"|"error", ...}` (absent = still waiting).
     results: Arc<Mutex<HashMap<String, Value>>>,
+    /// Pending-sign-in lifetime; also the loopback listener's serve deadline. PENDING_TTL in production.
+    ttl: Duration,
 }
 pub struct ChatGptSignIn {
     p: Parts,
@@ -164,7 +166,7 @@ impl ChatGptSignIn {
     /// Official siwc dynamic-client flow. Registers `chatgpt` as the refresher for the `chatgpt` key.
     pub fn new(auth: Arc<AuthManager>, chatgpt: Arc<ChatGpt>, runtime: Option<Arc<ProviderRuntime>>) -> Self {
         auth.register(PROVIDER_KEY, chatgpt.clone());
-        Self { p: Parts { auth, engine: Engine::Official(chatgpt), runtime, pending: Default::default(), results: Default::default() } }
+        Self { p: Parts { auth, engine: Engine::Official(chatgpt), runtime, pending: Default::default(), results: Default::default(), ttl: PENDING_TTL } }
     }
 
     /// Codex-CLI-shaped browser flow (the 9router/Codex login): public client id, loopback port 1455,
@@ -172,7 +174,15 @@ impl ChatGptSignIn {
     /// the Codex-backend headers and refresh keep working unchanged.
     pub fn new_codex(auth: Arc<AuthManager>, legacy: Arc<CodexLegacy>, http: Arc<Http>, runtime: Option<Arc<ProviderRuntime>>) -> Self {
         auth.register(PROVIDER_KEY, Arc::new(CodexRefresher { legacy: (*legacy).clone(), http: (*http).clone() }));
-        Self { p: Parts { auth, engine: Engine::Codex { legacy, http }, runtime, pending: Default::default(), results: Default::default() } }
+        Self { p: Parts { auth, engine: Engine::Codex { legacy, http }, runtime, pending: Default::default(), results: Default::default(), ttl: PENDING_TTL } }
+    }
+
+    /// Test hook: shorten the pending TTL so expiry paths are exercisable without a 10-minute wait.
+    #[doc(hidden)]
+    pub fn with_pending_ttl(self, ttl: Duration) -> Self {
+        let mut s = self;
+        s.p.ttl = ttl;
+        s
     }
 
     /// `{redirectUri?, reauthorize?}` -> `{authorizeUrl, state, redirectUri, expiresInSec, loopback}`.
@@ -238,25 +248,38 @@ impl ChatGptSignIn {
             }
         };
         let mut m = lock(&self.p.pending);
-        m.retain(|_, (_, at)| at.elapsed() < PENDING_TTL);
+        m.retain(|_, (_, at)| at.elapsed() < self.p.ttl);
         if m.len() >= MAX_PENDING { return Err("chatgpt.failed: too many sign-ins in progress, finish or wait for one to expire".into()); }
-        let out = json!({"authorizeUrl": authorize_url, "state": state, "redirectUri": redirect, "expiresInSec": PENDING_TTL.as_secs(), "loopback": listener.is_some()});
+        let out = json!({"authorizeUrl": authorize_url, "state": state, "redirectUri": redirect, "expiresInSec": self.p.ttl.as_secs(), "loopback": listener.is_some()});
         m.insert(state.clone(), (pending, Instant::now()));
         drop(m);
         lock(&self.p.results).remove(&state);
+        log::info!(target: "REEV", "REEV_AUTH begin engine={} redirect={} loopback={} state={:.8}",
+            if codex { "codex" } else { "official" }, out["redirectUri"].as_str().unwrap_or("?"), listener.is_some(), state);
         if let Some(l) = listener {
             let parts = self.p.clone();
             let st = state.clone();
             std::thread::Builder::new().name("chatgpt-loopback".into()).spawn(move || {
-                let deadline = Instant::now() + PENDING_TTL;
+                let deadline = Instant::now() + parts.ttl;
+                log::info!(target: "REEV", "REEV_AUTH listener up state={:.8}", st);
                 let alive = { let p = parts.clone(); let st = st.clone(); move || lock(&p.pending).contains_key(&st) };
                 let res = match serve_callback(&l, deadline, &alive) {
-                    Some(target) => match parts.complete(&st, &target) {
-                        Ok(mut v) => { v["status"] = json!("done"); v }
-                        Err(e) => json!({"status": "error", "error": e, "code": e.split(':').next().unwrap_or("chatgpt.failed")}),
-                    },
+                    Some(target) => {
+                        log::info!(target: "REEV", "REEV_AUTH callback captured state={:.8} oauth_error={}", st, target.contains("error="));
+                        match parts.complete(&st, &target) {
+                            Ok(mut v) => {
+                                log::info!(target: "REEV", "REEV_AUTH complete done state={:.8} signedIn={}", st, v["signedIn"]);
+                                v["status"] = json!("done"); v
+                            }
+                            Err(e) => {
+                                log::warn!(target: "REEV", "REEV_AUTH complete error state={:.8} {e}", st);
+                                json!({"status": "error", "error": e.clone(), "code": e.split(':').next().unwrap_or("chatgpt.failed").to_string()})
+                            }
+                        }
+                    }
                     None => {
                         if lock(&parts.pending).remove(&st).is_none() { return; } // finished through `complete`
+                        log::warn!(target: "REEV", "REEV_AUTH callback never arrived (deadline or cancel) state={:.8}", st);
                         json!({"status": "error", "error": "chatgpt.expired: sign-in expired, start again", "code": "chatgpt.expired"})
                     }
                 };
@@ -270,8 +293,20 @@ impl ChatGptSignIn {
     pub fn poll(&self, args: &Value) -> Result<Value, String> {
         let state = args["state"].as_str().filter(|s| !s.is_empty()).ok_or("chatgpt.invalidState: state is required")?;
         if let Some(v) = lock(&self.p.results).get(state).cloned() { return Ok(v); }
-        if lock(&self.p.pending).contains_key(state) { Ok(json!({"status": "pending"})) }
-        else { Err("chatgpt.invalidState: unknown or already used sign-in state".into()) }
+        let mut m = lock(&self.p.pending);
+        match m.get(state) {
+            // An aged-out pending must surface as a terminal error, not "pending" forever: the app's
+            // poll loop treats transport errors as transient, so an endless pending is an endless spinner.
+            Some((_, at)) if at.elapsed() >= self.p.ttl => {
+                m.remove(state);
+                drop(m);
+                let v = json!({"status": "error", "error": "chatgpt.expired: sign-in expired, start again", "code": "chatgpt.expired"});
+                lock(&self.p.results).insert(state.to_string(), v.clone());
+                Ok(v)
+            }
+            Some(_) => Ok(json!({"status": "pending"})),
+            None => Err("chatgpt.invalidState: unknown or already used sign-in state".into()),
+        }
     }
 
     /// `{state, callback}` (callback = full redirected URL, query string or captured loopback request) ->

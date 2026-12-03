@@ -217,3 +217,29 @@ fn codex_engine_begin_matches_9router_and_denied_callback_is_clean() {
     assert_eq!((o["signedIn"].as_bool(), o["remoteRevoked"].as_bool()), (Some(false), Some(false)), "codex client has no revocation endpoint");
     assert_eq!(r.si.status()["signedIn"], false);
 }
+
+#[test]
+fn poll_reports_expired_instead_of_pending_forever() {
+    // Regression: an aged-out pending used to report "pending" forever, and the app's poll loop
+    // treats transport errors as transient - together that was an endless waiting spinner on device.
+    let d = std::env::temp_dir().join(format!("cgs-ttl-{}-{}", std::process::id(), now()));
+    std::fs::create_dir_all(&d).unwrap();
+    let auth = Arc::new(AuthManager::new(Arc::new(MemoryTokenStore::default())));
+    let si = ChatGptSignIn::new_codex(
+        auth,
+        Arc::new(reev_agent_auth::codex_legacy::CodexLegacy::default()),
+        Arc::new(reev_agent_auth::http::Http::default()),
+        None,
+    )
+    .with_pending_ttl(std::time::Duration::from_millis(50));
+    let b = si.begin(&json!({"redirectUri": "http://127.0.0.1:49158/auth/callback"})).unwrap();
+    assert_eq!(b["loopback"], true);
+    let state = b["state"].as_str().unwrap().to_string();
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    let v = si.poll(&json!({"state": state})).unwrap();
+    assert_eq!(v["status"], "error", "{v}");
+    assert_eq!(v["code"], "chatgpt.expired", "{v}");
+    // terminal and stable: a later poll returns the same recorded result
+    let v2 = si.poll(&json!({"state": state})).unwrap();
+    assert_eq!(v2["code"], "chatgpt.expired", "{v2}");
+}

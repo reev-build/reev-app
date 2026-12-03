@@ -14,6 +14,18 @@ class ReevRuntimeEndpoint {
 
 enum ReevNotifyKind { approval, done }
 
+class RuntimeStartState {
+  const RuntimeStartState(this.state, this.error);
+  final String state;
+  final String? error;
+}
+
+class RuntimeStartResult {
+  const RuntimeStartResult(this.endpoint, this.error);
+  final ReevRuntimeEndpoint? endpoint;
+  final String? error;
+}
+
 class ReevRuntimeChannel {
   ReevRuntimeChannel([MethodChannel? ch])
       : _ch = ch ?? const MethodChannel('reev/runtime');
@@ -31,28 +43,66 @@ class ReevRuntimeChannel {
     return ReevRuntimeEndpoint(port, token);
   }
 
+  /// Native hub state: starting | ready | failed | crashed (+ why). A missing
+  /// plugin reads as ready (tests, desktop); a platform error as failed.
+  Future<RuntimeStartState> startState() async {
+    try {
+      final m = await _ch.invokeMapMethod<String, Object?>('startState');
+      return RuntimeStartState('${m?['state'] ?? 'starting'}', m?['error'] as String?);
+    } on MissingPluginException {
+      return const RuntimeStartState('ready', null);
+    } on PlatformException catch (e) {
+      return RuntimeStartState('failed', '${e.code}: ${e.message}');
+    }
+  }
+
+  /// Stops the hub and deletes the app's local data (all of filesDir except
+  /// reev_prefs.json, and the cache). True when everything was removed.
+  Future<bool> resetLocalState() async =>
+      await _ch.invokeMethod<bool>('resetLocalState') ?? false;
+
   /// Starts the service and waits for RUNTIME_READY (endpoint non-null).
-  /// Null on timeout or when the platform call fails (no plugin, native lib
-  /// missing): callers fall back to the connect screen.
-  Future<ReevRuntimeEndpoint?> startAndWait({
+  /// The result carries either the endpoint or WHY there is none: the native
+  /// failure the service recorded, a START_FAILED platform error, or a timeout.
+  Future<RuntimeStartResult> startAndWaitResult({
     Duration timeout = const Duration(seconds: 20),
     Duration poll = const Duration(milliseconds: 150),
   }) async {
     try {
       await start();
       final end = DateTime.now().add(timeout);
+      var tick = 0;
       while (DateTime.now().isBefore(end)) {
         final e = await endpoint();
-        if (e != null) return e;
+        if (e != null) return RuntimeStartResult(e, null);
+        // Fail fast on a recorded native failure (about every 0.5 s of polling).
+        if (tick++ % 3 == 0) {
+          final st = await startState();
+          if (st.state == 'failed') {
+            return RuntimeStartResult(null, st.error ?? 'hub start failed');
+          }
+        }
         await Future<void>.delayed(poll);
       }
-    } on PlatformException {
-      return null;
+      final st = await startState();
+      return RuntimeStartResult(
+          null,
+          st.state == 'failed'
+              ? (st.error ?? 'hub start failed')
+              : 'hub did not become ready within ${timeout.inSeconds}s');
+    } on PlatformException catch (e) {
+      return RuntimeStartResult(null, '${e.code}: ${e.message}');
     } on MissingPluginException {
-      return null;
+      return const RuntimeStartResult(null, 'runtime plugin missing');
     }
-    return null;
   }
+
+  /// Null on any failure (see [startAndWaitResult] for the reason).
+  Future<ReevRuntimeEndpoint?> startAndWait({
+    Duration timeout = const Duration(seconds: 20),
+    Duration poll = const Duration(milliseconds: 150),
+  }) async =>
+      (await startAndWaitResult(timeout: timeout, poll: poll)).endpoint;
 
   Future<void> setSecure(bool on) =>
       _ch.invokeMethod<void>('setSecure', {'on': on});

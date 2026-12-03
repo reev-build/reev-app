@@ -82,7 +82,7 @@ SendFailure classifySendError(Object e) {
   }
   if (e is TransportError &&
       (e.kind == TransportErrorKind.runtimeRecycled || e.kind == TransportErrorKind.runtimeUnavailable)) {
-    return SendFailure('connection', detail, notSent: e.message.contains('not connected'));
+    return SendFailure('connection', detail, notSent: e.message.contains('not connected') || e.message.contains('connect failed'));
   }
   if (e is TimeoutException) return SendFailure('connection', detail);
   return SendFailure('transport', detail);

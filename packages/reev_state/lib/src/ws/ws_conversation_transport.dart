@@ -192,6 +192,12 @@ class ReevWsConversationTransport implements ConversationTransport, SignalingTra
         throw ArgumentError('$type requires baseLogEpoch (row-targeting command)');
       }
     }
+    // Commands never reconnect by themselves (ReevWsClient.request fails with
+    // "not connected"), and nothing else opens the socket before the first
+    // subscription: a first send, or a send after the socket died with no
+    // subscriber to re-open it, failed forever. Opening the socket is not a
+    // replay (nothing has been sent yet); a connect failure is thrown as-is.
+    await client.ensureConnected();
     commandsSent++;
     final env = {
       'commandId': commandId ?? newCommandId(),

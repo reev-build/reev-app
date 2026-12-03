@@ -12,6 +12,7 @@ import 'shell/connection_store.dart';
 import 'shell/file_kv_store.dart';
 import 'shell/hub_native.dart';
 import 'shell/markdown_context.dart';
+import 'shell/runtime_status.dart';
 import 'shell/runtime_channel.dart';
 
 /// Embedded in-process Rust hub (libreev_android.so). Default on Android
@@ -33,7 +34,9 @@ Future<HubConnection?> startEmbeddedHub(String clientId,
     {ReevRuntimeChannel? runtime}) async {
   if (kReevDemo || !kReevEmbedded || !Platform.isAndroid) return null;
   if (kReevFfiHub) return _startFfiHub(clientId);
-  final e = await (runtime ?? ReevRuntimeChannel()).startAndWait();
+  final r = await (runtime ?? ReevRuntimeChannel()).startAndWaitResult();
+  final e = r.endpoint;
+  embeddedStartError.value = e == null ? (r.error ?? 'hub start failed') : null;
   return e == null
       ? null
       : HubConnection(uri: e.wsUri, token: e.token, clientId: clientId);
@@ -49,8 +52,10 @@ Future<HubConnection?> _startFfiHub(String clientId) async {
         workspaceDir: d.workspaceDir);
     // Engine init can take a moment; keep it off the UI isolate.
     final info = await Isolate.run(() => HubNative.instance().start(cfg));
+    embeddedStartError.value = null;
     return HubConnection(uri: info.wsUri, token: info.token, clientId: clientId);
-  } catch (_) {
+  } catch (e) {
+    embeddedStartError.value = '$e';
     return null;
   }
 }
@@ -66,6 +71,7 @@ Future<void> main() async {
     envFactory: wsEnvFactory(ioWsConnector),
     initialConnection: embedded,
     embeddedStarter: () => startEmbeddedHub(repo.clientId()),
+    embeddedReset: () => ReevRuntimeChannel().resetLocalState(),
     tableSaver: (name, csv) async {
       final tmp = await getTemporaryDirectory();
       await writeCsv(Directory('${tmp.path}/tables'), name, csv);

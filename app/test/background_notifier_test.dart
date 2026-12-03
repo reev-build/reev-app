@@ -117,4 +117,37 @@ void main() {
     expect(calls.map((c) => c.method),
         ['notificationsPermission', 'requestNotificationsPermission']);
   });
+
+  test('startAndWaitResult fails fast with the native reason', () async {
+    const mc = MethodChannel('reev/runtime');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(mc, (c) async {
+      if (c.method == 'startState') return {'state': 'failed', 'error': 'UnsatisfiedLinkError: x'};
+      return null;
+    });
+    final r = await ReevRuntimeChannel(mc).startAndWaitResult(
+        timeout: const Duration(seconds: 5), poll: const Duration(milliseconds: 1));
+    expect(r.endpoint, isNull);
+    expect(r.error, 'UnsatisfiedLinkError: x');
+  });
+
+  test('startAndWaitResult reports a timeout reason', () async {
+    const mc = MethodChannel('reev/runtime');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(mc, (c) async {
+      if (c.method == 'startState') return {'state': 'starting'};
+      return null;
+    });
+    final r = await ReevRuntimeChannel(mc).startAndWaitResult(
+        timeout: const Duration(milliseconds: 30), poll: const Duration(milliseconds: 5));
+    expect(r.endpoint, isNull);
+    expect(r.error, contains('did not become ready'));
+  });
+
+  test('resetLocalState returns the native result', () async {
+    const mc = MethodChannel('reev/runtime');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(mc, (c) async => c.method == 'resetLocalState' ? true : null);
+    expect(await ReevRuntimeChannel(mc).resetLocalState(), isTrue);
+  });
 }

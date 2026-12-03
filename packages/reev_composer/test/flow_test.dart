@@ -128,6 +128,8 @@ void main() {
       final mid = classifySendError(const TransportError(TransportErrorKind.runtimeRecycled, 'fault.websocket.connectionClosed'));
       expect(mid.kind, 'connection');
       expect(mid.notSent, isFalse);
+      final cf = classifySendError(const TransportError(TransportErrorKind.runtimeRecycled, 'fault.websocket.connectionClosed: connect failed: refused'));
+      expect(cf.notSent, isTrue);
       expect(classifySendError(ArgumentError('createSession needs workspaceId')).kind, 'noWorkspace');
       expect(classifySendError(StateError('x' * 200)).detail.length, lessThanOrEqualTo(80));
     });

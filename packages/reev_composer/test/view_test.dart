@@ -38,8 +38,8 @@ ComposerLabels labels(bool ar) {
     heldCancel: t('Cancel', 'إلغاء'),
     sendFailed: t('Could not send. Your text is restored.', 'تعذّر الإرسال. تمت استعادة نصك.'),
     blocked: t('Not allowed right now.', 'غير مسموح الآن.'),
-    connectionLost: t('Connection lost. Reconnecting…', 'الاتصال قفل. بحاول أوصل تاني…'),
-    noWorkspace: t('No folder selected for this chat.', 'مفيش مجلد متحدد للمحادثة دي.'),
+    connectionLost: t('Connection lost. Reconnecting…', 'انقطع الاتصال. جارٍ إعادة الاتصال…'),
+    noWorkspace: t('No folder selected for this chat.', 'لم يتم اختيار مجلد لهذه المحادثة.'),
     titles: SuggestionTitles(
       commands: t('Commands', 'الأوامر'),
       agents: t('Agents', 'الوكلاء'),
@@ -186,7 +186,7 @@ void main() {
     final ar = labels(true);
     expect(sendErrorText(en, 'blocked', 'x'), 'Not allowed right now.');
     expect(sendErrorText(en, 'connection', 'x'), 'Connection lost. Reconnecting…');
-    expect(sendErrorText(ar, 'connection', 'x'), 'الاتصال قفل. بحاول أوصل تاني…');
+    expect(sendErrorText(ar, 'connection', 'x'), 'انقطع الاتصال. جارٍ إعادة الاتصال…');
     expect(sendErrorText(en, 'noWorkspace', null), 'No folder selected for this chat.');
     expect(sendErrorText(en, 'transport', 'Bad state: boom'),
         'Could not send. Your text is restored. (\u2066Bad state: boom\u2069)');

@@ -11,6 +11,8 @@
 //   pickFolder() -> opens the system folder picker and returns {"path": "/storage/emulated/0/..."} or null if cancelled.
 //       Errors: UNSUPPORTED_FOLDER (provider folder with no filesystem path), NO_ACTIVITY, BUSY.
 //   openExternal(path) -> true when the chooser started (ACTION_VIEW via FileProvider content:// URI), false when no app/activity or path unreadable
+//   startState() -> {state: starting|ready|failed|crashed, error?, detail?}: why the hub did not start (service records it) or that it died
+//   resetLocalState() -> stops the hub and deletes engine/agent state, chats and sessions; keeps reev_prefs.json, filesDir/workspace and filesDir/attachments
 //   setSecure(bool) -> FLAG_SECURE on the activity (screens that show keys; also blanks the recents thumbnail)
 // The token only travels over this in-process channel. Never log it or put it in an Intent, prefs or a notification.
 package ai.reev.runtime
@@ -88,7 +90,47 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
 
     override fun onMethodCall(call: MethodCall, r: MethodChannel.Result) {
         when (call.method) {
-            "start" -> { ctx!!.startForegroundService(Intent(ctx, ReevRuntimeService::class.java)); r.success(null) }
+            "start" -> {
+                // Was unconditional success. Not-allowed / security failures now reach Dart as START_FAILED.
+                try { ctx!!.startForegroundService(Intent(ctx, ReevRuntimeService::class.java)); r.success(null) }
+                catch (t: Throwable) { r.error("START_FAILED", "${t.javaClass.simpleName}: ${t.message}", null) }
+            }
+            "startState" -> {
+                // {state: starting|ready|failed|crashed, error?: text, detail?: native phase text}.
+                // "failed": the service recorded why the hub did not start. "crashed": the engine reports it died after start.
+                val e = ReevRuntimeService.endpoint.get()
+                val err = ReevRuntimeService.startError.get()
+                var native: String? = null; var detail: String? = null
+                try {
+                    val j = org.json.JSONObject(ReevNative.state())
+                    native = j.optString("state"); detail = j.optString("detail").ifEmpty { null }
+                } catch (_: Throwable) {}
+                val state = when {
+                    err != null -> "failed"
+                    e != null && native == "crashed" -> "crashed"
+                    e != null -> "ready"
+                    else -> "starting"
+                }
+                r.success(mapOf("state" to state, "error" to (err ?: if (state == "crashed") detail else null), "detail" to detail))
+            }
+            "resetLocalState" -> {
+                // Stops the hub, then deletes engine/agent state, chats and sessions from filesDir, and empties
+                // cacheDir. NOT touched: reev_prefs.json (settings, saved connection), filesDir/workspace
+                // (his workspace files) and filesDir/attachments.
+                val c: android.content.Context? = ctx ?: activity
+                if (c == null) r.error("RESET_FAILED", "no context", null)
+                else try {
+                    try { c.stopService(android.content.Intent(c, ReevRuntimeService::class.java)) } catch (_: Throwable) {}
+                    try { ReevNative.stop() } catch (_: Throwable) {}
+                    ReevRuntimeService.endpoint.set(null)
+                    ReevRuntimeService.startError.set(null)
+                    var ok = true
+                    val keep = setOf("reev_prefs.json", "workspace", "attachments")
+                    c.filesDir.listFiles()?.forEach { if (it.name !in keep && !it.deleteRecursively()) ok = false }
+                    c.cacheDir.listFiles()?.forEach { if (!it.deleteRecursively()) ok = false }
+                    r.success(ok)
+                } catch (t: Throwable) { r.error("RESET_FAILED", t.message ?: t.javaClass.simpleName, null) }
+            }
             "stop" -> { ctx!!.stopService(Intent(ctx, ReevRuntimeService::class.java)); r.success(null) }
             "endpoint" -> {
                 val e = ReevRuntimeService.endpoint.get()

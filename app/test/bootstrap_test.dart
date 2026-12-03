@@ -15,6 +15,9 @@ import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/testing.dart';
 import 'package:reev_state/reev_state.dart';
 
+import 'package:reev_app/shell/runtime_status.dart';
+import 'package:reev_app/shell/runtime_start_failed.dart';
+
 import 'support.dart';
 
 /// Hub shape: reev/workspace/list {} -> {workspaces:[{workspacePath,
@@ -220,6 +223,83 @@ void main() {
       expect([gotId, gotOption], ['i1', 'deny']);
       await c.answerPermission('unknown', 'deny'); // stale prompt: no call
       expect(gotId, 'i1');
+    });
+  });
+
+  group('failed embedded start', () {
+    tearDown(() => embeddedStartError.value = null);
+
+    testWidgets('never adopts the saved connection; shows reason, Retry restarts', (t) async {
+      embeddedStartError.value = 'UnsatisfiedLinkError: libreev.so';
+      final repo = ConnectionRepository(MemoryKvStore())..save(conn);
+      var starts = 0;
+      await t.pumpWidget(ReevBootstrap(
+        repo: repo,
+        envFactory: _env(const {'workspaces': []}),
+        embeddedStarter: () async {
+          starts++;
+          return null;
+        },
+      ));
+      await _settle(t);
+      expect(find.byType(RuntimeStartFailedPanel), findsOneWidget);
+      expect(find.byType(ConnectScreen), findsOneWidget);
+      expect(find.text('UnsatisfiedLinkError: libreev.so'), findsOneWidget);
+      await t.tap(find.byKey(const Key('runtime-retry')));
+      await _settle(t);
+      expect(starts, 1);
+      // still failed: the saved connection was NOT adopted
+      expect(find.byType(RuntimeStartFailedPanel), findsOneWidget);
+    });
+
+    testWidgets('Reset asks first; confirm wipes, clears saved connection, restarts', (t) async {
+      embeddedStartError.value = 'boom';
+      final repo = ConnectionRepository(MemoryKvStore())..save(conn);
+      var resets = 0, starts = 0;
+      await t.pumpWidget(ReevBootstrap(
+        repo: repo,
+        envFactory: _env(const {'workspaces': []}),
+        embeddedStarter: () async {
+          starts++;
+          embeddedStartError.value = null;
+          return conn;
+        },
+        embeddedReset: () async {
+          resets++;
+          return true;
+        },
+      ));
+      await _settle(t);
+      await t.tap(find.byKey(const Key('runtime-reset')));
+      await _settle(t);
+      expect(resets, 0); // confirm dialog first
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await t.tap(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextButton)).last);
+      await _settle(t);
+      expect(resets, 1);
+      expect(starts, 1);
+      expect(repo.load(), isNull);
+      expect(find.byType(RuntimeStartFailedPanel), findsNothing);
+    });
+
+    testWidgets('Cancel in the confirm dialog resets nothing', (t) async {
+      embeddedStartError.value = 'boom';
+      var resets = 0;
+      await t.pumpWidget(ReevBootstrap(
+        repo: ConnectionRepository(MemoryKvStore()),
+        envFactory: _env(const {'workspaces': []}),
+        embeddedStarter: () async => null,
+        embeddedReset: () async {
+          resets++;
+          return true;
+        },
+      ));
+      await _settle(t);
+      await t.tap(find.byKey(const Key('runtime-reset')));
+      await _settle(t);
+      await t.tap(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextButton)).first);
+      await _settle(t);
+      expect(resets, 0);
     });
   });
 }

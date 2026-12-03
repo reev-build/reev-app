@@ -24749,6 +24749,25 @@ class ReevL10nEn extends ReevL10n {
   String get composerNoWorkspace => 'No folder selected for this chat.';
 
   @override
+  String get runtimeStartFailed => 'The local engine could not start.';
+
+  @override
+  String get runtimeResetLabel => 'Reset local data';
+
+  @override
+  String get runtimeResetConfirmTitle => 'Reset local data?';
+
+  @override
+  String get runtimeResetConfirmBody =>
+      'This deletes all chats, sessions and local app data on this phone. Your files and settings stay. This cannot be undone.';
+
+  @override
+  String get runtimeResetConfirmAction => 'Delete and restart';
+
+  @override
+  String get runtimeResetFailed => 'Could not reset local data.';
+
+  @override
   String get gitChangeContextOpenFile => 'Open file';
 
   @override

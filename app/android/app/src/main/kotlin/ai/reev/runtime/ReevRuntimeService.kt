@@ -24,6 +24,9 @@ class ReevRuntimeService : Service() {
         const val CH_DONE = "reev-done"          // DEFAULT: run finished
         const val ACTION_STOP = "ai.reev.STOP"
         @Volatile var endpoint = AtomicReference<Endpoint?>(null)  // read by the Flutter plugin
+        /** Why the hub did not start (null = no failure recorded). Read by the plugin's startState(); text only, never a token. */
+        val startError = AtomicReference<String?>(null)
+        fun fail(why: String) = startError.set(why.take(300))
     }
     private val io = Executors.newSingleThreadExecutor()
     private var browser: ReevBrowserHost? = null
@@ -43,6 +46,7 @@ class ReevRuntimeService : Service() {
             .setSmallIcon(android.R.drawable.stat_notify_sync).setOngoing(true)
             .addAction(Notification.Action.Builder(null, "Stop", stop).build()).build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(1, n)
+        startError.set(null)
         io.execute {
             // Attach BEFORE start: the engine can issue browser requests the moment it
             // boots (restored automations resume at engine start), long before
@@ -54,8 +58,9 @@ class ReevRuntimeService : Service() {
                 .put("nativeDir", applicationInfo.nativeLibraryDir).put("workspace", File(filesDir, "workspace").absolutePath)
                 .put("caBundle", ca?.absolutePath ?: JSONObject.NULL)
                 .put("powerMode", "balanced")
-            // missing/unlinked libreev_android.so must not crash the service: stop quietly, Dart falls back to the connect screen
-            val res = try { JSONObject(ReevNative.start(cfg.toString())) } catch (_: Throwable) { stopSelf(); return@execute }
+            // A missing/unlinked libreev_android.so or a JNI/engine crash must not be swallowed by the executor:
+            // record WHY (Dart's startState reads it) and stop. Text only, never a token.
+            val res = try { JSONObject(ReevNative.start(cfg.toString())) } catch (t: Throwable) { fail("${t.javaClass.simpleName}: ${t.message}"); stopSelf(); return@execute }
             if (res.optBoolean("ok")) {
                 // Token stays in memory + the same process. Never log it, never put it in an Intent extra or notification.
                 endpoint.set(Endpoint(res.getInt("port"), res.getString("token")))
@@ -72,7 +77,7 @@ class ReevRuntimeService : Service() {
                     }
                 }) }
                 sendBroadcast(Intent("ai.reev.RUNTIME_READY").setPackage(packageName)) // no payload
-            } else stopSelf()
+            } else { fail(res.optString("error", "hub start failed")); stopSelf() }
         }
         return START_NOT_STICKY  // restart only on user action; sticky restarts from background are blocked on API 31+ anyway
     }

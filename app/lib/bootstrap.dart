@@ -29,6 +29,8 @@ import 'shell/subagent_limits.dart';
 import 'shell/hub_error_text.dart';
 import 'shell/connection.dart';
 import 'shell/connection_store.dart';
+import 'shell/runtime_status.dart';
+import 'shell/runtime_start_failed.dart';
 import 'shell/demo.dart';
 import 'shell/markdown_context.dart';
 import 'shell/services.dart';
@@ -87,6 +89,7 @@ class ReevBootstrap extends StatefulWidget {
       required this.envFactory,
       this.initialConnection,
       this.embeddedStarter,
+      this.embeddedReset,
       this.tableSaver});
   final TableSaver? tableSaver;
   final ConnectionRepository repo;
@@ -99,6 +102,9 @@ class ReevBootstrap extends StatefulWidget {
   /// Starts (or restarts) the embedded hub and returns a fresh connection, or
   /// null. Used to reconnect after the foreground service was idle-stopped.
   final Future<HubConnection?> Function()? embeddedStarter;
+
+  /// Stops the hub and wipes local data (see ReevRuntimeChannel.resetLocalState).
+  final Future<bool> Function()? embeddedReset;
   @override
   State<ReevBootstrap> createState() => _ReevBootstrapState();
 }
@@ -111,9 +117,12 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
   void initState() {
     super.initState();
     _embedded = !kReevDemo && widget.initialConnection != null;
+    // A FAILED embedded start never adopts the saved connection: that silently
+    // pointed the app at a stale endpoint. It shows the failed state instead.
     _use(kReevDemo
         ? demoConnection
-        : (widget.initialConnection ?? widget.repo.load()));
+        : (widget.initialConnection ??
+            (embeddedStartError.value != null ? null : widget.repo.load())));
   }
 
   bool _embedded = false;
@@ -121,7 +130,7 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
 
   /// Idle-stop recovery: start the service again, then swap the connection.
   /// A changed port/token re-keys the ProviderScope below. Failure falls back
-  /// to the saved connection or the connect screen.
+  /// to the failed-start panel (never the saved connection).
   Future<void> _restartEmbedded() async {
     final starter = widget.embeddedStarter;
     if (starter == null || _restarting || !mounted) return;
@@ -131,11 +140,27 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
       if (!mounted) return;
       setState(() {
         _embedded = c != null;
-        _use(c ?? widget.repo.load());
+        _use(c ?? (embeddedStartError.value != null ? null : widget.repo.load()));
       });
     } finally {
       _restarting = false;
     }
+  }
+
+  Future<void> _resetLocal() async {
+    final reset = widget.embeddedReset;
+    var ok = false;
+    try {
+      ok = reset != null && await reset();
+    } catch (_) {}
+    if (!mounted) return;
+    if (!ok) {
+      embeddedStartError.value = 'reset failed';
+      setState(() => _use(null));
+      return;
+    }
+    widget.repo.clear();
+    await _restartEmbedded();
   }
 
   void _use(HubConnection? c) {
@@ -156,6 +181,9 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
     if (env == null) {
       return _ConnectHost(
         clientId: widget.repo.clientId(),
+        startError: embeddedStartError.value,
+        onRetry: _restartEmbedded,
+        onReset: _resetLocal,
         onConnect: (c) {
           widget.repo.save(c);
           setState(() {
@@ -215,7 +243,14 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
         env: env,
         onDisconnect: () {
           widget.repo.clear();
-          setState(() => _use(null));
+          // Back to local mode without a relaunch: try the embedded hub; if it
+          // fails the failed-start panel (with the reason) shows instead.
+          if (widget.embeddedStarter != null) {
+            setState(() => _use(null));
+            _restartEmbedded();
+          } else {
+            setState(() => _use(null));
+          }
         },
       ),
     );
@@ -223,9 +258,17 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
 }
 
 class _ConnectHost extends StatelessWidget {
-  const _ConnectHost({required this.clientId, required this.onConnect});
+  const _ConnectHost(
+      {required this.clientId,
+      required this.onConnect,
+      this.startError,
+      this.onRetry,
+      this.onReset});
   final String clientId;
   final void Function(HubConnection) onConnect;
+  final String? startError;
+  final VoidCallback? onRetry;
+  final Future<void> Function()? onReset;
   @override
   Widget build(BuildContext context) => MaterialApp(
         debugShowCheckedModeBanner: false,
@@ -235,7 +278,13 @@ class _ConnectHost extends StatelessWidget {
         locale: AppL10n.defaultLocale,
         supportedLocales: AppL10n.supportedLocales,
         localizationsDelegates: AppL10n.delegates,
-        home: Scaffold(body: ConnectScreen(clientId: clientId, onConnect: onConnect)),
+        home: Scaffold(
+            body: Column(children: [
+          if (startError != null && onRetry != null && onReset != null)
+            RuntimeStartFailedPanel(
+                reason: startError!, onRetry: onRetry!, onReset: onReset!),
+          Expanded(child: ConnectScreen(clientId: clientId, onConnect: onConnect)),
+        ])),
       );
 }
 

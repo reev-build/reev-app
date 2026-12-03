@@ -32787,6 +32787,30 @@
   "@composerNoWorkspace": {
     "description": "Source key: composer.noWorkspace"
   },
+  "runtimeStartFailed": "The local engine could not start.",
+  "@runtimeStartFailed": {
+    "description": "Source key: runtime.runtimeStartFailed"
+  },
+  "runtimeResetLabel": "Reset local data",
+  "@runtimeResetLabel": {
+    "description": "Source key: runtime.runtimeResetLabel"
+  },
+  "runtimeResetConfirmTitle": "Reset local data?",
+  "@runtimeResetConfirmTitle": {
+    "description": "Source key: runtime.runtimeResetConfirmTitle"
+  },
+  "runtimeResetConfirmBody": "This deletes all chats, sessions and local app data on this phone. Your files and settings stay. This cannot be undone.",
+  "@runtimeResetConfirmBody": {
+    "description": "Source key: runtime.runtimeResetConfirmBody"
+  },
+  "runtimeResetConfirmAction": "Delete and restart",
+  "@runtimeResetConfirmAction": {
+    "description": "Source key: runtime.runtimeResetConfirmAction"
+  },
+  "runtimeResetFailed": "Could not reset local data.",
+  "@runtimeResetFailed": {
+    "description": "Source key: runtime.runtimeResetFailed"
+  },
   "gitChangeContextOpenFile": "Open file",
   "@gitChangeContextOpenFile": {
     "description": "Source key: git.changeContext.openFile"

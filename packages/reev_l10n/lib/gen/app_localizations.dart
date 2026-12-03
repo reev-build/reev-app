@@ -42606,6 +42606,42 @@ abstract class ReevL10n {
   /// **'No folder selected for this chat.'**
   String get composerNoWorkspace;
 
+  /// Source key: runtime.runtimeStartFailed
+  ///
+  /// In en, this message translates to:
+  /// **'The local engine could not start.'**
+  String get runtimeStartFailed;
+
+  /// Source key: runtime.runtimeResetLabel
+  ///
+  /// In en, this message translates to:
+  /// **'Reset local data'**
+  String get runtimeResetLabel;
+
+  /// Source key: runtime.runtimeResetConfirmTitle
+  ///
+  /// In en, this message translates to:
+  /// **'Reset local data?'**
+  String get runtimeResetConfirmTitle;
+
+  /// Source key: runtime.runtimeResetConfirmBody
+  ///
+  /// In en, this message translates to:
+  /// **'This deletes all chats, sessions and local files stored by the app on this phone. Your settings stay. This cannot be undone.'**
+  String get runtimeResetConfirmBody;
+
+  /// Source key: runtime.runtimeResetConfirmAction
+  ///
+  /// In en, this message translates to:
+  /// **'Delete and restart'**
+  String get runtimeResetConfirmAction;
+
+  /// Source key: runtime.runtimeResetFailed
+  ///
+  /// In en, this message translates to:
+  /// **'Could not reset local data.'**
+  String get runtimeResetFailed;
+
   /// Source key: git.changeContext.openFile
   ///
   /// In en, this message translates to:

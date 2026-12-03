@@ -24686,10 +24686,29 @@ class ReevL10nAr extends ReevL10n {
   String get composerBlocked => 'غير مسموح حاليًا.';
 
   @override
-  String get composerConnectionLost => 'الاتصال قفل. بحاول أوصل تاني…';
+  String get composerConnectionLost => 'انقطع الاتصال. جارٍ إعادة الاتصال…';
 
   @override
-  String get composerNoWorkspace => 'مفيش مجلد متحدد للمحادثة دي.';
+  String get composerNoWorkspace => 'لم يتم اختيار مجلد لهذه المحادثة.';
+
+  @override
+  String get runtimeStartFailed => 'تعذّر تشغيل المحرك المحلي.';
+
+  @override
+  String get runtimeResetLabel => 'إعادة ضبط البيانات المحلية';
+
+  @override
+  String get runtimeResetConfirmTitle => 'إعادة ضبط البيانات المحلية؟';
+
+  @override
+  String get runtimeResetConfirmBody =>
+      'سيؤدي هذا إلى حذف جميع المحادثات والجلسات وبيانات التطبيق المحلية على هذا الهاتف. تبقى ملفاتك وإعداداتك كما هي. لا يمكن التراجع عن ذلك.';
+
+  @override
+  String get runtimeResetConfirmAction => 'حذف وإعادة التشغيل';
+
+  @override
+  String get runtimeResetFailed => 'تعذّرت إعادة ضبط البيانات المحلية.';
 
   @override
   String get gitChangeContextOpenFile => 'فتح الملف';

@@ -37,6 +37,9 @@ SettingsController _ctl({SubagentModelSel? explore}) {
       label: 'Opus',
       levels: _levels,
       defaultLevel: 'low',
+      // The hub sends the wire level; config maps it to the name the app
+      // shows everywhere else ("low" -> "minimal").
+      levelMap: {'low': 'minimal'},
     ),
     SubagentModelChoice(
       providerId: 'zcode',
@@ -119,6 +122,16 @@ void main() {
     await t.tap(find.text('High').last);
     await t.pumpAndSettle();
     expect(got, const SubagentModelSel('zcode', 'opus', 'high'));
+  });
+
+  testWidgets('the wire level shows under its mapped name', (t) async {
+    final c = _ctl(explore: const SubagentModelSel('zcode', 'opus', 'low'));
+    c.onSubagentModelOverride = (a, s) async => null;
+    await _pump(t, c);
+    // The stored value stays the wire level; only the label is mapped.
+    await t.tap(find.byKey(const ValueKey('subagent.reasoning.Explore')));
+    await t.pumpAndSettle();
+    expect(find.text('Minimal'), findsWidgets);
   });
 
   testWidgets('Inherit default clears the override (null selection)', (t) async {

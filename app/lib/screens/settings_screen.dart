@@ -28,10 +28,7 @@ import '../shell/subagent_defs_hub.dart';
 import '../shell/settings_prefs.dart';
 import '../shell/subagent_limits.dart';
 
-/// Settings route body: the phone hub from reev_settings, with appearance
-/// (theme, UI font size, language) mirrored into the app providers. Other
-/// services plug in through the controller later.
-/// Settings env from the platform the app is actually running on. Pure so the
+/// Settings env for the platform the app is actually running on. Pure, so the
 /// gate can be tested from both directions without a desktop build.
 SettingsEnv settingsEnvFor(TargetPlatform platform, {bool isWeb = false}) {
   final desktop = !isWeb &&
@@ -45,6 +42,7 @@ SettingsEnv settingsEnvFor(TargetPlatform platform, {bool isWeb = false}) {
     isMac: platform == TargetPlatform.macOS,
   );
 }
+
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key, this.controller, this.initialSection});

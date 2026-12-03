@@ -530,10 +530,15 @@ class SubagentModelChoice {
     required this.label,
     this.levels = const [],
     this.defaultLevel,
+    this.levelMap = const {},
   });
   final String providerId, providerName, modelId, label;
   final List<({String value, String label})> levels;
   final String? defaultLevel;
+
+  /// Wire level -> display level from config.optionSpecs.reasoningLevel.map
+  /// ("low=minimal"); empty when the model has none.
+  final Map<String, String> levelMap;
 
   /// The hub sends no default level. Use [defaultLevel] when present, else
   /// "medium" when the model has it, else the first level.
@@ -1042,7 +1047,16 @@ class SettingsController extends ChangeNotifier {
   Future<String?> Function(SubagentItem? editing, SubagentItem next)?
   onSubagentSave;
   Future<String?> Function(SubagentItem item)? onSubagentDelete;
-  void Function(SubagentItem item, bool enabled)? onSubagentToggle;
+
+  /// Returns an error text, or null on success. On an error the page puts
+  /// the switch back and shows the text.
+  Future<String?> Function(SubagentItem item, bool enabled)? onSubagentToggle;
+
+  /// Live list state (app layer): first load in flight with nothing to show,
+  /// and the last load or action error. [onSubagentsRefresh] reloads.
+  bool subagentsLoading = false;
+  String? subagentsError;
+  Future<void> Function()? onSubagentsRefresh;
 
   /// Model override for a built-in or plugin agent (null selection clears it
   /// back to the default). Returns an error text or null; saved on change.

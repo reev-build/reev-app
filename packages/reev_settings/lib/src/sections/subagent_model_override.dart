@@ -137,7 +137,13 @@ class _SubagentModelOverrideState extends State<SubagentModelOverride> {
           key: ValueKey('subagent.reasoning.${widget.agent.name}'),
           value: sel,
           options: [
-            for (final x in levels) (value: x.value, label: levelLabel(l, x.value)),
+            // The hub sends the wire level; config's map turns it into the
+            // level name the rest of the app shows ("low" -> "minimal").
+            for (final x in levels)
+              (
+                value: x.value,
+                label: levelLabel(l, choice.levelMap[x.value] ?? x.value),
+              ),
           ],
           width: 132,
           semanticLabel: l.settingsSubagentsFormValidationThoughtLevelUnavailable,

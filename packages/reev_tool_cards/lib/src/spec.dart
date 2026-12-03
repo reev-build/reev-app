@@ -323,13 +323,25 @@ class ToolContext {
   final String workspacePath;
   final ToolStrings l10n;
   final bool isPermissionPreview;
+
+  /// Read-only host (a subagent side tab): cards must not offer an action
+  /// that reaches into someone else's session. Local affordances (expand,
+  /// collapse, copy) stay; actions that leave the card or change the session
+  /// do not. Default false, so no existing caller changes.
+  final bool readOnly;
   final void Function(String childId)? openChildSession;
   const ToolContext({
     this.workspacePath = '',
     this.l10n = const ToolStrings('en'),
     this.isPermissionPreview = false,
+    this.readOnly = false,
     this.openChildSession,
   });
+
+  /// `openChildSession` as the card should see it: null in a read-only host,
+  /// so a card can never offer a jump that the pane cannot honour.
+  void Function(String childId)? get openChildSessionIfAllowed =>
+      readOnly ? null : openChildSession;
 }
 
 enum BodyKind {

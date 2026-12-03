@@ -40,7 +40,15 @@ class PermissionDock extends StatelessWidget {
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.62),
         child: SingleChildScrollView(
-          child: ReevApprovalDock(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (prompt.header != null)
+                Padding(
+                    key: const Key('permission-dock-header'),
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: prompt.header),
+              ReevApprovalDock(
             title: prompt.subject,
             riskLabel: riskLabel,
             risk: risk,
@@ -53,9 +61,9 @@ class PermissionDock extends StatelessWidget {
             allowLabel: allow?.label ?? s.t('confirm'),
             denyLabel: deny?.label ?? s.t('cancel'),
             alwaysLabel: always?.label,
-            onAllow: allow == null ? null : () => onAnswer(allow.id, null),
+            onAllow: allow == null || !allow.enabled ? null : () => onAnswer(allow.id, null),
             onDeny: deny == null ? null : () => onAnswer(deny.id, null),
-            onAlways: always == null ? null : () => onAnswer(always.id, null),
+            onAlways: always == null || !always.enabled ? null : () => onAnswer(always.id, null),
             extraOptions: [
               for (final e in extras)
                 ReevApprovalOption(
@@ -64,12 +72,14 @@ class PermissionDock extends StatelessWidget {
                   tag: e.elevated ? s.t('notRecommended') : null,
                   icon: e.elevated ? Icons.gpp_maybe_outlined : null,
                   kind: e.elevated ? ReevApprovalOptionKind.elevated : ReevApprovalOptionKind.normal,
-                  onTap: () => onAnswer(e.id, null),
+                  onTap: e.enabled ? () => onAnswer(e.id, null) : null,
                 ),
             ],
             freeTextHint: free == null ? null : s.t('permFree'),
             freeTextSendLabel: free == null ? null : s.t('send'),
             onFreeText: free == null ? null : (text) => onAnswer(free.id, text.trim()),
+          ),
+            ],
           ),
         ),
       ),

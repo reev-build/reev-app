@@ -24,6 +24,18 @@ export 'src/fixtures/fixtures.dart';
 export 'src/widgets/pane_glass.dart';
 export 'src/widgets/pane_header.dart';
 export 'src/widgets/permission_dock.dart';
+export 'src/widgets/workflow_permission.dart'
+    show
+        WorkflowPermissionBlock,
+        WorkflowPermissionRequest,
+        workflowPermissionFormatMessage;
+export 'src/logic/workflow_ask_settings.dart' show WorkflowAskSettingsContent;
+export 'src/logic/workflow_settings_model_choices.dart'
+    show
+        WorkflowCatalogModel,
+        WorkflowSettingsModelCatalog,
+        buildWorkflowSettingsModelCatalog;
+export 'src/logic/thought_levels.dart' show ThoughtLevelOption;
 export 'src/screens/screen_strings.dart';
 export 'src/screens/screen_scaffold.dart';
 export 'src/screens/rewind.dart';

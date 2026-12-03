@@ -1,3 +1,5 @@
+import 'package:flutter/widgets.dart' show Widget;
+
 import 'rows.dart';
 
 enum TaskStatus { pending, inProgress, done }
@@ -76,7 +78,12 @@ class PermissionOption {
       {this.description,
       this.freeText = false,
       this.destructive = false,
-      this.elevated = false});
+      this.elevated = false,
+      this.enabled = true});
+
+  /// False greys the option out (the host gates it, e.g. Allow while a
+  /// workflow settings pick is still unavailable). Deny/custom stay enabled.
+  final bool enabled;
 
   /// Broad risky grant (Full access): drawn as an elevated warning tile.
   final bool elevated;
@@ -100,7 +107,12 @@ class PermissionPrompt {
       this.detail,
       required this.options,
       this.risk = PermissionRisk.medium,
-      this.command});
+      this.command,
+      this.header});
+
+  /// Host-built content shown above the dock options (the workflow
+  /// confirmation block). The dock keeps owning the option row.
+  final Widget? header;
   final PermissionRisk risk;
 
   /// Optional shell command shown in the design-system dock (always LTR).

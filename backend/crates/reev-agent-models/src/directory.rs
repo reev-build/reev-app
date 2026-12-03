@@ -351,8 +351,9 @@ impl ProviderDirectory {
             let pid = p["providerId"].as_str().unwrap_or("");
             let cfg = &p["config"];
             let strs = |k: &str| -> Vec<String> { cfg[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() };
+            let personal_ids = strs("personalModelIds");
             let mut ids = strs("builtinModelIds");
-            for m in strs("personalModelIds") { if !ids.contains(&m) { ids.push(m); } }
+            for m in &personal_ids { if !ids.contains(m) { ids.push(m.clone()); } }
             let order = strs("modelOrder");
             ids.sort_by_key(|m| order.iter().position(|o| o == m).unwrap_or(usize::MAX));
             let Some(api) = cfg["api"]["type"].as_str().and_then(crate::types::ApiType::parse) else { continue };
@@ -366,6 +367,20 @@ impl ProviderDirectory {
                 let lv = &r.info.reasoning_levels;
                 let mut e = serde_json::json!({"ref":{"providerId":pid,"modelId":m},"label":m,"providerLabel":label,
                     "contextWindow":r.info.context_window,"supportsImage":r.info.supports_image});
+                // `inheritedConfig` = the builtin resolution for this provider identity, with no
+                // personal layer. The settings page diffs a personal draft against it, so it must
+                // never include the personal overlay (that would diff a draft against itself).
+                let tid = p["templateId"].as_str();
+                if let Ok(inh) = rules.resolve_inherited(&m, api, base, Some(pid), tid) {
+                    e["inheritedConfig"] = inh.config;
+                }
+                // `useRecommendedConfig`: present only when a personal rule exists for this model.
+                // A manually added model (`personalModelIds` / manualProviderModelRules) is a fixed
+                // config and reports false; a providerModelRules override rides the recommended one
+                // and reports true. Reference: personalModelRule.type !== "manual-provider-model".
+                let manual = personal_ids.iter().any(|x| x == &m);
+                if manual { e["useRecommendedConfig"] = serde_json::json!(false); }
+                else if ov.is_some() { e["useRecommendedConfig"] = serde_json::json!(true); }
                 if let Some(c) = ov {
                     if let Some(n) = c["displayName"].as_str().filter(|n| !n.trim().is_empty()) { e["label"] = serde_json::json!(n); }
                     if let Some(w) = c["contextWindow"].as_u64() { e["contextWindow"] = serde_json::json!(w); }
@@ -513,6 +528,48 @@ mod tests {
         assert!(svc.get_view().unwrap()["defaultModelSelection"].is_null(), "deleting the default model clears the default");
         let _ = std::fs::remove_dir_all(&dir);
     }
+    #[test]
+    fn catalog_rows_carry_inherited_config_and_recommended_flag() {
+        use reev_services::provider_config::ProviderConfigService;
+        let dir = std::env::temp_dir().join(format!("reev-inh-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("provider_config.json");
+        // A providerModelRules override on a BUILTIN provider model: rides the recommended config.
+        std::fs::write(&file, serde_json::to_string(&json!({
+            "schemaVersion": 1,
+            "config": {
+                "providerConfigRules": {"providerRules": []},
+                "modelConfigRules": {
+                    "providerModelRules": [{"providerId":"account:zai-individual-coding-plan","modelId":"GLM-5.3","config":{"contextWindow":4242}}],
+                    "manualProviderModelRules": []
+                }
+            }
+        })).unwrap()).unwrap();
+        let rules = crate::rules::ModelRules::builtin();
+        let find = |c: &Vec<Value>, p: &str, m: &str| c.iter().find(|e| e["ref"]["providerId"] == p && e["ref"]["modelId"] == m).cloned();
+        let rows = ProviderDirectory::from_file(file.clone()).catalog(&rules);
+        let ov = find(&rows, "account:zai-individual-coding-plan", "GLM-5.3").expect("builtin model listed");
+        assert_eq!(ov["useRecommendedConfig"], json!(true), "an override on a builtin model rides the recommended config");
+        assert_eq!(ov["contextWindow"], json!(4242), "effective value is the override");
+        let inh = ov["inheritedConfig"]["properties"]["contextWindow"].as_u64().unwrap();
+        assert_ne!(inh, 4242, "inheritedConfig must be the builtin resolution, without the personal overlay");
+        assert!(inh >= 100_000, "inherited window is the builtin one, got {inh}");
+
+        // A manually added model (personalModelIds + manualProviderModelRules): fixed config, flag false.
+        let _ = std::fs::remove_file(&file);
+        let svc = ProviderConfigService::new(file.clone());
+        svc.create_personal_provider(&json!({"providerName":"My","initialConfig":{"api":{"type":"openai-chat-completions","baseUrl":"https://x"},"access":{"type":"api-key","apiKey":"k"}}})).unwrap();
+        let pid = svc.get_view().unwrap()["providers"][0]["providerId"].as_str().unwrap().to_string();
+        svc.add_personal_model(&pid, "my-model", &json!({"contextWindow":22222})).unwrap();
+        let rows = ProviderDirectory::from_file(file).catalog(&rules);
+        let man = find(&rows, &pid, "my-model").expect("manual model listed");
+        assert_eq!(man["useRecommendedConfig"], json!(false), "a manual model is a fixed config");
+        assert_eq!(man["contextWindow"], json!(22222));
+        assert!(man["inheritedConfig"].is_object(), "every row carries inheritedConfig, even with nothing to inherit");
+        assert!(rows.iter().all(|e| e["inheritedConfig"].is_object()), "no row is missing inheritedConfig");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn catalog_lists_models_with_reasoning() {
         let d = ProviderDirectory::from_file("/nonexistent/p.json".into());

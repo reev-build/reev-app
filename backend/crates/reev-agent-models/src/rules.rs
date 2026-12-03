@@ -233,6 +233,21 @@ impl ModelRules {
         self.finish(cfg, model_id, api)
     }
 
+    /// The same identity resolution with no personal rules applied: what this model inherits
+    /// from the built-in file for this provider identity. This is the `inheritedConfig` the
+    /// settings page diffs a personal draft against, and it must be computed without the
+    /// personal layer or a draft would be diffed against itself.
+    pub fn resolve_inherited(
+        &self,
+        model_id: &str,
+        api: ApiType,
+        base_url: &str,
+        provider_id: Option<&str>,
+        template_id: Option<&str>,
+    ) -> Result<ResolvedModel, ModelError> {
+        self.resolve_identity(model_id, api, base_url, provider_id, template_id, &[])
+    }
+
     /// `enabled` as the merged config states it (absent means enabled, matching the reference).
     pub fn enabled_of(config: &Value) -> bool {
         config.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true)

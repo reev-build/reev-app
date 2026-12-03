@@ -78,31 +78,46 @@ android {
     }
 }
 
-// Built-in skills bundle: ONE source of truth at <repo>/backend/assets/builtin_skills. A Sync task
-// mirrors it into a generated assets dir on every build (Gradle compares the source tree's
-// contents, so an edit to the backend bundle re-runs it, and a deleted skill is removed from the
-// copy). The APK then carries assets/builtin_skills/; ReevBuiltinSkills seeds it onto the device
-// on first launch. Nothing is copied into the repo. A missing bundle fails the build: shipping an
-// APK with an empty skills page is the bug this prevents.
-val builtinSkillsSrc = rootProject.projectDir.resolve("../../backend/assets/builtin_skills")
-val builtinSkillsGen = layout.buildDirectory.dir("generated/builtinSkills")
-val syncBuiltinSkills by tasks.registering(Sync::class) {
-    from(builtinSkillsSrc) { into("builtin_skills") }
-    into(builtinSkillsGen)
-    doFirst {
-        if (!builtinSkillsSrc.resolve("index.json").isFile) {
-            throw GradleException("built-in skills bundle missing: expected index.json in $builtinSkillsSrc")
+// Built-in skills bundle: ONE source of truth at <repo>/backend/assets/builtin_skills. A custom
+// task mirrors it into a generated assets dir on every build (a deleted skill is removed from the
+// copy because the output is rebuilt from scratch). The APK then carries assets/builtin_skills/;
+// ReevBuiltinSkills seeds it onto the device on first launch. Nothing is copied into the repo. A
+// missing bundle fails the build: shipping an APK with an empty skills page is the bug this
+// prevents.
+abstract class SyncBuiltinSkills : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sourceDir: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun run() {
+        val src = sourceDir.get().asFile
+        if (!src.resolve("index.json").isFile) {
+            throw GradleException("built-in skills bundle missing: expected index.json in $src")
         }
+        val out = outputDir.get().asFile
+        // Stale copies are worse than missing ones: rebuild the mirror from scratch.
+        out.deleteRecursively()
+        // The assets root gains a builtin_skills/ directory, so the APK path is
+        // assets/builtin_skills/index.json - the exact prefix ReevBuiltinSkills reads.
+        src.copyRecursively(out.resolve("builtin_skills"), overwrite = true)
     }
+}
+
+val syncBuiltinSkills = tasks.register<SyncBuiltinSkills>("syncBuiltinSkills") {
+    sourceDir.set(rootProject.projectDir.resolve("../../backend/assets/builtin_skills"))
+    outputDir.set(layout.buildDirectory.dir("generated/builtinSkills"))
 }
 // Variant API (AGP 9 refuses sourceSets.assets.srcDir with a Provider): the
 // TaskProvider carries the task dependency, so the sync always runs before
-// packaging. The task's destinationDirectory is the assets root, so the APK
-// gets assets/builtin_skills/... - the exact prefix ReevBuiltinSkills reads.
+// packaging, and outputDir is the Provider<Directory> the assets source needs.
 androidComponents.onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(
         syncBuiltinSkills,
-        Sync::getDestinationDirectory,
+        SyncBuiltinSkills::outputDir,
     )
 }
 

@@ -86,6 +86,8 @@ void main() {
                 composerKey: const ComposerKey(
                     WorkspaceKey('/w'), ComposerScope('mobile', 'host', null), null),
                 onManageModels: () => manage++,
+                // Pinned so the golden does not depend on the wall clock.
+                greetingClock: () => DateTime(2026, 1, 1, 15),
               ),
             ),
           ),
@@ -104,6 +106,57 @@ void main() {
       // Picker is never missing: with no providers the Manage models entry shows.
       await t.tap(find.byKey(const ValueKey('composer.manageModels')));
       expect(manage, 1);
+    });
+  }
+
+  // Original ConversationDraftEmptyState boundaries: 5/9/12/14/18/23.
+  for (final (hour, expected) in [
+    (7, 'Morning, ready when you are'),
+    (10, 'Morning, how can I help?'),
+    (13, 'Noon break?'),
+    (15, 'Good afternoon! Leave the rest to me.'),
+    (20, 'Evening, nice work today'),
+    (1, "It's late—remember to take care of yourself."),
+  ]) {
+    testWidgets('greeting at ${hour}h', (t) async {
+      t.view.physicalSize = const Size(390, 844);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      final tr = RecordingWsTransport();
+      await t.pumpWidget(ProviderScope(
+        overrides: [
+          localeProvider.overrideWith((_) => const Locale('en')),
+          activeWorkspaceIdProvider.overrideWith((_) => 'ws-1'),
+          composerCommandsProvider.overrideWithValue(cmds(tr)),
+          composerPortProvider.overrideWithValue(FakePort()),
+          conversationTransportProvider.overrideWithValue(tr),
+          activeComposerBaseProvider.overrideWith((_) => (
+                workspace: const WorkspaceKey('/w'),
+                scope: const ComposerScope('mobile', 'host', null),
+              )),
+        ],
+        child: MaterialApp(
+          theme: ReevTheme.zaiDark(),
+          locale: const Locale('en'),
+          supportedLocales: const [Locale('en'), Locale('ar')],
+          localizationsDelegates: const [
+            ...ReevL10n.localizationsDelegates,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          home: Scaffold(
+            body: HomeScreen(
+              composerKey: const ComposerKey(
+                  WorkspaceKey('/w'), ComposerScope('mobile', 'host', null), null),
+              greetingClock: () => DateTime(2026, 1, 1, hour),
+            ),
+          ),
+        ),
+      ));
+      for (var i = 0; i < 6; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text(expected), findsOneWidget);
+      expect(t.takeException(), isNull);
     });
   }
 }

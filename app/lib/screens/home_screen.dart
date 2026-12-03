@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_composer/reev_composer.dart';
@@ -21,8 +23,12 @@ class HomeScreen extends StatelessWidget {
     this.workspaceLabel,
     this.onSent,
     this.onManageModels,
+    this.greetingClock,
   });
   final ComposerKey composerKey;
+
+  /// Test seam for the time-of-day greeting; production uses DateTime.now.
+  final DateTime Function()? greetingClock;
 
   /// "Manage models" entry; defaults to the sign-in / add-key sheet.
   final VoidCallback? onManageModels;
@@ -69,12 +75,7 @@ class HomeScreen extends StatelessWidget {
               child: Column(
                 children: [
                   const Spacer(),
-                  Text(
-                    r.chatEmptyGreetingAfternoon,
-                    key: const ValueKey('home.greeting'),
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
+                  _TimeGreeting(clock: greetingClock),
                   const Spacer(),
                   const SizedBox(height: 16),
                   _composer(context, r, colors),
@@ -224,6 +225,77 @@ class HomeStatus extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Original ConversationDraftEmptyState: the empty-chat greeting follows the
+/// local hour (boundaries 5/9/12/14/18/23) and re-arms at the next boundary.
+/// The desktop-only office-mode greeting and font-size clamp don't apply to
+/// the phone shell.
+class _TimeGreeting extends StatefulWidget {
+  const _TimeGreeting({this.clock});
+  final DateTime Function()? clock;
+  @override
+  State<_TimeGreeting> createState() => _TimeGreetingState();
+}
+
+class _TimeGreetingState extends State<_TimeGreeting> {
+  Timer? _t;
+
+  DateTime get _now => widget.clock?.call() ?? DateTime.now();
+
+  @override
+  void initState() {
+    super.initState();
+    _arm();
+  }
+
+  void _arm() {
+    _t?.cancel();
+    _t = Timer(_delayToNextBoundary(_now), () {
+      if (!mounted) return;
+      setState(() {});
+      _arm();
+    });
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    super.dispose();
+  }
+
+  static Duration _delayToNextBoundary(DateTime now) {
+    const bounds = [5, 9, 12, 14, 18, 23];
+    for (final h in bounds) {
+      final b = DateTime(now.year, now.month, now.day, h);
+      if (b.isAfter(now)) return b.difference(now);
+    }
+    return DateTime(now.year, now.month, now.day + 1, bounds.first)
+        .difference(now);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = context.r;
+    final h = _now.hour;
+    final text = h >= 5 && h < 9
+        ? r.chatEmptyGreetingMorningEarly
+        : h >= 9 && h < 12
+            ? r.chatEmptyGreetingMorning
+            : h >= 12 && h < 14
+                ? r.chatEmptyGreetingNoon
+                : h >= 14 && h < 18
+                    ? r.chatEmptyGreetingAfternoon
+                    : h >= 18 && h < 23
+                        ? r.chatEmptyGreetingEvening
+                        : r.chatEmptyGreetingLateNight;
+    return Text(
+      text,
+      key: const ValueKey('home.greeting'),
+      textAlign: TextAlign.center,
+      style: Theme.of(context).textTheme.titleLarge,
     );
   }
 }

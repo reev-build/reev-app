@@ -47,3 +47,15 @@ fn attachments_reach_the_user_message() {
     let id2 = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
     assert!(e.handle("session/send", json!({"sessionId": id2, "text": " ", "attachments": [{"ref": "/x/a.txt", "fileName": "a.txt", "mime": "text/plain", "bytes": 1}]})).is_ok());
 }
+
+// v4 requestedDelivery rides session/send. A value the engine does not know fails loudly instead of being
+// ignored; "guide" is accepted here and honored by the queue (delivery slice).
+#[test]
+fn requested_delivery_is_validated_and_guide_is_accepted() {
+    let e = eng(Arc::new(Ok1));
+    let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    assert!(e.handle("session/send", json!({"sessionId": id, "text": "hint", "requestedDelivery": "guide"})).is_ok());
+    assert!(e.wait_idle(&id, Duration::from_secs(10)));
+    let err = e.handle("session/send", json!({"sessionId": id, "text": "x", "requestedDelivery": "whenever"})).unwrap_err();
+    assert!(format!("{err:?}").contains("unknown requestedDelivery"), "{err:?}");
+}

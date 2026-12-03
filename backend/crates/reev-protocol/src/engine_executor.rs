@@ -197,6 +197,12 @@ impl EngineExecutor {
         if has_att {
             params["attachments"] = env.payload["attachments"].clone();
         }
+        // v4 `requestedDelivery` rides the input into the runtime (startNow | queue | guide). Forwarded as sent:
+        // the engine validates it, and folding it into startNow here is what silently turned a guide into a
+        // normal send.
+        if let Some(d) = want {
+            params["requestedDelivery"] = json!(d);
+        }
         match self.raw("sendMessage", params) {
             Ok(v) => {
                 let queued = v["queued"] == true;
@@ -984,6 +990,73 @@ mod create_session_result_tests {
         let res = out.result.unwrap();
         assert_eq!(res["type"], json!("createSession"));
         assert!(res.get("input").is_none());
+    }
+}
+
+#[cfg(test)]
+mod requested_delivery_tests {
+    use super::*;
+    use crate::services::{Service, SvcResult};
+    use std::sync::{Arc, Mutex};
+
+    struct Rec {
+        calls: Mutex<Vec<Value>>,
+        queued: bool,
+    }
+    impl Service for Rec {
+        fn channel(&self) -> &'static str { "zcode-session" }
+        fn commands(&self) -> &'static [&'static str] { &["sendMessage", "sendQueuedNow"] }
+        fn call(&self, c: &str, p: Value) -> SvcResult {
+            self.calls.lock().unwrap().push(json!({"cmd": c, "params": p}));
+            match c {
+                "sendMessage" if self.queued => Ok(json!({"queued": true, "queueLength": 1, "queueItemId": "q1"})),
+                "sendMessage" => Ok(json!({"queued": false, "turnId": "t1"})),
+                "sendQueuedNow" => Ok(json!({"queueItemId": "q1", "delivery": "startNow", "turnId": "t2"})),
+                _ => Err(("fault.x".into(), "nope".into())),
+            }
+        }
+    }
+    fn run(payload: Value, queued: bool) -> (Vec<Value>, Option<Value>) {
+        let rec = Arc::new(Rec { calls: Mutex::new(vec![]), queued });
+        let mut r = ServiceRegistry::new();
+        r.register(rec.clone());
+        let ex = EngineExecutor { services: r, bridge: Mutex::new(None) };
+        let env: CommandEnvelope = serde_json::from_value(json!({
+            "commandId": "c1", "clientId": "k", "sessionId": "s1", "type": "sendText",
+            "payload": payload, "issuedAt": 1,
+        })).unwrap();
+        let p = ConversationPublisher::new(crate::publisher::SessionSeed::empty("s1"), "e1".into(), crate::publisher::PublisherOptions::default());
+        let out = ex.execute(&env, &p);
+        let calls = rec.calls.lock().unwrap().clone();
+        (calls, out.result)
+    }
+
+    // A guide used to be accepted and folded into a normal send: the executor computed `want` and only ever
+    // compared it to startNow, so "guide" reached the engine as nothing.
+    #[test]
+    fn guide_reaches_the_runtime_instead_of_being_folded() {
+        let (calls, _) = run(json!({"text": "hint", "requestedDelivery": "guide"}), false);
+        let send = calls.iter().find(|c| c["cmd"] == json!("sendMessage")).expect("sendMessage");
+        assert_eq!(send["params"]["requestedDelivery"], json!("guide"));
+        assert!(calls.iter().all(|c| c["cmd"] != json!("sendQueuedNow")), "a guide is not a startNow: {calls:?}");
+    }
+
+    // Unchanged: a startNow that landed in the queue is still promoted.
+    #[test]
+    fn start_now_still_promotes_a_queued_send() {
+        let (calls, res) = run(json!({"text": "now", "requestedDelivery": "startNow"}), true);
+        let send = calls.iter().find(|c| c["cmd"] == json!("sendMessage")).expect("sendMessage");
+        assert_eq!(send["params"]["requestedDelivery"], json!("startNow"));
+        assert!(calls.iter().any(|c| c["cmd"] == json!("sendQueuedNow")), "{calls:?}");
+        assert_eq!(res.unwrap()["delivery"], json!("startNow"));
+    }
+
+    // No key, no invented value: the engine sees exactly what the client sent.
+    #[test]
+    fn absent_delivery_stays_absent() {
+        let (calls, _) = run(json!({"text": "plain"}), false);
+        let send = calls.iter().find(|c| c["cmd"] == json!("sendMessage")).expect("sendMessage");
+        assert!(send["params"].get("requestedDelivery").is_none(), "{send:?}");
     }
 }
 

@@ -80,7 +80,7 @@ impl BotsOrchestration {
             .lock()
             .unwrap()
             .insert(json!([key, trace_id]).to_string());
-        if let Some(sub) = self.stream_subscriptions.lock().unwrap().get(&key) {
+        if let Some(sub) = crate::lock_recover(&self.stream_subscriptions).get(&key) {
             sub.im_input();
         }
         // 私聊常驻订阅必须在本次输入派发前接管 Typing；群组不走 typing。
@@ -105,7 +105,7 @@ impl BotsOrchestration {
         }
         if let Err(error) = tasks.send_prompt(context, &Value::Object(request)) {
             let user_facing = format_user_facing_bot_error(&error);
-            self.running_tasks.lock().unwrap().remove(task_id);
+            crate::lock_recover(&self.running_tasks).remove(task_id);
             if let Some(tm) = typing {
                 tm.stop_typing(task_id);
             }

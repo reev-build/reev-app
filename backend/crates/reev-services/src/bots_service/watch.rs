@@ -86,7 +86,7 @@ impl super::prompt::StreamSubscriptionPort for WatchSubscription {
     /// TS imInput(): an IM-originated input before any run marks the run
     /// IM-interactive.
     fn im_input(&self) {
-        let mut session = self.watch.session.lock().unwrap();
+        let mut session = crate::lock_recover(&self.watch.session);
         if session.sender.result_run_id.is_empty() {
             session.sender.im_interaction_run = true;
         }
@@ -95,7 +95,7 @@ impl super::prompt::StreamSubscriptionPort for WatchSubscription {
     /// TS automation(runId?): a run id joins the automation set; a bare
     /// signal flips pending (and the run flag until a real run exists).
     fn automation(&self, run_id: Option<&str>) {
-        let mut session = self.watch.session.lock().unwrap();
+        let mut session = crate::lock_recover(&self.watch.session);
         match run_id {
             Some(run_id) => {
                 // TS automationRuns is a Set.
@@ -126,7 +126,7 @@ impl super::prompt::StreamSubscriptionPort for WatchSubscription {
         if let Ok(mut session) = self.watch.session.try_lock() {
             session.sender.disposed = true;
         }
-        if let Some(disposable) = self.disposable.lock().unwrap().take() {
+        if let Some(disposable) = crate::lock_recover(&self.disposable).take() {
             disposable.dispose();
         }
     }
@@ -154,15 +154,15 @@ impl BotsOrchestration {
     ) -> Result<Option<Arc<StreamWatch>>, String> {
         let key = Self::task_stream_key(context, actor);
         let lock = {
-            let mut starts = self.watch_starts.lock().unwrap();
+            let mut starts = crate::lock_recover(&self.watch_starts);
             starts.entry(key.clone()).or_insert_with(|| Arc::new(Mutex::new(()))).clone()
         };
-        let guard = lock.lock().unwrap();
+        let guard = crate::lock_recover(&lock);
         let result =
             self.start_task_stream(tasks, typing, outbound, bot, actor, context, user, automation);
         drop(guard);
         // TS finally: watchStarts.delete(key) when the entry is still ours.
-        let mut starts = self.watch_starts.lock().unwrap();
+        let mut starts = crate::lock_recover(&self.watch_starts);
         if starts.get(&key).map(|l| Arc::ptr_eq(l, &lock)).unwrap_or(false) {
             starts.remove(&key);
         }
@@ -217,7 +217,7 @@ impl BotsOrchestration {
 
         let key = Self::task_stream_key(context, actor);
         // 启动恢复与首条输入可能并发，等待期间另一路已建立订阅时直接复用。
-        if let Some(existing) = self.stream_subscriptions.lock().unwrap().get(&key).cloned() {
+        if let Some(existing) = crate::lock_recover(&self.stream_subscriptions).get(&key).cloned() {
             // TS: if (automation) existingSubscription.automation(string | undefined).
             if automation.as_bool() == Some(true) {
                 existing.automation(None);
@@ -238,7 +238,7 @@ impl BotsOrchestration {
             if let Some(result) = tasks.bot_group_task_block_reason(context, active_task_id) {
                 result?;
             }
-            if self.stream_subscriptions.lock().unwrap().contains_key(&key) {
+            if crate::lock_recover(&self.stream_subscriptions).contains_key(&key) {
                 return Ok(None);
             }
         }
@@ -339,7 +339,7 @@ impl BotsOrchestration {
             Sha256::digest(serde_json::to_string(&event).unwrap_or_default().as_bytes())
         );
         let should_broadcast = {
-            let mut forwarded = watch.forwarded.lock().unwrap();
+            let mut forwarded = crate::lock_recover(&watch.forwarded);
             if forwarded.contains(&digest) {
                 false
             } else {
@@ -347,14 +347,14 @@ impl BotsOrchestration {
                 true
             }
         };
-        let _queue = watch.queue.lock().unwrap();
+        let _queue = crate::lock_recover(&watch.queue);
         if watch.disposed_flag.load(Ordering::SeqCst) {
-            watch.session.lock().unwrap().sender.disposed = true;
+            crate::lock_recover(&watch.session).sender.disposed = true;
         }
-        let mut session = watch.session.lock().unwrap();
-        let mut actor = watch.actor.lock().unwrap();
-        let mut context = watch.context.lock().unwrap();
-        let mut gate = watch.gate.lock().unwrap();
+        let mut session = crate::lock_recover(&watch.session);
+        let mut actor = crate::lock_recover(&watch.actor);
+        let mut context = crate::lock_recover(&watch.context);
+        let mut gate = crate::lock_recover(&watch.gate);
         let bot = watch.bot.clone();
         let user = watch.user.clone();
         self.handle_stream_event(

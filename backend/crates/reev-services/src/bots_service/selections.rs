@@ -82,7 +82,7 @@ impl PendingSelections {
     }
 
     pub fn set_task(&self, actor: &Value, selection: Value) {
-        self.task.lock().unwrap().insert(get_actor_context_key(actor), selection);
+        crate::lock_recover(&self.task).insert(get_actor_context_key(actor), selection);
     }
 
     /// Workspace selections are stored as id -> { workspace } maps.
@@ -94,7 +94,7 @@ impl PendingSelections {
     }
 
     pub fn workspace_entry(&self, actor: &Value, value: &str) -> Option<Value> {
-        let map = self.workspace.lock().unwrap();
+        let map = crate::lock_recover(&self.workspace);
         let entries = map.get(&get_actor_context_key(actor))?;
         let entries = obj(entries);
         // TS resolvePendingWorkspaceSelectionEntry: pending map hit by id or
@@ -123,9 +123,9 @@ impl PendingSelections {
     /// TS clearPendingSelection.
     pub fn clear(&self, actor: &Value) {
         let key = get_actor_context_key(actor);
-        self.generic.lock().unwrap().remove(&key);
-        self.task.lock().unwrap().remove(&key);
-        self.workspace.lock().unwrap().remove(&key);
+        crate::lock_recover(&self.generic).remove(&key);
+        crate::lock_recover(&self.task).remove(&key);
+        crate::lock_recover(&self.workspace).remove(&key);
     }
 
     /// TS clearPrivatePendingSelectionsForBot: private new must not clear
@@ -137,7 +137,7 @@ impl PendingSelections {
                     && context_key[bot_id.len() + 2..].split("::").count() == 2)
         };
         for map in [&self.generic, &self.task, &self.workspace] {
-            map.lock().unwrap().retain(|k, _| !matches_bot(k));
+            crate::lock_recover(&map).retain(|k, _| !matches_bot(k));
         }
     }
 
@@ -156,7 +156,7 @@ impl PendingSelections {
     /// TS resolvePendingSelectionOption.
     pub fn resolve_option(&self, actor: &Value, action: &str, value: &str) -> Option<Value> {
         let key = get_actor_context_key(actor);
-        let mut map = self.generic.lock().unwrap();
+        let mut map = crate::lock_recover(&self.generic);
         let selection = map.get(&key)?;
         if selection.get("action").and_then(Value::as_str) != Some(action) {
             return None;
@@ -172,7 +172,7 @@ impl PendingSelections {
     pub fn resolve_command(&self, actor: &Value, value: &str) -> Option<BotCommand> {
         let key = get_actor_context_key(actor);
         let provider = actor.get("provider").and_then(Value::as_str).unwrap_or("");
-        let selection = self.generic.lock().unwrap().get(&key).cloned();
+        let selection = crate::lock_recover(&self.generic).get(&key).cloned();
         let selection = selection?;
         if provider != "weixin" || !is_selection_index_value(value) {
             self.clear(actor);
@@ -184,7 +184,7 @@ impl PendingSelections {
             self.clear(actor);
             return None;
         };
-        self.generic.lock().unwrap().remove(&key);
+        crate::lock_recover(&self.generic).remove(&key);
         let id = option.get("id").and_then(Value::as_str).unwrap_or("").to_string();
         match selection.get("action").and_then(Value::as_str).unwrap_or("") {
             "queue.cancel" => Some(parse_bot_command(&id)),

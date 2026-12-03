@@ -183,7 +183,7 @@ impl GroupResultDeliveryStore for RepoDeliveryStore {
 
     fn write(&self, result: &Value) -> Result<(), String> {
         {
-            let _guard = self.state_lock.lock().unwrap();
+            let _guard = crate::lock_recover(&self.state_lock);
             let mut state = self.repo.read_state()?;
             let id = str_field(result, "id").unwrap_or("").to_string();
             let bots = obj(&state).get("bots").cloned().unwrap_or(Value::Null);
@@ -398,7 +398,7 @@ impl OutboundService {
 
     /// Cache-only lookup (TS groupDeliverySenders.get(key)): never creates.
     pub(crate) fn peek_group_delivery_sender(&self, key: &str) -> Option<Arc<GroupResultDelivery>> {
-        self.senders.lock().unwrap().get(key).cloned()
+        crate::lock_recover(&self.senders).get(key).cloned()
     }
 
     /// TS getGroupDeliverySender (cached per conversation key).
@@ -424,7 +424,7 @@ impl OutboundService {
             actor.insert("threadId".into(), Value::String(t.to_string()));
         }
         let key = get_bot_conversation_key(&Value::Object(actor))?;
-        if let Some(existing) = self.senders.lock().unwrap().get(&key) {
+        if let Some(existing) = crate::lock_recover(&self.senders).get(&key) {
             return Ok(existing.clone());
         }
         let store = Arc::new(RepoDeliveryStore {
@@ -441,7 +441,7 @@ impl OutboundService {
             now: self.now.clone(),
         });
         let delivery = Arc::new(GroupResultDelivery::new(store, self.now.clone()));
-        self.senders.lock().unwrap().insert(key, delivery.clone());
+        crate::lock_recover(&self.senders).insert(key, delivery.clone());
         Ok(delivery)
     }
 

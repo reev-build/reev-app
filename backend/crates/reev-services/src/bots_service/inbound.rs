@@ -47,7 +47,7 @@ impl InboundDeliveryDedupe {
     /// True when the delivery is new and processing may proceed.
     pub fn mark(&self, message: &Value) -> bool {
         let now = (self.now)();
-        let mut seen = self.seen.lock().unwrap();
+        let mut seen = crate::lock_recover(&self.seen);
         seen.retain(|_, at| now - *at < INBOUND_DELIVERY_DEDUPE_TTL_MS);
         match build_inbound_delivery_key(message) {
             None => true,
@@ -63,7 +63,7 @@ impl InboundDeliveryDedupe {
 
     pub fn release(&self, message: &Value) {
         if let Some(key) = build_inbound_delivery_key(message) {
-            self.seen.lock().unwrap().remove(&key);
+            crate::lock_recover(&self.seen).remove(&key);
         }
     }
 }
@@ -98,15 +98,15 @@ impl InboundProcessingQueues {
             actor_conversation_key.to_string()
         };
         let queue = {
-            let mut queues = self.queues.lock().unwrap();
+            let mut queues = crate::lock_recover(&self.queues);
             queues.entry(key.clone()).or_insert_with(|| Arc::new(Mutex::new(()))).clone()
         };
-        let _guard = queue.lock().unwrap();
+        let _guard = crate::lock_recover(&queue);
         let result = task();
         drop(_guard);
         // TS drops the entry when the queue identity is unchanged, i.e. no
         // waiter replaced it. Equivalent here: nobody else holds the Arc.
-        let mut queues = self.queues.lock().unwrap();
+        let mut queues = crate::lock_recover(&self.queues);
         if Arc::strong_count(&queue) == 2 {
             queues.remove(&key);
         }
@@ -356,7 +356,7 @@ impl BotsOrchestration {
             // Only record the background catch-up boundary; never a control
             // action or CLI admission.
             if message.pointer("/actor/threadId").is_some_and(|t| !t.is_null()) {
-                let _g = self.state_write_lock.lock().unwrap();
+                let _g = crate::lock_recover(&self.state_write_lock);
                 let mut state = self.repo.read_state()?;
                 let key = get_bot_conversation_key(&message["actor"])?;
                 let current = obj(state.get("bots").unwrap_or(&Value::Null)).get(&key).cloned();

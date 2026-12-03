@@ -117,7 +117,7 @@ impl BotsOrchestration {
             }
             return Ok(None);
         }
-        if !self.running_tasks.lock().unwrap().contains(task_id) {
+        if !crate::lock_recover(&self.running_tasks).contains(task_id) {
             return Ok(None);
         }
         if is_remote && !remote.is_remote_workspace_connected(context) {
@@ -133,7 +133,7 @@ impl BotsOrchestration {
         if status == Some("completed") || status == Some("error") {
             // In-memory running state can disagree with persisted history
             // after restarts or lost terminal events.
-            self.running_tasks.lock().unwrap().remove(task_id);
+            crate::lock_recover(&self.running_tasks).remove(task_id);
             if let Some(hook) = &self.stop_typing {
                 hook(task_id);
             }

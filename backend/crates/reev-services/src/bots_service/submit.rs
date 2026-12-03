@@ -81,7 +81,7 @@ impl BotsOrchestration {
             return Ok(out);
         }
         let state_key = get_bot_state_key(context)?;
-        if self.topic_history_ready.lock().unwrap().get(&state_key) == Some(&generation) {
+        if crate::lock_recover(&self.topic_history_ready).get(&state_key) == Some(&generation) {
             return Ok(out);
         }
         let inputs = group.get("inputs").and_then(Value::as_object);
@@ -476,7 +476,7 @@ impl BotsOrchestration {
         }
         if input_thread_id.is_some() && is_current() {
             // serializeStateWrite: one writer at a time, in order.
-            let _guard = self.state_write_lock.lock().unwrap();
+            let _guard = crate::lock_recover(&self.state_write_lock);
             let mut state = self.repo.read_state()?;
             let current_key = format!("/bots/{state_key}");
             if let Some(current) = state.pointer_mut(&current_key) {
@@ -495,7 +495,7 @@ impl BotsOrchestration {
                         obj_mut(current.get_mut("group").unwrap()).remove("backgroundHistory");
                         let generation = self.history_generation(current);
                         let key = get_bot_state_key(current)?;
-                        self.topic_history_ready.lock().unwrap().insert(key, generation);
+                        crate::lock_recover(&self.topic_history_ready).insert(key, generation);
                     }
                 }
             }

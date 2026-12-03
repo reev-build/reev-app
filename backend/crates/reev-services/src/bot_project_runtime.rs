@@ -40,7 +40,7 @@ impl BotRuntimeSubscription {
         Self::default()
     }
     pub fn dispose(&self) {
-        if let Some(f) = self.dispose.lock().unwrap().take() {
+        if let Some(f) = crate::lock_recover(&self.dispose).take() {
             f();
         }
     }
@@ -353,7 +353,7 @@ impl BotLeasedConnection {
                             // Forward only this lease's physical owner's future events.
                             let online_owner =
                                 port.resolve_online(&host_id).map(|c| c.owner());
-                            let st = state.lock().unwrap();
+                            let st = crate::lock_recover(&state);
                             if !st.disposed && st.owner == Some(owner) && online_owner == Some(owner)
                             {
                                 drop(st);
@@ -368,7 +368,7 @@ impl BotLeasedConnection {
 
         let (owner, sub) = attach(self.lease.host_id.clone(), self.lease.connection.clone(), params.clone());
         {
-            let mut st = state.lock().unwrap();
+            let mut st = crate::lock_recover(&state);
             st.owner = Some(owner);
             st.subscription = Some(sub);
         }
@@ -380,7 +380,7 @@ impl BotLeasedConnection {
         let changed_state = state.clone();
         let changed = self.port.on_connections_changed(Box::new(move || {
             {
-                let st = changed_state.lock().unwrap();
+                let st = crate::lock_recover(&changed_state);
                 if st.disposed
                     || port.resolve_online(&initial_host_id).map(|c| c.owner()) == st.owner
                 {
@@ -388,7 +388,7 @@ impl BotLeasedConnection {
                 }
             }
             let current_generation = {
-                let mut st = changed_state.lock().unwrap();
+                let mut st = crate::lock_recover(&changed_state);
                 st.generation += 1;
                 if let Some(s) = st.subscription.take() {
                     s.dispose();
@@ -430,7 +430,7 @@ impl BotLeasedConnection {
             match re_admit {
                 Ok(lease) => {
                     let (owner, sub) = attach(lease.host_id.clone(), lease.connection.clone(), params.clone());
-                    let mut st = changed_state.lock().unwrap();
+                    let mut st = crate::lock_recover(&changed_state);
                     if !st.disposed && st.generation == current_generation {
                         st.owner = Some(owner);
                         st.subscription = Some(sub);
@@ -440,7 +440,7 @@ impl BotLeasedConnection {
                     }
                 }
                 Err(e) => {
-                    let st = changed_state.lock().unwrap();
+                    let st = crate::lock_recover(&changed_state);
                     if !st.disposed && st.generation == current_generation {
                         drop(st);
                         port.warn(&format!("Bot live subscription unavailable: {e}"));
@@ -450,7 +450,7 @@ impl BotLeasedConnection {
         }));
 
         {
-            let mut st = state.lock().unwrap();
+            let mut st = crate::lock_recover(&state);
             // Stash the changed-listener so dispose() can drop it.
             st.subscription = st.subscription.take().map(|s| {
                 let changed = changed.clone();
@@ -463,7 +463,7 @@ impl BotLeasedConnection {
         let dispose_state = state.clone();
         let outer = BotRuntimeSubscription::new(move || {
             let (subscription,) = {
-                let mut st = dispose_state.lock().unwrap();
+                let mut st = crate::lock_recover(&dispose_state);
                 if st.disposed {
                     return;
                 }

@@ -391,10 +391,10 @@ pub(crate) mod tests {
         fn parse_callback(&self, _: &Value) -> Vec<BotInboundMessage> { vec![] }
         fn test(&self, _: &BotConfig) -> Result<BotProviderTestResult, ProviderError> { unimplemented!() }
         fn send(&self, _: &BotConfig, message: &BotOutboundMessage) -> Result<Option<crate::bots_providers::BotCardHandle>, ProviderError> {
-            if let Some(e) = self.error.lock().unwrap().clone() {
+            if let Some(e) = crate::lock_recover(&self.error).clone() {
                 return Err(ProviderError::msg(e));
             }
-            self.sends.lock().unwrap().push(serde_json::to_value(message).unwrap());
+            crate::lock_recover(&self.sends).push(serde_json::to_value(message).unwrap());
             Ok(None)
         }
     }
@@ -526,7 +526,7 @@ pub(crate) mod tests {
         o.task_stream_send_outbound(&bot("telegram"), &actor, &ctx, &message, &mut sender, &outbound, &loaded, &no_result)
             .unwrap();
         {
-            let sends = rec.sends.lock().unwrap();
+            let sends = crate::lock_recover(&rec.sends);
             assert_eq!(sends.len(), 1);
             let m = &sends[0];
             assert_eq!(m["groupTaskId"], "t1");
@@ -546,7 +546,7 @@ pub(crate) mod tests {
         let with_selection = json!({"botId": "b1", "provider": "telegram", "providerUserId": "gc", "text": "pick", "selection": {"title": "t"}});
         o.task_stream_send_outbound(&bot("telegram"), &actor, &ctx, &with_selection, &mut sender, &outbound, &loaded, &no_result)
             .unwrap();
-        let sends = rec.sends.lock().unwrap();
+        let sends = crate::lock_recover(&rec.sends);
         assert_eq!(sends.len(), 3);
         let expected1 = sha256_hex(&json!(["b1", "gc", "t1", "run1", 1]).to_string());
         assert_eq!(sends[1]["deliveryId"], json!(expected1));
@@ -559,7 +559,7 @@ pub(crate) mod tests {
         let own = json!({"botId": "b1", "provider": "telegram", "providerUserId": "gc", "text": "x", "mentionedUserIds": ["u1"]});
         o.task_stream_send_outbound(&bot("telegram"), &actor, &ctx, &own, &mut sender, &outbound, &loaded, &no_result)
             .unwrap();
-        let sends = rec.sends.lock().unwrap();
+        let sends = crate::lock_recover(&rec.sends);
         assert_eq!(sends[3]["mentionedUserIds"], json!(["u1"]));
     }
 
@@ -576,22 +576,22 @@ pub(crate) mod tests {
         let mut sender = TaskStreamSender::new(true, None, None, Some("pb1".into()));
         let results: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(vec![]));
         let r2 = results.clone();
-        let on_result = move |_: &Value, message: &str| { r2.lock().unwrap().push(message.to_string()); };
+        let on_result = move |_: &Value, message: &str| { crate::lock_recover(&r2).push(message.to_string()); };
         o.task_stream_send_outbound(
             &bot("weixin"), &actor, &ctx, &json!({"text": "hi"}), &mut sender, &outbound,
             &|_| false, &on_result,
         )
         .unwrap();
         assert!(sender.private_delivery_failed);
-        assert_eq!(results.lock().unwrap().len(), 1);
-        assert!(rec.sends.lock().unwrap().is_empty(), "gated send never reaches the adapter");
+        assert_eq!(crate::lock_recover(&results).len(), 1);
+        assert!(crate::lock_recover(&rec.sends).is_empty(), "gated send never reaches the adapter");
         // Later sends stay suppressed until the failure flag clears.
         o.task_stream_send_outbound(
             &bot("weixin"), &actor, &ctx, &json!({"text": "hi"}), &mut sender, &outbound,
             &|_| true, &on_result,
         )
         .unwrap();
-        assert!(rec.sends.lock().unwrap().is_empty());
+        assert!(crate::lock_recover(&rec.sends).is_empty());
     }
 
     #[test]
@@ -601,7 +601,7 @@ pub(crate) mod tests {
             "workspacePath": "/w", "workspaceIdentity": "ws1",
         });
         let (o, rec, outbound) = rig(json!({"bots": [bot("feishu")]}), json!({"bots": {"b1": latest}}));
-        *rec.error.lock().unwrap() = Some("boom".into());
+        *crate::lock_recover(&rec.error) = Some("boom".into());
         let ctx = private_context();
         let actor = private_actor("feishu");
         let loaded = |_: &str| true;
@@ -631,11 +631,11 @@ pub(crate) mod tests {
         let mut sender = TaskStreamSender::new(false, Some(group_key.to_string()), Some("a1".into()), None);
         o.task_stream_send_outbound(&bot("feishu"), &actor, &ctx, &out_msg, &mut sender, &outbound, &loaded, &no_result)
             .unwrap();
-        assert_eq!(rec.sends.lock().unwrap().len(), 1, "matching authorization sends");
+        assert_eq!(crate::lock_recover(&rec.sends).len(), 1, "matching authorization sends");
         let mut stale = TaskStreamSender::new(false, Some(group_key.to_string()), Some("a0".into()), None);
         o.task_stream_send_outbound(&bot("feishu"), &actor, &ctx, &out_msg, &mut stale, &outbound, &loaded, &no_result)
             .unwrap();
-        assert_eq!(rec.sends.lock().unwrap().len(), 1, "stale authorization blocks the send");
+        assert_eq!(crate::lock_recover(&rec.sends).len(), 1, "stale authorization blocks the send");
     }
 }
 
@@ -1558,7 +1558,7 @@ impl BotsOrchestration {
             self.broadcast_task_stream_event(context, event);
         }
         crate::bots_reply::update_live_status_progress(
-            &mut self.live_status_progress.lock().unwrap(),
+            &mut crate::lock_recover(&self.live_status_progress),
             event,
         );
 
@@ -1725,9 +1725,9 @@ mod arm_tests {
             .unwrap();
         assert_eq!(next, StreamArmNext::Done);
         assert_eq!(session.buffer.buffer(), "ab", "both inner chunks replayed");
-        assert!(rec.sends.lock().unwrap().is_empty());
+        assert!(crate::lock_recover(&rec.sends).is_empty());
         assert_eq!(
-            o.live_status_progress.lock().unwrap().get("t1"),
+            crate::lock_recover(&o.live_status_progress).get("t1"),
             Some(&("message".to_string(), "ab".to_string())),
             "inner chunks update live status"
         );
@@ -1784,7 +1784,7 @@ mod arm_tests {
             )
             .unwrap();
         }
-        assert!(rec.sends.lock().unwrap().is_empty(), "non-force flush holds short text");
+        assert!(crate::lock_recover(&rec.sends).is_empty(), "non-force flush holds short text");
         assert_eq!(
             session.sender.assistant_parts,
             vec![json!({"type": "content", "content": "hello world"})],
@@ -1796,7 +1796,7 @@ mod arm_tests {
             &mut context, &tool, false, false, &outbound, &|_| true, &no_result, 0,
         )
         .unwrap();
-        let sends = rec.sends.lock().unwrap();
+        let sends = crate::lock_recover(&rec.sends);
         assert_eq!(sends.len(), 1, "tool call force-flushes the buffer");
         assert_eq!(sends[0].get("text").and_then(Value::as_str), Some("hello world"));
         drop(sends);
@@ -1823,7 +1823,7 @@ mod arm_tests {
             &mut context, &tool, false, false, &outbound, &|_| true, &no_result, 0,
         )
         .unwrap();
-        assert!(rec.sends.lock().unwrap().is_empty(), "no reply before a terminal update");
+        assert!(crate::lock_recover(&rec.sends).is_empty(), "no reply before a terminal update");
         let update = json!({"type": "tool_call_update", "taskId": "t1", "toolId": "tc1", "status": "completed"});
         for _ in 0..2 {
             o.handle_task_stream_event(
@@ -1832,7 +1832,7 @@ mod arm_tests {
             )
             .unwrap();
         }
-        let sends = rec.sends.lock().unwrap();
+        let sends = crate::lock_recover(&rec.sends);
         assert_eq!(sends.len(), 1, "terminal tool reply sent once");
         let text = sends[0].get("text").and_then(Value::as_str).unwrap_or("");
         assert!(text.contains("ls -la"), "summary line carries the command: {text}");
@@ -1901,7 +1901,7 @@ mod arm_tests {
             )
             .unwrap();
         assert_eq!(next, StreamArmNext::Done);
-        let sends = rec.sends.lock().unwrap();
+        let sends = crate::lock_recover(&rec.sends);
         assert_eq!(sends.len(), 1, "only the current-task input is notified");
         let msg = &sends[0];
         assert_eq!(
@@ -1988,7 +1988,7 @@ mod arm_tests {
             )
             .unwrap();
         }
-        assert!(rec.sends.lock().unwrap().is_empty(), "the card owns the text");
+        assert!(crate::lock_recover(&rec.sends).is_empty(), "the card owns the text");
         assert!(session.buffer.buffer().is_empty());
         assert_eq!(
             session.sync_requests,
@@ -2202,22 +2202,22 @@ pub(crate) mod card_sync_tests {
             vec![state.clone(); self.segments.max(1)]
         }
         fn create_card(&self, _: &Value, state: &BotStreamingReplyCardState) -> Result<Option<BotCardHandle>, String> {
-            if let Some(e) = self.error.lock().unwrap().clone() {
+            if let Some(e) = crate::lock_recover(&self.error).clone() {
                 return Err(e);
             }
-            self.calls.lock().unwrap().push(format!("create:{}", state.status));
+            crate::lock_recover(&self.calls).push(format!("create:{}", state.status));
             Ok(self
                 .create_result
                 .lock()
                 .unwrap()
                 .clone()
-                .unwrap_or(Some(BotCardHandle { provider_message_id: format!("card-{}", self.calls.lock().unwrap().len()) })))
+                .unwrap_or(Some(BotCardHandle { provider_message_id: format!("card-{}", crate::lock_recover(&self.calls).len()) })))
         }
         fn update_card(&self, _: &Value, handle: &BotCardHandle, state: &BotStreamingReplyCardState) -> Result<(), String> {
-            if let Some(e) = self.error.lock().unwrap().clone() {
+            if let Some(e) = crate::lock_recover(&self.error).clone() {
                 return Err(e);
             }
-            self.calls.lock().unwrap().push(format!("update:{}:{}", handle.provider_message_id, state.status));
+            crate::lock_recover(&self.calls).push(format!("update:{}:{}", handle.provider_message_id, state.status));
             Ok(())
         }
     }
@@ -2264,10 +2264,10 @@ pub(crate) mod card_sync_tests {
         assert!(session.card_handle.is_some());
         // A non-forced update inside the min interval is skipped.
         o.sync_streaming_card_reply(&mut session, &bot("feishu"), &user, &actor, &context, &port, &mut gate, "chunk", false, &no_result).unwrap();
-        assert_eq!(port.calls.lock().unwrap().len(), 1);
+        assert_eq!(crate::lock_recover(&port.calls).len(), 1);
         // Force bypasses the throttle and updates the same card.
         o.sync_streaming_card_reply(&mut session, &bot("feishu"), &user, &actor, &context, &port, &mut gate, "tool_call", true, &no_result).unwrap();
-        let calls = port.calls.lock().unwrap();
+        let calls = crate::lock_recover(&port.calls);
         assert_eq!(*calls, vec!["create:running".to_string(), "update:card-1:running".to_string()]);
     }
 
@@ -2275,7 +2275,7 @@ pub(crate) mod card_sync_tests {
     fn create_without_message_id_is_a_failure_with_backoff() {
         let (o, _) = feishu_persistent_rig();
         let port = FakeCards { supported: true, segments: 1, ..Default::default() };
-        *port.create_result.lock().unwrap() = Some(None);
+        *crate::lock_recover(&port.create_result) = Some(None);
         let mut session = feishu_persistent_session();
         let mut gate = StreamingCardSyncGate::new();
         let actor = private_actor("feishu");
@@ -2283,15 +2283,15 @@ pub(crate) mod card_sync_tests {
         let user = json!({});
         let delivered: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(vec![]));
         let d = delivered.clone();
-        let on_result = move |_: &Value, m: &str| d.lock().unwrap().push(m.to_string());
+        let on_result = move |_: &Value, m: &str| crate::lock_recover(&d).push(m.to_string());
         o.sync_streaming_card_reply(&mut session, &bot("feishu"), &user, &actor, &context, &port, &mut gate, "chunk", true, &on_result).unwrap();
         assert!(session.card_handle.is_none());
         assert!(session.sender.private_delivery_failed);
         assert!(session.sender.private_card_delivery_unknown, "no rejection flag = unknown");
-        assert_eq!(delivered.lock().unwrap().as_slice(), ["Feishu create streaming card returned no message_id."]);
+        assert_eq!(crate::lock_recover(&delivered).as_slice(), ["Feishu create streaming card returned no message_id."]);
         // Backoff blocks the immediate retry even with force.
         o.sync_streaming_card_reply(&mut session, &bot("feishu"), &user, &actor, &context, &port, &mut gate, "chunk", true, &on_result).unwrap();
-        assert_eq!(delivered.lock().unwrap().len(), 1, "backoff suppressed the retry");
+        assert_eq!(crate::lock_recover(&delivered).len(), 1, "backoff suppressed the retry");
         assert_eq!(gate.consecutive_failures(), 1);
     }
 
@@ -2299,7 +2299,7 @@ pub(crate) mod card_sync_tests {
     fn delivery_rejected_is_a_known_failure_and_circuit_opens_at_threshold() {
         let (o, _) = feishu_persistent_rig();
         let port = FakeCards { supported: true, segments: 1, ..Default::default() };
-        *port.error.lock().unwrap() = Some(format!("{}nope", super::super::streaming_card::STREAMING_CARD_DELIVERY_REJECTED_PREFIX));
+        *crate::lock_recover(&port.error) = Some(format!("{}nope", super::super::streaming_card::STREAMING_CARD_DELIVERY_REJECTED_PREFIX));
         let mut session = feishu_persistent_session();
         let mut gate = StreamingCardSyncGate::new();
         let actor = private_actor("feishu");
@@ -2309,14 +2309,14 @@ pub(crate) mod card_sync_tests {
         assert!(!session.sender.private_card_delivery_unknown, "rejection is a known failure");
         assert!(session.sender.private_delivery_failed);
         // Three consecutive failures open the circuit; further syncs no-op.
-        *port.error.lock().unwrap() = Some("boom".to_string());
+        *crate::lock_recover(&port.error) = Some("boom".to_string());
         for _ in 0..2 {
             gate.record_failure(0);
         }
         assert!(gate.circuit_open());
-        let before = port.calls.lock().unwrap().len();
+        let before = crate::lock_recover(&port.calls).len();
         o.sync_streaming_card_reply(&mut session, &bot("feishu"), &user, &actor, &context, &port, &mut gate, "chunk", true, &no_result).unwrap();
-        assert_eq!(port.calls.lock().unwrap().len(), before, "open circuit suppresses attempts");
+        assert_eq!(crate::lock_recover(&port.calls).len(), before, "open circuit suppresses attempts");
     }
 
     #[test]
@@ -2333,7 +2333,7 @@ pub(crate) mod card_sync_tests {
         assert_eq!(session.card_handle.as_ref().map(|h| h.provider_message_id.as_str()), Some("card-2"));
         // Only the newest segment is updated afterwards.
         o.sync_streaming_card_reply(&mut session, &bot("feishu"), &user, &actor, &context, &port, &mut gate, "chunk", true, &no_result).unwrap();
-        let calls = port.calls.lock().unwrap();
+        let calls = crate::lock_recover(&port.calls);
         assert_eq!(*calls, vec![
             "create:running".to_string(),
             "create:running".to_string(),
@@ -2359,7 +2359,7 @@ pub(crate) mod card_sync_tests {
         o.seal_streaming_card_reply(&mut session, &bot("feishu"), &user, &actor, &context, &port, &mut gate, &no_result).unwrap();
         session.timeline.append_message_chunk("next");
         o.sync_streaming_card_reply(&mut session, &bot("feishu"), &user, &actor, &context, &port, &mut gate, "chunk", false, &no_result).unwrap();
-        let calls = port.calls.lock().unwrap();
+        let calls = crate::lock_recover(&port.calls);
         assert_eq!(*calls, vec![
             "create:running".to_string(),
             "update:card-1:sealed".to_string(),
@@ -2602,7 +2602,7 @@ pub(crate) mod interaction_arm_tests {
         fn get(&self, _: &str) -> Option<TransientCard> { None }
         fn delete(&self, _: &str) {}
         fn upsert(&self, _: &Value, _: &Value, _: &str, message: &Value) -> Result<(), String> {
-            self.upserts.lock().unwrap().push(message.clone());
+            crate::lock_recover(&self.upserts).push(message.clone());
             Ok(())
         }
         fn finalize(&self, _: &Value, _: &Value) -> Result<(), String> { Ok(()) }
@@ -2635,7 +2635,7 @@ pub(crate) mod interaction_arm_tests {
         let stopped: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(vec![]));
         let st = stopped.clone();
         let mut o = o;
-        o.stop_typing = Some(Arc::new(move |task: &str| st.lock().unwrap().push(task.to_string())));
+        o.stop_typing = Some(Arc::new(move |task: &str| crate::lock_recover(&st).push(task.to_string())));
         let mut session = TaskStreamSession::new(TaskStreamSender::new(false, None, None, None), "k".into());
         let mut actor = private_actor("telegram");
         let mut context = private_context();
@@ -2648,8 +2648,8 @@ pub(crate) mod interaction_arm_tests {
             &PendingSelections::new(), &|_| true, &no_result,
         )
         .unwrap();
-        assert_eq!(stopped.lock().unwrap().as_slice(), ["t1"]);
-        let sends = rec.sends.lock().unwrap();
+        assert_eq!(crate::lock_recover(&stopped).as_slice(), ["t1"]);
+        let sends = crate::lock_recover(&rec.sends);
         assert_eq!(sends.len(), 1);
         let selection = sends[0].get("selection").expect("structured selection reply");
         assert_eq!(selection.get("id").and_then(Value::as_str), Some("permission-r1"));
@@ -2688,8 +2688,8 @@ pub(crate) mod interaction_arm_tests {
             &PendingSelections::new(), &|_| true, &no_result,
         )
         .unwrap();
-        assert!(rec.sends.lock().unwrap().is_empty(), "transient card replaces the send");
-        let upserts = cards.upserts.lock().unwrap();
+        assert!(crate::lock_recover(&rec.sends).is_empty(), "transient card replaces the send");
+        let upserts = crate::lock_recover(&cards.upserts);
         assert_eq!(upserts.len(), 1);
         let message = &upserts[0];
         assert_eq!(message.get("groupTaskId").and_then(Value::as_str), Some("t1"));
@@ -2711,13 +2711,13 @@ pub(crate) mod interaction_arm_tests {
         let cleared: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(vec![]));
         let cl = cleared.clone();
         let mut o = o;
-        o.clear_elicitation_selection = Some(Arc::new(move |pending: &Value| cl.lock().unwrap().push(pending.clone())));
+        o.clear_elicitation_selection = Some(Arc::new(move |pending: &Value| crate::lock_recover(&cl).push(pending.clone())));
         o.task_stream_elicitation_response(
             &context,
             &json!({"type": "elicitation_response", "taskId": "t1", "requestId": "r2"}),
         )
         .unwrap();
-        assert_eq!(cleared.lock().unwrap().len(), 1, "selection cleared");
+        assert_eq!(crate::lock_recover(&cleared).len(), 1, "selection cleared");
         let state = o.repo.read_state().unwrap();
         assert!(
             state.pointer(&format!("/bots/{}/pendingElicitation", key.replace('/', "~1"))).is_none(),
@@ -2751,7 +2751,7 @@ pub(crate) mod interaction_arm_tests {
             &typing, &PendingSelections::new(), &cards, &outbound, &port, &mut gate, &no_result,
         )
         .unwrap();
-        let calls = port.calls.lock().unwrap();
+        let calls = crate::lock_recover(&port.calls);
         assert_eq!(*calls, vec!["create:running".to_string(), "update:card-1:sealed".to_string()], "seal closed the streaming card");
         drop(calls);
         assert!(session.card_handle.is_none());
@@ -2858,8 +2858,8 @@ impl BotsOrchestration {
                 .unwrap()
                 .remove(&json!([session.stream_key, trace]).to_string());
         }
-        self.running_tasks.lock().unwrap().remove(task_id);
-        self.live_status_progress.lock().unwrap().remove(task_id);
+        crate::lock_recover(&self.running_tasks).remove(task_id);
+        crate::lock_recover(&self.live_status_progress).remove(task_id);
         if let Some(stop) = &self.stop_typing {
             stop(task_id);
         }
@@ -2917,7 +2917,7 @@ impl BotsOrchestration {
         );
         // TS: streamSubscriptions.get(key)?.dispose() + delete(key).
         if !is_group && !session.sender.persistent_private {
-            let entry = self.stream_subscriptions.lock().unwrap().remove(&session.stream_key);
+            let entry = crate::lock_recover(&self.stream_subscriptions).remove(&session.stream_key);
             if let Some(entry) = entry {
                 entry.dispose();
             }
@@ -3093,7 +3093,7 @@ pub(crate) mod terminal_arm_tests {
     }
     impl TaskServicePort for FakeTasks {
         fn list_tasks(&self, _: &Value) -> Result<Vec<Value>, String> {
-            let mut queue = self.metas.lock().unwrap();
+            let mut queue = crate::lock_recover(&self.metas);
             if queue.len() > 1 {
                 Ok(queue.remove(0))
             } else {
@@ -3101,7 +3101,7 @@ pub(crate) mod terminal_arm_tests {
             }
         }
         fn task_snapshot(&self, _: &Value, _: &str) -> Result<Value, String> {
-            Ok(self.snapshot.lock().unwrap().clone().unwrap_or(Value::Null))
+            Ok(crate::lock_recover(&self.snapshot).clone().unwrap_or(Value::Null))
         }
         fn task_config_options(&self, _: &Value, _: &str) -> Result<Vec<Value>, String> { Ok(vec![]) }
         fn cancel_bot_group_input(&self, _: &Value, _: &Value) -> Result<Value, String> { Ok(Value::Null) }
@@ -3117,7 +3117,7 @@ pub(crate) mod terminal_arm_tests {
         fn delete(&self, _: &str) {}
         fn upsert(&self, _: &Value, _: &Value, _: &str, _: &Value) -> Result<(), String> { Ok(()) }
         fn finalize(&self, _: &Value, message: &Value) -> Result<(), String> {
-            self.finalized.lock().unwrap().push(message.clone());
+            crate::lock_recover(&self.finalized).push(message.clone());
             Ok(())
         }
     }
@@ -3140,9 +3140,9 @@ pub(crate) mod terminal_arm_tests {
         let stopped: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(vec![]));
         let st = stopped.clone();
         let mut o = o;
-        o.stop_typing = Some(Arc::new(move |task: &str| st.lock().unwrap().push(task.to_string())));
-        o.running_tasks.lock().unwrap().insert("t1".into());
-        o.live_status_progress.lock().unwrap().insert("t1".into(), ("working".into(), "1s".into()));
+        o.stop_typing = Some(Arc::new(move |task: &str| crate::lock_recover(&st).push(task.to_string())));
+        crate::lock_recover(&o.running_tasks).insert("t1".into());
+        crate::lock_recover(&o.live_status_progress).insert("t1".into(), ("working".into(), "1s".into()));
         let mut session = TaskStreamSession::new(TaskStreamSender::new(false, None, None, None), "k".into());
         session.buffer.push_chunk("final answer");
         let mut actor = private_actor("telegram");
@@ -3159,13 +3159,13 @@ pub(crate) mod terminal_arm_tests {
             &complete_event(), &outbound, &tasks, &port, &mut gate, &cards, &|_| true, &no_result,
         )
         .unwrap();
-        let sends = rec.sends.lock().unwrap();
+        let sends = crate::lock_recover(&rec.sends);
         assert_eq!(sends.len(), 1);
         assert_eq!(sends[0].get("text").and_then(Value::as_str), Some("final answer"), "flushed buffer goes out, no fallback");
         drop(sends);
-        assert_eq!(stopped.lock().unwrap().as_slice(), ["t1"]);
-        assert!(o.running_tasks.lock().unwrap().is_empty());
-        assert!(o.live_status_progress.lock().unwrap().is_empty());
+        assert_eq!(crate::lock_recover(&stopped).as_slice(), ["t1"]);
+        assert!(crate::lock_recover(&o.running_tasks).is_empty());
+        assert!(crate::lock_recover(&o.live_status_progress).is_empty());
         let payloads = broadcast_payloads(&broadcast, "bots:task");
         assert_eq!(payloads.len(), 1);
         assert_eq!(payloads[0].get("event").and_then(Value::as_str), Some("completed"));
@@ -3188,7 +3188,7 @@ pub(crate) mod terminal_arm_tests {
             &complete_event(), &outbound, &tasks, &port, &mut gate, &cards, &|_| true, &no_result,
         )
         .unwrap();
-        let sends = rec.sends.lock().unwrap();
+        let sends = crate::lock_recover(&rec.sends);
         assert_eq!(sends.len(), 1);
         assert_eq!(sends[0].get("text").and_then(Value::as_str), Some("Task completed."));
     }
@@ -3214,7 +3214,7 @@ pub(crate) mod terminal_arm_tests {
             &event, &outbound, &tasks, &port, &mut gate, &cards, &|_| true, &no_result,
         )
         .unwrap();
-        assert!(rec.sends.lock().unwrap().is_empty(), "stop notices stay silent in groups");
+        assert!(crate::lock_recover(&rec.sends).is_empty(), "stop notices stay silent in groups");
         let payloads = broadcast_payloads(&broadcast, "bots:task");
         assert_eq!(payloads.len(), 1, "terminal broadcast still goes out");
         assert_eq!(payloads[0].get("event").and_then(Value::as_str), Some("completed"));
@@ -3241,7 +3241,7 @@ pub(crate) mod terminal_arm_tests {
             &complete_event(), &outbound, &tasks, &port, &mut gate, &cards, &|_| true, &no_result,
         )
         .unwrap();
-        assert!(rec.sends.lock().unwrap().is_empty(), "no-@ continuation: empty output never becomes a fallback answer");
+        assert!(crate::lock_recover(&rec.sends).is_empty(), "no-@ continuation: empty output never becomes a fallback answer");
     }
 
     #[test]
@@ -3267,9 +3267,9 @@ pub(crate) mod terminal_arm_tests {
         let hub_disposed = Arc::new(Mutex::new(0usize));
         struct D(Arc<Mutex<usize>>);
         impl super::super::watch::TaskStreamDisposable for D {
-            fn dispose(&self) { *self.0.lock().unwrap() += 1; }
+            fn dispose(&self) { *crate::lock_recover(&self.0) += 1; }
         }
-        o.stream_subscriptions.lock().unwrap().insert(
+        crate::lock_recover(&o.stream_subscriptions).insert(
             "k".into(),
             Arc::new(super::super::watch::WatchSubscription::new(watch.clone(), Some(Box::new(D(hub_disposed.clone()))))),
         );
@@ -3289,16 +3289,16 @@ pub(crate) mod terminal_arm_tests {
             &outbound, &tasks, &port, &mut gate, &cards, &|_| true, &no_result,
         )
         .unwrap();
-        let sends = rec.sends.lock().unwrap();
+        let sends = crate::lock_recover(&rec.sends);
         assert_eq!(sends.len(), 1);
         assert_eq!(sends[0].get("text").and_then(Value::as_str), Some("Task failed: boom"));
         drop(sends);
         assert!(
-            !o.stream_subscriptions.lock().unwrap().contains_key("k"),
+            !crate::lock_recover(&o.stream_subscriptions).contains_key("k"),
             "non-persistent private stream removed from the registry"
         );
-        assert_eq!(*hub_disposed.lock().unwrap(), 1, "hub disposable disposed");
-        assert!(watch.session.lock().unwrap().sender.disposed, "watch session marked disposed");
+        assert_eq!(*crate::lock_recover(&hub_disposed), 1, "hub disposable disposed");
+        assert!(crate::lock_recover(&watch.session).sender.disposed, "watch session marked disposed");
         let payloads = broadcast_payloads(&broadcast, "bots:task");
         assert_eq!(payloads[0].get("event").and_then(Value::as_str), Some("error"));
         assert_eq!(payloads[0].get("error").and_then(Value::as_str), Some("boom"));
@@ -3322,7 +3322,7 @@ pub(crate) mod terminal_arm_tests {
             &outbound, &tasks, &port, &mut gate, &cards, &|_| true, &no_result,
         )
         .unwrap();
-        let calls = port.calls.lock().unwrap();
+        let calls = crate::lock_recover(&port.calls);
         assert_eq!(*calls, vec!["create:error".to_string()], "empty card gets the failure text and a final error sync");
     }
 
@@ -3349,7 +3349,7 @@ pub(crate) mod terminal_arm_tests {
             &complete_event(), &outbound, &tasks, &port, &mut gate, &cards, &|_| true, &no_result,
         )
         .unwrap();
-        assert!(rec.sends.lock().unwrap().len() <= 1);
+        assert!(crate::lock_recover(&rec.sends).len() <= 1);
         let payloads = broadcast_payloads(&broadcast, "bots:task");
         assert_eq!(
             payloads[0].pointer("/task/status").and_then(Value::as_str),
@@ -3368,7 +3368,7 @@ pub(crate) mod terminal_arm_tests {
         let cleared: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(vec![]));
         let cl = cleared.clone();
         let mut o = o;
-        o.clear_elicitation_selection = Some(Arc::new(move |pending: &Value| cl.lock().unwrap().push(pending.clone())));
+        o.clear_elicitation_selection = Some(Arc::new(move |pending: &Value| crate::lock_recover(&cl).push(pending.clone())));
         let mut session = TaskStreamSession::new(TaskStreamSender::new(false, None, None, None), "k".into());
         let mut actor = private_actor("telegram");
         let mut context = ctx;
@@ -3384,8 +3384,8 @@ pub(crate) mod terminal_arm_tests {
             &complete_event(), &outbound, &tasks, &port, &mut gate, &term, &|_| true, &no_result,
         )
         .unwrap();
-        assert_eq!(cleared.lock().unwrap().len(), 1, "selection cleared");
-        let finalized = term.finalized.lock().unwrap();
+        assert_eq!(crate::lock_recover(&cleared).len(), 1, "selection cleared");
+        let finalized = crate::lock_recover(&term.finalized);
         assert_eq!(finalized.len(), 1);
         assert_eq!(
             finalized[0].pointer("/elicitation/status").and_then(Value::as_str),
@@ -3417,7 +3417,7 @@ impl BotsOrchestration {
     /// TS setRuntimeStatus: shallow spread-merge over the stored runtime info.
     pub fn set_runtime_status(&self, status: &Value) {
         let bot_id = s(status, "botId").unwrap_or("").to_string();
-        let mut map = self.runtime_by_bot_id.lock().unwrap();
+        let mut map = crate::lock_recover(&self.runtime_by_bot_id);
         let mut merged = map
             .get(&bot_id)
             .and_then(|e| e.as_object().cloned())
@@ -3559,7 +3559,7 @@ impl BotsOrchestration {
             let id = (self.new_uuid)();
             session.sender.private_delivery_failed = false;
             let bot_id = s(bot, "id").unwrap_or("").to_string();
-            self.failed_private_deliveries.lock().unwrap().insert(
+            crate::lock_recover(&self.failed_private_deliveries).insert(
                 bot_id.clone(),
                 FailedPrivateDelivery {
                     id: id.clone(),
@@ -3628,7 +3628,7 @@ pub(crate) mod wrapper_tests {
             &PendingSelections::new(), &typing, &|_| true, &no_result,
         )
         .unwrap();
-        let sends = rec.sends.lock().unwrap();
+        let sends = crate::lock_recover(&rec.sends);
         assert_eq!(sends.len(), 1, "wrapper dispatched the permission arm");
         assert_eq!(
             sends[0].pointer("/selection/id").and_then(Value::as_str),
@@ -3656,7 +3656,7 @@ pub(crate) mod wrapper_tests {
             &PendingSelections::new(), &typing, &|_| true, &no_result,
         )
         .unwrap();
-        let sends = rec.sends.lock().unwrap();
+        let sends = crate::lock_recover(&rec.sends);
         assert_eq!(sends.len(), 1);
         assert_eq!(sends[0].get("text").and_then(Value::as_str), Some("Task completed."));
     }
@@ -3684,7 +3684,7 @@ pub(crate) mod wrapper_tests {
             &PendingSelections::new(), &typing, &|_| true, &no_result,
         )
         .unwrap();
-        let sends = rec.sends.lock().unwrap();
+        let sends = crate::lock_recover(&rec.sends);
         assert_eq!(sends.len(), 1, "inner terminal event dispatched through the batch");
         assert_eq!(sends[0].get("text").and_then(Value::as_str), Some("Task completed."));
     }
@@ -3713,7 +3713,7 @@ pub(crate) mod wrapper_tests {
         )
         .unwrap();
         assert!(!session.sender.private_delivery_failed, "flag cleared once parked");
-        let parked = o.failed_private_deliveries.lock().unwrap();
+        let parked = crate::lock_recover(&o.failed_private_deliveries);
         let entry = parked.get("b1").expect("retry entry parked");
         assert_eq!(entry.task_id, "t1");
         assert_eq!(entry.binding_id.as_deref(), Some("pb1"));
@@ -3723,7 +3723,7 @@ pub(crate) mod wrapper_tests {
             Some("partial answer"),
             "retry message carries the assembled reply, not the error"
         );
-        let runtimes = o.runtime_by_bot_id.lock().unwrap();
+        let runtimes = crate::lock_recover(&o.runtime_by_bot_id);
         let runtime = runtimes.get("b1").expect("runtime status written");
         assert_eq!(runtime.get("deliveryRetryId").and_then(Value::as_str), Some(entry.id.as_str()));
         assert_eq!(runtime.get("status").and_then(Value::as_str), Some("idle"));
@@ -3751,7 +3751,7 @@ pub(crate) mod wrapper_tests {
             &PendingSelections::new(), &typing, &|_| true, &no_result,
         )
         .unwrap();
-        assert!(o.failed_private_deliveries.lock().unwrap().is_empty());
-        assert!(o.runtime_by_bot_id.lock().unwrap().is_empty());
+        assert!(crate::lock_recover(&o.failed_private_deliveries).is_empty());
+        assert!(crate::lock_recover(&o.runtime_by_bot_id).is_empty());
     }
 }

@@ -85,7 +85,7 @@ impl BotsOrchestration {
         let key = format!("{provider}:{bot_id}:{reason}");
         let now = (self.now)();
         {
-            let mut seen = self.automation_delivery_warnings.lock().unwrap();
+            let mut seen = crate::lock_recover(&self.automation_delivery_warnings);
             let previous = seen.get(&key).copied().unwrap_or(0);
             if now - previous < AUTOMATION_DELIVERY_WARNING_TTL_MS {
                 return;
@@ -113,7 +113,7 @@ impl BotsOrchestration {
             .and_then(Value::as_object)
             .map(|m| m.len())
             .unwrap_or(0);
-        let runtimes = self.runtime_by_bot_id.lock().unwrap();
+        let runtimes = crate::lock_recover(&self.runtime_by_bot_id);
         let bot_runtime: Vec<Value> = bots
             .iter()
             .map(|bot| {
@@ -362,7 +362,7 @@ impl BotsOrchestration {
         for (key, context) in &bots {
             let mut ctx = context.clone();
             if ctx.get("group").map(Value::is_object) == Some(true) {
-                let preparation = self.topic_preparation.lock().unwrap().snapshot(key);
+                let preparation = crate::lock_recover(&self.topic_preparation).snapshot(key);
                 let preparation = serde_json::to_value(preparation).map_err(|e| e.to_string())?;
                 let mut group = obj(ctx.get("group").unwrap_or(&Value::Null));
                 group.insert("preparation".into(), preparation);
@@ -452,7 +452,7 @@ impl BotsOrchestration {
         let rejected = || "Saved group result cannot be reconciled in the current state".to_string();
         let reconciled;
         {
-            let _write = self.state_write_lock.lock().unwrap();
+            let _write = crate::lock_recover(&self.state_write_lock);
             let config = self.repo.read_config()?;
             let bot = find_bot(&config, bot_id);
             let mut state = self.repo.read_state()?;
@@ -563,7 +563,7 @@ impl BotsOrchestration {
         let delivery_id = s(params, "deliveryId").unwrap_or("");
         let unavailable = || "Private delivery is no longer available".to_string();
         {
-            let mut map = self.failed_private_deliveries.lock().unwrap();
+            let mut map = crate::lock_recover(&self.failed_private_deliveries);
             let Some(failed) = map.get_mut(bot_id) else { return Err(unavailable()) };
             if failed.id != delivery_id || failed.sending {
                 return Err(unavailable());
@@ -587,13 +587,13 @@ impl BotsOrchestration {
             failed.sending = true;
         }
         let send_result = (|| {
-            let failed = self.failed_private_deliveries.lock().unwrap().get(bot_id).cloned();
+            let failed = crate::lock_recover(&self.failed_private_deliveries).get(bot_id).cloned();
             let Some(failed) = failed else { return Err(unavailable()) };
             let config = self.repo.read_config()?;
             let bot = find_bot(&config, bot_id).ok_or_else(unavailable)?;
             outbound.send_outbound(&bot, &failed.message, None)
         })();
-        let mut map = self.failed_private_deliveries.lock().unwrap();
+        let mut map = crate::lock_recover(&self.failed_private_deliveries);
         if let Some(failed) = map.get_mut(bot_id) {
             failed.sending = false;
         }
@@ -603,7 +603,7 @@ impl BotsOrchestration {
             drop(map);
             // TS setRuntimeStatus({...runtime, deliveryRetryId: undefined,
             // deliveryError: undefined}): the keys drop on the wire.
-            let mut runtimes = self.runtime_by_bot_id.lock().unwrap();
+            let mut runtimes = crate::lock_recover(&self.runtime_by_bot_id);
             if let Some(runtime) = runtimes.get_mut(bot_id) {
                 let r = obj_mut(runtime);
                 r.remove("deliveryRetryId");

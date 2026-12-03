@@ -371,7 +371,7 @@ impl<F: Fn(&str, &str) -> Result<(), String> + Send + Sync> GroupInputReactionUp
     }
 
     pub fn update(&self, key: &str, state: &str) -> Result<(), String> {
-        let mut g = self.entries.lock().unwrap();
+        let mut g = crate::lock_recover(&self.entries);
         if let Some((desired, applied)) = g.get_mut(key) {
             if reaction_rank(state) < reaction_rank(desired) || (reaction_rank(desired) == 2 && state != desired.as_str()) {
                 return Ok(());
@@ -417,7 +417,7 @@ impl GroupMemberDirectory {
     }
 
     pub fn read(&self, key: &str, read_page: impl Fn(Option<&str>) -> Result<GroupMemberPage, String>) -> Result<BTreeMap<String, String>, String> {
-        let mut cache = self.cache.lock().unwrap();
+        let mut cache = crate::lock_recover(&self.cache);
         let now = (self.now)();
         if let Some((_, (expires, value))) = cache.iter().find(|(k, _)| k == key) {
             if *expires > now {

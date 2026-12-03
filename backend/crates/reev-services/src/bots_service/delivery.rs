@@ -69,7 +69,7 @@ impl GroupDeliveryThrottle {
     pub fn wait_turn(&self, chat_key: &str) {
         let at = {
             let now = (self.now)();
-            let mut map = self.next_send_at.lock().unwrap();
+            let mut map = crate::lock_recover(&self.next_send_at);
             let at = map.get(chat_key).copied().unwrap_or(now).max(now);
             map.insert(chat_key.to_string(), at + 250);
             at
@@ -80,7 +80,7 @@ impl GroupDeliveryThrottle {
         }
         // An idle key must not linger; a later reservation must keep its
         // slot, so only clear when nothing is booked past now.
-        let mut map = self.next_send_at.lock().unwrap();
+        let mut map = crate::lock_recover(&self.next_send_at);
         if map.get(chat_key).copied().unwrap_or(0) <= (self.now)() {
             map.remove(chat_key);
         }
@@ -122,11 +122,11 @@ impl GroupQueueCardSync {
 
     fn change(&self, key: &str, mutate: &dyn Fn(&Value) -> Value) -> Result<(), String> {
         let lock = {
-            let mut ops = self.operations.lock().unwrap();
+            let mut ops = crate::lock_recover(&self.operations);
             ops.entry(key.to_string()).or_insert_with(|| Arc::new(Mutex::new(()))).clone()
         };
         let result = {
-            let _guard = lock.lock().unwrap();
+            let _guard = crate::lock_recover(&lock);
             self.store.mutate(key, mutate)?;
             let current = self.store.read(key)?;
             match current {
@@ -150,7 +150,7 @@ impl GroupQueueCardSync {
             }
         };
         {
-            let mut ops = self.operations.lock().unwrap();
+            let mut ops = crate::lock_recover(&self.operations);
             if Arc::strong_count(&lock) == 2 {
                 ops.remove(key);
             }
@@ -293,18 +293,18 @@ impl GroupResultDelivery {
     pub fn deliver(&self, result: &Value, retry: bool) -> Result<(), String> {
         let id = str_field(result, "id").unwrap_or("").to_string();
         let lock = {
-            let mut map = self.in_flight.lock().unwrap();
+            let mut map = crate::lock_recover(&self.in_flight);
             map.entry(id.clone()).or_insert_with(|| Arc::new(Mutex::new(()))).clone()
         };
         let outcome = {
-            let _guard = lock.lock().unwrap();
-            self.active.lock().unwrap().insert(id.clone());
+            let _guard = crate::lock_recover(&lock);
+            crate::lock_recover(&self.active).insert(id.clone());
             let r = self.deliver_locked(result, retry);
-            self.active.lock().unwrap().remove(&id);
+            crate::lock_recover(&self.active).remove(&id);
             r
         };
         {
-            let mut map = self.in_flight.lock().unwrap();
+            let mut map = crate::lock_recover(&self.in_flight);
             if Arc::strong_count(&lock) == 2 {
                 map.remove(&id);
             }
@@ -383,7 +383,7 @@ impl GroupResultDelivery {
 
     /// TS isInFlight.
     pub fn is_in_flight(&self, id: &str) -> bool {
-        self.active.lock().unwrap().contains(id)
+        crate::lock_recover(&self.active).contains(id)
     }
 
     /// TS project: an active send only projects pending; it never rewrites

@@ -130,8 +130,8 @@ impl TypingManager {
             return;
         };
         {
-            let targets = self.targets.lock().unwrap();
-            let stops = self.interval_stops.lock().unwrap();
+            let targets = crate::lock_recover(&self.targets);
+            let stops = crate::lock_recover(&self.interval_stops);
             if targets.contains_key(task_id) || stops.contains_key(task_id) {
                 return;
             }
@@ -149,7 +149,7 @@ impl TypingManager {
         if capabilities.send {
             let _ = adapter.send_typing(&bot, &target);
             let stop = Arc::new(AtomicBool::new(false));
-            self.interval_stops.lock().unwrap().insert(task_id.to_string(), stop.clone());
+            crate::lock_recover(&self.interval_stops).insert(task_id.to_string(), stop.clone());
             if self.spawn_intervals {
                 let interval = self.interval_ms;
                 std::thread::spawn(move || loop {
@@ -165,20 +165,20 @@ impl TypingManager {
 
     /// TS stopTyping: stop the adapter target or clear the interval.
     pub fn stop_typing(&self, task_id: &str) {
-        let active = self.targets.lock().unwrap().remove(task_id);
+        let active = crate::lock_recover(&self.targets).remove(task_id);
         if let Some((bot, target)) = active {
             if let Some(adapter) = self.adapter(&bot) {
                 let _ = adapter.stop_typing(&bot, &target);
             }
         }
-        if let Some(stop) = self.interval_stops.lock().unwrap().remove(task_id) {
+        if let Some(stop) = crate::lock_recover(&self.interval_stops).remove(task_id) {
             stop.store(true, Ordering::SeqCst);
         }
     }
 
     /// Active long-running target count (tests + status projections).
     pub fn active_target_count(&self) -> usize {
-        self.targets.lock().unwrap().len() + self.interval_stops.lock().unwrap().len()
+        crate::lock_recover(&self.targets).len() + crate::lock_recover(&self.interval_stops).len()
     }
 }
 

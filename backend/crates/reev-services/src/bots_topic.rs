@@ -63,22 +63,22 @@ pub struct TopicContinuation<T: Send + 'static, P: TopicContinuationPorts<T>> {
 }
 
 fn fail_all<T: Send + 'static, P: TopicContinuationPorts<T>>(ports: &P, st: &Shared<T>, error: &str) {
-    let ids: Vec<String> = st.0.lock().unwrap().pending.drain(..).map(|p| p.id).collect();
+    let ids: Vec<String> = crate::lock_recover(&st.0).pending.drain(..).map(|p| p.id).collect();
     ports.failed(&ids, error);
 }
 
 fn drain<T: Send + 'static, P: TopicContinuationPorts<T>>(ports: Arc<P>, st: Shared<T>) {
     'outer: loop {
         {
-            let mut g = st.0.lock().unwrap();
+            let mut g = crate::lock_recover(&st.0);
             if g.pending.is_empty() {
                 g.draining = false;
                 st.1.notify_all();
                 return;
             }
         }
-        let gen = st.0.lock().unwrap().generation;
-        let cancelled = || st.0.lock().unwrap().generation != gen;
+        let gen = crate::lock_recover(&st.0).generation;
+        let cancelled = || crate::lock_recover(&st.0).generation != gen;
 
         let run_id = match ports.read_running_run() {
             Ok(r) => r,
@@ -111,7 +111,7 @@ fn drain<T: Send + 'static, P: TopicContinuationPorts<T>>(ports: Arc<P>, st: Sha
         let mut results: Vec<Result<T, String>> = Vec::new();
         loop {
             {
-                let mut g = st.0.lock().unwrap();
+                let mut g = crate::lock_recover(&st.0);
                 batch.append(&mut g.pending);
             }
             while results.len() < batch.len() {
@@ -129,7 +129,7 @@ fn drain<T: Send + 'static, P: TopicContinuationPorts<T>>(ports: Arc<P>, st: Sha
                 };
                 results.push(r);
             }
-            if st.0.lock().unwrap().pending.is_empty() {
+            if crate::lock_recover(&st.0).pending.is_empty() {
                 break;
             }
         }
@@ -160,7 +160,7 @@ impl<T: Send + 'static, P: TopicContinuationPorts<T>> TopicContinuation<T, P> {
 
     /// Returns false for a duplicate id (the original's `seen` set survives cancellation).
     pub fn receive<F: FnOnce() -> Result<T, String> + Send + 'static>(&self, id: String, prepare: F) -> bool {
-        let mut g = self.st.0.lock().unwrap();
+        let mut g = crate::lock_recover(&self.st.0);
         if !g.seen.insert(id.clone()) {
             return false;
         }
@@ -180,14 +180,14 @@ impl<T: Send + 'static, P: TopicContinuationPorts<T>> TopicContinuation<T, P> {
     }
 
     pub fn cancel(&self) {
-        let mut g = self.st.0.lock().unwrap();
+        let mut g = crate::lock_recover(&self.st.0);
         g.generation += 1;
         g.pending.clear();
     }
 
     /// Blocks until no drain is in flight (`while (draining) await draining`).
     pub fn settled(&self) {
-        let mut g = self.st.0.lock().unwrap();
+        let mut g = crate::lock_recover(&self.st.0);
         while g.draining {
             g = self.st.1.wait(g).unwrap();
         }

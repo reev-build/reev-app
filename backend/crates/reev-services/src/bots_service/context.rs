@@ -175,7 +175,7 @@ impl BotsOrchestration {
             let topic_key = get_bot_state_key(&topic)?;
             let parent_state_key = get_bot_state_key(&parent)?;
             {
-                let _g = self.state_write_lock.lock().unwrap();
+                let _g = crate::lock_recover(&self.state_write_lock);
                 let mut latest = self.repo.read_state()?;
                 let bots = obj_mut(latest.get_mut("bots").unwrap());
                 let current_parent = bots.get(&parent_state_key).cloned();
@@ -259,7 +259,7 @@ impl BotsOrchestration {
         let bot_id = bot.get("id").and_then(Value::as_str).unwrap_or("").to_string();
         let recipient = actor.get("providerUserId").and_then(Value::as_str).unwrap_or("");
         {
-            let _g = self.state_write_lock.lock().unwrap();
+            let _g = crate::lock_recover(&self.state_write_lock);
             let mut state = self.repo.read_state()?;
             let bots = obj_mut(state.get_mut("bots").unwrap());
             if let Some(latest) = bots.get(&bot_id).cloned() {

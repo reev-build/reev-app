@@ -1358,7 +1358,7 @@ where
                     return;
                 }
                 let value = run(&items[index], index);
-                results.lock().unwrap()[index] = Some(value);
+                crate::lock_recover(&results)[index] = Some(value);
             });
         }
     });
@@ -1736,7 +1736,7 @@ impl<T: super::client::ShareHttpTransport> ConversationShareService<T> {
     }
 
     pub fn set_import_progress(&self, f: Option<Box<dyn Fn(&ConversationShareImportProgress) + Send + Sync>>) {
-        *self.import_progress.lock().unwrap() = f;
+        *crate::lock_recover(&self.import_progress) = f;
     }
 
     pub fn get_capabilities(&self) -> Result<Capabilities, ShareError> {
@@ -2322,7 +2322,7 @@ impl<T: super::client::ShareHttpTransport> ConversationShareService<T> {
                 &input.session_id,
                 product_turn_id,
             );
-            let mut store = self.preview_snapshots.lock().unwrap();
+            let mut store = crate::lock_recover(&self.preview_snapshots);
             if stat_settled {
                 store.set(
                     key,
@@ -2398,7 +2398,7 @@ impl<T: super::client::ShareHttpTransport> ConversationShareService<T> {
                 &input.session_id,
             );
         }
-        self.publish_phases.lock().unwrap().remove(operation_id);
+        crate::lock_recover(&self.publish_phases).remove(operation_id);
         result
     }
 
@@ -2416,7 +2416,7 @@ impl<T: super::client::ShareHttpTransport> ConversationShareService<T> {
             session_id,
             "",
         );
-        self.preview_snapshots.lock().unwrap().clear_prefix(&prefix);
+        crate::lock_recover(&self.preview_snapshots).clear_prefix(&prefix);
     }
 
     fn publish_inner(
@@ -2505,7 +2505,7 @@ impl<T: super::client::ShareHttpTransport> ConversationShareService<T> {
         let mut preflight_snapshots: HashMap<String, super::discovery::PreviewPreflightSnapshot> =
             HashMap::new();
         {
-            let store = self.preview_snapshots.lock().unwrap();
+            let store = crate::lock_recover(&self.preview_snapshots);
             for pt in &selected.product_turn_ids {
                 let key = preview_preflight_key(
                     Some(&input.workspace_path),
@@ -2743,7 +2743,7 @@ impl<T: super::client::ShareHttpTransport> ConversationShareService<T> {
     }
 
     fn report_import_progress(&self, operation_id: &str, phase: &str, completed: u64, total: u64) {
-        if let Some(f) = self.import_progress.lock().unwrap().as_ref() {
+        if let Some(f) = crate::lock_recover(&self.import_progress).as_ref() {
             f(&ConversationShareImportProgress {
                 operation_id: operation_id.to_string(),
                 phase: phase.to_string(),
@@ -2769,14 +2769,14 @@ impl<T: super::client::ShareHttpTransport> ConversationShareService<T> {
             .unwrap()
             .get(&key)
             .cloned()
-            .or_else(|| self.completed_imports_by_workspace.lock().unwrap().get(&workspace_keyed_share).cloned())
+            .or_else(|| crate::lock_recover(&self.completed_imports_by_workspace).get(&workspace_keyed_share).cloned())
         {
             return Ok(ImportConversationShareResult { reused: true, ..r });
         }
         let result = self.import_share_internal(input, operation_id).map_err(normalize_connection_error);
         if let Ok(r) = &result {
-            self.completed_imports.lock().unwrap().insert(key, r.clone());
-            self.completed_imports_by_workspace.lock().unwrap().insert(workspace_keyed_share, r.clone());
+            crate::lock_recover(&self.completed_imports).insert(key, r.clone());
+            crate::lock_recover(&self.completed_imports_by_workspace).insert(workspace_keyed_share, r.clone());
             let _ = self.persist_completed_import_index();
         }
         result
@@ -3118,13 +3118,13 @@ impl<T: super::client::ShareHttpTransport> ConversationShareService<T> {
                 reused: true,
                 fallback_reason: None,
             };
-            self.completed_imports.lock().unwrap().insert(key.clone(), result.clone());
-            self.completed_imports_by_workspace.lock().unwrap().insert(workspace_keyed_share, result);
+            crate::lock_recover(&self.completed_imports).insert(key.clone(), result.clone());
+            crate::lock_recover(&self.completed_imports_by_workspace).insert(workspace_keyed_share, result);
         }
     }
 
     fn persist_completed_import_index(&self) -> Result<(), ShareError> {
-        let data: HashMap<_, _> = self.completed_imports.lock().unwrap().clone();
+        let data: HashMap<_, _> = crate::lock_recover(&self.completed_imports).clone();
         let tmp = self.import_index_path().with_extension(format!("{}.tmp", uuid4()));
         std::fs::write(&tmp, serde_json::to_string(&data).map_err(|e| ShareError::new("io", e.to_string()))?)
             .and_then(|_| std::fs::rename(&tmp, self.import_index_path()))
@@ -3186,7 +3186,7 @@ impl<T: super::client::ShareHttpTransport> ConversationShareService<T> {
                         .lock()
                         .unwrap()
                         .insert(format!("{workspace_keyed_share}\u{0}{client_request_id}"), result.clone());
-                    self.completed_imports_by_workspace.lock().unwrap().insert(workspace_keyed_share, result);
+                    crate::lock_recover(&self.completed_imports_by_workspace).insert(workspace_keyed_share, result);
                     let _ = self.persist_completed_import_index();
                 }
                 let _ = std::fs::remove_file(&marker_path);

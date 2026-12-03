@@ -8,6 +8,14 @@
 
 //! REEV host services (settings, credentials, OAuth session store, provider config, model selection).
 //! Sync core with file-lock + atomic-write persistence, compatible with the original `~/.zcode/v2` files.
+/// Lock poisoning is self-healing for this state (it is rebuilt or re-read on the next call), so
+/// recover the guard instead of cascading a panic from an unrelated thread - the same wedge class
+/// as the engine (overlay 103), tools (104), android/hub/extensions (107) and protocol (108) fixes.
+#[allow(dead_code)]
+pub(crate) fn lock_recover<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 pub mod bot_project_runtime;
 pub mod bots_types;
 pub mod bots_messages;

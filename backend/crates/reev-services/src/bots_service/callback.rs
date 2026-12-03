@@ -517,10 +517,10 @@ impl BotsOrchestration {
                             // The "reconnecting" notice must go out before
                             // ensureConnected starts.
                             let _ = outbound_svc.send_outbound(&bot_value, &reply, None);
-                            *s.lock().unwrap() = Some(reply);
+                            *crate::lock_recover(&s) = Some(reply);
                         }),
                     )?;
-                    reconnect_starting_reply = starting.lock().unwrap().clone();
+                    reconnect_starting_reply = crate::lock_recover(&starting).clone();
                     Ok(out)
                 } else {
                     (ports.handle_inbound)(&inbound_message)

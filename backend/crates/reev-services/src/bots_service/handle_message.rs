@@ -420,7 +420,7 @@ impl BotsOrchestration {
                     is_current,
                 );
             }
-            self.running_tasks.lock().unwrap().insert(task_id.clone());
+            crate::lock_recover(&self.running_tasks).insert(task_id.clone());
             // TS watchTaskStream(...): fire-and-forget; start failures surface
             // through the task stream itself.
             let _ = self.watch_task_stream(
@@ -494,7 +494,7 @@ impl BotsOrchestration {
         }
         let task_id = s(&context, "activeTaskId").unwrap_or("").to_string();
         self.broadcast_task_list_change(&context, &task_id, "resumed", None);
-        self.running_tasks.lock().unwrap().insert(task_id.clone());
+        crate::lock_recover(&self.running_tasks).insert(task_id.clone());
         let _ = self.watch_task_stream(
             ports.tasks, None, None, &bot, actor, &context, &user, &Value::Bool(false),
         );

@@ -66,7 +66,7 @@ impl GroupAdminAttention {
         actor.get("chatId").and_then(Value::as_str)?;
         let owner = owner?;
         let key = format!("{}:{}", Self::scope(actor, owner), reason);
-        let mut sent = self.sent.lock().unwrap();
+        let mut sent = crate::lock_recover(&self.sent);
         if sent.contains(&key) {
             return Some(vec![]);
         }
@@ -83,7 +83,7 @@ impl GroupAdminAttention {
     }
 
     pub fn clear(&self, actor: Option<&Value>, owner: Option<&str>, reason: Option<&str>) {
-        let mut sent = self.sent.lock().unwrap();
+        let mut sent = crate::lock_recover(&self.sent);
         let Some(actor) = actor else {
             sent.clear();
             return;
@@ -224,11 +224,11 @@ impl BotsOrchestration {
     pub fn read_locale(&self) -> Option<String> {
         if let Some(f) = &self.read_locale {
             if let Some(v) = f() {
-                *self.cached_locale.lock().unwrap() = Some(v.clone());
+                *crate::lock_recover(&self.cached_locale) = Some(v.clone());
                 return Some(v);
             }
         }
-        self.cached_locale.lock().unwrap().clone()
+        crate::lock_recover(&self.cached_locale).clone()
     }
 
     /// TS blockDisconnectedRemoteWorkspace.
@@ -727,7 +727,7 @@ impl BotsOrchestration {
         let key = get_bot_conversation_key(&Value::Object(key_actor))?;
         let active;
         {
-            let _g = self.state_write_lock.lock().unwrap();
+            let _g = crate::lock_recover(&self.state_write_lock);
             let mut state = self.repo.read_state()?;
             let bots = obj_mut(state.get_mut("bots").unwrap());
             let parent = bots
@@ -755,7 +755,7 @@ impl BotsOrchestration {
                     chat_id,
                 ])
                 .to_string();
-                let mut epochs = self.group_history_epoch.lock().unwrap();
+                let mut epochs = crate::lock_recover(&self.group_history_epoch);
                 *epochs.entry(epoch_key).or_insert(0) += 1;
             }
             if enabled.is_some() {
@@ -812,7 +812,7 @@ impl BotsOrchestration {
             context.pointer("/group/chatId").cloned().unwrap_or(Value::Null),
         ])
         .to_string();
-        let bot_epoch = self.bot_history_epoch.lock().unwrap().get(bot_id).copied().unwrap_or(0);
+        let bot_epoch = crate::lock_recover(&self.bot_history_epoch).get(bot_id).copied().unwrap_or(0);
         let group_epoch = self
             .group_history_epoch
             .lock()

@@ -106,7 +106,7 @@ pub fn read_tenant_access_token(
     };
     let cache_key = format!("{}:{}:{}", get_feishu_domain_provider(&bot.provider), app_id, credential_ref);
     {
-        let guard = cache.lock().unwrap();
+        let guard = crate::lock_recover(&cache);
         if let Some(cached) = guard.get(&cache_key) {
             if cached.expires_at > now_ms() + 60_000 {
                 return Ok(Some(cached.token.clone()));
@@ -136,7 +136,7 @@ pub fn read_tenant_access_token(
     }
     let token = token.unwrap();
     let expire = payload.get("expire").and_then(Value::as_f64).filter(|e| e.is_finite() && *e > 0.0);
-    let mut guard = cache.lock().unwrap();
+    let mut guard = crate::lock_recover(&cache);
     match expire {
         // Feishu may hand back an older token; caching a fixed 90 minutes would overshoot its real
         // remaining lifetime. Measure from the request start so network time is not credited.
@@ -461,7 +461,7 @@ fn read_feishu_user_display_name(
         trimmed
     );
     {
-        let guard = name_cache.lock().unwrap();
+        let guard = crate::lock_recover(&name_cache);
         if let Some(cached) = guard.get(&cache_key) {
             if cached.expires_at > now_ms() {
                 return Ok(cached.name.clone());
@@ -494,7 +494,7 @@ fn read_feishu_user_display_name(
         ));
     }
     let name = resolve_feishu_user_display_name(&payload);
-    name_cache.lock().unwrap().insert(cache_key, FeishuCachedName { name: name.clone(), expires_at: now_ms() + FEISHU_USER_NAME_CACHE_MS });
+    crate::lock_recover(&name_cache).insert(cache_key, FeishuCachedName { name: name.clone(), expires_at: now_ms() + FEISHU_USER_NAME_CACHE_MS });
     Ok(name)
 }
 
@@ -519,7 +519,7 @@ fn add_feishu_typing_reaction(
         return Ok(());
     };
     let key = typing_reaction_key(bot, message_id);
-    if reaction_ids.lock().unwrap().contains_key(&key) {
+    if crate::lock_recover(&reaction_ids).contains_key(&key) {
         return Ok(());
     }
     let response = fetch_bot_provider_json(
@@ -542,7 +542,7 @@ fn add_feishu_typing_reaction(
         return Err(ProviderError::msg(rs(rec(Some(&payload)), "msg").unwrap_or("Feishu add typing reaction failed.").to_string()));
     }
     if let Some(reaction_id) = payload.get("data").and_then(|d| rs(rec(Some(d)), "reaction_id")) {
-        reaction_ids.lock().unwrap().insert(key, reaction_id.to_string());
+        crate::lock_recover(&reaction_ids).insert(key, reaction_id.to_string());
     }
     Ok(())
 }
@@ -557,7 +557,7 @@ fn delete_feishu_typing_reaction(
     message_id: &str,
 ) -> Result<(), ProviderError> {
     let key = typing_reaction_key(bot, message_id);
-    let reaction_id = reaction_ids.lock().unwrap().get(&key).cloned();
+    let reaction_id = crate::lock_recover(&reaction_ids).get(&key).cloned();
     let Some(reaction_id) = reaction_id else {
         return Ok(());
     };
@@ -580,7 +580,7 @@ fn delete_feishu_typing_reaction(
     if payload.get("code").and_then(Value::as_i64) != Some(0) {
         return Err(ProviderError::msg(rs(rec(Some(&payload)), "msg").unwrap_or("Feishu delete typing reaction failed.").to_string()));
     }
-    reaction_ids.lock().unwrap().remove(&key);
+    crate::lock_recover(&reaction_ids).remove(&key);
     Ok(())
 }
 
@@ -1333,7 +1333,7 @@ fn normalize_feishu_history_message(
             return Err("History card content unavailable".to_string());
         }
     }
-    raw_messages.lock().unwrap().insert(message_id.clone(), raw.clone());
+    crate::lock_recover(&raw_messages).insert(message_id.clone(), raw.clone());
     let content_value = content.clone().map(Value::Object).unwrap_or(Value::Null);
     let create_time = rs(Some(raw_record), "create_time").unwrap_or("");
     let created_at = if create_time.is_empty() { 0.0 } else { create_time.parse::<f64>().unwrap_or(f64::NAN) };
@@ -1427,7 +1427,7 @@ fn read_feishu_topic_history(
 
         fn hydrate(&self, message: BotTopicMessage) -> crate::bots_topic::BoxFuture<'_, Result<BotTopicMessage, String>> {
             Box::pin(async move {
-                let raw = self.raw_messages.lock().unwrap().get(&message.id).cloned().unwrap_or(Value::Null);
+                let raw = crate::lock_recover(&self.raw_messages).get(&message.id).cloned().unwrap_or(Value::Null);
                 normalize_feishu_history_message(&self.client, &self.bot, &self.token, &self.raw_messages, &raw, true)
             })
         }
@@ -1565,7 +1565,7 @@ fn prepare_feishu_callback_payload(provider: &FeishuBotProvider, bot: &BotConfig
         return Ok(payload.clone());
     }
     let identity_key = format!("{}:{}", bot.provider, bot.feishu_app_id.clone().unwrap_or_default());
-    let cached_open_id = provider.bot_open_ids.lock().unwrap().get(&identity_key).cloned();
+    let cached_open_id = crate::lock_recover(&provider.bot_open_ids).get(&identity_key).cloned();
     let open_id = match cached_open_id {
         Some(open_id) => open_id,
         None => {
@@ -1583,7 +1583,7 @@ fn prepare_feishu_callback_payload(provider: &FeishuBotProvider, bot: &BotConfig
             let open_id = body.get("bot").and_then(|b| rs(rec(Some(b)), "open_id")).map(str::to_string);
             match open_id {
                 Some(open_id) if response.ok && body.get("code").and_then(Value::as_i64) == Some(0) => {
-                    provider.bot_open_ids.lock().unwrap().insert(identity_key, open_id.clone());
+                    crate::lock_recover(&provider.bot_open_ids).insert(identity_key, open_id.clone());
                     open_id
                 }
                 _ => {
@@ -2138,7 +2138,7 @@ impl BotProviderAdapter for FeishuBotProvider {
 
     fn update_input_reaction(&self, bot: &BotConfig, message_id: &str, state: &str) -> Result<(), ProviderError> {
         let bot_key = json!([bot.provider, bot.id, bot.feishu_app_id, bot.credential_ref]).to_string();
-        self.reaction_bots.lock().unwrap().insert(bot_key.clone(), bot.clone());
+        crate::lock_recover(&self.reaction_bots).insert(bot_key.clone(), bot.clone());
         self.reaction_updater.update(&json!([bot_key, message_id]).to_string(), state).map_err(ProviderError::msg)
     }
 }

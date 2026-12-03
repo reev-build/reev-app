@@ -273,7 +273,7 @@ impl BotsOrchestration {
         if !self.context_exists(bot_id)? {
             return Ok(());
         }
-        let _g = self.state_write_lock.lock().unwrap();
+        let _g = crate::lock_recover(&self.state_write_lock);
         let now = (self.now)();
         self.repo.update_context(bot_id, &|current| {
             current.map(|c| {
@@ -308,7 +308,7 @@ impl BotsOrchestration {
         let written: Value;
         let mut invalidate_topic_keys: Vec<(String, Value)> = vec![];
         {
-            let _g = self.state_write_lock.lock().unwrap();
+            let _g = crate::lock_recover(&self.state_write_lock);
             let mut state = self.repo.read_state()?;
             let bots = obj_mut(state.get_mut("bots").unwrap());
             let latest = bots.get(&key).cloned();
@@ -613,7 +613,7 @@ impl BotsOrchestration {
 
         let mut invalidated_topics: Vec<Value> = vec![];
         {
-            let _g = self.state_write_lock.lock().unwrap();
+            let _g = crate::lock_recover(&self.state_write_lock);
             let mut state = self.repo.read_state()?;
             let bots = obj_mut(state.get_mut("bots").unwrap());
             let keys: Vec<String> = bots.keys().cloned().collect();
@@ -743,7 +743,7 @@ pub(crate) mod tests_support {
             struct D(Arc<Mutex<usize>>);
             impl watch::TaskStreamDisposable for D {
                 fn dispose(&self) {
-                    *self.0.lock().unwrap() += 1;
+                    *crate::lock_recover(&self.0) += 1;
                 }
             }
             Ok(Box::new(D(self.disposed.clone())))
@@ -761,23 +761,23 @@ pub(crate) mod tests_support {
         }
         #[allow(dead_code)]
         pub(crate) fn state(&self) -> Value {
-            self.state.lock().unwrap().clone()
+            crate::lock_recover(&self.state).clone()
         }
     }
 
     impl BotsRepoPort for FakeRepo {
         fn read_config(&self) -> Result<Value, String> {
-            Ok(self.config.lock().unwrap().clone())
+            Ok(crate::lock_recover(&self.config).clone())
         }
         fn write_config(&self, config: Value) -> Result<Value, String> {
-            *self.config.lock().unwrap() = config.clone();
+            *crate::lock_recover(&self.config) = config.clone();
             Ok(config)
         }
         fn read_state(&self) -> Result<Value, String> {
-            Ok(self.state.lock().unwrap().clone())
+            Ok(crate::lock_recover(&self.state).clone())
         }
         fn write_state(&self, state: Value) -> Result<(), String> {
-            *self.state.lock().unwrap() = state;
+            *crate::lock_recover(&self.state) = state;
             Ok(())
         }
         fn update_context(
@@ -785,7 +785,7 @@ pub(crate) mod tests_support {
             key: &str,
             update: &dyn Fn(Option<&Value>) -> Option<Value>,
         ) -> Result<Option<Value>, String> {
-            let mut st = self.state.lock().unwrap();
+            let mut st = crate::lock_recover(&self.state);
             let bots = obj_mut(st.get_mut("bots").unwrap());
             let result = update(bots.get(key));
             match result.clone() {
@@ -807,21 +807,21 @@ pub(crate) mod tests_support {
 
     impl BroadcastPort for FakeBroadcast {
         fn send(&self, channel: &str, payload: Value) {
-            self.sent.lock().unwrap().push((channel.to_string(), payload));
+            crate::lock_recover(&self.sent).push((channel.to_string(), payload));
         }
     }
 
     pub(crate) fn uuids() -> Arc<dyn Fn() -> String + Send + Sync> {
         let n = Arc::new(Mutex::new(0u64));
         Arc::new(move || {
-            let mut g = n.lock().unwrap();
+            let mut g = crate::lock_recover(&n);
             *g += 1;
             format!("uuid-{}", *g)
         })
     }
 
     pub(crate) fn broadcast_count(b: &FakeBroadcast, channel: &str) -> usize {
-        b.sent.lock().unwrap().iter().filter(|(c, _)| c == channel).count()
+        crate::lock_recover(&b.sent).iter().filter(|(c, _)| c == channel).count()
     }
 
     pub(crate) fn broadcast_payloads(b: &FakeBroadcast, channel: &str) -> Vec<Value> {

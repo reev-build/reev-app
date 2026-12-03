@@ -230,30 +230,50 @@ class ReevBrowserHost(private val ctx: Context, private val reply: (String) -> U
 
     companion object {
         private const val TAG = "ReevBrowserHost"
-        // Fixed snippet: flattened DOM walk as the protocol node array (shared
-        // browser-use/snapshot.ts: dom is an optional array of
-        // {tag, depth, inViewport, ref?, role?, name?, text?, attributes?}).
-        // refs e1..eN go to interactive elements only (same set as `elements`),
-        // strings bounded, total nodes bounded by __MAX__ (spec s.4).
-        const val SNAPSHOT_JS = """(()=>{const max=__MAX__;const out=[];let i=0;let refN=0;
+        // Fixed snippet: aligned to shared browser-use/snapshot.ts (strict zod
+        // schemas). Top level {url, title, dom?, domTruncated?, elements,
+        // truncated} - no extra keys anywhere (all three schemas are .strict()).
+        // dom = flattened visible semantic walk {tag, depth, inViewport, ref?,
+        // role?, name?, text?, attributes?}; a dom node carries ref only when it
+        // is also in elements (same element -> same ref). elements = interactive
+        // handles (a/button/input/select/textarea/[role]) in DOM order with
+        // refs e1..eN; selector/xpath/rect required, value/disabled/checked/
+        // parentRef/attributes optional. Strings bounded at 200, both arrays
+        // bounded by __MAX__; domTruncated / truncated report the caps (spec s.4).
+        const val SNAPSHOT_JS = """(()=>{const max=__MAX__;
 const INTER='a,button,input,select,textarea,[role]';const SKIP=['script','style','noscript','svg','path','head','meta','link','br','hr'];
 const A=['id','name','type','href','role','aria-label','placeholder','alt','title'];
-function walk(e,d){if(i>=max)return;const tag=e.tagName.toLowerCase();if(SKIP.indexOf(tag)>=0)return;i++;
-const r=e.getBoundingClientRect();const interactive=e.matches(INTER);
-const n={tag:tag,depth:d,inViewport:r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth};
-if(interactive){refN++;n.ref='e'+refN}
+function attrs(e){const at={};for(const k of A){const v=e.getAttribute(k);if(v!=null)at[k]=v.slice(0,200)}return at}
+function inVp(r){return r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth}
+const refs=new Map();const els=[];
+const cand=document.querySelectorAll(INTER);
+for(const e of cand){if(els.length>=max)break;
+const r=e.getBoundingClientRect();const ref='e'+(els.length+1);refs.set(e,ref);
+const en={ref:ref,tag:e.tagName.toLowerCase(),role:e.getAttribute('role')||undefined,name:(e.getAttribute('aria-label')||'').slice(0,200)||undefined,text:(e.innerText||'').slice(0,200)||undefined,selector:e.id?'#'+e.id:e.tagName.toLowerCase(),xpath:'',rect:{x:r.x,y:r.y,width:r.width,height:r.height},inViewport:inVp(r)};
+const tg=e.tagName;
+if(tg==='INPUT'||tg==='SELECT'||tg==='TEXTAREA'){const v=e.value;if(v)en.value=String(v).slice(0,200)}
+if(e.disabled)en.disabled=true;
+if((e.type==='checkbox'||e.type==='radio')&&typeof e.checked==='boolean')en.checked=e.checked;
+let pa=e.parentElement;while(pa){const pr=refs.get(pa);if(pr){en.parentRef=pr;break}pa=pa.parentElement}
+const at=attrs(e);if(Object.keys(at).length)en.attributes=at;
+els.push(en)}
+const truncated=cand.length>max;
+const out=[];let i=0;let domTrunc=false;
+function walk(e,d){if(i>=max){domTrunc=true;return}
+const tag=e.tagName.toLowerCase();if(SKIP.indexOf(tag)>=0)return;i++;
+const r=e.getBoundingClientRect();
+const n={tag:tag,depth:d,inViewport:inVp(r)};
+const ref=refs.get(e);if(ref)n.ref=ref;
 const role=e.getAttribute('role');if(role)n.role=role;
 const al=e.getAttribute('aria-label');if(al)n.name=al.slice(0,200);
-let own='';for(const c of e.childNodes){if(c.nodeType===3)own+=c.textContent+' '}
+let own='';const cn=e.childNodes;for(let k=0;k<cn.length;k++){if(cn[k].nodeType===3)own+=cn[k].textContent+' '}
 own=own.replace(/\s+/g,' ').trim();if(own)n.text=own.slice(0,200);
-const at={};for(const k of A){const v=e.getAttribute(k);if(v!=null)at[k]=v.slice(0,200)}
-if(Object.keys(at).length)n.attributes=at;
+const at2=attrs(e);if(Object.keys(at2).length)n.attributes=at2;
 out.push(n);
-for(const c of e.children)walk(c,d+1)}
+const ch=e.children;for(let k=0;k<ch.length;k++)walk(ch[k],d+1)}
 if(document.body)walk(document.body,0);
-const els=[];let j=0;
-for(const e of document.querySelectorAll('a,button,input,select,textarea,[role],h1,h2,h3,label')){if(j>=max)break;j++;const r=e.getBoundingClientRect();const at={};for(const k of A){const v=e.getAttribute(k);if(v!=null)at[k]=v.slice(0,200)}
-els.push({ref:'e'+j,tag:e.tagName.toLowerCase(),role:e.getAttribute('role')||undefined,name:(e.getAttribute('aria-label')||'').slice(0,200)||undefined,text:(e.innerText||'').slice(0,200)||undefined,selector:e.id?'#'+e.id:e.tagName.toLowerCase(),xpath:'',rect:{x:r.x,y:r.y,width:r.width,height:r.height},inViewport:r.bottom>0&&r.top<innerHeight,attributes:at})}
-return JSON.stringify({url:location.href,title:document.title,dom:out,elements:els,truncated:i>=max})})()"""
+const res={url:location.href,title:document.title,dom:out,elements:els,truncated:truncated};
+if(domTrunc)res.domTruncated=true;
+return JSON.stringify(res)})()"""
     }
 }

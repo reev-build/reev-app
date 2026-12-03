@@ -20,6 +20,7 @@ pub struct Services {
     pub settings: SettingService,
     pub credentials: Arc<CredentialService>,
     pub providers: ProviderConfigService,
+    pub db_profile: crate::db_profile::DbProfileService,
     pub oauth: OAuthService,
     gen_ui: Option<GenUiService>,
     gen_ui_output_root: Option<std::path::PathBuf>,
@@ -60,6 +61,7 @@ impl Services {
             sink,
             settings: SettingService::new(paths::settings_file(base)),
             providers: ProviderConfigService::new(paths::personal_provider_file(base)),
+            db_profile: crate::db_profile::DbProfileService::new(paths::app_config_dir(base)),
             oauth,
             credentials,
             gen_ui: None,
@@ -112,6 +114,9 @@ impl Services {
                     self.emit("model-selection", "onDidChange", v);
                 }
             }
+            ("db-profile", "save" | "clear" | "test") => {
+                self.emit("db-profile", "onDidChange", self.db_profile.bundle());
+            }
             ("model-selection", "setDefault") => self.emit("model-selection", "onDidChange", r.clone()),
             _ => {}
         }
@@ -133,6 +138,7 @@ impl Services {
                 m => Err(ServiceError::UnknownMethod(format!("credential.{m}"))),
             },
             "provider-settings" => self.provider_settings(method, a),
+            "db-profile" => self.db_profile.dispatch(method, a),
             "model-selection" => match method {
                 "getView" => self.providers.model_selection_view(),
                 "setDefault" => self.providers.set_default_model_selection(a.first().filter(|v| !v.is_null())),

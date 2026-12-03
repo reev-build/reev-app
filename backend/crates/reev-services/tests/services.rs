@@ -414,3 +414,68 @@ fn set_personal_model_config_and_provider_enabled() {
     let v = s.call("model-selection", "getView", &[]).unwrap();
     assert_eq!(v["providers"].as_array().unwrap().len(), 1);
 }
+
+#[test]
+fn db_profile_save_get_secret_never_echoed() {
+    let d = tempfile::tempdir().unwrap();
+    let s = svc(&d);
+    let v = s.call("db-profile", "get", &[]).unwrap();
+    assert!(v["profile"].is_null());
+    assert_eq!(v["availability"], json!({"profileFile": false, "secretReady": false, "available": false, "visible": cfg!(target_os = "android")}));
+    let v = s
+        .call(
+            "db-profile",
+            "save",
+            &[json!({"engine":"mssql","host":"db.example.local","port":1433,"username":"sa","password":"p@ss w0rd","database":"HR","encrypt":true,"systemPrompt":"أجب بالعربية"})],
+        )
+        .unwrap();
+    assert_eq!(v["profile"]["host"], json!("db.example.local"));
+    assert_eq!(v["profile"]["applicationName"], json!("Reev 2P Mode"));
+    assert_eq!(v["systemPrompt"], json!("أجب بالعربية"));
+    assert_eq!(v["availability"]["available"], json!(true));
+    // the password never appears in any view or in the public profile file
+    let raw = serde_json::to_string(&v).unwrap();
+    assert!(!raw.contains("p@ss"), "bundle leaked the password");
+    let on_disk = std::fs::read_to_string(d.path().join(".zcode/v2/db-profile.json")).unwrap();
+    assert!(!on_disk.contains("p@ss"), "profile file leaked the password");
+    assert!(std::fs::metadata(d.path().join(".zcode/v2/db-secret")).unwrap().len() > 0);
+    // a save with no password keeps the stored secret
+    let v = s
+        .call("db-profile", "save", &[json!({"engine":"mssql","host":"db2.example.local","port":1434,"username":"sa","database":"HR","encrypt":false})])
+        .unwrap();
+    assert_eq!(v["profile"]["host"], json!("db2.example.local"));
+    assert_eq!(v["availability"]["available"], json!(true), "blank password must keep the secret");
+    // validation: unknown key, bad engine, missing fields
+    assert!(s.call("db-profile", "save", &[json!({"engine":"mssql","host":"h","port":1,"username":"u","database":"d","encrypt":true,"typo":1})]).is_err());
+    assert!(s.call("db-profile", "save", &[json!({"engine":"postgres","host":"h","port":1,"username":"u","database":"d","encrypt":true})]).is_err());
+    assert!(s.call("db-profile", "save", &[json!({"engine":"mssql","host":"","port":1433,"username":"u","database":"d","encrypt":true})]).is_err());
+}
+
+#[test]
+fn db_profile_clear_and_test_connection_failure() {
+    let d = tempfile::tempdir().unwrap();
+    let s = svc(&d);
+    // test with no profile: db_profile_missing
+    assert!(s.call("db-profile", "test", &[]).is_err());
+    s.call(
+        "db-profile",
+        "save",
+        &[json!({"engine":"mssql","host":"127.0.0.1","port":1,"username":"sa","password":"x","database":"HR","encrypt":false})],
+    )
+    .unwrap();
+    // nothing listens on port 1: fast, honest connection_failed, persisted as lastTest
+    let v = s.call("db-profile", "test", &[]).unwrap();
+    assert_eq!(v["ok"], json!(false));
+    let err = v["error"].as_str().unwrap().to_string();
+    assert!(err.starts_with("connection_failed") || err.starts_with("query_timeout"), "unexpected error: {err}");
+    let persisted = s.call("db-profile", "get", &[]).unwrap();
+    assert_eq!(persisted["lastTest"]["ok"], json!(false));
+    assert!(persisted["lastTest"]["at"].as_str().unwrap().ends_with('Z'));
+    // clear removes profile, secret, prompt and status
+    s.call("db-profile", "clear", &[]).unwrap();
+    let v = s.call("db-profile", "get", &[]).unwrap();
+    assert!(v["profile"].is_null());
+    assert!(v["lastTest"].is_null());
+    assert_eq!(v["availability"]["available"], json!(false));
+    assert!(std::fs::metadata(d.path().join(".zcode/v2/db-secret")).is_err());
+}

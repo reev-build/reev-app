@@ -47,6 +47,7 @@ pub mod conversation_share;
 pub mod subagent_context;
 pub mod v4_workflow;
 pub mod credential;
+pub mod db_profile;
 pub mod error;
 pub mod fsutil;
 pub mod highspeed;

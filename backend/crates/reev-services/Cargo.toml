@@ -27,6 +27,12 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 regex = "1"
 ring = "0.17"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# 2P mode: MSSQL over pure-Rust TDS on a dedicated worker runtime. rustls-webpki-roots: static
+# Mozilla roots (Android has no openssl probe paths); no native-tls/openssl.
+tiberius = { version = "0.13", default-features = false, features = ["tds73", "sql-browser-tokio", "rustls-webpki-roots"] }
+tokio = { version = "1", features = ["rt", "net", "time"] }
+tokio-util = { version = "0.7", features = ["compat"] }
+log = "0.4"
 reev-data = { path = "../reev-data" }
 
 [dev-dependencies]

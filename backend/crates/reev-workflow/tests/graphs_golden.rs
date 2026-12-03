@@ -153,3 +153,30 @@ fn fanout_matches_reference() {
 fn two_site_fanout_matches_reference() {
     check("fanout2");
 }
+
+#[test]
+fn fixed_name_agent_in_fanout_is_9006_and_keeps_the_graph() {
+    // reference: ok=false with ONE 9006 at the agent( call, graph NOT withheld
+    use reev_workflow::service::ScriptFrontEnd;
+    let ts = std::fs::read_to_string("tests/fixtures/graphs/fan9006.ts").unwrap();
+    let golden: Value = serde_json::from_str(&std::fs::read_to_string("tests/fixtures/graphs/fan9006.golden.json").unwrap()).unwrap();
+    let a = TsFrontEnd.analyze(&ts, None);
+    assert!(!a.ok);
+    assert_eq!(golden["ok"], json!(false));
+    let gd = &golden["diagnostics"][0];
+    assert_eq!(gd["code"], json!(9006));
+    assert_eq!(a.fanout_names.len(), 1);
+    assert_eq!(json!(a.fanout_names[0].line), gd["line"]);
+    assert_eq!(json!(a.fanout_names[0].column), gd["column"]);
+    assert_eq!(json!(a.fanout_names[0].message), gd["message"]);
+    // The graph is kept (not withheld) and shows the fanout region around the step. Known
+    // divergence, documented: the reference additionally models the per-element agent family
+    // (lane families, stack repeat, per-member handoff participants, join edge). The script is
+    // rejected (ok=false, 9006), so that shape is informational only; not ported.
+    let g = TsFrontEnd::analyze_graphs(&ts).unwrap();
+    assert!(g.causality.regions.iter().any(|r| r.id == "fanout#1"));
+    assert_eq!(g.causality.steps.iter().find(|s| s.id == "ask#1").unwrap().region, "fanout#1");
+    let rg: Vec<&str> = golden["causality"]["regions"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect();
+    assert_eq!(rg, vec!["seq#1", "fanout#1"]);
+}
+

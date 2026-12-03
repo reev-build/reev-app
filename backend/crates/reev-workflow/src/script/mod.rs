@@ -117,20 +117,156 @@ fn duplicate_agent_names(tokens: &[strip::Token]) -> Vec<Diagnostic> {
     out
 }
 
-/// o127/o128: Array.map fanout regions ARE built by the recording analyzer (o128), so the
-/// 9099 warning fires only where the recording still flattens: an agent created inside the
-/// callback (the reference rejects fixed-name agents in loops/fanouts with 9006; the
-/// recording keeps one lane). Shares its span scan with the analyzer
-/// (graphs::fanout_map_spans), so the warning can never linger over a case the analyzer
-/// handles — a warning that outlives its cause teaches the user to ignore the list.
-fn fanout_warnings(script: &str) -> Vec<Diagnostic> {
-    graphs::fanout_map_spans(script)
+const EACH_METHODS: [&str; 13] = [
+    "map", "flatMap", "forEach", "filter", "some", "every", "find", "findIndex", "findLast",
+    "findLastIndex", "reduce", "reduceRight", "sort",
+];
+
+fn match_close(bytes: &[u8], open: usize) -> Option<usize> {
+    let (mut depth, mut i) = (0i32, open);
+    let mut quote: Option<u8> = None;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = quote {
+            if b == b'\\' {
+                i += 1;
+            } else if b == q {
+                quote = None;
+            }
+        } else {
+            match b {
+                b'"' | b'\'' | b'`' => quote = Some(b),
+                b'(' | b'{' | b'[' => depth += 1,
+                b')' | b'}' | b']' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(i);
+                    }
+                }
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn line_col(script: &str, at: usize) -> (u32, u32) {
+    let line = script[..at].matches('\n').count() as u32 + 1;
+    let start = script[..at].rfind('\n').map(|i| i + 1).unwrap_or(0);
+    (line, (at - start) as u32 + 1)
+}
+
+/// Byte ranges of fan-out bodies, mirroring the reference's IterationCandidate set: inline
+/// callbacks of the each-methods (`xs.map(fn)` and friends) plus `for...of` bodies. Plain
+/// `for`/`while` are NOT fan-outs there either. Text heuristic (strings are skipped, comments
+/// are not); a miss only drops a diagnostic, matching the reference's under-report stance.
+fn fanout_bodies(script: &str) -> Vec<(usize, usize)> {
+    let bytes = script.as_bytes();
+    let mut out = vec![];
+    for m in EACH_METHODS {
+        let pat = format!(".{m}(");
+        let mut from = 0;
+        while let Some(off) = script[from..].find(&pat) {
+            let open = from + off + pat.len() - 1;
+            if let Some(close) = match_close(bytes, open) {
+                out.push((open + 1, close));
+            }
+            from = open + 1;
+        }
+    }
+    let mut from = 0;
+    while let Some(off) = script[from..].find("for") {
+        let at = from + off;
+        from = at + 3;
+        let word_start = at == 0 || !(bytes[at - 1].is_ascii_alphanumeric() || bytes[at - 1] == b'_' || bytes[at - 1] == b'$');
+        if !word_start {
+            continue;
+        }
+        let rest = script[at + 3..].trim_start();
+        if !rest.starts_with('(') {
+            continue;
+        }
+        let open = script.len() - rest.len();
+        let Some(close) = match_close(bytes, open) else { continue };
+        if !script[open..close].contains(" of ") {
+            continue;
+        }
+        let after = script[close + 1..].trim_start();
+        let body_start = script.len() - after.len();
+        if after.starts_with('{') {
+            if let Some(e) = match_close(bytes, body_start) {
+                out.push((body_start, e));
+            }
+        } else {
+            let e = script[body_start..].find('\n').map(|n| body_start + n).unwrap_or(script.len());
+            out.push((body_start, e));
+        }
+    }
+    out
+}
+
+/// `agent(` call starts inside the given bodies: (byte offset, static literal name if any).
+fn agent_calls_in(script: &str, bodies: &[(usize, usize)]) -> Vec<(usize, Option<String>)> {
+    let bytes = script.as_bytes();
+    let mut out = vec![];
+    let mut from = 0;
+    while let Some(off) = script[from..].find("agent(") {
+        let at = from + off;
+        from = at + 6;
+        let ident = at > 0 && (bytes[at - 1].is_ascii_alphanumeric() || matches!(bytes[at - 1], b'_' | b'$' | b'.'));
+        if ident || !bodies.iter().any(|&(a, b)| a <= at && at < b) {
+            continue;
+        }
+        let arg = script[at + 6..].trim_start();
+        let name = match arg.chars().next() {
+            Some(q @ ('"' | '\'' | '`')) => {
+                let inner = &arg[1..];
+                inner.find(q).map(|e| inner[..e].to_string()).filter(|n| !n.is_empty() && !(q == '`' && n.contains("${")) && !n.contains('\\'))
+            }
+            _ => None,
+        };
+        out.push((at, name));
+    }
+    out
+}
+
+/// o129: reference clause 2 (code 9006): a fixed-string `agent("x")` inside a fan-out body
+/// creates N actors under one name, so the run fails with DuplicateActorName. Errors: `ok`
+/// goes false (submit blocked) but the graph is KEPT, exactly like the reference.
+fn fanout_name_errors(script: &str) -> Vec<Diagnostic> {
+    let bodies = fanout_bodies(script);
+    agent_calls_in(script, &bodies)
         .into_iter()
-        .filter(|sp| sp.has_agent)
-        .map(|sp| Diagnostic {
-            line: sp.line,
-            column: sp.col,
-            message: "Array.map callback creates an agent: the fanout region is recorded, but agents created inside the callback are not supported (code 9099)".to_string(),
+        .filter_map(|(at, name)| {
+            let name = name?;
+            let (line, column) = line_col(script, at);
+            Some(Diagnostic {
+                line,
+                column,
+                message: format!(
+                    "this agent(...) runs once per element of a fan-out but its name \"{name}\" is a fixed string, so every element creates a different actor under the same name — the run fails with DuplicateActorName as soon as the collection holds more than one item. An actor name must be unique within a run: it is the identity key an amended re-run matches its imported cache against. Build a per-element name (`{name}-${{item}}`), or drop the name — anonymous actors are legal (they just never reuse cached work)."
+                ),
+            })
+        })
+        .collect()
+}
+
+/// o127/o129: a 9099 notice for what the recording still flattens: an agent with a DYNAMIC
+/// name (or none) created inside a fan-out callback (the reference accepts those; we record
+/// one lane for all elements). Fixed names are 9006 errors above, never double-reported.
+fn fanout_warnings(script: &str) -> Vec<Diagnostic> {
+    let bodies = fanout_bodies(script);
+    agent_calls_in(script, &bodies)
+        .into_iter()
+        .filter(|(_, n)| n.is_none())
+        .map(|(at, _)| {
+            let (line, column) = line_col(script, at);
+            Diagnostic {
+                line,
+                column,
+                message: "agent created inside a fan-out callback: the fanout region is recorded, but the per-element agents are shown as one lane (code 9099)".to_string(),
+            }
         })
         .collect()
 }
@@ -139,7 +275,8 @@ impl ScriptFrontEnd for TsFrontEnd {
     fn analyze(&self, script: &str, _inherited_bindings: Option<&serde_json::Value>) -> Analysis {
         let (js, diagnostics, script_hash) = Self::compile(script);
         let warnings = fanout_warnings(script);
-        Analysis { ok: js.is_some() && diagnostics.is_empty(), diagnostics, script_hash, warnings, ..Default::default() }
+        let fanout_names = fanout_name_errors(script);
+        Analysis { ok: js.is_some() && diagnostics.is_empty() && fanout_names.is_empty(), diagnostics, script_hash, warnings, fanout_names, ..Default::default() }
     }
 
     #[cfg(feature = "quickjs")]
@@ -284,26 +421,24 @@ mod tests {
     }
 
     #[test]
-    fn fanout_warning_fires_only_for_unhandled_cases() {
+    fn fixed_name_agent_in_fanout_is_9006_dynamic_is_9099() {
         let f = TsFrontEnd;
-        // o128: a plain fanout over asks is handled (region built) — no warning
-        let a = f.analyze(
-            "const w = agent(\"w\");\nconst items: string[] = [\"a\"];\nconst rs = await Promise.all(items.map(async (it: string) => w.ask(it)));\nreturn rs;",
-            None,
-        );
-        assert!(a.ok, "{:?}", a.diagnostics);
-        assert!(a.warnings.is_empty(), "{:?}", a.warnings);
-        // an agent created inside the callback is still flattened — the warning says so
-        let b = f.analyze(
-            "const items: string[] = [\"a\"];\nconst rs = await Promise.all(items.map(async (it: string) => { const w = agent(\"w\"); return w.ask(it); }));\nreturn rs;",
-            None,
-        );
-        assert_eq!(b.warnings.len(), 1);
-        assert_eq!(b.warnings[0].line, 2);
-        assert!(b.warnings[0].message.contains("agent"));
-        // a .map whose callback has no site primitive does not warn
+        let plain = f.analyze("const w = agent(\"w\");\nconst items: string[] = [\"a\"];\nconst rs = await Promise.all(items.map(async (it: string) => w.ask(it)));\nreturn rs;", None);
+        assert!(plain.ok && plain.warnings.is_empty() && plain.fanout_names.is_empty());
+        let fixed = f.analyze("const items: string[] = [\"a\"];\nconst rs = await Promise.all(items.map(async (it: string) => { const w = agent(\"w\"); return w.ask(it); }));\nreturn rs;", None);
+        assert!(!fixed.ok);
+        assert_eq!(fixed.fanout_names.len(), 1);
+        assert_eq!((fixed.fanout_names[0].line, fixed.fanout_names[0].column), (2, 74));
+        assert!(fixed.warnings.is_empty());
+        let forof = f.analyze("const items: string[] = [\"a\"];\nfor (const it of items) {\n  const w = agent(\"w\");\n  await w.ask(it);\n}\nreturn 1;", None);
+        assert_eq!(forof.fanout_names.len(), 1);
+        let plainfor = f.analyze("const w0 = 1;\nfor (let i = 0; i < 2; i++) {\n  const w = agent(\"w\");\n  await w.ask(\"x\");\n}\nreturn w0;", None);
+        assert!(plainfor.fanout_names.is_empty(), "plain for is not a fan-out in the reference");
+        let dynamic = f.analyze("const items: string[] = [\"a\"];\nconst rs = await Promise.all(items.map(async (it: string) => { const w = agent(`w-${it}`); return w.ask(it); }));\nreturn rs;", None);
+        assert!(dynamic.ok && dynamic.fanout_names.is_empty());
+        assert_eq!(dynamic.warnings.len(), 1);
         let c = f.analyze("const ys = xs.map((x) => x + 1);\nreturn ys;", None);
-        assert!(c.warnings.is_empty(), "{:?}", c.warnings);
+        assert!(c.warnings.is_empty() && c.fanout_names.is_empty());
     }
 
 }

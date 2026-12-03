@@ -1156,6 +1156,25 @@ mod tests {
         assert!(a.display(&r, "SomeOtherTool").is_none());
     }
 
+    /// o129: a fixed-name agent inside a fan-out is the reference's 9006 error: ok=false, one
+    /// coded diagnostic counted in errorCount, and the graph is KEPT (not withheld).
+    #[cfg(feature = "run-host")]
+    #[test]
+    fn fanout_fixed_agent_name_is_9006_error_with_graph_kept() {
+        let a = FrontEndAnalyzer(reev_workflow::script::TsFrontEnd);
+        let script = "const items: string[] = [\"a\", \"b\"];\nconst rs = await Promise.all(items.map(async (it: string) => {\n  const w = agent(\"w\");\n  return w.ask(\"review \" + it);\n}));\nreturn rs;";
+        let r = a.analyze(script);
+        assert!(!r.ok);
+        assert_eq!(r.diagnostics.len(), 1);
+        assert_eq!(r.diagnostics[0].code, Some(9006));
+        assert_eq!((r.diagnostics[0].line, r.diagnostics[0].column), (3, 13));
+        assert!(a.bound_graph(&r).is_some(), "graph must be kept for 9006");
+        let d = a.display(&r, "CreateWorkflow").unwrap();
+        assert_eq!(d["ok"], json!(false));
+        assert_eq!(d["errorCount"], json!(1));
+        assert!(d.get("causalityGraph").is_some());
+    }
+
     /// o123: display data comes from the REAL recording path (TsFrontEnd::analyze_graphs runs the
     /// script against the stub world three times and projects the journal), never a fixture.
     #[cfg(feature = "run-host")]

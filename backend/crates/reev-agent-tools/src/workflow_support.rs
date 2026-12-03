@@ -129,6 +129,8 @@ pub const CREATE_WORKFLOW_DISPLAY_TOOL_NAMES: [&str; 3] = ["CreateWorkflow", "Am
 /// o127: warning code for non-fatal analysis notices (fanout recorded flat). Warnings ride in
 /// the display's diagnostics list but never count toward errorCount and never gate `ok`.
 pub const ANALYSIS_WARNING_FANOUT_FLAT: i64 = 9099;
+/// o129: reference code for a fixed-name agent inside a fan-out body (an error, graph kept).
+pub const ANALYSIS_ERROR_FANOUT_NAME: i64 = 9006;
 /// TS `CREATE_WORKFLOW_DISPLAY_MAX_DIAGNOSTICS`.
 pub const DISPLAY_MAX_DIAGNOSTICS: usize = 100;
 /// TS `CREATE_WORKFLOW_DISPLAY_MAX_MESSAGE_CHARS`.
@@ -147,7 +149,9 @@ impl<F: reev_workflow::service::ScriptFrontEnd + Send + Sync> WorkflowScriptAnal
         // None when no site could be analysed (the port contract): a script that text-compiles
         // but dies before any issue (the recording's blind spot vs the static analyzer) yields an
         // empty union and no graph, exactly like the reference's missing causality.
-        let graphs = if a.ok { self.0.analyze_graphs(script) } else { None }.filter(|g| {
+        // o129: 9006 clears ok but keeps the graph (reference analyze.ts withholds nothing for it)
+        let keep_graph = a.ok || (a.diagnostics.is_empty() && !a.fanout_names.is_empty());
+        let graphs = if keep_graph { self.0.analyze_graphs(script) } else { None }.filter(|g| {
             !g.causality.steps.is_empty() || !g.causality.lanes.is_empty() || g.flow.holes.as_ref().map(|h| !h.is_empty()).unwrap_or(false)
         });
         let mut raw = json!({ "scriptHash": a.script_hash });
@@ -160,6 +164,12 @@ impl<F: reev_workflow::service::ScriptFrontEnd + Send + Sync> WorkflowScriptAnal
                 .diagnostics
                 .iter()
                 .map(|d| WorkflowDiagnostic { code: None, line: d.line, column: d.column, message: d.message.clone() })
+                .chain(a.fanout_names.iter().map(|d| WorkflowDiagnostic {
+                    code: Some(ANALYSIS_ERROR_FANOUT_NAME),
+                    line: d.line,
+                    column: d.column,
+                    message: d.message.clone(),
+                }))
                 .chain(a.warnings.iter().map(|d| WorkflowDiagnostic {
                     code: Some(ANALYSIS_WARNING_FANOUT_FLAT),
                     line: d.line,

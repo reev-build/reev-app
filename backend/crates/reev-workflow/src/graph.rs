@@ -249,7 +249,7 @@ pub struct GraphFrontEnd;
 impl ScriptFrontEnd for GraphFrontEnd {
     fn analyze(&self, script: &str, _b: Option<&Value>) -> Analysis {
         match GraphProgram::parse(script) {
-            Ok(p) => Analysis { ok: true, diagnostics: vec![], script_hash: p.script_hash(), warnings: vec![], unbound_models: vec![], model_bindings: None },
+            Ok(p) => Analysis { ok: true, diagnostics: vec![], script_hash: p.script_hash(), warnings: vec![], fanout_names: vec![], unbound_models: vec![], model_bindings: None },
             Err(d) => Analysis { ok: false, diagnostics: d, ..Default::default() },
         }
     }

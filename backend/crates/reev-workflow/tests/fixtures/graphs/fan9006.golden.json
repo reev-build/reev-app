@@ -1,0 +1,121 @@
+{
+  "ok": false,
+  "diagnostics": [
+    {
+      "code": 9006,
+      "column": 13,
+      "line": 3,
+      "message": "this agent(...) runs once per element of a fan-out but its name \"w\" is a fixed string, so every element creates a different actor under the same name — the run fails with DuplicateActorName as soon as the collection holds more than one item. An actor name must be unique within a run: it is the identity key an amended re-run matches its imported cache against. Build a per-element name (`w-${item}`), or drop the name — anonymous actors are legal (they just never reuse cached work)."
+    }
+  ],
+  "causality": {
+    "edges": [],
+    "lanes": [
+      {
+        "id": "actor#1",
+        "loc": {
+          "column": 13,
+          "line": 3
+        },
+        "name": "w",
+        "families": [
+          "fanout#1"
+        ]
+      }
+    ],
+    "regions": [
+      {
+        "id": "seq#1",
+        "kind": "seq"
+      },
+      {
+        "id": "fanout#1",
+        "kind": "fanout",
+        "parent": "seq#1",
+        "loc": {
+          "column": 30,
+          "line": 2
+        },
+        "label": "map"
+      }
+    ],
+    "steps": [
+      {
+        "certainty": "maybe",
+        "id": "ask#1",
+        "kind": "ask",
+        "label": "w",
+        "lane": "actor#1",
+        "loc": {
+          "column": 12,
+          "line": 4
+        },
+        "region": "fanout#1",
+        "repeat": "stack"
+      }
+    ],
+    "sink": {
+      "fedBy": [
+        "ask#1"
+      ]
+    }
+  },
+  "flow": {
+    "edges": [
+      {
+        "from": "entry",
+        "kind": "fork",
+        "to": "ask#1@1"
+      },
+      {
+        "from": "entry",
+        "kind": "jump",
+        "to": "sink",
+        "via": "return"
+      },
+      {
+        "from": "ask#1@1",
+        "kind": "join",
+        "to": "sink",
+        "via": "return"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "ask#1@1",
+        "kind": "issue",
+        "site": "ask#1",
+        "phase": "unphased"
+      }
+    ]
+  },
+  "handoff": {
+    "handoffs": [],
+    "participants": [
+      {
+        "id": "unphased:actor#1[0]",
+        "lane": "actor#1",
+        "member": {
+          "index": 0,
+          "of": 2
+        },
+        "phase": "unphased",
+        "steps": [
+          "ask#1"
+        ]
+      },
+      {
+        "id": "unphased:actor#1[1]",
+        "lane": "actor#1",
+        "member": {
+          "index": 1,
+          "of": 2
+        },
+        "phase": "unphased",
+        "steps": [
+          "ask#1"
+        ]
+      }
+    ]
+  }
+}

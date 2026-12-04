@@ -167,6 +167,43 @@ fn quota_banner_set_on_plan_limit_error_and_cleared_on_success() {
     assert_eq!(store.call("usage.quota", &json!({})).unwrap()["notices"].as_array().unwrap().len(), 0);
 }
 
+#[test]
+fn boot_retention_drops_old_rows_keeps_their_totals_and_is_safe_to_repeat() {
+    let store = UsageStore::in_memory().unwrap();
+    let now = 400 * DAY_MS + 5_000;
+    // empty store: boot must not fail
+    assert_eq!(store.enforce_retention(now), 0);
+    for i in 0..3 { let mut o = ev(now - 120 * DAY_MS - i, "ok", 50); o.session_id = "old".into(); store.record(o).unwrap(); }
+    store.record(ev(now - 1000, "ok", 100)).unwrap();
+    store.record_tool("old", "read", 5, 10, false, "auto").unwrap();
+    let before = store.call_at("usage.summary", &json!({"range":"all","groupBy":"provider"}), now).unwrap();
+    assert_eq!(before["total"]["calls"], 4);
+    assert_eq!(store.enforce_retention(now), 3, "the three rows older than 90 days are deleted");
+    let raw = store.call_at("usage.export", &json!({"format":"json","range":"all"}), now).unwrap();
+    assert_eq!(raw["count"], 1, "only the recent raw row is left");
+    // their totals survive as a rollup: lifetime tokens are unchanged
+    let after = store.call_at("usage.summary", &json!({"range":"all","groupBy":"provider"}), now).unwrap();
+    let tok = |v: &serde_json::Value| -> i64 { v["groups"].as_array().unwrap().iter().map(|g| g["inputTokens"].as_i64().unwrap() + g["outputTokens"].as_i64().unwrap()).sum() };
+    assert_eq!(tok(&after), tok(&before), "rolled-up days keep their tokens");
+    assert!(after["groups"].as_array().unwrap().iter().any(|g| g["rollup"] == true));
+    // a second boot finds nothing to do and must not double-count the rollup
+    assert_eq!(store.enforce_retention(now), 0);
+    let again = store.call_at("usage.summary", &json!({"range":"all","groupBy":"provider"}), now).unwrap();
+    assert_eq!(tok(&again), tok(&before));
+}
+
+#[test]
+fn boot_retention_on_a_missing_db_file_creates_it_and_does_not_fail() {
+    let dir = std::env::temp_dir().join(format!("reev-usage-boot-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("usage.db");
+    let store = UsageStore::open(&path.to_string_lossy()).unwrap();
+    assert_eq!(store.enforce_retention(now_ms()), 0);
+    assert!(path.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 // ---------------------------------------------------------------- session key + daily rollover
 
 /// The session budget key must come from the request's own session, not from whichever message

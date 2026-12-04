@@ -461,17 +461,34 @@ impl UsageStore {
         let mut groups: HashMap<(i64, String, String), Agg> = HashMap::new();
         for e in &old { groups.entry((e.ts.div_euclid(DAY_MS), e.provider_id.clone(), e.model_id.clone())).or_default().add(e); }
         let db = lock(&self.db);
-        for ((day, p, m), a) in groups {
-            db.execute("INSERT INTO usage_rollups(day,provider_id,model_id,calls,errors,input_tokens,output_tokens,cache_read,cache_creation,reasoning,cost_usd) VALUES(?,?,?,?,?,?,?,?,?,?,?)
-                ON CONFLICT(day,provider_id,model_id) DO UPDATE SET calls=calls+excluded.calls, errors=errors+excluded.errors, input_tokens=input_tokens+excluded.input_tokens,
-                output_tokens=output_tokens+excluded.output_tokens, cache_read=cache_read+excluded.cache_read, cache_creation=cache_creation+excluded.cache_creation,
-                reasoning=reasoning+excluded.reasoning, cost_usd=cost_usd+excluded.cost_usd",
-                params![day, p, m, a.calls, a.errors, a.input, a.output, a.cache_read, a.cache_creation, a.reasoning, a.cost]).map_err(s)?;
+        // One transaction: the rollup add and the delete must land together. A process kill between them
+        // (the phone can do that any time) would otherwise count the same events twice on the next purge.
+        db.execute_batch("BEGIN IMMEDIATE").map_err(s)?;
+        let run = || -> Result<usize, String> {
+            for ((day, p, m), a) in &groups {
+                db.execute("INSERT INTO usage_rollups(day,provider_id,model_id,calls,errors,input_tokens,output_tokens,cache_read,cache_creation,reasoning,cost_usd) VALUES(?,?,?,?,?,?,?,?,?,?,?)
+                    ON CONFLICT(day,provider_id,model_id) DO UPDATE SET calls=calls+excluded.calls, errors=errors+excluded.errors, input_tokens=input_tokens+excluded.input_tokens,
+                    output_tokens=output_tokens+excluded.output_tokens, cache_read=cache_read+excluded.cache_read, cache_creation=cache_creation+excluded.cache_creation,
+                    reasoning=reasoning+excluded.reasoning, cost_usd=cost_usd+excluded.cost_usd",
+                    params![day, p, m, a.calls, a.errors, a.input, a.output, a.cache_read, a.cache_creation, a.reasoning, a.cost]).map_err(s)?;
+            }
+            let n = db.execute("DELETE FROM usage_events WHERE ts < ?", params![cutoff]).map_err(s)?;
+            db.execute("DELETE FROM usage_tools WHERE ts < ?", params![cutoff]).map_err(s)?;
+            db.execute("DELETE FROM usage_conns WHERE ts < ?", params![cutoff]).map_err(s)?;
+            Ok(n)
+        };
+        match run() {
+            Ok(n) => { db.execute_batch("COMMIT").map_err(s)?; Ok(n) }
+            Err(e) => { let _ = db.execute_batch("ROLLBACK"); Err(e) }
         }
-        let n = db.execute("DELETE FROM usage_events WHERE ts < ?", params![cutoff]).map_err(s)?;
-        db.execute("DELETE FROM usage_tools WHERE ts < ?", params![cutoff]).map_err(s)?;
-        db.execute("DELETE FROM usage_conns WHERE ts < ?", params![cutoff]).map_err(s)?;
-        Ok(n)
+    }
+    /// Boot-time retention: roll raw rows older than `RETENTION_DAYS` into daily rollups and delete them.
+    /// Never fails the caller (accounting must not stop the agent): errors are logged and 0 is returned.
+    pub fn enforce_retention(&self, now: i64) -> usize {
+        match self.purge(now, RETENTION_DAYS) {
+            Ok(n) => { log::info!("REEV_USAGE retention purged={n} days={RETENTION_DAYS}"); n }
+            Err(e) => { log::warn!("REEV_USAGE retention failed reason={e}"); 0 }
+        }
     }
     /// User wipe: removes everything (events, rollups, tool and connection rows). Price snapshots and budget stay.
     pub fn wipe(&self) -> Result<(), String> {

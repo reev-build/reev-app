@@ -355,6 +355,9 @@ pub fn build_production_agent(
         .or_else(|_| reev_agent_models::usage::UsageStore::in_memory())
         .map(Arc::new)
         .map_err(std::io::Error::other)?;
+    // Retention: usage.db had no purge caller, so it grew without bound. Once per process start, before
+    // any model call: old raw rows are rolled into daily rollups (lifetime totals survive) and deleted.
+    usage_store.enforce_retention(reev_agent_models::usage::now_ms());
     {
         // Daily budget rollover at LOCAL midnight: the device offset the shell publishes at
         // `.zcode/tz_offset.json` is the default, so a client that never sends tzOffsetMinutes still

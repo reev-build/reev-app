@@ -24693,6 +24693,10 @@ class ReevL10nAr extends ReevL10n {
   @override
   String get composerBlocked => 'غير مسموح حاليًا.';
 
+  /// Composer: the selected model has thinking levels and none is chosen yet
+  @override
+  String get composerChooseThought => 'اختر مستوى التفكير';
+
   @override
   String get composerConnectionLost => 'انقطع الاتصال. جارٍ إعادة الاتصال…';
 

@@ -208,6 +208,22 @@ Map<String, dynamic>? validModelSelection(Object? sel, ModelCatalog c) {
   return exists ? sel.cast<String, dynamic>() : null;
 }
 
+/// Why this selection cannot be submitted yet, or null when it can. Reference
+/// createComposerSubmissionConfig (composerSubmissionConfig.ts:32-33) returns
+/// null - no submission - when validateModelSelectionOptions fails, which
+/// includes a reasoning level that is empty or not one of the model's values.
+/// A selection that is absent entirely is not an issue here: the send then
+/// carries no selection and the session's own config applies.
+String? modelSelectionIssue(ModelCatalog c, Object? sel) {
+  final s = validModelSelection(sel, c);
+  if (s == null) return null;
+  final m = c.models.firstWhere(
+      (m) => m.providerId == s['providerId'] && m.id == s['modelId']);
+  if (m.thoughtValues.isEmpty) return null;
+  final t = s['thought'];
+  return t is int && t >= 0 && t < m.thoughtValues.length ? null : 'noThought';
+}
+
 /// Commits a pick on a session: command `switchModelConfig`
 /// {provider, model, thought}; thought is the level value, or "" to keep.
 Future<bool> commitModelConfig(WidgetRef ref, String sessionId, ModelOption m,
@@ -235,7 +251,11 @@ Future<bool> commitModelConfig(WidgetRef ref, String sessionId, ModelOption m,
 class ToolbarSelection {
   const ToolbarSelection(this.providerId, this.modelId, this.thoughtIndex);
   final String providerId, modelId;
-  final int thoughtIndex;
+
+  /// Index into the model's levels, or null when no level is chosen yet
+  /// (reference modelThoughtOption.ts currentValue "" - reasoning has no
+  /// default of its own).
+  final int? thoughtIndex;
 }
 
 /// Resolves the effective selection from the persisted draft
@@ -250,9 +270,19 @@ ToolbarSelection? resolveSelection(ModelCatalog c, Map<String, dynamic>? saved) 
   if (models.isEmpty) return null;
   final m = models.firstWhere((m) => m.id == saved?['modelId'], orElse: () => models.first);
   final raw = saved?['thought'];
-  final t = raw is int ? raw : (m.thoughtLevels.length - 1).clamp(0, 1 << 20);
-  final clamped = m.thoughtLevels.isEmpty ? 0 : t.clamp(0, m.thoughtLevels.length - 1);
-  return ToolbarSelection(pid, m.id, clamped);
+  // Reference (modelThoughtOption.ts:24-28, normalizeModelSelection): an
+  // existing selection never invents a level. A saved level that is not one of
+  // the model's values clears to "no level" and the model stays. Only a
+  // composer with no saved selection at all starts at the highest level - the
+  // same default an explicit pick gets (completeNewModelSelection values.at(-1)).
+  final int? level = m.thoughtLevels.isEmpty
+      ? null
+      : raw is int && raw >= 0 && raw < m.thoughtLevels.length
+          ? raw
+          : saved == null
+              ? m.thoughtLevels.length - 1
+              : null;
+  return ToolbarSelection(pid, m.id, level);
 }
 
 extension ComposerSelectionWrite on ComposerDraftNotifier {
@@ -272,10 +302,13 @@ extension ComposerSelectionWrite on ComposerDraftNotifier {
       }));
 
   void _write(String pid, ModelOption m) => update((d) {
-        final old = d.modelSelection?['thought'];
-        final t = m.thoughtLevels.isEmpty
-            ? 0
-            : (old is int ? old : m.thoughtLevels.length - 1).clamp(0, m.thoughtLevels.length - 1);
-        return d.copyWith(modelSelection: {'providerId': pid, 'modelId': m.id, 'thought': t});
+        // Reference applyDraftModelSelection (useDraftConfigControl.ts:59-61):
+        // a level belongs to the model it was chosen for, so a switch never
+        // carries the old one across. An explicit pick takes the highest level
+        // (completeNewModelSelection values.at(-1)).
+        final t = m.thoughtLevels.isEmpty ? null : m.thoughtLevels.length - 1;
+        final sel = <String, dynamic>{'providerId': pid, 'modelId': m.id};
+        if (t != null) sel['thought'] = t;
+        return d.copyWith(modelSelection: sel);
       });
 }

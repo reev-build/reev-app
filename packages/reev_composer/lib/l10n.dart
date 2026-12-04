@@ -36,6 +36,7 @@ ComposerLabels composerLabelsFrom(
       heldCancel: l.commonCancel,
       sendFailed: l.composerSendFailed,
       blocked: l.composerBlocked,
+      chooseThought: l.composerChooseThought,
       connectionLost: l.composerConnectionLost,
       noWorkspace: l.composerNoWorkspace,
       titles: SuggestionTitles(

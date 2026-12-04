@@ -24750,6 +24750,10 @@ class ReevL10nEn extends ReevL10n {
   @override
   String get composerBlocked => 'Not allowed right now.';
 
+  /// Composer: the selected model has thinking levels and none is chosen yet
+  @override
+  String get composerChooseThought => 'Choose a thinking level';
+
   @override
   String get composerConnectionLost => 'Connection lost. Reconnecting…';
 

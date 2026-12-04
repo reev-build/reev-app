@@ -92,17 +92,21 @@ void main() {
     s.dispose();
   });
 
-  test('catalog: fallback to first provider/model, thought clamps to model levels', () {
+  test('catalog: fallback to first provider/model, restore never invents a level', () {
     const c = ModelCatalog([ProviderOption('a', 'A')], [
       ModelOption('a', 'm1', 'M1', thoughtLevels: ['Off', 'Low', 'High']),
       ModelOption('a', 'm2', 'M2'),
     ]);
     var s = resolveSelection(c, null)!;
-    expect((s.modelId, s.thoughtIndex), ('m1', 2)); // default: highest
+    expect((s.modelId, s.thoughtIndex), ('m1', 2)); // fresh composer: highest
+    // A saved selection with no usable level keeps the model and clears the
+    // level (reference: normalizeModelSelection drops it, never fills one in).
     s = resolveSelection(c, {'providerId': 'zzz', 'modelId': 'nope', 'thought': 9})!;
-    expect((s.providerId, s.modelId, s.thoughtIndex), ('a', 'm1', 2));
+    expect((s.providerId, s.modelId, s.thoughtIndex), ('a', 'm1', null));
+    s = resolveSelection(c, {'providerId': 'a', 'modelId': 'm1', 'thought': 3})!;
+    expect(s.thoughtIndex, isNull);
     s = resolveSelection(c, {'providerId': 'a', 'modelId': 'm2', 'thought': 3})!;
-    expect(s.thoughtIndex, 0);
+    expect((s.modelId, s.thoughtIndex), ('m2', null));
     expect(resolveSelection(const ModelCatalog([], []), null), isNull);
   });
 }

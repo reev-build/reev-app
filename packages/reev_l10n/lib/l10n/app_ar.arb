@@ -7126,6 +7126,7 @@
   "composerHeldKeep": "إبقاء الطابور والإرسال",
   "composerSendFailed": "تعذّر الإرسال. تمت استعادة نصك.",
   "composerBlocked": "غير مسموح حاليًا.",
+  "composerChooseThought": "اختر مستوى التفكير",
   "composerConnectionLost": "انقطع الاتصال. جارٍ إعادة الاتصال…",
   "composerNoWorkspace": "لم يتم اختيار مجلد لهذه المحادثة.",
   "runtimeStartFailed": "تعذّر تشغيل المحرك المحلي.",

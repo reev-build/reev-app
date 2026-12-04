@@ -27,6 +27,8 @@ String sendErrorText(ComposerLabels l, String? error, String? detail) {
       return l.connectionLost;
     case 'noWorkspace':
       return l.noWorkspace;
+    case 'noThought':
+      return l.chooseThought;
     default:
       final d = detail?.trim();
       return d == null || d.isEmpty ? l.sendFailed : '${l.sendFailed} (\u2066$d\u2069)';
@@ -52,6 +54,7 @@ class ComposerLabels {
     required this.blocked,
     required this.connectionLost,
     required this.noWorkspace,
+    required this.chooseThought,
     required this.titles,
     required this.contextTitle,
     required this.contextDescription,
@@ -74,6 +77,10 @@ class ComposerLabels {
   /// Send-failure lines: socket/runtime down (the flow retries when it can
   /// prove nothing was sent) and a draft with no workspace folder.
   final String connectionLost, noWorkspace;
+
+  /// Standing state before a send: the model exposes thinking levels and the
+  /// selection has none (reference: submission is refused until one is set).
+  final String chooseThought;
 }
 
 /// ReevComposer wired to reev_state: draft persistence, optimistic send,
@@ -726,17 +733,24 @@ class _State extends ConsumerState<ReevComposerView> {
             final m = catalog
                 .modelsOf(sel.providerId)
                 .firstWhere((m) => m.id == sel.modelId);
-            if (m.thoughtLevels.length < 2 || widget.cardStyle != null) {
+            if (m.thoughtLevels.isEmpty || widget.cardStyle != null) {
               return const SizedBox.shrink();
             }
-            return ComposerPillMenu<int>(
+            return ComposerPillMenu<int?>(
               semanticLabel: l.thought,
               selected: sel.thoughtIndex,
+              // No level chosen yet: the pill says so instead of pretending the
+              // first level is picked (reference currentValue "").
+              triggerLabel:
+                  sel.thoughtIndex == null ? l.chooseThought : null,
               options: [
                 for (var i = 0; i < m.thoughtLevels.length; i++)
-                  ReevOption(value: i, label: m.thoughtLevels[i]),
+                  ReevOption<int?>(value: i, label: m.thoughtLevels[i]),
               ],
               onSelected: (i) {
+                if (i == null) {
+                  return;
+                }
                 draftN.selectThought(sel, i);
                 if (_k.sessionId != null) {
                   unawaited(commitModelConfig(ref, _k.sessionId!, m, thoughtIndex: i));

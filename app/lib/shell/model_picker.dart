@@ -85,12 +85,11 @@ class _ModelPickerBodyState extends ConsumerState<ModelPickerBody> {
       widget.catalog.modelsOf(_providerId ?? '');
 
   void _pick(ModelOption m) {
+    // Reference completeNewModelSelection (model-selection-config.ts:65-71):
+    // an explicit pick takes the highest level unless the picker passed one.
     final d = _thought ??
-        (m.defaultThought == null
-            ? -1
-            : m.thoughtValues.indexOf(m.defaultThought!));
-    unawaited(commitModelConfig(ref, widget.sessionId, m,
-        thoughtIndex: d >= 0 ? d : null));
+        (m.thoughtValues.isEmpty ? null : m.thoughtValues.length - 1);
+    unawaited(commitModelConfig(ref, widget.sessionId, m, thoughtIndex: d));
     Navigator.of(context).pop();
   }
 
@@ -108,10 +107,11 @@ class _ModelPickerBodyState extends ConsumerState<ModelPickerBody> {
     final sel = _selected;
     final thoughtLevels = sel?.thoughtValues ?? const <String>[];
     final thoughtLabels = sel?.thoughtLevels ?? const <String>[];
-    final defaultThought = sel == null
-        ? -1
-        : sel.thoughtValues.indexOf(sel.defaultThought ?? '');
-    final effortIndex = (_thought ?? (defaultThought < 0 ? 0 : defaultThought))
+    // The track shows the level a pick would send: the tentative pick, else
+    // the highest level. It must never paint the lowest level as if chosen
+    // (the old fallback to 0 did, and nothing had been chosen at all).
+    final effortIndex = (_thought ??
+            (thoughtLevels.isEmpty ? 0 : thoughtLevels.length - 1))
         .clamp(0, thoughtLevels.isEmpty ? 0 : thoughtLevels.length - 1);
     final selectedModel = visible.where((m) => m.id == sel?.id).firstOrNull;
     return SafeArea(
@@ -260,7 +260,9 @@ class _ModelPickerBodyState extends ConsumerState<ModelPickerBody> {
               ),
             ),
           ),
-        if (thoughtLevels.length >= 2)
+        // Reference resolveModelThoughtOption: a control whenever the model has
+        // any level at all, not only when it has two or more.
+        if (thoughtLevels.isNotEmpty)
           Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(20, 10, 20, 6),
             // Reference: separator, then the effort heading (label + current

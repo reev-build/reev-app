@@ -42594,6 +42594,9 @@ abstract class ReevL10n {
   /// **'Not allowed right now.'**
   String get composerBlocked;
 
+  /// Composer: the selected model has thinking levels and none is chosen yet
+  String get composerChooseThought;
+
   /// Source key: composer.connectionLost
   ///
   /// In en, this message translates to:

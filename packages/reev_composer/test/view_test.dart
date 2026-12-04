@@ -38,6 +38,7 @@ ComposerLabels labels(bool ar) {
     heldCancel: t('Cancel', 'إلغاء'),
     sendFailed: t('Could not send. Your text is restored.', 'تعذّر الإرسال. تمت استعادة نصك.'),
     blocked: t('Not allowed right now.', 'غير مسموح الآن.'),
+    chooseThought: t('Choose a thinking level', 'اختر مستوى التفكير'),
     connectionLost: t('Connection lost. Reconnecting…', 'انقطع الاتصال. جارٍ إعادة الاتصال…'),
     noWorkspace: t('No folder selected for this chat.', 'لم يتم اختيار مجلد لهذه المحادثة.'),
     titles: SuggestionTitles(

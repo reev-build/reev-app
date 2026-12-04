@@ -32788,6 +32788,10 @@
   "@composerBlocked": {
     "description": "Source key: composer.blocked"
   },
+  "composerChooseThought": "Choose a thinking level",
+  "@composerChooseThought": {
+    "description": "Composer: the selected model has thinking levels and none is chosen yet"
+  },
   "composerConnectionLost": "Connection lost. Reconnecting…",
   "@composerConnectionLost": {
     "description": "Source key: composer.connectionLost"

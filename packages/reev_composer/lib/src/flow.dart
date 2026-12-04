@@ -168,6 +168,17 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
   }) async {
     _retry?.cancel();
     if (!canSend) return SubmitResult.notSent;
+    // Reference createComposerSubmissionConfig: a selection the model cannot
+    // run (reasoning level empty or not one of its values) is not submitted.
+    // The composer shows the standing "choose a thinking level" line instead
+    // of sending and letting the engine refuse it.
+    final issue = modelSelectionIssue(
+        ref.read(sessionModelCatalogProvider(arg.sessionId)),
+        draft.modelSelection);
+    if (issue != null) {
+      state = state.copyWith(error: issue, errorDetail: null);
+      return SubmitResult.notSent;
+    }
     final view = session;
     if (view.routingMode == 'choice' && disposition == null) {
       state = state.copyWith(held: HeldConfirmation(view.queueItemIds, delivery), error: null);

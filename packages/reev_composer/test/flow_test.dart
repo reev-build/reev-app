@@ -10,11 +10,13 @@ const ws = WorkspaceKey('/w');
 const scope = ComposerScope('ns', 'host', 'p');
 
 class Env {
-  Env({String? session = 's1', ConversationSnapshot? snap}) : key = ComposerKey(ws, scope, session) {
+  Env({String? session = 's1', ConversationSnapshot? snap, List<Override> extra = const []})
+      : key = ComposerKey(ws, scope, session) {
     c = ProviderContainer(overrides: [
       conversationTransportProvider.overrideWithValue(t),
       composerPortProvider.overrideWithValue(port),
       clockProvider.overrideWithValue(clock),
+      ...extra,
     ]);
     c.listen(composerFlowProvider(key), (_, _) {});
     if (session != null) {

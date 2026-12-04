@@ -15,6 +15,10 @@ jobs:
   dart-gates:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      # The ws fixture tests default to ../../reev/crates/... (a Flutter-only
+      # sibling layout); in this repo the fixtures live in the Rust crate.
+      REEV_FIXTURES: ${{ github.workspace }}/backend/crates/reev-protocol/tests/fixtures
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -42,6 +46,15 @@ jobs:
             (cd "$d" && flutter test --no-pub) || rc=1
           done
           exit $rc
+      - name: upload golden failure images
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-failures
+          path: |
+            packages/**/test/failures/**
+            app/test/failures/**
+          if-no-files-found: ignore
   rust-gates:
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -60,6 +73,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.90.0
       - uses: Swatinem/rust-cache@v2
         with: { workspaces: "backend -> target" }
+      - name: git identity for review tests
+        run: |
+          git config --global user.email "ci@reev.build"
+          git config --global user.name "REEV CI"
       - name: system deps
         run: sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev
       - name: cargo test

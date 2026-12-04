@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
@@ -67,7 +70,6 @@ class _ReevToolCallRowState extends State<ReevToolCallRow> {
     final v = widget.view;
     final colors = context.colors;
     final t = ReevRowStrings.of(context);
-    final mono = context.typography.monoBase.copyWith(color: colors.foregroundSubtle);
     final detail = v.errorMessage ?? v.outputText;
     return _card(
       context,
@@ -106,17 +108,139 @@ class _ReevToolCallRowState extends State<ReevToolCallRow> {
                 style: context.typography.sm.copyWith(color: colors.destructive),
               ),
             ),
+          // Reference ToolContent -> ToolInput/ToolOutput
+          // (ai-elements/tool.tsx:103-170): a small uppercase label over a
+          // rounded, scrollable panel capped at 240dp (`max-h-60`), the input
+          // pretty-printed as JSON, and on failure ONLY the error text - never
+          // the structured output underneath it.
           if (_open) ...[
-            if (v.inputText.isNotEmpty) Text(v.inputText, style: mono),
+            if (v.inputText.isNotEmpty)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(top: ReevSpacing.s2),
+                child: _ToolDetailBlock(
+                  label: t('chat.row.tool.parameters'),
+                  text: _prettyJson(v.inputText),
+                ),
+              ),
             if (detail != null && detail.isNotEmpty)
               Padding(
-                padding: const EdgeInsetsDirectional.only(top: ReevSpacing.s1),
-                child: Text(detail,
-                    style: mono.copyWith(color: v.errorMessage != null ? colors.destructive : colors.foregroundSubtle)),
+                padding: const EdgeInsetsDirectional.only(top: ReevSpacing.s2),
+                child: _ToolDetailBlock(
+                  label: v.errorMessage != null
+                      ? t('chat.row.tool.error')
+                      : t('chat.row.tool.result'),
+                  text: v.errorMessage != null ? detail : _prettyJson(detail),
+                  error: v.errorMessage != null,
+                ),
               ),
           ],
         ],
       ),
+    );
+  }
+}
+
+/// Pretty-prints a JSON payload, and leaves anything else untouched: the
+/// reference renders `JSON.stringify(input, null, 2)` for objects and the raw
+/// string otherwise (ai-elements/tool.tsx:123-129, 145-150).
+String _prettyJson(String text) {
+  final trimmed = text.trim();
+  if (!(trimmed.startsWith('{') || trimmed.startsWith('['))) return text;
+  try {
+    return const JsonEncoder.withIndent('  ').convert(jsonDecode(trimmed));
+  } on FormatException {
+    return text;
+  }
+}
+
+/// One labelled, scrollable detail panel: the reference's ToolInput /
+/// ToolOutput surface. `max-h-60` is 240dp; wrap is on by default and the
+/// panel scrolls sideways when it is off.
+class _ToolDetailBlock extends StatefulWidget {
+  const _ToolDetailBlock({required this.label, required this.text, this.error = false});
+  final String label;
+  final String text;
+  final bool error;
+  @override
+  State<_ToolDetailBlock> createState() => _ToolDetailBlockState();
+}
+
+class _ToolDetailBlockState extends State<_ToolDetailBlock> {
+  bool _wrap = true;
+  bool _copied = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final t = ReevRowStrings.of(context);
+    final mono = context.typography.monoBase.copyWith(
+        color: widget.error ? colors.destructive : colors.foreground);
+    Widget hit(IconData icon, String label, VoidCallback onTap) => Semantics(
+          button: true,
+          label: label,
+          child: InkWell(
+            borderRadius: context.shape.smRadius,
+            onTap: onTap,
+            child: SizedBox(
+              width: ReevSpacing.minTouchTarget,
+              height: 32,
+              child: Icon(icon,
+                  size: 16,
+                  color: widget.error ? colors.destructive : colors.foregroundSubtle),
+            ),
+          ),
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          widget.label.toUpperCase(),
+          style: context.typography.sm.copyWith(
+            color: colors.foregroundSubtle,
+            fontWeight: FontWeight.w500,
+            letterSpacing: 0.6,
+          ),
+        ),
+        const SizedBox(height: ReevSpacing.s1),
+        Container(
+          key: const Key('tool-detail-panel'),
+          decoration: BoxDecoration(
+            color: widget.error ? colors.destructiveSurface : colors.surface,
+            borderRadius: context.shape.mdRadius,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  hit(Icons.wrap_text, t('chat.row.tool.wrap'),
+                      () => setState(() => _wrap = !_wrap)),
+                  hit(_copied ? Icons.check : Icons.copy, t('chat.row.tool.copy'),
+                      () async {
+                    await Clipboard.setData(ClipboardData(text: widget.text));
+                    if (mounted) setState(() => _copied = true);
+                  }),
+                ],
+              ),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 240),
+                child: SingleChildScrollView(
+                  child: SingleChildScrollView(
+                    scrollDirection: _wrap ? Axis.vertical : Axis.horizontal,
+                    padding: const EdgeInsetsDirectional.fromSTEB(
+                        ReevSpacing.s3, 0, ReevSpacing.s3, ReevSpacing.s3),
+                    child: Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: SelectableText(widget.text, style: mono),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

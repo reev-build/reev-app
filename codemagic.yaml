@@ -197,19 +197,27 @@ workflows:
           exit $rc
       # No --target-platform: gradle pins the APK to exactly the supported ABIs
       # (arm64-v8a + x86_64); foreign dartjni ABIs are packaging-excluded.
-      # Debug only: the artifact wanted today is the design-review debug APK.
-      # Release signing is his decision later; skipping release saves ~8-10 min/run.
+      # Debug APK stays (design review). Release APK is the size-optimized one:
+      # AOT Dart (no kernel_blob), R8 off (no JNI keep rules yet), signed with the
+      # debug key by the buildType, so no keystore is needed. Costs ~8-10 min/run.
       - name: universal debug APK
         script: |
           set -e
           cd app && flutter build apk --debug
           cd .. && cp app/build/app/outputs/flutter-apk/app-debug.apk reev-universal-debug.apk
+      - name: universal release APK
+        script: |
+          set -e
+          cd app && flutter build apk --release
+          cd .. && cp app/build/app/outputs/flutter-apk/app-release.apk reev-universal-release.apk
       - name: ABI guard
         script: |
           set -e
           app/android/scripts/check_apk_abis.sh reev-universal-debug.apk "arm64-v8a x86_64"
+          app/android/scripts/check_apk_abis.sh reev-universal-release.apk "arm64-v8a x86_64"
     artifacts:
       - reev-universal-debug.apk
+      - reev-universal-release.apk
 
   # Test-only gate lane: analyze + the same package test dirs dart-gates covers.
   # No APK, no artifacts, no golden comparison (goldens are Linux-font-bound and

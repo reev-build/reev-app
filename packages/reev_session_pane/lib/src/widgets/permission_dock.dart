@@ -4,8 +4,9 @@ import '../l10n/strings.dart';
 import '../model/state.dart';
 
 /// Permission prompt docked in the composer slot. Renders the design-system
-/// ReevApprovalDock for every prompt: Deny / Allow (and Always) on one row,
-/// further options (Full access is elevated) as tiles, and a free-text slot.
+/// ReevApprovalDock for every prompt: one numbered full-width row per wire
+/// option in wire order (Allow / Always allow / Deny), like the reference
+/// PermissionDialog, plus a free-text slot when the wire offers one.
 /// Mapping: first non-deny option = Allow, second = Always, destructive =
 /// Deny, free-text option = the text slot, anything else = extra option.
 /// The wire says rejection by kind, not by a destructive flag: `rejectOnce` /

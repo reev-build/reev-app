@@ -373,7 +373,6 @@ class _NumberedOption extends StatelessWidget {
     final c = context.colors;
     final t = context.typography;
     final enabled = option.onTap != null;
-    final reject = option.reject;
     return Opacity(
       opacity: enabled ? 1 : 0.5,
       child: Semantics(
@@ -412,9 +411,17 @@ class _NumberedOption extends StatelessWidget {
                         spacing: ReevSpacing.s3,
                         runSpacing: 2,
                         children: [
+                          // Reference (PermissionDialog): every option row
+                          // draws its label in the normal foreground, a
+                          // rejection included; the only emphasis a row gets
+                          // is its background (the theme's hover wash on
+                          // press, reev_theme.dart). Painting Deny in the
+                          // destructive colour made the last row read as an
+                          // error and pulled it away from the two grants
+                          // above it.
                           Text(option.label,
                               style: t.base.copyWith(
-                                color: reject ? c.destructive : c.foreground,
+                                color: c.foreground,
                                 fontWeight: FontWeight.w500,
                               )),
                           if (option.tag != null)

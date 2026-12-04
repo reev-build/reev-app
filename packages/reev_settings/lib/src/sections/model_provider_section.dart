@@ -79,9 +79,13 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
     _url.text = p.baseUrl;
     _key.clear();
     _keyVisible = false;
-    _format = _formats.containsKey(p.apiFormat)
-        ? p.apiFormat
-        : 'openai-chat-completions';
+    // An unrecognised stored type (e.g. google-liveapi) is kept as is, never
+    // rewritten to Chat: Save writes _format back unchanged.
+    // 'OpenAI' is ProviderItem's constructor default (a label, not a hub
+    // type), so it and an empty value map to Chat.
+    _format = p.apiFormat.isEmpty || p.apiFormat == 'OpenAI'
+        ? 'openai-chat-completions'
+        : p.apiFormat;
     _error = null;
   }
 
@@ -399,11 +403,15 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
           _FormatPicker(
             l: l,
             value: _format,
-            onChanged: editable ? (v) => setState(() => _format = v) : null,
+            // Unsupported stored type: shown as selected and locked, so a
+            // save cannot silently change how the provider talks to its host.
+            onChanged: editable && _formats.containsKey(_format)
+                ? (v) => setState(() => _format = v)
+                : null,
           ),
           const SizedBox(height: 4),
           Text(
-            l.settingsModelProviderEndpointPath(_formats[_format]!),
+            l.settingsModelProviderEndpointPath(_formats[_format] ?? _format),
             style: t.sm.copyWith(color: c.foregroundSubtle),
           ),
           const SizedBox(height: 12),
@@ -892,7 +900,11 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
     final l = widget.scope.l;
     final c = context.colors;
     final t = context.typography;
-    final catalog = _c.providerTemplates ?? providerTemplateCatalog;
+    // Host templates whose API type this app cannot speak are not offered.
+    final catalog = [
+      for (final x in _c.providerTemplates ?? providerTemplateCatalog)
+        if (_formats.containsKey(x.apiFormat)) x,
+    ];
     final official = catalog.where((x) => x.official).toList();
     final other = catalog.where((x) => !x.official).toList();
 
@@ -1224,6 +1236,8 @@ class _FormatPicker extends StatelessWidget {
     spacing: 8,
     runSpacing: 8,
     children: [
+      if (!_formats.containsKey(value))
+        _FormatChip(label: value, selected: true, onTap: null),
       for (final e in _formats.entries)
         _FormatChip(
           label: e.value,

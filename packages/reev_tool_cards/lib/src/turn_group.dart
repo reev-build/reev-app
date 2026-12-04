@@ -34,6 +34,12 @@ class TurnGroupHeader extends StatefulWidget {
   final Widget child;
   final bool defaultOpen;
 
+  /// Controlled open state. When non-null the owner decides: the header
+  /// renders [open] and reports taps through [onOpenChanged] instead of
+  /// keeping its own copy. A rebuild then can never reset the group.
+  final bool? open;
+  final ValueChanged<bool>? onOpenChanged;
+
   /// When > 0 and the turn is finished, the label ends with "· N tools".
   final int toolCount;
 
@@ -47,6 +53,8 @@ class TurnGroupHeader extends StatefulWidget {
     this.duration,
     required this.child,
     this.defaultOpen = false,
+    this.open,
+    this.onOpenChanged,
     this.toolCount = 0,
     this.showToolCount = true,
     this.l10n = const ToolStrings('en'),
@@ -56,7 +64,21 @@ class TurnGroupHeader extends StatefulWidget {
 }
 
 class _TurnGroupHeaderState extends State<TurnGroupHeader> {
-  late bool _open = widget.defaultOpen;
+  late bool _open = widget.open ?? widget.defaultOpen;
+
+  @override
+  void didUpdateWidget(TurnGroupHeader old) {
+    super.didUpdateWidget(old);
+    final o = widget.open;
+    if (o != null && o != _open) _open = o;
+  }
+
+  void _toggle() {
+    final next = !_open;
+    setState(() => _open = next);
+    widget.onOpenChanged?.call(next);
+  }
+
   String _label() {
     final l = widget.l10n;
     final d = widget.duration == null
@@ -90,7 +112,7 @@ class _TurnGroupHeaderState extends State<TurnGroupHeader> {
             expanded: _open,
             child: InkWell(
               key: const Key('worked-for'),
-              onTap: () => setState(() => _open = !_open),
+              onTap: _toggle,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 44),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [

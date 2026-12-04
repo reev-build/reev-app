@@ -73,6 +73,13 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   ProviderSubscription<bool>? _reasoningSub;
   StateController<String?>? _activeSession;
   final _tools = tc.ToolRendererRegistry();
+
+  /// A tool card's expanded state, kept outside the widget (reference
+  /// ToolLayout's module-level map keyed by toolId). The timeline only mounts
+  /// a window of rows and a collapsed group removes its children, so a card
+  /// that scrolled away or sat in a folded group used to come back collapsed
+  /// even though the user had opened it.
+  final _toolOpen = tc.OpenStateStore();
   MdContext get _md => markdownContextFor(
     Localizations.localeOf(context).languageCode,
     ref.read(tableSaverProvider),
@@ -549,6 +556,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           key: ValueKey('tool.${row.id}'),
           id: row.id,
           spec: spec,
+          store: _toolOpen,
         );
       },
       assistantTextBuilder: (ctx, md, streaming) =>

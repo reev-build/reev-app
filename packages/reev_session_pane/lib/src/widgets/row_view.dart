@@ -481,9 +481,20 @@ class _WorkedFor extends StatefulWidget {
 
 class _WorkedForState extends State<_WorkedFor> {
   Timer? _tick;
+
+  /// Group open state, owned here (not by the header's initState) so a
+  /// rebuild can never discard it. Starts open while the turn runs.
+  bool _open = false;
+
+  /// The user opened or closed the group themselves. Their choice wins over
+  /// the automatic collapse at the end of the turn (reference
+  /// components/ai-elements/reasoning.tsx: `userInteracted` guard).
+  bool _userTouched = false;
+
   @override
   void initState() {
     super.initState();
+    _open = widget.row.running;
     _sync();
   }
 
@@ -491,6 +502,11 @@ class _WorkedForState extends State<_WorkedFor> {
   void didUpdateWidget(_WorkedFor old) {
     super.didUpdateWidget(old);
     _sync();
+    // Exactly one transition: the turn finished. Nothing re-opens the group
+    // on its own, so a stray running flip can never fold and re-expand it.
+    if (old.row.running && !widget.row.running && !_userTouched) {
+      _open = false;
+    }
   }
 
   void _sync() {
@@ -539,26 +555,31 @@ class _WorkedForState extends State<_WorkedFor> {
       if (toolItems.isNotEmpty || showThoughts)
         Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(9, 0, 9, 0),
-          // Re-create the group when the turn finishes so it collapses.
+          // The group is NOT keyed on `running`: that flag flips between two
+          // tool rounds, and keying on it rebuilt the header and every tool
+          // card in the group, throwing away their open state. The turn
+          // finishing collapses the group once, in didUpdateWidget.
           // Key('worked-for'): a11y tests target the group toggle by key.
-          child: KeyedSubtree(
-            key: ValueKey('turn-${row.running}'),
-            child: tc.TurnGroupHeader(
-              state: row.running ? tc.TurnState.working : tc.TurnState.worked,
-              duration: _seconds > 0 ? Duration(seconds: _seconds) : null,
-              defaultOpen: row.running,
-              showToolCount: false,
-              l10n: tc.ToolStrings(Localizations.localeOf(context).languageCode),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                if (showThoughts) for (final r in thoughts) ThoughtRow(row: r),
-                if (toolItems.isNotEmpty)
-                  // Host-supplied builder wins: the app's real tool cards
-                  // (readOnly gate, child-session opener, family renderers)
-                  // instead of the pane's name-only rows. Falls back to the
-                  // generic list when no builder is provided (headless/tests).
-                  _toolItems(context, rc, toolItems, row.running),
-              ]),
-            ),
+          child: tc.TurnGroupHeader(
+            state: row.running ? tc.TurnState.working : tc.TurnState.worked,
+            duration: _seconds > 0 ? Duration(seconds: _seconds) : null,
+            defaultOpen: row.running,
+            open: _open,
+            onOpenChanged: (open) => setState(() {
+              _open = open;
+              _userTouched = true;
+            }),
+            showToolCount: false,
+            l10n: tc.ToolStrings(Localizations.localeOf(context).languageCode),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              if (showThoughts) for (final r in thoughts) ThoughtRow(row: r),
+              if (toolItems.isNotEmpty)
+                // Host-supplied builder wins: the app's real tool cards
+                // (readOnly gate, child-session opener, family renderers)
+                // instead of the pane's name-only rows. Falls back to the
+                // generic list when no builder is provided (headless/tests).
+                _toolItems(context, rc, toolItems, row.running),
+            ]),
           ),
         ),
       // Always visible, collapsed or not.
@@ -597,11 +618,19 @@ Widget _toolItems(BuildContext context, RowRenderContext rc,
   return Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      // Keyed by row id: a card's state (its expanded body) belongs to that
+      // call, not to a position. Without this, a call moving out of this list
+      // (a failure or an approval moves to the always-visible block) shifts
+      // every card below it by one and each one inherits its neighbour's
+      // open state.
       for (final r in items)
-        Builder(
-          builder: (c) =>
-              rc.rowBuilder!(c, r, const SizedBox.shrink()) ??
-              toolRowsFor(c, [r], segmentRunning: running),
+        KeyedSubtree(
+          key: ValueKey('toolitem-${r.id}'),
+          child: Builder(
+            builder: (c) =>
+                rc.rowBuilder!(c, r, const SizedBox.shrink()) ??
+                toolRowsFor(c, [r], segmentRunning: running),
+          ),
         ),
     ],
   );

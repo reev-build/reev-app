@@ -544,7 +544,7 @@ class StateSessionController implements pane.SessionPaneController {
       ),
       mode: _mode,
       rows: _applyReasoningVisibility(_lastTimelineRows = [
-        ..._groupedRows(rows),
+        ..._groupedRows(rows, live: canStop),
         // Live child sessions from the v4 subagent projection. The row id IS
         // the engine's childSessionId, so the tap opens the session the
         // engine mounted (never a host-side run id).
@@ -883,6 +883,10 @@ class StateSessionController implements pane.SessionPaneController {
           pane.WorkedForRow(r.id,
               seconds: r.seconds,
               running: r.running,
+              // The live duration anchor: dropping it here left the status
+              // panel's Working indicator with nothing to tick from, so the
+              // timer froze at the snapshot's own seconds.
+              startedAt: r.startedAt,
               items: [
                 for (final i in r.items)
                   if (i is! pane.ReasoningRow) i
@@ -925,7 +929,13 @@ class StateSessionController implements pane.SessionPaneController {
     );
   }
 
-  List<pane.ConversationRow> _groupedRows(List<rs.Row> rows) {
+  /// [live] is the session's own `control.canStop`: the turn is still the
+  /// live one. A group's own `running` flag alone is NOT a turn boundary - it
+  /// drops to false between two tool rounds (a tool finishes before the next
+  /// assistant delta arrives), and every consumer of it (the group's collapse
+  /// state, the Working indicator, the live duration) must not flap with it.
+  List<pane.ConversationRow> _groupedRows(List<rs.Row> rows,
+      {bool live = false}) {
     final out = <pane.ConversationRow>[];
     var i = 0;
     while (i < rows.length) {
@@ -971,6 +981,11 @@ class StateSessionController implements pane.SessionPaneController {
         }
         if (rj['state'] == 'streaming') running = true;
       }
+      // The newest group is the live turn while the session can still be
+      // stopped, even in the gap where no tool is running and no row is
+      // streaming. Without this the group (and every tool card inside it)
+      // folds between tool rounds and re-opens on the next delta.
+      if (!running && live && j >= rows.length) running = true;
       // A running turn takes its start from the server's activeWorks entry
       // when present (also what the frozen duration is measured from).
       final aw = _activeWorkStartMs;

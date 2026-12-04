@@ -83,6 +83,12 @@ class _ToolCardState extends State<ToolCard> {
   @override
   void didUpdateWidget(ToolCard old) {
     super.didUpdateWidget(old);
+    // A different call in the same slot is a different card: never inherit
+    // the previous one's open state (the timeline keys by row id, so this is
+    // the safety net for any host that does not).
+    if (old.id != widget.id) {
+      _open = widget.store?.get(widget.id) ?? widget.spec.autoOpen;
+    }
     final s = widget.spec;
     if (old.spec.status != s.status &&
         s.autoCollapseOnComplete &&

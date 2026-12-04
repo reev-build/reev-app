@@ -159,6 +159,28 @@ void main() {
       await expectLater(c.ensureConnected(), throwsA(isA<ReevInvalidHello>()));
     });
 
+    test('requestArgs puts a params ARRAY on the wire, request keeps an object', () async {
+      final seen = <String, Object?>{};
+      final c = make((ch, m) {
+        if (m['method'] == 'v4/hello') ch.push({'id': m['id'], 'result': goodHello()});
+        if (m['method'] == 'v4/initialize') ch.push({'id': m['id'], 'result': {'ok': true}});
+        if (m['method'] == 'host/usage/summary' || m['method'] == 'v4/ping') {
+          seen[m['method'] as String] = m['params'];
+          ch.push({'id': m['id'], 'result': {}});
+        }
+      });
+      await c.ensureConnected();
+      await c.requestArgs('host/usage/summary', [
+        {'range': 'all', 'groupBy': 'day'},
+      ]);
+      await c.request('v4/ping', {});
+      expect(seen['host/usage/summary'], [
+        {'range': 'all', 'groupBy': 'day'},
+      ]);
+      expect(seen['v4/ping'], isA<Map>());
+      await c.dispose();
+    });
+
     test('socket closed mid-request fails pending with connectionClosed (recycle)', () async {
       late FakeChannel chan;
       final c = make((ch, m) {

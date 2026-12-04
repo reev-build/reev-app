@@ -3,6 +3,11 @@ import 'package:reev_settings/reev_settings.dart';
 
 import 'host_services.dart';
 
+/// The exact params array sent to host/usage/summary (asserted in tests).
+const usageSummaryArgs = <Object?>[
+  {'range': 'all', 'groupBy': 'day'},
+];
+
 /// One answer from the usage store. [snapshot] is null for an empty store
 /// (a success with zero calls); the wrapper exists so an empty store is
 /// "ready, nothing yet" and not confused with "not loaded" (a null provider
@@ -19,8 +24,9 @@ class UsageValue {
 /// as the page's error state rather than as an empty page. autoDispose so
 /// each visit to Settings re-reads the store (calls made since last time).
 final usageSummaryProvider = FutureProvider.autoDispose<UsageValue?>((ref) async {
-  final rpc = ref.watch(hostRpcProvider);
+  final rpc = ref.watch(hostRpcArgsProvider);
   if (rpc == null) return null;
-  final res = await rpc('host/usage/summary', {'range': 'all', 'groupBy': 'day'});
+  // The usage channel takes an argument ARRAY: one object as the first arg.
+  final res = await rpc('host/usage/summary', usageSummaryArgs);
   return UsageValue(usageSnapshotFromSummary(res));
 });

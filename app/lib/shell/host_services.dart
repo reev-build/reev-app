@@ -12,6 +12,16 @@ final hostRpcProvider = Provider<HostRpc?>((ref) {
   return t is rs.ReevWsConversationTransport ? t.call : null;
 });
 
+/// Raw hub call for handlers that take a positional argument array
+/// (`params: [arg0, ...]`), e.g. the `usage` channel. An object payload
+/// there fails with "params must be an argument array".
+typedef HostRpcArgs = Future<Object?> Function(String method, List<Object?> args);
+
+final hostRpcArgsProvider = Provider<HostRpcArgs?>((ref) {
+  final t = ref.watch(rs.conversationTransportProvider);
+  return t is rs.ReevWsConversationTransport ? t.callArgs : null;
+});
+
 Map<String, dynamic> _map(Object? o) => o is Map ? o.cast<String, dynamic>() : const {};
 List<Map<String, dynamic>> _list(Object? o) =>
     o is List ? [for (final e in o) _map(e)] : const [];

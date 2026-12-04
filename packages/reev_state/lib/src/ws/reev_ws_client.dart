@@ -278,7 +278,7 @@ class ReevWsClient {
     await ch.close();
   }
 
-  Future<Object?> _rawRequest(String method, Map<String, dynamic> params, {Duration? timeout}) {
+  Future<Object?> _rawRequest(String method, Object params, {Duration? timeout}) {
     final ch = _ch;
     if (ch == null) return Future.error(_closed('not connected'));
     final id = _nextId++;
@@ -305,6 +305,13 @@ class ReevWsClient {
   Future<Object?> request(String method, Map<String, dynamic> params) {
     if (!isReady) return Future.error(_closed('not connected'));
     return _rawRequest(method, params);
+  }
+
+  /// Like [request] for handlers that take a positional argument array
+  /// (`params: [arg0, ...]`) instead of an object, e.g. the `usage` channel.
+  Future<Object?> requestArgs(String method, List<Object?> args) {
+    if (!isReady) return Future.error(_closed('not connected'));
+    return _rawRequest(method, args);
   }
 
   /// Test/ops hook: drop the socket as if the network failed.

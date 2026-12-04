@@ -260,6 +260,15 @@ class ReevWsConversationTransport implements ConversationTransport, SignalingTra
   /// Raw request on the ready socket with server errors mapped to [TransportError].
   Future<Object?> call(String method, Map<String, dynamic> params) => _call(method, params);
 
+  /// [call] for argument-array handlers (the `usage` channel); same error mapping.
+  Future<Object?> callArgs(String method, List<Object?> args) async {
+    try {
+      return await client.requestArgs(method, args);
+    } on ReevRpcError catch (e) {
+      throw _mapRpcError(e);
+    }
+  }
+
   Future<Object?> _call(String method, Map<String, dynamic> params) async {
     try {
       return await client.request(method, params);

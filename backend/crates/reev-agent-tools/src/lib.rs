@@ -541,9 +541,13 @@ impl Registry {
         if !self.simple_surface {
             return self.definitions();
         }
+        // Contract tools outside the core set are only reachable through ToolSearch. A host that never registered
+        // ToolSearch (the on-device build) would hide them for good while the Agent text still tells the model to
+        // call SendMessage / CreateWorkflow, so without ToolSearch every registered tool is advertised.
+        let deferred_reachable = self.tools.contains_key(deferred::TOOL_SEARCH_NAME);
         self.tools
             .values()
-            .filter(|t| simple::visible(t.name()))
+            .filter(|t| !deferred_reachable || simple::visible(t.name()))
             .map(|t| match simple::find(t.name()) {
                 Some(st) => json!({"name": st.name, "description": st.description, "input_schema": (st.schema)()}),
                 None => json!({"name": t.name(), "description": t.description(), "input_schema": t.input_schema()}),
@@ -771,4 +775,63 @@ pub(crate) fn hash64(s: &str) -> u64 {
 /// Test/embedding helper: a context that allows everything inside `root`.
 pub fn ctx_for_tests(root: &Path) -> ToolCtx {
     ToolCtx::new(root, Permissions::yolo(vec![root.to_path_buf()]), Arc::new(perm::DenyAsker))
+}
+
+#[cfg(test)]
+mod surface_tests {
+    use super::*;
+
+    fn names(v: Vec<Value>) -> std::collections::BTreeSet<String> {
+        v.iter().filter_map(|d| d["name"].as_str().map(str::to_string)).collect()
+    }
+
+    /// A registered contract tool that is not in the core set (what SendMessage / CreateWorkflow are on device).
+    struct Stub(&'static str);
+    impl Tool for Stub {
+        fn name(&self) -> &str {
+            self.0
+        }
+        fn description(&self) -> String {
+            "stub".into()
+        }
+        fn input_schema(&self) -> Value {
+            json!({"type": "object"})
+        }
+        fn kind(&self) -> ToolKind {
+            ToolKind::Session
+        }
+        fn call(&self, _ctx: &ToolCtx, _input: Value) -> ToolResult {
+            Ok(ToolOutput { text: "ok".into(), is_error: false, meta: Value::Null })
+        }
+    }
+
+    // Device report: the Agent text says "call CreateWorkflow / SendMessage" but neither was in the tool block, and
+    // there was no ToolSearch to find them. Without ToolSearch a deferred tool is unreachable, so advertise it.
+    #[test]
+    fn without_tool_search_every_registered_tool_is_advertised() {
+        assert!(!simple::visible("SendMessage"), "premise: SendMessage is a deferred contract tool");
+        let mut r = Registry::with_builtin();
+        r.register(Arc::new(Stub("SendMessage")));
+        r.register(Arc::new(Stub("CreateWorkflow")));
+        let got = names(r.model_definitions());
+        assert!(got.contains("SendMessage") && got.contains("CreateWorkflow"), "{got:?}");
+    }
+
+    #[test]
+    fn with_tool_search_deferred_tools_stay_deferred() {
+        struct Cat;
+        impl crate::ports::ToolSearchCatalog for Cat {
+            fn enabled(&self) -> bool {
+                true
+            }
+            fn catalog(&self) -> Vec<crate::ports::ToolSearchCandidate> {
+                vec![]
+            }
+        }
+        let mut r = Registry::with_builtin();
+        r.register(Arc::new(Stub("SendMessage")));
+        r.register(Arc::new(catalog::ToolSearch { catalog: Arc::new(Cat) }));
+        let got = names(r.model_definitions());
+        assert!(got.contains("ToolSearch") && !got.contains("SendMessage"), "{got:?}");
+    }
 }

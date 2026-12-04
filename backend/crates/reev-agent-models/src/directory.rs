@@ -423,6 +423,7 @@ impl ProviderDirectory {
         let mid = sel["modelId"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| ModelError::Config("modelSelection.modelId missing".into()))?;
         let rule = rules.into_iter().find(|r| r["providerId"] == pid).ok_or_else(|| ModelError::Config(format!("unknown provider {pid:?}")))?;
         if rule["config"]["access"]["entitled"] == false { return Err(ModelError::Auth { status: 401, message: format!("account provider {pid:?} is not connected or not entitled") }); }
+        crate::selection_guard::check(&rule, mid)?; // a saved model the account no longer lists is unset, not sent
         Ok(Found { rule, model_id: mid.into(), reasoning_level: sel["options"]["reasoningLevel"].as_str().map(String::from) })
     }
     /// Providers that can answer right now (same rule as the default selection), secrets masked, in load order.
@@ -442,7 +443,7 @@ impl ProviderDirectory {
             Some(Found { rule: by_id(sel["providerId"].as_str()?)?, model_id: sel["modelId"].as_str()?.into(), reasoning_level: sel["options"]["reasoningLevel"].as_str().map(String::from) })
         };
         let Some(m) = model.map(str::trim).filter(|s| !s.is_empty()) else {
-            if let Some(f) = sel.as_ref().and_then(sel_found) { return Ok(f); }
+            if let Some(f) = sel.as_ref().and_then(sel_found) { crate::selection_guard::check(&f.rule, &f.model_id)?; return Ok(f); }
             // No usable saved default (fresh install, or the saved provider was removed): the first model of the best
             // connected provider. Nothing connected: a clear "set up a provider" error, not a vague config error.
             return match self.default_selection(&self.rules()) {
@@ -456,7 +457,9 @@ impl ProviderDirectory {
             for sep in ["::", "/", ":"] {
                 if let Some(rest) = m.strip_prefix(id).and_then(|r| r.strip_prefix(sep)).filter(|r| !r.is_empty()) {
                     let level = sel.as_ref().filter(|s| s["providerId"] == id && s["modelId"] == rest).and_then(|s| s["options"]["reasoningLevel"].as_str().map(String::from));
-                    return Ok(Found { rule: by_id(id).unwrap(), model_id: rest.into(), reasoning_level: level });
+                    let rule = by_id(id).unwrap();
+                    crate::selection_guard::check(&rule, rest)?;
+                    return Ok(Found { rule, model_id: rest.into(), reasoning_level: level });
                 }
             }
         }

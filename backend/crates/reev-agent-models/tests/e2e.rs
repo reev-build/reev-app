@@ -500,7 +500,13 @@ mod dynamic {
         assert!(b["instructions"].is_string());
         // builtin chatgpt provider resolves
         let d = ProviderDirectory::from_file("/nonexistent/p.json".into());
-        let f = d.find(Some("account:chatgpt-plan/gpt-5-codex")).unwrap();
+        // No hardcoded models: the builtin plan provider has no ids until the account's live catalog fills them, so a model
+        // id that is not listed is refused with a "choose a model" error (never sent, never replaced).
+        let e = d.find(Some("account:chatgpt-plan/gpt-5-codex")).unwrap_err();
+        assert!(e.to_string().contains("Choose a model"), "{e}");
+        // Once the catalog lists it, the same selection resolves to the Codex-account rule.
+        let plan = json!({"providerId":"account:chatgpt-plan","config":{"builtinModelIds":["gpt-5-codex"],"api":{"type":"openai-responses","baseUrl":"https://chatgpt.com/backend-api/codex"},"access":{"type":"chatgpt-account","accountType":"chatgpt","entitled":true}}});
+        let f = ProviderDirectory::fixed(vec![plan], None).find(Some("account:chatgpt-plan/gpt-5-codex")).unwrap();
         assert_eq!(f.rule["config"]["access"]["type"], "chatgpt-account");
     }
 }

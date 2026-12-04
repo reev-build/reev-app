@@ -489,7 +489,20 @@ fn seed_builtin_skills(data_dir: &std::path::Path) {
                             http_roots.push(std::path::PathBuf::from(h.trim()));
                         }
                     }
-                    let mut http_opts = reev_protocol::http_routes::HttpOptions { roots: http_roots, cache_dir: Some(http_base.join(".zcode")), allow_private_hosts: false, oauth_callback: None, dyn_roots: None };
+                    let mut http_opts = reev_protocol::http_routes::HttpOptions { roots: http_roots, cache_dir: Some(http_base.join(".zcode")), allow_private_hosts: false, oauth_callback: None, dyn_roots: None, pressure: None };
+                    // Device pressure (onTrimMemory / thermal): release what the hub itself holds and nothing
+                    // that is still running. Finished background jobs are pure cache once they exit - their
+                    // rings are up to 1 MiB each - so under pressure the older ones go first and at the
+                    // critical/severe levels all of them do. Running jobs, terminal PTYs and in-flight turns
+                    // are deliberately untouched: killing live work on a pressure signal is data loss, and we
+                    // have no idleness signal to tell a silent long build from an idle shell.
+                    http_opts.pressure = Some(std::sync::Arc::new(|level: &str| {
+                        let age = match level {
+                            "running_critical" | "thermal_severe" => std::time::Duration::ZERO,
+                            _ => std::time::Duration::from_secs(600),
+                        };
+                        reev_agent_tools::bash::Jobs::shared().reclaim_finished(age)
+                    }));
                     http_opts.oauth_callback = Some(Arc::new(|params: std::collections::HashMap<String, String>| {
                         reev_agent_tools::mcp_oauth_flow::global()
                             .complete(&params)

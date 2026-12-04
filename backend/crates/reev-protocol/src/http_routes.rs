@@ -19,6 +19,11 @@ pub const PROXY_MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_HTML_FILE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_HEAD: usize = 16 * 1024;
 
+/// The device pressure route (Java: `MainActivity.notifyServerPressure`).
+pub const PRESSURE_PATH: &str = "/api/mobile/system-pressure";
+/// Levels the route accepts; anything else is treated as `running_low`.
+const PRESSURE_LEVELS: &[&str] = &["running_low", "running_critical", "thermal_moderate", "thermal_severe"];
+
 #[derive(Clone, Default)]
 pub struct HttpOptions {
     /// Directories whose `.html` files may be served (workspace dirs, data root, generated
@@ -36,6 +41,11 @@ pub struct HttpOptions {
     pub oauth_callback: Option<std::sync::Arc<dyn Fn(std::collections::HashMap<String, String>) -> Result<String, String> + Send + Sync>>,
     /// Roots added at runtime (user-chosen folders); checked in addition to `roots`.
     pub dyn_roots: Option<std::sync::Arc<dyn Fn() -> Vec<PathBuf> + Send + Sync>>,
+    /// `POST /api/mobile/system-pressure`: the host's reclaim hook. Given the pressure level
+    /// (`running_low | running_critical | thermal_moderate | thermal_severe`) it returns
+    /// `(reclaimed, bytes_released)`. `None` means nothing is wired, and the route says so with a 503
+    /// rather than answering 200 while doing nothing.
+    pub pressure: Option<std::sync::Arc<dyn Fn(&str) -> (usize, usize) + Send + Sync>>,
 }
 
 impl HttpOptions {
@@ -120,7 +130,19 @@ pub async fn try_serve(stream: &mut TcpStream, server: &ServerConfig, opts: &Htt
     if stream.read_exact(&mut consume).await.is_err() {
         return true;
     }
-    let resp = handle_head(&head, server, opts, &peer).await;
+    // Body: the only POST route is the device pressure signal, and its body is a tiny JSON object. Bounded
+    // read so an oversized body cannot make the hub buffer for a client that was never going to be served.
+    let mut body = Vec::new();
+    if let Some(n) = content_length(&head) {
+        if n > MAX_PRESSURE_BODY {
+            return true;
+        }
+        body = vec![0u8; n];
+        if stream.read_exact(&mut body).await.is_err() {
+            return true;
+        }
+    }
+    let resp = handle_request(&head, &body, server, opts, &peer).await;
     let mut out = format!("HTTP/1.1 {} {}\r\n", resp.status, status_text(resp.status)).into_bytes();
     for (k, v) in &resp.headers {
         out.extend_from_slice(format!("{k}: {v}\r\n").as_bytes());
@@ -138,6 +160,27 @@ fn find(h: &[u8], n: &[u8]) -> Option<usize> {
 
 /// Route one parsed request head. `peer` keys the auth-failure rate limiter. Exposed for tests.
 pub async fn handle_head(head: &str, server: &ServerConfig, opts: &HttpOptions, peer: &str) -> Resp {
+    handle_request(head, b"", server, opts, peer).await
+}
+
+/// Largest pressure body accepted (`{"level":"..."}` is 30 bytes).
+const MAX_PRESSURE_BODY: usize = 4096;
+
+/// `content-length` from a request head, when it is a plain number.
+fn content_length(head: &str) -> Option<usize> {
+    head.split("\r\n")
+        .skip(1)
+        .find_map(|l| {
+            let (k, v) = l.split_once(':')?;
+            if k.trim().eq_ignore_ascii_case("content-length") {
+                v.trim().parse::<usize>().ok()
+            } else {
+                None
+            }
+        })
+}
+
+pub async fn handle_request(head: &str, body: &[u8], server: &ServerConfig, opts: &HttpOptions, peer: &str) -> Resp {
     let mut lines = head.split("\r\n");
     let first = lines.next().unwrap_or("");
     let mut parts = first.split(' ');
@@ -150,10 +193,10 @@ pub async fn handle_head(head: &str, server: &ServerConfig, opts: &HttpOptions, 
         }
     }
     let Ok(req) = rb.body(()) else { return Resp::err(400, "bad request") };
-    if method != "GET" {
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    if method != "GET" && !(method == "POST" && path == PRESSURE_PATH) {
         return Resp::err(405, "method not allowed");
     }
-    let (path, query) = target.split_once('?').unwrap_or((target, ""));
     let q = |k: &str| -> Option<String> {
         url::form_urlencoded::parse(query.as_bytes()).find(|(a, _)| a == k).map(|(_, v)| v.into_owned())
     };
@@ -183,6 +226,26 @@ pub async fn handle_head(head: &str, server: &ServerConfig, opts: &HttpOptions, 
         return Resp::err(code.as_u16(), code.canonical_reason().unwrap_or("denied"));
     }
     match path {
+        // Device pressure signal (MainActivity: onTrimMemory RUNNING_LOW/CRITICAL and the thermal listener
+        // MODERATE+, throttled to one call per 10 s, bearer attached). Behind the same bearer/Origin gate as
+        // everything else on this listener - it is the authenticated user's own device talking.
+        PRESSURE_PATH => {
+            let Some(sink) = opts.pressure.as_ref() else {
+                log::info!(target: "REEV", "REEV_PRESSURE off reason=noSink"); // logcat marker
+                return Resp::err(503, "pressure sink not configured");
+            };
+            let level = serde_json::from_slice::<serde_json::Value>(body)
+                .ok()
+                .and_then(|v| v.get("level").and_then(|l| l.as_str()).map(str::to_string))
+                .filter(|l| PRESSURE_LEVELS.contains(&l.as_str()))
+                .unwrap_or_else(|| "running_low".to_string());
+            let (reclaimed, bytes) = sink(&level);
+            log::info!(target: "REEV", "REEV_PRESSURE level={level} reclaimed={reclaimed} bytes={bytes}"); // logcat marker
+            return Resp::json(200, json!({
+                "ok": true, "level": level, "reclaimed": reclaimed,
+                "memoryReleased": bytes > 0, "bytesReleased": bytes,
+            }));
+        }
         "/api/v1/workspace-html" => {
             let (p, o) = (q("path").unwrap_or_default().trim().to_string(), opts.clone());
             tokio::task::spawn_blocking(move || workspace_html(&p, &o)).await.unwrap_or_else(|_| Resp::err(500, "internal"))

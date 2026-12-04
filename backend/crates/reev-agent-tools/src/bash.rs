@@ -256,6 +256,30 @@ impl Jobs {
         m.retain(|_, j| crate::lock_recover(&j).finished.map(|f| f.elapsed() < age).unwrap_or(true));
         before - m.len()
     }
+    /// Drop finished jobs older than `age` and report what that freed: `(jobs, bytes)` where bytes is the
+    /// ring output those jobs were holding. Under memory pressure this is the safest reclaim we have - it
+    /// only touches jobs that have already exited, so nothing that is still running loses work.
+    pub fn reclaim_finished(&self, age: Duration) -> (usize, usize) {
+        let mut m = crate::lock_recover(&self.map);
+        let mut jobs = 0;
+        let mut bytes = 0;
+        m.retain(|_, j| {
+            let s = crate::lock_recover(j);
+            match s.finished {
+                Some(f) if f.elapsed() >= age => {
+                    jobs += 1;
+                    bytes += s.buf.len();
+                    false
+                }
+                _ => true,
+            }
+        });
+        if jobs > 0 {
+            log::info!(target: "REEV", "REEV_PRESSURE reclaim jobs={jobs} bytes={bytes}"); // logcat marker
+        }
+        (jobs, bytes)
+    }
+
     pub fn list(&self, session_id: Option<&str>) -> Vec<JobInfo> {
         self.prune_older_than(JOB_RETENTION);
         let m = crate::lock_recover(&self.map);
@@ -881,6 +905,35 @@ mod tests {
         assert!(jobs.prune_older_than(Duration::ZERO) >= 2);
         assert!(jobs.list(Some("sess-reg")).is_empty());
         jobs.set_notifier(None);
+    }
+
+    /// Pressure reclaim: finished jobs go, their output bytes are reported, running jobs stay.
+    #[test]
+    fn reclaim_finished_reports_bytes_and_spares_running_jobs() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = ctx_for_tests(d.path());
+        let r = Registry::with_builtin();
+        let jobs = Jobs::shared();
+        // a job that exits on its own
+        let o = r.execute(&ctx, "Bash", json!({"command":"echo reclaimed-please","run_in_background":true}));
+        let id = o.meta.get("backgroundTaskId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        assert!(!id.is_empty(), "{}", o.text);
+        // a job that keeps running across the reclaim
+        let live = r.execute(&ctx, "Bash", json!({"command":"sleep 30","run_in_background":true}));
+        let live_id = live.meta.get("backgroundTaskId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        assert!(!live_id.is_empty(), "{}", live.text);
+        let mut done = false;
+        for _ in 0..200 {
+            if jobs.tail(&id, 4096).map(|t| !t.running).unwrap_or(false) { done = true; break }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        assert!(done, "background job never finished");
+        let (n, bytes) = jobs.reclaim_finished(Duration::ZERO);
+        assert!(n >= 1, "expected at least the finished job to be reclaimed, got {n}");
+        assert!(bytes > 0, "reclaimed job held output but reported {bytes} bytes");
+        assert!(jobs.tail(&id, 4096).is_none(), "finished job must be gone after reclaim");
+        assert!(jobs.tail(&live_id, 4096).is_some(), "running job must survive reclaim");
+        let _ = jobs.kill_running(None);
     }
 
     #[test]

@@ -225,19 +225,34 @@ class _ModelPickerBodyState extends ConsumerState<ModelPickerBody> {
                 itemBuilder: (context, i) {
                   final m = visible[i];
                   final isSel = selectedModel?.id == m.id;
-                  return ListTile(
+                  // Reference rhythm (its list rows: 8dp vertical padding,
+                  // 12dp horizontal, base-size label), not ListTile's
+                  // minTileHeight plus its own title padding.
+                  return InkWell(
                     key: ValueKey('modelPicker.model.${m.providerId}.${m.id}'),
-                    minTileHeight: 48,
-                    title: Text(m.label,
-                        style: TextStyle(
-                            fontSize: 14,
-                            color: colors.foreground,
-                            fontWeight:
-                                isSel ? FontWeight.w600 : FontWeight.w400)),
-                    trailing: isSel
-                        ? Icon(Icons.check, size: 18, color: colors.brand)
-                        : null,
                     onTap: () => _pick(m),
+                    child: SizedBox(
+                      height: 44,
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.fromSTEB(
+                            20, 0, 20, 0),
+                        child: Row(children: [
+                          Expanded(
+                            child: Text(m.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    fontSize: 14,
+                                    color: colors.foreground,
+                                    fontWeight: isSel
+                                        ? FontWeight.w600
+                                        : FontWeight.w400)),
+                          ),
+                          if (isSel)
+                            Icon(Icons.check, size: 18, color: colors.brand),
+                        ]),
+                      ),
+                    ),
                   );
                 },
               ),

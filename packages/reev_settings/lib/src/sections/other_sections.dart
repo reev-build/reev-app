@@ -1,4 +1,5 @@
-import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_l10n/reev_l10n.dart';
@@ -309,13 +310,13 @@ class ComputerUseSection extends StatelessWidget {
         tone: p.granted == null
             ? SettingsTone.muted
             : p.granted!
-                ? SettingsTone.green
-                : SettingsTone.amber,
+            ? SettingsTone.green
+            : SettingsTone.amber,
         label: p.granted == null
             ? l.cuaPermissionStatusUnknown
             : p.granted!
-                ? l.cuaPermissionStatusGranted
-                : l.cuaPermissionStatusMissing,
+            ? l.cuaPermissionStatusGranted
+            : l.cuaPermissionStatusMissing,
       ),
     );
     return SectionStack(
@@ -348,9 +349,7 @@ class ComputerUseSection extends StatelessWidget {
                 // takes a nullable onChanged; switchControl does not).
                 onChanged: sc.computerUseEnabled
                     ? (v) {
-                        sc.update(
-                          (s) => s.computerUseComposerEntry = v,
-                        );
+                        sc.update((s) => s.computerUseComposerEntry = v);
                         sc.onComputerUseComposerEntryChanged?.call(v);
                       }
                     : null,
@@ -431,18 +430,30 @@ List<ShortcutItem> _referenceShortcuts(ReevL10n l) {
 
   return [
     item('newTask', l.settingsShortcutsCommandNewTask),
-    item('composerSend', l.settingsShortcutsCommandComposerSend,
-        scope: 'Composer'),
-    item('composerInsertNewline', l.settingsShortcutsCommandComposerInsertNewline,
-        scope: 'Composer'),
+    item(
+      'composerSend',
+      l.settingsShortcutsCommandComposerSend,
+      scope: 'Composer',
+    ),
+    item(
+      'composerInsertNewline',
+      l.settingsShortcutsCommandComposerInsertNewline,
+      scope: 'Composer',
+    ),
     item('openWorkspace', l.settingsShortcutsCommandOpenWorkspace),
     item('closeActiveContext', l.settingsShortcutsCommandCloseActiveContext),
     item('toggleSidebar', l.settingsShortcutsCommandToggleSidebar),
     item('switchTheme', l.settingsShortcutsCommandSwitchTheme),
     item('toggleSidePane', l.settingsShortcutsCommandToggleSidePane),
-    item('toggleSidePaneFullView', l.settingsShortcutsCommandToggleSidePaneFullView),
+    item(
+      'toggleSidePaneFullView',
+      l.settingsShortcutsCommandToggleSidePaneFullView,
+    ),
     item('toggleTerminal', l.settingsShortcutsCommandToggleTerminal),
-    item('previousConversation', l.settingsShortcutsCommandPreviousConversation),
+    item(
+      'previousConversation',
+      l.settingsShortcutsCommandPreviousConversation,
+    ),
     item('nextConversation', l.settingsShortcutsCommandNextConversation),
     item('toggleInterfaceMode', l.settingsShortcutsCommandToggleInterfaceMode),
     item('openOnboarding', l.settingsShortcutsCommandOpenOnboarding),
@@ -691,18 +702,33 @@ class UsageSection extends StatelessWidget {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        for (final d in u.daily)
+                        for (var i = 0; i < u.daily.length; i++)
                           Expanded(
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 2,
                               ),
-                              child: FractionallySizedBox(
-                                heightFactor: peak > 0 ? (d / peak).clamp(0.03, 1.0) : 0.03,
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: c.primary,
-                                    borderRadius: BorderRadius.circular(3),
+                              // Slot-width bars with a cap: a short series
+                              // (first day of use) must not paint one
+                              // full-width block.
+                              child: Align(
+                                alignment: Alignment.bottomCenter,
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 28,
+                                  ),
+                                  child: FractionallySizedBox(
+                                    key: ValueKey('usage-bar-$i'),
+                                    widthFactor: 1,
+                                    heightFactor: peak > 0
+                                        ? (u.daily[i] / peak).clamp(0.03, 1.0)
+                                        : 0.03,
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        color: c.primary,
+                                        borderRadius: BorderRadius.circular(3),
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),

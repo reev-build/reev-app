@@ -33,7 +33,8 @@ void main() {
     }, now: now)!;
     expect(s.totalTokens, 1000); // sum of day rows
     expect(s.cacheHitRate, 0.25);
-    expect(s.daily, [100, 400, 0, 300, 200]);
+    expect(s.daily.sublist(s.daily.length - 5), [100, 400, 0, 300, 200]);
+    expect(s.daily.length, 14); // padded to a 14-day window
     expect(s.peakTokens, 400);
     expect(s.longestStreak, 2);
     expect(s.currentStreak, 2); // 12-03 and 12-04
@@ -57,7 +58,7 @@ void main() {
         day('2026-12-04', 15, rollup: true),
       ],
     }, now: now)!;
-    expect(s.daily, [30, 15]);
+    expect(s.daily.sublist(12), [30, 15]);
     expect(s.totalTokens, 45); // day rows, not total.totalTokens (50)
   });
 

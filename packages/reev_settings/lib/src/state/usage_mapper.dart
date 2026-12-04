@@ -25,6 +25,7 @@ UsageSnapshot? usageSnapshotFromSummary(
   Object? summary, {
   DateTime? now,
   int maxDays = 90,
+  int minDays = 14,
 }) {
   final root = summary is Map ? summary : const {};
   final total = root['total'] is Map ? root['total'] as Map : const {};
@@ -90,6 +91,9 @@ UsageSnapshot? usageSnapshotFromSummary(
   for (final v in daily) {
     if (v > peak) peak = v;
   }
+  // A first-week series is padded on the left with empty days so the chart
+  // always shows a window (last [minDays] days ending today), not one bar.
+  if (daily.length < minDays) daily = [...List.filled(minDays - daily.length, 0), ...daily];
   if (daily.length > maxDays) daily = daily.sublist(daily.length - maxDays);
 
   return UsageSnapshot(

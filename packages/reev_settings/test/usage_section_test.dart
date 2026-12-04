@@ -35,4 +35,26 @@ void main() {
     await pumpAt(t, settingsApp(section: SettingsSectionId.usage, controller: c), lg);
     expect(realException(t), isNull);
   });
+
+  testWidgets('first day of use: bars are capped and never one full-width block', (t) async {
+    final c = SettingsController.fixture()
+      ..usage = usageSnapshotFromSummary({
+        'total': {'calls': 3, 'cacheHitRate': 0.8},
+        'groups': [
+          {'key': '2026-12-04', 'calls': 3, 'totalTokens': 21887},
+        ],
+      }, now: DateTime.utc(2026, 12, 4, 9));
+    await pumpAt(t, settingsApp(section: SettingsSectionId.usage, controller: c), const Size(390, 844));
+    expect(realException(t), isNull);
+    expect(c.usage!.daily.length, 14);
+    for (var i = 0; i < 14; i++) {
+      expect(find.byKey(ValueKey('usage-bar-$i')), findsOneWidget);
+      expect(t.getSize(find.byKey(ValueKey('usage-bar-$i'))).width, lessThanOrEqualTo(28));
+      expect(t.getSize(find.byKey(ValueKey('usage-bar-$i'))).width, greaterThan(10)); // visible, not zero-width
+    }
+    // Today's bar (last) is the busiest: full plot height.
+    final plot = t.getSize(find.byKey(const ValueKey('usage-bar-13'))).height;
+    expect(plot, greaterThan(t.getSize(find.byKey(const ValueKey('usage-bar-0'))).height));
+    await expectLater(find.byType(SettingsPage), matchesGoldenFile('goldens/usage_firstday_en_dark_390.png'));
+  });
 }

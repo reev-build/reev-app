@@ -54,6 +54,7 @@ class ReevApprovalDock extends StatelessWidget {
     this.onDeny,
     this.onAlways,
     this.extraOptions = const [],
+    this.numberedOptions,
     this.freeTextHint,
     this.freeTextSendLabel,
     this.onFreeText,
@@ -76,6 +77,12 @@ class ReevApprovalDock extends StatelessWidget {
 
   /// More choices under the main buttons (Always allow, Full access, ...).
   final List<ReevApprovalOption> extraOptions;
+
+  /// Reference layout (PermissionDialog): every permission option is a
+  /// numbered, full-width row - "1. Allow / 2. Always allow / 3. Deny" - with
+  /// its description inline. When this is given it replaces the
+  /// Allow/Deny/Always button row and [extraOptions] entirely.
+  final List<ReevApprovalOption>? numberedOptions;
 
   /// Free-text slot ("tell the model what to do instead"). Shown when
   /// [onFreeText] and [freeTextHint] are set.
@@ -194,6 +201,11 @@ class ReevApprovalDock extends StatelessWidget {
                       ),
                     ],
                     const SizedBox(height: ReevSpacing.s3),
+                    if (numberedOptions != null)
+                      for (var i = 0; i < numberedOptions!.length; i++)
+                        _NumberedOption(
+                            index: i + 1, option: numberedOptions![i])
+                    else ...[
                     _Actions(
                       allowLabel: allowLabel,
                       denyLabel: denyLabel,
@@ -207,6 +219,7 @@ class ReevApprovalDock extends StatelessWidget {
                     for (final o in extraOptions) ...[
                       const SizedBox(height: ReevSpacing.s1),
                       _ExtraOption(o),
+                    ],
                     ],
                     if (onFreeText != null && freeTextHint != null) ...[
                       const SizedBox(height: ReevSpacing.s2),
@@ -343,6 +356,87 @@ class _MetaChip extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// One numbered permission option, the reference's list row: number, label,
+/// optional inline description, full width, reject rows styled as a rejection.
+class _NumberedOption extends StatelessWidget {
+  const _NumberedOption({required this.index, required this.option});
+  final int index;
+  final ReevApprovalOption option;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.typography;
+    final enabled = option.onTap != null;
+    final reject = option.reject;
+    return Opacity(
+      opacity: enabled ? 1 : 0.5,
+      child: Semantics(
+        button: true,
+        enabled: enabled,
+        child: InkWell(
+          key: ValueKey('approval-option-$index'),
+          onTap: option.onTap == null
+              ? null
+              : () {
+                  ReevHaptics.fire(ReevHapticKind.medium);
+                  option.onTap!();
+                },
+          borderRadius: context.shape.lgRadius,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: ReevSpacing.s2, vertical: ReevSpacing.s2),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 20,
+                  child: Text('$index.',
+                      style: t.base.copyWith(
+                        color: c.foregroundSubtlest,
+                        fontWeight: FontWeight.w500,
+                      )),
+                ),
+                const SizedBox(width: ReevSpacing.s2),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: ReevSpacing.s3,
+                        runSpacing: 2,
+                        children: [
+                          Text(option.label,
+                              style: t.base.copyWith(
+                                color: reject ? c.destructive : c.foreground,
+                                fontWeight: FontWeight.w500,
+                              )),
+                          if (option.tag != null)
+                            Text(option.tag!,
+                                style: t.sm
+                                    .copyWith(color: c.foregroundSubtle)),
+                        ],
+                      ),
+                      if (option.description != null)
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(top: 2),
+                          child: Text(option.description!,
+                              style: t.sm.copyWith(
+                                  color: c.foregroundSubtle)),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -968,7 +1062,12 @@ class ReevApprovalOption {
     this.icon,
     this.kind = ReevApprovalOptionKind.normal,
     this.onTap,
+    this.reject = false,
   });
+
+  /// A rejection option (wire kind rejectOnce / rejectAlways): same list row,
+  /// reject styling, and it is the one the reference labels Deny.
+  final bool reject;
   final String label;
   final String? description;
 

@@ -79,7 +79,8 @@ class PermissionOption {
       this.freeText = false,
       this.destructive = false,
       this.elevated = false,
-      this.enabled = true});
+      this.enabled = true,
+      this.kind});
 
   /// False greys the option out (the host gates it, e.g. Allow while a
   /// workflow settings pick is still unavailable). Deny/custom stay enabled.
@@ -97,6 +98,12 @@ class PermissionOption {
   /// Selecting this option shows a text field ("Tell the model what to do
   /// instead...") and the typed text is sent with the answer.
   final bool freeText;
+
+  /// Wire option kind (`allowOnce`, `allowAlways`, `rejectOnce`,
+  /// `rejectAlways`, `custom`). The engine's own label is display text; the
+  /// kind is the only reliable way to tell a rejection from an extra grant,
+  /// and the reference orders and styles the list by it.
+  final String? kind;
 }
 
 enum PermissionRisk { low, medium, high }

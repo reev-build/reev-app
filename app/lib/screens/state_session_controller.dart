@@ -714,6 +714,7 @@ class StateSessionController implements pane.SessionPaneController {
       final opts = <pane.PermissionOption>[
         for (final o in i.permissionOptions)
           pane.PermissionOption(o.optionId, labelFor(o.kind, o.label),
+              kind: o.kind,
               freeText: o.kind == 'custom' && i.allowsFreeText,
               enabled: !(wfBlocked &&
                   (o.kind == 'allowOnce' || o.kind == 'allowAlways'))),
@@ -721,7 +722,8 @@ class StateSessionController implements pane.SessionPaneController {
       final full = i.fullAccessOption;
       if (full != null && !opts.any((o) => o.id == full.optionId)) {
         opts.add(pane.PermissionOption(
-            full.optionId, labelFor(full.kind, full.label)));
+            full.optionId, labelFor(full.kind, full.label),
+            kind: full.kind));
       }
       if (opts.isEmpty) continue;
       final d = i.detail;

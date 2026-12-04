@@ -8,6 +8,13 @@ import '../model/state.dart';
 /// further options (Full access is elevated) as tiles, and a free-text slot.
 /// Mapping: first non-deny option = Allow, second = Always, destructive =
 /// Deny, free-text option = the text slot, anything else = extra option.
+/// The wire says rejection by kind, not by a destructive flag: `rejectOnce` /
+/// `rejectAlways` are the Deny options.
+bool _isReject(PermissionOption e) =>
+    e.destructive ||
+    (e.kind != null &&
+        (e.kind!.startsWith('reject') || e.kind == 'deny'));
+
 class PermissionDock extends StatelessWidget {
   const PermissionDock({super.key, required this.prompt, required this.onAnswer});
   final PermissionPrompt prompt;
@@ -17,13 +24,27 @@ class PermissionDock extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = PaneStrings.of(context);
     final o = prompt.options;
-    final deny = o.where((e) => e.destructive).firstOrNull;
+    final deny = o.where(_isReject).firstOrNull;
     final free = o.where((e) => e.freeText).firstOrNull;
-    final rest = o.where((e) => !e.destructive && !e.freeText && !e.elevated).toList();
-    final elevated = o.where((e) => e.elevated).toList();
-    final allow = rest.isNotEmpty ? rest[0] : null;
-    final always = rest.length > 1 ? rest[1] : null;
-    final extras = [...rest.skip(2), ...elevated];
+    // Reference (PermissionDialog): one numbered row per option, in wire
+    // order - Allow, Always allow, Deny - with the free-text slot below. The
+    // engine's own labels are used verbatim; only the kind decides styling,
+    // so a rejection is never rendered as an extra grant and there is no
+    // phantom "Cancel" in the deny slot.
+    final numbered = <ReevApprovalOption>[
+      for (final e in o)
+        if (!e.freeText)
+          ReevApprovalOption(
+            label: e.label,
+            description: e.description,
+            reject: _isReject(e),
+            tag: e.elevated ? s.t('notRecommended') : null,
+            kind: e.elevated
+                ? ReevApprovalOptionKind.elevated
+                : ReevApprovalOptionKind.normal,
+            onTap: e.enabled ? () => onAnswer(e.id, null) : null,
+          ),
+    ];
     final risk = switch (prompt.risk) {
       PermissionRisk.low => ReevApprovalRisk.low,
       PermissionRisk.medium => ReevApprovalRisk.medium,
@@ -52,29 +73,18 @@ class PermissionDock extends StatelessWidget {
             title: prompt.subject,
             riskLabel: riskLabel,
             risk: risk,
-            description: allow?.description ?? s.t('awaiting'),
+            // Reference: the card's subtitle is the awaiting line; each
+            // option carries its own description in its row.
+            description: s.t('awaiting'),
             command: prompt.command,
             // Backend may send the engine detail or raw tool input here
             // (v4_bridge): collapse any newlines so the chip stays one
             // line; the kit chip ellipsizes overflow.
             meta: [if (prompt.detail != null) ReevApprovalMeta(prompt.detail!.trim().replaceAll(RegExp(r'\s*\n+\s*'), ' '), icon: Icons.folder_outlined)],
-            allowLabel: allow?.label ?? s.t('confirm'),
+            // Unused while numberedOptions is set; kept for the ctor.
+            allowLabel: s.t('confirm'),
             denyLabel: deny?.label ?? s.t('cancel'),
-            alwaysLabel: always?.label,
-            onAllow: allow == null || !allow.enabled ? null : () => onAnswer(allow.id, null),
-            onDeny: deny == null ? null : () => onAnswer(deny.id, null),
-            onAlways: always == null || !always.enabled ? null : () => onAnswer(always.id, null),
-            extraOptions: [
-              for (final e in extras)
-                ReevApprovalOption(
-                  label: e.label,
-                  description: e.description,
-                  tag: e.elevated ? s.t('notRecommended') : null,
-                  icon: e.elevated ? Icons.gpp_maybe_outlined : null,
-                  kind: e.elevated ? ReevApprovalOptionKind.elevated : ReevApprovalOptionKind.normal,
-                  onTap: e.enabled ? () => onAnswer(e.id, null) : null,
-                ),
-            ],
+            numberedOptions: numbered,
             freeTextHint: free == null ? null : s.t('permFree'),
             freeTextSendLabel: free == null ? null : s.t('send'),
             onFreeText: free == null ? null : (text) => onAnswer(free.id, text.trim()),

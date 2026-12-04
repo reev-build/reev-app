@@ -193,7 +193,9 @@ fn codex_engine_begin_matches_9router_and_denied_callback_is_clean() {
         use std::io::{Read, Write};
         let port: u16 = redirect.trim_end_matches("/auth/callback").rsplit(':').next().unwrap().parse().unwrap();
         let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
-        write!(s, "GET /auth/callback?error=access_denied&state={state} HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+        // The listener can answer and close before this write lands; then the write gets EPIPE while the 200 is
+        // already on its way. Tolerate BrokenPipe only - any other IO error still fails here.
+        if let Err(e) = write!(s, "GET /auth/callback?error=access_denied&state={state} HTTP/1.1\r\nHost: x\r\n\r\n") { assert_eq!(e.kind(), std::io::ErrorKind::BrokenPipe, "{e}"); }
         let mut resp = String::new();
         let _ = s.read_to_string(&mut resp);
         assert!(resp.starts_with("HTTP/1.1 200"), "{resp}");

@@ -114,6 +114,15 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       permOptionLabelFn: (kind, name) =>
           !mounted ? null : permissionOptionLabel(context.r, kind, name),
       showReasoningFn: () => ref.read(showReasoningProvider),
+      // Composer context ring: the snapshot's `usage` is the only source; it
+      // used to be read by nobody, so the ring never had a number or a popover.
+      usageFn: (used, size) {
+        final b = ref.read(activeComposerBaseProvider);
+        if (b == null) return;
+        ref
+            .read(rs.taskRuntimeProvider(rs.TaskKey(b.workspace, id)).notifier)
+            .setUsage(rs.TaskUsage(used: used, size: size));
+      },
       loadOlderFn: () =>
           ref.read(rs.conversationProvider(id).notifier).loadOlder(),
       reconnectFn: () =>

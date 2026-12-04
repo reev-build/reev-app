@@ -104,6 +104,7 @@ class StateSessionController implements pane.SessionPaneController {
     this.quotaActionFn,
     this.permOptionLabelFn,
     this.showReasoningFn,
+    this.usageFn,
     this.hookGateEnabled = false,
     this.pendingLedger,
     this.events,
@@ -114,6 +115,12 @@ class StateSessionController implements pane.SessionPaneController {
 
   /// Persisted ids of commands sent but never confirmed. Null in tests.
   final rs.PendingCommandsLedger? pendingLedger;
+
+  /// Receives the session's context usage whenever the snapshot carries it.
+  /// The composer's ring reads `TaskRuntime.usage`, and nothing ever called
+  /// `setUsage`, so the ring was permanently empty (no arc, no number, no
+  /// popover). Null in tests.
+  final void Function(int used, int size)? usageFn;
 
   /// Hub event stream (WS client events). Engine banners arrive here as
   /// `session.updated` (payload.kind context_cleared | history_context).
@@ -531,6 +538,7 @@ class StateSessionController implements pane.SessionPaneController {
     _raw
       ..clear()
       ..addEntries(annotated.map((r) => MapEntry('${r['rowId']}', r)));
+    _pushUsage(snap);
     final control = snap?.rest['control'];
     _activeWorkStartMs = _firstActiveWorkStart(control);
     final canStop = control is Map && control['canStop'] == true;
@@ -807,6 +815,23 @@ class StateSessionController implements pane.SessionPaneController {
 
   /// o125 (optional): control.activeWorks[0].startedAt in epoch ms, or null.
   int? _activeWorkStartMs;
+  /// `snapshot.usage.contextWindow` -> the composer ring. Wire shape per the
+  /// reference (`V4ComposerToolbar.tsx:1129-1138`: `usage.contextWindow` with
+  /// `usedTokens` / `maxTokens`, plus optional `cache` and `breakdown`, which
+  /// this ring does not draw). Anything else is left alone rather than guessed
+  /// into a number: an empty ring beats a wrong one.
+  void _pushUsage(rs.ConversationSnapshot? snap) {
+    final fn = usageFn;
+    if (fn == null) return;
+    final u = snap?.rest['usage'];
+    if (u is! Map) return;
+    final w = u['contextWindow'];
+    if (w is! Map) return;
+    final used = w['usedTokens'], size = w['maxTokens'];
+    if (used is! num || size is! num || size <= 0) return;
+    fn(used.toInt(), size.toInt());
+  }
+
   /// `snapshot.plan.items` -> pane tasks: `{id, content, status}` with
   /// status `pending` | `inProgress` | `completed`.
   static List<pane.TaskItem> _planTasks(rs.ConversationSnapshot? snap) {

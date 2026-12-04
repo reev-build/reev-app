@@ -402,8 +402,16 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
 
   @override
   void dispose() {
-    if (!widget.embedded && _activeSession?.state == widget.sessionId) {
-      _activeSession?.state = null;
+    final active = _activeSession;
+    final id = widget.sessionId;
+    if (!widget.embedded && active != null) {
+      // Clearing here throws "modify a provider while building": dispose runs
+      // inside the build/layout phase. Defer to post-frame, mirroring the
+      // post-frame set in initState; the identity check stays inside the
+      // callback so a newer session screen keeps its claim.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (active.state == id) active.state = null;
+      });
     }
     _sub?.close();
     _reasoningSub?.close();

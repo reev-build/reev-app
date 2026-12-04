@@ -131,18 +131,17 @@ impl HttpModelClient {
             let (setup, content) = (frames["setup"].clone(), frames["clientContent"].clone());
             let setup_s = serde_json::json!({"setup": setup}).to_string();
             let content_s = serde_json::json!({"clientContent": content}).to_string();
-            let mut dec = Some(crate::live::LiveDecoder::new(transcribe));
+            // RefCell: the transport calls the frame callback and the quiet-read tick through two closures.
+            let dec = std::cell::RefCell::new(crate::live::LiveDecoder::new(transcribe));
             let sent = std::time::Instant::now();
             let mut ttfb: Option<u64> = None;
-            let mut done = false;
             let mut model_err: Option<ModelError> = None;
             let r = self.live.run(&LiveRequest { url: &url, headers: &headers, setup: &setup_s, content: &content_s }, cancel, &mut |frame| {
                 if ttfb.is_none() { ttfb = Some(sent.elapsed().as_millis() as u64); }
-                let d = dec.as_mut().expect("decoder lives until the attempt ends");
-                match d.feed(frame, sink) { Ok(d) => { done |= d; Ok(d) } Err(e) => { model_err = Some(e.clone()); Err(e) } }
-            });
+                match dec.borrow_mut().feed(frame, sink) { Ok(d) => Ok(d), Err(e) => { model_err = Some(e.clone()); Err(e) } }
+            }, &mut || dec.borrow_mut().tick());
             self.last.lock().unwrap_or_else(|e| e.into_inner()).ttfb_ms = ttfb.unwrap_or(0);
-            let d = dec.take().expect("decoder");
+            let d = dec.into_inner();
             let emitted = d.emitted();
             let (setup_done, gen_done) = (d.setup_done(), d.generation_complete());
             let err = match r {
@@ -154,6 +153,12 @@ impl HttpModelClient {
                 Err(RunError::Live(LiveError::Closed { code, reason })) => {
                     // Normal close after the model finished generating: the turn is complete.
                     if gen_done && matches!(code, 1000 | 1005 | 1006) { return (Ok(d.finish(sink)), emitted); }
+                    // A refusal that names the declared BLOCKING tool behavior: drop the behavior and retry (each retry
+                    // removes one capability, so the loop terminates). Other refusals keep the modality fallback.
+                    if crate::live::behavior_rejected(code, &reason, setup_done) && crate::live::has_behavior(&frames["setup"]) {
+                        crate::live::strip_behavior(&mut frames["setup"]);
+                        continue;
+                    }
                     if !transcribe && !forced && !emitted && !fell_back && crate::live::text_rejected(code, &reason, setup_done) {
                         fell_back = true;
                         crate::live::to_transcribe(&mut frames["setup"]);

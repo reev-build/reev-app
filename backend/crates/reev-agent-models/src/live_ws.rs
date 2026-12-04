@@ -33,8 +33,9 @@ impl Default for TungsteniteTransport {
 
 pub trait LiveTransport: Send + Sync {
     /// Run one turn: send setup, wait for `setupComplete`, send the content, hand every server frame to `on_frame`
-    /// (`Ok(true)` = turn finished, close and return). `setup_done` tells the caller whether `setupComplete` arrived.
-    fn run(&self, req: &LiveRequest, cancel: &CancelToken, on_frame: &mut dyn FnMut(&str) -> Result<bool, crate::types::ModelError>) -> Result<(), RunError>;
+    /// (`Ok(true)` = turn finished, close and return). `on_tick` runs on each quiet read (about half a second without a
+    /// frame); `true` ends the turn cleanly (a model waiting for a tool result sends nothing more).
+    fn run(&self, req: &LiveRequest, cancel: &CancelToken, on_frame: &mut dyn FnMut(&str) -> Result<bool, crate::types::ModelError>, on_tick: &mut dyn FnMut() -> bool) -> Result<(), RunError>;
 }
 #[derive(Debug)]
 pub enum RunError {
@@ -112,7 +113,7 @@ fn read_error(e: tungstenite::Error) -> RunError {
 }
 
 impl LiveTransport for TungsteniteTransport {
-    fn run(&self, req: &LiveRequest, cancel: &CancelToken, on_frame: &mut dyn FnMut(&str) -> Result<bool, crate::types::ModelError>) -> Result<(), RunError> {
+    fn run(&self, req: &LiveRequest, cancel: &CancelToken, on_frame: &mut dyn FnMut(&str) -> Result<bool, crate::types::ModelError>, on_tick: &mut dyn FnMut() -> bool) -> Result<(), RunError> {
         let mut request = req.url.into_client_request().map_err(io)?;
         for (k, v) in req.headers {
             let n = tungstenite::http::HeaderName::from_bytes(k.as_bytes()).map_err(io)?;
@@ -141,6 +142,7 @@ impl LiveTransport for TungsteniteTransport {
             let msg = match ws.read() {
                 Ok(m) => m,
                 Err(tungstenite::Error::Io(e)) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
+                    if on_tick() { let _ = ws.close(None); let _ = ws.flush(); let _ = stream_shutdown(&ws); return Ok(()); }
                     if last.elapsed() > self.idle_timeout { return Err(io(format!("no data from Gemini Live for {}s", self.idle_timeout.as_secs()))); }
                     continue;
                 }

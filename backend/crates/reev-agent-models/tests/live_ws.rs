@@ -145,9 +145,30 @@ fn tool_call_turn_then_function_response_in_next_history() {
     assert_eq!(c.stream_turn(&r2, &CancelToken::new(), &mut |_| {}).unwrap().text(), "Hi there");
     let s = seen.lock().unwrap();
     assert_eq!(s.setups[0]["tools"][0]["functionDeclarations"][0]["name"], "Read");
+    assert_eq!(s.setups[0]["tools"][0]["functionDeclarations"][0]["behavior"], "BLOCKING");
     let turns = s.contents[1]["turns"].as_array().unwrap();
     assert_eq!(turns[1]["parts"][0]["functionCall"]["id"], "fc1");
     assert_eq!(turns[2]["parts"][0]["functionResponse"]["response"]["output"], "file body");
+}
+
+#[test]
+fn blocking_behavior_rejected_retries_without_it() {
+    let (url, seen) = serve(|_, setup| {
+        if setup["tools"][0]["functionDeclarations"][0].get("behavior").is_some() {
+            return Action::CloseBeforeSetup(1007, "Unknown field behavior in function declaration");
+        }
+        Action::Frames(text_turn())
+    });
+    let c = client(&url, vec![]);
+    let mut r = req();
+    r.tools = vec![json!({"name":"Read","description":"read","input_schema":{"type":"object","properties":{"path":{"type":"string"}}}})];
+    let t = c.stream_turn(&r, &CancelToken::new(), &mut |_| {}).unwrap();
+    assert_eq!(t.text(), "Hi there");
+    let s = seen.lock().unwrap();
+    assert_eq!(s.setups.len(), 2, "one attempt with BLOCKING, one without");
+    assert_eq!(s.setups[0]["tools"][0]["functionDeclarations"][0]["behavior"], "BLOCKING");
+    assert!(s.setups[1]["tools"][0]["functionDeclarations"][0].get("behavior").is_none());
+    assert_eq!(s.setups[1]["generationConfig"]["responseModalities"], json!(["TEXT"]), "behavior retry keeps TEXT");
 }
 
 #[test]

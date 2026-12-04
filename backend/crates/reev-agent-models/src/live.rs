@@ -62,12 +62,29 @@ pub fn to_transcribe(setup: &mut Value) {
     setup["generationConfig"]["responseModalities"] = json!(["AUDIO"]);
     setup["outputAudioTranscription"] = json!({});
 }
+/// True when the setup declares tools with an explicit `behavior`.
+pub fn has_behavior(setup: &Value) -> bool {
+    setup["tools"].as_array().is_some_and(|ts| ts.iter().any(|t| t["functionDeclarations"].as_array().is_some_and(|d| d.iter().any(|f| f.get("behavior").is_some()))))
+}
+/// Remove `behavior` from every function declaration (models that only know one calling mode).
+pub fn strip_behavior(setup: &mut Value) {
+    if let Some(ts) = setup["tools"].as_array_mut() {
+        for t in ts { if let Some(ds) = t["functionDeclarations"].as_array_mut() { for f in ds { if let Some(o) = f.as_object_mut() { o.remove("behavior"); } } } }
+    }
+}
+/// A setup refused because of the declared function `behavior` (close before `setupComplete`, reason naming it).
+pub fn behavior_rejected(code: u16, reason: &str, setup_done: bool) -> bool {
+    let l = reason.to_lowercase();
+    !setup_done && matches!(code, 1007 | 1008 | 1003 | 1011) && (l.contains("behavior") || l.contains("blocking") || l.contains("function") || l.contains("tool"))
+}
 pub fn is_transcribe(setup: &Value) -> bool { setup["generationConfig"]["responseModalities"][0] == "AUDIO" }
 
 /// Anthropic-shaped tool `{name, description, input_schema}` -> Gemini function declaration (OpenAPI-subset schema).
 fn declaration(t: &Value) -> Option<Value> {
     let name = t["name"].as_str()?;
-    let mut d = json!({"name": name, "description": t["description"].as_str().unwrap_or("")});
+    // BLOCKING: the model waits for the tool result (the engine answers on the next turn). Not every model accepts the field;
+    // `strip_behavior` removes it when the server refuses the setup.
+    let mut d = json!({"name": name, "description": t["description"].as_str().unwrap_or(""), "behavior": "BLOCKING"});
     let schema = if t["input_schema"].is_object() { &t["input_schema"] } else { &t["parameters"] };
     if let Some(p) = schema.as_object() {
         let clean = clean_schema(&Value::Object(p.clone()));
@@ -178,18 +195,24 @@ pub struct LiveDecoder {
     generation_complete: bool,
     got_usage: bool,
     calls: u32,
+    /// `turnComplete` seen / model still reasoning (`interactionStatus` IN_PROGRESS) / quiet reads since the last frame.
+    turn_complete: bool,
+    busy: bool,
+    quiet: u32,
     seen_ids: std::collections::HashSet<String>,
 }
 impl LiveDecoder {
     pub fn new(transcribe: bool) -> Self {
-        Self { a: Assembler::default(), transcribe, setup_done: false, generation_complete: false, got_usage: false, calls: 0, seen_ids: Default::default() }
+        Self { a: Assembler::default(), transcribe, setup_done: false, generation_complete: false, got_usage: false, calls: 0, turn_complete: false, busy: false, quiet: 0, seen_ids: Default::default() }
     }
     pub fn setup_done(&self) -> bool { self.setup_done }
     pub fn generation_complete(&self) -> bool { self.generation_complete }
     pub fn emitted(&self) -> bool { self.a.emitted }
 
-    /// Feed one frame. `Ok(true)` once the turn is logically complete (`turnComplete`, or a `toolCall`).
+    /// Feed one frame. `Ok(true)` once the turn is logically complete (`turnComplete` while not busy). After a bare
+    /// `toolCall` with no `turnComplete`, `tick` ends the turn once the model goes quiet.
     pub fn feed(&mut self, frame: &str, sink: &mut dyn FnMut(StreamEvent)) -> Result<bool, ModelError> {
+        self.quiet = 0;
         let v: Value = serde_json::from_str(frame).map_err(|e| ModelError::Stream(format!("Gemini Live: frame is not JSON ({e})")))?;
         if let Some(e) = v.get("error").filter(|e| !e.is_null()) {
             let msg = e["message"].as_str().map(String::from).unwrap_or_else(|| e.to_string());
@@ -197,7 +220,7 @@ impl LiveDecoder {
         }
         if let Some(u) = v.get("usageMetadata") { self.usage(u); }
         if v.get("setupComplete").is_some() { self.setup_done = true; }
-        let mut done = false;
+        let done;
         if let Some(sc) = v.get("serverContent") {
             if let Some(parts) = sc["modelTurn"]["parts"].as_array() {
                 for p in parts {
@@ -209,7 +232,10 @@ impl LiveDecoder {
                 if let Some(t) = sc["outputTranscription"]["text"].as_str() { self.a.text(t, sink); }
             }
             if sc["generationComplete"] == true { self.generation_complete = true; }
-            if sc["turnComplete"] == true { done = true; }
+            // Models with background reasoning (thinkingLevel LOW/MEDIUM/HIGH) send turnComplete while still working:
+            // `interactionStatus` IN_PROGRESS -> IDLE says when the session is really idle.
+            match sc["interactionStatus"].as_str() { Some("IN_PROGRESS") => self.busy = true, Some("IDLE") => self.busy = false, _ => {} }
+            if sc["turnComplete"] == true { self.turn_complete = true; }
         }
         if let Some(calls) = v["toolCall"]["functionCalls"].as_array() {
             for c in calls {
@@ -223,10 +249,18 @@ impl LiveDecoder {
                 self.a.tool_args(idx, &args, sink);
                 self.a.tool_done(idx, sink);
             }
-            // The model now waits for the tool result: nothing else comes. The engine answers on the next turn.
-            done = true;
+            // The turn ends at turnComplete (text after a call is kept). A model that waits for the tool result sends no
+            // turnComplete: `tick` ends the turn after a quiet moment. The engine answers on the next turn.
         }
+        done = self.turn_complete && !self.busy;
         Ok(done)
+    }
+    /// Called when a read timed out with no frame (about half a second each). After a `toolCall`, two quiet reads in a row
+    /// mean the model is waiting for the result: the turn is complete.
+    pub fn tick(&mut self) -> bool {
+        if self.calls == 0 { return false; }
+        self.quiet += 1;
+        self.quiet >= 2
     }
     fn usage(&mut self, u: &Value) {
         let n = |k: &str| u[k].as_u64().unwrap_or(0);
@@ -370,7 +404,9 @@ mod tests {
         let mut ev = vec![];
         let mut s = |e| ev.push(e);
         let done = d.feed(r#"{"toolCall":{"functionCalls":[{"id":"f1","name":"Read","args":{"path":"a"}},{"name":"Ls","args":{}}]}}"#, &mut s).unwrap();
-        assert!(done);
+        assert!(!done, "a toolCall alone no longer ends the turn");
+        assert!(!d.tick());
+        assert!(d.tick(), "two quiet reads after the call mean the model waits for the result");
         let r = d.finish(&mut s);
         assert_eq!(r.stop_reason, StopReason::ToolUse);
         let calls = r.tool_calls();
@@ -399,6 +435,50 @@ mod tests {
         assert!(text_rejected(1011, "Cannot extract voices from a non-audio request", true));
         assert!(!text_rejected(1011, "Quota exceeded", true));
         assert!(!text_rejected(1007, "bad", true));
+    }
+    #[test]
+    fn behavior_helpers() {
+        let mut setup = json!({"tools":[{"functionDeclarations":[{"name":"Read","behavior":"BLOCKING"},{"name":"Ls"}]}]});
+        assert!(has_behavior(&setup));
+        strip_behavior(&mut setup);
+        assert!(!has_behavior(&setup));
+        assert_eq!(setup["tools"][0]["functionDeclarations"][0]["name"], "Read");
+        assert!(behavior_rejected(1007, "Unknown field behavior", false));
+        assert!(behavior_rejected(1008, "BLOCKING is not supported for this model", false));
+        assert!(!behavior_rejected(1007, "invalid payload", false));
+        assert!(!behavior_rejected(1007, "Unknown field behavior", true), "after setupComplete it is a hard error");
+        assert!(!behavior_rejected(1000, "behavior", false));
+    }
+    #[test]
+    fn tool_call_then_text_is_kept_until_turn_complete() {
+        let mut d = LiveDecoder::new(false);
+        let mut ev = vec![];
+        let mut s = |e| ev.push(e);
+        assert!(!d.feed(r#"{"toolCall":{"functionCalls":[{"id":"f1","name":"Read","args":{"path":"a"}}]}}"#, &mut s).unwrap());
+        assert!(!d.feed(r#"{"serverContent":{"modelTurn":{"parts":[{"text":"reading it"}]}}}"#, &mut s).unwrap());
+        assert!(d.feed(r#"{"serverContent":{"turnComplete":true}}"#, &mut s).unwrap());
+        let r = d.finish(&mut s);
+        assert_eq!(r.text(), "reading it");
+        assert_eq!(r.tool_calls().len(), 1);
+    }
+    #[test]
+    fn turn_complete_while_busy_waits_for_idle() {
+        let mut d = LiveDecoder::new(false);
+        let mut s = |_e| {};
+        assert!(!d.feed(r#"{"serverContent":{"turnComplete":true,"interactionStatus":"IN_PROGRESS"}}"#, &mut s).unwrap());
+        assert!(d.feed(r#"{"serverContent":{"interactionStatus":"IDLE"}}"#, &mut s).unwrap());
+    }
+    #[test]
+    fn tick_only_settles_after_a_tool_call_and_resets_on_frames() {
+        let mut d = LiveDecoder::new(false);
+        let mut s = |_e| {};
+        assert!(!d.tick());
+        assert!(!d.tick());
+        d.feed(r#"{"toolCall":{"functionCalls":[{"name":"Read","args":{}}]}}"#, &mut s).unwrap();
+        assert!(!d.tick());
+        d.feed(r#"{"serverContent":{"modelTurn":{"parts":[{"text":"x"}]}}}"#, &mut s).unwrap();
+        assert!(!d.tick(), "a frame resets the quiet counter");
+        assert!(d.tick());
     }
     #[test]
     fn models_list_filters_bidi() {

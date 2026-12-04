@@ -304,3 +304,34 @@ async fn power_settings_and_notify_visibility_validate_their_input() {
     })
     .await;
 }
+
+/// plugin-install-progress (idle without a file, the CLI's file when present), office-preview (guards + honest
+/// "unavailable" page, never a fake render) and plugin-sandbox (always 404). All stay behind the bearer.
+#[tokio::test]
+async fn plugin_progress_office_preview_and_sandbox_routes() {
+    let t = tempfile::tempdir().unwrap();
+    let ws = t.path().join("ws");
+    std::fs::create_dir_all(&ws).unwrap();
+    std::fs::write(ws.join("a.docx"), "x").unwrap();
+    std::fs::write(t.path().join("out.docx"), "x").unwrap();
+    let addr = start(HttpOptions { roots: vec![ws.clone()], cache_dir: Some(t.path().join("cache")), ..Default::default() }).await;
+    let (wsp, outp) = (ws.join("a.docx").to_string_lossy().into_owned(), t.path().join("out.docx").to_string_lossy().into_owned());
+    blocking(move || {
+        let (c, _, b) = get(addr, "/api/v1/plugin-install-progress", true);
+        assert_eq!((c, String::from_utf8_lossy(&b).contains("idle")), (200, true));
+        let dir = std::path::Path::new(&outp).parent().unwrap().join("cache/cli/plugins");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("install-progress.json"), r#"{"phase":"downloading","pct":40}"#).unwrap();
+        let (_, _, b) = get(addr, "/api/v1/plugin-install-progress", true);
+        assert!(String::from_utf8_lossy(&b).contains("downloading"));
+        assert_eq!(get(addr, "/api/v1/plugin-install-progress", false).0, 401);
+        let (c, h, b) = get(addr, &format!("/api/v1/office-preview?path={}", enc(&wsp)), true);
+        assert!(c == 200 && h.contains("text/html") && String::from_utf8_lossy(&b).contains("unavailable"));
+        assert_eq!(get(addr, &format!("/api/v1/office-preview?path={}", enc(&outp)), true).0, 403, "outside roots");
+        assert_eq!(get(addr, &format!("/api/v1/office-preview?path={}", enc("/x/a.txt")), true).0, 400, "not an office file");
+        assert_eq!(get(addr, "/api/v1/office-preview", true).0, 400);
+        assert_eq!(get(addr, "/api/v1/plugin-sandbox/abc", true).0, 404);
+        assert_eq!(get(addr, "/api/v1/plugin-sandbox/abc", false).0, 401);
+    })
+    .await;
+}

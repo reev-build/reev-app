@@ -349,6 +349,31 @@ pub async fn handle_request(head: &str, body: &[u8], server: &ServerConfig, opts
                 "memoryReleased": bytes > 0, "bytesReleased": bytes,
             }));
         }
+        p if p.starts_with("/api/v1/plugin-sandbox/") => Resp::err(404, "sandbox not found"),
+        // Progress file written by the CLI while a plugin install runs; missing means idle.
+        "/api/v1/plugin-install-progress" => {
+            let file = opts.cache_dir.as_ref().map(|d| d.join("cli").join("plugins").join("install-progress.json"));
+            let body = file
+                .and_then(|f| std::fs::read_to_string(f).ok())
+                .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+                .unwrap_or_else(|| json!({"phase": "idle"}));
+            Resp::json(200, body)
+        }
+        // docx/xlsx/pptx -> HTML. This host has no converter: it answers with an honest "unavailable" page (200,
+        // same shape as the reference's converter-failure page) instead of pretending the document rendered.
+        "/api/v1/office-preview" => {
+            let p = q("path").unwrap_or_default().trim().to_string();
+            if p.is_empty() || office_kind(&p).is_none() {
+                return Resp::err(400, "path with office extension is required");
+            }
+            if !office_path_allowed(&p, opts) {
+                return Resp::err(403, "path outside workspace roots");
+            }
+            Resp::html(
+                b"<!doctype html><html><body style=\"font-family:system-ui;margin:16px\"><p>Office preview is unavailable: this host has no document converter.</p><p style=\"opacity:.65;font-size:12px\">Open the file in the in-app viewer instead.</p></body></html>".to_vec(),
+                &[("cache-control", "no-store")],
+            )
+        }
         "/api/v1/workspace-html" => {
             let (p, o) = (q("path").unwrap_or_default().trim().to_string(), opts.clone());
             tokio::task::spawn_blocking(move || workspace_html(&p, &o)).await.unwrap_or_else(|_| Resp::err(500, "internal"))
@@ -504,6 +529,26 @@ fn serve_static(root: &Path, pathname: &str, spa_fallback: bool) -> Option<Resp>
         ],
         body,
     })
+}
+
+/// Office extensions the preview route accepts, mapped to the converter kind.
+fn office_kind(path: &str) -> Option<&'static str> {
+    let ext = Path::new(path).extension().and_then(|e| e.to_str())?.to_ascii_lowercase();
+    match ext.as_str() {
+        "docx" | "doc" | "odt" | "rtf" => Some("writer"),
+        "xlsx" | "xls" | "ods" | "csv" => Some("calc"),
+        "pptx" | "ppt" | "odp" => Some("impress"),
+        _ => None,
+    }
+}
+
+/// Office files are only read from the workspace roots (same allow-list as HTML previews).
+fn office_path_allowed(path: &str, opts: &HttpOptions) -> bool {
+    if !path.starts_with('/') {
+        return false;
+    }
+    let c = canon(Path::new(path));
+    opts.roots.iter().any(|r| c.starts_with(canon(r))) || is_removable(path)
 }
 
 /// Lexically resolve `.` and `..` so a missing file cannot escape a root through `..`.

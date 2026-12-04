@@ -7,25 +7,28 @@ import 'all_files_access.dart';
 import 'host_services.dart';
 import 'hub_error_text.dart';
 
-/// Hub `files` channel (absolute paths; allowed roots only). Each command
-/// takes one named JSON object.
+/// Hub `file` channel (absolute paths; allowed roots only). Each command takes
+/// one named JSON object. There is exactly one channel and it is singular:
+/// `host/files/...` answers nowhere, which is why a save from the files screen
+/// failed while the same operation succeeded one letter away.
 class FilesOps {
   FilesOps(this._rpc);
   final HostRpc _rpc;
 
-  Future<Object?> _c(String cmd, Map<String, dynamic> p) => _rpc('host/files/$cmd', p);
-  Future<Object?> _f(String cmd, Map<String, dynamic> p) => _rpc('host/file/$cmd', p);
+  Future<Object?> _f(String cmd, Map<String, dynamic> p) =>
+      _rpc('host/file/$cmd', p);
 
-  /// Full text of [path], or null when it is not a utf8 file.
+  /// Full text of [path], or null when the hub reports it as binary.
   Future<String?> readText(String path) async {
-    final r = await _c('read', {'path': path});
-    return r is Map && r['encoding'] == 'utf8' ? '${r['content'] ?? ''}' : null;
+    final r = await _f('readTextFile', {'path': path});
+    if (r is! Map) return null;
+    if (r['isBinary'] == true) return null;
+    return '${r['content'] ?? ''}';
   }
 
   Future<void> write(String path, String content) =>
-      _c('write', {'path': path, 'content': content, 'overwrite': true});
-  // The `file` channel (the one the tree uses): createFile, createDirectory,
-  // deletePath, rename{path,newPath}.
+      _f('writeTextFile', {'path': path, 'content': content, 'overwrite': true});
+  // Same channel: createFile, createDirectory, deletePath, rename{path,newPath}.
   Future<void> create(String path, {required bool dir}) =>
       _f(dir ? 'createDirectory' : 'createFile', {'path': path});
   Future<void> delete(String path) => _f('deletePath', {'path': path, 'recursive': true});

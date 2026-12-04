@@ -1323,7 +1323,13 @@ impl CommandInbox {
                     None,
                 ));
             }
-            if env.base_revision != Some(rev) {
+            // setFollowupMode is the composer's session-level preference, not a row edit: nothing in its
+            // payload can conflict with a row, and the revision moves on every streaming frame while a turn
+            // runs, so an exact-match CAS is stale on nearly every call. The shell drops a stale ack and does
+            // not retry, which leaves the session on the engine default (guide) - where a follow-up queued as
+            // the turn ends is cleared with no row and no reply. Rebase it; every other CAS command keeps the
+            // guard. The reference CAS set is unchanged (requires_base_revision still lists it).
+            if env.base_revision != Some(rev) && env.kind != CommandType::SetFollowupMode {
                 return Decision::Ack(reject(
                     &env.command_id,
                     AckStatus::Stale,
@@ -1705,6 +1711,27 @@ mod tests {
             v[k] = x.clone();
         }
         v
+    }
+
+    #[test]
+    fn set_followup_mode_rebases_instead_of_going_stale() {
+        let mut p = p();
+        let mut inbox = CommandInbox::default();
+        // A stale revision must not eat the mode: the shell drops a stale ack and the session stays on
+        // the engine default, which is guide.
+        let raw = env("setFollowupMode", "m1", json!({"baseRevision": 9, "payload": {"mode": "queue"}}));
+        match inbox.admit(&raw, Some(&p)) {
+            Decision::Execute(e, a) => {
+                assert_eq!(e.kind, CommandType::SetFollowupMode);
+                assert_eq!(a.status, AckStatus::Accepted);
+                assert_eq!(a.revision_at_decision, p.revision());
+            }
+            Decision::Ack(a) => panic!("expected execute, got {a:?}"),
+        }
+        // every other CAS command keeps the guard
+        assert!(
+            matches!(inbox.admit(&env("pauseGoal", "c2", json!({"baseRevision": 9})), Some(&p)), Decision::Ack(a) if a.status == AckStatus::Stale && a.reason_code.as_deref() == Some("proto.staleRevision"))
+        );
     }
 
     #[test]

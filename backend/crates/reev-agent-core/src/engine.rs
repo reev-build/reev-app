@@ -1560,6 +1560,15 @@ impl Engine {
             let mut q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
             let flag = std::mem::take(&mut q.chain);
             if outcome != "completed" && !flag && guide {
+                if !q.items.is_empty() {
+                    // A follow-up queued as the turn ends has no userInput row yet (rows are made from
+                    // turn.started), so this clear is the only trace it leaves - say so in logcat.
+                    log::info!(
+                        "REEV_GUIDE dropped reason=guide.turnEnd outcome={outcome} count={} ids={:?}",
+                        q.items.len(),
+                        q.items.iter().map(|i| i.id.as_str()).collect::<Vec<_>>()
+                    ); // logcat marker
+                }
                 q.items.clear();
             }
             let forced = q.items.front().map(|i| i.forced).unwrap_or(false);

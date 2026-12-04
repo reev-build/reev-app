@@ -13,6 +13,27 @@ pub fn responses_url(base: &str) -> String {
     if b.ends_with("/responses") { b.into() } else { format!("{b}/responses") }
 }
 
+/// Gemini 3 thought signatures. The OpenAI-compatible endpoint returns one per tool-call step in
+/// `tool_calls[].extra_content.google.thought_signature` and answers 400 ("missing a thought_signature")
+/// if the next request does not echo it on the same assistant `tool_call`. The core history has no slot
+/// for it, so it is kept here by tool-call id (bounded; ids are unique per call).
+const SIG_CAP: usize = 512;
+/// Documented last-resort value for a call whose real signature is unavailable (history from another
+/// model, or after an app restart). Lowers quality but keeps the turn from failing.
+const SKIP_SIG: &str = "skip_thought_signature_validator";
+type SigStore = (std::collections::HashMap<String, String>, std::collections::VecDeque<String>);
+static SIGS_CELL: std::sync::OnceLock<std::sync::Mutex<SigStore>> = std::sync::OnceLock::new();
+#[allow(non_snake_case)]
+fn SIGS() -> &'static std::sync::Mutex<SigStore> { SIGS_CELL.get_or_init(Default::default) }
+fn sig_put(id: &str, sig: &str) {
+    let mut g = SIGS().lock().unwrap_or_else(|e| e.into_inner());
+    if g.0.insert(id.to_string(), sig.to_string()).is_none() {
+        g.1.push_back(id.to_string());
+        while g.1.len() > SIG_CAP { if let Some(o) = g.1.pop_front() { g.0.remove(&o); } }
+    }
+}
+fn sig_get(id: &str) -> Option<String> { SIGS().lock().unwrap_or_else(|e| e.into_inner()).0.get(id).cloned() }
+
 fn strip_cc(v: &mut Value) {
     match v {
         Value::Object(o) => { o.remove("cache_control"); o.values_mut().for_each(strip_cc); }
@@ -73,8 +94,15 @@ pub fn build_chat_body(model: &str, req: &TurnRequest) -> Value {
         let bl = blocks(&m["content"]);
         if role == "assistant" {
             let text: String = bl.iter().filter(|b| b["type"] == "text").filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("");
-            let calls: Vec<Value> = bl.iter().filter(|b| b["type"] == "tool_use").map(|b| json!({
-                "id": b["id"], "type": "function", "function": {"name": b["name"], "arguments": tool_args_string(&b["input"])}})).collect();
+            let mut calls: Vec<Value> = bl.iter().filter(|b| b["type"] == "tool_use").map(|b| {
+                let mut c = json!({"id": b["id"], "type": "function", "function": {"name": b["name"], "arguments": tool_args_string(&b["input"])}});
+                if let Some(sig) = b["id"].as_str().and_then(sig_get) { c["extra_content"] = json!({"google": {"thought_signature": sig}}); }
+                c
+            }).collect();
+            // Gemini 3 rejects a step whose first function call has no signature: use the documented skip value.
+            if model.contains("gemini-3") && !calls.is_empty() && calls.iter().all(|c| c.get("extra_content").is_none()) {
+                calls[0]["extra_content"] = json!({"google": {"thought_signature": SKIP_SIG}});
+            }
             let mut msg = json!({"role":"assistant","content": if text.is_empty() && !calls.is_empty() { Value::Null } else { json!(text) }});
             if !calls.is_empty() { msg["tool_calls"] = json!(calls); }
             out.push(msg);
@@ -217,6 +245,9 @@ impl Decoder for ChatDecoder {
                         k
                     }
                 };
+                if let (Some(sig), Some(Block::Tool { id, .. })) = (tc["extra_content"]["google"]["thought_signature"].as_str(), self.a.blocks.get(k)) {
+                    if !sig.is_empty() { sig_put(id, sig); }
+                }
                 // late-arriving name (some gateways send it in a later chunk)
                 if let (Some(n), Some(Block::Tool { name, .. })) = (tc["function"]["name"].as_str(), self.a.blocks.get_mut(k)) {
                     if name.is_empty() { *name = n.into(); }
@@ -330,6 +361,40 @@ mod tests {
         assert_eq!(b["tools"][0]["function"]["parameters"]["type"], "object");
         assert!(!b.to_string().contains("cache_control"));
         assert_eq!(b["stream_options"]["include_usage"], true);
+    }
+}
+
+#[cfg(test)]
+mod gemini_signature_tests {
+    use super::*;
+    fn feed(d: &mut ChatDecoder, data: &str) {
+        d.feed(&SseEvent { event: None, data: data.into(), id: None }, &mut |_| {}).unwrap();
+    }
+    fn req(id: &str) -> TurnRequest {
+        TurnRequest::new("s", vec![
+            json!({"role":"user","content":"run it"}),
+            json!({"role":"assistant","content":[{"type":"tool_use","id":id,"name":"Bash","input":{"command":"ls"}}]}),
+            json!({"role":"user","content":[{"type":"tool_result","tool_use_id":id,"content":"ok"}]}),
+        ])
+    }
+    /// Chunk shape recorded from Gemini's OpenAI endpoint: no `index`, signature inside the tool call.
+    #[test]
+    fn signature_from_stream_is_echoed_on_the_tool_call() {
+        let mut d = ChatDecoder::new();
+        feed(&mut d, r#"{"choices":[{"delta":{"role":"assistant","tool_calls":[{"extra_content":{"google":{"thought_signature":"CvcQ+real=="}},"function":{"arguments":"{\"command\":\"ls\"}","name":"Bash"},"id":"function-call-777","type":"function"}]},"index":0}]}"#);
+        let b = build_chat_body("models/gemini-3.5-flash", &req("function-call-777"));
+        let tc = &b["messages"][2]["tool_calls"][0];
+        assert_eq!(tc["extra_content"]["google"]["thought_signature"], "CvcQ+real==");
+        assert_eq!(tc["id"], "function-call-777");
+    }
+    #[test]
+    fn unknown_history_gets_the_skip_value_on_gemini_3_only() {
+        let g = build_chat_body("gemini-3.5-flash", &req("never-seen"));
+        assert_eq!(g["messages"][2]["tool_calls"][0]["extra_content"]["google"]["thought_signature"], "skip_thought_signature_validator");
+        let o = build_chat_body("glm-5", &req("never-seen"));
+        assert!(o["messages"][2]["tool_calls"][0].get("extra_content").is_none());
+        let g2 = build_chat_body("gemini-2.5-flash", &req("never-seen"));
+        assert!(g2["messages"][2]["tool_calls"][0].get("extra_content").is_none());
     }
 }
 

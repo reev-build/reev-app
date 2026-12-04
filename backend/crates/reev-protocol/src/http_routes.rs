@@ -18,6 +18,9 @@ pub const PROXY_MAX_HTML_BYTES: usize = 5 * 1024 * 1024;
 pub const PROXY_MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_HTML_FILE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_HEAD: usize = 16 * 1024;
+/// Largest request body buffered for the host's JSON routes (`POST`/`PUT`); the pressure route keeps
+/// its own, much smaller bound below.
+const MAX_BODY: usize = 64 * 1024;
 
 /// The device pressure route (Java: `MainActivity.notifyServerPressure`).
 pub const PRESSURE_PATH: &str = "/api/mobile/system-pressure";
@@ -46,6 +49,11 @@ pub struct HttpOptions {
     /// `(reclaimed, bytes_released)`. `None` means nothing is wired, and the route says so with a 503
     /// rather than answering 200 while doing nothing.
     pub pressure: Option<std::sync::Arc<dyn Fn(&str) -> (usize, usize) + Send + Sync>>,
+    /// JSON routes the in-process host adds on top of this router (`POST/PUT /api/...`), called with the
+    /// already-read body, behind the same bearer/Origin gate as every other `/api/*` route. `None` leaves
+    /// them unanswered, as before. The hook returns `None` for paths it does not own, so this router's own
+    /// routes keep their behaviour.
+    pub api: Option<std::sync::Arc<dyn Fn(&str, &str, &[u8]) -> Option<(u16, serde_json::Value)> + Send + Sync>>,
 }
 
 impl HttpOptions {
@@ -95,6 +103,7 @@ fn status_text(c: u16) -> &'static str {
         403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
+        413 => "Payload Too Large",
         502 => "Bad Gateway",
         _ => "OK",
     }
@@ -130,19 +139,23 @@ pub async fn try_serve(stream: &mut TcpStream, server: &ServerConfig, opts: &Htt
     if stream.read_exact(&mut consume).await.is_err() {
         return true;
     }
-    // Body: the only POST route is the device pressure signal, and its body is a tiny JSON object. Bounded
-    // read so an oversized body cannot make the hub buffer for a client that was never going to be served.
+    // Body: the device pressure signal keeps its tiny bound; host JSON routes (`POST`/`PUT /api/...`)
+    // get the wider MAX_BODY. Bounded either way so an oversized body cannot make the hub buffer for a
+    // client that was never going to be served.
     let mut body = Vec::new();
+    let mut too_large = false;
     if let Some(n) = content_length(&head) {
-        if n > MAX_PRESSURE_BODY {
-            return true;
-        }
-        body = vec![0u8; n];
-        if stream.read_exact(&mut body).await.is_err() {
-            return true;
+        let limit = if head_path(&head) == PRESSURE_PATH { MAX_PRESSURE_BODY } else { MAX_BODY };
+        if n > limit {
+            too_large = true;
+        } else {
+            body = vec![0u8; n];
+            if stream.read_exact(&mut body).await.is_err() {
+                return true;
+            }
         }
     }
-    let resp = handle_request(&head, &body, server, opts, &peer).await;
+    let resp = if too_large { Resp::err(413, "payload too large") } else { handle_request(&head, &body, server, opts, &peer).await };
     let mut out = format!("HTTP/1.1 {} {}\r\n", resp.status, status_text(resp.status)).into_bytes();
     for (k, v) in &resp.headers {
         out.extend_from_slice(format!("{k}: {v}\r\n").as_bytes());
@@ -165,6 +178,15 @@ pub async fn handle_head(head: &str, server: &ServerConfig, opts: &HttpOptions, 
 
 /// Largest pressure body accepted (`{"level":"..."}` is 30 bytes).
 const MAX_PRESSURE_BODY: usize = 4096;
+
+/// Request target path from a head: first line, second token, query stripped.
+fn head_path(head: &str) -> &str {
+    head.split("\r\n")
+        .next()
+        .and_then(|l| l.split(' ').nth(1))
+        .map(|t| t.split('?').next().unwrap_or(t))
+        .unwrap_or("")
+}
 
 /// `content-length` from a request head, when it is a plain number.
 fn content_length(head: &str) -> Option<usize> {
@@ -194,7 +216,11 @@ pub async fn handle_request(head: &str, body: &[u8], server: &ServerConfig, opts
     }
     let Ok(req) = rb.body(()) else { return Resp::err(400, "bad request") };
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
-    if method != "GET" && !(method == "POST" && path == PRESSURE_PATH) {
+    // Non-GET is refused here, except the pressure signal and `/api/*` POST/PUT: those must reach the
+    // bearer/Origin gate below before the host hook is consulted, so an unauthenticated write is a 401,
+    // never a 405.
+    let api_candidate = path != PRESSURE_PATH && path.starts_with("/api/") && (method == "POST" || method == "PUT");
+    if method != "GET" && !(method == "POST" && path == PRESSURE_PATH) && !api_candidate {
         return Resp::err(405, "method not allowed");
     }
     let q = |k: &str| -> Option<String> {
@@ -224,6 +250,21 @@ pub async fn handle_request(head: &str, body: &[u8], server: &ServerConfig, opts
     }
     if let Err(code) = crate::ws::check_upgrade_dev(&req, server, None, peer) {
         return Resp::err(code.as_u16(), code.canonical_reason().unwrap_or("denied"));
+    }
+    // Host-added JSON routes (`POST`/`PUT /api/...`, e.g. model-provider discovery and db-profile). Behind
+    // the same bearer/Origin gate as everything else, only for POST/PUT on `/api/*` (the pressure route and
+    // every GET stay with this router), and only for paths the hook claims; `None` falls through.
+    if api_candidate {
+        if let Some(api) = opts.api.clone() {
+            let (m, p, b) = (method.to_string(), path.to_string(), body.to_vec());
+            if let Some((status, v)) = tokio::task::spawn_blocking(move || api(&m, &p, &b)).await.ok().flatten() {
+                return Resp::json(status, v);
+            }
+        }
+    }
+    // A POST/PUT that the hook did not claim is still not a route here.
+    if api_candidate {
+        return Resp::err(405, "method not allowed");
     }
     match path {
         // Device pressure signal (MainActivity: onTrimMemory RUNNING_LOW/CRITICAL and the thermal listener

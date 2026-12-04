@@ -12,6 +12,7 @@ mod ffi;
 pub mod commit_message;
 pub mod micro;
 pub mod egress_approval;
+pub mod http_api;
 pub mod inproc;
 pub mod subagent_port;
 pub mod subagent_runs_port;
@@ -489,7 +490,7 @@ pub(crate) fn seed_builtin_skills(data_dir: &std::path::Path) {
                             http_roots.push(std::path::PathBuf::from(h.trim()));
                         }
                     }
-                    let mut http_opts = reev_protocol::http_routes::HttpOptions { roots: http_roots, cache_dir: Some(http_base.join(".zcode")), allow_private_hosts: false, oauth_callback: None, dyn_roots: None, pressure: None };
+                    let mut http_opts = reev_protocol::http_routes::HttpOptions { roots: http_roots, cache_dir: Some(http_base.join(".zcode")), allow_private_hosts: false, oauth_callback: None, dyn_roots: None, pressure: None, api: None };
                     // Device pressure (onTrimMemory / thermal): release what the hub itself holds and nothing
                     // that is still running. Finished background jobs are pure cache once they exit - their
                     // rings are up to 1 MiB each - so under pressure the older ones go first and at the
@@ -509,6 +510,8 @@ pub(crate) fn seed_builtin_skills(data_dir: &std::path::Path) {
                             .map(|_| "Authorization complete.".to_string())
                     }));
                     http_opts.dyn_roots = Some(user_roots::source());
+                    // JSON POST/PUT routes the TS UI calls: model-provider fetch/test, db-profile.
+                    http_opts.api = Some(http_api::api_handler(services.clone()));
                     hc.http = Some(http_opts);
                     hc.allowed_roots = roots;
                     hc.dyn_allowed_roots = Some(user_roots::source());

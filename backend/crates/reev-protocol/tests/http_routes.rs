@@ -190,3 +190,42 @@ fn dynamic_roots_allow_html_paths() {
     let o = HttpOptions { dyn_roots: Some(std::sync::Arc::new(move || vec![root.clone()])), ..Default::default() };
     assert!(is_allowed_html_path(f.to_str().unwrap(), &o));
 }
+
+/// Raw request with an arbitrary method and a body; returns (status, body text).
+fn send_method(addr: std::net::SocketAddr, method: &str, target: &str, body: &str, auth: bool) -> (u16, String) {
+    let mut s = std::net::TcpStream::connect(addr).unwrap();
+    let a = if auth { format!("Authorization: Bearer {TOKEN}\r\n") } else { String::new() };
+    write!(
+        s,
+        "{method} {target} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n{a}content-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
+        addr.port(),
+        body.len()
+    )
+    .unwrap();
+    let mut raw = vec![];
+    s.read_to_end(&mut raw).unwrap();
+    let i = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+    let head = String::from_utf8_lossy(&raw[..i]).to_ascii_lowercase();
+    (head.split(' ').nth(1).unwrap().parse().unwrap(), String::from_utf8_lossy(&raw[i + 4..]).to_string())
+}
+
+/// `HttpOptions::api`: host-added `POST`/`PUT` routes get the request body, behind the same bearer
+/// gate as the rest of `/api/*`, and every path the hook does not claim keeps its old answer.
+#[tokio::test]
+async fn host_api_routes_take_a_body_behind_the_same_auth() {
+    let api: Arc<dyn Fn(&str, &str, &[u8]) -> Option<(u16, serde_json::Value)> + Send + Sync> = Arc::new(|m, p, b| {
+        (p == "/api/v1/echo" && (m == "POST" || m == "PUT")).then(|| (200, serde_json::json!({"method": m, "len": b.len(), "echo": String::from_utf8_lossy(b)})))
+    });
+    let addr = start(HttpOptions { api: Some(api), ..Default::default() }).await;
+    blocking(move || {
+        let (c, b) = send_method(addr, "POST", "/api/v1/echo?x=1", "{\"a\":1}", true);
+        assert_eq!(c, 200);
+        let v: serde_json::Value = serde_json::from_str(&b).unwrap();
+        assert_eq!((v["method"].as_str(), v["len"].as_u64(), v["echo"].as_str()), (Some("POST"), Some(7), Some("{\"a\":1}")));
+        assert_eq!(send_method(addr, "PUT", "/api/v1/echo", "{}", true).0, 200, "PUT reaches the hook");
+        assert_eq!(send_method(addr, "POST", "/api/v1/echo", "{}", false).0, 401, "no bearer, no route");
+        assert_eq!(send_method(addr, "GET", "/api/v1/echo", "", true).0, 404, "unclaimed requests fall through");
+        assert_eq!(send_method(addr, "DELETE", "/api/v1/echo", "", true).0, 405, "other methods stay refused");
+    })
+    .await;
+}

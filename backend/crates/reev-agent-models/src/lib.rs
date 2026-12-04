@@ -44,6 +44,7 @@ pub mod max_tokens;
 pub mod route_observe;
 pub mod tier_ladder;
 pub mod overrides;
+pub mod discovery;
 #[cfg(feature = "tools")]
 pub mod web_net;
 #[cfg(feature = "tools")]

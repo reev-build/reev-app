@@ -37,5 +37,6 @@ reev-agent-auth = { path = "../reev-agent-auth", optional = true }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 ureq = { version = "2", default-features = false, features = ["tls"], optional = true }
+url = "2"
 
 [dev-dependencies]

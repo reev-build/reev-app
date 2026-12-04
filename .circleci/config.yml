@@ -81,7 +81,7 @@ jobs:
             # full failures inline.
             exec > >(tee dart-test.log) 2>&1
             rc=0
-            for d in packages/reev_l10n packages/reev_session_pane packages/reev_design packages/reev_composer app; do
+            for d in packages/reev_l10n packages/reev_session_pane packages/reev_design packages/reev_composer packages/reev_state app; do
               echo "=== test $d"
               (cd "$d" && flutter test --no-pub --reporter expanded) || rc=1
             done

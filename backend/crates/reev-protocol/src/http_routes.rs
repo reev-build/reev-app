@@ -21,13 +21,15 @@ const MAX_HEAD: usize = 16 * 1024;
 /// Largest request body buffered for the host's JSON routes (`POST`/`PUT`); the pressure route keeps
 /// its own, much smaller bound below.
 const MAX_BODY: usize = 64 * 1024;
+/// Largest static file buffered into one response.
+const MAX_STATIC_BYTES: u64 = 64 * 1024 * 1024;
 
 /// The device pressure route (Java: `MainActivity.notifyServerPressure`).
 pub const PRESSURE_PATH: &str = "/api/mobile/system-pressure";
 /// Levels the route accepts; anything else is treated as `running_low`.
 const PRESSURE_LEVELS: &[&str] = &["running_low", "running_critical", "thermal_moderate", "thermal_severe"];
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct HttpOptions {
     /// Directories whose `.html` files may be served (workspace dirs, data root, generated
     /// artifacts dir, exec home). `/sdcard/` and `/storage/` are always allowed.
@@ -54,6 +56,27 @@ pub struct HttpOptions {
     /// them unanswered, as before. The hook returns `None` for paths it does not own, so this router's own
     /// routes keep their behaviour.
     pub api: Option<std::sync::Arc<dyn Fn(&str, &str, &[u8]) -> Option<(u16, serde_json::Value)> + Send + Sync>>,
+    /// Directory of the staged web UI (`index.html` + assets), served for non-API GETs without a credential:
+    /// a WebView page navigation cannot carry a bearer, and a 401 there is a blank page. `None` disables it.
+    pub static_root: Option<PathBuf>,
+    /// Answer unknown non-API paths with `index.html` (client-side routes). Default true.
+    pub spa_fallback: bool,
+}
+
+impl Default for HttpOptions {
+    fn default() -> Self {
+        Self {
+            roots: Vec::new(),
+            cache_dir: None,
+            allow_private_hosts: false,
+            oauth_callback: None,
+            dyn_roots: None,
+            pressure: None,
+            api: None,
+            static_root: None,
+            spa_fallback: true,
+        }
+    }
 }
 
 impl HttpOptions {
@@ -248,6 +271,16 @@ pub async fn handle_request(head: &str, body: &[u8], server: &ServerConfig, opts
         }
         return Resp::json(200, server_info());
     }
+    // Staged web UI: GET on anything outside `/ws` and `/api/*` (the reference `isTokenProtectedPath`) is a static
+    // file or the SPA entry, no credential (listener is loopback-only; the files carry nothing private). Every
+    // `/ws` and `/api/*` path, and every non-GET, still goes through the gate below.
+    if method == "GET" && !is_token_protected(path) {
+        if let Some(root) = &opts.static_root {
+            if let Some(r) = serve_static(root, path, opts.spa_fallback) {
+                return r;
+            }
+        }
+    }
     if let Err(code) = crate::ws::check_upgrade_dev(&req, server, None, peer) {
         return Resp::err(code.as_u16(), code.canonical_reason().unwrap_or("denied"));
     }
@@ -309,6 +342,138 @@ fn server_info() -> serde_json::Value {
         "protocolVersion": crate::PROTOCOL_VERSION,
         "authRequired": true,
         "capabilities": { "websocketRpc": true },
+    })
+}
+
+/// Paths the reference server keeps behind the bearer token: `/ws`, `/ws/*`, `/api/*`.
+fn is_token_protected(path: &str) -> bool {
+    path == "/ws" || path.starts_with("/ws/") || path.starts_with("/api/")
+}
+
+/// Percent-decode a request path. `None` when the bytes are not UTF-8 (nothing to serve).
+fn percent_decode(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            let hex = |c: u8| -> Option<u8> {
+                match c {
+                    b'0'..=b'9' => Some(c - b'0'),
+                    b'a'..=b'f' => Some(c - b'a' + 10),
+                    b'A'..=b'F' => Some(c - b'A' + 10),
+                    _ => None,
+                }
+            };
+            if let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) {
+                out.push(h * 16 + l);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8(out).ok()
+}
+
+/// Windows drive-qualified path (`Z:/x`, `Z:\x`, `Z:x`): never resolved against the static root.
+fn is_drive_qualified(rel: &str) -> bool {
+    let b = rel.as_bytes();
+    b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':'
+}
+
+/// Port of the reference `resolveStaticFile`: `/` maps to `index.html`, a real file is served as
+/// itself, a directory serves its own `index.html`, and an unknown path falls back to the SPA
+/// entry unless it is token-protected. Escapes (`..`, symlinks, drive paths) resolve to `None`.
+pub fn resolve_static_file(root: &Path, pathname: &str, spa_fallback: bool) -> Option<PathBuf> {
+    let root = lexical(root);
+    let normalized = if pathname == "/" { "/index.html" } else { pathname };
+    let decoded = percent_decode(normalized)?;
+    if decoded.contains('\0') {
+        return None;
+    }
+    let rel = decoded.trim_start_matches('/');
+    if is_drive_qualified(rel) {
+        return None;
+    }
+    let candidate = lexical(&root.join(rel));
+    if !candidate.starts_with(&root) {
+        return None;
+    }
+    if let Ok(meta) = std::fs::metadata(&candidate) {
+        // A symlink inside the root can still point outside it: check the canonical target too.
+        let real = std::fs::canonicalize(&candidate).unwrap_or_else(|_| candidate.clone());
+        let real_root = std::fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
+        if !real.starts_with(&real_root) {
+            return None;
+        }
+        if meta.is_dir() {
+            let idx = real.join("index.html");
+            return idx.is_file().then_some(idx);
+        }
+        if meta.is_file() {
+            return Some(real);
+        }
+    }
+    if !spa_fallback || is_token_protected(pathname) {
+        return None;
+    }
+    let index = root.join("index.html");
+    index.is_file().then_some(index)
+}
+
+/// Content types the reference server maps; anything else is `application/octet-stream`.
+fn static_content_type(path: &Path) -> &'static str {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    match ext.as_str() {
+        "css" => "text/css; charset=utf-8",
+        "gif" => "image/gif",
+        "html" => "text/html; charset=utf-8",
+        "ico" => "image/x-icon",
+        "jpg" | "jpeg" => "image/jpeg",
+        "js" => "text/javascript; charset=utf-8",
+        "json" | "map" => "application/json; charset=utf-8",
+        "png" => "image/png",
+        "svg" => "image/svg+xml",
+        "txt" => "text/plain; charset=utf-8",
+        "wasm" => "application/wasm",
+        "webp" => "image/webp",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
+        "ttf" => "font/ttf",
+        "otf" => "font/otf",
+        "eot" => "application/vnd.ms-fontobject",
+        "mjs" => "text/javascript; charset=utf-8",
+        "webmanifest" => "application/manifest+json; charset=utf-8",
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        "mp3" => "audio/mpeg",
+        "pdf" => "application/pdf",
+        _ => "application/octet-stream",
+    }
+}
+
+fn serve_static(root: &Path, pathname: &str, spa_fallback: bool) -> Option<Resp> {
+    let file = resolve_static_file(root, pathname, spa_fallback)?;
+    let meta = std::fs::metadata(&file).ok()?;
+    if meta.len() > MAX_STATIC_BYTES {
+        return None;
+    }
+    let body = std::fs::read(&file).ok()?;
+    let is_index = file.file_name().and_then(|n| n.to_str()) == Some("index.html");
+    Some(Resp {
+        status: 200,
+        headers: vec![
+            ("content-type".into(), static_content_type(&file).into()),
+            // Hashed asset names never change; the entry document must always be revalidated.
+            (
+                "cache-control".into(),
+                if is_index { "no-cache".into() } else { "public, max-age=31536000, immutable".into() },
+            ),
+            ("x-content-type-options".into(), "nosniff".into()),
+        ],
+        body,
     })
 }
 
@@ -577,6 +742,63 @@ mod tests {
         // a symlink inside the base resolves OUTSIDE and is caught
         #[cfg(unix)]
         assert!(!resolved_within(&canon(&base.join("link.html")), &bases.iter().map(String::as_str).collect::<Vec<_>>()));
+    }
+
+    fn static_tree() -> tempfile::TempDir {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("web");
+        std::fs::create_dir_all(root.join("assets")).unwrap();
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::write(root.join("index.html"), "<!doctype html><title>reev</title>").unwrap();
+        std::fs::write(root.join("assets/app.js"), "console.log(1)").unwrap();
+        std::fs::write(root.join("docs/index.html"), "docs index").unwrap();
+        std::fs::write(t.path().join("secret.txt"), "secret").unwrap();
+        std::fs::create_dir_all(t.path().join("outside")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(t.path().join("secret.txt"), root.join("link.txt")).unwrap();
+        t
+    }
+
+    #[test]
+    fn static_resolution_matches_the_reference() {
+        let t = static_tree();
+        let root = t.path().join("web");
+        // `/` is the entry document
+        assert_eq!(resolve_static_file(&root, "/", true), Some(root.join("index.html")));
+        assert_eq!(resolve_static_file(&root, "/index.html", true), Some(root.join("index.html")));
+        // a real file is served as itself
+        assert_eq!(resolve_static_file(&root, "/assets/app.js", true), Some(root.join("assets/app.js")));
+        // a directory serves its own index
+        assert_eq!(resolve_static_file(&root, "/docs", true), Some(root.join("docs/index.html")));
+        // unknown non-API path falls back to the SPA entry (the reference has no extension test)
+        assert_eq!(resolve_static_file(&root, "/settings/models", true), Some(root.join("index.html")));
+        assert_eq!(resolve_static_file(&root, "/assets/missing.js", true), Some(root.join("index.html")));
+        // SPA fallback off
+        assert_eq!(resolve_static_file(&root, "/settings/models", false), None);
+        // token-protected paths never fall back
+        assert_eq!(resolve_static_file(&root, "/api/v1/nope", true), None);
+        assert_eq!(resolve_static_file(&root, "/ws/nope", true), None);
+        // traversal and escapes are refused, not redirected to index
+        assert_eq!(resolve_static_file(&root, "/../secret.txt", true), None);
+        assert_eq!(resolve_static_file(&root, "/%2e%2e/secret.txt", true), None);
+        assert_eq!(resolve_static_file(&root, "/assets/../../secret.txt", true), None);
+        assert_eq!(resolve_static_file(&root, "/%00index.html", true), None);
+        assert_eq!(resolve_static_file(&root, "/C:/windows/win.ini", true), None);
+        // a symlink inside the root that points outside is refused
+        #[cfg(unix)]
+        assert_eq!(resolve_static_file(&root, "/link.txt", true), None);
+    }
+
+    #[test]
+    fn static_content_types_cover_the_bundle() {
+        assert_eq!(static_content_type(Path::new("a/index.html")), "text/html; charset=utf-8");
+        assert_eq!(static_content_type(Path::new("a/app.js")), "text/javascript; charset=utf-8");
+        assert_eq!(static_content_type(Path::new("a/app.mjs")), "text/javascript; charset=utf-8");
+        assert_eq!(static_content_type(Path::new("a/app.css")), "text/css; charset=utf-8");
+        assert_eq!(static_content_type(Path::new("a/f.woff2")), "font/woff2");
+        assert_eq!(static_content_type(Path::new("a/s.wasm")), "application/wasm");
+        assert_eq!(static_content_type(Path::new("a/x.map")), "application/json; charset=utf-8");
+        assert_eq!(static_content_type(Path::new("a/blob.bin")), "application/octet-stream");
     }
 
     #[test]

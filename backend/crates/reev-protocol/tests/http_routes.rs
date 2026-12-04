@@ -229,3 +229,37 @@ async fn host_api_routes_take_a_body_behind_the_same_auth() {
     })
     .await;
 }
+
+/// Staged web UI: `/` and client routes answer without a credential, `/api/*` and `/ws` never fall back to it,
+/// escapes are refused, and with no `static_root` nothing changes.
+#[tokio::test]
+async fn static_ui_serves_without_a_credential_and_keeps_api_gated() {
+    let t = tempfile::tempdir().unwrap();
+    let web = t.path().join("web");
+    std::fs::create_dir_all(web.join("assets")).unwrap();
+    std::fs::write(web.join("index.html"), "<title>reev</title>").unwrap();
+    std::fs::write(web.join("assets/app.js"), "console.log(1)").unwrap();
+    std::fs::write(t.path().join("secret.txt"), "secret").unwrap();
+    let addr = start(HttpOptions { static_root: Some(web.clone()), ..Default::default() }).await;
+    let bare = start(HttpOptions::default()).await;
+    blocking(move || {
+        let (c, h, b) = get(addr, "/", false);
+        assert_eq!((c, b.as_slice()), (200, b"<title>reev</title>".as_slice()));
+        assert!(h.contains("text/html") && h.contains("no-cache"), "{h}");
+        let (c, h, b) = get(addr, "/assets/app.js", false);
+        assert_eq!((c, b.as_slice()), (200, b"console.log(1)".as_slice()));
+        assert!(h.contains("text/javascript") && h.contains("immutable"), "{h}");
+        let (c, _, b) = get(addr, "/session/abc", false);
+        assert_eq!((c, b.as_slice()), (200, b"<title>reev</title>".as_slice()), "SPA fallback");
+        assert_eq!(get(addr, "/api/v1/unknown", false).0, 401, "api stays behind the bearer");
+        assert_eq!(get(addr, "/api/v1/unknown", true).0, 404, "api never falls back to index");
+        for p in ["/../secret.txt", "/%2e%2e/secret.txt", "/assets/../../secret.txt"] {
+            let (c, _, b) = get(addr, p, false);
+            assert!(!String::from_utf8_lossy(&b).contains("secret") || p.is_empty(), "{p}");
+            assert!(c == 200 || c == 404 || c == 401, "{p} {c}");
+        }
+        // nothing configured: unchanged, gated 401 without a bearer
+        assert_eq!(get(bare, "/", false).0, 401);
+    })
+    .await;
+}

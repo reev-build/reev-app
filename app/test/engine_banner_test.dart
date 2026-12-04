@@ -203,6 +203,79 @@ void main() {
     expect(c.state.value.banners, isEmpty);
   });
 
+  test('the model_config banner clears once another model is saved', () async {
+    rs.ConversationState withModel(String pid, String mid) => rs.ConversationState(
+          status: rs.ConversationStatus.live,
+          snapshot: rs.ConversationSnapshot(seq: 1, rest: {
+            'settings': {
+              'model': {
+                'current': {
+                  'ref': {'providerId': pid, 'modelId': mid},
+                },
+              },
+            },
+          }),
+        );
+
+    // The banner arrives while the dead model is the saved one.
+    c.update(withModel('openai', 'gpt-5-codex'));
+    events.add((name: 'session.updated', payload: {
+      'kind': 'model_error',
+      'detail': {'kind': 'config', 'message': 'Choose a model: pick one.'},
+    }));
+    await Future<void>.delayed(Duration.zero);
+    expect(c.state.value.banners, hasLength(1));
+
+    // The same model re-saved (a rebuild, not a pick) keeps it.
+    c.update(withModel('openai', 'gpt-5-codex'));
+    expect(c.state.value.banners, hasLength(1));
+
+    // A pick: gone.
+    c.update(withModel('openai', 'gpt-5'));
+    expect(c.state.value.banners, isEmpty);
+  });
+
+  test('a banner that arrives before settings load survives the first snapshot',
+      () async {
+    // Session start: the error can land before the settings snapshot. The
+    // first snapshot only records the baseline; it must not clear the banner
+    // it could not compare against.
+    events.add((name: 'session.updated', payload: {
+      'kind': 'model_error',
+      'detail': {'kind': 'config', 'message': 'Choose a model: pick one.'},
+    }));
+    await Future<void>.delayed(Duration.zero);
+    expect(c.state.value.banners, hasLength(1));
+
+    c.update(rs.ConversationState(
+      status: rs.ConversationStatus.live,
+      snapshot: rs.ConversationSnapshot(seq: 1, rest: {
+        'settings': {
+          'model': {
+            'current': {
+              'ref': {'providerId': 'openai', 'modelId': 'gpt-5-codex'},
+            },
+          },
+        },
+      }),
+    ));
+    expect(c.state.value.banners, hasLength(1));
+
+    c.update(rs.ConversationState(
+      status: rs.ConversationStatus.live,
+      snapshot: rs.ConversationSnapshot(seq: 2, rest: {
+        'settings': {
+          'model': {
+            'current': {
+              'ref': {'providerId': 'openai', 'modelId': 'gpt-5'},
+            },
+          },
+        },
+      }),
+    ));
+    expect(c.state.value.banners, isEmpty);
+  });
+
   test('dismissBanner removes the engine banner; banners survive rebuilds', () async {
     events.add((name: 'session.updated', payload: payload('context_cleared', {
       'id': 'b4',

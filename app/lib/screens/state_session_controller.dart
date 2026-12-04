@@ -138,6 +138,10 @@ class StateSessionController implements pane.SessionPaneController {
   /// turn.failed) collapse into one banner instead of stacking twice.
   static const _modelConfigBannerId = 'model_config';
 
+  /// The model the banner was raised for. When the session's saved model
+  /// changes, the banner's whole point is gone: the user picked another one.
+  String? _modelConfigBannerModel;
+
   /// The engine's own instruction for a model-config failure
   /// (engine.rs:1257, wire.rs:612-625). The safe discriminator is this
   /// prefix: detail.kind "config" is shared with other config errors, and a
@@ -151,7 +155,45 @@ class StateSessionController implements pane.SessionPaneController {
     return m.startsWith(prefix) ? m : null;
   }
 
+  /// "providerId/modelId" of the session's saved model, or null when the
+  /// snapshot carries no settings yet.
+  String? _currentModelRef() {
+    final rest = _lastConv?.snapshot?.rest;
+    if (rest == null) return null;
+    final settings = rest['settings'];
+    if (settings is! Map) return null;
+    final model = settings['model'];
+    if (model is! Map) return null;
+    final cur = model['current'];
+    if (cur is! Map) return null;
+    final refRaw = cur['ref'];
+    final ref = refRaw is Map ? refRaw : cur;
+    final pid = '${ref['providerId'] ?? ''}';
+    final mid = '${ref['modelId'] ?? ''}';
+    if (pid.isEmpty && mid.isEmpty) return null;
+    return '$pid/$mid';
+  }
+
+  /// Drops the model-config banner once the saved model is a different one.
+  /// The first snapshot after the banner (settings not loaded when it
+  /// arrived) only records the baseline; it never clears the banner it just
+  /// could not compare against.
+  void _clearModelConfigOnModelChange() {
+    if (!_engineBanners.containsKey(_modelConfigBannerId)) return;
+    final now = _currentModelRef();
+    if (now == null) return;
+    final was = _modelConfigBannerModel;
+    if (was == null) {
+      _modelConfigBannerModel = now;
+      return;
+    }
+    if (now == was) return;
+    _engineBanners.remove(_modelConfigBannerId);
+    _modelConfigBannerModel = null;
+  }
+
   void _setModelConfigBanner(String message) {
+    _modelConfigBannerModel = _currentModelRef();
     _engineBanners[_modelConfigBannerId] = pane.SessionBanner(
       _modelConfigBannerId,
       message,
@@ -580,6 +622,7 @@ class StateSessionController implements pane.SessionPaneController {
 
   void update(rs.ConversationState st) {
     _lastConv = st;
+    _clearModelConfigOnModelChange();
     final snap = st.snapshot;
     _revision = snap?.revision ?? _revision;
     _hookAdmission = _mapHookAdmission(snap);

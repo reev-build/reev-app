@@ -210,14 +210,23 @@ workflows:
           set -e
           cd app && flutter build apk --release
           cd .. && cp app/build/app/outputs/flutter-apk/app-release.apk reev-universal-release.apk
+      # Shipping build: release, arm64-v8a only (his call, 2026-12-04). The universal
+      # debug/release APKs stay for emulator/QA lanes that need x86_64.
+      - name: arm64 release APK
+        script: |
+          set -e
+          cd app && flutter build apk --release --target-platform android-arm64
+          cd .. && cp app/build/app/outputs/flutter-apk/app-release.apk reev-arm64-release.apk
       - name: ABI guard
         script: |
           set -e
           app/android/scripts/check_apk_abis.sh reev-universal-debug.apk "arm64-v8a x86_64"
           app/android/scripts/check_apk_abis.sh reev-universal-release.apk "arm64-v8a x86_64"
+          app/android/scripts/check_apk_abis.sh reev-arm64-release.apk "arm64-v8a"
     artifacts:
       - reev-universal-debug.apk
       - reev-universal-release.apk
+      - reev-arm64-release.apk
 
   # Test-only gate lane: analyze + the same package test dirs dart-gates covers.
   # No APK, no artifacts, no golden comparison (goldens are Linux-font-bound and

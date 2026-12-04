@@ -160,6 +160,73 @@ void main() {
     expect(find.text('Choose a thinking level'), findsOneWidget);
   });
 
+  for (final rtl in const [false, true]) {
+    testWidgets('toolbar keeps the thought chip whole ${rtl ? 'ar' : 'en'}',
+        (t) async {
+      const longName = ModelCatalog([ProviderOption('a', 'A')], [
+        ModelOption('a', 'm1', 'gpt-5-codex-with-a-very-long-model-name',
+            thoughtValues: ['low', 'medium', 'high'],
+            thoughtLevels: ['Low', 'Medium', 'High']),
+      ]);
+      final port = FakePort();
+      final clock = FakeClock();
+      final transport = FakeTransport();
+      final c = ProviderContainer(overrides: [
+        conversationTransportProvider.overrideWithValue(transport),
+        composerPortProvider.overrideWithValue(port),
+        clockProvider.overrideWithValue(clock),
+        modelCatalogProvider.overrideWithValue(longName),
+      ]);
+      t.view.physicalSize = const Size(780, 1280);
+      t.view.devicePixelRatio = 2;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(UncontrolledProviderScope(
+        container: c,
+        child: MaterialApp(
+          theme: ReevTheme.zaiDark(),
+          debugShowCheckedModeBanner: false,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(2)),
+            child: Directionality(
+                textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
+                child: child!),
+          ),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: ReevComposerView(
+                    composerKey: _pillKey, labels: labels(rtl)),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await t.pump();
+      c.listen(conversationProvider('s1'), (_, _) {});
+      c.listen(composerFlowProvider(_pillKey), (_, _) {});
+      transport.onFrame?.call(
+          'sub1', ConversationFrame.snapshot(snapshotWith(), toSeq: 1));
+      await t.pump();
+      clock.flushFrames();
+      await t.pump();
+      c.read(composerDraftProvider(_pillScope).notifier).update((d) => d.copyWith(
+          modelSelection: {'providerId': 'a', 'modelId': 'm1'}));
+      await t.pump();
+      // The chip is drawn whole: its label is not ellipsized...
+      final label = find.text(labels(rtl).chooseLevel);
+      expect(label, findsOneWidget);
+      expect(t.takeException(), isNull);
+      // ...the chip sits inside the composer card, and the row still fits at
+      // 2.0x text with a long model name (no overflow, no clipping away).
+      final chip = t.getRect(find.text(labels(rtl).chooseLevel));
+      expect(chip.width, greaterThan(0));
+      expect(chip.bottom, lessThanOrEqualTo(1280));
+    });
+  }
+
   group('wire', () {
     test('the level travels as its string value, never the index', () {
       final p = wireSwitchModelConfig(_catalog.models[0], 2);

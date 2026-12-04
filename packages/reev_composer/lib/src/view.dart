@@ -805,12 +805,22 @@ class _State extends ConsumerState<ReevComposerView> {
                         ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 220),
                             child: items[i])
-                      else
+                      else if (i == 1)
+                        // The model name is the chip that ellipsizes.
                         Flexible(
                           child: ConstrainedBox(
                               constraints: const BoxConstraints(maxWidth: 220),
                               child: items[i]),
-                        ),
+                        )
+                      else
+                        // The thought chip keeps its natural width (user
+                        // ruling): a chosen level, or "Choose level", is never
+                        // cut off while the model name has room to shorten.
+                        // Capped so a very long level name cannot push the row
+                        // past the send button.
+                        ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 220),
+                            child: items[i]),
                 ]),
               ),
             ),
@@ -824,7 +834,13 @@ class _State extends ConsumerState<ReevComposerView> {
           items[0],
           for (var i = 1; i < items.length; i++)
             if (items[i] is! SizedBox)
-              Flexible(flex: i == 1 ? 3 : 2, child: items[i]),
+              // Model name ellipsizes (flex 3); the thought chip keeps its
+              // natural width so its label is never cut off (user ruling).
+              i == 1
+                  ? Flexible(flex: 3, child: items[i])
+                  : ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 220),
+                      child: items[i]),
         ],
       ),
     ];

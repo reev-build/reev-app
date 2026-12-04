@@ -262,9 +262,13 @@ class _ModelPickerBodyState extends ConsumerState<ModelPickerBody> {
           ),
         if (thoughtLevels.length >= 2)
           Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 20, 0),
+            padding: const EdgeInsetsDirectional.fromSTEB(20, 10, 20, 6),
+            // Reference: separator, then the effort heading (label + current
+            // level on one line, ComposerEffortHeading.tsx:9-25), then the
+            // segmented track with its stop dots and thumb
+            // (ComposerModelMenu.tsx:213-345).
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Row(children: [
                   Text(r.chatToolbarThoughtLevelLabel,
@@ -272,17 +276,18 @@ class _ModelPickerBodyState extends ConsumerState<ModelPickerBody> {
                           fontSize: 12, color: colors.foregroundSubtle)),
                   const SizedBox(width: 8),
                   Text(thoughtLabels[effortIndex],
+                      key: const ValueKey('modelPicker.effortValue'),
                       style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
                           color: colors.foreground)),
                 ]),
-                Slider(
+                const SizedBox(height: 6),
+                ReevEffortTrack(
                   key: const ValueKey('modelPicker.effort'),
-                  value: effortIndex.toDouble(),
-                  max: (thoughtLevels.length - 1).toDouble(),
-                  divisions: thoughtLevels.length - 1,
-                  onChanged: (v) => setState(() => _thought = v.round()),
+                  count: thoughtLevels.length,
+                  index: effortIndex,
+                  onChanged: (i) => setState(() => _thought = i),
                 ),
               ],
             ),
@@ -302,6 +307,135 @@ class _ModelPickerBodyState extends ConsumerState<ModelPickerBody> {
         ),
       ]),
     );
+  }
+}
+
+/// The reference's effort track (ComposerModelMenu.tsx:222-300): a 24dp
+/// rounded bar at 10% foreground, a fill that runs from the first stop to the
+/// current one, one 4dp stop dot per level, and a 28dp thumb. Tapping anywhere
+/// on the bar picks the nearest stop, so it works as one 44dp target on a
+/// phone without the Material slider's own look.
+class ReevEffortTrack extends StatelessWidget {
+  const ReevEffortTrack(
+      {super.key,
+      required this.count,
+      required this.index,
+      required this.onChanged});
+  final int count;
+  final int index;
+  final ValueChanged<int> onChanged;
+
+  static const double _inset = 14;
+  static const double _thumb = 28;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final progress = count < 2 ? 0.0 : index / (count - 1);
+    return LayoutBuilder(builder: (context, c) {
+      final w = c.maxWidth;
+      final span = w - _thumb;
+      void pick(Offset local) {
+        if (count < 2 || span <= 0) return;
+        final t = ((local.dx - _inset) / span).clamp(0.0, 1.0);
+        onChanged((t * (count - 1)).round());
+      }
+
+      return Semantics(
+        slider: true,
+        value: '${index + 1}/$count',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (d) => pick(d.localPosition),
+          onHorizontalDragUpdate: (d) => pick(d.localPosition),
+          child: SizedBox(
+            height: 44,
+            child: Center(
+              child: SizedBox(
+                height: 24,
+                child: Stack(alignment: Alignment.centerLeft, children: [
+                  Positioned.fill(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: colors.foreground.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                            color: colors.foreground.withValues(alpha: 0.10)),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: _inset + span * progress,
+                    child: DecoratedBox(
+                      // At the top level the reference swaps the solid green
+                      // for a green-to-blue gradient (composer-thought-slider
+                      // .css `.fill[data-max="true"]::before`, blue-500).
+                      decoration: BoxDecoration(
+                        color: count > 1 && index == count - 1
+                            ? null
+                            : colors.success,
+                        gradient: count > 1 && index == count - 1
+                            ? const LinearGradient(
+                                colors: [Color(0xFF22C55E), Color(0xFF3B82F6)],
+                              )
+                            : null,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: _inset,
+                    right: _inset,
+                    top: 0,
+                    bottom: 0,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        for (var i = 0; i < count; i++)
+                          Container(
+                            width: 4,
+                            height: 4,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              // Reference: filled stops are white at 30%,
+                              // unfilled ones foreground-subtlest.
+                              color: i <= index
+                                  ? Colors.white.withValues(alpha: 0.3)
+                                  : colors.foregroundSubtlest,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  Positioned(
+                    left: span * progress,
+                    top: 0,
+                    child: Container(
+                      width: _thumb,
+                      height: _thumb,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        // The reference thumb is white in both themes.
+                        color: Colors.white,
+                        boxShadow: [
+                          BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.25),
+                              blurRadius: 4,
+                              offset: const Offset(0, 1)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      );
+    });
   }
 }
 

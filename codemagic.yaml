@@ -198,3 +198,53 @@ workflows:
           app/android/scripts/check_apk_abis.sh reev-universal-debug.apk "arm64-v8a x86_64"
     artifacts:
       - reev-universal-debug.apk
+
+  # Test-only gate lane: analyze + the same package test dirs dart-gates covers.
+  # No APK, no artifacts, no golden comparison (goldens are Linux-font-bound and
+  # stay on the Linux runner). Free-plan machine only.
+  gate-dart:
+    name: Dart gates (analyze + tests, no build)
+    instance_type: mac_mini_m1
+    max_build_duration: 45
+    environment:
+      flutter: stable
+      vars:
+        # ws fixture tests default to ../../reev/crates/... ; in this repo the
+        # fixtures live in the Rust crate.
+        REEV_FIXTURES: $CM_BUILD_DIR/backend/crates/reev-protocol/tests/fixtures
+    cache:
+      cache_paths:
+        - $FLUTTER_ROOT/.pub-cache
+    scripts:
+      - name: Dart pub get
+        script: |
+          set -e
+          for d in packages/* app; do (cd "$d" && flutter pub get); done
+      - name: Dart analyze
+        script: |
+          rc=0
+          for d in packages/reev_l10n packages/reev_session_pane packages/reev_design packages/reev_composer app; do
+            echo "=== analyze $d"
+            (cd "$d" && flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings) || rc=1
+          done
+          exit $rc
+      - name: Dart test
+        script: |
+          set -e
+          exec > >(tee dart-test.log) 2>&1
+          rc=0
+          for d in packages/reev_l10n packages/reev_session_pane packages/reev_design packages/reev_composer packages/reev_state app; do
+            echo "=== test $d"
+            (cd "$d" && flutter test --no-pub --reporter expanded) || rc=1
+          done
+          if [ $rc -ne 0 ]; then
+            echo "=== FIRST FAILURE (from dart-test.log)"
+            grep -n -m1 -B2 -A25 "Some tests failed\|\[E\]" dart-test.log || true
+          fi
+          exit $rc
+      - name: Dart analyze (reev_settings)
+        script: |
+          cd packages/reev_settings && flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings
+      - name: Dart test (reev_settings)
+        script: |
+          cd packages/reev_settings && flutter test --no-pub

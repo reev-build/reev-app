@@ -135,6 +135,10 @@ Future<FakeTransport> mountTr(WidgetTester t, {String lang = 'en', double w = 39
       (t) async {
     final tr = await mountTr(t, h: 600, queue: const []);
     await scrollUp(t);
+    // The test is only meaningful if the drag really left the bottom: a list
+    // at the bottom is supposed to follow, not hold.
+    expect(t.state<ScrollableState>(find.byType(Scrollable).first).position.pixels,
+        greaterThan(0));
     final before = t.getRect(find.text('first point'));
     tr.onFrame!(
         'sub1',
@@ -157,7 +161,7 @@ Future<FakeTransport> mountTr(WidgetTester t, {String lang = 'en', double w = 39
     final after = t.getRect(find.text('first point'));
     expect(after.top, closeTo(before.top, 1.0),
         reason: 'measured: the line must not move when the capsule takes its height');
-  }, skip: true); // reason: the note above (measured 92px, compensation runs but does not hold)
+  });
 
   testWidgets('scrolled up: a generic height change (the notice banner) holds too',
       (t) async {

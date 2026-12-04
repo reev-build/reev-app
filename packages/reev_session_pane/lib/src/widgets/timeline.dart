@@ -41,7 +41,6 @@ class _TimelineViewState extends State<TimelineView> {
 
   /// Last measured viewport height, so a height change (a panel or a banner
   /// appearing) can be compensated instead of shifting what the user reads.
-  double? _viewportH;
   // Only the newest [_window] rows are mounted. A sliver list lays out every
   // row between index 0 and the target offset on a jump, so unbounded lists
   // freeze (3-5 s at 2000 rows). "Older" grows the window.
@@ -72,26 +71,6 @@ class _TimelineViewState extends State<TimelineView> {
           _frozenLastId = atBottom || widget.rows.isEmpty ? null : widget.rows.last.id;
         });
       }
-    });
-  }
-
-  /// Hold the reading position when the viewport changes height while the
-  /// user is NOT at the bottom (reference timelineScrollAnchor.ts:
-  /// anchorActionAfterContentChange -> "hold" when not following). A list that
-  /// is at the bottom keeps following: the newest content stays in view and
-  /// the top may go above the fold.
-  void _compensateViewportChange(double height) {
-    final prev = _viewportH;
-    _viewportH = height;
-    if (prev == null || (prev - height).abs() < 0.5) return;
-    if (_atBottom || !_scroll.hasClients) return;
-    final delta = prev - height;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scroll.hasClients || _atBottom) return;
-      final max = _scroll.position.maxScrollExtent;
-      final next = (_scroll.offset + delta).clamp(0.0, max);
-      if ((next - _scroll.offset).abs() < 0.5) return;
-      _scroll.jumpTo(next);
     });
   }
 
@@ -313,7 +292,13 @@ class _TimelineViewState extends State<TimelineView> {
     final navItems = _railItems(s);
     WidgetsBinding.instance.addPostFrameCallback((_) => _scheduleActive());
     return LayoutBuilder(builder: (ctx, constraints) {
-      _compensateViewportChange(constraints.maxHeight);
+      // No scroll compensation for a height change here: this list is
+      // `reverse: true`, so its content is anchored at the bottom end and the
+      // reading line already holds when a panel or banner appears above it
+      // (measured: a 92px status panel leaves the line where it was). Jumping
+      // the offset by the height delta on top of that moved the line by the
+      // full delta - the old code did exactly that, unnoticed because the
+      // panel used to render nothing in that state.
       // The rail lives in its own gutter: when it is shown the content column
       // is inset by its width so no bar can ever draw over a message.
       final railVisible = navItems.length >= 2 &&

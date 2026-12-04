@@ -349,10 +349,24 @@ class _BodyState extends State<_Body> {
                     : null,
                 dismissTooltip:
                     b.iconDismiss && b.dismissible ? s.t('dismiss') : null,
-                action: (b.retryable || b.details != null || !b.iconDismiss)
+                action: (b.modelConfig ||
+                        b.retryable ||
+                        b.details != null ||
+                        !b.iconDismiss)
                     ? Wrap(
                         alignment: WrapAlignment.end,
                         children: [
+                          // Model-config error: the only fix is another model,
+                          // so the banner offers the picker. The engine's own
+                          // text stays above it (the reference banner hides the
+                          // message for this code; the engine text is the
+                          // instruction the user needs here).
+                          if (b.modelConfig)
+                            _BannerAction(
+                                key: Key('banner-model-${b.id}'),
+                                label: b.modelActionLabel ??
+                                    s.t('errSetModels'),
+                                onPressed: c.openModelPicker),
                           if (b.retryable)
                             _BannerAction(
                                 key: Key('banner-retry-${b.id}'),

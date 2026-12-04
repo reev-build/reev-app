@@ -50,7 +50,9 @@ class SessionBanner {
       this.details,
       this.retryable = false,
       this.dismissible = true,
-      this.iconDismiss = false});
+      this.iconDismiss = false,
+      this.modelConfig = false,
+      this.modelActionLabel});
 
   /// Raw error detail (trace id, provider message). Shown behind a Copy
   /// details action; never rendered inline.
@@ -70,6 +72,15 @@ class SessionBanner {
   /// Engine payload banners dismiss via ReevBanner's end-edge close button
   /// (onDismiss + localized tooltip) instead of the action-row label.
   final bool iconDismiss;
+
+  /// The banner is the engine's model-config error (its saved model is not
+  /// usable): the user's fix is to pick another model, so the banner carries
+  /// an action that opens the model picker instead of only Dismiss.
+  final bool modelConfig;
+
+  /// Label for that action, from the host's own l10n ("Choose model"); the
+  /// pane's short fallback is used when a host passes nothing.
+  final String? modelActionLabel;
 }
 
 /// One choice in the permission dock (original: 5 numbered options).

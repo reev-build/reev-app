@@ -174,6 +174,21 @@ void main() {
     expect(find.byType(ReevBanner), findsNothing);
   });
 
+  testWidgets('model-config banner keeps its text and opens the picker', (t) async {
+    // The engine's model-config error arrives as a banner: its own text tells
+    // the user what happened, and the action is the only fix - another model.
+    final c = FixtureController(const SessionPaneState(banners: [
+      SessionBanner('m1', 'Choose a model: the saved model is not available.',
+          isError: true, iconDismiss: true, modelConfig: true)
+    ]));
+    await t.pumpWidget(host(c));
+    expect(find.textContaining('Choose a model'), findsOneWidget);
+    expect(find.byKey(const Key('banner-model-m1')), findsOneWidget);
+    await t.tap(find.byKey(const Key('banner-model-m1')));
+    await t.pump();
+    expect(c.pickerOpened, 1);
+  });
+
   testWidgets('read-only session disables composer', (t) async {
     final c = FixtureController(const SessionPaneState(
         capabilities: SessionCapabilities(readOnly: true)));

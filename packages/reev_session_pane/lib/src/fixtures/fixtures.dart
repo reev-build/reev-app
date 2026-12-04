@@ -7,6 +7,10 @@ import '../widgets/pane_markdown.dart';
 
 class FixtureController implements SessionPaneController {
   final questionAnswers = <String>[];
+  /// Model-config banner action: how many times the picker was asked for.
+  int pickerOpened = 0;
+  @override
+  void openModelPicker() => pickerOpened++;
   @override
   Future<void> answerQuestion(String promptId, List<QuestionAnswer> answers) async {
     questionAnswers.add('$promptId:${answers.map((a) => '${a.itemId}=${a.selected.join('+')}${a.otherText ?? ''}').join(',')}');

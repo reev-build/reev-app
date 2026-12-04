@@ -127,6 +127,12 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           ref.read(rs.conversationProvider(id).notifier).loadOlder(),
       reconnectFn: () =>
           ref.read(rs.conversationProvider(id).notifier).retry(),
+      // Model-config error banner: its action opens the same picker sheet the
+      // composer's model chip uses (client action, so the sheet is built the
+      // one way for both).
+      modelPickerFn: () =>
+          handleClientAction({'type': 'openModelPicker', 'sessionId': id}),
+      modelActionLabelFn: () => mounted ? context.r.chatToolbarModelLabel : null,
       stopFn: () async {
         final sid = rs.resolveSessionId(
             ref.read(rs.sessionIdAliasesProvider), id);

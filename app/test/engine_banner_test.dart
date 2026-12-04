@@ -10,14 +10,17 @@ import 'package:reev_state/reev_state.dart' as rs;
 void main() {
   late StreamController<({String name, Object? payload})> events;
   late StateSessionController c;
+  late int pickerOpened;
 
   setUp(() {
     events = StreamController<({String name, Object? payload})>();
+    pickerOpened = 0;
     c = StateSessionController(
       sessionId: 's1',
       loadOlderFn: () async {},
       stopFn: () async {},
       events: events.stream,
+      modelPickerFn: () => pickerOpened++,
     );
   });
   tearDown(() async {
@@ -76,15 +79,56 @@ void main() {
     expect(c.state.value.banners.single.isError, isTrue);
   });
 
-  test('unrelated kinds and malformed payloads are ignored', () async {
-    events.add((name: 'session.updated', payload: payload('other_kind', {
+  test('malformed payloads are ignored; any kind carrying a banner lands',
+      () async {
+    // The banner is the signal, not the kind: the engine also reports its
+    // model-config error on session.updated, and a kind whitelist dropped it
+    // before detail.banner was read.
+    events.add((name: 'session.updated', payload: payload('model_config', {
       'id': 'x',
-      'text': {'ar': 'لا'},
+      'level': 'error',
+      'code': 'model_config_missing',
+      'text': {'ar': 'اختر نموذجا', 'en': 'Choose a model'},
     })));
+    await Future<void>.delayed(Duration.zero);
+    expect(c.state.value.banners, hasLength(1));
+    expect(c.state.value.banners.single.modelConfig, isTrue);
+
+    final before = c.state.value.banners.length;
     events.add((name: 'session.updated', payload: {'kind': 'context_cleared'}));
+    events.add((name: 'session.updated', payload: payload('context_cleared', {})));
     events.add((name: 'gen-ui.onStateChanged', payload: const {}));
     await Future<void>.delayed(Duration.zero);
-    expect(c.state.value.banners, isEmpty);
+    expect(c.state.value.banners, hasLength(before));
+  });
+
+  test('a model-config banner offers the picker; other banners do not',
+      () async {
+    events.add((name: 'session.updated', payload: payload('model_config', {
+      'id': 'm1',
+      'level': 'error',
+      'code': 'model_config_missing',
+      'text': {'ar': 'اختر نموذجا', 'en': 'Choose a model'},
+      'dismissible': true,
+    })));
+    await Future<void>.delayed(Duration.zero);
+    final b = c.state.value.banners.single;
+    expect(b.modelConfig, isTrue);
+    expect(b.isError, isTrue);
+    // The engine's own text is kept: it is the instruction the user needs.
+    expect(b.message, isNotEmpty);
+    c.openModelPicker();
+    expect(pickerOpened, 1);
+
+    events.add((name: 'session.updated', payload: payload('context_cleared', {
+      'id': 'c1',
+      'level': 'info',
+      'code': 'context_cleared',
+      'text': {'ar': 'تم مسح السياق'},
+    })));
+    await Future<void>.delayed(Duration.zero);
+    final other = c.state.value.banners.firstWhere((x) => x.id == 'c1');
+    expect(other.modelConfig, isFalse);
   });
 
   test('dismissBanner removes the engine banner; banners survive rebuilds', () async {

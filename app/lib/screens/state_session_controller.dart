@@ -99,6 +99,8 @@ class StateSessionController implements pane.SessionPaneController {
     this.forkAssistantFn,
     this.setAutoDrainFn,
     this.reconnectFn,
+    this.modelPickerFn,
+    this.modelActionLabelFn,
     this.quotaTextFn,
     this.quotaActionLabelFn,
     this.quotaActionFn,
@@ -135,8 +137,10 @@ class StateSessionController implements pane.SessionPaneController {
     if (e.name != 'session.updated') return;
     final p = e.payload;
     if (p is! Map) return;
-    final kind = p['kind'];
-    if (kind != 'context_cleared' && kind != 'history_context') return;
+    // The banner itself is the signal, not the kind: context_cleared and
+    // history_context are the two the reference shipped with, but the engine
+    // also reports a model-config error this way, and a kind whitelist here
+    // dropped it before anyone read detail.banner.
     final detail = p['detail'];
     if (detail is! Map) return;
     final banner = detail['banner'];
@@ -154,12 +158,20 @@ class StateSessionController implements pane.SessionPaneController {
       }
     }
     if (message.isEmpty) return;
+    final code = '${banner['code'] ?? ''}';
     _engineBanners[id] = pane.SessionBanner(
       id,
       message,
       isError: banner['level'] == 'error',
       dismissible: banner['dismissible'] != false,
       iconDismiss: true,
+      // Structured code only (the reference's rule): a model-config error is
+      // the user's cue to pick another model, so the banner gets that action.
+      // No readable-text matching - a wrapped error could contain the words.
+      modelConfig: code.toLowerCase().contains('model'),
+      modelActionLabel: code.toLowerCase().contains('model')
+          ? modelActionLabelFn?.call()
+          : null,
     );
     _refresh();
   }
@@ -1313,6 +1325,18 @@ class StateSessionController implements pane.SessionPaneController {
 
   @override
   Future<void> reconnect() => reconnectFn?.call() ?? Future.value();
+
+  /// Host seam for the model-config banner's action: opens the model picker
+  /// sheet for this session (the same surface the composer's model chip
+  /// opens). Null in tests and on hosts without a picker.
+  final VoidCallback? modelPickerFn;
+
+  @override
+  void openModelPicker() => modelPickerFn?.call();
+
+  /// Wording for that action from the host's l10n (the chat's own
+  /// "Choose model" label). Null falls back to the pane's short string.
+  final String? Function()? modelActionLabelFn;
 
   @override
   Future<List<pane.ComposerChip>> pickAttachments() async =>

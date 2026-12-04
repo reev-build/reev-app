@@ -48,6 +48,10 @@ abstract class SessionPaneController {
   /// Retry the failed turn (error banner Retry).
   Future<void> retry() async {}
 
+  /// Open the model picker for this session (model-config error banner).
+  /// No-op by default: hosts without a picker keep the banner text only.
+  void openModelPicker() {}
+
   /// Re-open the relay link (offline bar Reconnect).
   Future<void> reconnect() async {}
 

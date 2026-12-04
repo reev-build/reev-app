@@ -72,12 +72,18 @@ workflows:
             (cd "$d" && flutter analyze --no-pub) || rc=1
           done
           exit $rc
-      - name: Dart test
+      - name: Dart test (font-bound files excluded on macOS)
         script: |
+          # Same reason as the gate lane: goldens and no-overflow assertions are
+          # Linux-bound; the Linux runner stays authoritative for those.
           rc=0
           for d in packages/reev_l10n packages/reev_session_pane packages/reev_design packages/reev_composer app; do
             echo "=== test $d"
-            (cd "$d" && flutter test --no-pub) || rc=1
+            files=$(cd "$d" && find test -name '*_test.dart' | sort | xargs grep -L 'matchesGoldenFile' || true)
+            if [ "$d" = "app" ]; then
+              files=$(printf '%s\n' $files | grep -v -e 'test/connect_screen_test.dart' -e 'test/home_layout_test.dart' || true)
+            fi
+            (cd "$d" && flutter test --no-pub $files) || rc=1
           done
           exit $rc
       # No --target-platform: gradle pins the APK to exactly the supported ABIs
@@ -175,12 +181,18 @@ workflows:
             (cd "$d" && flutter analyze --no-pub) || rc=1
           done
           exit $rc
-      - name: Dart test
+      - name: Dart test (font-bound files excluded on macOS)
         script: |
+          # Same reason as the gate lane: goldens and no-overflow assertions are
+          # Linux-bound; the Linux runner stays authoritative for those.
           rc=0
           for d in packages/reev_l10n packages/reev_session_pane packages/reev_design packages/reev_composer app; do
             echo "=== test $d"
-            (cd "$d" && flutter test --no-pub) || rc=1
+            files=$(cd "$d" && find test -name '*_test.dart' | sort | xargs grep -L 'matchesGoldenFile' || true)
+            if [ "$d" = "app" ]; then
+              files=$(printf '%s\n' $files | grep -v -e 'test/connect_screen_test.dart' -e 'test/home_layout_test.dart' || true)
+            fi
+            (cd "$d" && flutter test --no-pub $files) || rc=1
           done
           exit $rc
       # No --target-platform: gradle pins the APK to exactly the supported ABIs

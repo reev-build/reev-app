@@ -106,6 +106,8 @@ jobs:
             cp "packages/reev_session_pane/test/goldens/pane_en_dark_permission_$s.png" /tmp/pd/
             cp "packages/reev_session_pane/test/goldens/pane_ar_rtl_dark_permission_$s.png" /tmp/pd/
             cp "packages/reev_session_pane/test/goldens/pane_en_dark_permission_simple_$s.png" /tmp/pd/
+            cp "packages/reev_session_pane/test/goldens/pane_ar_rtl_dark_permission_simple_$s.png" /tmp/pd/
+            cp "packages/reev_session_pane/test/goldens/pane_ar_rtl_dark_permission_wire_ar_$s.png" /tmp/pd/
           done
           git checkout -- packages/reev_session_pane/test/goldens
           cp /tmp/pd/*.png packages/reev_session_pane/test/goldens/

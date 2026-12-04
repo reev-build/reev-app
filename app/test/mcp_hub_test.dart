@@ -198,15 +198,20 @@ void main() {
     expect(await deleteMcpServer(null, 'web'), isNotNull);
   });
 
+  // Reference formToConfig (mcpSettingsShared.ts:84): a stdio config carries
+  // `type: "stdio"` like any other, and `env` is JSON text, not KEY=VALUE
+  // lines - the form validates it with mcpJsonFieldValid and mcpFormFromConfig
+  // preloads it as pretty JSON.
   test('mcpFormConfig builds stdio and remote configs', () {
     final stdio = mcpFormConfig(McpFormValue(
       name: 'mcp1',
       type: 'stdio',
       command: 'npx',
       args: '-y srv',
-      env: 'K=V\nX=Y',
+      env: '{"K": "V", "X": "Y"}',
     ));
     expect(stdio, {
+      'type': 'stdio',
       'command': 'npx',
       'args': ['-y', 'srv'],
       'env': {'K': 'V', 'X': 'Y'},
@@ -214,5 +219,19 @@ void main() {
     final remote = mcpFormConfig(
         McpFormValue(name: 'web', type: 'http', url: 'https://x/mcp'));
     expect(remote, {'type': 'http', 'url': 'https://x/mcp'});
+  });
+
+  // Invalid env JSON is dropped rather than guessed at, matching the reference
+  // ("ignore invalid json until save validation"). KEY=VALUE text is not env.
+  test('mcpFormConfig drops env that is not JSON', () {
+    final stdio = mcpFormConfig(McpFormValue(
+      name: 'mcp1',
+      type: 'stdio',
+      command: 'npx',
+      args: '',
+      env: 'K=V',
+    ));
+    expect(stdio.containsKey('env'), isFalse);
+    expect(stdio['args'], isEmpty);
   });
 }

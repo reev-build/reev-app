@@ -6095,6 +6095,11 @@ class ReevL10nAr extends ReevL10n {
       'تغيّر هذا الملف في مكان آخر. أعد تحميله قبل الحفظ.';
 
   @override
+  String codeViewerTooLargeToEdit(String size) {
+    return 'هذا الملف أكبر من أن يُحرَّر هنا. تم تحميل أول ⁨$size⁩ فقط.';
+  }
+
+  @override
   String get codeViewerUnsavedChanges => 'تجاهل التغييرات غير المحفوظة؟';
 
   @override

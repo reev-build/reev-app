@@ -415,7 +415,7 @@ class _FilesState extends ConsumerState<_Files> {
       // No revision: the loaded text is a partial read, so writing it back
       // would overwrite the rest of the file. Say so instead of writing.
       ReevToaster.show(context,
-          message: widget.strings.viewerTruncatedDetail('256 KiB'),
+          message: context.r.codeViewerTooLargeToEdit('256 KiB'),
           kind: ReevToastKind.warning);
       return;
     }

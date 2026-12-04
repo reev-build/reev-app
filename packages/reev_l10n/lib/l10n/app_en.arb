@@ -7965,6 +7965,15 @@
   "@codeViewerEditConflict": {
     "description": "Source key: codeViewer.editConflict"
   },
+  "codeViewerTooLargeToEdit": "This file is too large to edit here. Only the first {size} is loaded.",
+  "@codeViewerTooLargeToEdit": {
+    "description": "Source key: codeViewer.tooLargeToEdit",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
   "codeViewerUnsavedChanges": "Discard unsaved changes?",
   "@codeViewerUnsavedChanges": {
     "description": "Source key: codeViewer.unsavedChanges"

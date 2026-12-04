@@ -5323,6 +5323,7 @@
   "codeViewerSaveConfirmCancel": "متابعة التعديل",
   "codeViewerDiscard": "تجاهل",
   "codeViewerEditConflict": "تغيّر هذا الملف في مكان آخر. أعد تحميله قبل الحفظ.",
+  "codeViewerTooLargeToEdit": "هذا الملف أكبر من أن يُحرَّر هنا. تم تحميل أول ⁨{size}⁩ فقط.",
   "codeViewerUnsavedChanges": "تجاهل التغييرات غير المحفوظة؟",
   "codeViewerDiscardUnsavedTitle": "تجاهل التغييرات غير المحفوظة؟",
   "codeViewerDiscardUnsavedDescription": "ستفقد تغييراتك غير المحفوظة في هذا الملف.",

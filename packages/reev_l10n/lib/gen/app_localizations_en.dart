@@ -6083,6 +6083,11 @@ class ReevL10nEn extends ReevL10n {
       'This file changed elsewhere. Reload it before saving.';
 
   @override
+  String codeViewerTooLargeToEdit(String size) {
+    return 'This file is too large to edit here. Only the first $size is loaded.';
+  }
+
+  @override
   String get codeViewerUnsavedChanges => 'Discard unsaved changes?';
 
   @override

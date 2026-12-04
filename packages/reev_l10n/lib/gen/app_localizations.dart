@@ -10650,6 +10650,12 @@ abstract class ReevL10n {
   /// **'This file changed elsewhere. Reload it before saving.'**
   String get codeViewerEditConflict;
 
+  /// Source key: codeViewer.tooLargeToEdit
+  ///
+  /// In en, this message translates to:
+  /// **'This file is too large to edit here. Only the first {size} is loaded.'**
+  String codeViewerTooLargeToEdit(String size);
+
   /// Source key: codeViewer.unsavedChanges
   ///
   /// In en, this message translates to:

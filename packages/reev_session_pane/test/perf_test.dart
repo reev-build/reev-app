@@ -138,18 +138,18 @@ void main() {
     final rows = ValueNotifier(_rows(5000));
     await t.pumpWidget(_app(rows));
     await t.pump();
-    // jump to the top of the window, press Older a few times
-    for (var i = 0; i < 4; i++) {
-      final ctl = t.state<ScrollableState>(find.byType(Scrollable).first).position;
-      for (var k = 0; k < 12 && find.byKey(const Key('load-older')).evaluate().isEmpty; k++) {
-        ctl.jumpTo(ctl.maxScrollExtent);
-        await t.pump(const Duration(milliseconds: 50));
-      }
-      final b = find.byKey(const Key('load-older'));
-      expect(b, findsOneWidget, reason: 'window top shows Older (round $i)');
-      await t.tap(b);
+    // The shipped UX auto-grows the mounted window when the reader reaches
+    // the top of the history (_maybeAutoLoadOlder); the 'load-older' button
+    // remains only as a fallback. Reaching the top repeatedly must grow the
+    // window with no tap, and lazy building must keep mounted rows bounded.
+    final ctl = t.state<ScrollableState>(find.byType(Scrollable).first).position;
+    final startExtent = ctl.maxScrollExtent;
+    for (var k = 0; k < 12; k++) {
+      ctl.jumpTo(ctl.maxScrollExtent);
       await t.pump(const Duration(milliseconds: 50));
     }
+    expect(ctl.maxScrollExtent, greaterThan(startExtent),
+        reason: 'window auto-grows at the top of the history, no tap');
     expect(find.byType(RowView).evaluate().length, lessThan(60));
   });
 

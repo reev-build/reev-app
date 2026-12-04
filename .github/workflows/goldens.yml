@@ -75,6 +75,22 @@ jobs:
           cp /tmp/u_en.png packages/reev_settings/test/goldens/usage_en_light_lg.png
           cp /tmp/u_ar.png packages/reev_settings/test/goldens/usage_ar_dark_lg.png
 
+      # The model provider form grew new rows (liveapi row, model-config banner,
+      # clear-model banner), so its 8 goldens are stale. Only that set moves; the
+      # update pass rewrites every settings golden, so everything else is restored.
+      - name: re-cut the modelProvider goldens
+        continue-on-error: true
+        run: |
+          cd packages/reev_settings
+          flutter test --update-goldens test/settings_test.dart test/model_provider_golden_test.dart \
+            || echo "NOTE: other tests in these files failed; goldens were still written"
+          cd ../..
+          mkdir -p /tmp/mp
+          cp packages/reev_settings/test/goldens/modelProvider_*.png /tmp/mp/
+          cp packages/reev_settings/test/goldens/model_provider_*.png /tmp/mp/
+          git checkout -- packages/reev_settings/test/goldens
+          cp /tmp/mp/*.png packages/reev_settings/test/goldens/
+
       - name: commit and push
         run: |
           set -e

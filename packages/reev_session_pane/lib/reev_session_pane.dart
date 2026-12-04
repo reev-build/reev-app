@@ -7,6 +7,7 @@ export 'src/logic/mention_types.dart';
 export 'src/logic/prompt_triggers.dart';
 export 'src/logic/slash_commands.dart';
 export 'src/model/rows.dart';
+export 'src/model/system_reminders.dart';
 export 'src/model/state.dart';
 export 'src/interfaces/controller.dart';
 export 'src/l10n/strings.dart';

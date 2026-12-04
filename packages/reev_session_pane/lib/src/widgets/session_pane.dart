@@ -3,6 +3,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import '../interfaces/controller.dart';
 import '../model/rows.dart';
+import '../model/system_reminders.dart';
 import 'streaming_announcer.dart';
 import '../l10n/strings.dart';
 import '../model/state.dart';
@@ -232,7 +233,9 @@ class _BodyState extends State<_Body> {
                         onReconnect: c.reconnect,
                       )
                     : TimelineView(
-                        rows: st.rows,
+                        // Rows as they will be read: engine system-reminder
+                        // blocks hidden, a row that was only a block dropped.
+                        rows: sanitizeRows(st.rows),
                         hasOlder: st.hasOlder,
                         onLoadOlder: c.loadOlder,
                         padding: EdgeInsets.only(

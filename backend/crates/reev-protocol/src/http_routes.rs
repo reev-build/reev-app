@@ -182,6 +182,27 @@ pub async fn try_serve(stream: &mut TcpStream, server: &ServerConfig, opts: &Htt
             }
         }
     }
+    // Server-sent events keep the connection open, so this one GET cannot go through the buffered path below.
+    // It is still `/api/*`: the same bearer/Origin gate decides first, and a refusal is a plain response.
+    let first = head.split("\r\n").next().unwrap_or("");
+    let mut fp = first.split(' ');
+    let (fm, ft) = (fp.next().unwrap_or(""), fp.next().unwrap_or(""));
+    if fm == "GET" && ft.split('?').next().unwrap_or("") == "/api/v1/preview-events" {
+        if let Err(code) = gate_ok(&head, server, &peer) {
+            let resp = Resp::err(code, status_text(code));
+            let mut out = format!("HTTP/1.1 {} {}\r\n", resp.status, status_text(resp.status)).into_bytes();
+            for (k, v) in &resp.headers {
+                out.extend_from_slice(format!("{k}: {v}\r\n").as_bytes());
+            }
+            out.extend_from_slice(format!("content-length: {}\r\nconnection: close\r\n\r\n", resp.body.len()).as_bytes());
+            out.extend_from_slice(&resp.body);
+            let _ = stream.write_all(&out).await;
+            let _ = stream.shutdown().await;
+            return true;
+        }
+        serve_preview_events(stream).await;
+        return true;
+    }
     let resp = if too_large { Resp::err(413, "payload too large") } else { handle_request(&head, &body, server, opts, &peer).await };
     let mut out = format!("HTTP/1.1 {} {}\r\n", resp.status, status_text(resp.status)).into_bytes();
     for (k, v) in &resp.headers {
@@ -324,6 +345,26 @@ pub async fn handle_request(head: &str, body: &[u8], server: &ServerConfig, opts
             .map(|x| x.to_string());
         return Resp::json(200, json!({"ok": true, "sessionId": session}));
     }
+    // Agent -> UI preview channel: the agent POSTs a path, every open EventSource tab opens it.
+    if method == "POST" && path == "/api/v1/preview-open" {
+        let v: Option<serde_json::Value> = serde_json::from_slice(body).ok();
+        let Some(v) = v else { return Resp::err(400, "invalid JSON body") };
+        let path = v.get("path").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+        if path.is_empty() {
+            return Resp::err(400, "path is required");
+        }
+        // The reference stats the file and refuses a path that is not there, so the agent's 200 is a real
+        // success signal.
+        if std::fs::metadata(&path).is_err() {
+            return Resp::err(404, "file not found");
+        }
+        let mut event = json!({"path": path});
+        if let Some(t) = v.get("title").and_then(|x| x.as_str()).map(str::trim).filter(|t| !t.is_empty()) {
+            event["title"] = json!(t);
+        }
+        let listeners = publish_preview(event);
+        return Resp::json(200, json!({"ok": true, "listeners": listeners}));
+    }
     // A POST/PUT that the hook did not claim is still not a route here.
     if api_candidate {
         return Resp::err(405, "method not allowed");
@@ -349,6 +390,8 @@ pub async fn handle_request(head: &str, body: &[u8], server: &ServerConfig, opts
                 "memoryReleased": bytes > 0, "bytesReleased": bytes,
             }));
         }
+        // A GET on the preview channel is not a route: the POST above publishes, the stream below reads.
+        "/api/v1/preview-open" => Resp::err(405, "method not allowed"),
         p if p.starts_with("/api/v1/plugin-sandbox/") => Resp::err(404, "sandbox not found"),
         // Progress file written by the CLI while a plugin install runs; missing means idle.
         "/api/v1/plugin-install-progress" => {
@@ -529,6 +572,77 @@ fn serve_static(root: &Path, pathname: &str, spa_fallback: bool) -> Option<Resp>
         ],
         body,
     })
+}
+
+/// Open `EventSource` subscribers waiting for `/api/v1/preview-open` events.
+fn preview_waiters() -> &'static std::sync::Mutex<Vec<std::sync::mpsc::Sender<serde_json::Value>>> {
+    static W: std::sync::OnceLock<std::sync::Mutex<Vec<std::sync::mpsc::Sender<serde_json::Value>>>> = std::sync::OnceLock::new();
+    W.get_or_init(|| std::sync::Mutex::new(Vec::new()))
+}
+
+/// Fan an event out to every open subscriber; returns how many were open before the send.
+pub fn publish_preview(event: serde_json::Value) -> usize {
+    let mut w = preview_waiters().lock().unwrap();
+    let before = w.len();
+    w.retain(|tx| tx.send(event.clone()).is_ok());
+    before
+}
+
+pub fn subscribe_preview() -> std::sync::mpsc::Receiver<serde_json::Value> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    preview_waiters().lock().unwrap().push(tx);
+    rx
+}
+
+/// Bearer/Origin gate for the one route that cannot go through the buffered path. Same check as every other
+/// `/api/*` path; only the answer path differs (a plain response instead of a stream).
+fn gate_ok(head: &str, server: &ServerConfig, peer: &str) -> Result<(), u16> {
+    let mut lines = head.split("\r\n");
+    lines.next();
+    let mut rb = tokio_tungstenite::tungstenite::http::Request::builder().method("GET").uri("/");
+    for l in lines {
+        if let Some((k, v)) = l.split_once(':') {
+            rb = rb.header(k.trim(), v.trim());
+        }
+    }
+    let Ok(req) = rb.body(()) else { return Err(400) };
+    crate::ws::check_upgrade_dev(&req, server, None, peer).map(|_| ()).map_err(|c| c.as_u16())
+}
+
+/// `GET /api/v1/preview-events`: text/event-stream, one `data:` line per preview-open, a comment every 15s so a
+/// dead peer is noticed. Ends when the client goes away.
+async fn serve_preview_events(stream: &mut TcpStream) {
+    let head = b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncache-control: no-store\r\nconnection: keep-alive\r\n\r\n: connected\n\n";
+    if stream.write_all(head).await.is_err() {
+        return;
+    }
+    let rx = subscribe_preview();
+    // One blocking thread owns the std receiver; the connection loop waits on a tokio channel.
+    let (tx, mut events) = tokio::sync::mpsc::unbounded_channel::<Option<serde_json::Value>>();
+    std::thread::spawn(move || loop {
+        match rx.recv() {
+            Ok(v) => {
+                if tx.send(Some(v)).is_err() {
+                    break;
+                }
+            }
+            Err(_) => {
+                let _ = tx.send(None);
+                break;
+            }
+        }
+    });
+    loop {
+        let frame = match tokio::time::timeout(Duration::from_secs(15), events.recv()).await {
+            Ok(Some(Some(event))) => format!("data: {event}\n\n"),
+            Ok(Some(None)) | Ok(None) => break,
+            Err(_) => ": keepalive\n\n".to_string(),
+        };
+        if stream.write_all(frame.as_bytes()).await.is_err() {
+            break;
+        }
+    }
+    let _ = stream.shutdown().await;
 }
 
 /// Office extensions the preview route accepts, mapped to the converter kind.

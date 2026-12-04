@@ -335,3 +335,51 @@ async fn plugin_progress_office_preview_and_sandbox_routes() {
     })
     .await;
 }
+
+/// `/api/v1/preview-open` publishes to open `preview-events` streams, and the stream is still a `/api/*` route:
+/// no bearer is a plain 401, not an open connection.
+#[tokio::test]
+async fn preview_open_fans_out_to_the_event_stream() {
+    let t = tempfile::tempdir().unwrap();
+    let ws = t.path().join("ws");
+    std::fs::create_dir_all(&ws).unwrap();
+    let page = ws.join("p.html");
+    std::fs::write(&page, "<h1>hi</h1>").unwrap();
+    let addr = start(HttpOptions { roots: vec![ws], ..Default::default() }).await;
+    let p = page.display().to_string();
+    blocking(move || {
+        assert_eq!(send_method(addr, "GET", "/api/v1/preview-events", "", false).0, 401, "the stream is gated");
+        assert_eq!(send_method(addr, "GET", "/api/v1/preview-open", "", true).0, 405, "GET does not publish");
+        let mut s = std::net::TcpStream::connect(addr).unwrap();
+        s.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        write!(s, "GET /api/v1/preview-events HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {TOKEN}\r\n\r\n", addr.port()).unwrap();
+        let mut buf = vec![0u8; 4096];
+        let n = s.read(&mut buf).unwrap();
+        let head = String::from_utf8_lossy(&buf[..n]).to_string();
+        assert!(head.contains("200 OK") && head.contains("text/event-stream") && head.contains(": connected"), "{head}");
+        // The subscriber registers just after the stream head is written, so retry until it is counted.
+        let body = serde_json::json!({"path": p, "title": "chart"}).to_string();
+        let mut listeners = 0;
+        for _ in 0..50 {
+            let (c, b) = send_method(addr, "POST", "/api/v1/preview-open", &body, true);
+            assert_eq!(c, 200, "{b}");
+            listeners = serde_json::from_str::<serde_json::Value>(&b).unwrap()["listeners"].as_u64().unwrap();
+            if listeners > 0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(listeners, 1, "one open stream");
+        let mut frames = String::new();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !frames.contains("data:") && std::time::Instant::now() < deadline {
+            let n = s.read(&mut buf).unwrap();
+            frames.push_str(&String::from_utf8_lossy(&buf[..n]));
+        }
+        assert!(frames.contains("\"title\":\"chart\""), "{frames}");
+        assert_eq!(send_method(addr, "POST", "/api/v1/preview-open", "{\"path\":\"/nope/missing.pdf\"}", true).0, 404);
+        assert_eq!(send_method(addr, "POST", "/api/v1/preview-open", "{}", true).0, 400);
+        assert_eq!(send_method(addr, "POST", "/api/v1/preview-open", &body, false).0, 401);
+    })
+    .await;
+}

@@ -228,14 +228,22 @@ workflows:
             (cd "$d" && flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings) || rc=1
           done
           exit $rc
-      - name: Dart test
+      - name: Dart test (font-bound files excluded)
         script: |
           set -e
+          # macOS rasterizes and measures text differently from the Linux runner:
+          # golden comparisons and no-overflow assertions are Linux-bound. The
+          # Linux lane stays authoritative for those; here we run everything else.
           exec > >(tee dart-test.log) 2>&1
           rc=0
           for d in packages/reev_l10n packages/reev_session_pane packages/reev_design packages/reev_composer packages/reev_state app; do
             echo "=== test $d"
-            (cd "$d" && flutter test --no-pub --reporter expanded) || rc=1
+            files=$(cd "$d" && find test -name '*_test.dart' | sort | xargs grep -L 'matchesGoldenFile' || true)
+            if [ "$d" = "app" ]; then
+              files=$(printf '%s\n' $files | grep -v -e 'test/connect_screen_test.dart' -e 'test/home_layout_test.dart' || true)
+            fi
+            echo "--- $d: $(printf '%s\n' $files | grep -c . ) files after font-bound exclusions"
+            (cd "$d" && flutter test --no-pub --reporter expanded $files) || rc=1
           done
           if [ $rc -ne 0 ]; then
             echo "=== FIRST FAILURE (from dart-test.log)"
@@ -245,6 +253,8 @@ workflows:
       - name: Dart analyze (reev_settings)
         script: |
           cd packages/reev_settings && flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings
-      - name: Dart test (reev_settings)
+      - name: Dart test (reev_settings, goldens excluded)
         script: |
-          cd packages/reev_settings && flutter test --no-pub
+          cd packages/reev_settings
+          files=$(find test -name '*_test.dart' | sort | xargs grep -L 'matchesGoldenFile' || true)
+          flutter test --no-pub $files

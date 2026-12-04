@@ -263,3 +263,22 @@ async fn static_ui_serves_without_a_credential_and_keeps_api_gated() {
     })
     .await;
 }
+
+/// `POST /api/mobile/runtime/ensure`: bearer-gated, reports the probe (alive when none is wired), GET is refused.
+#[tokio::test]
+async fn runtime_ensure_reports_liveness_behind_the_gate() {
+    let up = start(HttpOptions::default()).await;
+    let down = start(HttpOptions { runtime_ensure: Some(Arc::new(|| false)), ..Default::default() }).await;
+    blocking(move || {
+        let (c, b) = send_method(up, "POST", "/api/mobile/runtime/ensure", "{}", true);
+        let v: serde_json::Value = serde_json::from_str(&b).unwrap();
+        assert_eq!((c, v["ok"].as_bool(), v["alive"].as_bool()), (200, Some(true), Some(true)));
+        assert!(v["serverPid"].as_u64().is_some());
+        let (c, b) = send_method(down, "POST", "/api/mobile/runtime/ensure", "{}", true);
+        assert_eq!(c, 200);
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&b).unwrap()["alive"], false);
+        assert_eq!(send_method(up, "POST", "/api/mobile/runtime/ensure", "{}", false).0, 401);
+        assert_eq!(send_method(up, "GET", "/api/mobile/runtime/ensure", "", true).0, 404);
+    })
+    .await;
+}

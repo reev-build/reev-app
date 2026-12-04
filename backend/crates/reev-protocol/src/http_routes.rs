@@ -61,6 +61,9 @@ pub struct HttpOptions {
     pub static_root: Option<PathBuf>,
     /// Answer unknown non-API paths with `index.html` (client-side routes). Default true.
     pub spa_fallback: bool,
+    /// Liveness probe behind `POST /api/mobile/runtime/ensure`; `None` reports alive (the in-process engine lives
+    /// and dies with the hub, so the hub answering is the proof).
+    pub runtime_ensure: Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>,
 }
 
 impl Default for HttpOptions {
@@ -75,6 +78,7 @@ impl Default for HttpOptions {
             api: None,
             static_root: None,
             spa_fallback: true,
+            runtime_ensure: None,
         }
     }
 }
@@ -294,6 +298,11 @@ pub async fn handle_request(head: &str, body: &[u8], server: &ServerConfig, opts
                 return Resp::json(status, v);
             }
         }
+    }
+    // Mobile bridge: the shell asks whether the runtime is up before it connects (behind the gate above).
+    if method == "POST" && path == "/api/mobile/runtime/ensure" {
+        let alive = opts.runtime_ensure.as_ref().map(|f| f()).unwrap_or(true);
+        return Resp::json(200, json!({"ok": true, "alive": alive, "serverPid": std::process::id()}));
     }
     // A POST/PUT that the hook did not claim is still not a route here.
     if api_candidate {

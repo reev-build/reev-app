@@ -551,6 +551,28 @@ class _WorkedForState extends State<_WorkedFor> {
     final rc = RowRenderContext.of(context);
     final s = PaneStrings.of(context);
     final showThoughts = thoughts.isNotEmpty && rc.showReasoning;
+    // Chronological body: a reasoning block that ran between two tool calls
+    // belongs between them, not hoisted above the whole turn. The reference
+    // renders `segment.flowItems` in array order (ConversationTurnGroup.tsx:788)
+    // and keeps each work row in its place (ConversationRowView). Consecutive
+    // tool rows stay one run so grouping still sees them together.
+    final body = <Widget>[];
+    var run = <ToolCallRow>[];
+    void flush() {
+      if (run.isEmpty) return;
+      body.add(_toolItems(context, rc, run, row.running));
+      run = <ToolCallRow>[];
+    }
+
+    for (final item in row.items) {
+      if (item is ToolCallRow && !item.needsAction) {
+        run.add(item);
+      } else if (item is ReasoningRow && showThoughts) {
+        flush();
+        body.add(ThoughtRow(row: item));
+      }
+    }
+    flush();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (toolItems.isNotEmpty || showThoughts)
         Padding(
@@ -571,15 +593,8 @@ class _WorkedForState extends State<_WorkedFor> {
             }),
             showToolCount: false,
             l10n: tc.ToolStrings(Localizations.localeOf(context).languageCode),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              if (showThoughts) for (final r in thoughts) ThoughtRow(row: r),
-              if (toolItems.isNotEmpty)
-                // Host-supplied builder wins: the app's real tool cards
-                // (readOnly gate, child-session opener, family renderers)
-                // instead of the pane's name-only rows. Falls back to the
-                // generic list when no builder is provided (headless/tests).
-                _toolItems(context, rc, toolItems, row.running),
-            ]),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch, children: body),
           ),
         ),
       // Always visible, collapsed or not.

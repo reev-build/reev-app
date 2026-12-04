@@ -141,17 +141,30 @@ impl FileStore {
         }
         Ok(self.root.join(id))
     }
-    fn append(&self, path: PathBuf, v: &impl serde::Serialize) -> std::io::Result<()> {
+    fn append(&self, path: PathBuf, v: &impl serde::Serialize, durable: bool) -> std::io::Result<()> {
         let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         let mut f = fs::OpenOptions::new().create(true).append(true).open(path)?;
         let mut line = serde_json::to_vec(v).map_err(std::io::Error::other)?;
         line.push(b'\n');
-        f.write_all(&line)
+        f.write_all(&line)?;
+        // Messages are the history: flush them so a force-stop right after a turn cannot lose the tail.
+        // Events (high rate, rebuildable) stay unflushed.
+        if durable {
+            f.sync_data()?;
+        }
+        Ok(())
     }
     fn read_jsonl<T: serde::de::DeserializeOwned>(path: PathBuf) -> Vec<T> {
         let Ok(s) = fs::read(&path) else { return vec![] };
         String::from_utf8_lossy(&s).lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
     }
+}
+
+/// Write then flush to disk before the caller renames over the live file, so a kill never leaves a renamed-but-empty file.
+fn write_synced(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut f = fs::File::create(path)?;
+    f.write_all(bytes)?;
+    f.sync_all()
 }
 
 impl SessionStore for FileStore {
@@ -197,7 +210,7 @@ impl SessionStore for FileStore {
             buf.push(b'\n');
         }
         let tmp = d.join("messages.jsonl.tmp");
-        fs::write(&tmp, buf)?;
+        write_synced(&tmp, &buf)?;
         fs::rename(tmp, d.join("messages.jsonl"))
     }
     /// Rewrites only the message log: the event log and the wire spill stay.
@@ -213,7 +226,7 @@ impl SessionStore for FileStore {
             buf.push(b'\n');
         }
         let tmp = d.join("messages.jsonl.tmp");
-        fs::write(&tmp, buf)?;
+        write_synced(&tmp, &buf)?;
         fs::rename(tmp, d.join("messages.jsonl"))
     }
     fn recorder_path(&self, id: &str) -> Option<PathBuf> {
@@ -227,14 +240,14 @@ impl SessionStore for FileStore {
         let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         fs::create_dir_all(&d)?;
         let tmp = d.join("meta.json.tmp");
-        fs::write(&tmp, serde_json::to_vec_pretty(m).map_err(std::io::Error::other)?)?;
+        write_synced(&tmp, &serde_json::to_vec_pretty(m).map_err(std::io::Error::other)?)?;
         fs::rename(tmp, d.join("meta.json"))
     }
     fn append_message(&self, id: &str, m: &Message) -> std::io::Result<()> {
-        self.append(self.dir(id)?.join("messages.jsonl"), m)
+        self.append(self.dir(id)?.join("messages.jsonl"), m, true)
     }
     fn append_event(&self, id: &str, e: &Event) -> std::io::Result<()> {
-        self.append(self.dir(id)?.join("events.jsonl"), e)
+        self.append(self.dir(id)?.join("events.jsonl"), e, false)
     }
     fn load(&self, id: &str) -> std::io::Result<Option<Loaded>> {
         let d = self.dir(id)?;

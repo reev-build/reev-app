@@ -2025,7 +2025,9 @@ impl Engine {
                 let sid = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
                 let payload = json!({"sessionId": sid, "toolCallId": call.id, "serverName": d.get("serverName").cloned().unwrap_or(Value::Null), "ui": ui, "input": call.input});
                 self.emit(s, "mcp-apps.toolResult", payload.clone());
-                if let Some(n) = self.0.notify.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+                // callback with the notify lock released (see emit): hosts re-enter their own locks here
+                let notify = self.0.notify.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                if let Some(n) = notify {
                     n("mcp-apps/toolResult", payload);
                 }
             }
@@ -2992,7 +2994,12 @@ impl Engine {
         if !spill.is_empty() {
             let _ = self.0.cfg.store.append_wire(&sid, &spill);
         }
-        if let Some(n) = self.0.notify.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        // The callback runs with the notify lock RELEASED: hosts re-enter their own locks from the
+        // sink (the hub takes its state mutex), so a thread holding `notify` across the call deadlocks
+        // against any command that holds that mutex and emits. Binding the clone to a local drops the
+        // guard at the end of this statement, before the callback.
+        let notify = self.0.notify.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(n) = notify {
             let co = self.0.cfg.stream_coalesce.clone().map(|cfg| {
                 let mut g = self.0.coalescer.lock().unwrap_or_else(|e| e.into_inner());
                 g.get_or_insert_with(|| {
@@ -3033,7 +3040,9 @@ impl Engine {
                 }
             }
         }
-        if let Some(n) = self.0.notify.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        // callback with the notify lock released (see emit): hosts re-enter their own locks here
+        let notify = self.0.notify.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(n) = notify {
             n("session/telemetry", json!({"sessionId": sid, "fact": fact}));
         }
     }
@@ -3044,7 +3053,9 @@ impl Engine {
             (m.session_id.clone(), m.mode, m.model.clone())
         };
         let payload = json!({"sessionId": sid, "status": *s.status.lock().unwrap_or_else(|e| e.into_inner()), "phase": *s.phase.lock().unwrap_or_else(|e| e.into_inner()), "mode": mode, "model": model, "pendingModel": s.meta.lock().unwrap_or_else(|e| e.into_inner()).pending_switch.as_ref().map(|p| json!({"switchId": p.switch_id, "model": p.model})), "queueLength": s.queue.lock().unwrap_or_else(|e| e.into_inner()).items.len()});
-        if let Some(n) = self.0.notify.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        // callback with the notify lock released (see emit): hosts re-enter their own locks here
+        let notify = self.0.notify.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(n) = notify {
             n("state/updated", payload);
         }
     }
@@ -3368,5 +3379,44 @@ mod grant_key_tests {
         // Bash and everything else stay per-tool
         assert_eq!(super::grant_key("Bash"), "Bash");
         assert_eq!(super::grant_key("WebSearch"), "WebSearch");
+    }
+}
+
+#[cfg(test)]
+mod notify_lock_tests {
+    use crate::testing::{FakeTools, ScriptedModel};
+    use crate::{Engine, EngineConfig, MemStore};
+    use serde_json::{json, Value};
+    use std::sync::mpsc;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    /// The host sink re-enters its own locks, and the engine's own `set_notification_handler` takes the
+    /// notify mutex. A callback that runs while `emit` still holds that guard deadlocks the emitting
+    /// thread forever (std mutex, no panic), which is what froze the hub on the first command that
+    /// emitted. The callback must therefore run with the guard released.
+    #[test]
+    fn notification_callback_runs_with_the_notify_lock_released() {
+        let e = Engine::new(EngineConfig::new(Arc::new(MemStore::new()), Arc::new(ScriptedModel::new(vec![])), Arc::new(FakeTools)));
+        let id = e.handle("session/create", json!({"cwd": "/tmp"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+        let (tx, rx) = mpsc::channel();
+        let e2 = e.clone();
+        e.set_notification_handler(Arc::new(move |m: &str, _p: Value| {
+            let _ = tx.send(format!("fired {m}"));
+            // re-entering the notify mutex from the callback is the deadlock this guards
+            e2.set_notification_handler(Arc::new(|_, _| {}));
+            let _ = tx.send("reentered".to_string());
+        }));
+        let e3 = e.clone();
+        let id2 = id.clone();
+        let h = std::thread::spawn(move || {
+            let _ = e3.set_config_plan(&id2, None, None, Some("high".to_string()), None, None);
+        });
+        assert!(rx.recv_timeout(Duration::from_secs(5)).is_ok(), "notification callback never ran");
+        assert!(
+            rx.recv_timeout(Duration::from_secs(5)).is_ok(),
+            "callback could not re-enter the notify lock: the engine still holds it across the call"
+        );
+        h.join().unwrap();
     }
 }

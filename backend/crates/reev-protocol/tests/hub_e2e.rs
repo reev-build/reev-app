@@ -1270,3 +1270,73 @@ async fn notifier_fires_once_for_approval_needed_and_run_completed() {
     assert_eq!(n[1]["kind"], "runCompleted");
     assert_eq!(n[1]["phase"], "completedSuccess");
 }
+
+/// A command whose engine emits synchronously used to deadlock the hub: `handle` holds the state
+/// lock across `executor.execute`, and the engine's event sink feeds those events back into that
+/// same mutex on the same thread. A std mutex cannot be re-entered, so the thread hung forever and
+/// the accept loop - which also takes the lock - stopped with it: every request (ping included) and
+/// every new connection died until the process was restarted. The sink must not re-enter the lock
+/// from inside a command.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn command_that_emits_from_the_engine_does_not_deadlock_the_hub() {
+    use reev_protocol::command::CommandEnvelope;
+    use reev_protocol::publisher::{CommandExecutor, ConversationPublisher, ExecResult};
+    use reev_protocol::services::{EventSink, Service, SvcResult};
+
+    #[derive(Default)]
+    struct Emitter {
+        sink: std::sync::Mutex<Option<EventSink>>,
+    }
+    impl Service for Emitter {
+        fn set_event_sink(&self, sink: EventSink) {
+            *self.sink.lock().unwrap_or_else(|e| e.into_inner()) = Some(sink);
+        }
+        fn channel(&self) -> &'static str {
+            "test-emitter"
+        }
+        fn commands(&self) -> &'static [&'static str] {
+            &["emit"]
+        }
+        fn call(&self, _cmd: &str, p: Value) -> SvcResult {
+            if let Some(s) = self.sink.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+                s(
+                    "zcode-session",
+                    "event",
+                    json!({"sessionId": p["sessionId"], "event": {"type": "session.event",
+                        "event": {"type": "state.updated", "sessionId": p["sessionId"]}}}),
+                );
+            }
+            Ok(json!({"ok": true}))
+        }
+    }
+    struct Emitting(Arc<Emitter>);
+    impl CommandExecutor for Emitting {
+        fn execute(&self, env: &CommandEnvelope, _s: &ConversationPublisher) -> ExecResult {
+            // exactly what the engine does from inside a command
+            let sid = env.session_id.clone().unwrap_or_default();
+            let _ = self.0.call("emit", json!({"sessionId": sid}));
+            ExecResult::accepted(vec![])
+        }
+    }
+
+    let emitter = Arc::new(Emitter::default());
+    let (reg, ex) = (emitter.clone(), emitter.clone());
+    let mut t = start_cfg(move |cfg| {
+        cfg.services.register(reg);
+        cfg.executor = Arc::new(Emitting(ex));
+    })
+    .await;
+    t.call("v4/conversation/subscribe", sub("conversation/s1")).await.unwrap();
+    t.frames(1).await;
+    let c = envelope("cmd-emit", "sendText", json!({"text": "hi"}), json!({}));
+    let a = tokio::time::timeout(Duration::from_secs(10), t.call("v4/command", c))
+        .await
+        .expect("hub stopped answering: a command that emits deadlocked on the state lock")
+        .unwrap();
+    assert_eq!(a["status"], "accepted", "{a}");
+    // the connection is still served, and a fresh one is still accepted
+    let p = tokio::time::timeout(Duration::from_secs(10), t.call("v4/ping", json!({})))
+        .await
+        .expect("v4/ping stopped answering after a command that emits");
+    assert!(p.is_ok(), "{p:?}");
+}

@@ -390,6 +390,9 @@ pub struct Hub {
     uploads: Arc<Mutex<crate::attachments::UploadStore>>,
     fsx: Arc<Mutex<crate::fsearch::IndexCache>>,
     cfg: Arc<HubConfig>,
+    /// `State::refuse` mirrored here so the accept loop never waits on the state lock: a stuck lock
+    /// must not stop new connections (that turned a deadlock into a relaunch-only failure).
+    refuse: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// REEV-specific (not a v4 method in the original): host fileService.searchWorkspaceFiles.
@@ -400,6 +403,59 @@ pub const SEARCH_FILES: &str = "reev/workspace/searchFiles";
 pub const WORKSPACE_LIST: &str = "reev/workspace/list";
 pub const PROJECT_LIST: &str = "reev/project/list";
 
+thread_local! {
+    /// Depth of engine-command execution on this thread while the hub state lock is held.
+    /// The engine emits synchronously inside `executor.execute`, and the event sink below feeds
+    /// those events back into the same state mutex; locking a std mutex twice on one thread hangs
+    /// forever (no panic, no timeout), which froze every request and the accept loop. Emits seen
+    /// while this is non-zero are queued and fed right after the command returns, still under the
+    /// lock, so their order relative to the command is unchanged.
+    static IN_COMMAND: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static DEFERRED: std::cell::RefCell<Vec<Box<dyn FnOnce(&mut State)>>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Marks the span where `Hub::handle` holds the state lock across an engine command.
+struct InCommand;
+impl InCommand {
+    fn enter() -> Self {
+        IN_COMMAND.with(|d| d.set(d.get() + 1));
+        Self
+    }
+}
+impl Drop for InCommand {
+    fn drop(&mut self) {
+        IN_COMMAND.with(|d| d.set(d.get().saturating_sub(1)));
+    }
+}
+fn in_command() -> bool {
+    IN_COMMAND.with(|d| d.get() > 0)
+}
+
+/// Queue one ingest for after the running command returns (see `IN_COMMAND`). The closure takes the
+/// state it must feed into: the drain runs on the thread that already holds the state lock, so it
+/// must use that same guard instead of locking again.
+fn defer_feed(f: impl FnOnce(&mut State) + 'static) {
+    DEFERRED.with(|q| q.borrow_mut().push(Box::new(f)));
+}
+
+/// Run the ingests queued by emits that happened inside the command we just ran.
+fn drain_deferred(g: &mut State) {
+    let items: Vec<Box<dyn FnOnce(&mut State)>> = DEFERRED.with(|q| std::mem::take(&mut *q.borrow_mut()));
+    for f in items {
+        f(g);
+    }
+}
+
+/// Broadcast one `host/event` frame to the connections subscribed to `channel`. Runs either with a
+/// guard the caller holds or, from a command, at the command's end through the same guard.
+fn broadcast_host_event(g: &mut State, channel: &str, text: String) {
+    for (conn, tx) in g.conns.iter() {
+        if g.subs.get(conn).map_or(false, |s| s.contains(channel) || (channel == "model" && s.contains("zcode-session"))) {
+            let _ = tx.send(Out::Text(text.clone()));
+        }
+    }
+}
+
 /// Ingest bridge output for `sid` (creating an empty projection if the provider has none).
 fn feed(
     st: &Arc<Mutex<State>>,
@@ -408,6 +464,17 @@ fn feed(
     f: impl FnOnce(u64, Option<&str>) -> Option<Vec<Vec<Delta>>>,
 ) {
     let mut g = st.lock().unwrap_or_else(|e| e.into_inner());
+    feed_locked(&mut g, cfg, sid, f);
+}
+
+/// `feed` over a state guard the caller already holds (the command path drains deferred ingests
+/// while it still holds the lock; re-locking it on the same thread would hang).
+fn feed_locked(
+    g: &mut State,
+    cfg: &Arc<HubConfig>,
+    sid: &str,
+    f: impl FnOnce(u64, Option<&str>) -> Option<Vec<Vec<Delta>>>,
+) {
     if g.ensure_session(cfg, sid).is_err() {
         g.epoch_n += 1;
         let epoch = new_epoch(cfg, g.epoch_n);
@@ -935,6 +1002,7 @@ impl Hub {
             uploads: Arc::new(Mutex::new(crate::attachments::UploadStore::from_env())),
             fsx: Arc::default(),
             cfg: cfg.clone(),
+            refuse: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         // Let the executor hand sendText metadata (input source) to the bridge before
         // engine events start flowing through the sink below.
@@ -947,7 +1015,13 @@ impl Hub {
                 if event == "event" && data["event"]["type"] == "session.event" && !sid.is_empty() {
                     let ev = &data["event"]["event"];
                     let d = json!({"sessionId": sid, "event": ev});
-                    feed(&st, &cfg, &sid, |next, last| bridge.map(&d, next, last).map(|x| x.1));
+                    if in_command() {
+                        // this thread already holds the state lock: queue the feed for the command's end
+                        let (cfg2, br2, sid2) = (cfg.clone(), bridge.clone(), sid.clone());
+                        defer_feed(move |g: &mut State| feed_locked(g, &cfg2, &sid2, |next, last| br2.map(&d, next, last).map(|x| x.1)));
+                    } else {
+                        feed(&st, &cfg, &sid, |next, last| bridge.map(&d, next, last).map(|x| x.1));
+                    }
                     // background jobs live in the engine projection: refresh after tool results / turn end
                     let ty = ev["type"].as_str().unwrap_or("");
                     let index_ty = matches!(ty, "session.titleUpdated" | "permission.requested" | "permission.resolved" | "userInput.requested" | "userInput.resolved");
@@ -969,7 +1043,12 @@ impl Hub {
                         });
                     }
                 } else if event == "telemetry" && !sid.is_empty() {
-                    feed(&st, &cfg, &sid, |next, _| bridge.map_fact(&sid, &data["fact"], next));
+                    if in_command() {
+                        let (cfg2, br2, sid2, fact) = (cfg.clone(), bridge.clone(), sid.clone(), data["fact"].clone());
+                        defer_feed(move |g: &mut State| feed_locked(g, &cfg2, &sid2, |next, _| br2.map_fact(&sid2, &fact, next)));
+                    } else {
+                        feed(&st, &cfg, &sid, |next, _| bridge.map_fact(&sid, &data["fact"], next));
+                    }
                 }
             }
             let text = rpc::Message::Event {
@@ -977,11 +1056,13 @@ impl Hub {
                 payload: json!({"channel": channel, "event": event, "data": data}),
             }
             .to_json();
-            let st = st.lock().unwrap_or_else(|e| e.into_inner());
-            for (conn, tx) in st.conns.iter() {
-                if st.subs.get(conn).map_or(false, |s| s.contains(channel) || (channel == "model" && s.contains("zcode-session"))) {
-                    let _ = tx.send(Out::Text(text.clone()));
-                }
+            if in_command() {
+                // this thread already holds the state lock: broadcast at the command's end
+                let ch = channel.to_string();
+                defer_feed(move |g: &mut State| broadcast_host_event(g, &ch, text));
+            } else {
+                let mut g = st.lock().unwrap_or_else(|e| e.into_inner());
+                broadcast_host_event(&mut g, channel, text);
             }
         }));
         hub
@@ -1067,6 +1148,7 @@ impl Hub {
         crate::publisher::HELD_CHOICE.store(on, std::sync::atomic::Ordering::SeqCst);
     }
     pub fn set_refuse(&self, on: bool) {
+        self.refuse.store(on, std::sync::atomic::Ordering::SeqCst);
         self.st.lock().unwrap_or_else(|e| e.into_inner()).refuse = on;
     }
     /// Commands accepted from now on record their events but lose live delivery.
@@ -1145,7 +1227,7 @@ impl Hub {
                 continue;
             };
             let peer = peer_addr.ip().to_string();
-            if self.st.lock().unwrap_or_else(|e| e.into_inner()).refuse {
+            if self.refuse.load(std::sync::atomic::Ordering::SeqCst) {
                 drop(stream);
                 self.emit(json!({"ev": "refused"}));
                 continue;
@@ -2068,9 +2150,12 @@ impl Handler for ConnHandler {
                         }
                         Decision::Execute(env, ack) => {
                             let esid = env.session_id.clone().unwrap_or_default();
-                            let res: ExecResult = match sessions.get(&esid) {
-                                Some(pb) => cfg.executor.execute(&env, pb),
-                                None => cfg.executor.execute_detached(&env),
+                            let res: ExecResult = {
+                                let _in_cmd = InCommand::enter();
+                                match sessions.get(&esid) {
+                                    Some(pb) => cfg.executor.execute(&env, pb),
+                                    None => cfg.executor.execute_detached(&env),
+                                }
                             };
                             let hidden = res.hidden || *withhold;
                             let events = res.events.clone();
@@ -2079,6 +2164,9 @@ impl Handler for ConnHandler {
                         }
                     }
                 };
+                // emits the engine made during the command, fed now that it has returned: the queue
+                // is drained here, on this thread, through the state guard already held
+                drain_deferred(&mut st);
                 if let Some((esid, events, hidden)) = effects {
                     let opts = IngestOpts {
                         hidden,

@@ -543,6 +543,12 @@ class StateSessionController implements pane.SessionPaneController {
         canStop: canStop,
       ),
       mode: _mode,
+      // The session's plan (snapshot `plan.items`). Nothing mapped it before,
+      // so both the header chip and the status panel's Progress section were
+      // permanently empty: the engine was sending the todo list and the app
+      // dropped it. Wire order is the authority (reference
+      // buildPlanModel keeps `plan.items` as-is).
+      tasks: _planTasks(snap),
       rows: _applyReasoningVisibility(_lastTimelineRows = [
         ..._groupedRows(rows, live: canStop),
         // Live child sessions from the v4 subagent projection. The row id IS
@@ -801,6 +807,29 @@ class StateSessionController implements pane.SessionPaneController {
 
   /// o125 (optional): control.activeWorks[0].startedAt in epoch ms, or null.
   int? _activeWorkStartMs;
+  /// `snapshot.plan.items` -> pane tasks: `{id, content, status}` with
+  /// status `pending` | `inProgress` | `completed`.
+  static List<pane.TaskItem> _planTasks(rs.ConversationSnapshot? snap) {
+    final plan = snap?.rest['plan'];
+    if (plan is! Map) return const [];
+    final items = plan['items'];
+    if (items is! List) return const [];
+    final out = <pane.TaskItem>[];
+    for (var i = 0; i < items.length; i++) {
+      final it = items[i];
+      if (it is! Map) continue;
+      final title = '${it['content'] ?? it['title'] ?? ''}'.trim();
+      if (title.isEmpty) continue;
+      final status = switch ('${it['status']}') {
+        'completed' => pane.TaskStatus.done,
+        'inProgress' || 'in_progress' => pane.TaskStatus.inProgress,
+        _ => pane.TaskStatus.pending,
+      };
+      out.add(pane.TaskItem('${it['id'] ?? 'plan-$i'}', title, status));
+    }
+    return out;
+  }
+
   static int? _firstActiveWorkStart(Object? control) {
     if (control is! Map) return null;
     final w = control['activeWorks'];

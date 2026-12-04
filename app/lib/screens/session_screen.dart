@@ -872,6 +872,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     final hasContent = st.running ||
         st.goalObjective != null ||
         st.queued > 0 ||
+        st.tasks.isNotEmpty ||
         st.backgroundWorks.isNotEmpty;
     if (!hasContent) return null;
     return ReevStatusPanel(
@@ -883,6 +884,20 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       goalIteration: st.goalIteration,
       queued: st.queued,
       workingSince: _workingSince(st),
+      // Reference ConversationStatusPanel plan section: the todo list lives at
+      // the top of the pane, not only in the header chip.
+      plan: [
+        for (final t in st.tasks)
+          ReevPlanItem(
+            t.id,
+            t.title,
+            switch (t.status) {
+              TaskStatus.done => ReevPlanStatus.completed,
+              TaskStatus.inProgress => ReevPlanStatus.inProgress,
+              TaskStatus.pending => ReevPlanStatus.pending,
+            },
+          ),
+      ],
       works: [
         for (final w in st.backgroundWorks)
           ReevBackgroundWorkItem(

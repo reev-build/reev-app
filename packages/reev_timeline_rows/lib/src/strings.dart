@@ -57,6 +57,14 @@ const _en = <String, String>{
   'chat.backgroundWorks.header': 'Background work ({count})',
   // Reference's own key for the works Stop control (chat.statusPanel.runningStop).
   'chat.statusPanel.runningStop': 'Stop',
+  // Status panel Progress section (reference chat.statusPanel.todo*). The
+  // values are the approved ARB strings, mirrored here for package-standalone
+  // rendering; no new keys.
+  'chat.statusPanel.todo': 'Progress',
+  'chat.statusPanel.todoCompletedFold': '{count} completed',
+  'chat.statusPanel.todoEarlierFold': '{count} earlier',
+  'chat.statusPanel.todoLaterFold': '{count} later',
+  'chat.statusPanel.todoWaitingFold': '{count} waiting',
   'chat.reasoning.thinking': 'Thinking',
   'chat.reasoning.thought': 'Thought',
   // Message action bar (reference ConversationRowView MessageActions).
@@ -153,6 +161,11 @@ const _ar = <String, String>{
   'chat.goalBanner.label': 'الهدف',
   'chat.backgroundWorks.header': 'العمل في الخلفية ({count})',
   'chat.statusPanel.runningStop': 'إيقاف',
+  'chat.statusPanel.todo': 'التقدّم',
+  'chat.statusPanel.todoCompletedFold': '{count} مكتملة',
+  'chat.statusPanel.todoEarlierFold': '{count} سابقة',
+  'chat.statusPanel.todoLaterFold': '{count} لاحقة',
+  'chat.statusPanel.todoWaitingFold': '{count} منتظرة',
   'chat.reasoning.thinking': 'يفكّر',
   'chat.reasoning.thought': 'فكّر',
   // Arabic values machine drafted: add to the native review list.

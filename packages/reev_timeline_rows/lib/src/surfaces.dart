@@ -416,6 +416,247 @@ class ReevBackgroundWorkItem {
   final int? total;
 }
 
+/// One plan/todo step (reference `PlanState.items`). The engine's own status
+/// words are mapped by the host; nothing here infers progress.
+enum ReevPlanStatus { pending, inProgress, completed }
+
+class ReevPlanItem {
+  const ReevPlanItem(this.id, this.title, this.status);
+  final String id;
+  final String title;
+  final ReevPlanStatus status;
+}
+
+/// The reference's todo window (ConversationStatusPanel
+/// `getStatusPanelTodoFocusWindow`): above six items the section keeps a
+/// three-row window around the step that is running (or the first unfinished
+/// one, or the tail when everything is done) and folds the rest.
+class ReevPlanWindow {
+  const ReevPlanWindow({
+    required this.compact,
+    required this.preceding,
+    required this.focus,
+    required this.following,
+  });
+  final bool compact;
+  final List<ReevPlanItem> preceding, focus, following;
+}
+
+const int kPlanCompactThreshold = 6;
+const int kPlanFocusWindowSize = 3;
+
+ReevPlanWindow planWindow(List<ReevPlanItem> items) {
+  if (items.length <= kPlanCompactThreshold) {
+    return ReevPlanWindow(
+        compact: false, preceding: const [], focus: items, following: const []);
+  }
+  final running = items.indexWhere((i) => i.status == ReevPlanStatus.inProgress);
+  final firstUnfinished =
+      items.indexWhere((i) => i.status != ReevPlanStatus.completed);
+  final focusIndex = running >= 0
+      ? running
+      : firstUnfinished >= 0
+          ? firstUnfinished
+          : (items.length - kPlanFocusWindowSize).clamp(0, items.length);
+  // Back-fill so the window keeps three rows near the end of the list too.
+  final start = focusIndex.clamp(0, items.length - kPlanFocusWindowSize);
+  final end = (start + kPlanFocusWindowSize).clamp(0, items.length);
+  return ReevPlanWindow(
+    compact: true,
+    preceding: items.sublist(0, start),
+    focus: items.sublist(start, end),
+    following: items.sublist(end),
+  );
+}
+
+/// Status panel "Progress" section: the plan the agent is working through.
+/// Title + done/total, then one row per step (check / arrow / circle), with
+/// the reference's three-row focus window and fold rows above six steps.
+class ReevStatusPlanSection extends StatefulWidget {
+  const ReevStatusPlanSection({super.key, required this.items});
+  final List<ReevPlanItem> items;
+  @override
+  State<ReevStatusPlanSection> createState() => _ReevStatusPlanSectionState();
+}
+
+class _ReevStatusPlanSectionState extends State<ReevStatusPlanSection> {
+  bool _earlierOpen = false;
+  bool _laterOpen = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = widget.items;
+    if (items.isEmpty) return const SizedBox.shrink();
+    final colors = context.colors;
+    final t = ReevRowStrings.of(context);
+    final sm = context.typography.sm;
+    final done = items.where((i) => i.status == ReevPlanStatus.completed).length;
+    final allDone = done >= items.length;
+    final w = planWindow(items);
+    return Semantics(
+      container: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            height: 32,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    t.call('chat.statusPanel.todo'),
+                    key: const Key('status-plan-header'),
+                    style: context.typography.base.copyWith(
+                      color: colors.foregroundSubtle,
+                    ),
+                  ),
+                ),
+                Text(
+                  '\u2066$done/${items.length}\u2069',
+                  key: const Key('status-plan-count'),
+                  style: sm.copyWith(
+                    color: allDone ? colors.success : colors.foregroundSubtle,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 320),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (w.compact && w.preceding.isNotEmpty)
+                    _foldRow(
+                      key: const Key('status-plan-earlier'),
+                      label: t.call('chat.statusPanel.todoEarlierFold',
+                          {'count': w.preceding.length}),
+                      open: _earlierOpen,
+                      onTap: () => setState(() => _earlierOpen = !_earlierOpen),
+                      items: _earlierOpen ? w.preceding : const [],
+                    ),
+                  for (final i in w.focus) _planRow(context, i),
+                  if (w.compact && w.following.isNotEmpty)
+                    _foldRow(
+                      key: const Key('status-plan-later'),
+                      label: t.call('chat.statusPanel.todoLaterFold',
+                          {'count': w.following.length}),
+                      open: _laterOpen,
+                      onTap: () => setState(() => _laterOpen = !_laterOpen),
+                      items: _laterOpen ? w.following : const [],
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Fold row: the reference opens a hover card on desktop; on a phone the
+  /// tap expands the same rows in place, which keeps the whole plan reachable
+  /// without a floating layer over the conversation.
+  Widget _foldRow({
+    required Key key,
+    required String label,
+    required bool open,
+    required VoidCallback onTap,
+    required List<ReevPlanItem> items,
+  }) {
+    final colors = context.colors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          button: true,
+          expanded: open,
+          child: InkWell(
+            key: key,
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 32),
+              child: Row(
+                children: [
+                  Transform.flip(
+                    flipX: Directionality.of(context) == TextDirection.rtl,
+                    child: Icon(
+                      open ? Icons.keyboard_arrow_down : Icons.chevron_left,
+                      size: 14,
+                      color: colors.foregroundSubtle,
+                    ),
+                  ),
+                  const SizedBox(width: ReevSpacing.s2),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.typography.base
+                          .copyWith(color: colors.foregroundSubtle),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        for (final i in items) _planRow(context, i),
+      ],
+    );
+  }
+
+  Widget _planRow(BuildContext context, ReevPlanItem item) {
+    final colors = context.colors;
+    final done = item.status == ReevPlanStatus.completed;
+    final running = item.status == ReevPlanStatus.inProgress;
+    return ConstrainedBox(
+      key: Key('status-plan-${item.id}'),
+      constraints: const BoxConstraints(minHeight: 32),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: ReevSpacing.s2, vertical: 6),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsetsDirectional.only(top: 2),
+              child: Icon(
+                done
+                    ? Icons.check_circle
+                    : running
+                        ? Icons.arrow_right_alt
+                        : Icons.circle_outlined,
+                size: 14,
+                color: done
+                    ? colors.success
+                    : running
+                        ? colors.foreground
+                        : colors.foregroundSubtlest,
+              ),
+            ),
+            const SizedBox(width: ReevSpacing.s2),
+            Expanded(
+              child: Text(
+                item.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: context.typography.base.copyWith(
+                  height: 20 / 14,
+                  color: done ? colors.foregroundSubtlest : colors.foreground,
+                  decoration: done ? TextDecoration.lineThrough : null,
+                  decorationColor: colors.foregroundSubtlest,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Status panel: control phase, goal iteration and the turn's file changes
 /// (+additions / -deletions, diffAdded/diffRemoved tokens), plus the session's
 /// running background works (read-only rows).
@@ -432,6 +673,7 @@ class ReevStatusPanel extends StatelessWidget {
     this.works = const <ReevBackgroundWorkItem>[],
     this.onCancelWork,
     this.workingSince,
+    this.plan = const <ReevPlanItem>[],
   });
   final bool running;
 
@@ -449,6 +691,10 @@ class ReevStatusPanel extends StatelessWidget {
   /// host. Empty hides the section entirely (reference: `works.length === 0
   /// → return null`).
   final List<ReevBackgroundWorkItem> works;
+
+  /// The session's plan/todo steps (snapshot `plan`). Empty hides the
+  /// section, like the reference (`if (!plan) return null`).
+  final List<ReevPlanItem> plan;
 
   /// Cancel a running work (v4 `cancelBackgroundWork {workId}`). Null when
   /// the host has no handler, and then no row offers Stop at all - a Stop
@@ -503,6 +749,12 @@ class ReevStatusPanel extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: sm.copyWith(color: colors.foregroundSubtle),
             ),
+          ],
+          if (plan.isNotEmpty) ...[
+            const SizedBox(height: ReevSpacing.s2),
+            Divider(height: 1, color: colors.cardBorder),
+            const SizedBox(height: ReevSpacing.s1),
+            ReevStatusPlanSection(items: plan),
           ],
           if (files != null) ...[
             const SizedBox(height: ReevSpacing.s1),

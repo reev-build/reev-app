@@ -209,17 +209,30 @@ class _BodyState extends State<_Body> {
         Expanded(
           child: Stack(children: [
             Semantics(container: true, sortKey: const OrdinalSortKey(1), child: Column(children: [
-              if (st.tasks.isNotEmpty && widget.showTaskList) ...[
+              // The chip is the header summary of the same plan the status
+              // panel now lists in full at the top; showing both repeats the
+              // task twice on one screen, so the panel wins when it exists.
+              if (st.tasks.isNotEmpty && widget.showTaskList && statusPanel == null) ...[
                 SizedBox(height: headerH),
                 Semantics(container: true, sortKey: const OrdinalSortKey(0.5), child: TaskListPanel(tasks: st.tasks)),
-              ] else if (notice != null)
-                // Clear the floating header before the notice; the notice
-                // then takes its own height and the list starts below it.
+              ] else if (notice != null || statusPanel != null)
+                // Clear the floating header before the notice / status panel;
+                // each then takes its own height and the list starts below it.
                 SizedBox(height: headerH),
               if (notice != null)
                 Padding(
                   padding: const EdgeInsetsDirectional.fromSTEB(10, 0, 10, 4),
                   child: notice,
+                ),
+              // Reference SessionPane.tsx:5871: the status panel is the FIRST
+              // child of the conversation column, above the timeline, not a
+              // block above the composer. That is where the todo list lives
+              // ("Progress"), and it is what the user sees at the top of the
+              // screen when the agent writes a plan.
+              if (statusPanel != null)
+                Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(10, 2, 10, 4),
+                  child: statusPanel,
                 ),
               Expanded(
                 child: st.subscriptionError != null
@@ -241,7 +254,7 @@ class _BodyState extends State<_Body> {
                         padding: EdgeInsets.only(
                             top: widget.embedded
                                 ? 8
-                                : (notice != null
+                                : ((notice != null || statusPanel != null)
                                     ? 8
                                     : ((st.tasks.isEmpty || !widget.showTaskList)
                                         ? headerH + 37
@@ -478,11 +491,6 @@ class _BodyState extends State<_Body> {
                     child: Text(s.t('resume')),
                   )),
                 )),
-          ),
-        if (statusPanel != null)
-          Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(10, 2, 10, 4),
-            child: statusPanel,
           ),
         if (st.permission != null)
           PermissionDock(

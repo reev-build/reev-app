@@ -175,6 +175,41 @@ pub(crate) fn queue_item_json(i: &QItem) -> Value {
     v
 }
 
+/// What the turn-end does with the queue: `(chain, dropped)`.
+///
+/// A guide-mode turn that ends without completing used to clear the queue outright. That lost an admitted
+/// user send with no userInput row (rows are made from turn.started, and its turn never started), no error
+/// and no event, after the composer had already cleared on the accepted ack. An item that carries the
+/// admitted command id (see `send_item_delivered`) is a real send: keep it and chain its own turn. A steer
+/// (`command: None`) dies with the turn it was steering and comes back in `dropped`, so the caller can say so.
+pub(crate) fn turn_end_policy(
+    items: &mut std::collections::VecDeque<QItem>,
+    outcome: &str,
+    chain_flag: bool,
+    guide: bool,
+    auto: bool,
+) -> (bool, Vec<QItem>) {
+    let mut dropped = vec![];
+    let mut retained_send = false;
+    if outcome != "completed" && !chain_flag && guide {
+        let mut kept = std::collections::VecDeque::with_capacity(items.len());
+        for it in items.drain(..) {
+            if it.command.is_some() {
+                retained_send = true;
+                kept.push_back(it);
+            } else {
+                dropped.push(it);
+            }
+        }
+        *items = kept;
+    }
+    let forced = items.front().map(|i| i.forced).unwrap_or(false);
+    let chain = !items.is_empty()
+        && (outcome == "completed" || chain_flag || retained_send)
+        && (guide || auto || chain_flag || forced || retained_send);
+    (chain, dropped)
+}
+
 /// Drain decision for one model step when the session's follow-up mode is "queue" and the turn is past its first
 /// step: a per-send guide is injected before this model step instead of waiting for the turn to end, but only
 /// guides at the FRONT of the queue - a guide behind an older plain input would overtake it, so it is demoted to
@@ -200,6 +235,53 @@ mod steer_front_tests {
 
     fn item(id: &str, delivery: Option<&str>) -> QItem {
         QItem { id: id.into(), text: id.into(), forced: false, intent: None, exec: None, delivery: delivery.map(str::to_string), command: None }
+    }
+
+    fn cmd_item(id: &str, text: &str, command: Option<&str>) -> QItem {
+        let mut i = item(id, None);
+        i.text = text.into();
+        i.command = command.map(str::to_string);
+        i
+    }
+
+    #[test]
+    fn a_failed_turn_keeps_admitted_sends_and_chains_them() {
+        let mut q = VecDeque::from(vec![cmd_item("steer", "s", None), cmd_item("send", "x", Some("cmd-1"))]);
+        let (chain, dropped) = turn_end_policy(&mut q, "error", false, true, true);
+        assert!(chain, "the kept send must start its own turn");
+        assert_eq!(q.len(), 1);
+        assert_eq!(q[0].id, "send");
+        assert_eq!(dropped.len(), 1);
+        assert_eq!(dropped[0].id, "steer");
+    }
+
+    #[test]
+    fn steers_alone_die_with_the_turn_and_are_reported() {
+        let mut q = VecDeque::from(vec![cmd_item("steer", "s", None)]);
+        let (chain, dropped) = turn_end_policy(&mut q, "interrupted", false, true, true);
+        assert!(!chain && q.is_empty());
+        assert_eq!(dropped.len(), 1);
+    }
+
+    #[test]
+    fn a_completed_turn_and_queue_mode_drop_nothing() {
+        let mut q = VecDeque::from(vec![cmd_item("send", "x", Some("c"))]);
+        let (chain, dropped) = turn_end_policy(&mut q, "completed", false, true, true);
+        assert!(chain && dropped.is_empty() && q.len() == 1);
+        let mut q = VecDeque::from(vec![cmd_item("send", "x", Some("c"))]);
+        let (chain, dropped) = turn_end_policy(&mut q, "error", false, false, true);
+        assert!(!chain && dropped.is_empty() && q.len() == 1, "queue mode never cleared; behaviour unchanged");
+    }
+
+    #[test]
+    fn a_new_session_defaults_to_queue_mode() {
+        let e = Engine::new(EngineConfig::new(
+            std::sync::Arc::new(crate::store::MemStore::default()),
+            std::sync::Arc::new(crate::testing::ScriptedModel::new(vec![])),
+            std::sync::Arc::new(crate::testing::FakeTools),
+        ));
+        let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+        assert_eq!(e.handle("session/queue", json!({"sessionId": id})).unwrap()["followupMode"], "queue");
     }
 
     // The shell settles an accepted send from the queue too, so a queued item reports the client's own id.
@@ -660,7 +742,9 @@ impl Engine {
             plan_enabled: false,
             todos: vec![],
             background_tasks: vec![],
-            followup_mode: String::new(),
+            // matches the app default (queue): an unsynced session must not sit in guide, where a follow-up
+            // queued as a turn ends has no row and (before turn_end_policy) was cleared
+            followup_mode: "queue".to_string(),
             auto_drain_off: false,
             goal: None,
             goal_iterations: 0,
@@ -1552,32 +1636,32 @@ impl Engine {
             u.error = err_msg.clone();
         }
         self.goal_after_turn(s, outcome, &turn_usage);
-        let chain = {
+        let (chain, dropped) = {
             let (guide, auto) = {
                 let m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
                 (m.followup_mode != "queue", !m.auto_drain_off)
             };
             let mut q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
             let flag = std::mem::take(&mut q.chain);
-            if outcome != "completed" && !flag && guide {
-                if !q.items.is_empty() {
-                    // A follow-up queued as the turn ends has no userInput row yet (rows are made from
-                    // turn.started), so this clear is the only trace it leaves - say so in logcat.
-                    log::info!(
-                        "REEV_GUIDE dropped reason=guide.turnEnd outcome={outcome} count={} ids={:?}",
-                        q.items.len(),
-                        q.items.iter().map(|i| i.id.as_str()).collect::<Vec<_>>()
-                    ); // logcat marker
-                }
-                q.items.clear();
-            }
-            let forced = q.items.front().map(|i| i.forced).unwrap_or(false);
-            let chain = !q.items.is_empty() && (outcome == "completed" || flag) && (guide || auto || flag || forced);
+            let (chain, dropped) = turn_end_policy(&mut q.items, outcome, flag, guide, auto);
             if !chain {
                 q.running = false;
             }
-            chain
+            (chain, dropped)
         };
+        if !dropped.is_empty() {
+            // never silent: a steer that died with its turn says so, with the ids and a short excerpt
+            log::info!("REEV_GUIDE dropped reason=guide.turnEnd outcome={outcome} count={}", dropped.len()); // logcat marker
+            self.emit(
+                s,
+                "input.dropped",
+                json!({
+                    "reason": "guide.turnEnd",
+                    "outcome": outcome,
+                    "items": dropped.iter().map(|i| json!({"queueItemId": i.id, "excerpt": i.text.chars().take(80).collect::<String>()})).collect::<Vec<_>>(),
+                }),
+            );
+        }
         s.idle_cv.notify_all();
         self.set_phase_loose(s, if outcome == "error" { TurnPhase::Error } else { TurnPhase::Completing });
         {

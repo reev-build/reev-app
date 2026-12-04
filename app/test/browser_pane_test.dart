@@ -130,6 +130,30 @@ void main() {
         findsOneWidget);
   });
 
+  testWidgets('a tab that changes its URL follows it, instead of keeping the old page',
+      (t) async {
+    // The side pane keeps one BrowserPane while a tab's path changes (a tool
+    // opening another page in the same tab). initState alone left the pane on
+    // the first URL - a stale address bar over a stale page.
+    Widget build(String url) => _wrap(BrowserPane(
+          initialUrl: url,
+          webViewBuilder: (target, reloadKey) => Text('wv:${target.uri}',
+              textDirection: TextDirection.ltr),
+        ));
+    await t.pumpWidget(build('https://example.com'));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(find.text('wv:http://127.0.0.1:8787/api/v1/webview-proxy?u=https%3A%2F%2Fexample.com'),
+        findsOneWidget);
+
+    await t.pumpWidget(build('https://reev.dev/docs'));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(find.text('wv:http://127.0.0.1:8787/api/v1/webview-proxy?u=https%3A%2F%2Freev.dev%2Fdocs'),
+        findsOneWidget);
+    expect(find.text('wv:http://127.0.0.1:8787/api/v1/webview-proxy?u=https%3A%2F%2Fexample.com'),
+        findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('Arabic labels from reev_l10n', (t) async {
     await t.pumpWidget(_wrap(
         BrowserPane(

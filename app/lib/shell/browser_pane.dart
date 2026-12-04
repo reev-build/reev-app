@@ -121,6 +121,27 @@ class _BrowserPaneState extends ConsumerState<BrowserPane> {
         : widget.initialUrl;
   }
 
+  /// A browser tab keeps its widget while its URL changes: the same tab is
+  /// reused when a tool opens a new page (side_pane_tabs passes `tab.path` as
+  /// initialUrl). initState alone left the pane showing the first URL forever,
+  /// so the address bar and the web view both lied about where the tab was.
+  @override
+  void didUpdateWidget(BrowserPane old) {
+    super.didUpdateWidget(old);
+    String? target(String? raw) =>
+        raw == null || raw.isEmpty ? null : raw;
+    final next = target(widget.initialUrl);
+    if (next == target(old.initialUrl)) return;
+    setState(() {
+      _url = next;
+      _editing = false;
+      // A new target is a new page: reload the view even when the string is
+      // the one it already had.
+      _reloadKey++;
+      _draft.text = next ?? '';
+    });
+  }
+
   @override
   void dispose() {
     _draft.dispose();

@@ -65,6 +65,8 @@ const _en = <String, String>{
   'chat.statusPanel.todoEarlierFold': '{count} earlier',
   'chat.statusPanel.todoLaterFold': '{count} later',
   'chat.statusPanel.todoWaitingFold': '{count} waiting',
+  'chat.summaryPanel.showPanel': 'Expand status',
+  'chat.summaryPanel.showMini': 'Collapse to capsule',
   'chat.reasoning.thinking': 'Thinking',
   'chat.reasoning.thought': 'Thought',
   // Message action bar (reference ConversationRowView MessageActions).
@@ -166,6 +168,8 @@ const _ar = <String, String>{
   'chat.statusPanel.todoEarlierFold': '{count} سابقة',
   'chat.statusPanel.todoLaterFold': '{count} لاحقة',
   'chat.statusPanel.todoWaitingFold': '{count} منتظرة',
+  'chat.summaryPanel.showPanel': 'توسيع الحالة',
+  'chat.summaryPanel.showMini': 'الطيّ إلى كبسولة',
   'chat.reasoning.thinking': 'يفكّر',
   'chat.reasoning.thought': 'فكّر',
   // Arabic values machine drafted: add to the native review list.

@@ -23,9 +23,24 @@ Widget host(Widget child) => MaterialApp(
       home: Scaffold(body: SingleChildScrollView(child: child)),
     );
 
+
+/// d206b: the panel now starts collapsed as a capsule (reference
+/// `variant === "mini"`); tap it to get the expanded card.
+Future<void> expandPanel(WidgetTester t) async {
+  final capsule = find.byKey(const Key('status-capsule'));
+  if (capsule.evaluate().isNotEmpty) {
+    await t.tap(capsule);
+    // The live working indicator animates forever, so settle by time, not
+    // by quiescence.
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+  }
+}
+
 void main() {
   testWidgets('title, done/total and one row per step', (t) async {
     await t.pumpWidget(host(ReevStatusPlanSection(items: items(4))));
+    await expandPanel(t);
     expect(find.text('Progress'), findsOneWidget);
     expect(find.text('\u20661/4\u2069'), findsOneWidget);
     for (var i = 0; i < 4; i++) {
@@ -41,6 +56,7 @@ void main() {
   testWidgets('above six steps: three-row window with folds that expand',
       (t) async {
     await t.pumpWidget(host(ReevStatusPlanSection(items: items(10))));
+    await expandPanel(t);
     expect(find.text('Progress'), findsOneWidget);
     // Window around the running step (index 1): 1..3; step 0 folds above.
     expect(find.text('1 earlier'), findsOneWidget);
@@ -59,6 +75,7 @@ void main() {
   testWidgets('the count turns success-colored when everything is done',
       (t) async {
     await t.pumpWidget(host(ReevStatusPlanSection(items: items(3, done: 3))));
+    await expandPanel(t);
     expect(find.text('\u20663/3\u2069'), findsOneWidget);
     final ctx = t.element(find.text('\u20663/3\u2069'));
     final success = Theme.of(ctx).extension<ReevColors>()!.success;
@@ -68,6 +85,7 @@ void main() {
 
   testWidgets('an empty plan renders nothing', (t) async {
     await t.pumpWidget(host(const ReevStatusPlanSection(items: [])));
+    await expandPanel(t);
     expect(find.text('Progress'), findsNothing);
   });
 

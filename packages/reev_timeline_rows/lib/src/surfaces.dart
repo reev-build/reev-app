@@ -660,7 +660,7 @@ class _ReevStatusPlanSectionState extends State<ReevStatusPlanSection> {
 /// Status panel: control phase, goal iteration and the turn's file changes
 /// (+additions / -deletions, diffAdded/diffRemoved tokens), plus the session's
 /// running background works (read-only rows).
-class ReevStatusPanel extends StatelessWidget {
+class ReevStatusPanel extends StatefulWidget {
   const ReevStatusPanel({
     super.key,
     required this.running,
@@ -700,12 +700,139 @@ class ReevStatusPanel extends StatelessWidget {
   /// the host has no handler, and then no row offers Stop at all - a Stop
   /// with nothing behind it is worse than no Stop.
   final void Function(String workId)? onCancelWork;
+
+  /// Reference `summaryPanelVariantOverride`: the panel starts COLLAPSED as a
+  /// capsule (ConversationStatusPanel.tsx:1992-2005, `variant === "mini"` is
+  /// the default under `auto` below 1280cqw), and tapping the capsule expands
+  /// it (`StatusSummaryRow` onClick -> `onVariantChange("panel")`).
+  @override
+  State<ReevStatusPanel> createState() => _ReevStatusPanelState();
+}
+
+class _ReevStatusPanelState extends State<ReevStatusPanel> {
+  bool _expanded = false;
+
+  /// Capsule summary, in the reference's priority order
+  /// (ConversationStatusPanel.tsx:1786-1830): the step being worked on, then
+  /// the goal, then file changes, then the last finished step, then the plain
+  /// Progress count, then how much background work is running.
+  Widget? _capsuleMetric(BuildContext context) {
+    final colors = context.colors;
+    final t = ReevRowStrings.of(context);
+    final plan = widget.plan;
+    ReevPlanItem? current;
+    for (final i in plan) {
+      if (i.status == ReevPlanStatus.inProgress) {
+        current = i;
+        break;
+      }
+    }
+    current ??= plan.isEmpty ? null : plan.firstWhere(
+        (i) => i.status == ReevPlanStatus.pending,
+        orElse: () => const ReevPlanItem('', '', ReevPlanStatus.pending));
+    if (current != null && current.id.isEmpty) current = null;
+    final done = plan.where((i) => i.status == ReevPlanStatus.completed).toList();
+    final lastDone = done.isEmpty ? null : done.last;
+    final added = widget.additions ?? 0;
+    final removed = widget.deletions ?? 0;
+    Widget metric(IconData icon, Color color, String text, {String? trailing}) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 16, color: color),
+            const SizedBox(width: ReevSpacing.s2),
+            Flexible(
+              child: Text(
+                text,
+                key: const Key('status-capsule-text'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.typography.base.copyWith(color: colors.foreground),
+              ),
+            ),
+            if (trailing != null) ...[
+              const SizedBox(width: ReevSpacing.s2),
+              Text('\u2066$trailing\u2069',
+                  style: context.typography.base
+                      .copyWith(color: colors.foregroundSubtle)),
+            ],
+          ],
+        );
+    if (current != null) {
+      return metric(Icons.arrow_right_alt, colors.foreground, current.title);
+    }
+    if (widget.goalObjective != null) {
+      return metric(Icons.flag_outlined, colors.foreground, widget.goalObjective!);
+    }
+    if (added + removed > 0) {
+      return metric(Icons.difference_outlined, colors.foreground,
+          t.call('chat.statusPanel.changes'), trailing: '+$added -$removed');
+    }
+    if (lastDone != null) {
+      return metric(Icons.check_circle, colors.success, lastDone.title);
+    }
+    if (plan.isNotEmpty) {
+      final n = plan.where((i) => i.status == ReevPlanStatus.completed).length;
+      return metric(Icons.checklist, colors.foregroundSubtle,
+          t.call('chat.statusPanel.todo'), trailing: '$n/${plan.length}');
+    }
+    if (widget.works.isNotEmpty) {
+      return metric(Icons.terminal, colors.foreground,
+          t.call('chat.backgroundWorks.header', {'count': widget.works.length}));
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final t = ReevRowStrings.of(context);
     final sm = context.typography.sm;
-    return Container(
+    final running = widget.running;
+    final goalObjective = widget.goalObjective;
+    final goalIteration = widget.goalIteration;
+    final files = widget.files;
+    final additions = widget.additions;
+    final deletions = widget.deletions;
+    final queued = widget.queued;
+    final works = widget.works;
+    final plan = widget.plan;
+    final workingSince = widget.workingSince;
+    final motion = context.motion.effective(const Duration(milliseconds: 300));
+    if (!_expanded) {
+      // Collapsed: the capsule. 32dp row inside the same rounded shell, so the
+      // expand/collapse reads as one surface changing shape
+      // (reference aside: `transition-[border-radius,padding,...] 300ms`).
+      final metric = _capsuleMetric(context);
+      if (metric == null) return const SizedBox.shrink();
+      return Semantics(
+        button: true,
+        label: t.call('chat.summaryPanel.showPanel'),
+        child: InkWell(
+          key: const Key('status-capsule'),
+          borderRadius: context.shape.xlRadius,
+          onTap: () => setState(() => _expanded = true),
+          child: AnimatedContainer(
+            duration: motion,
+            curve: Curves.easeInOut,
+            padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: ReevSpacing.s2, vertical: 0),
+            constraints: const BoxConstraints(minHeight: 34, maxWidth: 320),
+            decoration: BoxDecoration(
+              color: colors.card,
+              borderRadius: context.shape.xlRadius,
+              border: Border.all(color: colors.cardBorder),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [Flexible(child: metric)],
+            ),
+          ),
+        ),
+      );
+    }
+    return AnimatedContainer(
+      duration: motion,
+      curve: Curves.easeInOut,
       padding: const EdgeInsetsDirectional.all(ReevSpacing.s3),
       decoration: BoxDecoration(
         color: colors.card,
@@ -738,6 +865,23 @@ class ReevStatusPanel extends StatelessWidget {
                   '\u2066+$queued\u2069',
                   style: sm.copyWith(color: colors.foregroundSubtle),
                 ),
+              // Reference: the panel's own minimize control
+              // (`chat.summaryPanel.showMini` -> `handleCollapseToMini`).
+              Semantics(
+                button: true,
+                label: t.call('chat.summaryPanel.showMini'),
+                child: InkWell(
+                  key: const Key('status-collapse'),
+                  borderRadius: context.shape.fullRadius,
+                  onTap: () => setState(() => _expanded = false),
+                  child: SizedBox(
+                    width: 32,
+                    height: 32,
+                    child: Icon(Icons.close_fullscreen,
+                        size: 14, color: colors.foregroundSubtle),
+                  ),
+                ),
+              ),
             ],
           ),
           if (goalObjective != null) ...[
@@ -762,7 +906,7 @@ class ReevStatusPanel extends StatelessWidget {
               spacing: ReevSpacing.s2,
               children: [
                 Text(
-                  t('chat.row.status.files', {'files': files!}),
+                  t('chat.row.status.files', {'files': files}),
                   style: sm.copyWith(color: colors.foregroundSubtle),
                 ),
                 if (additions != null)
@@ -851,7 +995,7 @@ class ReevStatusPanel extends StatelessWidget {
                       SizedBox(
                         width: 44,
                         height: 44,
-                        child: !(w.cancellable && onCancelWork != null)
+                        child: !(w.cancellable && widget.onCancelWork != null)
                             ? null
                             : Padding(
                                 padding: const EdgeInsetsDirectional.only(
@@ -876,7 +1020,7 @@ class ReevStatusPanel extends StatelessWidget {
                                       alignment: Alignment.center,
                                       visualDensity: VisualDensity.compact,
                                     ),
-                                    onPressed: () => onCancelWork!(w.workId),
+                                    onPressed: () => widget.onCancelWork!(w.workId),
                                     child: Text(
                                       t('chat.statusPanel.runningStop'),
                                       style: sm,

@@ -21,9 +21,24 @@ Widget app(Widget child, {bool rtl = false}) {
   );
 }
 
+
+/// d206b: the panel now starts collapsed as a capsule (reference
+/// `variant === "mini"`); tap it to get the expanded card.
+Future<void> expandPanel(WidgetTester t) async {
+  final capsule = find.byKey(const Key('status-capsule'));
+  if (capsule.evaluate().isNotEmpty) {
+    await t.tap(capsule);
+    // The live working indicator animates forever, so settle by time, not
+    // by quiescence.
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+  }
+}
+
 void main() {
   testWidgets('works section is absent when there is no running work', (t) async {
     await t.pumpWidget(app(const ReevStatusPanel(running: true)));
+    await expandPanel(t);
     expect(find.byKey(const Key('status-panel-works-header')), findsNothing);
     expect(find.text('Background work (0)'), findsNothing);
   });
@@ -35,6 +50,7 @@ void main() {
           workId: 'run-1', title: 'Migrate settings to the new schema', kind: 'workflow', settled: 3, total: 5),
       ReevBackgroundWorkItem(workId: 'run-2', title: 'pnpm test --filter session', kind: 'bash'),
     ])));
+    await expandPanel(t);
     expect(find.text('Background work (2)'), findsOneWidget);
     expect(find.text('Migrate settings to the new schema'), findsOneWidget);
     expect(find.text('pnpm test --filter session'), findsOneWidget);
@@ -46,11 +62,19 @@ void main() {
     await t.pumpWidget(app(const ReevStatusPanel(running: true, works: [
       ReevBackgroundWorkItem(workId: 'run-1', title: 'A running workflow', kind: 'workflow'),
     ])));
-    // The whole panel, not just the section: the reference hides Stop when no
-    // cancel handler is wired, and we have no cancelBackgroundWork at all.
+    await expandPanel(t);
+    // The reference hides Stop when no cancel handler is wired, and we have no
+    // cancelBackgroundWork at all. The panel's own collapse control (d206b) is
+    // the one tappable thing in the card, and it lives in the header, not on a
+    // work row.
     expect(find.byType(ButtonStyleButton), findsNothing);
-    expect(find.byType(InkWell), findsNothing);
-    expect(find.byType(GestureDetector), findsNothing);
+    expect(find.byType(InkWell), findsOneWidget);
+    expect(find.byKey(const Key('status-collapse')), findsOneWidget);
+    final onWorksRow = find.descendant(
+      of: find.byKey(const Key('status-panel-works-header')),
+      matching: find.byType(InkWell),
+    );
+    expect(onWorksRow, findsNothing);
     expect(find.bySemanticsLabel(RegExp('stop|cancel', caseSensitive: false)), findsNothing);
   });
 
@@ -60,6 +84,7 @@ void main() {
           ReevBackgroundWorkItem(workId: 'run-1', title: 'مهمة'),
         ]),
         rtl: true));
+    await expandPanel(t);
     expect(find.text('العمل في الخلفية (1)'), findsOneWidget);
   });
 
@@ -74,6 +99,7 @@ void main() {
         ReevBackgroundWorkItem(workId: 'run-2', title: 'Finished work'),
       ],
     )));
+    await expandPanel(t);
     expect(find.byKey(const Key('status-panel-work-stop-run-1')), findsOneWidget);
     expect(find.byKey(const Key('status-panel-work-stop-run-2')), findsNothing);
     await t.tap(find.byKey(const Key('status-panel-work-stop-run-1')));
@@ -85,6 +111,7 @@ void main() {
     await t.pumpWidget(app(const ReevStatusPanel(running: true, works: [
       ReevBackgroundWorkItem(workId: 'run-1', title: 'Running work', cancellable: true),
     ])));
+    await expandPanel(t);
     expect(find.byKey(const Key('status-panel-work-stop-run-1')), findsNothing);
     expect(find.byType(TextButton), findsNothing);
   });
@@ -100,6 +127,7 @@ void main() {
         ReevBackgroundWorkItem(workId: 'run-3', title: 'Short', cancellable: true),
       ],
     )));
+    await expandPanel(t);
     final heights = [
       for (final id in ['run-1', 'run-2', 'run-3'])
         t.getSize(find.byKey(Key('status-panel-work-$id'))).height

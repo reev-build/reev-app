@@ -95,6 +95,15 @@ ConversationFrame frame({
           'control': control(running: running),
           if (status) 'goal': {'objective': 'Green the settings lane and ship the panel', 'iteration': 2, 'status': 'active'},
           if (status) 'backgroundWorks': _works,
+          if (status)
+            'plan': {
+              'items': [
+                {'id': 'p1', 'content': 'Read the reference status panel', 'status': 'completed'},
+                {'id': 'p2', 'content': 'Move the panel to the top of the pane', 'status': 'completed'},
+                {'id': 'p3', 'content': 'Cut the collapse behaviour as d206b', 'status': 'inProgress'},
+                {'id': 'p4', 'content': 'Render it on the phone', 'status': 'pending'},
+              ],
+            },
           'queue': {
             'autoDrain': !pausedQueue,
             'items': queue || pausedQueue
@@ -120,9 +129,13 @@ Future<void> shot(WidgetTester t,
     {required Size physical,
     required double dpr,
     required ConversationFrame f,
-    required String out}) async {
+    required String out,
+    double textScale = 1,
+    bool expand = false}) async {
   t.view.physicalSize = physical;
   t.view.devicePixelRatio = dpr;
+  if (textScale != 1) t.platformDispatcher.textScaleFactorTestValue = textScale;
+  addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
   addTearDown(t.view.reset);
   final tr = _Transport();
   await t.pumpWidget(ProviderScope(
@@ -144,6 +157,13 @@ Future<void> shot(WidgetTester t,
   tr.onFrame!('sub1', f);
   for (var i = 0; i < 10; i++) {
     await t.pump(const Duration(milliseconds: 150));
+  }
+  if (expand) {
+    await t.tap(find.byKey(const Key('status-capsule')));
+    await t.pump();
+    for (var i = 0; i < 4; i++) {
+      await t.pump(const Duration(milliseconds: 150));
+    }
   }
   final panels = find.byType(ReevStatusPanel);
   final timeline = t.getRect(find.byType(TimelineView));
@@ -190,6 +210,32 @@ void main() {
         dpr: 3,
         f: frame(queue: true, pausedQueue: true, quota: true),
         out: '/tmp/shot/status_panel_390_banner.png');
+  });
+
+  testWidgets('390 d206b: collapsed capsule naming the current step', (t) async {
+    await shot(t,
+        physical: const Size(1170, 2532),
+        dpr: 3,
+        f: frame(),
+        out: '/tmp/shot/status_capsule_390.png');
+  });
+
+  testWidgets('390 d206b: the same panel tapped open', (t) async {
+    await shot(t,
+        physical: const Size(1170, 2532),
+        dpr: 3,
+        f: frame(),
+        out: '/tmp/shot/status_expanded_390.png',
+        expand: true);
+  });
+
+  testWidgets('320 d206b: capsule at 2x text scale', (t) async {
+    await shot(t,
+        physical: const Size(640, 1280),
+        dpr: 2,
+        f: frame(),
+        out: '/tmp/shot/status_capsule_320_2x.png',
+        textScale: 2);
   });
 
   testWidgets('wide: panel visible, no banners', (t) async {

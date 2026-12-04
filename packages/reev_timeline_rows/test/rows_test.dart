@@ -167,6 +167,39 @@ void main() {
     }
   }
 
+  // d206b: the panel ships collapsed as a capsule (reference `variant ===
+  // "mini"`); this pins the expanded card that a tap produces, with the plan
+  // section and the live header.
+  for (final ar in [false, true]) {
+    final tag = ar ? 'rtl' : 'ltr';
+    testWidgets('surface_statusPanelExpanded $tag golden', (t) async {
+      t.view.physicalSize = const Size(390, 420) * 2;
+      t.view.devicePixelRatio = 2;
+      addTearDown(t.view.resetPhysicalSize);
+      await t.pumpWidget(app(const ReevStatusPanel(
+        running: true,
+        goalObjective: 'Ship',
+        goalIteration: 2,
+        additions: 120,
+        deletions: 14,
+        files: 5,
+        queued: 2,
+        plan: [
+          ReevPlanItem('1', 'Read the reference', ReevPlanStatus.completed),
+          ReevPlanItem('2', 'Cut the patch', ReevPlanStatus.inProgress),
+          ReevPlanItem('3', 'Render it', ReevPlanStatus.pending),
+        ],
+      ), rtl: ar));
+      await t.pump();
+      await t.tap(find.byKey(const Key('status-capsule')));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      expect(t.takeException(), isNull);
+      await expectLater(find.byType(MaterialApp),
+          matchesGoldenFile('goldens/surface_statusPanelExpanded_$tag.png'));
+    });
+  }
+
   testWidgets('artifact size humanized, enum values localized', (t) async {
     await t.pumpWidget(app(Column(children: [
       ReevConversationRowView(row: base('artifact', {'displayName': 'a', 'artifactType': 'pdf', 'sizeBytes': 20480})),

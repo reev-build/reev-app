@@ -1,4 +1,3 @@
-import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Row;
@@ -116,6 +115,16 @@ Future<void> pump(WidgetTester t, ConversationFrame frame, {Size? size}) async {
   }
 }
 
+/// d206b: the panel ships collapsed as a capsule (reference
+/// ConversationStatusPanel `variant === "mini"`); tapping it expands the card.
+Future<void> expandPanel(WidgetTester t) async {
+  final capsule = find.byKey(const Key('status-capsule'));
+  expect(capsule, findsOneWidget);
+  await t.tap(capsule);
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 400));
+}
+
 void main() {
   setUpAll(loadReevTestFonts);
 
@@ -124,6 +133,19 @@ void main() {
     await pump(t, populated());
 
     expect(find.byType(ReevStatusPanel), findsOneWidget);
+    // Collapsed by default: one compact capsule, no card sections yet.
+    final capsule = find.byKey(const Key('status-capsule'));
+    expect(capsule, findsOneWidget);
+    expect(t.getRect(capsule).height, lessThanOrEqualTo(40),
+        reason: 'the capsule is a chip, not the card');
+    expect(find.text('Background work (2)'), findsNothing);
+    // The capsule names what the session is doing: no plan here, so the goal.
+    expect(
+        t.widget<Text>(find.byKey(const Key('status-capsule-text'))).data,
+        'Green the settings lane');
+
+    await expandPanel(t);
+
     // Working line, goal line with iteration, queued count.
     expect(find.text('Working'), findsOneWidget);
     expect(find.textContaining('Green the settings lane'), findsOneWidget);
@@ -152,11 +174,24 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('the expanded card collapses back to the capsule', (t) async {
+    await pump(t, populated(), size: const Size(1170, 2532));
+    await expandPanel(t);
+    expect(find.text('Background work (2)'), findsOneWidget);
+    await t.tap(find.byKey(const Key('status-collapse')));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.text('Background work (2)'), findsNothing);
+    expect(find.byKey(const Key('status-capsule')), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('status panel stays readable at 2x text scale', (t) async {
     t.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
     await pump(t, populated(), size: const Size(1170, 2532));
     expect(find.byType(ReevStatusPanel), findsOneWidget);
+    await expandPanel(t);
     expect(find.text('Background work (2)'), findsOneWidget);
     expect(t.takeException(), isNull);
   });

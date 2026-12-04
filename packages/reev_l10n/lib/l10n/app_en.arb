@@ -32792,6 +32792,10 @@
   "@composerChooseThought": {
     "description": "Composer: the selected model has thinking levels and none is chosen yet"
   },
+  "composerChooseLevel": "Choose level",
+  "@composerChooseLevel": {
+    "description": "Composer toolbar pill: short form of composerChooseThought"
+  },
   "composerConnectionLost": "Connection lost. Reconnecting…",
   "@composerConnectionLost": {
     "description": "Source key: composer.connectionLost"

@@ -55,6 +55,7 @@ class ComposerLabels {
     required this.connectionLost,
     required this.noWorkspace,
     required this.chooseThought,
+    required this.chooseLevel,
     required this.titles,
     required this.contextTitle,
     required this.contextDescription,
@@ -81,6 +82,9 @@ class ComposerLabels {
   /// Standing state before a send: the model exposes thinking levels and the
   /// selection has none (reference: submission is refused until one is set).
   final String chooseThought;
+
+  /// Short form of [chooseThought] for the toolbar pill, which has one line.
+  final String chooseLevel;
 }
 
 /// ReevComposer wired to reev_state: draft persistence, optimistic send,
@@ -741,8 +745,7 @@ class _State extends ConsumerState<ReevComposerView> {
               selected: sel.thoughtIndex,
               // No level chosen yet: the pill says so instead of pretending the
               // first level is picked (reference currentValue "").
-              triggerLabel:
-                  sel.thoughtIndex == null ? l.chooseThought : null,
+              triggerLabel: sel.thoughtIndex == null ? l.chooseLevel : null,
               options: [
                 for (var i = 0; i < m.thoughtLevels.length; i++)
                   ReevOption<int?>(value: i, label: m.thoughtLevels[i]),

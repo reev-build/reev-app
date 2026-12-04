@@ -24697,6 +24697,10 @@ class ReevL10nAr extends ReevL10n {
   @override
   String get composerChooseThought => 'اختر مستوى التفكير';
 
+  /// Composer toolbar pill: short form of composerChooseThought
+  @override
+  String get composerChooseLevel => 'اختر المستوى';
+
   @override
   String get composerConnectionLost => 'انقطع الاتصال. جارٍ إعادة الاتصال…';
 

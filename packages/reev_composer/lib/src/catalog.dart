@@ -224,22 +224,53 @@ String? modelSelectionIssue(ModelCatalog c, Object? sel) {
   return t is int && t >= 0 && t < m.thoughtValues.length ? null : 'noThought';
 }
 
+/// The `switchModelConfig` payload. The engine reads the level with as_str
+/// only (thoughtLevel): an int index is dropped to "no level", and TL1 then
+/// hard-fails the turn - so the level travels as its own STRING value. A model
+/// with no declared levels omits `thought` entirely.
+Map<String, dynamic> wireSwitchModelConfig(ModelOption m, int? thoughtIndex) {
+  final level = thoughtIndex != null &&
+          thoughtIndex >= 0 &&
+          thoughtIndex < m.thoughtValues.length
+      ? m.thoughtValues[thoughtIndex]
+      : null;
+  return {
+    'provider': m.providerId,
+    'model': m.id,
+    if (level != null) 'thought': level,
+  };
+}
+
+/// The selection a send carries: {providerId, modelId, options.reasoningLevel}
+/// with the level as its STRING value, never the index. A model with no levels
+/// carries no options at all.
+Map<String, dynamic>? wireModelSelection(Object? sel, ModelCatalog c) {
+  final s = validModelSelection(sel, c);
+  if (s == null) return null;
+  final m = c.models.firstWhere(
+      (m) => m.providerId == s['providerId'] && m.id == s['modelId']);
+  final t = s['thought'];
+  final level = t is int && t >= 0 && t < m.thoughtValues.length
+      ? m.thoughtValues[t]
+      : null;
+  return {
+    'providerId': m.providerId,
+    'modelId': m.id,
+    if (level != null) 'options': {'reasoningLevel': level},
+  };
+}
+
 /// Commits a pick on a session: command `switchModelConfig`
 /// {provider, model, thought}; thought is the level value, or "" to keep.
 Future<bool> commitModelConfig(WidgetRef ref, String sessionId, ModelOption m,
     {int? thoughtIndex}) async {
   final t = ref.read(conversationTransportProvider);
   if (t is! ReevWsConversationTransport) return false;
-  final thought = thoughtIndex != null &&
-          thoughtIndex >= 0 &&
-          thoughtIndex < m.thoughtValues.length
-      ? m.thoughtValues[thoughtIndex]
-      : '';
   try {
     final ack = await t.sendCommand(
       type: 'switchModelConfig',
       sessionId: sessionId,
-      payload: {'provider': m.providerId, 'model': m.id, 'thought': thought},
+      payload: wireSwitchModelConfig(m, thoughtIndex),
       commandId: newCommandId(),
     );
     return ack.isAdmitted || ack.status == 'noop';

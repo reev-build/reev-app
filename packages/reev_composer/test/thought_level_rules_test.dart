@@ -1,7 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:reev_composer/reev_composer.dart';
+import 'package:reev_design/reev_design.dart';
+import 'package:reev_state/reev_state.dart';
+
+import 'fakes.dart';
 
 import 'flow_test.dart' show Env;
+import 'view_test.dart' show labels;
 
 /// Reference rules for a model's thinking level, as the models surface lane
 /// stated them:
@@ -10,6 +17,12 @@ import 'flow_test.dart' show Env;
 ///     previous one, and a restore never invents a level (an invalid level
 ///     clears to "no level" and the model stays);
 ///  e. a selection whose level is empty or not in the values is not submitted.
+const _pillWs = WorkspaceKey('/w');
+const _pillScope = ComposerScope('ns', 'host', 'p');
+const _pillKey = ComposerKey(_pillWs, _pillScope, 's1');
+
+ComposerLabels _pillLabels() => labels(false);
+
 const _catalog = ModelCatalog([
   ProviderOption('a', 'A'),
   ProviderOption('b', 'B'),
@@ -96,6 +109,95 @@ void main() {
     test('no selection at all is not this gate', () {
       expect(modelSelectionIssue(_catalog, null), isNull);
       expect(modelSelectionIssue(_catalog, {'providerId': 'zz', 'modelId': 'nope'}), isNull);
+    });
+  });
+
+  testWidgets('no level chosen: the pill says Choose level, the send line says the whole thing',
+      (t) async {
+    final port = FakePort();
+    final clock = FakeClock();
+    final transport = FakeTransport();
+    final c = ProviderContainer(overrides: [
+      conversationTransportProvider.overrideWithValue(transport),
+      composerPortProvider.overrideWithValue(port),
+      clockProvider.overrideWithValue(clock),
+      modelCatalogProvider.overrideWithValue(_catalog),
+    ]);
+    t.view.physicalSize = const Size(780, 1280);
+    t.view.devicePixelRatio = 2;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(UncontrolledProviderScope(
+      container: c,
+      child: MaterialApp(
+        theme: ReevTheme.zaiDark(),
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: ReevComposerView(composerKey: _pillKey, labels: _pillLabels()),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await t.pump();
+    c.listen(conversationProvider('s1'), (_, _) {});
+    c.listen(composerFlowProvider(_pillKey), (_, _) {});
+    transport.onFrame?.call(
+        'sub1', ConversationFrame.snapshot(snapshotWith(), toSeq: 1));
+    await t.pump();
+    clock.flushFrames();
+    await t.pump();
+    c.read(composerDraftProvider(_pillScope).notifier).update((d) => d.copyWith(
+        text: 'Run the tests',
+        modelSelection: {'providerId': 'a', 'modelId': 'm1'}));
+    await t.pump();
+    expect(find.text('Choose level'), findsOneWidget);
+    await c.read(composerFlowProvider(_pillKey).notifier).submit();
+    await t.pump();
+    expect(find.text('Choose a thinking level'), findsOneWidget);
+  });
+
+  group('wire', () {
+    test('the level travels as its string value, never the index', () {
+      final p = wireSwitchModelConfig(_catalog.models[0], 2);
+      expect(p, {'provider': 'a', 'model': 'm1', 'thought': 'high'});
+      expect(p['thought'], isA<String>());
+    });
+
+    test('a model with no levels omits thought entirely', () {
+      expect(wireSwitchModelConfig(_catalog.models[2], null),
+          {'provider': 'b', 'model': 'm3'});
+    });
+
+    test('a send carries options.reasoningLevel as a string', () {
+      final w = wireModelSelection(
+          {'providerId': 'a', 'modelId': 'm1', 'thought': 1}, _catalog)!;
+      expect(w, {
+        'providerId': 'a',
+        'modelId': 'm1',
+        'options': {'reasoningLevel': 'medium'},
+      });
+      expect((w['options'] as Map)['reasoningLevel'], isA<String>());
+    });
+
+    test('a send for a level-less model carries no options', () {
+      final w = wireModelSelection({'providerId': 'b', 'modelId': 'm3'}, _catalog)!;
+      expect(w, {'providerId': 'b', 'modelId': 'm3'});
+      expect(w.containsKey('options'), isFalse);
+    });
+
+    test('the outgoing send request carries the string, not an int', () async {
+      final e = Env(extra: [modelCatalogProvider.overrideWithValue(_catalog)]);
+      await e.live();
+      e.draftN.selectModel(_catalog, _catalog.models[0]);
+      e.draftN.setText('hello');
+      expect(await e.flow.submit(), SubmitResult.sent);
+      final sent = e.port.sent.single.modelSelection!;
+      expect(sent['options'], {'reasoningLevel': 'high'});
+      expect(sent.toString().contains('thought: 2'), isFalse);
     });
   });
 

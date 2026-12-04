@@ -211,7 +211,7 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
         // Only a model the catalog still has may travel: a stale pick (a
         // removed model, or a saved default from another account) is dropped
         // here rather than sent and refused by the engine.
-        modelSelection: validModelSelection(
+        modelSelection: wireModelSelection(
             submitted.modelSelection,
             ref.read(sessionModelCatalogProvider(arg.sessionId))),
         attachmentRefs: refs,

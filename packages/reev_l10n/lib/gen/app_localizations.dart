@@ -42597,6 +42597,9 @@ abstract class ReevL10n {
   /// Composer: the selected model has thinking levels and none is chosen yet
   String get composerChooseThought;
 
+  /// Composer toolbar pill: short form of composerChooseThought
+  String get composerChooseLevel;
+
   /// Source key: composer.connectionLost
   ///
   /// In en, this message translates to:

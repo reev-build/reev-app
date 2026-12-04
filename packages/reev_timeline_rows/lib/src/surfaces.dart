@@ -431,8 +431,13 @@ class ReevStatusPanel extends StatelessWidget {
     this.queued = 0,
     this.works = const <ReevBackgroundWorkItem>[],
     this.onCancelWork,
+    this.workingSince,
   });
   final bool running;
+
+  /// Anchor for the live working duration. Null shows the label with no
+  /// duration, like the reference without `workStatus.durationMs`.
+  final DateTime? workingSince;
   final String? goalObjective;
   final int? goalIteration;
   final int? additions;
@@ -466,22 +471,21 @@ class ReevStatusPanel extends StatelessWidget {
         children: [
           Row(
             children: [
-              if (running) ...[
-                const ReevWorkingDot(),
-                const SizedBox(width: ReevSpacing.s2),
-              ],
               Expanded(
-                child: Text(
-                  t(
-                    running
-                        ? 'chat.row.status.running'
-                        : 'chat.row.status.idle',
-                  ),
-                  style: context.typography.base.copyWith(
-                    color: colors.foreground,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+                child: running
+                    // Reference live indicator: 3x3 breathing dots, shimmering
+                    // label and the duration ticking in tenths.
+                    ? ReevWorkingIndicator(
+                        label: t('chat.row.status.running'),
+                        since: workingSince,
+                      )
+                    : Text(
+                        t('chat.row.status.idle'),
+                        style: context.typography.base.copyWith(
+                          color: colors.foreground,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
               ),
               if (queued > 0)
                 Text(

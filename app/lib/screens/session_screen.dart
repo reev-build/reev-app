@@ -874,6 +874,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       goalObjective: st.goalObjective,
       goalIteration: st.goalIteration,
       queued: st.queued,
+      workingSince: _workingSince(st),
       works: [
         for (final w in st.backgroundWorks)
           ReevBackgroundWorkItem(
@@ -886,6 +887,18 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           ),
       ],
     );
+  }
+
+  /// Start of the running turn, for the live working duration: the running
+  /// work group carries `control.activeWorks[0].startedAt` (o125). Null when
+  /// the projection has not said, and then the indicator shows no duration.
+  DateTime? _workingSince(SessionPaneState st) {
+    for (final r in st.rows) {
+      if (r is WorkedForRow && r.running && r.startedAt != null) {
+        return r.startedAt;
+      }
+    }
+    return null;
   }
 
   Widget _pane(BuildContext context, ChromeNotifier chrome) {

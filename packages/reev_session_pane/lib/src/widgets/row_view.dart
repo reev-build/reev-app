@@ -533,6 +533,7 @@ class _WorkedForState extends State<_WorkedFor> {
         .where((r) => r is! ToolCallRow && r is! ReasoningRow)
         .toList();
     final rc = RowRenderContext.of(context);
+    final s = PaneStrings.of(context);
     final showThoughts = thoughts.isNotEmpty && rc.showReasoning;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (toolItems.isNotEmpty || showThoughts)
@@ -567,6 +568,20 @@ class _WorkedForState extends State<_WorkedFor> {
           child: _toolItems(context, rc, attentionTools, row.running),
         ),
       for (final r in other) RowView(r),
+      // Reference ChatLoading (§41.23): the live work indicator sits at the
+      // tail of the running turn - breathing dot grid, shimmering label and
+      // the duration in tenths - not only in the collapsible header.
+      if (row.running)
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(9, 6, 9, 2),
+          child: ReevWorkingIndicator(
+            label: s.t('working'),
+            since: row.startedAt,
+            durationMs: row.startedAt == null && row.seconds > 0
+                ? row.seconds * 1000
+                : null,
+          ),
+        ),
     ]);
   }
 }

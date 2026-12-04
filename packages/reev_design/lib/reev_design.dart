@@ -29,6 +29,7 @@ export 'src/widgets/reev_toast.dart';
 export 'src/widgets/reev_switch.dart';
 export 'src/widgets/reev_controls.dart';
 export 'src/widgets/reev_feedback.dart';
+export 'src/widgets/reev_working_indicator.dart';
 export 'src/widgets/reev_layout_widgets.dart';
 export 'src/widgets/reev_timeline.dart';
 export 'src/widgets/reev_composer.dart';

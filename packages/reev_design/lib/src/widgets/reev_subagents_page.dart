@@ -39,8 +39,13 @@ class ReevSubagentRun {
     this.updatedLabel = '',
     this.overrideLabel,
     this.thresholdPct,
+    this.sessionId = '',
   });
   final String id;
+
+  /// Engine childSessionId. Empty hides the open affordance: a row that
+  /// cannot open its chat must not look like it can.
+  final String sessionId;
   final String name;
   final ReevRunState state;
 
@@ -281,12 +286,17 @@ class ReevSubagentRunCard extends StatelessWidget {
     required this.labels,
     this.onStop,
     this.onHandoff,
+    this.onOpen,
   });
   final ReevSubagentRun run;
   final int thresholdPct;
   final ReevSubagentsLabels labels;
   final ValueChanged<String>? onStop;
   final ValueChanged<String>? onHandoff;
+
+  /// Tap the card to open the child chat; null when the run has no
+  /// childSessionId.
+  final VoidCallback? onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -353,15 +363,13 @@ class ReevSubagentRunCard extends StatelessWidget {
             ],
           )
         : null;
-    return Padding(
-      padding: EdgeInsetsDirectional.only(start: indent),
-      child: ReevFakeGlass(
-        borderRadius: context.shape.xlRadius,
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: ReevSpacing.s3,
-          vertical: ReevSpacing.s2,
-        ),
-        child: Column(
+    final card = ReevFakeGlass(
+      borderRadius: context.shape.xlRadius,
+      padding: const EdgeInsetsDirectional.symmetric(
+        horizontal: ReevSpacing.s3,
+        vertical: ReevSpacing.s2,
+      ),
+      child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Name and state badge share one row; the name wraps.
@@ -383,6 +391,19 @@ class ReevSubagentRunCard extends StatelessWidget {
                   liveRegion: true,
                   child: ReevBadge(status: badgeStatus, label: badgeLabel),
                 ),
+                // Open affordance: the reference opens the child chat from the
+                // row (onOpenSubagentSession). The chevron points the way the
+                // pane opens in this direction.
+                if (onOpen != null) ...[
+                  const SizedBox(width: ReevSpacing.s1),
+                  Icon(
+                    Directionality.of(context) == TextDirection.rtl
+                        ? Icons.chevron_left
+                        : Icons.chevron_right,
+                    size: 18,
+                    color: colors.foregroundSubtle,
+                  ),
+                ],
               ],
             ),
             if ((over && live) || run.overrideLabel != null) ...[
@@ -458,7 +479,24 @@ class ReevSubagentRunCard extends StatelessWidget {
             ),
           ],
         ),
-      ),
+    );
+    return Padding(
+      padding: EdgeInsetsDirectional.only(start: indent),
+      child: onOpen == null
+          ? card
+          : Semantics(
+              button: true,
+              label: run.name,
+              child: InkWell(
+                key: const Key('subagent-run-open'),
+                borderRadius: context.shape.xlRadius,
+                onTap: () {
+                  ReevHaptics.fire(ReevHapticKind.selection);
+                  onOpen!();
+                },
+                child: card,
+              ),
+            ),
     );
   }
 }
@@ -788,6 +826,7 @@ class ReevSubagentsPage extends StatelessWidget {
     this.confirmStop = true,
     this.onStop,
     this.onHandoff,
+    this.onOpen,
     this.onPolicyChanged,
     this.onRetry,
   });
@@ -801,6 +840,10 @@ class ReevSubagentsPage extends StatelessWidget {
   final bool confirmStop;
   final ValueChanged<String>? onStop;
   final ValueChanged<String>? onHandoff;
+
+  /// Opens a run's child chat (reference `onOpenSubagentSession`): the engine
+  /// childSessionId of the run whose row was tapped.
+  final ValueChanged<String>? onOpen;
   final ValueChanged<ReevSubagentPolicy>? onPolicyChanged;
   final VoidCallback? onRetry;
 
@@ -858,6 +901,9 @@ class ReevSubagentsPage extends StatelessWidget {
               labels: labels,
               onStop: onStop == null ? null : (id) => _stop(context, r),
               onHandoff: onHandoff,
+              onOpen: onOpen == null || r.sessionId.isEmpty
+                  ? null
+                  : () => onOpen!(r.sessionId),
             ),
             const SizedBox(height: ReevSpacing.s2),
           ],

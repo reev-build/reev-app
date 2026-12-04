@@ -49,6 +49,7 @@ class SubagentRunData {
     required this.turns,
     required this.updatedLabel,
     this.overrideLabel,
+    this.sessionId = '',
   });
   final String id;
   final String name;
@@ -60,6 +61,11 @@ class SubagentRunData {
   final int turns;
   final String updatedLabel;
   final String? overrideLabel;
+
+  /// Engine `childSessionId` for this run: what opens the child's chat. Comes
+  /// from the lifecycle push (the run report is not guaranteed to carry it).
+  /// Empty means the row has no open action rather than a dead one.
+  final String sessionId;
 }
 
 ReevRunState _runState(String? s) => switch (s) {
@@ -91,8 +97,51 @@ Map<String, Object?> _asMap(Object? v) =>
 
 List<Object?> _asList(Object? v) => v is List ? v : const [];
 
+/// `subagent.started` on the parent's event stream: the other place the
+/// engine hands out `childSessionId`, with the run's description as its title.
+bool isSubagentStartedEvent(ReevEvent e) =>
+    e.name == 'subagent.started' || isHubBroadcastEvent(e, 'subagent', 'started');
+
+/// One lifecycle record, read tolerantly: the push may arrive as the event
+/// payload itself or wrapped in `notification`/`data`.
+Map<String, Object?> subagentLifecyclePayload(ReevEvent e) {
+  final p = _asMap(e.payload);
+  for (final key in const ['notification', 'data', 'event']) {
+    final inner = _asMap(p[key]);
+    if (inner.isNotEmpty) return inner;
+  }
+  return p;
+}
+
 class SubagentRunsController extends Notifier<SubagentRunsState> {
   StreamSubscription<Object?>? _sub;
+
+  /// runId -> childSessionId, and runId -> title. The title arrives on the
+  /// start event and is empty on the finish event, so the first non-empty one
+  /// wins and is kept for the life of the session.
+  final Map<String, String> _childByRun = {};
+  final Map<String, String> _titleByRun = {};
+
+  /// Keep what the lifecycle push tells us. Returns true when the run list can
+  /// now say something it could not before (a new child id or title).
+  bool _remember(ReevEvent e) {
+    final m = subagentLifecyclePayload(e);
+    final runId = '${m['runId'] ?? ''}';
+    final child = '${m['childSessionId'] ?? ''}';
+    final title = '${m['title'] ?? m['description'] ?? ''}';
+    var changed = false;
+    if (runId.isNotEmpty) {
+      if (child.isNotEmpty && _childByRun[runId] != child) {
+        _childByRun[runId] = child;
+        changed = true;
+      }
+      if (title.isNotEmpty && _titleByRun[runId] != title) {
+        _titleByRun[runId] = title;
+        changed = true;
+      }
+    }
+    return changed;
+  }
 
   @override
   SubagentRunsState build() {
@@ -106,8 +155,14 @@ class SubagentRunsController extends Notifier<SubagentRunsState> {
       final t = ref.watch(conversationTransportProvider);
       if (t is ReevWsConversationTransport) {
         _sub = t.client.events.listen((e) {
+          if (isSubagentLifecycleEvent(e) || isSubagentStartedEvent(e)) {
+            // Remember the child id and title first, so the refresh below can
+            // label and open the run even when the run report omits them.
+            _remember(e);
+            unawaited(refresh());
+            return;
+          }
           if (isHubBroadcastEvent(e, 'state', 'subagent-runs') ||
-              isSubagentLifecycleEvent(e) ||
               isHubBroadcastEvent(e, 'subagent', 'progress') ||
               isHubBroadcastEvent(e, 'subagent', 'directive')) {
             unawaited(refresh());
@@ -133,9 +188,14 @@ class SubagentRunsController extends Notifier<SubagentRunsState> {
           _asMap(await rpc('host/subagent-runs/policyGet', const {}));
       final runs = _asList(listRes['runs'] ?? listRes).map((e) {
         final m = _asMap(e);
+        final runId = '${m['id'] ?? ''}';
+        final name = '${m['name'] ?? ''}';
         return SubagentRunData(
-          id: '${m['id'] ?? ''}',
-          name: '${m['name'] ?? m['id'] ?? ''}',
+          id: runId,
+          // The run report is not guaranteed to carry a title; the lifecycle
+          // start event does, so it wins when the report is empty.
+          name: name.isNotEmpty ? name : (_titleByRun[runId] ?? runId),
+          sessionId: '${m['childSessionId'] ?? _childByRun[runId] ?? ''}',
           state: _runState(m['state'] as String?),
           contextPct: (m['contextPct'] as num?)?.round() ?? 0,
           tokens: (m['tokens'] as num?)?.round() ?? 0,

@@ -1,9 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_l10n/reev_l10n.dart' show formatCount;
 
 import '../l10n/app_localization.dart';
+import '../router.dart';
 import '../shell/subagents_hub.dart';
 
 /// Subagents page: active runs + context policy editor, backed by
@@ -28,6 +30,7 @@ class SubagentsScreen extends ConsumerWidget {
               turnsLabel: formatCount(d.turns),
               updatedLabel: d.updatedLabel,
               overrideLabel: d.overrideLabel,
+              sessionId: d.sessionId,
             ))
         .toList();
     return Scaffold(
@@ -41,6 +44,11 @@ class SubagentsScreen extends ConsumerWidget {
           runs: runs,
           offline: s.offline,
           onStop: (id) => ref.read(subagentRunsProvider.notifier).stop(id),
+          // Reference onOpenSubagentSession: the row opens the child's chat.
+          // This page is a route of its own, not the session pane, so the
+          // child opens as the session screen for its id - the same screen the
+          // pane tab renders, and the one that works on a phone.
+          onOpen: (childSessionId) => context.push(Routes.session(childSessionId)),
           onHandoff: (id) =>
               ref.read(subagentRunsProvider.notifier).handoff(id),
           onPolicyChanged: (p) =>

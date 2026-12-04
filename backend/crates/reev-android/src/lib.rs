@@ -211,7 +211,7 @@ impl HubRuntime {
 /// skill-registry reads `<home>/.zcode/assets/builtin_skills` (or `REEV_BUILTIN_SKILLS_BUNDLE`).
 /// We sync from the first candidate source that carries an index.json: env
 /// `REEV_BUILTIN_SKILLS_SRC`, then `<files>/assets/builtin_skills`. Re-copy when the index differs.
-fn seed_builtin_skills(data_dir: &std::path::Path) {
+pub(crate) fn seed_builtin_skills(data_dir: &std::path::Path) {
     fn copy_dir(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
         fs::create_dir_all(dst)?;
         for ent in fs::read_dir(src)? {
@@ -761,5 +761,64 @@ mod endpoint_tests {
         remove_endpoint_if_ours(&d, "tok-b");
         assert!(!endpoint_file(&d).exists());
         let _ = std::fs::remove_dir_all(&d);
+    }
+}
+
+/// The bundled-skills path end to end: APK assets -> seeded device dir -> the engine's skills probe.
+#[cfg(test)]
+mod bundled_skills_tests {
+    use std::fs;
+
+    /// The APK ships `assets/builtin_skills`; on device the shell or the Kotlin extractor puts it at
+    /// `<files>/assets/builtin_skills`, `seed_builtin_skills` copies it to
+    /// `<files>/.zcode/assets/builtin_skills`, and `skills_live` must then see it from a root that has
+    /// nothing else in it. This is the regression that would otherwise be silent: the app removes Node,
+    /// the bundle stops being staged, and no skill is listed on a fresh install.
+    #[test]
+    fn a_fresh_device_root_seeds_and_lists_the_bundled_skills() {
+        let t = tempfile::tempdir().unwrap();
+        let files = t.path().join("files");
+        let src = files.join("assets").join("builtin_skills");
+        fs::create_dir_all(src.join("pdf")).unwrap();
+        fs::write(src.join("pdf").join("SKILL.md"), "---\nname: pdf\ndescription: PDFs\n---\nbody").unwrap();
+        fs::create_dir_all(src.join("pptx")).unwrap();
+        fs::write(src.join("pptx").join("SKILL.md"), "---\nname: pptx\ndescription: Decks\n---\nbody").unwrap();
+        fs::write(src.join("index.json"), r#"{"skills":[{"id":"pdf"},{"id":"pptx"}]}"#).unwrap();
+
+        crate::HubRuntime::seed_builtin_skills(&files);
+
+        let seeded = files.join(".zcode").join("assets").join("builtin_skills");
+        assert!(seeded.join("index.json").is_file(), "index.json must land in the seeded dir");
+        assert!(seeded.join("pdf").join("SKILL.md").is_file(), "skill bodies must land in the seeded dir");
+        let ws = files.join("workspace");
+        fs::create_dir_all(&ws).unwrap();
+        let names = crate::skills_glue::skills_live(&files, ws.to_string_lossy().as_ref());
+        // contains, not equals: an ambient REEV_BUILTIN_SKILLS_BUNDLE adds the real catalog to this root
+        assert!(names.contains(&"pdf".to_string()), "seeded skill not visible: {names:?}");
+        assert!(names.contains(&"pptx".to_string()), "seeded skill not visible: {names:?}");
+    }
+
+    /// Seeding twice with the same index is a no-op (the second pass reports "current" and does not
+    /// re-copy), and a changed index re-copies - the bundle is replaceable without wiping user state.
+    #[test]
+    fn reseeding_is_idempotent_and_picks_up_a_new_bundle() {
+        let t = tempfile::tempdir().unwrap();
+        let files = t.path().join("files");
+        let src = files.join("assets").join("builtin_skills");
+        fs::create_dir_all(src.join("pdf")).unwrap();
+        fs::write(src.join("pdf").join("SKILL.md"), "---\nname: pdf\n---\nbody").unwrap();
+        fs::write(src.join("index.json"), r#"{"skills":[{"id":"pdf"}]}"#).unwrap();
+        crate::HubRuntime::seed_builtin_skills(&files);
+        let dest = files.join(".zcode").join("assets").join("builtin_skills");
+        // a marker the second, unchanged pass must not disturb
+        fs::write(dest.join("marker"), "x").unwrap();
+        crate::HubRuntime::seed_builtin_skills(&files);
+        assert!(dest.join("marker").is_file(), "an unchanged bundle must not be re-copied");
+        // a new bundle version does re-copy
+        fs::create_dir_all(src.join("xlsx")).unwrap();
+        fs::write(src.join("xlsx").join("SKILL.md"), "---\nname: xlsx\n---\nbody").unwrap();
+        fs::write(src.join("index.json"), r#"{"skills":[{"id":"pdf"},{"id":"xlsx"}]}"#).unwrap();
+        crate::HubRuntime::seed_builtin_skills(&files);
+        assert!(dest.join("xlsx").join("SKILL.md").is_file(), "a changed index must re-copy the bundle");
     }
 }

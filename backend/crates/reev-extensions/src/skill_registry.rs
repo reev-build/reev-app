@@ -179,8 +179,9 @@ struct RegistryOptions {
 }
 
 /// `REEV_BUILTIN_SKILLS_BUNDLE` overrides; else `<home>/.zcode/assets/builtin_skills` when the
-/// integrator extracted the APK assets there.
-fn resolve_bundle_dir(home: &Path) -> Option<PathBuf> {
+/// integrator extracted the APK assets there. Public so every reader of the bundled catalog (the
+/// Skills page and the engine's skills-live probe) resolves the same directory from one rule.
+pub fn resolve_bundle_dir(home: &Path) -> Option<PathBuf> {
     if let Ok(v) = std::env::var("REEV_BUILTIN_SKILLS_BUNDLE") {
         let v = v.trim();
         if !v.is_empty() {

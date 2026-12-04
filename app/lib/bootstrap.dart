@@ -68,7 +68,7 @@ EnvFactory wsEnvFactory(WsConnector connector) => (c) {
             workspaceId: () => _activeWorkspaceId,
           ),
           zcodeSessionApiProvider.overrideWithValue(ZcodeSessionApi(client)),
-          // Hub-backed sessions index (v4/controller sessions-index topic);
+          // Hub-backed sessions index (conversation wire, sessions-index topic);
           // demo mode overrides this with DemoSessionsIndex instead.
           sessionsIndexTransportProvider
               .overrideWithValue(WsSessionsIndexTransport(client)),

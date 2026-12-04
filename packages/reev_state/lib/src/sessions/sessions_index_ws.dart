@@ -1,8 +1,14 @@
 /// Hub-backed [SessionsIndexTransport]: subscribes to the
-/// `sessions-index/<workspaceId>` topic over the v4/controller protocol
-/// (same frame conventions as WorkspacesFeed: plain frames under
-/// `v4/controller/frame`, nested {ack} subscribe results; gap recovery is
-/// owned by SessionsIndexNotifier via reconnect).
+/// `sessions-index/<workspaceId>` topic over the conversation wire
+/// (`v4/conversation/subscribe`, frames as `v4/conversation/frame` carrying
+/// {topic, subscriptionId, fromSeq, toSeq, payload}; gap recovery is owned by
+/// SessionsIndexNotifier via reconnect).
+///
+/// The hub has no `v4/controller/*` methods at all, so there is nothing to try
+/// first: an earlier version probed `v4/controller/subscribe` and only fell
+/// back to this wire when the hub answered with the literal
+/// `fault.method.unknown`. That made every app start spend a guaranteed-failing
+/// RPC, and it hung the whole index on one exact error string.
 library;
 
 import 'dart:async';
@@ -13,15 +19,9 @@ import 'sessions_index.dart';
 
 class WsSessionsIndexTransport implements SessionsIndexTransport {
   WsSessionsIndexTransport(this.client) {
-    _ev = client.events.listen(_onEvent);
     _wireEv = client.events.listen(_onWireEvent);
   }
 
-  /// The REEV hub serves the sessions-index topic through the conversation
-  /// methods (`v4/conversation/subscribe`, frames as wire frames under
-  /// `v4/conversation/frame`) and has NO `v4/controller/*` methods. When the
-  /// controller subscribe is unknown the transport falls back to that path.
-  bool _useConversationWire = false;
   late final StreamSubscription<ReevEvent> _wireEv;
   WireAssembler _assembler = WireAssembler(_isIndexFrame);
   int _assemblerSerial = -1;
@@ -35,9 +35,11 @@ class WsSessionsIndexTransport implements SessionsIndexTransport {
       f['payload'] is Map;
 
   void _onWireEvent(ReevEvent e) {
-    if (e.name != 'v4/conversation/frame') return;
+    if (e.name != frameEvent) return;
     final p = e.payload;
-    if (p is! Map || p['topic'] is! String || !(p['topic'] as String).startsWith('sessions-index/')) {
+    if (p is! Map ||
+        p['topic'] is! String ||
+        !(p['topic'] as String).startsWith('sessions-index/')) {
       return; // conversation frames belong to the conversation transport
     }
     if (client.connectionSerial != _assemblerSerial) {
@@ -60,27 +62,11 @@ class WsSessionsIndexTransport implements SessionsIndexTransport {
   }
 
   final ReevWsClient client;
-  static const frameEvent = 'v4/controller/frame';
+  static const frameEvent = 'v4/conversation/frame';
 
-  late final StreamSubscription<ReevEvent> _ev;
   final Map<String, void Function(SessionsIndexFrame)> _handlers = {};
   final Map<String, String> _topics = {};
   final Map<String, List<Map<String, dynamic>>> _early = {};
-
-  void _onEvent(ReevEvent e) {
-    if (e.name != frameEvent) return;
-    final f = (e.payload as Map).cast<String, dynamic>();
-    final id = f['subscriptionId'];
-    if (id is! String) return;
-    final topic = _topics[id];
-    if (topic != null && f['topic'] != topic) return;
-    final h = _handlers[id];
-    if (h == null) {
-      (_early[id] ??= []).add(f); // a frame can beat the subscribe result
-      return;
-    }
-    _deliver(f, h);
-  }
 
   void _deliver(
       Map<String, dynamic> f, void Function(SessionsIndexFrame) onFrame) {
@@ -104,18 +90,8 @@ class WsSessionsIndexTransport implements SessionsIndexTransport {
       {required void Function(SessionsIndexFrame) onFrame}) async {
     await client.ensureConnected();
     final topic = 'sessions-index/$workspaceId';
-    Object? res;
-    if (_useConversationWire) {
-      res = await client.request('v4/conversation/subscribe', {'topic': topic});
-    } else {
-      try {
-        res = await client.request('v4/controller/subscribe', {'topic': topic});
-      } on ReevRpcError catch (e) {
-        if (e.code != 'fault.method.unknown' && !e.message.contains('fault.method.unknown')) rethrow;
-        _useConversationWire = true;
-        res = await client.request('v4/conversation/subscribe', {'topic': topic});
-      }
-    }
+    final res =
+        await client.request('v4/conversation/subscribe', {'topic': topic});
     final ack = ((res as Map)['ack'] ?? res) as Map;
     final id = ack['subscriptionId'] as String;
     _handlers[id] = onFrame;
@@ -131,13 +107,11 @@ class WsSessionsIndexTransport implements SessionsIndexTransport {
     _handlers.remove(subscriptionId);
     _topics.remove(subscriptionId);
     _early.remove(subscriptionId);
-    await client.request(
-        _useConversationWire ? 'v4/conversation/unsubscribe' : 'v4/controller/unsubscribe',
+    await client.request('v4/conversation/unsubscribe',
         {'subscriptionId': subscriptionId});
   }
 
   Future<void> dispose() async {
-    await _ev.cancel();
     await _wireEv.cancel();
   }
 }

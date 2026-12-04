@@ -59,6 +59,22 @@ jobs:
           cd packages/reev_git
           flutter test --update-goldens || echo "NOTE: reev_git had other failing tests; goldens were still written"
 
+      # The usage section now renders the real store; only its two goldens move.
+      # The update pass rewrites every settings golden, so the two that should
+      # move are kept and everything else is restored: exactly two files change.
+      - name: re-cut the two usage goldens
+        continue-on-error: true
+        run: |
+          cd packages/reev_settings
+          flutter test --update-goldens test/settings_test.dart \
+            || echo "NOTE: settings_test had other failing tests; goldens were still written"
+          cd ../..
+          cp packages/reev_settings/test/goldens/usage_en_light_lg.png /tmp/u_en.png
+          cp packages/reev_settings/test/goldens/usage_ar_dark_lg.png /tmp/u_ar.png
+          git checkout -- packages/reev_settings/test/goldens
+          cp /tmp/u_en.png packages/reev_settings/test/goldens/usage_en_light_lg.png
+          cp /tmp/u_ar.png packages/reev_settings/test/goldens/usage_ar_dark_lg.png
+
       - name: commit and push
         run: |
           set -e

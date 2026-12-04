@@ -65,7 +65,8 @@ jobs:
           git config user.name "Ahmed Elmohands"
           git config user.email "ahmedabdo29cc@gmail.com"
           # never commit golden failure dumps
-          git add -A -- . ':(exclude)**/test/failures/**'
+          git add -A -- . ':(exclude)**/test/failures/**' \
+            ':(exclude)packages/*/pubspec.lock' ':(exclude)packages/reev_l10n/lib/gen/**'
           if git diff --cached --quiet; then
             echo "no golden changes"
             exit 0

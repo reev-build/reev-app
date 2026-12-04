@@ -410,7 +410,11 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       // post-frame set in initState; the identity check stays inside the
       // callback so a newer session screen keeps its claim.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (active.state == id) active.state = null;
+        // The provider container can be torn down before this frame runs
+        // (test teardown disposes it right after the widget), and touching a
+        // disposed StateController throws. Guard on mounted, keep the
+        // identity check so a newer session screen keeps its claim.
+        if (active.mounted && active.state == id) active.state = null;
       });
     }
     _sub?.close();

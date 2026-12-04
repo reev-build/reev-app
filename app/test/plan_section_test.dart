@@ -2,7 +2,6 @@
 // engine sends in the snapshot (`plan.items`) and nothing mapped before.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_app/screens/state_session_controller.dart';
-import 'package:reev_session_pane/reev_session_pane.dart';
 import 'package:reev_state/reev_state.dart';
 
 StateSessionController controller() => StateSessionController(

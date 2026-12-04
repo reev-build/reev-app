@@ -35,3 +35,6 @@ See `graphviz-conventions.dot` in this directory for graphviz style rules.
 node ./render-graphs.js ../some-skill           # Each diagram separately
 node ./render-graphs.js ../some-skill --combine # All diagrams in one SVG
 ```
+
+Both need Node and graphviz's `dot` binary. Where either is missing (Android), skip
+the render and show the `dot` source instead.

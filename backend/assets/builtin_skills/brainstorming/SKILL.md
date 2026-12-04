@@ -314,3 +314,6 @@ question about a UI topic isn't automatically a visual question.
 
 If they accept, read `visual-companion.md` in this directory before
 starting the server.
+
+The companion is a Node server (`scripts/server.cjs`) and a browser tab.
+Where Node is not installed (Android), don't offer it and stay in text.

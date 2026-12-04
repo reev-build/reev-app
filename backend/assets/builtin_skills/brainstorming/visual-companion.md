@@ -2,6 +2,9 @@
 
 Browser-based visual brainstorming companion for showing mockups, diagrams, and options.
 
+It is a Node server (`scripts/server.cjs`) serving a browser tab. Where Node is not
+installed (Android), the companion is unavailable: stay in text and skip it.
+
 ## When to Use
 
 Decide per-question, not per-session. The test: **would the user understand this better by seeing it than reading it?**

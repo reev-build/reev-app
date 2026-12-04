@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 /// ChatGPT subscription via the Codex backend (Responses API). Model ids are defaults; the remote catalog should
 /// refresh them. Auth: OAuth session of provider `chatgpt` (reev-agent-auth) as bearer + chatgpt-account-id.
-pub const CHATGPT_PLAN: &str = r#"{"providerId":"account:chatgpt-plan","providerName":"ChatGPT plan","config":{"group":"standard-personal","builtinModelIds":["gpt-5-codex","gpt-5"],"access":{"type":"chatgpt-account","accountType":"chatgpt"},"api":{"type":"openai-responses","baseUrl":"https://chatgpt.com/backend-api/codex"}}}"#;
+pub const CHATGPT_PLAN: &str = r#"{"providerId":"account:chatgpt-plan","providerName":"ChatGPT plan","config":{"group":"standard-personal","builtinModelIds":[],"access":{"type":"chatgpt-account","accountType":"chatgpt"},"api":{"type":"openai-responses","baseUrl":"https://chatgpt.com/backend-api/codex"}}}"#;
 pub const BUILTIN_PROVIDERS: &str = include_str!("builtin_providers.json");
 
 #[derive(Debug, Clone)]

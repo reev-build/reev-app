@@ -626,7 +626,15 @@ class StateSessionController implements pane.SessionPaneController {
     final snap = st.snapshot;
     _revision = snap?.revision ?? _revision;
     _hookAdmission = _mapHookAdmission(snap);
-    final rows = snap?.rows.window ?? const <rs.Row>[];
+    // Engine `<system-reminder>` blocks are stripped here, once, before the
+    // rows are grouped and before they are kept as the raw wire rows the host
+    // row view renders from. Sanitizing only inside the pane left the host
+    // painting the block (device: a restored conversation showed it as a user
+    // bubble after a force-stop), and a row that was only a block has to go
+    // entirely rather than become an empty bubble.
+    final rows = _cleanReminderRows(
+            snap?.rows.window ?? const <rs.Row>[])
+        .toList();
     _queueOrder = [
       for (final q in snap?.queueItems ?? const <Map<String, dynamic>>[])
         '${q['queueItemId']}'
@@ -1157,6 +1165,32 @@ class StateSessionController implements pane.SessionPaneController {
       i = j;
     }
     return out;
+  }
+
+  /// Wire rows with engine `<system-reminder>` blocks removed from their text,
+  /// and a row that was ONLY a block dropped.
+  ///
+  /// The pane sanitizes its own row list, but the host row view is built from
+  /// these raw wire rows (session_screen._row -> ReevConversationRowView), so
+  /// sanitizing only at the pane left the host painting the block - which is
+  /// what a restored conversation showed after a force-stop: the stored user
+  /// row came back with the reminder still in its text.
+  static Iterable<rs.Row> _cleanReminderRows(Iterable<rs.Row> rows) sync* {
+    for (final r in rows) {
+      final kind = '${r['kind']}';
+      if (kind != 'userInput' && kind != 'assistantText') {
+        yield r;
+        continue;
+      }
+      final text = '${r['text'] ?? ''}';
+      final clean = pane.stripSystemReminders(text);
+      if (clean == text) {
+        yield r;
+        continue;
+      }
+      if (clean.isEmpty) continue;
+      yield {...r, 'text': clean};
+    }
   }
 
   static pane.ConversationRow skeleton(rs.Row r) {

@@ -86,7 +86,7 @@ fn core_client_probes_connect_once_per_host_when_enabled() {
     let rule = json!({"providerId":"local","providerName":"Local","config":{"access":{"type":"api-key","apiKey":"k"},"api":{"type":"anthropic-messages","baseUrl":url},"builtinModelIds":["GLM-5.3"]}});
     let dir = Arc::new(ProviderDirectory::fixed(vec![rule], None));
     let cm = CoreModelClient::new(dir, None, Arc::new(UreqTransport::new()));
-    let r = ModelRequest { model: None, model_selection: Some(json!({"providerId":"local","modelId":"GLM-5.3"})), thought_level: Some("high".into()), system: None, messages: vec![Message::user("hi", None)].into(), tools: vec![] };
+    let r = ModelRequest { session_id: None, model: None, model_selection: Some(json!({"providerId":"local","modelId":"GLM-5.3"})), thought_level: Some("high".into()), system: None, messages: vec![Message::user("hi", None)].into(), tools: vec![] };
     let cancel: reev_agent_core::types::Cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
     cm.stream(&r, &cancel, &mut |_| {}).unwrap();
     assert_eq!(cm.last_timings().connect_ms, 0, "probe is opt-in");

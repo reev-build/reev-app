@@ -62,7 +62,7 @@ fn req(text: &str, extra: usize) -> ModelRequest {
         let mut a = Message::user("x", None); a.role = Role::Assistant; messages.push(a);
         let mut t = Message::user("r", None); t.role = Role::Tool; messages.push(t);
     }
-    ModelRequest { model: None, model_selection: None, thought_level: None, system: None, messages: messages.into(), tools: vec![] }
+    ModelRequest { session_id: None, model: None, model_selection: None, thought_level: None, system: None, messages: messages.into(), tools: vec![] }
 }
 fn run(c: &dyn ModelClient, r: &ModelRequest) -> (Result<StopReason, ModelError>, String) {
     let mut out = String::new();

@@ -356,6 +356,19 @@ pub fn build_production_agent(
         .map(Arc::new)
         .map_err(std::io::Error::other)?;
     {
+        // Daily budget rollover at LOCAL midnight: the device offset the shell publishes at
+        // `.zcode/tz_offset.json` is the default, so a client that never sends tzOffsetMinutes still
+        // gets his own day instead of 00:00 UTC. A budget that stores an offset still wins.
+        let zcode = files_dir.join(".zcode");
+        usage_store.set_tz_offset_provider(Arc::new(move || {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0);
+            reev_extensions::tz_offset::live_offset_min(&zcode, now)
+        }));
+    }
+    {
         let us = usage_store.clone();
         reev_hub::set_usage_handler(Arc::new(move |m, a| us.call(m, a)));
     }

@@ -131,7 +131,7 @@ impl Engine {
         }
         let meta = s.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let p = prompt(&render_transcript(new, cfg.max_transcript_chars), cfg.max_proposals);
-        let req = ModelRequest { model: meta.model.clone(), model_selection: meta.model_selection.clone(), thought_level: None, system: None, messages: vec![Message::user(&p, None)].into(), tools: vec![] };
+        let req = ModelRequest { session_id: None, model: meta.model.clone(), model_selection: meta.model_selection.clone(), thought_level: None, system: None, messages: vec![Message::user(&p, None)].into(), tools: vec![] };
         let (mut out, mut usage) = (String::new(), Usage::default());
         let cancel: Cancel = Arc::new(AtomicBool::new(false));
         {

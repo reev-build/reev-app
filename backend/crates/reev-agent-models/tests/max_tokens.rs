@@ -69,7 +69,7 @@ fn disabled_by_default_then_clamps_and_retries_once_at_full_cap_when_nothing_was
     let dir = ProviderDirectory::fixed(vec![json!({"providerId":"p1","config":{"api":{"type":"openai-chat-completions","baseUrl":url},"access":{"type":"api-key","apiKey":"sk"},"builtinModelIds":["deepseek-v4-flash"]}})],
         Some(json!({"providerId":"p1","modelId":"deepseek-v4-flash"})));
     let cm = CoreModelClient::new(Arc::new(dir), None, Arc::new(UreqTransport::new()));
-    let mr = ModelRequest { model: None, model_selection: None, thought_level: Some("high".into()), system: None, messages: vec![Message::user("hi", None)].into(), tools: vec![] };
+    let mr = ModelRequest { session_id: None, model: None, model_selection: None, thought_level: Some("high".into()), system: None, messages: vec![Message::user("hi", None)].into(), tools: vec![] };
     let cancel = Arc::new(AtomicBool::new(false));
     cm.stream(&mr, &cancel, &mut |_| {}).unwrap();
     let full = cap_of(&seen.lock().unwrap()[0].1);

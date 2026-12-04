@@ -68,7 +68,7 @@ fn every_tool_call_is_counted_per_provider_and_model_without_changing_the_result
     let _ = std::fs::remove_file(&log);
     cm.schema_stats.set_log(Some(log.clone()));
     let tools = vec![ToolSpec { name: "read".into(), description: "d".into(), input_schema: json!({"type":"object","required":["path"],"properties":{"path":{"type":"string"}}}) }];
-    let mr = ModelRequest { model: None, model_selection: None, thought_level: Some("high".into()), system: None, messages: vec![Message::user("hi", None)].into(), tools };
+    let mr = ModelRequest { session_id: None, model: None, model_selection: None, thought_level: Some("high".into()), system: None, messages: vec![Message::user("hi", None)].into(), tools };
     let cancel = Arc::new(AtomicBool::new(false));
     let mut inputs: Vec<Value> = vec![];
     for _ in 0..3 {

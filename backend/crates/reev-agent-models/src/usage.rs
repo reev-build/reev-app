@@ -225,6 +225,9 @@ pub struct UsageStore {
     approved: Mutex<HashSet<String>>,
     listeners: Mutex<Vec<Box<dyn Fn(&UsageEvent) + Send + Sync>>>,
     quota: Mutex<HashMap<String, crate::quota::QuotaNotice>>,
+    /// Device UTC offset (minutes east of UTC) for the daily rollover. The shell publishes it at
+    /// `.zcode/tz_offset.json`; this crate has no tz database, so the wiring supplies the reader.
+    tz: Mutex<Option<Arc<dyn Fn() -> Result<i64, String> + Send + Sync>>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
@@ -269,7 +272,7 @@ impl UsageStore {
             CREATE TABLE IF NOT EXISTS usage_meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
             -- {COLS}
         ")).map_err(s)?;
-        let me = Self { db: Mutex::new(c), prices: Default::default(), approved: Default::default(), listeners: Default::default(), quota: Default::default() };
+        let me = Self { db: Mutex::new(c), prices: Default::default(), approved: Default::default(), listeners: Default::default(), quota: Default::default(), tz: Default::default() };
         // restore the newest price snapshot
         let last: Option<String> = lock(&me.db).query_row("SELECT json FROM usage_prices ORDER BY ts DESC, rowid DESC LIMIT 1", [], |r| r.get(0)).ok();
         if let Some(j) = last.and_then(|j| serde_json::from_str::<Value>(&j).ok()) { *lock(&me.prices) = PriceTable::from_json(&j); }
@@ -360,14 +363,63 @@ impl UsageStore {
                 b[scope] = Value::Object(cur);
             }
         }
-        if let Some(t) = patch.get("tzOffsetMinutes").and_then(|v| v.as_i64()) { b["tzOffsetMinutes"] = json!(t.clamp(-840, 840)); }
+        match patch.get("tzOffsetMinutes").and_then(|v| v.as_i64()) {
+            Some(t) => b["tzOffsetMinutes"] = json!(t.clamp(-840, 840)),
+            // No offset in this save: keep what was stored, and keep it ABSENT when it never was, so
+            // the device default still applies instead of being frozen to the 0 in the default doc.
+            None => match self.stored_tz_offset() {
+                Some(t) => b["tzOffsetMinutes"] = json!(t),
+                None => {
+                    if let Some(o) = b.as_object_mut() {
+                        o.remove("tzOffsetMinutes");
+                    }
+                }
+            },
+        }
         if let Some(w) = patch.get("warnAt").and_then(|v| v.as_f64()) { b["warnAt"] = json!(w.clamp(0.1, 0.99)); }
         lock(&self.db).execute("INSERT OR REPLACE INTO usage_meta(k,v) VALUES('budget',?)", params![b.to_string()]).map_err(s)?;
         lock(&self.approved).clear(); // new limits need fresh approval
         Ok(b)
     }
+    /// Device wiring: where the daily rollover's UTC offset comes from. An offset the budget stores
+    /// always wins; this is only the default, so a client that never sends one still rolls over at
+    /// local midnight instead of 00:00 UTC.
+    pub fn set_tz_offset_provider(&self, f: Arc<dyn Fn() -> Result<i64, String> + Send + Sync>) {
+        *lock(&self.tz) = Some(f);
+    }
+
+    /// The offset the user's budget actually stores, or None when the key was never set. The default
+    /// document in `budget()` carries `tzOffsetMinutes: 0`, so reading that would make every device
+    /// look like UTC - which is the bug this exists to avoid.
+    fn stored_tz_offset(&self) -> Option<i64> {
+        lock(&self.db)
+            .query_row("SELECT v FROM usage_meta WHERE k='budget'", [], |r| r.get::<_, String>(0))
+            .ok()
+            .and_then(|v| serde_json::from_str::<Value>(&v).ok())
+            .and_then(|v| v["tzOffsetMinutes"].as_i64())
+    }
+
+    /// Minutes east of UTC for the daily rollover: an offset the budget actually stores, else the
+    /// device offset, else 0 with a loud log line (never silently UTC without saying so).
+    fn tz_offset_minutes(&self) -> i64 {
+        if let Some(t) = self.stored_tz_offset() {
+            return t;
+        }
+        match lock(&self.tz).as_ref().map(|f| f()) {
+            Some(Ok(v)) => v,
+            Some(Err(e)) => {
+                log::warn!("REEV_USAGE_TZ fallback_utc: {e}");
+                0
+            }
+            None => {
+                log::warn!("REEV_USAGE_TZ fallback_utc: no tz offset provider registered; daily budget rolls over at 00:00 UTC");
+                0
+            }
+        }
+    }
+
     fn day_start(&self, now: i64) -> (i64, i64) {
-        let tz = self.budget()["tzOffsetMinutes"].as_i64().unwrap_or(0) * 60_000;
+        let tz = self.tz_offset_minutes() * 60_000;
         let start = ((now + tz).div_euclid(DAY_MS)) * DAY_MS - tz;
         (start, start.div_euclid(DAY_MS) + 1)
     }
@@ -631,12 +683,22 @@ pub struct CallCtx {
 }
 pub type CtxFn = Arc<dyn Fn(&ModelRequest) -> CallCtx + Send + Sync>;
 
-/// Default context: session = first message id, turn = number of assistant messages + 1, provider/model from the selection.
+/// Default context: session = the request's own `session_id` (the first message id is only a last
+/// resort for callers that do not know it), turn = number of assistant messages + 1, provider/model
+/// from the selection.
+///
+/// The fallback is not a session key: the first message id changes when compaction replaces the head
+/// of the view, so a session budget keyed on it silently reset mid-session.
 pub fn default_ctx(req: &ModelRequest) -> CallCtx {
     use reev_agent_core::types::Role;
     let sel = req.model_selection.as_ref();
     CallCtx {
-        session_id: req.messages.first().map(|m| m.id.clone()).unwrap_or_default(),
+        session_id: req
+            .session_id
+            .clone()
+            .filter(|s| !s.is_empty())
+            .or_else(|| req.messages.first().map(|m| m.id.clone()))
+            .unwrap_or_default(),
         run_id: req.messages.iter().rev().find(|m| m.role == Role::User).and_then(|m| m.turn_id.clone()).unwrap_or_default(),
         turn: req.messages.iter().filter(|m| m.role == Role::User).count() as i64,
         provider_id: sel.and_then(|v| v["providerId"].as_str()).unwrap_or("").into(),

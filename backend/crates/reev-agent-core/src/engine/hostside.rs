@@ -49,7 +49,7 @@ impl Engine {
                 Message::user(text, None)
             });
         }
-        let mr = ModelRequest { model: model.clone(), model_selection: with_tool_choice_none(selection), thought_level: None, system: req.system.clone(), messages: msgs.into(), tools: vec![] };
+        let mr = ModelRequest { session_id: None, model: model.clone(), model_selection: with_tool_choice_none(selection), thought_level: None, system: req.system.clone(), messages: msgs.into(), tools: vec![] };
         let cancel: Cancel = Arc::new(AtomicBool::new(false));
         let (mut text, mut usage) = (String::new(), Usage::default());
         let stop = {

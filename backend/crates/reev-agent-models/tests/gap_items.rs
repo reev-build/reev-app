@@ -29,7 +29,7 @@ impl ModelClient for CacheSim {
 fn cancel() -> Cancel { Arc::new(AtomicBool::new(false)) }
 fn tool(n: &str) -> ToolSpec { ToolSpec { name: n.into(), description: "d".into(), input_schema: json!({"type":"object"}) } }
 fn asst(t: &str) -> Message { let mut m = Message::user("", None); m.role = Role::Assistant; m.parts = vec![Part::Text { text: t.into() }]; m }
-fn req(msgs: Vec<Message>) -> ModelRequest { ModelRequest { model: Some("p/m".into()), model_selection: None, thought_level: None, system: Some("sys".into()), messages: msgs.into(), tools: vec![tool("a")] } }
+fn req(msgs: Vec<Message>) -> ModelRequest { ModelRequest { session_id: None, model: Some("p/m".into()), model_selection: None, thought_level: None, system: Some("sys".into()), messages: msgs.into(), tools: vec![tool("a")] } }
 
 #[test]
 fn metering_reports_cache_hits_ttft_reasoning_and_prefix_breaks() {
@@ -135,7 +135,7 @@ mod zgap {
             Ok(StopReason::EndTurn)
         }
     }
-    fn req() -> ModelRequest { ModelRequest { model: None, model_selection: Some(json!({"providerId":"p","modelId":"m","options":{}})), thought_level: None, system: Some("s".into()), messages: vec![Message::user("hi", None)].into(), tools: vec![] } }
+    fn req() -> ModelRequest { ModelRequest { session_id: None, model: None, model_selection: Some(json!({"providerId":"p","modelId":"m","options":{}})), thought_level: None, system: Some("s".into()), messages: vec![Message::user("hi", None)].into(), tools: vec![] } }
 
     #[test]
     fn thread_override_applies_only_to_its_thread() {
@@ -180,7 +180,7 @@ mod mock_provider {
 
     fn cancel() -> Cancel { Arc::new(std::sync::atomic::AtomicBool::new(false)) }
     fn req(model: &str, msgs: Vec<Message>) -> ModelRequest {
-        ModelRequest { model: None, model_selection: Some(json!({"providerId":"mock","modelId":model})), thought_level: None, system: None, messages: msgs.into(), tools: vec![] }
+        ModelRequest { session_id: None, model: None, model_selection: Some(json!({"providerId":"mock","modelId":model})), thought_level: None, system: None, messages: msgs.into(), tools: vec![] }
     }
     fn tool_result(id: &str) -> Message {
         let mut m = Message::user("", None); m.role = Role::Tool; m.parts = vec![Part::ToolResult { id: id.into(), name: "x".into(), output: "ok".into(), is_error: false }]; m

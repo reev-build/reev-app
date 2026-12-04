@@ -18,7 +18,7 @@ pub type CommitMessageGen = Arc<dyn Fn(&str) -> Result<String, String> + Send + 
 pub fn generator(client: Arc<dyn ModelClient>) -> CommitMessageGen {
     Arc::new(move |summary: &str| {
         let capped: String = summary.chars().take(MAX_INPUT_CHARS).collect();
-        let req = ModelRequest {
+        let req = ModelRequest { session_id: None,
             model: None,
             model_selection: None,
             thought_level: Some("disabled".into()),

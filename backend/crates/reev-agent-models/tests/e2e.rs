@@ -268,7 +268,7 @@ fn core_adapter_streams_via_directory_and_maps_events() {
     assert_eq!(wire.len(), 3, "tool results merge into one user turn: {wire:?}");
     assert_eq!(wire[2]["content"].as_array().unwrap().len(), 2);
     assert_eq!(wire[1]["content"].as_array().unwrap().len(), 1, "reasoning dropped");
-    let mr = ModelRequest { model: None, model_selection: None, thought_level: Some("high".into()), system: None, messages: history.into(), tools: vec![ToolSpec { name: "read".into(), description: "d".into(), input_schema: json!({"type":"object"}) }] };
+    let mr = ModelRequest { session_id: None, model: None, model_selection: None, thought_level: Some("high".into()), system: None, messages: history.into(), tools: vec![ToolSpec { name: "read".into(), description: "d".into(), input_schema: json!({"type":"object"}) }] };
     let cancel = Arc::new(AtomicBool::new(false));
     let mut evs = vec![];
     let stop = cm.stream(&mr, &cancel, &mut |e| evs.push(e)).unwrap();
@@ -299,7 +299,7 @@ fn core_adapter_prefers_model_selection() {
         None,
     );
     let cm = CoreModelClient::new(Arc::new(dir), None, Arc::new(UreqTransport::new()));
-    let mr = ModelRequest { model: Some("junk".into()), model_selection: Some(json!({"providerId":"p1","modelId":"GLM-5.3","options":{"reasoningLevel":"max"}})), thought_level: None, system: Some("s".into()), messages: vec![Message::user("hi", None)].into(), tools: vec![] };
+    let mr = ModelRequest { session_id: None, model: Some("junk".into()), model_selection: Some(json!({"providerId":"p1","modelId":"GLM-5.3","options":{"reasoningLevel":"max"}})), thought_level: None, system: Some("s".into()), messages: vec![Message::user("hi", None)].into(), tools: vec![] };
     cm.stream(&mr, &Arc::new(AtomicBool::new(false)), &mut |_| {}).unwrap();
     let (_h, b) = seen.lock().unwrap()[0].clone();
     assert_eq!(b["model"], "GLM-5.3");
@@ -325,7 +325,7 @@ fn summarizer_without_tools_flattens_and_context_window_exposed() {
         Message { id: "a".into(), role: Role::Assistant, parts: vec![Part::ToolCall { id: "t".into(), name: "read".into(), input: json!({"p":1}) }], ts: 0, turn_id: None, kind: None, keep_from: None },
         Message { id: "r".into(), role: Role::Tool, parts: vec![Part::ToolResult { id: "t".into(), name: "read".into(), output: "X".into(), is_error: false }], ts: 0, turn_id: None, kind: None, keep_from: None },
     ];
-    let mr = ModelRequest { model: None, model_selection: Some(sel), thought_level: None, system: Some("sum".into()), messages: msgs.into(), tools: vec![] };
+    let mr = ModelRequest { session_id: None, model: None, model_selection: Some(sel), thought_level: None, system: Some("sum".into()), messages: msgs.into(), tools: vec![] };
     let mut text = String::new();
     cm.stream(&mr, &Arc::new(AtomicBool::new(false)), &mut |e| if let ModelEvent::Text(t) = e { text += &t }).unwrap();
     assert_eq!(text, "ملخص");
@@ -477,7 +477,7 @@ mod dynamic {
         let (url, seen) = serve(vec![ok(anthropic_stream())]);
         let dir = Arc::new(ProviderDirectory::fixed(vec![], None));
         let cm = CoreModelClient::new(dir.clone(), None, Arc::new(UreqTransport::new()));
-        let mr = ModelRequest { model: Some("late/my-model".into()), model_selection: None, thought_level: None, system: Some("s".into()), messages: vec![Message::user("hi", None)].into(), tools: vec![] };
+        let mr = ModelRequest { session_id: None, model: Some("late/my-model".into()), model_selection: None, thought_level: None, system: Some("s".into()), messages: vec![Message::user("hi", None)].into(), tools: vec![] };
         let cancel = Arc::new(AtomicBool::new(false));
         assert_eq!(cm.stream(&mr, &cancel, &mut |_| {}).unwrap_err().kind, "config");
         dir.upsert_provider(rule("late", &url)).unwrap();
@@ -564,7 +564,7 @@ fn warming_client_pings_before_ttl_with_tiny_cap_and_same_prefix() {
     let cm = Arc::new(CoreModelClient::new(Arc::new(dir), None, Arc::new(UreqTransport::new())));
     let w = WarmingClient::new(cm, WarmConfig { min_prompt_bytes: 0, ..Default::default() });
     let big = "x".repeat(5000);
-    let mr = ModelRequest { model: None, model_selection: Some(json!({"providerId":"p1","modelId":"GLM-5.3"})), thought_level: None, system: Some(big), messages: vec![Message::user("hi", None)].into(), tools: vec![] };
+    let mr = ModelRequest { session_id: None, model: None, model_selection: Some(json!({"providerId":"p1","modelId":"GLM-5.3"})), thought_level: None, system: Some(big), messages: vec![Message::user("hi", None)].into(), tools: vec![] };
     let cancel = Arc::new(AtomicBool::new(false));
     w.stream(&mr, &cancel, &mut |_| {}).unwrap();
     let t0 = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;

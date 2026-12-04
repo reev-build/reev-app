@@ -26,7 +26,7 @@ fn e(kind: &str, msg: &str) -> Step { Err(ModelError { kind: kind.into(), messag
 fn down() -> Step { e("unavailable", "provider overloaded/unavailable (529): busy") }
 fn ok() -> Step { Ok(StopReason::EndTurn) }
 fn req(provider: &str) -> ModelRequest {
-    ModelRequest { model: None, model_selection: Some(json!({"providerId":provider,"modelId":"m"})), thought_level: None, system: None, messages: vec![Message::user("hi", None)].into(), tools: vec![] }
+    ModelRequest { session_id: None, model: None, model_selection: Some(json!({"providerId":provider,"modelId":"m"})), thought_level: None, system: None, messages: vec![Message::user("hi", None)].into(), tools: vec![] }
 }
 fn cancel() -> Cancel { Arc::new(AtomicBool::new(false)) }
 fn call(b: &BreakerClient, p: &str) -> Step { b.stream(&req(p), &cancel(), &mut |_| {}) }
@@ -239,7 +239,7 @@ mod real_http {
         c.retry = RetryPolicy { max_attempts: 1, ..Default::default() };
         c
     }
-    fn r() -> ModelRequest { ModelRequest { thought_level: Some("high".into()), ..req("local") } }
+    fn r() -> ModelRequest { ModelRequest { session_id: None, thought_level: Some("high".into()), ..req("local") } }
 
     #[test]
     fn a_529_outage_opens_the_circuit_after_three_calls_and_stops_hitting_the_server() {

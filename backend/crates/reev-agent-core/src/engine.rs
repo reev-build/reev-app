@@ -234,6 +234,9 @@ struct Queue {
 /// The few meta fields the per-step hot path reads; cloning the whole `SessionMeta` (maps of intents,
 /// feedback, todos...) on every step and every event costs more as the session grows.
 struct MetaLite {
+    /// The session this view belongs to - carried so a request can name its own session instead of
+    /// the recorder guessing from message order (a compaction would change the guess).
+    session_id: String,
     model: Option<String>,
     model_selection: Option<Value>,
     thought_level: Option<String>,
@@ -244,7 +247,7 @@ struct MetaLite {
 impl MetaLite {
     fn of(s: &Arc<Session>) -> Self {
         let m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
-        Self { model: m.model.clone(), model_selection: m.model_selection.clone(), thought_level: m.thought_level.clone(), cwd: m.cwd.clone(), mode: m.mode, kind: m.kind() }
+        Self { session_id: m.session_id.clone(), model: m.model.clone(), model_selection: m.model_selection.clone(), thought_level: m.thought_level.clone(), cwd: m.cwd.clone(), mode: m.mode, kind: m.kind() }
     }
 }
 mod ops;
@@ -1154,7 +1157,7 @@ impl Engine {
                 {
                     let meta = MetaLite::of(s);
                     let tools = s.tool_snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
-                    c.set_request_template(ModelRequest { model: meta.model.clone(), model_selection: meta.model_selection.clone(), thought_level: meta.thought_level.clone(), system: self.system_for(s), messages: Default::default(), tools });
+                    c.set_request_template(ModelRequest { session_id: Some(meta.session_id.clone()), model: meta.model.clone(), model_selection: meta.model_selection.clone(), thought_level: meta.thought_level.clone(), system: self.system_for(s), messages: Default::default(), tools });
                 }
                 if let Some(m) = c.poll(&view, est as u64, win as u64, now_step) {
                     self.emit(s, "compact.started", json!({"turnId": turn_id, "reason": "auto", "estimatedTokens": est}));
@@ -1226,7 +1229,7 @@ impl Engine {
                     view = Arc::new(v);
                 }
             }
-            let req = ModelRequest {
+            let req = ModelRequest { session_id: Some(meta.session_id.clone()),
                 model: meta.model.clone(),
                 model_selection: exec.as_ref().and_then(|x| x.effective(&meta.model_selection)).or_else(|| meta.model_selection.clone()),
                 thought_level: thought,
@@ -2813,7 +2816,7 @@ impl Engine {
         // Reuse the cached prefix: same frozen tool block, system, thinking level and model selection as the turn
         // requests; the summary instruction is the last user message and `toolChoice: none` forbids tool calls.
         let tools = s.tool_snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
-        let req = ModelRequest { model: meta.model.clone(), model_selection: with_tool_choice_none(meta.model_selection.clone()), thought_level: meta.thought_level.clone(), system: self.system_for(s), messages: msgs.into(), tools };
+        let req = ModelRequest { session_id: Some(meta.session_id.clone()), model: meta.model.clone(), model_selection: with_tool_choice_none(meta.model_selection.clone()), thought_level: meta.thought_level.clone(), system: self.system_for(s), messages: msgs.into(), tools };
         let mut summary = String::new();
         let mut usage = Usage::default();
         let t0 = now_ms();
@@ -2907,7 +2910,7 @@ impl Engine {
         }
         let Some(u) = first_user else { return };
         let prompt = format!("Write a title of at most 6 words for this conversation, in the same language as the user (Arabic stays Arabic). Output only the title, no quotes.\n\nUser: {}\nAssistant: {}", text::make_title(&u, 400), text::make_title(&first_reply.unwrap_or_default(), 400));
-        let req = ModelRequest { model: meta.model.clone(), model_selection: meta.model_selection.clone(), thought_level: None, system: None, messages: vec![Message::user(&prompt, None)].into(), tools: vec![] };
+        let req = ModelRequest { session_id: Some(meta.session_id.clone()), model: meta.model.clone(), model_selection: meta.model_selection.clone(), thought_level: None, system: None, messages: vec![Message::user(&prompt, None)].into(), tools: vec![] };
         let mut out = String::new();
         let mut usage = Usage::default();
         let cancel: Cancel = Arc::new(AtomicBool::new(false));

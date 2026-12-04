@@ -116,7 +116,7 @@ impl ModelClient for Fake {
     }
 }
 fn req(p: &str) -> ModelRequest {
-    ModelRequest { model: None, model_selection: Some(json!({"providerId":p,"modelId":"m"})), thought_level: None, system: None, messages: vec![Message::user("hi", None)].into(), tools: vec![] }
+    ModelRequest { session_id: None, model: None, model_selection: Some(json!({"providerId":p,"modelId":"m"})), thought_level: None, system: None, messages: vec![Message::user("hi", None)].into(), tools: vec![] }
 }
 
 #[test]

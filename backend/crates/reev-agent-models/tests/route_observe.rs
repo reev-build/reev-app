@@ -18,7 +18,7 @@ impl ModelClient for Fake {
     }
 }
 fn tools() -> Vec<ToolSpec> { vec![ToolSpec { name: "read".into(), description: "d".into(), input_schema: json!({"type":"object"}) }] }
-fn req(msgs: Vec<Message>) -> ModelRequest { ModelRequest { model: None, model_selection: None, thought_level: None, system: None, messages: msgs.into(), tools: tools() } }
+fn req(msgs: Vec<Message>) -> ModelRequest { ModelRequest { session_id: None, model: None, model_selection: None, thought_level: None, system: None, messages: msgs.into(), tools: tools() } }
 fn user(text: &str) -> Message { Message::user(text, None) }
 fn setup(bad: bool) -> (Arc<Fake>, Arc<RoutingModelClient>, ObservingModelClient, Arc<RouteObserver>) {
     let fake = Arc::new(Fake { seen: Default::default(), bad_args: bad });

@@ -16,7 +16,7 @@ impl ModelClient for Fake {
 }
 fn req(sid: &str) -> ModelRequest {
     let mut m = Message::user("hi", None); m.id = sid.into();
-    ModelRequest { model: None, model_selection: Some(json!({"providerId":"p","modelId":"m"})), thought_level: None, system: Some("s".into()), messages: vec![m].into(), tools: vec![] }
+    ModelRequest { session_id: None, model: None, model_selection: Some(json!({"providerId":"p","modelId":"m"})), thought_level: None, system: Some("s".into()), messages: vec![m].into(), tools: vec![] }
 }
 fn cancel() -> Cancel { Arc::new(AtomicBool::new(false)) }
 fn u(i: u64, o: u64, cr: u64) -> Usage { Usage { input_tokens: i, output_tokens: o, cache_read_tokens: cr, ..Default::default() } }
@@ -165,4 +165,69 @@ fn quota_banner_set_on_plan_limit_error_and_cleared_on_success() {
     *lim.0.lock().unwrap() = false;
     c.stream(&req("q"), &cancel(), &mut |_| {}).unwrap();
     assert_eq!(store.call("usage.quota", &json!({})).unwrap()["notices"].as_array().unwrap().len(), 0);
+}
+
+// ---------------------------------------------------------------- session key + daily rollover
+
+/// The session budget key must come from the request's own session, not from whichever message
+/// happens to sit at the head of the view: compaction replaces that head, and a key derived from it
+/// silently reset the session meter mid-session.
+#[test]
+fn session_key_survives_compaction() {
+    let store = Arc::new(UsageStore::in_memory().unwrap());
+    store.set_prices(price_table()).unwrap();
+    let client = Arc::new(RecordingClient::new(Arc::new(Fake { usage: Mutex::new(vec![Some(u(10, 1, 0)), Some(u(10, 1, 0))]), fail: false }), store.clone()));
+
+    let mut head = Message::user("first", None);
+    head.id = "msg_first".into();
+    let before = ModelRequest { session_id: Some("sess-A".into()), model: None, model_selection: Some(json!({"providerId":"p","modelId":"m"})),
+        thought_level: None, system: None, messages: vec![head].into(), tools: vec![] };
+    let mut summary = Message::user("[summary of earlier turns]", None);
+    summary.id = "msg_summary".into();
+    summary.kind = Some("compactionSummary".into());
+    let after = ModelRequest { messages: vec![summary].into(), ..before.clone() };
+
+    let _ = client.stream(&before, &cancel(), &mut |_| {});
+    let _ = client.stream(&after, &cancel(), &mut |_| {});
+    assert_eq!(store.events(Some("sess-A"), 0, i64::MAX).unwrap().len(), 2, "both calls counted under the session id");
+    assert!(store.events(Some("msg_summary"), 0, i64::MAX).unwrap().is_empty(), "the summary id must never become a session key");
+    assert_eq!(default_ctx(&before).session_id, default_ctx(&after).session_id, "the key is stable across compaction");
+    assert_eq!(default_ctx(&before).session_id, "sess-A");
+}
+
+/// The daily budget must roll over at local midnight, not at 00:00 UTC. Two cases, and the first
+/// one is the fix: a client that never sends an offset must still get the device offset, because
+/// otherwise the default is UTC and the rollover lands at 02:00 for a +02:00 user.
+#[test]
+fn daily_rollover_uses_the_device_offset_by_default() {
+    let store = UsageStore::in_memory().unwrap();
+    store.set_tz_offset_provider(Arc::new(|| Ok(120)));
+    store.set_budget(&json!({"daily":{"tokens":1000}})).unwrap(); // no tzOffsetMinutes at all
+    let local_midnight_utc = 20_000 * DAY_MS - 120 * 60_000;
+    let key = |now: i64| store.budget_status("s", now).unwrap().into_iter().find(|b| b.scope == "daily").map(|b| b.key).unwrap();
+    assert_ne!(key(local_midnight_utc - 1), key(local_midnight_utc), "the day flips at local midnight, from the device offset");
+    assert_eq!(key(local_midnight_utc - 1), key(local_midnight_utc - 60 * 60_000), "an hour before local midnight is the same local day");
+    assert_ne!(key(local_midnight_utc - 1), key(local_midnight_utc + 60 * 60_000), "an hour later is the next local day");
+    assert_eq!(key(local_midnight_utc + 1), key(20_000 * DAY_MS + 1), "the UTC midnight two hours later does not start a new budget day");
+}
+
+/// An explicit budget offset wins over the device default.
+#[test]
+fn an_explicit_budget_offset_wins() {
+    let store = UsageStore::in_memory().unwrap();
+    store.set_tz_offset_provider(Arc::new(|| Ok(0)));
+    store.set_budget(&json!({"daily":{"tokens":1000},"tzOffsetMinutes":120})).unwrap();
+    let local_midnight_utc = 20_000 * DAY_MS - 120 * 60_000;
+    let key = |now: i64| store.budget_status("s", now).unwrap().into_iter().find(|b| b.scope == "daily").map(|b| b.key).unwrap();
+    assert_ne!(key(local_midnight_utc - 1), key(local_midnight_utc));
+}
+
+/// No provider and no explicit offset: the old UTC behaviour, but it says so out loud.
+#[test]
+fn no_offset_falls_back_to_utc() {
+    let store = UsageStore::in_memory().unwrap();
+    store.set_budget(&json!({"daily":{"tokens":1000}})).unwrap();
+    let key = |now: i64| store.budget_status("s", now).unwrap().into_iter().find(|b| b.scope == "daily").map(|b| b.key).unwrap();
+    assert_ne!(key(20_000 * DAY_MS - 1), key(20_000 * DAY_MS), "UTC midnight");
+    assert_eq!(key(20_000 * DAY_MS - 1), key(20_000 * DAY_MS - 120 * 60_000), "the +02:00 local midnight is still the same UTC day");
 }

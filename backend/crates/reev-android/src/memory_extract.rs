@@ -91,7 +91,7 @@ pub fn run_extraction(model: &dyn ModelClient, turn: &[Message], propose: &mut d
     if !has_user_prose(turn) || wrote_memory_directly(turn) {
         return 0;
     }
-    let req = ModelRequest { model: None, model_selection: None, thought_level: None, system: None, messages: vec![Message::user(&build_prompt(turn), None)].into(), tools: vec![] };
+    let req = ModelRequest { session_id: None, model: None, model_selection: None, thought_level: None, system: None, messages: vec![Message::user(&build_prompt(turn), None)].into(), tools: vec![] };
     let cancel: Cancel = Arc::new(AtomicBool::new(false));
     let mut out = String::new();
     let mut emit = |ev: ModelEvent| {

@@ -6,6 +6,10 @@ use serde_json::Value;
 #[derive(Debug, Clone, PartialEq)]
 pub struct ModelRequest {
     pub model: Option<String>,
+    /// The session this request belongs to, when the caller knows it. Session-scope usage budgets
+    /// key on this: without it the recorder fell back to the first message id, which changes when
+    /// compaction replaces the head of the view and silently reset the session meter mid-session.
+    pub session_id: Option<String>,
     /// Full protocol modelSelection ({providerId, modelId, options:{reasoningLevel}}) when known.
     pub model_selection: Option<Value>,
     pub thought_level: Option<String>,

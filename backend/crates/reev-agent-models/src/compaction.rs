@@ -49,7 +49,7 @@ impl Summarizer for ModelSummarizer {
     fn summarize(&self, msgs: &[Message], cancel: &Cancel) -> Result<String, String> {
         let mut m = msgs.to_vec();
         m.push(compact_instruction());
-        let req = ModelRequest { model: self.model.clone(), model_selection: None, thought_level: Some("disabled".into()), system: self.system.clone(), messages: m.into(), tools: vec![] };
+        let req = ModelRequest { session_id: None, model: self.model.clone(), model_selection: None, thought_level: Some("disabled".into()), system: self.system.clone(), messages: m.into(), tools: vec![] };
         let mut out = String::new();
         self.client.stream(&req, cancel, &mut |ev| if let ModelEvent::Text(t) = ev { out.push_str(&t) }).map_err(|e| e.to_string())?;
         let out = reev_agent_core::compact_prompt::format_compact_summary(&out);
@@ -64,7 +64,7 @@ impl Summarizer for ModelSummarizer {
             if !v.get("options").is_some_and(|o| o.is_object()) { v["options"] = serde_json::json!({}); }
             v["options"]["toolChoice"] = serde_json::json!("none");
         }
-        let req = ModelRequest { model: t.model.clone(), model_selection: sel, thought_level: t.thought_level.clone(), system: t.system.clone(), messages: m.into(), tools: t.tools.clone() };
+        let req = ModelRequest { session_id: None, model: t.model.clone(), model_selection: sel, thought_level: t.thought_level.clone(), system: t.system.clone(), messages: m.into(), tools: t.tools.clone() };
         let mut out = String::new();
         self.client.stream(&req, cancel, &mut |ev| if let ModelEvent::Text(t) = ev { out.push_str(&t) }).map_err(|e| e.to_string())?;
         let out = reev_agent_core::compact_prompt::format_compact_summary(&out);
@@ -233,7 +233,7 @@ mod tests {
         let cap = Arc::new(Cap(Mutex::new(vec![])));
         let c = BackgroundCompactor::new(Arc::new(ModelSummarizer { client: cap.clone(), model: None, system: None }), CompactionConfig::default());
         let spec = reev_agent_core::types::ToolSpec { name: "Read".into(), description: "d".into(), input_schema: serde_json::json!({"type":"object"}) };
-        c.set_template_for_test(ModelRequest { model: Some("m".into()), model_selection: Some(serde_json::json!({"providerId":"p","modelId":"m","options":{"effort":"high"}})), thought_level: Some("high".into()), system: Some("SYS".into()), messages: vec![].into(), tools: vec![spec.clone()] });
+        c.set_template_for_test(ModelRequest { session_id: None, model: Some("m".into()), model_selection: Some(serde_json::json!({"providerId":"p","modelId":"m","options":{"effort":"high"}})), thought_level: Some("high".into()), system: Some("SYS".into()), messages: vec![].into(), tools: vec![spec.clone()] });
         c.note_activity(1_000);
         let v = convo(6);
         c.poll(&v, 700, 1000, 1_500);

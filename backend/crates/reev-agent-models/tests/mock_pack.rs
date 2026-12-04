@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 fn cancel() -> Cancel { Arc::new(AtomicBool::new(false)) }
 fn req(model: &str) -> ModelRequest {
-    ModelRequest { model: None, model_selection: Some(json!({"providerId":"mock","modelId":model})), thought_level: None, system: None, messages: vec![Message::user("hi", None)].into(), tools: vec![] }
+    ModelRequest { session_id: None, model: None, model_selection: Some(json!({"providerId":"mock","modelId":model})), thought_level: None, system: None, messages: vec![Message::user("hi", None)].into(), tools: vec![] }
 }
 fn run(c: &MockModelClient, r: &ModelRequest) -> (Vec<ModelEvent>, Result<StopReason, ModelError>) {
     let mut evs = vec![];

@@ -76,7 +76,7 @@ fn dir(url: &str, api: &str, key: &str) -> Arc<ProviderDirectory> {
 fn req(model: &str, text: &str, extra: Value) -> ModelRequest {
     let mut sel = json!({"providerId":"local","modelId":model});
     if let Some(o) = extra.as_object() { for (k, v) in o { sel[k] = v.clone(); } }
-    ModelRequest { model: None, model_selection: Some(sel), thought_level: None, system: None, messages: vec![Message::user(text, None)].into(), tools: vec![] }
+    ModelRequest { session_id: None, model: None, model_selection: Some(sel), thought_level: None, system: None, messages: vec![Message::user(text, None)].into(), tools: vec![] }
 }
 fn cancel() -> reev_agent_core::types::Cancel { Arc::new(AtomicBool::new(false)) }
 fn run(c: &CoreModelClient, r: &ModelRequest) -> Result<(), String> { c.stream(r, &cancel(), &mut |_| {}).map(|_| ()).map_err(|e| e.message) }

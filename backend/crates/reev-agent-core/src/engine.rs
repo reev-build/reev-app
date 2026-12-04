@@ -2695,7 +2695,7 @@ impl Engine {
         let cid = v["sessionId"].as_str().or_else(|| v.pointer("/session/sessionId").and_then(Value::as_str)).ok_or("no child id")?.to_string();
         let child = self.get(&cid).map_err(|e| e.message)?;
         child.meta.lock().unwrap_or_else(|e| e.into_inner()).plan_enabled = pm.plan_enabled;
-        self.emit(parent, "subagent.started", json!({"childSessionId": cid, "agentType": req.agent_type, "description": req.description}));
+        self.emit_subagent(parent, "subagent.started", json!({"childSessionId": cid, "agentType": req.agent_type, "description": req.description}));
         if let Some(f) = started {
             f(&cid, "");
         }
@@ -2709,7 +2709,7 @@ impl Engine {
             if cancel.load(Ordering::SeqCst) {
                 let _ = self.stop(&cid, true);
                 self.wait_idle(&cid, Duration::from_secs(5));
-                self.emit(parent, "subagent.finished", json!({"childSessionId": cid, "ok": false, "usage": self.child_finished_usage(&child, &w)}));
+                self.emit_subagent(parent, "subagent.finished", json!({"childSessionId": cid, "ok": false, "usage": self.child_finished_usage(&child, &w)}));
                 return Err("interrupted".into());
             }
             match self.watch_child(parent, &child, &cid, &mut w) {
@@ -2717,20 +2717,20 @@ impl Engine {
                 subwatch::Watch::UserCancelled => {
                     let _ = self.stop(&cid, true);
                     self.wait_idle(&cid, Duration::from_secs(5));
-                    self.emit(parent, "subagent.finished", json!({"childSessionId": cid, "ok": false, "cancelled": true, "usage": self.child_finished_usage(&child, &w)}));
+                    self.emit_subagent(parent, "subagent.finished", json!({"childSessionId": cid, "ok": false, "cancelled": true, "usage": self.child_finished_usage(&child, &w)}));
                     return Err("cancelled by user".into());
                 }
                 subwatch::Watch::Limit(why) => {
                     let _ = self.stop(&cid, true);
                     self.wait_idle(&cid, Duration::from_secs(5));
                     let out = self.child_result(&child);
-                    self.emit(parent, "subagent.finished", json!({"childSessionId": cid, "ok": false, "stopped": true, "reason": why, "usage": self.child_finished_usage(&child, &w)}));
+                    self.emit_subagent(parent, "subagent.finished", json!({"childSessionId": cid, "ok": false, "stopped": true, "reason": why, "usage": self.child_finished_usage(&child, &w)}));
                     return Err(format!("subagent stopped: {why}; partial output: {out}"));
                 }
             }
         }
         let out = self.child_result(&child);
-        self.emit(parent, "subagent.finished", json!({"childSessionId": cid, "ok": true, "usage": self.child_finished_usage(&child, &w)}));
+        self.emit_subagent(parent, "subagent.finished", json!({"childSessionId": cid, "ok": true, "usage": self.child_finished_usage(&child, &w)}));
         self.hook(parent, &HookEvent::SubagentStop { description: req.description.clone() }, pm.mode);
         Ok(out)
     }
@@ -3153,6 +3153,29 @@ impl Engine {
         }
     }
 
+    /// Subagent lifecycle, in two places at once: the parent's event log (unchanged) and a global
+    /// `subagent/lifecycle` notification, so a sidebar that is not watching the parent still sees the run.
+    pub(crate) fn emit_subagent(&self, parent: &Arc<Session>, kind: &str, data: Value) {
+        let parent_sid = parent.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
+        self.emit(parent, kind, data.clone());
+        let payload = json!({
+            "parentSessionId": parent_sid,
+            "childSessionId": data.get("childSessionId").cloned().unwrap_or(Value::Null),
+            "runId": data.get("runId").cloned().unwrap_or(Value::Null),
+            "agentType": data.get("agentType").cloned().unwrap_or(Value::Null),
+            "title": data.get("description").cloned().unwrap_or_else(|| json!("")),
+            "status": subagent_lifecycle_status(kind, &data),
+            "ok": data.get("ok").cloned().unwrap_or(Value::Null),
+            "reason": data.get("reason").cloned().unwrap_or(Value::Null),
+            "at": now_ms(),
+        });
+        // callback with the notify lock released (see emit): hosts re-enter their own locks here
+        let notify = self.0.notify.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(n) = notify {
+            n("subagent/lifecycle", payload);
+        }
+    }
+
     /// Ephemeral telemetry fact (v4 `hookInvocation` / `model.request.status` shapes), pushed as `session/telemetry`.
     pub(crate) fn telemetry(&self, sid: &str, fact: Value) {
         if fact["kind"] == "model.request.status" {
@@ -3387,6 +3410,27 @@ fn hook_event_name(ev: &HookEvent) -> &'static str {
     }
 }
 
+/// What a sidebar shows for a subagent lifecycle event.
+fn subagent_lifecycle_status(kind: &str, data: &Value) -> &'static str {
+    match kind {
+        "subagent.started" => "running",
+        "subagent.finished" => {
+            if data.get("handedOff").and_then(Value::as_bool) == Some(true) {
+                "handedOff"
+            } else if data.get("cancelled").and_then(Value::as_bool) == Some(true) {
+                "cancelled"
+            } else if data.get("stopped").and_then(Value::as_bool) == Some(true) {
+                "stopped"
+            } else if data.get("ok").and_then(Value::as_bool) == Some(true) {
+                "done"
+            } else {
+                "failed"
+            }
+        }
+        _ => "unknown",
+    }
+}
+
 fn guide_now(s: &Arc<Session>) -> bool {
     s.meta.lock().unwrap_or_else(|e| e.into_inner()).followup_mode != "queue"
 }
@@ -3551,5 +3595,83 @@ mod notify_lock_tests {
             "callback could not re-enter the notify lock: the engine still holds it across the call"
         );
         h.join().unwrap();
+    }
+}
+
+#[cfg(test)]
+mod subagent_lifecycle_tests {
+    use crate::testing::{FakeTools, ScriptedModel};
+    use crate::{Engine, EngineConfig, MemStore};
+    use serde_json::{json, Value};
+    use std::sync::{Arc, Mutex};
+
+    fn engine_with_notify() -> (Engine, Arc<Mutex<Vec<(String, Value)>>>) {
+        let seen: Arc<Mutex<Vec<(String, Value)>>> = Arc::new(Mutex::new(vec![]));
+        let sink = seen.clone();
+        let e = Engine::new(EngineConfig::new(Arc::new(MemStore::new()), Arc::new(ScriptedModel::new(vec![])), Arc::new(FakeTools)));
+        e.set_notification_handler(Arc::new(move |m: &str, p: Value| {
+            sink.lock().unwrap_or_else(|e| e.into_inner()).push((m.to_string(), p));
+        }));
+        (e, seen)
+    }
+
+    fn parent_id(e: &Engine) -> String {
+        e.handle("session/create", json!({"cwd": "/tmp"})).unwrap()["sessionId"].as_str().unwrap().to_string()
+    }
+
+    fn lifecycle(seen: &Arc<Mutex<Vec<(String, Value)>>>) -> Vec<Value> {
+        let v = seen.lock().unwrap_or_else(|e| e.into_inner());
+        v.iter().filter(|(m, _)| m.as_str() == "subagent/lifecycle").map(|(_, p)| p.clone()).collect()
+    }
+
+    /// A sidebar that is not watching the parent session has no `subagent.started` to read: the global
+    /// notification is what tells it a child exists, who its parent is and what it is called.
+    #[test]
+    fn a_started_child_reaches_the_global_channel_with_its_parent_and_title() {
+        let (e, seen) = engine_with_notify();
+        let pid = parent_id(&e);
+        let p = e.get(&pid).unwrap();
+        e.emit_subagent(&p, "subagent.started", json!({"childSessionId": "ses_child", "agentType": "Explore", "description": "Look at the parser", "runId": "run-ses_child"}));
+        let l = lifecycle(&seen);
+        assert_eq!(l.len(), 1);
+        assert_eq!(l[0]["parentSessionId"], json!(pid));
+        assert_eq!(l[0]["childSessionId"], json!("ses_child"));
+        assert_eq!(l[0]["runId"], json!("run-ses_child"));
+        assert_eq!(l[0]["agentType"], json!("Explore"));
+        assert_eq!(l[0]["title"], json!("Look at the parser"));
+        assert_eq!(l[0]["status"], json!("running"));
+        // the parent's own event log still has it, so nothing that read it before loses it
+        let ev = e.events_after(&pid, 0, 200).unwrap().to_string();
+        assert!(ev.contains("subagent.started"), "the parent event log still carries subagent.started");
+    }
+
+    #[test]
+    fn a_finished_child_reports_how_it_ended() {
+        let (e, seen) = engine_with_notify();
+        let p = e.get(&parent_id(&e)).unwrap();
+        e.emit_subagent(&p, "subagent.finished", json!({"childSessionId": "c1", "ok": true}));
+        e.emit_subagent(&p, "subagent.finished", json!({"childSessionId": "c2", "ok": false, "cancelled": true}));
+        e.emit_subagent(&p, "subagent.finished", json!({"childSessionId": "c3", "ok": false, "stopped": true, "reason": "policy"}));
+        e.emit_subagent(&p, "subagent.finished", json!({"childSessionId": "c4", "ok": false}));
+        e.emit_subagent(&p, "subagent.finished", json!({"childSessionId": "c5", "ok": true, "handedOff": true}));
+        let l = lifecycle(&seen);
+        let st: Vec<&str> = l.iter().map(|v| v["status"].as_str().unwrap()).collect();
+        assert_eq!(st, vec!["done", "cancelled", "stopped", "failed", "handedOff"]);
+        assert_eq!(l[2]["reason"], json!("policy"));
+        assert_eq!(l[1]["ok"], json!(false));
+    }
+
+    #[test]
+    fn no_handler_installed_is_not_a_crash() {
+        let e = Engine::new(EngineConfig::new(Arc::new(MemStore::new()), Arc::new(ScriptedModel::new(vec![])), Arc::new(FakeTools)));
+        let p = e.get(&parent_id(&e)).unwrap();
+        e.emit_subagent(&p, "subagent.started", json!({"childSessionId": "c", "agentType": "Explore", "description": "d"}));
+    }
+
+    #[test]
+    fn status_mapping_covers_every_kind_we_emit() {
+        assert_eq!(super::subagent_lifecycle_status("subagent.started", &json!({})), "running");
+        assert_eq!(super::subagent_lifecycle_status("subagent.finished", &json!({"ok": true})), "done");
+        assert_eq!(super::subagent_lifecycle_status("subagent.result", &json!({})), "unknown");
     }
 }

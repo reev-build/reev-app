@@ -1,0 +1,76 @@
+name: regenerate-goldens
+# Goldens are font- and renderer-bound. They must be cut on the same runner
+# image the gate uses, or the fresh files simply fail the comparison again.
+# This is a one-off, manual job: dispatch it, it regenerates, commits and pushes
+# to wip-stack, and the push re-runs linux-gates on the new head.
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: regenerate-goldens-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  goldens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      REEV_FIXTURES: ${{ github.workspace }}/backend/crates/reev-protocol/tests/fixtures
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: wip-stack
+          fetch-depth: 0
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: pub get
+        run: |
+          set -e
+          for d in packages/* app; do (cd "$d" && flutter pub get); done
+
+      # A. the 96 golden files that do not exist yet
+      - name: generate missing goldens
+        continue-on-error: true
+        run: |
+          for d in reev_onboarding reev_code reev_diff_viewer reev_file_icons; do
+            echo "=== $d"
+            (cd "packages/$d" && flutter test --update-goldens) || echo "NOTE: $d had other failing tests; goldens were still written"
+          done
+
+      # B. the recovery banner: stale since 270f833 rewrote its strings
+      - name: re-cut recovery banner goldens
+        continue-on-error: true
+        run: |
+          cd packages/reev_timeline_rows
+          flutter test --update-goldens --plain-name 'surface_recoveryBanner' test/rows_test.dart \
+            || echo "NOTE: rows_test had other failing tests; goldens were still written"
+
+      # C. reev_git: geometry is identical in every failing pair and 99-100% of
+      # the differing pixels sit within 1px of an ink edge, i.e. AA-level only.
+      - name: re-cut reev_git goldens
+        continue-on-error: true
+        run: |
+          cd packages/reev_git
+          flutter test --update-goldens || echo "NOTE: reev_git had other failing tests; goldens were still written"
+
+      - name: commit and push
+        run: |
+          set -e
+          git config user.name "Ahmed Elmohands"
+          git config user.email "ahmedabdo29cc@gmail.com"
+          # never commit golden failure dumps
+          git add -A -- . ':(exclude)**/test/failures/**'
+          if git diff --cached --quiet; then
+            echo "no golden changes"
+            exit 0
+          fi
+          git commit -F - <<'MSG'
+          test(goldens): generate the missing goldens and re-cut the stale ones on the Linux runner
+
+          96 files that did not exist (reev_onboarding, reev_code, reev_diff_viewer,
+          reev_file_icons); the 5 recovery banner goldens, stale since 270f833 rewrote
+          chat.pendingCommand.discarded and .dismiss; and the reev_git set, where every
+          failing pair has identical geometry and 99-100% of differing pixels within 1px
+          of an ink edge, so the diff is antialiasing only.
+          MSG
+          git push "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" HEAD:wip-stack

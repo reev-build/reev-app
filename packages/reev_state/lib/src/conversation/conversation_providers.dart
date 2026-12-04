@@ -16,7 +16,10 @@ final conversationProvider = NotifierProvider.autoDispose
     .family<ConversationController, ConversationState, String>(ConversationController.new);
 
 class ConversationController extends AutoDisposeFamilyNotifier<ConversationState, String> {
-  late final ConversationRepository repo;
+  // Not `final`: the notifier instance persists across rebuilds (watched
+  // transport/clock swap), so build() reassigns; ref.onDispose below closes
+  // the previous repository before the new assignment lands.
+  late ConversationRepository repo;
 
   @override
   ConversationState build(String sessionId) {

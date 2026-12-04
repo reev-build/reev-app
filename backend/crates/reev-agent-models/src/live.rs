@@ -1,0 +1,412 @@
+//! Google Live API (Gemini Live, `api.type = "google-liveapi"`): wire mapping for a text-in / text-out chat turn.
+//!
+//! One WebSocket per turn (stateless, like the HTTP providers): `setup` -> wait `setupComplete` -> one `clientContent`
+//! carrying the whole history with `turnComplete: true` -> read `serverContent` until `turnComplete`. A `toolCall` ends the
+//! turn with `ToolUse`; the engine runs the tool and the next turn reconnects with the `functionResponse` in history.
+//! Output is TEXT. Models that only answer in audio are served by AUDIO + `outputAudioTranscription` with the audio
+//! dropped (never played, never stored). Source: https://ai.google.dev/api/live and /gemini-api/docs/live-guide.
+use crate::decode::Assembler;
+use crate::types::*;
+use serde_json::{json, Map, Value};
+
+/// Endpoint-header marker (stripped before the handshake): force the AUDIO + transcription path for every turn.
+pub const FORCE_TRANSCRIBE_HEADER: &str = "x-reev-live-audio-transcription";
+pub const DEFAULT_HOST: &str = "https://generativelanguage.googleapis.com";
+
+/// `wss://…/ws/google.ai.generativelanguage.<ver>.GenerativeService.BidiGenerateContent`. `base` is http(s) (or ws(s) for
+/// tests); a trailing `/v1alpha|/v1beta|/v1` picks the API version (default v1beta); a base that already has `/ws/` is kept.
+pub fn ws_url(base: &str) -> String {
+    let b = base.trim().trim_end_matches('/');
+    let swap = |s: &str| if let Some(r) = s.strip_prefix("https://") { format!("wss://{r}") } else if let Some(r) = s.strip_prefix("http://") { format!("ws://{r}") } else { s.to_string() };
+    if b.contains("/ws/") || b.contains("BidiGenerateContent") { return swap(b); }
+    let mut root = b.to_string();
+    let mut ver = "v1beta";
+    for v in ["v1alpha", "v1beta", "v1"] {
+        if let Some(r) = root.strip_suffix(&format!("/{v}")) { ver = v; root = r.to_string(); break; }
+    }
+    format!("{}/ws/google.ai.generativelanguage.{ver}.GenerativeService.BidiGenerateContent", swap(&root))
+}
+
+/// `models/<id>` as the setup message wants it.
+pub fn model_resource(id: &str) -> String {
+    let id = id.trim();
+    if id.starts_with("models/") || id.starts_with("tunedModels/") { id.to_string() } else { format!("models/{id}") }
+}
+
+/// Request body for a turn: `{"setup": {...}, "clientContent": {...}}`. Both frames are sent as-is (the key is NOT in it).
+pub fn build_body(model: &str, req: &TurnRequest, force_transcribe: bool) -> Value {
+    let mut gen = Map::new();
+    gen.insert("responseModalities".into(), json!(["TEXT"]));
+    let mut setup = json!({"model": model_resource(model), "generationConfig": Value::Object(gen)});
+    let sys = req.system.trim();
+    if !sys.is_empty() { setup["systemInstruction"] = json!({"parts": [{"text": sys}]}); }
+    if !req.tools.is_empty() && req.tool_choice != ToolChoice::None {
+        let decls: Vec<Value> = req.tools.iter().filter_map(declaration).collect();
+        if !decls.is_empty() { setup["tools"] = json!([{"functionDeclarations": decls}]); }
+    }
+    let mut turns = contents(&req.messages);
+    if !req.dynamic_state.trim().is_empty() {
+        let part = json!({"text": req.dynamic_state});
+        match turns.last_mut().filter(|t| t["role"] == "user") {
+            Some(t) => t["parts"].as_array_mut().unwrap().push(part),
+            None => turns.push(json!({"role": "user", "parts": [part]})),
+        }
+    }
+    let mut body = json!({"setup": setup, "clientContent": {"turns": turns, "turnComplete": true}});
+    if force_transcribe { to_transcribe(&mut body["setup"]); }
+    body
+}
+
+/// Switch a setup message to AUDIO output with the model's speech transcribed to text (audio is discarded by the decoder).
+pub fn to_transcribe(setup: &mut Value) {
+    setup["generationConfig"]["responseModalities"] = json!(["AUDIO"]);
+    setup["outputAudioTranscription"] = json!({});
+}
+pub fn is_transcribe(setup: &Value) -> bool { setup["generationConfig"]["responseModalities"][0] == "AUDIO" }
+
+/// Anthropic-shaped tool `{name, description, input_schema}` -> Gemini function declaration (OpenAPI-subset schema).
+fn declaration(t: &Value) -> Option<Value> {
+    let name = t["name"].as_str()?;
+    let mut d = json!({"name": name, "description": t["description"].as_str().unwrap_or("")});
+    let schema = if t["input_schema"].is_object() { &t["input_schema"] } else { &t["parameters"] };
+    if let Some(p) = schema.as_object() {
+        let clean = clean_schema(&Value::Object(p.clone()));
+        let has_props = clean["properties"].as_object().is_some_and(|o| !o.is_empty());
+        if has_props { d["parameters"] = clean; }
+    }
+    Some(d)
+}
+/// JSON Schema -> the subset Gemini accepts: no `$schema`/`$id`/`additionalProperties`/`examples`, `const` -> enum,
+/// `["x","null"]` -> `type x` + `nullable`, `anyOf` of one real branch collapsed.
+pub fn clean_schema(v: &Value) -> Value {
+    match v {
+        Value::Array(a) => Value::Array(a.iter().map(clean_schema).collect()),
+        Value::Object(o) => {
+            let mut out = Map::new();
+            for (k, x) in o {
+                match k.as_str() {
+                    "$schema" | "$id" | "$comment" | "additionalProperties" | "examples" | "default" | "patternProperties" | "unevaluatedProperties" | "definitions" | "$defs" => {}
+                    "const" => { out.insert("enum".into(), json!([x])); }
+                    "type" => match x {
+                        Value::Array(ts) => {
+                            let real: Vec<&Value> = ts.iter().filter(|t| *t != "null").collect();
+                            if ts.iter().any(|t| t == "null") { out.insert("nullable".into(), json!(true)); }
+                            if let Some(t) = real.first() { out.insert("type".into(), (*t).clone()); }
+                        }
+                        _ => { out.insert("type".into(), x.clone()); }
+                    },
+                    "properties" => {
+                        let m: Map<String, Value> = x.as_object().map(|p| p.iter().map(|(n, s)| (n.clone(), clean_schema(s))).collect()).unwrap_or_default();
+                        out.insert("properties".into(), Value::Object(m));
+                    }
+                    _ => { out.insert(k.clone(), clean_schema(x)); }
+                }
+            }
+            if let Some(Value::Array(branches)) = out.get("anyOf").cloned() {
+                let real: Vec<&Value> = branches.iter().filter(|b| b["type"] != "null").collect();
+                if real.len() == 1 && real.len() < branches.len() || real.len() == 1 && branches.len() == 1 {
+                    out.remove("anyOf");
+                    if let Some(b) = real[0].as_object() { for (k, x) in b { out.entry(k.clone()).or_insert(x.clone()); } }
+                    if real.len() < branches.len() { out.insert("nullable".into(), json!(true)); }
+                }
+            }
+            // An object schema must declare properties for Gemini; an empty one is dropped by `declaration`.
+            Value::Object(out)
+        }
+        other => other.clone(),
+    }
+}
+
+/// Anthropic-shaped history -> Gemini `Content[]` (`user` / `model`). Thinking blocks are dropped; `tool_use` becomes a
+/// `functionCall`, `tool_result` a `functionResponse` (name looked up by id). Consecutive same-role turns are merged.
+pub fn contents(messages: &[Value]) -> Vec<Value> {
+    let mut names = std::collections::HashMap::new();
+    for m in messages {
+        if let Some(bs) = m["content"].as_array() {
+            for b in bs { if b["type"] == "tool_use" { if let (Some(i), Some(n)) = (b["id"].as_str(), b["name"].as_str()) { names.insert(i.to_string(), n.to_string()); } } }
+        }
+    }
+    let mut out: Vec<Value> = vec![];
+    for m in messages {
+        let role = if m["role"] == "assistant" { "model" } else { "user" };
+        let mut parts: Vec<Value> = vec![];
+        match &m["content"] {
+            Value::String(s) => if !s.is_empty() { parts.push(json!({"text": s})) },
+            Value::Array(bs) => for b in bs {
+                match b["type"].as_str().unwrap_or("") {
+                    "text" => if let Some(t) = b["text"].as_str().filter(|t| !t.is_empty()) { parts.push(json!({"text": t})) },
+                    "image" => match (b["source"]["type"].as_str(), b["source"]["media_type"].as_str(), b["source"]["data"].as_str()) {
+                        (Some("base64"), Some(mt), Some(d)) => parts.push(json!({"inlineData": {"mimeType": mt, "data": d}})),
+                        _ => parts.push(json!({"text": "[image omitted]"})),
+                    },
+                    "tool_use" => {
+                        let mut fc = json!({"name": b["name"], "args": if b["input"].is_object() { b["input"].clone() } else { json!({}) }});
+                        if let Some(id) = b["id"].as_str() { fc["id"] = json!(id); }
+                        parts.push(json!({"functionCall": fc}));
+                    }
+                    "tool_result" => {
+                        let id = b["tool_use_id"].as_str().unwrap_or("");
+                        let text = match &b["content"] {
+                            Value::String(s) => s.clone(),
+                            Value::Array(a) => a.iter().filter_map(|x| x["text"].as_str()).collect::<Vec<_>>().join("\n"),
+                            _ => String::new(),
+                        };
+                        let key = if b["is_error"] == true { "error" } else { "output" };
+                        let mut fr = json!({"name": names.get(id).cloned().unwrap_or_default(), "response": {key: text}});
+                        if !id.is_empty() { fr["id"] = json!(id); }
+                        parts.push(json!({"functionResponse": fr}));
+                    }
+                    _ => {}
+                }
+            },
+            _ => {}
+        }
+        if parts.is_empty() { continue; }
+        match out.last_mut().filter(|l| l["role"] == role) {
+            Some(l) => l["parts"].as_array_mut().unwrap().extend(parts),
+            None => out.push(json!({"role": role, "parts": parts})),
+        }
+    }
+    out
+}
+
+/// Decodes server frames (JSON text) into stream events and the assembled turn.
+pub struct LiveDecoder {
+    a: Assembler,
+    transcribe: bool,
+    setup_done: bool,
+    generation_complete: bool,
+    got_usage: bool,
+    calls: u32,
+    seen_ids: std::collections::HashSet<String>,
+}
+impl LiveDecoder {
+    pub fn new(transcribe: bool) -> Self {
+        Self { a: Assembler::default(), transcribe, setup_done: false, generation_complete: false, got_usage: false, calls: 0, seen_ids: Default::default() }
+    }
+    pub fn setup_done(&self) -> bool { self.setup_done }
+    pub fn generation_complete(&self) -> bool { self.generation_complete }
+    pub fn emitted(&self) -> bool { self.a.emitted }
+
+    /// Feed one frame. `Ok(true)` once the turn is logically complete (`turnComplete`, or a `toolCall`).
+    pub fn feed(&mut self, frame: &str, sink: &mut dyn FnMut(StreamEvent)) -> Result<bool, ModelError> {
+        let v: Value = serde_json::from_str(frame).map_err(|e| ModelError::Stream(format!("Gemini Live: frame is not JSON ({e})")))?;
+        if let Some(e) = v.get("error").filter(|e| !e.is_null()) {
+            let msg = e["message"].as_str().map(String::from).unwrap_or_else(|| e.to_string());
+            return Err(ModelError::Stream(format!("Gemini Live error: {msg}")));
+        }
+        if let Some(u) = v.get("usageMetadata") { self.usage(u); }
+        if v.get("setupComplete").is_some() { self.setup_done = true; }
+        let mut done = false;
+        if let Some(sc) = v.get("serverContent") {
+            if let Some(parts) = sc["modelTurn"]["parts"].as_array() {
+                for p in parts {
+                    let Some(t) = p["text"].as_str() else { continue }; // inlineData (audio) is dropped
+                    if p["thought"] == true { self.a.thinking(t, sink); } else if !self.transcribe { self.a.text(t, sink); }
+                }
+            }
+            if self.transcribe {
+                if let Some(t) = sc["outputTranscription"]["text"].as_str() { self.a.text(t, sink); }
+            }
+            if sc["generationComplete"] == true { self.generation_complete = true; }
+            if sc["turnComplete"] == true { done = true; }
+        }
+        if let Some(calls) = v["toolCall"]["functionCalls"].as_array() {
+            for c in calls {
+                let name = c["name"].as_str().unwrap_or("");
+                if name.is_empty() { continue; }
+                self.calls += 1;
+                let mut id = c["id"].as_str().filter(|s| !s.is_empty()).map(String::from).unwrap_or_else(|| format!("live_call_{}", self.calls));
+                if !self.seen_ids.insert(id.clone()) { id = format!("{id}_{}", self.calls); self.seen_ids.insert(id.clone()); }
+                let idx = self.a.tool_start(&id, name, sink);
+                let args = if c["args"].is_null() { "{}".to_string() } else { c["args"].to_string() };
+                self.a.tool_args(idx, &args, sink);
+                self.a.tool_done(idx, sink);
+            }
+            // The model now waits for the tool result: nothing else comes. The engine answers on the next turn.
+            done = true;
+        }
+        Ok(done)
+    }
+    fn usage(&mut self, u: &Value) {
+        let n = |k: &str| u[k].as_u64().unwrap_or(0);
+        let cached = n("cachedContentTokenCount");
+        let prompt = n("promptTokenCount");
+        let out = n("responseTokenCount").max(n("candidatesTokenCount")) + n("thoughtsTokenCount");
+        if prompt == 0 && out == 0 { return; }
+        self.a.usage = Usage { input_tokens: prompt.saturating_sub(cached), output_tokens: out, cache_read_tokens: cached.min(prompt), cache_creation_tokens: 0 };
+        self.got_usage = true;
+    }
+    /// Close the turn: exactly one `Usage` event (when the server reported any), then the assembled result.
+    pub fn finish(mut self, sink: &mut dyn FnMut(StreamEvent)) -> TurnResult {
+        self.a.finish_open_tools(sink);
+        if self.got_usage { sink(StreamEvent::Usage(self.a.usage)); }
+        self.a.into_result()
+    }
+}
+
+/// Map a WebSocket close (code, reason) before the turn finished to a model error. In TEXT mode a rejection that looks like
+/// "this model cannot answer in text" is flagged by the caller, which retries in transcription mode.
+pub fn close_error(code: u16, reason: &str, transcribe: bool) -> ModelError {
+    let r = if reason.trim().is_empty() { "no reason given".to_string() } else { reason.trim().to_string() };
+    let lower = r.to_lowercase();
+    let msg = format!("Gemini Live closed the connection ({code}): {r}");
+    if lower.contains("quota") || lower.contains("resource exhausted") || lower.contains("rate limit") || lower.contains("429") {
+        return ModelError::RateLimited { message: msg, retry_after: None };
+    }
+    if lower.contains("api key") || lower.contains("permission") || lower.contains("unauthenticated") || lower.contains("credential") {
+        return ModelError::Auth { status: 401, message: msg };
+    }
+    if lower.contains("not found") || lower.contains("is not supported") && lower.contains("model") {
+        return ModelError::BadRequest { status: 404, message: msg };
+    }
+    match code {
+        1007 | 1008 | 1003 | 1009 => {
+            let hint = if transcribe { "" } else { " (text output rejected: this model may only answer in audio)" };
+            ModelError::BadRequest { status: 400, message: format!("{msg}{hint}") }
+        }
+        1011 | 1012 | 1013 | 1014 | 1001 => ModelError::Unavailable { status: 503, message: msg, retry_after: None },
+        _ => ModelError::Stream(msg),
+    }
+}
+
+/// True when a failed TEXT attempt should be retried as AUDIO + transcription: the server refused the setup (close before
+/// `setupComplete`) with an invalid-payload / policy code, or named audio/voice/modality in the reason.
+pub fn text_rejected(code: u16, reason: &str, setup_done: bool) -> bool {
+    let l = reason.to_lowercase();
+    let named = l.contains("audio") || l.contains("voice") || l.contains("modalit");
+    (!setup_done && matches!(code, 1007 | 1008 | 1003 | 1011)) || (named && !l.contains("quota") && !l.contains("api key"))
+}
+
+/// Backs `provider-settings` Discover: keep models whose `supportedGenerationMethods` contains `bidiGenerateContent`.
+/// `models/gemini-x` -> id `gemini-x`. Free choice stays: nothing is hardcoded and the id box accepts any text.
+pub fn parse_models_list(body: &Value) -> Vec<Value> {
+    body["models"].as_array().map(|a| a.iter().filter_map(|m| {
+        let methods = m["supportedGenerationMethods"].as_array()?;
+        if !methods.iter().any(|x| x == "bidiGenerateContent") { return None; }
+        let full = m["name"].as_str()?;
+        let id = full.strip_prefix("models/").unwrap_or(full);
+        let name = m["displayName"].as_str().filter(|s| !s.is_empty()).unwrap_or(id);
+        Some(json!({"id": id, "name": name}))
+    }).collect()).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn sink() -> (Vec<StreamEvent>, ) { (vec![],) }
+    #[test]
+    fn url_forms() {
+        assert_eq!(ws_url("https://generativelanguage.googleapis.com"), "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent");
+        assert!(ws_url("https://generativelanguage.googleapis.com/v1alpha/").contains(".v1alpha."));
+        assert_eq!(ws_url("http://127.0.0.1:9/ws/x"), "ws://127.0.0.1:9/ws/x");
+    }
+    #[test]
+    fn setup_is_text_only_and_key_free() {
+        let mut r = TurnRequest::new("be brief", vec![json!({"role":"user","content":"hi"})]);
+        r.tools = vec![json!({"name":"Read","description":"read","input_schema":{"$schema":"x","type":"object","additionalProperties":false,"properties":{"path":{"type":["string","null"]}}}})];
+        let b = build_body("gemini-live-x", &r, false);
+        assert_eq!(b["setup"]["model"], "models/gemini-live-x");
+        assert_eq!(b["setup"]["generationConfig"]["responseModalities"], json!(["TEXT"]));
+        assert!(b["setup"].get("outputAudioTranscription").is_none() && b["setup"].get("speechConfig").is_none());
+        assert_eq!(b["setup"]["systemInstruction"]["parts"][0]["text"], "be brief");
+        let p = &b["setup"]["tools"][0]["functionDeclarations"][0]["parameters"];
+        assert!(p.get("$schema").is_none() && p.get("additionalProperties").is_none());
+        assert_eq!(p["properties"]["path"], json!({"type":"string","nullable":true}));
+        assert_eq!(b["clientContent"]["turnComplete"], true);
+        assert!(!b.to_string().contains("key"));
+    }
+    #[test]
+    fn transcribe_mode_setup() {
+        let r = TurnRequest::new("", vec![json!({"role":"user","content":"hi"})]);
+        let b = build_body("m", &r, true);
+        assert!(is_transcribe(&b["setup"]));
+        assert_eq!(b["setup"]["outputAudioTranscription"], json!({}));
+        assert!(b["setup"].get("systemInstruction").is_none());
+    }
+    #[test]
+    fn history_maps_tools_and_merges_roles() {
+        let m = vec![
+            json!({"role":"user","content":"read a"}),
+            json!({"role":"assistant","content":[{"type":"thinking","thinking":"x"},{"type":"text","text":"ok"},{"type":"tool_use","id":"c1","name":"Read","input":{"path":"a"}}]}),
+            json!({"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","content":"data"},{"type":"text","text":"and then?"}]}),
+        ];
+        let c = contents(&m);
+        assert_eq!(c.len(), 3);
+        assert_eq!(c[1]["role"], "model");
+        assert_eq!(c[1]["parts"][1]["functionCall"], json!({"name":"Read","args":{"path":"a"},"id":"c1"}));
+        assert_eq!(c[2]["parts"][0]["functionResponse"], json!({"name":"Read","response":{"output":"data"},"id":"c1"}));
+        assert_eq!(c[2]["parts"][1]["text"], "and then?");
+    }
+    #[test]
+    fn decodes_text_usage_and_turn_complete() {
+        let mut d = LiveDecoder::new(false);
+        let mut ev = vec![];
+        let mut s = |e| ev.push(e);
+        assert!(!d.feed(r#"{"setupComplete":{}}"#, &mut s).unwrap());
+        assert!(d.setup_done());
+        assert!(!d.feed(r#"{"serverContent":{"modelTurn":{"parts":[{"text":"Hel"},{"text":"lo"},{"inlineData":{"mimeType":"audio/pcm","data":"AA=="}}]}}}"#, &mut s).unwrap());
+        assert!(!d.feed(r#"{"serverContent":{"generationComplete":true},"usageMetadata":{"promptTokenCount":10,"responseTokenCount":3}}"#, &mut s).unwrap());
+        assert!(d.feed(r#"{"serverContent":{"turnComplete":true}}"#, &mut s).unwrap());
+        let r = d.finish(&mut s);
+        assert_eq!(r.text(), "Hello");
+        assert_eq!(r.stop_reason, StopReason::EndTurn);
+        assert_eq!(r.usage, Usage { input_tokens: 10, output_tokens: 3, ..Default::default() });
+        assert_eq!(ev.iter().filter(|e| matches!(e, StreamEvent::Usage(_))).count(), 1);
+        assert_eq!(ev.iter().filter(|e| matches!(e, StreamEvent::TextDelta(_))).count(), 2);
+    }
+    #[test]
+    fn transcription_mode_uses_transcript_not_parts() {
+        let mut d = LiveDecoder::new(true);
+        let mut ev = vec![];
+        let mut s = |e| ev.push(e);
+        d.feed(r#"{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"data":"AA=="}},{"text":"ignored duplicate"}]},"outputTranscription":{"text":"Hi "}}}"#, &mut s).unwrap();
+        d.feed(r#"{"serverContent":{"outputTranscription":{"text":"there"},"turnComplete":true}}"#, &mut s).unwrap();
+        assert_eq!(d.finish(&mut s).text(), "Hi there");
+    }
+    #[test]
+    fn tool_call_ends_turn_with_tool_use() {
+        let mut d = LiveDecoder::new(false);
+        let mut ev = vec![];
+        let mut s = |e| ev.push(e);
+        let done = d.feed(r#"{"toolCall":{"functionCalls":[{"id":"f1","name":"Read","args":{"path":"a"}},{"name":"Ls","args":{}}]}}"#, &mut s).unwrap();
+        assert!(done);
+        let r = d.finish(&mut s);
+        assert_eq!(r.stop_reason, StopReason::ToolUse);
+        let calls = r.tool_calls();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0]["id"], "f1");
+        assert_eq!(calls[0]["input"], json!({"path":"a"}));
+        assert_eq!(calls[1]["id"], "live_call_2");
+        assert!(ev.iter().any(|e| matches!(e, StreamEvent::ToolCallDone { name, .. } if name == "Read")));
+    }
+    #[test]
+    fn bad_frames_and_errors() {
+        let mut d = LiveDecoder::new(false);
+        let mut s = |_e| {};
+        assert!(matches!(d.feed("not json", &mut s), Err(ModelError::Stream(_))));
+        assert!(matches!(d.feed(r#"{"error":{"message":"boom"}}"#, &mut s), Err(ModelError::Stream(m)) if m.contains("boom")));
+        let _ = sink();
+    }
+    #[test]
+    fn close_mapping_and_fallback_trigger() {
+        assert!(matches!(close_error(1007, "invalid payload", false), ModelError::BadRequest { message, .. } if message.contains("audio")));
+        assert!(matches!(close_error(1007, "invalid payload", true), ModelError::BadRequest { message, .. } if !message.contains("only answer")));
+        assert!(matches!(close_error(1011, "Quota exceeded", false), ModelError::RateLimited { .. }));
+        assert!(matches!(close_error(1008, "API key not valid", false), ModelError::Auth { .. }));
+        assert!(matches!(close_error(1013, "try later", false), ModelError::Unavailable { .. }));
+        assert!(text_rejected(1007, "", false));
+        assert!(text_rejected(1011, "Cannot extract voices from a non-audio request", true));
+        assert!(!text_rejected(1011, "Quota exceeded", true));
+        assert!(!text_rejected(1007, "bad", true));
+    }
+    #[test]
+    fn models_list_filters_bidi() {
+        let b = json!({"models":[
+            {"name":"models/a-live","displayName":"A Live","supportedGenerationMethods":["bidiGenerateContent"]},
+            {"name":"models/b","displayName":"B","supportedGenerationMethods":["generateContent"]},
+            {"name":"models/c","supportedGenerationMethods":["generateContent","bidiGenerateContent"]}]});
+        let m = parse_models_list(&b);
+        assert_eq!(m, vec![json!({"id":"a-live","name":"A Live"}), json!({"id":"c","name":"c"})]);
+    }
+}

@@ -178,6 +178,8 @@ impl ModelRules {
             ApiType::AnthropicMessages => "{\"max_tokens\":maxOutputTokens}",
             ApiType::OpenAiChat => "{\"max_completion_tokens\":maxOutputTokens}",
             ApiType::OpenAiResponses => "{\"max_output_tokens\":maxOutputTokens}",
+            // Live setup has no output cap the port relies on (unverified per model): leave the frames untouched.
+            ApiType::GoogleLive => "{}",
         };
         let mmap = spec["maxOutputTokens"]["map"].as_str().unwrap_or(default_max);
         let maps = CompiledOptionMaps::compile(rmap, mmap).map_err(|e| ModelError::Config(format!("option map for {model_id}: {e}")))?;

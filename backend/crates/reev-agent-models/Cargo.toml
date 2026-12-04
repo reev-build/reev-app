@@ -10,7 +10,7 @@ workspace = true
 [features]
 default = ["net", "tools"]
 # Blocking HTTPS transport: ureq + rustls(ring) + webpki-roots. Compiles with cargo-ndk (no OpenSSL, no native-tls).
-net = ["dep:ureq"]
+net = ["dep:ureq", "dep:tungstenite", "dep:rustls", "dep:webpki-roots"]
 # WebFetch/WebSearch backends. Pulls reev-agent-tools -> reev-protocol -> portable-pty -> termios (needs the Android termios patch).
 tools = ["dep:reev-agent-tools"]
 # Mirror reev-agent-auth's ProviderRegistry into the ProviderDirectory, AuthManager as TokenSource, registry-backed ProviderAdmin.
@@ -38,5 +38,9 @@ flate2 = { version = "1", default-features = false, features = ["rust_backend"] 
 rusqlite = { version = "0.32", features = ["bundled"] }
 ureq = { version = "2", default-features = false, features = ["tls"], optional = true }
 url = "2"
+# Gemini Live (google-liveapi): blocking WebSocket over rustls with the ring provider (same TLS stack as ureq; no OpenSSL, no tokio).
+tungstenite = { version = "0.24", default-features = false, features = ["handshake"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+webpki-roots = { version = "0.26", optional = true }
 
 [dev-dependencies]

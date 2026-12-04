@@ -26,12 +26,15 @@ pub struct HttpModelClient {
     connect_ms: u64,
     /// Documented alternate base URL, set after the configured one was refused as moved (see `gate::alternate_base`).
     switched_base: std::sync::Mutex<Option<String>>,
+    /// Gemini Live: WebSocket transport, and whether this model was found to need AUDIO + transcription.
+    live: Arc<dyn crate::live_ws::LiveTransport>,
+    live_transcribe: std::sync::atomic::AtomicBool,
 }
 
 impl HttpModelClient {
     pub fn new(endpoint: ModelEndpoint, auth: Arc<dyn AuthSource>, transport: Arc<dyn HttpTransport>, rules: &ModelRules) -> Result<Self, ModelError> {
         let resolved = rules.resolve(&endpoint.model_id, endpoint.api_type, &endpoint.base_url)?;
-        Ok(Self { endpoint, auth, transport, retry: RetryPolicy::default(), sleeper: Arc::new(RealSleeper), resolved, cache_policy: None, gzip_min: None, on_retry: None, last: Default::default(), connect_ms: 0, switched_base: Default::default() })
+        Ok(Self { endpoint, auth, transport, retry: RetryPolicy::default(), sleeper: Arc::new(RealSleeper), resolved, cache_policy: None, gzip_min: None, on_retry: None, last: Default::default(), connect_ms: 0, switched_base: Default::default(), live: Arc::new(crate::live_ws::TungsteniteTransport::default()), live_transcribe: Default::default() })
     }
     /// Default HTTPS transport (ureq + rustls/ring) and the built-in rules.
     #[cfg(feature = "net")]
@@ -50,6 +53,7 @@ impl HttpModelClient {
     pub fn with_connect_ms(mut self, ms: u64) -> Self { self.connect_ms = ms; self }
     /// Timings of the last `stream_turn`: ttfb of the attempt that produced the result, total including retries.
     pub fn last_timings(&self) -> crate::timing::Timings { *self.last.lock().unwrap_or_else(|e| e.into_inner()) }
+    pub fn with_live_transport(mut self, t: Arc<dyn crate::live_ws::LiveTransport>) -> Self { self.live = t; self }
     pub fn with_sleeper(mut self, s: Arc<dyn Sleeper>) -> Self { self.sleeper = s; self }
 
     /// Full request body for a turn (public for tests / debugging / token accounting).
@@ -59,6 +63,7 @@ impl HttpModelClient {
             ApiType::AnthropicMessages => anthropic::build_body(m, req),
             ApiType::OpenAiChat => openai::build_chat_body(m, req),
             ApiType::OpenAiResponses => openai::build_responses_body(m, req),
+            ApiType::GoogleLive => crate::live::build_body(m, req, self.live_forced()),
         };
         let levels = &self.resolved.info.reasoning_levels;
         let level = if levels.is_empty() || levels.contains(&req.reasoning_level) { req.reasoning_level.clone() } else {
@@ -82,6 +87,7 @@ impl HttpModelClient {
             ApiType::AnthropicMessages => anthropic::messages_url(b),
             ApiType::OpenAiChat => openai::chat_url(b),
             ApiType::OpenAiResponses => openai::responses_url(b),
+            ApiType::GoogleLive => crate::live::ws_url(b),
         }
     }
     fn decoder(&self) -> Box<dyn Decoder> {
@@ -89,6 +95,8 @@ impl HttpModelClient {
             ApiType::AnthropicMessages => Box::new(AnthropicDecoder::new()),
             ApiType::OpenAiChat => Box::new(ChatDecoder::new()),
             ApiType::OpenAiResponses => Box::new(ResponsesDecoder::new()),
+            // Gemini Live never goes through the SSE path (`attempt_live`).
+            ApiType::GoogleLive => Box::new(ChatDecoder::new()),
         }
     }
     fn headers(&self) -> Result<Vec<(String, String)>, ModelError> {
@@ -101,7 +109,66 @@ impl HttpModelClient {
         Ok(h)
     }
 
+    fn live_forced(&self) -> bool { self.endpoint.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case(crate::live::FORCE_TRANSCRIBE_HEADER)) }
+
+    /// One Gemini Live turn over a WebSocket. TEXT output first; if the server refuses it (audio-only model), the same attempt
+    /// repeats as AUDIO + output transcription (audio dropped) and the model is remembered as needing it.
+    fn attempt_live(&self, body: &[u8], cancel: &CancelToken, sink: &mut dyn FnMut(StreamEvent)) -> (Result<TurnResult, ModelError>, bool) {
+        use crate::live_ws::{LiveError, LiveRequest, RunError};
+        let mut frames: Value = match serde_json::from_slice(body) { Ok(v) => v, Err(e) => return (Err(ModelError::Config(e.to_string())), false) };
+        let mut headers = match self.auth.headers(self.endpoint.api_type) { Ok(h) => h, Err(e) => return (Err(e), false) };
+        for (k, v) in &self.endpoint.headers {
+            if k.to_ascii_lowercase().starts_with("x-reev-") { continue; }
+            headers.retain(|(x, _)| !x.eq_ignore_ascii_case(k));
+            headers.push((k.clone(), v.clone()));
+        }
+        let url = self.url();
+        let forced = self.live_forced();
+        if !forced && self.live_transcribe.load(std::sync::atomic::Ordering::Relaxed) { crate::live::to_transcribe(&mut frames["setup"]); }
+        let mut fell_back = false;
+        loop {
+            let transcribe = crate::live::is_transcribe(&frames["setup"]);
+            let (setup, content) = (frames["setup"].clone(), frames["clientContent"].clone());
+            let setup_s = serde_json::json!({"setup": setup}).to_string();
+            let content_s = serde_json::json!({"clientContent": content}).to_string();
+            let mut dec = Some(crate::live::LiveDecoder::new(transcribe));
+            let sent = std::time::Instant::now();
+            let mut ttfb: Option<u64> = None;
+            let mut done = false;
+            let mut model_err: Option<ModelError> = None;
+            let r = self.live.run(&LiveRequest { url: &url, headers: &headers, setup: &setup_s, content: &content_s }, cancel, &mut |frame| {
+                if ttfb.is_none() { ttfb = Some(sent.elapsed().as_millis() as u64); }
+                let d = dec.as_mut().expect("decoder lives until the attempt ends");
+                match d.feed(frame, sink) { Ok(d) => { done |= d; Ok(d) } Err(e) => { model_err = Some(e.clone()); Err(e) } }
+            });
+            self.last.lock().unwrap_or_else(|e| e.into_inner()).ttfb_ms = ttfb.unwrap_or(0);
+            let d = dec.take().expect("decoder");
+            let emitted = d.emitted();
+            let (setup_done, gen_done) = (d.setup_done(), d.generation_complete());
+            let err = match r {
+                Ok(()) => return (Ok(d.finish(sink)), emitted),
+                Err(RunError::Model(e)) => return (Err(model_err.unwrap_or(e)), emitted),
+                Err(RunError::Live(LiveError::Cancelled)) => return (Err(ModelError::Cancelled), emitted),
+                Err(RunError::Live(LiveError::Http { status, body })) => return (Err(crate::retry::classify_http(status, &body, None)), emitted),
+                Err(RunError::Live(LiveError::Io(m))) => return (Err(ModelError::Network(m)), emitted),
+                Err(RunError::Live(LiveError::Closed { code, reason })) => {
+                    // Normal close after the model finished generating: the turn is complete.
+                    if gen_done && matches!(code, 1000 | 1005 | 1006) { return (Ok(d.finish(sink)), emitted); }
+                    if !transcribe && !forced && !emitted && !fell_back && crate::live::text_rejected(code, &reason, setup_done) {
+                        fell_back = true;
+                        crate::live::to_transcribe(&mut frames["setup"]);
+                        self.live_transcribe.store(true, std::sync::atomic::Ordering::Relaxed);
+                        continue;
+                    }
+                    crate::live::close_error(code, &reason, transcribe)
+                }
+            };
+            return (Err(err), emitted);
+        }
+    }
+
     fn attempt(&self, body: &[u8], cancel: &CancelToken, sink: &mut dyn FnMut(StreamEvent)) -> (Result<TurnResult, ModelError>, bool) {
+        if self.endpoint.api_type == ApiType::GoogleLive { return self.attempt_live(body, cancel, sink); }
         let mut headers = match self.headers() { Ok(h) => h, Err(e) => return (Err(e), false) };
         let gz;
         let body: &[u8] = match self.gzip_min.filter(|m| body.len() >= *m).and_then(|_| gzip(body)) {

@@ -9,14 +9,17 @@ pub enum ApiType {
     AnthropicMessages,
     OpenAiChat,
     OpenAiResponses,
+    /// Gemini Live (WebSocket BidiGenerateContent), used as a text chat model. See `live.rs`.
+    GoogleLive,
 }
 impl ApiType {
-    /// Provider-config strings (`api.type`). `google-liveapi` is a WebSocket API and is not ported here.
+    /// Provider-config strings (`api.type`).
     pub fn parse(s: &str) -> Option<Self> {
         match s {
             "anthropic-messages" => Some(Self::AnthropicMessages),
             "openai-chat-completions" => Some(Self::OpenAiChat),
             "openai-responses" => Some(Self::OpenAiResponses),
+            "google-liveapi" => Some(Self::GoogleLive),
             _ => None,
         }
     }
@@ -25,6 +28,7 @@ impl ApiType {
             Self::AnthropicMessages => "anthropic-messages",
             Self::OpenAiChat => "openai-chat-completions",
             Self::OpenAiResponses => "openai-responses",
+            Self::GoogleLive => "google-liveapi",
         }
     }
 }

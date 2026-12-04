@@ -20,6 +20,7 @@ fn standard(api: ApiType, token: &str, bearer_only: bool) -> Vec<(String, String
             h.push(("authorization".into(), format!("Bearer {token}")));
             h.push(("anthropic-version".into(), crate::anthropic::ANTHROPIC_VERSION.into()));
         }
+        ApiType::GoogleLive => h.push(("x-goog-api-key".into(), token.into())),
         _ => h.push(("authorization".into(), format!("Bearer {token}"))),
     }
     h
@@ -136,6 +137,9 @@ pub fn from_provider_rule(rule: &Value, model_id: &str, oauth: Option<Arc<dyn To
         Some("api-key") | Some("zhipu-coding-plan-api-key") => Arc::new(StaticKey(cfg["access"]["apiKey"].as_str().unwrap_or("").to_string())),
         other => return Err(ModelError::Config(format!("unsupported access type {other:?}"))),
     };
+    let mut headers: Vec<(String, String)> = headers;
+    // Google Live: opt in to AUDIO + transcription for every turn (default off: TEXT first, automatic fallback).
+    if api_type == ApiType::GoogleLive && cfg["api"]["audioTranscription"] == true { headers.push((crate::live::FORCE_TRANSCRIBE_HEADER.into(), "1".into())); }
     Ok((ModelEndpoint { api_type, base_url, model_id: model_id.into(), headers }, auth))
 }
 

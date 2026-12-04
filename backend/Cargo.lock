@@ -2491,10 +2491,13 @@ dependencies = [
  "reev-context",
  "reev-services",
  "rusqlite",
+ "rustls",
  "serde_json",
  "thiserror 1.0.69",
+ "tungstenite",
  "ureq",
  "url",
+ "webpki-roots 0.26.11",
 ]
 
 [[package]]

@@ -76,6 +76,7 @@ pub fn apply(api: ApiType, base_url: &str, body: &mut Value, policy: &CachePolic
             limit_breakpoints(body, 4);
             if policy.long_ttl && host_is(base_url, "anthropic.com") { set_ttl(body, "1h"); }
         }
+        ApiType::GoogleLive => {}
         ApiType::OpenAiChat | ApiType::OpenAiResponses => {
             if policy.route_key && host_is(base_url, "openai.com") {
                 if let (Some(k), Some(o)) = (session_key.filter(|k| !k.is_empty()), body.as_object_mut()) { o.entry("prompt_cache_key").or_insert(json!(k)); }

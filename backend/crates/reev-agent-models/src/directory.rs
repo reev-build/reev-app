@@ -105,7 +105,7 @@ pub fn validate_rule(rule: &Value) -> Result<(), ModelError> {
     if id.is_empty() { return bad("providerId is required"); }
     let cfg = &rule["config"];
     if !cfg.is_object() { return bad("config must be an object"); }
-    if cfg["api"]["type"].as_str().and_then(ApiType::parse).is_none() { return bad("api.type must be anthropic-messages, openai-chat-completions or openai-responses"); }
+    if cfg["api"]["type"].as_str().and_then(ApiType::parse).is_none() { return bad("api.type must be anthropic-messages, openai-chat-completions, openai-responses or google-liveapi"); }
     let url = cfg["api"]["baseUrl"].as_str().unwrap_or("");
     if !(url.starts_with("https://") || url.starts_with("http://")) || url.len() < 10 { return bad("api.baseUrl must be an http(s) URL"); }
     match cfg["access"]["type"].as_str() {

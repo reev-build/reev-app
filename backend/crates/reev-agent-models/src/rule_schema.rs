@@ -61,7 +61,8 @@ fn access(v: &Value, path: &str, scope: Scope) -> R<()> {
     }
 }
 fn api(v: &Value, path: &str) -> R<()> {
-    let o = strict(v, path, &["type", "baseUrl", "headers"])?;
+    let o = strict(v, path, &["type", "baseUrl", "headers", "audioTranscription"])?;
+    opt(o, "audioTranscription", path, boolean)?;
     opt(o, "type", path, |x, p| enum_of(x, p, &["anthropic-messages", "openai-chat-completions", "openai-responses", "google-liveapi"]))?;
     opt(o, "baseUrl", path, url)?;
     opt(o, "headers", path, |x, p| {

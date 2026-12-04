@@ -54,6 +54,8 @@ pub mod personal_admin;
 #[cfg(feature = "auth")]
 pub mod registry_bridge;
 pub mod sse;
+pub mod live;
+pub mod live_ws;
 pub mod types;
 pub use types::*;
 

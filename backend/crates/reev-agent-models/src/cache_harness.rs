@@ -29,6 +29,7 @@ pub fn segments(api: ApiType, body: &Value) -> Vec<String> {
         ApiType::AnthropicMessages => { if !body["system"].is_null() { out.push(clean(&body["system"]).to_string()); } push_all(&body["messages"], &mut out); }
         ApiType::OpenAiChat => push_all(&body["messages"], &mut out),
         ApiType::OpenAiResponses => { if !body["instructions"].is_null() { out.push(clean(&body["instructions"]).to_string()); } push_all(&body["input"], &mut out); }
+        ApiType::GoogleLive => { if !body["setup"]["systemInstruction"].is_null() { out.push(clean(&body["setup"]["systemInstruction"]).to_string()); } push_all(&body["clientContent"]["turns"], &mut out); }
     }
     out
 }

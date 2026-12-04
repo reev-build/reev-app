@@ -72,13 +72,9 @@ impl Target {
         Ok(())
     }
 
-    /// Why this api format cannot be probed, if it cannot. `google-liveapi` is a WebSocket API the engine
-    /// does not speak (`ApiType::parse` rejects it, so such a provider never lists a model either); a
-    /// GET {base}/models against it only produces a misleading 404. Keep the template for when it is ported.
+    /// Why this api format cannot be probed, if it cannot. None today: `google-liveapi` is spoken by the engine now
+    /// (`live.rs`) and is probed through the REST `models` resource (see `is_live`). Keep the guard for the next api type.
     fn unsupported(&self) -> Option<String> {
-        if self.api_type == "google-liveapi" {
-            return Some("the Live API (google-liveapi) is not supported yet, so its models cannot be listed or tested; use the REST (OpenAI-compatible) Google AI Studio preset instead".into());
-        }
         None
     }
 
@@ -86,10 +82,18 @@ impl Target {
         self.api_type.contains("anthropic")
     }
 
+    /// Google Live API (`google-liveapi`): the chat itself is a WebSocket, Discover/test use the REST `models` resource.
+    fn is_live(&self) -> bool {
+        self.api_type.contains("liveapi")
+    }
+
     /// Versioned API root: Anthropic endpoints live under `/v1`; a base that already ends in `/v1`
-    /// (OpenAI convention) is used as-is.
+    /// (OpenAI convention) is used as-is. Google: `{host}/v1beta` unless the base names a version.
     fn api_root(&self) -> String {
         let b = self.base_url.trim_end_matches('/');
+        if self.is_live() {
+            return if b.ends_with("/v1beta") || b.ends_with("/v1alpha") || b.ends_with("/v1") { b.to_string() } else { format!("{b}/v1beta") };
+        }
         if self.is_anthropic() && !b.ends_with("/v1") {
             format!("{b}/v1")
         } else {
@@ -100,7 +104,9 @@ impl Target {
     fn auth_headers(&self) -> Vec<(String, String)> {
         let mut h = vec![];
         if let Some(k) = &self.api_key {
-            if self.is_anthropic() {
+            if self.is_live() {
+                h.push(("x-goog-api-key".into(), k.clone()));
+            } else if self.is_anthropic() {
                 h.push(("x-api-key".into(), k.clone()));
                 h.push(("anthropic-version".into(), "2023-06-01".into()));
             } else {
@@ -113,7 +119,7 @@ impl Target {
     fn models_request(&self) -> HttpRequest {
         HttpRequest {
             method: "GET",
-            url: format!("{}/models", self.api_root()),
+            url: if self.is_live() { format!("{}/models?pageSize=1000", self.api_root()) } else { format!("{}/models", self.api_root()) },
             headers: self.auth_headers(),
             body: None,
             timeout_ms: DISCOVER_TIMEOUT.as_millis() as u64,
@@ -123,6 +129,11 @@ impl Target {
     /// Smallest billable probe the api format accepts (max_tokens 1; Responses floor is 16).
     fn test_request(&self, model_id: &str) -> HttpRequest {
         let root = self.api_root();
+        if self.is_live() {
+            // The chat is a WebSocket; this checks the key and that the model exists (see `live_model_ok` for the bidi check).
+            let id = model_id.trim().trim_start_matches("models/");
+            return HttpRequest { method: "GET", url: format!("{root}/models/{id}"), headers: self.auth_headers(), body: None, timeout_ms: TEST_TIMEOUT.as_millis() as u64 };
+        }
         let (url, body) = if self.is_anthropic() {
             (
                 format!("{root}/messages"),
@@ -190,6 +201,25 @@ pub fn discover_models_with(client: std::sync::Arc<dyn HttpClient>, target: &Tar
                 Ok(v) => v,
                 Err(e) => return json!({"success": false, "error": {"message": format!("discoverModels: response is not JSON ({e})")}}),
             };
+            if target.is_live() {
+                // models.list: keep what can open a Live (bidiGenerateContent) session; `models/x` -> `x`.
+                let models: Vec<Value> = parsed
+                    .get("models")
+                    .and_then(Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter(|m| live_supports_bidi(m))
+                            .filter_map(|m| {
+                                let full = m.get("name").and_then(Value::as_str)?;
+                                let id = full.strip_prefix("models/").unwrap_or(full);
+                                let name = m.get("displayName").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(id);
+                                Some(json!({"id": id, "name": name}))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                return json!({"success": true, "models": models});
+            }
             let models: Vec<Value> = parsed
                 .get("data")
                 .and_then(Value::as_array)
@@ -208,6 +238,10 @@ pub fn discover_models_with(client: std::sync::Arc<dyn HttpClient>, target: &Tar
     }
 }
 
+fn live_supports_bidi(m: &Value) -> bool {
+    m.get("supportedGenerationMethods").and_then(Value::as_array).is_some_and(|a| a.iter().any(|x| x == "bidiGenerateContent"))
+}
+
 /// Tiny real completion; `Ok(())` only on a 2xx, every other outcome is a readable error.
 pub fn test_connectivity_with(client: std::sync::Arc<dyn HttpClient>, target: &Target, model_id: &str) -> Result<(), String> {
     if let Some(why) = target.unsupported() {
@@ -216,6 +250,12 @@ pub fn test_connectivity_with(client: std::sync::Arc<dyn HttpClient>, target: &T
     let req = target.test_request(model_id);
     let resp = run_with_timeout(TEST_TIMEOUT, "testModelConnectivity", move || client.send(req).map_err(|e| e))?;
     if (200..300).contains(&resp.status) {
+        if target.is_live() {
+            let m: Value = serde_json::from_str(&resp.body).unwrap_or(Value::Null);
+            if !live_supports_bidi(&m) {
+                return Err(format!("testModelConnectivity: {model_id} does not support bidiGenerateContent (Live API)"));
+            }
+        }
         Ok(())
     } else {
         Err(status_error("testModelConnectivity", resp.status, &resp.body))
@@ -308,17 +348,6 @@ mod tests {
     }
 
     #[test]
-    fn live_api_is_refused_with_a_reason_and_sends_nothing() {
-        let (f, rec) = fake(Ok(HttpResponse { status: 200, body: "{}".into() }));
-        let t = Target { base_url: "https://generativelanguage.googleapis.com".into(), api_type: "google-liveapi".into(), api_key: Some("k".into()) };
-        let v = discover_models_with(f.clone(), &t);
-        assert_eq!(v["success"], json!(false));
-        assert!(v["error"]["message"].as_str().unwrap().contains("not supported yet"), "{v}");
-        assert!(test_connectivity_with(f, &t, "m").unwrap_err().contains("not supported yet"));
-        assert!(rec.lock().unwrap().is_none(), "no request may leave for an unsupported api");
-    }
-
-    #[test]
     fn discover_http_error_is_reported_not_thrown() {
         let (f, _) = fake(Ok(HttpResponse { status: 401, body: r#"{"error":{"message":"bad key"}}"#.into() }));
         let v = discover_models_with(f, &openai());
@@ -393,5 +422,35 @@ mod tests {
             "http://nas.lan".into(),
         ]);
         assert_eq!(hosts, ["192.168.1.20", "localhost", "nas.lan"]);
+    }
+
+    fn live() -> Target {
+        Target { base_url: "https://generativelanguage.googleapis.com".into(), api_type: "google-liveapi".into(), api_key: Some("gk".into()) }
+    }
+
+    #[test]
+    fn discover_google_live_keeps_bidi_models_and_uses_header_key() {
+        let body = r#"{"models":[
+            {"name":"models/live-a","displayName":"Live A","supportedGenerationMethods":["bidiGenerateContent"]},
+            {"name":"models/chat-b","displayName":"Chat B","supportedGenerationMethods":["generateContent"]},
+            {"name":"models/live-c","supportedGenerationMethods":["generateContent","bidiGenerateContent"]}]}"#;
+        let (c, rec) = fake(Ok(HttpResponse { status: 200, body: body.into() }));
+        let v = discover_models_with(c, &live());
+        assert_eq!(v["models"], json!([{"id":"live-a","name":"Live A"},{"id":"live-c","name":"live-c"}]));
+        let (url, headers, _) = rec.lock().unwrap().clone().unwrap();
+        assert_eq!(url, "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000");
+        assert!(headers.iter().any(|(k, v)| k == "x-goog-api-key" && v == "gk"));
+        assert!(!url.contains("gk"), "the key never goes in the URL");
+    }
+
+    #[test]
+    fn test_google_live_checks_model_exists_and_supports_bidi() {
+        let (c, rec) = fake(Ok(HttpResponse { status: 200, body: r#"{"name":"models/live-a","supportedGenerationMethods":["bidiGenerateContent"]}"#.into() }));
+        assert!(test_connectivity_with(c, &live(), "live-a").is_ok());
+        assert_eq!(rec.lock().unwrap().clone().unwrap().0, "https://generativelanguage.googleapis.com/v1beta/models/live-a");
+        let (c, _) = fake(Ok(HttpResponse { status: 200, body: r#"{"name":"models/chat-b","supportedGenerationMethods":["generateContent"]}"#.into() }));
+        assert!(test_connectivity_with(c, &live(), "models/chat-b").unwrap_err().contains("bidiGenerateContent"));
+        let (c, _) = fake(Ok(HttpResponse { status: 404, body: r#"{"error":{"message":"not found"}}"#.into() }));
+        assert!(test_connectivity_with(c, &live(), "nope").is_err());
     }
 }

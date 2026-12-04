@@ -35,6 +35,7 @@ fn sse(events: &[(&str, Value)]) -> String {
 /// Minimal valid stream per API, used for the request-capture step and the offline baseline fixtures.
 fn sample_stream(api: ApiType) -> String {
     match api {
+        ApiType::GoogleLive => String::new(), // WebSocket API: covered by tests/live_ws.rs, not by this HTTP smoke tool
         ApiType::AnthropicMessages => sse(&[
             ("message_start", json!({"type":"message_start","message":{"usage":{"input_tokens":5,"output_tokens":1}}})),
             ("content_block_start", json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}})),
@@ -138,6 +139,7 @@ fn record(c: &Cfg) -> Result<(), String> {
         ApiType::AnthropicMessages => reev_agent_models::anthropic::messages_url(&base),
         ApiType::OpenAiChat => reev_agent_models::openai::chat_url(&base),
         ApiType::OpenAiResponses => reev_agent_models::openai::responses_url(&base),
+        ApiType::GoogleLive => return Err("google-liveapi is a WebSocket API; this smoke tool is HTTP only".into()),
     };
     let mut call = ureq::post(&url).set("content-type", "application/json").set("accept", "text/event-stream");
     for (k, v) in StaticKey(key).headers(c.api).map_err(|e| e.to_string())? { call = call.set(&k, &v); }

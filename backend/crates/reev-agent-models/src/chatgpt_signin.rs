@@ -95,13 +95,18 @@ pub fn fetch_codex_models(auth: &AuthManager, key: &str) -> Result<Vec<Value>, S
     Ok(list)
 }
 
-pub struct ChatGptAccountSource { auth: Arc<AuthManager>, builtin: Vec<Value>, target: Target, models: Mutex<Option<(Instant, Vec<String>)>> }
+/// Source of the account's model catalog: `(auth, token key) -> catalog entries`. Default `fetch_codex_models`; tests inject a stub.
+pub type CatalogFn = Arc<dyn Fn(&AuthManager, &str) -> Result<Vec<Value>, String> + Send + Sync>;
+pub struct ChatGptAccountSource { auth: Arc<AuthManager>, builtin: Vec<Value>, target: Target, models: Mutex<Option<(Instant, Vec<String>)>>, catalog: CatalogFn }
 impl ChatGptAccountSource {
-    pub fn new(auth: Arc<AuthManager>, dir: &ProviderDirectory, target: Target) -> Self { Self { auth, builtin: dir.builtin_account_rules(), target, models: Mutex::new(None) } }
-    /// Account model ids: cached live list, refreshed after MODELS_TTL; `None` when the fetch fails (the built-in ids stay).
+    pub fn new(auth: Arc<AuthManager>, dir: &ProviderDirectory, target: Target) -> Self { Self { auth, builtin: dir.builtin_account_rules(), target, models: Mutex::new(None), catalog: Arc::new(fetch_codex_models) } }
+    /// Replace the live catalog fetch (tests; no network).
+    pub fn with_catalog(mut self, f: CatalogFn) -> Self { self.catalog = f; self }
+    /// Account model ids: cached live list, refreshed after MODELS_TTL; `None` when the fetch fails (the provider then lists no
+    /// models but stays entitled, so Discover still works; there are no built-in ids).
     fn live_models(&self) -> Option<Vec<String>> {
         if let Some((at, ids)) = &*lock(&self.models) { if at.elapsed() < MODELS_TTL { return Some(ids.clone()); } }
-        match fetch_codex_models(&self.auth, self.target.token_key()) {
+        match (self.catalog)(&self.auth, self.target.token_key()) {
             Ok(list) => {
                 let ids: Vec<String> = list.iter().filter_map(|m| m["id"].as_str().map(String::from)).collect();
                 *lock(&self.models) = Some((Instant::now(), ids.clone()));
@@ -129,11 +134,11 @@ impl AccountSource for ChatGptAccountSource {
                     // `chatgpt` account key the Codex sign-in saves under; only the flag changes.
                     Target::CodexPlan => {
                         cfg["access"]["entitled"] = json!(true);
-                        // The hardcoded ids are not valid for every account (gpt-5-codex is refused on ChatGPT
-                        // logins): publish the account's own catalog in the backend's priority order.
-                        if let Some(ids) = self.live_models() { cfg["builtinModelIds"] = json!(ids); }
                     }
                 }
+                // No hardcoded ids (they are not valid for every account): publish the account's own catalog in the
+                // backend's priority order. A failed fetch leaves the list empty and the provider entitled.
+                if let Some(ids) = self.live_models() { cfg["builtinModelIds"] = json!(ids); }
             }
         }
         Ok(rules)

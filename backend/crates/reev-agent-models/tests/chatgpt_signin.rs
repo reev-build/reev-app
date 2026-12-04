@@ -14,12 +14,15 @@ fn tok(key: &str, scopes: &[&str], expires_in: i64) -> TokenSet {
         expires_at: (now() as i64 + expires_in) as u64, scopes: scopes.iter().map(|s| s.to_string()).collect(), account: AccountInfo { email: Some("a@b.c".into()), subject: None, account_id: Some("acct".into()) }, extra: Default::default() }
 }
 struct Rig { auth: Arc<AuthManager>, dir: Arc<ProviderDirectory>, rt: Arc<ProviderRuntime>, si: ChatGptSignIn }
-fn rig(target: Target) -> Rig {
+/// Stub live catalog (what the Codex models endpoint would answer); no network.
+fn stub_catalog() -> CatalogFn { Arc::new(|_, _| Ok(vec![json!({"id": "gpt-5-codex"}), json!({"id": "gpt-5"})])) }
+fn rig(target: Target) -> Rig { rig_with(target, stub_catalog()) }
+fn rig_with(target: Target, catalog: CatalogFn) -> Rig {
     let d = std::env::temp_dir().join(format!("cgs-{}-{}", std::process::id(), now()));
     std::fs::create_dir_all(&d).unwrap();
     let dir = Arc::new(ProviderDirectory::from_file(d.join("p.json")));
     let auth = Arc::new(AuthManager::new(Arc::new(MemoryTokenStore::default())));
-    let src = Arc::new(ChatGptAccountSource::new(auth.clone(), &dir, target));
+    let src = Arc::new(ChatGptAccountSource::new(auth.clone(), &dir, target).with_catalog(catalog));
     let rt = Arc::new(ProviderRuntime::new(dir.clone(), Some(src)));
     rt.start();
     let si = ChatGptSignIn::new(auth.clone(), Arc::new(ChatGpt::new(ChatGptConfig::new("REEV", "urn:uuid:00000000-0000-4000-8000-000000000000"))), Some(rt.clone()));
@@ -317,5 +320,32 @@ fn account_view_entries_list_only_entitled_plan_models() {
     assert_eq!(v.len(), 1);
     assert_eq!(v[0]["providerId"], json!(PLAN_PROVIDER_ID));
     let ids: Vec<&str> = v[0]["models"].as_array().unwrap().iter().filter_map(|m| m["modelId"].as_str()).collect();
-    assert_eq!(ids, ["gpt-5-codex", "gpt-5"]);
+    assert_eq!(ids, ["gpt-5-codex", "gpt-5"], "the stub catalog's ids, in its order");
+}
+
+#[test]
+fn a_catalog_with_other_ids_is_published_as_is() {
+    let cat: CatalogFn = Arc::new(|_, key| { assert_eq!(key, PROVIDER_KEY); Ok(vec![json!({"id": "acct-model-b"}), json!({"id": "acct-model-a"})]) });
+    let r = rig_with(Target::CodexPlan, cat);
+    r.auth.save(PROVIDER_KEY, &tok("chatgpt", &["openid"], 3600)).unwrap();
+    r.rt.refresh("t");
+    let v = reev_agent_models::runtime::account_provider_view_entries(&r.dir);
+    let ids: Vec<&str> = v[0]["models"].as_array().unwrap().iter().filter_map(|m| m["modelId"].as_str()).collect();
+    assert_eq!(ids, ["acct-model-b", "acct-model-a"], "nothing hardcoded is mixed in");
+}
+
+#[test]
+fn a_failed_catalog_fetch_lists_no_models_but_the_provider_stays_entitled() {
+    let r = rig_with(Target::CodexPlan, Arc::new(|_, _| Err("chatgpt.network: the models endpoint answered HTTP 403".into())));
+    r.auth.save(PROVIDER_KEY, &tok("chatgpt", &["openid"], 3600)).unwrap();
+    r.rt.refresh("t");
+    assert!(listed(&r).is_empty(), "no hardcoded fallback: nothing to list");
+    assert!(reev_agent_models::runtime::account_provider_view_entries(&r.dir).is_empty());
+    // The provider itself is still entitled with an empty list, so Discover models can fill it later.
+    let src = ChatGptAccountSource::new(r.auth.clone(), &r.dir, Target::CodexPlan).with_catalog(Arc::new(|_, _| Err("x".into())));
+    use reev_agent_models::runtime::AccountSource;
+    let rules = src.snapshot().unwrap();
+    let plan = rules.iter().find(|x| x["providerId"] == PLAN_PROVIDER_ID).unwrap();
+    assert_eq!(plan["config"]["access"]["entitled"], json!(true));
+    assert_eq!(plan["config"]["builtinModelIds"], json!([]));
 }

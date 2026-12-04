@@ -1488,9 +1488,17 @@ class _TableFrameState extends State<_TableFrame> {
     final t = widget.theme;
     // faint hairlines, theme-aware; the outer frame keeps the stronger border
     final inner = BorderSide(color: t.border.withValues(alpha: 0.55), width: 0.75);
+    // Wrap off means "let the long cell be one line and scroll the table".
+    // A flexed intrinsic column cannot do that: Table shrinks flexible columns
+    // to the width it is given, so the cell stayed narrower than its text and
+    // wrapped anyway (measured 473.2px for 583.7px of text). With wrap off the
+    // columns take their own intrinsic width instead, the table grows past the
+    // frame, and the horizontal scroll view does the rest.
     final table = IntrinsicWidth(
       child: Table(
-        defaultColumnWidth: const IntrinsicColumnWidth(flex: 1),
+        defaultColumnWidth: wrap
+            ? const IntrinsicColumnWidth(flex: 1)
+            : const IntrinsicColumnWidth(),
         defaultVerticalAlignment: TableCellVerticalAlignment.top,
         border: TableBorder(horizontalInside: inner, verticalInside: inner),
         children: widget.rowsBuilder(maxCell, wrap),
@@ -1602,8 +1610,14 @@ class _TableFrameState extends State<_TableFrame> {
                         controller: _scroll,
                         scrollDirection: Axis.horizontal,
                         child: ConstrainedBox(
-                          // min-w-full: narrow tables fill the frame
-                          constraints: BoxConstraints(minWidth: box.maxWidth),
+                          // min-w-full: narrow tables fill the frame. With wrap
+                          // off the table must be free to grow past the frame
+                          // instead, or its columns get squeezed back to the
+                          // frame width and the long cell wraps (or clips)
+                          // anyway - which is exactly what the wrap toggle is
+                          // supposed to stop.
+                          constraints: BoxConstraints(
+                              minWidth: _wrap ? box.maxWidth : 0),
                           child: _tableBody(
                             _wrap
                                 ? (box.maxWidth * 0.62).clamp(140.0, 424.0)

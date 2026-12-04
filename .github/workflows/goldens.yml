@@ -91,6 +91,25 @@ jobs:
           git checkout -- packages/reev_settings/test/goldens
           cp /tmp/mp/*.png packages/reev_settings/test/goldens/
 
+      # d223 changed the Deny label colour in the permission dock, so the nine
+      # permission-dock goldens are stale. Only those nine move; everything else
+      # in the package is restored.
+      - name: re-cut the permission dock goldens
+        continue-on-error: true
+        run: |
+          cd packages/reev_session_pane
+          flutter test --update-goldens test/golden_test.dart --plain-name 'permission' \
+            || echo "NOTE: golden_test had other failing tests; goldens were still written"
+          cd ../..
+          mkdir -p /tmp/pd
+          for s in 390x844 412x915 430x932; do
+            cp "packages/reev_session_pane/test/goldens/pane_en_dark_permission_$s.png" /tmp/pd/
+            cp "packages/reev_session_pane/test/goldens/pane_ar_rtl_dark_permission_$s.png" /tmp/pd/
+            cp "packages/reev_session_pane/test/goldens/pane_en_dark_permission_simple_$s.png" /tmp/pd/
+          done
+          git checkout -- packages/reev_session_pane/test/goldens
+          cp /tmp/pd/*.png packages/reev_session_pane/test/goldens/
+
       - name: commit and push
         run: |
           set -e

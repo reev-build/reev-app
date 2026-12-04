@@ -208,6 +208,12 @@ impl EngineExecutor {
             log::info!(target: "REEV", "REEV_V4_ORIGIN ignore value={raw}"); // logcat marker
         }
         let mut params = json!({"sessionId": sid, "text": text});
+        // The admitted command id rides the input: the engine echoes it on a queued item as `sourceCommandId`,
+        // and the bridge stamps it on the userInput row, so the shell can settle its optimistic row either way.
+        params["commandId"] = json!(env.command_id);
+        if let Some(b) = crate::lock_recover(&self.bridge).as_ref() {
+            b.note_input_command(sid, text, &env.command_id);
+        }
         if has_att {
             params["attachments"] = env.payload["attachments"].clone();
         }
@@ -245,6 +251,9 @@ impl EngineExecutor {
                     if let Some(b) = crate::lock_recover(&self.bridge).as_ref() {
                         b.drop_input_origin(sid, text);
                     }
+                }
+                if let Some(b) = crate::lock_recover(&self.bridge).as_ref() {
+                    b.drop_input_command(sid, text);
                 }
                 Self::fail(&c, &m)
             }
@@ -598,6 +607,10 @@ impl CommandExecutor for EngineExecutor {
                 let mut input = None;
                 if let (Some(t), Some(id)) = (first, sid.as_ref()) {
                     let mut sp = json!({"sessionId": id, "text": t});
+                    sp["commandId"] = json!(env.command_id);
+                    if let Some(b) = crate::lock_recover(&self.bridge).as_ref() {
+                        b.note_input_command(id, &t, &env.command_id);
+                    }
                     if !first_atts.is_empty() {
                         sp["attachments"] = json!(first_atts);
                     }
@@ -935,6 +948,41 @@ mod tests {
         let res = ex.execute(&env(json!({"text": "tab", "inputOrigin": "tablet"})), &publisher());
         assert_eq!(res.status, crate::command::AckStatus::Accepted, "{res:?}");
         assert_eq!(row_origin(&bridge, "tab"), None);
+    }
+
+    fn row_command(bridge: &V4Bridge, text: &str) -> Option<Value> {
+        let v = json!({"sessionId": "s1", "event": {"seq": 1, "timestamp": 1, "type": "turn.started", "payload": {"input": text}}});
+        let d = bridge.map(&v, 1, None).unwrap().1;
+        let d: Vec<crate::frame::Delta> = d.into_iter().flatten().collect();
+        d.iter().find_map(|x| match x {
+            crate::frame::Delta::RowAppended { row } => row.rest.get("sourceCommandId").cloned(),
+            _ => None,
+        })
+    }
+
+    // The shell settles an accepted sendText by finding its commandId on the userInput row (or by the ACK's
+    // inputId). An engine-stamped row carried neither, so the composer's accepted-input watchdog fired on
+    // every send and a send whose row never arrived was never settled (device QA: follow-up swallowed).
+    #[test]
+    fn send_text_stamps_the_admitted_command_id_on_the_user_input_row() {
+        let mut r = ServiceRegistry::new();
+        r.register(Arc::new(OkSend));
+        let ex = EngineExecutor { services: r, bridge: Mutex::new(None) };
+        let bridge = Arc::new(V4Bridge::new());
+        <EngineExecutor as CommandExecutor>::set_v4_bridge(&ex, &bridge);
+        let res = ex.execute(&env(json!({"text": "hi", "inputOrigin": "mobile"})), &publisher());
+        assert_eq!(res.status, crate::command::AckStatus::Accepted, "{res:?}");
+        assert_eq!(row_command(&bridge, "hi"), Some(json!("c1")));
+    }
+
+    #[test]
+    fn a_failed_send_leaves_no_pending_command_id() {
+        let ex = EngineExecutor { services: ServiceRegistry::default(), bridge: Mutex::new(None) };
+        let bridge = Arc::new(V4Bridge::new());
+        <EngineExecutor as CommandExecutor>::set_v4_bridge(&ex, &bridge);
+        let r = ex.execute(&env(json!({"text": "hi"})), &publisher());
+        assert_eq!(r.status, crate::command::AckStatus::Failed);
+        assert_eq!(row_command(&bridge, "hi"), None, "failed dispatch must not leave a pending command");
     }
 
     #[test]

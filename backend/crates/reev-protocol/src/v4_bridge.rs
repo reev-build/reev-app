@@ -28,6 +28,11 @@ struct Sess {
     /// `userInput` row by input text. The reference projects the intent's inputOrigin onto the row
     /// (rows.ts:119) and the task-run events carry it from there; nothing in the engine depends on it.
     pending_origins: Vec<(String, String)>,
+    /// The admitted v4 `commandId` handed over the same way, matched onto the `userInput` row by input text
+    /// and stamped there as `sourceCommandId`. The shell settles an accepted sendText by finding that key on
+    /// the row (or by the ACK's inputId); an engine-stamped row used to carry neither, so the composer's
+    /// accepted-input watchdog fired on every send.
+    pending_commands: Vec<(String, String)>,
     /// control.activeWorks while a foreground execution is live (reference snapshot.ts:
     /// the shell reads `foregroundExecutionId` from here to target its Stop command).
     works: Vec<Value>,
@@ -127,6 +132,29 @@ impl V4Bridge {
             .push((text.to_string(), origin.to_string()));
     }
 
+    /// Record the admitted `commandId` of a `sendText` before the engine emits `turn.started`, so the row the
+    /// shell gets back can be matched to the command it is waiting on. Consumed (once) by that row.
+    pub fn note_input_command(&self, session_id: &str, text: &str, command_id: &str) {
+        if command_id.is_empty() {
+            return;
+        }
+        let mut g = crate::lock_recover(&self.s);
+        g.entry(session_id.to_string())
+            .or_default()
+            .pending_commands
+            .push((text.to_string(), command_id.to_string()));
+    }
+
+    /// Drop a pending command whose prompt failed to reach the engine.
+    pub fn drop_input_command(&self, session_id: &str, text: &str) {
+        let mut g = crate::lock_recover(&self.s);
+        if let Some(st) = g.get_mut(session_id) {
+            if let Some(i) = st.pending_commands.iter().rposition(|(t, _)| t == text) {
+                st.pending_commands.remove(i);
+            }
+        }
+    }
+
     /// Drop a pending origin whose prompt failed to reach the engine.
     pub fn drop_input_origin(&self, session_id: &str, text: &str) {
         let mut g = crate::lock_recover(&self.s);
@@ -216,6 +244,10 @@ impl V4Bridge {
                     if let Some(i) = st.pending_origins.iter().position(|(t, _)| *t == text) {
                         let (_, origin) = st.pending_origins.remove(i);
                         extra["inputOrigin"] = json!(origin);
+                    }
+                    if let Some(i) = st.pending_commands.iter().position(|(t, _)| *t == text) {
+                        let (_, cmd) = st.pending_commands.remove(i);
+                        extra["sourceCommandId"] = json!(cmd);
                     }
                     out.push(Delta::RowAppended { row: base(rid, extra) });
                 }

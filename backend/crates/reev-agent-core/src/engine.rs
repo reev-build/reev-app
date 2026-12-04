@@ -156,14 +156,21 @@ pub(crate) struct QItem {
     /// item so a client can tell a guide from a queued follow-up. None for inputs the engine made itself
     /// (goal continuation, mailbox delivery) - no client admitted them, so none is invented.
     pub delivery: Option<String>,
+    /// The v4 `commandId` the input was admitted with, echoed back on the item as `sourceCommandId` so the
+    /// client can settle its optimistic row from the queue instead of waiting on its accepted-input watchdog.
+    /// None for inputs no client admitted.
+    pub command: Option<String>,
 }
 
-/// Queue item as the client sees it: id, text, and the admitted delivery when there was one. The key is
-/// absent, never null, when nothing was admitted.
+/// Queue item as the client sees it: id, text, and the admitted delivery and command id when there were any.
+/// The keys are absent, never null, when nothing was admitted.
 pub(crate) fn queue_item_json(i: &QItem) -> Value {
     let mut v = json!({"queueItemId": i.id, "text": i.text});
     if let Some(d) = &i.delivery {
         v["delivery"] = json!(d);
+    }
+    if let Some(c) = &i.command {
+        v["sourceCommandId"] = json!(c);
     }
     v
 }
@@ -192,7 +199,19 @@ mod steer_front_tests {
     use std::collections::VecDeque;
 
     fn item(id: &str, delivery: Option<&str>) -> QItem {
-        QItem { id: id.into(), text: id.into(), forced: false, intent: None, exec: None, delivery: delivery.map(str::to_string) }
+        QItem { id: id.into(), text: id.into(), forced: false, intent: None, exec: None, delivery: delivery.map(str::to_string), command: None }
+    }
+
+    // The shell settles an accepted send from the queue too, so a queued item reports the client's own id.
+    #[test]
+    fn queue_item_json_reports_the_admitted_command() {
+        let mut i = item("q1", Some("queue"));
+        i.command = Some("cmd-9".into());
+        let v = queue_item_json(&i);
+        assert_eq!(v["sourceCommandId"], json!("cmd-9"));
+        assert_eq!(v["delivery"], json!("queue"));
+        // nothing admitted: the key stays absent rather than null
+        assert!(queue_item_json(&item("q2", None)).get("sourceCommandId").is_none());
     }
 
     #[test]
@@ -895,12 +914,12 @@ impl Engine {
     }
 
     pub(crate) fn send_item(&self, id: &str, text: &str, intent: Option<Value>, exec: Option<Arc<ExecCfg>>) -> Result<Value, RpcError> {
-        self.send_item_delivered(id, text, intent, exec, None)
+        self.send_item_delivered(id, text, intent, exec, None, None)
     }
 
     /// `send_item` with the client's admitted `requestedDelivery` (`startNow | queue | guide`) carried onto the
     /// queue item, so the item can say what the client asked for instead of the engine guessing.
-    pub(crate) fn send_item_delivered(&self, id: &str, text: &str, intent: Option<Value>, exec: Option<Arc<ExecCfg>>, delivery: Option<String>) -> Result<Value, RpcError> {
+    pub(crate) fn send_item_delivered(&self, id: &str, text: &str, intent: Option<Value>, exec: Option<Arc<ExecCfg>>, delivery: Option<String>, command: Option<String>) -> Result<Value, RpcError> {
         let has_extra = intent.as_ref().map_or(false, |i| ["attachments", "conversationQuotes"].iter().any(|k| i[*k].as_array().map_or(false, |a| !a.is_empty())) || i["mentionText"].as_str().map_or(false, |m| !m.is_empty()));
         if text.trim().is_empty() && !has_extra {
             return Err(RpcError::invalid("empty input"));
@@ -919,7 +938,7 @@ impl Engine {
             log::info!("REEV_GUIDE fallback reason=guide.attachments"); // logcat marker
             delivery = Some("queue".to_string());
         }
-        let mut item = QItem { id: new_id("q"), text: text.to_string(), forced: false, intent, exec, delivery };
+        let mut item = QItem { id: new_id("q"), text: text.to_string(), forced: false, intent, exec, delivery, command };
         let mut q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
         if q.running {
             // A turn already being stopped cannot take a steer: the guide falls back to the queue.

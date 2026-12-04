@@ -483,6 +483,7 @@ impl Engine {
                     intent: None,
                     exec: None,
                     delivery: None,
+                    command: None,
                 });
             }
         }

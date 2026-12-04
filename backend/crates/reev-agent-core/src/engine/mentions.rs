@@ -101,7 +101,7 @@ impl Engine {
         if !block.is_empty() { intent["mentionText"] = json!(block); }
         if !attachments.is_empty() { intent["attachments"] = json!(attachments); }
         let intent = if intent.as_object().map_or(true, |o| o.is_empty()) { None } else { Some(intent) };
-        let mut r = self.send_item_delivered(id, text, intent, None, delivery)?;
+        let mut r = self.send_item_delivered(id, text, intent, None, delivery, None)?;
         if !mentions.is_empty() { r["mentions"] = summary; }
         Ok(r)
     }

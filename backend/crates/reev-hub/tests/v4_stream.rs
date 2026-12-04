@@ -397,3 +397,121 @@ fn apply_file_rewind_restores_files_from_the_target_turn_on() {
     assert_eq!(res["applied"], true, "{res}");
     assert_eq!(std::fs::read_to_string(root.join("f.txt")).unwrap(), "v0\n");
 }
+
+/// Device QA (qa-only-6ee99d2): a follow-up typed into a live session after a turn that made three tool
+/// calls vanished - no user row, no reply, no error, and the composer cleared. This drives the same v4
+/// command path the app uses and asserts the follow-up starts its own turn.
+#[test]
+fn follow_up_after_a_tool_call_turn_starts_a_new_turn() {
+    use reev_protocol::command::{parse_command_envelope, AckStatus};
+    use reev_protocol::publisher::{ConversationPublisher, PublisherOptions, SessionSeed};
+    let (h, engine, _t) = boot(vec![
+        vec![
+            ModelEvent::ToolCall(ToolCall { id: "c1".into(), name: "echo".into(), input: json!({"n": 1}) }),
+            ModelEvent::ToolCall(ToolCall { id: "c2".into(), name: "echo".into(), input: json!({"n": 2}) }),
+            ModelEvent::ToolCall(ToolCall { id: "c3".into(), name: "echo".into(), input: json!({"n": 3}) }),
+        ],
+        vec![ModelEvent::Text("first done".into())],
+        vec![ModelEvent::Text("second done".into())],
+    ]);
+    let c = call(&h, "createSession", json!({"workspacePath": "/w"}));
+    let id = c["projection"]["sessionId"].as_str().or_else(|| c["session"]["sessionId"].as_str()).unwrap().to_string();
+    let pubr = ConversationPublisher::new(SessionSeed::empty(&id), "e1".into(), PublisherOptions::default());
+    let run = |kind: &str, payload: Value| {
+        let tag = payload["text"].as_str().unwrap_or("").to_string();
+        let env = parse_command_envelope(&json!({"commandId": format!("c-{kind}-{tag}"), "clientId": "cl", "sessionId": id, "type": kind, "payload": payload, "issuedAt": 1})).unwrap();
+        h.config().executor.execute(&env, &pubr)
+    };
+    assert_eq!(run("sendText", json!({"text": "first", "inputOrigin": "mobile"})).status, AckStatus::Accepted);
+    assert!(engine.wait_idle(&id, Duration::from_secs(5)));
+    assert!(until(|| h.with_session(&id, |p| p.snapshot().state["control"]["phase"] == "completedSuccess").unwrap_or(false)));
+    let q = call(&h, "queueList", json!({"sessionId": id}));
+    assert_eq!(q["running"], json!(false), "turn finished but the session still says running: {q}");
+    assert_eq!(q["items"], json!([]), "{q}");
+    let ack = run("sendText", json!({"text": "follow-up", "inputOrigin": "mobile"}));
+    assert_eq!(ack.status, AckStatus::Accepted, "{:?}", ack.message);
+    assert!(engine.wait_idle(&id, Duration::from_secs(5)));
+    assert!(until(|| h.with_session(&id, |p| p.rows().len() >= 6).unwrap_or(false)));
+    let rows: Vec<Value> = h.with_session(&id, |p| p.rows().iter().map(|r| serde_json::to_value(r).unwrap()).collect()).unwrap();
+    let users: Vec<&str> = rows.iter().filter(|r| r["kind"] == json!("userInput")).map(|r| r["text"].as_str().unwrap_or("")).collect();
+    assert_eq!(users, ["first", "follow-up"], "{rows:?}");
+    // The shell settles an accepted send by this key on the row; without it the composer's watchdog fires.
+    let cmds: Vec<&str> = rows.iter().filter(|r| r["kind"] == json!("userInput")).map(|r| r["sourceCommandId"].as_str().unwrap_or("")).collect();
+    assert_eq!(cmds, ["c-sendText-first", "c-sendText-follow-up"], "{rows:?}");
+    assert!(rows.iter().any(|r| r["kind"] == json!("assistantText") && r["text"] == json!("second done")), "{rows:?}");
+}
+
+/// Same follow-up check when the three tool calls arrive in three separate model steps (what a real turn
+/// looks like), so the steering/drain path between steps is exercised too.
+#[test]
+fn follow_up_after_separate_tool_steps_starts_a_new_turn() {
+    use reev_protocol::command::{parse_command_envelope, AckStatus};
+    use reev_protocol::publisher::{ConversationPublisher, PublisherOptions, SessionSeed};
+    let (h, engine, _t) = boot(vec![
+        vec![ModelEvent::ToolCall(ToolCall { id: "c1".into(), name: "echo".into(), input: json!({"n": 1}) })],
+        vec![ModelEvent::ToolCall(ToolCall { id: "c2".into(), name: "echo".into(), input: json!({"n": 2}) })],
+        vec![ModelEvent::ToolCall(ToolCall { id: "c3".into(), name: "echo".into(), input: json!({"n": 3}) })],
+        vec![ModelEvent::Text("first done".into())],
+        vec![ModelEvent::Text("second done".into())],
+    ]);
+    let c = call(&h, "createSession", json!({"workspacePath": "/w"}));
+    let id = c["projection"]["sessionId"].as_str().or_else(|| c["session"]["sessionId"].as_str()).unwrap().to_string();
+    let pubr = ConversationPublisher::new(SessionSeed::empty(&id), "e1".into(), PublisherOptions::default());
+    let run = |kind: &str, payload: Value| {
+        let tag = payload["text"].as_str().unwrap_or("").to_string();
+        let env = parse_command_envelope(&json!({"commandId": format!("c-{kind}-{tag}"), "clientId": "cl", "sessionId": id, "type": kind, "payload": payload, "issuedAt": 1})).unwrap();
+        h.config().executor.execute(&env, &pubr)
+    };
+    assert_eq!(run("sendText", json!({"text": "first", "inputOrigin": "mobile"})).status, AckStatus::Accepted);
+    assert!(engine.wait_idle(&id, Duration::from_secs(5)));
+    assert!(until(|| h.with_session(&id, |p| p.snapshot().state["control"]["phase"] == "completedSuccess").unwrap_or(false)));
+    let ack = run("sendText", json!({"text": "follow-up", "inputOrigin": "mobile"}));
+    assert_eq!(ack.status, AckStatus::Accepted, "{:?}", ack.message);
+    assert!(engine.wait_idle(&id, Duration::from_secs(5)));
+    assert!(until(|| h.with_session(&id, |p| p.rows().len() >= 6).unwrap_or(false)));
+    let rows: Vec<Value> = h.with_session(&id, |p| p.rows().iter().map(|r| serde_json::to_value(r).unwrap()).collect()).unwrap();
+    let users: Vec<&str> = rows.iter().filter(|r| r["kind"] == json!("userInput")).map(|r| r["text"].as_str().unwrap_or("")).collect();
+    assert_eq!(users, ["first", "follow-up"], "{rows:?}");
+    assert!(rows.iter().any(|r| r["kind"] == json!("assistantText") && r["text"] == json!("second done")), "{rows:?}");
+}
+
+/// The QA turn went through approvals ("always allow in this session"), which is the other state a turn can
+/// leave behind. Same follow-up assertion after an allow-session approval mid-turn.
+#[test]
+fn follow_up_after_an_allow_session_approval_starts_a_new_turn() {
+    use reev_protocol::command::{parse_command_envelope, AckStatus};
+    use reev_protocol::publisher::{ConversationPublisher, PublisherOptions, SessionSeed};
+    let (h, engine, _t) = boot(vec![
+        vec![
+            ModelEvent::ToolCall(ToolCall { id: "c1".into(), name: "write".into(), input: json!({}) }),
+            ModelEvent::ToolCall(ToolCall { id: "c2".into(), name: "write".into(), input: json!({}) }),
+            ModelEvent::ToolCall(ToolCall { id: "c3".into(), name: "write".into(), input: json!({}) }),
+        ],
+        vec![ModelEvent::Text("first done".into())],
+        vec![ModelEvent::Text("second done".into())],
+    ]);
+    let c = call(&h, "createSession", json!({"workspacePath": "/w"}));
+    let id = c["projection"]["sessionId"].as_str().or_else(|| c["session"]["sessionId"].as_str()).unwrap().to_string();
+    let pubr = ConversationPublisher::new(SessionSeed::empty(&id), "e1".into(), PublisherOptions::default());
+    let run = |kind: &str, payload: Value| {
+        let tag = payload.get("text").or_else(|| payload.get("interactionId")).and_then(Value::as_str).unwrap_or("x").to_string();
+        let env = parse_command_envelope(&json!({"commandId": format!("c-{kind}-{tag}"), "clientId": "cl", "sessionId": id, "type": kind, "payload": payload, "issuedAt": 1})).unwrap();
+        h.config().executor.execute(&env, &pubr)
+    };
+    assert_eq!(run("sendText", json!({"text": "first", "inputOrigin": "mobile"})).status, AckStatus::Accepted);
+    assert!(until(|| h.with_session(&id, |p| p.snapshot().state["pendingInteractions"].as_array().is_some_and(|a| a.len() == 1)).unwrap_or(false)));
+    let iid = h.with_session(&id, |p| p.snapshot().state["pendingInteractions"][0]["interactionId"].clone()).unwrap();
+    assert_eq!(run("resolveInteraction", json!({"interactionId": iid, "answer": {"optionId": "allow_session"}})).status, AckStatus::Accepted);
+    assert!(engine.wait_idle(&id, Duration::from_secs(5)));
+    assert!(until(|| h.with_session(&id, |p| p.snapshot().state["control"]["phase"] == "completedSuccess").unwrap_or(false)));
+    let q = call(&h, "queueList", json!({"sessionId": id}));
+    assert_eq!(q["running"], json!(false), "still running after the approved turn: {q}");
+    let ack = run("sendText", json!({"text": "follow-up", "inputOrigin": "mobile"}));
+    assert_eq!(ack.status, AckStatus::Accepted, "{:?}", ack.message);
+    assert!(engine.wait_idle(&id, Duration::from_secs(5)));
+    assert!(until(|| h.with_session(&id, |p| p.rows().len() >= 6).unwrap_or(false)));
+    let rows: Vec<Value> = h.with_session(&id, |p| p.rows().iter().map(|r| serde_json::to_value(r).unwrap()).collect()).unwrap();
+    let users: Vec<&str> = rows.iter().filter(|r| r["kind"] == json!("userInput")).map(|r| r["text"].as_str().unwrap_or("")).collect();
+    assert_eq!(users, ["first", "follow-up"], "{rows:?}");
+    assert!(rows.iter().any(|r| r["kind"] == json!("assistantText") && r["text"] == json!("second done")), "{rows:?}");
+}

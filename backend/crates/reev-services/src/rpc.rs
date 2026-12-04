@@ -127,6 +127,9 @@ impl Services {
     pub fn set_account_models(&self, f: std::sync::Arc<dyn Fn() -> Vec<Value> + Send + Sync>) {
         self.providers.set_account_models(f);
     }
+    pub fn set_account_discover(&self, f: crate::provider_config::AccountDiscover) {
+        self.providers.set_account_discover(f);
+    }
 
     fn dispatch(&self, channel: &str, method: &str, a: &[Value]) -> ServiceResult<Value> {
         match channel {

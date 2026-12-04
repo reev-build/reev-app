@@ -481,6 +481,19 @@ fn db_profile_clear_and_test_connection_failure() {
 }
 
 #[test]
+fn account_provider_discover_uses_the_device_hook() {
+    let d = tempfile::tempdir().unwrap();
+    let s = svc(&d);
+    // no hook: an unknown account id is the usual "not found" envelope
+    assert_eq!(s.call("provider-settings", "discoverModels", &[json!("account:chatgpt-plan")]).unwrap()["success"], json!(false));
+    s.set_account_discover(std::sync::Arc::new(|pid: &str| (pid == "account:chatgpt-plan").then(|| json!({"success": true, "models": [{"id": "gpt-x", "name": "GPT X"}]}))));
+    let v = s.call("provider-settings", "discoverModels", &[json!("account:chatgpt-plan")]).unwrap();
+    assert_eq!((v["success"].clone(), v["models"][0]["id"].clone()), (json!(true), json!("gpt-x")));
+    // other ids still take the personal-provider path
+    assert_eq!(s.call("provider-settings", "discoverModels", &[json!("custom-x")]).unwrap()["success"], json!(false));
+}
+
+#[test]
 fn model_config_keys_whitelist_and_new_flags() {
     let d = tempfile::tempdir().unwrap();
     let s = svc(&d);

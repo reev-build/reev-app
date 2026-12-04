@@ -47,9 +47,69 @@ fn entitled_for(auth: &AuthManager, target: Target) -> bool {
     }
 }
 
-pub struct ChatGptAccountSource { auth: Arc<AuthManager>, builtin: Vec<Value>, target: Target }
+/// Codex backend model catalog (what the Codex CLI lists): `GET <codex base>/models?client_version=`.
+pub const CODEX_MODELS_URL: &str = "https://chatgpt.com/backend-api/codex/models";
+/// The backend gates the catalog on this query value; bump it if the list comes back empty.
+pub const CODEX_CLIENT_VERSION: &str = "0.142.5";
+const MODELS_TIMEOUT: Duration = Duration::from_secs(10);
+const MODELS_TTL: Duration = Duration::from_secs(600);
+
+/// Codex `/models` body -> `[{id, displayName, ...}]` in the backend's priority order. Keeps entries the picker
+/// would show (`visibility` absent or "list", `supported_in_api` not false), drops blank/duplicate slugs.
+/// Pure; unit-tested without network.
+pub fn parse_codex_models(body: &Value) -> Vec<Value> {
+    let mut rows: Vec<(i64, usize, Value)> = vec![];
+    let mut seen = std::collections::HashSet::new();
+    for (i, m) in body["models"].as_array().into_iter().flatten().enumerate() {
+        let id = m["slug"].as_str().or(m["id"].as_str()).unwrap_or("").trim();
+        let vis = m["visibility"].as_str().unwrap_or("list");
+        if id.is_empty() || vis != "list" || m["supported_in_api"] == json!(false) || !seen.insert(id.to_string()) { continue; }
+        let mut v = json!({"id": id, "displayName": m["display_name"].as_str().filter(|d| !d.is_empty()).unwrap_or(id)});
+        if let Some(c) = m["context_window"].as_u64().or(m["max_context_window"].as_u64()) { v["contextWindow"] = json!(c); }
+        if let Some(l) = m["default_reasoning_level"].as_str() { v["defaultReasoningLevel"] = json!(l); }
+        rows.push((m["priority"].as_i64().unwrap_or(i64::MAX), i, v));
+    }
+    rows.sort_by_key(|r| (r.0, r.1));
+    rows.into_iter().map(|r| r.2).collect()
+}
+
+/// Live model list for the signed-in ChatGPT account (bearer + `chatgpt-account-id`, like the Codex CLI).
+pub fn fetch_codex_models(auth: &AuthManager, key: &str) -> Result<Vec<Value>, String> {
+    let t = auth.load_token_set(key).map_err(|_| "chatgpt.notSignedIn: sign in with ChatGPT first".to_string())?;
+    let mut headers: Vec<(String, String)> = vec![
+        ("Authorization".into(), format!("Bearer {}", t.access_token)),
+        ("Accept".into(), "application/json".into()),
+        ("originator".into(), "codex_cli_rs".into()),
+    ];
+    if let Some(id) = t.account.account_id { headers.push(("chatgpt-account-id".into(), id)); }
+    let url = format!("{CODEX_MODELS_URL}?client_version={CODEX_CLIENT_VERSION}");
+    let http = Http::new("reev/reev-agent-auth");
+    let resp = run_with_timeout(MODELS_TIMEOUT, move || {
+        http.request("GET", &url, &headers.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect::<Vec<_>>(), reev_agent_auth::http::Body::None)
+            .map_err(|e| format!("chatgpt.network: could not reach ChatGPT ({e})"))
+    })?;
+    if !(200..300).contains(&resp.status) { return Err(format!("chatgpt.network: the models endpoint answered HTTP {}", resp.status)); }
+    let data: Value = serde_json::from_str(&resp.body).map_err(|e| format!("chatgpt.failed: the models response was not JSON ({e})"))?;
+    let list = parse_codex_models(&data);
+    if list.is_empty() { return Err("chatgpt.failed: the account has no visible models (client_version may need a bump)".into()); }
+    Ok(list)
+}
+
+pub struct ChatGptAccountSource { auth: Arc<AuthManager>, builtin: Vec<Value>, target: Target, models: Mutex<Option<(Instant, Vec<String>)>> }
 impl ChatGptAccountSource {
-    pub fn new(auth: Arc<AuthManager>, dir: &ProviderDirectory, target: Target) -> Self { Self { auth, builtin: dir.builtin_account_rules(), target } }
+    pub fn new(auth: Arc<AuthManager>, dir: &ProviderDirectory, target: Target) -> Self { Self { auth, builtin: dir.builtin_account_rules(), target, models: Mutex::new(None) } }
+    /// Account model ids: cached live list, refreshed after MODELS_TTL; `None` when the fetch fails (the built-in ids stay).
+    fn live_models(&self) -> Option<Vec<String>> {
+        if let Some((at, ids)) = &*lock(&self.models) { if at.elapsed() < MODELS_TTL { return Some(ids.clone()); } }
+        match fetch_codex_models(&self.auth, self.target.token_key()) {
+            Ok(list) => {
+                let ids: Vec<String> = list.iter().filter_map(|m| m["id"].as_str().map(String::from)).collect();
+                *lock(&self.models) = Some((Instant::now(), ids.clone()));
+                Some(ids)
+            }
+            Err(e) => { eprintln!("chatgpt models: {e}"); None }
+        }
+    }
 }
 impl AccountSource for ChatGptAccountSource {
     fn snapshot(&self) -> Result<Vec<Value>, String> {
@@ -69,6 +129,9 @@ impl AccountSource for ChatGptAccountSource {
                     // `chatgpt` account key the Codex sign-in saves under; only the flag changes.
                     Target::CodexPlan => {
                         cfg["access"]["entitled"] = json!(true);
+                        // The hardcoded ids are not valid for every account (gpt-5-codex is refused on ChatGPT
+                        // logins): publish the account's own catalog in the backend's priority order.
+                        if let Some(ids) = self.live_models() { cfg["builtinModelIds"] = json!(ids); }
                     }
                 }
             }
@@ -551,7 +614,33 @@ impl ChatGptSignIn {
             "provider.auth.chatgpt.status" => Ok(self.status()),
             "provider.auth.chatgpt.signOut" => self.sign_out(),
             "provider.auth.chatgpt.quota" => Ok(self.quota(args)),
+            // Discover models for the signed-in account: {success:true, models:[{id, displayName, ...}]}.
+            "provider.auth.chatgpt.models" => Ok(match fetch_codex_models(&self.p.auth, PROVIDER_KEY) {
+                Ok(models) => json!({"success": true, "models": models}),
+                Err(e) => quota_error(&e),
+            }),
             _ => Err(format!("unknown method {method}")),
         }
+    }
+}
+
+#[cfg(test)]
+mod codex_models_tests {
+    use super::*;
+    /// Shape of the Codex backend catalog (fields as listed by the Codex CLI and proxies that read it).
+    #[test]
+    fn catalog_is_filtered_and_ordered_by_priority() {
+        let body = json!({"models":[
+            {"slug":"gpt-5.5-mini","display_name":"GPT-5.5 Mini","visibility":"list","supported_in_api":true,"priority":3},
+            {"slug":"gpt-5.5","display_name":"GPT-5.5","visibility":"list","supported_in_api":true,"priority":1,"context_window":272000,"default_reasoning_level":"medium"},
+            {"slug":"internal-x","visibility":"hide","priority":0},
+            {"slug":"no-api","visibility":"list","supported_in_api":false,"priority":2},
+            {"slug":"gpt-5.5","visibility":"list","priority":9},
+            {"slug":" ","visibility":"list"}]});
+        let l = parse_codex_models(&body);
+        let ids: Vec<&str> = l.iter().filter_map(|m| m["id"].as_str()).collect();
+        assert_eq!(ids, ["gpt-5.5", "gpt-5.5-mini"]);
+        assert_eq!((l[0]["displayName"].clone(), l[0]["contextWindow"].clone(), l[0]["defaultReasoningLevel"].clone()), (json!("GPT-5.5"), json!(272000), json!("medium")));
+        assert!(parse_codex_models(&json!({"models":[]})).is_empty() && parse_codex_models(&json!({"error":"x"})).is_empty());
     }
 }

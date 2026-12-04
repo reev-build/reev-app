@@ -232,16 +232,23 @@ pub struct ProviderConfigService {
     /// Entitled sign-in account providers (e.g. `account:chatgpt-plan`) for the model-selection
     /// view; supplied by the device wiring, which owns the provider directory.
     account_models: Mutex<Option<Arc<dyn Fn() -> Vec<Value> + Send + Sync>>>,
+    /// Live model discovery for sign-in account providers (`account:*`, no stored key): `Some(result)` when the
+    /// hook owns the provider id, in the `discoverModels` result shape.
+    account_discover: Mutex<Option<AccountDiscover>>,
 }
+pub type AccountDiscover = Arc<dyn Fn(&str) -> Option<Value> + Send + Sync>;
 
 impl ProviderConfigService {
     pub fn new(file: PathBuf) -> Self {
-        Self { file, queue: Mutex::new(()), account_models: Mutex::new(None) }
+        Self { file, queue: Mutex::new(()), account_models: Mutex::new(None), account_discover: Mutex::new(None) }
     }
 
     /// Device wiring: entitled account providers to merge into the model-selection view.
     pub fn set_account_models(&self, f: Arc<dyn Fn() -> Vec<Value> + Send + Sync>) {
         *self.account_models.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+    pub fn set_account_discover(&self, f: AccountDiscover) {
+        *self.account_discover.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
     }
     fn read_doc(&self) -> ServiceResult<Doc> {
         let raw = match std::fs::read_to_string(&self.file) {
@@ -355,6 +362,8 @@ impl ProviderConfigService {
     /// `provider-settings.discoverModels(providerId[, draft])`: GET {baseUrl}/models through the
     /// hub (key never leaves the host). Saved config is the target; the draft overlays unsaved edits.
     pub fn discover_models(&self, provider_id: &str, draft: Option<&Value>) -> ServiceResult<Value> {
+        let hook = self.account_discover.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(r) = hook.and_then(|h| h(provider_id)) { return Ok(r); }
         let target = self.probe_target(provider_id, draft)?;
         match target {
             Err(message) => Ok(json!({"success": false, "error": {"message": message}})),

@@ -313,6 +313,17 @@ pub fn build_production_agent(
                 reev_agent_models::runtime::account_provider_view_entries(&dir)
             }));
         }
+        // Settings > Discover models on the ChatGPT-login provider: the account's own Codex catalog (no stored key).
+        {
+            let auth = auth_mgr.clone();
+            tokens.set_account_discover(std::sync::Arc::new(move |pid: &str| {
+                if pid != reev_agent_models::chatgpt_signin::PLAN_PROVIDER_ID { return None; }
+                Some(match reev_agent_models::chatgpt_signin::fetch_codex_models(&auth, reev_agent_auth::chatgpt::PROVIDER_KEY) {
+                    Ok(list) => serde_json::json!({"success": true, "models": list.iter().map(|m| serde_json::json!({"id": m["id"], "name": m["displayName"]})).collect::<Vec<_>>()}),
+                    Err(e) => serde_json::json!({"success": false, "error": {"message": e}}),
+                })
+            }));
+        }
         let signin = Arc::new(reev_agent_models::chatgpt_signin::ChatGptSignIn::new_codex(
             auth_mgr.clone(),
             Arc::new(reev_agent_auth::codex_legacy::CodexLegacy::default()),

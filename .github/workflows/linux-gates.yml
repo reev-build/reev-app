@@ -74,11 +74,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with: { workspaces: "backend -> target" }
       - name: git identity for review tests
+        # System-level on purpose: services_e2e.rs leaves HOME pointing at a
+        # deleted temp dir (lines 438 and 1482), so a --global identity is
+        # unreachable for later tests in the same process. This is a workaround
+        # for that test-isolation bug, not a fix for it.
         run: |
-          git config --global user.email "ci@reev.build"
-          git config --global user.name "REEV CI"
+          sudo git config --system user.email "ci@reev.build"
+          sudo git config --system user.name "REEV CI"
       - name: system deps
         run: sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev
       - name: cargo test
         working-directory: backend
-        run: cargo test --no-fail-fast -p reev-protocol -p reev-hub -p reev-extensions -p reev-agent-models -p reev-supervisor
+        run: cargo test --no-fail-fast -p reev-protocol -p reev-hub -p reev-extensions -p reev-agent-models -p reev-supervisor -p reev-agent-core

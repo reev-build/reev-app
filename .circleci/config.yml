@@ -34,6 +34,10 @@ jobs:
     # silently mid-suite on pipeline #43 (log ends without a summary), the
     # same memory ceiling the local box hit. 8 GB keeps the gates honest.
     resource_class: large
+    environment:
+      # The ws fixture tests default to ../../reev/crates/... (a Flutter-only
+      # sibling layout); in this repo the fixtures live in the Rust crate.
+      REEV_FIXTURES: /home/circleci/project/backend/crates/reev-protocol/tests/fixtures
     steps:
       - checkout
       - restore_cache:

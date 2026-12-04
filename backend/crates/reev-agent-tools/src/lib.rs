@@ -363,6 +363,12 @@ impl ToolCtx {
         let pair = crate::lock_recover(&self.root_remap).clone();
         let Some((from, to)) = pair else { return n };
         let c = canon_existing(&n);
+        // <files>/gen-ui is the widget output root the prompt names ("Write widget files under <files>/gen-ui/widgets/")
+        // and the one place the visualize directive resolves from. Remapped into the workspace the file was written
+        // where nothing reads it. It stays a sandbox root (files_dir is one), so no new access is granted.
+        if c.starts_with(from.join("gen-ui")) {
+            return n;
+        }
         if c.starts_with(&from) && !c.starts_with(&to) {
             if let Ok(rel) = c.strip_prefix(&from) {
                 return to.join(rel);

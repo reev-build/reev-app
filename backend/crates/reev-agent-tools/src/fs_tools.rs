@@ -760,6 +760,12 @@ mod tests {
         let w2 = r.execute(&ctx, "Write", json!({"file_path":abs.to_str().unwrap(),"content":"yo"}));
         assert!(!w2.is_error, "{}", w2.text);
         assert!(ws.join("docs").join("b.txt").is_file(), "absolute write should land in workspace");
+        // gen-ui widget output is the exception: the directive path must stay where the model wrote it
+        let g = files.join("gen-ui").join("widgets").join("w.html");
+        let w5 = r.execute(&ctx, "Write", json!({"file_path":g.to_str().unwrap(),"content":"<p/>"}));
+        assert!(!w5.is_error, "{}", w5.text);
+        assert!(g.is_file(), "gen-ui widget must land at the path it was written to");
+        assert!(!ws.join("gen-ui").exists(), "and must not be duplicated into the workspace");
         // Read resolves through the same remap
         let rd = r.execute(&ctx, "Read", json!({"file_path":"a.txt"}));
         assert!(rd.text.contains("hi"), "{}", rd.text);

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reev_state/reev_state.dart';
 
+import 'catalog.dart';
 import 'port.dart';
 import 'session_view.dart';
 
@@ -196,7 +197,12 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
         sessionId: arg.sessionId,
         text: wireText,
         mention: submitted.mention,
-        modelSelection: submitted.modelSelection,
+        // Only a model the catalog still has may travel: a stale pick (a
+        // removed model, or a saved default from another account) is dropped
+        // here rather than sent and refused by the engine.
+        modelSelection: validModelSelection(
+            submitted.modelSelection,
+            ref.read(sessionModelCatalogProvider(arg.sessionId))),
         attachmentRefs: refs,
         delivery: delivery,
         heldDisposition: disposition,

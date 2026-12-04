@@ -194,6 +194,20 @@ ModelCatalog catalogWithCurrent(ModelCatalog c, Object? settings) {
   ]);
 }
 
+/// A saved model selection that is still real: the same shape the draft and
+/// the send request use (`{providerId, modelId, thought}`), or null when the
+/// catalog no longer has that model. A dead pick - a model removed from the
+/// account, like `gpt-5-codex` under a ChatGPT plan - must never be shown as
+/// selected and never travel to the engine, which answers it with a 400.
+Map<String, dynamic>? validModelSelection(Object? sel, ModelCatalog c) {
+  if (sel is! Map) return null;
+  final pid = '${sel['providerId'] ?? ''}';
+  final mid = '${sel['modelId'] ?? ''}';
+  if (pid.isEmpty || mid.isEmpty) return null;
+  final exists = c.models.any((m) => m.providerId == pid && m.id == mid);
+  return exists ? sel.cast<String, dynamic>() : null;
+}
+
 /// Commits a pick on a session: command `switchModelConfig`
 /// {provider, model, thought}; thought is the level value, or "" to keep.
 Future<bool> commitModelConfig(WidgetRef ref, String sessionId, ModelOption m,

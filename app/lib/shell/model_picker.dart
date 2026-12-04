@@ -42,7 +42,6 @@ class ModelPickerBody extends ConsumerStatefulWidget {
 
 class _ModelPickerBodyState extends ConsumerState<ModelPickerBody> {
   String? _providerId;
-  String _query = '';
   int? _thought;
 
   @override
@@ -82,16 +81,8 @@ class _ModelPickerBodyState extends ConsumerState<ModelPickerBody> {
           .select((s) => s.snapshot?.rest['settings'])),
       widget.catalog);
 
-  List<ModelOption> _visible() {
-    final q = _query.trim().toLowerCase();
-    return [
-      for (final m in widget.catalog.modelsOf(_providerId ?? ''))
-        if (q.isEmpty ||
-            m.label.toLowerCase().contains(q) ||
-            m.id.toLowerCase().contains(q))
-          m,
-    ];
-  }
+  List<ModelOption> _visible() =>
+      widget.catalog.modelsOf(_providerId ?? '');
 
   void _pick(ModelOption m) {
     final d = _thought ??
@@ -124,7 +115,10 @@ class _ModelPickerBodyState extends ConsumerState<ModelPickerBody> {
         .clamp(0, thoughtLevels.isEmpty ? 0 : thoughtLevels.length - 1);
     final selectedModel = visible.where((m) => m.id == sel?.id).firstOrNull;
     return SafeArea(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
+      child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
         Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(20, 12, 12, 4),
           child: Row(children: [
@@ -143,27 +137,20 @@ class _ModelPickerBodyState extends ConsumerState<ModelPickerBody> {
             ),
           ]),
         ),
+        // A saved model the catalog no longer has is treated as UNSET: nothing
+        // is checked in the list, and this line asks for a pick instead of
+        // showing the dead model as current (requirement: never show it as
+        // selected, never send it - see validModelSelection).
         if (_removed)
           Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(20, 0, 20, 8),
             child: Text(r.modelRemovedPickAnother,
                 key: const ValueKey('modelPicker.removed'),
-                style: TextStyle(fontSize: 13, color: colors.destructive)),
+                style: TextStyle(fontSize: 13, color: colors.foregroundSubtle)),
           ),
-        Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(20, 0, 20, 8),
-          child: TextField(
-            key: const ValueKey('modelPicker.search'),
-            onChanged: (v) => setState(() => _query = v),
-            decoration: InputDecoration(
-              isDense: true,
-              hintText: r.chatToolbarModelSearchPlaceholder,
-              prefixIcon: const Icon(Icons.search, size: 18),
-              border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10)),
-            ),
-          ),
-        ),
+        // Reference ComposerModelMenu.tsx: the provider row sits directly under
+        // the header, then a separator and the "Models" label (:207-211). The
+        // reference has no search field in this menu.
         SizedBox(
           height: 44,
           child: ListView(
@@ -184,6 +171,21 @@ class _ModelPickerBodyState extends ConsumerState<ModelPickerBody> {
                   ),
                 ),
             ],
+          ),
+        ),
+        // Reference: a separator, then the Models label over the list
+        // (ComposerModelMenu.tsx:205-211).
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(20, 6, 20, 0),
+          child: Divider(height: 1, color: colors.border.withValues(alpha: 0.5)),
+        ),
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 20, 4),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(r.chatToolbarCombinedModels,
+                key: const ValueKey('modelPicker.modelsLabel'),
+                style: TextStyle(fontSize: 12, color: colors.foregroundSubtle)),
           ),
         ),
         if (visible.isEmpty)

@@ -73,12 +73,43 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('search filters the provider list', (t) async {
+  testWidgets('the reference layout: provider row, Models label, no search',
+      (t) async {
     await _mount(t);
-    await t.enterText(find.byKey(const ValueKey('modelPicker.search')), 'codex');
+    // Reference ComposerModelMenu.tsx:207-211 - provider row, separator, then
+    // the Models label over the list. No search field in that menu.
+    expect(find.byKey(const ValueKey('modelPicker.modelsLabel')), findsOneWidget);
+    expect(find.byKey(const ValueKey('modelPicker.search')), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a saved model the catalog dropped is unset, not selected',
+      (t) async {
+    // The session's saved model is gpt-5-codex, which this account cannot use:
+    // nothing may be checked, the pick prompt shows, and Discover stays one
+    // tap away.
+    t.view.physicalSize = const Size(1080, 2400);
+    t.view.devicePixelRatio = 2.625;
+    addTearDown(t.view.reset);
+    final transport = _Transport();
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        conversationTransportProvider.overrideWithValue(transport),
+        modelCatalogProvider.overrideWithValue(_catalog),
+      ],
+      child: MaterialApp(
+        theme: ReevTheme.zaiDark(),
+        localizationsDelegates: AppL10n.delegates,
+        supportedLocales: AppL10n.supportedLocales,
+        locale: const Locale('en'),
+        home: Scaffold(
+          body: ModelPickerBody(sessionId: 's1', catalog: _catalog),
+        ),
+      ),
+    ));
     await t.pump(const Duration(milliseconds: 200));
-    expect(find.text('gpt-5-codex'), findsOneWidget);
-    expect(find.text('gpt-5'), findsNothing);
+    expect(find.byIcon(Icons.check), findsNothing);
+    expect(find.byKey(const ValueKey('modelPicker.discover')), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 

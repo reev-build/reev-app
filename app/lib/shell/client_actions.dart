@@ -4,12 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_composer/reev_composer.dart';
-import 'package:reev_design/reev_design.dart';
 import 'package:reev_state/reev_state.dart';
 
 import '../l10n/app_localization.dart';
 import '../router.dart';
 import 'mention_hub.dart' show isHubBroadcastEvent;
+import 'model_picker.dart' show ModelPickerBody;
 
 /// Delta-39 clientAction handling. UI-owned slash commands (/review, /model)
 /// are intercepted hub-side: the sendText ACK carries
@@ -80,57 +80,11 @@ class ModelPickerSheet extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final r = context.r;
-    final colors = context.colors;
     final catalog = ref.watch(sessionModelCatalogProvider(sessionId));
+    // Nothing to pick: the setup entries (sign in / add a key) instead of an
+    // empty list.
     if (catalog.models.isEmpty) return const ModelSetupSheet();
-    final removed = currentModelMissing(
-        ref.watch(conversationProvider(sessionId)
-            .select((s) => s.snapshot?.rest['settings'])),
-        catalog);
-    Widget header(String t) => Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(20, 12, 20, 4),
-          child: Text(t,
-              style: TextStyle(fontSize: 12, color: colors.foregroundSubtle)),
-        );
-    return SafeArea(
-      child: ListView(
-        shrinkWrap: true,
-        children: [
-          Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 20, 8),
-            child: Text(r.composerModel,
-                style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: colors.foreground)),
-          ),
-          if (removed)
-            Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(20, 0, 20, 8),
-              child: Text(r.modelRemovedPickAnother,
-                  key: const ValueKey('modelPicker.removed'),
-                  style: TextStyle(fontSize: 13, color: colors.destructive)),
-            ),
-          for (final p in catalog.providers) ...[
-            header(p.label),
-            for (final m in catalog.modelsOf(p.id))
-              ListTile(
-                minTileHeight: 48,
-                title: Text(m.label),
-                onTap: () {
-                  final d = m.defaultThought == null
-                      ? -1
-                      : m.thoughtValues.indexOf(m.defaultThought!);
-                  unawaited(commitModelConfig(ref, sessionId, m,
-                      thoughtIndex: d >= 0 ? d : null));
-                  Navigator.of(context).pop();
-                },
-              ),
-          ],
-        ],
-      ),
-    );
+    return ModelPickerBody(sessionId: sessionId, catalog: catalog);
   }
 }
 

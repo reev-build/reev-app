@@ -13,6 +13,17 @@ pub struct EngineExecutor {
     pub bridge: Mutex<Option<Arc<crate::v4_bridge::V4Bridge>>>,
 }
 
+/// The one line a send leaves in logcat. After a swallowed follow-up the question is whether the engine took
+/// the input as a new turn or queued it, and which id the ACK handed the shell back - `delivery=queue` with an
+/// `inputId` of a queue item is a very different bug from `delivery=startNow` with a turn id.
+fn send_ack_line(result: &str, delivery: Option<&str>, input_id: Option<&str>) -> String {
+    format!(
+        "REEV_V4_ACK cmd=sendMessage result={result} delivery={} inputId={}",
+        delivery.unwrap_or("-"),
+        input_id.filter(|i| !i.is_empty()).unwrap_or("-"),
+    )
+}
+
 impl EngineExecutor {
     fn raw(&self, cmd: &str, params: Value) -> Result<Value, (String, String)> {
         match self.services.dispatch(&format!("host/zcode-session/{cmd}"), params) {
@@ -237,11 +248,13 @@ impl EngineExecutor {
                 if input_id.is_empty() {
                     input_id = env.command_id.clone();
                 }
+                log::info!("{}", send_ack_line("accepted", Some(delivery), Some(&input_id))); // logcat marker
                 let mut r = ExecResult::accepted(vec![]);
                 r.result = Some(json!({"type": "inputAccepted", "delivery": delivery, "inputId": input_id}));
                 r
             }
             Err((c, m)) => {
+                log::info!("{}", send_ack_line("err", None, None)); // logcat marker
                 if noted.is_some() {
                     if let Some(b) = crate::lock_recover(&self.bridge).as_ref() {
                         b.drop_input_source(sid, text);
@@ -621,7 +634,7 @@ impl CommandExecutor for EngineExecutor {
                         }
                         Ok(sent) => {
                             let delivery = if sent["queued"].as_bool() == Some(true) { "queue" } else { "startNow" };
-                            log::info!("REEV_V4_ACK cmd=sendMessage result=accepted"); // logcat marker
+                            log::info!("{}", send_ack_line("accepted", Some(delivery), Some(&env.command_id))); // logcat marker
                             input = Some(json!({"delivery": delivery, "inputId": env.command_id}));
                         }
                     }
@@ -862,6 +875,22 @@ mod tests {
         }))
         .unwrap()
     }
+    // After a swallowed follow-up, the logcat line has to say whether the engine started a turn or queued the
+    // input, and which id the ACK handed back; without it the QA logcat cannot tell those two apart.
+    #[test]
+    fn the_send_ack_line_names_delivery_and_input_id() {
+        let l = send_ack_line("accepted", Some("startNow"), Some("turn-abc"));
+        assert!(l.contains("cmd=sendMessage result=accepted"), "{l}");
+        assert!(l.contains("delivery=startNow") && l.contains("inputId=turn-abc"), "{l}");
+        let l = send_ack_line("accepted", Some("queue"), Some("q-3"));
+        assert!(l.contains("delivery=queue") && l.contains("inputId=q-3"), "{l}");
+        // nothing to name: dashes, never an empty field that reads like a truncated line
+        let l = send_ack_line("err", None, None);
+        assert!(l.contains("delivery=-") && l.contains("inputId=-"), "{l}");
+        let l = send_ack_line("accepted", Some("startNow"), Some(""));
+        assert!(l.ends_with("inputId=-"), "{l}");
+    }
+
     fn publisher() -> ConversationPublisher {
         ConversationPublisher::new(SessionSeed::empty("s1"), "e1".into(), PublisherOptions::default())
     }

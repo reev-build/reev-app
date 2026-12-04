@@ -86,3 +86,47 @@ jobs:
       - name: cargo test
         working-directory: backend
         run: cargo test --no-fail-fast -p reev-protocol -p reev-hub -p reev-extensions -p reev-agent-models -p reev-supervisor -p reev-agent-core -p reev-android
+  android-aarch64:
+    # Cross-check that the model stack still builds for the NDK. reev-agent-models
+    # took direct tungstenite + rustls(ring) + webpki-roots deps for Gemini Live,
+    # and the host target proves nothing about aarch64-linux-android. Its own job
+    # on purpose: a failure here is its own line and does not hide the Dart and
+    # Rust results, and it runs on a fresh runner so the disk cleanup above cannot
+    # delete the preinstalled NDK.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.90.0
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: "backend -> target" }
+      - name: ndk clang for aarch64
+        run: |
+          set -e
+          ndk="${ANDROID_NDK_LATEST_HOME:-}"
+          if [ -z "$ndk" ] || [ ! -d "$ndk" ]; then
+            ndk=$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/ndk/* 2>/dev/null | sort -V | tail -1)
+          fi
+          echo "NDK: $ndk"
+          tc="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          if [ ! -d "$tc" ]; then
+            echo "no NDK llvm toolchain under $ndk"
+            ls -d "$ndk"/toolchains/llvm/prebuilt/* || true
+            exit 1
+          fi
+          api=$(ls "$tc"/aarch64-linux-android*-clang | sed -E 's/.*android([0-9]+)-clang$/\1/' | sort -n | head -1)
+          echo "API level: $api"
+          {
+            echo "CC_aarch64_linux_android=$tc/aarch64-linux-android${api}-clang"
+            echo "CXX_aarch64_linux_android=$tc/aarch64-linux-android${api}-clang++"
+            echo "AR_aarch64_linux_android=$tc/llvm-ar"
+            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$tc/aarch64-linux-android${api}-clang"
+          } >> "$GITHUB_ENV"
+      - name: cargo check aarch64-linux-android (reev-agent-models)
+        working-directory: backend
+        run: cargo check -p reev-agent-models --target aarch64-linux-android

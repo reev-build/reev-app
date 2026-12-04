@@ -13694,8 +13694,6 @@ class ReevL10nEn extends ReevL10n {
   String get settingsUsageSectionDescription =>
       'Built from local app session history.';
 
-
-
   @override
   String get settingsUsageSectionDescriptionRemote =>
       'Synced from the selected provider monitor API for real token and tool usage.';

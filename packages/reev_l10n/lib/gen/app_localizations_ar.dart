@@ -13679,8 +13679,6 @@ class ReevL10nAr extends ReevL10n {
   String get settingsUsageSectionDescription =>
       'مبنية على سجل جلسات التطبيق المحلي.';
 
-
-
   @override
   String get settingsUsageSectionDescriptionRemote =>
       'مزامنة من واجهة مراقبة المزوّد المحدد للحصول على استخدام الرموز والأدوات الفعلي.';

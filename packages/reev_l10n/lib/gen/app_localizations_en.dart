@@ -11643,6 +11643,13 @@ class ReevL10nEn extends ReevL10n {
       'Google Live API';
 
   @override
+  String get settingsModelProviderAudioTranscription => 'Audio transcription';
+
+  @override
+  String get settingsModelProviderAudioTranscriptionHint =>
+      'Transcribe spoken input to text. Off by default. Only used by Google Live API providers.';
+
+  @override
   String get settingsModelProviderAnthropicEndpoint => 'Anthropic endpoint';
 
   @override

@@ -49,6 +49,14 @@ const providerTemplateCatalog = <ProviderTemplateItem>[
     apiKeyUrl: 'https://aistudio.google.com/apikey',
   ),
   ProviderTemplateItem(
+    id: 'google-ai-studio-liveapi',
+    name: 'Google Gemini Live',
+    // The engine builds the WebSocket path from the host: no path here.
+    baseUrl: 'https://generativelanguage.googleapis.com',
+    apiFormat: 'google-liveapi',
+    apiKeyUrl: 'https://aistudio.google.com/apikey',
+  ),
+  ProviderTemplateItem(
     id: 'openrouter',
     name: 'OpenRouter',
     baseUrl: 'https://openrouter.ai/api/v1',

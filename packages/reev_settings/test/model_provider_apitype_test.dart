@@ -19,7 +19,7 @@ void main() {
         name: 'Live',
         status: ProviderStatus.notConfigured,
         baseUrl: 'https://a.example/v1',
-        apiFormat: 'google-liveapi',
+        apiFormat: 'acme-future-api',
       ),
     ];
     await pumpAt(
@@ -28,12 +28,12 @@ void main() {
       const Size(1200, 1600),
     );
     // Shown as the stored type, and the supported chips cannot change it.
-    expect(find.text('google-liveapi'), findsWidgets);
+    expect(find.text('acme-future-api'), findsWidgets);
     await t.tap(find.text('Chat'));
     await t.pump();
     await t.tap(find.text('Save'));
     await t.pumpAndSettle();
-    expect(saved?.apiFormat, 'google-liveapi');
+    expect(saved?.apiFormat, 'acme-future-api');
     expect(realException(t), isNull);
   });
 
@@ -79,7 +79,7 @@ void main() {
         id: 'live',
         name: 'Live Only Co',
         baseUrl: 'https://live.example',
-        apiFormat: 'google-liveapi',
+        apiFormat: 'acme-future-api',
       ),
     ];
     await pumpAt(

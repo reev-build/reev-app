@@ -15377,6 +15377,14 @@
   "@settingsModelProviderApiFormatTitleGoogleLiveApi": {
     "description": "Source key: settings.modelProvider.apiFormat.title.googleLiveApi"
   },
+  "settingsModelProviderAudioTranscription": "Audio transcription",
+  "@settingsModelProviderAudioTranscription": {
+    "description": "Toggle label for api.audioTranscription on a google-liveapi provider"
+  },
+  "settingsModelProviderAudioTranscriptionHint": "Transcribe spoken input to text. Off by default. Only used by Google Live API providers.",
+  "@settingsModelProviderAudioTranscriptionHint": {
+    "description": "Hint under the audio transcription toggle"
+  },
   "settingsModelProviderAnthropicEndpoint": "Anthropic endpoint",
   "@settingsModelProviderAnthropicEndpoint": {
     "description": "Source key: settings.modelProvider.anthropicEndpoint"

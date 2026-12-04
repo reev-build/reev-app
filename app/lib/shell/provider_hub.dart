@@ -71,6 +71,7 @@ List<ProviderItem> providersFromView(Map<String, dynamic> v) {
             ],
             baseUrl: '${api['baseUrl'] ?? ''}',
             apiFormat: '${api['type'] ?? 'openai-chat-completions'}',
+            audioTranscription: api['audioTranscription'] == true,
             apiKeySet: keySet,
             enabled: e['enabled'] != false,
             modelMeta: {
@@ -110,6 +111,10 @@ Map<String, dynamic> _config(ProviderDraft d, Map prev) {
   final api = Map<String, dynamic>.from(
     prev['api'] is Map ? prev['api'] as Map : const {},
   )..addAll({'type': d.apiFormat, 'baseUrl': d.baseUrl});
+  // baseUrl goes as typed: the engine builds the Live WebSocket path itself.
+  if (d.apiFormat == 'google-liveapi') {
+    api['audioTranscription'] = d.audioTranscription;
+  }
   final access = Map<String, dynamic>.from(
     prev['access'] is Map ? prev['access'] as Map : const {},
   )..remove('apiKeySet');

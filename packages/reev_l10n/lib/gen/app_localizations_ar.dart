@@ -11623,6 +11623,13 @@ class ReevL10nAr extends ReevL10n {
       'Google Live API';
 
   @override
+  String get settingsModelProviderAudioTranscription => 'تحويل الصوت إلى نص';
+
+  @override
+  String get settingsModelProviderAudioTranscriptionHint =>
+      'نسخ المدخلات الصوتية إلى نص. متوقف افتراضيًا. يُستخدم فقط مع مزودي Google Live API.';
+
+  @override
   String get settingsModelProviderAnthropicEndpoint => 'نقطة نهاية Anthropic';
 
   @override

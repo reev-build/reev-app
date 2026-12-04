@@ -3467,6 +3467,8 @@
   "settingsModelProviderApiFormatTitleResponses": "Responses",
   "settingsModelProviderApiFormatTitleAnthropicMessages": "Anthropic messages",
   "settingsModelProviderApiFormatTitleGoogleLiveApi": "Google Live API",
+  "settingsModelProviderAudioTranscription": "تحويل الصوت إلى نص",
+  "settingsModelProviderAudioTranscriptionHint": "نسخ المدخلات الصوتية إلى نص. متوقف افتراضيًا. يُستخدم فقط مع مزودي Google Live API.",
   "settingsModelProviderAnthropicEndpoint": "نقطة نهاية Anthropic",
   "settingsModelProviderAnthropicEndpointPlaceholder": "مثل https://api.anthropic.com",
   "settingsModelProviderOpenaiEndpoint": "نقطة نهاية OpenAI",

@@ -40,6 +40,7 @@ const _formats = <String, String>{
   'openai-chat-completions': 'Chat',
   'openai-responses': 'Responses',
   'anthropic-messages': 'Anthropic',
+  'google-liveapi': 'Google Live',
 };
 
 const _modalities = <String>['text', 'image', 'video', 'audio', 'pdf'];
@@ -48,6 +49,7 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
   String? _selected;
   String? _loaded;
   String _format = 'openai-chat-completions';
+  bool _audio = false;
   String? _error;
   bool _busy = false;
   bool _picker = false;
@@ -86,6 +88,7 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
     _format = p.apiFormat.isEmpty || p.apiFormat == 'OpenAI'
         ? 'openai-chat-completions'
         : p.apiFormat;
+    _audio = p.audioTranscription;
     _error = null;
   }
 
@@ -414,6 +417,30 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
             l.settingsModelProviderEndpointPath(_formats[_format] ?? _format),
             style: t.sm.copyWith(color: c.foregroundSubtle),
           ),
+          if (_format == 'google-liveapi') ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _fieldLabel(l.settingsModelProviderAudioTranscription),
+                      Text(
+                        l.settingsModelProviderAudioTranscriptionHint,
+                        style: t.sm.copyWith(color: c.foregroundSubtle),
+                      ),
+                    ],
+                  ),
+                ),
+                Switch(
+                  key: const ValueKey('audio-transcription'),
+                  value: _audio,
+                  onChanged: editable ? (v) => setState(() => _audio = v) : null,
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 12),
           _fieldLabel(l.settingsModelProviderApiKey),
           Stack(
@@ -495,7 +522,12 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
   }
 
   ProviderTemplateItem? _templateFor(ProviderItem p) {
-    final catalog = _c.providerTemplates ?? providerTemplateCatalog;
+    final all = _c.providerTemplates ?? providerTemplateCatalog;
+    // Same api type first: Gemini REST and Gemini Live share a host.
+    final catalog = [
+      ...all.where((x) => x.apiFormat == p.apiFormat),
+      ...all.where((x) => x.apiFormat != p.apiFormat),
+    ];
     for (final tpl in catalog) {
       if (p.baseUrl.isNotEmpty && p.baseUrl.startsWith(tpl.baseUrl)) {
         return tpl;
@@ -528,6 +560,7 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
                 baseUrl: _url.text.trim(),
                 apiKey: _key.text,
                 apiFormat: _format,
+                audioTranscription: _audio,
               ),
             ),
       () => _mutateProvider(
@@ -536,6 +569,7 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
           name: _name.text.trim().isEmpty ? p.name : _name.text.trim(),
           baseUrl: _url.text.trim(),
           apiFormat: _format,
+          audioTranscription: _audio,
           apiKeySet: p.apiKeySet || _key.text.isNotEmpty,
         ),
       ),

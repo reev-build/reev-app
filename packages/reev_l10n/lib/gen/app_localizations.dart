@@ -20172,6 +20172,10 @@ abstract class ReevL10n {
   /// **'Google Live API'**
   String get settingsModelProviderApiFormatTitleGoogleLiveApi;
 
+  String get settingsModelProviderAudioTranscription;
+
+  String get settingsModelProviderAudioTranscriptionHint;
+
   /// Source key: settings.modelProvider.anthropicEndpoint
   ///
   /// In en, this message translates to:

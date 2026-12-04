@@ -741,6 +741,7 @@ class ProviderItem {
     this.modelLabels = const {},
     this.enabled = true,
     this.modelMeta = const {},
+    this.audioTranscription = false,
   });
   final String id;
   final String name;
@@ -751,6 +752,9 @@ class ProviderItem {
   /// Wire api type: openai-chat-completions | openai-responses |
   /// anthropic-messages (legacy fixtures carry a display name).
   final String apiFormat;
+
+  /// google-liveapi only: api.audioTranscription (default off).
+  final bool audioTranscription;
   final bool builtIn;
   final bool apiKeySet;
 
@@ -778,6 +782,7 @@ class ProviderItem {
     modelLabels: modelLabels,
     enabled: enabled,
     modelMeta: modelMeta,
+    audioTranscription: audioTranscription,
   );
 
   ProviderItem copyWith({
@@ -785,6 +790,7 @@ class ProviderItem {
     ProviderStatus? status,
     String? baseUrl,
     String? apiFormat,
+    bool? audioTranscription,
     bool? apiKeySet,
     bool? enabled,
     Map<String, String>? modelLabels,
@@ -801,6 +807,7 @@ class ProviderItem {
     modelLabels: modelLabels ?? this.modelLabels,
     enabled: enabled ?? this.enabled,
     modelMeta: modelMeta ?? this.modelMeta,
+    audioTranscription: audioTranscription ?? this.audioTranscription,
   );
 }
 
@@ -812,8 +819,12 @@ class ProviderDraft {
     this.apiKey = '',
     this.apiFormat = 'openai-chat-completions',
     this.modelId = '',
+    this.audioTranscription = false,
   });
   final String name, baseUrl, apiKey, apiFormat, modelId;
+
+  /// Written to api.audioTranscription for google-liveapi only.
+  final bool audioTranscription;
 }
 
 class MemoryFileItem {

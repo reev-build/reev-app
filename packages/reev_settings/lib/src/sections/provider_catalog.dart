@@ -44,7 +44,7 @@ const providerTemplateCatalog = <ProviderTemplateItem>[
   ProviderTemplateItem(
     id: 'gemini',
     name: 'Google Gemini',
-    baseUrl: 'https://generativelanguage.googleapis.com',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
     apiFormat: 'openai-chat-completions',
     apiKeyUrl: 'https://aistudio.google.com/apikey',
   ),

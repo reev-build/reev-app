@@ -343,6 +343,11 @@ class _FilesState extends ConsumerState<_Files> {
   TextEditingController? _editCtl;
   bool _saving = false;
 
+  /// The read that filled the viewer. Its revision is what a save sends back;
+  /// null means the read did not cover the whole file, so there is nothing to
+  /// send and an edit must not be written.
+  TextFileRead? _read;
+
   FilesOps? get _ops {
     final rpc = ref.read(hostRpcProvider);
     return rpc == null ? null : FilesOps(rpc);
@@ -404,18 +409,44 @@ class _FilesState extends ConsumerState<_Files> {
   Future<void> _save() async {
     final src = _source;
     final o = _ops;
+    final read = _read;
     if (src == null || o == null || _saving) return;
+    if (read == null || read.revision == null) {
+      // No revision: the loaded text is a partial read, so writing it back
+      // would overwrite the rest of the file. Say so instead of writing.
+      ReevToaster.show(context,
+          message: widget.strings.viewerTruncatedDetail('256 KiB'),
+          kind: ReevToastKind.warning);
+      return;
+    }
     setState(() => _saving = true);
     final text = _editCtl?.text ?? '';
     try {
-      await o.write(src.path, text);
+      await o.save(read, text);
+      // The revision just used is spent. Re-read so the next save is a real
+      // optimistic write too; if that read fails, no revision is kept and the
+      // edit button goes away rather than offering a blind write.
+      TextFileRead? after;
+      try {
+        after = await o.readTextFile(src.path, length: kTextReadMaxBytes);
+      } catch (_) {
+        after = null;
+      }
       if (!mounted) return;
       setState(() {
+        _read = after;
         _content = ViewerContent.ready(text);
         _editing = false;
       });
     } catch (e) {
-      if (mounted) await showFilesError(context, ref, e, onGranted: () {});
+      if (!mounted) return;
+      if (RegExp(r'changed since|revision', caseSensitive: false).hasMatch('$e')) {
+        ReevToaster.show(context,
+            message: context.r.codeViewerEditConflict,
+            kind: ReevToastKind.warning);
+      } else {
+        await showFilesError(context, ref, e, onGranted: () {});
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -475,6 +506,7 @@ class _FilesState extends ConsumerState<_Files> {
     setState(() {
       _source = src;
       _editing = false;
+      _read = null;
       _content = const ViewerContent.loading();
     });
     final gen = ++_loadGen;
@@ -511,26 +543,30 @@ class _FilesState extends ConsumerState<_Files> {
       setState(() => _content = const ViewerContent.imageUnavailable());
       return;
     }
-    final rpc = ref.read(hostRpcProvider);
-    if (rpc == null) {
+    final ops = _ops;
+    if (ops == null) {
       setState(() => _content = const ViewerContent.missing());
       return;
     }
     try {
-      final res = await rpc('host/file/readTextFile', {
-        'path': src.path,
-        'length': 400 * 1024,
-      });
+      // 256 KiB is the hub's clamp; asking for more is silently cut to this.
+      final res = await ops.readTextFile(src.path, length: kTextReadMaxBytes);
       if (gen != _loadGen || !mounted) return;
-      if (res is Map && res['isBinary'] == true) {
+      if (res.isBinary) {
         setState(() => _content = const ViewerContent.binary());
         return;
       }
-      var text = res is Map ? '${res['content'] ?? ''}' : '';
-      final truncated = res is Map && res['truncated'] == true;
+      var text = res.content;
       final lines = text.split('\n');
-      if (lines.length > 2000) text = lines.take(2000).join('\n');
-      setState(() => _content = ViewerContent.ready(text, truncated: truncated));
+      // The 2000-line display cap makes the shown text a partial view too, so
+      // it must count as truncated: editing what is shown would drop the rest.
+      final linesCapped = lines.length > 2000;
+      if (linesCapped) text = lines.take(2000).join('\n');
+      setState(() {
+        _read = res;
+        _content =
+            ViewerContent.ready(text, truncated: res.truncated || linesCapped);
+      });
     } catch (e) {
       if (gen == _loadGen && mounted) {
         setState(() => _content = const ViewerContent.missing());
@@ -601,7 +637,8 @@ class _FilesState extends ConsumerState<_Files> {
     final canEdit = _source != null &&
         _source!.kind == ViewerKind.file &&
         _content.state == ViewerContentState.ready &&
-        !_content.truncated;
+        !_content.truncated &&
+        _read?.revision != null;
     final l = widget.strings.edit;
     final pane = FileManagerPane(
         controller: c,

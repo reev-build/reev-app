@@ -7,6 +7,75 @@ import 'all_files_access.dart';
 import 'host_services.dart';
 import 'hub_error_text.dart';
 
+/// The hub's text limits (reev-protocol `files.rs`): a read with no `length`
+/// returns at most 128 KiB, a `length` is clamped to 256 KiB, and a write over
+/// 256 KiB is refused outright.
+const int kTextReadDefaultBytes = 128 * 1024;
+const int kTextReadMaxBytes = 256 * 1024;
+
+/// One `readTextFile` reply.
+///
+/// [revision] is set only when the hub read the whole file from offset 0. That
+/// string is the only proof a save can offer that it is not overwriting a
+/// change made elsewhere, so a partial or truncated read carries no revision
+/// and cannot be saved back.
+class TextFileRead {
+  const TextFileRead({
+    required this.path,
+    required this.content,
+    required this.offset,
+    required this.bytesRead,
+    required this.totalBytes,
+    required this.truncated,
+    required this.isBinary,
+    this.revision,
+  });
+
+  factory TextFileRead.fromWire(Map<dynamic, dynamic> m) {
+    int i(String k) => m[k] is num ? (m[k] as num).toInt() : 0;
+    final offset = i('offset');
+    final bytesRead = i('bytesRead');
+    final total = i('totalBytes');
+    final binary = m['isBinary'] == true;
+    final rev = m['revision'];
+    return TextFileRead(
+      path: '${m['path'] ?? ''}',
+      content: binary ? '' : '${m['content'] ?? ''}',
+      offset: offset,
+      bytesRead: bytesRead,
+      totalBytes: total,
+      // Explicit, never implied: a truncated read must not look complete, even
+      // when the hub leaves the flag out.
+      truncated: m['truncated'] is bool
+          ? m['truncated'] as bool
+          : offset + bytesRead < total,
+      isBinary: binary,
+      revision: rev is String && rev.isNotEmpty ? rev : null,
+    );
+  }
+
+  final String path, content;
+  final int offset, bytesRead, totalBytes;
+  final bool truncated, isBinary;
+  final String? revision;
+
+  /// Whole file, from byte 0, readable as text: the only state a save can be
+  /// built from.
+  bool get isWholeTextFile =>
+      !isBinary && !truncated && offset == 0 && revision != null;
+}
+
+/// A save that cannot be built because the read it would be based on did not
+/// cover the whole file. Raised instead of writing without a revision, which
+/// the hub treats as create-only and then refuses with "Path already exists".
+class TextEditUnavailable implements Exception {
+  const TextEditUnavailable(this.path);
+  final String path;
+  @override
+  String toString() =>
+      'cannot save $path: the loaded read is partial, so it has no revision';
+}
+
 /// Hub `file` channel (absolute paths; allowed roots only). Each command takes
 /// one named JSON object. There is exactly one channel and it is singular:
 /// `host/files/...` answers nowhere, which is why a save from the files screen
@@ -18,16 +87,44 @@ class FilesOps {
   Future<Object?> _f(String cmd, Map<String, dynamic> p) =>
       _rpc('host/file/$cmd', p);
 
-  /// Full text of [path], or null when the hub reports it as binary.
-  Future<String?> readText(String path) async {
-    final r = await _f('readTextFile', {'path': path});
-    if (r is! Map) return null;
-    if (r['isBinary'] == true) return null;
-    return '${r['content'] ?? ''}';
+  /// Read text from [path]. Omit [length] for the hub's 128 KiB default; any
+  /// length is clamped to 256 KiB, so a bigger file comes back truncated.
+  Future<TextFileRead> readTextFile(String path,
+      {int offset = 0, int? length}) async {
+    final params = <String, dynamic>{'path': path};
+    if (offset != 0) params['offset'] = offset;
+    if (length != null) params['length'] = length;
+    final r = await _f('readTextFile', params);
+    return TextFileRead.fromWire(r is Map ? r : const {});
   }
 
-  Future<void> write(String path, String content) =>
-      _f('writeTextFile', {'path': path, 'content': content, 'overwrite': true});
+  /// Full text of [path], or null when the hub reports it as binary.
+  Future<String?> readText(String path) async {
+    final r = await readTextFile(path);
+    return r.isBinary ? null : r.content;
+  }
+
+  /// Save an edit over the file [read] came from.
+  ///
+  /// `writeTextFile` takes no `overwrite` flag: without `expectedRevision` the
+  /// hub writes create-only and fails with "Path already exists", and with a
+  /// stale one it fails with "File changed since it was loaded". So the
+  /// revision is required here, and a partial read refuses rather than
+  /// writing blindly over the rest of the file.
+  Future<void> save(TextFileRead read, String content) async {
+    final rev = read.revision;
+    if (rev == null) throw TextEditUnavailable(read.path);
+    await _f('writeTextFile', {
+      'path': read.path,
+      'content': content,
+      'expectedRevision': rev,
+    });
+  }
+
+  /// Create a file that must not exist yet: no revision, so the hub refuses an
+  /// existing path.
+  Future<void> createText(String path, String content) =>
+      _f('writeTextFile', {'path': path, 'content': content});
   // Same channel: createFile, createDirectory, deletePath, rename{path,newPath}.
   Future<void> create(String path, {required bool dir}) =>
       _f(dir ? 'createDirectory' : 'createFile', {'path': path});

@@ -4,6 +4,7 @@
 #[cfg(feature = "hub")]
 pub mod bind_policy;
 pub mod bootstrap;
+#[cfg(feature = "hub")]
 pub mod channel;
 pub mod config;
 pub mod policy;

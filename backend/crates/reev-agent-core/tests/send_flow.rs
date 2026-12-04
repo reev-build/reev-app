@@ -205,3 +205,31 @@ fn subagents_carry_a_title_for_every_child_including_ended_ones() {
     let live = subs.iter().find(|s| s["title"] == json!("Subagent")).unwrap();
     assert_eq!(live["status"], json!("idle"), "{r}");
 }
+
+// Device report: send A, stop it, send a new task B, and the engine ran the OLD queued input first. A follow-up
+// typed while A ran sat in the queue through the stop and ran ahead of B.
+#[test]
+fn send_a_stop_send_b_runs_only_b() {
+    let m = Arc::new({
+        let mut m = ScriptedModel::new(vec![vec![ModelEvent::Text("reply-a".into())], vec![ModelEvent::Text("reply-b".into())]]);
+        m.delay_ms = 400;
+        m
+    });
+    let e = Engine::new(EngineConfig::new(Arc::new(MemStore::default()), m.clone(), Arc::new(FakeTools)));
+    let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    e.handle("session/send", json!({"sessionId": id, "text": "task-a", "commandId": "cmd-a"})).unwrap();
+    std::thread::sleep(Duration::from_millis(60));
+    let q = e.handle("session/send", json!({"sessionId": id, "text": "late-follow-up", "commandId": "cmd-a2"})).unwrap();
+    assert_eq!(q["queued"], true);
+    e.handle("session/stop", json!({"sessionId": id})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(10)), "a stopped turn must leave the session idle, not chain the queue");
+    assert_eq!(e.handle("session/queue", json!({"sessionId": id})).unwrap()["items"], json!([]));
+    e.handle("session/send", json!({"sessionId": id, "text": "task-b", "commandId": "cmd-b"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(10)));
+    let msgs = e.handle("session/messages", json!({"sessionId": id})).unwrap().to_string();
+    assert!(msgs.contains("task-b"), "{msgs}");
+    assert!(!msgs.contains("late-follow-up"), "the stopped task's queued follow-up must not run: {msgs}");
+    let reqs = m.requests.lock().unwrap();
+    assert_eq!(reqs.len(), 2, "one request for A (stopped), one for B");
+    assert!(reqs[1].messages.iter().all(|x| !x.text().contains("late-follow-up")));
+}

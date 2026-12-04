@@ -191,6 +191,13 @@ pub(crate) fn turn_end_policy(
 ) -> (bool, Vec<QItem>) {
     let mut dropped = vec![];
     let mut retained_send = false;
+    if outcome == "interrupted" && !chain_flag {
+        // A user stop ends everything the user had in flight. Anything still queued (a follow-up typed while the
+        // turn ran, a steer) belongs to the stopped task: left in the queue it ran BEFORE the next thing the user
+        // sends, in either follow-up mode. Only an error or crash keeps an admitted send (below).
+        dropped.extend(items.drain(..));
+        return (false, dropped);
+    }
     if outcome != "completed" && !chain_flag && guide {
         let mut kept = std::collections::VecDeque::with_capacity(items.len());
         for it in items.drain(..) {
@@ -253,6 +260,20 @@ mod steer_front_tests {
         assert_eq!(q[0].id, "send");
         assert_eq!(dropped.len(), 1);
         assert_eq!(dropped[0].id, "steer");
+    }
+
+    #[test]
+    fn a_user_stop_drops_everything_queued_in_either_mode() {
+        for guide in [true, false] {
+            let mut q = VecDeque::from(vec![cmd_item("send", "x", Some("cmd-1")), cmd_item("steer", "s", None)]);
+            let (chain, dropped) = turn_end_policy(&mut q, "interrupted", false, guide, true);
+            assert!(!chain && q.is_empty(), "guide={guide}: a stopped turn must not chain queued work");
+            assert_eq!(dropped.len(), 2, "guide={guide}");
+        }
+        // an interrupted turn that a mailbox asked to continue still continues
+        let mut q = VecDeque::from(vec![cmd_item("send", "x", Some("cmd-1"))]);
+        let (chain, dropped) = turn_end_policy(&mut q, "interrupted", true, true, true);
+        assert!(chain && dropped.is_empty());
     }
 
     #[test]

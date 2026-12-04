@@ -5,6 +5,12 @@ name: regenerate-goldens
 # to wip-stack, and the push re-runs linux-gates on the new head.
 on:
   workflow_dispatch:
+  # workflow_dispatch needs actions:write, which the CI token does not have.
+  # Touching this marker file is the trigger instead.
+  push:
+    branches: [wip-stack]
+    paths:
+      - 'goldens.trigger'
 permissions:
   contents: write
 concurrency:

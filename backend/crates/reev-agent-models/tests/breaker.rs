@@ -239,7 +239,7 @@ mod real_http {
         c.retry = RetryPolicy { max_attempts: 1, ..Default::default() };
         c
     }
-    fn r() -> ModelRequest { ModelRequest { session_id: None, thought_level: Some("high".into()), ..req("local") } }
+    fn r() -> ModelRequest { ModelRequest { session_id: None, thought_level: Some("enabled".into()), ..req("local") } }
 
     #[test]
     fn a_529_outage_opens_the_circuit_after_three_calls_and_stops_hitting_the_server() {

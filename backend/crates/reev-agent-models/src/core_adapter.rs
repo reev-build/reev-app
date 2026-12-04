@@ -116,6 +116,18 @@ pub fn flatten_tool_blocks(msgs: Vec<Value>) -> Vec<Value> {
     out
 }
 
+/// The effective reasoning level for a turn: the per-request override, else the saved selection's. Mirrors the
+/// reference's `validateModelSelectionOptions` codes so the UI can react (`reasoning-level-missing` /
+/// `reasoning-level-not-supported`).
+fn resolve_reasoning_level(model_id: &str, levels: &[String], requested: Option<String>) -> Result<String, t::ModelError> {
+    if levels.is_empty() { return Ok(requested.unwrap_or_else(|| "enabled".into())); }
+    match requested {
+        None => Err(t::ModelError::InvalidOption { code: "reasoning-level-missing", message: format!("{model_id} requires a reasoning level (allowed: {}); pick one in the model settings", levels.join(", ")) }),
+        Some(l) if levels.contains(&l) => Ok(l),
+        Some(l) => Err(t::ModelError::InvalidOption { code: "reasoning-level-not-supported", message: format!("reasoning level {l:?} is not supported by {model_id} (allowed: {})", levels.join(", ")) }),
+    }
+}
+
 fn tools_to_wire(tools: &[ToolSpec]) -> Vec<Value> {
     crate::shape::stable_tools(tools).iter().map(|s| json!({"name":s.name,"description":s.description,"input_schema":s.input_schema})).collect()
 }
@@ -204,12 +216,9 @@ impl CoreModelClient {
         if let Some(m) = *self.gzip_min.lock().unwrap_or_else(|e| e.into_inner()) { client = client.with_gzip(m); }
         if let Some(f) = self.retry_listener.lock().unwrap_or_else(|e| e.into_inner()).clone() { client = client.on_retry(move |a, d, r| f(a, d, r)); }
         let info = t::ModelProvider::model_info(&client);
-        let level = req.thought_level.clone().or(found.reasoning_level).filter(|l| info.reasoning_levels.is_empty() || info.reasoning_levels.contains(l))
-            .unwrap_or_else(|| {
-                let l = &info.reasoning_levels;
-                if l.is_empty() || l.iter().any(|x| x == "enabled") { "enabled".into() }
-                else if l.iter().any(|x| x == "high") { "high".into() } else { l[0].clone() }
-            });
+        // Reference parity (validateModelSelectionOptions): no silent substitution of the reasoning level. A model
+        // that declares levels requires the selection's level to be one of them; a model with no levels needs none.
+        let level = resolve_reasoning_level(&found.model_id, &info.reasoning_levels, req.thought_level.clone().or(found.reasoning_level)).map_err(map_err)?;
         let mut treq = t::TurnRequest::new(req.system.as_deref().unwrap_or(reev_context::SYSTEM_PROMPT), {
             let mut w = to_wire_messages(&req.messages);
             {

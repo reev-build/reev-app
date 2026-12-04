@@ -95,7 +95,9 @@ fn client_for(base_url: &str, api: ApiType, model: &str) -> CoreModelClient {
 fn fixed_request(model: &str) -> ModelRequest {
     let mut m = Message::user(PROMPT, None);
     m.id = "smoke-m1".into(); // fixed id: the request body must be byte-stable between record and replay
-    ModelRequest { session_id: None, model: None, model_selection: Some(json!({"providerId":"smoke","modelId":model})), thought_level: None, system: None, messages: vec![m].into(), tools: vec![] }
+    // explicit level (required for models that declare levels): "high" is what the old silent fallback picked for
+    // GLM-5.3, so the recorded fixture bodies stay byte-identical.
+    ModelRequest { session_id: None, model: None, model_selection: Some(json!({"providerId":"smoke","modelId":model,"options":{"reasoningLevel":"high"}})), thought_level: None, system: None, messages: vec![m].into(), tools: vec![] }
 }
 struct Turn { text: String, usage_in: u64, stop: String }
 fn run(c: &CoreModelClient, r: &ModelRequest) -> Result<Turn, String> {

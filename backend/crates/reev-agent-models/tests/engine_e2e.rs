@@ -79,7 +79,7 @@ fn engine_runs_arabic_turn_with_tool_and_model_title_over_http() {
     let (url, seen) = serve(vec![ok(tool_stream()), ok(text_stream("خلصت يا باشا")), ok(text_stream("\"سلام وترحيب\""))]);
     let dir = ProviderDirectory::fixed(
         vec![json!({"providerId":"p1","config":{"api":{"type":"anthropic-messages","baseUrl":url},"access":{"type":"api-key","apiKey":"sk"},"builtinModelIds":["GLM-5.3"]}})],
-        Some(json!({"providerId":"p1","modelId":"GLM-5.3"})),
+        Some(json!({"providerId":"p1","modelId":"GLM-5.3","options":{"reasoningLevel":"high"}})),
     );
     let model = Arc::new(CoreModelClient::new(Arc::new(dir), None, Arc::new(UreqTransport::new())));
     let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), model, Arc::new(FakeTools));

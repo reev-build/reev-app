@@ -168,6 +168,10 @@ pub enum ModelError {
     Cancelled,
     #[error("configuration error: {0}")]
     Config(String),
+    /// A model option failed validation before anything was sent (reference codes `reasoning-level-missing` /
+    /// `reasoning-level-not-supported`). Not retryable, and not a provider failure: the health layer must not rotate.
+    #[error("{message}")]
+    InvalidOption { code: &'static str, message: String },
 }
 impl ModelError {
     pub fn is_retryable(&self) -> bool {
@@ -194,6 +198,7 @@ impl ModelError {
             Self::Stream(_) => "stream",
             Self::Cancelled => "cancelled",
             Self::Config(_) => "config",
+            Self::InvalidOption { code, .. } => code,
         }
     }
 }

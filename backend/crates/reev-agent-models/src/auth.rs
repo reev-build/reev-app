@@ -243,6 +243,7 @@ pub fn redact_error(e: ModelError, secrets: &[String]) -> ModelError {
         ModelError::Network(m) => ModelError::Network(r(m)),
         ModelError::Stream(m) => ModelError::Stream(r(m)),
         ModelError::Config(m) => ModelError::Config(r(m)),
+        ModelError::InvalidOption { code, message } => ModelError::InvalidOption { code, message: r(message) },
         ModelError::Cancelled => ModelError::Cancelled,
     }
 }

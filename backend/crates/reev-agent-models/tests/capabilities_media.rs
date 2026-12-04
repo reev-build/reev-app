@@ -74,7 +74,10 @@ fn dir(url: &str, api: &str, key: &str) -> Arc<ProviderDirectory> {
     Arc::new(ProviderDirectory::fixed(vec![rule], None))
 }
 fn req(model: &str, text: &str, extra: Value) -> ModelRequest {
-    let mut sel = json!({"providerId":"local","modelId":model});
+    // reasoning level is required by models that declare levels (reference parity): GLM-5.3 allows low/high/max,
+    // unknown models fall under the catch-all's disabled/enabled.
+    let level = if model.starts_with("GLM") { "high" } else { "enabled" };
+    let mut sel = json!({"providerId":"local","modelId":model,"options":{"reasoningLevel":level}});
     if let Some(o) = extra.as_object() { for (k, v) in o { sel[k] = v.clone(); } }
     ModelRequest { session_id: None, model: None, model_selection: Some(sel), thought_level: None, system: None, messages: vec![Message::user(text, None)].into(), tools: vec![] }
 }

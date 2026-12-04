@@ -67,7 +67,7 @@ impl HttpModelClient {
         };
         let levels = &self.resolved.info.reasoning_levels;
         let level = if levels.is_empty() || levels.contains(&req.reasoning_level) { req.reasoning_level.clone() } else {
-            return Err(ModelError::Config(format!("reasoning level {:?} is not supported by {} (allowed: {})", req.reasoning_level, m, levels.join(", "))));
+            return Err(ModelError::InvalidOption { code: "reasoning-level-not-supported", message: format!("reasoning level {:?} is not supported by {} (allowed: {})", req.reasoning_level, m, levels.join(", ")) });
         };
         let max = self.resolved.info.max_output_tokens.map_or(req.max_output_tokens, |c| req.max_output_tokens.min(c)).max(1);
         let mut body = self.resolved.maps.apply(&base, &level, max).map_err(|e| ModelError::Config(e.to_string()))?;

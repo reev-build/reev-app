@@ -213,8 +213,8 @@ fn bad_reasoning_level_is_a_config_error() {
     let c = client("http://127.0.0.1:1", ApiType::AnthropicMessages, "GLM-5.3", Arc::new(StaticKey("k".into())));
     let mut r = req();
     r.reasoning_level = "ultra-nonsense".into();
-    // builtin GLM rules declare allowed values; either accepted by map or rejected, never a panic
-    let _ = c.build_body(&r);
+    let e = c.build_body(&r).unwrap_err();
+    assert!(matches!(e, ModelError::InvalidOption { code: "reasoning-level-not-supported", .. }), "{e:?}");
 }
 
 #[test]
@@ -307,6 +307,38 @@ fn core_adapter_prefers_model_selection() {
 }
 
 #[test]
+fn missing_reasoning_level_is_a_coded_error_and_nothing_is_sent() {
+    let (url, seen) = serve(vec![ok(anthropic_stream())]);
+    let dir = ProviderDirectory::fixed(
+        vec![json!({"providerId":"p1","config":{"api":{"type":"anthropic-messages","baseUrl":url},"access":{"type":"api-key","apiKey":"sk"}}})],
+        None,
+    );
+    let cm = CoreModelClient::new(Arc::new(dir), None, Arc::new(UreqTransport::new()));
+    // builtin GLM-5.3 declares levels low/high/max; a selection without a level is the reference's reasoning-level-missing
+    let mr = ModelRequest { session_id: None, model: None, model_selection: Some(json!({"providerId":"p1","modelId":"GLM-5.3"})), thought_level: None, system: Some("s".into()), messages: vec![Message::user("hi", None)].into(), tools: vec![] };
+    let e = cm.stream(&mr, &Arc::new(AtomicBool::new(false)), &mut |_| {}).unwrap_err();
+    assert_eq!(e.kind, "reasoning-level-missing");
+    assert!(!e.retryable);
+    assert!(seen.lock().unwrap().is_empty(), "nothing was sent");
+}
+
+#[test]
+fn unsupported_reasoning_level_is_a_coded_error_and_nothing_is_sent() {
+    let (url, seen) = serve(vec![ok(anthropic_stream())]);
+    let dir = ProviderDirectory::fixed(
+        vec![json!({"providerId":"p1","config":{"api":{"type":"anthropic-messages","baseUrl":url},"access":{"type":"api-key","apiKey":"sk"}}})],
+        None,
+    );
+    let cm = CoreModelClient::new(Arc::new(dir), None, Arc::new(UreqTransport::new()));
+    let mr = ModelRequest { session_id: None, model: None, model_selection: Some(json!({"providerId":"p1","modelId":"GLM-5.3","options":{"reasoningLevel":"bogus"}})), thought_level: None, system: Some("s".into()), messages: vec![Message::user("hi", None)].into(), tools: vec![] };
+    let e = cm.stream(&mr, &Arc::new(AtomicBool::new(false)), &mut |_| {}).unwrap_err();
+    assert_eq!(e.kind, "reasoning-level-not-supported");
+    assert!(!e.retryable);
+    assert!(e.message.contains("low, high, max"), "{e}");
+    assert!(seen.lock().unwrap().is_empty(), "nothing was sent");
+}
+
+#[test]
 fn summarizer_without_tools_flattens_and_context_window_exposed() {
     let (url, seen) = serve(vec![ok(sse(&[
         ("message_start", json!({"type":"message_start","message":{"usage":{"input_tokens":5,"output_tokens":1}}})),
@@ -318,7 +350,7 @@ fn summarizer_without_tools_flattens_and_context_window_exposed() {
     ]))]);
     let dir = ProviderDirectory::fixed(vec![json!({"providerId":"p1","config":{"api":{"type":"anthropic-messages","baseUrl":url},"access":{"type":"api-key","apiKey":"sk"}}})], None);
     let cm = CoreModelClient::new(Arc::new(dir), None, Arc::new(UreqTransport::new()));
-    let sel = json!({"providerId":"p1","modelId":"GLM-5.3"});
+    let sel = json!({"providerId":"p1","modelId":"GLM-5.3","options":{"reasoningLevel":"high"}});
     assert!(cm.context_window(None, Some(&sel)).unwrap() >= 100_000);
     let msgs = vec![
         Message::user("a", None),
@@ -477,7 +509,7 @@ mod dynamic {
         let (url, seen) = serve(vec![ok(anthropic_stream())]);
         let dir = Arc::new(ProviderDirectory::fixed(vec![], None));
         let cm = CoreModelClient::new(dir.clone(), None, Arc::new(UreqTransport::new()));
-        let mr = ModelRequest { session_id: None, model: Some("late/my-model".into()), model_selection: None, thought_level: None, system: Some("s".into()), messages: vec![Message::user("hi", None)].into(), tools: vec![] };
+        let mr = ModelRequest { session_id: None, model: Some("late/my-model".into()), model_selection: None, thought_level: Some("enabled".into()), system: Some("s".into()), messages: vec![Message::user("hi", None)].into(), tools: vec![] };
         let cancel = Arc::new(AtomicBool::new(false));
         assert_eq!(cm.stream(&mr, &cancel, &mut |_| {}).unwrap_err().kind, "config");
         dir.upsert_provider(rule("late", &url)).unwrap();
@@ -570,7 +602,7 @@ fn warming_client_pings_before_ttl_with_tiny_cap_and_same_prefix() {
     let cm = Arc::new(CoreModelClient::new(Arc::new(dir), None, Arc::new(UreqTransport::new())));
     let w = WarmingClient::new(cm, WarmConfig { min_prompt_bytes: 0, ..Default::default() });
     let big = "x".repeat(5000);
-    let mr = ModelRequest { session_id: None, model: None, model_selection: Some(json!({"providerId":"p1","modelId":"GLM-5.3"})), thought_level: None, system: Some(big), messages: vec![Message::user("hi", None)].into(), tools: vec![] };
+    let mr = ModelRequest { session_id: None, model: None, model_selection: Some(json!({"providerId":"p1","modelId":"GLM-5.3","options":{"reasoningLevel":"high"}})), thought_level: None, system: Some(big), messages: vec![Message::user("hi", None)].into(), tools: vec![] };
     let cancel = Arc::new(AtomicBool::new(false));
     w.stream(&mr, &cancel, &mut |_| {}).unwrap();
     let t0 = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;

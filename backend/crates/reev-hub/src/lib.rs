@@ -29,6 +29,7 @@ pub mod rewind;
 pub mod search;
 pub mod rows_bridge;
 pub mod share_svc;
+pub mod seed;
 use std::sync::Arc;
 #[cfg(feature = "node")]
 use std::sync::Mutex;

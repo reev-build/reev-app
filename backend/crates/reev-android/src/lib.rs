@@ -516,6 +516,8 @@ pub(crate) fn seed_builtin_skills(data_dir: &std::path::Path) {
                     hc.allowed_roots = roots;
                     hc.dyn_allowed_roots = Some(user_roots::source());
                     hc.index_provider = Some(Arc::new(move |ws: &str| stored_summaries(&idx_base, ws)));
+                    // A relaunched app opens saved sessions with their history: rows are rebuilt from the engine's persisted events.
+                    hc.provider = reev_hub::seed::engine_seed_provider(hc.services.clone());
                     let hc = hc.with_engine_executor();
                     let hub = Hub::new(hc);
                     reev_hub::share_svc::bind_hub(&hub);

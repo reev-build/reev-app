@@ -399,6 +399,43 @@ fn unknown_channel_and_command_codes() {
 /// Tests that mutate process env (HOME / ZCODE_DATA_BASE_DIR) serialize on this.
 static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// Restores an environment variable to its previous value when it goes out of
+/// scope, including while unwinding from a panic. A test that points HOME or
+/// ZCODE_DATA_BASE_DIR at a temp dir must not leak that value: the temp dir is
+/// deleted when the test ends, so a later test in the same process would see a
+/// path that no longer exists. That is what made review_commit_flow fail with
+/// "Author identity unknown" - git could not read ~/.gitconfig under a HOME
+/// that had already been deleted. ENV_LOCK serialises these tests; it does not
+/// undo their env changes. This guard does.
+struct EnvGuard {
+    key: &'static str,
+    prev: Option<std::ffi::OsString>,
+}
+
+impl EnvGuard {
+    fn set(key: &'static str, value: impl AsRef<std::ffi::OsStr>) -> Self {
+        let prev = std::env::var_os(key);
+        std::env::set_var(key, value);
+        Self { key, prev }
+    }
+
+    #[allow(dead_code)]
+    fn remove(key: &'static str) -> Self {
+        let prev = std::env::var_os(key);
+        std::env::remove_var(key);
+        Self { key, prev }
+    }
+}
+
+impl Drop for EnvGuard {
+    fn drop(&mut self) {
+        match self.prev.take() {
+            Some(v) => std::env::set_var(self.key, v),
+            None => std::env::remove_var(self.key),
+        }
+    }
+}
+
 #[test]
 fn media_preview_prepare_inline_and_kind_mismatch() {
     let r = reg();
@@ -435,8 +472,8 @@ fn memory_user_round_trip_and_project_catalog() {
     let home = TempDir::new("memhome");
     let data = TempDir::new("memdata");
     // Point $HOME and ZCODE_DATA_BASE_DIR at temp dirs (single-threaded tests).
-    std::env::set_var("HOME", home.path());
-    std::env::set_var("ZCODE_DATA_BASE_DIR", data.path());
+    let _home_env = EnvGuard::set("HOME", home.path());
+    let _data_env = EnvGuard::set("ZCODE_DATA_BASE_DIR", data.path());
 
     // No memory yet.
     let v = ok(
@@ -539,7 +576,7 @@ fn onboarding_record_lifecycle() {
     let _env = ENV_LOCK.lock().unwrap();
     let _r = reg();
     let data = TempDir::new("onb");
-    std::env::set_var("ZCODE_DATA_BASE_DIR", data.path());
+    let _data_env = EnvGuard::set("ZCODE_DATA_BASE_DIR", data.path());
     let r = reg();
 
     let should = ok(&r, "host/onboarding-record/shouldOnboard", json!({"deviceMid": "dev-1"}));
@@ -582,7 +619,7 @@ fn onboarding_record_lifecycle() {
 fn feedback_local_subset_and_unavailable_stubs() {
     let _env = ENV_LOCK.lock().unwrap();
     let data = TempDir::new("fb");
-    std::env::set_var("ZCODE_DATA_BASE_DIR", data.path());
+    let _data_env = EnvGuard::set("ZCODE_DATA_BASE_DIR", data.path());
     let r = reg();
 
     let snap = ok(&r, "host/feedback/getDeviceSnapshot", json!({}));
@@ -641,7 +678,7 @@ fn sh(dir: &Path, args: &[&str]) {
 fn git_checkpoint_create_diff_restore_delete() {
     let _env = ENV_LOCK.lock().unwrap();
     let data = TempDir::new("gcdata");
-    std::env::set_var("ZCODE_DATA_BASE_DIR", data.path());
+    let _data_env = EnvGuard::set("ZCODE_DATA_BASE_DIR", data.path());
     let r = reg();
     let repo = TempDir::new("gcrepo");
     let ws = fs::canonicalize(repo.path()).unwrap();
@@ -734,7 +771,7 @@ fn git_checkpoint_create_diff_restore_delete() {
 fn review_turn_summary_diff_and_hash() {
     let _env = ENV_LOCK.lock().unwrap();
     let data = TempDir::new("rvdata");
-    std::env::set_var("ZCODE_DATA_BASE_DIR", data.path());
+    let _data_env = EnvGuard::set("ZCODE_DATA_BASE_DIR", data.path());
     let r = reg();
     let repo = TempDir::new("rvrepo");
     let ws = fs::canonicalize(repo.path()).unwrap();
@@ -864,7 +901,7 @@ fn review_turn_summary_diff_and_hash() {
 fn review_commit_flow() {
     let _env = ENV_LOCK.lock().unwrap();
     let data = TempDir::new("rvdata2");
-    std::env::set_var("ZCODE_DATA_BASE_DIR", data.path());
+    let _data_env = EnvGuard::set("ZCODE_DATA_BASE_DIR", data.path());
     let r = reg();
     let repo = TempDir::new("rvrepo2");
     let ws = fs::canonicalize(repo.path()).unwrap();
@@ -1479,8 +1516,8 @@ fn workspace_helpers_root_at_zcode_data_base_dir_then_home() {
     let _env = ENV_LOCK.lock().unwrap();
     let home = TempDir::new("whhome");
     let data = TempDir::new("whdata");
-    std::env::set_var("HOME", home.path());
-    std::env::set_var("ZCODE_DATA_BASE_DIR", data.path());
+    let _home_env = EnvGuard::set("HOME", home.path());
+    let _data_env = EnvGuard::set("ZCODE_DATA_BASE_DIR", data.path());
     let r = reg();
     // Android shape: ZCODE_DATA_BASE_DIR (files_dir) wins, so the helpers land in the app sandbox.
     let v = ok(&r, "host/file/ensureConversationWorkspace", json!({}));
@@ -1492,5 +1529,5 @@ fn workspace_helpers_root_at_zcode_data_base_dir_then_home() {
     std::env::remove_var("ZCODE_DATA_BASE_DIR");
     let v = ok(&r, "host/file/ensureConversationWorkspace", json!({}));
     assert_eq!(v["path"], json!(home.path().join(".zcode/workspace/default").to_string_lossy().as_ref()));
-    std::env::set_var("ZCODE_DATA_BASE_DIR", data.path());
+    let _data_env = EnvGuard::set("ZCODE_DATA_BASE_DIR", data.path());
 }

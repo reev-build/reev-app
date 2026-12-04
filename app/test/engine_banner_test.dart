@@ -131,6 +131,78 @@ void main() {
     expect(other.modelConfig, isFalse);
   });
 
+  test('model_error + turn.failed collapse into one Choose model banner',
+      () async {
+    // The engine sends both events for the same failure on the first model
+    // step (engine.rs:1257, wire.rs:612-625). One banner, not two.
+    const msg = 'Choose a model: the saved model "gpt-5-codex" is not '
+        'available for ChatGPT because it is not in the account\'s current '
+        'model list. Nothing was sent. Pick a model from the provider\'s '
+        'list in the model picker.';
+    events.add((name: 'session.updated', payload: {
+      'kind': 'model_error',
+      'detail': {
+        'turnId': 't1',
+        'kind': 'config',
+        'message': msg,
+        'retryable': false,
+        'permanent': true,
+      },
+    }));
+    await Future<void>.delayed(Duration.zero);
+    expect(c.state.value.banners, hasLength(1));
+    expect(c.state.value.banners.single.message, msg);
+    expect(c.state.value.banners.single.modelConfig, isTrue);
+    expect(c.state.value.banners.single.isError, isTrue);
+
+    events.add((name: 'turn.failed', payload: {
+      'error': {
+        'type': 'execution_error',
+        'message': 'model error (config): $msg',
+        'retryable': false,
+      },
+      'turnPhase': 'awaiting_model_response',
+    }));
+    await Future<void>.delayed(Duration.zero);
+    // Still one banner, and the text is the instruction, not the wrapper.
+    expect(c.state.value.banners, hasLength(1));
+    expect(c.state.value.banners.single.message, msg);
+    expect(c.state.value.banners.single.modelConfig, isTrue);
+  });
+
+  test('turn.failed on its own carries the banner; other failures do not',
+      () async {
+    events.add((name: 'turn.failed', payload: {
+      'error': {'type': 'execution_error', 'message': 'upstream 500'},
+      'turnPhase': 'awaiting_model_response',
+    }));
+    await Future<void>.delayed(Duration.zero);
+    expect(c.state.value.banners, isEmpty);
+
+    events.add((name: 'turn.failed', payload: {
+      'error': {
+        'type': 'execution_error',
+        'message': 'model error (config): Choose a model: pick one first.',
+      },
+    }));
+    await Future<void>.delayed(Duration.zero);
+    expect(c.state.value.banners.single.message, 'Choose a model: pick one first.');
+    expect(c.state.value.banners.single.modelConfig, isTrue);
+  });
+
+  test('a config error without the Choose a model instruction is left alone',
+      () async {
+    events.add((name: 'session.updated', payload: {
+      'kind': 'model_error',
+      'detail': {
+        'kind': 'config',
+        'message': 'The workspace config file is invalid.',
+      },
+    }));
+    await Future<void>.delayed(Duration.zero);
+    expect(c.state.value.banners, isEmpty);
+  });
+
   test('dismissBanner removes the engine banner; banners survive rebuilds', () async {
     events.add((name: 'session.updated', payload: payload('context_cleared', {
       'id': 'b4',

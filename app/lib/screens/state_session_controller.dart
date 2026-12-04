@@ -133,7 +133,50 @@ class StateSessionController implements pane.SessionPaneController {
   /// {id, level, code, text:{ar,en}, params, dismissible}).
   final Map<String, pane.SessionBanner> _engineBanners = {};
 
+  /// One banner id for the engine's model-config failure, so the two events
+  /// it sends for the same failure (session.updated kind model_error, then
+  /// turn.failed) collapse into one banner instead of stacking twice.
+  static const _modelConfigBannerId = 'model_config';
+
+  /// The engine's own instruction for a model-config failure
+  /// (engine.rs:1257, wire.rs:612-625). The safe discriminator is this
+  /// prefix: detail.kind "config" is shared with other config errors, and a
+  /// turn.failed message carries it behind "model error (config): ".
+  static String? _chooseModelMessage(String raw) {
+    const prefix = 'Choose a model:';
+    var m = raw.trim();
+    const wrapped = 'model error (config): ';
+    final i = m.indexOf(wrapped);
+    if (i >= 0) m = m.substring(i + wrapped.length).trim();
+    return m.startsWith(prefix) ? m : null;
+  }
+
+  void _setModelConfigBanner(String message) {
+    _engineBanners[_modelConfigBannerId] = pane.SessionBanner(
+      _modelConfigBannerId,
+      message,
+      isError: true,
+      dismissible: true,
+      iconDismiss: true,
+      modelConfig: true,
+      modelActionLabel: modelActionLabelFn?.call(),
+    );
+    _refresh();
+  }
+
   void _onHubEvent(({String name, Object? payload}) e) {
+    if (e.name == 'turn.failed') {
+      // The same failure's second event: a turn error whose message carries
+      // the model-config instruction. Anything else on turn.failed is left
+      // alone (the conversation's own error state owns those).
+      final p = e.payload;
+      if (p is! Map) return;
+      final err = p['error'];
+      if (err is! Map) return;
+      final m = _chooseModelMessage('${err['message'] ?? ''}');
+      if (m != null) _setModelConfigBanner(m);
+      return;
+    }
     if (e.name != 'session.updated') return;
     final p = e.payload;
     if (p is! Map) return;
@@ -143,6 +186,11 @@ class StateSessionController implements pane.SessionPaneController {
     // dropped it before anyone read detail.banner.
     final detail = p['detail'];
     if (detail is! Map) return;
+    if (p['kind'] == 'model_error') {
+      final m = _chooseModelMessage('${detail['message'] ?? ''}');
+      if (m != null) _setModelConfigBanner(m);
+      return;
+    }
     final banner = detail['banner'];
     if (banner is! Map) return;
     final id = banner['id'];

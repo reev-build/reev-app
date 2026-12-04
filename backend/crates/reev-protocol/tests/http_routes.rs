@@ -282,3 +282,25 @@ async fn runtime_ensure_reports_liveness_behind_the_gate() {
     })
     .await;
 }
+
+/// `POST /api/mobile/power-settings` and `/notify-visibility`: bearer-gated, input is bounded and defaults hold.
+#[tokio::test]
+async fn power_settings_and_notify_visibility_validate_their_input() {
+    let a = start(HttpOptions::default()).await;
+    blocking(move || {
+        let j = |b: String| serde_json::from_str::<serde_json::Value>(&b).unwrap();
+        let (c, b) = send_method(a, "POST", "/api/mobile/power-settings", r#"{"powerMode":"saver","turnNotifications":false}"#, true);
+        assert_eq!((c, j(b)), (200, serde_json::json!({"ok": true, "powerMode": "saver", "turnNotifications": false})));
+        let (_, b) = send_method(a, "POST", "/api/mobile/power-settings", r#"{"powerMode":"turbo"}"#, true);
+        assert_eq!(j(b), serde_json::json!({"ok": true, "powerMode": "balanced", "turnNotifications": true}));
+        let (_, b) = send_method(a, "POST", "/api/mobile/power-settings", "not json", true);
+        assert_eq!(j(b)["powerMode"], "balanced");
+        let (_, b) = send_method(a, "POST", "/api/mobile/notify-visibility", r#"{"sessionId":"s1"}"#, true);
+        assert_eq!(j(b), serde_json::json!({"ok": true, "sessionId": "s1"}));
+        let long = format!(r#"{{"sessionId":"{}"}}"#, "x".repeat(200));
+        let (_, b) = send_method(a, "POST", "/api/mobile/notify-visibility", &long, true);
+        assert_eq!(j(b)["sessionId"], serde_json::Value::Null);
+        assert_eq!(send_method(a, "POST", "/api/mobile/power-settings", "{}", false).0, 401);
+    })
+    .await;
+}

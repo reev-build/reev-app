@@ -304,6 +304,26 @@ pub async fn handle_request(head: &str, body: &[u8], server: &ServerConfig, opts
         let alive = opts.runtime_ensure.as_ref().map(|f| f()).unwrap_or(true);
         return Resp::json(200, json!({"ok": true, "alive": alive, "serverPid": std::process::id()}));
     }
+    if method == "POST" && path == "/api/mobile/power-settings" {
+        let v: Option<serde_json::Value> = serde_json::from_slice(body).ok();
+        let mode = match v.as_ref().and_then(|v| v.get("powerMode")).and_then(|x| x.as_str()) {
+            Some(m @ ("performance" | "saver" | "balanced")) => m,
+            _ => "balanced",
+        };
+        let turn_notifications = v.as_ref().and_then(|v| v.get("turnNotifications")).and_then(|x| x.as_bool()).unwrap_or(true);
+        // Answered in band so the host can apply it from the response; this router stores nothing.
+        return Resp::json(200, json!({"ok": true, "powerMode": mode, "turnNotifications": turn_notifications}));
+    }
+    if method == "POST" && path == "/api/mobile/notify-visibility" {
+        let v: Option<serde_json::Value> = serde_json::from_slice(body).ok();
+        let session = v
+            .as_ref()
+            .and_then(|v| v.get("sessionId"))
+            .and_then(|x| x.as_str())
+            .filter(|x| !x.is_empty() && x.len() <= 128)
+            .map(|x| x.to_string());
+        return Resp::json(200, json!({"ok": true, "sessionId": session}));
+    }
     // A POST/PUT that the hook did not claim is still not a route here.
     if api_candidate {
         return Resp::err(405, "method not allowed");

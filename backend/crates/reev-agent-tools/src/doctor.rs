@@ -56,6 +56,42 @@ pub fn probe_skip(detail: impl Into<String>) -> ProbeResult {
     ProbeResult { status: ProbeStatus::Skip, detail: detail.into() }
 }
 
+/// Reachability of every connected provider, one labelled line each. The doctor has no session context, so it cannot
+/// know which provider the asking session uses; probing only a saved default made a custom-provider session report
+/// the ChatGPT plan endpoint. `get` returns the HTTP status or an error text for a base URL.
+pub fn probe_providers(providers: &[Value], get: &dyn Fn(&str) -> Result<(u16, u128), String>) -> ProbeResult {
+    if providers.is_empty() {
+        return probe_skip("no provider configured");
+    }
+    let mut lines = vec![];
+    let mut failed = 0;
+    let mut checked = 0;
+    for p in providers {
+        let id = p["providerId"].as_str().unwrap_or("?");
+        let url = p["config"]["api"]["baseUrl"].as_str().unwrap_or("");
+        if url.is_empty() {
+            lines.push(format!("{id}: skipped (no baseUrl)"));
+            continue;
+        }
+        checked += 1;
+        match get(url) {
+            Ok((status, ms)) => lines.push(format!("{id}: HTTP {status} in {ms}ms")),
+            Err(e) => {
+                failed += 1;
+                lines.push(format!("{id}: {e}"));
+            }
+        }
+    }
+    let detail = lines.join("; ");
+    if checked == 0 {
+        probe_skip(detail)
+    } else if failed > 0 {
+        probe_fail(detail)
+    } else {
+        probe_ok(detail)
+    }
+}
+
 /// Cache-layout stability: assemble the same request twice (system, tools,
 /// history, dynamic state) and compare canonical bytes of the cache-relevant
 /// blocks (system + tools). A difference means every request rebuilds the
@@ -195,5 +231,30 @@ mod tests {
         assert_eq!(d.kind_for(&json!({"check":"recorder-consent"})), ToolKind::Read);
         let one = d.call(&ctx, json!({"check":"recorder-consent"})).unwrap();
         assert!(!one.is_error && one.text.contains("ok  recorder consent"));
+    }
+}
+
+#[cfg(test)]
+mod provider_probe_tests {
+    use super::*;
+
+    #[test]
+    fn every_connected_provider_is_probed_and_labelled() {
+        let ps = vec![
+            json!({"providerId":"custom","config":{"api":{"baseUrl":"https://custom.example/v1"}}}),
+            json!({"providerId":"other","config":{"api":{"baseUrl":"https://down.example"}}}),
+            json!({"providerId":"nourl","config":{"api":{}}}),
+        ];
+        let seen = std::cell::RefCell::new(vec![]);
+        let r = probe_providers(&ps, &|u: &str| {
+            seen.borrow_mut().push(u.to_string());
+            if u.contains("down") { Err("connect timeout".into()) } else { Ok((200, 12)) }
+        });
+        assert!(matches!(r.status, ProbeStatus::Fail));
+        assert!(r.detail.contains("custom: HTTP 200") && r.detail.contains("other: connect timeout") && r.detail.contains("nourl: skipped"), "{}", r.detail);
+        assert_eq!(*seen.borrow(), vec!["https://custom.example/v1".to_string(), "https://down.example".to_string()]);
+        // a custom-only setup never touches the ChatGPT endpoint
+        assert!(!seen.borrow().iter().any(|u| u.contains("chatgpt.com")));
+        assert!(matches!(probe_providers(&[], &|_| Ok((200, 1))).status, ProbeStatus::Skip));
     }
 }

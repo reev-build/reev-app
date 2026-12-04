@@ -425,6 +425,11 @@ impl ProviderDirectory {
         if rule["config"]["access"]["entitled"] == false { return Err(ModelError::Auth { status: 401, message: format!("account provider {pid:?} is not connected or not entitled") }); }
         Ok(Found { rule, model_id: mid.into(), reasoning_level: sel["options"]["reasoningLevel"].as_str().map(String::from) })
     }
+    /// Providers that can answer right now (same rule as the default selection), secrets masked, in load order.
+    pub fn usable_providers(&self) -> Vec<Value> {
+        let (providers, _) = self.load();
+        providers.iter().filter(|r| r["providerId"].as_str().and_then(|p| usable_rank(&providers, p)).is_some()).map(redact).collect()
+    }
     /// All effective providers (built-in, remote, managed), secrets masked.
     pub fn list_all(&self) -> Vec<Value> { self.load().0.iter().map(redact).collect() }
     /// Effective rule (managed, remote or built-in) by provider id, secrets included. Internal use only.
@@ -598,5 +603,27 @@ fn usable_rank(providers: &[Value], pid: &str) -> Option<u8> {
         "token-source" if a["entitled"] == true => Some(0),
         "token-source" => (a["entitled"] != false && (a["accountType"] == "none" || a["accountType"].as_str().is_some_and(|k| k.starts_with("secret:")))).then_some(2),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod usable_providers_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_connected_providers_are_listed_and_keys_are_masked() {
+        let dir = ProviderDirectory::fixed(
+            vec![
+                json!({"providerId":"cloud","config":{"api":{"baseUrl":"https://api.example.com/v1"},"access":{"type":"api-key","apiKey":"secret"}}}),
+                json!({"providerId":"nokey","config":{"api":{"baseUrl":"https://nokey.example.com"},"access":{"type":"api-key","apiKey":""}}}),
+                json!({"providerId":"account:chatgpt-plan","config":{"api":{"baseUrl":"https://chatgpt.com/backend-api/codex"},"access":{"type":"chatgpt-account","entitled":false}}}),
+            ],
+            None,
+        );
+        let u = dir.usable_providers();
+        assert_eq!(u.len(), 1, "{u:?}");
+        assert_eq!(u[0]["providerId"], "cloud");
+        assert_eq!(u[0]["config"]["access"]["apiKey"], "***");
     }
 }

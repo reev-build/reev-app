@@ -595,20 +595,11 @@ pub fn build_production_agent(
                 }
             }))
             .with_probe(Probe::new("provider-reachable", "provider reachability", move || {
-                match doctor_dir.find(None) {
-                    Err(e) => probe_skip(format!("no provider configured: {e}")),
-                    Ok(found) => {
-                        let url = found.rule["config"]["api"]["baseUrl"].as_str().unwrap_or("").to_string();
-                        if url.is_empty() {
-                            return probe_skip("provider has no baseUrl");
-                        }
-                        let t0 = std::time::Instant::now();
-                        match doctor_http.get(&url, 1024) {
-                            Ok(r) => probe_ok(format!("HTTP {} in {}ms", r.status, t0.elapsed().as_millis())),
-                            Err(e) => probe_fail(format!("{e}")),
-                        }
-                    }
-                }
+                // every connected provider, each labelled: the doctor does not know which one the asking session uses
+                reev_agent_tools::doctor::probe_providers(&doctor_dir.usable_providers(), &|url: &str| {
+                    let t0 = std::time::Instant::now();
+                    doctor_http.get(url, 1024).map(|r| (r.status, t0.elapsed().as_millis())).map_err(|e| format!("{e}"))
+                })
             }))
             .with_probe(Probe::new("recorder-consent", "recorder consent", || probe_skip("no session recorder in this build")));
         reg.register(Arc::new(doctor));

@@ -1,0 +1,54 @@
+name: linux-gates
+# The gate that was never checked: Linux runners, where the golden files and the
+# text-overflow tests actually pass. The macOS lane cannot verify them (font
+# metrics differ), so those 64 goldens and the two overflow tests (connect_screen,
+# home_layout) were skipped there. This lane runs the full Dart suite and the Rust
+# suites on ubuntu-latest with nothing excluded.
+on:
+  workflow_dispatch:
+  push:
+    branches: [wip-stack]
+concurrency:
+  group: linux-gates-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  dart-gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: pub get
+        run: |
+          set -e
+          for d in packages/* app; do (cd "$d" && flutter pub get); done
+      - name: analyze
+        run: |
+          rc=0
+          for d in packages/* app; do
+            echo "=== analyze $d"
+            (cd "$d" && flutter analyze --no-pub) || rc=1
+          done
+          exit $rc
+      - name: test
+        run: |
+          rc=0
+          for d in packages/* app; do
+            echo "=== test $d"
+            (cd "$d" && flutter test --no-pub) || rc=1
+          done
+          exit $rc
+  rust-gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.90.0
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: "backend -> target" }
+      - name: system deps
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev
+      - name: cargo test
+        working-directory: backend
+        run: cargo test --no-fail-fast -p reev-protocol -p reev-hub -p reev-extensions -p reev-agent-models -p reev-supervisor

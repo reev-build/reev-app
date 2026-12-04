@@ -67,6 +67,16 @@ pub struct StartConfig {
     /// Agent backend: "inproc" (Rust engine, no child process) or "cli" (legacy Node CLI over stdio).
     #[serde(default = "default_agent")]
     pub agent_mode: String,
+    /// Directory holding the web UI (`index.html` + assets) served on the hub port. Omitted by older callers;
+    /// falls back to `REEV_WEB_STATIC_ROOT`/`ZCODE_WEB_STATIC_ROOT`/`REEV_WEB_ROOT`, then to
+    /// `<files>/node-assets/web` and `<files>/web` when either exists.
+    #[serde(default)]
+    pub web_root: Option<PathBuf>,
+    /// Port the hub listens on. The device WebView loads a fixed `http://127.0.0.1:3030`, so the hub binds that
+    /// port when it is free and falls back to an OS-chosen port otherwise (the real port is reported back to
+    /// Kotlin either way).
+    #[serde(default = "default_static_port")]
+    pub static_port: u16,
 }
 fn default_agent() -> String {
     // Rust-only by default: the in-process engine. "cli" (legacy Node) is opt-in and desktop-only.
@@ -77,6 +87,20 @@ fn no() -> bool {
 }
 fn node_port() -> u16 {
     3030
+}
+fn default_static_port() -> u16 {
+    // Same port the reference server and the WebView use.
+    3030
+}
+/// Bind the WebView's fixed port when it is free, else an OS-chosen loopback port.
+async fn bind_preferred(port: u16) -> std::io::Result<(tokio::net::TcpListener, std::net::SocketAddr)> {
+    if port != 0 {
+        if let Ok(l) = tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
+            let a = l.local_addr()?;
+            return Ok((l, a));
+        }
+    }
+    bind_loopback().await
 }
 
 /// Output to Kotlin/Dart (JSON).
@@ -434,6 +458,20 @@ pub(crate) fn seed_builtin_skills(data_dir: &std::path::Path) {
         let devices = reev_hub::device_store(&data_dir);
         let seqlog_dir = data_dir.join("seqlog");
         let spill_dir = data_dir.join("rows-spill");
+        let static_port = cfg.static_port;
+        // Web UI to serve on the hub port (`GET /` -> index.html). The device build stages it under the app's
+        // files dir; an explicit config or env path wins so the build can move it.
+        let web_static_root = cfg
+            .web_root
+            .clone()
+            .or_else(|| std::env::var("REEV_WEB_STATIC_ROOT").ok().filter(|v| !v.trim().is_empty()).map(std::path::PathBuf::from))
+            .or_else(|| std::env::var("ZCODE_WEB_STATIC_ROOT").ok().filter(|v| !v.trim().is_empty()).map(std::path::PathBuf::from))
+            .or_else(|| std::env::var("REEV_WEB_ROOT").ok().filter(|v| !v.trim().is_empty()).map(std::path::PathBuf::from))
+            .or_else(|| {
+                [cfg.files_dir.join("node-assets").join("web"), cfg.files_dir.join("web")]
+                    .into_iter()
+                    .find(|p| p.join("index.html").is_file())
+            });
         let thread = std::thread::Builder::new()
             .name("reev-hub".into())
             .spawn(move || {
@@ -445,7 +483,7 @@ pub(crate) fn seed_builtin_skills(data_dir: &std::path::Path) {
                     }
                 };
                 rt.block_on(async {
-                    let (l, addr) = match bind_loopback().await {
+                    let (l, addr) = match bind_preferred(static_port).await {
                         Ok(v) => v,
                         Err(x) => {
                             let _ = ready_tx.send(Err(x.to_string()));
@@ -511,7 +549,7 @@ pub(crate) fn seed_builtin_skills(data_dir: &std::path::Path) {
                     }));
                     http_opts.dyn_roots = Some(user_roots::source());
                     // Staged web UI served on the hub port (`index.html` + assets). Unset: no static serving, as before.
-                    http_opts.static_root = std::env::var("REEV_WEB_ROOT").ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
+                    http_opts.static_root = web_static_root.clone();
                     // JSON POST/PUT routes the TS UI calls: model-provider fetch/test, db-profile.
                     http_opts.api = Some(http_api::api_handler(services.clone()));
                     hc.http = Some(http_opts);

@@ -8,7 +8,7 @@ fn cfg(root: &Path, start_node: bool) -> StartConfig {
     serde_json::from_value(json!({
         "filesDir": root.join("files"), "cacheDir": root.join("cache"),
         "nativeDir": root.join("native"), "workspace": root.join("files/workspace"),
-        "powerMode": "balanced", "startNode": start_node,
+        "powerMode": "balanced", "startNode": start_node, "staticPort": 0,
         "agentMode": if cfg!(feature = "node") { "node" } else { "inproc-mock" }
     }))
     .unwrap()
@@ -60,7 +60,7 @@ fn ffi_json_roundtrip() {
     let t = tempfile::tempdir().unwrap();
     let c = CString::new(serde_json::to_string(&json!({
         "filesDir": t.path().join("f"), "cacheDir": t.path().join("c"),
-        "nativeDir": t.path().join("n"), "workspace": t.path().join("f/w"), "startNode": false
+        "nativeDir": t.path().join("n"), "workspace": t.path().join("f/w"), "startNode": false, "staticPort": 0
     })).unwrap()).unwrap();
     let out = unsafe { reev_android_ffi::start(c.as_ptr()) };
     let v: serde_json::Value = serde_json::from_str(unsafe { CStr::from_ptr(out) }.to_str().unwrap()).unwrap();
@@ -87,7 +87,7 @@ fn inproc_agent_mode_serves_sessions_without_node() {
     let c: StartConfig = serde_json::from_value(serde_json::json!({
         "filesDir": t.path().join("f"), "cacheDir": t.path().join("c"),
         "nativeDir": t.path().join("n"), "workspace": t.path().join("f/w"),
-        "startNode": false, "agentMode": "inproc"
+        "startNode": false, "agentMode": "inproc", "staticPort": 0
     })).unwrap();
     let mut rt = HubRuntime::start(c).unwrap();
     let r = rt.registry();
@@ -103,7 +103,7 @@ fn ws_selftest_passes_in_mock_mode() {
     let c: StartConfig = serde_json::from_value(serde_json::json!({
         "filesDir": t.path().join("f"), "cacheDir": t.path().join("c"),
         "nativeDir": t.path().join("n"), "workspace": t.path().join("f/w"),
-        "startNode": false, "agentMode": "inproc-mock"
+        "startNode": false, "agentMode": "inproc-mock", "staticPort": 0
     })).unwrap();
     let mut rt = HubRuntime::start(c).unwrap();
     let out: serde_json::Value = serde_json::from_str(&rt.selftest()).unwrap();
@@ -122,5 +122,39 @@ fn inproc_start_sets_runtime_generation_and_empty_catalog() {
     let st = rt.registry().dispatch("host/agent-runtime/status", json!({})).unwrap().unwrap();
     assert!(st["generation"].as_u64().unwrap() >= 1, "{st}");
     assert_eq!(st["commandCount"], 0, "{st}");
+    rt.stop();
+}
+
+/// The device WebView loads a fixed `http://127.0.0.1:3030`, so the hub binds the configured port when it is free.
+#[test]
+fn static_port_is_used_when_it_is_free() {
+    let t = tempfile::tempdir().unwrap();
+    let free = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
+    let c: StartConfig = serde_json::from_value(json!({
+        "filesDir": t.path().join("f"), "cacheDir": t.path().join("c"),
+        "nativeDir": t.path().join("n"), "workspace": t.path().join("f/w"),
+        "startNode": false, "agentMode": "inproc-mock", "staticPort": free
+    }))
+    .unwrap();
+    let mut rt = HubRuntime::start(c).unwrap();
+    assert_eq!(rt.info.port, free, "the WebView's fixed port is used when nothing else holds it");
+    rt.stop();
+}
+
+/// A port already in use is not a start failure: the hub takes an OS-chosen one and reports it back.
+#[test]
+fn static_port_falls_back_when_taken() {
+    let t = tempfile::tempdir().unwrap();
+    let held = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let taken = held.local_addr().unwrap().port();
+    let c: StartConfig = serde_json::from_value(json!({
+        "filesDir": t.path().join("f"), "cacheDir": t.path().join("c"),
+        "nativeDir": t.path().join("n"), "workspace": t.path().join("f/w"),
+        "startNode": false, "agentMode": "inproc-mock", "staticPort": taken
+    }))
+    .unwrap();
+    let mut rt = HubRuntime::start(c).unwrap();
+    assert_ne!(rt.info.port, taken, "a busy port falls back instead of failing");
+    assert!(rt.info.port > 0);
     rt.stop();
 }

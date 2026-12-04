@@ -117,11 +117,16 @@ impl Store {
         if idx.is_none() && depth > max_depth { return Err(Err::Depth(format!("subagent depth {depth} exceeds the configured limit {max_depth}"))) }
         if idx.is_none() {
             d.runs.push(json!({"runId": run_id, "parentSessionId": s(p, "parentSessionId"), "parentRunId": p.get("parentRunId").cloned().unwrap_or(Value::Null), "agentName": s(p, "agentName"),
+                "childSessionId": s(p, "childSessionId"), "title": s(p, "title"),
                 "depth": depth, "status": "running", "tokensUsed": 0, "contextWindow": window, "contextPct": 0.0, "costUsd": 0.0, "turns": 0, "startedMs": now_ms, "armed": true}));
         }
         let i = d.runs.iter().position(|r| r["runId"] == run_id).unwrap();
         let handoffs_done = chain_len(&d.runs, run_id);
         let r = &mut d.runs[i];
+        // A row written before the engine sent these has neither: the next report fills them in, so a
+        // sidebar row always ends up with the child session and its title without a restart.
+        if !s(p, "childSessionId").is_empty() { r["childSessionId"] = json!(s(p, "childSessionId")) }
+        if !s(p, "title").is_empty() { r["title"] = json!(s(p, "title")) }
         let status = s(r, "status").to_string();
         if TERMINAL.contains(&status.as_str()) { return Ok(json!({"directive": "none", "reason": "closed", "contextPct": r["contextPct"]})) }
         if status == "pending" { r["status"] = json!("running"); }
@@ -265,5 +270,64 @@ impl Store {
         let out = r.clone();
         self.save(&mut d)?;
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod run_identity_tests {
+    use super::*;
+
+    fn store() -> (Store, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("reev-subagent-runs-test-{}-{}", std::process::id(), now_uniq()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        (Store::new(&dir), dir)
+    }
+
+    fn now_uniq() -> u128 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0) }
+
+    fn feed(st: &Store, extra: Value) {
+        let mut ev = Events::default();
+        let mut p = json!({"runId": "run-ses_a", "parentSessionId": "ses_p", "agentName": "Explore", "depth": 1,
+            "tokensUsed": 10, "contextWindow": 200000, "turns": 1});
+        for (k, v) in extra.as_object().unwrap() { p[k.as_str()] = v.clone(); }
+        st.report(&p, 1, &mut ev).unwrap();
+    }
+
+    /// The engine sends childSessionId and title with every report; the store used to drop them on the
+    /// floor, so host/subagent-runs/list had no way to say which session a run was or what it was called.
+    #[test]
+    fn a_run_row_keeps_the_child_session_and_title() {
+        let (st, dir) = store();
+        feed(&st, json!({"childSessionId": "ses_a", "title": "Look at the parser"}));
+        let rows = st.list(Some("ses_p"), None);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["childSessionId"], json!("ses_a"));
+        assert_eq!(rows[0]["title"], json!("Look at the parser"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_row_from_before_the_engine_sent_them_is_filled_by_the_next_report() {
+        let (st, dir) = store();
+        feed(&st, json!({}));
+        assert_eq!(st.list(None, None)[0]["childSessionId"], json!(""));
+        feed(&st, json!({"childSessionId": "ses_a", "title": "Look at the parser"}));
+        let rows = st.list(None, None);
+        assert_eq!(rows.len(), 1, "the second report updates the same row");
+        assert_eq!(rows[0]["childSessionId"], json!("ses_a"));
+        assert_eq!(rows[0]["title"], json!("Look at the parser"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_report_without_them_never_erases_what_is_stored() {
+        let (st, dir) = store();
+        feed(&st, json!({"childSessionId": "ses_a", "title": "Look at the parser"}));
+        feed(&st, json!({}));
+        let rows = st.list(None, None);
+        assert_eq!(rows[0]["childSessionId"], json!("ses_a"));
+        assert_eq!(rows[0]["title"], json!("Look at the parser"));
+        let _ = fs::remove_dir_all(&dir);
     }
 }

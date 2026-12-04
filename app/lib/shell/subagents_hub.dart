@@ -77,6 +77,15 @@ ReevContextAction _policyAction(String? s) => switch (s) {
       _ => ReevContextAction.compact,
     };
 
+/// Engine push for a subagent's lifecycle: `subagent/lifecycle` with
+/// `{parentSessionId, childSessionId, runId, agentType, title, status, ok,
+/// reason, at}`, status running -> done / cancelled / stopped / failed /
+/// handedOff. A run that starts or ends changes the sidebar list, so both the
+/// slash name the engine emits and the channel/event broadcast form count.
+bool isSubagentLifecycleEvent(ReevEvent e) =>
+    e.name == 'subagent/lifecycle' ||
+    isHubBroadcastEvent(e, 'subagent', 'lifecycle');
+
 Map<String, Object?> _asMap(Object? v) =>
     v is Map ? v.cast<String, Object?>() : const {};
 
@@ -98,6 +107,7 @@ class SubagentRunsController extends Notifier<SubagentRunsState> {
       if (t is ReevWsConversationTransport) {
         _sub = t.client.events.listen((e) {
           if (isHubBroadcastEvent(e, 'state', 'subagent-runs') ||
+              isSubagentLifecycleEvent(e) ||
               isHubBroadcastEvent(e, 'subagent', 'progress') ||
               isHubBroadcastEvent(e, 'subagent', 'directive')) {
             unawaited(refresh());

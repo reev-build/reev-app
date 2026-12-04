@@ -21,7 +21,12 @@ void main() {
         container: c, child: ReevApp(router: buildRouter(initialLocation: Routes.settings))));
     await t.pump(const Duration(milliseconds: 400));
     final f = find.text('Settings');
-    return t.getSize(f.first).height;
+    final h = t.getSize(f.first).height;
+    // Unmount and pump once so the autoDispose usage provider's zero-delay
+    // dispose task runs inside the test, not after the tree is torn down.
+    await t.pumpWidget(const SizedBox.shrink());
+    await t.pump();
+    return h;
   }
 
   testWidgets('settings follows the system text scale', (t) async {

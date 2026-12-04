@@ -169,6 +169,16 @@ pub async fn handle_head(head: &str, server: &ServerConfig, opts: &HttpOptions, 
             Err(e) => Resp::oauth_html(400, &format!("<html><body><p>Authorization failed: {e}</p></body></html>")),
         };
     }
+    // Readiness: the supervisor polls GET /api/server-info (crates/reev-supervisor/src/supervisor.rs:58) and the
+    // Java boot path probes the same path (TermuxBridgeSupervisor.java:546), both before a bearer exists, so this
+    // path is exempt from the token gate the same way the OAuth callback above is: the listener is loopback-only
+    // and the payload is server identity, nothing private.
+    if path == "/api/server-info" {
+        if method != "GET" {
+            return Resp::err(405, "method not allowed");
+        }
+        return Resp::json(200, server_info());
+    }
     if let Err(code) = crate::ws::check_upgrade_dev(&req, server, None, peer) {
         return Resp::err(code.as_u16(), code.canonical_reason().unwrap_or("denied"));
     }
@@ -184,6 +194,18 @@ pub async fn handle_head(head: &str, server: &ServerConfig, opts: &HttpOptions, 
         }
         _ => Resp::err(404, "not found"),
     }
+}
+
+/// `/api/server-info` payload. Deliberately small: the reference shape also carries workspaces, compatibility
+/// and os identity, and neither the readiness probe nor the Java boot path reads any of it.
+fn server_info() -> serde_json::Value {
+    json!({
+        "serverId": "reev-hub",
+        "version": env!("CARGO_PKG_VERSION"),
+        "protocolVersion": crate::PROTOCOL_VERSION,
+        "authRequired": true,
+        "capabilities": { "websocketRpc": true },
+    })
 }
 
 /// Lexically resolve `.` and `..` so a missing file cannot escape a root through `..`.

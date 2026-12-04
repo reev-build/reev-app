@@ -28,15 +28,22 @@ class ConnectedSidebar extends ConsumerWidget {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     var tasks = const <SidebarTask>[];
     var loading = false;
+    // An index in error leaves the list empty with nothing to explain it, so
+    // the sidebar says so and offers Retry instead of looking like "no tasks".
+    var indexError = false;
+    final indexKeys = <WorkspaceKey>[];
     var groups = const <SidebarProject>[];
     final workspaces = ref.watch(workspaceEntriesProvider);
     final projects = ref.watch(projectEntriesProvider);
     if (projects.isNotEmpty || workspaces.length > 1) {
       final byKey = <String, List<SidebarTask>>{};
       for (final w in workspaces) {
-        final idx = ref.watch(sessionsIndexProvider(WorkspaceKey(w.workspacePath,
-            identity: w.workspaceIdentity ?? '', authority: w.host)));
+        final k = WorkspaceKey(w.workspacePath,
+            identity: w.workspaceIdentity ?? '', authority: w.host);
+        final idx = ref.watch(sessionsIndexProvider(k));
+        indexKeys.add(k);
         loading = loading || idx.status == SessionsIndexStatus.connecting;
+        indexError = indexError || idx.status == SessionsIndexStatus.error;
         byKey[w.workspaceKey] = [
           ..._pinnedFirst([
             for (final s in idx.ordered) taskOf(withFlagOverrides(ov, s), context, nowMs: nowMs),
@@ -61,7 +68,9 @@ class ConnectedSidebar extends ConsumerWidget {
       ];
     } else if (base != null) {
       final idx = ref.watch(sessionsIndexProvider(base.workspace));
+      indexKeys.add(base.workspace);
       loading = idx.status == SessionsIndexStatus.connecting;
+      indexError = idx.status == SessionsIndexStatus.error;
       tasks = _pinnedFirst(
           [for (final s in idx.ordered) taskOf(withFlagOverrides(ov, s), context, nowMs: nowMs)],
           sel0);
@@ -77,6 +86,14 @@ class ConnectedSidebar extends ConsumerWidget {
       tasks: tasks,
       projects: groups,
       loading: loading,
+      indexError: indexError,
+      onRetry: indexKeys.isEmpty
+          ? null
+          : () {
+              for (final k in indexKeys) {
+                ref.read(sessionsIndexProvider(k).notifier).connect();
+              }
+            },
       selectedId: selected,
       onNewTask: () => go(Routes.home),
       onNewTaskInProject: groups.isEmpty

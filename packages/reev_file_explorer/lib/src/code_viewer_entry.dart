@@ -263,7 +263,10 @@ class _TruncatedChip extends StatelessWidget {
           const SizedBox(width: 6),
           Expanded(
             child: Text(
-              '${strings.viewerTruncated} · ${strings.viewerTruncatedDetail('400 KiB')}',
+              // 256 KiB is the hub's real read clamp (reev-protocol files.rs
+              // MAX_TEXT_READ_BYTES = 262144), so this is the most a truncated
+              // read can have shown. It said 400 KiB, which was never true.
+              '${strings.viewerTruncated} · ${strings.viewerTruncatedDetail('256 KiB')}',
               style: t.caption.copyWith(color: colors.foregroundSubtle),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,

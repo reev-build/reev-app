@@ -55,6 +55,43 @@ void main() {
     return calls;
   }
 
+  // An index that fails to load leaves the list empty. Before this, that was
+  // indistinguishable from "you have no tasks": no message, nothing to retry.
+  testWidgets('index error says so and offers Retry where the list would be',
+      (t) async {
+    t.view.physicalSize = const Size(390 * 3, 844 * 3);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    var retried = 0;
+    await t.pumpWidget(MaterialApp(
+      theme: ReevTheme.zaiDark(),
+      locale: const Locale('en'),
+      supportedLocales: AppL10n.supportedLocales,
+      localizationsDelegates: AppL10n.delegates,
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        body: SizedBox(
+          width: 390 * 0.86,
+          child: ReevSidebar(
+            tasks: const [],
+            indexError: true,
+            onRetry: () => retried++,
+            onNewTask: () {},
+            onAutomations: () {},
+            onMarketplace: () {},
+            onOpenTask: (_) {},
+            onSettings: () {},
+          ),
+        ),
+      ),
+    ));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(find.byKey(const ValueKey('sb.indexError')), findsOneWidget);
+    expect(find.text('Remote connection unavailable'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('sb.indexRetry')));
+    expect(retried, 1);
+  });
+
   testWidgets('callbacks fire', (t) async {
     final calls = await mount(t, 'en', 390, 844);
     for (final k in ['sb.newTask', 'sb.automations', 'sb.marketplace', 'sb.task.b', 'sb.search', 'sb.settings']) {

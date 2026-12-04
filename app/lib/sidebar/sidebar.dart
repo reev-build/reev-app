@@ -105,6 +105,8 @@ class ReevSidebar extends StatelessWidget {
     this.onTaskAction,
     this.accountLabel,
     this.loading = false,
+    this.indexError = false,
+    this.onRetry,
   });
   final List<SidebarTask> tasks;
   final List<SidebarProject> projects;
@@ -126,6 +128,12 @@ class ReevSidebar extends StatelessWidget {
   final void Function(String taskId)? onTaskAction;
   final String? accountLabel;
   final bool loading;
+
+  /// The sessions index failed to load, so the list below is empty because
+  /// nothing arrived, not because there is nothing. An empty list with no
+  /// message reads as "you have no tasks", which is a lie.
+  final bool indexError;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -226,7 +234,13 @@ class ReevSidebar extends StatelessWidget {
                       ),
                     ],
                   )
-                : projects.isNotEmpty
+                : indexError && tasks.isEmpty && projects.isEmpty
+                    ? _SidebarError(
+                        message: r.taskListRemoteConnectionUnknown,
+                        retry: r.commonRetry,
+                        onRetry: onRetry,
+                      )
+                    : projects.isNotEmpty
                     ? ReevSidebarGroupedList(
                         scrollable: true,
                         padding:
@@ -503,4 +517,46 @@ class _IconTap extends StatelessWidget {
           ),
         ),
       );
+}
+
+
+/// The list area when the sessions index is in error: one line saying the
+/// connection is unavailable, and Retry when the caller can reconnect. Shown
+/// only when there is nothing else to show, so it never covers real rows.
+class _SidebarError extends StatelessWidget {
+  const _SidebarError({required this.message, required this.retry, this.onRetry});
+  final String message;
+  final String retry;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Semantics(
+      liveRegion: true,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 24, 16, 16),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.start,
+          children: [
+            Text(
+              message,
+              key: const ValueKey('sb.indexError'),
+              textAlign: TextAlign.center,
+              style: context.typography.sm.copyWith(color: colors.destructive),
+            ),
+            if (onRetry != null) ...[
+              const SizedBox(height: 8),
+              TextButton(
+                key: const ValueKey('sb.indexRetry'),
+                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                onPressed: onRetry,
+                child: Text(retry),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }

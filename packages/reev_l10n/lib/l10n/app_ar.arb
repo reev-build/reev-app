@@ -4078,7 +4078,7 @@
   "settingsUsageError": "تعذّر تحميل إحصاءات الاستخدام. حاول لاحقًا أو تحقق من الشبكة وإعداد المزوّد.",
   "settingsUsageCheckApiKey": "فحص الحساب",
   "settingsUsageEmptyTitle": "لا بيانات استخدام بعد",
-  "settingsUsageEmptyDescription": "لا توجد بيانات استخدام بعد للنطاق المحدد.",
+  "settingsUsageEmptyDescription": "لم يتم تسجيل أي استدعاء للنموذج على هذا الجهاز بعد.",
   "settingsUsageEstimationHint": "تقدير من سجل الجلسات المحلي",
   "settingsUsageTotalTokens": "استخدام الرموز",
   "settingsUsageTokenUnit": "رمز",

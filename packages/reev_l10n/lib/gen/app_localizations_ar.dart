@@ -14275,7 +14275,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get settingsUsageEmptyDescription =>
-      'لا توجد بيانات استخدام بعد للنطاق المحدد.';
+      'لم يتم تسجيل أي استدعاء للنموذج على هذا الجهاز بعد.';
 
   @override
   String get settingsUsageEstimationHint => 'تقدير من سجل الجلسات المحلي';

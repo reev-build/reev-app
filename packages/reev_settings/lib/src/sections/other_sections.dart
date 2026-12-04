@@ -581,6 +581,8 @@ class UsageSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = scope.l;
     final u = scope.c.usage;
+    // Bars scale to the busiest day shown (real counts are millions).
+    final peak = u == null ? 0 : u.daily.fold<int>(0, (m, v) => v > m ? v : m);
     final c = context.colors;
     final t = context.typography;
     String fmt(int n) => formatCount(n);
@@ -611,7 +613,9 @@ class UsageSection extends StatelessWidget {
     return SectionStack(
       gap: 16,
       children: [
-        if (u == null)
+        if (scope.c.usageLoad.phase != LoadPhase.ready)
+          SettingsLoadStateBody(load: scope.c.usageLoad)
+        else if (u == null)
           SettingsEmpty(
             icon: Icons.bar_chart,
             title: l.settingsUsageEmptyTitle,
@@ -694,7 +698,7 @@ class UsageSection extends StatelessWidget {
                                 horizontal: 2,
                               ),
                               child: FractionallySizedBox(
-                                heightFactor: (d / 90).clamp(0.03, 1.0),
+                                heightFactor: peak > 0 ? (d / peak).clamp(0.03, 1.0) : 0.03,
                                 child: DecoratedBox(
                                   decoration: BoxDecoration(
                                     color: c.primary,

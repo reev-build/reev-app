@@ -1003,6 +1003,7 @@ class SettingsController extends ChangeNotifier {
   LoadState commandsLoad = const LoadState(LoadPhase.connecting);
   LoadState hooksLoad = const LoadState(LoadPhase.connecting);
   LoadState hookTrustLoad = const LoadState(LoadPhase.connecting);
+  LoadState usageLoad = const LoadState(LoadPhase.connecting);
   List<CommandItem> commands;
   List<HookItem> hooks;
   List<PluginItem> plugins;
@@ -1325,6 +1326,7 @@ class SettingsController extends ChangeNotifier {
   ..mcpServersLoad = const LoadState(LoadPhase.ready)
   ..mcpPendingPinsLoad = const LoadState(LoadPhase.ready)
   ..pluginsListLoad = const LoadState(LoadPhase.ready)
+  ..usageLoad = const LoadState(LoadPhase.ready)
   ..storePluginsListLoad = const LoadState(LoadPhase.ready)
   ..pluginMarketplacesLoad = const LoadState(LoadPhase.ready)
   ..commandsLoad = const LoadState(LoadPhase.ready)

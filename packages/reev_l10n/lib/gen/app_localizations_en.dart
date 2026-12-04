@@ -14286,7 +14286,7 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String get settingsUsageEmptyDescription =>
-      'The selected range has no usage data yet.';
+      'No model calls have been recorded on this device yet.';
 
   @override
   String get settingsUsageEstimationHint =>

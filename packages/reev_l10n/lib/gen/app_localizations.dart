@@ -24419,7 +24419,7 @@ abstract class ReevL10n {
   /// Source key: settings.usage.emptyDescription
   ///
   /// In en, this message translates to:
-  /// **'The selected range has no usage data yet.'**
+  /// **'No model calls have been recorded on this device yet.'**
   String get settingsUsageEmptyDescription;
 
   /// Source key: settings.usage.estimationHint

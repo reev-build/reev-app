@@ -18603,7 +18603,7 @@
   "@settingsUsageEmptyTitle": {
     "description": "Source key: settings.usage.emptyTitle"
   },
-  "settingsUsageEmptyDescription": "The selected range has no usage data yet.",
+  "settingsUsageEmptyDescription": "No model calls have been recorded on this device yet.",
   "@settingsUsageEmptyDescription": {
     "description": "Source key: settings.usage.emptyDescription"
   },

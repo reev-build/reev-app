@@ -27,6 +27,7 @@ import '../shell/skills_hub.dart';
 import '../shell/subagent_defs_hub.dart';
 import '../shell/settings_prefs.dart';
 import '../shell/subagent_limits.dart';
+import '../shell/usage_hub.dart';
 
 /// Settings env for the platform the app is actually running on. Pure, so the
 /// gate can be tested from both directions without a desktop build.
@@ -159,6 +160,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         ref.read(hookTrustProvider),
         retry: () async => ref.invalidate(hookTrustProvider),
       );
+      final usageNow = ref.read(usageSummaryProvider);
+      s.usageLoad = loadStateOf(
+        usageNow,
+        retry: () async => ref.invalidate(usageSummaryProvider),
+      );
+      s.usage = usageNow.valueOrNull?.snapshot;
     });
     final seededPins = ref.read(mcpPendingPinsProvider).valueOrNull;
     if (seededPins != null && seededPins.isNotEmpty) {
@@ -699,6 +706,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           s.hooks = v.hooks;
           s.hooksEnabled = v.hooksEnabled;
         }
+      });
+    });
+    // Usage stats: the on-device usage store via host/usage/summary. A null
+    // snapshot (empty store) is the empty state; load and error states map
+    // through, and nothing here ever falls back to fixture numbers.
+    ref.listen(usageSummaryProvider, (_, next) {
+      _c.update((s) {
+        s.usageLoad = loadStateOf(
+          next,
+          retry: () async => ref.invalidate(usageSummaryProvider),
+        );
+        final v = next.valueOrNull;
+        if (v != null) s.usage = v.snapshot;
       });
     });
     ref.listen(hookTrustProvider, (_, next) {

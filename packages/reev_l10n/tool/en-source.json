@@ -4094,7 +4094,7 @@
  "usage.error.stats.credential": "Unable to load usage stats. Reconnect the Coding Plan account or confirm that the account has an active plan.",
  "usage.error.stats.generic": "Unable to load usage stats. Try again later or check the network and provider configuration.",
  "settings.usage.emptyTitle": "No usage data yet",
- "settings.usage.emptyDescription": "The selected range has no usage data yet.",
+ "settings.usage.emptyDescription": "No model calls have been recorded on this device yet.",
  "settings.usage.estimationHint": "Estimated from local session history",
  "settings.usage.totalTokens": "Token usage",
  "settings.usage.tokenUnit": "tokens",

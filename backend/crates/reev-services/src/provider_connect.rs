@@ -72,6 +72,16 @@ impl Target {
         Ok(())
     }
 
+    /// Why this api format cannot be probed, if it cannot. `google-liveapi` is a WebSocket API the engine
+    /// does not speak (`ApiType::parse` rejects it, so such a provider never lists a model either); a
+    /// GET {base}/models against it only produces a misleading 404. Keep the template for when it is ported.
+    fn unsupported(&self) -> Option<String> {
+        if self.api_type == "google-liveapi" {
+            return Some("the Live API (google-liveapi) is not supported yet, so its models cannot be listed or tested; use the REST (OpenAI-compatible) Google AI Studio preset instead".into());
+        }
+        None
+    }
+
     fn is_anthropic(&self) -> bool {
         self.api_type.contains("anthropic")
     }
@@ -165,6 +175,10 @@ fn status_error(prefix: &str, status: u16, body: &str) -> String {
 
 /// GET {base}/models per api format; returns the `{success, models|[{id,name}]|error}` envelope.
 pub fn discover_models_with(client: std::sync::Arc<dyn HttpClient>, target: &Target) -> Value {
+    if let Some(why) = target.unsupported() {
+        log::info!("REEV_PROVIDER discover refused reason=unsupportedApi api={}", target.api_type);
+        return json!({"success": false, "error": {"message": format!("discoverModels: {why}")}});
+    }
     let req = target.models_request();
     match run_with_timeout(DISCOVER_TIMEOUT, "discoverModels", move || client.send(req).map_err(|e| e)) {
         Err(message) => return json!({"success": false, "error": {"message": message}}),
@@ -196,6 +210,9 @@ pub fn discover_models_with(client: std::sync::Arc<dyn HttpClient>, target: &Tar
 
 /// Tiny real completion; `Ok(())` only on a 2xx, every other outcome is a readable error.
 pub fn test_connectivity_with(client: std::sync::Arc<dyn HttpClient>, target: &Target, model_id: &str) -> Result<(), String> {
+    if let Some(why) = target.unsupported() {
+        return Err(format!("testModelConnectivity: {why}"));
+    }
     let req = target.test_request(model_id);
     let resp = run_with_timeout(TEST_TIMEOUT, "testModelConnectivity", move || client.send(req).map_err(|e| e))?;
     if (200..300).contains(&resp.status) {
@@ -288,6 +305,17 @@ mod tests {
         assert_eq!(url, "https://api.anthropic.com/v1/models");
         assert!(headers.contains(&("x-api-key".into(), "k".into())));
         assert!(headers.contains(&("anthropic-version".into(), "2023-06-01".into())));
+    }
+
+    #[test]
+    fn live_api_is_refused_with_a_reason_and_sends_nothing() {
+        let (f, rec) = fake(Ok(HttpResponse { status: 200, body: "{}".into() }));
+        let t = Target { base_url: "https://generativelanguage.googleapis.com".into(), api_type: "google-liveapi".into(), api_key: Some("k".into()) };
+        let v = discover_models_with(f.clone(), &t);
+        assert_eq!(v["success"], json!(false));
+        assert!(v["error"]["message"].as_str().unwrap().contains("not supported yet"), "{v}");
+        assert!(test_connectivity_with(f, &t, "m").unwrap_err().contains("not supported yet"));
+        assert!(rec.lock().unwrap().is_none(), "no request may leave for an unsupported api");
     }
 
     #[test]

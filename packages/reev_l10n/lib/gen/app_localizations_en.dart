@@ -27550,28 +27550,29 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String get settingsBudgetDescription =>
-      'A hard stop. Model calls are refused once spending reaches this limit, until you approve an overrun.';
+      'A hard stop. Model calls are refused once spending reaches the daily limit, until you approve an overrun.';
 
   @override
-  String get settingsBudgetCurrentLimit => 'Current limit';
+  String get settingsBudgetCurrentLimit => 'Daily limit';
 
   @override
-  String get settingsBudgetNoLimit => 'No limit set';
+  String get settingsBudgetNoLimit => 'No daily limit set';
 
   @override
   String get settingsBudgetSpent => 'Spent';
 
   @override
-  String get settingsBudgetLimitField => 'Limit in USD';
+  String get settingsBudgetLimitField => 'Daily limit in USD';
 
   @override
-  String get settingsBudgetSave => 'Save limit';
+  String get settingsBudgetSave => 'Save daily limit';
 
   @override
-  String get settingsBudgetRemove => 'Remove limit';
+  String get settingsBudgetRemove => 'Remove daily limit';
 
   @override
-  String get settingsBudgetSaved => 'Budget saved';
+  String get settingsBudgetSaved =>
+      'Budget saved. Earlier overrun approvals were cleared.';
 
   @override
   String get settingsBudgetInvalid => 'Enter an amount greater than zero';
@@ -27635,4 +27636,37 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String get composerSpeechFailed => 'Voice input failed.';
+
+  @override
+  String reviewCommentTitleLine(String line) {
+    return 'Comment on line $line';
+  }
+
+  @override
+  String get reviewCommentHint => 'Tell the agent what to change';
+
+  @override
+  String get reviewCommentSend => 'Send to agent';
+
+  @override
+  String get reviewCommentCancel => 'Cancel';
+
+  @override
+  String get reviewCommentSent => 'Comment sent to the agent';
+
+  @override
+  String get reviewCommentFailed => 'The comment could not be sent.';
+
+  @override
+  String get codeHeaderComment => 'Comment';
+
+  @override
+  String get settingsBudgetDailyLiftWarning =>
+      'Approving also lifts the daily limit: spending is allowed past it for the rest of the day, until you save the limits again.';
+
+  @override
+  String get settingsBudgetDailyLifted => 'Approved. The daily limit is lifted for the rest of the day.';
+
+  @override
+  String get settingsBudgetNoSession => 'Open a session first, then approve the overrun from there.';
 }

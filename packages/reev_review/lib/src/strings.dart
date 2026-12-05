@@ -200,7 +200,7 @@ class ReviewStrings {
     'askFix': 'اطلب من الوكيل الإصلاح',
     'askFixNote': 'يُرسل السجل إلى الوكيل كبيانات وليس كتعليمات.',
     'openPr': 'فتح صفحة طلب الدمج',
-    'hunkOf': 'المقطع {i} من {n}',
+    'hunkOf': 'كتلة {i} من {n}',
     'commentTitleHunk': 'تعليق على كتلة {i}',
     'commentTitleLine': 'تعليق على السطر {n}',
     'commentHint': 'اكتب للوكيل ما يجب تغييره',

@@ -45368,19 +45368,19 @@ abstract class ReevL10n {
   /// No description provided for @settingsBudgetDescription.
   ///
   /// In en, this message translates to:
-  /// **'A hard stop. Model calls are refused once spending reaches this limit, until you approve an overrun.'**
+  /// **'A hard stop. Model calls are refused once spending reaches the daily limit, until you approve an overrun.'**
   String get settingsBudgetDescription;
 
   /// No description provided for @settingsBudgetCurrentLimit.
   ///
   /// In en, this message translates to:
-  /// **'Current limit'**
+  /// **'Daily limit'**
   String get settingsBudgetCurrentLimit;
 
   /// No description provided for @settingsBudgetNoLimit.
   ///
   /// In en, this message translates to:
-  /// **'No limit set'**
+  /// **'No daily limit set'**
   String get settingsBudgetNoLimit;
 
   /// No description provided for @settingsBudgetSpent.
@@ -45392,25 +45392,25 @@ abstract class ReevL10n {
   /// No description provided for @settingsBudgetLimitField.
   ///
   /// In en, this message translates to:
-  /// **'Limit in USD'**
+  /// **'Daily limit in USD'**
   String get settingsBudgetLimitField;
 
   /// No description provided for @settingsBudgetSave.
   ///
   /// In en, this message translates to:
-  /// **'Save limit'**
+  /// **'Save daily limit'**
   String get settingsBudgetSave;
 
   /// No description provided for @settingsBudgetRemove.
   ///
   /// In en, this message translates to:
-  /// **'Remove limit'**
+  /// **'Remove daily limit'**
   String get settingsBudgetRemove;
 
   /// No description provided for @settingsBudgetSaved.
   ///
   /// In en, this message translates to:
-  /// **'Budget saved'**
+  /// **'Budget saved. Earlier overrun approvals were cleared.'**
   String get settingsBudgetSaved;
 
   /// No description provided for @settingsBudgetInvalid.
@@ -45508,6 +45508,66 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Voice input failed.'**
   String get composerSpeechFailed;
+
+  /// No description provided for @reviewCommentTitleLine.
+  ///
+  /// In en, this message translates to:
+  /// **'Comment on line {line}'**
+  String reviewCommentTitleLine(String line);
+
+  /// No description provided for @reviewCommentHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tell the agent what to change'**
+  String get reviewCommentHint;
+
+  /// No description provided for @reviewCommentSend.
+  ///
+  /// In en, this message translates to:
+  /// **'Send to agent'**
+  String get reviewCommentSend;
+
+  /// No description provided for @reviewCommentCancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get reviewCommentCancel;
+
+  /// No description provided for @reviewCommentSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Comment sent to the agent'**
+  String get reviewCommentSent;
+
+  /// No description provided for @reviewCommentFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The comment could not be sent.'**
+  String get reviewCommentFailed;
+
+  /// No description provided for @codeHeaderComment.
+  ///
+  /// In en, this message translates to:
+  /// **'Comment'**
+  String get codeHeaderComment;
+
+  /// No description provided for @settingsBudgetDailyLiftWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Approving also lifts the daily limit: spending is allowed past it for the rest of the day, until you save the limits again.'**
+  String get settingsBudgetDailyLiftWarning;
+
+  /// No description provided for @settingsBudgetDailyLifted.
+  ///
+  /// In en, this message translates to:
+  /// **'Approved. The daily limit is lifted for the rest of the day.'**
+  String get settingsBudgetDailyLifted;
+
+  /// No description provided for @settingsBudgetNoSession.
+  ///
+  /// In en, this message translates to:
+  /// **'Open a session first, then approve the overrun from there.'**
+  String get settingsBudgetNoSession;
 }
 
 class _ReevL10nDelegate extends LocalizationsDelegate<ReevL10n> {

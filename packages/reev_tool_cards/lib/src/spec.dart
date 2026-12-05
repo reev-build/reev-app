@@ -176,6 +176,8 @@ class ToolStrings {
     'skill': 'مهارة',
     'message': 'رسالة',
     'task': 'مهمة',
+    'taskStop': 'إيقاف المهمة',
+    'sending': 'جارٍ الإرسال',
     'cua': 'استخدام الحاسوب',
     'submitResult': 'إرسال النتيجة',
     'wfQuestion': 'سؤال سير العمل',

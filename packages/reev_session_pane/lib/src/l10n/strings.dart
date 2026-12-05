@@ -713,7 +713,7 @@ class PaneStrings {
     'send': 'إرسال',
     'stop': 'إيقاف',
     'hint': 'اطلب تعديلات إضافية',
-    'workedFor': 'اشتغل لمدة {n} ث',
+    'workedFor': 'عمل لمدة {n} ث',
     'copy': 'نسخ',
     'toolRunning': 'قيد التشغيل', 'toolDone': 'مكتملة',
     'edit': 'تعديل',

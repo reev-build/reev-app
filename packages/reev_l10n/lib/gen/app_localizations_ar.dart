@@ -28156,28 +28156,29 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get settingsBudgetDescription =>
-      'إيقاف صارم. يُرفض أي طلب للنموذج عند وصول الإنفاق إلى هذا الحد، إلى أن توافق على التجاوز.';
+      'إيقاف صارم. يُرفض أي طلب للنموذج عند وصول الإنفاق إلى الحد اليومي، إلى أن توافق على التجاوز.';
 
   @override
-  String get settingsBudgetCurrentLimit => 'الحد الحالي';
+  String get settingsBudgetCurrentLimit => 'الحد اليومي';
 
   @override
-  String get settingsBudgetNoLimit => 'لا يوجد حد';
+  String get settingsBudgetNoLimit => 'لا يوجد حد يومي';
 
   @override
   String get settingsBudgetSpent => 'المُنفَق';
 
   @override
-  String get settingsBudgetLimitField => 'الحد بالدولار';
+  String get settingsBudgetLimitField => 'الحد اليومي بالدولار';
 
   @override
-  String get settingsBudgetSave => 'حفظ الحد';
+  String get settingsBudgetSave => 'حفظ الحد اليومي';
 
   @override
-  String get settingsBudgetRemove => 'إزالة الحد';
+  String get settingsBudgetRemove => 'إزالة الحد اليومي';
 
   @override
-  String get settingsBudgetSaved => 'تم حفظ الميزانية';
+  String get settingsBudgetSaved =>
+      'تم حفظ الميزانية. أُلغيت موافقات التجاوز السابقة.';
 
   @override
   String get settingsBudgetInvalid => 'أدخل مبلغًا أكبر من صفر';
@@ -28245,4 +28246,37 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get composerSpeechFailed => 'تعذّر الإدخال الصوتي.';
+
+  @override
+  String reviewCommentTitleLine(String line) {
+    return 'تعليق على السطر ⁨$line⁩';
+  }
+
+  @override
+  String get reviewCommentHint => 'اكتب للوكيل ما يجب تغييره';
+
+  @override
+  String get reviewCommentSend => 'إرسال إلى الوكيل';
+
+  @override
+  String get reviewCommentCancel => 'إلغاء';
+
+  @override
+  String get reviewCommentSent => 'أُرسل التعليق إلى الوكيل';
+
+  @override
+  String get reviewCommentFailed => 'تعذّر إرسال التعليق.';
+
+  @override
+  String get codeHeaderComment => 'تعليق';
+
+  @override
+  String get settingsBudgetDailyLiftWarning =>
+      'تؤدي الموافقة أيضًا إلى رفع الحد اليومي: يُسمح بالإنفاق فوقه لبقية اليوم، إلى أن تحفظ الحدود مجددًا.';
+
+  @override
+  String get settingsBudgetDailyLifted => 'تمت الموافقة. رُفع الحد اليومي لبقية اليوم.';
+
+  @override
+  String get settingsBudgetNoSession => 'افتح جلسة أولًا، ثم وافق على التجاوز من هناك.';
 }

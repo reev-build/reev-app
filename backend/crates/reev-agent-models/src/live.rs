@@ -1,8 +1,10 @@
 //! Google Live API (Gemini Live, `api.type = "google-liveapi"`): wire mapping for a text-in / text-out chat turn.
 //!
-//! One WebSocket per turn (stateless, like the HTTP providers): `setup` -> wait `setupComplete` -> one `clientContent`
-//! carrying the whole history with `turnComplete: true` -> read `serverContent` until `turnComplete`. A `toolCall` ends the
-//! turn with `ToolUse`; the engine runs the tool and the next turn reconnects with the `functionResponse` in history.
+//! One WebSocket per reply (see `live_ws`): `setup` -> wait `setupComplete` -> one `clientContent` carrying the whole
+//! history with `turnComplete: true` -> read `serverContent` until `turnComplete`. A `toolCall` ends the step with
+//! `ToolUse`; the engine runs the tool and the next step answers on the same socket with `toolResponse`
+//! (`tool_response` below), so the history is sent once per reply. A step that has to reconnect replays the history with
+//! the `functionResponse` in it, exactly as before.
 //! Output is TEXT. Models that only answer in audio are served by AUDIO + `outputAudioTranscription` with the audio
 //! dropped (never played, never stored). Source: https://ai.google.dev/api/live and /gemini-api/docs/live-guide.
 use crate::decode::Assembler;
@@ -265,6 +267,17 @@ pub fn contents(messages: &[Value]) -> Vec<Value> {
     out
 }
 
+/// The client frame that answers a `toolCall` on a socket that is already open:
+/// `{"toolResponse":{"functionResponses":[...]}}`. The responses are the `functionResponse` parts the history path
+/// would send (`contents`), so both paths hand the model the same thing; only the envelope differs. `None` when the
+/// trailing turn answers nothing, which is the caller's cue to reconnect instead.
+pub fn tool_response(turns: &[Value]) -> Option<Value> {
+    let last = turns.last().filter(|t| t["role"] == "user")?;
+    let responses: Vec<Value> = last["parts"].as_array()?.iter().filter_map(|p| p.get("functionResponse").filter(|r| r.is_object()).cloned()).collect();
+    if responses.is_empty() { return None; }
+    Some(json!({"toolResponse": {"functionResponses": responses}}))
+}
+
 /// Decodes server frames (JSON text) into stream events and the assembled turn.
 pub struct LiveDecoder {
     a: Assembler,
@@ -278,14 +291,19 @@ pub struct LiveDecoder {
     busy: bool,
     quiet: u32,
     seen_ids: std::collections::HashSet<String>,
+    /// `goAway` or `toolCallCancellation`: this session must not carry the next step.
+    no_reuse: bool,
 }
 impl LiveDecoder {
     pub fn new(transcribe: bool) -> Self {
-        Self { a: Assembler::default(), transcribe, setup_done: false, generation_complete: false, got_usage: false, calls: 0, turn_complete: false, busy: false, quiet: 0, seen_ids: Default::default() }
+        Self { a: Assembler::default(), transcribe, setup_done: false, generation_complete: false, got_usage: false, calls: 0, turn_complete: false, busy: false, quiet: 0, seen_ids: Default::default(), no_reuse: false }
     }
     pub fn setup_done(&self) -> bool { self.setup_done }
     pub fn generation_complete(&self) -> bool { self.generation_complete }
     pub fn emitted(&self) -> bool { self.a.emitted }
+    /// The server said the session is ending (`goAway`) or withdrew a call (`toolCallCancellation`): the next step must
+    /// not go back on this socket.
+    pub fn no_reuse(&self) -> bool { self.no_reuse }
 
     /// Feed one frame. `Ok(true)` once the turn is logically complete (`turnComplete` while not busy). After a bare
     /// `toolCall` with no `turnComplete`, `tick` ends the turn once the model goes quiet.
@@ -298,6 +316,7 @@ impl LiveDecoder {
         }
         if let Some(u) = v.get("usageMetadata") { self.usage(u); }
         if v.get("setupComplete").is_some() { self.setup_done = true; }
+        if v.get("goAway").filter(|g| !g.is_null()).is_some() || v.get("toolCallCancellation").filter(|g| !g.is_null()).is_some() { self.no_reuse = true; }
         let done;
         if let Some(sc) = v.get("serverContent") {
             if let Some(parts) = sc["modelTurn"]["parts"].as_array() {

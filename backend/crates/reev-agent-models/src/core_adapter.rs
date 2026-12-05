@@ -40,10 +40,13 @@ pub struct CoreModelClient {
     pub media_resolver: std::sync::Mutex<Option<Arc<dyn crate::media::MediaResolver>>>,
     /// Host hook fired on 401/403: (request base_url, authorization header used). d47: routes to oauth logout_if_current_credential_request.
     pub unauthorized_hook: std::sync::Mutex<Option<Arc<dyn Fn(&str, Option<&str>) + Send + Sync>>>,
+    /// Gemini Live: sockets parked between the steps of one reply, so a reply holds one WebSocket instead of one per
+    /// tool call. Shared by every client this adapter builds, keyed per engine session.
+    pub live_sessions: Arc<crate::live_ws::LiveSessions>,
 }
 impl CoreModelClient {
     pub fn new(directory: Arc<ProviderDirectory>, oauth: Option<Arc<dyn TokenSource>>, transport: Arc<dyn HttpTransport>) -> Self {
-        Self { directory, oauth, transport, retry: RetryPolicy::default(), default_max_output: 32_000, cache_policy: std::sync::Mutex::new(crate::cache_policy::CachePolicy::standard()), retry_listener: Default::default(), gzip_min: Default::default(), mock_root: std::sync::Mutex::new(std::env::var("REEV_DEMO_ROOT").unwrap_or_else(|_| "/data/local/tmp/reev-demo".into())), connect_probe: Default::default(), last_timings: Default::default(), schema_stats: Default::default(), max_tokens: Default::default(), probe_enabled: Default::default(), media_resolver: Default::default(), unauthorized_hook: Default::default() }
+        Self { directory, oauth, transport, retry: RetryPolicy::default(), default_max_output: 32_000, cache_policy: std::sync::Mutex::new(crate::cache_policy::CachePolicy::standard()), retry_listener: Default::default(), gzip_min: Default::default(), mock_root: std::sync::Mutex::new(std::env::var("REEV_DEMO_ROOT").unwrap_or_else(|_| "/data/local/tmp/reev-demo".into())), connect_probe: Default::default(), last_timings: Default::default(), schema_stats: Default::default(), max_tokens: Default::default(), probe_enabled: Default::default(), media_resolver: Default::default(), unauthorized_hook: Default::default(), live_sessions: Default::default() }
     }
     #[cfg(feature = "net")]
     pub fn with_defaults(directory: Arc<ProviderDirectory>, oauth: Option<Arc<dyn TokenSource>>) -> Self {
@@ -228,6 +231,8 @@ impl CoreModelClient {
         let connect_ms = if self.probe_enabled.load(Ordering::SeqCst) { self.connect_probe.probe_connect(&endpoint.base_url) } else { 0 };
         let client = HttpModelClient::new(endpoint, auth, self.transport.clone(), &self.directory.rules()).map_err(map_err)?.with_retry(self.retry.clone()).with_connect_ms(connect_ms)
             .with_reasoning_levels(level_override.clone())
+            .with_live_sessions(self.live_sessions.clone())
+            .with_session(req.session_id.clone())
             .with_cache_policy(lock_policy(&self.cache_policy), req.messages.first().map(|m| m.id.clone()));
         let mut client = client;
         if let Some(m) = mapping_override { client = client.with_reasoning_mapping(Some(m)).map_err(map_err)?; }

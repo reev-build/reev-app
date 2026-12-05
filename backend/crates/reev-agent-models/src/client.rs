@@ -29,12 +29,23 @@ pub struct HttpModelClient {
     /// Gemini Live: WebSocket transport, and whether this model was found to need AUDIO + transcription.
     live: Arc<dyn crate::live_ws::LiveTransport>,
     live_transcribe: std::sync::atomic::AtomicBool,
+    /// Gemini Live: sockets parked between the steps of a reply, and the reply this client is serving.
+    sessions: Option<Arc<crate::live_ws::LiveSessions>>,
+    session: Option<String>,
+}
+
+/// One Live step's outcome: the decoder, how the transport ended, and the socket when the step kept it open.
+struct LiveStep {
+    dec: crate::live::LiveDecoder,
+    err: Option<crate::live_ws::RunError>,
+    model_err: Option<ModelError>,
+    kept: Option<Box<dyn crate::live_ws::LiveSession>>,
 }
 
 impl HttpModelClient {
     pub fn new(endpoint: ModelEndpoint, auth: Arc<dyn AuthSource>, transport: Arc<dyn HttpTransport>, rules: &ModelRules) -> Result<Self, ModelError> {
         let resolved = rules.resolve(&endpoint.model_id, endpoint.api_type, &endpoint.base_url)?;
-        Ok(Self { endpoint, auth, transport, retry: RetryPolicy::default(), sleeper: Arc::new(RealSleeper), resolved, cache_policy: None, gzip_min: None, on_retry: None, last: Default::default(), connect_ms: 0, switched_base: Default::default(), live: Arc::new(crate::live_ws::TungsteniteTransport::default()), live_transcribe: Default::default() })
+        Ok(Self { endpoint, auth, transport, retry: RetryPolicy::default(), sleeper: Arc::new(RealSleeper), resolved, cache_policy: None, gzip_min: None, on_retry: None, last: Default::default(), connect_ms: 0, switched_base: Default::default(), live: Arc::new(crate::live_ws::TungsteniteTransport::default()), live_transcribe: Default::default(), sessions: None, session: None })
     }
     /// Default HTTPS transport (ureq + rustls/ring) and the built-in rules.
     #[cfg(feature = "net")]
@@ -54,6 +65,10 @@ impl HttpModelClient {
     /// Timings of the last `stream_turn`: ttfb of the attempt that produced the result, total including retries.
     pub fn last_timings(&self) -> crate::timing::Timings { *self.last.lock().unwrap_or_else(|e| e.into_inner()) }
     pub fn with_live_transport(mut self, t: Arc<dyn crate::live_ws::LiveTransport>) -> Self { self.live = t; self }
+    /// Gemini Live: hold one socket for the whole reply. `sessions` holds the parked sockets, `session` names the reply
+    /// they belong to (the engine's session id). Without both, every step opens its own socket.
+    pub fn with_live_sessions(mut self, s: Arc<crate::live_ws::LiveSessions>) -> Self { self.sessions = Some(s); self }
+    pub fn with_session(mut self, s: Option<String>) -> Self { self.session = s; self }
     pub fn with_sleeper(mut self, s: Arc<dyn Sleeper>) -> Self { self.sleeper = s; self }
     /// Effective reasoning levels decided by the caller: user-configured levels (Settings model editor)
     /// win over the resolved rule spec, so build_body validates and maps against what the composer offered.
@@ -131,10 +146,12 @@ impl HttpModelClient {
 
     fn live_forced(&self) -> bool { self.endpoint.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case(crate::live::FORCE_TRANSCRIBE_HEADER)) }
 
-    /// One Gemini Live turn over a WebSocket. TEXT output first; if the server refuses it (audio-only model), the same attempt
+    /// One Gemini Live step. A reply keeps one WebSocket (see `live_ws::LiveSessions`): the step that opens it sends the
+    /// whole history, a step that ends in a tool call parks it, and the next step answers on it with `toolResponse`, so a
+    /// reply sends its history once. TEXT output first; if the server refuses it (audio-only model), the same step
     /// repeats as AUDIO + output transcription (audio dropped) and the model is remembered as needing it.
     fn attempt_live(&self, body: &[u8], cancel: &CancelToken, sink: &mut dyn FnMut(StreamEvent)) -> (Result<TurnResult, ModelError>, bool) {
-        use crate::live_ws::{LiveError, LiveRequest, RunError};
+        use crate::live_ws::{LiveError, LiveRequest, RunError, Step};
         let mut frames: Value = match serde_json::from_slice(body) { Ok(v) => v, Err(e) => return (Err(ModelError::Config(e.to_string())), false) };
         let mut headers = match self.auth.headers(self.endpoint.api_type) { Ok(h) => h, Err(e) => return (Err(e), false) };
         for (k, v) in &self.endpoint.headers {
@@ -145,32 +162,74 @@ impl HttpModelClient {
         let url = self.url();
         let forced = self.live_forced();
         if !forced && self.live_transcribe.load(std::sync::atomic::Ordering::Relaxed) { crate::live::to_transcribe(&mut frames["setup"]); }
+        // The reply this step belongs to and the history it carries. A socket parked under this key may carry the step only
+        // when this history is that socket's history plus the turns that came since.
+        let turns = frames["clientContent"]["turns"].as_array().map(|a| a.as_slice()).unwrap_or(&[]);
+        let reply = match (&self.sessions, crate::live_ws::LiveSessions::key(&url, &crate::live::model_resource(&self.endpoint.model_id), self.session.as_deref())) {
+            (Some(_), Some(k)) => Some((k, crate::live_ws::LiveSessions::chain(turns))),
+            _ => None,
+        };
+        let persistent = reply.is_some() && self.live.supports_sessions();
+        if let (true, Some((key, chain)), Some(sessions)) = (persistent, &reply, &self.sessions) {
+            if let (Some(mut parked), Some(answer)) = (sessions.take(key, chain), crate::live::tool_response(turns)) {
+                let answer = answer.to_string();
+                let out = self.live_step(cancel, sink, Step::Resume(&answer), Some(&mut *parked.session), parked.transcribe);
+                let emitted = out.dec.emitted();
+                if out.err.is_none() && emitted {
+                    let no_reuse = out.dec.no_reuse();
+                    let result = out.dec.finish(sink);
+                    // A step that ends in a tool call keeps its socket for the rest of the reply.
+                    if no_reuse || result.stop_reason != StopReason::ToolUse { parked.session.close(); }
+                    else { sessions.park(key.clone(), crate::live_ws::Parked::new(parked.session, chain.clone(), parked.transcribe)); }
+                    return (Ok(result), emitted);
+                }
+                let (gen_done, transcribe) = (out.dec.generation_complete(), parked.transcribe);
+                parked.session.close();
+                // Output already reached the caller: replaying the step would send it twice, so the failure stands, exactly
+                // as it does for a one-shot step that dies mid-stream.
+                if emitted {
+                    match out.err {
+                        None => return (Ok(out.dec.finish(sink)), true),
+                        Some(e) => {
+                            let e = self.live_fail(e, out.model_err, transcribe, gen_done);
+                            return (Err(e), true);
+                        }
+                    }
+                }
+                // Nothing reached the caller: the socket the reply was holding is gone, refused the answer, or answered
+                // nothing at all. The reply must still finish, so the step runs again on a fresh socket with the whole
+                // history - the path below, which is the one that shipped.
+                log::info!("gemini live: parked session did not carry the step ({}); reconnecting with the full history", out.err.map(|e| format!("{e:?}")).unwrap_or_else(|| "no frames".into()));
+            }
+        }
         let mut fell_back = false;
         loop {
             let transcribe = crate::live::is_transcribe(&frames["setup"]);
             let (setup, content) = (frames["setup"].clone(), frames["clientContent"].clone());
             let setup_s = serde_json::json!({"setup": setup}).to_string();
             let content_s = serde_json::json!({"clientContent": content}).to_string();
-            // RefCell: the transport calls the frame callback and the quiet-read tick through two closures.
-            let dec = std::cell::RefCell::new(crate::live::LiveDecoder::new(transcribe));
-            let sent = std::time::Instant::now();
-            let mut ttfb: Option<u64> = None;
-            let mut model_err: Option<ModelError> = None;
-            let r = self.live.run(&LiveRequest { url: &url, headers: &headers, setup: &setup_s, content: &content_s }, cancel, &mut |frame| {
-                if ttfb.is_none() { ttfb = Some(sent.elapsed().as_millis() as u64); }
-                match dec.borrow_mut().feed(frame, sink) { Ok(d) => Ok(d), Err(e) => { model_err = Some(e.clone()); Err(e) } }
-            }, &mut || dec.borrow_mut().tick());
-            self.last.lock().unwrap_or_else(|e| e.into_inner()).ttfb_ms = ttfb.unwrap_or(0);
-            let d = dec.into_inner();
-            let emitted = d.emitted();
-            let (setup_done, gen_done) = (d.setup_done(), d.generation_complete());
-            let err = match r {
-                Ok(()) => return (Ok(d.finish(sink)), emitted),
-                Err(RunError::Model(e)) => return (Err(model_err.unwrap_or(e)), emitted),
-                Err(RunError::Live(LiveError::Cancelled)) => return (Err(ModelError::Cancelled), emitted),
-                Err(RunError::Live(LiveError::Http { status, body })) => return (Err(crate::retry::classify_http(status, &body, None)), emitted),
-                Err(RunError::Live(LiveError::Io(m))) => return (Err(ModelError::Network(m)), emitted),
-                Err(RunError::Live(LiveError::Closed { code, reason })) => {
+            let req = LiveRequest { url: &url, headers: &headers, setup: &setup_s, content: &content_s };
+            let out = self.live_step(cancel, sink, Step::Fresh(&req, persistent), None, transcribe);
+            let emitted = out.dec.emitted();
+            let (setup_done, gen_done, no_reuse) = (out.dec.setup_done(), out.dec.generation_complete(), out.dec.no_reuse());
+            let d = out.dec;
+            match out.err {
+                None => {
+                    let result = d.finish(sink);
+                    // A step that ends in a tool call keeps its socket for the rest of the reply.
+                    match (persistent && !no_reuse && result.stop_reason == StopReason::ToolUse, &reply, &self.sessions, out.kept) {
+                        (true, Some((key, chain)), Some(sessions), Some(kept)) => sessions.park(key.clone(), crate::live_ws::Parked::new(kept, chain.clone(), transcribe)),
+                        (_, _, _, Some(mut kept)) => kept.close(),
+                        _ => {}
+                    }
+                    return (Ok(result), emitted);
+                }
+                Some(RunError::Model(e)) => return (Err(out.model_err.unwrap_or(e)), emitted),
+                Some(RunError::Live(LiveError::Cancelled)) => return (Err(ModelError::Cancelled), emitted),
+                Some(RunError::Live(LiveError::Http { status, body })) => return (Err(crate::retry::classify_http(status, &body, None)), emitted),
+                Some(RunError::Live(LiveError::Io(m))) => return (Err(ModelError::Network(m)), emitted),
+                Some(RunError::Live(LiveError::NoSessions)) => return (Err(ModelError::Config("the Live transport cannot keep a session open".into())), emitted),
+                Some(RunError::Live(LiveError::Closed { code, reason })) => {
                     // Normal close after the model finished generating: the turn is complete.
                     if gen_done && matches!(code, 1000 | 1005 | 1006) { return (Ok(d.finish(sink)), emitted); }
                     // A refusal that names the declared BLOCKING tool behavior: drop the behavior and retry (each retry
@@ -185,10 +244,56 @@ impl HttpModelClient {
                         self.live_transcribe.store(true, std::sync::atomic::Ordering::Relaxed);
                         continue;
                     }
-                    crate::live::close_error(code, &reason, transcribe)
+                    return (Err(crate::live::close_error(code, &reason, transcribe)), emitted);
                 }
+            }
+        }
+    }
+
+    /// Map a failed Live step to a model error.
+    fn live_fail(&self, err: crate::live_ws::RunError, model_err: Option<ModelError>, transcribe: bool, gen_done: bool) -> ModelError {
+        use crate::live_ws::{LiveError, RunError};
+        match err {
+            RunError::Model(e) => model_err.unwrap_or(e),
+            RunError::Live(LiveError::Cancelled) => ModelError::Cancelled,
+            RunError::Live(LiveError::Http { status, body }) => crate::retry::classify_http(status, &body, None),
+            RunError::Live(LiveError::Io(m)) => ModelError::Network(m),
+            RunError::Live(LiveError::NoSessions) => ModelError::Config("the Live transport cannot keep a session open".into()),
+            RunError::Live(LiveError::Closed { code, reason }) => {
+                if gen_done && matches!(code, 1000 | 1005 | 1006) { return ModelError::Stream("Gemini Live: closed after the step finished".into()); }
+                crate::live::close_error(code, &reason, transcribe)
+            }
+        }
+    }
+
+    /// One step on the Live transport: a fresh socket (`Step::Fresh`) or the reply's parked one (`Step::Resume`). Records
+    /// ttfb from the moment the step's first frame goes out, which for a resumed step is the `toolResponse`.
+    fn live_step(&self, cancel: &CancelToken, sink: &mut dyn FnMut(StreamEvent), step: crate::live_ws::Step<'_>, sess: Option<&mut (dyn crate::live_ws::LiveSession + Send)>, transcribe: bool) -> LiveStep {
+        use crate::live_ws::{LiveError, RunError};
+        let dec = std::cell::RefCell::new(crate::live::LiveDecoder::new(transcribe));
+        let sent = std::time::Instant::now();
+        let mut ttfb: Option<u64> = None;
+        let mut model_err: Option<ModelError> = None;
+        let r = {
+            // RefCell: the transport calls the frame callback and the quiet-read tick through two closures.
+            let mut on_frame = |frame: &str| {
+                if ttfb.is_none() { ttfb = Some(sent.elapsed().as_millis() as u64); }
+                match dec.borrow_mut().feed(frame, sink) { Ok(d) => Ok(d), Err(e) => { model_err = Some(e.clone()); Err(e) } }
             };
-            return (Err(err), emitted);
+            let mut on_tick = || dec.borrow_mut().tick();
+            match step {
+                crate::live_ws::Step::Fresh(req, true) => self.live.run_keep(req, cancel, &mut on_frame, &mut on_tick).map(Some),
+                crate::live_ws::Step::Fresh(req, false) => self.live.run(req, cancel, &mut on_frame, &mut on_tick).map(|()| None),
+                crate::live_ws::Step::Resume(frame) => match sess {
+                    Some(s) => self.live.resume(s, frame, cancel, &mut on_frame, &mut on_tick).map(|()| None),
+                    None => Err(RunError::Live(LiveError::NoSessions)),
+                },
+            }
+        };
+        self.last.lock().unwrap_or_else(|e| e.into_inner()).ttfb_ms = ttfb.unwrap_or(0);
+        match r {
+            Ok(kept) => LiveStep { dec: dec.into_inner(), err: None, model_err, kept },
+            Err(e) => LiveStep { dec: dec.into_inner(), err: Some(e), model_err, kept: None },
         }
     }
 

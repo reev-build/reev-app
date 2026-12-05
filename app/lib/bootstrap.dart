@@ -313,6 +313,10 @@ class _ConnectedState extends ConsumerState<_Connected> {
     if (!kReevDemo) return Routes.home;
     return switch (kReevDemoRoute) {
       'settings' => Routes.settings,
+      // The models section is its own screen for the runner emulator: it is the
+      // one screen whose absence on a build told us nothing until a user found
+      // it, so CI screenshots it directly.
+      'models' => Routes.settingsModels,
       'diff' => Routes.diff('parser.dart'),
       'review' => Routes.review(demoTurnId, sessionId: demoSessionId),
       'session' => Routes.session(demoSessionId),

@@ -80,6 +80,7 @@ The range starts at `b25d246` (webfetch links, itself placed tonight and superse
 | 66 | `bb302f6` | test(app): the usage fake records both calls instead of the last one | day-vs-model was a test bug, not a grouping regression |
 | 67 | `4ccaad1` | fix(protocol): turn.error keeps its error kind across the wire, so the banner shows a real code | end-to-end gate in the patch; the four tests' runs are the lane's |
 | 68 | `15d2c8b` | fix(store): the derived logs roll on the compaction that already runs | reachability verified at spill.rs:109, edit.rs:327, ops.rs:336; numbers are the lane's |
+| 69 | `1a2ad5d` | fix(tools): the approval path is tested, and bash stops reporting success on failure | audit's 9-tool isError count is really 6 reachable, 5 fixed; SendMessage and EvalWorkflowSnippet are not ours yet |
 
 ## Open, so a wake does not have to rediscover it
 

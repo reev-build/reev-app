@@ -536,6 +536,10 @@ jobs:
           for f in StealthOverrides.kt PrivateAddressPolicy.kt; do
             if [ -f "$d/$f" ]; then extra="$extra $d/$f"; fi
           done
+          # Android-side code the host will drive: it typechecks here, not first on a device.
+          for f in "$d"/cdp/*.kt; do
+            if [ -f "$f" ]; then extra="$extra $f"; fi
+          done
           echo "compiling: ReevBrowserHost.kt ReevBrowserExt.kt ReevBlockMatch.kt$extra"
           kotlinc -classpath "$jar" "$d/ReevBrowserHost.kt" "$d/ReevBrowserExt.kt" \
             "$d/ReevBlockMatch.kt" $extra -d "$RUNNER_TEMP/host"
@@ -577,7 +581,8 @@ jobs:
           rc=0
           found=0
           for f in app/android/app/src/main/kotlin/ai/reev/runtime/StealthOverrides.kt \
-                   app/android/app/src/main/kotlin/ai/reev/runtime/PrivateAddressPolicy.kt; do
+                   app/android/app/src/main/kotlin/ai/reev/runtime/PrivateAddressPolicy.kt \
+                   app/android/app/src/main/kotlin/ai/reev/runtime/cdp/*.kt; do
             [ -f "$f" ] || continue
             found=$((found + 1))
             if grep -nE '^[[:space:]]*import android\.' "$f"; then
@@ -606,6 +611,10 @@ jobs:
           runtime=""
           for f in StealthOverrides.kt PrivateAddressPolicy.kt; do
             if [ -f "$rdir/$f" ]; then runtime="$runtime $rdir/$f"; fi
+          done
+          # The cdp client is Android-free by design (java.* only), so its harness runs here too.
+          for f in "$rdir"/cdp/*.kt; do
+            if [ -f "$f" ]; then runtime="$runtime $f"; fi
           done
           total=0; bad=0; seen=0; expected=0
           for t in $tests; do

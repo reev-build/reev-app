@@ -1,0 +1,77 @@
+import 'package:flutter/widgets.dart';
+
+/// Search-sheet strings that do not exist in the reev_l10n catalog yet.
+///
+/// packages/reev_l10n is generated from ARB files and is out of this change's
+/// scope, so these live here with both languages until the keys are promoted
+/// into app_en.arb / app_ar.arb. Arabic is a machine draft pending native
+/// review, like the rest of the catalog.
+class SearchStrings {
+  const SearchStrings({
+    required this.recentSection,
+    required this.sessionsSection,
+    required this.messagesSection,
+    required this.noResultsHint,
+    required this.searching,
+    required this.unavailableTitle,
+    required this.unavailableNoIndex,
+    required this.unavailableNoChannel,
+    required this.unavailableNoTransport,
+    required this.unavailableFailed,
+    required this.degradedNote,
+    required this.partialNote,
+    required this.retry,
+  });
+
+  final String recentSection;
+  final String sessionsSection;
+  final String messagesSection;
+  final String noResultsHint;
+  final String searching;
+  final String unavailableTitle;
+  final String unavailableNoIndex;
+  final String unavailableNoChannel;
+  final String unavailableNoTransport;
+  final String unavailableFailed;
+  final String degradedNote;
+  final String partialNote;
+  final String retry;
+
+  static const SearchStrings english = SearchStrings(
+    recentSection: 'Recent',
+    sessionsSection: 'Sessions',
+    messagesSection: 'Messages',
+    noResultsHint: 'Nothing matches that word. Try another.',
+    searching: 'Searching...',
+    unavailableTitle: 'Search is not available yet',
+    unavailableNoIndex:
+        'The on-device index is empty, so only session titles can match.',
+    unavailableNoChannel: 'This build cannot reach the search service.',
+    unavailableNoTransport: 'Not connected. Session titles still match.',
+    unavailableFailed: 'Search failed. Check the connection and try again.',
+    degradedNote: 'Showing the newest matches.',
+    partialNote: 'Some results may be missing.',
+    retry: 'Retry',
+  );
+
+  static const SearchStrings arabic = SearchStrings(
+    recentSection: 'الأحدث',
+    sessionsSection: 'الجلسات',
+    messagesSection: 'الرسائل',
+    noResultsHint: 'لا شيء يطابق هذه الكلمة. جرّب كلمة أخرى.',
+    searching: 'جارٍ البحث...',
+    unavailableTitle: 'البحث غير متاح بعد',
+    unavailableNoIndex: 'فهرس الجهاز فارغ، لذا تُطابَق عناوين الجلسات فقط.',
+    unavailableNoChannel: 'هذا الإصدار لا يستطيع الوصول إلى خدمة البحث.',
+    unavailableNoTransport: 'لا يوجد اتصال. ما زالت عناوين الجلسات تُطابَق.',
+    unavailableFailed: 'فشل البحث. تحقّق من الاتصال وحاول مرة أخرى.',
+    degradedNote: 'يتم عرض أحدث النتائج.',
+    partialNote: 'قد تكون بعض النتائج مفقودة.',
+    retry: 'إعادة المحاولة',
+  );
+
+  /// Arabic is the app's default locale (see AppL10n.defaultLocale), so
+  /// anything that is not English reads Arabic.
+  static SearchStrings of(BuildContext context) =>
+      Localizations.localeOf(context).languageCode == 'en' ? english : arabic;
+}

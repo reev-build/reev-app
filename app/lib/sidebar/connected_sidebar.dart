@@ -9,6 +9,7 @@ import '../l10n/app_localization.dart';
 import '../router.dart';
 import '../screens/active_composer_base.dart';
 import '../shell/app_state.dart';
+import '../shell/host_services.dart' show hostRpcProvider;
 import '../shell/services.dart';
 import 'sidebar.dart';
 import 'task_context_menu.dart';
@@ -132,6 +133,9 @@ class ConnectedSidebar extends ConsumerWidget {
             context: context,
             projects: groups,
             looseTasks: tasks,
+            // Full-text search rides the hub `search` channel; read lazily so
+            // a transport that connects later still answers.
+            rpc: () => ref.read(hostRpcProvider),
             onOpenTask: (id) => go(Routes.session(id)),
           ),
       onTaskAction: (id) {

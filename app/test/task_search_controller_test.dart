@@ -1,0 +1,293 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:reev_app/sidebar/search_backend.dart';
+import 'package:reev_app/sidebar/task_search_controller.dart';
+
+/// Timer the test drives by hand, so debounce behaviour is deterministic
+/// without depending on the wall clock.
+class _FakeTimer implements Timer {
+  _FakeTimer(this.duration, this.callback);
+
+  final Duration duration;
+  final void Function() callback;
+  bool _active = true;
+
+  @override
+  bool get isActive => _active;
+
+  @override
+  int get tick => 0;
+
+  @override
+  void cancel() => _active = false;
+
+  void fire() {
+    if (!_active) return;
+    _active = false;
+    callback();
+  }
+}
+
+class _Timers {
+  final List<_FakeTimer> all = <_FakeTimer>[];
+
+  Timer Function(Duration, void Function()) get factory =>
+      (duration, callback) {
+        final t = _FakeTimer(duration, callback);
+        all.add(t);
+        return t;
+      };
+
+  int get active => all.where((t) => t.isActive).length;
+
+  /// Fires the newest still-active timer, the way a debounce would.
+  void fireNewest() {
+    for (final t in all.reversed) {
+      if (t.isActive) {
+        t.fire();
+        return;
+      }
+    }
+  }
+}
+
+/// Backend whose calls stay pending until the test completes them, so the
+/// stale-result path can be exercised.
+class _FakeBackend implements SearchBackend {
+  _FakeBackend({
+    this.statusValue =
+        const SearchIndexStatus(sessions: 1, messages: 1, cliStoreConfigured: true),
+    this.statusError,
+  });
+
+  final SearchIndexStatus statusValue;
+  final Object? statusError;
+
+  final Map<String, Completer<List<SessionHit>>> sessionCalls =
+      <String, Completer<List<SessionHit>>>{};
+  final Map<String, Completer<MessageSearchResult>> messageCalls =
+      <String, Completer<MessageSearchResult>>{};
+  int statusCalls = 0;
+  int sessionCallCount = 0;
+
+  @override
+  Future<SearchIndexStatus> status() async {
+    statusCalls++;
+    final e = statusError;
+    if (e != null) throw e;
+    return statusValue;
+  }
+
+  @override
+  Future<List<SessionHit>> sessions(String query) {
+    sessionCallCount++;
+    final c = Completer<List<SessionHit>>();
+    sessionCalls[query] = c;
+    return c.future;
+  }
+
+  @override
+  Future<MessageSearchResult> messages(String query) {
+    final c = Completer<MessageSearchResult>();
+    messageCalls[query] = c;
+    return c.future;
+  }
+
+  void completeSessions(String query, List<SessionHit> hits) =>
+      sessionCalls[query]!.complete(hits);
+
+  void completeMessages(String query, List<MessageHit> hits, {bool degraded = false}) =>
+      messageCalls[query]!.complete(MessageSearchResult(hits: hits, degraded: degraded));
+
+  void failMessages(String query, Object error) =>
+      messageCalls[query]!.completeError(error);
+}
+
+SessionHit _session(String id) =>
+    SessionHit(sessionId: id, title: id, projectId: '', updatedAt: 0, score: 1);
+
+MessageHit _message(String id) => MessageHit(
+      messageId: id,
+      sessionId: id,
+      sessionTitle: id,
+      seq: 1,
+      role: 'user',
+      ts: 0,
+      score: 1,
+      snippet: 'hit $id',
+      highlights: const [],
+    );
+
+void main() {
+  test('debounces: three keystrokes make one call, with the last query', () async {
+    final timers = _Timers();
+    final backend = _FakeBackend();
+    final c = TaskSearchController(backend: () => backend, timerFactory: timers.factory);
+
+    c.updateQuery('f');
+    c.updateQuery('fi');
+    c.updateQuery('fix');
+    await pumpEventQueue();
+
+    expect(timers.active, 1);
+    expect(backend.sessionCalls, isEmpty);
+
+    timers.fireNewest();
+    await pumpEventQueue();
+
+    expect(backend.sessionCalls.keys, ['fix']);
+    expect(backend.messageCalls.keys, ['fix']);
+    expect(backend.statusCalls, 1);
+  });
+
+  test('a late answer for an older query never reaches the view', () async {
+    final timers = _Timers();
+    final backend = _FakeBackend();
+    final c = TaskSearchController(backend: () => backend, timerFactory: timers.factory);
+
+    c.updateQuery('a');
+    timers.fireNewest();
+    await pumpEventQueue();
+    expect(backend.sessionCalls.keys, ['a']);
+
+    c.updateQuery('ab');
+    timers.fireNewest();
+    await pumpEventQueue();
+    expect(backend.sessionCalls.keys, ['a', 'ab']);
+
+    // The old query lands after the text changed: dropped, not rendered.
+    backend.completeSessions('a', [_session('old')]);
+    backend.completeMessages('a', [_message('old')]);
+    await pumpEventQueue();
+    expect(c.sessions, isEmpty);
+    expect(c.messages, isEmpty);
+    expect(c.phase, SearchPhase.loading);
+
+    backend.completeSessions('ab', [_session('new')]);
+    backend.completeMessages('ab', [_message('new')]);
+    await pumpEventQueue();
+    expect(c.phase, SearchPhase.results);
+    expect(c.sessions.single.sessionId, 'new');
+    expect(c.messages.single.sessionId, 'new');
+  });
+
+  test('an empty query cancels the pending search and returns to idle', () async {
+    final timers = _Timers();
+    final backend = _FakeBackend();
+    final c = TaskSearchController(backend: () => backend, timerFactory: timers.factory);
+
+    c.updateQuery('login');
+    c.updateQuery('');
+    await pumpEventQueue();
+
+    expect(timers.active, 0);
+    expect(c.phase, SearchPhase.idle);
+    expect(c.query, isEmpty);
+    expect(backend.sessionCalls, isEmpty);
+  });
+
+  test('no transport is unavailable, not an empty result', () async {
+    final timers = _Timers();
+    final c = TaskSearchController(backend: () => null, timerFactory: timers.factory);
+
+    c.updateQuery('login');
+    await pumpEventQueue();
+
+    expect(c.phase, SearchPhase.unavailable);
+    expect(c.unavailableReason, SearchUnavailableReason.noTransport);
+    expect(timers.active, 0);
+  });
+
+  test('an empty index is reported as such and no query is sent', () async {
+    final timers = _Timers();
+    final backend = _FakeBackend(
+      statusValue:
+          const SearchIndexStatus(sessions: 0, messages: 0, cliStoreConfigured: false),
+    );
+    final c = TaskSearchController(backend: () => backend, timerFactory: timers.factory);
+
+    c.updateQuery('login');
+    timers.fireNewest();
+    await pumpEventQueue();
+
+    expect(c.phase, SearchPhase.unavailable);
+    expect(c.unavailableReason, SearchUnavailableReason.emptyIndex);
+    expect(c.indexEmpty, isTrue);
+    expect(backend.sessionCalls, isEmpty);
+  });
+
+  test('one failed side keeps the other side and says results are partial', () async {
+    final timers = _Timers();
+    final backend = _FakeBackend();
+    final c = TaskSearchController(backend: () => backend, timerFactory: timers.factory);
+
+    c.updateQuery('login');
+    timers.fireNewest();
+    await pumpEventQueue();
+
+    backend.completeSessions('login', [_session('s1')]);
+    backend.failMessages('login', StateError('search.internal: boom'));
+    await pumpEventQueue();
+
+    expect(c.phase, SearchPhase.results);
+    expect(c.partial, isTrue);
+    expect(c.sessions.single.sessionId, 's1');
+    expect(c.messages, isEmpty);
+  });
+
+  test('both sides failing is unavailable with the wire reason', () async {
+    final timers = _Timers();
+    final backend = _FakeBackend();
+    final c = TaskSearchController(backend: () => backend, timerFactory: timers.factory);
+
+    c.updateQuery('login');
+    timers.fireNewest();
+    await pumpEventQueue();
+
+    backend.sessionCalls['login']!.completeError(StateError('search.internal: boom'));
+    backend.messageCalls['login']!.completeError(StateError('search.internal: boom'));
+    await pumpEventQueue();
+
+    expect(c.phase, SearchPhase.unavailable);
+    expect(c.unavailableReason, SearchUnavailableReason.failed);
+  });
+
+  test('a failed status check is unavailable with its reason, not empty', () async {
+    final timers = _Timers();
+    final backend = _FakeBackend(
+      statusError: StateError(
+          'TransportError(TransportErrorKind.other, fault.service.unknownCommand: host/search/status)'),
+    );
+    final c = TaskSearchController(backend: () => backend, timerFactory: timers.factory);
+
+    c.updateQuery('login');
+    timers.fireNewest();
+    await pumpEventQueue();
+
+    expect(c.phase, SearchPhase.unavailable);
+    expect(c.unavailableReason, SearchUnavailableReason.noChannel);
+    expect(backend.sessionCalls, isEmpty);
+  });
+
+  test('retry skips the debounce and re-checks the index', () async {
+    final timers = _Timers();
+    final backend = _FakeBackend();
+    final c = TaskSearchController(backend: () => backend, timerFactory: timers.factory);
+
+    c.updateQuery('login');
+    timers.fireNewest();
+    await pumpEventQueue();
+    backend.completeSessions('login', [_session('s1')]);
+    backend.completeMessages('login', [_message('m1')]);
+    await pumpEventQueue();
+    expect(c.phase, SearchPhase.results);
+
+    c.retry();
+    await pumpEventQueue();
+
+    expect(backend.statusCalls, 2);
+    expect(backend.sessionCallCount, 2);
+    expect(timers.active, 0);
+  });
+}

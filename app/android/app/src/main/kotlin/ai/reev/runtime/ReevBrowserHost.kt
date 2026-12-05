@@ -32,9 +32,6 @@ class ReevBrowserHost(private val ctx: Context, private val reply: (String) -> U
     private val ui = Handler(Looper.getMainLooper())
     private class Tab(val web: WebView, val key: String) { val console = ArrayDeque<String>() }
     private val tabs = HashMap<String, Tab>() // workspaceKey -> single-tab backend
-    /** Resolved-address refusal (DNS rebinding). Hosts on its allowlist skip the lookup; empty
-     *  until a preview listener exists, so today every private resolution is refused. */
-    private val resolver = PrivateAddressPolicy.Resolver()
     private var viewport = 1280 to 720
     // Bridge extensions (network/blocking/console/cookies/storage/emulation/throttle). The descriptor in
     // reev-agent-tools advertises exactly these ids; every command is implemented in ReevBrowserExt.
@@ -165,14 +162,7 @@ class ReevBrowserHost(private val ctx: Context, private val reply: (String) -> U
                 override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean =
                     try { checkUrl(r.url.toString()); false } catch (e: Blocked) { true }
                 override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? =
-                    try {
-                        checkUrl(r.url.toString())
-                        // DNS rebinding: a public hostname that resolves to 127.0.0.1 passes the
-                        // string check above. Resolve and refuse here, on Chromium's background
-                        // thread - never on the UI thread. See PrivateAddressPolicy.
-                        resolver.refuseReason(r.url.host ?: "")?.let { throw Blocked("$it: ${r.url.host}") }
-                        ext.intercept(key, r)
-                    } catch (e: Blocked) { WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), "".byteInputStream()) }
+                    try { checkUrl(r.url.toString()); ext.intercept(key, r) } catch (e: Blocked) { WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), "".byteInputStream()) }
                 override fun onPageStarted(v: WebView, url: String?, favicon: Bitmap?) { ext.onPageStarted(key, v) }
                 override fun onReceivedHttpError(v: WebView, r: WebResourceRequest, e: WebResourceResponse) { ext.onHttpError(key, r, e.statusCode, e.responseHeaders) }
                 override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) { ext.onNetError(key, r, e.errorCode, e.description?.toString() ?: "") }

@@ -896,8 +896,9 @@ class _State extends ConsumerState<ReevComposerView> {
                       fontSize: st!.toolbarFontSize,
                       color: st.toolbarTextColor),
               chevronSize: st?.toolbarFontSize == null ? 18 : 16,
-              collapsed: st?.compactModelGlyph == true ||
-                  (st?.toolbarFontSize != null && _focused),
+              // Reference (useComposerToolbarFit): collapse is pure geometry, never
+              // focus. Typing must not change the pill.
+              collapsed: st?.compactModelGlyph == true,
               collapsedColor: st?.toolbarDimColor,
               // Two levels: providers first, then that provider's models under
               // a back row. "Manage models" stays pinned at the bottom of both.

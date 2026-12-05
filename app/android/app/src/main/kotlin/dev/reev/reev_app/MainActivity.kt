@@ -27,6 +27,17 @@ class MainActivity : FlutterActivity() {
         flutterEngine.plugins.add(sp)
     }
 
+    /**
+     * Flutter calls this when Back reaches the root with nothing left to pop (overlays, dialogs, routes and settings
+     * sections have already consumed Back via PopScope/Navigator, so they are unaffected). Default finishes the activity and
+     * destroys the UI state; keep the task alive instead so a draft, a scroll position or an open diff survives.
+     * Ends: swipe the app out of Recents. The notification Stop ends the run and the service, not the UI.
+     */
+    override fun popSystemNavigator(): Boolean {
+        moveTaskToBack(true)
+        return true
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         // singleTop: a share arriving while REEV is open lands here. ReevSharePlugin registers no new-intent listener

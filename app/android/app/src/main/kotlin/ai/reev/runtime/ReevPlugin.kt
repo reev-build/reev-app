@@ -11,10 +11,13 @@
 //   pickFolder() -> opens the system folder picker and returns {"path": "/storage/emulated/0/..."} or null if cancelled.
 //       Errors: UNSUPPORTED_FOLDER (provider folder with no filesystem path), NO_ACTIVITY, BUSY.
 //   openExternal(path) -> true when the chooser started (ACTION_VIEW via FileProvider content:// URI), false when no app/activity or path unreadable
-//   startState() -> {state: starting|ready|failed|crashed, error?, detail?}: why the hub did not start (service records it) or that it died
+//   startState() -> {state: starting|ready|failed|crashed, error?, detail?, stoppedByUser: bool}: why the hub did not start (service records it) or that it died.
+//     stoppedByUser is true after the notification's Stop until the next start (app start, Retry, share); a crash leaves it false. While it is true
+//     state still reads "starting" (no endpoint, no error), so callers must check stoppedByUser first.
 //   resetLocalState() -> stops the hub and deletes engine/agent state, chats and sessions; keeps reev_prefs.json, filesDir/workspace and filesDir/attachments
 //   setNotificationStrings({runningTitle, stopLabel, approvalTitle, approvalBody, doneTitle, doneBody, channelRun, channelApproval, channelDone}) -> stores the
 //     localized text the service uses for notifications it posts itself (call on start and on locale change)
+//   setRunActive({active: bool}) -> holds/releases the run PARTIAL_WAKE_LOCK (20 min cap, re-send every <=10 min while active)
 //   microphonePermission() -> true when RECORD_AUDIO is granted; requestMicrophonePermission() -> prompts, returns the grant result
 //   setSecure(bool) -> FLAG_SECURE on the activity (screens that show keys; also blanks the recents thumbnail)
 // The token only travels over this in-process channel. Never log it or put it in an Intent, prefs or a notification.
@@ -138,7 +141,8 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
                     e != null -> "ready"
                     else -> "starting"
                 }
-                r.success(mapOf("state" to state, "error" to (err ?: if (state == "crashed") detail else null), "detail" to detail))
+                r.success(mapOf("state" to state, "error" to (err ?: if (state == "crashed") detail else null), "detail" to detail,
+                    "stoppedByUser" to ReevRuntimeService.stoppedByUser.get()))
             }
             "resetLocalState" -> {
                 // "Clear the engine, keep my stuff": stops the hub, then deletes ONLY the named engine state and scratch under
@@ -192,6 +196,13 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
                     @Suppress("UNCHECKED_CAST") val m = (call.arguments as? Map<String, Any?>) ?: emptyMap()
                     ReevNotifStrings.set(c, m); r.success(null)
                 }
+            }
+            "setRunActive" -> {
+                // {active: bool}. Dart's "any session running or awaiting input" signal. true takes (or refreshes) the run wake lock with a
+                // 20 min cap, so Dart re-sends it at least every 10 min while a run is active; false releases it.
+                val c = ctx ?: activity
+                if (c == null) r.error("NO_CONTEXT", "no context", null)
+                else { ReevRunLock.set(c, call.argument<Boolean>("active") == true); r.success(null) }
             }
             "microphonePermission" -> r.success(micGranted())
             "requestMicrophonePermission" -> requestMic { r.success(it == "granted") }

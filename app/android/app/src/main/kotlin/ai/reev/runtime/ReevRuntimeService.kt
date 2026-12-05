@@ -27,6 +27,9 @@ class ReevRuntimeService : Service() {
         @Volatile var endpoint = AtomicReference<Endpoint?>(null)  // read by the Flutter plugin
         /** Why the hub did not start (null = no failure recorded). Read by the plugin's startState(); text only, never a token. */
         val startError = AtomicReference<String?>(null)
+        /** True from the notification's Stop until the hub is started again. Lets the app tell "the user stopped it" from "it died".
+         *  Process memory only: a new process starts clean, and the app's own cold start starts the hub anyway. Read via reev/runtime startState. */
+        val stoppedByUser = java.util.concurrent.atomic.AtomicBoolean(false)
         fun fail(why: String) = startError.set(why.take(300))
     }
     private val io = Executors.newSingleThreadExecutor()
@@ -40,7 +43,8 @@ class ReevRuntimeService : Service() {
     }
 
     override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
-        if (i?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
+        if (i?.action == ACTION_STOP) { stoppedByUser.set(true); stopSelf(); return START_NOT_STICKY }
+        stoppedByUser.set(false)  // any start (app start, retry, share) is the user wanting the hub again
         val stop = PendingIntent.getService(this, 0, Intent(this, javaClass).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(this, CH_RUN).setContentTitle(ReevNotifStrings.get(this, ReevNotifStrings.RUNNING_TITLE))
             .setSmallIcon(android.R.drawable.stat_notify_sync).setOngoing(true)
@@ -111,7 +115,7 @@ class ReevRuntimeService : Service() {
     override fun onBind(i: Intent?): IBinder = binder
     // Lifecycle decision: the service OUTLIVES the activity on purpose (agents keep running with the app swiped away;
     // the notification has Stop and the idle-stop setting ends it). A relaunch ADOPTS the live hub (guard above).
-    override fun onDestroy() { endpoint.set(null); runCatching { tzReceiver?.let { unregisterReceiver(it) } }; tzReceiver = null; runCatching { ReevNative.browserAttach(null) }; runCatching { ReevNative.setNotifier(null) }; runCatching { ReevNative.stop() }; io.shutdownNow(); super.onDestroy() }
+    override fun onDestroy() { ReevRunLock.release(); endpoint.set(null); runCatching { tzReceiver?.let { unregisterReceiver(it) } }; tzReceiver = null; runCatching { ReevNative.browserAttach(null) }; runCatching { ReevNative.setNotifier(null) }; runCatching { ReevNative.stop() }; io.shutdownNow(); super.onDestroy() }
 }
 
 /** Called by the hub's event hook (JNI callback or a localhost subscriber) when an approval or completion occurs while backgrounded. */
@@ -127,6 +131,34 @@ object ReevNotifier {
         c.getSystemService(NotificationManager::class.java).notify(id, Notification.Builder(c, ch)
             .setSmallIcon(android.R.drawable.stat_notify_sync).setContentTitle(title).setContentText(text)
             .setContentIntent(open).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build())
+    }
+}
+
+/** PARTIAL_WAKE_LOCK held only while a run is active. Nothing else in the app acquires one. Every exit path releases it:
+ *  Dart reports false, the 20 min acquire timeout (Dart must keep re-sending true), the service's onDestroy, and a watchdog
+ *  that drops it when the hub endpoint is gone or the engine reports crashed (a crashed run never reports false). */
+object ReevRunLock {
+    private const val CAP_MS = 20L * 60 * 1000
+    private const val WATCH_MS = 60_000L
+    private var lock: android.os.PowerManager.WakeLock? = null
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val watchdog = object : Runnable {
+        override fun run() {
+            val e = ReevRuntimeService.endpoint.get()
+            val crashed = try { JSONObject(ReevNative.state()).optString("state") == "crashed" } catch (_: Throwable) { true }
+            if (e == null || crashed) release() else main.postDelayed(this, WATCH_MS)
+        }
+    }
+    @Synchronized fun set(c: Context, active: Boolean) { if (active) acquire(c) else release() }
+    @Synchronized private fun acquire(c: Context) {
+        val l = lock ?: (c.applicationContext.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager)
+            .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "reev:run").also { it.setReferenceCounted(false); lock = it }
+        try { l.acquire(CAP_MS) } catch (_: Throwable) {}   // re-acquire with a timeout refreshes it (non-reference-counted)
+        main.removeCallbacks(watchdog); main.postDelayed(watchdog, WATCH_MS)
+    }
+    @Synchronized fun release() {
+        main.removeCallbacks(watchdog)
+        try { lock?.takeIf { it.isHeld }?.release() } catch (_: Throwable) {}
     }
 }
 

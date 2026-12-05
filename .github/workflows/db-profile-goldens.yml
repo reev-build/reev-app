@@ -46,7 +46,20 @@ jobs:
             echo "RUNNER_RENDER_DIFFERS: the pair is being replaced with this runner's render"
           fi
 
+      - name: upload the rendered pair
+        # The render is the evidence and the branch moves while this job runs, so
+        # the artifact is the durable hand-off and the push below is best-effort.
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: db-profile-runner-render
+          path: |
+            packages/reev_settings/test/goldens/db_profile_en_dark_390.png
+            packages/reev_settings/test/goldens/db_profile_ar_dark_390.png
+          if-no-files-found: error
+
       - name: commit and push if the runner's render differs
+        continue-on-error: true
         run: |
           set -e
           git config user.name "Ahmed Elmohands"
@@ -67,4 +80,4 @@ jobs:
           Actions runner renders, produced by the db-profile-goldens job rather
           than by a local re-cut.
           MSG
-          git push "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" HEAD:${{ github.ref_name }}
+          git push "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" HEAD:${{ github.ref_name }} || echo "NOTE: push rejected, the artifact carries the runner's render"

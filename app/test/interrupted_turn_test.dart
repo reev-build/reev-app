@@ -4,24 +4,22 @@ import 'package:reev_app/shell/hub_boot.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 import 'package:reev_state/reev_state.dart';
 
-/// Device finding (f4f0693): force-stop with an approval card pending,
-/// relaunch, reopen the session. The engine restores the turn with
-/// `control.canStop` still true, so the pane painted a live Working bar and a
-/// "Running Terminal" card over a turn that died with the previous process.
-const bootMs = 1000000;
-final bootedAt = DateTime.fromMillisecondsSinceEpoch(bootMs);
-
-StateSessionController controller({DateTime? boot}) => StateSessionController(
+/// The foreground service lets the hub outlive the app, so on relaunch the pane reattaches to a hub
+/// that is still running the turn. The old rule compared the turn's start against APP start and called
+/// every such turn stale: the hub said running, the pane overrode it and showed stopped, and a pending
+/// approval was nulled while the run still waited on it.
+///
+/// The rule now: nothing renders as running or as settled until the server acks, and after the ack the
+/// server's `control.phase` is the only input. There is no clock in the client and no local override.
+StateSessionController controller() => StateSessionController(
       sessionId: 's1',
       loadOlderFn: () async {},
       stopFn: () async {},
-      hubBootedAtFn: boot == null ? null : () => boot,
     );
 
-/// The restored session: one turn, a tool call still marked running, an
-/// approval the dead run was waiting on, and the engine's canStop still true.
-ConversationState restoredOrphan({required int workStartMs}) =>
-    ConversationState(
+/// A session the hub is running right now: one turn, a tool call in flight, an approval the run is
+/// waiting on, `control.canStop` true and phase running.
+ConversationState runningSession() => ConversationState(
       status: ConversationStatus.live,
       snapshot: ConversationSnapshot(
         seq: 1,
@@ -41,9 +39,10 @@ ConversationState restoredOrphan({required int workStartMs}) =>
         ], totalCount: 4),
         rest: {
           'control': {
+            'phase': 'running',
             'canStop': true,
             'activeWorks': [
-              {'startedAt': workStartMs},
+              {'startedAt': 900000},
             ],
           },
           'pendingInteractions': [
@@ -65,7 +64,6 @@ ConversationState restoredOrphan({required int workStartMs}) =>
       ),
     );
 
-
 /// Tool rows live inside the turn's Worked group once it has a tool call.
 List<ToolCallRow> toolRows(SessionPaneState s) => [
       for (final r in s.rows)
@@ -76,72 +74,61 @@ List<ToolCallRow> toolRows(SessionPaneState s) => [
     ];
 
 void main() {
-  test('a turn that started before this process settles to interrupted', () {
-    final c = controller(boot: bootedAt);
-    c.update(restoredOrphan(workStartMs: bootMs - 60000));
+  test('a turn the hub is still running renders as running after the ack', () {
+    final c = controller();
+    c.update(runningSession());
     final s = c.state.value;
-    // No Working bar, no live stop, no live timer.
-    expect(s.running, isFalse);
-    expect(s.capabilities.canStop, isFalse);
-    // The tool card is no longer "Running".
-    final tools = toolRows(s);
-    expect(tools, isNotEmpty);
-    expect(tools.every((t) => !t.running), isTrue);
-    // The approval belonged to the dead run: nothing can answer it now.
-    expect(s.permission, isNull);
-    c.dispose();
-  });
-
-  test('a turn that started after the hub booted stays live', () {
-    final c = controller(boot: bootedAt);
-    c.update(restoredOrphan(workStartMs: bootMs + 5000));
-    final s = c.state.value;
+    // The hub said running; nothing local overrides it - however long ago the turn started.
     expect(s.running, isTrue);
     expect(s.capabilities.canStop, isTrue);
     expect(toolRows(s).single.running, isTrue);
-    expect(s.permission, isNotNull);
+    expect(s.permission, isNotNull, reason: 'the run is waiting on this approval');
+    expect(conversationRunning(runningSession().snapshot), isTrue);
+    expect(composerRunSettled(runningSession().snapshot), isFalse);
     c.dispose();
   });
 
-  test('without a boot instant (remote hub) nothing is settled', () {
+  test('before the ack nothing is running and nothing is settled', () {
     final c = controller();
-    c.update(restoredOrphan(workStartMs: bootMs - 60000));
+    // The repository starts from an empty state and is only filled by the subscribe ack, so a cold open
+    // looks exactly like this: connecting, with no snapshot to believe.
+    c.update(const ConversationState(status: ConversationStatus.connecting));
     final s = c.state.value;
-    expect(s.running, isTrue);
-    expect(toolRows(s).single.running, isTrue);
+    expect(s.running, isFalse);
+    expect(s.capabilities.canStop, isFalse);
+    expect(s.connecting, isTrue);
+    expect(composerRunSettled(null), isFalse, reason: 'the composer must not claim settled either');
     c.dispose();
   });
 
-  test('a snapshot with no active work start is left alone', () {
-    final c = controller(boot: bootedAt);
-    final st = restoredOrphan(workStartMs: bootMs - 60000);
-    // Strip the start anchor: nothing to compare the boot against.
-    final snap = st.snapshot!;
-    c.update(ConversationState(
-      status: st.status,
+  test('an acked idle snapshot is settled and not running', () {
+    final c = controller();
+    final live = runningSession();
+    final snap = live.snapshot!;
+    final idle = ConversationState(
+      status: live.status,
       snapshot: ConversationSnapshot(
         seq: snap.seq,
         rows: snap.rows,
         rest: {
-          'control': {'canStop': true},
+          'control': {'phase': 'idle', 'canStop': false, 'activeWorks': const []},
           'pendingInteractions': const [],
         },
       ),
-    ));
-    expect(c.state.value.running, isTrue);
+    );
+    c.update(idle);
+    expect(c.state.value.running, isFalse);
+    expect(c.state.value.capabilities.canStop, isFalse);
+    expect(composerRunSettled(idle.snapshot), isTrue);
     c.dispose();
   });
 
-  test('the composer settles with the pane for the same orphaned turn', () {
-    final c = controller(boot: bootedAt);
-    final st = restoredOrphan(workStartMs: bootMs - 60000);
-    c.update(st);
-    expect(c.state.value.capabilities.canStop, isFalse);
-    // Same snapshot, same verdict: Stop, the queue hint and routing go idle.
-    expect(composerRunSettled(st.snapshot, bootedAt), isTrue);
-    // A turn that started after the hub booted is still live in both.
-    final live = restoredOrphan(workStartMs: bootMs + 60000);
-    expect(composerRunSettled(live.snapshot, bootedAt), isFalse);
+  test('the pane and the composer read the same server field', () {
+    final c = controller();
+    c.update(runningSession());
+    final snap = c.state.value;
+    expect(snap.running, conversationRunning(runningSession().snapshot));
+    expect(composerRunSettled(runningSession().snapshot), !snap.running);
     c.dispose();
   });
 }

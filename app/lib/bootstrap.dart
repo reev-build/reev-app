@@ -223,10 +223,9 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
         // cannot blank the picker.
         modelCatalogProvider.overrideWith(
             (ref) => ref.watch(lastGoodModelCatalogProvider)),
-        // Composer reads the same orphaned-turn verdict as the session pane:
-        // once a turn is settled, Stop, the queue hint and routing go idle.
-        runSettledProvider.overrideWith((ref) => (snap) =>
-            composerRunSettled(snap, ref.read(hubBootedAtProvider))),
+        // Same rule as the pane, no clock in it: before the server acks the composer claims neither
+        // running nor settled; after the ack the snapshot's control.phase decides.
+        runSettledProvider.overrideWith((ref) => composerRunSettled),
         tableSaverProvider.overrideWithValue(widget.tableSaver),
         kvStoreProvider.overrideWithValue(widget.repo.kv),
         darkVariantProvider.overrideWith(

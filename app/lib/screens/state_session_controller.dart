@@ -117,7 +117,6 @@ class StateSessionController implements pane.SessionPaneController {
     this.hookGateEnabled = false,
     this.pendingLedger,
     this.events,
-    this.hubBootedAtFn,
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now {
     _evSub = events?.listen(_onHubEvent);
@@ -142,13 +141,6 @@ class StateSessionController implements pane.SessionPaneController {
   /// `session.updated` (payload.kind context_cleared | history_context).
   final Stream<({String name, Object? payload})>? events;
 
-  /// When the embedded hub (which also runs the turn) was started in this
-  /// process. A turn cannot outlive it: after a force-stop the engine restores
-  /// the session with `control.canStop` still true for a turn that died with
-  /// the process, which is what painted a live Working bar and a Running tool
-  /// card over an orphaned turn (device, f4f0693). Null for a remote hub,
-  /// where the run really can survive this process.
-  final DateTime? Function()? hubBootedAtFn;
   StreamSubscription<({String name, Object? payload})>? _evSub;
 
   /// Engine payload banners by id (spec: payload.detail.banner
@@ -892,13 +884,12 @@ class StateSessionController implements pane.SessionPaneController {
     _mapProviderError(control);
     final rawCanStop = control is Map && control['canStop'] == true;
     final workStartMs = _firstActiveWorkStart(control);
-    final bootedAt = hubBootedAtFn?.call();
-    // A turn that started before this process's hub cannot still be running.
-    // The composer asks the same question (hub_boot.runIsStale) so both
-    // surfaces settle together.
-    final staleRun = runIsStale(
-        rawCanStop: rawCanStop, workStartMs: workStartMs, hubBootedAt: bootedAt);
-    if (staleRun) _settleStaleRun(rows);
+    // No local staleness judgement. Before the server acks there is nothing to judge (the pane shows
+    // connecting); after the ack, `control.phase` is the only input. The rule this replaces compared a
+    // turn's start against APP start and therefore called every turn that outlived the app stale, which
+    // is the case the foreground service exists for.
+    final acked = conversationAcked(snap);
+    final phase = control is Map ? '${control['phase'] ?? ''}' : '';
     _queueOrder = [
       for (final q in snap?.queueItems ?? const <Map<String, dynamic>>[])
         '${q['queueItemId']}'
@@ -919,11 +910,11 @@ class StateSessionController implements pane.SessionPaneController {
       ..addEntries(expanded.map((r) => MapEntry('${r['rowId']}', r)));
     _markFailedTurnRow(control);
     _pushUsage(snap);
-    _activeWorkStartMs = staleRun ? null : workStartMs;
-    final canStop = rawCanStop && !staleRun;
+    _activeWorkStartMs = workStartMs;
+    final canStop = acked && rawCanStop;
     _state.value = pane.SessionPaneState(
       title: _headerTitle,
-      connecting: st.status == rs.ConversationStatus.connecting && snap == null,
+      connecting: !acked && st.status != rs.ConversationStatus.error,
       hasOlder: snap != null && snap.rows.totalCount > rows.length,
       capabilities: pane.SessionCapabilities(
         runtimeReady: st.status != rs.ConversationStatus.closed,
@@ -948,11 +939,10 @@ class StateSessionController implements pane.SessionPaneController {
           pane.QueuedInputRow('queue:${q['queueItemId']}',
               text: '${q['text'] ?? ''}'),
       ]),
-      // An approval prompt belongs to a live turn; with the run gone there is
-      // nobody to answer it, so it must not sit over a settled turn.
-      permission:
-          staleRun ? null : permissionPrompt(snap?.pendingInteractions ?? const []),
-      question: staleRun ? null : questionPrompt(),
+      // An approval prompt is shown exactly when the server says one is pending. It is never suppressed
+      // locally: a prompt that vanishes while the run still waits on it is how a turn hangs for hours.
+      permission: permissionPrompt(snap?.pendingInteractions ?? const []),
+      question: questionPrompt(),
       hookAdmission: _hookAdmission,
       pendingRecoveryCount: _reconcilePendingRecovery(snap),
       // A failed subscription replaces the conversation (reference
@@ -969,7 +959,7 @@ class StateSessionController implements pane.SessionPaneController {
       // Engine payload banners (session.updated), merged on every rebuild.
       banners: _engineBanners.values.toList(),
       quotaBanner: _quotaInfo(snap?.rest['quotaBanner']),
-      running: canStop,
+      running: acked && phase == 'running',
       goalObjective: _goalObjective(snap),
       goalIteration: _goalIteration(snap),
       queued: snap?.queueItems.length ?? 0,
@@ -1342,14 +1332,6 @@ class StateSessionController implements pane.SessionPaneController {
   /// already renders `cancelled` as "interrupted", so the wire statuses are
   /// rewritten rather than the rows dropped. Rows are copied, never mutated
   /// (the raw wire map is shared with the host row view).
-  static void _settleStaleRun(List<rs.Row> rows) {
-    for (var i = 0; i < rows.length; i++) {
-      final r = rows[i];
-      final status = '${r['status'] ?? ''}';
-      if (status != 'running' && status != 'pending') continue;
-      rows[i] = Map<String, dynamic>.from(r)..['status'] = 'cancelled';
-    }
-  }
 
   static int? _firstActiveWorkStart(Object? control) {
     if (control is! Map) return null;

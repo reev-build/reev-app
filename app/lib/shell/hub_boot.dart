@@ -1,50 +1,33 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reev_state/reev_state.dart';
 
-/// Wall-clock instant this process's embedded hub started, or null when the
-/// app talks to a hub it did not start (desktop CLI, tests). The session pane
-/// uses it to tell a live turn from one that died with the previous process:
-/// the engine restores an orphaned turn with `control.canStop` still true.
-final hubBootedAtProvider = Provider<DateTime?>((ref) => embeddedHubBootedAt);
+/// There is no client-side staleness rule any more, and that is the point.
+///
+/// The old rule compared a turn's `startedAt` against "this process's hub started", where the latter
+/// was recorded at APP start (`markEmbeddedHubBootedAt()` with no argument in main.dart). With the
+/// foreground service the hub outlives the app, so on relaunch every live turn started before the app
+/// came back and the pane settled it: the hub said running, the client overrode it and showed stopped,
+/// and a pending permission prompt was nulled while the run still waited on it.
+///
+/// The rule now: state from a previous process is not live until the server acks, and after the ack the
+/// server's `control.phase` is truth with no local override. `ConversationRepository` starts from an
+/// empty state and is only filled by the subscribe ack, so "no snapshot" means "no ack yet" - which is
+/// why the gate below needs no clock and no persisted state (the repository persists nothing).
+///
+/// One consequence worth naming: nothing in the pane may render as *settled* before the ack either. A
+/// pane that guesses "settled" is a pane that hides a live run, which is the same failure in reverse.
+bool conversationAcked(ConversationSnapshot? snapshot) => snapshot != null;
 
-/// Set by main() when the embedded hub reports ready. Kept as a plain global
-/// because the hub starts before any ProviderScope exists.
-DateTime? embeddedHubBootedAt;
-
-/// Record the boot instant; called from the hub start paths in main().
-void markEmbeddedHubBootedAt([DateTime? at]) {
-  embeddedHubBootedAt = at ?? DateTime.now();
+/// `control.phase == "running"` for an acked snapshot. The only input to "is this session working".
+bool conversationRunning(ConversationSnapshot? snapshot) {
+  if (!conversationAcked(snapshot)) return false;
+  final control = snapshot!.rest['control'];
+  return control is Map && control['phase'] == 'running';
 }
 
-/// Start of the conversation's first active work, from `control.activeWorks`.
-int? firstActiveWorkStartMs(Object? control) {
-  if (control is! Map) return null;
-  final w = control['activeWorks'];
-  if (w is! List || w.isEmpty || w.first is! Map) return null;
-  final v = (w.first as Map)['startedAt'];
-  return v is num ? v.toInt() : null;
+/// The composer's `runSettledProvider` body: settled only once the server has spoken and says the turn
+/// is over. Before the ack the composer waits rather than claiming either state.
+bool composerRunSettled(ConversationSnapshot? snapshot) {
+  if (!conversationAcked(snapshot)) return false;
+  return !conversationRunning(snapshot);
 }
 
-/// A turn that started before this process's hub cannot still be running.
-/// Shared by the session pane (which settles the orphaned turn) and the
-/// composer (which must then read idle instead of showing Stop and the
-/// follow-up queue hint).
-bool runIsStale({
-  required bool rawCanStop,
-  required int? workStartMs,
-  required DateTime? hubBootedAt,
-}) =>
-    rawCanStop &&
-    hubBootedAt != null &&
-    workStartMs != null &&
-    workStartMs < hubBootedAt.millisecondsSinceEpoch;
-
-/// The composer's `runSettledProvider` body: same rule, read off a snapshot.
-bool composerRunSettled(ConversationSnapshot? snapshot, DateTime? hubBootedAt) {
-  final control = snapshot?.rest['control'];
-  return runIsStale(
-    rawCanStop: control is Map && control['canStop'] == true,
-    workStartMs: firstActiveWorkStartMs(control),
-    hubBootedAt: hubBootedAt,
-  );
-}

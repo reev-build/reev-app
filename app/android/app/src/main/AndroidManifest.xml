@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Held only by ReevRunLock while an agent run is active (ReevPlugin setRunActive), so a screen-off Doze does not throttle the run. Not a battery-optimization exemption. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <!-- Voice input (MethodChannel reev/speech). Runtime prompt; denial comes back to Dart as a PERMISSION_DENIED error. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <application

@@ -10,7 +10,9 @@ Fails (exit 1) when:
   - a key appears twice in one object of app_en.arb or app_ar.arb,
     including @-metadata keys (json.load keeps the last one silently)  (always)
   - --strict: ANY non-deferred key (wave1 + product) is untranslated.
-phase2 keys (key-status.json: ssh/wsl/docker/remote/desktop/dev tools) are never required, --all-phases includes them."""
+phase2 keys (key-status.json: ssh/wsl/docker/remote/desktop/dev tools) are never required, --all-phases includes them.
+pending-review keys (key-status.json) are required and not written yet: they are skipped for the
+required-namespace error, still count as untranslated (--strict fails), and every run WARNs each one."""
 import json,re,sys,os
 here=os.path.dirname(os.path.abspath(__file__)); root=os.path.dirname(here)
 L=lambda p:json.load(open(p))
@@ -58,14 +60,16 @@ def nsof(k):
     for ns in pol['requiredNamespaces']:
         if low.startswith(ns.lower()): return ns
     return ''
-untranslated=[]
+untranslated=[]; pending=[]
+pending_review={k for k,v in status.items() if v=='pending-review'}
 for k in keys:
     ev=en[k]
     if not balanced(ev): errs.append(f'{k}: en braces unbalanced')
     if ', plural,' in ev and not ('other{' in ev and ('one{' in ev or '=0{' in ev)): errs.append(f'{k}: en plural missing one/other (or =0/other)')
     if k not in ar:
         if (all_phases or status.get(k)!='phase2'): untranslated.append(k)
-        if nsof(k) in pol['requiredNamespaces']: errs.append(f'{k}: missing Arabic in required namespace {nsof(k)}')
+        if k in pending_review: pending.append(k)
+        elif nsof(k) in pol['requiredNamespaces']: errs.append(f'{k}: missing Arabic in required namespace {nsof(k)}')
         if k in ratchet: errs.append(f'{k}: Arabic translation was removed (ratchet)')
         continue
     av=ar[k]
@@ -80,6 +84,12 @@ for k in keys:
 for k in ar:
     if not k.startswith('@') and k not in en: errs.append(f'{k}: ar key not in en template')
 if strict and untranslated: errs.append(f'--strict: {len(untranslated)} untranslated non-deferred keys (first 5: {untranslated[:5]})')
-print(f'keys={len(keys)} translated={len([k for k in keys if k in ar])} untranslated_non_deferred={len(untranslated)} deferred={len(status)} errors={len(errs)}')
+deferred=len([1 for v in status.values() if v=='phase2'])
+print(f'keys={len(keys)} translated={len([k for k in keys if k in ar])} untranslated_non_deferred={len(untranslated)} deferred={deferred} pending_review={len(pending)} errors={len(errs)}')
 for e in errs[:50]: print('FAIL',e)
+for k in sorted(pending): print(f'WARN pending-review (no Arabic yet): {k}')
+for k in sorted(pending_review):
+    if k not in en: print(f'WARN pending-review marker on {k}: not in app_en.arb, remove the marker')
+    elif k in ar: print(f'WARN pending-review marker on {k}: already has Arabic, remove the marker')
+if pending_review: print(f'WARN {len(pending)} key(s) pending review')
 sys.exit(1 if errs else 0)

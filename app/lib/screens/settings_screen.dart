@@ -3,9 +3,11 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:material_ui/material_ui.dart' show Icons, ListTile;
+import 'package:material_ui/material_ui.dart' show Icons, ListTile, MaterialPageRoute;
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_settings/reev_settings.dart';
+import 'package:path_provider/path_provider.dart'
+    show getApplicationSupportDirectory, getTemporaryDirectory;
 import 'package:url_launcher/url_launcher.dart';
 import 'package:reev_state/reev_state.dart' show KvStore, kvStoreProvider;
 
@@ -33,6 +35,9 @@ import '../shell/settings_prefs.dart';
 import '../shell/subagent_limits.dart';
 import '../shell/budget_hub.dart';
 import '../shell/usage_hub.dart';
+import '../shell/storage_usage.dart';
+import '../shell/hub_native.dart' show HubNative;
+import 'storage_usage_page.dart';
 
 /// Settings env for the platform the app is actually running on. Pure, so the
 /// gate can be tested from both directions without a desktop build.
@@ -793,6 +798,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     super.dispose();
   }
 
+  /// Measured, not cached: the page asks for a fresh walk each time it opens
+  /// or rescans, because a number that is minutes stale answers nothing.
+  Future<StorageUsage> _loadStorageUsage() async {
+    final rpc = ref.read(hostRpcProvider);
+    if (rpc == null) {
+      // The page shows its own failed state; a fake zero would read as "the
+      // app is using no space", which is the one wrong answer here.
+      throw StateError('host RPC is not connected');
+    }
+    final d = await HubNative.dirs(
+        getApplicationSupportDirectory, getTemporaryDirectory);
+    return loadStorageUsage(
+        rpc: rpc, filesDir: d.filesDir, cacheDir: d.cacheDir);
+  }
+
   @override
   Widget build(BuildContext context) {
     final r = context.r;
@@ -993,6 +1013,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         title: Text(r.subagentsPageActiveTitle),
         minTileHeight: 48,
         onTap: () => context.push(Routes.subagents),
+      ),
+      // Where the bytes are. Read-only instrument: it measures the
+      // directories that can grow and shows the numbers, and it never clears
+      // anything.
+      ListTile(
+        leading: const Icon(Icons.sd_storage_outlined),
+        title: Text(r.resourceManagerStorageSummaryTotal),
+        minTileHeight: 48,
+        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => StorageUsagePage(load: _loadStorageUsage),
+        )),
       ),
       Expanded(
         child: SettingsPage(

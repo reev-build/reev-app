@@ -11,7 +11,9 @@ import 'settings_state.dart';
 /// - `totalTokens` is the sum of the merged day rows (same rows as the
 ///   chart), NOT `total.totalTokens`: the store's total counts raw events
 ///   only and is smaller than the day rows once rollups exist.
-/// - `total.cacheHitRate` is the store's own ratio, 0.0 with no tokens.
+/// - `total.cacheHitRate` is the store's own ratio. Absent, null or non-finite
+///   maps to null (unknown), never 0.0; a reported 0.0 stays 0.0. A value above
+///   1 is a percentage and is divided by 100 (reference formatCodingPlanRate).
 /// - Day keys are UTC days (the store's tzOffsetMinutes is never set by the
 ///   app), so the series, peak and streaks are UTC days.
 /// - groupBy "day" has no zero-fill: gaps are filled here with 0.
@@ -28,6 +30,17 @@ import 'settings_state.dart';
 /// How many model rows the page lists before the tail is summed into one
 /// "other models" row.
 const usageModelRowCap = 5;
+
+/// Cache hit rate off the wire as a 0..1 ratio, or null when unknown.
+/// Reference `CodingPlanUsagePanel.tsx` formatCodingPlanRate: null or
+/// non-finite is unknown, and a value above 1 is a percentage.
+double? cacheRateFromWire(Object? v) {
+  if (v is! num) return null;
+  final d = v.toDouble();
+  if (!d.isFinite) return null;
+  final r = d > 1 ? d / 100 : d;
+  return r < 0 ? 0 : r;
+}
 
 UsageSnapshot? usageSnapshotFromSummary(
   Object? summary, {
@@ -197,7 +210,7 @@ UsageSnapshot? usageSnapshotFromSummary(
     peakTokens: peak,
     currentStreak: current,
     longestStreak: longest,
-    cacheHitRate: total['cacheHitRate'] is num ? (total['cacheHitRate'] as num).toDouble() : 0.0,
+    cacheHitRate: cacheRateFromWire(total['cacheHitRate']),
     daily: daily,
     costUsd: sumCost,
     costEstimated: total['costEstimated'] == true,

@@ -42,7 +42,7 @@ class UsageSnapshot {
     required this.days,
     required this.budgets,
     required this.mobileData,
-    this.cacheHitRatio = 0,
+    this.cacheHitRatio,
     this.recorder = const {},
   });
   final double sessionCostUsd;
@@ -50,7 +50,8 @@ class UsageSnapshot {
   final List<DayUsage> days;
   final List<UsageBudget> budgets;
   final MobileDataUsage mobileData;
-  final double cacheHitRatio;
+  /// 0..1, or null when unknown (shown as "--", never as 0%).
+  final double? cacheHitRatio;
 
   /// Recorder metric label to value (already formatted by the source).
   final Map<String, String> recorder;
@@ -189,7 +190,7 @@ class _UsageScreenState extends State<UsageScreen> {
         ReevUsageSummary(stats: [
           ReevUsageStat(label: s.t('cost'), value: s.usd(v.sessionCostUsd), icon: Icons.payments_outlined),
           ReevUsageStat(label: s.t('tokens'), value: s.compact(v.inputTokens + v.outputTokens), icon: Icons.data_object),
-          ReevUsageStat(label: s.t('cacheHit'), value: '${(v.cacheHitRatio * 100).round()}%', icon: Icons.bolt_outlined),
+          ReevUsageStat(label: s.t('cacheHit'), value: v.cacheHitRatio == null ? '--' : '${(v.cacheHitRatio! * 100).round()}%', icon: Icons.bolt_outlined),
         ]),
         const SizedBox(height: ReevSpacing.s2),
         ReevRecorderMetrics(rows: [

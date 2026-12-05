@@ -664,7 +664,9 @@ class _UsageSectionState extends State<UsageSection> {
             ),
             stat(
               l.settingsUsageCacheHitRate,
-              '${(u.cacheHitRate * 100).round()}%',
+              u.cacheHitRate == null
+                  ? dash
+                  : '${(u.cacheHitRate! * 100).round()}%',
             ),
             stat(
               approx

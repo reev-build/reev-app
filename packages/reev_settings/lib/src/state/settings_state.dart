@@ -991,7 +991,9 @@ class UsageSnapshot {
   final int peakTokens;
   final int currentStreak;
   final int longestStreak;
-  final double cacheHitRate;
+  /// Ratio 0..1, or null when the store did not report one. Null is not zero:
+  /// a session with no cache usage reported has no hit rate to show.
+  final double? cacheHitRate;
 
   /// daily token counts, oldest first
   final List<int> daily;

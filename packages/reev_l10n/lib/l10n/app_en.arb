@@ -20116,7 +20116,7 @@
   "@settingsPluginMcpEmptyInstalledTitle": {
     "description": "Source key: settings.plugin.mcp.emptyInstalledTitle"
   },
-  "settingsPluginMcpEmptyInstalledDescription": "Add a server manually or import an existing configuration.",
+  "settingsPluginMcpEmptyInstalledDescription": "Add a server to connect its tools to Reev Agent.",
   "@settingsPluginMcpEmptyInstalledDescription": {
     "description": "Source key: settings.plugin.mcp.emptyInstalledDescription"
   },

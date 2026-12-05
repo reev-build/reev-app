@@ -267,9 +267,10 @@ class _McpSectionState extends State<McpSection> {
               title: l.settingsPluginMcpEmptyInstalledTitle,
               body: l.settingsPluginMcpEmptyInstalledDescription,
               // Import stays out until the import channel exists (no dead
-              // button); New server is the one real action here.
+              // button); the header's add action is the one real action here,
+              // and it carries the same label so the action has one name.
               action: ReevButton(
-                label: l.settingsPluginMcpNewServer,
+                label: l.settingsMcpCreateOpen,
                 onPressed: () => _openForm(null),
               ),
             )

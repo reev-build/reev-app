@@ -85,6 +85,20 @@ class DiffListView extends StatefulWidget {
 class _DiffListViewState extends State<DiffListView> {
   final _h = ScrollController();
 
+  /// Rows past which a shrink-wrapped diff stops hugging its content and gets
+  /// a bounded, lazy viewport instead. A shrink-wrapped list under an
+  /// unbounded height has to lay out every row to size itself, so a 10k-line
+  /// patch built 10k rows before the first frame.
+  static const int lazyRowThreshold = 80;
+
+  /// Height given to the lazy viewport: the smaller of the height the parent
+  /// offers and 60% of the screen.
+  double _lazyHeight(BuildContext ctx, BoxConstraints c) {
+    final screen = MediaQuery.maybeOf(ctx)?.size.height ?? 800;
+    final cap = screen * 0.6;
+    return c.maxHeight.isFinite ? math.min(c.maxHeight, cap) : cap;
+  }
+
   @override
   void dispose() {
     _h.dispose();
@@ -177,7 +191,32 @@ class _DiffListViewState extends State<DiffListView> {
             itemCount: widget.items.length,
             itemBuilder: (ctx, i) => row(ctx, i, w),
           );
-          if (widget.wrapLongLines) return list;
+          final lazy =
+              widget.shrinkWrap && widget.items.length > lazyRowThreshold;
+          if (widget.wrapLongLines) {
+            if (!lazy) return list;
+            return SizedBox(
+              height: _lazyHeight(ctx, c),
+              child: ListView.builder(
+                itemCount: widget.items.length,
+                itemBuilder: (ctx, i) => row(ctx, i, w),
+              ),
+            );
+          }
+          if (lazy) {
+            return SingleChildScrollView(
+              controller: _h,
+              scrollDirection: Axis.horizontal,
+              child: SizedBox(
+                width: w,
+                height: _lazyHeight(ctx, c),
+                child: ListView.builder(
+                  itemCount: widget.items.length,
+                  itemBuilder: (ctx, i) => row(ctx, i, w),
+                ),
+              ),
+            );
+          }
           return SingleChildScrollView(
             controller: _h,
             scrollDirection: Axis.horizontal,

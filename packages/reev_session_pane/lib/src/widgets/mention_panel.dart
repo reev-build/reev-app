@@ -66,6 +66,11 @@ class PromptSuggestionPanel extends StatefulWidget {
     this.emptyText = '',
   });
 
+  /// Option rows constructed since process start. Exposed so a test can prove
+  /// that a long list builds only the rows it lays out.
+  @visibleForTesting
+  static int builtRows = 0;
+
   final String title;
 
   /// '@' | '#' | '$' | '/'; exposed for tests and a11y.
@@ -86,6 +91,10 @@ class PromptSuggestionPanel extends StatefulWidget {
 }
 
 class _PromptSuggestionPanelState extends State<PromptSuggestionPanel> {
+  /// Rows up to which the list shrink-wraps to its content. Past this the
+  /// content is taller than the panel anyway, so hugging buys nothing.
+  static const int _hugLimit = 12;
+
   final ScrollController _scroll = ScrollController();
 
   @override
@@ -106,12 +115,19 @@ class _PromptSuggestionPanelState extends State<PromptSuggestionPanel> {
     final c = context.colors;
     final showHeaders =
         sections.length > 1 || sections.any((s) => s.showHeader);
-    // Flatten options across sections for index-based selection.
+    // Flatten options across sections for index-based selection. The rows are
+    // held as builders, not widgets: the panel sits under a 273pt max height,
+    // so only a handful of them are ever laid out, and constructing every
+    // option row on every keystroke was the cost this removes.
     var flat = 0;
-    final rows = <Widget>[];
+    final rows = <Widget Function()>[];
+    void add(Widget Function() build) => rows.add(() {
+          PromptSuggestionPanel.builtRows++;
+          return build();
+        });
     for (final section in sections) {
       if (showHeaders && section.title.trim().isNotEmpty) {
-        rows.add(Padding(
+        add(() => Padding(
           key: Key('suggestion-section-${section.id}'),
           padding: const EdgeInsets.fromLTRB(17.9, 11.3, 17.9, 7.5),
           child: Align(
@@ -127,13 +143,13 @@ class _PromptSuggestionPanelState extends State<PromptSuggestionPanel> {
         ));
       }
       if (section.errorText != null) {
-        rows.add(_StatusRow(
+        add(() => _StatusRow(
             key: Key('suggestion-status-${section.id}'),
             text: section.errorText!,
             color: c.destructiveSurfaceForeground,
             background: c.destructiveSurface));
       } else if (section.loading) {
-        rows.add(_StatusRow(
+        add(() => _StatusRow(
           key: Key('suggestion-status-${section.id}'),
           text: section.loadingText ?? section.emptyText,
           color: c.foregroundSubtle,
@@ -141,14 +157,14 @@ class _PromptSuggestionPanelState extends State<PromptSuggestionPanel> {
               size: 13, color: Color(0xFF7A7A7A)),
         ));
       } else if (section.options.isEmpty) {
-        rows.add(_StatusRow(
+        add(() => _StatusRow(
             key: Key('suggestion-status-${section.id}'),
             text: section.emptyText,
             color: c.foregroundSubtlest));
       } else {
         for (final option in section.options) {
           final flatIndex = flat++;
-          rows.add(_OptionRow(
+          add(() => _OptionRow(
             key: Key('suggestion-option-${option.id}'),
             option: option,
             selected: flatIndex == selectedIndex,
@@ -160,11 +176,16 @@ class _PromptSuggestionPanelState extends State<PromptSuggestionPanel> {
 
     final Widget body;
     if (rows.isNotEmpty) {
-      body = ListView(
+      // A short list hugs its content; past the point where it can no longer
+      // fit the panel's 273pt, the shrink wrap is dropped so the list is a
+      // real lazy viewport instead of a viewport that has to lay every row
+      // out to know its own extent.
+      body = ListView.builder(
         controller: _scroll,
-        shrinkWrap: true,
+        shrinkWrap: rows.length <= _hugLimit,
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
-        children: rows,
+        itemCount: rows.length,
+        itemBuilder: (_, i) => rows[i](),
       );
     } else if (hasActiveQuery && emptyText.isNotEmpty) {
       body = Padding(

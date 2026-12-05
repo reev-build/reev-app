@@ -154,13 +154,19 @@ fn should_redact_url_path(url: &Url, diagnostic: bool) -> bool {
 fn redact_values(text: &str, diagnostic: bool) -> String {
     static HEADER: OnceLock<Regex> = OnceLock::new();
     static PRIVKEY: OnceLock<Regex> = OnceLock::new();
+    static PRIVKEY_OPEN: OnceLock<Regex> = OnceLock::new();
     static BEARER: OnceLock<Regex> = OnceLock::new();
     static KV: OnceLock<Regex> = OnceLock::new();
     static URL_RE: OnceLock<Regex> = OnceLock::new();
     static USERPATH: OnceLock<Regex> = OnceLock::new();
     static EMAIL: OnceLock<Regex> = OnceLock::new();
     let header = HEADER.get_or_init(|| re(r"(?i)\b((?:Proxy-)?Authorization|Cookie|Set-Cookie)\s*:\s*[^\r\n]+"));
-    let privkey = PRIVKEY.get_or_init(|| re(r"(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)"));
+    // A complete block, dot-all: the body is several lines and every one of them is the secret.
+    let privkey = PRIVKEY.get_or_init(|| re(r"(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----"));
+    // A BEGIN with no END (an ssh error, half a pasted key): redact that LINE, not the record. This used to
+    // be a `$` inside the dot-all pattern, which matched end of TEXT and deleted every following line -
+    // and bash results are event content, so one bad line truncated the diagnostics archive.
+    let privkey_open = PRIVKEY_OPEN.get_or_init(|| re(r"(?m)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*$"));
     let bearer = BEARER.get_or_init(|| re(r#"(?i)\bBearer\s+[^\s"'\\,;]+"#));
     let kv = KV.get_or_init(|| re(r#"([\w.-]+)(\s*[=:]\s*)(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s,;"'<>]+)"#));
     let url_re = URL_RE.get_or_init(|| re(r#"(?i)\b[a-z][a-z0-9+.-]*://[^\s"'<>\\]+"#));
@@ -169,6 +175,7 @@ fn redact_values(text: &str, diagnostic: bool) -> String {
 
     let result = header.replace_all(text, format!("$1: {REDACTED}"));
     let result = privkey.replace_all(&result, REDACTED);
+    let result = privkey_open.replace_all(&result, REDACTED);
     let result = bearer.replace_all(&result, format!("Bearer {REDACTED}"));
     let result = kv.replace_all(&result, |c: &regex::Captures| {
         if should_redact_key(c.get(1).unwrap().as_str(), false) {
@@ -370,6 +377,24 @@ mod tests {
             "Authorization: [REDACTED]"
         );
         assert_eq!(redact("Bearer token123", false), "Bearer [REDACTED]");
+    }
+
+    #[test]
+    fn a_dangling_begin_marker_redacts_its_line_only() {
+        // An ssh failure or a half-pasted key inside a bash result: the BEGIN marker, no END anywhere.
+        // The old `(?s)...(?:END|$)` matched to end of TEXT and deleted the rest of the record.
+        let text = "ssh: bad key -----BEGIN OPENSSH PRIVATE KEY-----\nline one\nline two\nline three";
+        let out = redact(text, false);
+        assert!(out.contains("line one"), "{out}");
+        assert!(out.contains("line two"), "{out}");
+        assert!(out.contains("line three"), "{out}");
+        assert!(out.contains("[REDACTED]"), "{out}");
+        assert!(!out.contains("BEGIN OPENSSH"), "{out}");
+        // A complete block still goes whole, body included.
+        let block = "before -----BEGIN RSA PRIVATE KEY-----\nAAAA\nBBBB\n-----END RSA PRIVATE KEY----- after";
+        let whole = redact(block, false);
+        assert!(!whole.contains("AAAA") && !whole.contains("BBBB"), "{whole}");
+        assert!(whole.contains("before") && whole.contains("after"), "{whole}");
     }
 
     #[test]

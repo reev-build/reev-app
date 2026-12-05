@@ -781,7 +781,8 @@ impl CommandExecutor for EngineExecutor {
             }
             CommandType::SwitchCollaborationMode => self.switch_mode(&sid, env),
             CommandType::SwitchModelConfig => self.switch_model(&sid, env),
-            CommandType::DeleteSession => self.call("closeSession", json!({"sessionId": sid})),
+            // a delete must delete: the engine purges the session directory, not just closes it
+            CommandType::DeleteSession => self.call("deleteSession", json!({"sessionId": sid})),
             CommandType::CreateSession => Self::fail("fault.command.executionFailed", "createSession with a session id on the envelope"),
             // Original: dispatched on the PARENT session topic with an empty payload; the ack
             // carries `result: {type: "createSelectionSideSession", sessionId: child}`.
@@ -1039,6 +1040,30 @@ mod tests {
             _ => None,
         });
         assert_eq!(src, None);
+    }
+
+    struct RecDel(std::sync::Mutex<Vec<String>>);
+    impl crate::services::Service for RecDel {
+        fn channel(&self) -> &'static str { "zcode-session" }
+        fn commands(&self) -> &'static [&'static str] { &["deleteSession"] }
+        fn call(&self, c: &str, p: Value) -> crate::services::SvcResult {
+            self.0.lock().unwrap().push(format!("{c}:{}", p["sessionId"].as_str().unwrap_or("?")));
+            Ok(json!({}))
+        }
+    }
+
+    // The v4 deleteSession command must reach the engine's real delete (directory purge),
+    // not closeSession - that regression is what left deleted sessions on disk forever.
+    #[test]
+    fn delete_session_command_routes_to_the_real_delete_not_close() {
+        let mut r = ServiceRegistry::new();
+        let rec = Arc::new(RecDel(std::sync::Mutex::new(vec![])));
+        r.register(rec.clone());
+        let ex = EngineExecutor { services: r, bridge: Mutex::new(None) };
+        let e: CommandEnvelope = serde_json::from_value(json!({"commandId": "c", "clientId": "k", "sessionId": "s1", "type": "deleteSession", "payload": {}, "issuedAt": 1})).unwrap();
+        let res = ex.execute(&e, &publisher());
+        assert_eq!(res.status, crate::command::AckStatus::Accepted, "{res:?}");
+        assert_eq!(rec.0.lock().unwrap().as_slice(), ["deleteSession:s1"]);
     }
 
     struct OkSend;

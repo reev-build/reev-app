@@ -62,7 +62,7 @@ fn samples() -> Vec<(&'static str, Value)> {
         ]})),
         ("TodoWrite", json!({"todos": [{"content": "sweep", "status": "pending", "priority": "medium"}]})),
         ("TodoRead", json!({})),
-        ("js", json!({"code": "1 + 1"})),
+        ("js", json!({"title": "shape sample", "code": "1 + 1"})),
     ]
 }
 

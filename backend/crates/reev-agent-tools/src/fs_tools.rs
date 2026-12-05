@@ -1286,8 +1286,10 @@ mod tests {
         let a = r.execute(&ctx, "Read", json!({"file_path":ps,"offset":3,"limit":2}));
         assert!(a.text.contains("     3\tl3") && a.text.contains("     4\tl4") && !a.text.contains("l5"), "{}", a.text);
         assert!(a.text.contains("offset=5"));
+        // A string offset used to be silently ignored and the whole file came back; the schema now
+        // rejects it and names the argument. Models do send strings for numbers.
         let b = r.execute(&ctx, "Read", json!({"file_path":ps,"offset":"3","limit":"2"}));
-        assert!(b.text.contains("unchanged"), "{}", b.text);
+        assert!(b.is_error && b.text.contains("`offset` must be a"), "{}", b.text);
     }
 
     #[test]

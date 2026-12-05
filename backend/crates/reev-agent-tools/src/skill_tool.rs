@@ -103,7 +103,13 @@ mod tests {
         let ctx = ctx_for_tests(d.path());
         let o = r.execute(&ctx, "Skill", json!({"skill":"/Report","args":"q3"}));
         assert!(!o.is_error && o.text.contains("1. do it") && o.text.contains("ARGUMENTS: q3"), "{}", o.text);
-        let o = r.execute(&ctx, "Skill", json!({"name":"nope"}));
+        let o = r.execute(&ctx, "Skill", json!({"skill":"nope"}));
         assert!(o.is_error && o.text.contains("Available: report"), "{}", o.text);
+        // `name` used to work by accident: permission_target falls back to it, but the schema never
+        // declared it. Now it is an unknown argument rather than a second spelling.
+        // Skill's schema does not set additionalProperties: false, so an undeclared key is not
+        // rejected as unknown; what it does now is fail for the required argument it never got.
+        let o = r.execute(&ctx, "Skill", json!({"name":"nope"}));
+        assert!(o.is_error && o.text.contains("missing required argument"), "{}", o.text);
     }
 }

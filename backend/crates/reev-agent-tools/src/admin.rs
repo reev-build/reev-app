@@ -540,7 +540,9 @@ mod tests {
     fn harness_rules_only_tighten_and_persist() {
         let (d, ctx, r, h) = setup(Mode::Yolo, Answer::Deny);
         let o = r.execute(&ctx, "ManageHarness", json!({"action":"add_rule","kind":"allow","rule":"Bash(*)"}));
-        assert!(o.is_error && o.text.contains("allow"), "{}", o.text);
+        // The schema refuses `allow` before the handler's "rules only tighten" rule can, and says what
+        // it does accept. Earlier and shorter, same refusal.
+        assert!(o.is_error && o.text.contains("must be one of"), "{}", o.text);
         let o = r.execute(&ctx, "ManageHarness", json!({"action":"add_rule","kind":"deny","rule":"Bash(npm publish:*)"}));
         assert!(!o.is_error, "{}", o.text);
         assert!(r.execute(&ctx, "ManageHarness", json!({"action":"add_rule","kind":"ask","rule":"\n"})).is_error);

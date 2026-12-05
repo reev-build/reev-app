@@ -528,6 +528,76 @@ pub trait Tool: Send + Sync {
     }
 }
 
+
+/// Enforce the parts of a tool's own `input_schema` that the runtime can check cheaply and that the
+/// model can act on: unknown keys where `additionalProperties` is false, missing required keys, and
+/// obvious type mismatches. Every tool gets this from the schema it already declares, so a new tool
+/// is correct the day it is registered rather than the day someone remembers to validate.
+fn check_against_schema(schema: &Value, input: &Value) -> Result<(), String> {
+    let Some(obj) = input.as_object() else { return Ok(()) };
+    if let Some(props) = schema.get("properties").and_then(Value::as_object) {
+        if schema.get("additionalProperties").and_then(Value::as_bool) == Some(false) {
+            let mut unknown: Vec<&str> = obj.keys().filter(|k| !props.contains_key(*k)).map(String::as_str).collect();
+            if !unknown.is_empty() {
+                unknown.sort_unstable();
+                return Err(format!(
+                    "unknown argument(s) {}: this tool accepts {}",
+                    unknown.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", "),
+                    props.keys().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", ")
+                ));
+            }
+        }
+        for (k, spec) in props {
+            let Some(v) = obj.get(k) else { continue };
+            let want = spec.get("type").and_then(Value::as_str).unwrap_or("");
+            let ok = match want {
+                "string" => v.is_string(),
+                "boolean" => v.is_boolean(),
+                "number" => v.is_number(),
+                "integer" => v.as_i64().is_some() || v.as_u64().is_some(),
+                "array" => v.is_array(),
+                "object" => v.is_object(),
+                "null" => v.is_null(),
+                _ => true,
+            };
+            if !ok {
+                return Err(format!("`{k}` must be a {want}, got {}", json_type_name(v)));
+            }
+            if let Some(allowed) = spec.get("enum").and_then(Value::as_array) {
+                if !allowed.contains(v) {
+                    return Err(format!(
+                        "`{k}` must be one of {}",
+                        allowed.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", ")
+                    ));
+                }
+            }
+        }
+    }
+    if let Some(req) = schema.get("required").and_then(Value::as_array) {
+        let missing: Vec<String> = req
+            .iter()
+            .filter_map(Value::as_str)
+            .filter(|k| !obj.contains_key(*k))
+            .map(|k| format!("`{k}`"))
+            .collect();
+        if !missing.is_empty() {
+            return Err(format!("missing required argument(s) {}", missing.join(", ")));
+        }
+    }
+    Ok(())
+}
+
+fn json_type_name(v: &Value) -> &'static str {
+    match v {
+        Value::Null => "null",
+        Value::Bool(_) => "boolean",
+        Value::Number(_) => "number",
+        Value::String(_) => "string",
+        Value::Array(_) => "array",
+        Value::Object(_) => "object",
+    }
+}
+
 pub struct Registry {
     tools: BTreeMap<String, Arc<dyn Tool>>,
     pub default_max_tokens: usize,
@@ -735,6 +805,11 @@ impl Registry {
         // Lifecycle: validateInput on the model's input, then resolveInput, both BEFORE the
         // permission check so authorize/targets/paths see the normalised shape.
         let input = if prepare {
+            // The schema is the contract: a key the tool does not declare is not silently accepted
+            // (the model then believes it set something), and a required key is not silently missing.
+            if let Err(msg) = check_against_schema(&tool.input_schema(), &input) {
+                return ToolOutput::err(scrub::scrub(&msg));
+            }
             if let Err(f) = tool.validate_input(ctx, &input) {
                 return workflow_create::handler_failure_output(&f);
             }
@@ -887,6 +962,46 @@ pub(crate) fn hash64(s: &str) -> u64 {
 /// Test/embedding helper: a context that allows everything inside `root`.
 pub fn ctx_for_tests(root: &Path) -> ToolCtx {
     ToolCtx::new(root, Permissions::yolo(vec![root.to_path_buf()]), Arc::new(perm::DenyAsker))
+}
+
+#[cfg(test)]
+mod schema_enforcement_tests {
+    use super::*;
+    use serde_json::json;
+
+    /// The schema is the contract, so the runtime reads it: a key the tool does not declare, a
+    /// missing required key, a wrong type and a value outside the enum are refused before the
+    /// handler runs, with a message that names the argument and what the tool does accept.
+    #[test]
+    fn the_runtime_enforces_each_tool_s_own_schema() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = crate::ctx_for_tests(d.path());
+        let r = crate::Registry::with_builtin();
+        let p = d.path().join("a.txt");
+        std::fs::write(&p, "hello\n").unwrap();
+        let ps = p.to_str().unwrap();
+
+        // unknown key where the schema says additionalProperties: false
+        let o = r.execute(&ctx, "Read", json!({"file_path": ps, "nope": 1}));
+        assert!(o.is_error && o.text.contains("unknown argument(s) `nope`"), "{}", o.text);
+        assert!(o.text.contains("`file_path`"), "and it says what is accepted: {}", o.text);
+
+        // missing required key
+        let o = r.execute(&ctx, "Read", json!({}));
+        assert!(o.is_error && o.text.contains("missing required argument"), "{}", o.text);
+
+        // wrong type: a model sending a number as a string
+        let o = r.execute(&ctx, "Read", json!({"file_path": ps, "offset": "3"}));
+        assert!(o.is_error && o.text.contains("`offset` must be a"), "{}", o.text);
+
+        // value outside the declared enum
+        let o = r.execute(&ctx, "Grep", json!({"pattern": "x", "output_mode": "everything"}));
+        assert!(o.is_error && o.text.contains("`output_mode` must be one of"), "{}", o.text);
+
+        // and a well-formed call still works
+        let o = r.execute(&ctx, "Read", json!({"file_path": ps}));
+        assert!(!o.is_error && o.text.contains("hello"), "{}", o.text);
+    }
 }
 
 #[cfg(test)]

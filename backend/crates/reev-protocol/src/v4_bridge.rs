@@ -270,6 +270,20 @@ impl V4Bridge {
             }
             "text.delta" | "reasoning.delta" => {
                 let reasoning = kind == "reasoning.delta";
+                // One open row per stream: opening or continuing one kind closes the other kind's
+                // row first, or reasoning -> text -> reasoning folds the second reasoning into the
+                // FIRST reasoning row and the transcript reads out of order.
+                let other = if reasoning { st.open_text.take() } else { st.open_reasoning.take() };
+                if let Some(o) = other {
+                    if let Some(mut r) = st.open.remove(&o) {
+                        r.rest.insert("state".into(), json!("complete"));
+                        if r.kind == crate::frame::RowKind::Reasoning {
+                            let created = r.rest.get("createdAt").and_then(as_ms).unwrap_or(ts);
+                            r.rest.insert("durationMs".into(), json!(ts.saturating_sub(created)));
+                        }
+                        out.push(Delta::RowUpserted { row: r });
+                    }
+                }
                 let slot = if reasoning { st.open_reasoning } else { st.open_text };
                 let rid = match slot {
                     Some(r) => r,
@@ -304,13 +318,23 @@ impl V4Bridge {
             "tool.call" => {
                 close_open(st, "complete", ts, &mut out);
                 let call = d["toolCallId"].as_str().unwrap_or("").to_string();
-                let rid = st.next;
-                st.next += 1;
-                let r = base(rid, json!({"kind": "toolCall", "toolCallId": call, "toolName": d["toolName"],
-                    "status": "running", "inputText": d["input"].to_string(),
-                    "subLabel": sub_label(d["toolName"].as_str().unwrap_or(""), &d["input"])}));
-                st.tools.insert(call, r.clone());
-                out.push(Delta::RowAppended { row: r });
+                if let Some(r) = st.tools.get_mut(&call) {
+                    // a replayed or repeated tool.call for a known id upserts the existing row:
+                    // one call is one row on screen. Status is left alone - a completed call stays
+                    // completed.
+                    r.rest.insert("toolName".into(), d["toolName"].clone());
+                    r.rest.insert("inputText".into(), json!(d["input"].to_string()));
+                    r.rest.insert("subLabel".into(), json!(sub_label(d["toolName"].as_str().unwrap_or(""), &d["input"])));
+                    out.push(Delta::RowUpserted { row: r.clone() });
+                } else {
+                    let rid = st.next;
+                    st.next += 1;
+                    let r = base(rid, json!({"kind": "toolCall", "toolCallId": call, "toolName": d["toolName"],
+                        "status": "running", "inputText": d["input"].to_string(),
+                        "subLabel": sub_label(d["toolName"].as_str().unwrap_or(""), &d["input"])}));
+                    st.tools.insert(call, r.clone());
+                    out.push(Delta::RowAppended { row: r });
+                }
             }
             "tool.started" | "tool.result" => {
                 let call = d["toolCallId"].as_str().unwrap_or("").to_string();
@@ -534,6 +558,56 @@ mod tests {
         let c = run(&b, ev("model.streaming", 3, delta("llo")));
         assert_eq!(c.len(), 1);
     }
+    #[test]
+    fn repeated_tool_call_upserts_instead_of_appending() {
+        let b = V4Bridge::new();
+        let a = run(&b, ev("model.streaming", 1, json!({"kind": "tool_call", "toolCallId": "c1", "toolName": "write", "input": {"a": 1}})));
+        assert!(a.iter().any(|d| matches!(d, Delta::RowAppended { .. })), "first call appends: {a:?}");
+        let r = run(&b, ev("model.streaming", 2, json!({"kind": "tool_call", "toolCallId": "c1", "toolName": "write", "input": {"a": 1}})));
+        assert!(r.iter().all(|d| !matches!(d, Delta::RowAppended { .. })), "no second row for one call: {r:?}");
+        assert!(r.iter().any(|d| matches!(d, Delta::RowUpserted { row } if row.rest["toolCallId"] == "c1")), "known id upserts: {r:?}");
+    }
+
+    #[test]
+    fn interleaved_reasoning_and_text_get_separate_ordered_rows() {
+        let b = V4Bridge::new();
+        run(&b, ev("model.streaming", 1, json!({"kind": "reasoning_delta", "delta": "think"})));
+        let t = run(&b, ev("model.streaming", 2, delta("answer")));
+        assert!(t.iter().any(|d| matches!(d, Delta::RowUpserted { row } if row.kind == crate::frame::RowKind::Reasoning && row.rest["state"] == "complete")),
+            "text closes the open reasoning row: {t:?}");
+        assert!(t.iter().any(|d| matches!(d, Delta::RowAppended { row } if row.kind == crate::frame::RowKind::AssistantText)), "text row appended: {t:?}");
+        let r2 = run(&b, ev("model.streaming", 3, json!({"kind": "reasoning_delta", "delta": "more"})));
+        assert!(r2.iter().any(|d| matches!(d, Delta::RowUpserted { row } if row.kind == crate::frame::RowKind::AssistantText && row.rest["state"] == "complete")),
+            "resumed reasoning closes the text row: {r2:?}");
+        assert!(r2.iter().any(|d| matches!(d, Delta::RowAppended { row } if row.kind == crate::frame::RowKind::Reasoning)),
+            "second reasoning opens a NEW row below the text: {r2:?}");
+        assert!(r2.iter().all(|d| !matches!(d, Delta::RowDelta { row_id: 1, .. })),
+            "nothing folds back into the first reasoning row: {r2:?}");
+    }
+
+    #[test]
+    fn a_different_tool_call_id_still_appends() {
+        let b = V4Bridge::new();
+        run(&b, ev("model.streaming", 1, json!({"kind": "tool_call", "toolCallId": "c1", "toolName": "write", "input": {"a": 1}})));
+        let r = run(&b, ev("model.streaming", 2, json!({"kind": "tool_call", "toolCallId": "c2", "toolName": "write", "input": {"a": 2}})));
+        assert!(r.iter().any(|d| matches!(d, Delta::RowAppended { row } if row.rest["toolCallId"] == "c2")),
+            "a distinct call is its own row: {r:?}");
+    }
+
+    #[test]
+    fn text_then_reasoning_then_text_also_gets_ordered_rows() {
+        let b = V4Bridge::new();
+        run(&b, ev("model.streaming", 1, delta("answer")));
+        let r = run(&b, ev("model.streaming", 2, json!({"kind": "reasoning_delta", "delta": "think"})));
+        assert!(r.iter().any(|d| matches!(d, Delta::RowUpserted { row } if row.kind == crate::frame::RowKind::AssistantText && row.rest["state"] == "complete")),
+            "reasoning closes the open text row: {r:?}");
+        let t2 = run(&b, ev("model.streaming", 3, delta("more")));
+        assert!(t2.iter().any(|d| matches!(d, Delta::RowAppended { row } if row.kind == crate::frame::RowKind::AssistantText)),
+            "second text opens a NEW row: {t2:?}");
+        assert!(t2.iter().all(|d| !matches!(d, Delta::RowDelta { row_id: 1, .. })),
+            "nothing folds back into the first text row: {t2:?}");
+    }
+
     #[test]
     fn tool_lifecycle_and_interaction() {
         let b = V4Bridge::new();

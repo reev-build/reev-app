@@ -82,6 +82,14 @@ impl Env {
         }
         r.push(("user".into(), self.storage().join("skills")));
         r.push(("user".into(), self.home.join(".agents").join("skills")));
+        // The shipped bundle (`<home>/.zcode/assets/builtin_skills`, seeded from the app assets) belongs
+        // here too. Without this root the Skills page, `skills/catalog` and slash resolution see only the
+        // on-disk roots, while the model's per-turn list (`skills_live`) and the Skill tool see the whole
+        // bundle: the page then shows fewer skills than the model can already invoke. Lowest-priority
+        // builtin scope, so a workspace or user skill with the same name still wins.
+        if let Some(bundle) = crate::skill_registry::resolve_bundle_dir(&self.home) {
+            r.push(("builtin".into(), bundle));
+        }
         for p in self.plugin_roots() {
             r.extend(p.skill_roots().into_iter().map(|root| ("plugin".to_string(), root)));
         }

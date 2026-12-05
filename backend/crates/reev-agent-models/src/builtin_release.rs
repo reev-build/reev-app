@@ -92,7 +92,7 @@ pub fn decode_zcode_builtin_release(input: Value) -> Result<Value, String> {
     if !pcr.is_object() { return Err(schema("config.providerConfigRules", "invalid_type")); }
     let (providers, _templates) = crate::rule_schema::builtin_provider_rules(pcr, "config.providerConfigRules")?;
     if providers.iter().any(|p| p == RETIRED_ZAPI_PROVIDER_ID) {
-        return Err(format!("ZCode Built-in Release 包含已退出的 Provider: {RETIRED_ZAPI_PROVIDER_ID}"));
+        return Err(format!("Built-in release contains a retired provider: {RETIRED_ZAPI_PROVIDER_ID}"));
     }
     crate::rule_schema::builtin_model_rules(mcr, "config.modelConfigRules")?;
     Ok(serde_json::json!({

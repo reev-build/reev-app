@@ -127,7 +127,7 @@ fn release_decode_uses_the_strict_rules_and_keeps_the_zapi_veto_first() {
     assert!(decode_zcode_builtin_release(rel(json!({"providerRules":[]}), empty.clone())).unwrap_err().contains("templateRules (invalid_type)"));
     // an invalid model section is never parsed when the veto fires
     let e = decode_zcode_builtin_release(rel(json!({"templateRules":[],"providerRules":[{"providerId":"builtin:zapi","config":{}}]}), json!("junk"))).unwrap_err();
-    assert_eq!(e, "ZCode Built-in Release 包含已退出的 Provider: builtin:zapi");
+    assert_eq!(e, "Built-in release contains a retired provider: builtin:zapi");
     // but an invalid provider section is reported before the veto
     let e = decode_zcode_builtin_release(rel(json!({"templateRules":[],"providerRules":[{"providerId":"builtin:zapi","config":{"x":1}}]}), empty)).unwrap_err();
     assert!(e.contains("config (unrecognized_keys)"), "{e}");

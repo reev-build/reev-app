@@ -705,6 +705,16 @@ fn session_of_topic(topic: &str) -> Result<&str, (String, String)> {
         .ok_or_else(|| invalid(&format!("Unsupported topic: {topic}")))
 }
 
+/// Write one session's checkpoint: create the directory, write a temp file, rename over the old one.
+/// Returns the io error rather than swallowing it - the caller decides, and it logs it.
+fn write_checkpoint(dir: &std::path::Path, sid: &str, body: &str) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let path = chk_path(dir, sid);
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, body)?;
+    std::fs::rename(&tmp, &path)
+}
+
 impl State {
     fn ensure_session(&mut self, cfg: &HubConfig, sid: &str) -> Result<(), (String, String)> {
         if self.sessions.contains_key(sid) {
@@ -742,11 +752,14 @@ impl State {
                 continue;
             }
             let body = p.checkpoint(CHECKPOINT_MAX_BYTES).to_string();
-            let _ = std::fs::create_dir_all(dir);
-            let path = chk_path(dir, sid);
-            let tmp = path.with_extension("tmp");
-            if std::fs::write(&tmp, body).is_ok() && std::fs::rename(&tmp, &path).is_ok() {
-                self.chk_seq.insert(sid.clone(), p.seq());
+            match write_checkpoint(dir, sid, &body) {
+                Ok(()) => {
+                    self.chk_seq.insert(sid.clone(), p.seq());
+                }
+                // A checkpoint that cannot be written is not fatal - the next start rebuilds from the
+                // message log - but it must not be silent: unlogged, "resume instead of a full snapshot"
+                // is an assumption nobody can check, and a disk-full device would look like a working one.
+                Err(e) => log::warn!(target: "REEV", "REEV_CHECKPOINT_FAILED sid={sid} err={e}"),
             }
             self.chk_at.insert(sid.clone(), now);
         }
@@ -2352,5 +2365,39 @@ mod conn_queue_tests {
         let before = c.queued_bytes();
         let _ = c.send(Out::Text(big));
         assert_eq!(c.queued_bytes(), before);
+    }
+}
+
+#[cfg(test)]
+mod checkpoint_tests {
+    use super::*;
+
+    /// A checkpoint that lands is a temp write plus a rename, so a reader never sees half a file.
+    #[test]
+    fn a_checkpoint_is_written_atomically_and_a_second_one_replaces_it() {
+        let dir = std::env::temp_dir().join(format!("reev-chk-ok-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        write_checkpoint(&dir, "s1", r#"{"seq":1}"#).expect("first write");
+        let p = chk_path(&dir, "s1");
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), r#"{"seq":1}"#);
+        write_checkpoint(&dir, "s1", r#"{"seq":2}"#).expect("replace");
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), r#"{"seq":2}"#);
+        assert!(!p.with_extension("tmp").exists(), "no temp file is left behind");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// And a checkpoint that cannot be written comes back as an error instead of vanishing: the caller
+    /// logs it, which is the difference between "resume may fall back to a snapshot" and a silent lie.
+    #[test]
+    fn an_unwritable_checkpoint_directory_is_an_error_not_a_no_op() {
+        let base = std::env::temp_dir().join(format!("reev-chk-bad-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        // a regular file where the checkpoint directory should be: create_dir_all cannot succeed
+        let blocked = base.join("not-a-dir");
+        std::fs::write(&blocked, b"x").unwrap();
+        let err = write_checkpoint(&blocked, "s1", "{}").expect_err("must fail");
+        assert!(matches!(err.kind(), std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::NotADirectory | std::io::ErrorKind::Other), "{err:?}");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

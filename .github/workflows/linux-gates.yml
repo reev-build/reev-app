@@ -119,7 +119,7 @@ jobs:
             passed=$(grep -oE '[0-9]+ tests? passed' "$RUNNER_TEMP/test.log" | tail -1 | grep -oE '^[0-9]+' || echo 0)
             failed=$(grep -oE '[0-9]+ tests? passed, [0-9]+ failed' "$RUNNER_TEMP/test.log" | tail -1 | grep -oE '[0-9]+ failed' | grep -oE '^[0-9]+' || echo 0)
             loadfail=$(grep -c 'loading .*(failed)' "$RUNNER_TEMP/test.log" || true)
-            echo "### $d: executed-passed=${passed:-0} assertion-failed=${failed:-0} load-or-compile-failed=${loadfail:-0}
+            echo "### $d: executed-passed=${passed:-0} assertion-failed=${failed:-0} load-or-compile-failed=${loadfail:-0}"
           done
           exit $rc
       - name: upload golden failure images

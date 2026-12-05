@@ -424,6 +424,8 @@ void main() {
     expect(e.flow.state.error, 'noThought');
     expect(e.port.sent, isEmpty);
   });
+
+  suggestionTests();
 }
 
 const _catalog = ModelCatalog([

@@ -51,4 +51,29 @@ void main() {
     expect(t.getTopLeft(find.textContaining('Terminal')).dy,
         lessThan(t.getTopLeft(find.textContaining('Read')).dy));
   });
+
+  // Device report 21:57 Dec 5: a turn's assistant text rendered below the tool
+  // group whatever order it happened in, because the group's body took tools
+  // and reasoning and sent everything else (assistant text included) to the
+  // rows drawn after the group.
+  testWidgets('assistant text stays between the calls it ran between',
+      (t) async {
+    final row = WorkedForRow('w1',
+      running: true,
+      seconds: 3,
+      items: [
+        ToolCallRow('c1', toolName: 'Bash', payload: {'command': 'ls'}),
+        AssistantTextRow('a1', markdown: 'Found the config, reading it now.'),
+        ToolCallRow('c2', toolName: 'Read', payload: {'path': 'a.dart'}),
+        ToolCallRow('c3', toolName: 'Read', payload: {'path': 'b.dart'}),
+      ],
+    );
+    await t.pumpWidget(app(RowView(row)));
+    await t.pump();
+    final bash = t.getTopLeft(find.textContaining('Terminal')).dy;
+    final text = t.getTopLeft(find.textContaining('Found the config')).dy;
+    final read = t.getTopLeft(find.textContaining('Read').first).dy;
+    expect(bash, lessThan(text), reason: 'the text came after the first call');
+    expect(text, lessThan(read), reason: 'the reads came after the text');
+  });
 }

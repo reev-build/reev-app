@@ -545,8 +545,13 @@ class _WorkedForState extends State<_WorkedFor> {
     final attentionTools = allTools.where((r) => r.needsAction).toList();
     final toolItems = allTools.where((r) => !r.needsAction).toList();
     final thoughts = row.items.whereType<ReasoningRow>().toList();
+    // Assistant text belongs in the body too: it used to fall into `other` and
+    // render after the whole group, so a turn read tools-first and text-last no
+    // matter what ran when (device report 21:57 Dec 5). The earlier ordering
+    // pass (d209) made reasoning chronological and never covered this, because
+    // the partition routed everything except tools and reasoning to `other`.
     final other = row.items
-        .where((r) => r is! ToolCallRow && r is! ReasoningRow)
+        .where((r) => r is! ToolCallRow && r is! ReasoningRow && r is! AssistantTextRow)
         .toList();
     final rc = RowRenderContext.of(context);
     final s = PaneStrings.of(context);
@@ -570,6 +575,11 @@ class _WorkedForState extends State<_WorkedFor> {
       } else if (item is ReasoningRow && showThoughts) {
         flush();
         body.add(ThoughtRow(row: item));
+      } else if (item is AssistantTextRow) {
+        // Same treatment as reasoning: the segment sits where it happened,
+        // between the calls it came between.
+        flush();
+        body.add(RowView(item));
       }
     }
     flush();

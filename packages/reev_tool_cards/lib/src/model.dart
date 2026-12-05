@@ -47,6 +47,22 @@ CardStatus cardStatusOf(ToolRowStatus s) {
   }
 }
 
+/// A settled row's arguments, recovered from `inputText`.
+///
+/// Returns null for text that is not a complete JSON object, so a half-streamed
+/// argument string still goes through [effectiveInput]'s partial parser and a
+/// garbage string yields an empty map rather than an exception.
+Map<String, Object?>? _inputFromText(String? text) {
+  final t = (text ?? '').trim();
+  if (t.isEmpty || !t.startsWith('{')) return null;
+  try {
+    final v = jsonDecode(t);
+    return v is Map ? v.map((k, v) => MapEntry('$k', v)) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 Map<String, Object?>? _asMap(Object? o) =>
     o is Map ? o.map((k, v) => MapEntry('$k', v)) : null;
 String? _str(Object? o) => o is String ? o : null;
@@ -236,7 +252,16 @@ class ToolCallRow {
       toolName: _str(j['toolName']) ?? '',
       status: _parseStatus(j['status']),
       inputText: _str(j['inputText']),
-      input: j['input'],
+      // The host sends a tool's arguments as `inputText` (a JSON string) and
+      // never as an `input` map (reev-protocol v4_bridge.rs:304-306 builds the
+      // row with "inputText": d["input"].to_string() and no "input" key), so
+      // reading only `input` handed every settled row an empty map: Read,
+      // Write and Edit drew their kind label with no path, no file chip and no
+      // diff. The reference has this fallback in
+      // v4/toolCallRowAdapter.ts:36-56 (resolveToolInputPreview: when row.input
+      // is undefined, recover it from row.inputText), and the port kept only
+      // the streaming half of it. Recover the settled half here.
+      input: j['input'] ?? _inputFromText(_str(j['inputText'])),
       outputText: _str(out?['text']),
       outputTruncated: out?['truncated'] == true,
       display: ToolDisplay.decode(display),

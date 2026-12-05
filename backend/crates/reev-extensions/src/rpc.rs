@@ -1148,7 +1148,26 @@ impl Service for PluginReviewSvc {
                 let ok = reg.set_allow(s(&p, "id")?, s(&p, "kind")?, p.get("allow").and_then(|v| v.as_bool()).ok_or_else(|| bad("allow"))?).map_err(|e| bad(&e))?;
                 if ok { Ok(Value::Null) } else { Err(svc_err("fault.service.notFound", "plugin")) }
             }
-            "approved" => Ok(json!({"hooks": reg.approved_hooks(), "mcp": reg.approved_mcp()})),
+            // `hooks` and `mcp` are the merged effective sets (unchanged). `plugins` adds the per-plugin
+            // allow state those sets cannot show: without it a review surface can only say "these are
+            // approved", never which component of which plugin the user actually allowed.
+            "approved" => Ok(json!({
+                "hooks": reg.approved_hooks(),
+                "mcp": reg.approved_mcp(),
+                "plugins": reg.list().into_iter().filter_map(|r| {
+                    let id = r["id"].as_str()?;
+                    Some(json!({
+                        "id": id,
+                        "reviewed": r["review"]["reviewed"] == true,
+                        "allow": {
+                            "hooks": r["review"]["allow"]["hooks"] == true,
+                            "mcp": r["review"]["allow"]["mcp"] == true,
+                            "scripts": r["review"]["allow"]["scripts"] == true,
+                        },
+                        "executable": r["review"]["executable"],
+                    }))
+                }).collect::<Vec<_>>(),
+            })),
             _ => Err(svc_err("fault.service.unknownCommand", c)),
         }
     }

@@ -304,6 +304,13 @@ fn pinning_and_plugin_review() {
     call(&r, "host/plugin-review/allow", json!({"id":"b@local","kind":"hooks","allow":true}));
     assert_eq!(call(&r, "host/plugin-review/approved", json!({}))["hooks"].as_array().unwrap().len(), 1);
     assert_eq!(call(&r, "host/plugin-review/pending", json!({}))["plugins"].as_array().unwrap().len(), 0);
+    // the merged sets cannot say which plugin a component came from; the per-plugin rows can
+    let appr = call(&r, "host/plugin-review/approved", json!({}));
+    let row = appr["plugins"].as_array().unwrap().iter().find(|p| p["id"] == "b@local").expect("the installed plugin is listed with its allow state");
+    assert_eq!(row["allow"]["hooks"], true);
+    assert_eq!(row["allow"]["mcp"], false, "only what the user allowed is on");
+    assert_eq!(row["reviewed"], true);
+    assert_eq!(row["executable"]["scripts"][0], "run.sh");
     assert_eq!(call(&r, "host/plugin-review/allow", json!({"id":"b@local","kind":"zz","allow":true}))["error"], "proto.invalidPayload");
 }
 

@@ -1,0 +1,268 @@
+#!/usr/bin/env python3
+"""Check a patch against the real tree before it is allowed to land.
+
+Three checks, in this order. Each one exists because a patch got past the one
+before it:
+
+1. Skeleton placeholders. A patch cut against a skeleton tree can carry the
+   skeleton's own stand-in lines ("// (unseen 1234)") inside hunk context. Those
+   lines look like real code to the lane that cut it and like garbage to the
+   real tree, so two hunks fail to apply and nobody notices until a user finds
+   the missing feature. The patch is refused here, with the line numbers and the
+   marker only, never the line itself.
+
+2. The declared file set. A patch has to say which files it touches, in a
+   `Declared-Files:` block in its preamble or in a `<patch>.files` sidecar. That
+   set is compared with the diff headers, so a patch cannot quietly carry a
+   fifth file the reviewer never looked at.
+
+3. The real tree. `git apply --check` must pass under exactly one path root: our
+   diffs arrive rooted at the repo root (a/app/lib/...) or at backend/
+   (a/crates/reev-agent-models/...). Then every hunk's pre-image (its context and
+   removed lines) must appear verbatim and contiguously in the target file. When
+   it does not, this says which hunk and how far the pre-image matched, which is
+   the cheaper read than a raw "does not apply".
+
+Usage: verify_patch.py PATCH [PATCH...]
+Exit: 0 every patch passed, 1 any patch failed.
+"""
+
+import os
+import re
+import subprocess
+import sys
+
+PLACEHOLDER = re.compile(r"\(\s*unseen\b", re.IGNORECASE)
+HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+DECLARED = re.compile(r"^Declared-Files:\s*(.*)$", re.IGNORECASE)
+ROOTS = [("repo root", []), ("backend/", ["-p1", "--directory=backend"])]
+
+
+def read_lines(path):
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        return f.read().splitlines()
+
+
+def placeholders(lines):
+    """Patch line numbers whose hunk lines carry a skeleton placeholder."""
+    hits = []
+    for n, line in enumerate(lines, 1):
+        if line.startswith(("diff --git", "@@", "---", "+++")):
+            continue
+        if line[:1] in (" ", "+", "-") and PLACEHOLDER.search(line):
+            hits.append(n)
+    return hits
+
+
+def declared_files(path, lines):
+    """The files the patch says it touches, or None when it says nothing."""
+    names = []
+    preamble = []
+    for line in lines:
+        if line.startswith("diff --git"):
+            break
+        preamble.append(line)
+    collecting = False
+    for line in preamble:
+        m = DECLARED.match(line.strip())
+        if m:
+            collecting = True
+            names += [p.strip() for p in m.group(1).split(",") if p.strip()]
+            continue
+        if collecting:
+            if not line.strip():
+                collecting = False
+                continue
+            names.append(line.strip())
+    sidecar = path + ".files"
+    if os.path.isfile(sidecar):
+        with open(sidecar, "r", encoding="utf-8", errors="replace") as f:
+            names += [l.strip() for l in f if l.strip() and not l.startswith("#")]
+    names = [n for n in names if n]
+    return names or None
+
+
+def diff_files(lines):
+    """The paths in the patch's diff headers, without the a/ b/ prefixes."""
+    out = []
+    for line in lines:
+        if line.startswith("diff --git "):
+            parts = line.split()
+            if len(parts) == 4:
+                out.append(parts[3][2:])
+    return out
+
+
+def hunks(lines):
+    """[(patch_line_number, old_start, pre_image_lines)] for every hunk."""
+    out = []
+    cur = None
+    for n, line in enumerate(lines, 1):
+        m = HUNK.match(line)
+        if m:
+            if cur:
+                out.append(cur)
+            cur = (n, int(m.group(1)), [])
+            continue
+        if cur is None:
+            continue
+        if line.startswith("diff --git"):
+            out.append(cur)
+            cur = None
+            continue
+        if line[:1] in (" ", "-"):
+            cur[2].append(line[1:])
+        elif line[:1] == "+":
+            continue
+        elif line.startswith("\\"):
+            continue
+        else:
+            out.append(cur)
+            cur = None
+    if cur:
+        out.append(cur)
+    return out
+
+
+def applies(path, extra):
+    r = subprocess.run(["git", "apply", "--check"] + extra + [path],
+                       capture_output=True, text=True)
+    return r.returncode == 0, (r.stderr or r.stdout).strip()
+
+
+def target_path(patch_file, root_extra):
+    """Where a diff-header path lands in the checkout for a given root."""
+    if root_extra:
+        return os.path.join("backend", patch_file)
+    return patch_file
+
+
+def check_pre_image(patch_file, block, old_start, root_extra):
+    """Where the pre-image block really sits in the file, if anywhere."""
+    target = target_path(patch_file, root_extra)
+    if not os.path.isfile(target):
+        return ("missing-file", None, 0)
+    have = read_lines(target)
+    n = len(block)
+    if not n:
+        return ("empty", None, 0)
+
+    def at(i):
+        return have[i:i + n] == block
+
+    if 1 <= old_start and at(old_start - 1):
+        return ("exact", old_start, n)
+    for i in range(0, len(have) - n + 1):
+        if at(i):
+            return ("drift", i + 1, n)
+    # how far the block matches where the patch says it starts
+    matched = 0
+    i = max(old_start - 1, 0)
+    while matched < n and i + matched < len(have) and have[i + matched] == block[matched]:
+        matched += 1
+    return ("absent", old_start, matched)
+
+
+def verify(path):
+    name = os.path.basename(path)
+    if not os.path.isfile(path):
+        print(f"FAIL {name}: not a file")
+        return False
+    lines = read_lines(path)
+
+    hits = placeholders(lines)
+    if hits:
+        print(f"FAIL {name}: skeleton placeholder marker on hunk line(s) "
+              f"{', '.join(map(str, hits))} of the patch. This patch was cut "
+              "against a skeleton, not the real tree: re-cut it from verbatim "
+              "regions.")
+        return False
+
+    files = diff_files(lines)
+    if not files:
+        print(f"FAIL {name}: no diff headers, nothing to check")
+        return False
+    said = declared_files(path, lines)
+    if said is None:
+        print(f"FAIL {name}: the patch does not say which files it touches. Add a "
+              "'Declared-Files:' block to the patch preamble, or a "
+              f"'{name}.files' sidecar next to it, one path per line.")
+        return False
+    def norm(p):
+        p = p.replace("\\", "/")
+        while p.startswith("./"):
+            p = p[2:]
+        if p.startswith("a/") or p.startswith("b/"):
+            p = p[2:]
+        if p.startswith("backend/"):
+            p = p[len("backend/"):]
+        return p
+
+    touched = {norm(f) for f in files}
+    said_norm = {norm(d) for d in said}
+    extra = sorted(said_norm - touched)
+    undeclared = sorted(touched - said_norm)
+    if extra:
+        print(f"FAIL {name}: declares {', '.join(extra)}, which the patch does not touch")
+        return False
+    if undeclared:
+        print(f"FAIL {name}: touches {', '.join(undeclared)} without declaring it")
+        return False
+
+    # Which root do this patch's own context lines actually live under? Check the
+    # pre-image first: it names the hunk that is wrong, where `git apply` only
+    # says the patch does not apply.
+    findings = {}
+    for label, root_extra in ROOTS:
+        bad = []
+        drifts = []
+        for patch_file in files:
+            for line_no, old_start, block in hunks(lines):
+                where, at, matched = check_pre_image(patch_file, block, old_start, root_extra)
+                if where in ("absent", "missing-file"):
+                    bad.append((line_no, patch_file, old_start, matched, len(block)))
+                elif where == "drift":
+                    drifts.append((line_no, patch_file, old_start, at))
+        findings[label] = (root_extra, bad, drifts)
+
+    workable = [(label, v) for label, v in findings.items() if not v[1]]
+    if not workable:
+        label, (root_extra, bad, drifts) = min(
+            findings.items(), key=lambda kv: (len(kv[1][1]), ROOTS.index((kv[0], kv[1][0]))))
+        for line_no, patch_file, old_start, matched, total in bad:
+            print(f"FAIL {name}: hunk at patch line {line_no} ({patch_file}) does not "
+                  f"appear verbatim in the tree: {matched} of its {total} pre-image "
+                  f"lines match at line {old_start}, the rest are not there. The patch "
+                  "was cut against a different tree; re-cut it from verbatim regions.")
+        return False
+    if len(workable) > 1:
+        print(f"FAIL {name}: the patch's context fits more than one path root "
+              f"({', '.join(l for l, _ in workable)}); say which root it was cut against.")
+        return False
+    label, (root_extra, _bad, drifts) = workable[0]
+
+    ok_apply, detail = applies(path, root_extra)
+    if not ok_apply:
+        print(f"FAIL {name}: the context is in the tree at the {label} prefix but "
+              f"git apply --check still refuses it: {detail}")
+        return False
+
+    note = ""
+    if drifts:
+        note = "; " + ", ".join(f"hunk at line {l} sits at {at} not {start}"
+                                for l, _f, start, at in drifts)
+    print(f"OK   {name}: applies at the {label} prefix, {len(files)} file(s) "
+          f"declared and touched, every hunk's pre-image verbatim in the tree{note}")
+    return True
+
+
+def main(argv):
+    if len(argv) < 2:
+        print("usage: verify_patch.py PATCH [PATCH...]", file=sys.stderr)
+        return 2
+    results = [verify(p) for p in argv[1:]]
+    return 0 if all(results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

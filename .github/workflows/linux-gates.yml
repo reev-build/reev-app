@@ -156,3 +156,27 @@ jobs:
       - name: cargo check aarch64-linux-android (reev-agent-models)
         working-directory: backend
         run: cargo check -p reev-agent-models --target aarch64-linux-android
+  patch-guard:
+    # Every patch lands through scripts/verify_patch.py, so the checker itself is
+    # gated: its self-test runs here on every push, and every patch parked in
+    # patches/ is checked against this checkout. A patch cut against a skeleton
+    # carries placeholder lines in its hunk context and fails two hunks on the
+    # real tree; that is how the ChatGPT account card was lost from a build and
+    # found on the phone instead. The self-test proves the guard still catches
+    # that case and still refuses a patch that does not apply.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: self-test the patch checker
+        run: bash scripts/verify_patch_selftest.sh
+      - name: every parked patch applies to this tree
+        run: |
+          set -e
+          shopt -s nullglob
+          patches=(patches/*.patch)
+          if [ ${#patches[@]} -eq 0 ]; then
+            echo "no patches parked in patches/"
+            exit 0
+          fi
+          python3 scripts/verify_patch.py "${patches[@]}"

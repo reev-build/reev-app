@@ -8,6 +8,22 @@ use std::sync::Arc;
 
 static ROUTE_OBSERVER: std::sync::Mutex<Option<Arc<reev_agent_models::route_observe::RouteObserver>>> = std::sync::Mutex::new(None);
 
+/// `permissionTimeoutSeconds` from `<files>/agent/settings.json`: integer seconds, default 120,
+/// accepted range 30-3600. Absent, 0, negative or out of range all mean 120 - there is deliberately
+/// no sentinel for never (0 is not infinite): park-forever cannot be expressed in config at all.
+/// An ignored value logs one line naming the value and the range.
+fn permission_timeout_from_settings(settings: &Value) -> std::time::Duration {
+    let default = std::time::Duration::from_secs(120);
+    let Some(v) = settings.get("permissionTimeoutSeconds") else { return default };
+    match v.as_i64() {
+        Some(s) if (30..=3600).contains(&s) => std::time::Duration::from_secs(s as u64),
+        _ => {
+            log::warn!("REEV_SETTINGS ignoring permissionTimeoutSeconds={v} (accepted range 30-3600 seconds, default 120)");
+            default
+        }
+    }
+}
+
 pub struct InProcAgent {
     inner: Arc<dyn CoreAgent>,
 }
@@ -103,6 +119,9 @@ pub fn build_agent_allow(
     });
     let mut ecfg = reev_agent_core::EngineConfig::new(Arc::new(store), model, Arc::new(tools));
     ecfg.default_cwd = Some(workspace.to_string_lossy().into_owned());
+    // mirror the production wiring: permissionTimeoutSeconds from <files>/agent/settings.json
+    let settings = std::fs::read_to_string(files_dir.join("agent").join("settings.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).unwrap_or_default();
+    ecfg.permission_timeout = Some(permission_timeout_from_settings(&settings));
     let eng = reev_agent_core::Engine::new(ecfg);
     // Scheduled automations: tick every 30 s over `<files>/.zcode/v2/scheduler.json` (the store the scheduler/* channel
     // edits; `home` of the extension channels is files_dir). The scheduler's own pushes go to stderr; the
@@ -828,6 +847,9 @@ pub fn build_production_agent(
     let hooks_cfg = std::fs::read_to_string(files_dir.join("agent").join("settings.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).unwrap_or_default();
     let hooks = reev_extensions::hooks::from_legacy(&hooks_cfg, "user", "user");
     if !hooks.is_empty() { ecfg.hooks = Some(reev_agent_core::CommandHookRunner::new(hooks)); }
+    // permissionTimeoutSeconds (same settings.json, top-level camelCase): unanswered permission /
+    // elicitation prompts deny with "no answer" after this long instead of pinning the turn.
+    ecfg.permission_timeout = Some(permission_timeout_from_settings(&hooks_cfg));
     ecfg.automation_cost = Some(crate::micro::automation_cost(usage_store.clone()));
     // session/retryStronger: next tier (reasoning level on the same model first, then the next model rung).
     ecfg.tier_ladder = Some(reev_agent_models::tier_ladder::TierLadder::new(dir.clone()).with_prices(usage_store.clone()).with_routing(routed.policy.clone()).into_fn());
@@ -970,6 +992,20 @@ mod tests {
     use reev_agent_core::{Engine, EngineConfig, InProcessClient, MemStore, ModelEvent};
     use serde_json::json;
     use std::time::Duration;
+
+    #[test]
+    fn permission_timeout_from_settings_range_and_default() {
+        let d = Duration::from_secs(120);
+        assert_eq!(permission_timeout_from_settings(&json!({})), d, "absent means default");
+        assert_eq!(permission_timeout_from_settings(&json!({"permissionTimeoutSeconds": 0})), d, "0 is not infinite");
+        assert_eq!(permission_timeout_from_settings(&json!({"permissionTimeoutSeconds": -5})), d);
+        assert_eq!(permission_timeout_from_settings(&json!({"permissionTimeoutSeconds": 29})), d, "below range");
+        assert_eq!(permission_timeout_from_settings(&json!({"permissionTimeoutSeconds": 3601})), d, "above range");
+        assert_eq!(permission_timeout_from_settings(&json!({"permissionTimeoutSeconds": "120"})), d, "string is not an integer");
+        assert_eq!(permission_timeout_from_settings(&json!({"permissionTimeoutSeconds": 30})), Duration::from_secs(30));
+        assert_eq!(permission_timeout_from_settings(&json!({"permissionTimeoutSeconds": 3600})), Duration::from_secs(3600));
+        assert_eq!(permission_timeout_from_settings(&json!({"permissionTimeoutSeconds": 300})), Duration::from_secs(300));
+    }
 
     #[test]
     fn fixed_search_host_is_seeded_but_model_hosts_stay_denied() {

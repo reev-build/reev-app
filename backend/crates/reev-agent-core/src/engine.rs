@@ -141,7 +141,7 @@ pub struct EngineConfig {
 
 impl EngineConfig {
     pub fn new(store: Arc<dyn SessionStore>, model: Arc<dyn ModelClient>, tools: Arc<dyn ToolRuntime>) -> Self {
-        Self { store, model, tools, default_model: None, system_prompt: None, default_cwd: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 100, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], catalog_fn: None, generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, agent_listing: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, mention_reader: None, breaker: None, memory_extract: None, tier_ladder: None, session_reference_reminder: true, memory_store: None, memory_approval: true, subagent_limits: subwatch::SubagentLimits::default(), sanitize_untrusted_output: true, untrusted_output_cap_chars: 60_000, gen_ui: None, normalize_user_input: false, reply_language_rule: false, twop_context: None }
+        Self { store, model, tools, default_model: None, system_prompt: None, default_cwd: None, max_steps: 200, permission_timeout: Some(Duration::from_secs(120)), context_window: None, compact_threshold_pct: 100, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], catalog_fn: None, generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, agent_listing: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, mention_reader: None, breaker: None, memory_extract: None, tier_ladder: None, session_reference_reminder: true, memory_store: None, memory_approval: true, subagent_limits: subwatch::SubagentLimits::default(), sanitize_untrusted_output: true, untrusted_output_cap_chars: 60_000, gen_ui: None, normalize_user_input: false, reply_language_rule: false, twop_context: None }
     }
 }
 
@@ -2895,6 +2895,11 @@ impl Engine {
             }
         }
         let started = std::time::Instant::now();
+        // A prompt nobody can answer (app backgrounded, shade notification is tap-to-open
+        // with no answer action) must not pin the turn forever: on timeout the request is
+        // denied with reason "no answer". A respond() arriving after the removal below is a
+        // silent no-op by design - a late "always allow" must never grant retroactively.
+        let mut timed_out = false;
         let result = loop {
             match rx.recv_timeout(Duration::from_millis(50)) {
                 Ok(r) => break Some(r),
@@ -2904,6 +2909,7 @@ impl Engine {
                     }
                     if let Some(t) = self.0.cfg.permission_timeout {
                         if started.elapsed() > t {
+                            timed_out = true;
                             break None;
                         }
                     }
@@ -2953,9 +2959,14 @@ impl Engine {
                 }
             }
             Some(Err((_, m))) => (Decision::Deny(m), "deny"),
+            None if timed_out => (Decision::Deny("no answer".into()), "deny"),
             None => (Decision::Deny("permission request cancelled".into()), "cancelled"),
         };
-        self.emit(s, "permission.resolved", json!({"requestId": rid, "toolCallId": call.id, "decision": label}));
+        let mut resolved = json!({"requestId": rid, "toolCallId": call.id, "decision": label});
+        if timed_out {
+            resolved["reason"] = json!("no answer");
+        }
+        self.emit(s, "permission.resolved", resolved);
         dec
     }
 
@@ -3054,12 +3065,20 @@ impl Engine {
         self.emit(s, "userInput.requested", json!({"requestId": rid, "prompt": req.prompt, "questions": req.questions}));
         host(Value::String(rid.clone()), "interaction/requestUserInput", params);
         let started = std::time::Instant::now();
+        // Same rule as the permission await: an unanswerable prompt must not pin the turn.
+        let mut timed_out = false;
         let result = loop {
             match rx.recv_timeout(Duration::from_millis(50)) {
                 Ok(r) => break Some(r),
                 Err(RecvTimeoutError::Timeout) => {
-                    if cancel.load(Ordering::SeqCst) || self.0.cfg.permission_timeout.map_or(false, |t| started.elapsed() > t) {
+                    if cancel.load(Ordering::SeqCst) {
                         break None;
+                    }
+                    if let Some(t) = self.0.cfg.permission_timeout {
+                        if started.elapsed() > t {
+                            timed_out = true;
+                            break None;
+                        }
                     }
                 }
                 Err(RecvTimeoutError::Disconnected) => break None,
@@ -3079,9 +3098,14 @@ impl Engine {
                 reason: v.get("reason").and_then(Value::as_str).map(String::from),
             },
             Some(Err((_, m))) => cancelled(&m),
+            None if timed_out => cancelled("no answer"),
             None => cancelled("interrupted"),
         };
-        self.emit(s, "userInput.resolved", json!({"requestId": rid, "value": resp.content, "action": resp.action, "cancelled": resp.action != "accept"}));
+        let mut resolved = json!({"requestId": rid, "value": resp.content, "action": resp.action, "cancelled": resp.action != "accept"});
+        if let Some(r) = &resp.reason {
+            resolved["reason"] = json!(r);
+        }
+        self.emit(s, "userInput.resolved", resolved);
         resp
     }
 

@@ -1785,10 +1785,10 @@
       "config": {
         "optionSpecs": {
           "reasoningLevel": {
-            "map": "{}"
+            "map": "{\n  \"thinking\": {\n    \"type\": reasoningLevel == \"disabled\" || reasoningLevel == \"none\" ? \"disabled\" : \"enabled\"\n  },\n  \"enable_thinking\": reasoningLevel != \"disabled\" && reasoningLevel != \"none\",\n  \"reasoning_effort\": reasoningLevel == \"disabled\" ? \"none\" : reasoningLevel == \"enabled\" ? \"high\" : reasoningLevel,\n  \"reasoning\": {\n    \"effort\": reasoningLevel == \"disabled\" ? \"none\" : reasoningLevel == \"enabled\" ? \"high\" : reasoningLevel\n  }\n}"
           },
           "maxOutputTokens": {
-            "map": "{'max_tokens': maxOutputTokens}"
+            "map": "{'max_completion_tokens': maxOutputTokens}"
           }
         }
       }

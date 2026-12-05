@@ -498,7 +498,7 @@ pub(crate) struct Inner {
     /// Client-chosen ids that were not adoptable (e.g. a shell's draft pane id) mapped to the
     /// real session id created for them, so late commands carrying the draft id still resolve.
     pub aliases: Mutex<HashMap<String, String>>,
-    notify: Mutex<Option<NotifyFn>>,
+    notify: Mutex<Vec<NotifyFn>>,
     coalescer: Mutex<Option<Arc<crate::coalesce::StreamCoalescer>>>,
     host: Mutex<Option<HostRequestFn>>,
     pending: Mutex<HashMap<String, Sender<Result<Value, (i64, String)>>>>,
@@ -697,11 +697,26 @@ impl Engine {
 
     pub fn set_notification_handler(&self, f: NotifyFn) {
         // the coalescer captured the previous notifier: flush it and let the next event rebuild it
+        self.flush_coalescer();
+        *self.0.notify.lock().unwrap_or_else(|e| e.into_inner()) = vec![f];
+    }
+    /// Append a listener instead of replacing the installed one.
+    ///
+    /// The engine used to hold a single notification slot, and setting it twice silently took the slot:
+    /// a second caller (the CLI's one-shot path) that set a handler would leave the hub with no
+    /// `session/event` and no `session/telemetry` for the rest of the process - the CLI works and the
+    /// app goes quiet, with nothing on screen naming the cause. `set_notification_handler` keeps its
+    /// replace semantics; a caller that only wants to observe adds.
+    pub fn add_notification_handler(&self, f: NotifyFn) {
+        // same coalescer handling as the setter, so the two differ only in replace-vs-append
+        self.flush_coalescer();
+        self.0.notify.lock().unwrap_or_else(|e| e.into_inner()).push(f);
+    }
+    fn flush_coalescer(&self) {
         if let Some(c) = self.0.coalescer.lock().unwrap_or_else(|e| e.into_inner()).take() {
             c.flush();
             c.dispose();
         }
-        *self.0.notify.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
     }
     pub fn set_request_handler(&self, f: HostRequestFn) {
         *self.0.host.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
@@ -2399,8 +2414,8 @@ impl Engine {
                 self.emit(s, "mcp-apps.toolResult", payload.clone());
                 // callback with the notify lock released (see emit): hosts re-enter their own locks here
                 let notify = self.0.notify.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                if let Some(n) = notify {
-                    n("mcp-apps/toolResult", payload);
+                for n in notify {
+                    n("mcp-apps/toolResult", payload.clone());
                 }
             }
         }
@@ -3560,7 +3575,7 @@ impl Engine {
             }
         }
         let auto_title = s.meta.lock().unwrap_or_else(|e| e.into_inner()).title_is_auto;
-        let listening = self.0.notify.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+        let listening = !self.0.notify.lock().unwrap_or_else(|e| e.into_inner()).is_empty();
         let (fresh, spill) = {
             let mut w = s.wire.lock().unwrap_or_else(|e| e.into_inner());
             w.quiet = !listening;
@@ -3575,14 +3590,16 @@ impl Engine {
         // against any command that holds that mutex and emits. Binding the clone to a local drops the
         // guard at the end of this statement, before the callback.
         let notify = self.0.notify.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        if let Some(n) = notify {
+        if !notify.is_empty() {
             let co = self.0.cfg.stream_coalesce.clone().map(|cfg| {
                 let mut g = self.0.coalescer.lock().unwrap_or_else(|e| e.into_inner());
                 g.get_or_insert_with(|| {
-                    let n2 = n.clone();
+                    let n2 = notify.clone();
                     crate::coalesce::StreamCoalescer::new(cfg, Arc::new(move |w: Value| {
                         let sid = w["sessionId"].as_str().unwrap_or("").to_string();
-                        n2("session/event", json!({"sessionId": sid, "event": w}));
+                        for n in &n2 {
+                            n("session/event", json!({"sessionId": sid, "event": w.clone()}));
+                        }
                     }))
                 })
                 .clone()
@@ -3590,7 +3607,11 @@ impl Engine {
             for w in fresh {
                 match &co {
                     Some(c) => c.accept(w),
-                    None => n("session/event", json!({"sessionId": sid, "event": w})),
+                    None => {
+                        for n in &notify {
+                            n("session/event", json!({"sessionId": sid, "event": w.clone()}));
+                        }
+                    }
                 }
             }
         }
@@ -3614,8 +3635,8 @@ impl Engine {
         });
         // callback with the notify lock released (see emit): hosts re-enter their own locks here
         let notify = self.0.notify.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        if let Some(n) = notify {
-            n("subagent/lifecycle", payload);
+        for n in notify {
+            n("subagent/lifecycle", payload.clone());
         }
     }
 
@@ -3641,8 +3662,8 @@ impl Engine {
         }
         // callback with the notify lock released (see emit): hosts re-enter their own locks here
         let notify = self.0.notify.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        if let Some(n) = notify {
-            n("session/telemetry", json!({"sessionId": sid, "fact": fact}));
+        for n in notify {
+            n("session/telemetry", json!({"sessionId": sid, "fact": fact.clone()}));
         }
     }
 
@@ -3654,8 +3675,8 @@ impl Engine {
         let payload = json!({"sessionId": sid, "status": *s.status.lock().unwrap_or_else(|e| e.into_inner()), "phase": *s.phase.lock().unwrap_or_else(|e| e.into_inner()), "mode": mode, "model": model, "pendingModel": s.meta.lock().unwrap_or_else(|e| e.into_inner()).pending_switch.as_ref().map(|p| json!({"switchId": p.switch_id, "model": p.model})), "queueLength": s.queue.lock().unwrap_or_else(|e| e.into_inner()).items.len()});
         // callback with the notify lock released (see emit): hosts re-enter their own locks here
         let notify = self.0.notify.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        if let Some(n) = notify {
-            n("state/updated", payload);
+        for n in notify {
+            n("state/updated", payload.clone());
         }
     }
 

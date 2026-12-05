@@ -15,13 +15,13 @@ impl Engine {
     /// Send a host notification (`mcp-apps/uiMessage` etc.) to the attached listener; false when none is attached.
     pub fn host_notify(&self, method: &str, params: Value) -> bool {
         let n = self.0.notify.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        match n {
-            Some(n) => {
-                n(method, params);
-                true
-            }
-            None => false,
+        if n.is_empty() {
+            return false;
         }
+        for l in n {
+            l(method, params.clone());
+        }
+        true
     }
     /// One text completion on the session's active model: no tools, `toolChoice: none`, isolated from the session
     /// history (so it can never read or change it), counted as a side request in the session's usage.

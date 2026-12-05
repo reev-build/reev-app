@@ -159,6 +159,20 @@ fn parse(q: &str, o: &NormOptions) -> Vec<Term> {
     }
     out
 }
+/// A query the person wrapped in quotes means the same thing here as in the search box: search for the text
+/// inside. Stripped only when the whole query is one quoted run, so a stray quote in the middle stays
+/// literal rather than being silently dropped.
+fn strip_outer_quotes(q: &str) -> &str {
+    let t = q.trim();
+    if t.len() >= 2 && t.starts_with('"') && t.ends_with('"') {
+        let inner = &t[1..t.len() - 1];
+        if !inner.contains('"') {
+            return inner;
+        }
+    }
+    t
+}
+
 fn push_words(s: &str, out: &mut Vec<Term>, o: &NormOptions) {
     for w in tokens_with(s, o) {
         out.push(Term { words: vec![w], phrase: false });
@@ -405,9 +419,11 @@ impl FtsIndex {
 
     /// Find-in-conversation: every case/diacritic-insensitive substring match in the session, in
     /// message order, with UTF-16 ranges into the original text. Substring, not word, semantics
-    /// (typing "سلا" finds "سلام"). Latin diacritics are not folded here. `max` caps the result.
+    /// (typing "سلا" finds "سلام"). Latin diacritics are not folded here. `max` caps the result. A fully
+    /// quoted query searches for the text inside, so quoting a word does not search for quote characters
+    /// and quietly find nothing.
     pub fn find_in_session(&self, session_id: &str, query: &str, max: usize) -> Result<Vec<FindMatch>> {
-        let q: Vec<char> = normalize(query.trim()).chars().collect();
+        let q: Vec<char> = normalize(strip_outer_quotes(query)).chars().collect();
         if q.is_empty() {
             return Ok(vec![]);
         }

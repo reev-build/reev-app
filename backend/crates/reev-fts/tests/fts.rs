@@ -190,6 +190,27 @@ fn find_in_session_substring_with_original_offsets() {
 }
 
 #[test]
+fn a_fully_quoted_find_query_searches_for_the_text_inside() {
+    let mut ix = FtsIndex::open_in_memory().unwrap();
+    ix.upsert_messages(&[
+        msg("a", "s", 0, "user", 1, "the payment sheet hangs"),
+        msg("b", "s", 1, "assistant", 2, "he said \"payment\" twice: payment"),
+    ])
+    .unwrap();
+    let plain = ix.find_in_session("s", "payment", 100).unwrap();
+    assert_eq!(plain.len(), 3, "{plain:?}");
+    let quoted = ix.find_in_session("s", "\"payment\"", 100).unwrap();
+    assert_eq!(quoted.len(), 3, "quoting a word searches for the word, not for the quote characters");
+    assert_eq!(quoted.iter().map(|m| m.message_id.as_str()).collect::<Vec<_>>(), vec!["a", "b", "b"]);
+    assert_eq!(ix.find_in_session("s", "  \"payment\"  ", 100).unwrap().len(), 3, "surrounding space is fine");
+    // anything that is not one fully quoted run stays literal, rather than being half-stripped
+    assert!(ix.find_in_session("s", "payment\"", 100).unwrap().is_empty());
+    assert!(ix.find_in_session("s", "\"payment", 100).unwrap().is_empty());
+    assert!(ix.find_in_session("s", "\"payment\" \"sheet\"", 100).unwrap().is_empty(), "two quoted runs stay literal");
+    assert!(ix.find_in_session("s", "\"\"", 100).unwrap().is_empty(), "an empty quoted query matches nothing");
+}
+
+#[test]
 fn upsert_replaces_and_delete_cleans_the_index() {
     let mut ix = sample();
     ix.upsert_message(&msg("m3", "s2", 0, "user", 20, "completely different words")).unwrap();

@@ -5,9 +5,16 @@ import 'package:reev_state/reev_state.dart' as rs;
 
 import 'host_services.dart';
 
-/// The exact params array sent to host/usage/summary (asserted in tests).
+/// The exact params array sent to host/usage/summary for the day series
+/// (asserted in tests).
 const usageSummaryArgs = <Object?>[
   {'range': 'all', 'groupBy': 'day'},
+];
+
+/// The second call: the same store grouped by model, for the model shares.
+/// The store accepts one grouping per call, so the page needs both.
+const usageModelSummaryArgs = <Object?>[
+  {'range': 'all', 'groupBy': 'model'},
 ];
 
 /// One answer from the usage store. [snapshot] is null for an empty store
@@ -29,13 +36,22 @@ final usageSummaryProvider = FutureProvider.autoDispose<UsageValue?>((ref) async
   final rpc = ref.watch(hostRpcArgsProvider);
   if (rpc == null) return null;
   // The usage channel takes an argument ARRAY: one object as the first arg.
+  // Two calls, because the store groups by one dimension per call: the day
+  // series and the model shares. A model call that fails does not take the
+  // page down - the day rows are still true - so the shares are simply absent.
   final Object? res;
+  Object? models;
   try {
     res = await rpc('host/usage/summary', usageSummaryArgs);
   } on rs.TransportError catch (e) {
     throw Exception(usageErrorText(e.message));
   }
-  return UsageValue(usageSnapshotFromSummary(res));
+  try {
+    models = await rpc('host/usage/summary', usageModelSummaryArgs);
+  } on rs.TransportError {
+    models = null;
+  }
+  return UsageValue(usageSnapshotFromSummary(res, modelSummary: models));
 });
 
 /// The hub replies `{error:{code,message}}` with code == message for the

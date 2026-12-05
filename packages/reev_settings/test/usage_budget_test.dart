@@ -287,6 +287,7 @@ void main() {
       c.onBudgetSet = (_) async => 'hub refused';
       await pumpAt(t, settingsApp(section: SettingsSectionId.usage, controller: c), lg);
       await t.enterText(find.byType(EditableText).last, '9');
+      await t.ensureVisible(find.byKey(const ValueKey('budget-save')));
       await t.tap(find.byKey(const ValueKey('budget-save')));
       await t.pumpAndSettle();
       expect(find.text('hub refused'), findsOneWidget);

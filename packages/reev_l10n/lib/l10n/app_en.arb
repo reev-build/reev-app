@@ -13775,6 +13775,26 @@
   "@settingsUsageTitle": {
     "description": "Source key: settings.usageTitle"
   },
+  "settingsUsageTopSessionsTitle": "Most expensive sessions",
+  "@settingsUsageTopSessionsTitle": {
+    "description": "Source key: none - added for the host usage store"
+  },
+  "settingsUsageWhyLowCacheHit": "Low cache hit rate",
+  "@settingsUsageWhyLowCacheHit": {
+    "description": "Source key: none - usage store reason"
+  },
+  "settingsUsageWhyRetryLoops": "Retry or error loops",
+  "@settingsUsageWhyRetryLoops": {
+    "description": "Source key: none - usage store reason"
+  },
+  "settingsUsageWhyLargePrompts": "Very large prompts",
+  "@settingsUsageWhyLargePrompts": {
+    "description": "Source key: none - usage store reason"
+  },
+  "settingsUsageRetentionNote": "Raw records are kept for 90 days. Older days keep token and cost totals only.",
+  "@settingsUsageRetentionNote": {
+    "description": "Source key: none - added for the host usage store"
+  },
   "settingsUsageDescription": "Review rough activity and model usage aggregated from local sessions.",
   "@settingsUsageDescription": {
     "description": "Source key: settings.usageDescription"

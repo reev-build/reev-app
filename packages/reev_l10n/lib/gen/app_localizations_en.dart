@@ -10435,6 +10435,21 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String get settingsUsageTitle => 'Usage stats';
+  @override
+  String get settingsUsageTopSessionsTitle =>
+      'Most expensive sessions';
+  @override
+  String get settingsUsageWhyLowCacheHit =>
+      'Low cache hit rate';
+  @override
+  String get settingsUsageWhyRetryLoops =>
+      'Retry or error loops';
+  @override
+  String get settingsUsageWhyLargePrompts =>
+      'Very large prompts';
+  @override
+  String get settingsUsageRetentionNote =>
+      'Raw records are kept for 90 days. Older days keep token and cost totals only.';
 
   @override
   String get settingsUsageDescription =>

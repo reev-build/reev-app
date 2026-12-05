@@ -18217,6 +18217,11 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Usage stats'**
   String get settingsUsageTitle;
+  String get settingsUsageTopSessionsTitle;
+  String get settingsUsageWhyLowCacheHit;
+  String get settingsUsageWhyRetryLoops;
+  String get settingsUsageWhyLargePrompts;
+  String get settingsUsageRetentionNote;
 
   /// Source key: settings.usageDescription
   ///

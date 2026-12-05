@@ -10418,6 +10418,16 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get settingsUsageTitle => 'إحصاءات الاستخدام';
+  @override
+  String get settingsUsageTopSessionsTitle => 'الجلسات الأعلى كلفة';
+  @override
+  String get settingsUsageWhyLowCacheHit => 'معدل إصابة منخفض في الذاكرة المؤقتة';
+  @override
+  String get settingsUsageWhyRetryLoops => 'حلقات إعادة محاولة أو أخطاء';
+  @override
+  String get settingsUsageWhyLargePrompts => 'مطالبات كبيرة جدًا';
+  @override
+  String get settingsUsageRetentionNote => 'تُحفظ السجلات الخام لمدة 90 يومًا، وتحتفظ الأيام الأقدم بإجمالي الرموز والكلفة فقط.';
 
   @override
   String get settingsUsageDescription =>

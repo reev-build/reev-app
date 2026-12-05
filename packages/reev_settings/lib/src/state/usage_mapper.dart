@@ -25,8 +25,13 @@ import 'settings_state.dart';
 ///
 /// A malformed day key throws [FormatException] so the page shows an error
 /// instead of a chart built on guessed dates.
+/// How many model rows the page lists before the tail is summed into one
+/// "other models" row.
+const usageModelRowCap = 5;
+
 UsageSnapshot? usageSnapshotFromSummary(
   Object? summary, {
+  Object? modelSummary,
   DateTime? now,
   int maxDays = 90,
   int minDays = 14,
@@ -103,6 +108,90 @@ UsageSnapshot? usageSnapshotFromSummary(
   if (daily.length < minDays) daily = [...List.filled(minDays - daily.length, 0), ...daily];
   if (daily.length > maxDays) daily = daily.sublist(daily.length - maxDays);
 
+  // Per-model shares come from a second call with groupBy "model". Rows with
+  // the same key are summed: a key here is a model, not a day, so a raw row
+  // and an older rollup row for the same model cover different days.
+  final byModel = <String, UsageModelRow>{};
+  if (modelSummary is Map && modelSummary['groups'] is List) {
+    for (final g in modelSummary['groups'] as List) {
+      if (g is! Map) continue;
+      final key = '${g['key'] ?? ''}';
+      final tokens = g['totalTokens'] != null
+          ? _int(g['totalTokens'])
+          : _int(g['inputTokens']) +
+              _int(g['outputTokens']) +
+              _int(g['cacheReadTokens']) +
+              _int(g['cacheCreationTokens']);
+      final prev = byModel[key];
+      byModel[key] = UsageModelRow(
+        key: key,
+        tokens: (prev?.tokens ?? 0) + tokens,
+        calls: (prev?.calls ?? 0) + _int(g['calls']),
+        inputTokens: (prev?.inputTokens ?? 0) + _int(g['inputTokens']),
+        outputTokens: (prev?.outputTokens ?? 0) + _int(g['outputTokens']),
+        cacheReadTokens: (prev?.cacheReadTokens ?? 0) + _int(g['cacheReadTokens']),
+        cacheCreationTokens:
+            (prev?.cacheCreationTokens ?? 0) + _int(g['cacheCreationTokens']),
+      );
+    }
+  }
+  final modelRows = byModel.values.toList()
+    ..sort((a, b) => b.tokens.compareTo(a.tokens));
+  var modelTotal = 0;
+  for (final m in modelRows) {
+    modelTotal += m.tokens;
+  }
+  UsageModelRow? other;
+  if (modelRows.length > usageModelRowCap) {
+    var t = 0, cl = 0, i = 0, o = 0, cr = 0, cc = 0;
+    for (final m in modelRows.sublist(usageModelRowCap)) {
+      t += m.tokens;
+      cl += m.calls;
+      i += m.inputTokens;
+      o += m.outputTokens;
+      cr += m.cacheReadTokens;
+      cc += m.cacheCreationTokens;
+    }
+    other = UsageModelRow(
+      key: '',
+      tokens: t,
+      calls: cl,
+      inputTokens: i,
+      outputTokens: o,
+      cacheReadTokens: cr,
+      cacheCreationTokens: cc,
+      share: modelTotal <= 0 ? 0 : t / modelTotal,
+    );
+  }
+  // Ranked sessions with the store's own reasons. Never padded, never
+  // turned into a count: the store sends at most five.
+  final topSessions = <UsageTopSession>[];
+  if (root['topSessions'] is List) {
+    for (final s in root['topSessions'] as List) {
+      if (s is! Map) continue;
+      final id = '${s['sessionId'] ?? ''}';
+      if (id.isEmpty) continue;
+      final tokens = s['totalTokens'] != null
+          ? _int(s['totalTokens'])
+          : _int(s['inputTokens']) +
+              _int(s['outputTokens']) +
+              _int(s['cacheReadTokens']) +
+              _int(s['cacheCreationTokens']);
+      topSessions.add(UsageTopSession(
+        sessionId: id,
+        tokens: tokens,
+        calls: _int(s['calls']),
+        why: [
+          for (final w in (s['why'] is List ? s['why'] as List : const []))
+            '$w',
+        ],
+        costUsd: s['costUsd'] is num ? (s['costUsd'] as num).toDouble() : null,
+      ));
+    }
+  }
+
+  final shares = _shareOf(modelRows, modelTotal);
+
   return UsageSnapshot(
     totalTokens: sumTokens,
     peakTokens: peak,
@@ -113,8 +202,30 @@ UsageSnapshot? usageSnapshotFromSummary(
     costUsd: sumCost,
     costEstimated: total['costEstimated'] == true,
     unpricedCalls: _int(total['unpricedCalls']),
+    calls: _int(total['calls']),
+    activeDays: active.where((a) => a).length,
+    models: shares,
+    otherModels: other,
+    topSessions: topSessions,
+    fetchedAt: now ?? DateTime.now(),
   );
 }
+
+/// The listed rows with their share of [total], largest first. A share of 0
+/// when the store sent no tokens at all, never a division by zero.
+List<UsageModelRow> _shareOf(List<UsageModelRow> rows, int total) => [
+  for (final m in rows.take(usageModelRowCap))
+    UsageModelRow(
+      key: m.key,
+      tokens: m.tokens,
+      calls: m.calls,
+      inputTokens: m.inputTokens,
+      outputTokens: m.outputTokens,
+      cacheReadTokens: m.cacheReadTokens,
+      cacheCreationTokens: m.cacheCreationTokens,
+      share: total <= 0 ? 0 : m.tokens / total,
+    ),
+];
 
 class _Day {
   const _Day(this.tokens, this.calls, this.rollup, this.cost);

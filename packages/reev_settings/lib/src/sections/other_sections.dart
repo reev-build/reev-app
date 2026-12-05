@@ -505,52 +505,103 @@ class _ShortcutsSectionState extends State<ShortcutsSection> {
   }
 }
 
-/// Port of `UsageStatsSection`: stat cards, trend bars, heatmap-lite.
-/// The reference hides provider accounts / coding plans / quota for local
-/// standalone apps, so the "plan" tab is not ported - this is the app-usage
-/// view only.
-class UsageSection extends StatelessWidget {
+/// Port of `UsageStatsSection` (34 lines) and the `usage-stats/AppUsagePanel`
+/// it renders (233 lines): lifetime strip, activity chart with range tabs,
+/// model shares, and the store's own top-session reasons.
+///
+/// Every figure is read from the on-device usage store
+/// (`host/usage/summary`, day + model groupings). The store records no
+/// message count, session count, hour bucket, wall-clock duration or longest
+/// session, so those five slots render `--` instead of a guess, and the page
+/// says in words that its totals are session-derived.
+class UsageSection extends StatefulWidget {
   const UsageSection({super.key, required this.scope});
   final SectionScope scope;
   @override
+  State<UsageSection> createState() => _UsageSectionState();
+}
+
+class _UsageSectionState extends State<UsageSection> {
+  /// Chart window in days; 0 keeps every recorded day.
+  int _rangeDays = 0;
+
+  @override
   Widget build(BuildContext context) {
+    final scope = widget.scope;
     final l = scope.l;
     final u = scope.c.usage;
-    // Bars scale to the busiest day shown (real counts are millions).
-    final peak = u == null ? 0 : u.daily.fold<int>(0, (m, v) => v > m ? v : m);
     final c = context.colors;
     final t = context.typography;
     String fmt(int n) => formatCount(n);
-    Widget stat(String label, String value, {String? note, Key? valueKey}) => Expanded(
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: c.card,
-          borderRadius: context.shape.xlRadius,
-          border: Border.all(color: c.border),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label, style: t.sm.copyWith(color: c.foregroundSubtle)),
-            const SizedBox(height: 4),
-            Text(
-              value,
-              key: valueKey,
-              style: t.xl.copyWith(
-                color: c.foreground,
-                fontWeight: FontWeight.w600,
-              ),
+    // The store records no such figure: a slot with no data looks like one.
+    const dash = '--';
+
+    Widget stat(
+      String label,
+      String value, {
+      String? note,
+      Key? valueKey,
+      bool muted = false,
+    }) => Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: c.card,
+        borderRadius: context.shape.xlRadius,
+        border: Border.all(color: c.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: t.sm.copyWith(color: c.foregroundSubtle)),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            key: valueKey,
+            style: t.xl.copyWith(
+              color: muted ? c.foregroundSubtle : c.foreground,
+              fontWeight: FontWeight.w600,
             ),
-            if (note != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Text(note, style: t.sm.copyWith(color: c.foregroundSubtle)),
-              ),
-          ],
-        ),
+          ),
+          if (note != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(note, style: t.sm.copyWith(color: c.foregroundSubtle)),
+            ),
+        ],
       ),
     );
+
+    // Equal card widths on every row: a short last row keeps the column
+    // rhythm instead of stretching two cards across three columns.
+    Widget grid(List<Widget> items) => LayoutBuilder(
+      builder: (context, box) {
+        const gap = 12.0;
+        final perRow = box.maxWidth >= 900
+            ? 4
+            : (box.maxWidth >= 600 ? 3 : 1);
+        final w = perRow == 1
+            ? box.maxWidth
+            : (box.maxWidth - gap * (perRow - 1)) / perRow;
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (final item in items) SizedBox(width: w, child: item),
+          ],
+        );
+      },
+    );
+
+    Widget note(String text, {Key? key}) => Padding(
+      key: key,
+      padding: const EdgeInsetsDirectional.only(top: 8),
+      child: Text(text, style: t.sm.copyWith(color: c.foregroundSubtle)),
+    );
+
+    // Cost is approximate when the store flagged it estimated or could not
+    // price some calls; no cost field shows a dash.
+    final approx = u != null && (u.costEstimated || u.unpricedCalls > 0);
+
     return SectionStack(
       gap: 16,
       children: [
@@ -563,130 +614,390 @@ class UsageSection extends StatelessWidget {
             body: l.settingsUsageEmptyDescription,
           )
         else ...[
-          LayoutBuilder(
-            builder: (context, box) {
-              final cards = [
-                stat(l.settingsUsageLifetimeTotalTokens, fmt(u.totalTokens)),
-                stat(l.settingsUsageLifetimePeakTokens, fmt(u.peakTokens)),
-                stat(l.settingsUsageCurrentStreak, '${u.currentStreak}'),
-                stat(l.settingsUsageLongestStreak, '${u.longestStreak}'),
-                stat(
-                  l.settingsUsageCacheHitRate,
-                  '${(u.cacheHitRate * 100).round()}%',
-                ),
-                // Cost is approximate when the store flagged it estimated or
-                // could not price some calls; no cost field shows a dash.
-                () {
-                  final approx = u.costEstimated || u.unpricedCalls > 0;
-                  final v = u.costUsd;
-                  return stat(
-                    approx ? l.settingsBudgetCostEstimatedLabel : l.settingsBudgetCostLabel,
-                    v == null ? '-' : '${approx ? '~' : ''}${formatUsd(v)}',
-                    valueKey: const ValueKey('usage-cost'),
-                    note: u.unpricedCalls > 0 ? l.settingsBudgetCostUnpriced(u.unpricedCalls) : null,
-                  );
-                }(),
-              ];
-              if (box.maxWidth >= 600) {
-                return Column(
-                  children: [
-                    Row(
-                      children: [
-                        for (var i = 0; i < 3; i++) ...[
-                          if (i > 0) const SizedBox(width: 12),
-                          cards[i],
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        for (var i = 3; i < 6; i++) ...[
-                          if (i > 3) const SizedBox(width: 12),
-                          cards[i],
-                        ],
-                      ],
-                    ),
-                  ],
-                );
-              }
-              return Column(
-                children: [
-                  for (var i = 0; i < cards.length; i++) ...[
-                    if (i > 0) const SizedBox(height: 12),
-                    Row(children: [cards[i]]),
-                  ],
-                ],
-              );
-            },
+          Text(
+            l.settingsUsageDescription,
+            style: t.base.copyWith(color: c.foregroundSubtle, height: 1.5),
           ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SettingsSubheading(title: l.settingsUsageTrendsTitle),
-              const SizedBox(height: 12),
-              Semantics(
-                label: l.settingsUsageDailyChartTitle,
-                image: true,
-                child: Container(
-                  height: 140,
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: c.card,
-                    borderRadius: context.shape.xlRadius,
-                    border: Border.all(color: c.border),
+          // Lifetime strip: the reference's five items. Longest session has
+          // no source in the store, so it is a dash, not a zero.
+          grid([
+            stat(
+              l.settingsUsageLifetimeTotalTokens,
+              fmt(u.totalTokens),
+              valueKey: const ValueKey('usage-total-tokens'),
+            ),
+            stat(l.settingsUsageLifetimePeakTokens, fmt(u.peakTokens)),
+            stat(
+              l.settingsUsageLongestSession,
+              dash,
+              muted: true,
+              valueKey: const ValueKey('usage-longest-session'),
+            ),
+            stat(
+              l.settingsUsageCurrentStreak,
+              '${u.currentStreak}',
+            ),
+            stat(l.settingsUsageLongestStreak, '${u.longestStreak}'),
+          ]),
+          note(l.settingsUsageSectionDescription),
+          // Recorded counts, then the five the store cannot answer.
+          grid([
+            stat(l.settingsUsageCalls, fmt(u.calls)),
+            stat(l.settingsUsageActiveDays, '${u.activeDays}'),
+            stat(
+              l.settingsUsageSessions,
+              dash,
+              muted: true,
+              valueKey: const ValueKey('usage-sessions'),
+            ),
+            stat(
+              l.settingsUsageMessages,
+              dash,
+              muted: true,
+              valueKey: const ValueKey('usage-messages'),
+            ),
+            stat(
+              l.settingsUsagePeakHour,
+              dash,
+              muted: true,
+              valueKey: const ValueKey('usage-peak-hour'),
+            ),
+            stat(
+              l.settingsUsageCacheHitRate,
+              '${(u.cacheHitRate * 100).round()}%',
+            ),
+            stat(
+              approx
+                  ? l.settingsBudgetCostEstimatedLabel
+                  : l.settingsBudgetCostLabel,
+              u.costUsd == null
+                  ? '-'
+                  : '${approx ? '~' : ''}${formatUsd(u.costUsd!)}',
+              valueKey: const ValueKey('usage-cost'),
+              note: u.unpricedCalls > 0
+                  ? l.settingsBudgetCostUnpriced(u.unpricedCalls)
+                  : null,
+            ),
+          ]),
+          // Activity: the range tabs scope this chart only. The strip above
+          // and the model shares below are all-time, because the store
+          // groups by one dimension at a time and the strip is lifetime.
+          Container(
+            key: const ValueKey('usage-activity-card'),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: c.card,
+              borderRadius: context.shape.xlRadius,
+              border: Border.all(color: c.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  l.settingsUsageTrendsTitle,
+                  style: t.lg.copyWith(
+                    color: c.foreground,
+                    fontWeight: FontWeight.w600,
                   ),
-                  child: Directionality(
-                    // Time axis stays oldest -> newest in reading direction.
-                    textDirection: Directionality.of(context),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        for (var i = 0; i < u.daily.length; i++)
+                ),
+                const SizedBox(height: 8),
+                // The range control sits under the title rather than beside
+                // it: three pills plus a label do not fit a 390px row.
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    l.settingsUsageAppUsageRangeTitle,
+                    style: t.sm.copyWith(color: c.foregroundSubtle),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                SettingsSegmentedTabs<int>(
+                  items: [
+                    (value: 7, label: l.settingsUsageRange7d),
+                    (value: 30, label: l.settingsUsageRange30d),
+                    (value: 0, label: l.settingsUsageRangeAll),
+                  ],
+                  value: _rangeDays,
+                  onChanged: (v) => setState(() => _rangeDays = v),
+                ),
+                const SizedBox(height: 12),
+                () {
+                  final shown = _rangeDays > 0 && u.daily.length > _rangeDays
+                      ? u.daily.sublist(u.daily.length - _rangeDays)
+                      : u.daily;
+                  final peak = shown.fold<int>(0, (m, v) => v > m ? v : m);
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
                           Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 2,
-                              ),
-                              // Slot-width bars with a cap: a short series
-                              // (first day of use) must not paint one
-                              // full-width block.
-                              child: Align(
-                                alignment: Alignment.bottomCenter,
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 28,
-                                  ),
-                                  child: FractionallySizedBox(
-                                    key: ValueKey('usage-bar-$i'),
-                                    widthFactor: 1,
-                                    heightFactor: peak > 0
-                                        ? (u.daily[i] / peak).clamp(0.03, 1.0)
-                                        : 0.03,
-                                    child: DecoratedBox(
-                                      decoration: BoxDecoration(
-                                        color: c.primary,
-                                        borderRadius: BorderRadius.circular(3),
+                            child: Text(
+                              l.settingsUsageDailyChartDescription(shown.length),
+                              style: t.sm.copyWith(color: c.foregroundSubtle),
+                            ),
+                          ),
+                          Text(
+                            '${l.settingsUsageDailyChartMax} ${fmt(peak)}',
+                            style: t.sm.copyWith(color: c.foregroundSubtle),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Semantics(
+                        label: l.settingsUsageDailyChartTitle,
+                        image: true,
+                        child: SizedBox(
+                          height: 140,
+                          child: Directionality(
+                            // Time axis stays oldest -> newest in reading direction.
+                            textDirection: Directionality.of(context),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                for (var i = 0; i < shown.length; i++)
+                                  Expanded(
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 2,
+                                      ),
+                                      // Slot-width bars with a cap: a short series
+                                      // (first day of use) must not paint one
+                                      // full-width block.
+                                      child: Align(
+                                        alignment: Alignment.bottomCenter,
+                                        child: ConstrainedBox(
+                                          constraints: const BoxConstraints(
+                                            maxWidth: 28,
+                                          ),
+                                          child: FractionallySizedBox(
+                                            key: ValueKey('usage-bar-$i'),
+                                            widthFactor: 1,
+                                            heightFactor: peak > 0
+                                                ? (shown[i] / peak).clamp(0.03, 1.0)
+                                                : 0.03,
+                                            child: DecoratedBox(
+                                              decoration: BoxDecoration(
+                                                color: c.primary,
+                                                borderRadius:
+                                                    BorderRadius.circular(3),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                              ),
+                              ],
                             ),
                           ),
-                      ],
+                        ),
+                      ),
+                    ],
+                  );
+                }(),
+              ],
+            ),
+          ),
+          // Model shares: real per-model totals from the store's own
+          // groupBy "model" pass.
+          if (u.models.isNotEmpty)
+            Container(
+              key: const ValueKey('usage-model-card'),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: c.card,
+                borderRadius: context.shape.xlRadius,
+                border: Border.all(color: c.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    l.settingsUsageModelUsageTitle,
+                    style: t.lg.copyWith(
+                      color: c.foreground,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                ),
+                  const SizedBox(height: 4),
+                  Text(
+                    l.settingsUsageModelChartDescription(
+                      u.models.first.label(l.settingsUsageUnknownModel),
+                      '${(u.models.first.share * 100).round()}%',
+                    ),
+                    style: t.sm.copyWith(color: c.foregroundSubtle),
+                  ),
+                  const SizedBox(height: 12),
+                  for (var i = 0; i < u.models.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 10),
+                    Column(
+                      key: ValueKey('usage-model-row-$i'),
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                u.models[i].label(l.settingsUsageUnknownModel),
+                                style: t.base.copyWith(color: c.foreground),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            Text(
+                              '${fmt(u.models[i].tokens)} ${l.settingsUsageTokenUnit}',
+                              style: t.sm.copyWith(color: c.foreground),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              '${(u.models[i].share * 100).round()}%',
+                              style: t.sm.copyWith(color: c.foregroundSubtle),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(3),
+                          child: LinearProgressIndicator(
+                            value: u.models[i].share.clamp(0.0, 1.0),
+                            minHeight: 6,
+                            backgroundColor: c.surface,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  if (u.otherModels != null) ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      key: const ValueKey('usage-model-other'),
+                      children: [
+                        Expanded(
+                          child: Text(
+                            l.settingsUsageModelChartOther,
+                            style: t.base.copyWith(color: c.foreground),
+                          ),
+                        ),
+                        Text(
+                          '${fmt(u.otherModels!.tokens)} ${l.settingsUsageTokenUnit}',
+                          style: t.sm.copyWith(color: c.foreground),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '${(u.otherModels!.share * 100).round()}%',
+                          style: t.sm.copyWith(color: c.foregroundSubtle),
+                        ),
+                      ],
+                    ),
+                  ],
+                  note(
+                    '${l.settingsUsageFavoriteModel}: '
+                    '${u.models.first.label(l.settingsUsageUnknownModel)} · '
+                    '${l.settingsUsageFavoriteModelShare('${(u.models.first.share * 100).round()}%')}',
+                    key: const ValueKey('usage-favorite-model'),
+                  ),
+                ],
               ),
-            ],
+            ),
+          // The store's own ranked sessions, with its reasons. The reasons
+          // arrive as fixed English strings from usage.rs; the three known
+          // ones are translated, anything else shows as the store sent it.
+          if (u.topSessions.isNotEmpty)
+            Container(
+              key: const ValueKey('usage-top-sessions-card'),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: c.card,
+                borderRadius: context.shape.xlRadius,
+                border: Border.all(color: c.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    l.settingsUsageTopSessionsTitle,
+                    style: t.lg.copyWith(
+                      color: c.foreground,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  for (var i = 0; i < u.topSessions.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 10),
+                    Column(
+                      key: ValueKey('usage-top-session-$i'),
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                u.topSessions[i].sessionId,
+                                style: t.sm.copyWith(color: c.foreground),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            Text(
+                              u.topSessions[i].costUsd == null
+                                  ? dash
+                                  : formatUsd(u.topSessions[i].costUsd!),
+                              style: t.base.copyWith(
+                                color: c.foreground,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              '${fmt(u.topSessions[i].tokens)} ${l.settingsUsageTokenUnit}',
+                              style: t.sm.copyWith(color: c.foregroundSubtle),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final w in u.topSessions[i].why)
+                              SettingsBadge(_whyText(l, w)),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          note(l.settingsUsageEstimationHint),
+          note(
+            l.settingsUsageRetentionNote,
+            key: const ValueKey('usage-retention-note'),
           ),
+          if (scope.c.usageLoad.retry != null)
+            Row(
+              children: [
+                SettingsPillButton(
+                  label: l.settingsUsageRefresh,
+                  onPressed: () => scope.c.usageLoad.retry!(),
+                ),
+              ],
+            ),
         ],
         if (scope.c.onBudgetSet != null || scope.c.budget != null)
           BudgetSection(scope: scope),
       ],
     );
   }
+
+  /// The store's reason strings (`usage.rs`, topSessions[].why) are fixed
+  /// English. The three it can emit today are translated; a new one shows as
+  /// the store sent it rather than vanishing.
+  String _whyText(ReevL10n l, String why) => switch (why) {
+    'low cache hit rate' => l.settingsUsageWhyLowCacheHit,
+    'retry or error loops' => l.settingsUsageWhyRetryLoops,
+    'very large prompts (big tool outputs?)' => l.settingsUsageWhyLargePrompts,
+    _ => why,
+  };
 }
 
 /// Port of archives section: auto-archive card + archived list.

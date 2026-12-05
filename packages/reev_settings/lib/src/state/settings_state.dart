@@ -912,6 +912,63 @@ class MemoryFileItem {
   final String body;
 }
 
+/// One model's share of the store's all-time tokens (groupBy "model").
+class UsageModelRow {
+  const UsageModelRow({
+    required this.key,
+    required this.tokens,
+    required this.calls,
+    this.inputTokens = 0,
+    this.outputTokens = 0,
+    this.cacheReadTokens = 0,
+    this.cacheCreationTokens = 0,
+    this.share = 0,
+  });
+
+  /// The store's group key, `provider/model`.
+  final String key;
+  final int tokens;
+  final int calls;
+  final int inputTokens;
+  final int outputTokens;
+  final int cacheReadTokens;
+  final int cacheCreationTokens;
+
+  /// This row's share of all mapped tokens, 0..1 (0 when the store sent none).
+  final double share;
+
+  /// Input tokens that missed the cache (input minus cache reads, floored).
+  int get uncachedInput {
+    final v = inputTokens - cacheReadTokens;
+    return v < 0 ? 0 : v;
+  }
+
+  /// The model part of `provider/model`; [unknown] for an empty key.
+  String label(String unknown) {
+    final i = key.indexOf('/');
+    final m = i >= 0 ? key.substring(i + 1) : key;
+    return m.isEmpty ? unknown : m;
+  }
+}
+
+/// One session from the store's ranked `topSessions` list, with its reasons.
+class UsageTopSession {
+  const UsageTopSession({
+    required this.sessionId,
+    required this.tokens,
+    required this.calls,
+    required this.why,
+    this.costUsd,
+  });
+  final String sessionId;
+  final int tokens;
+  final int calls;
+
+  /// The store's own reason strings (`usage.rs`); shown as sent when unknown.
+  final List<String> why;
+  final double? costUsd;
+}
+
 class UsageSnapshot {
   const UsageSnapshot({
     required this.totalTokens,
@@ -923,6 +980,12 @@ class UsageSnapshot {
     this.costUsd,
     this.costEstimated = false,
     this.unpricedCalls = 0,
+    this.calls = 0,
+    this.activeDays = 0,
+    this.models = const [],
+    this.otherModels,
+    this.topSessions = const [],
+    this.fetchedAt,
   });
   final int totalTokens;
   final int peakTokens;
@@ -942,6 +1005,24 @@ class UsageSnapshot {
 
   /// Calls the store could not price; the cost excludes them.
   final int unpricedCalls;
+
+  /// Model calls recorded over the mapped days (`total.calls`).
+  final int calls;
+
+  /// Days with at least one call, over the mapped window.
+  final int activeDays;
+
+  /// Per-model all-time rows, largest first, capped at [usageModelRowCap].
+  final List<UsageModelRow> models;
+
+  /// The models past the cap, summed; null when every model is listed.
+  final UsageModelRow? otherModels;
+
+  /// The store's ranked sessions (at most 5) with its own reasons.
+  final List<UsageTopSession> topSessions;
+
+  /// When this snapshot was read from the hub (page shows it as-is).
+  final DateTime? fetchedAt;
 }
 
 class ArchivedSession {

@@ -118,6 +118,18 @@ jobs:
       - name: cargo test
         working-directory: backend
         run: cargo test --no-fail-fast -p reev-protocol -p reev-hub -p reev-extensions -p reev-agent-models -p reev-services -p reev-supervisor -p reev-agent-core -p reev-android -p reev-fts
+      - name: cargo test reev-agent-tools
+        # The tool surface is where the sweep's fixes land, and it was the one
+        # crate the gate never ran tests for: it compiled only as a dependency
+        # of reev-hub, reev-agent-models, reev-supervisor and reev-android, so
+        # a green run there meant "compiles", never "passes". --features quickjs
+        # is not optional: the js tool is registered only under that feature, so
+        # without it simple::tests::surface_is_core_only fails on "js must stay
+        # advertised to the model". The feature is scoped to this one package
+        # rather than added to the multi-package line above, where it would have
+        # to apply to crates that do not have it.
+        working-directory: backend
+        run: cargo test --no-fail-fast -p reev-agent-tools --lib --features quickjs
   android-aarch64:
     needs: changes
     if: needs.changes.outputs.android == 'true'

@@ -64,7 +64,9 @@ List<Map<String, dynamic>> _maps(Object? o) =>
 Future<List<MentionEntry>> fetchHubSessions(
     HostRpc rpc, WorkspaceKey ws) async {
   final res = _map(await rpc('host/project/readTree', const {
-    'includeDeleted': true,
+    'args': [
+      {'includeDeleted': true},
+    ],
   }));
   final projects = {
     for (final p in _maps(res['projects'])) '${p['id']}': '${p['name'] ?? ''}'

@@ -48,7 +48,8 @@ void main() {
   test('fetchHubSessions maps readTree tasks, strips #sess_, sorts, scopes', () async {
     final rpc = fakeRpc({
       'host/project/readTree': (p) {
-        expect(p['includeDeleted'], isTrue);
+        // params is an argument array (rpc-fixtures project/readTree.json).
+        expect(((p['args'] as List).first as Map)['includeDeleted'], isTrue);
         return {
           'projects': [
             {'id': 'p1', 'name': 'Mobile'}

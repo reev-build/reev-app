@@ -55,22 +55,30 @@ class RpcGenUiHost implements GenUiHost {
   Future<({String path, String html})> readDocument(
     GenUiStateTarget target,
   ) async {
-    // Hub contract: readDocument/getState take the flat target as the sole
-    // argument; setState takes {target, state} (rpc-fixtures gen-ui/*.json).
-    final res = await _rpc('host/gen-ui/readDocument', _target(target));
+    // Hub contract: params is an argument array for every gen-ui method
+    // (rpc-fixtures gen-ui/getState.json: "params": [ {...} ]). readDocument
+    // and getState take the flat target as argument 0; setState takes
+    // {target, state}. A bare object here fails with
+    // proto.invalidPayload: params must be an argument array.
+    final res = await _rpc('host/gen-ui/readDocument', {
+      'args': [_target(target)],
+    });
     final m = (res as Map).cast<String, Object?>();
     return (path: m['path'] as String, html: m['html'] as String);
   }
 
   @override
   Future<Object?> getState(GenUiStateTarget target) =>
-      _rpc('host/gen-ui/getState', _target(target));
+      _rpc('host/gen-ui/getState', {
+        'args': [_target(target)],
+      });
 
   @override
   Future<void> setState(GenUiStateTarget target, GenUiWidgetState state) async {
     await _rpc('host/gen-ui/setState', {
-      'target': _target(target),
-      'state': state.toJson(),
+      'args': [
+        {'target': _target(target), 'state': state.toJson()},
+      ],
     });
     _localEcho.add(state);
   }

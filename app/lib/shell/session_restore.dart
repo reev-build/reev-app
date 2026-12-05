@@ -29,7 +29,11 @@ class SessionRestore extends Notifier<SessionRestoreState> {
 
   Future<void> _check(HostRpc rpc) async {
     try {
-      final res = await rpc('host/oauth/restoreCachedSessionState', const {});
+      // params is an argument array on this channel (rpc-fixtures
+      // oauth/restoreCachedSessionState.json: "params": []).
+      final res = await rpc('host/oauth/restoreCachedSessionState', const {
+        'args': [],
+      });
       if (res is! Map) return;
       final status = '${res['status'] ?? ''}';
       if (status == 'reauthentication-required') {

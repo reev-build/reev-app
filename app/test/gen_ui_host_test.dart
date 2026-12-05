@@ -5,8 +5,10 @@ import 'package:reev_app/shell/gen_ui_host.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 
 /// Pins RpcGenUiHost's outgoing payloads against the hub gen-ui channel
-/// contract (rpc-fixtures gen-ui/*.json): readDocument/getState take the flat
-/// target as the sole argument; setState takes {target, state}.
+/// contract (rpc-fixtures gen-ui/*.json: "params": [ {...} ]): every method
+/// sends an argument array. readDocument/getState put the flat target at
+/// argument 0; setState puts {target, state} there. A bare object as params
+/// fails the channel with proto.invalidPayload.
 void main() {
   const target = GenUiStateTarget(
     workspacePath: '/ws/demo',
@@ -36,34 +38,43 @@ void main() {
     );
   });
 
-  test('readDocument sends the flat target, not a wrapped one', () async {
+  test('readDocument sends the flat target as argument 0', () async {
     final doc = await host.readDocument(target);
     expect(doc.path, target.path);
     expect(calls, hasLength(1));
     final (method, params) = calls.single;
     expect(method, 'host/gen-ui/readDocument');
-    expect(params.keys, containsAll(['workspacePath', 'sessionId', 'path']));
-    expect(params.containsKey('target'), isFalse);
-    expect(params['path'], target.path);
+    final args = (params['args'] as List).cast<Map>();
+    expect(args, hasLength(1));
+    expect(args.single.keys, containsAll(['workspacePath', 'sessionId', 'path']));
+    expect(args.single.containsKey('target'), isFalse);
+    expect(args.single['path'], target.path);
   });
 
-  test('getState sends the flat target, matching the fixture', () async {
+  test('getState sends the flat target as argument 0, matching the fixture', () async {
     await host.getState(target);
     final (method, params) = calls.single;
     expect(method, 'host/gen-ui/getState');
-    expect(params.keys, containsAll(['workspacePath', 'sessionId', 'path']));
-    expect(params.containsKey('target'), isFalse);
+    final args = (params['args'] as List).cast<Map>();
+    expect(args, hasLength(1));
+    expect(args.single.keys, containsAll(['workspacePath', 'sessionId', 'path']));
+    expect(args.single.containsKey('target'), isFalse);
   });
 
-  test('setState sends {target, state} and echoes locally', () async {
+  test('setState sends {target, state} as argument 0 and echoes locally', () async {
     const state = GenUiWidgetState(modelContent: {'count': 1});
     final events = host.onStateChanged(target).first;
     await host.setState(target, state);
     final (method, params) = calls.single;
     expect(method, 'host/gen-ui/setState');
-    final inner = (params['target'] as Map).cast<String, Object?>();
+    final args = (params['args'] as List).cast<Map>();
+    expect(args, hasLength(1));
+    final inner = (args.single['target'] as Map).cast<String, Object?>();
     expect(inner.keys, containsAll(['workspacePath', 'sessionId', 'path']));
-    expect(params['state'], {'modelContent': {'count': 1}, 'privateContent': null});
+    expect(args.single['state'], {
+      'modelContent': {'count': 1},
+      'privateContent': null,
+    });
     // Local echo: listeners see the new state without a hub round-trip.
     final echoed = await events;
     expect(echoed?.modelContent, {'count': 1});

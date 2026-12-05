@@ -192,3 +192,40 @@ fn search_sync_feeds_from_the_engine_store_when_there_is_no_cli_db() {
     let mut bare = Hub::open(hub_cfg(data.path(), None)).unwrap();
     assert_eq!(bare.call("search.sync", &json!({})).unwrap_err().code, "no_cli_store");
 }
+
+/// The measured defect this replaces: one 10 MB Bash result in a 32-message session used to consume the whole
+/// per-session budget, so the cut landed inside that message and the index kept 1 message of 32
+/// (`sessions_truncated: 1, messages_indexed: 1`). The session's other messages must survive a huge result.
+#[test]
+fn one_huge_tool_result_does_not_evict_the_rest_of_the_session() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    let dir = root.join("s1");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("meta.json"), json!({"sessionId": "s1", "title": "long build", "updatedAt": 1u64}).to_string()).unwrap();
+    let mut body = String::new();
+    for i in 0..31 {
+        body.push_str(&json!({"id": format!("m{i}"), "role": "user", "parts": [{"type": "text", "text": format!("question number {i} about the deploy")}], "ts": i}).to_string());
+        body.push('\n');
+    }
+    // The one capped Bash result, as the engine stores it: a single text part of 10 MB.
+    let huge = "build output line\n".repeat(10 * 1024 * 1024 / 18 + 1);
+    body.push_str(&json!({"id": "mbig", "role": "tool", "parts": [{"type": "text", "text": huge}], "ts": 99}).to_string());
+    body.push('\n');
+    std::fs::write(dir.join("messages.jsonl"), body).unwrap();
+
+    let db = d.path().join("fts.db");
+    let mut ix = FtsIndex::open(&db).unwrap();
+    let r = ix.feed_from_store(root, &FeedOptions::default(), true).unwrap();
+    assert_eq!(r.sessions_truncated, 0, "the newest messages fit the session budget once the huge one is cut");
+    assert_eq!(r.messages_truncated, 1, "the huge result is indexed up to the per-message bound, and reported");
+    assert_eq!(r.messages_indexed, 32, "every message of the session is in the index, not just the last one");
+    assert!(r.behind(), "a truncated message is coverage the index does not have, and it says so");
+    // The oldest question is searchable, and so is the huge result's beginning.
+    assert_eq!(ix.search("deploy", &SearchOptions { limit: 50, ..Default::default() }).unwrap().len(), 31);
+    assert_eq!(ix.search("build output", &SearchOptions::default()).unwrap()[0].message_id, "mbig");
+    // The disk half of the same fix: the index does not carry the 10 MB result, it carries its bound.
+    ix.maintenance().unwrap();
+    let size = std::fs::metadata(&db).unwrap().len();
+    assert!(size < 2 * 1024 * 1024, "index stays small for a session with one 10 MB result, got {size} bytes");
+}

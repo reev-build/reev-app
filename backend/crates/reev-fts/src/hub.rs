@@ -25,7 +25,7 @@ pub const METHODS: &[MethodSig] = &[
     MethodSig { name: "search.messages", params: "{query:string, sessionId?:string, projectId?:string, role?:string, since?:int, until?:int, limit?:int(1..100, default 20), offset?:int, prefixLast?:bool(default true), bestPerSession?:bool}", result: "{ranking:{mode:\"relevance\"|\"recent\",scanCap},hits:[{messageId,sessionId,sessionTitle,seq,role,ts,score,snippet,highlights:[[start,end]],explain:{inTitle,terms:[{term,count,prefix,inTitle}]}}]}  (highlights are UTF-16 offsets into snippet; explain counts are occurrences in the whole message and title, and a quoted phrase counts once per run of its words)" },
     MethodSig { name: "search.sessions", params: "{query:string, limit?:int(1..100, default 20)}", result: "{sessions:[{sessionId,title,projectId,updatedAt,score}]}" },
     MethodSig { name: "search.findInSession", params: "{sessionId:string, query:string, max?:int(1..5000, default 500)}", result: "{matches:[{messageId,seq,index,start,end}], truncated:bool}  (start/end are UTF-16 offsets into the original message text)" },
-    MethodSig { name: "search.sync", params: "{prune?:bool(default true)}", result: "{source?:\"engine\",sessionsSeen,sessionsReindexed,sessionsUnchanged,sessionsPruned,messagesIndexed,partsSkippedBadJson,sessionsSkipped?,sessionsTruncated?,truncated?}  (source engine = fed from the engine session store, no CLI db configured)" },
+    MethodSig { name: "search.sync", params: "{prune?:bool(default true)}", result: "{source?:\"engine\",sessionsSeen,sessionsReindexed,sessionsUnchanged,sessionsPruned,messagesIndexed,messagesTruncated?,partsSkippedBadJson,sessionsSkipped?,sessionsTruncated?,truncated?}  (source engine = fed from the engine session store, no CLI db configured)" },
     MethodSig { name: "search.status", params: "{}", result: "{sessions,messages,schemaVersion,normVersion,rebuiltOnOpen,cliStoreConfigured,engineStoreConfigured,feedBehind,feedLastAt,feedLastError}" },
     MethodSig { name: "export.create", params: "{name:string, sessionIds?:string[], secrets?:\"block\"|\"redactLines\"|\"excludeMessages\"|\"allow\" (default \"block\")}", result: "{name,sessions,messages,bytes,sha256,redactedMessages,excludedMessages}; error secrets_found (details:[{sessionId,messageId?,kind,line}]) under block" },
     MethodSig { name: "export.import", params: "{name:string, mode?:\"merge\"|\"skipExisting\"(default merge)}", result: "{sessionsAdded,sessionsUpdated,sessionsSkipped,messagesUpserted}; error bad_export on any corrupt file (nothing is changed)" },
@@ -243,7 +243,7 @@ impl Hub {
                         self.last_feed = Some(std::time::Instant::now());
                         return Ok(json!({"source": "engine", "sessionsSeen": r.sessions_seen, "sessionsReindexed": r.sessions_indexed,
                                   "sessionsUnchanged": r.sessions_unchanged, "sessionsPruned": r.sessions_pruned,
-                                  "messagesIndexed": r.messages_indexed, "partsSkippedBadJson": r.messages_skipped_bad_json,
+                                  "messagesIndexed": r.messages_indexed, "messagesTruncated": r.messages_truncated, "partsSkippedBadJson": r.messages_skipped_bad_json,
                                   "sessionsSkipped": r.sessions_skipped, "sessionsTruncated": r.sessions_truncated, "truncated": r.truncated}));
                     }
                 }

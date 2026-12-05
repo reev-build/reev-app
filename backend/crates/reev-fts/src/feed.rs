@@ -33,13 +33,17 @@ pub struct FeedOptions {
     pub max_sessions: usize,
     /// Bytes read from one `messages.jsonl`. A larger session contributes its newest messages only.
     pub max_session_bytes: u64,
+    /// Bytes of one message's text that are indexed. A single huge tool result used to consume the whole
+    /// per-session budget and push every other message in that session out of the index; the text is cut here
+    /// instead, and the pass reports it, so the index is smaller than the message but never emptier than it.
+    pub max_message_bytes: u64,
     /// Bytes read from the whole store per pass.
     pub max_total_bytes: u64,
 }
 
 impl Default for FeedOptions {
     fn default() -> Self {
-        Self { max_sessions: 5_000, max_session_bytes: 8 * 1024 * 1024, max_total_bytes: 96 * 1024 * 1024 }
+        Self { max_sessions: 5_000, max_session_bytes: 8 * 1024 * 1024, max_message_bytes: 256 * 1024, max_total_bytes: 96 * 1024 * 1024 }
     }
 }
 
@@ -60,6 +64,8 @@ pub struct FeedReport {
     pub sessions_truncated: u64,
     /// Messages written to the index.
     pub messages_indexed: u64,
+    /// Messages whose text was longer than [`FeedOptions::max_message_bytes`] and was indexed up to it.
+    pub messages_truncated: u64,
     /// Message lines skipped because their JSON could not be parsed (a torn last line after a crash).
     pub messages_skipped_bad_json: u64,
     /// A bound stopped this pass before every changed session was read.
@@ -69,7 +75,7 @@ pub struct FeedReport {
 impl FeedReport {
     /// True when this pass could not see the whole store, so the index may be missing results.
     pub fn behind(&self) -> bool {
-        self.truncated || self.sessions_truncated > 0
+        self.truncated || self.sessions_truncated > 0 || self.messages_truncated > 0
     }
 }
 
@@ -168,13 +174,14 @@ impl FtsIndex {
             // One unreadable session must not hide the rest: a corrupt meta.json or an unreadable
             // messages.jsonl drops that session from this pass (no fingerprint is written, so the next
             // pass retries it) and the feed carries on. Index-level failures still propagate.
-            let (title, updated_at, msgs, bad, cut) = match read_session(&dir, &id, opts.max_session_bytes) {
+            let sr = match read_session(&dir, &id, opts) {
                 Ok(v) => v,
                 Err(_) => {
                     rep.sessions_skipped += 1;
                     continue;
                 }
             };
+            let SessionRead { title, updated_at, msgs, bad, cut, truncated_msgs } = sr;
             budget = budget.saturating_sub(msgs_len.min(opts.max_session_bytes));
             let norm = self.opts;
             let tx = self.db.transaction()?;
@@ -205,6 +212,7 @@ impl FtsIndex {
             rep.sessions_indexed += 1;
             rep.messages_indexed += msgs.len() as u64;
             rep.messages_skipped_bad_json += bad;
+            rep.messages_truncated += truncated_msgs;
             if cut {
                 rep.sessions_truncated += 1;
             }
@@ -244,71 +252,138 @@ fn mtime_ns(m: &std::fs::Metadata) -> u128 {
 
 /// Title, update time, indexable messages, bad-JSON line count and whether the file was cut to its
 /// newest `cap` bytes.
-fn read_session(dir: &Path, id: &str, cap: u64) -> Result<(String, i64, Vec<MessageRec>, u64, bool)> {
+/// What one session contributed to a feed pass.
+struct SessionRead {
+    title: String,
+    updated_at: i64,
+    msgs: Vec<MessageRec>,
+    /// Message lines that could not be parsed (a torn last line after a crash).
+    bad: u64,
+    /// The history was larger than the per-session bound, so only its newest messages were read.
+    cut: bool,
+    /// Messages whose text was longer than the per-message bound and was indexed up to it.
+    truncated_msgs: u64,
+}
+
+/// Read one session's indexable messages.
+///
+/// Two passes over `messages.jsonl`: the first records line offsets only, the second reads the newest lines
+/// that fit [`FeedOptions::max_session_bytes`]. The old version read the whole file and then cut the byte
+/// tail, which meant one 10 MB tool result took the entire budget: the cut landed inside that message, the
+/// rest of the history was never seen, and the session showed up in the index as one message out of thirty.
+/// The per-message bound now cuts the text of a huge message instead, so the other messages survive.
+fn read_session(dir: &Path, id: &str, opts: &FeedOptions) -> Result<SessionRead> {
     let raw = std::fs::read(dir.join("meta.json"))?;
     let meta: Value = serde_json::from_slice(&raw)
         .map_err(|e| FtsError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, format!("meta.json: {e}"))))?;
     let title = meta["title"].as_str().unwrap_or("").to_string();
     let updated_at = meta["updatedAt"].as_u64().unwrap_or(0) as i64;
-    let bytes = match std::fs::read(dir.join("messages.jsonl")) {
-        Ok(b) => b,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+    let empty = |title: String| SessionRead { title, updated_at, msgs: vec![], bad: 0, cut: false, truncated_msgs: 0 };
+    let file = match std::fs::File::open(dir.join("messages.jsonl")) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(empty(title)),
         Err(e) => return Err(FtsError::Io(e)),
     };
-    // An oversized history keeps its newest messages: the file is append-only, so the tail is the
-    // recent part, and the per-session bound stays a bound.
-    let mut cut = false;
-    let bytes = if bytes.len() as u64 > cap {
-        cut = true;
-        let start = bytes.len() - cap as usize;
-        let start = bytes[start..].iter().position(|b| *b == b'\n').map(|i| start + i + 1).unwrap_or(bytes.len());
-        &bytes[start..]
-    } else {
-        &bytes[..]
-    };
+    // Pass 1: offsets and lengths of the lines. Memory is bounded by the line count, not by the file size.
+    let mut lines: Vec<(u64, u64)> = Vec::new();
+    {
+        use std::io::BufRead;
+        let mut r = std::io::BufReader::new(file);
+        let mut buf = Vec::new();
+        let mut pos = 0u64;
+        loop {
+            buf.clear();
+            let n = r.read_until(b'\n', &mut buf)?;
+            if n == 0 {
+                break;
+            }
+            let len = if buf.last() == Some(&b'\n') { n as u64 - 1 } else { n as u64 };
+            if len > 0 {
+                lines.push((pos, len));
+            }
+            pos += n as u64;
+        }
+    }
+    // Newest lines first until the budget is spent. A line costs what it will put in the index, not what it
+    // occupies in the file: a 10 MB tool result is cut to the per-message bound below, so it must not spend the
+    // session's whole budget and push the rest of the history out.
+    let mut first = lines.len();
+    let mut used = 0u64;
+    while first > 0 {
+        let len = lines[first - 1].1;
+        let cost = len.min(opts.max_message_bytes + 1024);
+        if used > 0 && used + cost > opts.max_session_bytes {
+            break;
+        }
+        used += cost;
+        first -= 1;
+    }
+    let cut = first > 0;
     let mut out: Vec<MessageRec> = Vec::new();
     let mut bad = 0u64;
-    for line in bytes.split(|b| *b == b'\n') {
-        if line.is_empty() {
-            continue;
+    let mut truncated_msgs = 0u64;
+    if used > 0 {
+        use std::io::{Read, Seek, SeekFrom};
+        // The byte span of the chosen lines: the line lengths exclude the newlines between them, so the span
+        // runs from the first chosen line to the end of the last one.
+        let start = lines[first].0;
+        let last = lines[lines.len() - 1];
+        let span = (last.0 + last.1 - start) as usize;
+        let mut f = std::fs::File::open(dir.join("messages.jsonl"))?;
+        f.seek(SeekFrom::Start(start))?;
+        let mut bytes = vec![0u8; span];
+        f.read_exact(&mut bytes)?;
+        for line in bytes.split(|b| *b == b'\n') {
+            if line.is_empty() {
+                continue;
+            }
+            let Ok(v) = serde_json::from_slice::<Value>(line) else {
+                bad += 1;
+                continue;
+            };
+            let Some(mid) = v["id"].as_str() else {
+                bad += 1;
+                continue;
+            };
+            let mut text = v["parts"]
+                .as_array()
+                .map(|parts| {
+                    parts
+                        .iter()
+                        .filter_map(|p| {
+                            if p["type"].as_str() == Some("text") && p["ignored"].as_bool() != Some(true) {
+                                p["text"].as_str()
+                            } else {
+                                None
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
+                .unwrap_or_default();
+            if text.is_empty() {
+                continue;
+            }
+            if text.len() as u64 > opts.max_message_bytes {
+                // Cut on a character boundary: the index stores text, and half a character is not text.
+                let mut end = opts.max_message_bytes.min(text.len() as u64) as usize;
+                while end > 0 && !text.is_char_boundary(end) {
+                    end -= 1;
+                }
+                text.truncate(end);
+                truncated_msgs += 1;
+            }
+            out.push(MessageRec {
+                message_id: mid.to_string(),
+                session_id: id.to_string(),
+                seq: out.len() as i64,
+                role: v["role"].as_str().unwrap_or("").to_string(),
+                ts: v["ts"].as_u64().unwrap_or(0) as i64,
+                text,
+            });
         }
-        let Ok(v) = serde_json::from_slice::<Value>(line) else {
-            bad += 1;
-            continue;
-        };
-        let Some(mid) = v["id"].as_str() else {
-            bad += 1;
-            continue;
-        };
-        let text = v["parts"]
-            .as_array()
-            .map(|parts| {
-                parts
-                    .iter()
-                    .filter_map(|p| {
-                        if p["type"].as_str() == Some("text") && p["ignored"].as_bool() != Some(true) {
-                            p["text"].as_str()
-                        } else {
-                            None
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            })
-            .unwrap_or_default();
-        if text.is_empty() {
-            continue;
-        }
-        out.push(MessageRec {
-            message_id: mid.to_string(),
-            session_id: id.to_string(),
-            seq: out.len() as i64,
-            role: v["role"].as_str().unwrap_or("").to_string(),
-            ts: v["ts"].as_u64().unwrap_or(0) as i64,
-            text,
-        });
     }
-    Ok((title, updated_at, out, bad, cut))
+    Ok(SessionRead { title, updated_at, msgs: out, bad, cut, truncated_msgs })
 }
 
 fn now_secs() -> i64 {

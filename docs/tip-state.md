@@ -74,6 +74,7 @@ The range starts at `b25d246` (webfetch links, itself placed tonight and superse
 | 60 | `83ddb62` | chore(android): delete the other four skeletons, each had a live counterpart | all four had a live counterpart in app/android, so all four were deleted |
 | 61 | `21233bb` | ci(gates): the shadow guard covers the resolver and the allowlist method | class Resolver and fun allows( each resolve once in the tree |
 | 62 | `71636ea` | fix(fts): the recovery existed and the failure that needed it could not reach it | the lane's mutation check is the lane's, not re-run here |
+| 63 | `982149c` | fix(fts): the per-session bound stops deleting the coverage it was meant to bound | measured on the lane's box, not re-run here |
 
 ## Open, so a wake does not have to rediscover it
 

@@ -433,8 +433,13 @@ impl CompiledOptionMaps {
         Self::compile(reasoning_map, &self.max_output.source)
     }
     /// Apply reasoning patch then max-output patch to `body`; overlapping written paths are an error.
-    pub fn apply(&self, body: &Value, reasoning_level: &str, max_output_tokens: u64) -> Result<Value, OptMapError> {
-        let p1 = self.reasoning.evaluate(&Value::String(reasoning_level.into()))?;
+    /// `reasoning_level: None` means the model has no level: the reasoning map is not evaluated at all,
+    /// so no effort field reaches the body.
+    pub fn apply(&self, body: &Value, reasoning_level: Option<&str>, max_output_tokens: u64) -> Result<Value, OptMapError> {
+        let p1 = match reasoning_level {
+            Some(l) => self.reasoning.evaluate(&Value::String(l.into()))?,
+            None => Map::new(),
+        };
         let p2 = self.max_output.evaluate(&Value::Number(Number::from(max_output_tokens)))?;
         apply_ordered_patches(body, &[("reasoningLevel", p1), ("maxOutputTokens", p2)])
     }
@@ -526,10 +531,10 @@ mod tests {
     fn merge_patch_semantics_and_conflicts() {
         let maps = CompiledOptionMaps::compile(r#"{"thinking":{"type":"enabled"},"enable_thinking":null}"#, "{'max_tokens': maxOutputTokens}").unwrap();
         let base = json!({"model":"m","enable_thinking":true,"thinking":{"budget_tokens":5}});
-        let out = maps.apply(&base, "high", 1000).unwrap();
+        let out = maps.apply(&base, Some("high"), 1000).unwrap();
         assert_eq!(out, json!({"model":"m","thinking":{"budget_tokens":5,"type":"enabled"},"max_tokens":1000}));
         let c = CompiledOptionMaps::compile(r#"{"max_tokens": 1}"#, "{'max_tokens': maxOutputTokens}").unwrap();
-        assert!(c.apply(&base, "x", 1).is_err());
+        assert!(c.apply(&base, Some("x"), 1).is_err());
     }
     #[test]
     fn arabic_string_literal() {

@@ -80,11 +80,12 @@ impl HttpModelClient {
             ApiType::GoogleLive => crate::live::build_body(m, req, self.live_forced()),
         };
         let levels = &self.resolved.info.reasoning_levels;
-        let level = if levels.is_empty() || levels.contains(&req.reasoning_level) { req.reasoning_level.clone() } else {
+        // An empty level is "this model has no level": nothing to validate and nothing to write.
+        let level = if req.reasoning_level.is_empty() || levels.is_empty() || levels.contains(&req.reasoning_level) { Some(req.reasoning_level.clone()).filter(|l| !l.is_empty()) } else {
             return Err(ModelError::InvalidOption { code: "reasoning-level-not-supported", message: format!("reasoning level {:?} is not supported by {} (allowed: {})", req.reasoning_level, m, levels.join(", ")) });
         };
         let max = self.resolved.info.max_output_tokens.map_or(req.max_output_tokens, |c| req.max_output_tokens.min(c)).max(1);
-        let mut body = self.resolved.maps.apply(&base, &level, max).map_err(|e| ModelError::Config(e.to_string()))?;
+        let mut body = self.resolved.maps.apply(&base, level.as_deref(), max).map_err(|e| ModelError::Config(e.to_string()))?;
         // Gemini's OpenAI-compatible endpoint is Gemini's own Schema parser: tool parameters go through the same
         // whitelist as the Live setup frame, or the first send dies on a field the reference never sends.
         if self.endpoint.api_type == ApiType::OpenAiChat && crate::live::is_google_endpoint(&self.endpoint.base_url) {

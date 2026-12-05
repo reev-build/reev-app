@@ -266,11 +266,11 @@ mod tests {
         let r = ModelRules::builtin();
         let a = r.resolve("GLM-5.3", ApiType::AnthropicMessages, "https://api.z.ai/api/anthropic").unwrap();
         assert!(a.info.context_window >= 100_000);
-        let body = a.maps.apply(&json!({"model":"GLM-5.3"}), "high", 4096).unwrap();
+        let body = a.maps.apply(&json!({"model":"GLM-5.3"}), Some("high"), 4096).unwrap();
         assert_eq!(body["max_tokens"], 4096);
         assert!(body["thinking"].is_object(), "{body}");
         let o = r.resolve("GLM-4.7", ApiType::OpenAiChat, "https://api.z.ai/api/paas/v4").unwrap();
-        let b = o.maps.apply(&json!({}), "disabled", 100).unwrap();
+        let b = o.maps.apply(&json!({}), Some("disabled"), 100).unwrap();
         assert_eq!(b["max_completion_tokens"].as_u64().or(b["max_tokens"].as_u64()), Some(100));
     }
     #[test]
@@ -278,17 +278,17 @@ mod tests {
         let r = ModelRules::builtin();
         let m = r.resolve("meta/llama-3.1-70b-instruct", ApiType::OpenAiChat, "https://integrate.api.nvidia.com/v1").unwrap();
         for lvl in ["enabled", "disabled", "high"] {
-            let b = m.maps.apply(&json!({"model":"x"}), lvl, 100).unwrap();
+            let b = m.maps.apply(&json!({"model":"x"}), Some(lvl), 100).unwrap();
             for k in ["thinking", "enable_thinking", "reasoning_effort", "reasoning", "max_completion_tokens"] { assert!(b.get(k).is_none(), "{k} leaked: {b}"); }
             assert_eq!(b["max_tokens"], 100);
         }
         // models that declare reasoning still get it
         let q = r.resolve("qwen3.6-plus", ApiType::OpenAiChat, "https://x.example/v1").unwrap();
-        assert_eq!(q.maps.apply(&json!({}), "enabled", 10).unwrap()["enable_thinking"], true);
+        assert_eq!(q.maps.apply(&json!({}), Some("enabled"), 10).unwrap()["enable_thinking"], true);
         let c = r.resolve("gpt-5-codex", ApiType::OpenAiResponses, "https://chatgpt.com/backend-api/codex").unwrap();
-        assert_eq!(c.maps.apply(&json!({}), "high", 10).unwrap()["reasoning"]["effort"], "high");
+        assert_eq!(c.maps.apply(&json!({}), Some("high"), 10).unwrap()["reasoning"]["effort"], "high");
         let u = r.resolve("some-model", ApiType::OpenAiResponses, "https://x.example/v1").unwrap();
-        assert!(u.maps.apply(&json!({}), "high", 10).unwrap().get("reasoning").is_none());
+        assert!(u.maps.apply(&json!({}), Some("high"), 10).unwrap().get("reasoning").is_none());
     }
     #[test]
     fn full_anchoring_and_overrides() {

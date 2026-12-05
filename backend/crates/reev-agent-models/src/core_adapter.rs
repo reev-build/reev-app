@@ -119,11 +119,15 @@ pub fn flatten_tool_blocks(msgs: Vec<Value>) -> Vec<Value> {
 /// The effective reasoning level for a turn: the per-request override, else the saved selection's. Mirrors the
 /// reference's `validateModelSelectionOptions` codes so the UI can react (`reasoning-level-missing` /
 /// `reasoning-level-not-supported`).
-fn resolve_reasoning_level(model_id: &str, levels: &[String], requested: Option<String>) -> Result<String, t::ModelError> {
-    if levels.is_empty() { return Ok(requested.unwrap_or_else(|| "enabled".into())); }
+///
+/// `None` means "this model has no level to send" and no adapter may write an effort field for it. A model
+/// that declares no levels used to get the invented literal `enabled`, which the openai-responses catch-all
+/// rule wrote straight through as `reasoning.effort: "enabled"`, a value that API does not accept.
+fn resolve_reasoning_level(model_id: &str, levels: &[String], requested: Option<String>) -> Result<Option<String>, t::ModelError> {
+    if levels.is_empty() { return Ok(requested); }
     match requested {
         None => Err(t::ModelError::InvalidOption { code: "reasoning-level-missing", message: format!("{model_id} requires a reasoning level (allowed: {}); pick one in the model settings", levels.join(", ")) }),
-        Some(l) if levels.contains(&l) => Ok(l),
+        Some(l) if levels.contains(&l) => Ok(Some(l)),
         Some(l) => Err(t::ModelError::InvalidOption { code: "reasoning-level-not-supported", message: format!("reasoning level {l:?} is not supported by {model_id} (allowed: {})", levels.join(", ")) }),
     }
 }
@@ -263,7 +267,8 @@ impl CoreModelClient {
         treq.tools = tools_to_wire(&req.tools);
         // `modelSelection.options.toolChoice` ("none" keeps the tools in the prompt for a cache-friendly compaction call)
         if let Some(tc) = req.model_selection.as_ref().and_then(|s| s.pointer("/options/toolChoice")).and_then(t::ToolChoice::from_value) { treq.tool_choice = tc; }
-        treq.reasoning_level = level;
+        // Empty means "no level": client.rs then writes no effort field at all.
+        treq.reasoning_level = level.unwrap_or_default();
         treq.max_output_tokens = info.max_output_tokens.unwrap_or(self.default_max_output).min(self.default_max_output.max(1));
         if let Some(m) = max_out { treq.max_output_tokens = m.max(1).min(treq.max_output_tokens); }
         let token = t::CancelToken::from_flag(cancel.clone());

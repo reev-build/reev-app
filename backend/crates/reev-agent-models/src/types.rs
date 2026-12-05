@@ -68,6 +68,8 @@ pub struct TurnRequest {
     pub messages: Vec<Value>,
     /// Volatile trailing state (kept out of the cacheable prefix).
     pub dynamic_state: String,
+    /// The level to send. Empty means the model has no level, and no adapter writes an effort field
+    /// for it (`resolve_reasoning_level` returns None for a model that declares no levels).
     pub reasoning_level: String,
     pub max_output_tokens: u64,
     pub cache: bool,

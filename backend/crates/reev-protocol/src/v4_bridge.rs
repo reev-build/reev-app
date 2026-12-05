@@ -384,17 +384,19 @@ impl V4Bridge {
                 close_open(st, if kind == "turn.interrupted" { "interrupted" } else { "complete" }, ts, &mut out);
                 // engine-shaped events carry `error` as a string, CLI-wire ones as {message}
                 let err_msg = d["error"].as_str().or_else(|| d["error"]["message"].as_str()).unwrap_or("").to_string();
+                // A failed turn is surfaced as a banner above the input, driven by control.lastError - not as a
+                // transcript row (reference: ChatErrorBanner; there is no assistant text row for a failure). `kind`
+                // is the code the pane words the line from, `detail` is the raw provider body behind its Details
+                // sheet, and the two flags tell it whether a retry could help. No human-facing text is built here.
+                let code = d["errorKind"].as_str().unwrap_or("failed").to_string();
+                let retryable = d["errorRetryable"].as_bool().unwrap_or(false);
+                let permanent = d["errorPermanent"].as_bool().unwrap_or(true);
+                let message = if err_msg.is_empty() { Value::Null } else { json!(err_msg.clone()) };
                 let (phase, err) = match kind {
                     "turn.interrupted" => ("completedInterrupted", Value::Null),
-                    "turn.error" => ("error", json!({"message": if err_msg.is_empty() { Value::Null } else { json!(err_msg) }})),
+                    "turn.error" => ("error", json!({"kind": code, "message": message, "detail": err_msg, "retryable": retryable, "permanent": permanent})),
                     _ => ("completedSuccess", Value::Null),
                 };
-                if kind == "turn.error" && !err_msg.is_empty() {
-                    // a visible row, so a failed turn (e.g. no model configured) is never silent in the transcript
-                    let rid = st.next;
-                    st.next += 1;
-                    out.push(Delta::RowAppended { row: base(rid, json!({"kind": "assistantText", "text": format!("\u{26a0}\u{fe0f} {err_msg}"), "state": "complete"})) });
-                }
                 st.works = vec![];
                 out.push(control(phase, false, err, &st.works));
             }

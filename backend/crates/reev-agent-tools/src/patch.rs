@@ -234,20 +234,45 @@ impl Tool for ApplyPatch {
         }
         let touched: Vec<PathBuf> = plan.keys().cloned().collect();
         ctx.history_before(&touched);
+        // Everything above is planned in memory, so a bad patch never reaches the tree. This loop is the one
+        // place that can fail with the tree half-written - ENOSPC, a read-only file, a rename across a mount -
+        // so it keeps what every path held and puts it all back on the first error.
+        let mut undo: Vec<(PathBuf, Option<String>)> = vec![];
         for (p, c) in &plan {
             let key = p.to_string_lossy().to_string();
-            match c {
-                Some(content) => {
-                    write_atomic(p, content)?;
-                    crate::lock_recover(&ctx.read_files).insert(key.clone(), crate::hash64(content));
-                }
+            let prior = std::fs::read_to_string(p).ok();
+            let step: std::io::Result<()> = match c {
+                Some(content) => write_atomic(p, content).map(|_| {
+                    let _ = crate::lock_recover(&ctx.read_files).insert(key.clone(), crate::hash64(content));
+                }),
                 None => {
-                    if p.exists() {
-                        std::fs::remove_file(p)?;
+                    let removed = if p.exists() { std::fs::remove_file(p) } else { Ok(()) };
+                    match removed {
+                        Ok(()) => {
+                            crate::lock_recover(&ctx.read_files).remove(&key);
+                            Ok(())
+                        }
+                        Err(e) => Err(e),
                     }
-                    crate::lock_recover(&ctx.read_files).remove(&key);
                 }
+            };
+            if let Err(e) = step {
+                for (u, orig) in undo.iter().rev() {
+                    match orig {
+                        Some(text) => {
+                            write_atomic(u, text).ok();
+                        }
+                        None => {
+                            std::fs::remove_file(u).ok();
+                        }
+                    }
+                }
+                // The journal must not keep a before-state for a patch that did not apply: record the restored
+                // tree as the after-state, so a rewind lands where the user actually is.
+                ctx.history_after(&touched);
+                return Err(ToolError::Io(format!("{e} (nothing was applied: the tree was restored)")));
             }
+            undo.push((p.clone(), prior));
             crate::lock_recover(&ctx.read_cache).invalidate(&key);
         }
         ctx.history_after(&touched);
@@ -286,6 +311,21 @@ mod tests {
         let o = r.execute(&ctx, "ApplyPatch", json!({"patch_text":patch}));
         assert!(o.is_error && o.text.contains("context not found"), "{}", o.text);
         assert!(!d.path().join("x.txt").exists());
+    }
+
+    #[test]
+    fn io_failure_mid_write_restores_the_tree() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("a.txt"), "one\n").unwrap();
+        let ctx = ctx_for_tests(d.path());
+        let r = Registry::with_builtin();
+        // a.txt sorts before a.txt/nested.txt, and the second write cannot create a directory under a file,
+        // so it fails with ENOTDIR after the first file was already replaced.
+        let patch = "*** Begin Patch\n*** Update File: a.txt\n@@\n-one\n+ONE\n*** Add File: a.txt/nested.txt\n+x\n*** End Patch";
+        let o = r.execute(&ctx, "ApplyPatch", json!({"patch_text":patch}));
+        assert!(o.is_error, "{}", o.text);
+        assert!(o.text.contains("restored"), "{}", o.text);
+        assert_eq!(fs::read_to_string(d.path().join("a.txt")).unwrap(), "one\n", "the first write must be undone");
     }
 
     #[test]

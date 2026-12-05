@@ -1425,13 +1425,15 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
       ),
     );
     // The host records the discovery outcome on the provider rule
-    // (`config.discovery`), so an account row pulls the view again after the
-    // sheet closes; that is what replaces "not run yet" with the real result.
-    if (sel.account != null) {
-      final refresh = _c.onProvidersRefresh;
-      if (refresh != null) await refresh();
-      if (!mounted) return;
-    }
+    // (`config.discovery`), so the view is pulled again after the sheet closes;
+    // that is what replaces "not run yet" with the real result. It happens for
+    // a URL-and-key row too: the composer's picker reads a different host view
+    // from this list, so a discovered model reaches it only if both catalogs
+    // are refreshed, and a row without an account is exactly the one that used
+    // to skip this call.
+    final refresh = _c.onProvidersRefresh;
+    if (refresh != null) await refresh();
+    if (!mounted) return;
     if (added == null || added.isEmpty || !mounted) return;
     for (final m in added) {
       if (sel.models.contains(m.id)) continue;

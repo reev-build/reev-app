@@ -146,7 +146,12 @@ class ConnectedSidebar extends ConsumerWidget {
           taskId: id,
           title: t?.title ?? '',
           onRename: (newTitle) => _renameSession(ref, id, newTitle),
-          onDelete: () => _deleteSession(ref, id),
+          onDelete: () async {
+            await _deleteSession(ref, id);
+            // The session we were reading is gone; leaving the pane on it
+            // would keep a dead chat on screen with no row to return to.
+            if (selected == id && context.mounted) go(Routes.home);
+          },
           pinned: t?.pinned ?? false,
           onPin: (v) => setSessionFlag(ref, id, 'setSessionPinned', 'pinned', v),
           onArchive: () => setSessionFlag(ref, id, 'setSessionArchived', 'archived', true),
@@ -157,8 +162,10 @@ class ConnectedSidebar extends ConsumerWidget {
 }
 
 /// Flags the hub acknowledged but the index summary has not shown yet
-/// (sessionId -> {pinned|archived: value}); keeps menus and lists truthful
-/// right after an action,.
+/// (sessionId -> {pinned|archived|deleted: value}); keeps menus and lists
+/// truthful right after an action. `deleted` is set only after the hub admits
+/// the delete: nothing here removes a row optimistically, so a refused delete
+/// leaves the row exactly where it was.
 final sessionFlagOverridesProvider =
     StateProvider<Map<String, Map<String, bool>>>((_) => const {});
 
@@ -221,7 +228,7 @@ final archivedSessionsProvider = Provider<List<ArchivedSessionRow>>((ref) {
   for (final k in keys) {
     for (final s0 in ref.watch(sessionsIndexProvider(k)).ordered) {
       final s = withFlagOverrides(ov, s0);
-      if (s['archived'] != true) continue;
+      if (s['archived'] != true || s['deleted'] == true) continue;
       out.add(ArchivedSessionRow('${s['sessionId']}', sanitizeSessionTitle('${s['title'] ?? ''}'),
           (s['lastActivityAt'] as num?)?.toInt()));
     }
@@ -267,6 +274,14 @@ Future<void> _deleteSession(WidgetRef ref, String sessionId) async {
   if (!ack.isAdmitted && ack.status != 'noop') {
     throw StateError('deleteSession ${ack.status} ${ack.reasonCode ?? ''}');
   }
+  // Admitted. The hub closes the session (engine closeSession) and we have no
+  // index push we can count on, so record the deletion ourselves, the way pin
+  // and archive do. Without this the row stays in the list forever.
+  final cur = ref.read(sessionFlagOverridesProvider);
+  ref.read(sessionFlagOverridesProvider.notifier).state = {
+    ...cur,
+    sessionId: {...?cur[sessionId], 'deleted': true},
+  };
 }
 
 SidebarTask taskOf(Map<String, dynamic> s, BuildContext context,
@@ -277,7 +292,9 @@ SidebarTask taskOf(Map<String, dynamic> s, BuildContext context,
     title: sanitizeSessionTitle('${s['title'] ?? ''}'),
     running: running,
     pinned: s['pinned'] == true,
-    archived: s['archived'] == true,
+    // A deleted session is hidden the same way an archived one is; the list
+    // is the only reader of this flag.
+    archived: s['archived'] == true || s['deleted'] == true,
     time: relativeTaskTime(
         (s['lastActivityAt'] as num?)?.toInt(), context,
         nowMs: nowMs),

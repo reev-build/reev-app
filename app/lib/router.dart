@@ -120,8 +120,14 @@ GoRouter buildRouter({String initialLocation = Routes.home}) => GoRouter(
               path: '/session/:id',
               builder: (c, s) {
                 final id = s.pathParameters['id']!;
+                // Keyed by session: without the key the same State is reused
+                // when the route goes from one chat to another, its controller
+                // (built in initState) stays on the session it started with,
+                // and the screen keeps drawing that transcript - the tapped
+                // chat subscribes but is never shown (device report 22:07
+                // Dec 5). app/test/session_switch_test.dart pins it.
                 return ReevSlotsScope.of(c).session?.call(c, id) ??
-                    SessionScreen(sessionId: id);
+                    SessionScreen(key: ValueKey(id), sessionId: id);
               },
             ),
             slideRoute(

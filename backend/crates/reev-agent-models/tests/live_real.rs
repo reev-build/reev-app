@@ -101,6 +101,29 @@ fn live_real_cancel_before_turn() {
     assert!(t.elapsed() < std::time::Duration::from_secs(10), "cancel took too long");
 }
 
+/// Cancel DURING a turn (not before it): the token flips on the first streamed frame and the turn
+/// must end promptly with Cancelled instead of running to completion.
+#[test]
+fn live_real_cancel_mid_turn() {
+    let Some(k) = key() else { eprintln!("SKIP: REEV_LIVE_GOOGLE_KEY not set"); return };
+    let model = "gemini-3.1-flash-live-preview";
+    let c = client(&k, model);
+    let tok = Arc::new(CancelToken::new());
+    let t2 = tok.clone();
+    let req = TurnRequest::new("Count from 1 to 50, one number per message, slowly.", vec![serde_json::json!({"role":"user","content":"start"})]);
+    let mut events = 0usize;
+    let t = std::time::Instant::now();
+    let r = c.stream_turn(&req, &tok, &mut |_| {
+        events += 1;
+        if events == 1 { t2.cancel(); }
+    });
+    let ms = t.elapsed().as_millis();
+    let code = r.as_ref().map(|_| "ok").map_err(|e| e.code());
+    eprintln!("LIVE-REAL {model}: mid-turn cancel -> {code:?} in {ms}ms after {events} events");
+    assert_eq!(code, Err("cancelled"), "mid-turn cancel must end the turn as Cancelled");
+    assert!(ms < 10_000, "cancel took too long");
+}
+
 /// The api.audioTranscription option (FORCE_TRANSCRIBE header) forces AUDIO+transcription even on TEXT-capable models.
 #[test]
 fn live_real_forced_transcription_option() {

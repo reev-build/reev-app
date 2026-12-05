@@ -3,9 +3,11 @@
 //! so tool parameters go through the same whitelist as the Live setup frame; without it the first send dies with
 //! `schema at top-level requires unspecified property 'title'` (device run, shipped build).
 //!
-//! Why it happens at all: `reev_context::slim_tools` deletes every key named `title` on the way out (lib.rs:502), which
-//! includes a *property* named `title`, while `required` keeps the name. A dangling `required` entry is exactly what Gemini
-//! rejects, and `clean_schema` is the boundary that repairs it.
+//! Why it happens at all: `reev_context::slim_tools` strips schema annotations, and before it learned the difference it also
+//! stripped a *property* named `title` while `required` kept the name - a dangling `required` entry, which is exactly what
+//! Gemini rejects. That is fixed upstream (`slim_value` keeps `title` inside a `properties` map); what remains is that
+//! Gemini's Schema subset cannot carry `oneOf` at all, so `clean_schema` is still the boundary that drops the property and
+//! its `required` name together.
 use reev_agent_models::auth::StaticKey;
 use reev_agent_models::client::HttpModelClient;
 use reev_agent_models::rules::ModelRules;
@@ -36,11 +38,15 @@ fn the_gemini_chat_path_sends_only_schema_fields_gemini_accepts() {
 
 #[test]
 fn other_openai_compatible_endpoints_are_not_rewritten() {
-    // slim_tools already removed the `title` property and left `required` naming it; a non-Google endpoint gets exactly
-    // that, because only the Google boundary repairs it.
+    // slim_tools keeps a property named `title` (it is a declared argument, not an annotation) and still strips the
+    // top-level `title` annotation, so a non-Google endpoint gets a consistent schema: every `required` name is declared.
+    // Only the Google boundary repairs the rest, because only Gemini refuses `oneOf`.
     let b = body("https://api.example.com/v1", "stub-model", "enabled");
     let p = &b["tools"][0]["function"]["parameters"];
-    assert!(p["properties"].get("title").is_none(), "slim_tools dropped the title property");
-    assert_eq!(p["required"], json!(["prompt","title"]), "and left required naming it");
+    assert!(p.get("title").is_none(), "the top-level title annotation is still stripped");
+    assert_eq!(p["properties"]["title"], json!({"oneOf":[{"type":"string"}]}), "the declared argument survives");
     assert_eq!(p["properties"]["note"], json!({"type":"string"}));
+    assert_eq!(p["required"], json!(["prompt","title"]));
+    let declared: Vec<&String> = p["properties"].as_object().unwrap().keys().collect();
+    for name in p["required"].as_array().unwrap() { assert!(declared.iter().any(|d| *d == name.as_str().unwrap()), "{name} is required but not declared: {p}"); }
 }

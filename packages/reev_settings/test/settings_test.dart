@@ -426,5 +426,28 @@ void main() {
       expect(realException(t), isNull);
     });
   });
-}
 
+  group('state model', () {
+    test('a copied plugin skill keeps its plugin identity', () {
+      const skill = SkillItem(
+        name: 'review',
+        id: 'review',
+        scope: 'plugin',
+        pluginId: 'acme-pack',
+        pluginName: 'Acme Pack',
+      );
+      // The only copy a plugin row makes today: flipping `enabled`.
+      final off = skill.copyWith(enabled: false);
+      expect(off.enabled, isFalse);
+      expect(off.pluginId, 'acme-pack');
+      expect(off.pluginName, 'Acme Pack');
+      expect(off.scope, 'plugin');
+      // An explicit plugin identity wins over the copy's own, and the rest is untouched.
+      final moved = skill.copyWith(pluginId: 'other-pack', pluginName: 'Other Pack');
+      expect(moved.pluginId, 'other-pack');
+      expect(moved.pluginName, 'Other Pack');
+      expect(moved.enabled, isTrue);
+      expect(moved.id, 'review');
+    });
+  });
+}

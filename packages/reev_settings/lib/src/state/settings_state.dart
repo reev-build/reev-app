@@ -155,19 +155,22 @@ class SkillItem {
   /// rows have no delete; the bundle is managed by the app, not the user).
   final bool builtIn;
 
-  SkillItem copyWith({bool? enabled}) => SkillItem(
-    name: name,
-    id: id,
-    description: description,
-    scope: scope,
-    enabled: enabled ?? this.enabled,
-    version: version,
-    author: author,
-    installPath: installPath,
-    installState: installState,
-    skillClass: skillClass,
-    builtIn: builtIn,
-  );
+  SkillItem copyWith({bool? enabled, String? pluginId, String? pluginName}) =>
+      SkillItem(
+        name: name,
+        id: id,
+        description: description,
+        scope: scope,
+        enabled: enabled ?? this.enabled,
+        version: version,
+        author: author,
+        installPath: installPath,
+        installState: installState,
+        pluginId: pluginId ?? this.pluginId,
+        pluginName: pluginName ?? this.pluginName,
+        skillClass: skillClass,
+        builtIn: builtIn,
+      );
 }
 
 class CommandItem {

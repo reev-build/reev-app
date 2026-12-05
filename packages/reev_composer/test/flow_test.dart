@@ -49,6 +49,26 @@ class Env {
 }
 
 void main() {
+  test('settled run: the composer reads idle, not a running turn', () async {
+    // A turn that died with the previous process leaves control.canStop true.
+    // The pane settles it; the composer must settle with it, or it keeps the
+    // Stop button and the follow-up queue hint (device render, d230b).
+    final live = Env(snap: snapshotWith(canStop: true, mode: 'enqueue'));
+    await live.live();
+    expect(live.flow.showStop, isTrue, reason: 'control for the settled case');
+
+    final settled = Env(
+      snap: snapshotWith(canStop: true, mode: 'enqueue'),
+      extra: [runSettledProvider.overrideWith((ref) => (_) => true)],
+    );
+    await settled.live();
+    expect(settled.flow.session.canStop, isFalse);
+    expect(settled.flow.showStop, isFalse);
+    expect(settled.flow.session.routingMode, 'startNow');
+    settled.draftN.setText('next question');
+    expect(settled.flow.canSend, isTrue);
+  });
+
   test('send keeps the draft visible until the ACK, then clears; marks pending', () async {
     final e = Env();
     await e.live();

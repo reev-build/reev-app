@@ -8,6 +8,7 @@ import 'package:reev_state/reev_state.dart' as rs;
 
 import '../shell/access_mode.dart';
 import '../shell/workflow_permission_header.dart';
+import '../shell/hub_boot.dart';
 
 String _normOptionName(String s) =>
     s.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
@@ -649,10 +650,10 @@ class StateSessionController implements pane.SessionPaneController {
     final workStartMs = _firstActiveWorkStart(control);
     final bootedAt = hubBootedAtFn?.call();
     // A turn that started before this process's hub cannot still be running.
-    final staleRun = rawCanStop &&
-        bootedAt != null &&
-        workStartMs != null &&
-        workStartMs < bootedAt.millisecondsSinceEpoch;
+    // The composer asks the same question (hub_boot.runIsStale) so both
+    // surfaces settle together.
+    final staleRun = runIsStale(
+        rawCanStop: rawCanStop, workStartMs: workStartMs, hubBootedAt: bootedAt);
     if (staleRun) _settleStaleRun(rows);
     _queueOrder = [
       for (final q in snap?.queueItems ?? const <Map<String, dynamic>>[])

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_app/screens/state_session_controller.dart';
+import 'package:reev_app/shell/hub_boot.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 import 'package:reev_state/reev_state.dart';
 
@@ -128,6 +129,19 @@ void main() {
       ),
     ));
     expect(c.state.value.running, isTrue);
+    c.dispose();
+  });
+
+  test('the composer settles with the pane for the same orphaned turn', () {
+    final c = controller(boot: bootedAt);
+    final st = restoredOrphan(workStartMs: bootMs - 60000);
+    c.update(st);
+    expect(c.state.value.capabilities.canStop, isFalse);
+    // Same snapshot, same verdict: Stop, the queue hint and routing go idle.
+    expect(composerRunSettled(st.snapshot, bootedAt), isTrue);
+    // A turn that started after the hub booted is still live in both.
+    final live = restoredOrphan(workStartMs: bootMs + 60000);
+    expect(composerRunSettled(live.snapshot, bootedAt), isFalse);
     c.dispose();
   });
 }

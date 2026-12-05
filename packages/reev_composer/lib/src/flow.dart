@@ -140,9 +140,14 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
   AttachmentUploadsNotifier get _uploads => ref.read(attachmentUploadsProvider(arg.scope).notifier);
   List<AttachmentUpload> get uploads => ref.read(attachmentUploadsProvider(arg.scope));
 
-  ComposerSessionView get session => arg.sessionId == null
-      ? const ComposerSessionView()
-      : ComposerSessionView.from(ref.read(conversationProvider(arg.sessionId!)).snapshot);
+  ComposerSessionView get session {
+    if (arg.sessionId == null) return const ComposerSessionView();
+    final snap = ref.read(conversationProvider(arg.sessionId!)).snapshot;
+    // The pane settles an orphaned turn (a run that died with the previous
+    // process); the composer reads the same verdict so Stop and the queue
+    // hint do not outlive it.
+    return ComposerSessionView.from(snap, settled: ref.read(runSettledProvider)(snap));
+  }
 
   bool get attachmentsReady => !_uploads.anyBusy && uploads.every((a) => a.status == UploadStatus.done);
 

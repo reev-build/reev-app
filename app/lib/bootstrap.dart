@@ -29,6 +29,7 @@ import 'shell/app_state.dart';
 import 'shell/subagent_limits.dart';
 import 'shell/hub_error_text.dart';
 import 'shell/connection.dart';
+import 'shell/hub_boot.dart';
 import 'shell/connection_store.dart';
 import 'shell/runtime_status.dart';
 import 'shell/runtime_start_failed.dart';
@@ -221,6 +222,10 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
         modelCatalogProvider.overrideWith((ref) =>
             ref.watch(registryModelCatalogProvider).valueOrNull ??
             const ModelCatalog([], [])),
+        // Composer reads the same orphaned-turn verdict as the session pane:
+        // once a turn is settled, Stop, the queue hint and routing go idle.
+        runSettledProvider.overrideWith((ref) => (snap) =>
+            composerRunSettled(snap, ref.read(hubBootedAtProvider))),
         tableSaverProvider.overrideWithValue(widget.tableSaver),
         kvStoreProvider.overrideWithValue(widget.repo.kv),
         darkVariantProvider.overrideWith(

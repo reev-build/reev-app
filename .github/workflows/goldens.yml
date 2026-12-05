@@ -34,116 +34,44 @@ jobs:
           set -e
           for d in packages/* app; do (cd "$d" && flutter pub get); done
 
-      # A. the 96 golden files that do not exist yet
-      - name: generate missing goldens
+      # Nine approved goldens only. Each update pass rewrites every golden in
+      # the files it runs, so the wanted files are saved, the directory is
+      # restored, and only the wanted files are copied back.
+      - name: re-cut the nine approved goldens
         continue-on-error: true
         run: |
-          for d in reev_onboarding reev_code reev_diff_viewer reev_file_icons; do
-            echo "=== $d"
-            (cd "packages/$d" && flutter test --update-goldens) || echo "NOTE: $d had other failing tests; goldens were still written"
-          done
-
-      # B. the recovery banner: stale since 270f833 rewrote its strings
-      - name: re-cut recovery banner goldens
-        continue-on-error: true
-        run: |
-          cd packages/reev_timeline_rows
-          flutter test --update-goldens --plain-name 'surface_recoveryBanner' test/rows_test.dart \
-            || echo "NOTE: rows_test had other failing tests; goldens were still written"
-
-      # C. reev_git: geometry is identical in every failing pair and 99-100% of
-      # the differing pixels sit within 1px of an ink edge, i.e. AA-level only.
-      - name: re-cut reev_git goldens
-        continue-on-error: true
-        run: |
-          cd packages/reev_git
-          flutter test --update-goldens || echo "NOTE: reev_git had other failing tests; goldens were still written"
-
-      # The usage section now renders the real store; only its two goldens move.
-      # The update pass rewrites every settings golden, so the two that should
-      # move are kept and everything else is restored: exactly two files change.
-      - name: re-cut the two usage goldens
-        continue-on-error: true
-        run: |
-          cd packages/reev_settings
-          flutter test --update-goldens test/settings_test.dart \
-            || echo "NOTE: settings_test had other failing tests; goldens were still written"
-          cd ../..
-          cp packages/reev_settings/test/goldens/usage_en_light_lg.png /tmp/u_en.png
-          cp packages/reev_settings/test/goldens/usage_ar_dark_lg.png /tmp/u_ar.png
+          mkdir -p /tmp/keep
+          (cd app && flutter test --update-goldens test/sidebar_test.dart) || echo "NOTE: other sidebar tests failed"
+          cp app/test/goldens/sidebar_ar.png app/test/goldens/sidebar_en.png /tmp/keep/
+          git checkout -- app/test/goldens
+          cp /tmp/keep/sidebar_ar.png /tmp/keep/sidebar_en.png app/test/goldens/
+          (cd packages/reev_review && flutter test --update-goldens test/widget_test.dart) || echo "NOTE: other review tests failed"
+          cp packages/reev_review/test/goldens/review_file_ltr.png packages/reev_review/test/goldens/review_file_rtl.png /tmp/keep/
+          git checkout -- packages/reev_review/test/goldens
+          cp /tmp/keep/review_file_ltr.png /tmp/keep/review_file_rtl.png packages/reev_review/test/goldens/
+          (cd packages/reev_settings && flutter test --update-goldens test/skills_catalog_bundle_test.dart test/usage_section_test.dart test/settings_test.dart) || echo "NOTE: other settings tests failed"
+          cd packages/reev_settings/test/goldens
+          for f in skills_catalog_bundle_en_dark_390 skills_catalog_bundle_full_en_dark usage_firstday_en_dark_390 usage_ar_dark_lg usage_en_light_lg; do cp $f.png /tmp/keep/; done
+          cd ../../../..
           git checkout -- packages/reev_settings/test/goldens
-          cp /tmp/u_en.png packages/reev_settings/test/goldens/usage_en_light_lg.png
-          cp /tmp/u_ar.png packages/reev_settings/test/goldens/usage_ar_dark_lg.png
-
-      # The model provider form grew new rows (liveapi row, model-config banner,
-      # clear-model banner), so its 8 goldens are stale. Only that set moves; the
-      # update pass rewrites every settings golden, so everything else is restored.
-      - name: re-cut the modelProvider goldens
-        continue-on-error: true
-        run: |
-          cd packages/reev_settings
-          flutter test --update-goldens test/settings_test.dart test/model_provider_golden_test.dart \
-            || echo "NOTE: other tests in these files failed; goldens were still written"
-          cd ../..
-          mkdir -p /tmp/mp
-          cp packages/reev_settings/test/goldens/modelProvider_*.png /tmp/mp/
-          cp packages/reev_settings/test/goldens/model_provider_*.png /tmp/mp/
-          git checkout -- packages/reev_settings/test/goldens
-          cp /tmp/mp/*.png packages/reev_settings/test/goldens/
-
-      # d223 changed the Deny label colour in the permission dock, so the nine
-      # permission-dock goldens are stale. Only those nine move; everything else
-      # in the package is restored.
-      - name: re-cut the permission dock goldens
-        continue-on-error: true
-        run: |
-          cd packages/reev_session_pane
-          flutter test --update-goldens test/golden_test.dart --plain-name 'permission' \
-            || echo "NOTE: golden_test had other failing tests; goldens were still written"
-          cd ../..
-          mkdir -p /tmp/pd
-          for s in 390x844 412x915 430x932; do
-            cp "packages/reev_session_pane/test/goldens/pane_en_dark_permission_$s.png" /tmp/pd/
-            cp "packages/reev_session_pane/test/goldens/pane_ar_rtl_dark_permission_$s.png" /tmp/pd/
-            cp "packages/reev_session_pane/test/goldens/pane_en_dark_permission_simple_$s.png" /tmp/pd/
-            cp "packages/reev_session_pane/test/goldens/pane_ar_rtl_dark_permission_simple_$s.png" /tmp/pd/
-            cp "packages/reev_session_pane/test/goldens/pane_ar_rtl_dark_permission_wire_ar_$s.png" /tmp/pd/
-          done
-          git checkout -- packages/reev_session_pane/test/goldens
-          cp /tmp/pd/*.png packages/reev_session_pane/test/goldens/
-
-      # The composer model menu became a two-level picker (providers, then that
-      # provider's models), so its two baselines move. The update pass rewrites
-      # every composer golden; only the two that should move are kept.
-      - name: re-cut the composer model menu goldens
-        continue-on-error: true
-        run: |
-          cd packages/reev_composer
-          flutter test test/view_test.dart --plain-name "golden model menu pills" --update-goldens \
-            || echo "NOTE: other tests failed; goldens were still written"
-          cd ../..
-          cp packages/reev_composer/test/goldens/composer_menu_ltr.png /tmp/cm_ltr.png
-          cp packages/reev_composer/test/goldens/composer_menu_rtl.png /tmp/cm_rtl.png
-          git checkout -- packages/reev_composer/test/goldens
-          cp /tmp/cm_ltr.png packages/reev_composer/test/goldens/composer_menu_ltr.png
-          cp /tmp/cm_rtl.png packages/reev_composer/test/goldens/composer_menu_rtl.png
+          for f in skills_catalog_bundle_en_dark_390 skills_catalog_bundle_full_en_dark usage_firstday_en_dark_390 usage_ar_dark_lg usage_en_light_lg; do cp /tmp/keep/$f.png packages/reev_settings/test/goldens/; done
 
       - name: commit and push
         run: |
           set -e
           git config user.name "Ahmed Elmohands"
           git config user.email "ahmedabdo29cc@gmail.com"
-          # never commit golden failure dumps
-          git add -A -- . ':(exclude)**/test/failures/**' \
-            ':(exclude)packages/*/pubspec.lock' ':(exclude)packages/reev_l10n/lib/gen/**'
+          git add -A -- app/test/goldens packages/reev_review/test/goldens packages/reev_settings/test/goldens
           if git diff --cached --quiet; then
             echo "no golden changes"
             exit 0
           fi
+          git diff --cached --stat
           git commit -F - <<'MSG'
-          test(goldens): re-cut the composer model menu goldens on the Linux runner (two-level picker)
+          test(goldens): re-cut nine approved goldens on the Linux runner
 
-          composer_menu_ltr.png and composer_menu_rtl.png (golden model menu pills),
-          cut on the gate runner image after the picker became two-level.
+          sidebar_ar, sidebar_en, review_file_ltr, review_file_rtl,
+          skills_catalog_bundle_en_dark_390, skills_catalog_bundle_full_en_dark,
+          usage_firstday_en_dark_390, usage_ar_dark_lg, usage_en_light_lg.
           MSG
           git push "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" HEAD:wip-stack

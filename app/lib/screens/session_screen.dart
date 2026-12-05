@@ -270,17 +270,24 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       editUserQueryFn:
           ref.read(rs.conversationTransportProvider)
               is rs.ReevWsConversationTransport
-          ? (rowId, entityId, newText, baseRevision) async {
+          ? (rowId, entityId, newText, baseRevision,
+              {required String workspaceMode,
+              required List<Map<String, dynamic>> attachments,
+              required List<Map<String, dynamic>> conversationQuotes}) async {
               final t =
                   ref.read(rs.conversationTransportProvider)
                       as rs.ReevWsConversationTransport;
               final ack = await t.sendCommand(
                 type: 'editUserQuery',
                 sessionId: id,
-                payload: {
-                  'target': {'rowId': rowId, 'entityId': entityId},
-                  'newText': newText,
-                },
+                payload: editUserQueryPayload(
+                  rowId: rowId,
+                  entityId: entityId,
+                  newText: newText,
+                  workspaceMode: workspaceMode,
+                  attachments: attachments,
+                  conversationQuotes: conversationQuotes,
+                ),
                 baseRevision: baseRevision,
                 commandId: rs.newCommandId(),
               );
@@ -290,6 +297,11 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                   'editUserQuery ${ack.status} ${ack.reasonCode ?? ''}',
                 );
               }
+              // The host answers disposition "blocked" with a preview when the
+              // files cannot be safely reset; the caller turns that into the
+              // reset-chat-only choice instead of a failed edit.
+              final res = ack.result;
+              return res is Map<String, dynamic> ? res : null;
             }
           : null,
       forkAssistantFn:

@@ -569,10 +569,17 @@ class StateSessionController implements pane.SessionPaneController {
     }
   }
 
-  /// Sends editUserQuery (CAS: baseRevision). Payload
-  /// {target: {rowId, entityId}, newText}. Null when not the WS transport.
-  final Future<void> Function(String rowId, String entityId, String newText,
-      int? baseRevision)? editUserQueryFn;
+  /// Sends editUserQuery (CAS: baseRevision). Null when not the WS transport.
+  /// Returns the ack's result so the caller can read the host's disposition.
+  final Future<Map<String, dynamic>?> Function(
+    String rowId,
+    String entityId,
+    String newText,
+    int? baseRevision, {
+    required String workspaceMode,
+    required List<Map<String, dynamic>> attachments,
+    required List<Map<String, dynamic>> conversationQuotes,
+  })? editUserQueryFn;
 
   /// Sends retryTurn (CAS: baseRevision). Payload {target: {rowId, entityId}}.
   /// Protocol capability only: the original product UI renders no retry row
@@ -1721,15 +1728,38 @@ class StateSessionController implements pane.SessionPaneController {
     }
   }
 
-  /// User-row edit: CAS editUserQuery with the trimmed replacement text.
-  /// No-op on empty text, unknown row, or a missing entityId.
-  Future<void> editUser(String rowId, String newText) async {
+  /// User-row edit: CAS editUserQuery.
+  ///
+  /// The host truncates the conversation at the edited message and reruns it,
+  /// so this is not an append. [workspaceMode] is "preserve" unless the user
+  /// asked to reset the files the turn changed, in which case the host rewinds
+  /// them first and answers disposition "blocked" with a preview when they
+  /// cannot be safely reset.
+  ///
+  /// Empty text submits only when the message keeps attachments or quotes
+  /// (reference allowSubmitWhenEmpty): a fully empty submit would rerun the
+  /// turn to produce the same answer, which costs the user tokens for nothing.
+  /// Returns the ack result, or null when nothing was sent.
+  Future<Map<String, dynamic>?> editUser(
+    String rowId,
+    String newText, {
+    String workspaceMode = 'preserve',
+    List<Map<String, dynamic>> attachments = const [],
+    List<Map<String, dynamic>> conversationQuotes = const [],
+  }) async {
     final f = editUserQueryFn;
+    if (f == null) return null;
     final text = newText.trim();
-    if (f == null || text.isEmpty) return;
+    if (!editUserCanSubmit(text,
+        attachments: attachments, conversationQuotes: conversationQuotes)) {
+      return null;
+    }
     final entityId = '${_raw[rowId]?['entityId'] ?? ''}';
-    if (entityId.isEmpty) return;
-    await f(rowId, entityId, text, _revision);
+    if (entityId.isEmpty) return null;
+    return f(rowId, entityId, text, _revision,
+        workspaceMode: workspaceMode,
+        attachments: attachments,
+        conversationQuotes: conversationQuotes);
   }
 
   /// forkAssistant from a completed assistant row (reference: the action
@@ -1850,3 +1880,36 @@ class StateSessionController implements pane.SessionPaneController {
     _state.dispose();
   }
 }
+
+/// Whether an edit may be submitted. Text alone is the normal case; empty text
+/// is allowed only while the message still carries attachments or quotes,
+/// which is the reference's rule (an empty edit would rerun the turn for the
+/// same answer and spend the user's tokens doing it).
+bool editUserCanSubmit(
+  String text, {
+  required List<Map<String, dynamic>> attachments,
+  required List<Map<String, dynamic>> conversationQuotes,
+}) =>
+    text.trim().isNotEmpty || attachments.isNotEmpty || conversationQuotes.isNotEmpty;
+
+/// The editUserQuery payload.
+///
+/// [attachments] and [conversationQuotes] are always sent, even empty: on the
+/// host an explicit [] means "the user removed them all" while an omitted
+/// field means "unchanged". Sending nothing would silently keep an attachment
+/// the user deleted in the editor.
+Map<String, dynamic> editUserQueryPayload({
+  required String rowId,
+  required String entityId,
+  required String newText,
+  required String workspaceMode,
+  required List<Map<String, dynamic>> attachments,
+  required List<Map<String, dynamic>> conversationQuotes,
+}) =>
+    {
+      'target': {'rowId': rowId, 'entityId': entityId},
+      'newText': newText,
+      'workspaceMode': workspaceMode,
+      'attachments': attachments,
+      'conversationQuotes': conversationQuotes,
+    };

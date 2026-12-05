@@ -58,12 +58,12 @@ ComposerLabels labels(bool ar) {
 }
 
 class H {
-  H({ConversationSnapshot? snap, this.mentions = const MentionCatalog()}) {
+  H({ConversationSnapshot? snap, this.mentions = const MentionCatalog(), ModelCatalog? models}) {
     c = ProviderContainer(overrides: [
       conversationTransportProvider.overrideWithValue(t),
       composerPortProvider.overrideWithValue(port),
       clockProvider.overrideWithValue(clock),
-      modelCatalogProvider.overrideWithValue(catalog),
+      modelCatalogProvider.overrideWithValue(models ?? catalog),
       mentionCatalogProvider.overrideWithValue(mentions),
     ]);
     this.snap = snap ?? snapshotWith();
@@ -618,5 +618,25 @@ void main() {
     // The menu is up: the manage entry is part of it.
     expect(find.text('GLM-4.6'), findsWidgets);
     expect(h.menuOpened, greaterThan(0));
+  });
+
+  testWidgets('a single-level model is usable: the level control is there and holds its level',
+      (tester) async {
+    // Reference: the control is driven by thoughtOption != null, which needs
+    // only reasoning.values.length > 0 (modelThoughtOption.ts:16-17); there is
+    // no >= 2 gate anywhere in the toolbar, so a one-option control is parity.
+    // This harness mounts the glass composer (no card style), where the level
+    // control is its own pill; the card composer's level rows use the same
+    // condition (view.dart fold).
+    final h = H(models: const ModelCatalog([
+      ProviderOption('zai', 'Z.ai'),
+    ], [
+      ModelOption('zai', 'glm', 'GLM-4.6', thoughtLevels: ['low'], thoughtValues: ['low']),
+    ]));
+    await h.mount(tester);
+    expect(find.bySemanticsLabel(RegExp('^Thinking')), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel(RegExp('^Thinking')));
+    await tester.pumpAndSettle();
+    expect(find.text('low'), findsWidgets);
   });
 }

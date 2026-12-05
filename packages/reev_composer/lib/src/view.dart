@@ -644,7 +644,10 @@ class _State extends ConsumerState<ReevComposerView> {
                 ?.chatToolbarModelManageModels;
             // Home card: one switcher "name  level  v" (model + dimmer
             // thought level); the thought choices ride in the same menu.
-            final fold = widget.cardStyle != null && cur.thoughtLevels.length >= 2;
+            // Any number of levels gets a control. >= 2 used to hide the only
+            // affordance for a model with a single level (device 707e384: one
+            // level configured, no rows anywhere).
+            final fold = widget.cardStyle != null && cur.thoughtLevels.isNotEmpty;
             final st = widget.cardStyle;
             final ti = sel.thoughtIndex;
             // The banner's action opens this menu, so the host needs a handle.

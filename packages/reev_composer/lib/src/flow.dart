@@ -164,6 +164,27 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
   /// Stop replaces send only with an empty draft.
   bool get showStop => session.canStop && !hasDraftToSubmit;
 
+  /// The selection this composer would submit: the draft's own pick, else the
+  /// session's saved model resolved against the live catalog. The draft is
+  /// only written when the user picks, so reading it alone let a levelled
+  /// model send with no level and skip the refusal (device 707e384).
+  Map<String, dynamic>? get _effectiveSelection {
+    final d = draft.modelSelection;
+    if (d != null) return d;
+    final sid = arg.sessionId;
+    if (sid == null) return null;
+    final catalog = ref.read(sessionModelCatalogProvider(sid));
+    final settings = ref.read(conversationProvider(sid)).snapshot?.rest['settings'];
+    final sel = resolveSelection(
+        catalog, currentSelectionFromSettings(settings, catalog));
+    if (sel == null) return null;
+    return {
+      'providerId': sel.providerId,
+      'modelId': sel.modelId,
+      if (sel.thoughtIndex != null) 'thought': sel.thoughtIndex,
+    };
+  }
+
   Future<SubmitResult> submit({
     Delivery? delivery,
     HeldDisposition? disposition,
@@ -179,7 +200,7 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
     // of sending and letting the engine refuse it.
     final issue = modelSelectionIssue(
         ref.read(sessionModelCatalogProvider(arg.sessionId)),
-        draft.modelSelection);
+        _effectiveSelection);
     if (issue != null) {
       state = state.copyWith(error: issue, errorDetail: null);
       return SubmitResult.notSent;
@@ -217,7 +238,7 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
         // removed model, or a saved default from another account) is dropped
         // here rather than sent and refused by the engine.
         modelSelection: wireModelSelection(
-            submitted.modelSelection,
+            _effectiveSelection,
             ref.read(sessionModelCatalogProvider(arg.sessionId))),
         attachmentRefs: refs,
         delivery: delivery,

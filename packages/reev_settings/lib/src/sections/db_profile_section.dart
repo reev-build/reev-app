@@ -154,44 +154,40 @@ class _DbProfileSectionState extends State<DbProfileSection> {
   }) {
     final c = context.colors;
     final t = context.typography;
-    return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: 16,
-        vertical: 8,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Text(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Flexible(
+              child: Text(
                 label,
                 style: t.sm.copyWith(
                   color: c.foregroundSubtle,
                   fontWeight: FontWeight.w500,
                 ),
               ),
-              ?mark,
-            ],
-          ),
-          const SizedBox(height: 6),
-          Directionality(
-            // Hostnames, usernames and passwords are data: always LTR.
-            textDirection: maxLines > 1
-                ? Directionality.of(context)
-                : TextDirection.ltr,
-            child: ReevTextField(
-              key: key == null ? null : Key(key),
-              controller: ctl,
-              hint: hint,
-              obscureText: obscure,
-              maxLines: obscure ? 1 : maxLines,
-              mobileInputSafe: false,
-              onChanged: (_) => setState(() {}),
             ),
+            ?mark,
+          ],
+        ),
+        const SizedBox(height: 6),
+        Directionality(
+          // Hostnames, usernames and passwords are data: always LTR.
+          textDirection: maxLines > 1
+              ? Directionality.of(context)
+              : TextDirection.ltr,
+          child: ReevTextField(
+            key: key == null ? null : Key(key),
+            controller: ctl,
+            hint: hint,
+            obscureText: obscure,
+            maxLines: obscure ? 1 : maxLines,
+            mobileInputSafe: false,
+            onChanged: (_) => setState(() {}),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -213,6 +209,99 @@ class _DbProfileSectionState extends State<DbProfileSection> {
               ? l.settingsDbTestFailed
               : '${l.settingsDbTestFailed}: ${x.error}');
     final canSave = _c.onDbProfileSave != null && !_busy;
+
+    // Reference DatabaseProfileSection: host, port, username, password,
+    // database and the encrypt control share a two-column grid (one column on
+    // a phone); the system prompt is full width below it.
+    final fields = <Widget>[
+      _field(l.settingsDbHost, _host, key: 'db-host', hint: 'db.example.com'),
+      _field(l.settingsDbPort, _port, key: 'db-port', hint: '1433'),
+      _field(l.settingsDbUsername, _user, key: 'db-user'),
+      _field(
+        l.settingsDbPassword,
+        _pass,
+        obscure: true,
+        key: 'db-password',
+        hint: b.availability.secretReady ? '••••••••' : null,
+        // Reference shows a check after the label once the secret is stored.
+        // Drawn as an icon: no bundled font has U+2713.
+        mark: b.availability.secretReady
+            ? Padding(
+                padding: const EdgeInsetsDirectional.only(start: 4),
+                child: Icon(
+                  Icons.check,
+                  key: const Key('db-secret-ready'),
+                  size: 14,
+                  color: c.successSurfaceForeground,
+                ),
+              )
+            : null,
+      ),
+      _field(l.settingsDbDatabase, _db, key: 'db-database'),
+      // Deliberate deviation from the reference: it draws a checkbox here.
+      // A switch is the phone idiom for a boolean setting and it drives the
+      // same value, so the control stays ours.
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            l.settingsDbEncrypt,
+            style: t.sm.copyWith(
+              color: c.foregroundSubtle,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: SettingsSwitch(
+              label: l.settingsDbEncrypt,
+              value: _encrypt,
+              onChanged: (v) => setState(() => _encrypt = v),
+            ),
+          ),
+        ],
+      ),
+    ];
+
+    Widget grid() => LayoutBuilder(
+      builder: (ctx, cons) {
+        final twoColumns = cons.maxWidth >= 480;
+        if (!twoColumns) {
+          return Column(
+            children: [
+              for (final f in fields)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(bottom: 12),
+                  child: f,
+                ),
+            ],
+          );
+        }
+        final rows = <Widget>[];
+        for (var i = 0; i < fields.length; i += 2) {
+          rows.add(
+            Padding(
+              padding: const EdgeInsetsDirectional.only(bottom: 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: fields[i]),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: i + 1 < fields.length
+                        ? fields[i + 1]
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+        return Column(children: rows);
+      },
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -221,83 +310,37 @@ class _DbProfileSectionState extends State<DbProfileSection> {
             padding: const EdgeInsetsDirectional.only(bottom: 8),
             child: SettingsLoadStateBody(load: _c.dbProfileLoad),
           ),
-        Padding(
-          padding: const EdgeInsetsDirectional.only(bottom: 8),
-          child: Row(
-            children: [
-              Expanded(
-                child: SettingsSubheading(
-                  title: l.settingsDbTitle,
-                  description: l.settingsDbSubtitle,
-                ),
-              ),
-            ],
-          ),
-        ),
         SettingsGroupCard(
           children: [
-            _field(l.settingsDbHost, _host, key: 'db-host', hint: 'db.example.com'),
-            _field(l.settingsDbPort, _port, key: 'db-port', hint: '1433'),
-            _field(l.settingsDbUsername, _user, key: 'db-user'),
-            _field(
-              l.settingsDbPassword,
-              _pass,
-              obscure: true,
-              key: 'db-password',
-              hint: b.availability.secretReady ? '••••••••' : null,
-              // Reference shows a check after the label once the secret is
-              // stored. Drawn as an icon: no bundled font has U+2713.
-              mark: b.availability.secretReady
-                  ? Padding(
-                      padding: const EdgeInsetsDirectional.only(start: 4),
-                      child: Icon(
-                        Icons.check,
-                        key: const Key('db-secret-ready'),
-                        size: 14,
-                        color: c.successSurfaceForeground,
-                      ),
-                    )
-                  : null,
-            ),
-            if (secretMissing)
-              Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 16,
-                  vertical: 4,
-                ),
-                child: Text(
-                  l.settingsDbPasswordMissing,
-                  key: const Key('db-password-missing'),
-                  style: t.sm.copyWith(color: c.warningSurfaceForeground),
-                ),
-              ),
-            _field(l.settingsDbDatabase, _db, key: 'db-database'),
-            SettingsRow(
-              label: l.settingsDbEncrypt,
-              control: SettingsSwitch(
-                label: l.settingsDbEncrypt,
-                value: _encrypt,
-                onChanged: (v) => setState(() => _encrypt = v),
-              ),
-            ),
-            _field(
-              l.settingsDbSystemPrompt,
-              _prompt,
-              hint: l.settingsDbSystemPromptPlaceholder,
-              maxLines: 5,
-              key: 'db-prompt',
-            ),
             Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 16,
-                vertical: 8,
-              ),
+              padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 16, 14),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  // Title and subtitle sit inside the card, as in the
+                  // reference component.
+                  Text(
+                    l.settingsDbTitle,
+                    style: t.base.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    l.settingsDbSubtitle,
+                    style: t.sm.copyWith(color: c.foregroundSubtle),
+                  ),
+                  const SizedBox(height: 16),
+                  grid(),
+                  _field(
+                    l.settingsDbSystemPrompt,
+                    _prompt,
+                    hint: l.settingsDbSystemPromptPlaceholder,
+                    maxLines: 5,
+                    key: 'db-prompt',
+                  ),
+                  const SizedBox(height: 16),
                   Wrap(
                     spacing: 8,
-                    runSpacing: 0,
+                    runSpacing: 8,
                     children: [
                       SettingsPillButton(
                         key: const Key('db-save'),
@@ -327,18 +370,20 @@ class _DbProfileSectionState extends State<DbProfileSection> {
                   ),
                   if (_saveMsg != null)
                     Padding(
-                      padding: const EdgeInsetsDirectional.only(top: 6),
+                      padding: const EdgeInsetsDirectional.only(top: 8),
                       child: Text(
                         _saveMsg!,
                         key: const Key('db-save-result'),
                         style: t.sm.copyWith(
-                          color: _saveOk ? c.successSurfaceForeground : c.destructive,
+                          color: _saveOk
+                              ? c.successSurfaceForeground
+                              : c.destructive,
                         ),
                       ),
                     ),
                   if (test != null)
                     Padding(
-                      padding: const EdgeInsetsDirectional.only(top: 6),
+                      padding: const EdgeInsetsDirectional.only(top: 8),
                       child: Text(
                         testText(test),
                         key: const Key('db-test-result'),
@@ -346,6 +391,19 @@ class _DbProfileSectionState extends State<DbProfileSection> {
                           color: test.ok
                               ? c.successSurfaceForeground
                               : c.destructive,
+                        ),
+                      ),
+                    ),
+                  // Reference puts the missing-secret note at the bottom of
+                  // the block, after the actions, not next to the field.
+                  if (secretMissing)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(top: 8),
+                      child: Text(
+                        l.settingsDbPasswordMissing,
+                        key: const Key('db-password-missing'),
+                        style: t.sm.copyWith(
+                          color: c.warningSurfaceForeground,
                         ),
                       ),
                     ),
@@ -357,4 +415,5 @@ class _DbProfileSectionState extends State<DbProfileSection> {
       ],
     );
   }
+
 }

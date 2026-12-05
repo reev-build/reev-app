@@ -61,12 +61,29 @@ class ShortcutRequest {
     if (raw is Map) {
       final a = raw['action'];
       if (a is! String || a.isEmpty) return null;
-      final s = raw['session'];
-      return ShortcutRequest(a,
-          sessionId: s is String && s.isNotEmpty ? s : null);
+      return ShortcutRequest(a, sessionId: _safeSessionId(raw['session']));
     }
     return null;
   }
+}
+
+/// Session ids are the only part of a launcher Intent that reaches a route
+/// path (`/session/<id>`), and this activity is exported: any app on the
+/// device can send the extra. Same rule as the reference shell
+/// (NodeRuntimeSupervisor.isSafeSessionId): [A-Za-z0-9._-], 1..128 chars.
+/// Anything else is dropped, so a bad extra opens nothing rather than a
+/// mangled route.
+String? _safeSessionId(Object? value) {
+  if (value is! String || value.isEmpty || value.length > 128) return null;
+  for (final c in value.codeUnits) {
+    final digit = c >= 0x30 && c <= 0x39;
+    final upper = c >= 0x41 && c <= 0x5A;
+    final lower = c >= 0x61 && c <= 0x7A;
+    if (!digit && !upper && !lower && c != 0x2D && c != 0x5F && c != 0x2E) {
+      return null;
+    }
+  }
+  return value;
 }
 
 /// A task the launcher can jump to.

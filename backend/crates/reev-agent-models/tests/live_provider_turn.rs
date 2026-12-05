@@ -3,6 +3,7 @@
 //! and a Live model that declares no reasoning levels still sends - the two things that blocked the device.
 use reev_agent_models::auth::StaticKey;
 use reev_agent_models::client::HttpModelClient;
+use reev_agent_models::rules::ModelRules;
 use reev_agent_models::directory::ProviderDirectory;
 use reev_agent_models::retry::RetryPolicy;
 use reev_services::provider_config::ProviderConfigService;
@@ -111,42 +112,35 @@ fn a_live_provider_entry_takes_a_text_turn_and_returns_text() {
 }
 
 #[test]
-fn a_live_model_that_declares_only_disabled_and_enabled_still_sends() {
+fn a_live_model_with_no_documented_levels_still_sends() {
     let (url, seen) = serve();
-    // The model editor saved an empty level list: the catalog falls back to the catch-all disabled/enabled pair,
-    // which is the shape that refused on device when nothing filled a level at selection construction.
-    let (file, _pid) = doc("levels", &url, json!({"reasoningLevels": []}));
-    let dir = ProviderDirectory::from_file(file.clone());
-    let entry = dir.catalog(&dir.rules()).into_iter().find(|e| e["ref"]["modelId"] == "gemini-3.1-flash-live-preview").expect("model listed");
-    assert_eq!(entry["reasoning"]["levels"], json!([{"value":"disabled","label":"disabled"},{"value":"enabled","label":"enabled"}]), "{entry}");
-    let level = entry["reasoning"]["defaultLevel"].as_str().unwrap().to_string();
-    assert_eq!(level, "enabled");
+    // 3.8 Live has no thinkingLevel at all (ai.google.dev/gemini-api/docs/live-guide#thinking): nothing declared, no
+    // effort control, and nothing thinking-related on the setup frame.
+    let resolved = ModelRules::builtin().resolve("gemini-3.8-live", ApiType::GoogleLive, &url).unwrap();
+    assert!(resolved.info.reasoning_levels.is_empty(), "3.8 Live documents no thinking level");
     let mut req = TurnRequest::new("sys prompt", vec![json!({"role":"user","content":"hello live"})]);
-    req.reasoning_level = level;
-    live_client(&url, "gemini-3.1-flash-live-preview").stream_turn(&req, &CancelToken::new(), &mut |_| {}).expect("the level the catalog publishes sends");
+    req.reasoning_level = "enabled".into();
+    live_client(&url, "gemini-3.8-live").stream_turn(&req, &CancelToken::new(), &mut |_| {}).expect("a model with no levels sends");
     let s = seen.lock().unwrap();
-    assert_eq!(s.setups[0]["model"], json!("models/gemini-3.1-flash-live-preview"));
-    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+    assert_eq!(s.setups[0]["model"], json!("models/gemini-3.8-live"));
+    assert!(s.setups[0]["generationConfig"].get("thinkingConfig").is_none(), "no level declared, no thinking config sent");
 }
 
 #[test]
-fn a_live_model_with_no_declared_levels_at_all_still_sends() {
+fn a_live_model_that_declares_thinking_levels_sends_the_selected_one() {
     let (url, seen) = serve();
-    let (file, _pid) = doc("none", &url, Value::Null);
+    // 3.1 Flash Live Preview takes thinkingLevel minimal|low|medium|high: the catalog publishes those four and the
+    // selection's level reaches the setup frame.
+    let (file, _pid) = doc("family", &url, Value::Null);
     let dir = ProviderDirectory::from_file(file.clone());
-    // The endpoint's level list emptied for this api type: a model that declares nothing to pick.
-    dir.set_capability_overrides(vec![json!({
-        "modelMatch": ".*",
-        "apiTypeMatch": "google-liveapi",
-        "baseUrlMatch": url,
-        "config": {"optionSpecs": {"reasoningLevel": {"values": []}}}
-    })]);
     let entry = dir.catalog(&dir.rules()).into_iter().find(|e| e["ref"]["modelId"] == "gemini-3.1-flash-live-preview").expect("model listed");
-    assert!(entry["reasoning"].is_null(), "nothing declared, nothing to show: {entry}");
+    assert_eq!(entry["reasoning"]["levels"], json!([{"value":"minimal","label":"minimal"},{"value":"low","label":"low"},{"value":"medium","label":"medium"},{"value":"high","label":"high"}]), "{entry}");
+    let level = entry["reasoning"]["defaultLevel"].as_str().unwrap().to_string();
     let mut req = TurnRequest::new("sys prompt", vec![json!({"role":"user","content":"hello live"})]);
-    req.reasoning_level = "enabled".into();
-    live_client(&url, "gemini-3.1-flash-live-preview").stream_turn(&req, &CancelToken::new(), &mut |_| {}).expect("a model with no levels sends");
+    req.reasoning_level = level.clone();
+    live_client(&url, "gemini-3.1-flash-live-preview").stream_turn(&req, &CancelToken::new(), &mut |_| {}).expect("the level the catalog publishes sends");
     let s = seen.lock().unwrap();
     assert_eq!(s.setups[0]["model"], json!("models/gemini-3.1-flash-live-preview"));
+    assert_eq!(s.setups[0]["generationConfig"]["thinkingConfig"]["thinkingLevel"], json!(level.to_uppercase()), "the selection's level is on the frame");
     let _ = std::fs::remove_dir_all(file.parent().unwrap());
 }

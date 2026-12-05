@@ -13,8 +13,9 @@ import 'shell/settings_watcher.dart';
 import 'shell/slots.dart';
 
 /// User ruling: every page transition is a horizontal slide, mirrored in RTL
-/// (Arabic). The builder reads Directionality and slides the incoming page in
-/// from the end edge while the outgoing page parallax-slides the other way.
+/// (Arabic). Theme-level pages (Navigator pushes, MaterialPageRoute) use the
+/// same reference motion as go_router navigation and ReevPageSlideRoute:
+/// [reevPageSlideTransition].
 class ReevSlidePageTransitionsBuilder extends PageTransitionsBuilder {
   const ReevSlidePageTransitionsBuilder();
 
@@ -25,23 +26,7 @@ class ReevSlidePageTransitionsBuilder extends PageTransitionsBuilder {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
     Widget child,
-  ) {
-    final rtl = Directionality.of(context) == TextDirection.rtl;
-    final inBegin = Offset(rtl ? -1.0 : 1.0, 0);
-    final outEnd = Offset(rtl ? 0.5 : -0.5, 0);
-    final curved = CurvedAnimation(parent: animation, curve: Curves.easeOut);
-    final secondary =
-        CurvedAnimation(parent: secondaryAnimation, curve: Curves.easeOut);
-    return SlideTransition(
-      position: Tween<Offset>(begin: Offset.zero, end: outEnd)
-          .animate(secondary),
-      child: SlideTransition(
-        position: Tween<Offset>(begin: inBegin, end: Offset.zero)
-            .animate(curved),
-        child: child,
-      ),
-    );
-  }
+  ) => reevPageSlideTransition(context, animation, secondaryAnimation, child);
 }
 
 const reevPageTransitions = PageTransitionsTheme(

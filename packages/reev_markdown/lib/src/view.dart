@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:reev_design/reev_design.dart' show ReevPageSlideRoute;
 import 'package:flutter/services.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:markdown/markdown.dart' as md;
@@ -1014,7 +1015,7 @@ class _BlockBuilder {
               final data = mk(
                 preview != null
                     ? () => Navigator.of(ctx).push(
-                        MaterialPageRoute<void>(
+                        ReevPageSlideRoute<void>(
                           builder: (_) => Scaffold(
                             appBar: AppBar(
                               title: Text(
@@ -1436,7 +1437,7 @@ class _TableFrameState extends State<_TableFrame> {
   void _preview() {
     final l = widget.ctx.labels;
     Navigator.of(context).push(
-      MaterialPageRoute<void>(
+      ReevPageSlideRoute<void>(
         fullscreenDialog: true,
         builder: (_) => Directionality(
           textDirection: widget.tableDir,

@@ -42,8 +42,8 @@ Future<void> showGitReviewNotesSheet(
                   constraints: BoxConstraints(
                     maxHeight: MediaQuery.sizeOf(ctx).height * 0.5,
                   ),
-                  child: ListView.builder(
-                    shrinkWrap: true,
+                  child: ReevLazyShrinkList.builder(
+                    minItemExtent: 52,
                     itemCount: items.length,
                     itemBuilder: (ctx, i) {
                       final n = items[i];

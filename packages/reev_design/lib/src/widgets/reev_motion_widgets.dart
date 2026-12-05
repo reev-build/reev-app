@@ -256,43 +256,56 @@ class _ReevExpandableState extends State<ReevExpandable>
 /// Page transition: the new page slides in from the reading-direction end
 /// (right in LTR, left in RTL) by 22% of the width while fading, and the old
 /// page moves a little the other way. Short (260 ms) and transform-only, so
-/// it needs no blur or saveLayer beyond the fade.
+/// it needs no blur or saveLayer beyond the fade. Shared by
+/// [ReevPageSlideRoute], the app's TransitionsBuilder and the app's
+/// slideRoute helper so every navigation animates identically.
+Widget reevPageSlideTransition(
+  BuildContext context,
+  Animation<double> anim,
+  Animation<double> secondary,
+  Widget child,
+) {
+  if (context.motion.reduceMotion) {
+    return FadeTransition(opacity: anim, child: child);
+  }
+  final rtl = Directionality.of(context) == TextDirection.rtl;
+  final dx = rtl ? -0.22 : 0.22;
+  final curved = CurvedAnimation(
+    parent: anim,
+    curve: ReevMotion.curveOut,
+    reverseCurve: ReevMotion.curveIn,
+  );
+  final out = CurvedAnimation(
+    parent: secondary,
+    curve: ReevMotion.curveOut,
+  );
+  return SlideTransition(
+    position: Tween(
+      begin: Offset.zero,
+      end: Offset(-dx * 0.3, 0),
+    ).animate(out),
+    child: SlideTransition(
+      position: Tween(
+        begin: Offset(dx, 0),
+        end: Offset.zero,
+      ).animate(curved),
+      child: FadeTransition(opacity: curved, child: child),
+    ),
+  );
+}
+
+/// Page route using [reevPageSlideTransition].
 class ReevPageSlideRoute<T> extends PageRouteBuilder<T> {
-  ReevPageSlideRoute({required WidgetBuilder builder, super.settings})
-    : super(
-        transitionDuration: ReevMotion.pageD,
-        reverseTransitionDuration: ReevMotion.baseD,
-        pageBuilder: (context, _, _) => builder(context),
-        transitionsBuilder: (context, anim, secondary, child) {
-          if (context.motion.reduceMotion) {
-            return FadeTransition(opacity: anim, child: child);
-          }
-          final rtl = Directionality.of(context) == TextDirection.rtl;
-          final dx = rtl ? -0.22 : 0.22;
-          final curved = CurvedAnimation(
-            parent: anim,
-            curve: ReevMotion.curveOut,
-            reverseCurve: ReevMotion.curveIn,
-          );
-          final out = CurvedAnimation(
-            parent: secondary,
-            curve: ReevMotion.curveOut,
-          );
-          return SlideTransition(
-            position: Tween(
-              begin: Offset.zero,
-              end: Offset(-dx * 0.3, 0),
-            ).animate(out),
-            child: SlideTransition(
-              position: Tween(
-                begin: Offset(dx, 0),
-                end: Offset.zero,
-              ).animate(curved),
-              child: FadeTransition(opacity: curved, child: child),
-            ),
-          );
-        },
-      );
+  ReevPageSlideRoute({
+    required WidgetBuilder builder,
+    super.settings,
+    super.fullscreenDialog,
+  }) : super(
+         transitionDuration: ReevMotion.pageD,
+         reverseTransitionDuration: ReevMotion.baseD,
+         pageBuilder: (context, _, _) => builder(context),
+         transitionsBuilder: reevPageSlideTransition,
+       );
 }
 
 /// Pass to ReorderableListView.proxyDecorator:

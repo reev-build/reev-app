@@ -698,32 +698,25 @@ class RewindSheetBody extends StatelessWidget {
             const SizedBox(height: ReevSpacing.s3),
             if (c.conflicts.isNotEmpty)
               Flexible(
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    ReevPillList(
-                      label: s.t('conflictsTitle'),
-                      children: [
-                        for (final x in c.conflicts)
-                          ReevPillRow(
-                            title: _ltr(x.path),
-                            subtitle: s.t(switch (x.kind) {
-                              RestoreConflictKind.modifiedSince =>
-                                'modifiedSince',
-                              RestoreConflictKind.deletedSince =>
-                                'deletedSince',
-                              RestoreConflictKind.createdSince =>
-                                'createdSince',
-                            }),
-                            leading: Icon(
-                              Icons.warning_amber_rounded,
-                              size: 20,
-                              color: _legible(context, colors.warning),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
+                child: ReevPillList.builder(
+                  label: s.t('conflictsTitle'),
+                  itemCount: c.conflicts.length,
+                  itemBuilder: (context, i) {
+                    final x = c.conflicts[i];
+                    return ReevPillRow(
+                      title: _ltr(x.path),
+                      subtitle: s.t(switch (x.kind) {
+                        RestoreConflictKind.modifiedSince => 'modifiedSince',
+                        RestoreConflictKind.deletedSince => 'deletedSince',
+                        RestoreConflictKind.createdSince => 'createdSince',
+                      }),
+                      leading: Icon(
+                        Icons.warning_amber_rounded,
+                        size: 20,
+                        color: _legible(context, colors.warning),
+                      ),
+                    );
+                  },
                 ),
               ),
             const SizedBox(height: ReevSpacing.s3),
@@ -866,101 +859,126 @@ class _CommitSheetBodyState extends State<CommitSheetBody> {
               const SizedBox(height: ReevSpacing.s2),
               ReviewIssueBanner(controller: c),
               Flexible(
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    if (done)
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(
-                          bottom: ReevSpacing.s2,
-                        ),
-                        child: ReevBanner(
-                          kind: ReevBannerKind.info,
-                          message: s.t('committed', {
-                            'hash': _ltr(c.committedHash!),
-                          }),
-                        ),
-                      ),
-                    TextField(
-                      controller: _msg,
-                      enabled: !done,
-                      minLines: 3,
-                      maxLines: 8,
-                      keyboardType: TextInputType.multiline,
-                      onChanged: (v) {
-                        _edited = true;
-                        c.setCommitMessage(v);
-                      },
-                      style: t.base.copyWith(color: colors.foreground),
-                      decoration: InputDecoration(
-                        labelText: c.generatingMessage
-                            ? s.t('generating')
-                            : s.t('message'),
-                        border: OutlineInputBorder(
-                          borderRadius: context.shape.xlRadius,
-                          borderSide: BorderSide(color: colors.inputBorder),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: ReevSpacing.s2),
-                    if (c.scanFailed)
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(
-                          bottom: ReevSpacing.s2,
-                        ),
-                        child: ReevBanner(
-                          kind: ReevBannerKind.destructive,
-                          message: s.t('scanFailed'),
-                        ),
-                      ),
-                    if (c.secrets.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(
-                          bottom: ReevSpacing.s2,
-                        ),
-                        child: ReevBanner(
-                          kind: ReevBannerKind.destructive,
-                          title: s.t('secretsTitle'),
-                          message:
-                              '${s.t('secretsBody')}\n${c.secrets.map((e) => s.t('secretAt', {'kind': e.kind, 'path': _ltr(e.path), 'line': e.line})).join('\n')}',
-                        ),
-                      ),
-                    ReevPillList(
-                      label: s.files(c.commitPaths.length),
-                      children: [
-                        for (final f in c.commitCandidates)
-                          ReevPillRow(
-                            title: _ltr(f.name),
-                            subtitle: f.dir.isEmpty ? null : _ltr(f.dir),
-                            badge: ReviewStats(
-                              added: f.added,
-                              removed: f.removed,
-                            ),
-                            trailing: Icon(
-                              c.deselected.contains(f.path)
-                                  ? Icons.radio_button_unchecked
-                                  : Icons.check_circle,
-                              size: 20,
-                              color: c.deselected.contains(f.path)
-                                  ? colors.foregroundSubtlest
-                                  : colors.brand,
-                            ),
-                            onTap: done
-                                ? null
-                                : () => c.toggleCommitFile(f.path),
-                            semanticLabel:
-                                '${_ltr(f.path)}, ${s.t(c.deselected.contains(f.path) ? 'fileNotSelected' : 'fileSelected')}',
+                child: ReevLazyShrinkList.builder(
+                  minItemExtent: ReevPillList.minRowExtent,
+                  lazyCount: c.commitCandidates.length,
+                  itemCount: (done ? 1 : 0) +
+                      2 +
+                      (c.scanFailed ? 1 : 0) +
+                      (c.secrets.isNotEmpty ? 1 : 0) +
+                      1 +
+                      c.commitCandidates.length +
+                      1,
+                  itemBuilder: (context, i) {
+                    var j = i;
+                    if (done) {
+                      if (j == 0) {
+                        return Padding(
+                          padding: const EdgeInsetsDirectional.only(
+                            bottom: ReevSpacing.s2,
                           ),
-                      ],
-                    ),
-                    Padding(
+                          child: ReevBanner(
+                            kind: ReevBannerKind.info,
+                            message: s.t('committed', {
+                              'hash': _ltr(c.committedHash!),
+                            }),
+                          ),
+                        );
+                      }
+                      j--;
+                    }
+                    if (j == 0) {
+                      return TextField(
+                        controller: _msg,
+                        enabled: !done,
+                        minLines: 3,
+                        maxLines: 8,
+                        keyboardType: TextInputType.multiline,
+                        onChanged: (v) {
+                          _edited = true;
+                          c.setCommitMessage(v);
+                        },
+                        style: t.base.copyWith(color: colors.foreground),
+                        decoration: InputDecoration(
+                          labelText: c.generatingMessage
+                              ? s.t('generating')
+                              : s.t('message'),
+                          border: OutlineInputBorder(
+                            borderRadius: context.shape.xlRadius,
+                            borderSide: BorderSide(color: colors.inputBorder),
+                          ),
+                        ),
+                      );
+                    }
+                    if (j == 1) return const SizedBox(height: ReevSpacing.s2);
+                    j -= 2;
+                    if (c.scanFailed) {
+                      if (j == 0) {
+                        return Padding(
+                          padding: const EdgeInsetsDirectional.only(
+                            bottom: ReevSpacing.s2,
+                          ),
+                          child: ReevBanner(
+                            kind: ReevBannerKind.destructive,
+                            message: s.t('scanFailed'),
+                          ),
+                        );
+                      }
+                      j--;
+                    }
+                    if (c.secrets.isNotEmpty) {
+                      if (j == 0) {
+                        return Padding(
+                          padding: const EdgeInsetsDirectional.only(
+                            bottom: ReevSpacing.s2,
+                          ),
+                          child: ReevBanner(
+                            kind: ReevBannerKind.destructive,
+                            title: s.t('secretsTitle'),
+                            message:
+                                '${s.t('secretsBody')}\n${c.secrets.map((e) => s.t('secretAt', {'kind': e.kind, 'path': _ltr(e.path), 'line': e.line})).join('\n')}',
+                          ),
+                        );
+                      }
+                      j--;
+                    }
+                    if (j == 0) {
+                      return ReevPillListLabel(
+                        label: s.files(c.commitPaths.length),
+                      );
+                    }
+                    j--;
+                    if (j < c.commitCandidates.length) {
+                      final f = c.commitCandidates[j];
+                      return ReevPillRow(
+                        title: _ltr(f.name),
+                        subtitle: f.dir.isEmpty ? null : _ltr(f.dir),
+                        badge: ReviewStats(
+                          added: f.added,
+                          removed: f.removed,
+                        ),
+                        trailing: Icon(
+                          c.deselected.contains(f.path)
+                              ? Icons.radio_button_unchecked
+                              : Icons.check_circle,
+                          size: 20,
+                          color: c.deselected.contains(f.path)
+                              ? colors.foregroundSubtlest
+                              : colors.brand,
+                        ),
+                        onTap: done ? null : () => c.toggleCommitFile(f.path),
+                        semanticLabel:
+                            '${_ltr(f.path)}, ${s.t(c.deselected.contains(f.path) ? 'fileNotSelected' : 'fileSelected')}',
+                      );
+                    }
+                    return Padding(
                       padding: const EdgeInsetsDirectional.all(ReevSpacing.s3),
                       child: Text(
                         s.t('commitNote'),
                         style: t.sm.copyWith(color: colors.foregroundSubtle),
                       ),
-                    ),
-                  ],
+                    );
+                  },
                 ),
               ),
               const SizedBox(height: ReevSpacing.s2),

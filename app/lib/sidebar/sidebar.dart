@@ -456,8 +456,10 @@ class _TaskCard extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 48),
+          // Reference TaskList.tsx: the list is space-y-2, so each card
+          // carries 4dp above and below.
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
+            padding: const EdgeInsets.symmetric(vertical: 4),
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: selected ? c.selected : c.card.withValues(alpha: 0.4),
@@ -467,8 +469,9 @@ class _TaskCard extends StatelessWidget {
               ),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 40),
+                // Reference TaskListItem.tsx: pl-2.5 pr-1 py-1.5.
                 child: Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 8, 6),
+                  padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 4, 6),
                   child: Row(children: [
                     SizedBox(width: 16, height: 16, child: Center(child: status())),
                     const SizedBox(width: 8),

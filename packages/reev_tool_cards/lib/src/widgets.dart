@@ -621,8 +621,8 @@ class DiffView extends StatelessWidget {
           borderRadius: BorderRadius.circular(19),
           child: Directionality(
             textDirection: TextDirection.ltr,
-            child: ListView.builder(
-              shrinkWrap: true,
+            child: ReevLazyShrinkList.builder(
+              minItemExtent: 13,
               itemCount: lines.length,
               itemBuilder: (_, i) {
                 final (t, kind) = lines[i];

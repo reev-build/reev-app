@@ -39,8 +39,12 @@ void main() {
   }
 
   // Builder-level check of the offsets (tree scraping of a mid-flight route
-  // is timing-sensitive).
-  for (final (lang, inX, outX) in [('en', 1.0, -0.5), ('ar', -1.0, 0.5)]) {
+  // is timing-sensitive). Reference motion: in from 22% of the width, the
+  // outgoing page drifts 30% of that the other way, with a fade.
+  for (final (lang, inX, outX) in [
+    ('en', 0.22, -0.22 * 0.3),
+    ('ar', -0.22, 0.22 * 0.3),
+  ]) {
     testWidgets('slide offsets $lang: in from $inX, out to $outX', (t) async {
       const builder = ReevSlidePageTransitionsBuilder();
       final controller = AnimationController(
@@ -60,6 +64,7 @@ void main() {
           .widgetList<SlideTransition>(find.byType(SlideTransition))
           .toList();
       expect(slides, hasLength(2));
+      expect(find.byType(FadeTransition), findsWidgets);
       // Outer slide: outgoing parallax. Inner: incoming page. Positions are
       // Tween-driven; compare at the animation endpoints.
       controller.value = 0;

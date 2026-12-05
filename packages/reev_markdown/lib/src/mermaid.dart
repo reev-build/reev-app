@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:reev_design/reev_design.dart';
 
 import 'engine.dart' show fnv1a;
 import 'mermaid_budget.dart';
@@ -266,7 +267,7 @@ class _MermaidBlockState extends State<MermaidBlock> {
       case _St.done:
         final o = _out!;
         void open() => Navigator.of(context).push(
-          MaterialPageRoute<void>(
+          ReevPageSlideRoute<void>(
             builder: (_) => Scaffold(
               appBar: AppBar(title: Text(widget.labels.diagram)),
               body: InteractiveViewer(

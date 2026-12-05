@@ -179,43 +179,120 @@ class ReevPillRow extends StatelessWidget {
   }
 }
 
-/// A list of [ReevPillRow]s: separate strips, no dividers, optional section
-/// label above. Use inside a ListView (shrinkWrap) or a Column.
-class ReevPillList extends StatelessWidget {
-  const ReevPillList({super.key, this.label, required this.children});
-  final String? label;
-  final List<Widget> children;
+/// The section label of a [ReevPillList], exactly as the eager list renders
+/// it. Exposed so a [ReevPillList.builder] (or any flat lazy list mixing
+/// labels with rows) can pin the same label above its rows.
+class ReevPillListLabel extends StatelessWidget {
+  const ReevPillListLabel({super.key, required this.label});
+  final String label;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (label != null)
-          Padding(
-            padding: const EdgeInsetsDirectional.only(
-              start: ReevSpacing.s4,
-              bottom: ReevSpacing.s1,
-              top: ReevSpacing.s2,
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(
+        start: ReevSpacing.s4,
+        bottom: ReevSpacing.s1,
+        top: ReevSpacing.s2,
+      ),
+      child: Semantics(
+        header: true,
+        child: Text(
+          label,
+          style: context.typography.sm.copyWith(
+            color: reevLegibleText(
+              colors.foregroundSubtle,
+              colors.background,
+              colors.foreground,
             ),
-            child: Semantics(
-              header: true,
-              child: Text(
-                label!,
-                style: context.typography.sm.copyWith(
-                  color: reevLegibleText(
-                    colors.foregroundSubtle,
-                    colors.background,
-                    colors.foreground,
-                  ),
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A list of [ReevPillRow]s: separate strips, no dividers, optional section
+/// label above. Use inside a ListView (shrinkWrap) or a Column.
+///
+/// The default constructor takes built children. [ReevPillList.builder]
+/// takes a row closure instead: at or below [lazyThreshold] rows it builds
+/// them all and shrink-wraps (the exact shape of the eager sheet list, so
+/// the host hugs its content and the pixels are identical), and above the
+/// threshold the rows go lazy inside a 0.7-screen cap, so a sheet built
+/// around it cannot swallow the page. In an unbounded host the small path
+/// behaves exactly like the children constructor.
+class ReevPillList extends StatelessWidget {
+  // ignore_for_file: prefer_initializing_formals
+  const ReevPillList({super.key, this.label, required List<Widget> children})
+    : _children = children,
+      itemCount = null,
+      itemBuilder = null;
+
+  const ReevPillList.builder({
+    super.key,
+    this.label,
+    required this.itemCount,
+    required this.itemBuilder,
+  }) : _children = null;
+
+  final String? label;
+  final List<Widget>? _children;
+  final int? itemCount;
+  final IndexedWidgetBuilder? itemBuilder;
+
+  /// Every row is at least this tall: [ReevPill.hitHeight] plus the 4dp
+  /// vertical padding above and below the strip.
+  static const double minRowExtent = ReevPill.hitHeight + 8;
+
+  /// At or below this many rows [ReevPillList.builder] builds every row and
+  /// shrink-wraps (content height, identical to the eager list); above it
+  /// the rows go lazy inside a 0.7-screen cap.
+  static const int lazyThreshold = 12;
+
+  @override
+  Widget build(BuildContext context) {
+    final built = _children;
+    if (built != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (label != null) ReevPillListLabel(label: label!),
+          ...built,
+        ],
+      );
+    }
+    final count = itemCount!;
+    final rowBuilder = itemBuilder!;
+    final lbl = label;
+    if (count <= lazyThreshold) {
+      return ListView(
+        shrinkWrap: true,
+        children: [
+          if (lbl != null) ReevPillListLabel(label: lbl),
+          for (var i = 0; i < count; i++) rowBuilder(context, i),
+        ],
+      );
+    }
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: 0.7 * MediaQuery.sizeOf(context).height,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (lbl != null) ReevPillListLabel(label: lbl),
+          Flexible(
+            child: ListView.builder(
+              padding: EdgeInsets.zero,
+              itemCount: count,
+              itemBuilder: rowBuilder,
             ),
           ),
-        ...children,
-      ],
+        ],
+      ),
     );
   }
 }
@@ -233,18 +310,26 @@ class ReevLazyShrinkList extends StatelessWidget {
     required this.itemBuilder,
     required this.minItemExtent,
     this.padding,
+    this.lazyCount,
   });
   final int itemCount;
   final IndexedWidgetBuilder itemBuilder;
   final double minItemExtent;
   final EdgeInsetsGeometry? padding;
 
+  /// Item count used for the overflow estimate when it differs from
+  /// [itemCount]: a flat list that mixes a few static blocks with data rows
+  /// passes only its data-row count here, so the statics (some shorter than
+  /// [minItemExtent]) never inflate the estimate. Every data row must still
+  /// be at least [minItemExtent] tall.
+  final int? lazyCount;
+
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, box) {
-        final overflows =
-            box.maxHeight.isFinite && itemCount * minItemExtent >= box.maxHeight;
+        final overflows = box.maxHeight.isFinite &&
+            (lazyCount ?? itemCount) * minItemExtent >= box.maxHeight;
         return ListView.builder(
           shrinkWrap: !overflows,
           padding: padding,

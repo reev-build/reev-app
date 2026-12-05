@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:reev_design/reev_design.dart';
 
 import 'file_link.dart';
 import 'theme.dart';
@@ -209,7 +210,7 @@ class _MarkdownImageViewState extends State<MarkdownImageView> {
   }
 
   void _open(ImageProvider p) => Navigator.of(context).push(
-    MaterialPageRoute<void>(
+    ReevPageSlideRoute<void>(
       builder: (_) => Scaffold(
         appBar: AppBar(
           title: Text(

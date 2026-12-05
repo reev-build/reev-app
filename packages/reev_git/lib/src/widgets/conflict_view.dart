@@ -50,29 +50,28 @@ class GitConflictList extends StatelessWidget {
             ),
           );
         }
-        return ReevPillList(
+        return ReevPillList.builder(
           label: strings.t('git.conflict.title'),
-          children: [
-            for (final f in controller.files)
-              ReevPillRow(
-                title: '\u2066${f.path}\u2069',
-                subtitle: f.hunkCount == 0
-                    ? strings.t('git.conflict.noHunks')
-                    : strings.t('git.conflict.resolvedCount', {
-                        'resolved': strings.number(f.resolvedCount),
-                        'total': strings.number(f.hunkCount),
-                      }),
-                leading: Icon(
-                  f.isResolved
-                      ? Icons.check_circle_outline
-                      : Icons.warning_amber,
-                ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: f.hunkCount == 0
-                    ? null
-                    : () => (onOpen ?? (x) => controller.open(x.path))(f),
+          itemCount: controller.files.length,
+          itemBuilder: (context, i) {
+            final f = controller.files[i];
+            return ReevPillRow(
+              title: '\u2066${f.path}\u2069',
+              subtitle: f.hunkCount == 0
+                  ? strings.t('git.conflict.noHunks')
+                  : strings.t('git.conflict.resolvedCount', {
+                      'resolved': strings.number(f.resolvedCount),
+                      'total': strings.number(f.hunkCount),
+                    }),
+              leading: Icon(
+                f.isResolved ? Icons.check_circle_outline : Icons.warning_amber,
               ),
-          ],
+              trailing: const Icon(Icons.chevron_right),
+              onTap: f.hunkCount == 0
+                  ? null
+                  : () => (onOpen ?? (x) => controller.open(x.path))(f),
+            );
+          },
         );
       },
     );
@@ -100,53 +99,70 @@ class GitConflictFileView extends StatelessWidget {
       builder: (context, _) {
         final path = controller.openPath ?? '';
         final hunks = controller.hunks;
-        return ListView(
-          shrinkWrap: true,
+        final hasError = controller.errorMessage != null;
+        final showLoading = controller.loading && hunks.isEmpty;
+        final statics = 1 + (hasError ? 1 : 0) + (showLoading ? 1 : 0);
+        return ReevLazyShrinkList.builder(
           padding: const EdgeInsetsDirectional.all(ReevSpacing.s3),
-          children: [
-            Row(
-              children: [
-                Semantics(
-                  button: true,
-                  label: strings.t('common.back'),
-                  child: IconButton(
-                    tooltip: strings.t('common.back'),
-                    constraints: const BoxConstraints(
-                      minWidth: 44,
-                      minHeight: 44,
-                    ),
-                    onPressed: controller.close,
-                    icon: const Icon(Icons.arrow_back, size: 18),
-                  ),
-                ),
-                Expanded(
-                  child: GitCode(
-                    path,
-                    style: t.base.copyWith(
-                      color: colors.foreground,
-                      fontWeight: FontWeight.w600,
+          minItemExtent: ReevPillList.minRowExtent,
+          lazyCount: hunks.length,
+          itemCount: statics + hunks.length + (hunks.isNotEmpty ? 1 : 0),
+          itemBuilder: (context, i) {
+            if (i == 0) {
+              return Row(
+                children: [
+                  Semantics(
+                    button: true,
+                    label: strings.t('common.back'),
+                    child: IconButton(
+                      tooltip: strings.t('common.back'),
+                      constraints: const BoxConstraints(
+                        minWidth: 44,
+                        minHeight: 44,
+                      ),
+                      onPressed: controller.close,
+                      icon: const Icon(Icons.arrow_back, size: 18),
                     ),
                   ),
-                ),
-              ],
-            ),
-            if (controller.errorMessage != null)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(
-                  bottom: ReevSpacing.s2,
-                ),
-                child: GitNotice(
-                  message: controller.errorMessage!,
-                  destructive: true,
-                ),
-              ),
-            if (controller.loading && hunks.isEmpty)
-              const Padding(
-                padding: EdgeInsetsDirectional.all(ReevSpacing.s6),
-                child: Center(child: GitSpinner()),
-              ),
-            for (final h in hunks)
-              _HunkCard(
+                  Expanded(
+                    child: GitCode(
+                      path,
+                      style: t.base.copyWith(
+                        color: colors.foreground,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            }
+            var j = i - 1;
+            if (hasError) {
+              if (j == 0) {
+                return Padding(
+                  padding: const EdgeInsetsDirectional.only(
+                    bottom: ReevSpacing.s2,
+                  ),
+                  child: GitNotice(
+                    message: controller.errorMessage!,
+                    destructive: true,
+                  ),
+                );
+              }
+              j--;
+            }
+            if (showLoading) {
+              if (j == 0) {
+                return const Padding(
+                  padding: EdgeInsetsDirectional.all(ReevSpacing.s6),
+                  child: Center(child: GitSpinner()),
+                );
+              }
+              j--;
+            }
+            if (j < hunks.length) {
+              final h = hunks[j];
+              return _HunkCard(
                 key: ValueKey('hunk:$path:${h.index}'),
                 hunk: h,
                 total: hunks.length,
@@ -154,24 +170,24 @@ class GitConflictFileView extends StatelessWidget {
                 busy: controller.busy,
                 onChoose: (c, {manual}) =>
                     controller.choose(h.index, c, manualText: manual),
-              ),
-            if (hunks.isNotEmpty)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(top: ReevSpacing.s2),
-                child: Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: ReevButton(
-                    label: strings.t('git.conflict.markResolved'),
-                    onPressed: controller.allHunksResolved && !controller.busy
-                        ? () async {
-                            final ok = await controller.markResolved();
-                            if (ok) onResolved?.call();
-                          }
-                        : null,
-                  ),
+              );
+            }
+            return Padding(
+              padding: const EdgeInsetsDirectional.only(top: ReevSpacing.s2),
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: ReevButton(
+                  label: strings.t('git.conflict.markResolved'),
+                  onPressed: controller.allHunksResolved && !controller.busy
+                      ? () async {
+                          final ok = await controller.markResolved();
+                          if (ok) onResolved?.call();
+                        }
+                      : null,
                 ),
               ),
-          ],
+            );
+          },
         );
       },
     );

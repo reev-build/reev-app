@@ -317,46 +317,72 @@ class _State extends ConsumerState<ReevComposerView> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Flexible(
-            child: ListView(
-              shrinkWrap: true,
+            child: ReevLazyShrinkList.builder(
               padding: const EdgeInsetsDirectional.symmetric(
                   vertical: ReevSpacing.s1),
-              children: [
-          if (addRows.isNotEmpty) ...[
-            ReevPillList(label: addTitle, children: const []),
-            ...addRows,
-          ],
-          ReevPillList(label: widget.labels.titles.plugins, children: const []),
-          if (plugins.isEmpty)
-            _menuRow(context,
-                icon: Icons.extension_outlined, label: searching, onTap: null)
-          else
-            for (final s in plugins)
-              _menuRow(
-                context,
-                icon: Icons.extension_outlined,
-                label: s.chip.label,
-                subtitle: s.subtitle,
-                onTap: () => _pickMenuSuggestion(s),
-              ),
-          ReevPillList(label: widget.labels.titles.files, children: const []),
-          if (files.isEmpty)
-            _menuRow(context,
-                icon: Icons.insert_drive_file_outlined,
-                label: searching,
-                onTap: null)
-          else
-            for (final s in files)
-              _menuRow(
-                context,
-                icon: s.chip.id?.endsWith('/') == true
-                    ? Icons.folder_outlined
-                    : Icons.insert_drive_file_outlined,
-                label: s.chip.label,
-                subtitle: s.subtitle,
-                onTap: () => _pickMenuSuggestion(s),
-              ),
-              ],
+              // Menu rows are at least minTouchTarget tall; the section
+              // labels are static and excluded from the overflow estimate.
+              minItemExtent: ReevSpacing.minTouchTarget,
+              lazyCount: addRows.length + plugins.length + files.length,
+              itemCount: (addRows.isEmpty ? 0 : 1 + addRows.length) +
+                  1 +
+                  (plugins.isEmpty ? 1 : plugins.length) +
+                  1 +
+                  (files.isEmpty ? 1 : files.length),
+              itemBuilder: (context, i) {
+                var j = i;
+                if (addRows.isNotEmpty) {
+                  if (j == 0) return ReevPillListLabel(label: addTitle);
+                  j--;
+                  if (j < addRows.length) return addRows[j];
+                  j -= addRows.length;
+                }
+                if (j == 0) {
+                  return ReevPillListLabel(label: widget.labels.titles.plugins);
+                }
+                j--;
+                if (plugins.isEmpty) {
+                  if (j == 0) {
+                    return _menuRow(context,
+                        icon: Icons.extension_outlined,
+                        label: searching,
+                        onTap: null);
+                  }
+                  j--;
+                } else {
+                  if (j < plugins.length) {
+                    final s = plugins[j];
+                    return _menuRow(
+                      context,
+                      icon: Icons.extension_outlined,
+                      label: s.chip.label,
+                      subtitle: s.subtitle,
+                      onTap: () => _pickMenuSuggestion(s),
+                    );
+                  }
+                  j -= plugins.length;
+                }
+                if (j == 0) {
+                  return ReevPillListLabel(label: widget.labels.titles.files);
+                }
+                j--;
+                if (files.isEmpty) {
+                  return _menuRow(context,
+                      icon: Icons.insert_drive_file_outlined,
+                      label: searching,
+                      onTap: null);
+                }
+                final s = files[j];
+                return _menuRow(
+                  context,
+                  icon: s.chip.id?.endsWith('/') == true
+                      ? Icons.folder_outlined
+                      : Icons.insert_drive_file_outlined,
+                  label: s.chip.label,
+                  subtitle: s.subtitle,
+                  onTap: () => _pickMenuSuggestion(s),
+                );
+              },
             ),
           ),
           // Original: the trigger shortcuts + search note sit at the bottom

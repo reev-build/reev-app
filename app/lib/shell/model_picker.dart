@@ -153,12 +153,13 @@ class _ModelPickerBodyState extends ConsumerState<ModelPickerBody> {
         // reference has no search field in this menu.
         SizedBox(
           height: 44,
-          child: ListView(
+          child: ListView.builder(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
-            children: [
-              for (final p in widget.catalog.providers)
-                Padding(
+            itemCount: widget.catalog.providers.length,
+            itemBuilder: (context, i) {
+              final p = widget.catalog.providers[i];
+              return Padding(
                   padding: const EdgeInsetsDirectional.only(end: 8),
                   child: _ProviderChip(
                     key: ValueKey('modelPicker.provider.${p.id}'),
@@ -169,8 +170,8 @@ class _ModelPickerBodyState extends ConsumerState<ModelPickerBody> {
                       _thought = null;
                     }),
                   ),
-                ),
-            ],
+                );
+            },
           ),
         ),
         // Reference: a separator, then the Models label over the list
@@ -221,8 +222,10 @@ class _ModelPickerBodyState extends ConsumerState<ModelPickerBody> {
                 stops: [0, 0.04, 0.96, 1],
               ).createShader(rect),
               blendMode: BlendMode.dstIn,
-              child: ListView.builder(
-                shrinkWrap: true,
+              child: ReevLazyShrinkList.builder(
+                // Rows are exactly 44dp, so a catalog longer than the 296dp
+                // cap renders lazily; a short one stays content-sized.
+                minItemExtent: 44,
                 itemCount: visible.length,
                 itemBuilder: (context, i) {
                   final m = visible[i];

@@ -89,110 +89,124 @@ class _GitWorktreeSheetBodyState extends State<GitWorktreeSheetBody> {
                   ),
                 ),
               Flexible(
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    if (c.loading)
-                      const Padding(
-                        padding: EdgeInsetsDirectional.all(ReevSpacing.s4),
-                        child: Center(child: CircularProgressIndicator()),
-                      )
-                    else if (c.worktrees.isEmpty)
-                      Padding(
-                        padding: const EdgeInsetsDirectional.all(
-                          ReevSpacing.s4,
-                        ),
-                        child: Text(
-                          s.t('git.worktree.empty'),
-                          style: t.base.copyWith(
-                            color: colors.foregroundSubtle,
+                child: ReevLazyShrinkList.builder(
+                  minItemExtent: ReevPillList.minRowExtent,
+                  lazyCount:
+                      c.loading || c.worktrees.isEmpty ? 0 : c.worktrees.length,
+                  itemCount: (c.loading || c.worktrees.isEmpty
+                          ? 1
+                          : c.worktrees.length) +
+                      4 +
+                      (valid ? 1 : 0),
+                  itemBuilder: (context, i) {
+                    final dataCount =
+                        c.loading || c.worktrees.isEmpty ? 1 : c.worktrees.length;
+                    if (i < dataCount) {
+                      if (c.loading) {
+                        return const Padding(
+                          padding: EdgeInsetsDirectional.all(ReevSpacing.s4),
+                          child: Center(child: CircularProgressIndicator()),
+                        );
+                      }
+                      if (c.worktrees.isEmpty) {
+                        return Padding(
+                          padding: const EdgeInsetsDirectional.all(
+                            ReevSpacing.s4,
                           ),
-                        ),
-                      )
-                    else
-                      ReevPillList(
-                        children: [
-                          for (final w in c.worktrees) _row(context, w),
-                        ],
-                      ),
-                    const SizedBox(height: ReevSpacing.s4),
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(
-                        start: ReevSpacing.s2,
-                        bottom: ReevSpacing.s2,
-                      ),
-                      child: Text(
-                        s.t('git.worktree.new'),
-                        style: t.sm.copyWith(
-                          color: colors.foregroundSubtle,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    TextField(
-                      controller: _branch,
-                      textDirection: TextDirection.ltr,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      onChanged: (_) => setState(() {}),
-                      style: t.monoBase.copyWith(color: colors.foreground),
-                      decoration: InputDecoration(
-                        labelText: s.t('git.worktree.branch'),
-                        errorText: branch.isNotEmpty && !valid
-                            ? s.t('git.worktree.invalidBranch')
-                            : null,
-                        border: OutlineInputBorder(
-                          borderRadius: context.shape.xlRadius,
-                          borderSide: BorderSide(color: colors.inputBorder),
-                        ),
-                      ),
-                    ),
-                    Semantics(
-                      container: true,
-                      toggled: _create,
-                      child: InkWell(
-                        onTap: () => setState(() => _create = !_create),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(minHeight: 44),
-                          child: Row(
-                            children: [
-                              Icon(
-                                _create
-                                    ? Icons.check_box
-                                    : Icons.check_box_outline_blank,
-                                size: 22,
-                                color: _create
-                                    ? colors.brand
-                                    : colors.foregroundSubtle,
-                              ),
-                              const SizedBox(width: ReevSpacing.s2),
-                              Expanded(
-                                child: Text(
-                                  s.t('git.worktree.createBranch'),
-                                  style: t.base.copyWith(
-                                    color: colors.foreground,
-                                  ),
-                                ),
-                              ),
-                            ],
+                          child: Text(
+                            s.t('git.worktree.empty'),
+                            style: t.base.copyWith(
+                              color: colors.foregroundSubtle,
+                            ),
                           ),
-                        ),
-                      ),
-                    ),
-                    if (valid)
-                      Padding(
+                        );
+                      }
+                      return _row(context, c.worktrees[i]);
+                    }
+                    final j = i - dataCount;
+                    if (j == 0) return const SizedBox(height: ReevSpacing.s4);
+                    if (j == 1) {
+                      return Padding(
                         padding: const EdgeInsetsDirectional.only(
+                          start: ReevSpacing.s2,
                           bottom: ReevSpacing.s2,
                         ),
-                        child: GitCode(
-                          s.t('git.worktree.pathHint', {
-                            'path': c.suggestPath(branch),
-                          }),
-                          maxLines: 2,
-                          style: t.sm.copyWith(color: colors.foregroundSubtle),
+                        child: Text(
+                          s.t('git.worktree.new'),
+                          style: t.sm.copyWith(
+                            color: colors.foregroundSubtle,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
+                      );
+                    }
+                    if (j == 2) {
+                      return TextField(
+                        controller: _branch,
+                        textDirection: TextDirection.ltr,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        onChanged: (_) => setState(() {}),
+                        style: t.monoBase.copyWith(color: colors.foreground),
+                        decoration: InputDecoration(
+                          labelText: s.t('git.worktree.branch'),
+                          errorText: branch.isNotEmpty && !valid
+                              ? s.t('git.worktree.invalidBranch')
+                              : null,
+                          border: OutlineInputBorder(
+                            borderRadius: context.shape.xlRadius,
+                            borderSide: BorderSide(color: colors.inputBorder),
+                          ),
+                        ),
+                      );
+                    }
+                    if (j == 3) {
+                      return Semantics(
+                        container: true,
+                        toggled: _create,
+                        child: InkWell(
+                          onTap: () => setState(() => _create = !_create),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 44),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  _create
+                                      ? Icons.check_box
+                                      : Icons.check_box_outline_blank,
+                                  size: 22,
+                                  color: _create
+                                      ? colors.brand
+                                      : colors.foregroundSubtle,
+                                ),
+                                const SizedBox(width: ReevSpacing.s2),
+                                Expanded(
+                                  child: Text(
+                                    s.t('git.worktree.createBranch'),
+                                    style: t.base.copyWith(
+                                      color: colors.foreground,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    }
+                    return Padding(
+                      padding: const EdgeInsetsDirectional.only(
+                        bottom: ReevSpacing.s2,
                       ),
-                  ],
+                      child: GitCode(
+                        s.t('git.worktree.pathHint', {
+                          'path': c.suggestPath(branch),
+                        }),
+                        maxLines: 2,
+                        style: t.sm.copyWith(color: colors.foregroundSubtle),
+                      ),
+                    );
+                  },
                 ),
               ),
               const SizedBox(height: ReevSpacing.s2),

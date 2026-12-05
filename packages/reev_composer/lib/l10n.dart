@@ -51,4 +51,5 @@ ComposerLabels composerLabelsFrom(
       contextTitle: l.chatContextUsageTitle,
       contextDescription: l.chatContextUsageDescription,
       contextUsage: (used, total) => l.chatContextUsage(total, used),
+      contextCacheHitRate: l.chatContextUsageCacheHitRate,
     );

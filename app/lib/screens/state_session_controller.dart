@@ -113,6 +113,7 @@ class StateSessionController implements pane.SessionPaneController {
     this.permOptionLabelFn,
     this.showReasoningFn,
     this.usageFn,
+    this.usageCacheFn,
     this.hookGateEnabled = false,
     this.pendingLedger,
     this.events,
@@ -130,6 +131,12 @@ class StateSessionController implements pane.SessionPaneController {
   /// `setUsage`, so the ring was permanently empty (no arc, no number, no
   /// popover). Null in tests.
   final void Function(int used, int size)? usageFn;
+
+  /// The session's average cache hit rate as a 0..1 ratio, called just before
+  /// [usageFn] on every snapshot that carries usage. Null means the provider
+  /// reported none: unknown, not 0%. Separate from [usageFn] so its (int, int)
+  /// shape stays as it is.
+  final void Function(double? hitRate)? usageCacheFn;
 
   /// Hub event stream (WS client events). Engine banners arrive here as
   /// `session.updated` (payload.kind context_cleared | history_context).
@@ -1287,6 +1294,16 @@ class StateSessionController implements pane.SessionPaneController {
     if (w is! Map) return;
     final used = w['usedTokens'], size = w['maxTokens'];
     if (used is! num || size is! num || size <= 0) return;
+    // Reference `usage.cache.hitRate` is nullable and null when unknown. Absent,
+    // null or non-finite stays null; a value above 1 is a percentage.
+    final cache = u['cache'];
+    final raw = cache is Map ? cache['hitRate'] : null;
+    double? rate;
+    if (raw is num && raw.toDouble().isFinite) {
+      final d = raw.toDouble();
+      rate = d > 1 ? d / 100 : (d < 0 ? 0 : d);
+    }
+    usageCacheFn?.call(rate);
     fn(used.toInt(), size.toInt());
   }
 

@@ -80,6 +80,7 @@ class ComposerLabels {
     required this.contextTitle,
     required this.contextDescription,
     required this.contextUsage,
+    this.contextCacheHitRate = 'Average cache hit rate',
     this.queueHint,
     this.mic = 'Dictate',
     this.micStop = 'Stop dictation',
@@ -99,6 +100,7 @@ class ComposerLabels {
   final SuggestionTitles titles;
   final String contextTitle, contextDescription;
   final String Function(String used, int total) contextUsage;
+  final String contextCacheHitRate;
   final String hint, send, stop, attach, model, provider, thought;
 
   /// Whole strings per file name: "Remove {name}" and "{name}, failed".
@@ -953,6 +955,7 @@ class _State extends ConsumerState<ReevComposerView> {
             title: l.contextTitle,
             description: l.contextDescription,
             semanticLabel: l.contextUsage,
+            cacheHitRateTitle: l.contextCacheHitRate,
             showEmpty: widget.cardStyle?.compactModelGlyph == true,
           ),
           _buildMic(context),

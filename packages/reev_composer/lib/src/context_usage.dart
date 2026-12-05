@@ -16,6 +16,20 @@ String compactTokens(int n) {
   return '$n';
 }
 
+/// Reference contextUsage.tsx CACHE_HIT_RATE_DISPLAY_THRESHOLD: the popup only
+/// shows a cache hit rate at or above this. The reference bypasses it in dev
+/// builds only; there is no bypass here.
+const double kCacheHitRateDisplayThreshold = 0.78;
+
+/// Reference formatContextCacheHitRateLabel: null for unknown or below the
+/// threshold, else the percent with at most one fraction digit.
+String? cacheHitRateLabel(double? rate) {
+  if (rate == null || !rate.isFinite) return null;
+  if (rate < kCacheHitRateDisplayThreshold) return null;
+  final t = (rate * 100).toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '');
+  return '$t%';
+}
+
 /// Context window indicator: a ring (used / size) in the toolbar; tap opens
 /// the same summary the original shows ("12.3K/200K (6.2%)", title and
 /// description). Hidden without usage, like the original.
@@ -27,6 +41,7 @@ class ComposerContextUsage extends StatelessWidget {
     required this.description,
     required this.semanticLabel,
     this.showEmpty = false,
+    this.cacheHitRateTitle = 'Average cache hit rate',
   });
   final TaskUsage? usage;
 
@@ -34,6 +49,9 @@ class ComposerContextUsage extends StatelessWidget {
   /// empty, inert ring (no arc, no menu, no invented number).
   final bool showEmpty;
   final String title, description;
+
+  /// Label of the cache hit rate row in the popup.
+  final String cacheHitRateTitle;
 
   /// Whole localized sentence, e.g. "Context usage 12.3K of 200K".
   final String Function(String used, int total) semanticLabel;
@@ -71,7 +89,16 @@ class ComposerContextUsage extends StatelessWidget {
       color: const Color(0x00000000),
       elevation: 0,
       constraints: const BoxConstraints(minWidth: 240, maxWidth: 300),
-      itemBuilder: (_) => [_UsageEntry(title: title, description: description, summary: '$used/$total ($pctText)', fraction: pct)],
+      itemBuilder: (_) => [
+        _UsageEntry(
+          title: title,
+          description: description,
+          summary: '$used/$total ($pctText)',
+          fraction: pct,
+          cacheTitle: cacheHitRateTitle,
+          cacheValue: cacheHitRateLabel(u.cacheHitRate),
+        )
+      ],
       child: Semantics(
         button: true,
         label: semanticLabel(used, u.size),
@@ -112,11 +139,20 @@ class _Ring extends CustomPainter {
 }
 
 class _UsageEntry extends PopupMenuEntry<void> {
-  const _UsageEntry({required this.title, required this.description, required this.summary, required this.fraction});
-  final String title, description, summary;
+  const _UsageEntry(
+      {required this.title,
+      required this.description,
+      required this.summary,
+      required this.fraction,
+      required this.cacheTitle,
+      this.cacheValue});
+  final String title, description, summary, cacheTitle;
   final double fraction;
+
+  /// Null hides the row.
+  final String? cacheValue;
   @override
-  double get height => 120;
+  double get height => cacheValue == null ? 120 : 148;
   @override
   bool represents(void value) => false;
   @override
@@ -151,6 +187,22 @@ class _UsageEntryState extends State<_UsageEntry> {
           ),
           const SizedBox(height: ReevSpacing.s2),
           Text(widget.description, style: type.sm.copyWith(color: colors.foregroundSubtle)),
+          if (widget.cacheValue != null) ...[
+            const SizedBox(height: ReevSpacing.s2),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(
+                    child: Text(widget.cacheTitle,
+                        style: type.sm.copyWith(color: colors.foregroundSubtle))),
+                const SizedBox(width: ReevSpacing.s3),
+                Text(widget.cacheValue!,
+                    key: const ValueKey('context-cache-hit-rate'),
+                    textDirection: TextDirection.ltr,
+                    style: type.sm.copyWith(color: colors.foreground)),
+              ],
+            ),
+          ],
         ],
       ),
     );

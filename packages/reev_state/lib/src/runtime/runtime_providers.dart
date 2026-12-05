@@ -10,8 +10,17 @@ import 'nav_history.dart';
 enum TaskStatus { idle, running, waiting, error, ended }
 
 class TaskUsage {
-  const TaskUsage({required this.used, required this.size, this.costAmount, this.costCurrency});
+  const TaskUsage(
+      {required this.used,
+      required this.size,
+      this.costAmount,
+      this.costCurrency,
+      this.cacheHitRate});
   final int used, size;
+
+  /// Average cache hit rate as a 0..1 ratio, or null when the provider has not
+  /// reported cache usage. Null is unknown, not 0%.
+  final double? cacheHitRate;
   final double? costAmount;
   final String? costCurrency;
   double get fraction => size <= 0 ? 0 : (used / size).clamp(0.0, 1.0);

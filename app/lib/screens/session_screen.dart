@@ -81,6 +81,10 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   ProviderSubscription<rs.ConversationState>? _sub;
   ProviderSubscription<bool>? _reasoningSub;
   StateController<String?>? _activeSession;
+
+  /// Latest cache hit rate off the snapshot (0..1), null when unknown; read by
+  /// the usageFn that builds TaskUsage.
+  double? _cacheHitRate;
   final _tools = tc.ToolRendererRegistry();
 
   /// A tool card's expanded state, kept outside the widget (reference
@@ -132,12 +136,14 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       hubBootedAtFn: () => ref.read(hubBootedAtProvider),
       // Composer context ring: the snapshot's `usage` is the only source; it
       // used to be read by nobody, so the ring never had a number or a popover.
+      usageCacheFn: (rate) => _cacheHitRate = rate,
       usageFn: (used, size) {
         final b = ref.read(activeComposerBaseProvider);
         if (b == null) return;
         ref
             .read(rs.taskRuntimeProvider(rs.TaskKey(b.workspace, id)).notifier)
-            .setUsage(rs.TaskUsage(used: used, size: size));
+            .setUsage(rs.TaskUsage(
+                used: used, size: size, cacheHitRate: _cacheHitRate));
       },
       loadOlderFn: () =>
           ref.read(rs.conversationProvider(id).notifier).loadOlder(),

@@ -110,6 +110,9 @@ pub struct StartInfo {
     pub token: String,
 }
 
+/// Background builtin-skills seeds started in this process. Test-visible only.
+static SEED_OFFLOADED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 pub struct HubRuntime {
     pub info: StartInfo,
     registry: ServiceRegistry,
@@ -231,23 +234,92 @@ impl HubRuntime {
         r
     }
 
-/// Builtin-skills bundle seeding (assets integration): the APK ships `assets/builtin_skills`
-/// (repo `assets/builtin_skills/`); the shell or CI copies it onto the device filesystem. The ext
-/// skill-registry reads `<home>/.zcode/assets/builtin_skills` (or `REEV_BUILTIN_SKILLS_BUNDLE`).
-/// We sync from the first candidate source that carries an index.json: env
-/// `REEV_BUILTIN_SKILLS_SRC`, then `<files>/assets/builtin_skills`. Re-copy when the index differs.
-pub(crate) fn seed_builtin_skills(data_dir: &std::path::Path) {
-    fn copy_dir(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
-        fs::create_dir_all(dst)?;
-        for ent in fs::read_dir(src)? {
-            let ent = ent?;
-            let (s, d) = (ent.path(), dst.join(ent.file_name()));
-            if ent.file_type()?.is_dir() { copy_dir(&s, &d)?; } else { fs::copy(&s, &d)?; }
+    /// Builtin-skills bundle seeding (assets integration): the APK ships `assets/builtin_skills`
+    /// (repo `assets/builtin_skills/`); the shell or CI copies it onto the device filesystem. The ext
+    /// skill-registry reads `<home>/.zcode/assets/builtin_skills` (or `REEV_BUILTIN_SKILLS_BUNDLE`).
+    /// We sync from the first candidate source that carries an index.json: env
+    /// `REEV_BUILTIN_SKILLS_SRC`, then `<files>/assets/builtin_skills`. Re-copy when the index differs.
+    ///
+    /// On an app update that re-copy is the whole bundle (666 files, ~12 MB), so the start path only
+    /// decides and `seed_builtin_skills_on_start` moves the copy off-thread. First install stays
+    /// synchronous: nothing is up yet to read a half-built tree, and a reader must never find the
+    /// skills dir empty. Updates publish by rename, so a reader sees the previous complete bundle or
+    /// the new one - never a mix.
+    pub(crate) fn seed_builtin_skills(data_dir: &std::path::Path) {
+        Self::recover_bundle(data_dir);
+        let dest = Self::bundle_dest(data_dir);
+        let Some(src) = Self::bundle_src(data_dir) else {
+            // No Rust-side source. The Kotlin extractor (ReevBuiltinSkills) seeds the dest directly
+            // from APK assets; report which case we are in so an empty Skills page is diagnosable
+            // from logcat.
+            let dest_idx = dest.join("index.json");
+            if dest_idx.is_file() {
+                log::info!("REEV_SKILLS seed outcome=external count={} dest={}", Self::bundle_count(&dest_idx), dest.display());
+            } else {
+                log::warn!("REEV_SKILLS seed outcome=missing dest={} (no bundle source and nothing seeded)", dest.display());
+            }
+            return;
+        };
+        let idx = src.join("index.json");
+        let count = Self::bundle_count(&idx);
+        if Self::seed_pending_src(data_dir).is_none() {
+            log::info!("REEV_SKILLS seed outcome=current count={count} src={}", src.display());
+            return;
         }
-        Ok(())
+        match Self::copy_bundle(&src, data_dir) {
+            Ok(()) => log::info!("REEV_SKILLS seed outcome=seeded count={count} src={}", src.display()),
+            Err(e) => log::warn!("REEV_SKILLS seed outcome=error src={} err={e}", src.display()),
+        }
     }
-    let dest = data_dir.join(".zcode").join("assets").join("builtin_skills");
-    // Skill count from an index.json: array of entries, or {"skills": [...]}. 0 on any parse miss.
+
+    /// The start path: an update re-copies the bundle on its own thread, so the hub and every
+    /// `state_json` read do not wait for it (`ffi::start_json` holds the RUNTIME mutex for all of
+    /// `start_inner`). Anything else - first install, already current, no bundle - runs here, where it
+    /// is either free or needed before a reader can ask.
+    fn seed_builtin_skills_on_start(data_dir: &std::path::Path) {
+        let seeded = Self::bundle_dest(data_dir).join("index.json").is_file();
+        let pending = Self::seed_pending_src(data_dir);
+        if seeded && pending.is_some() {
+            let d = data_dir.to_path_buf();
+            SEED_OFFLOADED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            log::info!("REEV_SKILLS seed outcome=deferred (update, copy on reev-skills-seed)");
+            let spawned = std::thread::Builder::new()
+                .name("reev-skills-seed".into())
+                .spawn(move || Self::seed_builtin_skills(&d));
+            if let Err(e) = spawned {
+                // A thread we cannot start is not a reason to leave the bundle stale with no record.
+                log::warn!("REEV_SKILLS seed outcome=error spawn failed err={e}; copying on the start path");
+                Self::seed_builtin_skills(data_dir);
+            }
+            return;
+        }
+        Self::seed_builtin_skills(data_dir);
+    }
+
+    /// Background seeds started in this process (a test asserts an update goes off the start path).
+    #[cfg(test)]
+    fn seed_offload_count() -> usize {
+        SEED_OFFLOADED.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// `<files>/.zcode/assets/builtin_skills`: what the extension skill registry reads
+    /// (`reev_extensions::skill_registry::resolve_bundle_dir`) and the only dir this seed writes.
+    fn bundle_dest(data_dir: &std::path::Path) -> std::path::PathBuf {
+        data_dir.join(".zcode").join("assets").join("builtin_skills")
+    }
+
+    /// First candidate source that carries an index.json.
+    fn bundle_src(data_dir: &std::path::Path) -> Option<std::path::PathBuf> {
+        [
+            std::env::var("REEV_BUILTIN_SKILLS_SRC").ok().map(std::path::PathBuf::from),
+            Some(data_dir.join("assets").join("builtin_skills")),
+        ]
+        .into_iter()
+        .flatten()
+        .find(|src| src.join("index.json").is_file())
+    }
+
+    /// Skill count from an index.json: array of entries, or {"skills": [...]}. 0 on any parse miss.
     fn bundle_count(idx: &std::path::Path) -> usize {
         let Ok(bytes) = fs::read(idx) else { return 0 };
         match serde_json::from_slice::<serde_json::Value>(&bytes) {
@@ -256,34 +328,55 @@ pub(crate) fn seed_builtin_skills(data_dir: &std::path::Path) {
             Err(_) => 0,
         }
     }
-    let candidates: Vec<std::path::PathBuf> = [
-        std::env::var("REEV_BUILTIN_SKILLS_SRC").ok().map(std::path::PathBuf::from),
-        Some(data_dir.join("assets").join("builtin_skills")),
-    ].into_iter().flatten().collect();
-    for src in candidates {
-        let idx = src.join("index.json");
-        if !idx.is_file() { continue; }
-        let fresh = fs::read(&idx).ok();
-        let current = fs::read(dest.join("index.json")).ok();
-        if fresh.is_some() && fresh == current {
-            log::info!("REEV_SKILLS seed outcome=current count={} src={}", bundle_count(&idx), src.display());
-            return; // already seeded
-        }
-        match copy_dir(&src, &dest) {
-            Ok(()) => log::info!("REEV_SKILLS seed outcome=seeded count={} src={}", bundle_count(&idx), src.display()),
-            Err(e) => log::warn!("REEV_SKILLS seed outcome=error src={} err={e}", src.display()),
-        }
-        return;
+
+    /// The source of a pending re-copy: Some when a source exists and its index.json differs from the
+    /// seeded one. Two small file reads, so it is safe to run on the start path.
+    fn seed_pending_src(data_dir: &std::path::Path) -> Option<std::path::PathBuf> {
+        let src = Self::bundle_src(data_dir)?;
+        let fresh = fs::read(src.join("index.json")).ok()?;
+        let current = fs::read(Self::bundle_dest(data_dir).join("index.json")).ok();
+        if current.as_deref() == Some(fresh.as_slice()) { None } else { Some(src) }
     }
-    // No Rust-side source. The Kotlin extractor (ReevBuiltinSkills) seeds the dest directly from
-    // APK assets; report which case we are in so an empty Skills page is diagnosable from logcat.
-    let dest_idx = dest.join("index.json");
-    if dest_idx.is_file() {
-        log::info!("REEV_SKILLS seed outcome=external count={} dest={}", bundle_count(&dest_idx), dest.display());
-    } else {
-        log::warn!("REEV_SKILLS seed outcome=missing dest={} (no bundle source and nothing seeded)", dest.display());
+
+    /// Finish a publish that was killed between its two renames, and drop a half-copied staging tree.
+    fn recover_bundle(data_dir: &std::path::Path) {
+        let assets = data_dir.join(".zcode").join("assets");
+        let _ = fs::remove_dir_all(assets.join(".builtin_skills.staging"));
+        let dest = Self::bundle_dest(data_dir);
+        let old = assets.join(".builtin_skills.old");
+        if !dest.exists() && old.is_dir() {
+            let _ = fs::rename(&old, &dest);
+        }
     }
-}
+
+    /// Copy the bundle into place: build the whole tree in a staging dir, then publish by rename, so a
+    /// reader sees the previous complete bundle or the new one and never a half-copied mix.
+    fn copy_bundle(src: &std::path::Path, data_dir: &std::path::Path) -> std::io::Result<()> {
+        let assets = data_dir.join(".zcode").join("assets");
+        let dest = Self::bundle_dest(data_dir);
+        let staging = assets.join(".builtin_skills.staging");
+        let old = assets.join(".builtin_skills.old");
+        fs::create_dir_all(&assets)?;
+        let _ = fs::remove_dir_all(&staging);
+        Self::copy_dir(src, &staging)?;
+        if dest.exists() {
+            let _ = fs::remove_dir_all(&old);
+            fs::rename(&dest, &old)?;
+        }
+        fs::rename(&staging, &dest)?;
+        let _ = fs::remove_dir_all(&old);
+        Ok(())
+    }
+
+    fn copy_dir(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+        fs::create_dir_all(dst)?;
+        for ent in fs::read_dir(src)? {
+            let ent = ent?;
+            let (s, d) = (ent.path(), dst.join(ent.file_name()));
+            if ent.file_type()?.is_dir() { Self::copy_dir(&s, &d)?; } else { fs::copy(&s, &d)?; }
+        }
+        Ok(())
+    }
 
     fn start_inner(cfg: StartConfig, model: Option<Arc<dyn reev_agent_core::ModelClient>>) -> Result<Self, String> {
         let t_start = std::time::Instant::now();
@@ -301,7 +394,7 @@ pub(crate) fn seed_builtin_skills(data_dir: &std::path::Path) {
         // Review/memory/checkpoint services resolve <ZCODE_DATA_BASE_DIR>/...; keep it equal to files_dir so
         // the snapshot store (files_dir/snapshots) and the review reads agree. Set before any worker thread starts.
         std::env::set_var("ZCODE_DATA_BASE_DIR", &data_dir);
-        Self::seed_builtin_skills(&data_dir);
+        Self::seed_builtin_skills_on_start(&data_dir);
         // Default Android workspace root: Kotlin normally passes one; when it does not, fall back
         // to <files>/workspace. The Files panel lists it, so it must exist before the first session.
         let workspace = if cfg.workspace.as_os_str().is_empty() { cfg.files_dir.join("workspace") } else { cfg.workspace.clone() };
@@ -932,6 +1025,129 @@ mod bundled_skills_tests {
         fs::write(src.join("index.json"), r#"{"skills":[{"id":"pdf"},{"id":"xlsx"}]}"#).unwrap();
         crate::HubRuntime::seed_builtin_skills(&files);
         assert!(dest.join("xlsx").join("SKILL.md").is_file(), "a changed index must re-copy the bundle");
+    }
+
+    /// First install stays on the start path on purpose: the hub is not serving yet, so the copy
+    /// cannot delay anyone, and going off-thread would let a reader find an empty skills dir.
+    #[test]
+    fn a_first_install_seeds_before_start_returns() {
+        let t = tempfile::tempdir().unwrap();
+        let files = t.path().join("files");
+        let src = files.join("assets").join("builtin_skills");
+        fs::create_dir_all(src.join("pdf")).unwrap();
+        fs::write(src.join("pdf").join("SKILL.md"), "---\nname: pdf\n---\nbody").unwrap();
+        fs::write(src.join("index.json"), r#"{"skills":[{"id":"pdf"}]}"#).unwrap();
+        let before = crate::HubRuntime::seed_offload_count();
+        crate::HubRuntime::seed_builtin_skills_on_start(&files);
+        assert_eq!(crate::HubRuntime::seed_offload_count(), before, "first install must not go off-thread");
+        let dest = files.join(".zcode").join("assets").join("builtin_skills");
+        assert!(dest.join("index.json").is_file(), "the tree must be complete when start returns");
+        assert!(dest.join("pdf").join("SKILL.md").is_file());
+    }
+
+    /// The copy an app update triggers runs on its own thread - that is the whole point of the split -
+    /// and the tree that lands is complete, with no staging or previous tree left behind.
+    #[test]
+    fn an_update_seeds_off_the_start_path_and_publishes_a_complete_tree() {
+        let t = tempfile::tempdir().unwrap();
+        let files = t.path().join("files");
+        let src = files.join("assets").join("builtin_skills");
+        fs::create_dir_all(src.join("pdf")).unwrap();
+        fs::write(src.join("pdf").join("SKILL.md"), "---\nname: pdf\n---\nv1").unwrap();
+        fs::write(src.join("index.json"), r#"{"skills":[{"id":"pdf"}]}"#).unwrap();
+        crate::HubRuntime::seed_builtin_skills(&files);
+        let dest = files.join(".zcode").join("assets").join("builtin_skills");
+        assert!(dest.join("index.json").is_file());
+
+        // the next app version ships a bigger bundle
+        fs::create_dir_all(src.join("xlsx")).unwrap();
+        fs::write(src.join("xlsx").join("SKILL.md"), "---\nname: xlsx\n---\nv2").unwrap();
+        fs::write(src.join("index.json"), r#"{"skills":[{"id":"pdf"},{"id":"xlsx"}]}"#).unwrap();
+        let before = crate::HubRuntime::seed_offload_count();
+        crate::HubRuntime::seed_builtin_skills_on_start(&files);
+        assert_eq!(crate::HubRuntime::seed_offload_count(), before + 1, "an update must not copy on the start path");
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            let idx = fs::read_to_string(dest.join("index.json")).unwrap_or_default();
+            if idx.contains("xlsx") {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "the background seed never published: {idx}");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(dest.join("xlsx").join("SKILL.md").is_file(), "the new skill must land with the new index");
+        assert!(!files.join(".zcode/assets/.builtin_skills.staging").exists(), "no staging tree may be left behind");
+        assert!(!files.join(".zcode/assets/.builtin_skills.old").exists(), "no previous tree may be left behind");
+        let ws = files.join("workspace");
+        fs::create_dir_all(&ws).unwrap();
+        let names = crate::skills_glue::skills_live(&files, ws.to_string_lossy().as_ref());
+        assert!(names.contains(&"xlsx".to_string()), "seeded skill not visible: {names:?}");
+    }
+
+    /// A reader that asks while an update is being published sees the previous complete bundle or the
+    /// new one: any index.json it can open names skills whose bodies are already on disk.
+    #[test]
+    fn a_reader_never_sees_a_half_seeded_tree() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let t = tempfile::tempdir().unwrap();
+        let files = t.path().join("files");
+        let src = files.join("assets").join("builtin_skills");
+        fs::create_dir_all(src.join("s0")).unwrap();
+        fs::write(src.join("s0").join("SKILL.md"), "v0").unwrap();
+        fs::write(src.join("index.json"), r#"{"skills":[{"id":"s0"}]}"#).unwrap();
+        crate::HubRuntime::seed_builtin_skills(&files);
+        let dest = files.join(".zcode").join("assets").join("builtin_skills");
+
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let s2 = stop.clone();
+        let d2 = dest.clone();
+        let reader = std::thread::spawn(move || {
+            let mut reads = 0usize;
+            while !s2.load(Ordering::Relaxed) {
+                let Ok(bytes) = fs::read(d2.join("index.json")) else { continue };
+                let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) else { continue };
+                for e in v["skills"].as_array().cloned().unwrap_or_default() {
+                    let id = e["id"].as_str().unwrap_or("");
+                    assert!(
+                        d2.join(id).join("SKILL.md").is_file(),
+                        "reader saw {id} in index.json with no body on disk"
+                    );
+                }
+                reads += 1;
+            }
+            reads
+        });
+        for i in 1..=5 {
+            let id = format!("s{i}");
+            fs::create_dir_all(src.join(&id)).unwrap();
+            fs::write(src.join(&id).join("SKILL.md"), format!("v{i}")).unwrap();
+            let mut ids: Vec<String> = (0..=i).map(|n| format!("{{\"id\":\"s{n}\"}}")).collect();
+            ids.dedup();
+            fs::write(src.join("index.json"), format!("{{\"skills\":[{}]}}", ids.join(","))).unwrap();
+            crate::HubRuntime::seed_builtin_skills(&files);
+        }
+        stop.store(true, Ordering::Relaxed);
+        let reads = reader.join().unwrap();
+        assert!(reads > 0, "the reader never observed a complete bundle");
+    }
+
+    /// A publish killed between its two renames leaves the previous tree at `.builtin_skills.old` with
+    /// no dest. The next start must put it back instead of reading as "never seeded".
+    #[test]
+    fn a_publish_killed_between_its_renames_is_recovered() {
+        let t = tempfile::tempdir().unwrap();
+        let files = t.path().join("files");
+        let assets = files.join(".zcode").join("assets");
+        let old = assets.join(".builtin_skills.old");
+        fs::create_dir_all(old.join("pdf")).unwrap();
+        fs::write(old.join("pdf").join("SKILL.md"), "body").unwrap();
+        fs::write(old.join("index.json"), r#"{"skills":[{"id":"pdf"}]}"#).unwrap();
+        crate::HubRuntime::seed_builtin_skills(&files);
+        let dest = assets.join("builtin_skills");
+        assert!(dest.join("index.json").is_file(), "the previous tree must be restored, not lost");
+        assert!(dest.join("pdf").join("SKILL.md").is_file());
+        assert!(!old.exists(), "the recovered tree must not also stay behind");
     }
 }
 

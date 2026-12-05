@@ -105,7 +105,8 @@ pub fn build_agent_allow(
     ecfg.default_cwd = Some(workspace.to_string_lossy().into_owned());
     let eng = reev_agent_core::Engine::new(ecfg);
     // Scheduled automations: tick every 30 s over `<files>/.zcode/v2/scheduler.json` (the store the scheduler/* channel
-    // edits; `home` of the extension channels is files_dir). Pushes go to stderr until the host notify channel is wired.
+    // edits; `home` of the extension channels is files_dir). The scheduler's own pushes go to stderr; the
+    // marketplace sink below uses the engine's host notify channel instead.
     let runner = reev_agent_core::AutomationRunner::new(
         eng.clone(),
         Arc::new(crate::micro::SchedulerPort(reev_extensions::scheduler::Scheduler::new(&files_dir.join(".zcode").join("v2")))),
@@ -114,7 +115,7 @@ pub fn build_agent_allow(
     runner.spawn(30);
     std::mem::forget(runner); // lives as long as the process; the timer holds only a weak ref otherwise
     // Marketplace: `plugins/*` agent methods (the Node CLI used to answer these). The sink is the
-    // engine's own host push (`Engine::notify_host`), so a plugin operation's progress reaches the app
+    // engine's own host push (`Engine::host_notify`), so a plugin operation's progress reaches the app
     // on the channel session events already use instead of being written to stderr and dropped.
     let plugin_sink: reev_extensions::plugins_agent::NotifySink = {
         let e = eng.clone();

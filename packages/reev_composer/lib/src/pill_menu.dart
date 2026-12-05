@@ -238,7 +238,7 @@ class _PillEntryState<T> extends State<_PillEntry<T>> {
     required VoidCallback onTap,
   }) {
     final colors = context.colors;
-    return InkWell(
+    final row = InkWell(
       key: key,
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),
@@ -286,6 +286,12 @@ class _PillEntryState<T> extends State<_PillEntry<T>> {
           ],
         ]),
       ),
+    );
+    // The selection is drawn - tint, weight, check - and drawn is not said:
+    // without this a screen reader reads the provider or model name and never
+    // that it is the current one.
+    return MergeSemantics(
+      child: Semantics(selected: selected ? true : null, child: row),
     );
   }
 

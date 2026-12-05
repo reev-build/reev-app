@@ -312,15 +312,15 @@ impl ProviderDirectory {
         let dy = self.dynamic.read().unwrap_or_else(|e| e.into_inner());
         let mut rules: Vec<Value> = vec![];
         let mut sel = None;
+        let mut provider_order: Vec<String> = vec![];
         if let Some(file) = &self.file {
             if let Ok(raw) = std::fs::read_to_string(file) {
                 if let Some(doc) = serde_json::from_str::<Value>(&raw).ok().and_then(|v| reev_services::provider_config::Doc::decode(&v).ok()) {
-                    let mut providers = doc.providers;
-                    if let Some(order) = &doc.provider_order {
-                        providers.sort_by_key(|p| order.iter().position(|o| o.as_str() == p["providerId"].as_str().unwrap_or("")).unwrap_or(usize::MAX));
-                    }
-                    for p in providers {
-                        if p["enabled"] == false { continue; }
+                    if let Some(order) = &doc.provider_order { provider_order = order.clone(); }
+                    for p in doc.providers {
+                        // Reference resolver.ts: account providers ignore a stale `enabled:false`
+                        // (accounts have no global disable; other eligibility checks still apply).
+                        if p["enabled"] == false && !crate::runtime::is_account_rule(&p) { continue; }
                         rules.push(self.with_template(&p, &dy.remote_templates));
                     }
                     sel = doc.default_model_selection;
@@ -328,13 +328,28 @@ impl ProviderDirectory {
             }
         }
         for p in dy.external.iter().chain(dy.managed.iter()).chain(dy.accounts.iter()).chain(dy.remote_providers.iter()) {
-            if p["enabled"] == false || rules.iter().any(|r| r["providerId"] == p["providerId"]) { continue; }
+            if (p["enabled"] == false && !crate::runtime::is_account_rule(p)) || rules.iter().any(|r| r["providerId"] == p["providerId"]) { continue; }
             rules.push(self.with_template(p, &dy.remote_templates));
         }
         let chatgpt: Value = serde_json::from_str(CHATGPT_PLAN).unwrap();
+        let builtin_ids: std::collections::HashSet<&str> = self.builtin["providerRules"].as_array().into_iter().flatten().chain(std::iter::once(&chatgpt)).filter_map(|p| p["providerId"].as_str()).collect();
         for p in self.builtin["providerRules"].as_array().into_iter().flatten().chain(std::iter::once(&chatgpt)) {
             if !rules.iter().any(|r| r["providerId"] == p["providerId"]) { rules.push(p.clone()); }
         }
+        // Reference resolver.ts resolveProviderOrder: family-group providers first (source order), then
+        // resolveOwnedOrder over the rest — unsorted built-ins before the user's providerOrder, unsorted
+        // personal/external providers after.
+        fn move_matching(pred: impl Fn(&Value) -> bool, rest: &mut Vec<Value>, out: &mut Vec<Value>) {
+            let mut i = 0;
+            while i < rest.len() { if pred(&rest[i]) { out.push(rest.remove(i)); } else { i += 1; } }
+        }
+        let (family, mut rest): (Vec<Value>, Vec<Value>) = rules.into_iter().partition(|p| matches!(p["config"]["group"].as_str(), Some("zai-family") | Some("bigmodel-family")));
+        let mut ordered: Vec<Value> = vec![];
+        move_matching(|p| { let id = p["providerId"].as_str().unwrap_or(""); builtin_ids.contains(id) && !provider_order.iter().any(|o| o == id) }, &mut rest, &mut ordered);
+        for o in &provider_order { move_matching(|p| p["providerId"].as_str() == Some(o.as_str()), &mut rest, &mut ordered); }
+        ordered.extend(rest);
+        let mut rules = family;
+        rules.extend(ordered);
         (rules, sel)
     }
     /// Models for `settings.model.available`: one entry per enabled provider model, ordered by provider then
@@ -372,8 +387,10 @@ impl ProviderDirectory {
             let personal_ids = strs("personalModelIds");
             // Reference owned-order.ts resolveOwnedOrder: unsorted builtin models stay BEFORE the user's
             // order, unsorted personal stay AFTER — a remote-added builtin model must not land at the end.
-            let builtin = strs("builtinModelIds");
-            let personal: Vec<String> = personal_ids.into_iter().filter(|m| !builtin.contains(m)).collect();
+            // Ids are unique-in-order (reference uniqueInOrder).
+            let mut seen = std::collections::HashSet::new();
+            let builtin: Vec<String> = strs("builtinModelIds").into_iter().filter(|m| seen.insert(m.clone())).collect();
+            let personal: Vec<String> = personal_ids.into_iter().filter(|m| !builtin.contains(m) && seen.insert(m.clone())).collect();
             let order = strs("modelOrder");
             let mut ids: Vec<String> = builtin.iter().filter(|m| !order.contains(m)).cloned().collect();
             for o in &order {
@@ -602,6 +619,54 @@ mod tests {
         let c = d.catalog(&crate::rules::ModelRules::builtin());
         let got: Vec<&str> = c.iter().filter_map(|e| e["ref"]["modelId"].as_str()).filter(|m| m.starts_with('m')).collect();
         assert_eq!(got, ["m2", "m1"], "provider B (reordered first) lists its model before provider A");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn load_orders_providers_family_first_then_unsorted_builtin_then_provider_order() {
+        // Reference resolver.ts resolveProviderOrder: family-group providers first (source order), then
+        // unsorted built-ins, then the user's providerOrder, then unsorted personal providers.
+        use reev_services::provider_config::ProviderConfigService;
+        let dir = std::env::temp_dir().join(format!("reev-oo2-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("provider_config.json");
+        let _ = std::fs::remove_file(&file);
+        let svc = ProviderConfigService::new(file.clone());
+        svc.create_personal_provider(&json!({"providerName":"A","initialConfig":{"api":{"type":"openai-chat-completions","baseUrl":"https://x"},"access":{"type":"api-key","apiKey":"k"},"personalModelIds":["m1"]}})).unwrap();
+        svc.create_personal_provider(&json!({"providerName":"B","initialConfig":{"api":{"type":"openai-chat-completions","baseUrl":"https://x"},"access":{"type":"api-key","apiKey":"k"},"personalModelIds":["m2"]}})).unwrap();
+        let v = svc.get_view().unwrap();
+        let (pa, pb) = (v["providers"][0]["providerId"].as_str().unwrap().to_string(), v["providers"][1]["providerId"].as_str().unwrap().to_string());
+        svc.reorder_personal_providers(&[pb.clone(), pa.clone()]).unwrap();
+        let d = ProviderDirectory::from_file(file);
+        let (rules, _) = d.load();
+        let pids: Vec<String> = rules.iter().filter_map(|r| r["providerId"].as_str().map(String::from)).collect();
+        let fam = |p: &str| p.starts_with("account:zai-") || p.starts_with("account:bigmodel-");
+        assert!(pids[..10].iter().all(|p| fam(p)), "family block leads: {pids:?}");
+        assert!(!pids[10..].iter().any(|p| fam(p)), "family only in the lead block: {pids:?}");
+        let im = pids.iter().position(|p| p == "mock").unwrap();
+        let ic = pids.iter().position(|p| p == "account:chatgpt-plan").unwrap();
+        let ib = pids.iter().position(|p| p == &pb).unwrap();
+        let ia = pids.iter().position(|p| p == &pa).unwrap();
+        assert!(im >= 10 && ic >= 10 && im < ib && ic < ib && ib < ia, "unsorted built-ins before providerOrder, personal in order: {pids:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn load_keeps_account_provider_with_stale_disabled_flag() {
+        // Reference resolver.ts: `enabled` is forced true for account access types; a stale overlay value
+        // must not permanently disable the account. Non-account providers still honor enabled:false.
+        let dir = std::env::temp_dir().join(format!("reev-oo2b-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("provider_config.json");
+        // Stored overlays for account providers cannot carry `access` (service-side validation); the
+        // enabled:false here is the stale value the reference resolver ignores for account types.
+        std::fs::write(&file, r#"{"schemaVersion":1,"config":{"providerConfigRules":{"providerRules":[
+            {"providerId":"account:zai-individual-coding-plan","providerName":"Z","enabled":false,"config":{"api":{"type":"anthropic-messages","baseUrl":"https://api.z.ai/api/anthropic"},"personalModelIds":["mx"]}},
+            {"providerId":"personal:plain","providerName":"P","enabled":false,"config":{"api":{"type":"openai-chat-completions","baseUrl":"https://x"},"access":{"type":"api-key","apiKey":"k"},"personalModelIds":["my"]}}
+        ]},"modelConfigRules":{"providerModelRules":[],"manualProviderModelRules":[]}}}"#).unwrap();
+        let d = ProviderDirectory::from_file(file);
+        let (rules, _) = d.load();
+        let z = rules.iter().find(|r| r["providerId"] == "account:zai-individual-coding-plan").expect("account provider kept despite enabled:false");
+        assert_eq!(z["providerName"], "Z", "the stored overlay won over the bare built-in fallback");
+        assert!(!rules.iter().any(|r| r["providerId"] == "personal:plain"), "non-account provider honors enabled:false");
         let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]

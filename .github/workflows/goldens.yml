@@ -56,22 +56,37 @@ jobs:
           git checkout -- packages/reev_settings/test/goldens
           for f in skills_catalog_bundle_en_dark_390 skills_catalog_bundle_full_en_dark usage_firstday_en_dark_390 usage_ar_dark_lg usage_en_light_lg; do cp /tmp/keep/$f.png packages/reev_settings/test/goldens/; done
 
+      - name: re-cut hunks_rtl (approved)
+        continue-on-error: true
+        run: |
+          (cd packages/reev_code && flutter test --update-goldens test/widget_test.dart) || echo "NOTE: other reev_code tests failed"
+          cp packages/reev_code/test/goldens/hunks_rtl.png /tmp/keep/
+          git checkout -- packages/reev_code/test/goldens
+          cp /tmp/keep/hunks_rtl.png packages/reev_code/test/goldens/
+
+      - name: show the lockfile diff
+        run: |
+          git diff --stat -- app/pubspec.lock
+          git diff --numstat -- app/pubspec.lock
+          git diff -U0 -- app/pubspec.lock | grep -E '^[-+]  [a-z_0-9]+:$|^[-+]    version:' | head -80
+
       - name: commit and push
         run: |
           set -e
           git config user.name "Ahmed Elmohands"
           git config user.email "ahmedabdo29cc@gmail.com"
-          git add -A -- app/test/goldens packages/reev_review/test/goldens packages/reev_settings/test/goldens
+          git add -A -- app/test/goldens packages/reev_review/test/goldens packages/reev_settings/test/goldens packages/reev_code/test/goldens app/pubspec.lock
           if git diff --cached --quiet; then
             echo "no golden changes"
             exit 0
           fi
           git diff --cached --stat
           git commit -F - <<'MSG'
-          test(goldens): re-cut nine approved goldens on the Linux runner
+          test(goldens): re-cut approved goldens and record app/pubspec.lock on the Linux runner
 
           sidebar_ar, sidebar_en, review_file_ltr, review_file_rtl,
           skills_catalog_bundle_en_dark_390, skills_catalog_bundle_full_en_dark,
-          usage_firstday_en_dark_390, usage_ar_dark_lg, usage_en_light_lg.
+          usage_firstday_en_dark_390, usage_ar_dark_lg, usage_en_light_lg,
+          hunks_rtl. app/pubspec.lock is the set resolved on this runner.
           MSG
           git push "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" HEAD:wip-stack

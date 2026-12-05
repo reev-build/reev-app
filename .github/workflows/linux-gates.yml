@@ -9,8 +9,8 @@ on:
   push:
     branches: [wip-stack]
 # A push never cancels a gate that is already running: the group is per commit,
-# so every pushed head keeps its own verdict. Jobs are path-filtered by the
-# `changes` job; workflow_dispatch always runs all three.
+# so every pushed head keeps its own verdict. Every run executes all three
+# jobs: the `changes` job no longer filters by path.
 concurrency:
   group: linux-gates-${{ github.sha }}
   cancel-in-progress: false
@@ -27,29 +27,9 @@ jobs:
         with: { fetch-depth: 0 }
       - id: f
         run: |
-          rust=false; dart=false; android=false
-          before="${{ github.event.before }}"
-          if [ "${{ github.event_name }}" != push ] || [ -z "$before" ] || \
-             [ "$before" = 0000000000000000000000000000000000000000 ] || \
-             ! git cat-file -e "$before^{commit}" 2>/dev/null; then
-            rust=true; dart=true; android=true
-          else
-            files=$(git diff --name-only "$before" "${{ github.sha }}")
-            echo "$files"
-            # backend sources and tests: Rust gate
-            echo "$files" | grep -qE '^backend/' && rust=true
-            # app and packages: Dart analyze + full flutter test (includes l10n/gen tests);
-            # the ws fixtures live in backend/crates/reev-protocol/tests/fixtures
-            echo "$files" | grep -qE '^(app/|packages/)|^backend/crates/reev-protocol/tests/fixtures/' && dart=true
-            # android, build files, workflows: everything
-            if echo "$files" | grep -qE '^(android/|\.github/|backend/Cargo\.(toml|lock)$|backend/rust-toolchain)'; then
-              rust=true; dart=true; android=true
-            fi
-            # Kotlin/gradle under app/android: the NDK job is the nearest check in this workflow
-            echo "$files" | grep -qE '^app/android/' && android=true
-            # the NDK cross-check covers reev-agent-models
-            echo "$files" | grep -qE '^backend/crates/reev-agent-models/Cargo\.toml$' && android=true
-          fi
+          # Every run on wip-stack runs all three jobs. A path filter let a push
+          # that ended in one backend test file skip dart and android-aarch64.
+          rust=true; dart=true; android=true
           echo "rust=$rust dart=$dart android=$android"
           { echo "rust=$rust"; echo "dart=$dart"; echo "android=$android"; } >> "$GITHUB_OUTPUT"
   dart-gates:

@@ -306,6 +306,7 @@ impl Tool for ManageHarness {
                     return Err(bad("invalid rule".into()));
                 }
                 let add = action == "add_rule";
+                let mut removed = false;
                 self.harness
                     .update(|c| {
                         let list = if kind == "ask" { &mut c.ask } else { &mut c.deny };
@@ -317,11 +318,20 @@ impl Tool for ManageHarness {
                                 list.push(rule.clone());
                             }
                         } else {
+                            let before = list.len();
                             list.retain(|r| *r != rule);
+                            removed = list.len() != before;
                         }
                         Ok(())
                     })
                     .map_err(bad)?;
+                if !add && !removed {
+                    // "Removed" for a rule that was never there is a claim about the config that is
+                    // not true, and the model then believes the rule is gone.
+                    return Ok(ToolOutput::err(format!(
+                        "no {kind} rule matching `{rule}` to remove; the rules are unchanged"
+                    )));
+                }
                 Ok(ToolOutput::ok(format!("{} {kind} rule: {rule}", if add { "Added" } else { "Removed" })))
             }
             "set_tool" => {
@@ -449,6 +459,20 @@ fn _unused(_: Map<String, Value>) {}
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn removing_a_rule_that_is_not_there_is_a_failure() {
+        let (d, ctx, r, h) = setup(Mode::Yolo, Answer::Deny);
+        let _ = d;
+        let o = r.execute(&ctx, "ManageHarness", json!({"action":"remove_rule","kind":"deny","rule":"Bash(curl:*)"}));
+        assert!(o.is_error, "`Removed` for a rule that was never there is a false claim: {}", o.text);
+        assert!(o.text.contains("no deny rule matching"), "{}", o.text);
+        let (c, _v) = h.snapshot();
+        assert!(c.deny.is_empty());
+        // and removing one that is there still works
+        assert!(!r.execute(&ctx, "ManageHarness", json!({"action":"add_rule","kind":"deny","rule":"Bash(curl:*)"})).is_error);
+        assert!(!r.execute(&ctx, "ManageHarness", json!({"action":"remove_rule","kind":"deny","rule":"Bash(curl:*)"})).is_error);
+    }
+
     use super::*;
     use crate::perm::{Answer, FixedAsker, Mode, Permissions};
     use crate::Registry;

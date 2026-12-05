@@ -185,7 +185,14 @@ impl Tool for Doctor {
             out.push_str(&format!("{mark}  {}: {detail}\n", p.title));
         }
         if out.is_empty() {
-            out.push_str("skip: no such check id\n");
+            // Asking for a check that does not exist is a failed request, not a skipped one, and the
+            // model needs the ids to pick a real one.
+            let ids: Vec<String> = self.probes.iter().map(|p| p.id.to_string()).collect();
+            return Ok(ToolOutput::err(format!(
+                "no check with id `{}`; the checks are {}",
+                only.unwrap_or(""),
+                ids.join(", ")
+            )));
         }
         let summary = format!("{} check(s) failed", fails);
         let mut o = ToolOutput::ok(format!("{out}{summary}"));
@@ -198,6 +205,17 @@ impl Tool for Doctor {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_unknown_check_id_is_a_failure_that_lists_the_ids() {
+        let mut r = crate::Registry::with_builtin();
+        r.register(std::sync::Arc::new(Doctor::new("p", &[])));
+        let d = tempfile::tempdir().unwrap();
+        let ctx = crate::ctx_for_tests(d.path());
+        let o = r.execute(&ctx, "Doctor", json!({"check":"cache layout stability"}));
+        assert!(o.is_error, "an unknown check id is a failed request: {}", o.text);
+        assert!(o.text.contains("no check with id"), "{}", o.text);
+    }
+
     use super::*;
 
     fn defs() -> Vec<Value> {

@@ -275,6 +275,12 @@ impl Tool for RepoMap {
         let (root, note) = root_reported(ctx, &input)?;
         let max = num_arg(&input, "max_tokens").unwrap_or(1500).clamp(200, 8000) as usize;
         let focus: Vec<String> = input.get("focus").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+        if !root.exists() {
+            return Ok(ToolOutput::err(format!(
+                "no such directory: `{}`; RepoMap maps a directory that exists",
+                root.display()
+            )));
+        }
         let entries = build_entries(&root, &focus);
         if entries.is_empty() {
             return Ok(ToolOutput::ok(format!("No source files with recognisable symbols found{note}")).with_meta(json!({"filesShown":0,"filesOmitted":0,"filesTotal":0})));
@@ -306,6 +312,23 @@ fn root(ctx: &ToolCtx, input: &Value) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_missing_directory_is_a_failure_not_an_empty_map() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = crate::ctx_for_tests(d.path());
+        let r = crate::Registry::with_builtin();
+        let missing = d.path().join("nope");
+        let o = r.execute(&ctx, "RepoMap", json!({"path": missing.to_str().unwrap()}));
+        assert!(o.is_error, "a missing directory is not an empty map: {}", o.text);
+        assert!(o.text.contains("no such directory"), "{}", o.text);
+        // an existing but symbol-free directory stays a success with an honest empty result
+        let empty = d.path().join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        let o = r.execute(&ctx, "RepoMap", json!({"path": empty.to_str().unwrap()}));
+        assert!(!o.is_error, "{}", o.text);
+        assert!(o.text.contains("No source files"), "{}", o.text);
+    }
+
     use super::*;
     use crate::{ctx_for_tests, Registry};
     use std::fs;

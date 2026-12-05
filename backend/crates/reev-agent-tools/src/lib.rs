@@ -733,6 +733,10 @@ impl Registry {
     pub fn prepare_input(&self, ctx: &ToolCtx, name: &str, input: &Value) -> Result<Value, ToolOutput> {
         let Some(tool) = self.tools.get(name) else { return Err(ToolOutput::err(format!("Unknown tool: {name}"))) };
         let input = simple::adapt_input(name, input).map_err(|msg| ToolOutput::err(scrub::scrub(&msg)))?;
+        // Same schema check as the direct path: engines that prepare the input themselves (the
+        // approval flow) then call `execute_resolved`, which skips `execute_inner`'s prepare block,
+        // so the check has to live here too or those calls would be unchecked.
+        check_against_schema(&tool.input_schema(), &input).map_err(|msg| ToolOutput::err(scrub::scrub(&msg)))?;
         tool.validate_input(ctx, &input).map_err(|f| workflow_create::handler_failure_output(&f))?;
         tool.resolve_input(ctx, &input).map_err(|f| workflow_create::handler_failure_output(&f))
     }

@@ -410,11 +410,12 @@ impl Tool for JsTool {
             }
         };
 
-        // The reference handler returns the structured output without throwing for script
-        // errors; `is_error` stays false so the 64 KiB result budget still applies to the
-        // formatted error text.
+        // A script that threw is a failure and now says so. The result budget is applied by the
+        // registry to every result, error or not, so the formatted error text is still trimmed by
+        // exactly the same rule it was before - the flag changed, the truncation did not.
         let text = format_js_model_content(&JsOutputView::of(&run));
-        Ok(ToolOutput { text, is_error: false, meta: js_output_json(&run) })
+        let is_error = run.error.is_some();
+        Ok(ToolOutput { text, is_error, meta: js_output_json(&run) })
     }
 }
 
@@ -499,6 +500,31 @@ mod tests {
     }
 
     #[test]
+    fn a_failing_script_reports_is_error_and_is_still_budget_trimmed() {
+        let d = tempfile::tempdir().unwrap();
+        let c = crate::ctx_for_tests(d.path());
+        let r = crate::Registry::with_builtin();
+        // the flag: a thrown error is a failure
+        let o = r.execute(&c, "js", json!({"title": "boom", "code": "throw new Error('boom');"}));
+        assert!(o.is_error, "a thrown script error must report isError true: {}", o.text);
+        assert!(o.text.contains("boom"), "{}", o.text);
+        // the budget: the same 8000-token trim as any other result, so flipping the flag did not
+        // quietly remove the truncation that used to be the reason for the flag being false
+        let code = format!("console.log('x'.repeat({}));", 200_000);
+        let o = r.execute(&c, "js", json!({"title": "big", "code": code}));
+        assert!(
+            o.text.len() < 200_000,
+            "the result must still be trimmed: {} bytes",
+            o.text.len()
+        );
+        assert!(
+            o.text.len() <= 26_400 + 400,
+            "trimmed by the registry's 8000-token budget, not some new rule: {} bytes",
+            o.text.len()
+        );
+    }
+
+    #[test]
     fn title_length_counts_utf16_units() {
         let tool = JsTool::new();
         let long: String = "م".repeat(121);
@@ -512,7 +538,10 @@ mod tests {
     fn returns_structured_error_without_throwing() {
         let tool = JsTool::new();
         let out = tool.call(&ctx("s4"), json!({"code": "throw new Error('boom');"})).unwrap();
-        assert!(!out.is_error);
+        // A script that threw is a failure. The text is still the structured message rather than a
+        // thrown ToolError, but the wire now says isError true so the model does not read it as a
+        // successful run with an odd output.
+        assert!(out.is_error);
         assert_eq!(
             meta_error(&out).and_then(|e| e.get("message")).and_then(Value::as_str),
             Some("boom")

@@ -361,10 +361,23 @@ void main() {
     final h = H();
     await h.mount(tester);
     expect(find.text('GLM-4.6'), findsOneWidget);
+    // The thought level is its own pill: changing it writes the draft's level.
+    expect(find.bySemanticsLabel('Thinking: High'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Thinking: High'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Low').last);
+    await tester.pumpAndSettle();
+    expect(h.c.read(composerDraftProvider(scope)).modelSelection!['thought'], 1);
+    // The model menu has two levels: providers first, then that provider's models.
     await tester.tap(find.text('GLM-4.6'));
     await tester.pumpAndSettle();
-    expect(find.text('GPT-5 · OpenAI'), findsOneWidget); // all providers in one compact menu
-    await tester.tap(find.text('GPT-5 · OpenAI'));
+    expect(find.text('Z.ai'), findsOneWidget);
+    expect(find.text('OpenAI'), findsOneWidget);
+    expect(find.text('GPT-5'), findsNothing);
+    await tester.tap(find.text('OpenAI'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('composer.menu.back')), findsOneWidget);
+    await tester.tap(find.text('GPT-5'));
     await tester.pumpAndSettle();
     final sel = h.c.read(composerDraftProvider(scope)).modelSelection!;
     expect((sel['providerId'], sel['modelId']), ('oa', 'g5'));
@@ -527,7 +540,11 @@ void main() {
       await tester.tap(find.text('GLM-4.6'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(find.byType(ReevPillRow), findsNWidgets(2)); // all models
+      // Rows are plain now, not pills: level 1 lists the providers only.
+      expect(find.byType(ReevPillRow), findsNothing);
+      expect(find.text('Z.ai'), findsOneWidget);
+      expect(find.text('OpenAI'), findsOneWidget);
+      expect(find.text('GPT-5'), findsNothing);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/composer_menu_$dn.png'));
     });
   }

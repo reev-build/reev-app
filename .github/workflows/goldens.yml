@@ -112,6 +112,22 @@ jobs:
           git checkout -- packages/reev_session_pane/test/goldens
           cp /tmp/pd/*.png packages/reev_session_pane/test/goldens/
 
+      # The composer model menu became a two-level picker (providers, then that
+      # provider's models), so its two baselines move. The update pass rewrites
+      # every composer golden; only the two that should move are kept.
+      - name: re-cut the composer model menu goldens
+        continue-on-error: true
+        run: |
+          cd packages/reev_composer
+          flutter test test/view_test.dart --plain-name "golden model menu pills" --update-goldens \
+            || echo "NOTE: other tests failed; goldens were still written"
+          cd ../..
+          cp packages/reev_composer/test/goldens/composer_menu_ltr.png /tmp/cm_ltr.png
+          cp packages/reev_composer/test/goldens/composer_menu_rtl.png /tmp/cm_rtl.png
+          git checkout -- packages/reev_composer/test/goldens
+          cp /tmp/cm_ltr.png packages/reev_composer/test/goldens/composer_menu_ltr.png
+          cp /tmp/cm_rtl.png packages/reev_composer/test/goldens/composer_menu_rtl.png
+
       - name: commit and push
         run: |
           set -e
@@ -125,12 +141,9 @@ jobs:
             exit 0
           fi
           git commit -F - <<'MSG'
-          test(goldens): generate the missing goldens and re-cut the stale ones on the Linux runner
+          test(goldens): re-cut the composer model menu goldens on the Linux runner (two-level picker)
 
-          96 files that did not exist (reev_onboarding, reev_code, reev_diff_viewer,
-          reev_file_icons); the 5 recovery banner goldens, stale since 270f833 rewrote
-          chat.pendingCommand.discarded and .dismiss; and the reev_git set, where every
-          failing pair has identical geometry and 99-100% of differing pixels within 1px
-          of an ink edge, so the diff is antialiasing only.
+          composer_menu_ltr.png and composer_menu_rtl.png (golden model menu pills),
+          cut on the gate runner image after the picker became two-level.
           MSG
           git push "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" HEAD:wip-stack

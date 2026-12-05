@@ -23,6 +23,15 @@ class ReevOption<T> {
   final bool dividerBefore;
 }
 
+/// One labelled block of options in a [ReevSelectMenu]-style popup: an optional
+/// header line (a provider name) over its rows. Grouping lives here rather than
+/// in each menu so every picker renders groups the same way.
+class ReevOptionSection<T> {
+  const ReevOptionSection({this.label, required this.options});
+  final String? label;
+  final List<ReevOption<T>> options;
+}
+
 /// Model / provider / effort menu button: current label + chevron, 48dp, opens
 /// a popup list with a check on the selected row (not color-only). Used for
 /// ComposerModelMenu, ComposerProviderMenu and the effort selector.

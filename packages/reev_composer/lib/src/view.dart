@@ -642,14 +642,9 @@ class _State extends ConsumerState<ReevComposerView> {
             const manageValue = '__manage_models__';
             final manageLabel = Localizations.of<ReevL10n>(context, ReevL10n)
                 ?.chatToolbarModelManageModels;
-            // Home card: one switcher "name  level  v" (model + dimmer
-            // thought level); the thought choices ride in the same menu.
-            // Any number of levels gets a control. >= 2 used to hide the only
-            // affordance for a model with a single level (device 707e384: one
-            // level configured, no rows anywhere).
-            final fold = widget.cardStyle != null && cur.thoughtLevels.isNotEmpty;
+            // Provider groups, like the reference menu. The thinking level is
+            // its own pill beside this one, never a row in this menu.
             final st = widget.cardStyle;
-            final ti = sel.thoughtIndex;
             // The banner's action opens this menu, so the host needs a handle.
             ref.read(composerModelMenuProvider(_k)).open = () {
               final st = _modelMenuKey.currentState;
@@ -669,49 +664,38 @@ class _State extends ConsumerState<ReevComposerView> {
               semanticLabel: l.model,
               selected: '${sel.providerId}|${sel.modelId}',
               triggerLabel: cur.label,
-              triggerSuffix: fold && ti != null && ti >= 0 && ti < cur.thoughtLevels.length
-                  ? cur.thoughtLevels[ti]
-                  : null,
               labelStyle: st?.toolbarFontSize == null
                   ? null
                   : Theme.of(context).textTheme.bodyMedium?.copyWith(
                       fontSize: st!.toolbarFontSize,
                       color: st.toolbarTextColor),
-              suffixStyle: st?.toolbarFontSize == null
-                  ? null
-                  : Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      fontSize: st!.toolbarFontSize,
-                      color: st.toolbarDimColor),
               chevronSize: st?.toolbarFontSize == null ? 18 : 16,
               collapsed: st?.compactModelGlyph == true ||
                   (st?.toolbarFontSize != null && _focused),
               collapsedColor: st?.toolbarDimColor,
-              options: [
-                if (widget.onManageModels != null && manageLabel != null)
-                  ReevOption(value: manageValue, label: manageLabel),
-                for (final m in all)
-                  ReevOption(
-                    value: '${m.providerId}|${m.id}',
-                    label: multi
-                        ? '${m.label} · ${prov(m.providerId)}'
-                        : m.label,
-                  ),
-                if (fold)
-                  for (var i = 0; i < cur.thoughtLevels.length; i++)
-                    ReevOption(
-                        value: '__thought__|$i',
-                        label: '${l.thought}: ${cur.thoughtLevels[i]}'),
+              // Two levels: providers first, then that provider's models under
+              // a back row. "Manage models" stays pinned at the bottom of both.
+              drillDown: true,
+              footer: widget.onManageModels != null && manageLabel != null
+                  ? ReevOption(value: manageValue, label: manageLabel)
+                  : null,
+              sections: [
+                for (final p in catalog.providers)
+                  if (catalog.modelsOf(p.id).isNotEmpty)
+                    ReevOptionSection(
+                      label: multi ? prov(p.id) : null,
+                      options: [
+                        for (final m in catalog.modelsOf(p.id))
+                          ReevOption(
+                            value: '${m.providerId}|${m.id}',
+                            label: m.label,
+                          ),
+                      ],
+                    ),
               ],
               onSelected: (v) {
                 if (v == manageValue) {
                   widget.onManageModels?.call();
-                } else if (v.startsWith('__thought__|')) {
-                  final i = int.parse(v.split('|')[1]);
-                  draftN.selectThought(sel, i);
-                  if (_k.sessionId != null) {
-                    unawaited(commitModelConfig(ref, _k.sessionId!, cur,
-                        thoughtIndex: i));
-                  }
                 } else {
                   _pickModel(catalog, draftN,
                       all.firstWhere((m) => '${m.providerId}|${m.id}' == v));
@@ -766,15 +750,24 @@ class _State extends ConsumerState<ReevComposerView> {
             final m = catalog
                 .modelsOf(sel.providerId)
                 .firstWhere((m) => m.id == sel.modelId);
-            if (m.thoughtLevels.isEmpty || widget.cardStyle != null) {
+            // Own pill beside the model pill, also on the home card (the
+            // reference's separate effort control).
+            if (m.thoughtLevels.isEmpty) {
               return const SizedBox.shrink();
             }
+            final cs = widget.cardStyle;
             return ComposerPillMenu<int?>(
               semanticLabel: l.thought,
               selected: sel.thoughtIndex,
               // No level chosen yet: the pill says so instead of pretending the
               // first level is picked (reference currentValue "").
               triggerLabel: sel.thoughtIndex == null ? l.chooseLevel : null,
+              labelStyle: cs?.toolbarFontSize == null
+                  ? null
+                  : Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      fontSize: cs!.toolbarFontSize,
+                      color: cs.toolbarDimColor ?? cs.toolbarTextColor),
+              chevronSize: cs?.toolbarFontSize == null ? 18 : 16,
               options: [
                 for (var i = 0; i < m.thoughtLevels.length; i++)
                   ReevOption<int?>(value: i, label: m.thoughtLevels[i]),

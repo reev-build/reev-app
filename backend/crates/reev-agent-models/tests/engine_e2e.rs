@@ -89,6 +89,10 @@ fn engine_runs_arabic_turn_with_tool_and_model_title_over_http() {
     let id = c.request("session/create", json!({"cwd": "/w", "mode": "yolo"})).unwrap()["session"]["sessionId"].as_str().unwrap().to_string();
     c.request("session/send", json!({"sessionId": id, "text": "ازيك يا باشا"})).unwrap();
     assert!(e.wait_idle(&id, Duration::from_secs(15)));
+    // The model title runs off the turn thread and lands after the session is idle (d252), so
+    // wait_idle alone is not enough: read the title before that call finishes and it is still the
+    // first-input truncation. Same reason agent-core's own title tests call wait_title.
+    assert!(e.wait_title(&id, Duration::from_secs(15)), "the model title call never finished");
     let snap = c.request("session/read", json!({"sessionId": id})).unwrap();
     assert_eq!(snap["session"]["title"], "سلام وترحيب", "{snap}");
     let msgs = c.request("session/messages", json!({"sessionId": id})).unwrap().to_string();

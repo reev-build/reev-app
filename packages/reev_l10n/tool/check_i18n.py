@@ -45,7 +45,19 @@ errs=[]; keys=[k for k in en if not k.startswith('@')]
 for name in ('app_en.arb','app_ar.arb'):
     for k,vs in dup_keys(f'{root}/lib/l10n/{name}'):
         errs.append(f'{name}: duplicate key {k} appears {len(vs)} times, values: '+' | '.join(json.dumps(v,ensure_ascii=False) for v in vs))
-nsof=lambda k:(en.get('@'+k) or {}).get('description','').split('|')[0].replace('Source key: ','').strip().split('.')[0]
+def nsof(k):
+    # The namespace comes from the @-metadata description. 61 keys carry no
+    # @-metadata at all; for those, fall back to the key's own name so a key
+    # that sits in a required namespace is still held to Arabic. Treating a
+    # missing description as "no namespace" would let exactly those keys pass,
+    # which is the blind spot this check exists to close.
+    d=(en.get('@'+k) or {}).get('description','') or ''
+    d=d.split('|')[0].replace('Source key: ','').strip()
+    if d: return d.split('.')[0]
+    low=k.lower()
+    for ns in pol['requiredNamespaces']:
+        if low.startswith(ns.lower()): return ns
+    return ''
 untranslated=[]
 for k in keys:
     ev=en[k]

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher shortcut icon: "last task" (clock face = recent). Dark disc,
+     white glyph; see ic_shortcut_new_task.xml for why the colours are
+     literal. 24dp viewport. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF202124"
+        android:pathData="M12,1a11,11 0 1,1 0,22a11,11 0 1,1 0,-22z"/>
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M12,4.5a7.5,7.5 0 1,1 0,15a7.5,7.5 0 1,1 0,-15zM12,6.8a5.2,5.2 0 1,1 0,10.4a5.2,5.2 0 1,1 0,-10.4z"/>
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M11.1,7.6h1.8v5h-1.8zM11.6,11.4h4.2v1.8h-4.2z"/>
+</vector>

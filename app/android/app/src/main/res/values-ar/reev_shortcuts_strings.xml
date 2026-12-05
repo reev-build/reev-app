@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Arabic labels for the launcher quick actions (res/xml/shortcuts.xml).
+     The app ships Arabic; the launcher resolves these by system locale. -->
+<resources>
+    <string name="reev_shortcut_new_task_short">مهمة جديدة</string>
+    <string name="reev_shortcut_new_task_long">ابدأ مهمة جديدة</string>
+    <string name="reev_shortcut_last_task_short">آخر مهمة</string>
+    <string name="reev_shortcut_last_task_long">افتح آخر مهمة</string>
+    <string name="reev_shortcut_approvals_short">الموافقات</string>
+    <string name="reev_shortcut_approvals_long">بانتظار موافقتك</string>
+    <string name="reev_shortcut_disabled">غير متاح الآن</string>
+</resources>

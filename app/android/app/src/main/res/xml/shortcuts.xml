@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Static launcher quick actions (long-press the REEV icon).
+
+     Each shortcut launches the one activity the app already has (MainActivity,
+     MAIN/LAUNCHER) with the explicit extra `reev.action`. There is no deep
+     link and no second navigation system: ai.reev.runtime.ReevShortcutPlugin
+     reads the extra off the launch intent and hands it to Dart over the
+     MethodChannel `reev/shortcuts`, and lib/shell/shortcut_intake.dart maps it
+     onto routes the app already has.
+
+     Values must match ShortcutAction in lib/shell/shortcut_intake.dart.
+
+     android:targetPackage is the fixed applicationId (app/android/app/
+     build.gradle.kts:41); there are no build flavors or applicationIdSuffix,
+     so debug and release both resolve here. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Home composer with a cleared draft: the header "new task" behaviour. -->
+    <shortcut
+        android:shortcutId="new_task"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_new_task"
+        android:shortcutShortLabel="@string/reev_shortcut_new_task_short"
+        android:shortcutLongLabel="@string/reev_shortcut_new_task_long"
+        android:shortcutDisabledMessage="@string/reev_shortcut_disabled">
+        <intent
+            android:action="ai.reev.action.SHORTCUT"
+            android:targetPackage="dev.reev.reev_app"
+            android:targetClass="dev.reev.reev_app.MainActivity">
+            <extra
+                android:name="reev.action"
+                android:value="new_task" />
+        </intent>
+    </shortcut>
+
+    <!-- The session last opened in the app (route /session/<id>). -->
+    <shortcut
+        android:shortcutId="last_task"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_last_task"
+        android:shortcutShortLabel="@string/reev_shortcut_last_task_short"
+        android:shortcutLongLabel="@string/reev_shortcut_last_task_long"
+        android:shortcutDisabledMessage="@string/reev_shortcut_disabled">
+        <intent
+            android:action="ai.reev.action.SHORTCUT"
+            android:targetPackage="dev.reev.reev_app"
+            android:targetClass="dev.reev.reev_app.MainActivity">
+            <extra
+                android:name="reev.action"
+                android:value="last_session" />
+        </intent>
+    </shortcut>
+
+    <!-- Pending permission/input requests: the /notifications route. -->
+    <shortcut
+        android:shortcutId="approvals"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_approvals"
+        android:shortcutShortLabel="@string/reev_shortcut_approvals_short"
+        android:shortcutLongLabel="@string/reev_shortcut_approvals_long"
+        android:shortcutDisabledMessage="@string/reev_shortcut_disabled">
+        <intent
+            android:action="ai.reev.action.SHORTCUT"
+            android:targetPackage="dev.reev.reev_app"
+            android:targetClass="dev.reev.reev_app.MainActivity">
+            <extra
+                android:name="reev.action"
+                android:value="approvals" />
+        </intent>
+    </shortcut>
+</shortcuts>

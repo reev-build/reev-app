@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Labels for the launcher quick actions (res/xml/shortcuts.xml). Kept in
+     their own file so the shortcut labels never collide with other lanes'
+     string edits. Shortcut labels must be resource strings; ids must not. -->
+<resources>
+    <string name="reev_shortcut_new_task_short">New task</string>
+    <string name="reev_shortcut_new_task_long">Start a new task</string>
+    <string name="reev_shortcut_last_task_short">Last task</string>
+    <string name="reev_shortcut_last_task_long">Open the last task</string>
+    <string name="reev_shortcut_approvals_short">Approvals</string>
+    <string name="reev_shortcut_approvals_long">Waiting on you</string>
+    <string name="reev_shortcut_disabled">Not available yet</string>
+</resources>

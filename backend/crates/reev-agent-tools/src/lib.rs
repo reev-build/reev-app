@@ -970,6 +970,22 @@ pub fn ctx_for_tests(root: &Path) -> ToolCtx {
 
 #[cfg(test)]
 mod schema_enforcement_tests {
+    /// The approval flow calls `prepare_input` and then `execute_resolved`, which skips
+    /// `execute_inner`'s prepare block. This pins the check in `prepare_input` so a later refactor of
+    /// that flow cannot quietly drop schema enforcement for every write-capable plugin tool.
+    #[test]
+    fn the_approval_path_also_refuses_an_unknown_key() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = crate::ctx_for_tests(d.path());
+        let r = crate::Registry::with_builtin();
+        let p = d.path().join("a.txt");
+        std::fs::write(&p, "hello\n").unwrap();
+        let e = r.prepare_input(&ctx, "Read", &json!({"file_path": p.to_str().unwrap(), "nope": 1}));
+        assert!(e.is_err(), "prepare_input must refuse an unknown key");
+        assert!(e.unwrap_err().text.contains("unknown argument(s) `nope`"));
+        assert!(r.prepare_input(&ctx, "Read", &json!({"file_path": p.to_str().unwrap()})).is_ok());
+    }
+
     use super::*;
     use serde_json::json;
 

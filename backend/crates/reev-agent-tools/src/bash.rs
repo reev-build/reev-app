@@ -688,7 +688,8 @@ impl Tool for TaskOutput {
         let id = str_arg(&input, "task_id")?;
         let st = crate::lock_recover(&self.jobs.map).get(id).cloned().ok_or_else(|| ToolError::NotFound(format!("no background task {id}")))?;
         let block = bool_arg(&input, "block").unwrap_or(true);
-        let deadline = Instant::now() + Duration::from_millis(num_arg(&input, "timeout").unwrap_or(30_000).clamp(0, MAX_TIMEOUT_MS as i64) as u64);
+        let wait_ms = num_arg(&input, "timeout").unwrap_or(30_000).clamp(0, MAX_TIMEOUT_MS as i64) as u64;
+        let deadline = Instant::now() + Duration::from_millis(wait_ms);
         while block && crate::lock_recover(&st).exit.is_none() && Instant::now() < deadline && !ctx.cancelled() {
             std::thread::sleep(Duration::from_millis(3));
         }
@@ -714,7 +715,14 @@ impl Tool for TaskOutput {
         if let Some(l) = &s.log {
             meta["outputPath"] = json!(l.path.display().to_string());
         }
-        Ok(ToolOutput::ok(format!("[{status}] {}\n{}", s.command, reev_context::clean_terminal(&body))).with_meta(meta))
+        // A blocked read that timed out while the task is healthy is not a failure, but it must not
+        // read as a completion either: say how long we waited and that it is still going.
+        let head = if block && s.exit.is_none() && wait_ms > 0 {
+            format!("[still running after {}s] {}", wait_ms / 1000, s.command)
+        } else {
+            format!("[{status}] {}", s.command)
+        };
+        Ok(ToolOutput::ok(format!("{head}\n{}", reev_context::clean_terminal(&body))).with_meta(meta))
     }
 }
 
@@ -753,6 +761,37 @@ impl Tool for TaskStop {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_blocked_read_that_times_out_says_it_is_still_running_not_finished() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = ctx_for_tests(d.path());
+        let r = Registry::with_builtin();
+        let o = r.execute(&ctx, "Bash", json!({"command":"sleep 5", "run_in_background": true}));
+        assert!(!o.is_error, "{}", o.text);
+        let id = o.meta.get("backgroundTaskId").and_then(Value::as_str).unwrap_or_default().to_string();
+        let o = r.execute(&ctx, "TaskOutput", json!({"task_id": id, "block": true, "timeout": 50}));
+        assert!(!o.is_error, "a healthy task that has not finished is not a failure: {}", o.text);
+        assert!(o.text.contains("still running after"), "and it must not read as finished: {}", o.text);
+        let _ = r.execute(&ctx, "TaskStop", json!({"task_id": id}));
+    }
+
+    #[test]
+    fn task_stop_separates_already_stopped_from_never_existed() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = ctx_for_tests(d.path());
+        let r = Registry::with_builtin();
+        let o = r.execute(&ctx, "TaskStop", json!({"task_id": "no-such-task"}));
+        assert!(o.is_error, "an unknown task id is a failure: {}", o.text);
+        assert!(o.text.contains("no background task"), "{}", o.text);
+        let o = r.execute(&ctx, "Bash", json!({"command":"true"}));
+        assert!(!o.is_error, "{}", o.text);
+        let id = o.meta.get("backgroundTaskId").and_then(Value::as_str).unwrap_or_default().to_string();
+        if !id.is_empty() {
+            let o = r.execute(&ctx, "TaskStop", json!({"task_id": id}));
+            assert!(!o.is_error, "stopping something already finished achieved what was asked: {}", o.text);
+        }
+    }
+
     use super::*;
     use crate::{ctx_for_tests, Registry};
 

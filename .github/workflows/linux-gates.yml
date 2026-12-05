@@ -499,14 +499,17 @@ jobs:
         # outcome - nothing was compiled - not a green and not a compile failure.
         run: |
           set -e
-          kurl=https://github.com/JetBrains/kotlin/releases/download/v2.0.21/kotlin-compiler-2.0.21.zip
-          ksum=0352c0a45bd22f80f6b26e485cd04da8047baa5de54865281fb9f89a4a7bcf2a
-          aurl=https://dl.google.com/android/repository/platform-35_r02.zip
-          asum=0988cacad01b38a18a47bac14a0695f246bc76c1b06c0eeb8eb0dc825ab0c8e0
-          for pair in "kotlin:$kurl:$ksum:kc" "android:$aurl:$asum:p35"; do
-            name=${pair%%:*}; rest=${pair#*:}
-            url=${rest%%:*}; rest=${rest#*:}
-            want=${rest%%:*}; dir=${rest#*:}
+          # A "|" delimiter, not ":": the URLs carry their own scheme colon, and splitting on it
+          # turned https://github.com/... into the host "https" - every run of this job failed at the
+          # download with exit 3 until that was fixed, so the host had never actually been compiled.
+          for entry in \
+            "kotlin|https://github.com/JetBrains/kotlin/releases/download/v2.0.21/kotlin-compiler-2.0.21.zip|0352c0a45bd22f80f6b26e485cd04da8047baa5de54865281fb9f89a4a7bcf2a|kc" \
+            "android|https://dl.google.com/android/repository/platform-35_r02.zip|0988cacad01b38a18a47bac14a0695f246bc76c1b06c0eeb8eb0dc825ab0c8e0|p35"; do
+            IFS='|' read -r name url want dir <<< "$entry"
+            case "$url" in
+              https://*) ;;
+              *) echo "HARNESS: $name has no usable URL ($url) - the host was NOT compiled"; exit 3 ;;
+            esac
             if ! curl -fsSL -o "$RUNNER_TEMP/$name.zip" "$url"; then
               echo "HARNESS: $name could not be downloaded - the host was NOT compiled"
               exit 3

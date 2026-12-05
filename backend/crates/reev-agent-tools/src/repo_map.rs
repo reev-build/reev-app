@@ -2,7 +2,7 @@
 //! relevant and most-referenced files fit the budget. Meant as the cheap "scout" step before reading files.
 //! Pure std + regex (no tree-sitter, Android safe). Output is deterministic (cache-stable): ranking picks
 //! which files fit, display is in path order.
-use crate::{num_arg, search_tools::walker, Tool, ToolCtx, ToolKind, ToolOutput, ToolResult};
+use crate::{num_arg, search_tools::walker, Tool, ToolCtx, ToolKind, ToolOutput, ToolResult, ToolError};
 use regex::Regex;
 use reev_context::est_tokens;
 use serde_json::{json, Value};
@@ -272,15 +272,28 @@ impl Tool for RepoMap {
         vec![root(ctx, input)]
     }
     fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
-        let root = root(ctx, &input);
+        let (root, note) = root_reported(ctx, &input)?;
         let max = num_arg(&input, "max_tokens").unwrap_or(1500).clamp(200, 8000) as usize;
         let focus: Vec<String> = input.get("focus").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
         let entries = build_entries(&root, &focus);
         if entries.is_empty() {
-            return Ok(ToolOutput::ok("No source files with recognisable symbols found").with_meta(json!({"filesShown":0,"filesOmitted":0,"filesTotal":0})));
+            return Ok(ToolOutput::ok(format!("No source files with recognisable symbols found{note}")).with_meta(json!({"filesShown":0,"filesOmitted":0,"filesTotal":0})));
         }
-        let (text, shown, omitted) = render(&entries, max);
+        let (mut text, shown, omitted) = render(&entries, max);
+        text.push_str(&note);
         Ok(ToolOutput::ok(text).with_meta(json!({"filesShown":shown,"filesOmitted":omitted,"filesTotal":entries.len()})))
+    }
+}
+
+/// The map root, refusing an absolute path the workspace remap would have moved and reporting a
+/// moved relative one. `root` stays for the permission check, which only needs a path.
+fn root_reported(ctx: &ToolCtx, input: &Value) -> Result<(PathBuf, String), ToolError> {
+    match input.get("path").and_then(Value::as_str).filter(|s| !s.is_empty() && *s != "undefined" && *s != "null") {
+        Some(p) => {
+            let (root, note) = ctx.resolve_or_refuse(p).map_err(ToolError::InvalidInput)?;
+            Ok((root, note.unwrap_or_default()))
+        }
+        None => Ok((root(ctx, input), String::new())),
     }
 }
 
@@ -313,6 +326,23 @@ mod tests {
         w(".gitignore", "ignored.rs\n");
         w("ignored.rs", "pub fn hidden_fn() {}\n");
         d
+    }
+
+    #[test]
+    fn repomap_root_outside_workspace_is_refused() {
+        let d = tempfile::tempdir().unwrap();
+        let files = d.path().join("files");
+        let ws = files.join("workspace");
+        std::fs::create_dir_all(&ws).unwrap();
+        std::fs::create_dir_all(files.join("agent")).unwrap();
+        std::fs::write(files.join("agent").join("h.json"), "{}").unwrap();
+        let ctx = ctx_for_tests(&files);
+        ctx.set_root_remap(files.clone(), ws.clone());
+        let r = Registry::with_builtin();
+        let live = files.join("agent").join("h.json");
+        let o = r.execute(&ctx, "RepoMap", json!({"path": live.to_str().unwrap()}));
+        assert!(o.is_error, "{}", o.text);
+        assert!(o.text.contains("outside the workspace"), "{}", o.text);
     }
 
     #[test]

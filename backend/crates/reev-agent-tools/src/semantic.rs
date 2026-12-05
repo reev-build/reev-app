@@ -817,7 +817,13 @@ impl Tool for CodeSearch {
         if !["hybrid", "keyword", "semantic"].contains(&mode) {
             return Err(ToolError::InvalidInput(format!("unknown mode: {mode}")));
         }
-        let given = input.get("path").and_then(Value::as_str).filter(|s| !s.is_empty() && *s != "undefined" && *s != "null").map(|p| ctx.resolve(p));
+        let (given, note) = match input.get("path").and_then(Value::as_str).filter(|s| !s.is_empty() && *s != "undefined" && *s != "null") {
+            Some(p) => {
+                let (r, n) = ctx.resolve_or_refuse(p).map_err(ToolError::InvalidInput)?;
+                (Some(r), n.unwrap_or_default())
+            }
+            None => (None, String::new()),
+        };
         let cwd = ctx.cwd();
         let target = given.clone().unwrap_or_else(|| cwd.clone());
         if !target.exists() {
@@ -986,6 +992,7 @@ impl Tool for CodeSearch {
         }
         // `files`/`chunks`/`reindexed` read like flags and like the result list; they are counts of
         // what the index holds and of how many files this call re-indexed. Named for that.
+        text.push_str(&note);
         Ok(ToolOutput::ok(text).with_meta(json!({
             "results": metas,
             "mode": mode,
@@ -1016,6 +1023,23 @@ mod tests {
         put(root, "ignored/skip.rs", "fn login_secret_password() {}\n");
         put(root, ".gitignore", "ignored/\n");
         put(root, "bin.dat", "abc\0def");
+    }
+
+    #[test]
+    fn code_search_root_outside_workspace_is_refused() {
+        let d = tempfile::tempdir().unwrap();
+        let files = d.path().join("files");
+        let ws = files.join("workspace");
+        std::fs::create_dir_all(&ws).unwrap();
+        std::fs::create_dir_all(files.join("agent")).unwrap();
+        std::fs::write(files.join("agent").join("h.json"), "{}").unwrap();
+        let ctx = ctx_for_tests(&files);
+        ctx.set_root_remap(files.clone(), ws.clone());
+        let r = crate::Registry::with_builtin();
+        let live = files.join("agent").join("h.json");
+        let o = r.execute(&ctx, "CodeSearch", json!({"query":"x","path": live.to_str().unwrap()}));
+        assert!(o.is_error, "{}", o.text);
+        assert!(o.text.contains("outside the workspace"), "{}", o.text);
     }
 
     #[test]

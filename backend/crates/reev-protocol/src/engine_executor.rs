@@ -24,7 +24,27 @@ fn send_ack_line(result: &str, delivery: Option<&str>, input_id: Option<&str>) -
     )
 }
 
+/// One line per engine call a model pick makes. `switchModelConfig` goes through `raw`, not `call_res`, so a
+/// release build left no marker at all when the engine refused a pick and the pill reverted; the refusal text is
+/// the engine's own and only it knows why. Same shape as the ack markers so one logcat filter finds both.
+fn switch_call_line(cmd: &str, result: &str, code: Option<&str>, message: Option<&str>) -> String {
+    format!(
+        "REEV_V4_SWITCH cmd={cmd} result={result} code={} message={}",
+        code.filter(|c| !c.is_empty()).unwrap_or("-"),
+        message.filter(|m| !m.is_empty()).unwrap_or("-"),
+    )
+}
+
 impl EngineExecutor {
+    /// `raw` plus one `REEV_V4_SWITCH` line per call: the verdict, and on failure the code and the engine's message.
+    fn raw_logged(&self, cmd: &str, params: Value) -> Result<Value, (String, String)> {
+        let r = self.raw(cmd, params);
+        match &r {
+            Ok(_) => log::info!("{}", switch_call_line(cmd, "ok", None, None)),
+            Err((c, m)) => log::info!("{}", switch_call_line(cmd, "err", Some(c), Some(m))),
+        }
+        r
+    }
     fn raw(&self, cmd: &str, params: Value) -> Result<Value, (String, String)> {
         match self.services.dispatch(&format!("host/zcode-session/{cmd}"), params) {
             Some(r) => r,
@@ -290,16 +310,29 @@ impl EngineExecutor {
         // `thought` is optional. A model that declares no reasoning levels has no level to send, and
         // requiring one failed the whole command before the model was set, so picking such a model
         // in the composer did nothing at all and said nothing.
-        let (Some(provider), Some(model)) = (Self::str_of(env, "provider"), Self::str_of(env, "model")) else {
+        let provider = Self::str_of(env, "provider");
+        let model = Self::str_of(env, "model");
+        let thought = env.payload.get("thought").and_then(Value::as_str).filter(|t| !t.is_empty());
+        // The payload line comes first: when the pick never reaches the engine, this is what says whether the shell
+        // sent the fields under the names this handler reads.
+        log::info!(
+            "REEV_V4_SWITCH stage=payload provider={} model={} thought={}",
+            provider.unwrap_or("-"),
+            model.unwrap_or("-"),
+            thought.unwrap_or("-"),
+        );
+        let (Some(provider), Some(model)) = (provider, model) else {
             return Self::fail("proto.invalidPayload", "switchModelConfig needs provider and model");
         };
-        if let Err((c, m)) = self.raw("setModel", json!({"sessionId": sid, "model": {"provider": provider, "modelId": model}})) {
+        if let Err((c, m)) = self.raw_logged("setModel", json!({"sessionId": sid, "model": {"provider": provider, "modelId": model}})) {
             return Self::fail(&c, &m);
         }
-        if let Some(thought) = env.payload.get("thought").and_then(Value::as_str).filter(|t| !t.is_empty()) {
-            if let Err((c, m)) = self.raw("setThoughtLevel", json!({"sessionId": sid, "thoughtLevel": thought})) {
+        if let Some(thought) = thought {
+            if let Err((c, m)) = self.raw_logged("setThoughtLevel", json!({"sessionId": sid, "thoughtLevel": thought})) {
                 return Self::fail(&c, &m);
             }
+        } else {
+            log::info!("{}", switch_call_line("setThoughtLevel", "skipped", None, None));
         }
         ExecResult::accepted(vec![])
     }
@@ -884,6 +917,20 @@ mod tests {
         }))
         .unwrap()
     }
+    // A refused pick has to leave the engine's own words in logcat, not just "the pill reverted".
+    #[test]
+    fn the_switch_line_carries_the_verdict_and_the_engine_message() {
+        let l = switch_call_line("setModel", "err", Some("fault.cli.remote"), Some("-32602: model not available: unknown provider \"\""));
+        assert!(l.contains("cmd=setModel") && l.contains("result=err"), "{l}");
+        assert!(l.contains("code=fault.cli.remote"), "{l}");
+        assert!(l.contains("message=-32602: model not available"), "{l}");
+        let l = switch_call_line("setModel", "ok", None, None);
+        assert!(l.contains("result=ok") && l.contains("code=-") && l.contains("message=-"), "{l}");
+        // an empty code/message must not leave a field that reads like a truncated line
+        let l = switch_call_line("setThoughtLevel", "err", Some(""), Some(""));
+        assert!(l.ends_with("code=- message=-"), "{l}");
+    }
+
     // After a swallowed follow-up, the logcat line has to say whether the engine started a turn or queued the
     // input, and which id the ACK handed back; without it the QA logcat cannot tell those two apart.
     #[test]

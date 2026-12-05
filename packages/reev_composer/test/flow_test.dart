@@ -99,6 +99,34 @@ void main() {
     expect(settled.flow.canSend, isTrue);
   });
 
+  test('submit carries the requested delivery to the port: guide mid-turn, startNow idle', () async {
+    // The far end of the steering chain: the SendTextRequest the port
+    // receives must carry the delivery the composer picked for the turn
+    // state (view.dart: guide whenever a live turn is running, startNow
+    // otherwise). Asserting on the request, not on submit's arguments: the
+    // chain was already wired end to end and one link was missing, so an
+    // argument-level test passes while the bug is live.
+    final running = Env(snap: snapshotWith(canStop: true, mode: 'enqueue'));
+    await running.live();
+    expect(running.flow.session.canStop, isTrue, reason: 'live turn');
+    running.draftN.setText('steer this turn');
+    final steer = await running.flow.submit(
+        delivery: running.flow.session.canStop ? Delivery.guide : Delivery.startNow);
+    expect(steer, SubmitResult.sent);
+    expect(running.port.sent, hasLength(1));
+    expect(running.port.sent.single.delivery, Delivery.guide);
+
+    final idle = Env();
+    await idle.live();
+    expect(idle.flow.session.canStop, isFalse, reason: 'no turn');
+    idle.draftN.setText('fresh turn');
+    final fresh = await idle.flow.submit(
+        delivery: idle.flow.session.canStop ? Delivery.guide : Delivery.startNow);
+    expect(fresh, SubmitResult.sent);
+    expect(idle.port.sent, hasLength(1));
+    expect(idle.port.sent.single.delivery, Delivery.startNow);
+  });
+
   test('send keeps the draft visible until the ACK, then clears; marks pending', () async {
     final e = Env();
     await e.live();

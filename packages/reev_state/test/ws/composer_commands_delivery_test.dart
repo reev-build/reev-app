@@ -1,0 +1,63 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:reev_state/reev_state.dart';
+import 'package:test/test.dart';
+
+class _Ch implements WsChannel {
+  _Ch(this.onSend);
+  final void Function(_Ch, Map<String, dynamic>) onSend;
+  final _ctl = StreamController<String>();
+  @override
+  Stream<String> get messages => _ctl.stream;
+  @override
+  void send(String text) => onSend(this, jsonDecode(text) as Map<String, dynamic>);
+  void push(Object m) => _ctl.add(jsonEncode(m));
+  @override
+  Future<void> close() async => _ctl.close();
+}
+
+Map<String, dynamic> _hello() => {
+      'kind': 'hello', 'protocolVersion': 3, 'connectionId': 'c1',
+      'clientMode': 'web-remote-replayable', 'deliveryProfile': 'replayable', 'serverTime': 1,
+      'capabilities': {'nativeDialogs': false, 'localTerminal': false, 'binaryFrames': false, 'compression': 'none'},
+      'auth': {},
+    };
+
+void main() {
+  test('sendText maps delivery to payload.requestedDelivery; omits the key when unset', () async {
+    // The last link of mid-turn steering: the composer passes Delivery, the
+    // ws port forwards its name, and this mapping puts it on the wire. The
+    // e2e that would cover it needs the Rust server binary, which dart-gates
+    // skips, so the mapping is pinned here against a fake channel.
+    final commands = <Map<String, dynamic>>[];
+    final client = ReevWsClient(
+        ReevWsConfig(uri: Uri.parse('ws://x/ws'), token: 't', clientId: 'cid'),
+        connector: (u, h) async => _Ch((ch, m) {
+              if (m['method'] == 'v4/hello') ch.push({'id': m['id'], 'result': _hello()});
+              if (m['method'] == 'v4/initialize') {
+                ch.push({'id': m['id'], 'result': {'ok': true, 'clientId': 'cid', 'protocolVersion': 3}});
+              }
+              if (m['method'] == 'v4/command') {
+                final env = (m['params'] as Map).cast<String, dynamic>();
+                commands.add(env);
+                ch.push({'id': m['id'], 'result': {
+                  'commandId': env['commandId'], 'status': 'accepted', 'revisionAtDecision': 1,
+                }});
+              }
+            }));
+    final cmds = ReevComposerCommands(ReevWsConversationTransport(client),
+        attachments: (id) => throw StateError('no uploads in this test'));
+    try {
+      await cmds.sendText(commandId: 'c-guide', sessionId: 's1', text: 'steer', delivery: 'guide');
+      await cmds.sendText(commandId: 'c-plain', sessionId: 's1', text: 'plain');
+    } finally {
+      await client.dispose();
+    }
+    expect(commands, hasLength(2));
+    final guided = (commands[0]['payload'] as Map).cast<String, dynamic>();
+    expect(guided['requestedDelivery'], 'guide');
+    final plain = (commands[1]['payload'] as Map).cast<String, dynamic>();
+    expect(plain.containsKey('requestedDelivery'), isFalse);
+  });
+}

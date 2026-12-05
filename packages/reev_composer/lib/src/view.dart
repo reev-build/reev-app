@@ -1273,7 +1273,17 @@ class _State extends ConsumerState<ReevComposerView> {
               // it; the draft is read right after, so cancel first.
               unawaited(_cancelDictation());
               unawaited(flow
-                  .submit(text: serializeComposerMarkdown(_c))
+                  .submit(
+                    text: serializeComposerMarkdown(_c),
+                    // Mid-turn steering: a live turn takes the message as
+                    // guidance (Ahmed: guide is the default, matching the
+                    // reference); an idle session starts a fresh turn. The
+                    // predicate is canStop, not showStop: showStop is false
+                    // whenever the draft has content, which is every send.
+                    delivery: flow.session.canStop
+                        ? Delivery.guide
+                        : Delivery.startNow,
+                  )
                   .then((r) {
                 if (r == SubmitResult.sent) {
                   // Adopt the canonical session id when the hub promoted a

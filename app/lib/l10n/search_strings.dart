@@ -21,6 +21,8 @@ class SearchStrings {
     required this.degradedNote,
     required this.partialNote,
     required this.retry,
+    required this.loadMore,
+    required this.loadMoreFailed,
     required this.evidenceTitle,
   });
 
@@ -37,6 +39,12 @@ class SearchStrings {
   final String degradedNote;
   final String partialNote;
   final String retry;
+
+  /// Label on the row that fetches the next page of message hits.
+  final String loadMore;
+
+  /// The next page failed; the rows already on screen are untouched.
+  final String loadMoreFailed;
 
   /// Label on a hit whose session title also matches the query.
   final String evidenceTitle;
@@ -56,6 +64,8 @@ class SearchStrings {
     degradedNote: 'Showing the newest matches.',
     partialNote: 'Some results may be missing.',
     retry: 'Retry',
+    loadMore: 'Load more',
+    loadMoreFailed: 'Could not load more. Tap to retry.',
     evidenceTitle: 'title',
   );
 
@@ -73,6 +83,8 @@ class SearchStrings {
     degradedNote: 'يتم عرض أحدث النتائج.',
     partialNote: 'قد تكون بعض النتائج مفقودة.',
     retry: 'إعادة المحاولة',
+    loadMore: 'تحميل المزيد',
+    loadMoreFailed: 'تعذّر تحميل المزيد. اضغط للمحاولة.',
     evidenceTitle: 'العنوان',
   );
 

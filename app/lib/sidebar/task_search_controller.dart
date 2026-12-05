@@ -42,6 +42,14 @@ class TaskSearchController extends ChangeNotifier {
   Timer? _timer;
   bool _disposed = false;
 
+  // Paging for the message list. Kept here, not in the widget, so a rebuild
+  // cannot lose the cursor and a page that lands after the query changed
+  // cannot append to newer results.
+  int _offset = 0;
+  bool _hasMore = false;
+  bool _loadingMore = false;
+  bool _moreFailed = false;
+
   // The index is asked once per sheet: a status that says "nothing indexed"
   // keeps the sheet on the in-memory title path instead of claiming every
   // query has no results.
@@ -55,6 +63,15 @@ class TaskSearchController extends ChangeNotifier {
   List<MessageHit> get messages => _messages?.hits ?? const <MessageHit>[];
   bool get degraded => _messages?.degraded ?? false;
   bool get partial => _partial;
+
+  /// The last message page came back full, so there is probably more behind it.
+  bool get hasMore => _hasMore;
+
+  /// A page request is in flight.
+  bool get loadingMore => _loadingMore;
+
+  /// The last page request failed. What is already on screen is untouched.
+  bool get moreFailed => _moreFailed;
 
   /// True once the index is known to have nothing in it. The sheet uses this
   /// to say so plainly instead of showing an empty result list.
@@ -106,6 +123,58 @@ class TaskSearchController extends ChangeNotifier {
     _phase = SearchPhase.loading;
     _notify();
     unawaited(_run(backend, _query));
+  }
+
+  /// Fetches the next page of message hits and appends it to the list.
+  ///
+  /// Does nothing unless the sheet is showing results, no page is in flight,
+  /// and the last page was full. A failed page keeps every row already on
+  /// screen and sets [moreFailed]: losing results because the next page failed
+  /// is worse than not paging at all.
+  Future<void> loadMore() async {
+    if (_phase != SearchPhase.results || _loadingMore || !_hasMore) return;
+    final backend = _backendOf();
+    if (backend == null) return;
+    final generation = _generation;
+    _loadingMore = true;
+    _moreFailed = false;
+    _notify();
+
+    MessageSearchResult? page;
+    try {
+      page = await backend.messages(_query, offset: _offset);
+    } catch (_) {
+      page = null;
+    }
+    _loadingMore = false;
+    if (_stale(generation)) return;
+    if (page == null) {
+      _moreFailed = true;
+      _notify();
+      return;
+    }
+    final seen = <String>{
+      for (final h in messages) '${h.sessionId}/${h.messageId}',
+    };
+    final added = <MessageHit>[];
+    for (final h in page.hits) {
+      if (seen.add('${h.sessionId}/${h.messageId}')) added.add(h);
+    }
+    // The cursor follows the backend's window, not the deduped count, so a hit
+    // that arrived twice does not shift the next page.
+    _offset += page.hits.length;
+    _hasMore = page.hits.length >= SearchBackend.pageSize;
+    final prev = _messages;
+    final degraded = (prev?.degraded ?? false) || page.degraded;
+    final recent =
+        (prev?.ranking ?? RankingMode.relevance) == RankingMode.recent ||
+            page.ranking == RankingMode.recent;
+    _messages = MessageSearchResult(
+      hits: <MessageHit>[...messages, ...added],
+      degraded: degraded,
+      ranking: recent ? RankingMode.recent : RankingMode.relevance,
+    );
+    _notify();
   }
 
   @override
@@ -170,6 +239,13 @@ class TaskSearchController extends ChangeNotifier {
     }
     _sessions = sessions ?? const <SessionHit>[];
     _messages = messages;
+    // A new query starts paging over: the cursor is the size of this page, and
+    // only a full page is evidence that more exists.
+    final firstPage = messages?.hits.length ?? 0;
+    _offset = firstPage;
+    _hasMore = firstPage >= SearchBackend.pageSize;
+    _loadingMore = false;
+    _moreFailed = false;
     _partial = sessions == null || messages == null;
     _phase = SearchPhase.results;
     _unavailable = null;
@@ -190,6 +266,10 @@ class TaskSearchController extends ChangeNotifier {
     _sessions = const <SessionHit>[];
     _messages = null;
     _partial = false;
+    _offset = 0;
+    _hasMore = false;
+    _loadingMore = false;
+    _moreFailed = false;
   }
 
   void _fail(SearchUnavailableReason reason) {
@@ -198,6 +278,10 @@ class TaskSearchController extends ChangeNotifier {
     _sessions = const <SessionHit>[];
     _messages = null;
     _partial = false;
+    _offset = 0;
+    _hasMore = false;
+    _loadingMore = false;
+    _moreFailed = false;
     _notify();
   }
 

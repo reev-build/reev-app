@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_l10n/reev_l10n.dart' show ReevL10n;
@@ -235,6 +237,14 @@ class _TaskSearchSheetState extends State<_TaskSearchSheet> {
       for (final hit in view.messages) {
         rows.add(_MessageRow(hit));
       }
+      // Paging belongs to the message group: a full page is the only evidence
+      // that more exists, and a failed page keeps the rows above it.
+      if (_search.hasMore || _search.moreFailed) {
+        rows.add(_MoreRow(
+          loading: _search.loadingMore,
+          failed: _search.moreFailed,
+        ));
+      }
     }
     return rows;
   }
@@ -244,6 +254,7 @@ class _TaskSearchSheetState extends State<_TaskSearchSheet> {
     if (row is _NoteRow) return _note(context, row.text);
     if (row is _SessionRow) return _sessionWidget(context, row.row);
     if (row is _MessageRow) return _messageWidget(context, row.hit);
+    if (row is _MoreRow) return _moreWidget(context, row);
     return const SizedBox.shrink();
   }
 
@@ -354,6 +365,37 @@ class _TaskSearchSheetState extends State<_TaskSearchSheet> {
       spacing: 8,
       runSpacing: 2,
       children: <Widget>[for (final p in parts) Text(p, style: style)],
+    );
+  }
+
+  /// The end of the message list: "load more" while a full page came back,
+  /// the same word while a page is in flight, and a retry when one failed. It
+  /// is a row rather than a footer so it scrolls with the list and costs
+  /// nothing when the last page was short.
+  Widget _moreWidget(BuildContext context, _MoreRow row) {
+    final s = SearchStrings.of(context);
+    final colors = context.colors;
+    final label = row.failed
+        ? s.loadMoreFailed
+        : row.loading
+            ? s.searching
+            : s.loadMore;
+    final style = context.typography.sm.copyWith(
+      color: row.failed ? colors.foregroundSubtle : colors.brand,
+      fontWeight: FontWeight.w600,
+    );
+    return GestureDetector(
+      key: const ValueKey('tasksearch.more'),
+      behavior: HitTestBehavior.opaque,
+      onTap: row.loading
+          ? null
+          : () {
+              unawaited(_search.loadMore());
+            },
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 12, 14),
+        child: Text(label, textAlign: TextAlign.center, style: style),
+      ),
     );
   }
 
@@ -491,4 +533,10 @@ class _SessionRow extends _Row {
 class _MessageRow extends _Row {
   const _MessageRow(this.hit);
   final MessageHit hit;
+}
+
+class _MoreRow extends _Row {
+  const _MoreRow({required this.loading, required this.failed});
+  final bool loading;
+  final bool failed;
 }

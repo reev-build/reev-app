@@ -259,8 +259,18 @@ class SearchUnavailableException implements Exception {
 /// The surface the sheet's controller talks to. Tests implement this
 /// directly; [HubSearchBackend] is the only production implementation.
 abstract class SearchBackend {
+  /// Page size for both groups. The channel clamps `limit` to 1..100 and
+  /// defaults to 20; the sheet asks for this many rows per page and grows the
+  /// message list one page at a time.
+  static const int pageSize = 20;
+
   Future<SearchIndexStatus> status();
-  Future<MessageSearchResult> messages(String query);
+
+  /// One page of message hits. [offset] counts hits already shown for the same
+  /// query; the channel applies it after ranking, so a page continues exactly
+  /// where the previous one stopped.
+  Future<MessageSearchResult> messages(String query, {int offset = 0});
+
   Future<List<SessionHit>> sessions(String query);
 }
 
@@ -277,18 +287,24 @@ class HubSearchBackend implements SearchBackend {
 
   /// The channel clamps 1..100 and defaults to 20. 20 per group is what the
   /// sheet shows before scrolling; the UI stays cheap because the parse and
-  /// the row build are bounded by this number.
-  static const int limit = 20;
+  /// the row build are bounded by this number. `offset` is clamped to
+  /// 0..100000 on the channel side (crates/reev-fts/src/hub.rs:155), so paging
+  /// is bounded too.
+  static const int limit = SearchBackend.pageSize;
 
   @override
   Future<SearchIndexStatus> status() async =>
       SearchIndexStatus.fromJson(_map(await _call(statusMethod, const <String, dynamic>{})));
 
   @override
-  Future<MessageSearchResult> messages(String query) async {
+  Future<MessageSearchResult> messages(String query, {int offset = 0}) async {
     final res = _map(await _call(messagesMethod, <String, dynamic>{
       'query': query,
       'limit': limit,
+      // Absent on the first page: a hub that predates paging treats a missing
+      // offset as 0, and a zero we do not need to send is one more thing to
+      // get wrong.
+      if (offset > 0) 'offset': offset,
     }));
     final hits = <MessageHit>[];
     for (final j in _maps(res['hits'])) {

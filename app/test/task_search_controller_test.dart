@@ -68,6 +68,13 @@ class _FakeBackend implements SearchBackend {
       <String, Completer<List<SessionHit>>>{};
   final Map<String, Completer<MessageSearchResult>> messageCalls =
       <String, Completer<MessageSearchResult>>{};
+
+  /// Pages requested with an offset above zero, keyed by that offset.
+  final Map<int, Completer<MessageSearchResult>> pageCalls =
+      <int, Completer<MessageSearchResult>>{};
+
+  /// Every offset asked for, in call order.
+  final List<int> offsets = <int>[];
   int statusCalls = 0;
   int sessionCallCount = 0;
 
@@ -88,9 +95,14 @@ class _FakeBackend implements SearchBackend {
   }
 
   @override
-  Future<MessageSearchResult> messages(String query) {
+  Future<MessageSearchResult> messages(String query, {int offset = 0}) {
+    offsets.add(offset);
     final c = Completer<MessageSearchResult>();
-    messageCalls[query] = c;
+    if (offset == 0) {
+      messageCalls[query] = c;
+    } else {
+      pageCalls[offset] = c;
+    }
     return c.future;
   }
 
@@ -102,6 +114,12 @@ class _FakeBackend implements SearchBackend {
 
   void failMessages(String query, Object error) =>
       messageCalls[query]!.completeError(error);
+
+  void completeMore(int offset, List<MessageHit> hits, {bool degraded = false}) =>
+      pageCalls[offset]!.complete(MessageSearchResult(hits: hits, degraded: degraded));
+
+  void failMore(int offset, Object error) =>
+      pageCalls[offset]!.completeError(error);
 }
 
 SessionHit _session(String id) =>
@@ -289,5 +307,103 @@ void main() {
     expect(backend.statusCalls, 2);
     expect(backend.sessionCallCount, 2);
     expect(timers.active, 0);
+  });
+
+  test('load more appends the next page and stops on a short one', () async {
+    final timers = _Timers();
+    final backend = _FakeBackend();
+    final c = TaskSearchController(backend: () => backend, timerFactory: timers.factory);
+
+    c.updateQuery('hit');
+    timers.fireNewest();
+    await pumpEventQueue();
+    backend.completeSessions('hit', <SessionHit>[]);
+    backend.completeMessages(
+      'hit',
+      <MessageHit>[
+        for (var i = 0; i < SearchBackend.pageSize; i++) _message('p$i'),
+      ],
+    );
+    await pumpEventQueue();
+    expect(c.phase, SearchPhase.results);
+    expect(c.hasMore, isTrue);
+    expect(c.messages.length, SearchBackend.pageSize);
+
+    unawaited(c.loadMore());
+    await pumpEventQueue();
+    expect(backend.offsets, <int>[0, SearchBackend.pageSize]);
+    expect(c.loadingMore, isTrue);
+
+    backend.completeMore(SearchBackend.pageSize, <MessageHit>[_message('q0')]);
+    await pumpEventQueue();
+    expect(c.messages.length, SearchBackend.pageSize + 1);
+    expect(c.messages.last.messageId, 'q0');
+    expect(c.loadingMore, isFalse);
+    // A short page is the end of the list: no "load more" is offered again.
+    expect(c.hasMore, isFalse);
+
+    unawaited(c.loadMore());
+    await pumpEventQueue();
+    expect(backend.offsets, <int>[0, SearchBackend.pageSize]);
+  });
+
+  test('a failed page keeps the rows on screen and offers a retry', () async {
+    final timers = _Timers();
+    final backend = _FakeBackend();
+    final c = TaskSearchController(backend: () => backend, timerFactory: timers.factory);
+
+    c.updateQuery('hit');
+    timers.fireNewest();
+    await pumpEventQueue();
+    backend.completeSessions('hit', <SessionHit>[]);
+    backend.completeMessages(
+      'hit',
+      <MessageHit>[
+        for (var i = 0; i < SearchBackend.pageSize; i++) _message('p$i'),
+      ],
+    );
+    await pumpEventQueue();
+
+    unawaited(c.loadMore());
+    await pumpEventQueue();
+    backend.failMore(SearchBackend.pageSize, StateError('down'));
+    await pumpEventQueue();
+
+    expect(c.phase, SearchPhase.results);
+    expect(c.messages.length, SearchBackend.pageSize);
+    expect(c.moreFailed, isTrue);
+    expect(c.hasMore, isTrue);
+    expect(c.loadingMore, isFalse);
+  });
+
+  test('a page that lands after the query changed is dropped', () async {
+    final timers = _Timers();
+    final backend = _FakeBackend();
+    final c = TaskSearchController(backend: () => backend, timerFactory: timers.factory);
+
+    c.updateQuery('hit');
+    timers.fireNewest();
+    await pumpEventQueue();
+    backend.completeSessions('hit', <SessionHit>[]);
+    backend.completeMessages(
+      'hit',
+      <MessageHit>[
+        for (var i = 0; i < SearchBackend.pageSize; i++) _message('p$i'),
+      ],
+    );
+    await pumpEventQueue();
+
+    unawaited(c.loadMore());
+    await pumpEventQueue();
+    c.updateQuery('hit2');
+    timers.fireNewest();
+    await pumpEventQueue();
+
+    backend.completeMore(SearchBackend.pageSize, <MessageHit>[_message('late')]);
+    await pumpEventQueue();
+
+    expect(c.messages.any((m) => m.messageId == 'late'), isFalse);
+    expect(c.messages.length, SearchBackend.pageSize);
+    expect(backend.offsets, <int>[0, SearchBackend.pageSize]);
   });
 }

@@ -17,6 +17,21 @@ class _Recorder {
 }
 
 void main() {
+  test('pages with offset, and leaves offset off the first page', () async {
+    final rec = _Recorder()
+      ..reply = (_) => <String, dynamic>{'hits': <dynamic>[]};
+    final backend = HubSearchBackend(() => rec.rpc);
+
+    await backend.messages('payment');
+    await backend.messages('payment', offset: 20);
+
+    expect(rec.calls.length, 2);
+    expect(rec.calls.first.$2.containsKey('offset'), isFalse);
+    expect(rec.calls.last.$2['offset'], 20);
+    expect(rec.calls.last.$2['limit'], SearchBackend.pageSize);
+    expect(rec.calls.last.$2['query'], 'payment');
+  });
+
   test('maps the ranking mode and the per-term evidence', () async {
     final rec = _Recorder()
       ..reply = (_) => <String, dynamic>{

@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:reev_design/reev_design.dart';
+import 'package:reev_design/reev_design.dart' hide firstStrongDirection;
 import '../l10n/strings.dart';
 import '../model/rows.dart';
 import 'bidi.dart';

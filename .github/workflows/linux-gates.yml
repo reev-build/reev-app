@@ -58,6 +58,13 @@ jobs:
         # running its other jobs, so the run is red with dart-gates named.
         run: python3 packages/reev_l10n/tool/check_i18n.py
       - name: analyze
+        # Runs even when an earlier step failed. A resource error - one unmatched
+        # apostrophe in an .arb is enough - used to fail the i18n step and take
+        # this one down with it, so a syntax error in a string hid every compile
+        # error in the tree and the job looked like a test failure. With
+        # `always()` the analyzer still reports, and a stale generated l10n
+        # package is visible as its own error rather than as silence.
+        if: always()
         # Info and warning level lints are pre-existing across most packages; only
         # analyzer errors fail the gate, so the test step below always runs.
         run: |

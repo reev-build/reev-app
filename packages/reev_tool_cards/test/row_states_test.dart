@@ -50,11 +50,24 @@ void main() {
   testWidgets('rows have no border, fill or pill; only text rows', (t) async {
     await t.pumpWidget(host(Column(children: cards(const ToolContext(workspacePath: '/ws')))));
     await t.pump(const Duration(milliseconds: 100));
+    // One named exception, and only this one: the header status badge.
+    // Reference: packages/ui/src/components/ai-elements/tool.tsx:69-73 returns a
+    // Badge, and ui/badge.tsx gives it `rounded-full border border-transparent`
+    // with variant secondary -> `bg-secondary text-secondary-foreground`. So the
+    // reference does put a filled rounded box inside the card, in the header.
+    // The rule below still holds for every row and every other box.
     final boxes = find
         .descendant(of: find.byType(ToolCard), matching: find.byType(DecoratedBox))
         .evaluate()
         .where((e) => find
             .ancestor(of: find.byWidget(e.widget), matching: find.byType(FileExtIcon))
+            .evaluate()
+            .isEmpty)
+        .where((e) => find
+            .ancestor(
+                of: find.byWidget(e.widget),
+                matching: find.byWidgetPredicate((w) =>
+                    w.runtimeType.toString() == '_StatusBadge'))
             .evaluate()
             .isEmpty)
         .map((e) => e.widget as DecoratedBox);
@@ -86,7 +99,7 @@ void main() {
   for (final w in [390.0, 412.0, 430.0]) {
     for (final ar in [false, true]) {
       testWidgets('golden rows $w ${ar ? 'ar' : 'en'}', (t) async {
-        await t.binding.setSurfaceSize(Size(w, 260));
+        await t.binding.setSurfaceSize(Size(w, 300));
         addTearDown(() => t.binding.setSurfaceSize(null));
         final ctx = ToolContext(
             workspacePath: '/ws', l10n: ToolStrings(ar ? 'ar' : 'en'));

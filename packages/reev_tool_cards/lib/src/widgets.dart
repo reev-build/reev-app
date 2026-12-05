@@ -146,8 +146,10 @@ class _ToolCardState extends State<ToolCard> {
     );
     // Original ToolSummaryRow: plain inline row (icon + text), no background or
     // border. Running = shimmer sweeping the whole text; done = static.
+    final headerShowsName = s.status == CardStatus.running ||
+        s.status == CardStatus.failed;
     final lead = <Widget>[
-      if (s.kindLabel.isNotEmpty)
+      if (s.kindLabel.isNotEmpty && !headerShowsName)
         Text(s.kindLabel,
             style:
                 TextStyle(color: tc(c.subtlest), fontWeight: FontWeight.w500)),
@@ -155,7 +157,10 @@ class _ToolCardState extends State<ToolCard> {
         const SizedBox(width: 8),
         Text(s.kindDetail!, style: TextStyle(color: tc(c.subtlest))),
       ],
-      if (!widget.nameOnly && s.separator && primaryStr.isNotEmpty) ...[
+      if (!widget.nameOnly &&
+          s.separator &&
+          primaryStr.isNotEmpty &&
+          !headerShowsName) ...[
         const SizedBox(width: 8),
         Text('\u00b7', style: TextStyle(color: tc(c.subtlest))),
       ],
@@ -207,7 +212,12 @@ class _ToolCardState extends State<ToolCard> {
         strong: c.foreground,
         child: Row(mainAxisSize: MainAxisSize.min, children: kids));
     final row = Row(mainAxisSize: MainAxisSize.min, children: [
-      if (s.icon != null && widget.showIcon) ...[
+      // The header carries the tool icon for running and failed cards, so the
+      // summary row keeps the indent and drops its copy rather than stacking
+      // two wrenches 80px apart.
+      if (headerShowsName) ...[
+        const SizedBox(width: 24),
+      ] else if (s.icon != null && widget.showIcon) ...[
         Icon(s.icon, size: 16, color: c.subtlest),
         const SizedBox(width: 8),
       ],
@@ -231,12 +241,16 @@ class _ToolCardState extends State<ToolCard> {
             textDirection: TextDirection.ltr,
             style: mono(c.success, 12.5)),
       ],
-      if (s.showFailureStatus && s.status == CardStatus.failed) ...[
+      if (s.showFailureStatus &&
+          s.status == CardStatus.failed &&
+          !headerShowsName) ...[
         const SizedBox(width: 8),
         _FailedWord(
-            label: s.statusLabel, error: s.errorText, color: c.subtlest),
+            label: s.statusLabel, error: s.errorText, color: _statusColor(c)),
       ],
-      if (s.hasBody) ...[
+      if (s.hasBody &&
+          !(s.status == CardStatus.running ||
+              s.status == CardStatus.failed)) ...[
         const SizedBox(width: 4),
         AnimatedRotation(
             turns: _open ? 0.25 : 0,
@@ -268,6 +282,70 @@ class _ToolCardState extends State<ToolCard> {
                 Align(alignment: AlignmentDirectional.centerStart, child: row)),
       ),
     );
+    // Reference ToolHeader (packages/ui/src/components/ai-elements/tool.tsx:76-100):
+    // wrench + tool name + status badge on the left, chevron on the right.
+    // Drawn only for the running and failed states; every other state keeps the
+    // single summary row it had before.
+    final showHeader = s.status == CardStatus.running ||
+        s.status == CardStatus.failed;
+    final headerRow = !showHeader
+        ? const SizedBox(width: double.infinity)
+        : Semantics(
+            container: true,
+            button: s.hasBody,
+            label: '${s.kindLabel} ${s.statusLabel}',
+            child: InkWell(
+              onTap: s.hasBody ? _toggle : null,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 40),
+                child: Row(children: [
+                  Icon(Icons.handyman, size: 16, color: c.subtle),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      s.kindLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: c.foreground),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  // Fill and label both take the status colour, as the reference
+                  // capture shows (pale blue Running, pale red Error). The
+                  // archive's own tool.tsx gives every state variant secondary,
+                  // so the class and the shipped rendering disagree; this
+                  // follows the capture and resolves through our status tokens.
+                  _StatusBadge(
+                    label: s.statusLabel,
+                    error: s.errorText,
+                    background: _statusColor(c).withValues(alpha: 0.12),
+                    foreground: _statusColor(c),
+                    icon: s.status == CardStatus.failed
+                        ? Icons.cancel
+                        : Icons.schedule,
+                    iconColor: _statusColor(c),
+                    pulse: s.status == CardStatus.running,
+                  ),
+                  const Spacer(),
+                  if (s.hasBody)
+                    AnimatedRotation(
+                        turns: _open ? 0.5 : 0,
+                        duration: context.motion
+                            .effective(const Duration(milliseconds: 200)),
+                        child: Directionality.of(context) == TextDirection.rtl
+                            ? Transform.flip(
+                                flipX: true,
+                                child: Icon(Icons.keyboard_arrow_down,
+                                    size: 16, color: c.subtle))
+                            : Icon(Icons.keyboard_arrow_down,
+                                size: 16, color: c.subtle)),
+                ]),
+              ),
+            ),
+          );
     return RepaintBoundary(
         child: DefaultTextStyle.merge(
       style: context.typography.base.copyWith(fontSize: 13),
@@ -275,6 +353,7 @@ class _ToolCardState extends State<ToolCard> {
           padding: const EdgeInsetsDirectional.symmetric(vertical: 0),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            headerRow,
             header,
             AnimatedSize(
               duration:
@@ -289,6 +368,102 @@ class _ToolCardState extends State<ToolCard> {
             ),
           ])),
     ));
+  }
+}
+
+/// Reference getStatusBadge (tool.tsx:69-73) + Badge base classes
+/// (ui/badge.tsx): 20px tall, fully rounded, 1px transparent border, 8px
+/// horizontal padding, 6px gap, font-medium, icon forced to 10px by the
+/// badge's own `[&>svg]:size-2.5!` rule. The fill is the `secondary` variant
+/// for every state, so it is not status-tinted; only the icon carries colour.
+class _StatusBadge extends StatefulWidget {
+  final String label;
+  final Color background;
+  final Color foreground;
+  final IconData icon;
+  final Color iconColor;
+  final bool pulse;
+  final String? error;
+  const _StatusBadge(
+      {required this.label,
+      this.error,
+      required this.background,
+      required this.foreground,
+      required this.icon,
+      required this.iconColor,
+      this.pulse = false});
+  @override
+  State<_StatusBadge> createState() => _StatusBadgeState();
+}
+
+class _StatusBadgeState extends State<_StatusBadge>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _c;
+  @override
+  void initState() {
+    super.initState();
+    if (widget.pulse) _start();
+  }
+
+  @override
+  void didUpdateWidget(_StatusBadge old) {
+    super.didUpdateWidget(old);
+    if (widget.pulse && _c == null) _start();
+    if (!widget.pulse && _c != null) {
+      _c!.dispose();
+      _c = null;
+    }
+  }
+
+  void _start() {
+    // Reference uses stock Tailwind animate-pulse: 2s, opacity only.
+    _c = AnimationController(vsync: this, duration: const Duration(seconds: 2))
+      ..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _c?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = Icon(widget.icon, size: 10, color: widget.iconColor);
+    Widget pill = Container(
+      height: 20,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: widget.background,
+        border: Border.all(color: const Color(0x00000000)),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        if (_c == null)
+          icon
+        else
+          FadeTransition(
+              opacity: Tween<double>(begin: 1, end: 0.5).animate(_c!),
+              child: icon),
+        const SizedBox(width: 6),
+        Text(widget.label,
+            style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w500,
+                color: widget.foreground)),
+      ]),
+    );
+    final err = widget.error;
+    if (err == null || err.isEmpty) return pill;
+    // The failure word used to carry the error; the badge carries it now.
+    return Tooltip(
+      message: err.length > 600 ? '${err.substring(0, 600)}…' : err,
+      triggerMode: TooltipTriggerMode.tap,
+      showDuration: const Duration(seconds: 6),
+      child: GestureDetector(
+          onLongPress: () => Clipboard.setData(ClipboardData(text: err)),
+          child: pill),
+    );
   }
 }
 

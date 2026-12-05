@@ -16,6 +16,7 @@ class ToolCardTheme extends InheritedWidget {
 
 class ToolCardColors {
   final Color foreground,
+      secondary,
       subtle,
       subtlest,
       panel,
@@ -31,6 +32,7 @@ class ToolCardColors {
       codeBg;
   const ToolCardColors({
     required this.foreground,
+    required this.secondary,
     required this.subtle,
     required this.subtlest,
     required this.panel,
@@ -48,6 +50,7 @@ class ToolCardColors {
   factory ToolCardColors.from(ReevColors c, ReevTerminalColors t) =>
       ToolCardColors(
         foreground: c.foreground,
+        secondary: c.secondary,
         subtle: c.foregroundSubtle,
         subtlest: c.foregroundSubtlest,
         panel: c.panel,

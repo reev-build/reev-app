@@ -2,7 +2,7 @@
 
 A ledger, not documentation. Updated in the same commit as any placement that changes what it says.
 
-Tip: **334d18d** on `batch-rb2`, pushed to both remotes, clean tree (only my three untracked match*.py helpers, never added).
+Tip at this file's last write: **a36528e** on `batch-rb2`, pushed to both remotes, clean tree (only my three untracked match*.py helpers, never added). This file's own commits are not rows below; the head is whatever `git log -1` says.
 
 Frozen Rust base: tag **rust-base-2026-12-06** on **379dc5f**. Tarball https://github.com/reev-build/reev-app/releases/download/rust-base-2026-12-06/reev-app-rust-base-2026-12-06.tar.gz , 87,862,156 bytes, sha256 36a3491f6435373e9f4f00a341cf626edb43a68e59eba32f34533d02c2ec8723, re-downloaded tokenless and digest-verified. A Rust patch is cut against that tag, not against a branch head.
 

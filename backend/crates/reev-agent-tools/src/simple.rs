@@ -33,6 +33,12 @@ pub struct SimpleTool {
 const CORE: &[&str] = &[
     "Read", "Write", "Edit", "Bash", "Glob", "Grep", "TodoWrite", "TodoRead", "WebFetch", "WebSearch",
     "Agent", "ToolSearch", "EnterPlanMode", "ExitPlanMode", "TaskOutput", "TaskStop",
+    // `js` is ours, not the reference's: the reference ships no JS tool at all, and this is the
+    // only JS execution surface in the harness. It is in CORE deliberately, so the model knows it
+    // exists without having to search for it - a capability the model never sees is a capability
+    // we did not build. It also stays reachable through ToolSearch, because catalog rows are built
+    // per registered tool rather than per CORE membership.
+    "js",
 ];
 
 pub fn is_core(name: &str) -> bool {
@@ -1148,6 +1154,17 @@ mod tests {
         assert!(names.iter().all(|n| visible(n)), "{names:?}");
         assert!(!names.contains(&"CronCreate".to_string()));
         assert!(names.contains(&"Grep".to_string()));
+        // `js` is a deliberate CORE addition, not a list entry that drifted. Do not delete this
+        // assertion to make a different test pass: `js` is our own widening (the reference has no
+        // JS tool) and the only JS execution surface we ship, so it must stay advertised.
+        assert!(names.contains(&"js".to_string()), "js must stay advertised to the model: {names:?}");
+        {
+            use crate::deferred::{resolve_tool_search_catalog, ExposureRow, ToolSearchCapability, ToolSearchMode};
+            let rows: Vec<ExposureRow> = names.iter().map(|n| ExposureRow { name: n.clone(), ..Default::default() }).collect();
+            let caps = ToolSearchCapability { protocol_supported: true, default_enabled: true, supports_tool_call: true };
+            let res = resolve_tool_search_catalog(caps, ToolSearchMode::Auto, &rows, &std::collections::HashSet::new());
+            assert!(res.catalog.iter().any(|c| c.name == "js"), "js must also be reachable through ToolSearch, not only through CORE");
+        }
         let grep = reg.model_definitions().into_iter().find(|d| d["name"] == "Grep").unwrap();
         assert!(grep["input_schema"]["properties"].get("ignore_case").is_some());
         let mut canon = crate::Registry::with_builtin();

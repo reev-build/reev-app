@@ -50,6 +50,9 @@ jobs:
           set -e
           for d in packages/* app; do (cd "$d" && flutter pub get); done
       - name: i18n
+        # An unmatched apostrophe in an ARB value fails gen-l10n here and takes
+        # the job down before analyze; see the Quoting bullet in
+        # packages/reev_l10n/README.md.
         # The l10n check has its own workflow at packages/reev_l10n/.github/
         # workflows/i18n.yml, which GitHub never runs - it only reads the repo
         # root's .github/workflows - so this script had never executed in any

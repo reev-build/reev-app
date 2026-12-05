@@ -169,8 +169,10 @@ void main() {
   });
 
   test('pairing marks the row whose text carries the match', () {
+    // 'payment' is 7 characters at offset 4 in 'the payment sheet hangs', and
+    // the contract is [start, end) - so the range is (4, 11), not (4, 10).
     final marks = pairMatchesToRows(
-      matches: <FindMatch>[_match(4, 10)],
+      matches: <FindMatch>[_match(4, 11)],
       textByRowId: <String, String>{
         '7': 'the payment sheet hangs',
         '8': 'unrelated text here',
@@ -178,7 +180,24 @@ void main() {
       query: 'payment',
     );
     expect(marks.keys, <String>['7']);
-    expect(marks['7'], <(int, int)>[(4, 10)]);
+    expect(marks['7'], <(int, int)>[(4, 11)]);
+  });
+
+  test('pairing refuses a range that does not cover the whole query', () {
+    // A host range one character short of the query marks nothing: the row
+    // would be tinted on a range that is not the match the user asked for.
+    final short = pairMatchesToRows(
+      matches: <FindMatch>[_match(4, 10)],
+      textByRowId: <String, String>{'7': 'the payment sheet hangs'},
+      query: 'payment',
+    );
+    expect(short, isEmpty);
+    final long = pairMatchesToRows(
+      matches: <FindMatch>[_match(4, 12)],
+      textByRowId: <String, String>{'7': 'the payment sheet hangs'},
+      query: 'payment',
+    );
+    expect(long, isEmpty);
   });
 
   test('pairing refuses a folded spelling and an ambiguous row', () {

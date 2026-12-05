@@ -17,3 +17,7 @@ unicode-normalization = "0.1" # pure Rust, already in the workspace (reev-servic
 
 [dev-dependencies]
 tempfile = "3"
+# the Anthropic-shaped request builder, for proving tool_use/tool_result pairing on the wire;
+# default-features off: the "tools" feature pulls reev-agent-tools -> reev-extensions, which does
+# not compile at this head (E0106 in subagent_runs.rs, pre-existing, reported)
+reev-agent-models = { path = "../reev-agent-models", default-features = false, features = ["net"] }

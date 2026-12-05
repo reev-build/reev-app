@@ -2469,6 +2469,7 @@ name = "reev-agent-core"
 version = "0.1.0"
 dependencies = [
  "log",
+ "reev-agent-models",
  "reev-context",
  "serde",
  "serde_json",

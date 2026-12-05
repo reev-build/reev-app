@@ -838,6 +838,8 @@ impl Engine {
     fn load(&self, id: &str) -> Result<Arc<Session>, RpcError> {
         let l = self.0.cfg.store.load(id).map_err(io_err)?.ok_or_else(|| RpcError::new(RpcError::NOT_FOUND, format!("session not found: {id}")))?;
         let s = Arc::new(Session::new(l.meta, l.messages, l.events));
+        // an app kill can leave an orphan tool_use on disk; close it before anyone builds a request
+        self.repair_orphan_results(&s, "interrupted: app error");
         self.spill_check(&s);
         let mut g = self.0.sessions.lock().unwrap_or_else(|e| e.into_inner());
         Ok(g.entry(id.to_string()).or_insert(s).clone())
@@ -1214,6 +1216,11 @@ impl Engine {
                         q.items.clear();
                     }
                     *sess.status.lock().unwrap_or_else(|e| e.into_inner()) = Status::Idle;
+                    // the panicked turn died mid-phase; reset it or the next turn's phase
+                    // transition asserts (debug) / runs from a stale phase (release)
+                    *sess.phase.lock().unwrap_or_else(|e| e.into_inner()) = TurnPhase::Idle;
+                    // the dying turn may have written a tool_use whose result never landed
+                    eng.repair_orphan_results(&sess, "interrupted: app error");
                     if let Some(o) = &obs {
                         o.turn_finished(&sid, &tid);
                     }
@@ -2544,6 +2551,54 @@ impl Engine {
                 },
             );
         }
+    }
+
+    /// A crash or panic between the assistant tool_use row and its tool_result leaves an orphan the
+    /// providers reject outright: Anthropic 400s on an unpaired tool_use id, Gemini 400s on the
+    /// empty-name functionResponse an orphan result maps to. Close each orphan with an error result
+    /// so the session stays sendable. Runs once at load and from the turn panic branch.
+    fn repair_orphan_results(&self, s: &Arc<Session>, why: &str) -> usize {
+        let orphans: Vec<(String, String, Option<String>)> = {
+            let msgs = s.messages.lock().unwrap_or_else(|e| e.into_inner());
+            let answered: std::collections::HashSet<String> = msgs
+                .iter()
+                .flat_map(|m| m.parts.iter())
+                .filter_map(|p| match p {
+                    Part::ToolResult { id, .. } => Some(id.clone()),
+                    _ => None,
+                })
+                .collect();
+            let mut out = vec![];
+            for m in msgs.iter() {
+                if m.role != Role::Assistant {
+                    continue;
+                }
+                for p in &m.parts {
+                    if let Part::ToolCall { id, name, .. } = p {
+                        if !answered.contains(id) {
+                            out.push((id.clone(), name.clone(), m.turn_id.clone()));
+                        }
+                    }
+                }
+            }
+            out
+        };
+        let n = orphans.len();
+        for (id, name, tid) in orphans {
+            self.append_message(
+                s,
+                Message {
+                    id: new_id("msg"),
+                    role: Role::Tool,
+                    parts: vec![Part::ToolResult { id, name, output: why.to_string(), is_error: true }],
+                    ts: now_ms(),
+                    turn_id: tid,
+                    kind: None,
+                    keep_from: None,
+                },
+            );
+        }
+        n
     }
 
     fn decide(&self, s: &Arc<Session>, call: &ToolCall, ctx: &ToolContext, mode: Mode, cancel: &Cancel, turn_id: &str) -> Decision {

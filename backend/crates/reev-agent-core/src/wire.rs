@@ -596,7 +596,10 @@ impl WireConv {
                 // The step's own stop reason (engine.rs `message.completed`); "stop" only for a step that
                 // ended before the provider gave one, or for a replayed event written before it existed.
                 let stop_reason = ev.data["stopReason"].as_str().unwrap_or("stop");
-                self.push(ev.ts, "session.updated", json!({"content": content, "contextWindow": 200_000, "querySource": "main_turn", "stopReason": stop_reason, "toolCallCount": 0}), &mut fresh);
+                // Both were constants here (200_000 and 0) whatever the step did or the model was.
+                let window = ev.data["contextWindow"].as_u64().unwrap_or(200_000);
+                let calls = ev.data["toolCallCount"].as_u64().unwrap_or(0);
+                self.push(ev.ts, "session.updated", json!({"content": content, "contextWindow": window, "querySource": "main_turn", "stopReason": stop_reason, "toolCallCount": calls}), &mut fresh);
             }
             "permission.requested" => {
                 let reason = ev.data["detail"].as_str().or(ev.data["title"].as_str()).unwrap_or("").to_string();

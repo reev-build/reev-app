@@ -1633,11 +1633,16 @@ impl Engine {
                 let m = Message { id: step_msg_id.clone(), role: Role::Assistant, parts, ts: now_ms(), turn_id: Some(turn_id.to_string()), kind: None, keep_from: None };
                 let mid = m.id.clone();
                 self.append_message(s, m);
-                let mut done = json!({"turnId": turn_id, "messageId": mid});
+                let mut done = json!({"turnId": turn_id, "messageId": mid, "toolCallCount": calls.len()});
                 // How this step really ended: wire.rs reports it as `session.updated.stopReason`, and it
                 // was a hardcoded "stop" there before, whatever the provider had said.
                 if let Ok(st) = &res {
                     done["stopReason"] = json!(stop_reason_token(st));
+                }
+                // The live window of the model this step ran on (same resolution the usage event uses), so
+                // the client's context meter is not fed a constant.
+                if let Some(w) = self.0.cfg.model.context_window(meta.model.as_deref(), meta.model_selection.as_ref()).or_else(|| self.0.cfg.context_window.map(|w| w as u64)) {
+                    done["contextWindow"] = json!(w);
                 }
                 self.emit(s, "message.completed", done);
             }

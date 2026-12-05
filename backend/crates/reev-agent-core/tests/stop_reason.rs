@@ -72,3 +72,34 @@ fn a_cut_off_or_refused_turn_ends_with_a_banner_the_app_renders() {
     // a turn that simply ended is not noticed at all
     assert!(notice(StopReason::EndTurn).is_none(), "a clean end must not raise a banner");
 }
+
+/// The step's session.updated used to carry constants: contextWindow 200_000 and toolCallCount 0, whatever
+/// the model's real window was or however many tools the step asked for.
+#[test]
+fn the_step_payload_carries_the_live_window_and_the_step_tool_count() {
+    let d = tempfile::tempdir().unwrap();
+    let mut cfg = EngineConfig::new(Arc::new(FileStore::new(d.path()).unwrap()), Arc::new(Capped(StopReason::EndTurn)), Arc::new(FakeTools));
+    cfg.context_window = Some(123_456);
+    let e = Engine::new(cfg);
+    let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    e.handle("session/send", json!({"sessionId": id, "text": "hi"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(10)));
+    let evs = e.handle_wire("session/events", json!({"sessionId": id, "afterSeq": 0, "limit": 100000})).unwrap();
+    let step = evs["events"].as_array().unwrap().iter().find(|x| x["payload"].get("stopReason").is_some()).unwrap().clone();
+    assert_eq!(step["payload"]["contextWindow"], json!(123_456), "{step}");
+    assert_eq!(step["payload"]["toolCallCount"], json!(0), "{step}");
+
+    // a step that asks for a tool counts it
+    let d2 = tempfile::tempdir().unwrap();
+    let model = ScriptedModel::new(vec![
+        vec![ModelEvent::Text("hi".into()), ModelEvent::ToolCall(ToolCall { id: "c1".into(), name: "echo".into(), input: json!({}) })],
+        vec![ModelEvent::Text("done".into())],
+    ]);
+    let e2 = Engine::new(EngineConfig::new(Arc::new(FileStore::new(d2.path()).unwrap()), Arc::new(model), Arc::new(FakeTools)));
+    let id2 = e2.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    e2.handle("session/send", json!({"sessionId": id2, "text": "hi"})).unwrap();
+    assert!(e2.wait_idle(&id2, Duration::from_secs(10)));
+    let evs2 = e2.handle_wire("session/events", json!({"sessionId": id2, "afterSeq": 0, "limit": 100000})).unwrap();
+    let counts: Vec<u64> = evs2["events"].as_array().unwrap().iter().filter(|x| x["payload"].get("toolCallCount").is_some()).map(|x| x["payload"]["toolCallCount"].as_u64().unwrap()).collect();
+    assert!(counts.contains(&1), "a step with one tool call must say so: {counts:?}");
+}

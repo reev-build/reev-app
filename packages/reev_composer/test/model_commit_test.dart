@@ -64,7 +64,7 @@ void main() {
     ));
     final admitted = await commitModelConfig(ref, 's1', glm,
         thoughtIndex: 2, baseRevision: 7);
-    expect(admitted, CommitOutcome.committed);
+    expect(admitted.outcome, CommitOutcome.committed);
     expect(transport.commands, ['switchModelConfig']);
     expect(transport.lastBaseRevision, 7);
 
@@ -72,12 +72,12 @@ void main() {
     transport.commandAcks.add(CommandAckResult('cmd-1', 'rejected', 7));
     final refused = await commitModelConfig(ref, 's1', glm,
         thoughtIndex: 2, baseRevision: 7);
-    expect(refused, CommitOutcome.rejected);
+    expect(refused.outcome, CommitOutcome.rejected);
 
     // No revision yet: nothing is sent, and that is not a rejection.
     transport.commands.clear();
     final noRevision = await commitModelConfig(ref, 's1', glm, thoughtIndex: 2);
-    expect(noRevision, CommitOutcome.unavailable);
+    expect(noRevision.outcome, CommitOutcome.unavailable);
     expect(transport.commands, isEmpty);
   });
 
@@ -98,7 +98,7 @@ void main() {
     transport.commandAcks.add(CommandAckResult('cmd-1', 'stale', 12));
     final committed = await commitModelConfig(ref, 's1', glm,
         thoughtIndex: 2, baseRevision: 7);
-    expect(committed, CommitOutcome.committed);
+    expect(committed.outcome, CommitOutcome.committed);
     expect(transport.commands, ['switchModelConfig', 'switchModelConfig']);
     expect(transport.lastBaseRevision, 12);
 
@@ -110,7 +110,7 @@ void main() {
     ]);
     final twice =
         await commitModelConfig(ref, 's1', glm, thoughtIndex: 2, baseRevision: 7);
-    expect(twice, CommitOutcome.unavailable);
+    expect(twice.outcome, CommitOutcome.unavailable);
     expect(transport.commands, ['switchModelConfig', 'switchModelConfig']);
 
     // A real refusal after the retry still puts the pill back.
@@ -121,7 +121,35 @@ void main() {
     ]);
     final refused =
         await commitModelConfig(ref, 's1', glm, thoughtIndex: 2, baseRevision: 7);
-    expect(refused, CommitOutcome.rejected);
+    expect(refused.outcome, CommitOutcome.rejected);
   });
 
+  testWidgets('a refusal carries the host reason, and invents none when there is none',
+      (tester) async {
+    late WidgetRef ref;
+    await tester.pumpWidget(ProviderScope(
+      overrides: [conversationTransportProvider.overrideWithValue(transport)],
+      child: Consumer(builder: (context, r, _) {
+        ref = r;
+        return const SizedBox.shrink();
+      }),
+    ));
+    // The composer shows this, so it has to survive the trip from the ack.
+    transport.commandAcks.add(CommandAckResult('cmd-1', 'rejected', 7,
+        reasonCode: 'model.notInProvider',
+        message: 'unknown model for provider'));
+    final refused = await commitModelConfig(ref, 's1', glm,
+        thoughtIndex: 2, baseRevision: 7);
+    expect(refused.outcome, CommitOutcome.rejected);
+    expect(refused.reasonCode, 'model.notInProvider');
+    expect(refused.message, 'unknown model for provider');
+
+    // A host that says nothing gets nothing invented.
+    transport.commandAcks.add(CommandAckResult('cmd-2', 'rejected', 7));
+    final bare = await commitModelConfig(ref, 's1', glm,
+        thoughtIndex: 2, baseRevision: 7);
+    expect(bare.outcome, CommitOutcome.rejected);
+    expect(bare.reasonCode, isNull);
+    expect(bare.message, isNull);
+  });
 }

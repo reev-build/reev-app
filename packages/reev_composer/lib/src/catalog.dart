@@ -291,15 +291,16 @@ Map<String, dynamic>? wireModelSelection(Object? sel, ModelCatalog c) {
 /// that as a rejection put the pill back and silently ate the tap. The pick is
 /// re-sent once at the revision the host decided at
 /// ([CommandAckResult.revisionAtDecision]); a real refusal, or a second stale,
-/// ends it.
-Future<CommitOutcome> commitModelConfig(WidgetRef ref, String sessionId,
+/// ends it. A refusal comes back with the host's own reasonCode and message, so
+/// the composer can say why the pick went back instead of only undoing it.
+Future<ModelCommit> commitModelConfig(WidgetRef ref, String sessionId,
     ModelOption m, {int? thoughtIndex, int? baseRevision}) async {
   final t = ref.read(conversationTransportProvider);
   // Capability, not concrete class: any transport that can send commands
   // commits a pick. The WS transport and the test fake both declare
   // [CommandTransport]; anything else has no session to write to.
-  if (t is! CommandTransport) return CommitOutcome.unavailable;
-  if (baseRevision == null) return CommitOutcome.unavailable;
+  if (t is! CommandTransport) return const ModelCommit(CommitOutcome.unavailable);
+  if (baseRevision == null) return const ModelCommit(CommitOutcome.unavailable);
   // CommandTransport is unrelated to ConversationTransport, so the type test
   // above does not promote t; the cast is what makes sendCommand visible.
   final ct = t as CommandTransport;
@@ -314,23 +315,22 @@ Future<CommitOutcome> commitModelConfig(WidgetRef ref, String sessionId,
   try {
     final first = await send(baseRevision);
     if (first.isAdmitted || first.status == 'noop') {
-      return CommitOutcome.committed;
+      return const ModelCommit(CommitOutcome.committed);
     }
     if (first.needsRefresh) {
       final second = await send(first.revisionAtDecision);
       if (second.isAdmitted || second.status == 'noop') {
-        return CommitOutcome.committed;
+        return const ModelCommit(CommitOutcome.committed);
       }
       // A second stale is still not a refusal: the session keeps moving.
-      return second.needsRefresh
-          ? CommitOutcome.unavailable
-          : CommitOutcome.rejected;
+      if (second.needsRefresh) return const ModelCommit(CommitOutcome.unavailable);
+      return ModelCommit.of(CommitOutcome.rejected, second);
     }
-    return CommitOutcome.rejected;
+    return ModelCommit.of(CommitOutcome.rejected, first);
   } catch (_) {
     // Unsettled, not refused: the host may still apply it, and the next send
     // carries the draft's selection anyway.
-    return CommitOutcome.unavailable;
+    return const ModelCommit(CommitOutcome.unavailable);
   }
 }
 
@@ -386,6 +386,27 @@ enum CommitOutcome {
   rejected,
   /// Nothing to commit against yet. The pick stays.
   unavailable,
+}
+
+/// What a pick's `switchModelConfig` did, and - when the host refused it - the
+/// host's own reason.
+///
+/// The reason travels with the outcome because the composer shows it: a pill
+/// that goes back in silence reads as a tap that never registered, which is
+/// indistinguishable from a broken app. [reasonCode] and [message] are the
+/// ack's fields verbatim; nothing here invents a reason, and a host that sends
+/// none gets no parenthesis.
+class ModelCommit {
+  const ModelCommit(this.outcome, {this.reasonCode, this.message});
+
+  /// A refusal, carrying whatever the host said about it.
+  ModelCommit.of(CommitOutcome outcome, CommandAckResult ack)
+      : this(outcome, reasonCode: ack.reasonCode, message: ack.message);
+
+  final CommitOutcome outcome;
+  final String? reasonCode, message;
+
+  bool get rejected => outcome == CommitOutcome.rejected;
 }
 
 /// Put the draft back exactly as it was before a pick that could not be

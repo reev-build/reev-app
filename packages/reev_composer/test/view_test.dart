@@ -413,6 +413,41 @@ void main() {
     expect(find.bySemanticsLabel(RegExp('^Thinking')), findsNothing); // GPT-5 has no thought levels
   });
 
+  testWidgets('a refused switch puts the pill back and says why', (tester) async {
+    final h = H(
+        snap: snapshotWith(
+            settings: sessionSettings('zai', 'glm'), revision: 7));
+    await h.mount(tester);
+    h.t.commandAcks.add(CommandAckResult('cmd-1', 'rejected', 7,
+        reasonCode: 'model.notInProvider',
+        message: 'unknown model for provider'));
+    await tester.tap(find.text('GLM-4.6'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OpenAI'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('GPT-5'));
+    await tester.pumpAndSettle();
+    // The pill is back on what the draft held: the session never took the pick.
+    expect(h.c.read(composerDraftProvider(scope)).modelSelection!['modelId'], 'glm');
+    expect(find.text('GLM-4.6'), findsOneWidget);
+    // And the refusal is a line he can read, in the host's own words, instead
+    // of a tap that looks like it never registered.
+    expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('composer-model-error')))
+            .data,
+        '\u2068Model switch refused. (\u2066unknown model for provider\u2069)\u2069');
+
+    // The next pick retires the line.
+    await tester.tap(find.text('GLM-4.6'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Z.ai'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('GLM-4.6').last);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('composer-model-error')), findsNothing);
+  });
+
   testWidgets('the provider holding the current model is checked, not only tinted',
       (tester) async {
     final h = H();

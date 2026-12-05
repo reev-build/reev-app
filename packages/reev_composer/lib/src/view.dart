@@ -37,6 +37,23 @@ String sendErrorText(ComposerLabels l, String? error, String? detail) {
   }
 }
 
+/// The line a refused model switch shows: what happened, plus the host's own
+/// reason in isolated parentheses (kept LTR inside Arabic), the same shape as a
+/// send failure. A host that gives no reason gets no invented one.
+String modelRefusedText(ComposerLabels l, String? reasonCode, String? message) {
+  final m = message?.trim();
+  final r = reasonCode?.trim();
+  final detail =
+      (m != null && m.isNotEmpty) ? m : (r != null && r.isNotEmpty ? r : null);
+  final line =
+      detail == null ? l.modelRefused : '${l.modelRefused} (\u2066$detail\u2069)';
+  // The whole line is one directional run (FSI...PDI): an English stand-in in
+  // an Arabic composer must not read back to front, and an Arabic line keeps
+  // its own direction once the real key lands, with the host's reason still
+  // isolated inside it.
+  return '\u2068$line\u2069';
+}
+
 class ComposerLabels {
   const ComposerLabels({
     required this.hint,
@@ -66,6 +83,7 @@ class ComposerLabels {
     this.mic = 'Dictate',
     this.micStop = 'Stop dictation',
     this.speechFailed = 'Voice input failed.',
+    this.modelRefused = 'Model switch refused.',
   });
 
   /// Placeholder while a turn runs (old app: "Keep typing to queue ...").
@@ -95,6 +113,10 @@ class ComposerLabels {
   /// line a failed dictation shows. The l10n lane owns the real keys; these
   /// English stand-ins keep the composer usable until they land.
   final String mic, micStop, speechFailed;
+
+  /// The line a refused model switch shows, before the host's reason. Another
+  /// English stand-in like [speechFailed]: the l10n lane owns the real key.
+  final String modelRefused;
 }
 
 /// ReevComposer wired to reev_state: draft persistence, optimistic send,
@@ -182,6 +204,10 @@ class _State extends ConsumerState<ReevComposerView> {
   /// Draft text the utterance is appended to.
   String _dictationBase = '';
   String? _speechError;
+
+  /// The last refused model switch, as a line under the card. Null until a host
+  /// refuses one; cleared when the next pick is made.
+  String? _modelRefusal;
 
   ComposerKey get _k => widget.composerKey;
 
@@ -766,20 +792,25 @@ class _State extends ConsumerState<ReevComposerView> {
     // exactly that, never to a selection the session does not have.
     final before = draftN.state.modelSelection;
     draftN.selectModel(catalog, m);
+    // A new pick retires the last refusal: the line belongs to the tap above it.
+    if (_modelRefusal != null) setState(() => _modelRefusal = null);
     final sid = _k.sessionId;
     if (sid == null) return;
     final t = ref.read(composerDraftProvider(_k.scope)).modelSelection?['thought'];
-    // A rejected model switch used to leave the pill on a model the session is not on. Put the
-    // pick back on what the draft held, same treatment as the level pill: no toast.
+    // A rejected model switch used to leave the pill on a model the session is
+    // not on, with nothing said at all. Put the pick back on what the draft
+    // held and show the host's own reason: a silent revert reads as a tap that
+    // never registered, which is indistinguishable from a broken app.
     // switchModelConfig is a CAS command: the revision is the one this build
     // rendered against, read from the snapshot the composer already has.
     final rev = ref.read(conversationProvider(sid)).snapshot?.revision;
     final pending = commitModelConfig(ref, sid, m,
         thoughtIndex: t is int ? t : null, baseRevision: rev);
-    unawaited(pending.then((outcome) {
-      if (outcome == CommitOutcome.rejected && mounted) {
-        draftN.revertToSession(catalog, before);
-      }
+    unawaited(pending.then((r) {
+      if (!r.rejected || !mounted) return;
+      draftN.revertToSession(catalog, before);
+      setState(() =>
+          _modelRefusal = modelRefusedText(widget.labels, r.reasonCode, r.message));
     }));
   }
 
@@ -1044,18 +1075,22 @@ class _State extends ConsumerState<ReevComposerView> {
                 // back to exactly that, never to an invented level.
                 final before = draftN.state.modelSelection;
                 draftN.selectThought(sel, i);
+                if (_modelRefusal != null) setState(() => _modelRefusal = null);
                 final sid = _k.sessionId;
                 if (sid != null) {
                   // A rejected level write used to be invisible: the pill kept showing a level the
-                  // session did not have. Only a real rejection puts the draft back, and the CAS
-                  // revision is the one this build rendered against.
+                  // session did not have. Only a real rejection puts the draft back and says why,
+                  // and the CAS revision is the one this build rendered against.
                   final snap = ref.read(conversationProvider(sid)).snapshot;
                   final rev = snap?.revision;
                   final pending = commitModelConfig(ref, sid, m,
                       thoughtIndex: i, baseRevision: rev);
-                  unawaited(pending.then((outcome) {
-                    if (outcome == CommitOutcome.rejected) {
-                      draftN.revertToSession(catalog, before);
+                  unawaited(pending.then((r) {
+                    if (!r.rejected) return;
+                    draftN.revertToSession(catalog, before);
+                    if (mounted) {
+                      setState(() => _modelRefusal =
+                          modelRefusedText(widget.labels, r.reasonCode, r.message));
                     }
                   }));
                 }
@@ -1267,6 +1302,19 @@ class _State extends ConsumerState<ReevComposerView> {
               child: Text(
                 sendErrorText(l, flowState.error, flowState.errorDetail),
                 key: const ValueKey('composer-error'),
+                style: context.typography.sm.copyWith(
+                  color: context.colors.destructive,
+                ),
+              ),
+            ),
+          // A refused model switch: the pill went back, and this says why, in
+          // the host's own words. Silence here reads as a tap the app ignored.
+          if (_modelRefusal != null)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(bottom: ReevSpacing.s2),
+              child: Text(
+                _modelRefusal!,
+                key: const ValueKey('composer-model-error'),
                 style: context.typography.sm.copyWith(
                   color: context.colors.destructive,
                 ),

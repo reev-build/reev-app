@@ -100,11 +100,15 @@ ConversationSnapshot snapshotWith(
     {bool canStop = false,
     String mode = 'startNow',
     List<String> queue = const [],
+    int? revision,
     Map<String, dynamic>? settings}) {
   final rest = <String, dynamic>{
     'control': {'canStop': canStop},
     'inputRouting': {'mode': mode},
   };
+  // The CAS revision a command is sent at: null means the composer has nothing
+  // to commit against and never sends.
+  if (revision != null) rest['revision'] = revision;
   if (settings != null) rest['settings'] = settings;
   return ConversationSnapshot(seq: 1, rest: rest, queueItems: [
     for (final q in queue) {'queueItemId': q}

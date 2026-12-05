@@ -1403,12 +1403,18 @@ impl Engine {
             }
             if let Some(c) = self.0.cfg.compactor.clone() {
                 // Background compactor: poll before each step; apply only when due and ready.
-                let win = self.0.cfg.context_window.unwrap_or(DEFAULT_WINDOW);
+                // The window is resolved live from the session's current model first (a mid-session
+                // switch compacts against the new window, not the build-time one), then the
+                // configured default, then DEFAULT_WINDOW - the same chain the usage badge uses.
+                let meta = MetaLite::of(s);
+                let win = self.0.cfg.model.context_window(meta.model.as_deref(), meta.model_selection.as_ref())
+                    .map(|w| w as usize)
+                    .or(self.0.cfg.context_window)
+                    .unwrap_or(DEFAULT_WINDOW);
                 let view = self.view_arc(s);
                 let est = estimate_tokens(&view);
                 c.note_activity(now_step);
                 {
-                    let meta = MetaLite::of(s);
                     let tools = s.tool_snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
                     c.set_request_template(ModelRequest { session_id: Some(meta.session_id.clone()), model: meta.model.clone(), model_selection: meta.model_selection.clone(), thought_level: meta.thought_level.clone(), system: self.system_for(s), messages: Default::default(), tools });
                 }
@@ -1418,9 +1424,15 @@ impl Engine {
                     let after = estimate_tokens(&model_view(&s.messages.lock().unwrap_or_else(|e| e.into_inner())));
                     self.emit(s, "compact.completed", json!({"compacted": true, "background": true, "estimatedTokensBefore": est, "estimatedTokensAfter": after}));
                 }
-            } else if let Some(win) = Some(self.0.cfg.context_window.unwrap_or(DEFAULT_WINDOW)) {
-                // no configured window: still compact against the default one, or the whole history stays resident
-                // and is sent to the model (measured 35 KB RSS/turn in the tool-heavy soak)
+            } else {
+                // Live window first, then the configured one, then the default: compact against the
+                // model actually selected, or the whole history stays resident and is sent to the
+                // model (measured 35 KB RSS/turn in the tool-heavy soak)
+                let meta = MetaLite::of(s);
+                let win = self.0.cfg.model.context_window(meta.model.as_deref(), meta.model_selection.as_ref())
+                    .map(|w| w as usize)
+                    .or(self.0.cfg.context_window)
+                    .unwrap_or(DEFAULT_WINDOW);
                 let est = estimate_tokens(&self.view_arc(s));
                 // Reference policy: reserve output space, then the buffer; percent only scales below 100.
                 let thr = crate::compact_prompt::auto_compact_threshold(win, None, Some(self.0.cfg.compact_threshold_pct));
@@ -1444,13 +1456,22 @@ impl Engine {
             self.apply_pending_switch(s, "step");
             let meta = MetaLite::of(s);
             let thought = turn_thought.get_or_insert_with(|| meta.thought_level.clone()).clone();
-            // window nearly full (same 90% line as the forced microcompact): correctness beats cache cost
+            // window nearly full (same 90% line as the forced microcompact): correctness beats cache cost.
+            // Measured against the live model's window, not the build-time default.
             let ctx_chars = estimate_tokens(&self.view_arc(s));
-            let forced = self.0.cfg.context_window.map_or(false, |w| ctx_chars * 100 >= w * 90);
+            let live_win = self.0.cfg.model.context_window(meta.model.as_deref(), meta.model_selection.as_ref())
+                .map(|w| w as usize)
+                .or(self.0.cfg.context_window)
+                .unwrap_or(DEFAULT_WINDOW);
+            let forced = ctx_chars * 100 >= live_win * 90;
             let tools = self.effective_tools(s, forced, ctx_chars / 3);
             let exec = s.turn_exec.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let mut view = self.view_arc(s);
-            if let (Some(h), Some(win)) = (self.0.cfg.history_context.clone(), self.0.cfg.context_window) {
+            if let Some(h) = self.0.cfg.history_context.clone() {
+                let win = self.0.cfg.model.context_window(meta.model.as_deref(), meta.model_selection.as_ref())
+                    .map(|w| w as usize)
+                    .or(self.0.cfg.context_window)
+                    .unwrap_or(DEFAULT_WINDOW);
                 if hist_block.is_none() {
                     let outgrew = self.spilled(s) > 0 || estimate_tokens(&view) >= win || s.messages.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|m| m.kind.as_deref() == Some("compactSummary"));
                     let query = view.iter().rev().find(|m| m.role == Role::User && m.kind.is_none()).map(|m| m.text()).unwrap_or_default();
@@ -3038,7 +3059,11 @@ impl Engine {
         let tools = s.tool_snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
         let tools_tok = serde_json::to_string(&tools.iter().map(|t| json!({"name": t.name, "description": t.description, "input_schema": t.input_schema})).collect::<Vec<_>>()).map(|x| x.chars().count() / 3).unwrap_or(0);
         let est = estimate_tokens(&view);
-        let win = self.0.cfg.context_window.unwrap_or(DEFAULT_WINDOW);
+        let meta = MetaLite::of(&s);
+        let win = self.0.cfg.model.context_window(meta.model.as_deref(), meta.model_selection.as_ref())
+            .map(|w| w as usize)
+            .or(self.0.cfg.context_window)
+            .unwrap_or(DEFAULT_WINDOW);
         let thr = crate::compact_prompt::auto_compact_threshold(win, None, Some(self.0.cfg.compact_threshold_pct));
         Ok(json!({
             "estimatedTokens": est, "contextWindow": win, "usedPct": (est * 100).checked_div(win).unwrap_or(0),

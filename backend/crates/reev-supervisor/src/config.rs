@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub const PORT: u16 = 3030;
-pub const HOST: &str = "0.0.0.0";
+/// Loopback only: the supervisor probes 127.0.0.1 and nothing off-device needs this port.
+pub const HOST: &str = "127.0.0.1";
 pub const ARTIFACT_HOST: &str = "127.0.0.2";
 pub const READY_TIMEOUT_MS: u64 = 90_000;
 

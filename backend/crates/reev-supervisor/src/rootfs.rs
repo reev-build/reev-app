@@ -71,7 +71,50 @@ pub trait Extractor {
     fn extract(&self, archive: &Path, dest: &Path) -> io::Result<()>;
 }
 
-/// Verify archive, extract into a candidate dir, validate, write marker, atomic rename.
+pub const UPGRADE_FAILED_NOTE: &str = ".reev-upgrade-failed";
+
+/// A tree is restorable if it validates and carries a marker from some earlier version.
+fn is_restorable(dir: &Path) -> bool {
+    dir.is_dir() && dir.join(ROOTFS_MARKER).is_file() && is_valid_tree(dir)
+}
+
+/// Newest `<root>.backup-<ms>[-n]` sibling that is restorable.
+fn best_backup(root: &Path) -> Option<PathBuf> {
+    let parent = root.parent()?;
+    let prefix = format!("{}.backup-", root.file_name()?.to_string_lossy());
+    let mut best: Option<(u128, PathBuf)> = None;
+    for e in fs::read_dir(parent).ok()?.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Some(rest) = name.strip_prefix(&prefix) else { continue };
+        let ms: u128 = rest.split('-').next().and_then(|n| n.parse().ok()).unwrap_or(0);
+        let path = e.path();
+        if is_restorable(&path) && best.as_ref().map_or(true, |(b, _)| ms >= *b) {
+            best = Some((ms, path));
+        }
+    }
+    best.map(|(_, p)| p)
+}
+
+/// The upgrade failed. Keep (or restore) a working older tree if one exists and record why;
+/// otherwise fail loudly. Nothing is deleted.
+fn fall_back(root: &Path, now_ms: u128, err: io::Error) -> io::Result<bool> {
+    if !is_restorable(root) {
+        let Some(backup) = best_backup(root) else {
+            return Err(err);
+        };
+        if root.exists() {
+            fs::rename(root, unique_backup(root, now_ms))?;
+        }
+        fs::rename(&backup, root)?;
+    }
+    let _ = fs::write(root.join(UPGRADE_FAILED_NOTE), format!("rootfs upgrade failed: {err}\n"));
+    Ok(false)
+}
+
+/// Verify archive, extract into a candidate dir, validate, write marker, then swap in.
+/// The existing tree is only moved aside after the new one is complete. If the upgrade fails and
+/// an older valid tree exists (at `root` or as a `.backup-*` sibling) it is kept/restored and
+/// `Ok(false)` is returned with a note file; with nothing to fall back to it returns `Err`.
 pub fn ensure_rootfs(
     root: &Path,
     archive: &Path,
@@ -84,14 +127,14 @@ pub fn ensure_rootfs(
     if is_valid_rootfs(root, version, sha) {
         return Ok(false);
     }
-    if root.exists() {
-        fs::rename(root, unique_backup(root, now_ms))?;
-    }
     if !matches_sha256(archive, sha) {
-        return Err(io::Error::other("rootfs archive checksum mismatch"));
+        return fall_back(root, now_ms, io::Error::other("rootfs archive checksum mismatch"));
     }
-    fs::create_dir_all(candidate_dir)?;
-    let res = (|| {
+    if candidate_dir.exists() {
+        let _ = fs::remove_dir_all(candidate_dir);
+    }
+    let built = (|| {
+        fs::create_dir_all(candidate_dir)?;
         ex.extract(archive, candidate_dir)?;
         if !is_valid_tree(candidate_dir) {
             return Err(io::Error::other("extracted rootfs failed validation"));
@@ -99,11 +142,27 @@ pub fn ensure_rootfs(
         fs::write(
             candidate_dir.join(ROOTFS_MARKER),
             format!("{version}\n{sha}\n"),
-        )?;
-        fs::rename(candidate_dir, root)
+        )
     })();
-    if res.is_err() && candidate_dir.exists() {
+    if let Err(e) = built {
         let _ = fs::remove_dir_all(candidate_dir);
+        return fall_back(root, now_ms, e);
     }
-    res.map(|_| true)
+    let mut moved: Option<PathBuf> = None;
+    if root.exists() {
+        let b = unique_backup(root, now_ms);
+        if let Err(e) = fs::rename(root, &b) {
+            let _ = fs::remove_dir_all(candidate_dir);
+            return fall_back(root, now_ms, e);
+        }
+        moved = Some(b);
+    }
+    if let Err(e) = fs::rename(candidate_dir, root) {
+        if let Some(b) = moved {
+            let _ = fs::rename(&b, root);
+        }
+        let _ = fs::remove_dir_all(candidate_dir);
+        return fall_back(root, now_ms, e);
+    }
+    Ok(true)
 }

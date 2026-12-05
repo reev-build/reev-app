@@ -30,7 +30,7 @@ fn env_matches_original_contract() {
     let cfg = SupervisorConfig::new(p, PowerMode::Saver);
     let e = cfg.build_env();
     assert_eq!(e["PORT"], "3030");
-    assert_eq!(e["ZCODE_SERVER_HOST"], "0.0.0.0");
+    assert_eq!(e["ZCODE_SERVER_HOST"], "127.0.0.1");
     assert_eq!(e["LD_LIBRARY_PATH"], "/d/native");
     assert_eq!(e["PATH"], "/system/bin:/system/xbin");
     assert_eq!(e["NODE_OPTIONS"], "--max-old-space-size=512 --expose-gc");
@@ -390,4 +390,143 @@ fn stop_terminates_the_whole_process_tree() {
     assert!(Path::new(&format!("/proc/{gpid}")).exists(), "state={:?} tail={:?}", sup.state(), sup.tail());
     sup.stop();
     assert!(wait_for(|| !Path::new(&format!("/proc/{gpid}")).exists(), 5), "grandchild {gpid} survived stop()");
+}
+
+
+// ---- wave 4 regressions ----
+
+fn port_is_free(port: u16) -> bool {
+    std::net::TcpListener::bind(("127.0.0.1", port)).is_ok()
+}
+
+/// Alive, bound to PORT, but never answers 200: the "wedged node".
+const WEDGED: &str = "#!/bin/sh\nexec /usr/bin/python3 -c \"\nimport http.server,os\nclass H(http.server.BaseHTTPRequestHandler):\n  def do_GET(s):\n    s.send_response(500);s.end_headers()\nhttp.server.HTTPServer(('127.0.0.1',int(os.environ['PORT'])),H).serve_forever()\"\n";
+
+#[test]
+fn wedged_node_is_killed_at_ready_timeout_and_port_is_freed() {
+    let root = tmp("orphan");
+    let port = free_port();
+    let mut cfg = fake_runtime(&root, WEDGED);
+    cfg.port = port;
+    let sup = Supervisor::new(cfg).with_ready_timeout(Duration::from_millis(1500));
+    sup.start();
+    assert!(wait_for(|| sup.pid().is_some(), 10));
+    let pid = sup.pid().unwrap();
+    assert!(wait_for(|| !port_is_free(port), 10), "node never bound the port");
+    assert!(
+        wait_for(|| matches!(sup.state(), State::Crashed { ref detail, .. } if detail.contains("timed out")), 10),
+        "state={:?}", sup.state()
+    );
+    assert!(wait_for(|| port_is_free(port), 10), "orphan still holds the port");
+    assert!(wait_for(|| !Path::new(&format!("/proc/{pid}")).exists(), 5), "orphan alive");
+    assert!(sup.pid().is_none());
+    sup.stop();
+}
+
+#[test]
+fn start_while_previous_child_alive_reaps_it() {
+    let root = tmp("restart");
+    let port = free_port();
+    let mut cfg = fake_runtime(&root, WEDGED);
+    cfg.port = port;
+    let sup = Supervisor::new(cfg).with_ready_timeout(Duration::from_secs(60));
+    sup.start();
+    assert!(wait_for(|| sup.pid().is_some() && !port_is_free(port), 10));
+    let first = sup.pid().unwrap();
+    sup.start();
+    assert!(wait_for(|| sup.pid().map_or(false, |p| p != first), 15), "no second child");
+    assert!(wait_for(|| !Path::new(&format!("/proc/{first}")).exists(), 5), "first child orphaned");
+    // exactly one process holds the port: the new child; it did not exit from EADDRINUSE
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(sup.pid().is_some());
+    assert!(!matches!(sup.state(), State::Crashed { .. }), "state={:?} tail={:?}", sup.state(), sup.tail());
+    sup.stop();
+    assert!(wait_for(|| port_is_free(port), 5));
+}
+
+#[test]
+fn stop_after_ready_timeout_leaves_nothing() {
+    let root = tmp("stopafter");
+    let port = free_port();
+    let mut cfg = fake_runtime(&root, WEDGED);
+    cfg.port = port;
+    let sup = Supervisor::new(cfg).with_ready_timeout(Duration::from_millis(1000));
+    sup.start();
+    assert!(wait_for(|| matches!(sup.state(), State::Crashed { .. }), 10));
+    sup.stop();
+    assert!(wait_for(|| port_is_free(port), 5));
+}
+
+struct GoodEx;
+impl Extractor for GoodEx {
+    fn extract(&self, a: &Path, d: &Path) -> std::io::Result<()> { FakeEx.extract(a, d) }
+}
+
+fn seed_root(r: &Path, version: &str, sha: &str) -> PathBuf {
+    let root = r.join("debian-rootfs");
+    FakeEx.extract(Path::new("x"), &root).unwrap();
+    fs::write(root.join(ROOTFS_MARKER), format!("{version}\n{sha}\n")).unwrap();
+    fs::write(root.join("keep.txt"), b"user data").unwrap();
+    root
+}
+
+#[test]
+fn bad_checksum_keeps_working_old_root() {
+    let r = tmp("rf-sum");
+    let archive = r.join("a");
+    fs::write(&archive, b"hello").unwrap();
+    let root = seed_root(&r, "v1", "old");
+    let res = ensure_rootfs(&root, &archive, "v2", "00", &r.join("cand"), 5, &GoodEx);
+    assert_eq!(res.unwrap(), false);
+    assert_eq!(fs::read(root.join("keep.txt")).unwrap(), b"user data");
+    assert!(root.join(UPGRADE_FAILED_NOTE).exists());
+}
+
+#[test]
+fn bad_checksum_restores_good_backup_when_root_is_gone() {
+    let r = tmp("rf-restore");
+    let archive = r.join("a");
+    fs::write(&archive, b"hello").unwrap();
+    // state left by the old buggy flow: no root, good tree in a backup dir
+    let root = seed_root(&r, "v1", "old");
+    fs::rename(&root, r.join("debian-rootfs.backup-3")).unwrap();
+    let res = ensure_rootfs(&root, &archive, "v2", "00", &r.join("cand"), 6, &GoodEx);
+    assert_eq!(res.unwrap(), false);
+    assert_eq!(fs::read(root.join("keep.txt")).unwrap(), b"user data");
+    assert!(root.join(UPGRADE_FAILED_NOTE).exists());
+}
+
+#[test]
+fn failed_extraction_midway_keeps_working_old_root() {
+    struct Half;
+    impl Extractor for Half {
+        fn extract(&self, _: &Path, d: &Path) -> std::io::Result<()> {
+            fs::write(d.join("partial"), b"x")?;
+            Err(std::io::Error::other("no space left on device"))
+        }
+    }
+    let r = tmp("rf-half");
+    let archive = r.join("a");
+    fs::write(&archive, b"hello").unwrap();
+    let sha = sha256_file(&archive).unwrap();
+    let root = seed_root(&r, "v1", "old");
+    let res = ensure_rootfs(&root, &archive, "v2", &sha, &r.join("cand"), 7, &Half);
+    assert_eq!(res.unwrap(), false);
+    assert_eq!(fs::read(root.join("keep.txt")).unwrap(), b"user data");
+    assert!(!r.join("cand").exists());
+}
+
+#[test]
+fn no_root_and_bad_archive_fails_loudly_and_destroys_nothing() {
+    let r = tmp("rf-none");
+    let archive = r.join("a");
+    fs::write(&archive, b"hello").unwrap();
+    let root = r.join("debian-rootfs");
+    assert!(ensure_rootfs(&root, &archive, "v2", "00", &r.join("cand"), 8, &GoodEx).is_err());
+    assert!(!root.exists());
+    // an invalid (junk) root with no backup is also left in place and the error surfaces
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("junk"), b"j").unwrap();
+    assert!(ensure_rootfs(&root, &archive, "v2", "00", &r.join("cand"), 9, &GoodEx).is_err());
+    assert!(root.join("junk").exists());
 }

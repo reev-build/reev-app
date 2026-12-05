@@ -144,6 +144,15 @@ impl Supervisor {
             self.fail(g, format!("cannot create workspace: {e}"));
             return;
         }
+        // A previous generation's child (never ready, or still running when Start is pressed again)
+        // would keep port and data dir. Reap it before spawning.
+        let previous = {
+            let mut i = self.inner.lock().unwrap();
+            if i.generation == g { i.child.take() } else { None }
+        };
+        if let Some(old) = previous {
+            self.terminate_child(old, "replaced by new start");
+        }
         let argv = self.cfg.argv();
         let mut cmd = Command::new(&argv[0]);
         cmd.args(&argv[1..])
@@ -339,7 +348,45 @@ impl Supervisor {
         }
         let stopping = self.inner.lock().unwrap().stopping;
         if self.is_current(g) && !stopping && self.state() != State::Ready {
+            // Never leave a live, untracked process holding the port: take it, then mark Crashed.
+            let orphan = {
+                let mut i = self.inner.lock().unwrap();
+                if i.generation == g { i.child.take() } else { None }
+            };
             self.fail(g, "timed out waiting for local server".into());
+            if let Some(c) = orphan {
+                self.terminate_child(c, "ready timeout");
+            }
+        }
+    }
+
+    /// Terminate a child we no longer track (replaced generation or ready timeout) so it cannot
+    /// keep the port or data dir. Same escalation as `stop`: SIGTERM, 1.5 s grace, SIGKILL.
+    fn terminate_child(&self, mut c: Child, why: &str) {
+        let pid = c.id();
+        let reaper = thread::spawn(move || {
+            let end = Instant::now() + Duration::from_secs(5);
+            loop {
+                match c.try_wait() {
+                    Ok(Some(_)) | Err(_) => return,
+                    _ if Instant::now() >= end => {
+                        let _ = c.kill();
+                        let _ = c.wait();
+                        return;
+                    }
+                    _ => thread::sleep(Duration::from_millis(20)),
+                }
+            }
+        });
+        let left = reev_agent_tools::process_tree::terminate_process_tree_and_wait(
+            pid,
+            false,
+            reev_agent_tools::process_tree::TerminateOptions { force_after_ms: 1500, wait_after_force_ms: 1500 },
+        );
+        let _ = reaper.join();
+        self.append(&format!("terminated node pid={pid} ({why})"));
+        if !left.is_empty() {
+            self.append(&format!("node terminate: {} process(es) survived SIGKILL", left.len()));
         }
     }
 

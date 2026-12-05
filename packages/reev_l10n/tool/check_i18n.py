@@ -7,11 +7,25 @@ Fails (exit 1) when:
   - an Arabic plural lacks any of the 6 CLDR categories                (always)
   - an English plural lacks one/other                                  (always)
   - ICU braces unbalanced / unescaped apostrophe problems              (always)
+  - a key appears twice in one object of app_en.arb or app_ar.arb,
+    including @-metadata keys (json.load keeps the last one silently)  (always)
   - --strict: ANY non-deferred key (wave1 + product) is untranslated.
 phase2 keys (key-status.json: ssh/wsl/docker/remote/desktop/dev tools) are never required, --all-phases includes them."""
 import json,re,sys,os
 here=os.path.dirname(os.path.abspath(__file__)); root=os.path.dirname(here)
 L=lambda p:json.load(open(p))
+def dup_keys(path):
+    # json.load keeps the last of two equal keys without a word, so a stray copy
+    # changes nothing until a toolchain picks the first one. Walk every object.
+    found=[]
+    def hook(pairs):
+        seen={}
+        for k,v in pairs: seen.setdefault(k,[]).append(v)
+        for k,vs in seen.items():
+            if len(vs)>1: found.append((k,vs))
+        return dict(pairs)
+    json.load(open(path),object_pairs_hook=hook)
+    return found
 en=L(f'{root}/lib/l10n/app_en.arb'); ar=L(f'{root}/lib/l10n/app_ar.arb')
 pol=L(f'{here}/ci-policy.json'); ratchet=set(L(f'{here}/ratchet.json')); status=L(f'{here}/key-status.json')
 strict='--strict' in sys.argv
@@ -28,7 +42,10 @@ def balanced(v):
         if d<0: return False
     return d==0
 errs=[]; keys=[k for k in en if not k.startswith('@')]
-nsof=lambda k:en['@'+k]['description'].split('|')[0].replace('Source key: ','').strip().split('.')[0]
+for name in ('app_en.arb','app_ar.arb'):
+    for k,vs in dup_keys(f'{root}/lib/l10n/{name}'):
+        errs.append(f'{name}: duplicate key {k} appears {len(vs)} times, values: '+' | '.join(json.dumps(v,ensure_ascii=False) for v in vs))
+nsof=lambda k:(en.get('@'+k) or {}).get('description','').split('|')[0].replace('Source key: ','').strip().split('.')[0]
 untranslated=[]
 for k in keys:
     ev=en[k]

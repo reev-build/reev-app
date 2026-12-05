@@ -38,6 +38,13 @@ pub fn build_body(model: &str, req: &TurnRequest, force_transcribe: bool) -> Val
     let mut gen = Map::new();
     gen.insert("responseModalities".into(), json!(["TEXT"]));
     let mut setup = json!({"model": model_resource(model), "generationConfig": Value::Object(gen)});
+    // Thinking: the Live setup carries it in generationConfig.thinkingConfig (ai.google.dev/gemini-api/docs/live-guide
+    // #thinking: thinkingLevel minimal|low|medium|high on Gemini 4 Live and 3.1 Flash Live Preview; omitting it is the
+    // fast default). Only a documented thinking level goes on the wire: a disabled/enabled pair is not one, and
+    // sending thinkingLevel to a model that does not support it (3.8 Live, 2.5 Flash Live) is refused.
+    if let Some(l) = thinking_level(&req.reasoning_level) {
+        setup["generationConfig"]["thinkingConfig"] = json!({"thinkingLevel": l});
+    }
     let sys = req.system.trim();
     if !sys.is_empty() { setup["systemInstruction"] = json!({"parts": [{"text": sys}]}); }
     if !req.tools.is_empty() && req.tool_choice != ToolChoice::None {
@@ -55,6 +62,18 @@ pub fn build_body(model: &str, req: &TurnRequest, force_transcribe: bool) -> Val
     let mut body = json!({"setup": setup, "clientContent": {"turns": turns, "turnComplete": true}});
     if force_transcribe { to_transcribe(&mut body["setup"]); }
     body
+}
+
+/// The Gemini thinking level for a reasoning level, when the level is one the Live API documents
+/// (`thinkingLevel`: minimal | low | medium | high). Anything else sends no thinking config.
+pub fn thinking_level(level: &str) -> Option<&'static str> {
+    match level.trim().to_ascii_lowercase().as_str() {
+        "minimal" => Some("MINIMAL"),
+        "low" => Some("LOW"),
+        "medium" => Some("MEDIUM"),
+        "high" => Some("HIGH"),
+        _ => None,
+    }
 }
 
 /// Switch a setup message to AUDIO output with the model's speech transcribed to text (audio is discarded by the decoder).
@@ -412,6 +431,22 @@ mod tests {
         // Gemini: "schema at top-level requires unspecified property 'title'".
         let clean = clean_schema(&json!({"type":"object","required":["title"],"properties":{"prompt":{"type":"string"}}}));
         assert_eq!(clean, json!({"type":"object","properties":{"prompt":{"type":"string"}}}));
+    }
+
+    #[test]
+    fn setup_carries_the_thinking_level_when_one_is_declared() {
+        let mut r = TurnRequest::new("", vec![json!({"role":"user","content":"hi"})]);
+        r.reasoning_level = "high".into();
+        let b = build_body("gemini-4-live", &r, false);
+        assert_eq!(b["setup"]["generationConfig"]["thinkingConfig"], json!({"thinkingLevel": "HIGH"}));
+        // the default pair is not a Gemini thinking level: nothing goes on the wire
+        let mut r2 = TurnRequest::new("", vec![json!({"role":"user","content":"hi"})]);
+        r2.reasoning_level = "enabled".into();
+        assert!(build_body("gemini-4-live", &r2, false)["setup"]["generationConfig"].get("thinkingConfig").is_none());
+        r2.reasoning_level = "disabled".into();
+        assert!(build_body("gemini-4-live", &r2, false)["setup"]["generationConfig"].get("thinkingConfig").is_none());
+        r2.reasoning_level = "medium".into();
+        assert_eq!(build_body("gemini-4-live", &r2, false)["setup"]["generationConfig"]["thinkingConfig"]["thinkingLevel"], "MEDIUM");
     }
 
     #[test]

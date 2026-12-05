@@ -159,10 +159,77 @@ val syncBuiltinSkills = tasks.register<SyncBuiltinSkills>("syncBuiltinSkills") {
 // Variant API (AGP 9 refuses sourceSets.assets.srcDir with a Provider): the
 // TaskProvider carries the task dependency, so the sync always runs before
 // packaging, and outputDir is the Provider<Directory> the assets source needs.
+// Debian rootfs: ONE source of truth at <repo>/backend/assets/rootfs/debian-rootfs.tar.xz, fetched
+// and digest-verified by scripts/fetch-rootfs.sh (release asset on this repo; the upstream daily
+// mirror deletes old builds, so an upstream URL would rot). The APK then carries
+// assets/rootfs/debian-rootfs.tar.xz; ReevDebianRootfs copies it to <filesDir>/debian-rootfs.tar.xz
+// and the Rust boot path extracts it on first launch. The Debian environment is an upgrade, never
+// the only path to a shell: local bionic works with no archive at all.
+//
+// A missing or wrong archive FAILS the build. Shipping an APK that quietly cannot start Debian is
+// the bug this prevents - and a 90 MB fetch that 404s must be loud, not silent.
+abstract class SyncDebianRootfs : DefaultTask() {
+    @get:InputFile
+    @get:Optional
+    abstract val archive: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    // Kept inside the task class: a nested class cannot read the build script's top-level vals.
+    // Both must equal ROOTFS_SHA256 in backend/crates/reev-supervisor/src/rootfs.rs and
+    // EXPECTED_SHA256 in ReevDebianRootfs.kt.
+    private val expectedSha256 = "534dfa7b43f6a222c7d88645a9a866769f3b4065b21f230fd72660642ceb6e6f"
+    private val expectedBytes = 90357752L
+
+    @TaskAction
+    fun run() {
+        val src = archive.get().asFile
+        if (!src.isFile) {
+            throw GradleException("Debian rootfs archive missing: expected $src - run scripts/fetch-rootfs.sh")
+        }
+        val size = src.length()
+        if (size != expectedBytes) {
+            throw GradleException("Debian rootfs archive is $size bytes, expected $expectedBytes: $src")
+        }
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        src.inputStream().use { input ->
+            val buf = ByteArray(1 shl 16)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        val got = digest.digest().joinToString("") { "%02x".format(it) }
+        if (!got.equals(expectedSha256, ignoreCase = true)) {
+            throw GradleException("Debian rootfs archive sha256 $got != $expectedSha256: $src")
+        }
+        val out = outputDir.get().asFile
+        out.deleteRecursively()
+        // The assets root gains a rootfs/ directory, so the APK path is
+        // assets/rootfs/debian-rootfs.tar.xz - the exact prefix ReevDebianRootfs reads.
+        val dest = out.resolve("rootfs")
+        dest.mkdirs()
+        src.copyTo(dest.resolve("debian-rootfs.tar.xz"), overwrite = true)
+    }
+}
+
+val syncDebianRootfs = tasks.register<SyncDebianRootfs>("syncDebianRootfs") {
+    archive.set(rootProject.projectDir.resolve("../../backend/assets/rootfs/debian-rootfs.tar.xz"))
+    outputDir.set(layout.buildDirectory.dir("generated/debianRootfs"))
+}
+
+// Variant API, same reason as syncBuiltinSkills above: the TaskProvider carries the dependency, so
+// the sync always runs before packaging.
 androidComponents.onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(
         syncBuiltinSkills,
         SyncBuiltinSkills::outputDir,
+    )
+    variant.sources.assets?.addGeneratedSourceDirectory(
+        syncDebianRootfs,
+        SyncDebianRootfs::outputDir,
     )
 }
 

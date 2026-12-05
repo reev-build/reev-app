@@ -33,6 +33,7 @@ pub mod browser;
 pub mod contract;
 pub mod critical;
 pub mod egress;
+pub mod exec_route;
 pub mod fs_tools;
 pub mod mailbox;
 pub mod messaging;

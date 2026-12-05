@@ -9,6 +9,9 @@ workspace = true
 
 [dependencies]
 sha2 = "0.10"
+log = "0.4"
+lzma-rs = "0.3"
+tar = "0.4"
 reev-agent-tools = { path = "../reev-agent-tools" }
 serde_json = { version = "1", optional = true }
 reev-protocol = { path = "../reev-protocol", default-features = false, optional = true }

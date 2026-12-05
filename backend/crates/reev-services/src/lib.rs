@@ -55,6 +55,7 @@ pub mod db_entities;
 pub mod db_meta;
 pub mod db_meta_tools;
 pub mod error;
+pub mod execution_profile;
 pub mod fsutil;
 pub mod highspeed;
 pub mod host_misc;

@@ -1409,10 +1409,6 @@
  "@settingsDbPasswordMissing": {
   "description": "Source key: settings.db.passwordMissing"
  },
- "settingsExecutionSubtitle": "Where agent commands run on this device. Auto mode uses Termux directly; saved changes restart the engine automatically.",
- "@settingsExecutionSubtitle": {
-  "description": "Source key: settings.execution.subtitle"
- },
  "settingsExecutionStatus": "Bridge status",
  "@settingsExecutionStatus": {
   "description": "Source key: settings.execution.status"
@@ -1554,10 +1550,6 @@
  "settingsExecutionSave": "Save",
  "@settingsExecutionSave": {
   "description": "Source key: settings.execution.save"
- },
- "settingsExecutionSaved": "Saved — the engine restarts automatically with the new settings",
- "@settingsExecutionSaved": {
-  "description": "Source key: settings.execution.saved"
  },
  "settingsExecutionSaveFailed": "Save failed",
  "@settingsExecutionSaveFailed": {

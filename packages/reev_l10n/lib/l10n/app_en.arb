@@ -1404,10 +1404,6 @@
   "@settingsDbPasswordMissing": {
     "description": "Source key: settings.db.passwordMissing"
   },
-  "settingsExecutionSubtitle": "Where agent commands run on this device. Auto mode uses Termux directly; saved changes restart the engine automatically.",
-  "@settingsExecutionSubtitle": {
-    "description": "Source key: settings.execution.subtitle"
-  },
   "settingsExecutionStatus": "Bridge status",
   "@settingsExecutionStatus": {
     "description": "Source key: settings.execution.status"
@@ -1416,7 +1412,7 @@
   "@settingsExecutionModeAuto": {
     "description": "Source key: settings.execution.mode.auto"
   },
-  "settingsExecutionModeAutoHint": "Username is derived automatically from the Termux app — nothing to type",
+  "settingsExecutionModeAutoHint": "Not in this build - needs an SSH client the app does not have yet.",
   "@settingsExecutionModeAutoHint": {
     "description": "Source key: settings.execution.mode.autoHint"
   },
@@ -1424,7 +1420,7 @@
   "@settingsExecutionModeCustom": {
     "description": "Source key: settings.execution.mode.custom"
   },
-  "settingsExecutionModeCustomHint": "Another device or server — you provide host, port and user",
+  "settingsExecutionModeCustomHint": "Not in this build - needs an SSH client the app does not have yet.",
   "@settingsExecutionModeCustomHint": {
     "description": "Source key: settings.execution.mode.customHint"
   },
@@ -1432,7 +1428,7 @@
   "@settingsExecutionModeLocal": {
     "description": "Source key: settings.execution.mode.local"
   },
-  "settingsExecutionModeLocalHint": "Runs directly on the phone with the built-in bash/git — fastest, works even without Termux",
+  "settingsExecutionModeLocalHint": "Runs directly on the phone with the built-in shell. Always available, no download, works offline. No apt, no gcc, no root.",
   "@settingsExecutionModeLocalHint": {
     "description": "Source key: settings.execution.mode.localHint"
   },
@@ -1440,7 +1436,7 @@
   "@settingsExecutionModeLocalDebian": {
     "description": "Source key: settings.execution.mode.localDebian"
   },
-  "settingsExecutionModeLocalDebianHint": "Debian 13 with glibc, apt and Python — downloads on first use and runs slower through proot",
+  "settingsExecutionModeLocalDebianHint": "Debian 13 with real apt, gcc and Python, running in a container inside the app. The container is root inside itself only - the app itself has no root and cannot reach other apps' data. Slower than Local.",
   "@settingsExecutionModeLocalDebianHint": {
     "description": "Source key: settings.execution.mode.localDebianHint"
   },
@@ -1549,10 +1545,6 @@
   "settingsExecutionSave": "Save",
   "@settingsExecutionSave": {
     "description": "Source key: settings.execution.save"
-  },
-  "settingsExecutionSaved": "Saved — the engine restarts automatically with the new settings",
-  "@settingsExecutionSaved": {
-    "description": "Source key: settings.execution.saved"
   },
   "settingsExecutionSaveFailed": "Save failed",
   "@settingsExecutionSaveFailed": {

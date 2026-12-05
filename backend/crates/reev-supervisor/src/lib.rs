@@ -8,6 +8,8 @@ pub mod bootstrap;
 pub mod channel;
 pub mod config;
 pub mod policy;
+#[cfg(feature = "hub")]
+pub mod proot;
 pub mod power;
 pub mod rootfs;
 pub mod supervisor;

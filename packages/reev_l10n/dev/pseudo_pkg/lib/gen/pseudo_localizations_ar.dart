@@ -1120,8 +1120,6 @@ class ReevPseudoL10nAr extends ReevPseudoL10n {
       'طاغغلضعث صضف غاكجث نجف — 2ط شضثج غفانغ دذثثجص قصفذس ا فجغف غقتتججثغ اصث فدج طاغغلضعث ذغ غاكجث.';
 
   @override
-  String get settingsExecutionSubtitle =>
-      'لدجعج اخجصف تضششاصثغ عقص ضص فدذغ ثجكذتج. اقفض شضثج قغجغ فجعشقم ثذعجتفسن; غاكجث تداصخجغ عجغفاعف فدج جصخذصج اقفضشافذتاسسن.';
 
   @override
   String get settingsExecutionStatus => 'بعذثخج غفافقغ';
@@ -1228,8 +1226,6 @@ class ReevPseudoL10nAr extends ReevPseudoL10n {
   String get settingsExecutionSave => 'غاكج';
 
   @override
-  String get settingsExecutionSaved =>
-      'غاكجث — فدج جصخذصج عجغفاعفغ اقفضشافذتاسسن لذفد فدج صجل غجففذصخغ';
 
   @override
   String get settingsExecutionSaveFailed => 'غاكج حاذسجث';
@@ -26581,8 +26577,6 @@ class ReevPseudoL10nArXb extends ReevPseudoL10nAr {
       'طاغغلضعث صضف غاكجث نجف — 2ط شضثج غفانغ دذثثجص قصفذس ا فجغف غقتتججثغ اصث فدج طاغغلضعث ذغ غاكجث.';
 
   @override
-  String get settingsExecutionSubtitle =>
-      'لدجعج اخجصف تضششاصثغ عقص ضص فدذغ ثجكذتج. اقفض شضثج قغجغ فجعشقم ثذعجتفسن; غاكجث تداصخجغ عجغفاعف فدج جصخذصج اقفضشافذتاسسن.';
 
   @override
   String get settingsExecutionStatus => 'بعذثخج غفافقغ';
@@ -26689,8 +26683,6 @@ class ReevPseudoL10nArXb extends ReevPseudoL10nAr {
   String get settingsExecutionSave => 'غاكج';
 
   @override
-  String get settingsExecutionSaved =>
-      'غاكجث — فدج جصخذصج عجغفاعفغ اقفضشافذتاسسن لذفد فدج صجل غجففذصخغ';
 
   @override
   String get settingsExecutionSaveFailed => 'غاكج حاذسجث';

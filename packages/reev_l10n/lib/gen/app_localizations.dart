@@ -2108,7 +2108,6 @@ abstract class ReevL10n {
   ///
   /// In en, this message translates to:
   /// **'Where agent commands run on this device. Auto mode uses Termux directly; saved changes restart the engine automatically.'**
-  String get settingsExecutionSubtitle;
 
   /// Source key: settings.execution.status
   ///
@@ -2289,7 +2288,6 @@ abstract class ReevL10n {
   ///
   /// In en, this message translates to:
   /// **'Saved — the engine restarts automatically with the new settings'**
-  String get settingsExecutionSaved;
 
   /// Source key: settings.execution.saveFailed
   ///

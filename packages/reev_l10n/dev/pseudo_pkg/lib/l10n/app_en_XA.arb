@@ -1409,10 +1409,6 @@
  "@settingsDbPasswordMissing": {
   "description": "Source key: settings.db.passwordMissing"
  },
- "settingsExecutionSubtitle": "[Whéré àgéñŧ çõmmàñđš rüñ õñ ŧhîš đévîçé. Àüŧõ mõđé üšéš Ŧérmüx đîréçŧłý; šàvéđ çhàñgéš réšŧàrŧ ŧhé éñgîñé àüŧõmàŧîçàłłý.····~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]",
- "@settingsExecutionSubtitle": {
-  "description": "Source key: settings.execution.subtitle"
- },
  "settingsExecutionStatus": "[Brîđgé šŧàŧüš····]",
  "@settingsExecutionStatus": {
   "description": "Source key: settings.execution.status"
@@ -1554,10 +1550,6 @@
  "settingsExecutionSave": "[Šàvé·]",
  "@settingsExecutionSave": {
   "description": "Source key: settings.execution.save"
- },
- "settingsExecutionSaved": "[Šàvéđ — ŧhé éñgîñé réšŧàrŧš àüŧõmàŧîçàłłý wîŧh ŧhé ñéw šéŧŧîñgš····~~~~~~~~~~~~~~]",
- "@settingsExecutionSaved": {
-  "description": "Source key: settings.execution.saved"
  },
  "settingsExecutionSaveFailed": "[Šàvé fàîłéđ···]",
  "@settingsExecutionSaveFailed": {

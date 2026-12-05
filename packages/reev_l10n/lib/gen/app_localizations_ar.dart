@@ -1118,8 +1118,6 @@ class ReevL10nAr extends ReevL10n {
       'لم تُحفظ كلمة المرور بعد؛ يبقى وضع 2P مخفيًا حتى ينجح الاختبار وتُحفظ كلمة المرور.';
 
   @override
-  String get settingsExecutionSubtitle =>
-      'المكان الذي تعمل فيه أوامر الوكيل على هذا الجهاز. الوضع التلقائي يستخدم Termux مباشرة؛ وتعيد التغييرات المحفوظة تشغيل المحرك تلقائيًا.';
 
   @override
   String get settingsExecutionStatus => 'حالة الجسر';
@@ -1128,29 +1126,25 @@ class ReevL10nAr extends ReevL10n {
   String get settingsExecutionModeAuto => 'تلقائي (Termux على هذا الجهاز)';
 
   @override
-  String get settingsExecutionModeAutoHint =>
-      'يُشتق اسم المستخدم تلقائيًا من تطبيق Termux؛ لا حاجة للكتابة';
+  String get settingsExecutionModeAutoHint => 'غير متاح في هذا الإصدار - يحتاج عميل SSH لا يملكه التطبيق بعد.';
 
   @override
   String get settingsExecutionModeCustom => 'هدف SSH مخصص';
 
   @override
-  String get settingsExecutionModeCustomHint =>
-      'جهاز أو خادم آخر؛ تحدد أنت المضيف والمنفذ والمستخدم';
+  String get settingsExecutionModeCustomHint => 'غير متاح في هذا الإصدار - يحتاج عميل SSH لا يملكه التطبيق بعد.';
 
   @override
-  String get settingsExecutionModeLocal => 'محلي (على الجهاز، دون SSH)';
+  String get settingsExecutionModeLocal => 'محلي (على الجهاز، بدون SSH)';
 
   @override
-  String get settingsExecutionModeLocalHint =>
-      'يعمل مباشرة على الهاتف بـ bash وgit المدمجين؛ الأسرع ويعمل حتى دون Termux';
+  String get settingsExecutionModeLocalHint => 'يعمل مباشرة على الهاتف بالصدفة المدمجة. متاح دائمًا، بدون تنزيل، ويعمل دون إنترنت. لا apt ولا gcc ولا root.';
 
   @override
   String get settingsExecutionModeLocalDebian => 'Debian محلي (على الجهاز)';
 
   @override
-  String get settingsExecutionModeLocalDebianHint =>
-      'Debian 13 مع glibc وapt وPython؛ يُنزَّل عند أول استخدام ويعمل أبطأ عبر proot';
+  String get settingsExecutionModeLocalDebianHint => 'Debian 13 مع apt وgcc وPython حقيقية، يعمل داخل حاوية داخل التطبيق. الحاوية root داخل نفسها فقط - والتطبيق نفسه بلا root ولا يصل إلى بيانات التطبيقات الأخرى. أبطأ من المحلي.';
 
   @override
   String get settingsExecutionHost => 'المضيف';
@@ -1227,8 +1221,6 @@ class ReevL10nAr extends ReevL10n {
   String get settingsExecutionSave => 'حفظ';
 
   @override
-  String get settingsExecutionSaved =>
-      'تم الحفظ؛ يعاد تشغيل المحرك تلقائيًا بالإعدادات الجديدة';
 
   @override
   String get settingsExecutionSaveFailed => 'فشل الحفظ';

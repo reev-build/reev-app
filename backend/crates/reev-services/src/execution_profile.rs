@@ -1,0 +1,537 @@
+//! `execution-profile`: where the agent's commands actually run on this device.
+//!
+//! Reference: `packages/server/src/executionProfile.ts` + `packages/mobile/android/.../ExecutionProfileStore.java`
+//! + `packages/ui/src/settings/ExecutionEnvironmentSection.tsx` (GET/PUT `/api/v1/execution-profile`,
+//! POST `/api/v1/execution-profile/test`, POST `/api/v1/execution-profile/connect`).
+//!
+//! Four profiles, as the reference has them:
+//!
+//! | mode          | what runs the command                                        | on a phone |
+//! |---------------|--------------------------------------------------------------|------------|
+//! | `local`       | the app's own bionic shell (no glibc, no apt)                | always     |
+//! | `local-debian`| Debian 13 rootfs through proot (`-0` inside the namespace)   | always     |
+//! | `auto-local`  | sshd inside the *Termux app* on 127.0.0.1:8022               | needs Termux |
+//! | `custom`      | a user-supplied SSH target (PC, VPS, or the phone's own sshd)| needs a target |
+//!
+//! The two SSH profiles are declared here but not executable in this build: the Rust host has no
+//! SSH client yet, and a settings row that cannot do what it says is worse than a row that says
+//! so. `availability.sshSupported` is false and [`ExecutionProfileService::save`] refuses those
+//! modes with that reason, so a stored profile can never claim an environment we cannot reach.
+//!
+//! The engine is never root. `local-debian` spawns proot as a child; uid 0 exists only inside
+//! that child's namespace. Nothing in this module or in [`crate::execution_profile`] grants the
+//! app a privilege it does not already have.
+use serde_json::{json, Value};
+use std::fs;
+use std::io::Write;
+use std::net::{TcpStream, ToSocketAddrs};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use crate::error::{ServiceError, ServiceResult};
+
+pub const PROFILE_FILE: &str = "execution-profile.json";
+pub const STATUS_FILE: &str = "execution-status.json";
+/// Guest view of the project root (the reference's `/root/Reev`).
+pub const GUEST_WORKSPACE: &str = "/root/Reev";
+const TEST_TIMEOUT: Duration = Duration::from_secs(2);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    AutoLocal,
+    Custom,
+    Local,
+    LocalDebian,
+}
+
+impl Mode {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "auto-local" => Some(Self::AutoLocal),
+            "custom" => Some(Self::Custom),
+            "local" => Some(Self::Local),
+            "local-debian" => Some(Self::LocalDebian),
+            _ => None,
+        }
+    }
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::AutoLocal => "auto-local",
+            Self::Custom => "custom",
+            Self::Local => "local",
+            Self::LocalDebian => "local-debian",
+        }
+    }
+    /// Modes that need an SSH channel this build does not have.
+    pub fn needs_ssh(self) -> bool {
+        matches!(self, Self::AutoLocal | Self::Custom)
+    }
+}
+
+/// RFC 3339 UTC from SystemTime (no chrono): the same civil-from-days arithmetic the db-profile
+/// service uses, so the two files carry identical stamps.
+fn iso_now() -> String {
+    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let days = secs.div_euclid(86_400);
+    let rem = secs.rem_euclid(86_400);
+    let (h, m, s) = (rem / 3600, (rem % 3600) / 60, rem % 60);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let (d, mo) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+    let y = if mo <= 2 { y + 1 } else { y };
+    format!("{y:04}-{mo:02}-{d:02}T{h:02}:{m:02}:{s:02}Z")
+}
+
+/// Where the files live. `files_dir` holds the extracted rootfs, `native_dir` the staged proot
+/// binaries, `data_root` the profile and status JSON.
+#[derive(Debug, Clone)]
+pub struct ExecPaths {
+    pub data_root: PathBuf,
+    pub files_dir: PathBuf,
+    pub native_dir: PathBuf,
+}
+
+impl ExecPaths {
+    pub fn rootfs_dir(&self) -> PathBuf {
+        self.files_dir.join("debian-rootfs")
+    }
+    pub fn proot(&self) -> PathBuf {
+        self.native_dir.join("libproot.so")
+    }
+    pub fn loader(&self) -> PathBuf {
+        self.native_dir.join("libprootloader.so")
+    }
+    fn profile(&self) -> PathBuf {
+        self.data_root.join(PROFILE_FILE)
+    }
+    fn status(&self) -> PathBuf {
+        self.data_root.join(STATUS_FILE)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Profile {
+    pub mode: Mode,
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    pub auth_type: String,
+    pub workspace_root: String,
+    pub host_key_sha256: String,
+    pub updated_at: String,
+}
+
+impl Default for Profile {
+    fn default() -> Self {
+        Self {
+            // Local bionic, not Debian: the shell that needs nothing installed is the one a fresh
+            // install gets. Debian is an upgrade the user opts into, and it is offline-capable
+            // because the rootfs ships in the APK.
+            mode: Mode::Local,
+            host: "127.0.0.1".into(),
+            port: 8022,
+            username: String::new(),
+            auth_type: "key".into(),
+            workspace_root: String::new(),
+            host_key_sha256: String::new(),
+            updated_at: String::new(),
+        }
+    }
+}
+
+impl Profile {
+    fn from_json(v: &Value) -> Self {
+        let d = Self::default();
+        Self {
+            mode: v.get("mode").and_then(Value::as_str).and_then(Mode::parse).unwrap_or(d.mode),
+            host: v.get("host").and_then(Value::as_str).unwrap_or(&d.host).to_string(),
+            port: v.get("port").and_then(Value::as_u64).and_then(|p| u16::try_from(p).ok()).unwrap_or(d.port),
+            username: v.get("username").and_then(Value::as_str).unwrap_or("").to_string(),
+            auth_type: match v.get("authType").and_then(Value::as_str) {
+                Some("password") => "password".into(),
+                _ => "key".into(),
+            },
+            workspace_root: v.get("workspaceRoot").and_then(Value::as_str).unwrap_or("").to_string(),
+            host_key_sha256: v.get("hostKeySha256").and_then(Value::as_str).unwrap_or("").to_string(),
+            updated_at: v.get("updatedAt").and_then(Value::as_str).unwrap_or("").to_string(),
+        }
+    }
+
+    fn to_json(&self) -> Value {
+        json!({
+            "version": 1,
+            "mode": self.mode.as_str(),
+            "host": self.host,
+            "port": self.port,
+            "username": self.username,
+            "authType": self.auth_type,
+            "workspaceRoot": self.workspace_root,
+            "hostKeyPinned": !self.host_key_sha256.is_empty(),
+            "updatedAt": self.updated_at,
+        })
+    }
+
+    fn view(&self) -> Value {
+        // The pinned host key itself never leaves the device.
+        self.to_json()
+    }
+}
+
+/// Atomic write (tmp + rename) with 0600: the Java side of the reference watches this file with a
+/// FileObserver and restarts the engine on a single CLOSE_WRITE, so a half-written profile is a
+/// profile that silently disables the shell.
+fn write_atomic(path: &Path, body: &str) -> ServiceResult<()> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    {
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut f = opts.open(&tmp)?;
+        f.write_all(body.as_bytes())?;
+        f.sync_all()?;
+    }
+    fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+/// Mirrors `reev_supervisor::rootfs::is_valid_rootfs` (marker + version + sha + a real tree).
+/// Duplicated as fifteen lines rather than a crate dependency: `reev-supervisor` depends on
+/// `reev-agent-tools`, and pulling that whole tree into the services crate for one predicate is
+/// not worth it.
+fn rootfs_ready(dir: &Path, version: &str, sha: &str) -> bool {
+    let marker = match fs::read_to_string(dir.join(".reev-rootfs-ready")) {
+        Ok(m) => m,
+        Err(_) => return false,
+    };
+    if !marker.contains(version) || !marker.contains(sha) {
+        return false;
+    }
+    let loader = dir.join("lib/ld-linux-aarch64.so.1").is_file()
+        || dir.join("lib/aarch64-linux-gnu/ld-linux-aarch64.so.1").is_file();
+    dir.join("bin/sh").exists() && dir.join("bin/bash").exists() && dir.join("etc/os-release").is_file() && loader
+}
+
+/// Drop `updatedAt` so two views of the same settings compare equal.
+fn without_stamp(mut v: Value) -> Value {
+    if let Some(o) = v.as_object_mut() {
+        o.remove("updatedAt");
+    }
+    v
+}
+
+pub struct ExecutionProfileService {
+    paths: ExecPaths,
+}
+
+impl ExecutionProfileService {
+    pub fn new(paths: ExecPaths) -> Self {
+        Self { paths }
+    }
+
+    pub fn paths(&self) -> &ExecPaths {
+        &self.paths
+    }
+
+    pub fn profile(&self) -> Profile {
+        match fs::read_to_string(self.paths.profile()) {
+            Ok(s) => serde_json::from_str::<Value>(&s).map(|v| Profile::from_json(&v)).unwrap_or_default(),
+            Err(_) => Profile::default(),
+        }
+    }
+
+    fn profile_json_without_stamp(&self) -> Value {
+        match fs::read_to_string(self.paths.profile()) {
+            Ok(s) => serde_json::from_str::<Value>(&s).map(without_stamp).unwrap_or(Value::Null),
+            Err(_) => Value::Null,
+        }
+    }
+
+    /// Status is written by the bootstrap and by the exec layer, never guessed here.
+    fn status_json(&self) -> Value {
+        fs::read_to_string(self.paths.status())
+            .ok()
+            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+            .unwrap_or_else(|| json!({"phase": "unknown", "detail": "", "executionEnv": "unknown", "updatedAt": ""}))
+    }
+
+    pub fn write_status(&self, phase: &str, detail: &str, env: &str) {
+        let body = json!({
+            "phase": phase,
+            "detail": detail,
+            "executionEnv": env,
+            "updatedAt": iso_now(),
+        });
+        let _ = write_atomic(&self.paths.status(), &body.to_string());
+    }
+
+    /// `host/execution-profile/*`: the same three operations the HTTP routes serve, so the
+    /// settings section reaches them over the host channel like every other settings section
+    /// (the reference's UI calls the HTTP routes because its UI is the web app; ours is Flutter).
+    pub fn dispatch(&self, method: &str, args: &[Value]) -> ServiceResult<Value> {
+        match method {
+            "get" => Ok(self.bundle()),
+            "save" => self.save(args.first().unwrap_or(&Value::Null)),
+            "test" => Ok(self.test(args.first().unwrap_or(&Value::Null))),
+            m => Err(ServiceError::UnknownMethod(format!("execution-profile.{m}"))),
+        }
+    }
+
+    /// GET `/api/v1/execution-profile`. Same field names the reference's section reads, minus the
+    /// SSH-mux connection block it cannot have here.
+    pub fn bundle(&self) -> Value {
+        let profile = self.profile();
+        let rootfs = rootfs_ready(
+            &self.paths.rootfs_dir(),
+            reev_rootfs_version(),
+            reev_rootfs_sha(),
+        );
+        json!({
+            "profile": if self.paths.profile().is_file() { profile.view() } else { Value::Null },
+            "status": self.status_json(),
+            "availability": {
+                "profileFile": self.paths.profile().is_file(),
+                "prootPresent": self.paths.proot().is_file(),
+                "loaderPresent": self.paths.loader().is_file(),
+                "rootfsInstalled": rootfs,
+                "rootfsVersion": reev_rootfs_version(),
+                // arm64 only: the shipped rootfs and the staged loader are aarch64.
+                "archSupported": cfg!(target_arch = "aarch64"),
+                // No SSH client in this build: the two SSH profiles are shown, not offered.
+                "sshSupported": false,
+            },
+            "visible": cfg!(target_os = "android"),
+            "guestWorkspace": GUEST_WORKSPACE,
+        })
+    }
+
+    /// PUT `/api/v1/execution-profile`. Refuses a mode this build cannot execute instead of
+    /// storing a profile that lies about where commands run.
+    pub fn save(&self, input: &Value) -> ServiceResult<Value> {
+        let obj = input.as_object().ok_or_else(|| ServiceError::Invalid("body must be an object".into()))?;
+        let mut profile = self.profile();
+        // Compare the fields that carry meaning, not the stamp: a save that changes nothing must
+        // not rewrite the file (the reference restarts the engine on every write).
+        let before = self
+            .profile_json_without_stamp();
+
+
+        if let Some(m) = obj.get("mode") {
+            let raw = m.as_str().ok_or_else(|| ServiceError::Invalid("mode must be a string".into()))?;
+            let mode = Mode::parse(raw).ok_or_else(|| {
+                ServiceError::Invalid("mode must be auto-local, custom, local or local-debian".into())
+            })?;
+            if mode.needs_ssh() {
+                return Err(ServiceError::Invalid(
+                    "this build has no SSH client: pick Local or Local Debian".into(),
+                ));
+            }
+            profile.mode = mode;
+        }
+        if let Some(h) = obj.get("host") {
+            let s = h.as_str().ok_or_else(|| ServiceError::Invalid("host must be a string".into()))?;
+            if !s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':')) {
+                return Err(ServiceError::Invalid("host has invalid characters".into()));
+            }
+            profile.host = s.to_string();
+        }
+        if let Some(p) = obj.get("port") {
+            let n = p.as_u64().ok_or_else(|| ServiceError::Invalid("port must be a number".into()))?;
+            if !(1..=65535).contains(&n) {
+                return Err(ServiceError::Invalid("port must be 1..65535".into()));
+            }
+            profile.port = n as u16;
+        }
+        if let Some(u) = obj.get("username") {
+            let s = u.as_str().ok_or_else(|| ServiceError::Invalid("username must be a string".into()))?;
+            if !s.is_empty() && !s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')) {
+                return Err(ServiceError::Invalid("username has invalid characters".into()));
+            }
+            profile.username = s.to_string();
+        }
+        if let Some(a) = obj.get("authType") {
+            match a.as_str() {
+                Some("key") => profile.auth_type = "key".into(),
+                Some("password") => profile.auth_type = "password".into(),
+                _ => return Err(ServiceError::Invalid("authType must be key or password".into())),
+            }
+        }
+        if let Some(w) = obj.get("workspaceRoot") {
+            let s = w.as_str().ok_or_else(|| ServiceError::Invalid("workspaceRoot must be a string".into()))?;
+            if !s.is_empty() && !s.starts_with('/') {
+                return Err(ServiceError::Invalid("workspaceRoot must be an absolute POSIX path".into()));
+            }
+            profile.workspace_root = s.to_string();
+        }
+        if obj.get("clearHostKey") == Some(&json!(true)) {
+            profile.host_key_sha256.clear();
+        }
+
+        // A Debian profile with no rootfs would fail every command; say it at save time.
+        if profile.mode == Mode::LocalDebian
+            && !rootfs_ready(&self.paths.rootfs_dir(), reev_rootfs_version(), reev_rootfs_sha())
+        {
+            return Err(ServiceError::Invalid(
+                "the Debian rootfs is not extracted yet - finish first-run setup and try again".into(),
+            ));
+        }
+
+        profile.updated_at = iso_now();
+        let changed = without_stamp(profile.to_json()) != before;
+        if changed {
+            write_atomic(&self.paths.profile(), &profile.to_json().to_string())?;
+        }
+        Ok(json!({"ok": true, "changed": changed, "profile": profile.view()}))
+    }
+
+    /// POST `/api/v1/execution-profile/test`: TCP reachability only, and it says so.
+    ///
+    /// The reference authenticates for real (spawns its ssh-exec with the bridge key). This build
+    /// has no SSH client, so `authenticated` is always null and `authDetail` names the gap; a
+    /// green "reachable" must never be read as "login works".
+    pub fn test(&self, input: &Value) -> Value {
+        let profile = self.profile();
+        let host = input.get("host").and_then(Value::as_str).map(str::to_string).unwrap_or(profile.host);
+        let port = input
+            .get("port")
+            .and_then(Value::as_u64)
+            .and_then(|p| u16::try_from(p).ok())
+            .unwrap_or(profile.port);
+        let started = Instant::now();
+        let addr = format!("{host}:{port}");
+        let reachable = match addr.to_socket_addrs() {
+            Ok(mut addrs) => match addrs.next() {
+                Some(a) => TcpStream::connect_timeout(&a, TEST_TIMEOUT).is_ok(),
+                None => false,
+            },
+            Err(_) => false,
+        };
+        let latency = started.elapsed().as_millis() as u64;
+        json!({
+            "reachable": reachable,
+            "detail": if reachable {
+                format!("TCP {addr} accepted the connection")
+            } else {
+                format!("connect {addr} failed (no listener, or no route)")
+            },
+            "authenticated": Value::Null,
+            "authDetail": "not attempted - this build has no SSH client",
+            "latencyMs": if reachable { json!(latency) } else { Value::Null },
+            "host": host,
+            "port": port,
+        })
+    }
+}
+
+/// The rootfs stamp the supervisor's bootstrap writes. Kept here so the profile view and the
+/// extraction cannot drift apart.
+pub fn reev_rootfs_version() -> &'static str {
+    "trixie-arm64-20261205_05:24"
+}
+pub fn reev_rootfs_sha() -> &'static str {
+    "534dfa7b43f6a222c7d88645a9a866769f3b4065b21f230fd72660642ceb6e6f"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn svc(t: &Path) -> ExecutionProfileService {
+        let files = t.join("files");
+        std::fs::create_dir_all(&files).unwrap();
+        ExecutionProfileService::new(ExecPaths {
+            data_root: files.clone(),
+            files_dir: files,
+            native_dir: t.join("native"),
+        })
+    }
+
+    #[test]
+    fn default_is_local_bionic_not_debian() {
+        let t = tempfile::tempdir().unwrap();
+        let s = svc(t.path());
+        assert_eq!(s.profile().mode, Mode::Local);
+        let b = s.bundle();
+        assert_eq!(b["profile"], Value::Null, "no file yet: the UI shows defaults, not a lie");
+        assert_eq!(b["availability"]["sshSupported"], json!(false));
+        assert_eq!(b["availability"]["rootfsInstalled"], json!(false));
+    }
+
+    #[test]
+    fn save_refuses_a_mode_this_build_cannot_run() {
+        let t = tempfile::tempdir().unwrap();
+        let s = svc(t.path());
+        for m in ["auto-local", "custom"] {
+            let e = s.save(&json!({"mode": m})).unwrap_err().to_string();
+            assert!(e.contains("no SSH client"), "{e}");
+        }
+        // and an unknown mode is not silently coerced
+        assert!(s.save(&json!({"mode": "nope"})).is_err());
+    }
+
+    #[test]
+    fn save_local_persists_atomically_and_reads_back() {
+        let t = tempfile::tempdir().unwrap();
+        let s = svc(t.path());
+        let r = s.save(&json!({"mode": "local", "workspaceRoot": "/data/user/0/ai.reev/files/workspace"})).unwrap();
+        assert_eq!(r["ok"], json!(true));
+        let p = s.profile();
+        assert_eq!(p.mode, Mode::Local);
+        assert_eq!(p.workspace_root, "/data/user/0/ai.reev/files/workspace");
+        assert!(!p.updated_at.is_empty());
+        // a second save with identical values reports no change
+        let r2 = s.save(&json!({"mode": "local", "workspaceRoot": "/data/user/0/ai.reev/files/workspace"})).unwrap();
+        assert_eq!(r2["changed"], json!(false));
+    }
+
+    #[test]
+    fn debian_without_a_rootfs_is_refused_at_save_time() {
+        let t = tempfile::tempdir().unwrap();
+        let s = svc(t.path());
+        let e = s.save(&json!({"mode": "local-debian"})).unwrap_err().to_string();
+        assert!(e.contains("rootfs"), "{e}");
+    }
+
+    #[test]
+    fn a_marked_tree_counts_as_installed() {
+        let t = tempfile::tempdir().unwrap();
+        let s = svc(t.path());
+        let root = s.paths().rootfs_dir();
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        std::fs::create_dir_all(root.join("etc")).unwrap();
+        std::fs::create_dir_all(root.join("lib")).unwrap();
+        std::fs::write(root.join("bin/sh"), b"").unwrap();
+        std::fs::write(root.join("bin/bash"), b"").unwrap();
+        std::fs::write(root.join("etc/os-release"), b"ID=debian\n").unwrap();
+        std::fs::write(root.join("lib/ld-linux-aarch64.so.1"), b"").unwrap();
+        std::fs::write(
+            root.join(".reev-rootfs-ready"),
+            format!("{}\n{}\n", reev_rootfs_version(), reev_rootfs_sha()),
+        )
+        .unwrap();
+        assert_eq!(s.bundle()["availability"]["rootfsInstalled"], json!(true));
+        assert!(s.save(&json!({"mode": "local-debian"})).is_ok());
+    }
+
+    #[test]
+    fn test_route_reports_tcp_only() {
+        let t = tempfile::tempdir().unwrap();
+        let s = svc(t.path());
+        // nothing listens on port 1
+        let r = s.test(&json!({"host": "127.0.0.1", "port": 1}));
+        assert_eq!(r["reachable"], json!(false));
+        assert_eq!(r["authenticated"], Value::Null);
+        assert!(r["authDetail"].as_str().unwrap().contains("no SSH client"));
+    }
+}

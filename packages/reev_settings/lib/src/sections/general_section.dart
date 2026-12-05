@@ -5,6 +5,7 @@ import '../state/settings_state.dart';
 import '../widgets/parts.dart';
 import 'common.dart';
 import 'db_profile_section.dart';
+import 'execution_section.dart';
 
 /// Port of `GeneralSectionContent` (settingsPageHelpers.tsx). Row order and
 /// grouping follow the source: language, interface mode, terminal, tool search,
@@ -358,6 +359,13 @@ class GeneralSection extends StatelessWidget {
             ),
           ],
         ),
+        // Execution environment, above the 2P database block - the position the
+        // reference gives it (SettingsPage.tsx:1995 renders the execution
+        // section, then the database section, both inside General). Like the 2P
+        // block it is always mounted: it renders nothing until the hub bundle
+        // arrives, so a slow or missing channel leaves an empty slot, never a
+        // broken page.
+        ExecutionSection(scope: scope),
         // The 2P database block is always here, on every platform and in
         // every load state: no profile yet means an empty form to fill in,
         // and a failed fetch means the form plus the failure on it. It never

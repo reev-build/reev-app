@@ -392,6 +392,39 @@ pub(crate) fn seed_builtin_skills(data_dir: &std::path::Path) {
         services.enable_gen_ui(std::sync::Arc::new(reev_services::host_stores::EngineGenUiStateStore::open(gen_ui_root.join("state"))));
         services.enable_gen_ui_documents(gen_ui_root.join("widgets"));
         let services = Arc::new(services);
+        // Execution profile: which shell the bash tool runs. Local (the app's own shell) by
+        // default; Local Debian through proot once the rootfs is extracted and the profile says so.
+        // Same file names and routes as the reference (`execution-profile.json`,
+        // GET/PUT /api/v1/execution-profile, POST /test).
+        let exec_profile = Arc::new(reev_services::execution_profile::ExecutionProfileService::new(
+            reev_services::execution_profile::ExecPaths {
+                data_root: data_dir.clone(),
+                files_dir: cfg.files_dir.clone(),
+                native_dir: cfg.native_dir.clone(),
+            },
+        ));
+        // First-boot rootfs: extract the archive the APK ships (Kotlin copies the asset to
+        // `<files>/debian-rootfs.tar.xz`), verify it, then install the proot route. Nothing here
+        // downloads anything: a fresh install works offline.
+        let rootfs_boot = Arc::new(reev_supervisor::Bootstrap::new(
+            reev_supervisor::BootPaths {
+                files_dir: cfg.files_dir.clone(),
+                cache_dir: cfg.cache_dir.clone(),
+                native_dir: cfg.native_dir.clone(),
+                rootfs_archive: cfg.files_dir.join(EXEC_ROOTFS_ASSET),
+                rootfs_version: reev_supervisor::rootfs::ROOTFS_VERSION.to_string(),
+                rootfs_sha: reev_supervisor::rootfs::ROOTFS_SHA256.to_string(),
+            },
+            Arc::new(reev_supervisor::extract::RustExtractor),
+        ));
+        let exec_boot = ExecBoot {
+            boot: rootfs_boot.clone(),
+            profile: exec_profile.clone(),
+            workspace: workspace.clone(),
+            native: cfg.native_dir.clone(),
+            files: cfg.files_dir.clone(),
+            cache: cfg.cache_dir.clone(),
+        };
         services.oauth.set_env(env_map.clone());
         services.oauth.set_provider_logout(std::sync::Arc::new(|provider, _id| {
             log::info!(target: "REEV", "oauth: provider logout requested: {provider}");
@@ -438,6 +471,18 @@ pub(crate) fn seed_builtin_skills(data_dir: &std::path::Path) {
                     let args = a.first().cloned().unwrap_or(serde_json::Value::Null);
                     files_channel::call(c, &args, &static_roots).map_err(reev_services::ServiceError::Project)
                 }),
+            )));
+        }
+
+        // `execution-profile` channel: which shell the bash tool runs, and what the execution layer
+        // is doing. The settings section reads it here; `/api/v1/execution-profile` on the hub port
+        // serves the same service for the reference's web UI, so the two cannot disagree.
+        {
+            let svc = exec_profile.clone();
+            registry.register(Arc::new(reev_protocol::services_backend::FnChannel::new(
+                "execution-profile",
+                &["get", "save", "test"],
+                Box::new(move |c, a, _| svc.dispatch(c, a)),
             )));
         }
 
@@ -563,7 +608,7 @@ pub(crate) fn seed_builtin_skills(data_dir: &std::path::Path) {
                     // Staged web UI served on the hub port (`index.html` + assets). Unset: no static serving, as before.
                     http_opts.static_root = web_static_root.clone();
                     // JSON POST/PUT routes the TS UI calls: model-provider fetch/test, db-profile.
-                    http_opts.api = Some(http_api::api_handler(services.clone()));
+                    http_opts.api = Some(http_api::api_handler(services.clone(), exec_profile.clone()));
                     hc.http = Some(http_opts);
                     hc.allowed_roots = roots;
                     hc.dyn_allowed_roots = Some(user_roots::source());
@@ -577,6 +622,13 @@ pub(crate) fn seed_builtin_skills(data_dir: &std::path::Path) {
                     let hub = Hub::new(hc);
                     reev_hub::share_svc::bind_hub(&hub);
                     let _ = ready_tx.send(Ok(addr.port()));
+                    // Boot work after the listener is up, so the UI is served while 450 MB unpacks.
+                    // `ensure` is idempotent: on every later start it is one marker check.
+                    exec_boot.boot.spawn_after_listen();
+                    {
+                        let b = exec_boot.clone();
+                        let _ = std::thread::Builder::new().name("reev-exec-route".into()).spawn(move || b.install_route());
+                    }
                     tokio::select! {
                         _ = hub.serve(l) => { log::warn!(target: "REEV", "REEV_HUB_SERVE ended: listener loop returned (all sockets now refuse)"); }
                         _ = tokio::task::spawn_blocking(move || { let _ = stop_rx.recv(); }) => { log::info!(target: "REEV", "REEV_HUB_SERVE ended: stop requested"); }
@@ -880,5 +932,92 @@ mod bundled_skills_tests {
         fs::write(src.join("index.json"), r#"{"skills":[{"id":"pdf"},{"id":"xlsx"}]}"#).unwrap();
         crate::HubRuntime::seed_builtin_skills(&files);
         assert!(dest.join("xlsx").join("SKILL.md").is_file(), "a changed index must re-copy the bundle");
+    }
+}
+
+/// Where Kotlin puts the shipped rootfs archive inside `filesDir`.
+pub const EXEC_ROOTFS_ASSET: &str = "debian-rootfs.tar.xz";
+
+/// Everything the boot thread needs to turn a profile into a working shell. Cloned into the
+/// listener task so no `cfg` field has to be captured piecemeal.
+#[derive(Clone)]
+struct ExecBoot {
+    boot: Arc<Bootstrap>,
+    profile: Arc<reev_services::execution_profile::ExecutionProfileService>,
+    workspace: PathBuf,
+    native: PathBuf,
+    files: PathBuf,
+    cache: PathBuf,
+}
+
+impl ExecBoot {
+    /// Wait for the rootfs, then install the proot route when the profile selects Local Debian.
+    /// A failure lands in the profile's status file, which is what the settings section shows; it
+    /// never disables the Local profile, because the bionic shell depends on none of this.
+    fn install_route(&self) {
+        use reev_services::execution_profile::Mode;
+        let profile = self.profile.profile();
+        if profile.mode != Mode::LocalDebian {
+            // Extract anyway on first boot: switching to Debian later must not need a second start.
+            match self.boot.wait_ready(std::time::Duration::from_secs(300)) {
+                Ok(()) => self
+                    .profile
+                    .write_status("ready", "Debian rootfs extracted (Local profile active)", "local"),
+                Err(e) => self.profile.write_status("failed", &e, "local"),
+            }
+            return;
+        }
+        if let Err(e) = self.boot.wait_ready(std::time::Duration::from_secs(300)) {
+            self.profile.write_status("failed", &e, "local-debian");
+            return;
+        }
+        let spec = reev_supervisor::proot::ProotSpec {
+            bins: reev_supervisor::proot::ProotBins {
+                proot: self.native.join("libproot.so"),
+                loader: self.native.join("libprootloader.so"),
+            },
+            rootfs: self.files.join("debian-rootfs"),
+            host_workspace: self.workspace.clone(),
+            guest_workspace: PathBuf::from(reev_services::execution_profile::GUEST_WORKSPACE),
+            tmp_dir: self.cache.clone(),
+            l2s_dir: self.files.join("debian-rootfs").join(".l2s"),
+            resolv_conf: None,
+            allow_sdcard: false,
+            bind_sys: false,
+            // Never reachable from the guest: the hub secret, the credential store, agent state.
+            protected: vec![
+                self.files.join("hub-secret"),
+                self.files.join("token"),
+                self.files.join(".zcode"),
+                self.files.join("agent"),
+                self.files.join("credentials"),
+            ],
+        };
+        if !spec.ready() {
+            self.profile.write_status(
+                "failed",
+                "proot binaries missing from nativeLibraryDir (libproot.so / libprootloader.so) - Local Debian cannot start",
+                "local-debian",
+            );
+            return;
+        }
+        match spec.argv_prefix(&self.workspace) {
+            Ok(prefix) => {
+                reev_agent_tools::exec_route::install(Some(reev_agent_tools::exec_route::ExecRoute {
+                    program: spec.bins.proot.clone(),
+                    prefix,
+                    env: spec.env(),
+                    host_home: self.workspace.clone(),
+                    guest_home: PathBuf::from(reev_services::execution_profile::GUEST_WORKSPACE),
+                    label: "Debian (proot)".into(),
+                }));
+                self.profile.write_status(
+                    "ready",
+                    "Debian guest ready (apt, gcc and Python install inside it)",
+                    "local-debian",
+                );
+            }
+            Err(e) => self.profile.write_status("failed", &e.to_string(), "local-debian"),
+        }
     }
 }

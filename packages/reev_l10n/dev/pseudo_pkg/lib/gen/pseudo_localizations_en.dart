@@ -1120,8 +1120,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
       'Password not saved yet — 2P Mode stays hidden until a test succeeds and the password is saved.';
 
   @override
-  String get settingsExecutionSubtitle =>
-      'Where agent commands run on this device. Auto mode uses Termux directly; saved changes restart the engine automatically.';
 
   @override
   String get settingsExecutionStatus => 'Bridge status';
@@ -1228,8 +1226,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get settingsExecutionSave => 'Save';
 
   @override
-  String get settingsExecutionSaved =>
-      'Saved — the engine restarts automatically with the new settings';
 
   @override
   String get settingsExecutionSaveFailed => 'Save failed';
@@ -26495,8 +26491,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Pàššwõrđ ñõŧ šàvéđ ýéŧ — 2P Mõđé šŧàýš hîđđéñ üñŧîł à ŧéšŧ šüççééđš àñđ ŧhé pàššwõrđ îš šàvéđ.····~~~~~~~~~~~~~~~~~~~~~~]';
 
   @override
-  String get settingsExecutionSubtitle =>
-      '[Whéré àgéñŧ çõmmàñđš rüñ õñ ŧhîš đévîçé. Àüŧõ mõđé üšéš Ŧérmüx đîréçŧłý; šàvéđ çhàñgéš réšŧàrŧ ŧhé éñgîñé àüŧõmàŧîçàłłý.····~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]';
 
   @override
   String get settingsExecutionStatus => '[Brîđgé šŧàŧüš····]';
@@ -26608,8 +26602,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get settingsExecutionSave => '[Šàvé·]';
 
   @override
-  String get settingsExecutionSaved =>
-      '[Šàvéđ — ŧhé éñgîñé réšŧàrŧš àüŧõmàŧîçàłłý wîŧh ŧhé ñéw šéŧŧîñgš····~~~~~~~~~~~~~~]';
 
   @override
   String get settingsExecutionSaveFailed => '[Šàvé fàîłéđ···]';

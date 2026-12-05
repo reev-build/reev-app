@@ -1118,8 +1118,6 @@ class ReevL10nEn extends ReevL10n {
       'Password not saved yet — 2P Mode stays hidden until a test succeeds and the password is saved.';
 
   @override
-  String get settingsExecutionSubtitle =>
-      'Where agent commands run on this device. Auto mode uses Termux directly; saved changes restart the engine automatically.';
 
   @override
   String get settingsExecutionStatus => 'Bridge status';
@@ -1128,29 +1126,25 @@ class ReevL10nEn extends ReevL10n {
   String get settingsExecutionModeAuto => 'Auto (Termux on this device)';
 
   @override
-  String get settingsExecutionModeAutoHint =>
-      'Username is derived automatically from the Termux app — nothing to type';
+  String get settingsExecutionModeAutoHint => 'Not in this build - needs an SSH client the app does not have yet.';
 
   @override
   String get settingsExecutionModeCustom => 'Custom SSH target';
 
   @override
-  String get settingsExecutionModeCustomHint =>
-      'Another device or server — you provide host, port and user';
+  String get settingsExecutionModeCustomHint => 'Not in this build - needs an SSH client the app does not have yet.';
 
   @override
   String get settingsExecutionModeLocal => 'Local (on-device, no SSH)';
 
   @override
-  String get settingsExecutionModeLocalHint =>
-      'Runs directly on the phone with the built-in bash/git — fastest, works even without Termux';
+  String get settingsExecutionModeLocalHint => 'Runs directly on the phone with the built-in shell. Always available, no download, works offline. No apt, no gcc, no root.';
 
   @override
   String get settingsExecutionModeLocalDebian => 'Local Debian (on-device)';
 
   @override
-  String get settingsExecutionModeLocalDebianHint =>
-      'Debian 13 with glibc, apt and Python — downloads on first use and runs slower through proot';
+  String get settingsExecutionModeLocalDebianHint => 'Debian 13 with real apt, gcc and Python, running in a container inside the app. The container is root inside itself only - the app itself has no root and cannot reach other apps\' data. Slower than Local.';
 
   @override
   String get settingsExecutionHost => 'Host';
@@ -1226,8 +1220,6 @@ class ReevL10nEn extends ReevL10n {
   String get settingsExecutionSave => 'Save';
 
   @override
-  String get settingsExecutionSaved =>
-      'Saved — the engine restarts automatically with the new settings';
 
   @override
   String get settingsExecutionSaveFailed => 'Save failed';

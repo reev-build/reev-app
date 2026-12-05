@@ -77,6 +77,13 @@ class ReevRuntimeService : Service() {
                 val n = ReevBuiltinSkills.seed(File(applicationInfo.sourceDir), filesDir)
                 android.util.Log.i("ReevRuntime", "builtin-skills seed: " + (n?.toString() ?: "no bundle in APK"))
             } catch (t: Throwable) { android.util.Log.w("ReevRuntime", "builtin-skills seed failed: " + t.message) }
+            // Debian rootfs: APK asset -> <filesDir>/debian-rootfs.tar.xz, where the Rust boot path
+            // reads and extracts it. Before start(), so first boot never races the copy. ~90 MB, copied
+            // once (digest-checked); a missing asset or bad digest only loses Debian, so log and carry on.
+            try {
+                val rfs = ReevDebianRootfs.install(File(applicationInfo.sourceDir), filesDir)
+                android.util.Log.i("ReevRuntime", "debian-rootfs: " + (rfs?.absolutePath ?: "no archive in APK, or digest mismatch"))
+            } catch (t: Throwable) { android.util.Log.w("ReevRuntime", "debian-rootfs install failed: " + t.message) }
             // UTC offset file for the Rust scheduler (no tz db on device): written before the
             // hub starts and rewritten on zone/clock/date changes. Never throws.
             ReevTzOffset.write(filesDir)

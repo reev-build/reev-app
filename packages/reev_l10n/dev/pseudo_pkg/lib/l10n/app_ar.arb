@@ -1409,10 +1409,6 @@
  "@settingsDbPasswordMissing": {
   "description": "Source key: settings.db.passwordMissing"
  },
- "settingsExecutionSubtitle": "لدجعج اخجصف تضششاصثغ عقص ضص فدذغ ثجكذتج. اقفض شضثج قغجغ فجعشقم ثذعجتفسن; غاكجث تداصخجغ عجغفاعف فدج جصخذصج اقفضشافذتاسسن.",
- "@settingsExecutionSubtitle": {
-  "description": "Source key: settings.execution.subtitle"
- },
  "settingsExecutionStatus": "بعذثخج غفافقغ",
  "@settingsExecutionStatus": {
   "description": "Source key: settings.execution.status"
@@ -1554,10 +1550,6 @@
  "settingsExecutionSave": "غاكج",
  "@settingsExecutionSave": {
   "description": "Source key: settings.execution.save"
- },
- "settingsExecutionSaved": "غاكجث — فدج جصخذصج عجغفاعفغ اقفضشافذتاسسن لذفد فدج صجل غجففذصخغ",
- "@settingsExecutionSaved": {
-  "description": "Source key: settings.execution.saved"
  },
  "settingsExecutionSaveFailed": "غاكج حاذسجث",
  "@settingsExecutionSaveFailed": {

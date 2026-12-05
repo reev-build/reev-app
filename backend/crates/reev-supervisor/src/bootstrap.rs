@@ -117,6 +117,10 @@ impl Bootstrap {
             return Ok(false);
         }
         self.set(BootState::Running);
+        // Elapsed time around the extraction, written where a device can be read without a
+        // debugger: `<files>/rootfs-extract.json` plus one logcat line. A phone number is the only
+        // number worth having here, and it cannot be produced by a desktop estimate.
+        let started = Instant::now();
         let res = (|| -> Result<bool, String> {
             let now_ms = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -136,11 +140,34 @@ impl Bootstrap {
                 .map_err(|e| format!("toolchain farm: {e}"))?;
             Ok(true)
         })();
+        if let Ok(true) = res {
+            let elapsed = started.elapsed();
+            self.record_extract_timing(elapsed);
+        }
         match &res {
             Ok(_) => self.set(BootState::Ready),
             Err(e) => self.set(BootState::Failed(e.clone())),
         }
         res
+    }
+
+    /// Write the extraction duration for the next person who needs the real number.
+    /// Best effort: a read-only or full filesystem must not fail a boot that already worked.
+    fn record_extract_timing(&self, elapsed: Duration) {
+        let ms = elapsed.as_millis() as u64;
+        let archive_bytes = fs::metadata(&self.paths.rootfs_archive).map(|m| m.len()).unwrap_or(0);
+        log::info!(
+            target: "REEV",
+            "REEV_BOOT_EXTRACT ms={} archive_bytes={} version={}",
+            ms,
+            archive_bytes,
+            self.paths.rootfs_version
+        );
+        let body = format!(
+            "{{\"ms\":{ms},\"archiveBytes\":{archive_bytes},\"version\":\"{}\"}}\n",
+            self.paths.rootfs_version
+        );
+        let _ = fs::write(self.paths.files_dir.join("rootfs-extract.json"), body);
     }
 
     /// Wait until the boot work finished, bounded. A request that needs the rootfs calls this so a

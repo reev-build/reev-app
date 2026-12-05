@@ -6,3 +6,6 @@ target/
 jniLibs/
 packages/*/test/failures/
 app/test/failures/
+# fetched by scripts/fetch-rootfs.sh, verified by digest (90 MB, not ours to commit)
+backend/assets/rootfs/*.tar.xz
+backend/assets/rootfs/*.part

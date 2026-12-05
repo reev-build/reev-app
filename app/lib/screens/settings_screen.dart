@@ -23,6 +23,7 @@ import '../shell/all_files_access.dart';
 import '../shell/model_registry_hub.dart';
 import '../shell/network_state.dart';
 import '../shell/db_profile_hub.dart';
+import '../shell/execution_profile_hub.dart';
 import '../shell/provider_hub.dart';
 import '../shell/plugins_settings_hub.dart';
 import '../shell/resources_hub.dart';
@@ -110,6 +111,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     _applySkillsValue(ref.read(skillsListProvider));
     final seededDb = ref.read(dbProfileProvider).valueOrNull;
     if (seededDb != null) _c.update((s) => s.dbProfile = seededDb);
+    final seededExec = ref.read(executionProfileProvider).valueOrNull;
+    if (seededExec != null) _c.update((s) => s.execProfile = seededExec);
     _c.update(
       (s) => s.dbProfileLoad = loadStateOf(
         ref.read(dbProfileProvider),
@@ -270,6 +273,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         ProviderScope.containerOf(context, listen: false));
     // Remote Database (2P Mode): save answers the fresh bundle; test runs
     // against the unsaved form values; blank password keeps the secret.
+    // Execution environment: save answers the fresh bundle (the same one
+    // `host/execution-profile/get` returns), so the status line updates
+    // without a second round trip.
+    _c.onExecutionProfileSave = (d) async {
+      final rpc = ref.read(hostRpcProvider);
+      if (rpc == null) {
+        return (error: hubErrorText(context, 'fault.service.unavailable'), bundle: null);
+      }
+      try {
+        final b = await saveExecutionProfile(rpc, d);
+        ref.invalidate(executionProfileProvider);
+        return (error: null, bundle: b);
+      } catch (e) {
+        if (!mounted) return (error: e.toString(), bundle: null);
+        return (error: hubErrorText(context, e), bundle: null);
+      }
+    };
     _c.onDbProfileSave = (d) async {
       final rpc = ref.read(hostRpcProvider);
       if (rpc == null) {
@@ -735,6 +755,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         final b = next.valueOrNull;
         if (b != null) s.dbProfile = b;
       });
+    });
+    ref.listen(executionProfileProvider, (_, next) {
+      final b = next.valueOrNull;
+      if (b != null) _c.update((s) => s.execProfile = b);
     });
     final subModels = ref.watch(subagentModelChoicesProvider);
     _c.subagentModels = subModels.valueOrNull ?? const [];

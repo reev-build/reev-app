@@ -387,9 +387,28 @@ fn kill_group(pid: u32) {
 fn spawn(ctx: &ToolCtx, command: &str, cwd: &PathBuf) -> std::io::Result<std::process::Child> {
     let script = format!("exec 2>&1\n{command}\n__reev_rc=$?\nprintf '\\n%s%s\\n' '{CWD_MARK}' \"$(pwd)\"\nexit $__reev_rc\n");
     let _ = ctx;
-    let mut c = Command::new(shell_path());
-    crate::scrub::sanitize_command_env(&mut c);
-    c.arg("-c").arg(script).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    // The execution profile decides what runs the command: the app's own shell, or proot with a
+    // Debian rootfs. The host installs a route only after it has verified the rootfs and the
+    // staged proot binaries, so a route that exists is one that can run.
+    let mut c = match crate::exec_route::current() {
+        Some(route) => {
+            let (program, args, env) = crate::exec_route::invocation(&route, cwd, &script);
+            let mut c = Command::new(program);
+            crate::scrub::sanitize_command_env(&mut c);
+            c.args(args);
+            for (k, v) in env {
+                c.env(k, v);
+            }
+            c
+        }
+        None => {
+            let mut c = Command::new(shell_path());
+            crate::scrub::sanitize_command_env(&mut c);
+            c.arg("-c").arg(script);
+            c
+        }
+    };
+    c.current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     c.env("TERM", "dumb").env("NO_COLOR", "1").env("PAGER", "cat").env("GIT_PAGER", "cat").env("GIT_TERMINAL_PROMPT", "0");
     if std::env::var_os("LANG").is_none() && std::env::var_os("LC_ALL").is_none() {
         c.env("LC_ALL", "C.UTF-8");

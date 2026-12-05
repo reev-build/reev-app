@@ -6,8 +6,8 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 pub const ROOTFS_MARKER: &str = ".reev-rootfs-ready";
-pub const ROOTFS_VERSION: &str = "trixie-arm64-20261104_05-24";
-pub const ROOTFS_SHA256: &str = "659fcd664e660281fa5f53a15faeaf1f1070bc1ca9da314dd224138d82d1dcc0";
+pub const ROOTFS_VERSION: &str = "trixie-arm64-20261205_05:24";
+pub const ROOTFS_SHA256: &str = "534dfa7b43f6a222c7d88645a9a866769f3b4065b21f230fd72660642ceb6e6f";
 
 pub fn sha256_file(path: &Path) -> io::Result<String> {
     let mut f = fs::File::open(path)?;

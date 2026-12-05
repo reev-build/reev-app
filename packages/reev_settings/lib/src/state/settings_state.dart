@@ -2,7 +2,9 @@ import 'package:flutter/foundation.dart';
 import 'usage_budget.dart';
 export 'usage_budget.dart';
 import 'db_profile.dart';
+import 'execution_profile.dart';
 export 'db_profile.dart';
+export 'execution_profile.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 enum SettingsLocalePref { system, en, ar }
@@ -1151,6 +1153,14 @@ class SettingsController extends ChangeNotifier {
   Future<({String? error, DbLastTest? test})> Function(DbProfileDraft draft)?
       onDbProfileTest;
   Future<String?> Function()? onDbProfileClear;
+
+  /// Execution environment (host/execution-profile). Null until the hub
+  /// bundle loads, which is what keeps the section off the page on a build
+  /// whose hub has no such channel.
+  ExecutionProfileBundle? execProfile;
+  Future<({String? error, ExecutionProfileBundle? bundle})> Function(
+    ExecutionProfileDraft draft,
+  )? onExecutionProfileSave;
 
   /// Apply a mutation and notify. Call sites pass the app-service write too.
   /// Live-service hook (app layer): called when the user toggles a skill.

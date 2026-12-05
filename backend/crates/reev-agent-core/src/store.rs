@@ -129,6 +129,80 @@ fn safe_id(id: &str) -> bool {
     !id.is_empty() && id.len() < 128 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
+/// Bound on one session's event log. The event log is the replayable record of the turn machinery, and it
+/// carries a second copy of every tool result (`messages.jsonl` holds the same output). Measured on this tree
+/// it reached 96.6 MB after six shell-heavy turns while the message log stayed the transcript. Messages are
+/// never trimmed; this is.
+pub const EVENTS_MAX_BYTES: u64 = 8 * 1024 * 1024;
+
+/// Bound on one session's wire spill (frames evicted from the resident window). Same reasoning: the spill is
+/// transport, the transcript is `messages.jsonl`.
+pub const WIRE_SPILL_MAX_BYTES: u64 = 8 * 1024 * 1024;
+
+/// Keep the newest `max_bytes` of a JSONL file. Line offsets are collected first, so memory is bounded by the
+/// line count and not by the file size, then the chosen tail is written to a temp file and renamed: a kill
+/// mid-roll leaves either the old file or the new one, never a half-written one. Returns whether it rolled.
+fn roll_jsonl(path: &std::path::Path, max_bytes: u64) -> std::io::Result<bool> {
+    let len = match fs::metadata(path) {
+        Ok(m) => m.len(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    if len <= max_bytes {
+        return Ok(false);
+    }
+    let mut lines: Vec<(u64, u64)> = Vec::new();
+    {
+        use std::io::{BufRead, BufReader};
+        let f = fs::File::open(path)?;
+        let mut r = BufReader::new(f);
+        let mut buf = Vec::new();
+        let mut pos = 0u64;
+        loop {
+            buf.clear();
+            let n = r.read_until(b'\n', &mut buf)?;
+            if n == 0 {
+                break;
+            }
+            let l = if buf.last() == Some(&b'\n') { n as u64 - 1 } else { n as u64 };
+            if l > 0 {
+                lines.push((pos, l));
+            }
+            pos += n as u64;
+        }
+    }
+    let mut first = lines.len();
+    let mut used = 0u64;
+    while first > 0 {
+        // One byte for the newline: the span that gets copied includes it, so a budget that ignored it would
+        // let the rolled file sit slightly over the bound it claims.
+        let l = lines[first - 1].1 + 1;
+        if used > 0 && used + l > max_bytes {
+            break;
+        }
+        used += l;
+        first -= 1;
+    }
+    if first == 0 {
+        return Ok(false);
+    }
+    let start = lines[first].0;
+    let last = lines[lines.len() - 1];
+    let span = (last.0 + last.1 - start) as usize;
+    let bytes = {
+        use std::io::{Read, Seek, SeekFrom};
+        let mut f = fs::File::open(path)?;
+        f.seek(SeekFrom::Start(start))?;
+        let mut b = vec![0u8; span];
+        f.read_exact(&mut b)?;
+        b
+    };
+    let tmp = path.with_extension("jsonl.tmp");
+    write_synced(&tmp, &bytes)?;
+    fs::rename(&tmp, path)?;
+    Ok(true)
+}
+
 impl FileStore {
     pub fn new(root: impl Into<PathBuf>) -> std::io::Result<Self> {
         let root = root.into();
@@ -140,6 +214,12 @@ impl FileStore {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "bad session id"));
         }
         Ok(self.root.join(id))
+    }
+    /// Bound the append-only logs of one session. Called from the message-log rewrite, i.e. the compaction path.
+    fn roll_derived_logs(&self, d: &std::path::Path) -> std::io::Result<()> {
+        roll_jsonl(&d.join("events.jsonl"), EVENTS_MAX_BYTES)?;
+        roll_jsonl(&d.join("wire-spill.jsonl"), WIRE_SPILL_MAX_BYTES)?;
+        Ok(())
     }
     fn append(&self, path: PathBuf, v: &impl serde::Serialize, durable: bool) -> std::io::Result<()> {
         let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
@@ -182,8 +262,28 @@ impl SessionStore for FileStore {
     }
     fn read_wire(&self, id: &str, after: u64, limit: usize) -> Option<Vec<serde_json::Value>> {
         let d = self.dir(id).ok()?;
-        let v: Vec<serde_json::Value> = Self::read_jsonl(d.join("wire-spill.jsonl"));
-        Some(v.into_iter().filter(|e| e["seq"].as_u64().unwrap_or(0) > after).take(limit).collect())
+        // Streamed, not loaded: this used to read the whole spill into memory to return `limit` frames, so an
+        // unbounded file was also an unbounded allocation. Reading stops at `limit` now.
+        let f = match fs::File::open(d.join("wire-spill.jsonl")) {
+            Ok(f) => f,
+            Err(_) => return Some(vec![]),
+        };
+        use std::io::BufRead;
+        let mut out = Vec::new();
+        for line in std::io::BufReader::new(f).lines() {
+            let Ok(line) = line else { break };
+            if line.trim().is_empty() {
+                continue;
+            }
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
+            if v["seq"].as_u64().unwrap_or(0) > after {
+                out.push(v);
+                if out.len() >= limit {
+                    break;
+                }
+            }
+        }
+        Some(out)
     }
     fn replace_messages_from(&self, id: &str, start: usize, msgs: &[Message]) -> std::io::Result<()> {
         let d = self.dir(id)?;
@@ -211,9 +311,13 @@ impl SessionStore for FileStore {
         }
         let tmp = d.join("messages.jsonl.tmp");
         write_synced(&tmp, &buf)?;
-        fs::rename(tmp, d.join("messages.jsonl"))
+        fs::rename(tmp, d.join("messages.jsonl"))?;
+        self.roll_derived_logs(&d)
     }
-    /// Rewrites only the message log: the event log and the wire spill stay.
+    /// Rewrites the message log, then rolls the derived logs to their bounds. The message log is the transcript
+    /// and is replaced by the caller's exact list; `events.jsonl` and `wire-spill.jsonl` are append-only, so
+    /// this is where they get bounded - on the path that already runs whenever history is compacted, spilled or
+    /// edited, rather than in a sweep of its own that nothing would call.
     fn replace_messages(&self, id: &str, msgs: &[Message]) -> std::io::Result<()> {
         let d = self.dir(id)?;
         if !d.join("meta.json").exists() {
@@ -227,7 +331,8 @@ impl SessionStore for FileStore {
         }
         let tmp = d.join("messages.jsonl.tmp");
         write_synced(&tmp, &buf)?;
-        fs::rename(tmp, d.join("messages.jsonl"))
+        fs::rename(tmp, d.join("messages.jsonl"))?;
+        self.roll_derived_logs(&d)
     }
     fn recorder_path(&self, id: &str) -> Option<PathBuf> {
         self.dir(id).ok().map(|d| d.join("recorder.jsonl"))

@@ -130,6 +130,38 @@ jobs:
           git config --global user.name "REEV CI"
       - name: system deps
         run: sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev
+      - name: compile every test target
+        # cargo test compiles every target before it runs a single test, so one
+        # broken crate means no test in the job runs at all - three runs in a
+        # row were spent discovering one broken target each. This pass compiles
+        # the whole workspace with --no-fail-fast and prints EVERY target that
+        # failed, so one run surfaces the whole list. It compiles the crates
+        # below run tests for and the ones they do not: a broken target is
+        # information whichever crate owns it.
+        working-directory: backend
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/target-norun
+        run: |
+          set +e
+          cargo test --no-run --workspace --no-fail-fast > "$RUNNER_TEMP/no-run.log" 2>&1
+          rc=$?
+          if [ "$rc" -ne 0 ]; then
+            echo "### test targets that failed to compile"
+            grep -E '^error: could not compile' "$RUNNER_TEMP/no-run.log" | sort -u | sed 's/^/  /'
+            tail -40 "$RUNNER_TEMP/no-run.log"
+            echo "::error::one or more test targets failed to compile; the list is above"
+            exit 1
+          fi
+          echo "all workspace test targets compiled"
+      - name: feature configurations
+        # So a green can be told from a green. Every invocation below states its
+        # features; the reev-android lines gate both configs, because the one
+        # that ships is --no-default-features and CI ran only the default.
+        run: |
+          echo "cargo test -p <nine crates>: default features for each"
+          echo "cargo test -p reev-agent-tools --lib --features quickjs"
+          echo "cargo test -p reev-android --no-default-features --test host  <- what the APK ships (codemagic.yaml)"
+          echo "cargo test -p reev-android --test host                     <- default features, node on"
       - name: cargo test
         working-directory: backend
         run: cargo test --no-fail-fast -p reev-protocol -p reev-hub -p reev-extensions -p reev-agent-models -p reev-services -p reev-supervisor -p reev-agent-core -p reev-android -p reev-fts
@@ -145,6 +177,20 @@ jobs:
         # to apply to crates that do not have it.
         working-directory: backend
         run: cargo test --no-fail-fast -p reev-agent-tools --lib --features quickjs
+      - name: reev-android shipping config
+        # The APK ships --no-default-features (codemagic.yaml), where
+        # reev-supervisor is an optional dep behind the node feature while
+        # lib.rs uses it unconditionally. CI compiled the default config only,
+        # so it was green on a config that never ships. Shipping config first:
+        # if it fails, the default one still runs, on the next line.
+        working-directory: backend
+        run: cargo test --no-fail-fast -p reev-android --no-default-features --test host
+      - name: reev-android default config
+        if: always()
+        # Not what ships, kept because it is what most local builds use. 8 tests
+        # with node, 7 without.
+        working-directory: backend
+        run: cargo test --no-fail-fast -p reev-android --test host
       - name: reev cli subcommands run
         # Every CLI subcommand is EXECUTED here, not just compiled. The lanes that
         # write them have no cargo, so this step is the first time a subcommand ever

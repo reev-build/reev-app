@@ -205,6 +205,7 @@ pub fn cli_method_for(cmd: &str) -> Option<&'static str> {
         "readSessionEvents" => "session/events",
         "readToolMedia" => "session/toolMedia",
         "closeSession" => "session/close",
+        "deleteSession" => "session/delete",
         "setModel" => "session/setModel",
         "setThoughtLevel" => "session/setThoughtLevel",
         "setMode" => "session/setMode",
@@ -250,7 +251,7 @@ fn unwrap_cli_result(cmd: &str, v: Value) -> Value {
         "listSessions" => take("sessions", &v),
         "readSessionMessages" => take("messages", &v),
         "readSessionEvents" => take("events", &v),
-        "closeSession" => Value::Null,
+        "closeSession" | "deleteSession" => Value::Null,
         _ => v,
     }
 }
@@ -500,6 +501,7 @@ impl Service for ZCodeSessionService {
             "readSessionEvents",
             "promoteDeferredDraftSession",
             "closeSession",
+            "deleteSession",
             "closeDeferredDraftSession",
             "setModel",
             "setThoughtLevel",
@@ -747,6 +749,13 @@ impl Service for ZCodeSessionService {
                 crate::lock_recover(&self.st).sessions.remove(&id);
                 Ok(Value::Null)
             }
+            // in-memory mode has no files to purge; the backend path runs the real delete
+            "deleteSession" => {
+                target(&p)?;
+                let id = sid(&p)?;
+                crate::lock_recover(&self.st).sessions.remove(&id);
+                Ok(Value::Null)
+            }
             "closeDeferredDraftSession" => {
                 target(&p)?;
                 let id = sid(&p)?;
@@ -840,7 +849,10 @@ mod tests {
             .collect();
         // zcode-session + file, git, terminal, file-watcher + the
         // memory/system/media-preview/onboarding-record/feedback channels.
-        assert_eq!(methods.len(), 177);
+        // 178 is 177 plus zcode-session deleteSession, the command the delete
+        // purge added: the arm and the registry entry were missing, which is
+        // why DeleteSession routed to closeSession and the directory stayed.
+        assert_eq!(methods.len(), 178);
         for m in [
             "host/file/readdir",
             "host/git/getRepositorySummary",

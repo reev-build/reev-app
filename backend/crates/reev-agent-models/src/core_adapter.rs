@@ -128,6 +128,13 @@ fn resolve_reasoning_level(model_id: &str, levels: &[String], requested: Option<
     }
 }
 
+/// The level this request uses: the selection the send carried wins, the session's stored level is only the
+/// fallback. Reference parity: the reference has one source, `selection.options.reasoningLevel`, so a stored
+/// level can never outrank an explicit pick (the device symptom was an effort that never moved).
+fn pick_level(selection: Option<&String>, stored: Option<&String>) -> Option<String> {
+    selection.or(stored).cloned()
+}
+
 fn tools_to_wire(tools: &[ToolSpec]) -> Vec<Value> {
     crate::shape::stable_tools(tools).iter().map(|s| json!({"name":s.name,"description":s.description,"input_schema":s.input_schema})).collect()
 }
@@ -230,7 +237,10 @@ impl CoreModelClient {
         // Legacy rename recovery (reference legacy-reasoning-level.ts): a level saved before the values were
         // renamed ("off"/"nothink") normalizes to "disabled" when the model historically offered it and still
         // offers "disabled". Everything else goes through strict validation with no substitution.
-        let requested = req.thought_level.clone().or(found.reasoning_level).map(|l| {
+        // The selection the send carried is the user's explicit pick for this send; the session's stored level
+        // is only the fallback when the send names none. (The reference has one source, the selection, so an
+        // explicit pick is never outranked by stored state.)
+        let requested = pick_level(found.reasoning_level.as_ref(), req.thought_level.as_ref()).map(|l| {
             if info.reasoning_levels.iter().any(|x| *x == l) { l } else {
                 crate::legacy_reasoning::recover(&found.model_id, &l, &info.reasoning_levels).unwrap_or(l)
             }
@@ -324,6 +334,18 @@ mod tests {
             unreachable!("gate test must not hit the network")
         }
     }
+    #[test]
+    fn a_selection_level_beats_the_stored_session_level() {
+        // Device report: the effort never moved after a pick. The selection the send carries is the user's
+        // explicit pick for this send; the session's stored level is only the fallback.
+        let (high, low) = ("high".to_string(), "low".to_string());
+        assert_eq!(pick_level(Some(&high), Some(&low)).as_deref(), Some("high"), "the pick wins over stored state");
+        assert_eq!(pick_level(Some(&low), Some(&high)).as_deref(), Some("low"));
+        assert_eq!(pick_level(None, Some(&low)).as_deref(), Some("low"), "no selection: the stored level is used");
+        assert_eq!(pick_level(Some(&high), None).as_deref(), Some("high"));
+        assert_eq!(pick_level(None, None), None);
+    }
+
     #[test]
     fn check_model_allowed_rejects_unentitled_account_provider() {
         let rules = vec![

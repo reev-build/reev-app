@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_timeline_rows/reev_timeline_rows.dart';
+import 'host.dart';
 
 List<ReevPlanItem> items(int n, {int done = 1, int running = 1}) => [
       for (var i = 0; i < n; i++)
@@ -18,8 +19,9 @@ List<ReevPlanItem> items(int n, {int done = 1, int running = 1}) => [
         ),
     ];
 
-Widget host(Widget child) => MaterialApp(
+Widget host(Widget child) => hostApp(
       theme: ReevTheme.zaiDark(),
+      locale: const Locale('en'),
       home: Scaffold(body: SingleChildScrollView(child: child)),
     );
 

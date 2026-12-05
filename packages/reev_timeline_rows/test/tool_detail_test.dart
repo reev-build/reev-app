@@ -2,10 +2,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_timeline_rows/reev_timeline_rows.dart';
+import 'host.dart';
 
-Widget app(Widget child, {bool rtl = false}) => MaterialApp(
+Widget app(Widget child, {bool rtl = false}) => hostApp(
       theme: ReevTheme.zaiLight(),
-      debugShowCheckedModeBanner: false,
       locale: Locale(rtl ? 'ar' : 'en'),
       builder: (context, c) => MediaQuery(
         data: MediaQuery.of(context).copyWith(disableAnimations: true),

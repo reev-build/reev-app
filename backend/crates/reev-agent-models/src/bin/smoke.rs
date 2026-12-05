@@ -96,8 +96,10 @@ fn fixed_request(model: &str) -> ModelRequest {
     let mut m = Message::user(PROMPT, None);
     m.id = "smoke-m1".into(); // fixed id: the request body must be byte-stable between record and replay
     // explicit level (required for models that declare levels): "high" is what the old silent fallback picked for
-    // GLM-5.3, so the recorded fixture bodies stay byte-identical.
-    ModelRequest { session_id: None, model: None, model_selection: Some(json!({"providerId":"smoke","modelId":model,"options":{"reasoningLevel":"high"}})), thought_level: None, system: None, messages: vec![m].into(), tools: vec![] }
+    // GLM-5.3, so the recorded fixture bodies stay byte-identical. REEV_SMOKE_LEVEL overrides it for providers whose
+    // fallback levels differ (personal providers: disabled/enabled).
+    let level = std::env::var("REEV_SMOKE_LEVEL").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| "high".into());
+    ModelRequest { session_id: None, model: None, model_selection: Some(json!({"providerId":"smoke","modelId":model,"options":{"reasoningLevel":level}})), thought_level: None, system: None, messages: vec![m].into(), tools: vec![] }
 }
 struct Turn { text: String, usage_in: u64, stop: String }
 fn run(c: &CoreModelClient, r: &ModelRequest) -> Result<Turn, String> {

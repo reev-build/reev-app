@@ -46,6 +46,16 @@ class ReevMotion extends ThemeExtension<ReevMotion> {
     return ext.copyWith(reduceMotion: disabled);
   }
 
+  /// Standard motion with the platform reduced-motion flag applied.
+  ///
+  /// WARNING: Duration.zero here means "no animation", not "animate instantly".
+  /// Do not hand it straight to AnimatedSize/AnimatedContainer/AnimatedSwitcher:
+  /// a zero-duration AnimatedSize re-dirties itself inside its own
+  /// performLayout and throws "A RenderAnimatedSize was mutated in its own
+  /// performLayout implementation", which turns a reduced-motion branch into a
+  /// red screen (found in reev_tool_cards' turn group, Dec 6). Branch instead:
+  /// if the effective duration is zero, return the target child directly and
+  /// skip the implicit-animation widget entirely.
   Duration effective(Duration d) => reduceMotion ? Duration.zero : d;
 
   @override

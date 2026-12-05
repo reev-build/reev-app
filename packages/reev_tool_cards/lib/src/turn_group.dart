@@ -137,8 +137,46 @@ class _TurnGroupHeaderState extends State<TurnGroupHeader> {
           ),
         ),
       ),
-      if (_open)
-        Padding(padding: const EdgeInsets.only(top: 4), child: widget.child),
+      // Known difference from the reference, deliberate: the reference fades the
+      // child out on collapse (zcode-collapsible-fade-out) as well as animating
+      // the height. Here the body unmounts when the group closes, so there is
+      // nothing left to fade. Keeping it mounted to fade would trade real memory
+      // for a 300ms effect on sessions with hundreds of collapsed groups, so the
+      // fade-out is intentionally absent; if it is ever wanted, do it with an
+      // overlay, not by keeping the body mounted.
+      //
+      // Reference: Radix collapsible animates the content height, 300ms
+      // ease-in-out, with a child fade (styles.css zcode-collapsible-up /
+      // zcode-collapsible-fade-out), and prefers-reduced-motion drops the
+      // animation entirely. context.motion.effective is this port's
+      // reduced-motion branch, so a reduced-motion user gets the instant swap.
+      Builder(builder: (context) {
+        final d = context.motion.effective(const Duration(milliseconds: 300));
+        final body = _open
+            ? Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween<double>(begin: 0, end: 1),
+                  duration: context.motion
+                      .effective(const Duration(milliseconds: 300)),
+                  curve: Curves.easeInOut,
+                  builder: (context, v, child) =>
+                      Opacity(opacity: v, child: child),
+                  child: widget.child,
+                ),
+              )
+            : const SizedBox(width: double.infinity);
+        // Reduced motion: swap in one frame, exactly like the reference's
+        // `animation: none` branch. A zero-duration AnimatedSize is not just
+        // redundant here, it re-dirties itself during its own layout and throws.
+        if (d == Duration.zero) return body;
+        return AnimatedSize(
+          duration: d,
+          curve: Curves.easeInOut,
+          alignment: Alignment.topCenter,
+          child: body,
+        );
+      }),
     ]);
   }
 }

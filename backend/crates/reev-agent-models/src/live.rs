@@ -87,41 +87,65 @@ fn declaration(t: &Value) -> Option<Value> {
     let mut d = json!({"name": name, "description": t["description"].as_str().unwrap_or(""), "behavior": "BLOCKING"});
     let schema = if t["input_schema"].is_object() { &t["input_schema"] } else { &t["parameters"] };
     if let Some(p) = schema.as_object() {
-        let clean = clean_schema(&Value::Object(p.clone()));
+        let mut clean = clean_schema(&Value::Object(p.clone()));
         let has_props = clean["properties"].as_object().is_some_and(|o| !o.is_empty());
-        if has_props { d["parameters"] = clean; }
+        if has_props {
+            // `title` is a documented Schema field and the root is the node Gemini named in the 400
+            // ("schema at top-level requires unspecified property 'title'"): name the schema after its tool.
+            if clean.get("title").is_none() { clean["title"] = json!(name); }
+            d["parameters"] = clean;
+        }
     }
     Some(d)
 }
-/// JSON Schema -> the subset Gemini accepts: no `$schema`/`$id`/`additionalProperties`/`examples`, `const` -> enum,
-/// `["x","null"]` -> `type x` + `nullable`, `anyOf` of one real branch collapsed.
+/// The `Schema` fields Gemini documents (generativelanguage `Schema`, a select subset of OpenAPI 3.0).
+/// Field list: https://ai.google.dev/api/generate-content#Schema
+const GEMINI_SCHEMA_FIELDS: &[&str] = &[
+    "format", "title", "description", "nullable", "enum", "minimum", "maximum", "minLength", "maxLength",
+    "pattern", "propertyOrdering", "example", "default", "minItems", "maxItems", "minProperties", "maxProperties",
+];
+
+/// JSON Schema -> the Gemini `Schema` message: the documented fields only, recursively, everything else
+/// dropped. Our canonical tool schemas stay full JSON Schema; this is the provider boundary, so a keyword
+/// Gemini does not know (`exclusiveMinimum`, `oneOf`, `propertyNames`, `$schema`, `additionalProperties`,
+/// `$ref`, ...) can never reach the setup frame and close the socket with 1007.
 pub fn clean_schema(v: &Value) -> Value {
     match v {
         Value::Array(a) => Value::Array(a.iter().map(clean_schema).collect()),
         Value::Object(o) => {
             let mut out = Map::new();
-            for (k, x) in o {
-                match k.as_str() {
-                    "$schema" | "$id" | "$comment" | "additionalProperties" | "examples" | "default" | "patternProperties" | "unevaluatedProperties" | "definitions" | "$defs" => {}
-                    "const" => { out.insert("enum".into(), json!([x])); }
-                    "type" => match x {
-                        Value::Array(ts) => {
-                            let real: Vec<&Value> = ts.iter().filter(|t| *t != "null").collect();
-                            if ts.iter().any(|t| t == "null") { out.insert("nullable".into(), json!(true)); }
-                            if let Some(t) = real.first() { out.insert("type".into(), (*t).clone()); }
-                        }
-                        _ => { out.insert("type".into(), x.clone()); }
-                    },
-                    "properties" => {
-                        let m: Map<String, Value> = x.as_object().map(|p| p.iter().map(|(n, s)| (n.clone(), clean_schema(s))).collect()).unwrap_or_default();
-                        out.insert("properties".into(), Value::Object(m));
-                    }
-                    _ => { out.insert(k.clone(), clean_schema(x)); }
+            match o.get("type") {
+                Some(Value::Array(ts)) => {
+                    if ts.iter().any(|t| t == "null") { out.insert("nullable".into(), json!(true)); }
+                    if let Some(t) = ts.iter().find(|t| *t != "null") { out.insert("type".into(), (*t).clone()); }
                 }
+                Some(t) => { out.insert("type".into(), t.clone()); }
+                None => {}
+            }
+            for k in GEMINI_SCHEMA_FIELDS {
+                if let Some(x) = o.get(*k) { out.insert((*k).into(), clean_schema(x)); }
+            }
+            // `oneOf` is not a Gemini field; `anyOf` is and takes the same union of shapes.
+            if let Some(b) = o.get("oneOf").or_else(|| o.get("anyOf")) { out.insert("anyOf".into(), clean_schema(b)); }
+            if let Some(c) = o.get("const") { out.insert("enum".into(), json!([c])); }
+            if let Some(i) = o.get("items") { out.insert("items".into(), clean_schema(i)); }
+            if let Some(p) = o.get("properties").and_then(Value::as_object) {
+                out.insert("properties".into(), Value::Object(p.iter().map(|(n, s)| (n.clone(), clean_schema(s))).collect()));
+            }
+            if let Some(r) = o.get("required").and_then(Value::as_array) {
+                // Gemini refuses a required name the schema does not define ("schema at top-level requires
+                // unspecified property 'title'"): only names that survived as properties stay required.
+                let have: std::collections::HashSet<&str> = out.get("properties").and_then(Value::as_object).map(|p| p.keys().map(String::as_str).collect()).unwrap_or_default();
+                let kept: Vec<Value> = r.iter().filter(|n| n.as_str().is_some_and(|s| have.contains(s))).cloned().collect();
+                if !kept.is_empty() { out.insert("required".into(), Value::Array(kept)); }
+            }
+            // A node with properties is an object: Gemini's Schema requires `type` to say so.
+            if out.get("type").is_none() && out.get("anyOf").is_none() && out.contains_key("properties") {
+                out.insert("type".into(), json!("object"));
             }
             if let Some(Value::Array(branches)) = out.get("anyOf").cloned() {
                 let real: Vec<&Value> = branches.iter().filter(|b| b["type"] != "null").collect();
-                if real.len() == 1 && real.len() < branches.len() || real.len() == 1 && branches.len() == 1 {
+                if real.len() == 1 {
                     out.remove("anyOf");
                     if let Some(b) = real[0].as_object() { for (k, x) in b { out.entry(k.clone()).or_insert(x.clone()); } }
                     if real.len() < branches.len() { out.insert("nullable".into(), json!(true)); }
@@ -350,6 +374,90 @@ mod tests {
         assert_eq!(b["clientContent"]["turnComplete"], true);
         assert!(!b.to_string().contains("key"));
     }
+    /// Every keyword Gemini's `Schema` defines; anything else in the setup frame closes the socket (1007).
+    const GEMINI_OK: &[&str] = &["type", "format", "title", "description", "nullable", "enum", "items", "maxItems", "minItems",
+        "properties", "required", "minProperties", "maxProperties", "minimum", "maximum", "minLength", "maxLength",
+        "pattern", "example", "anyOf", "propertyOrdering", "default"];
+    fn stray_keys(v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::Object(o) => {
+                for (k, x) in o {
+                    if k == "properties" {
+                        if let Value::Object(ps) = x { for (n, sv) in ps { let _ = n; stray_keys(sv, out); } }
+                        continue;
+                    }
+                    if !GEMINI_OK.contains(&k.as_str()) { out.push(k.clone()); }
+                    stray_keys(x, out);
+                }
+            }
+            Value::Array(a) => for x in a { stray_keys(x, out); },
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn gemini_schema_keeps_only_documented_fields() {
+        // Every keyword the real tool contract carries, in one schema.
+        let schema = json!({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "propertyNames": {"pattern": "^[a-z_]+$"},
+            "required": ["pattern", "limit", "gone"],
+            "properties": {
+                "pattern": {"type": "string", "minLength": 1, "maxLength": 40, "pattern": "^x", "format": "regex", "default": "x", "title": "Pattern", "description": "d"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 50, "exclusiveMinimum": 0},
+                "mode": {"oneOf": [{"type": "string"}, {"type": "null"}]},
+                "tags": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 5},
+                "flag": {"const": true}
+            }
+        });
+        let clean = clean_schema(&schema);
+        let mut stray = vec![];
+        stray_keys(&clean, &mut stray);
+        assert!(stray.is_empty(), "keywords Gemini does not know survived: {stray:?} in {clean}");
+        assert_eq!(clean["required"], json!(["pattern", "limit"]), "a required name with no property is refused by Gemini");
+        assert_eq!(clean["properties"]["limit"], json!({"type": "integer", "minimum": 1, "maximum": 50}));
+        assert_eq!(clean["properties"]["flag"], json!({"enum": [true]}));
+        assert_eq!(clean["properties"]["mode"], json!({"type": "string", "nullable": true}));
+        assert_eq!(clean["properties"]["tags"], json!({"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 5}));
+        assert_eq!(clean["properties"]["pattern"]["title"], "Pattern");
+        assert_eq!(clean["properties"]["pattern"]["maxLength"], 40);
+    }
+
+    #[test]
+    fn setup_never_sends_keywords_that_close_the_socket() {
+        // Device 400 at setup.tools[0].function_declarations[37].parameters: "Unknown name exclusiveMinimum".
+        let mut r = TurnRequest::new("", vec![json!({"role":"user","content":"hi"})]);
+        r.tools = vec![json!({"name":"CronCreate","description":"cron","input_schema":{
+            "$schema":"x","type":"object","additionalProperties":false,
+            "required":["title","prompt"],
+            "properties":{
+                "title":{"type":"string","minLength":1},
+                "prompt":{"type":"string"},
+                "interval":{"type":"integer","exclusiveMinimum":0,"minimum":1},
+                "runs":{"type":"array","items":{"type":"string"},"minItems":1}
+            }}})];
+        let b = build_body("m", &r, false);
+        let frame = b.to_string();
+        for bad in ["exclusiveMinimum", "additionalProperties", "$schema", "propertyNames"] {
+            assert!(!frame.contains(bad), "{bad} reached the Gemini setup frame: {frame}");
+        }
+        let p = &b["setup"]["tools"][0]["functionDeclarations"][0]["parameters"];
+        assert_eq!(p["type"], "object");
+        assert_eq!(p["required"], json!(["title", "prompt"]));
+        assert_eq!(p["properties"]["interval"], json!({"type": "integer", "minimum": 1}));
+        assert_eq!(p["title"], "CronCreate", "the root schema carries the tool name");
+    }
+
+    #[test]
+    fn required_names_without_properties_are_dropped() {
+        // Gemini: "schema at top-level requires unspecified property 'title'".
+        let clean = clean_schema(&json!({"type":"object","required":["title"],"properties":{"prompt":{"type":"string"}}}));
+        assert!(clean.get("required").is_none(), "{clean}");
+        assert_eq!(clean["properties"]["prompt"], json!({"type": "string"}));
+    }
+
     #[test]
     fn transcribe_mode_setup() {
         let r = TurnRequest::new("", vec![json!({"role":"user","content":"hi"})]);

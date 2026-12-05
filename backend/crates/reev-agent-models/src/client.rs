@@ -85,6 +85,11 @@ impl HttpModelClient {
         };
         let max = self.resolved.info.max_output_tokens.map_or(req.max_output_tokens, |c| req.max_output_tokens.min(c)).max(1);
         let mut body = self.resolved.maps.apply(&base, &level, max).map_err(|e| ModelError::Config(e.to_string()))?;
+        // Gemini's OpenAI-compatible endpoint is Gemini's own Schema parser: tool parameters go through the same
+        // whitelist as the Live setup frame, or the first send dies on a field the reference never sends.
+        if self.endpoint.api_type == ApiType::OpenAiChat && crate::live::is_google_endpoint(&self.endpoint.base_url) {
+            crate::live::clean_chat_tools(&mut body);
+        }
         if let Some((p, k)) = &self.cache_policy { crate::cache_policy::apply(self.endpoint.api_type, &self.endpoint.base_url, &mut body, p, k.as_deref()); }
         if self.endpoint.api_type == ApiType::OpenAiResponses && self.endpoint.base_url.contains("chatgpt.com/backend-api/codex") {
             // Codex backend requirements: stateless, encrypted reasoning carried back, parallel tool calls.

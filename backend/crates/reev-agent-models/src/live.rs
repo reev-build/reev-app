@@ -146,6 +146,22 @@ pub fn clean_schema(v: &Value) -> Value {
     Value::Object(out)
 }
 
+/// True when a base URL is a Google Generative Language endpoint, including its OpenAI-compatible surface
+/// (`/v1beta/openai/`): both go through Gemini's own Schema conversion.
+pub fn is_google_endpoint(base_url: &str) -> bool { base_url.contains("generativelanguage.googleapis.com") }
+
+/// Chat-Completions tool declarations -> Gemini's Schema subset, in place. Gemini's OpenAI-compatible endpoint converts
+/// `function.parameters` into a Gemini `Schema` and refuses anything outside it, so the chat path needs the same boundary
+/// as the Live setup frame: the reference's `toGeminiSchema` (google-live-language-model.ts:84-105) whitelists type,
+/// description, enum, properties, items, required and never emits `title` at all, which is why it never hits
+/// "schema at top-level requires unspecified property 'title'".
+pub fn clean_chat_tools(body: &mut Value) {
+    let Some(ts) = body.get_mut("tools").and_then(Value::as_array_mut) else { return };
+    for t in ts.iter_mut() {
+        if let Some(p) = t.get_mut("function").and_then(|f| f.get_mut("parameters")) { *p = clean_schema(p); }
+    }
+}
+
 /// Anthropic-shaped history -> Gemini `Content[]` (`user` / `model`). Thinking blocks are dropped; `tool_use` becomes a
 /// `functionCall`, `tool_result` a `functionResponse` (name looked up by id). Consecutive same-role turns are merged.
 pub fn contents(messages: &[Value]) -> Vec<Value> {
@@ -431,6 +447,22 @@ mod tests {
         // Gemini: "schema at top-level requires unspecified property 'title'".
         let clean = clean_schema(&json!({"type":"object","required":["title"],"properties":{"prompt":{"type":"string"}}}));
         assert_eq!(clean, json!({"type":"object","properties":{"prompt":{"type":"string"}}}));
+    }
+
+    #[test]
+    fn chat_tool_parameters_are_cleaned_for_google_endpoints() {
+        // A tool whose `title` property is oneOf-only is exactly what Gemini answered with
+        // "schema at top-level requires unspecified property 'title'": the reference drops the property and the
+        // required name with it, so the OpenAI-compatible endpoint receives a schema it accepts.
+        let mut body = json!({"tools":[{"type":"function","function":{"name":"CronCreate","parameters":{
+            "type":"object","title":"CronCreate",
+            "properties":{"prompt":{"type":"string"},"title":{"oneOf":[{"type":"string"},{"type":"null"}]},"when":{"type":"object","properties":{"cron":{"type":"string"}},"required":["cron","missing"]}},
+            "required":["prompt","title"],"additionalProperties":false}}}]});
+        clean_chat_tools(&mut body);
+        let p = &body["tools"][0]["function"]["parameters"];
+        assert_eq!(p, &json!({"type":"object","properties":{"prompt":{"type":"string"},"when":{"type":"object","properties":{"cron":{"type":"string"}},"required":["cron"]}},"required":["prompt"]}));
+        assert!(is_google_endpoint("https://generativelanguage.googleapis.com/v1beta/openai/"));
+        assert!(!is_google_endpoint("https://api.openai.com/v1"));
     }
 
     #[test]

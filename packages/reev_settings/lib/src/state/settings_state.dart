@@ -125,6 +125,7 @@ class SkillItem {
     this.builtIn = false,
     this.pluginId = '',
     this.pluginName = '',
+    this.shadowedScopes = const [],
   });
   final String name;
 
@@ -149,6 +150,11 @@ class SkillItem {
   /// plugin rows by these. Empty when absent.
   final String pluginId;
   final String pluginName;
+
+  /// Scopes whose copy of this skill lost the dedupe (hub sends
+  /// `shadowedScopes` on the winning row). Empty means no shadowed copy, so
+  /// the page shows one row and one switch instead of two.
+  final List<String> shadowedScopes;
 
   /// a | b (bundle classification).
   final String skillClass;
@@ -1513,6 +1519,11 @@ SkillItem skillItemFromRegistryRow(Map e) {
     // null elsewhere) - plain null-to-empty coercion, no presence check.
     pluginId: str('pluginId'),
     pluginName: str('pluginName'),
+    // Additive: an older hub row without the key maps to an empty list.
+    shadowedScopes: switch (e['shadowedScopes']) {
+      final List l => [for (final v in l) '$v'],
+      _ => const <String>[],
+    },
   );
 }
 

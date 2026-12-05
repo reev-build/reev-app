@@ -237,9 +237,12 @@ pub struct ChatDecoder {
     /// Open tool call at a max_tokens stop, snapshotted in finish() before the assembler is taken
     /// (truncated_tool() is queried by the client AFTER finish returns).
     trunc: Option<(String, String, String)>,
+    /// Names the calls a provider sent without an id. One counter per decoder: `call_0` on every turn put the same
+    /// tool_use id in history twice, which collides in the signature store and overwrites the UI's row map.
+    call_seq: usize,
 }
 impl ChatDecoder {
-    pub fn new() -> Self { Self { a: Assembler::default(), tools: vec![], text_open: false, finished: false, done_marker: false, seed: None, mismatch: false, trunc: None } }
+    pub fn new() -> Self { Self { a: Assembler::default(), tools: vec![], text_open: false, finished: false, done_marker: false, seed: None, mismatch: false, trunc: None, call_seq: 0 } }
     /// A decoder that resumes a length-truncated call: the partial arguments are preloaded (not
     /// re-emitted), and `emitted` stays false so the client's retry and renewal paths still see a
     /// fresh attempt until this stream actually delivers something.
@@ -277,8 +280,30 @@ impl Decoder for ChatDecoder {
             if let Some(t) = delta["content"].as_str() { if !t.is_empty() { self.a.text(t, sink); self.text_open = true; } }
             for tc in delta["tool_calls"].as_array().into_iter().flatten() {
                 let i = tc["index"].as_u64().unwrap_or(0);
-                let k = match self.tools.iter().find(|(x, _)| *x == i) {
-                    Some((_, k)) => *k,
+                // The wire does not guarantee an index per call: Gemini's OpenAI endpoint sends none at all (the chunk
+                // shape recorded in this file's tests), and a gateway may send the same index - usually 0 - for every
+                // parallel call. An empty id is no id. So a chunk that names a call other than the one already mapped
+                // to this index starts a new call; otherwise it continues that one.
+                let chunk_id = tc["id"].as_str().filter(|x| !x.is_empty());
+                // A chunk that names a call continues THAT call wherever it sits; a chunk with no id continues the
+                // most recent call at its index. Anything else starts a new call.
+                let by_id = chunk_id.and_then(|cid| {
+                    self.tools.iter().find(|(_, k)| matches!(self.a.blocks.get(*k), Some(Block::Tool { id, .. }) if id == cid)).map(|(_, k)| *k)
+                });
+                let open_at_index = by_id.or_else(|| {
+                    self.tools
+                        .iter()
+                        .rev()
+                        .find(|(x, _)| *x == i)
+                        .map(|(_, k)| *k)
+                        .filter(|k| match (self.a.blocks.get(*k), chunk_id) {
+                            (Some(Block::Tool { id, .. }), Some(cid)) => id == cid,
+                            (Some(_), None) => true,
+                            _ => false,
+                        })
+                });
+                let k = match open_at_index {
+                    Some(k) => k,
                     None => {
                         if let Some((_, sname, _)) = self.seed.clone() {
                             // Seeded continuation: exactly one tool_call, the rest of the seeded
@@ -293,7 +318,15 @@ impl Decoder for ChatDecoder {
                             self.tools.push((i, 0));
                             0
                         } else {
-                            let id = tc["id"].as_str().map(String::from).unwrap_or_else(|| format!("call_{i}"));
+                            self.call_seq += 1;
+                            let mut id = match chunk_id {
+                                Some(cid) => cid.to_string(),
+                                None => format!("call_{}", self.call_seq),
+                            };
+                            if self.a.blocks.iter().any(|b| matches!(b, Block::Tool { id: x, .. } if *x == id)) {
+                                self.call_seq += 1;
+                                id = format!("{id}_{}", self.call_seq);
+                            }
                             let k = self.a.tool_start(&id, tc["function"]["name"].as_str().unwrap_or(""), sink);
                             self.tools.push((i, k));
                             k
@@ -483,6 +516,70 @@ mod tests {
 }
 
 #[cfg(test)]
+mod parallel_tool_call_tests {
+    use super::*;
+    fn feed(d: &mut ChatDecoder, data: &str) {
+        d.feed(&SseEvent { event: None, data: data.into(), id: None }, &mut |_| {}).unwrap();
+    }
+    fn calls(mut d: ChatDecoder) -> Vec<(String, String, String)> {
+        let r = d.finish(&mut |_| {}).unwrap();
+        r.tool_calls().into_iter().map(|c| (
+            c["id"].as_str().unwrap_or("").to_string(),
+            c["name"].as_str().unwrap_or("").to_string(),
+            c["input"].as_str().map(String::from).unwrap_or_else(|| c["input"].to_string()),
+        )).collect()
+    }
+
+    /// Recorded Gemini shape (the same chunk the signature test uses): the tool_calls entry carries no `index` at all,
+    /// so every parallel call used to land in block 0 - the first name won and the second call's arguments were
+    /// appended to the first's buffer, which then failed to parse and surfaced as a call cut off by max_tokens.
+    #[test]
+    fn parallel_calls_without_an_index_stay_separate() {
+        let mut d = ChatDecoder::new();
+        feed(&mut d, "{\"choices\":[{\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{\"function\":{\"arguments\":\"\",\"name\":\"Bash\"},\"id\":\"function-call-777\",\"type\":\"function\"}]},\"index\":0}]}");
+        feed(&mut d, "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"function\":{\"arguments\":\"{\\\"command\\\":\\\"ls\\\"}\"},\"id\":\"function-call-777\"}]},\"index\":0}]}");
+        feed(&mut d, "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"function\":{\"arguments\":\"\",\"name\":\"Read\"},\"id\":\"function-call-778\",\"type\":\"function\"}]},\"index\":0}]}");
+        feed(&mut d, "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"function\":{\"arguments\":\"{\\\"path\\\":\\\"a.rs\\\"}\"},\"id\":\"function-call-778\"}]},\"index\":0}]}");
+        feed(&mut d, "{\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\",\"index\":0}]}");
+        let c = calls(d);
+        assert_eq!(c.len(), 2, "two parallel calls, not one merged block: {c:?}");
+        assert_eq!(c[0].0, "function-call-777");
+        assert_eq!(c[0].1, "Bash");
+        assert_eq!(c[0].2, "{\"command\":\"ls\"}");
+        assert_eq!(c[1].0, "function-call-778");
+        assert_eq!(c[1].1, "Read");
+        assert_eq!(c[1].2, "{\"path\":\"a.rs\"}");
+    }
+
+    /// The same bug with the other trigger: a provider that does send an index, and sends 0 for every parallel call.
+    #[test]
+    fn parallel_calls_sharing_index_zero_stay_separate() {
+        let mut d = ChatDecoder::new();
+        feed(&mut d, "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_a\",\"function\":{\"name\":\"Bash\",\"arguments\":\"{\\\"command\\\":\\\"ls\\\"}\"}}]},\"index\":0}]}");
+        feed(&mut d, "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_b\",\"function\":{\"name\":\"Read\",\"arguments\":\"{\\\"path\\\":\\\"b.rs\\\"}\"}}]},\"index\":0}]}");
+        feed(&mut d, "{\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\",\"index\":0}]}");
+        let c = calls(d);
+        assert_eq!(c.len(), 2, "a differing id starts a new call even at the same index: {c:?}");
+        assert_eq!(c[0].1, "Bash");
+        assert_eq!(c[1].1, "Read");
+        assert_eq!(c[1].2, "{\"path\":\"b.rs\"}");
+    }
+
+    /// An empty id is no id: it used to be accepted as a real one and replayed as `tool_call_id: ""`, which the server
+    /// rejects. Two calls in one stream never share a generated name either.
+    #[test]
+    fn empty_ids_are_missing_and_fallbacks_are_unique() {
+        let mut d = ChatDecoder::new();
+        feed(&mut d, "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"id\":\"\",\"function\":{\"name\":\"Bash\",\"arguments\":\"{}\"}}]},\"index\":0}]}");
+        feed(&mut d, "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"id\":\"call_b\",\"function\":{\"name\":\"Read\",\"arguments\":\"{}\"}}]},\"index\":0}]}");
+        feed(&mut d, "{\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\",\"index\":0}]}");
+        let c = calls(d);
+        assert_eq!(c.len(), 2, "the empty id did not swallow the named call: {c:?}");
+        assert!(c.iter().all(|(id, _, _)| !id.is_empty()), "no empty id reaches history: {c:?}");
+        assert_ne!(c[0].0, c[1].0, "the generated id is unique: {c:?}");
+    }
+}
+
 mod gemini_signature_tests {
     use super::*;
     fn feed(d: &mut ChatDecoder, data: &str) {

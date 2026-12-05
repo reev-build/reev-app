@@ -202,6 +202,35 @@ void main() {
     expect(btn('Stop'), findsNothing);
   });
 
+  testWidgets('text sent during a live turn steers it: the request carries guide', (tester) async {
+    // What Ahmed sees: a message typed while a turn is running reaches that
+    // turn as guidance instead of waiting for the turn to end (or being
+    // dropped on a stop). This is the link that was missing: the view
+    // derives the delivery from the live snapshot, so the assertion is on
+    // the SendTextRequest the port receives, not on flow arguments.
+    final h = H(snap: snapshotWith(canStop: true, mode: 'enqueue'));
+    await h.mount(tester);
+    await tester.enterText(find.byType(TextField), 'steer left');
+    await tester.pump();
+    expect(btn('Send'), findsOneWidget); // typing flips Stop to Send
+    await tester.tap(btn('Send'));
+    await tester.pump();
+    await tester.pump();
+    expect(h.port.sent.single.text, 'steer left');
+    expect(h.port.sent.single.delivery, Delivery.guide);
+  });
+
+  testWidgets('the same send with no live turn starts a fresh one: startNow', (tester) async {
+    final h = H();
+    await h.mount(tester);
+    await tester.enterText(find.byType(TextField), 'fresh');
+    await tester.pump();
+    await tester.tap(btn('Send'));
+    await tester.pump();
+    await tester.pump();
+    expect(h.port.sent.single.delivery, Delivery.startNow);
+  });
+
   testWidgets('failed send restores the text and shows the error', (tester) async {
     final h = H();
     h.port.sendError = StateError('net');

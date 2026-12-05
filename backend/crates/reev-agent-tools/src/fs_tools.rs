@@ -271,30 +271,42 @@ pub fn apply_edit(content: &str, old: &str, new: &str, replace_all: bool) -> Res
         if candidates.is_empty() {
             continue;
         }
-        let mut uniq: Vec<&String> = vec![];
-        for c in &candidates {
-            if !uniq.contains(&c) {
-                uniq.push(c);
-            }
-        }
-        if uniq.len() > 1 {
+        // Several candidates mean the file has more than one place this could be, and a fallback
+        // matcher has less information than exact matching, not more: it is ambiguous, exactly as
+        // two exact matches are. This used to dedupe by value and take the first, which reported
+        // "2 replacements" while making one.
+        if candidates.len() > 1 {
             return Err(ToolError::InvalidInput(format!(
                 "Found {} matches of old_string via {strategy} matching. Add more surrounding context to make it unique.",
                 candidates.len()
             )));
         }
-        let actual = uniq[0];
+        let actual = &candidates[0];
+        // Replace inside the matched window, never by a global substring search: if the matched text
+        // also appears somewhere else, `replacen` would hit that other place instead.
+        if content.matches(actual.as_str()).count() != 1 {
+            return Err(ToolError::InvalidInput(format!(
+                "old_string matched via {strategy} matching at text that is not unique in the file. Add more surrounding context."
+            )));
+        }
         // quote normalization matches the file's curly quotes against straight quotes in
         // old_string; the replacement keeps the file's quote style
         let replacement = if strategy == "quote-normalized" {
             preserve_quote_style(&old_c, actual, &new_c)
         } else if strategy == "escape-normalized" {
             unescape_visible(&new_c)
+        } else if strategy == "indentation-flexible" || strategy == "line-trimmed" {
+            // The file and old_string disagree about indentation, so the model's new_string carries
+            // the model's indent. Written as-is it lands at the wrong depth and breaks Python, YAML
+            // and Rust formatting; re-anchor it to the indent the file actually uses.
+            reindent_to_match(&new_c, actual, &old_c)
         } else {
             new_c.clone()
         };
         let out = content.replacen(actual.as_str(), &replacement, 1);
-        return Ok(Applied { content: out, count: candidates.len(), strategy });
+        // One replacement happened, so the count is one - the number of candidates was never the
+        // number of replacements made.
+        return Ok(Applied { content: out, count: 1, strategy });
     }
     Err(ToolError::InvalidInput("String to replace not found in file. It must match exactly, including whitespace and indentation.".into()))
 }
@@ -328,7 +340,6 @@ fn fallback_candidates(content: &str, search: &str, replace_all: bool) -> Vec<(&
     if !replace_all {
         out.push(("line-trimmed", line_window_matches(content, search, |a, b| a.iter().zip(b).all(|(x, y)| x.trim() == y.trim()))));
         out.push(("indentation-flexible", line_window_matches(content, search, |a, b| remove_common_indent(a) == remove_common_indent(b))));
-        out.push(("block-anchor", block_anchor_matches(content, search)));
     }
     out
 }
@@ -513,6 +524,66 @@ fn unescape_unicode(search: &str) -> String {
 
 /// Sliding line-window matcher over the file; `eq` compares the file's window with the
 /// search lines. Candidates are the file's actual matched blocks.
+/// Leading whitespace of `s`.
+fn leading_ws(s: &str) -> &str {
+    &s[..s.len() - s.trim_start().len()]
+}
+
+/// The indentation every non-empty line of `s` shares.
+fn common_indent(s: &str) -> &str {
+    let mut it = s.lines().filter(|l| !l.trim().is_empty());
+    let Some(first) = it.next() else { return "" };
+    let mut c = leading_ws(first);
+    for l in it {
+        let w = leading_ws(l);
+        let n = c.bytes().zip(w.bytes()).take_while(|(a, b)| a == b).count();
+        c = &c[..n];
+        if c.is_empty() {
+            break;
+        }
+    }
+    c
+}
+
+/// Write `new_text` at the indent the file uses, keeping its own relative shape.
+///
+/// The shift is measured from `old_text`, not from `new_text`: the model wrote old_string at its own
+/// indent and the file holds the same lines at another, so that difference is what it failed to
+/// reproduce, and the same difference applies to what it wants written.
+fn reindent_to_match(new_text: &str, matched: &str, old_text: &str) -> String {
+    let file_indent = leading_ws(matched.lines().next().unwrap_or(""));
+    let model_indent = leading_ws(old_text.lines().next().unwrap_or(""));
+    if file_indent == model_indent {
+        return new_text.to_string();
+    }
+    let (extra, strip): (Option<&str>, Option<&str>) = if file_indent.starts_with(model_indent) {
+        (Some(&file_indent[model_indent.len()..]), None)
+    } else if model_indent.starts_with(file_indent) {
+        (None, Some(&model_indent[file_indent.len()..]))
+    } else {
+        return new_text.to_string();
+    };
+    let mut out: Vec<String> = new_text
+        .lines()
+        .map(|l| {
+            if l.trim().is_empty() {
+                return l.to_string();
+            }
+            match (extra, strip) {
+                (Some(e), _) => format!("{e}{l}"),
+                (_, Some(st)) => l.strip_prefix(st).unwrap_or(l).to_string(),
+                _ => l.to_string(),
+            }
+        })
+        .collect();
+    let mut s = out.join("\n");
+    if new_text.ends_with('\n') {
+        s.push('\n');
+    }
+    out.clear();
+    s
+}
+
 fn line_window_matches(content: &str, search: &str, eq: impl Fn(&[&str], &[&str]) -> bool) -> Vec<String> {
     let slines: Vec<&str> = search.split('\n').collect();
     let slines: &[&str] = if slines.last() == Some(&"") { &slines[..slines.len() - 1] } else { &slines };
@@ -544,46 +615,6 @@ fn remove_common_indent(lines: &[&str]) -> String {
             .collect::<Vec<_>>()
             .join("\n"),
     }
-}
-
-/// First/last line anchors plus average middle-line similarity >= 0.8 (reference rule).
-fn block_anchor_matches(content: &str, search: &str) -> Vec<String> {
-    let slines: Vec<&str> = search.split('\n').collect();
-    let slines: &[&str] = if slines.last() == Some(&"") { &slines[..slines.len() - 1] } else { &slines };
-    let clines: Vec<&str> = content.split('\n').collect();
-    if slines.len() < 3 || slines.len() > clines.len() {
-        return vec![];
-    }
-    let (first, last) = (slines[0].trim(), slines[slines.len() - 1].trim());
-    let mut v = vec![];
-    for i in 0..=clines.len() - slines.len() {
-        let block = &clines[i..i + slines.len()];
-        if block[0].trim() != first || block[block.len() - 1].trim() != last {
-            continue;
-        }
-        let mut total = 0.0f64;
-        let mut count = 0usize;
-        for k in 1..block.len() - 1 {
-            total += line_similarity(block[k].trim(), slines[k].trim());
-            count += 1;
-        }
-        let avg = if count == 0 { 1.0 } else { total / count as f64 };
-        if avg >= 0.8 {
-            v.push(block.join("\n"));
-        }
-    }
-    v
-}
-
-fn line_similarity(a: &str, b: &str) -> f64 {
-    if a == b {
-        return 1.0;
-    }
-    let max = a.chars().count().max(b.chars().count());
-    if max == 0 {
-        return 1.0;
-    }
-    1.0 - levenshtein(a, b) as f64 / max as f64
 }
 
 fn levenshtein(a: &str, b: &str) -> usize {
@@ -815,7 +846,14 @@ impl Edit {
         // The contract's Edit shape: the strings it replaced, the file before the edit, and a
         // structured patch. `numReplacements` is gone on purpose - the schema does not allow it,
         // and the count is already in the text.
-        Ok(ToolOutput::ok(format!("The file {key} has been updated ({} replacement{}).\n{diff}", a.count, if a.count == 1 { "" } else { "s" }))
+        // The strategy is not a detail the model can look up: `matchStrategy` lives in meta, which
+        // never reaches it, so an exact match and a fuzzy one used to read identically. Say which.
+        let how = if a.strategy == "exact" {
+            String::new()
+        } else {
+            format!("\n[matched via {} matching: the file text differed from old_string, so check the diff]", a.strategy)
+        };
+        Ok(ToolOutput::ok(format!("The file {key} has been updated ({} replacement{}).{how}\n{diff}", a.count, if a.count == 1 { "" } else { "s" }))
             .with_meta(json!({
                 "filePath": key,
                 "oldString": old,
@@ -871,11 +909,16 @@ impl MultiEdit {
         let content = read_utf8_for_edit(&path)?;
         check_fresh(ctx, &key, &content)?;
         let mut cur = content.clone();
+        let mut strategies: Vec<String> = vec![];
         for (i, e) in edits.iter().enumerate() {
             let old = str_arg(e, "old_string")?;
             let new = str_arg(e, "new_string")?;
             let all = bool_arg(e, "replace_all").unwrap_or(false);
-            cur = apply_edit(&cur, old, new, all).map_err(|er| ToolError::InvalidInput(format!("edit #{}: {er}", i + 1)))?.content;
+            let a = apply_edit(&cur, old, new, all).map_err(|er| ToolError::InvalidInput(format!("edit #{}: {er}", i + 1)))?;
+            if a.strategy != "exact" {
+                strategies.push(format!("edit #{} matched via {}", i + 1, a.strategy));
+            }
+            cur = a.content;
         }
         commit(ctx, &path, &key, &cur)?;
         let diff = reev_context::edit_result(&key, &content, &cur, 3);
@@ -895,7 +938,10 @@ impl MultiEdit {
                 })
             })
             .collect();
-        Ok(ToolOutput::ok(format!("Applied {} edits to {key}.\n{diff}", edits.len())).with_meta(json!({
+        // Same rule as Edit: a fuzzy match has to say so, or the model cannot tell its old_string was
+        // approximate and has no reason to read the diff it was handed.
+        let how = if strategies.is_empty() { String::new() } else { format!("\n[{}; the file text differed from old_string, so check the diff]", strategies.join(", ")) };
+        Ok(ToolOutput::ok(format!("Applied {} edits to {key}.{how}\n{diff}", edits.len())).with_meta(json!({
             "filePath": key,
             "originalFile": content,
             "content": cur,
@@ -1319,19 +1365,60 @@ mod matcher_tests {
     }
 
     #[test]
-    fn block_anchor_tolerates_middle_drift() {
-        let file = "START\nsomething slightly different here\nEND\n";
-        let r = apply_edit(file, "START\nsomething slightly diffrent here\nEND", "START\nnew middle\nEND", false).unwrap();
-        assert_eq!(r.strategy, "block-anchor");
-        assert_eq!(r.content, "START\nnew middle\nEND\n");
+    fn indentation_flexible_writes_at_the_files_indent() {
+        // The model's new_string carries the model's indent; written as-is it lands at the wrong
+        // depth. The file's indent wins, and the relative shape of new_string is kept.
+        let file = "def f():\n    if x:\n        return 1\n";
+        let r = apply_edit(file, "if x:\nreturn 1", "if x:\n    return 2", false).unwrap();
+        assert!(r.strategy == "indentation-flexible" || r.strategy == "line-trimmed", "{}", r.strategy);
+        assert_eq!(r.content, "def f():\n    if x:\n        return 2\n");
     }
 
     #[test]
-    fn identical_blocks_dedupe_by_value() {
-        // reference toMatchResult: candidates with one distinct value match, first is replaced
-        let r = apply_edit("x = 1;\nx = 1;\n", " x = 1; ", "x = 2;", false).unwrap();
-        assert_eq!(r.strategy, "line-trimmed");
-        assert_eq!(r.content, "x = 2;\nx = 1;\n");
+    fn fuzzy_match_reports_one_replacement_and_the_strategy() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = crate::ctx_for_tests(d.path());
+        let r = crate::Registry::with_builtin();
+        let p = d.path().join("s.rs");
+        fs::write(&p, "fn f() {\n        let a = 1;\n        let b = 2;\n}\n").unwrap();
+        let ps = p.to_str().unwrap();
+        r.execute(&ctx, "Read", json!({"file_path":ps}));
+        let o = r.execute(&ctx, "Edit", json!({"file_path":ps,"old_string":"let a = 1;\nlet b = 2;","new_string":"let a = 9;\nlet b = 9;"}));
+        assert!(!o.is_error, "{}", o.text);
+        assert!(o.text.contains("(1 replacement)"), "one replacement happened, so say one: {}", o.text);
+        assert!(o.text.contains("matched via line-trimmed") || o.text.contains("matched via indentation-flexible"), "the model must be told the match was approximate: {}", o.text);
+    }
+
+    #[test]
+    fn multiedit_reports_the_strategy() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = crate::ctx_for_tests(d.path());
+        let r = crate::Registry::with_builtin();
+        let p = d.path().join("m.rs");
+        fs::write(&p, "fn f() {\n        let a = 1;\n        let b = 2;\n}\n").unwrap();
+        let ps = p.to_str().unwrap();
+        r.execute(&ctx, "Read", json!({"file_path":ps}));
+        let o = r.execute(&ctx, "MultiEdit", json!({"file_path":ps,"edits":[{"old_string":"let a = 1;\nlet b = 2;","new_string":"let a = 9;\nlet b = 9;"}]}));
+        assert!(!o.is_error, "{}", o.text);
+        assert!(o.text.contains("matched via"), "MultiEdit must name the strategy too: {}", o.text);
+    }
+
+    #[test]
+    fn block_anchor_is_gone() {
+        // A block whose first and last lines match but whose middle has drifted must now fail rather
+        // than replace text the model never saw. The old matcher accepted >= 0.8 average similarity.
+        let file = "START\nsomething slightly different here\nEND\n";
+        let e = apply_edit(file, "START\nsomething slightly diffrent here\nEND", "START\nnew middle\nEND", false).unwrap_err();
+        assert!(e.to_string().contains("not found"), "{e}");
+    }
+
+    #[test]
+    fn identical_blocks_are_ambiguous_not_first_wins() {
+        // BEHAVIOUR CHANGE: this used to dedupe candidates by value and replace the first, reporting
+        // "2 replacements" while making one - the file still held the other. Two places the edit
+        // could apply is ambiguity, exactly as two exact matches are, so it now refuses.
+        let e = apply_edit("x = 1;\nx = 1;\n", " x = 1; ", "x = 2;", false).unwrap_err();
+        assert!(e.to_string().contains("2 matches"), "{e}");
     }
 
     #[test]

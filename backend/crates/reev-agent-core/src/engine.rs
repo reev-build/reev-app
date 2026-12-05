@@ -779,6 +779,7 @@ impl Engine {
             switch_seq: 0,
             applied_switch_client_ids: vec![],
             discarded_contexts: vec![],
+            next_seq: 0,
         };
         if self.0.sessions.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&meta.session_id) || self.0.cfg.store.load(&meta.session_id).map_err(io_err)?.is_some() {
             return Err(RpcError::new(RpcError::BUSY, format!("session exists: {}", meta.session_id)));
@@ -949,6 +950,8 @@ impl Engine {
         meta.message_count = cut;
         meta.usage = Usage::default();
         meta.turn_count = 0;
+        // the fork has its own (empty) event log: the source's counter is not a floor for it
+        meta.next_seq = 0;
         self.0.cfg.store.save_meta(&meta).map_err(io_err)?;
         for m in &msgs[..cut] {
             self.0.cfg.store.append_message(&meta.session_id, m).map_err(io_err)?;
@@ -3309,7 +3312,10 @@ impl Engine {
     }
 
     fn persist_meta(&self, s: &Arc<Session>) {
-        let m = s.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let mut m = s.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        // The counter runs ahead of the persisted log (deltas are never appended), so the meta is the
+        // only place the high-water mark survives a restart.
+        m.next_seq = s.next_seq.load(Ordering::SeqCst);
         if self.0.cfg.store.save_meta(&m).is_err() {
             self.note_persist_error(s, "save_meta");
         }
@@ -3491,7 +3497,10 @@ impl Session {
             .collect();
         let mut meta = meta;
         meta.background_tasks = bg0.clone();
-        let next = events.last().map(|e| e.seq + 1).unwrap_or(1);
+        // The persisted log's tail is a floor, not the answer: every delta the last run streamed took a
+        // number that never reached events.jsonl, and resuming below one the client already saw makes
+        // `events_after` drop the events in between with no gap flag (its hole test only looks above `after`).
+        let next = events.last().map(|e| e.seq + 1).unwrap_or(1).max(meta.next_seq);
         let mut conv = crate::wire::WireConv::new(&meta.session_id);
         for e in &events {
             conv.feed(e, &meta);
@@ -3980,5 +3989,45 @@ mod subagent_lifecycle_tests {
         assert_eq!(super::subagent_lifecycle_status("subagent.started", &json!({})), "running");
         assert_eq!(super::subagent_lifecycle_status("subagent.finished", &json!({"ok": true})), "done");
         assert_eq!(super::subagent_lifecycle_status("subagent.result", &json!({})), "unknown");
+    }
+}
+
+#[cfg(test)]
+mod seq_restart_tests {
+    use crate::testing::{FakeTools, ScriptedModel};
+    use crate::{Engine, EngineConfig, FileStore};
+    use serde_json::json;
+    use std::sync::atomic::Ordering;
+    use std::sync::Arc;
+
+    fn eng(dir: &std::path::Path) -> Engine {
+        Engine::new(EngineConfig::new(Arc::new(FileStore::new(dir).unwrap()), Arc::new(ScriptedModel::new(vec![])), Arc::new(FakeTools)))
+    }
+
+    /// A turn that streamed to seq 4 and persisted only seq 1 must not resume at 2: the client that
+    /// reconnects with after=4 would then be sent nothing for 2..=4, and `events_after` cannot flag the
+    /// hole because it only looks above `after`.
+    #[test]
+    fn event_seq_does_not_regress_across_restart() {
+        let d = tempfile::tempdir().unwrap();
+        let (id, highest) = {
+            let e = eng(d.path());
+            let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+            let s = e.get(&id).unwrap();
+            e.emit(&s, "message.completed", json!({"turnId": "t1", "messageId": "m1"}));
+            let persisted = s.next_seq.load(Ordering::SeqCst) - 1;
+            for i in 0..3 {
+                e.emit(&s, "text.delta", json!({"turnId": "t1", "text": i.to_string()}));
+            }
+            let high = s.next_seq.load(Ordering::SeqCst) - 1;
+            assert!(high > persisted, "the deltas must outrun the persisted tail for this to mean anything");
+            // what a turn end (or a close) does before the process goes away
+            e.persist_meta(&s);
+            (id, high)
+        };
+        let e2 = eng(d.path());
+        let s2 = e2.get(&id).unwrap();
+        let next = s2.next_seq.load(Ordering::SeqCst);
+        assert!(next > highest, "the counter regressed across the restart: resumes at {next}, but seq {highest} was already sent");
     }
 }

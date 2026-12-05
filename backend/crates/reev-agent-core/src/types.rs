@@ -323,6 +323,11 @@ pub struct SessionMeta {
     /// Recent client switch ids already handled (idempotent resend after a drop).
     #[serde(default)]
     pub applied_switch_client_ids: Vec<String>,
+    /// One past the last event `seq` this session ever assigned, deltas included. `events.jsonl` keeps
+    /// only non-delta events, so its tail cannot rebuild the counter (`Engine::emit`): without this a
+    /// restart resumes below sequence numbers the client already saw.
+    #[serde(default)]
+    pub next_seq: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

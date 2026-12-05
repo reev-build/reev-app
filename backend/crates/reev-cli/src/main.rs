@@ -12,6 +12,29 @@ fn main() {
     match cli.command {
         Command::Version => println!("reev {VERSION}"),
         Command::Help => println!("{}", help_text()),
+        Command::SkillsList { all, json } => {
+            let env = |k: &str| std::env::var(k).ok();
+            let dir = match resolve_data_dir(&cli, &env) {
+                Ok(d) => d,
+                Err(e) => {
+                    eprintln!("reev: {}", e.0);
+                    std::process::exit(2);
+                }
+            };
+            let ws = cli.workspace.clone().unwrap_or_else(|| dir.join("workspace"));
+            let doc = reev_android::skills_glue::skills_list(&dir, Some(ws.as_path()), all);
+            if json {
+                match serde_json::to_string_pretty(&doc) {
+                    Ok(s) => println!("{s}"),
+                    Err(e) => {
+                        eprintln!("reev: {e}");
+                        std::process::exit(1);
+                    }
+                }
+            } else {
+                print!("{}", render_skills_list(&doc));
+            }
+        }
         Command::Doctor | Command::Serve | Command::AppServerStdio => {
             let env = |k: &str| std::env::var(k).ok();
             let dir = match resolve_data_dir(&cli, &env) {

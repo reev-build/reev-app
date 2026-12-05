@@ -16,6 +16,9 @@ pub enum Command {
     Serve,
     /// Legacy `app-server --stdio` entry: JSON-RPC lines on stdin/stdout, served by the in-process engine.
     AppServerStdio,
+    /// `reev skills list [--all] [--json]`: the catalog the page, the mention popup and the Skill tool
+    /// read, printed without a hub.
+    SkillsList { all: bool, json: bool },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,6 +36,8 @@ pub fn parse_args(args: &[String]) -> Result<Cli, UsageError> {
     let mut data_dir = None;
     let mut workspace = None;
     let mut stdio = false;
+    let mut all = false;
+    let mut json_out = false;
     let mut pos: Vec<&str> = vec![];
     let mut i = 0;
     while i < args.len() {
@@ -46,6 +51,8 @@ pub fn parse_args(args: &[String]) -> Result<Cli, UsageError> {
         };
         match a {
             "--stdio" => stdio = true,
+            "--all" => all = true,
+            "--json" => json_out = true,
             "--version" | "-V" => pos.push("version"),
             "--help" | "-h" => pos.push("help"),
             _ if a == "--data-dir" || a.starts_with("--data-dir=") => data_dir = Some(PathBuf::from(val("--data-dir")?)),
@@ -60,6 +67,10 @@ pub fn parse_args(args: &[String]) -> Result<Cli, UsageError> {
         Some("version") => Command::Version,
         Some("help") => Command::Help,
         Some("doctor") => Command::Doctor,
+        Some("skills") => match pos.get(1).copied() {
+            None | Some("list") => Command::SkillsList { all, json: json_out },
+            Some(other) => return Err(UsageError(format!("unknown skills command {other}"))),
+        },
         Some("app-server") if stdio => Command::AppServerStdio,
         Some("app-server") => return Err(UsageError("app-server requires --stdio".into())),
         Some(other) => return Err(UsageError(format!("unknown command {other}"))),
@@ -134,5 +145,37 @@ pub fn run_stdio(agent: &dyn AgentClient, input: impl BufRead, mut out: impl Wri
 }
 
 pub fn help_text() -> &'static str {
-    "reev <serve|doctor|version|help> [--data-dir DIR] [--workspace DIR]\nreev app-server --stdio"
+    "reev <serve|doctor|version|help|skills> [--data-dir DIR] [--workspace DIR]\nreev skills list [--all] [--json]\nreev app-server --stdio"
+}
+
+/// `reev skills list` text, in the reference CLI's form: a count line, then per skill
+/// `- <qualifiedName> (<scope>/<source>; alias <name>)`, or `- <name> (<scope>/<source>)` when the name
+/// is already unambiguous, an indented description and an indented SKILL.md path. Pure, so the shape is
+/// asserted without a device.
+pub fn render_skills_list(doc: &Value) -> String {
+    let empty = Vec::new();
+    let skills = doc["skills"].as_array().unwrap_or(&empty);
+    let mut out = format!("Available skills ({})\n", skills.len());
+    for s in skills {
+        let name = s["name"].as_str().unwrap_or("");
+        let scope = s["scope"].as_str().unwrap_or("");
+        let source = s["source"].as_str().unwrap_or("");
+        match s["qualifiedName"].as_str() {
+            Some(q) => out.push_str(&format!("- {q} ({scope}/{source}; alias {name})\n")),
+            None => out.push_str(&format!("- {name} ({scope}/{source})\n")),
+        }
+        let desc = s["description"]
+            .as_str()
+            .unwrap_or("")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !desc.is_empty() {
+            out.push_str(&format!("  {desc}\n"));
+        }
+        if let Some(p) = s["path"].as_str() {
+            out.push_str(&format!("  {p}\n"));
+        }
+    }
+    out
 }

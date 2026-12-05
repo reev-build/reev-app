@@ -50,6 +50,127 @@ pub fn skills_live(home: &Path, cwd: &str) -> Vec<String> {
     skills::list_skills(&roots(home, Path::new(cwd)), &disabled(home)).into_iter().filter(|s| s.enabled).map(|s| s.name).collect()
 }
 
+/// The reference CLI's shape for `skills list --json`: `{cwd, diagnostics, skills, totalDiscovered}`
+/// with the reference's per-skill keys (description, directory, name, path, pluginName, qualifiedName,
+/// rootPath, scope, source) plus ours (`shadowedScopes`, and `enabled` in --all mode).
+///
+/// This is a projection over every discovered row, NOT over the resolved set: a name defined in two
+/// scopes prints twice, with its own scope, source and path, because a person whose own skill is
+/// hidden behind a same-name built-in cannot see it exists and so cannot fix it. Precedence still
+/// decides what executes - that is `collapse_by_name`, used by the resolver, not here.
+pub fn skills_list(home: &Path, ws: Option<&Path>, include_disabled: bool) -> serde_json::Value {
+    let env = reev_extensions::rpc::Env { home: home.to_path_buf() };
+    let roots = env.skill_roots(ws);
+    let mut all = skills::list_skills(&roots, &env.disabled_skills());
+    // Alphabetical by the plain name, so a plugin prefix does not move a row; ties on one name keep the
+    // user's own row first, as the reference prints them.
+    all.sort_by(|x, y| {
+        x.name
+            .to_lowercase()
+            .cmp(&y.name.to_lowercase())
+            .then(list_rank(&x.scope).cmp(&list_rank(&y.scope)))
+            .then(x.scope.cmp(&y.scope))
+    });
+    let found = all.len();
+    let by_name = |name: &str, skip: &str| -> Vec<String> {
+        all.iter()
+            .filter(|o| o.name == name && o.scope != skip)
+            .map(|o| o.scope.clone())
+            .collect()
+    };
+    let rows: Vec<serde_json::Value> = all
+        .iter()
+        .filter(|s| include_disabled || s.enabled)
+        .map(|s| entry(s, &roots, &by_name(&s.name, &s.scope), include_disabled))
+        .collect();
+    serde_json::json!({
+        "cwd": ws.map(|w| w.to_string_lossy().to_string()).unwrap_or_default(),
+        "diagnostics": Vec::<String>::new(),
+        "skills": rows,
+        "totalDiscovered": found,
+    })
+}
+
+/// Print order for rows that share a name: the user's own first, then the project's, then what shipped.
+fn list_rank(scope: &str) -> u8 {
+    if scope.starts_with("plugin:") {
+        3
+    } else {
+        match scope {
+            "user" => 0,
+            "workspace" => 1,
+            "builtin" => 2,
+            _ => 4,
+        }
+    }
+}
+
+/// One skill in the reference's field shape. `scope`/`source` are the reference's vocabulary, evidenced
+/// by a real capture with a user skill, a project skill, a bundled skill and a plugin skill present;
+/// `rootPath` is the root the skill was actually found under, longest match wins.
+fn entry(
+    s: &skills::Skill,
+    roots: &[(String, PathBuf)],
+    also_in: &[String],
+    include_enabled: bool,
+) -> serde_json::Value {
+    let (scope, source) = reference_scope(&s.scope);
+    let root = roots
+        .iter()
+        .filter(|(_, r)| s.path.starts_with(r))
+        .max_by_key(|(_, r)| r.components().count())
+        .map(|(_, r)| r.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let plugin = s.scope.strip_prefix("plugin:").map(|p| p.to_string());
+    let mut o = serde_json::Map::new();
+    o.insert("description".into(), serde_json::json!(s.description));
+    o.insert(
+        "directory".into(),
+        serde_json::json!(s.path.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default()),
+    );
+    if include_enabled {
+        // Only in --all mode: the reference has no --all, so its shape stays byte-identical in the
+        // ordinary case, and --all is exactly the mode where a switched-off skill appears.
+        o.insert("enabled".into(), serde_json::json!(s.enabled));
+    }
+    o.insert("name".into(), serde_json::json!(s.name));
+    o.insert("path".into(), serde_json::json!(s.path.to_string_lossy().to_string()));
+    if let Some(p) = plugin.as_deref() {
+        // The reference qualifies a plugin skill as `<pluginName>:<name>`; ours keeps the plugin id in
+        // the internal scope, so both are carried and the qualified name is the alias.
+        o.insert("pluginName".into(), serde_json::json!(p));
+        o.insert("qualifiedName".into(), serde_json::json!(format!("{p}:{}", s.name)));
+    }
+    o.insert("rootPath".into(), serde_json::json!(root));
+    o.insert("scope".into(), serde_json::json!(scope));
+    if !also_in.is_empty() {
+        // Ours, not the reference's: the other scopes that define this same name, so a duplicate is
+        // visible from either row instead of only from the one that lost precedence.
+        o.insert("shadowedScopes".into(), serde_json::json!(also_in));
+    }
+    o.insert("source".into(), serde_json::json!(source));
+    serde_json::Value::Object(o)
+}
+
+/// Our internal scope -> the reference's (scope, source) pair.
+fn reference_scope(scope: &str) -> (&'static str, &'static str) {
+    if scope.starts_with("plugin:") {
+        ("system", "plugin")
+    } else {
+        match scope {
+            "builtin" => ("system", "bundled"),
+            // Evidenced: a reference home with a user skill and a project skill printed `(user/zcode)`
+            // and `(project/zcode)`, so the source is `zcode` for both and a workspace skill's scope
+            // word is `project`.
+            "workspace" => ("project", "zcode"),
+            "user" => ("user", "zcode"),
+            // Ours entirely: the reference has no Claude-compat root.
+            "claude" => ("system", "claude"),
+            _ => ("system", "unknown"),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

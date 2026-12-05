@@ -72,3 +72,63 @@ fn stdio_loop() {
     assert_eq!(lines[3]["error"]["code"], -32000);
     assert_eq!(lines[4]["error"]["code"], -32600);
 }
+
+#[test]
+fn parses_skills_list() {
+    assert_eq!(parse_args(&a(&["skills"])).unwrap().command, Command::SkillsList { all: false, json: false });
+    assert_eq!(parse_args(&a(&["skills", "list"])).unwrap().command, Command::SkillsList { all: false, json: false });
+    assert_eq!(parse_args(&a(&["skills", "list", "--all"])).unwrap().command, Command::SkillsList { all: true, json: false });
+    assert_eq!(parse_args(&a(&["skills", "list", "--json"])).unwrap().command, Command::SkillsList { all: false, json: true });
+    assert!(parse_args(&a(&["skills", "bogus"])).is_err());
+}
+
+fn write_skill(dir: &std::path::Path, name: &str, desc: &str) {
+    let d = dir.join(name);
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(
+        d.join("SKILL.md"),
+        format!("---\nname: {name}\ndescription: {desc}\n---\nBody.\n"),
+    )
+    .unwrap();
+}
+
+/// The whole argument for doing this in process: a home directory and a workspace are enough. No hub
+/// is started here and none could be - this test never builds a runtime - and the rows still come from
+/// the same resolver the page and the Skill tool read.
+#[test]
+fn skills_list_reads_the_shared_resolver_with_no_hub() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let ws = home.join("ws");
+    write_skill(&home.join(".zcode").join("skills"), "pdf", "Read, split and merge PDF files.");
+    write_skill(&ws.join(".zcode").join("skills"), "review", "Review the current diff for bugs.");
+    std::fs::create_dir_all(home.join(".zcode").join("v2")).unwrap();
+    std::fs::write(home.join(".zcode").join("v2").join("skills-disabled.json"), "[\"user:pdf\"]").unwrap();
+
+    let doc = reev_android::skills_glue::skills_list(home, Some(ws.as_path()), false);
+    let names: Vec<String> = doc["skills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|r| r["name"].as_str().map(str::to_string))
+        .collect();
+    assert_eq!(names, vec!["review".to_string()], "a skill the user switched off is not listed");
+    assert_eq!(doc["totalDiscovered"], 2, "found counts every skill, listed counts the rows printed");
+    assert_eq!(doc["cwd"].as_str().unwrap(), ws.to_str().unwrap());
+
+    let all = reev_android::skills_glue::skills_list(home, Some(ws.as_path()), true);
+    assert_eq!(all["skills"].as_array().unwrap().len(), 2, "--all lists the switched-off skill too");
+
+    let row = &doc["skills"][0];
+    let mut keys: Vec<&str> = row.as_object().unwrap().keys().map(|k| k.as_str()).collect();
+    keys.sort();
+    assert_eq!(keys, vec!["description", "directory", "name", "path", "rootPath", "scope", "source"]);
+    assert_eq!(row["scope"], "project");
+    assert_eq!(row["source"], "workspace");
+
+    let text = render_skills_list(&doc);
+    assert!(text.starts_with("Available skills (1)\n"), "{text}");
+    assert!(text.contains("- review (project/workspace)\n"), "{text}");
+    assert!(text.contains("  Review the current diff for bugs.\n"), "{text}");
+    assert!(text.contains("review/SKILL.md"), "{text}");
+}

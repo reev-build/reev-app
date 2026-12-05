@@ -336,6 +336,24 @@ fn overlay_without_api_key_keeps_the_stored_key() {
 }
 
 #[test]
+fn overlay_save_strips_the_apikeyset_view_marker_and_keeps_the_stored_key() {
+    let d = tempfile::tempdir().unwrap();
+    let s = svc(&d);
+    let r = s.call("provider-settings", "createPersonalProvider", &[json!({"providerName": "P", "initialConfig": {"access": {"apiKey": "sk-KEEP", "baseUrl": "https://old"}}})]).unwrap();
+    let pid = r["providerId"].as_str().unwrap().to_string();
+    let file = d.path().join(".zcode/v2/provider_config.json");
+    // Dart echoes the getView config back on save: apiKey redacted to the apiKeySet marker
+    let view = s.call("provider-settings", "getView", &[]).unwrap();
+    let echoed = view["providers"][0]["config"].clone();
+    assert_eq!(echoed["access"]["apiKeySet"], json!(true));
+    assert!(echoed["access"].get("apiKey").is_none());
+    s.call("provider-settings", "savePersonalProviderOverlay", &[json!(pid), echoed]).unwrap();
+    let t = std::fs::read_to_string(&file).unwrap();
+    assert!(t.contains("sk-KEEP"), "{t}");
+    assert!(!t.contains("apiKeySet"), "{t}");
+}
+
+#[test]
 fn overlay_empty_string_api_key_clears_the_stored_key() {
     let d = tempfile::tempdir().unwrap();
     let s = svc(&d);

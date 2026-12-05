@@ -334,6 +334,8 @@ impl ProviderConfigService {
         if !config.is_object() {
             return inv("config must be an object");
         }
+        let mut config = config.clone();
+        strip_view_markers(&mut config);
         self.update(|d| {
             let existing = d.providers.iter_mut().find(|p| p["providerId"] == provider_id);
             let meta = metadata.and_then(|m| m.as_object());
@@ -818,6 +820,14 @@ fn nested_model_config(cfg: Option<&Value>) -> Value {
 }
 
 /// The API key never leaves the host in a view: replaced by `apiKeySet: bool`.
+/// getView redacts access.apiKey into the apiKeySet marker. A client that echoes the view config
+/// back on save must not persist the marker: the stored shape carries only the key itself.
+fn strip_view_markers(cfg: &mut Value) {
+    if let Some(Value::Object(a)) = cfg.get_mut("access") {
+        a.remove("apiKeySet");
+    }
+}
+
 fn redact_secrets(mut cfg: Map<String, Value>) -> Map<String, Value> {
     if let Some(Value::Object(a)) = cfg.get_mut("access") {
         let set = a.get("apiKey").and_then(|k| k.as_str()).is_some_and(|s| !s.is_empty());

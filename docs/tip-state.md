@@ -85,6 +85,12 @@ The range starts at `b25d246` (webfetch links, itself placed tonight and superse
 | 71 | `971f393` | fix(protocol): the row spill is bounded, and the page floor tells the truth about it | a live session accumulated every evicted row for its whole life; first_row_id floor added so paging cannot lie |
 | 72 | `0d8a2a8` | fix(store): the derived-log roll charges the newlines, superseding 15d2c8b | v1 charged line bytes but not the newline, 8,235 against an 8,192 bound; tree after revert+v2 equals the lane's tested tree |
 | 73 | `6fb9566` | test(browser): the command descriptor is 24 commands ahead of the host, and the list is a ratchet | lane's first count of 38 was a line-per-label scan missing multi-label arms |
+| 74 | `36395f2` | feat(tool cards): running and failed carry a status header row | lane's evidence on 26a25e0; tip apply clean, digest matched |
+| 75 | `14b758a` | test(goldens): 27 re-cut baselines for the tool-card header and the two settings goldens | **also carries the 300ms turn-group collapse and the reduced-motion branch** (reev_motion.dart, turn_group.dart): my git add named the wrong directories and the next add -A swept them in, so the collapse has no commit of its own. Pixel match on this tree unproven until dart-gates renders it |
+| 76 | `05cc8c8` | fix(protocol): the catalog tests unwrapped twice, which is why the lib test target did not build | ours, from 02e455d; one unwrap removed at each of two sites, assertions untouched |
+| 77 | `f9ab72f` | fix(pane): a failed or stopped turn folds as itself, and a tools-only turn keeps its work | cut against 34bc52b; apply clean at the tip, lane's tests only |
+| 78 | `aab21d3` | fix(composer): the landscape composer fits the keyboard block instead of overflowing it by 31px | 143px into a 112px block before; 113px box, zero overflow after |
+| 79 | `7a4edde` | fix(app): a queue resume that throws is reported instead of swallowed | one catch, existing toast, no new string key |
 
 ## Open, so a wake does not have to rediscover it
 

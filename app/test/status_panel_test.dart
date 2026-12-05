@@ -208,7 +208,7 @@ void main() {
     expect(find.byType(ReevStatusPanel), findsNothing);
   });
 
-  testWidgets('a visible quota banner suppresses the whole panel', (t) async {
+  testWidgets('a visible quota banner no longer hides the panel', (t) async {
     final base = populated();
     await pump(
         t,
@@ -227,10 +227,14 @@ void main() {
                 }),
             toSeq: 1));
     expect(find.text('Provider rate limit reached'), findsOneWidget);
-    expect(find.byType(ReevStatusPanel), findsNothing);
+    // d236: the banner is a composer-side block, the panel is pane-side, so
+    // the rate limit no longer takes the status away exactly when the user
+    // needs to see what the session is doing.
+    expect(find.byType(ReevStatusPanel), findsOneWidget);
+    expect(find.byKey(const Key('status-capsule')), findsOneWidget);
   });
 
-  testWidgets('a paused queue banner suppresses the whole panel', (t) async {
+  testWidgets('a paused queue banner no longer hides the panel', (t) async {
     final base = populated();
     await pump(
         t,
@@ -248,6 +252,7 @@ void main() {
                 }),
             toSeq: 1));
     expect(find.byKey(const Key('queue-paused-banner')), findsOneWidget);
-    expect(find.byType(ReevStatusPanel), findsNothing);
+    expect(find.byType(ReevStatusPanel), findsOneWidget);
+    expect(find.byKey(const Key('status-capsule')), findsOneWidget);
   });
 }

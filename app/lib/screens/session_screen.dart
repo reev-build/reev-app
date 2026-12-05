@@ -909,11 +909,9 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   /// this route does not carry (the reference reads gitWorktreeChangeSummary,
   /// not the conversation snapshot), and a guessed summary is worse than none.
   Widget? _statusPanel(BuildContext context, SessionPaneState st) {
-    // Banners win: a rate-limit warning and a paused queue are things the user
-    // must act on; the status card is context, so it yields the whole panel
-    // rather than stacking under them (phone: five blocks left the timeline a
-    // single line).
-    if (st.quotaBanner != null || st.queuePaused) return null;
+    // A banner does not hide the panel: the rate-limit and paused-queue
+    // banners sit above the composer, the panel sits at the top of the pane,
+    // so the two no longer compete for the same space (d236).
     // Reference: `if (!model.hasContent) return null`. Without this every idle
     // session would carry a permanent "Idle" card above the composer.
     final hasContent = st.running ||

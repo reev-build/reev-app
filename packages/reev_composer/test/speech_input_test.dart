@@ -14,6 +14,7 @@ void main() {
   const channel = MethodChannel('reev/speech');
   final log = <MethodCall>[];
   Object? availableReply;
+  Object? listenReply;
 
   /// Simulates a call coming from the native side.
   Future<void> nativeCall(String method, Object? args) =>
@@ -27,10 +28,15 @@ void main() {
   setUp(() {
     log.clear();
     availableReply = null;
+    listenReply = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
       log.add(call);
-      return call.method == 'available' ? availableReply : null;
+      return switch (call.method) {
+        'available' => availableReply,
+        'listen' => listenReply,
+        _ => null,
+      };
     });
   });
 
@@ -73,6 +79,18 @@ void main() {
     expect(log.single.arguments, {'languageTag': 'ar-EG', 'onDeviceOnly': true});
   });
 
+  test('a listen cancelled before the engine was ready completes as a success',
+      () async {
+    // v3: a cancel that lands during the permission prompt or before
+    // onReadyForSpeech comes back as a result map, not an exception. The
+    // composer must not report that as a failure.
+    listenReply = {'onDevice': false, 'cancelled': true};
+    final gw = ChannelSpeechInputGateway();
+    addTearDown(gw.dispose);
+    await expectLater(gw.listen(languageTag: 'ar-EG'), completes);
+    expect(log.single.method, 'listen');
+  });
+
   test('listen omits an empty languageTag', () async {
     final gw = ChannelSpeechInputGateway();
     addTearDown(gw.dispose);
@@ -96,7 +114,8 @@ void main() {
     addTearDown(sub.cancel);
 
     await nativeCall('partial', {'text': 'سلا'});
-    await nativeCall('final', {'text': 'سلام'});
+    // v3 may add keys to final; only `text` matters and nothing is rejected.
+    await nativeCall('final', {'text': 'سلام', 'onDevice': true});
     await nativeCall('error', {'code': 'NO_MATCH', 'message': 'no speech'});
     // A newer native side may add callbacks: unknown ones are ignored.
     await nativeCall('volume', {'rms': 3});

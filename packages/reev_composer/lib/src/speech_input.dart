@@ -13,15 +13,25 @@ import 'package:flutter_riverpod/flutter_riverpod.dart' show Provider;
 /// transcription backend can be added later as another implementation of this
 /// same contract, with no view change.
 ///
-/// Channel contract (`reev/speech`), fixed with the Android lane:
+/// Channel contract (`reev/speech`), fixed with the Android lane (v3):
 ///   available() -> {'available': bool, 'onDevice': bool}
-///   listen({languageTag: String?, onDeviceOnly: bool})
+///   listen({languageTag: String?, onDeviceOnly: bool}) -> null normally, or
+///     {'onDevice': bool, 'cancelled': true} when a cancel landed before the
+///     engine was ready (permission prompt up, or before onReadyForSpeech).
+///     That completion is a success, never a failure: no error is shown.
 ///   stop()      ends the utterance; the native side then sends `final`
-///   cancel()    drops the utterance; no `final` follows
+///   cancel()    drops the utterance; the final that follows carries the last
+///               partial, which the composer already has in the draft
 /// and the native side calls back:
 ///   `partial` {'text': String}  interim hypothesis, replaces the previous one
-///   `final`   {'text': String}  the utterance as the engine committed it
+///   `final`   {'text': String, 'onDevice': bool?}  the committed utterance;
+///               extra keys are additive and ignored
 ///   `error`   {'code': String, 'message': String?}
+/// A session ends exactly once: the native side answers a stop with a final
+/// within 3 s (the last partial when recognition produced nothing), so a final
+/// can arrive after the Dart side stopped listening. The composer drops its
+/// subscription when it stops, so that final is ignored, and its text is
+/// already in the draft.
 /// Unknown callbacks are ignored (additive contract).
 abstract class SpeechInputGateway {
   /// What this device can do. `available: false` hides the mic entirely;
@@ -123,17 +133,24 @@ class ChannelSpeechInputGateway implements SpeechInputGateway {
   }
 
   @override
-  Future<void> listen({String? languageTag, bool onDeviceOnly = false}) =>
-      channel.invokeMethod<void>('listen', <String, Object?>{
-        if (languageTag != null && languageTag.isNotEmpty) 'languageTag': languageTag,
-        'onDeviceOnly': onDeviceOnly,
-      });
+  Future<void> listen({String? languageTag, bool onDeviceOnly = false}) async {
+    // Object?, not void: v3 answers a cancel that lands before the engine is
+    // ready with {'onDevice': bool, 'cancelled': true}, and a cast to void
+    // would turn that success into an exception the composer reports as a
+    // failure. The cancel path already put the UI back to idle, so a
+    // cancelled completion needs nothing here.
+    final r = await channel.invokeMethod<Object?>('listen', <String, Object?>{
+      if (languageTag != null && languageTag.isNotEmpty) 'languageTag': languageTag,
+      'onDeviceOnly': onDeviceOnly,
+    });
+    if (r is Map && r['cancelled'] == true) return;
+  }
 
   @override
-  Future<void> stop() => channel.invokeMethod<void>('stop');
+  Future<void> stop() => channel.invokeMethod<Object?>('stop');
 
   @override
-  Future<void> cancel() => channel.invokeMethod<void>('cancel');
+  Future<void> cancel() => channel.invokeMethod<Object?>('cancel');
 
   Future<Object?> _onCall(MethodCall call) async {
     switch (call.method) {

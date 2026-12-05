@@ -8,11 +8,51 @@ on:
   workflow_dispatch:
   push:
     branches: [wip-stack]
+# A push never cancels a gate that is already running: the group is per commit,
+# so every pushed head keeps its own verdict. Jobs are path-filtered by the
+# `changes` job; workflow_dispatch always runs all three.
 concurrency:
-  group: linux-gates-${{ github.ref }}
-  cancel-in-progress: true
+  group: linux-gates-${{ github.sha }}
+  cancel-in-progress: false
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.f.outputs.rust }}
+      dart: ${{ steps.f.outputs.dart }}
+      android: ${{ steps.f.outputs.android }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - id: f
+        run: |
+          rust=false; dart=false; android=false
+          before="${{ github.event.before }}"
+          if [ "${{ github.event_name }}" != push ] || [ -z "$before" ] || \
+             [ "$before" = 0000000000000000000000000000000000000000 ] || \
+             ! git cat-file -e "$before^{commit}" 2>/dev/null; then
+            rust=true; dart=true; android=true
+          else
+            files=$(git diff --name-only "$before" "${{ github.sha }}")
+            echo "$files"
+            # backend sources and tests: Rust gate
+            echo "$files" | grep -qE '^backend/' && rust=true
+            # app and packages: Dart analyze + full flutter test (includes l10n/gen tests);
+            # the ws fixtures live in backend/crates/reev-protocol/tests/fixtures
+            echo "$files" | grep -qE '^(app/|packages/)|^backend/crates/reev-protocol/tests/fixtures/' && dart=true
+            # android, build files, workflows: everything
+            if echo "$files" | grep -qE '^(android/|\.github/|backend/Cargo\.(toml|lock)$|backend/rust-toolchain)'; then
+              rust=true; dart=true; android=true
+            fi
+            # the NDK cross-check covers reev-agent-models
+            echo "$files" | grep -qE '^backend/crates/reev-agent-models/Cargo\.toml$' && android=true
+          fi
+          echo "rust=$rust dart=$dart android=$android"
+          { echo "rust=$rust"; echo "dart=$dart"; echo "android=$android"; } >> "$GITHUB_OUTPUT"
   dart-gates:
+    needs: changes
+    if: needs.changes.outputs.dart == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -56,6 +96,8 @@ jobs:
             app/test/failures/**
           if-no-files-found: ignore
   rust-gates:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -85,8 +127,10 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev
       - name: cargo test
         working-directory: backend
-        run: cargo test --no-fail-fast -p reev-protocol -p reev-hub -p reev-extensions -p reev-agent-models -p reev-services -p reev-supervisor -p reev-agent-core -p reev-android
+        run: cargo test --no-fail-fast -p reev-protocol -p reev-hub -p reev-extensions -p reev-agent-models -p reev-services -p reev-supervisor -p reev-agent-core -p reev-android -p reev-fts
   android-aarch64:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     # Cross-check that the model stack still builds for the NDK. reev-agent-models
     # took direct tungstenite + rustls(ring) + webpki-roots deps for Gemini Live,
     # and the host target proves nothing about aarch64-linux-android. Its own job

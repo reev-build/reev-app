@@ -1,0 +1,37 @@
+use reev_agent_core::testing::*;
+use reev_agent_core::*;
+use serde_json::json;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// Streams one chunk, then reports the stop reason the provider gave.
+struct Capped(StopReason);
+impl ModelClient for Capped {
+    fn stream(&self, _r: &ModelRequest, _c: &Cancel, e: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
+        e(ModelEvent::Text("partial".into()));
+        Ok(self.0)
+    }
+}
+
+fn run(stop: StopReason) -> serde_json::Value {
+    let d = tempfile::tempdir().unwrap();
+    let e = Engine::new(EngineConfig::new(Arc::new(FileStore::new(d.path()).unwrap()), Arc::new(Capped(stop)), Arc::new(FakeTools)));
+    let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    e.handle("session/send", json!({"sessionId": id, "text": "hi"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(10)));
+    let evs = e.handle_wire("session/events", json!({"sessionId": id, "afterSeq": 0, "limit": 100000})).unwrap();
+    let arr = evs["events"].as_array().unwrap().clone();
+    // the step's own session.updated is the one carrying the stop reason
+    let step = arr.iter().find(|x| x["payload"].get("stopReason").is_some()).unwrap_or_else(|| panic!("no session.updated with a stopReason: {evs}")).clone();
+    step
+}
+
+/// A step the provider cut off, or one it refused, is not a clean `stop`: the wire carries what really
+/// happened so the client can say so instead of closing the turn as a finished answer.
+#[test]
+fn a_cut_off_step_carries_its_own_stop_reason() {
+    assert_eq!(run(StopReason::MaxTokens)["payload"]["stopReason"], json!("maxTokens"));
+    assert_eq!(run(StopReason::Refusal)["payload"]["stopReason"], json!("refusal"));
+    // and a normal end still says stop
+    assert_eq!(run(StopReason::EndTurn)["payload"]["stopReason"], json!("stop"));
+}

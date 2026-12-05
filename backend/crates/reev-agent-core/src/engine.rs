@@ -505,6 +505,18 @@ pub(crate) struct Inner {
 /// Window assumed for auto-compaction when `EngineConfig.context_window` is unset.
 pub const DEFAULT_WINDOW: usize = 200_000;
 
+/// Wire token for a step's stop reason (`session.updated.stopReason`, wire.rs). One vocabulary, so a
+/// provider that cut the answer off or refused cannot be reported as a clean `stop`.
+fn stop_reason_token(r: &StopReason) -> &'static str {
+    match r {
+        StopReason::EndTurn => "stop",
+        StopReason::ToolUse => "toolUse",
+        StopReason::MaxTokens => "maxTokens",
+        StopReason::Refusal => "refusal",
+        StopReason::Cancelled => "cancelled",
+    }
+}
+
 /// Ids the engine can adopt as its own: the `ses_`/`sess_` engine shapes with a path-safe
 /// tail. Same rule as `reev_agent_tools::mailbox::valid_session_id` (the mailbox turns a
 /// session id into a directory name); duplicated so agent-core does not lean on the tools crate.
@@ -1621,7 +1633,13 @@ impl Engine {
                 let m = Message { id: step_msg_id.clone(), role: Role::Assistant, parts, ts: now_ms(), turn_id: Some(turn_id.to_string()), kind: None, keep_from: None };
                 let mid = m.id.clone();
                 self.append_message(s, m);
-                self.emit(s, "message.completed", json!({"turnId": turn_id, "messageId": mid}));
+                let mut done = json!({"turnId": turn_id, "messageId": mid});
+                // How this step really ended: wire.rs reports it as `session.updated.stopReason`, and it
+                // was a hardcoded "stop" there before, whatever the provider had said.
+                if let Ok(st) = &res {
+                    done["stopReason"] = json!(stop_reason_token(st));
+                }
+                self.emit(s, "message.completed", done);
             }
 
             let stop = match res {

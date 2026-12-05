@@ -593,7 +593,10 @@ impl WireConv {
             "message.completed" => {
                 self.requests += 1;
                 let content = std::mem::take(&mut self.step_text);
-                self.push(ev.ts, "session.updated", json!({"content": content, "contextWindow": 200_000, "querySource": "main_turn", "stopReason": "stop", "toolCallCount": 0}), &mut fresh);
+                // The step's own stop reason (engine.rs `message.completed`); "stop" only for a step that
+                // ended before the provider gave one, or for a replayed event written before it existed.
+                let stop_reason = ev.data["stopReason"].as_str().unwrap_or("stop");
+                self.push(ev.ts, "session.updated", json!({"content": content, "contextWindow": 200_000, "querySource": "main_turn", "stopReason": stop_reason, "toolCallCount": 0}), &mut fresh);
             }
             "permission.requested" => {
                 let reason = ev.data["detail"].as_str().or(ev.data["title"].as_str()).unwrap_or("").to_string();

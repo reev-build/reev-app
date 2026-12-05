@@ -36,6 +36,9 @@ pub enum StopReason {
     EndTurn,
     ToolUse,
     MaxTokens,
+    /// The provider stopped on a content filter or a refusal. Not a finished answer: the turn carries
+    /// whatever was streamed before it, and the engine must say so instead of reporting a clean end.
+    Refusal,
     Cancelled,
 }
 

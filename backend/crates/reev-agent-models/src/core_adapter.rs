@@ -319,6 +319,7 @@ impl CoreModelClient {
                 Ok(match r.stop_reason {
                     t::StopReason::ToolUse => c::StopReason::ToolUse,
                     t::StopReason::MaxTokens => c::StopReason::MaxTokens,
+                    t::StopReason::Refusal => c::StopReason::Refusal,
                     _ => c::StopReason::EndTurn,
                 })
             }

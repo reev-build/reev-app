@@ -529,7 +529,7 @@ impl ProviderConfigService {
             Ok(t) => t,
             Err(e) => match draft {
                 // A draft with a baseUrl can stand alone (provider not saved yet / no baseUrl stored).
-                Some(_) => crate::provider_connect::Target { base_url: String::new(), api_type: "openai-chat-completions".into(), api_key: None },
+                Some(_) => crate::provider_connect::Target { base_url: String::new(), api_type: "openai-chat-completions".into(), api_key: None, headers: vec![] },
                 None => return Ok(Err(e)),
             },
         };

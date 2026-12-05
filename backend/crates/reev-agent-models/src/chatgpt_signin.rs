@@ -47,6 +47,8 @@ fn entitled_for(auth: &AuthManager, target: Target) -> bool {
     }
 }
 
+/// The Codex backend a ChatGPT sign-in points at (`<codex base>/responses` for a completion).
+pub const CODEX_BASE_URL: &str = "https://chatgpt.com/backend-api/codex";
 /// Codex backend model catalog (what the Codex CLI lists): `GET <codex base>/models?client_version=`.
 pub const CODEX_MODELS_URL: &str = "https://chatgpt.com/backend-api/codex/models";
 /// The backend gates the catalog on this query value; bump it if the list comes back empty.
@@ -75,6 +77,15 @@ pub fn parse_codex_models(body: &Value) -> Vec<Value> {
 
 /// Live model list for the signed-in ChatGPT account (bearer + `chatgpt-account-id`, like the Codex CLI).
 pub fn fetch_codex_models(auth: &AuthManager, key: &str) -> Result<Vec<Value>, String> {
+    fetch_codex_models_within(auth, key, MODELS_TIMEOUT)
+}
+
+/// The settings Test button's catalog pre-step: a short cap, because the verdict there is the completion that
+/// follows and a cold catalog must not hold the button.
+pub const MODELS_PRESTEP_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// `fetch_codex_models` with an explicit whole-call budget.
+pub fn fetch_codex_models_within(auth: &AuthManager, key: &str, timeout: Duration) -> Result<Vec<Value>, String> {
     let t = auth.load_token_set(key).map_err(|_| "chatgpt.notSignedIn: sign in with ChatGPT first".to_string())?;
     let mut headers: Vec<(String, String)> = vec![
         ("Authorization".into(), format!("Bearer {}", t.access_token)),
@@ -84,7 +95,7 @@ pub fn fetch_codex_models(auth: &AuthManager, key: &str) -> Result<Vec<Value>, S
     if let Some(id) = t.account.account_id { headers.push(("chatgpt-account-id".into(), id)); }
     let url = format!("{CODEX_MODELS_URL}?client_version={CODEX_CLIENT_VERSION}");
     let http = Http::new("reev/reev-agent-auth");
-    let resp = run_with_timeout(MODELS_TIMEOUT, move || {
+    let resp = run_with_timeout(timeout, move || {
         http.request("GET", &url, &headers.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect::<Vec<_>>(), reev_agent_auth::http::Body::None)
             .map_err(|e| format!("chatgpt.network: could not reach ChatGPT ({e})"))
     })?;

@@ -340,17 +340,39 @@ pub fn build_production_agent(
             }));
         }
         // Settings > Discover models > Test on a ChatGPT account row: the account has no personal doc row and
-        // no stored key, so the probe is the account answering for itself - a models fetch proves the token
-        // works and the model is offered. A model the account does not list is refused with that reason.
+        // no stored key, so the account answers for itself. The catalog fetch is only a fast pre-step, capped at 3s
+        // (a model the account does not list is refused without spending a completion); the verdict is one minimal
+        // completion through that model with the Codex bearer - 2xx succeeds, anything else is the provider's own
+        // error text.
         {
             let auth = auth_mgr.clone();
             tokens.set_account_test(std::sync::Arc::new(move |pid: &str, mid: &str| {
                 if pid != reev_agent_models::chatgpt_signin::PLAN_PROVIDER_ID { return None; }
-                Some(match reev_agent_models::chatgpt_signin::fetch_codex_models(&auth, reev_agent_auth::chatgpt::PROVIDER_KEY) {
-                    Ok(list) if list.iter().any(|m| m["id"].as_str() == Some(mid)) => serde_json::json!({"success": true}),
-                    Ok(_) => serde_json::json!({"success": false, "error": {"message": format!("chatgpt: the account does not offer {mid}")}}),
-                    Err(e) => serde_json::json!({"success": false, "error": {"message": e}}),
-                })
+                Some((|| {
+                    match reev_agent_models::chatgpt_signin::fetch_codex_models_within(&auth, reev_agent_auth::chatgpt::PROVIDER_KEY, reev_agent_models::chatgpt_signin::MODELS_PRESTEP_TIMEOUT) {
+                        Ok(list) if !list.iter().any(|m| m["id"].as_str() == Some(mid)) => {
+                            return serde_json::json!({"success": false, "error": {"message": format!("chatgpt: the account does not offer {mid}")}})
+                        }
+                        // The completion below is the verdict; a catalog hiccup must not decide the test.
+                        _ => {}
+                    }
+                    let t = match auth.load_token_set(reev_agent_auth::chatgpt::PROVIDER_KEY) {
+                        Ok(t) => t,
+                        Err(_) => return serde_json::json!({"success": false, "error": {"message": "chatgpt.notSignedIn: sign in with ChatGPT first"}}),
+                    };
+                    let account_id = t.account.account_id.clone();
+                    match reev_services::provider_connect::test_account_completion(
+                        std::sync::Arc::new(reev_services::http_ureq::UreqClient::default()),
+                        reev_agent_models::chatgpt_signin::CODEX_BASE_URL,
+                        "openai-responses",
+                        &t.access_token,
+                        account_id.as_deref(),
+                        mid,
+                    ) {
+                        Ok(()) => serde_json::json!({"success": true}),
+                        Err(e) => serde_json::json!({"success": false, "error": {"message": e}}),
+                    }
+                })())
             }));
         }
         let signin = Arc::new(reev_agent_models::chatgpt_signin::ChatGptSignIn::new_codex(

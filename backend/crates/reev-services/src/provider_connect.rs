@@ -16,6 +16,8 @@ use std::time::Duration;
 /// Whole-call budget for a discover/test probe, including DNS resolution.
 pub const DISCOVER_TIMEOUT: Duration = Duration::from_secs(15);
 pub const TEST_TIMEOUT: Duration = Duration::from_secs(20);
+/// The account probe behind a settings button: one attempt, short enough that the button cannot hang.
+pub const ACCOUNT_TEST_TIMEOUT: Duration = Duration::from_secs(12);
 
 /// Resolved probe target: where to ask and how to authenticate.
 #[derive(Clone, Debug, PartialEq)]
@@ -24,6 +26,9 @@ pub struct Target {
     /// `openai-chat-completions` | `openai-responses` | `anthropic-messages` (api.type / draft.apiFormat).
     pub api_type: String,
     pub api_key: Option<String>,
+    /// Extra request headers for providers that authenticate with more than a key (an account bearer plus its
+    /// identity headers). Appended after the key headers, never duplicating one by name.
+    pub headers: Vec<(String, String)>,
 }
 
 impl Target {
@@ -52,7 +57,7 @@ impl Target {
             .map(str::trim)
             .filter(|k| !k.is_empty())
             .map(String::from);
-        Ok(Self { base_url, api_type, api_key })
+        Ok(Self { base_url, api_type, api_key, headers: vec![] })
     }
 
     /// Unsaved draft overlay (`{baseUrl?, apiFormat?, apiKey?}`); an empty apiKey keeps the stored one.
@@ -111,6 +116,11 @@ impl Target {
                 h.push(("anthropic-version".into(), "2023-06-01".into()));
             } else {
                 h.push(("Authorization".into(), format!("Bearer {k}")));
+            }
+        }
+        for (k, v) in &self.headers {
+            if !h.iter().any(|(x, _): &(String, String)| x.eq_ignore_ascii_case(k)) {
+                h.push((k.clone(), v.clone()));
             }
         }
         h
@@ -319,7 +329,7 @@ mod tests {
     }
 
     fn openai() -> Target {
-        Target { base_url: "https://api.openai.com/v1".into(), api_type: "openai-chat-completions".into(), api_key: Some("sk-test".into()) }
+        Target { base_url: "https://api.openai.com/v1".into(), api_type: "openai-chat-completions".into(), api_key: Some("sk-test".into()), headers: vec![] }
     }
 
     #[test]
@@ -337,7 +347,7 @@ mod tests {
     #[test]
     fn discover_anthropic_uses_v1_and_x_api_key() {
         let (f, rec) = fake(Ok(HttpResponse { status: 200, body: r#"{"data":[{"id":"claude-opus-4-8","display_name":"Claude Opus 4.8"}]}"#.into() }));
-        let t = Target { base_url: "https://api.anthropic.com".into(), api_type: "anthropic-messages".into(), api_key: Some("k".into()) };
+        let t = Target { base_url: "https://api.anthropic.com".into(), api_type: "anthropic-messages".into(), api_key: Some("k".into()), headers: vec![] };
         let v = discover_models_with(f, &t);
         assert_eq!(v["success"], json!(true));
         assert_eq!(v["models"][0]["name"], json!("Claude Opus 4.8"));
@@ -384,7 +394,7 @@ mod tests {
     #[test]
     fn test_connectivity_anthropic_message_body() {
         let (f, rec) = fake(Ok(HttpResponse { status: 200, body: "{}".into() }));
-        let t = Target { base_url: "https://api.anthropic.com/".into(), api_type: "anthropic-messages".into(), api_key: None };
+        let t = Target { base_url: "https://api.anthropic.com/".into(), api_type: "anthropic-messages".into(), api_key: None, headers: vec![] };
         test_connectivity_with(f, &t, "claude-opus-4-8").unwrap();
         let (url, headers, body) = rec.lock().unwrap().take().unwrap();
         assert_eq!(url, "https://api.anthropic.com/v1/messages");
@@ -425,7 +435,7 @@ mod tests {
     }
 
     fn live() -> Target {
-        Target { base_url: "https://generativelanguage.googleapis.com".into(), api_type: "google-liveapi".into(), api_key: Some("gk".into()) }
+        Target { base_url: "https://generativelanguage.googleapis.com".into(), api_type: "google-liveapi".into(), api_key: Some("gk".into()), headers: vec![] }
     }
 
     #[test]
@@ -452,5 +462,86 @@ mod tests {
         assert!(test_connectivity_with(c, &live(), "models/chat-b").unwrap_err().contains("bidiGenerateContent"));
         let (c, _) = fake(Ok(HttpResponse { status: 404, body: r#"{"error":{"message":"not found"}}"#.into() }));
         assert!(test_connectivity_with(c, &live(), "nope").is_err());
+    }
+}
+
+/// Minimal completion through an account provider (the Codex backend a ChatGPT sign-in points at): one short
+/// prompt, a tiny max-output, one attempt, no retries. `Ok(())` on a 2xx answer; otherwise the provider's own
+/// error text, so a failed test says why. `model_id` is the account's own model, never a hardcoded one.
+pub fn test_account_completion(client: std::sync::Arc<dyn HttpClient>, base_url: &str, api_type: &str, bearer: &str, account_id: Option<&str>, model_id: &str) -> Result<(), String> {
+    let mut headers = vec![
+        ("Authorization".to_string(), format!("Bearer {bearer}")),
+        ("originator".to_string(), "codex_cli_rs".to_string()),
+        ("OpenAI-Beta".to_string(), "responses=experimental".to_string()),
+    ];
+    if let Some(id) = account_id {
+        headers.push(("chatgpt-account-id".to_string(), id.to_string()));
+    }
+    let t = Target { base_url: base_url.trim().to_string(), api_type: api_type.to_string(), api_key: None, headers };
+    if let Some(why) = t.unsupported() {
+        return Err(format!("testModelConnectivity: {why}"));
+    }
+    let req = t.test_request(model_id);
+    let resp = run_with_timeout(ACCOUNT_TEST_TIMEOUT, "testModelConnectivity", move || client.send(req).map_err(|e| e))?;
+    if (200..300).contains(&resp.status) {
+        Ok(())
+    } else {
+        Err(status_error("testModelConnectivity", resp.status, &resp.body))
+    }
+}
+
+#[cfg(test)]
+mod probe_tests {
+    use super::*;
+    use crate::oauth_providers::{HttpClient, HttpRequest, HttpResponse};
+    use std::sync::Mutex;
+
+    struct Fake { status: u16, body: String, seen: Mutex<Vec<HttpRequest>> }
+    impl HttpClient for Fake {
+        fn send(&self, req: HttpRequest) -> Result<HttpResponse, String> {
+            self.seen.lock().unwrap().push(req);
+            Ok(HttpResponse { status: self.status, body: self.body.clone() })
+        }
+    }
+    fn fake(status: u16, body: &str) -> std::sync::Arc<Fake> {
+        std::sync::Arc::new(Fake { status, body: body.to_string(), seen: Mutex::new(vec![]) })
+    }
+
+    #[test]
+    fn an_account_probe_sends_one_tiny_completion_with_its_identity_headers() {
+        let f = fake(200, "{}");
+        let client: std::sync::Arc<dyn HttpClient> = f.clone();
+        test_account_completion(client, "https://chatgpt.com/backend-api/codex", "openai-responses", "TOK", Some("acct-1"), "gpt-5.5").unwrap();
+        let seen = f.seen.lock().unwrap();
+        let req = &seen[0];
+        assert_eq!(seen.len(), 1, "one attempt, no retries");
+        assert_eq!(req.url, "https://chatgpt.com/backend-api/codex/responses");
+        let h = |k: &str| req.headers.iter().find(|(n, _)| n.eq_ignore_ascii_case(k)).map(|(_, v)| v.clone());
+        assert_eq!(h("Authorization").as_deref(), Some("Bearer TOK"));
+        assert_eq!(h("originator").as_deref(), Some("codex_cli_rs"));
+        assert_eq!(h("chatgpt-account-id").as_deref(), Some("acct-1"));
+        assert_eq!(h("OpenAI-Beta").as_deref(), Some("responses=experimental"));
+        let body: Value = serde_json::from_str(req.body.as_deref().unwrap()).unwrap();
+        assert_eq!(body["model"], serde_json::json!("gpt-5.5"));
+        assert_eq!(body["max_output_tokens"], serde_json::json!(16), "a tiny answer is enough");
+        assert_eq!(body["stream"], serde_json::json!(false));
+    }
+
+    #[test]
+    fn a_refused_account_probe_reports_the_provider_text_and_does_not_retry() {
+        let f = fake(401, "{\"error\":\"token expired\"}");
+        let client: std::sync::Arc<dyn HttpClient> = f.clone();
+        let e = test_account_completion(client, "https://chatgpt.com/backend-api/codex", "openai-responses", "TOK", None, "gpt-5.5").unwrap_err();
+        assert!(e.contains("401") && e.contains("token expired"), "{e}");
+        assert_eq!(f.seen.lock().unwrap().len(), 1);
+        assert!(f.seen.lock().unwrap()[0].headers.iter().all(|(k, _)| !k.eq_ignore_ascii_case("chatgpt-account-id")), "no account header when the token carries none");
+    }
+
+    #[test]
+    fn an_extra_header_never_duplicates_one_the_key_already_set() {
+        let t = Target { base_url: "https://x.example/v1".into(), api_type: "openai-chat-completions".into(), api_key: Some("sk-1".into()), headers: vec![("authorization".into(), "Bearer OTHER".into())] };
+        let auth: Vec<_> = t.auth_headers().into_iter().filter(|(k, _)| k.eq_ignore_ascii_case("authorization")).collect();
+        assert_eq!(auth.len(), 1);
+        assert_eq!(auth[0].1, "Bearer sk-1");
     }
 }

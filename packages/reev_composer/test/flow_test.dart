@@ -48,6 +48,36 @@ class Env {
   }
 }
 
+/// A session whose saved model is levelled: `available` carries the levels,
+/// `thoughtLevel.current` the level the user saved, when there is one.
+ConversationSnapshot levelled({String? thought}) => ConversationSnapshot(
+      seq: 1,
+      rest: {
+        'control': {'canStop': false},
+        'inputRouting': {'mode': 'startNow'},
+        'settings': {
+          'model': {
+            'current': {
+              'ref': {'providerId': 'zai', 'modelId': 'glm'},
+            },
+            'available': [
+              {
+                'ref': {'providerId': 'zai', 'modelId': 'glm'},
+                'label': 'GLM-4.6',
+                'reasoning': {
+                  'levels': [
+                    {'value': 'low', 'label': 'Low'},
+                    {'value': 'high', 'label': 'High'},
+                  ],
+                },
+              },
+            ],
+          },
+          if (thought != null) 'thoughtLevel': {'current': thought},
+        },
+      },
+    );
+
 void main() {
   test('settled run: the composer reads idle, not a running turn', () async {
     // A turn that died with the previous process leaves control.canStop true.
@@ -370,35 +400,6 @@ void main() {
     expect(c2.read(composerDraftProvider(scope)).modelSelection!['modelId'], 'm2');
   });
 
-  /// A session whose saved model is levelled: `available` carries the levels,
-  /// `thoughtLevel.current` the level the user saved, when there is one.
-  ConversationSnapshot levelled({String? thought}) => ConversationSnapshot(
-        seq: 1,
-        rest: {
-          'control': {'canStop': false},
-          'inputRouting': {'mode': 'startNow'},
-          'settings': {
-            'model': {
-              'current': {
-                'ref': {'providerId': 'zai', 'modelId': 'glm'},
-              },
-              'available': [
-                {
-                  'ref': {'providerId': 'zai', 'modelId': 'glm'},
-                  'label': 'GLM-4.6',
-                  'reasoning': {
-                    'levels': [
-                      {'value': 'low', 'label': 'Low'},
-                      {'value': 'high', 'label': 'High'},
-                    ],
-                  },
-                },
-              ],
-            },
-            if (thought != null) 'thoughtLevel': {'current': thought},
-          },
-        },
-      );
 
   test('already-selected levelled model sends with the resolved level, no explicit pick',
       () async {

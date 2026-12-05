@@ -2,7 +2,7 @@
 
 A ledger, not documentation. Updated in the same commit as any placement that changes what it says.
 
-Tip at this file's last write: **a36528e** on `batch-rb2`, pushed to both remotes, clean tree (only my three untracked match*.py helpers, never added). This file's own commits are not rows below; the head is whatever `git log -1` says.
+Tip at this file's last write: **5d1fa64**, or a later docs-only commit on top of it, on `batch-rb2`; both remotes pushed, clean tree (only my three untracked match*.py helpers, never added). This file's own commits are not rows below; the head is whatever `git log -1` says.
 
 Frozen Rust base: tag **rust-base-2026-12-06** on **379dc5f**. Tarball https://github.com/reev-build/reev-app/releases/download/rust-base-2026-12-06/reev-app-rust-base-2026-12-06.tar.gz , 87,862,156 bytes, sha256 36a3491f6435373e9f4f00a341cf626edb43a68e59eba32f34533d02c2ec8723, re-downloaded tokenless and digest-verified. A Rust patch is cut against that tag, not against a branch head.
 
@@ -56,11 +56,13 @@ The range starts at `b25d246` (webfetch links, itself placed tonight and superse
 | 42 | `5fc1dfa` | revert(browser): the private-address wave does not compile at its call site | revert of the wave; UA half restored, tree == a4e12e5 for app/backend |
 | 43 | `b1f1c2e` | ci(gates): compile the Android browser host, so a call site cannot land unchecked | GATE: android-host-compile job (typechecks the Android host against android.jar) |
 | 44 | `334d18d` | fix(engine): an unanswered permission prompt denies with "no answer" instead of pinning the turn | permission/elicitation timeout v2 - the settings read is reused, not re-parsed |
+| 45 | `5d1fa64` | test(protocol): a reattaching client is served the live session, not a rebuilt seed | asserts the seed provider is asked exactly once across two clients; first execution is the gate |
 
 ## Open, so a wake does not have to rediscover it
 
 - **The browser wave needs a re-cut.** `94c1945` does not compile: `ReevBrowserHost.kt:173` calls `resolver.refuseReason(r.url.host ?: "")` and the function needs `(host, allowlist, now)`. With `emptySet()` it compiles clean, so it is one argument. Reverted at `5fc1dfa`; the UA half is kept.
 - **Decided, do not re-litigate: the allowlist is a parameter threaded from host configuration with an empty default**, not a host field and not a literal at the call site, because the preview listener has to add exactly one entry without editing the host. The re-cut must pass it at the call site.
+- **The browser re-cut does not apply on the tip** (`browser-wave1-recuts`, sha256 50d64e15): it re-adds `StealthOverrides.kt`, `stealth.rs` and the `mod.rs` line that the tip already has byte-identically, so `git apply --check` fails on four paths. It applies clean on `a5f6881`, and the UA half is verified byte-identical (blobs 42cbf19 / 4e846d3 / 54427f0, harness c428773 at a moved path). Waiting on the decision: re-cut against the tip, or revert `a4e12e5` first so the tree is exactly the lane's (tree `127313a7`).
 - **overlay126 is next for the engine lane, on 379dc5f.** The base must not move under it. Nothing of mine is queued in front of it.
 - **tools-bench-crate** is still unplaced and undecided (0b6a61e5 preferred, 189 lines).
 - **No APK builds** until the work is finished, then one build carrying everything.

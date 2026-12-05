@@ -336,6 +336,23 @@ fn overlay_without_api_key_keeps_the_stored_key() {
 }
 
 #[test]
+fn overlay_empty_string_api_key_clears_the_stored_key() {
+    let d = tempfile::tempdir().unwrap();
+    let s = svc(&d);
+    let r = s.call("provider-settings", "createPersonalProvider", &[json!({"providerName": "P", "initialConfig": {"access": {"apiKey": "sk-KEEP", "baseUrl": "https://old"}}})]).unwrap();
+    let pid = r["providerId"].as_str().unwrap().to_string();
+    let file = d.path().join(".zcode/v2/provider_config.json");
+    // explicit empty string clears the stored key
+    let v = s.call("provider-settings", "savePersonalProviderOverlay", &[json!(pid), json!({"access": {"apiKey": ""}})]).unwrap();
+    assert_eq!(v["providers"][0]["config"]["access"]["apiKeySet"], json!(false));
+    let t = std::fs::read_to_string(&file).unwrap();
+    assert!(!t.contains("sk-KEEP"), "{t}");
+    // a later endpoint edit with no apiKey must NOT resurrect anything (nothing stored)
+    s.call("provider-settings", "savePersonalProviderOverlay", &[json!(pid), json!({"access": {"baseUrl": "https://new"}})]).unwrap();
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("sk-KEEP"));
+}
+
+#[test]
 fn provider_settings_blank_name_and_probes() {
     let d = tempfile::tempdir().unwrap();
     let s = svc(&d);

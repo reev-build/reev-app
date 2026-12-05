@@ -35,3 +35,34 @@ fn a_cut_off_step_carries_its_own_stop_reason() {
     // and a normal end still says stop
     assert_eq!(run(StopReason::EndTurn)["payload"]["stopReason"], json!("stop"));
 }
+
+/// The turn ends with a notice the app renders: a session.updated carrying a banner, which is the only
+/// signal that reaches the user (the failed-turn banner needs phase "error", and this turn did not fail).
+fn notice(stop: StopReason) -> Option<serde_json::Value> {
+    let d = tempfile::tempdir().unwrap();
+    let e = Engine::new(EngineConfig::new(Arc::new(FileStore::new(d.path()).unwrap()), Arc::new(Capped(stop)), Arc::new(FakeTools)));
+    let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    e.handle("session/send", json!({"sessionId": id, "text": "hi"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(10)));
+    let evs = e.handle_wire("session/events", json!({"sessionId": id, "afterSeq": 0, "limit": 100000})).unwrap();
+    evs["events"].as_array().unwrap().iter().find(|x| x["payload"]["kind"] == "turn_notice").cloned()
+}
+
+#[test]
+fn a_cut_off_or_refused_turn_ends_with_a_banner_the_app_renders() {
+    let cut = notice(StopReason::MaxTokens).expect("a maxTokens turn ends with a turn_notice");
+    let b = &cut["payload"]["detail"]["banner"];
+    assert_eq!(b["code"], json!("max_tokens"));
+    assert_eq!(b["level"], json!("warning"));
+    assert_eq!(b["dismissible"], json!(true));
+    assert!(b["text"]["ar"].as_str().unwrap().contains("اتقطع"), "{b}");
+    assert!(b["text"]["en"].as_str().unwrap().contains("output limit"), "{b}");
+    assert_eq!(cut["payload"]["detail"]["stopReason"], json!("maxTokens"));
+
+    let refused = notice(StopReason::Refusal).expect("a refusal turn ends with a turn_notice");
+    assert_eq!(refused["payload"]["detail"]["banner"]["code"], json!("refusal"));
+    assert!(refused["payload"]["detail"]["banner"]["text"]["ar"].as_str().unwrap().contains("وقف الرد"));
+
+    // a turn that simply ended is not noticed at all
+    assert!(notice(StopReason::EndTurn).is_none(), "a clean end must not raise a banner");
+}

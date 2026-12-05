@@ -1681,6 +1681,7 @@ impl Engine {
                 let q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
                 if q.items.is_empty() || !guide_now(s) {
                     drop(q);
+                    self.turn_notice(s, &turn_id, stop);
                     break 'turn;
                 }
                 continue;
@@ -3354,6 +3355,19 @@ impl Engine {
             return None;
         }
         Some(text::make_title(&t, 60))
+    }
+
+    /// The turn is over and the provider said why: a cut-off or refused answer is not a finished one, and
+    /// the client has no other signal for it. Emitted as its own event carrying a banner (wire.rs ->
+    /// `session.updated` -> the banner the app renders), never as `model.error`: the turn did not fail, and
+    /// the failed-turn banner would mark the user's own row as failed and offer a retry it cannot honour.
+    fn turn_notice(&self, s: &Arc<Session>, turn_id: &str, stop: StopReason) {
+        let banner = match stop {
+            StopReason::MaxTokens => crate::banner::max_tokens(turn_id),
+            StopReason::Refusal => crate::banner::refusal(turn_id),
+            _ => return,
+        };
+        self.emit(s, "turn.notice", json!({"turnId": turn_id, "stopReason": stop_reason_token(&stop), "banner": banner}));
     }
 
     fn persist_meta(&self, s: &Arc<Session>) {

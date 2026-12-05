@@ -198,3 +198,55 @@ fn unknown_and_garbage_events_are_ignored_or_rejected_without_panic() {
         assert!(tools.is_empty());
     }
 }
+
+// A gateway that sends the first `content_block_delta` without a preceding `content_block_start` (Z.AI and some
+// Anthropic-compatible proxies do this on the first block). The text used to be dropped silently: the delta hit the
+// `idx()` miss and returned Ok(false), so the turn came out empty and the reply looked like a blank assistant turn.
+#[test]
+fn anthropic_delta_without_a_start_block_keeps_its_text() {
+    let s = sse(&[
+        ("content_block_delta", json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"مرحبا"}})),
+        ("content_block_delta", json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" there"}})),
+        ("content_block_stop", json!({"type":"content_block_stop","index":0})),
+        ("message_delta", json!({"type":"message_delta","delta":{"stop_reason":"end_turn"}})),
+    ]);
+    let (text, tools, res) = drive(|| Box::new(AnthropicDecoder::new()), &[s.into_bytes()]);
+    assert!(res.is_ok(), "{res:?}");
+    assert_eq!(text, "مرحبا there");
+    assert!(tools.is_empty());
+}
+
+#[test]
+fn anthropic_thinking_delta_without_a_start_block_keeps_its_text() {
+    let s = sse(&[
+        ("content_block_delta", json!({"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"hmm"}})),
+        ("content_block_delta", json!({"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig"}})),
+        ("content_block_delta", json!({"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"answer"}})),
+        ("message_delta", json!({"type":"message_delta","delta":{"stop_reason":"end_turn"}})),
+    ]);
+    let mut dec = AnthropicDecoder::new();
+    let mut seen = vec![];
+    let mut sink = |e: StreamEvent| seen.push(e);
+    for ev in parse(&[s.into_bytes()]) { dec.feed(&ev, &mut sink).expect("feed"); }
+    let turn = dec.finish(&mut sink).expect("finish");
+    drop(sink);
+    assert!(seen.iter().any(|e| matches!(e, StreamEvent::ThinkingDelta(t) if t == "hmm")), "{seen:?}");
+    assert!(seen.iter().any(|e| matches!(e, StreamEvent::TextDelta(t) if t == "answer")), "{seen:?}");
+    assert_eq!(turn.text(), "answer");
+    assert!(turn.content.iter().any(|b| b["thinking"] == "hmm" && b["signature"] == "sig"), "{:?}", turn.content);
+}
+
+// The lazy open covers text and thinking only. An orphan `input_json_delta` has no id and no name, so inventing a tool
+// call from it would be worse than dropping it: it must stay ignored.
+#[test]
+fn anthropic_orphan_tool_delta_does_not_invent_a_call() {
+    let s = sse(&[
+        ("content_block_delta", json!({"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"path\":\"a\"}"}})),
+        ("content_block_delta", json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"no tool"}})),
+        ("message_delta", json!({"type":"message_delta","delta":{"stop_reason":"end_turn"}})),
+    ]);
+    let (text, tools, res) = drive(|| Box::new(AnthropicDecoder::new()), &[s.into_bytes()]);
+    assert!(res.is_ok(), "{res:?}");
+    assert_eq!(text, "no tool");
+    assert!(tools.is_empty(), "{tools:?}");
+}

@@ -646,7 +646,7 @@ impl WireConv {
                         "cacheStats": {"totalMessages": 0, "cachedMessages": 0, "lastCacheHit": false}}), &mut fresh);
                 }
             }
-            "todos.updated" | "context.cleared" | "history.context" | "compact.completed" | "compact.failed" | "queue.updated" | "input.steered" | "input.blocked" | "input.dropped" | "hook.result" | "model.error" | "mcp-apps.toolResult" | "session.historyImported" | "instructions.changed" | "skills.live" | "subagent.directive" | "subagent.reportFailed" | "subagent.handoffFailed" | "tool.argsInvalid" | "model.switchQueued" | "model.switchApplied" | "model.switchFailed" | "model.switchCancelled" | "model.switchSuperseded" | "subagent.started" | "subagent.finished" => {
+            "todos.updated" | "context.cleared" | "history.context" | "compact.completed" | "compact.failed" | "queue.updated" | "input.steered" | "input.blocked" | "input.dropped" | "hook.result" | "model.error" | "mcp-apps.toolResult" | "session.historyImported" | "instructions.changed" | "skills.live" | "subagent.directive" | "subagent.reportFailed" | "subagent.handoffFailed" | "tool.argsInvalid" | "model.switchQueued" | "model.switchApplied" | "model.switchFailed" | "model.switchCancelled" | "model.switchSuperseded" | "subagent.started" | "subagent.finished" | "turn.notice" => {
                 let kind = ev.kind.replace('.', "_");
                 self.push(ev.ts, "session.updated", json!({"kind": kind, "detail": ev.data}), &mut fresh);
             }

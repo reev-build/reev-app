@@ -30,6 +30,31 @@ pub fn context_cleared(turn_id: &str, cleared: u64, tokens_removed: u64, reason:
     })
 }
 
+/// The answer hit the model's output limit and was cut off (`turn.notice`, code `max_tokens`).
+/// An explanation, not an error: the turn ended normally, the reply is just incomplete.
+pub fn max_tokens(turn_id: &str) -> Value {
+    json!({
+        "id": format!("turn.maxTokens:{turn_id}"), "level": "warning", "code": "max_tokens", "dismissible": true,
+        "text": {
+            "ar": "الرد اتقطع لأنه وصل لأقصى طول للرد. لو طلبت حاجة أقصر، أو رفعت الحد، هتقدر تكمّل الباقي.",
+            "en": "The answer was cut off because it reached the output limit. A shorter request, or a higher limit, will get you the rest.",
+        },
+        "params": {},
+    })
+}
+
+/// The provider stopped on a content filter or a refusal (`turn.notice`, code `refusal`).
+pub fn refusal(turn_id: &str) -> Value {
+    json!({
+        "id": format!("turn.refusal:{turn_id}"), "level": "warning", "code": "refusal", "dismissible": true,
+        "text": {
+            "ar": "المزوّد وقف الرد (رفض أو فلتر محتوى)، فاللي ظاهر مش رد كامل.",
+            "en": "The provider stopped the answer (a refusal or a content filter), so what you see is not a complete reply.",
+        },
+        "params": {},
+    })
+}
+
 /// Older history was retrieved and added to this turn's request (`history.context`).
 pub fn history_context(turn_id: &str, bytes: u64) -> Value {
     json!({

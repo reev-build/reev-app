@@ -151,7 +151,11 @@ impl Decoder for AnthropicDecoder {
             "message_delta" => {
                 if let Some(r) = v["delta"]["stop_reason"].as_str() {
                     self.a.stop = Some(match r {
-                        "end_turn" | "stop_sequence" | "pause_turn" => StopReason::EndTurn,
+                        "end_turn" | "stop_sequence" => StopReason::EndTurn,
+                        // pause_turn is not a finish: the server paused a long-running turn and expects the
+                        // conversation back to continue it. There is no continue path in the engine yet, so
+                        // it must not be reported as a clean end either.
+                        "pause_turn" => StopReason::Other("pause_turn".into()),
                         "tool_use" => StopReason::ToolUse,
                         "max_tokens" | "model_context_window_exceeded" => StopReason::MaxTokens,
                         "refusal" => StopReason::Refusal,

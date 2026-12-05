@@ -206,7 +206,7 @@ void main() {
       await t.ensureVisible(find.byKey(const ValueKey('budget-approve')));
       await t.tap(find.byKey(const ValueKey('budget-approve')));
       await t.pumpAndSettle();
-      expect(find.text('Approved. This also lifted the daily limit for the rest of the day.'), findsOneWidget);
+      expect(find.text('Approved. The daily limit is lifted for the rest of the day.'), findsOneWidget);
     });
 
     testWidgets('daily not lifted: plain approved text, no daily sentence', (t) async {

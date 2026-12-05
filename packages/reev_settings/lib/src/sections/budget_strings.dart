@@ -49,8 +49,8 @@ class BudgetStrings {
 
   /// Shown after approve when the backend lifted more than the session row.
   String get approvedLiftedDaily => _t(
-    'Approved. This also lifted the daily limit for the rest of the day.',
-    'تمت الموافقة. وهذا رفع الحد اليومي أيضًا لبقية اليوم.',
+    'Approved. The daily limit is lifted for the rest of the day.',
+    'تمت الموافقة. الحد اليومي مرفوع لبقية اليوم.',
   );
   String get approved => _t('Overrun approved', 'تمت الموافقة على التجاوز');
   String get approvedNote => _t(

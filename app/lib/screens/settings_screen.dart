@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart' show Icons, ListTile;
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_settings/reev_settings.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:reev_state/reev_state.dart' show KvStore, kvStoreProvider;
 
 import '../l10n/app_localization.dart';
@@ -44,6 +45,12 @@ SettingsEnv settingsEnvFor(TargetPlatform platform, {bool isWeb = false}) {
   );
 }
 
+
+/// Open an external page in the system browser (the provider template's
+/// "Get API key" link). Kept top level so a test can drive it without a
+/// widget: the settings page only ever passes the URL through.
+Future<void> openExternalUrl(String url) =>
+    launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key, this.controller, this.initialSection});
@@ -229,6 +236,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       return err;
     };
     _c.onProviderDelete = (id) => viaHub((r) => deleteProvider(r, id));
+    // The template's "Get API key" page; the section hides the link when this
+    // hook is null, which is why it never showed in the app before.
+    _c.onLaunchUrl = openExternalUrl;
     _c.onModelAdd = (p, m) => viaHub((r) => addModel(r, p, m));
     _c.onModelDelete = (p, m) => viaHub((r) => deleteModel(r, p, m));
     _c.onModelLabel = (p, m, t) => viaHub((r) => setModelLabel(r, p, m, t));

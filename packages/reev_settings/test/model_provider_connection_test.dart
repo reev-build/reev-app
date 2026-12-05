@@ -234,4 +234,49 @@ void main() {
     expect(find.text('Remove key'), findsOneWidget); // still there
     expect(realException(t), isNull);
   });
+
+  testWidgets('Get API key link renders and passes the template URL on',
+      (t) async {
+    final c = SettingsController.fixture();
+    String? opened;
+    c.onLaunchUrl = (url) async => opened = url;
+    c.providers = [
+      const ProviderItem(
+        id: 'p1',
+        name: 'Z.ai',
+        status: ProviderStatus.notConfigured,
+        baseUrl: 'https://api.z.ai/api/paas/v4',
+        apiFormat: 'openai-chat-completions',
+      ),
+    ];
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.modelProvider, controller: c),
+      const Size(1200, 1600),
+    );
+    expect(find.text('Get API key'), findsOneWidget);
+    await t.tap(find.text('Get API key'));
+    await t.pumpAndSettle();
+    expect(opened, 'https://z.ai/manage-apikey/apikey-list');
+    expect(realException(t), isNull);
+  });
+
+  testWidgets('no Get API key link when nothing can open it', (t) async {
+    final c = SettingsController.fixture(); // onLaunchUrl stays null
+    c.providers = [
+      const ProviderItem(
+        id: 'p1',
+        name: 'Z.ai',
+        status: ProviderStatus.notConfigured,
+        baseUrl: 'https://api.z.ai/api/paas/v4',
+      ),
+    ];
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.modelProvider, controller: c),
+      const Size(1200, 1600),
+    );
+    expect(find.text('Get API key'), findsNothing);
+    expect(realException(t), isNull);
+  });
 }

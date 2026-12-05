@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reev_settings/reev_settings.dart';
 
 import 'host_services.dart';
+import 'model_registry_hub.dart';
 import 'provider_auth.dart';
 
 /// Sign out of the subscription account behind a provider row. Returns an
@@ -172,6 +173,18 @@ final providersListProvider = FutureProvider<List<ProviderItem>?>((ref) async {
   if (rpc == null) return null;
   return providersFromView(await _view(rpc));
 });
+
+/// Re-reads both catalog sources after a provider or model mutation.
+///
+/// The settings list ([providersListProvider]) and the composer's picker
+/// ([registryModelCatalogProvider]) are separate providers over separate host
+/// views. Invalidating only the first leaves the picker on the catalog it read
+/// at start, so a model added by discovery shows on the settings screen and
+/// nowhere else until the app restarts.
+void refreshProviderCatalog(ProviderContainer container) {
+  container.invalidate(providersListProvider);
+  container.invalidate(registryModelCatalogProvider);
+}
 
 String _err(Object e) => '$e'.replaceFirst('Exception: ', '');
 

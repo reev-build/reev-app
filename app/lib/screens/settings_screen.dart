@@ -257,7 +257,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     // Signing out is a host call; the list follows the sign-in state through
     // providersListProvider, so the account row leaves the list by itself.
     _c.onAccountSignOut = () => signOutChatGptAccount(ref);
-    _c.onProvidersRefresh = () async => ref.invalidate(providersListProvider);
+    // Discovery and every provider mutation re-read both catalogs: the
+    // settings list and the composer's picker read different host views, and
+    // the picker keeps its old catalog if only the list is refreshed.
+    _c.onProvidersRefresh = () async => refreshProviderCatalog(
+        ProviderScope.containerOf(context, listen: false));
     // Remote Database (2P Mode): save answers the fresh bundle; test runs
     // against the unsaved form values; blank password keeps the secret.
     _c.onDbProfileSave = (d) async {

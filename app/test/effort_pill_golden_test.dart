@@ -1,0 +1,133 @@
+// The composer's effort pill as it reaches the screen: one fixed image, so a
+// word that regresses to a raw level id, or a font/padding change that shifts
+// the row, fails here instead of shipping.
+//
+// The render is deliberately the production path: the app's own localization
+// delegates (AppL10n.delegates carries ReevL10n.delegate), locale en, and a
+// catalog shaped the way the session snapshot now delivers it - the level id in
+// both value and label, as directory.rs builds {value,label} from the provider
+// string.
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' hide Row;
+import 'package:reev_app/screens/active_composer_base.dart'
+    show activeComposerBaseProvider;
+import 'package:reev_app/screens/home_screen.dart';
+import 'package:reev_app/shell/app_state.dart';
+import 'package:reev_app/shell/services.dart';
+import 'package:reev_composer/reev_composer.dart';
+import 'package:reev_design/reev_design.dart';
+import 'package:reev_design/testing.dart';
+import 'package:reev_l10n/reev_l10n.dart';
+import 'package:reev_state/reev_state.dart';
+
+import 'home_shot_test.dart' show RecordingWsTransport, cmds;
+import 'support.dart';
+
+const scope = ComposerScope('mobile', 'host', null);
+
+/// A golden that tolerates a small share of differing pixels (renderer and
+/// font antialiasing noise differ between machines) and fails on everything
+/// else. Without the tolerance the image is machine-specific; without the
+/// failure it would be rewritten silently.
+class _TolerantGolden extends LocalFileComparator {
+  _TolerantGolden(super.testFile, {this.tolerance = 0.01});
+
+  final double tolerance;
+
+  @override
+  Future<bool> compare(Uint8List imageBytes, Uri golden) async {
+    final result = await GoldenFileComparator.compareLists(
+        imageBytes, await getGoldenBytes(golden));
+    final ok = result.passed || result.diffPercent <= tolerance;
+    result.dispose();
+    if (ok) return true;
+    // Let the base class write the failure diff and report the percentage.
+    return super.compare(imageBytes, golden);
+  }
+}
+
+void main() {
+  setUpAll(loadReevTestFonts);
+
+  testWidgets('effort pill shows the level word, not the level id', (t) async {
+    goldenFileComparator = _TolerantGolden(
+        Uri.parse('${Directory.current.path}/test/effort_pill_golden_test.dart'));
+    t.view.physicalSize = const Size(1080, 2400);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+
+    final tr = RecordingWsTransport();
+    final c = ProviderContainer(overrides: [
+      localeProvider.overrideWith((_) => const Locale('en')),
+      modelCatalogProvider.overrideWithValue(const ModelCatalog(
+          [ProviderOption('deepseek', 'DeepSeek')], [
+        ModelOption('deepseek', 'deepseek-v3.2', 'deepseek-v3.2',
+            thoughtLevels: ['low', 'medium', 'high'],
+            thoughtValues: ['low', 'medium', 'high'],
+            defaultThought: 'medium')
+      ])),
+      activeWorkspaceIdProvider.overrideWith((_) => 'ws-1'),
+      composerCommandsProvider.overrideWithValue(cmds(tr)),
+      composerPortProvider.overrideWithValue(FakePort()),
+      conversationTransportProvider.overrideWithValue(tr),
+      activeComposerBaseProvider.overrideWith((_) => (
+            workspace: const WorkspaceKey('/w'),
+            scope: scope,
+          )),
+    ]);
+    addTearDown(c.dispose);
+    c.read(composerDraftProvider(scope).notifier).update((d) => d.copyWith(
+        modelSelection: {
+          'providerId': 'deepseek',
+          'modelId': 'deepseek-v3.2',
+          'thought': 1,
+        }));
+
+    await t.pumpWidget(UncontrolledProviderScope(
+      container: c,
+      child: MaterialApp(
+        theme: ReevTheme.zaiDark(),
+        locale: const Locale('en'),
+        supportedLocales: const [Locale('en'), Locale('ar')],
+        localizationsDelegates: const [
+          ...ReevL10n.localizationsDelegates,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        home: Builder(builder: (context) => Scaffold(
+          resizeToAvoidBottomInset: false,
+          body: RepaintBoundary(
+            key: const Key('shot'),
+            child: MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                  padding: const EdgeInsets.only(top: 36),
+                  viewPadding: const EdgeInsets.only(top: 36)),
+              child: HomeScreen(
+                composerKey: const ComposerKey(WorkspaceKey('/w'),
+                    ComposerScope('mobile', 'host', null), null),
+                onManageModels: () {},
+                accessControl: const SizedBox(width: 48, height: 48),
+                onBrowseFolder: () {},
+                onOpenAutomations: () {},
+                greetingClock: () => DateTime(2026, 1, 1, 11, 26),
+              ),
+            ),
+          ),
+        )),
+      ),
+    ));
+    for (var i = 0; i < 8; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    // The pill's word, before the pixels: this is the assertion a reader wants.
+    expect(find.text('Medium'), findsWidgets);
+    expect(find.text('medium'), findsNothing);
+    await expectLater(
+        find.byKey(const Key('shot')), matchesGoldenFile('goldens/effort_pill_en.png'));
+  });
+}

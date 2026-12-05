@@ -12,3 +12,4 @@ export 'src/permission_prompt.dart';
 export 'src/plan_card.dart';
 export 'src/automation_cards.dart';
 export 'src/cua.dart' show cuaSummary, cuaT, cuaToolName, isCuaRow, CuaSummary;
+export 'src/cua_image_cache.dart';

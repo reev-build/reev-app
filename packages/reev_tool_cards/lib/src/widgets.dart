@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'builders.dart';
 import 'cua.dart';
+import 'cua_image_cache.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_file_icons/reev_file_icons.dart';
 import 'grouper.dart';
@@ -1290,19 +1291,76 @@ class ShimmerMaskProbe {
   static double position(double t) => _ShimmerMaskState.positionAt(t);
 }
 
-class _CuaSections extends StatelessWidget {
+class _CuaSections extends StatefulWidget {
   final List<List<String>> sections;
   const _CuaSections({required this.sections});
   @override
+  State<_CuaSections> createState() => _CuaSectionsState();
+}
+
+/// A resolved screenshot provider for one section index, so a rebuild of the
+/// card never re-decodes a payload. See [CuaImageCache].
+class _CuaImageRef {
+  _CuaImageRef(this.payload, this.provider);
+  final String payload;
+  final ImageProvider provider;
+}
+
+class _CuaSectionsState extends State<_CuaSections> {
+  final Map<int, _CuaImageRef> _images = <int, _CuaImageRef>{};
+  int _width = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final w = _targetWidth(context);
+    if (w != _width) {
+      _width = w;
+      _images.clear();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _CuaSections old) {
+    super.didUpdateWidget(old);
+    final n = widget.sections.length;
+    _images.removeWhere((k, _) => k >= n);
+  }
+
+  /// Decode width in physical pixels. One screen width covers a card that
+  /// never spans the screen, and it stops a 10+ MP screenshot from being
+  /// decoded at source resolution.
+  static int _targetWidth(BuildContext context) {
+    final mq = MediaQuery.maybeOf(context);
+    if (mq == null) return 1080;
+    return (mq.size.width * mq.devicePixelRatio)
+        .round()
+        .clamp(1, CuaImageCache.maxCacheWidth);
+  }
+
+  ImageProvider _provider(int index, String payload) {
+    final ref = _images[index];
+    if (ref != null &&
+        (identical(ref.payload, payload) || ref.payload == payload)) {
+      return ref.provider;
+    }
+    final provider =
+        CuaImageCache.provider(payload, _width == 0 ? 1080 : _width);
+    _images[index] = _CuaImageRef(payload, provider);
+    return provider;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final c = ToolCardTheme.of(context);
+    final sections = widget.sections;
     TextStyle mono(Color col, double sz) => TextStyle(
         color: col,
         fontSize: sz,
         fontFamily: ReevTypography.monoFamily,
         package: 'reev_design',
         fontFamilyFallback: ReevTypography.monoFallback);
-    Widget body(List<String> s) {
+    Widget body(List<String> s, int index) {
       final lines = s[1].split('\n');
       switch (s[2]) {
         case 'kv':
@@ -1395,7 +1453,8 @@ class _CuaSections extends StatelessWidget {
         case 'image':
           return ClipRRect(
               borderRadius: BorderRadius.circular(8),
-              child: Image.memory(base64Decode(s[1]),
+              child: Image(
+                  image: _provider(index, s[1]),
                   fit: BoxFit.contain,
                   errorBuilder: (_, __, ___) =>
                       Text('\u2014', style: TextStyle(color: c.subtle))));
@@ -1418,7 +1477,7 @@ class _CuaSections extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 8),
               child:
                   Text(s[0], style: TextStyle(color: c.subtle, fontSize: 13))),
-        body(s),
+        body(s, i),
       ]));
     }
     return _TreeIndent(

@@ -9518,6 +9518,9 @@ class ReevL10nAr extends ReevL10n {
   String get settingsShortcutsColumnHeaderScope => 'النطاق';
 
   @override
+  String get settingsShortcutsEmpty => 'لا يحتوي هذا الإصدار على اختصارات لوحة مفاتيح.';
+
+  @override
   String get settingsShortcutsNotSet => 'غير مُسنَد';
 
   @override

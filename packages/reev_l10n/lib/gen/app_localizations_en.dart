@@ -9537,6 +9537,9 @@ class ReevL10nEn extends ReevL10n {
   String get settingsShortcutsColumnHeaderScope => 'Scope';
 
   @override
+  String get settingsShortcutsEmpty => 'This build has no keyboard shortcuts.';
+
+  @override
   String get settingsShortcutsNotSet => 'Unassigned';
 
   @override

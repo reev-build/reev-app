@@ -382,38 +382,6 @@ class ComputerUseSection extends StatelessWidget {
   }
 }
 
-/// Default keymap ported from @zcode/shared shortcutCommands.ts (supplied by
-/// BE verbatim): command id -> default bindings. Shown as-is on Android;
-/// CmdOrCtrl = meta on mac, ctrl elsewhere. User overrides replace the whole
-/// group per command (no merge) once override editing is wired.
-const Map<String, List<String>> _shortcutDefaultBindings = {
-  'newTask': ['CmdOrCtrl+n'],
-  'composerSend': ['Enter'],
-  'composerInsertNewline': ['Shift+Enter'],
-  'openWorkspace': ['CmdOrCtrl+o'],
-  'closeActiveContext': ['CmdOrCtrl+w'],
-  'toggleSidebar': ['CmdOrCtrl+b'],
-  'switchTheme': ['CmdOrCtrl+Shift+l'],
-  'toggleSidePane': ['CmdOrCtrl+Alt+b'],
-  'toggleSidePaneFullView': ['CmdOrCtrl+Shift+f'],
-  'toggleTerminal': ['CmdOrCtrl+j'],
-  'previousConversation': ['CmdOrCtrl+Shift+['],
-  'nextConversation': ['CmdOrCtrl+Shift+]'],
-  'toggleInterfaceMode': ['CmdOrCtrl+Shift+u'],
-  'openOnboarding': ['CmdOrCtrl+Shift+o'],
-  'navigateBack': ['CmdOrCtrl+['],
-  'navigateForward': ['CmdOrCtrl+]'],
-  'openModelMenu': ['Ctrl+m'],
-  'cycleSessionMode': ['Ctrl+Shift+m'],
-  'cycleThoughtLevel': ['Ctrl+t'],
-  'findInTask': ['CmdOrCtrl+f'],
-  'openCommandCenter': ['CmdOrCtrl+k', 'CmdOrCtrl+Shift+p'],
-  'openSettings': ['CmdOrCtrl+,'],
-  'zoomIn': ['CmdOrCtrl+='],
-  'zoomOut': ['CmdOrCtrl+-'],
-  'resetZoom': ['CmdOrCtrl+0'],
-};
-
 /// Display form of one stored binding: `CmdOrCtrl` renders as `Cmd` on
 /// Apple platforms and `Ctrl` everywhere else (the raw token must never
 /// reach the table).
@@ -423,65 +391,6 @@ String shortcutBindingLabel(String binding) {
   return binding.replaceAll('CmdOrCtrl', mod);
 }
 
-/// Reference command list (SHORTCUT_COMMANDS from @zcode/shared, ported
-/// labels + default keymap): the hub ships no keymap to the phone shell, so
-/// the table shows the reference defaults until user overrides are wired.
-List<ShortcutItem> _referenceShortcuts(ReevL10n l) {
-  ShortcutItem item(String id, String command, {String scope = 'Global'}) {
-    final defaults = _shortcutDefaultBindings[id] ?? const <String>[];
-    return ShortcutItem(
-      command: command,
-      binding: defaults.isEmpty
-          ? l.settingsShortcutsNotSet
-          : defaults.map(shortcutBindingLabel).join(', '),
-      scope: scope,
-    );
-  }
-
-  return [
-    item('newTask', l.settingsShortcutsCommandNewTask),
-    item(
-      'composerSend',
-      l.settingsShortcutsCommandComposerSend,
-      scope: 'Composer',
-    ),
-    item(
-      'composerInsertNewline',
-      l.settingsShortcutsCommandComposerInsertNewline,
-      scope: 'Composer',
-    ),
-    item('openWorkspace', l.settingsShortcutsCommandOpenWorkspace),
-    item('closeActiveContext', l.settingsShortcutsCommandCloseActiveContext),
-    item('toggleSidebar', l.settingsShortcutsCommandToggleSidebar),
-    item('switchTheme', l.settingsShortcutsCommandSwitchTheme),
-    item('toggleSidePane', l.settingsShortcutsCommandToggleSidePane),
-    item(
-      'toggleSidePaneFullView',
-      l.settingsShortcutsCommandToggleSidePaneFullView,
-    ),
-    item('toggleTerminal', l.settingsShortcutsCommandToggleTerminal),
-    item(
-      'previousConversation',
-      l.settingsShortcutsCommandPreviousConversation,
-    ),
-    item('nextConversation', l.settingsShortcutsCommandNextConversation),
-    item('toggleInterfaceMode', l.settingsShortcutsCommandToggleInterfaceMode),
-    item('openOnboarding', l.settingsShortcutsCommandOpenOnboarding),
-    item('navigateBack', l.settingsShortcutsCommandNavigateBack),
-    item('navigateForward', l.settingsShortcutsCommandNavigateForward),
-    item('openModelMenu', l.settingsShortcutsCommandOpenModelMenu),
-    item('cycleSessionMode', l.settingsShortcutsCommandCycleSessionMode),
-    item('cycleThoughtLevel', l.settingsShortcutsCommandCycleThoughtLevel),
-    item('findInTask', l.settingsShortcutsCommandFindInTask),
-    item('openCommandCenter', l.settingsShortcutsCommandOpenCommandCenter),
-    item('openSettings', l.settingsShortcutsCommandOpenSettings),
-    item('zoomIn', l.settingsShortcutsCommandZoomIn),
-    item('zoomOut', l.settingsShortcutsCommandZoomOut),
-    item('resetZoom', l.settingsShortcutsCommandResetZoom),
-  ];
-}
-
-/// Port of `ShortcutSettingsSection`: search, table (Command/Keybinding/Scope).
 class ShortcutsSection extends StatefulWidget {
   const ShortcutsSection({super.key, required this.scope});
   final SectionScope scope;
@@ -506,9 +415,10 @@ class _ShortcutsSectionState extends State<ShortcutsSection> {
       listenable: _q,
       builder: (context, _) {
         final q = _q.text.trim().toLowerCase();
-        final source = widget.scope.c.shortcuts.isNotEmpty
-            ? widget.scope.c.shortcuts
-            : _referenceShortcuts(widget.scope.l);
+        // Real bindings only. This used to fall back to a hardcoded
+        // reference table when the controller had none, so the page showed a
+        // full, plausible list of keys that do not exist in this build.
+        final source = widget.scope.c.shortcuts;
         final rows = [
           for (final s in source)
             if (q.isEmpty ||
@@ -528,15 +438,19 @@ class _ShortcutsSectionState extends State<ShortcutsSection> {
                     clearLabel: l.settingsSearchClear,
                   ),
                 ),
-                const SizedBox(width: 12),
-                ReevButton(
-                  label: l.settingsShortcutsResetAll,
-                  variant: ReevButtonVariant.ghost,
-                  onPressed: null,
-                ),
+                // "Reset all to defaults" is not rendered: the controller has
+                // no reset hook, so the button could only ever be a
+                // permanently disabled control over a table that is now real.
+                // It comes back with the editor, behind its confirm.
               ],
             ),
-            if (rows.isEmpty)
+            if (source.isEmpty)
+              // Nothing configured: say so instead of inventing a table.
+              SettingsEmpty(
+                icon: Icons.keyboard_outlined,
+                title: l.settingsShortcutsEmpty,
+              )
+            else if (rows.isEmpty)
               SettingsEmpty(
                 icon: Icons.search_off,
                 title: l.settingsShortcutsSearchEmpty,

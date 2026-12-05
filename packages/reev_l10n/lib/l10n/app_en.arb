@@ -12615,6 +12615,10 @@
   "@settingsShortcutsColumnHeaderScope": {
     "description": "Source key: settings.shortcuts.columnHeaderScope"
   },
+  "settingsShortcutsEmpty": "This build has no keyboard shortcuts.",
+  "@settingsShortcutsEmpty": {
+    "description": "Source key: settings.shortcuts.empty"
+  },
   "settingsShortcutsNotSet": "Unassigned",
   "@settingsShortcutsNotSet": {
     "description": "Source key: settings.shortcuts.notSet"

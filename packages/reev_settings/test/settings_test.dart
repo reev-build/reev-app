@@ -397,32 +397,42 @@ void main() {
       });
     }
 
-    testWidgets('shortcuts: empty controller falls back to the reference list',
-        (t) async {
+    // Contract change: the fallback table is gone. An empty controller now
+    // means an honest empty state, not a plausible list of keys that do not
+    // exist in this build.
+    testWidgets('shortcuts: empty controller shows the honest empty state', (
+      t,
+    ) async {
       await pumpAt(
         t,
         settingsApp(
-            section: SettingsSectionId.shortcuts,
-            controller: SettingsController()),
+          section: SettingsSectionId.shortcuts,
+          controller: SettingsController(),
+        ),
         phone,
       );
-      // Reference command list with the ported default keymap (delta-96),
-      // not the search-miss empty state.
-      expect(find.text('New Task'), findsOneWidget);
-      expect(find.text('Ctrl+n'), findsOneWidget);
-      // Both default bindings of Open Command Center, joined.
-      expect(find.text('Ctrl+k, Ctrl+Shift+p'), findsOneWidget);
-      // Composer-scope defaults.
-      expect(find.text('Enter'), findsOneWidget);
-      expect(find.text('Shift+Enter'), findsOneWidget);
-      // Every command has a default: nothing is "Unassigned" anymore.
-      expect(find.text('Unassigned'), findsNothing);
-      expect(find.text('No matching commands'), findsNothing);
-      // Search still filters the fallback list.
-      await t.enterText(find.byType(EditableText).first, 'theme');
-      await t.pumpAndSettle();
-      expect(find.text('Toggle Light/Dark Theme'), findsOneWidget);
       expect(find.text('New Task'), findsNothing);
+      expect(find.text('Ctrl+n'), findsNothing);
+      expect(find.text('This build has no keyboard shortcuts.'), findsOneWidget);
+      expect(find.text('Reset all to defaults'), findsNothing);
+      expect(realException(t), isNull);
+    });
+
+    testWidgets('shortcuts: real bindings render and search filters them', (
+      t,
+    ) async {
+      final c = SettingsController.fixture();
+      await pumpAt(
+        t,
+        settingsApp(section: SettingsSectionId.shortcuts, controller: c),
+        phone,
+      );
+      expect(find.text('New session'), findsOneWidget);
+      expect(find.text('Ctrl+N'), findsOneWidget);
+      await t.enterText(find.byType(EditableText).first, 'open');
+      await t.pumpAndSettle();
+      expect(find.text('Open settings'), findsOneWidget);
+      expect(find.text('New session'), findsNothing);
       expect(realException(t), isNull);
     });
   });

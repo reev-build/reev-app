@@ -7174,6 +7174,7 @@
   "settingsShortcutsColumnHeaderBinding": "الاختصار",
   "settingsShortcutsColumnHeaderActions": "الإجراءات",
   "settingsShortcutsColumnHeaderScope": "النطاق",
+  "settingsShortcutsEmpty": "لا يحتوي هذا الإصدار على اختصارات لوحة مفاتيح.",
   "settingsShortcutsNotSet": "غير مُسنَد",
   "settingsShortcutsDesktopOnly": "سطح المكتب فقط",
   "settingsShortcutsScopeComposer": "محرر الرسائل",

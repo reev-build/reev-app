@@ -16688,6 +16688,8 @@ abstract class ReevL10n {
   ///
   /// In en, this message translates to:
   /// **'Unassigned'**
+  String get settingsShortcutsEmpty;
+
   String get settingsShortcutsNotSet;
 
   /// Source key: settings.shortcuts.desktopOnly

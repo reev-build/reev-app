@@ -137,11 +137,18 @@ pub(crate) fn fetch_codex_models_at(url: &str, auth: &AuthManager, key: &str, ti
         http.request("GET", &url, &headers.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect::<Vec<_>>(), reev_agent_auth::http::Body::None)
             .map_err(|e| format!("chatgpt.network: could not reach ChatGPT ({e})"))
     })?;
-    if !(200..300).contains(&resp.status) { return Err(format!("chatgpt.network: the models endpoint answered HTTP {}", resp.status)); }
+    if !(200..300).contains(&resp.status) { return Err(format!("chatgpt.network: the models endpoint answered HTTP {}{}", resp.status, body_hint(&resp.body))); }
     let data: Value = serde_json::from_str(&resp.body).map_err(|e| format!("chatgpt.failed: the models response was not JSON ({e})"))?;
     let list = parse_codex_models(&data);
-    if list.is_empty() { return Err("chatgpt.failed: the account has no visible models (client_version may need a bump)".into()); }
+    if list.is_empty() { return Err(format!("chatgpt.failed: the account has no visible models (client_version may need a bump){}", body_hint(&resp.body))); }
     Ok(list)
+}
+
+/// The first 300 chars of a response body, one line, appended to an error so the device log shows what the
+/// endpoint actually answered (the only window into a catalog rejection - e.g. a client_version gate's payload).
+fn body_hint(body: &str) -> String {
+    let b: String = body.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(300).collect();
+    if b.is_empty() { String::new() } else { format!("; body starts: {b}") }
 }
 
 /// Source of the account's model catalog: `(auth, token key) -> catalog entries`. Default `fetch_codex_models`; tests inject a stub.
@@ -1104,4 +1111,34 @@ fn an_unrecognised_fetch_error_keeps_the_generic_line() {
         assert_eq!(e["contextWindow"], json!(272000), "no window from the endpoint: the rule's");
         assert_eq!(e["reasoning"]["defaultLevel"], json!("high"), "no default from the endpoint: the rule's highest declared");
     }
+
+#[test]
+fn a_non_2xx_answer_keeps_the_response_body_in_the_error() {
+    let (url, _seen) = models_endpoint(403, r#"{"error":{"message":"unsupported client_version, upgrade required"}}"#);
+    let auth = AuthManager::new(Arc::new(MemoryTokenStore::default()));
+    auth.save(PROVIDER_KEY, &signed_in_session()).unwrap();
+    let e = fetch_codex_models_at(&format!("{url}?client_version={CODEX_CLIENT_VERSION}"), &auth, PROVIDER_KEY, Duration::from_secs(5)).unwrap_err();
+    assert!(e.contains("the models endpoint answered HTTP 403"), "{e}");
+    assert!(e.contains("unsupported client_version, upgrade required"), "the body the endpoint answered with: {e}");
+    assert_eq!(discovery_from_error(&e)["code"], json!("http_403"), "the status is still read out of the error");
+}
+
+#[test]
+fn an_empty_catalog_error_keeps_the_response_body() {
+    let (url, _seen) = models_endpoint(200, r#"{"models":[]}"#);
+    let auth = AuthManager::new(Arc::new(MemoryTokenStore::default()));
+    auth.save(PROVIDER_KEY, &signed_in_session()).unwrap();
+    let e = fetch_codex_models_at(&format!("{url}?client_version={CODEX_CLIENT_VERSION}"), &auth, PROVIDER_KEY, Duration::from_secs(5)).unwrap_err();
+    assert!(e.contains("no visible models"), "{e}");
+    assert!(e.contains(r#"{"models":[]}"#), "what the endpoint answered: {e}");
+    assert_eq!(discovery_from_error(&e)["code"], json!("empty_catalog"));
+}
+
+#[test]
+fn the_body_hint_is_capped_at_300_chars_and_kept_to_one_line() {
+    assert_eq!(body_hint("line one\nline two"), "; body starts: line one line two");
+    let h = body_hint(&"x".repeat(400));
+    assert_eq!(h.len(), "; body starts: ".len() + 300, "capped at 300 chars");
+    assert!(body_hint("").is_empty() && body_hint(" \n\t ").is_empty());
+}
 }

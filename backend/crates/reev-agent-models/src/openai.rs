@@ -88,6 +88,10 @@ fn tool_args_string(input: &Value) -> String { if input.is_null() { "{}".into() 
 /// reference does instead of a delete (apps/zcode-cli/packages/adapters/src/model/adaptive-invalid-param-fetch.ts:20-26).
 pub const REMOVABLE_PARAMS: [&str; 5] = ["enable_thinking", "thinking", "reasoning_effort", "reasoning", "max_completion_tokens"];
 
+/// How many times one turn may drop a named param and re-send. A server that complains about one field at a time needs
+/// one attempt per field; three covers the common case without turning a broken endpoint into a request loop.
+pub const MAX_STRIP_RETRIES: u32 = 3;
+
 /// The body to send once more after a server rejects one of [`REMOVABLE_PARAMS`] by name, or `None` when this is not
 /// that case. Only a 4xx whose message names the param, and only a param the body actually carries: a rejection that
 /// names nothing we sent is not ours to fix. `max_completion_tokens` is renamed to `max_tokens` (the reference keeps the

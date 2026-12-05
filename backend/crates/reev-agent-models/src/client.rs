@@ -273,7 +273,7 @@ impl ModelProvider for HttpModelClient {
         let mut body = serde_json::to_vec(&self.build_body(req)?).map_err(|e| ModelError::Config(e.to_string()))?;
         let mut attempt = 0u32;
         let mut refreshed = false;
-        let mut stripped = false;
+        let mut strips = 0u32;
         let mut moved = false;
         let mut waited = std::time::Duration::ZERO;
         let started = std::time::Instant::now();
@@ -284,14 +284,15 @@ impl ModelProvider for HttpModelClient {
             { let mut l = self.last.lock().unwrap_or_else(|e| e.into_inner()); l.attempts = attempt; l.total_ms = started.elapsed().as_millis() as u64; }
             let e = match r { Ok(t) => return Ok(t), Err(e) => e };
             if matches!(e, ModelError::Cancelled) { return Err(e); }
-            // A server that names a param we injected: drop that one and send once more. Once per turn, only for
-            // openai-chat-completions, only before anything streamed, and only a rejection that names the param - a
-            // blind strip on every 400 would turn one clear error into two requests and a vaguer one.
-            if !emitted && !stripped {
+            // A server that names a param we injected: drop that one and send once more, up to MAX_STRIP_RETRIES times
+            // (a server that complains one field at a time needs one attempt per field). Only for
+            // openai-chat-completions, only before anything streamed, and only a rejection that names a param the body
+            // carries - a blind strip on every 400 would turn one clear error into a pile of vaguer ones.
+            if !emitted && strips < openai::MAX_STRIP_RETRIES {
                 if let ModelError::BadRequest { status, message } = &e {
                     if self.endpoint.api_type == ApiType::OpenAiChat {
                         if let Some(next) = openai::strip_rejected_param(&body, *status, message) {
-                            stripped = true;
+                            strips += 1;
                             body = next;
                             sink(StreamEvent::Retrying { attempt, delay: std::time::Duration::ZERO, reason: format!("removed a parameter the server refused: {message}") });
                             continue;

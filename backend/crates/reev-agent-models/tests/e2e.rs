@@ -120,6 +120,40 @@ fn a_named_parameter_rejection_is_retried_once_without_it() {
 }
 
 #[test]
+fn a_server_that_complains_one_field_at_a_time_is_stripped_field_by_field() {
+    let (url, seen) = serve(vec![
+        err(400, r#"{"error":{"message":"Unrecognized request argument: enable_thinking"}}"#, vec![("Content-Type", "application/json")]),
+        err(400, r#"{"error":{"message":"Unrecognized request argument: reasoning_effort"}}"#, vec![("Content-Type", "application/json")]),
+        ok(chat_stream("hi")),
+    ]);
+    let c = client(&url, ApiType::OpenAiChat, "gpt-5.4", Arc::new(StaticKey("sk-test".into())))
+        .with_reasoning_mapping(Some(r#"{"enable_thinking": true, "reasoning_effort": "high"}"#.into()))
+        .unwrap();
+    let r = c.stream_turn(&req(), &CancelToken::new(), &mut |_| {}).unwrap();
+    assert_eq!(r.text(), "hi");
+    let s = seen.lock().unwrap();
+    assert_eq!(s.len(), 3, "one request per rejected field, then the good one");
+    assert!(s[0].1.get("enable_thinking").is_some() && s[0].1.get("reasoning_effort").is_some());
+    assert!(s[1].1.get("enable_thinking").is_none() && s[1].1.get("reasoning_effort").is_some(), "only the first field went");
+    assert!(s[2].1.get("enable_thinking").is_none() && s[2].1.get("reasoning_effort").is_none(), "both gone on the last attempt");
+}
+
+#[test]
+fn the_strip_retries_are_bounded_and_then_the_error_surfaces() {
+    let mut resps = vec![];
+    for f in ["enable_thinking", "thinking", "reasoning_effort", "reasoning"] {
+        resps.push(err(400, &format!(r#"{{"error":{{"message":"Unrecognized request argument: {f}"}}}}"#), vec![("Content-Type", "application/json")]));
+    }
+    let (url, seen) = serve(resps);
+    let c = client(&url, ApiType::OpenAiChat, "gpt-5.4", Arc::new(StaticKey("sk-test".into())))
+        .with_reasoning_mapping(Some(r#"{"enable_thinking": true, "thinking": {"type": "enabled"}, "reasoning_effort": "high", "reasoning": {"effort": "high"}}"#.into()))
+        .unwrap();
+    let e = c.stream_turn(&req(), &CancelToken::new(), &mut |_| {}).unwrap_err();
+    assert!(matches!(e, ModelError::BadRequest { status: 400, .. }), "the server's own error once the budget is spent: {e:?}");
+    assert_eq!(seen.lock().unwrap().len(), 4, "the first request plus three strip attempts, then it stops");
+}
+
+#[test]
 fn a_rejection_that_names_no_parameter_surfaces_unchanged() {
     let (url, seen) = serve(vec![err(400, r#"{"error":{"message":"invalid model for this account"}}"#, vec![("Content-Type", "application/json")])]);
     let c = client(&url, ApiType::OpenAiChat, "gpt-5.4", Arc::new(StaticKey("sk-test".into())))

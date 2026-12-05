@@ -5,7 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_state/reev_state.dart' as rs;
 
 import '../l10n/app_localization.dart';
-import 'background_notifier.dart' show runtimeRestartProvider;
+import 'background_notifier.dart'
+    show reevRuntimeChannelProvider, runtimeRestartProvider;
 import 'network_state.dart';
 
 /// Keeps the hub socket alive after a good start. The WS client never
@@ -19,6 +20,8 @@ class ConnectionSupervisor {
     required this.connect,
     required this.isReady,
     this.restart,
+    this.stoppedByUser,
+    this.start,
     this.delays = const [
       Duration(milliseconds: 250),
       Duration(seconds: 1),
@@ -34,9 +37,23 @@ class ConnectionSupervisor {
   final Future<void> Function() connect;
   final bool Function() isReady;
   final Future<void> Function()? restart;
+
+  /// Native truth for "the user stopped the hub". While true a dead socket is
+  /// a deliberate state, not a failure: no retries, no banner, no automatic
+  /// restart. It has to be checked BEFORE the native state, because a stopped
+  /// hub reports `starting` (no endpoint, no error) and would otherwise look
+  /// exactly like a slow start and retry forever.
+  final Future<bool> Function()? stoppedByUser;
+
+  /// Explicit start behind the stopped strip's button.
+  final Future<void> Function()? start;
   final List<Duration> delays;
   final int restartAfter;
   final ValueNotifier<bool> lost = ValueNotifier(false);
+
+  /// The hub is down because the user stopped it. Drives a stopped strip with
+  /// an explicit Start instead of a reconnect banner.
+  final ValueNotifier<bool> stopped = ValueNotifier(false);
   late final StreamSubscription<rs.ReevConnectionState> _sub;
   bool _everReady = false;
   bool _running = false;
@@ -54,16 +71,61 @@ class ConnectionSupervisor {
   }
 
   /// App came back to the foreground: re-check a socket that may have died.
+  ///
+  /// Re-arms the single restart attempt first. A restart started from the
+  /// background can be refused by the platform (startForegroundService is not
+  /// allowed there on API 31+), which used to spend the one attempt and leave
+  /// the app unable to ever recover.
   void onResume() {
+    _restarted = false;
     if (_everReady && !isReady()) unawaited(recover());
+  }
+
+  /// The user asked to start the hub again from the stopped strip.
+  Future<void> startExplicitly() async {
+    stopped.value = false;
+    _restarted = false;
+    _everReady = true;
+    final s = start ?? restart;
+    if (s != null) {
+      try {
+        await s();
+      } catch (_) {
+        // The supervisor's own retries and the strip report the outcome.
+      }
+    }
+    unawaited(recover());
+  }
+
+  /// True when the native side says the user stopped the hub. A check that
+  /// fails (no plugin, desktop, tests) is "not stopped": the ordinary
+  /// reconnect path must keep working where the flag does not exist.
+  Future<bool> _userStopped() async {
+    final f = stoppedByUser;
+    if (f == null) return false;
+    try {
+      return await f();
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> recover() async {
     if (_running || _disposed) return;
     _running = true;
-    lost.value = true;
     var fails = 0;
     try {
+      // A hub the user stopped is not a failure to reconnect to. Saying so
+      // here is what makes Stop look like Stop instead of four seconds of
+      // retries and a silent restart.
+      if (await _userStopped()) {
+        _restarted = false;
+        stopped.value = true;
+        lost.value = false;
+        return;
+      }
+      stopped.value = false;
+      lost.value = true;
       while (!_disposed) {
         try {
           await connect();
@@ -73,6 +135,13 @@ class ConnectionSupervisor {
           fails++;
         }
         if (fails >= restartAfter && !_restarted && restart != null) {
+          // The stop can land between the last failure and the restart.
+          if (await _userStopped()) {
+            _restarted = false;
+            stopped.value = true;
+            lost.value = false;
+            return;
+          }
           _restarted = true;
           await restart!();
           return;
@@ -88,6 +157,7 @@ class ConnectionSupervisor {
     _disposed = true;
     unawaited(_sub.cancel());
     lost.dispose();
+    stopped.dispose();
   }
 }
 
@@ -116,6 +186,12 @@ class _ConnHostState extends ConsumerState<ReevConnectionHost>
         connect: c.ensureConnected,
         isReady: () => c.isReady,
         restart: ref.read(runtimeRestartProvider),
+        // Native truth for "the user stopped this", checked before the state
+        // (a stopped hub still reports `starting`).
+        stoppedByUser: () async =>
+            (await ref.read(reevRuntimeChannelProvider).startState())
+                .stoppedByUser,
+        start: ref.read(runtimeRestartProvider),
       );
     }
   }
@@ -146,13 +222,59 @@ class _ConnHostState extends ConsumerState<ReevConnectionHost>
         // and the internet strip shows on its own even with no WS supervisor.
         child: sup == null
             ? const OfflineStrip()
+            // A hub the user stopped is not a lost connection: it gets its own
+            // strip and an explicit Start, and it outranks the lost strip
+            // because nothing is being retried behind it.
             : ValueListenableBuilder<bool>(
-                valueListenable: sup.lost,
-                builder: (context, lost, _) =>
-                    lost ? const _LostStrip() : const OfflineStrip(),
+                valueListenable: sup.stopped,
+                builder: (context, stopped, _) => stopped
+                    ? HubStoppedStrip(
+                        onStart: () => unawaited(sup.startExplicitly()))
+                    : ValueListenableBuilder<bool>(
+                        valueListenable: sup.lost,
+                        builder: (context, lost, _) =>
+                            lost ? const _LostStrip() : const OfflineStrip(),
+                      ),
               ),
       ),
     ]);
+  }
+}
+
+/// The hub is down because the user stopped it. Says what that means for
+/// their work and offers the one action that helps; it deliberately does not
+/// look like the reconnect banner, because nothing is being retried.
+class HubStoppedStrip extends StatelessWidget {
+  const HubStoppedStrip({super.key, required this.onStart});
+
+  final VoidCallback onStart;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: colors.surfaceContainerHighest,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 2, 8, 2),
+          child: Row(children: [
+            Expanded(
+              child: Text(
+                context.r.runtimeHubStoppedBody,
+                key: const Key('hub-stopped-strip'),
+                style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12),
+              ),
+            ),
+            TextButton(
+              key: const Key('hub-stopped-start'),
+              onPressed: onStart,
+              child: Text(context.r.runtimeHubStoppedStart),
+            ),
+          ]),
+        ),
+      ),
+    );
   }
 }
 

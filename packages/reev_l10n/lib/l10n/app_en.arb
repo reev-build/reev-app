@@ -32888,7 +32888,8 @@
     "description": "Composer toolbar pill: short form of composerChooseThought"
   },
   "composerConnectionLost": "Connection lost. Reconnecting…",
-  "@composerConnectionLost": {
+  "runtimeHubStoppedBody": "The hub is stopped, so nothing runs until you start it.",
+  "runtimeHubStoppedStart": "Start",  "@composerConnectionLost": {
     "description": "Source key: composer.connectionLost"
   },
   "composerNoWorkspace": "No folder selected for this chat.",

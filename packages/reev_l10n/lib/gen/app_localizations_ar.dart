@@ -24776,6 +24776,13 @@ class ReevL10nAr extends ReevL10n {
   String get composerConnectionLost => 'انقطع الاتصال. جارٍ إعادة الاتصال…';
 
   @override
+  String get runtimeHubStoppedBody =>
+      'الخدمة متوقفة، فلن يعمل أي شيء حتى تشغّلها.';
+
+  @override
+  String get runtimeHubStoppedStart => 'تشغيل';
+
+  @override
   String get composerNoWorkspace => 'لم يتم اختيار مجلد لهذه المحادثة.';
 
   @override

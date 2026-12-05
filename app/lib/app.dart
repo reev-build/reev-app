@@ -13,6 +13,7 @@ import 'shell/network_state.dart';
 import 'shell/settings_watcher.dart';
 import 'shell/slots.dart';
 import 'shell/shortcut_intake.dart';
+import 'shell/run_active_keeper.dart';
 
 /// User ruling: every page transition is a horizontal slide, mirrored in RTL
 /// (Arabic). Theme-level pages (Navigator pushes, MaterialPageRoute) use the
@@ -80,6 +81,9 @@ class _ReevAppState extends ConsumerState<ReevApp> {
     // Connectivity source of truth: mounted once here so it is live for the
     // whole session (composer gate, offline strip, network-only actions).
     ref.watch(networkWatchProvider);
+    // Holds the Android wake lock while any run is active (the keeper is
+    // driven by appBusyProvider; watching it here keeps it alive app-wide).
+    ref.watch(runActiveKeeperProvider);
     final platform = MediaQuery.platformBrightnessOf(context);
     // Fonts come from ReevTheme (package-prefixed bundled Noto). No font
     // redeclaration here and no system fonts.

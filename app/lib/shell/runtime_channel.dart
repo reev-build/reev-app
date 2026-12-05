@@ -15,9 +15,15 @@ class ReevRuntimeEndpoint {
 enum ReevNotifyKind { approval, done }
 
 class RuntimeStartState {
-  const RuntimeStartState(this.state, this.error);
+  const RuntimeStartState(this.state, this.error, {this.stoppedByUser = false});
   final String state;
   final String? error;
+
+  /// True when the user stopped the hub from the notification. Always present
+  /// natively and cleared by any start. A stopped hub still reports
+  /// [state] as `starting` - there is no endpoint and no error - so read this
+  /// BEFORE the state or a deliberate stop looks like a slow start.
+  final bool stoppedByUser;
 }
 
 class RuntimeStartResult {
@@ -48,7 +54,8 @@ class ReevRuntimeChannel {
   Future<RuntimeStartState> startState() async {
     try {
       final m = await _ch.invokeMapMethod<String, Object?>('startState');
-      return RuntimeStartState('${m?['state'] ?? 'starting'}', m?['error'] as String?);
+      return RuntimeStartState('${m?['state'] ?? 'starting'}',
+          m?['error'] as String?, stoppedByUser: m?['stoppedByUser'] == true);
     } on MissingPluginException {
       return const RuntimeStartState('ready', null);
     } on PlatformException catch (e) {
@@ -103,6 +110,21 @@ class ReevRuntimeChannel {
     Duration poll = const Duration(milliseconds: 150),
   }) async =>
       (await startAndWaitResult(timeout: timeout, poll: poll)).endpoint;
+
+  /// Tells the foreground service whether a run is active, which is what the
+  /// wake lock hangs on: true acquires (native caps one acquire at 20 minutes,
+  /// so callers re-send at least every 10), false releases. Never fatal - on
+  /// tests and desktop there is no service, and a missed call only costs the
+  /// lock, never the run.
+  Future<void> setRunActive(bool active) async {
+    try {
+      await _ch.invokeMethod<void>('setRunActive', {'active': active});
+    } on MissingPluginException {
+      // Tests and desktop: there is no service to hold a lock.
+    } on PlatformException {
+      // Non-fatal: the run continues, it just may not survive the screen off.
+    }
+  }
 
   Future<void> setSecure(bool on) =>
       _ch.invokeMethod<void>('setSecure', {'on': on});

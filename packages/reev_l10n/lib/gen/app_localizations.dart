@@ -42754,6 +42754,18 @@ abstract class ReevL10n {
   /// **'Connection lost. Reconnecting…'**
   String get composerConnectionLost;
 
+  /// No description provided for @runtimeHubStoppedBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The hub is stopped, so nothing runs until you start it.'**
+  String get runtimeHubStoppedBody;
+
+  /// No description provided for @runtimeHubStoppedStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Start'**
+  String get runtimeHubStoppedStart;
+
   /// Source key: composer.noWorkspace
   ///
   /// In en, this message translates to:

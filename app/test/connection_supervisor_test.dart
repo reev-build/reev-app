@@ -83,4 +83,125 @@ void main() {
     expect(tries, 2);
     s.dispose();
   });
+  _stopTests();
+}
+
+// --- hub death vs "the user stopped it" -------------------------------------
+//
+// Two states the app could not tell apart: a hub the user stopped from the
+// notification, and a hub that died. A stop used to look like a failure - the
+// lost strip, four seconds of retries, then a silent restart, so Stop appeared
+// to do nothing - and a restart attempted from the background spent the single
+// attempt and left the app unable to recover at all.
+void _stopTests() {
+  const fast = [Duration(milliseconds: 1)];
+
+  test('a hub the user stopped is not retried, restarted, or shown as lost',
+      () async {
+    final c = StreamController<ReevConnectionState>.broadcast();
+    var connects = 0, restarts = 0;
+    final s = ConnectionSupervisor(
+        states: c.stream,
+        connect: () async => connects++,
+        isReady: () => false,
+        restart: () async => restarts++,
+        stoppedByUser: () async => true,
+        delays: fast,
+        restartAfter: 3);
+    c.add(ReevConnectionState.ready);
+    await Future<void>.delayed(Duration.zero);
+    c.add(ReevConnectionState.disconnected);
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(connects, 0, reason: 'a stopped hub must not be reconnected to');
+    expect(restarts, 0, reason: 'and must not be restarted behind his back');
+    expect(s.lost.value, isFalse, reason: 'Stop is not a connection failure');
+    expect(s.stopped.value, isTrue);
+    s.dispose();
+  });
+
+  test('a stop landing mid-retry ends the loop and the attempt is re-armed',
+      () async {
+    final c = StreamController<ReevConnectionState>.broadcast();
+    var restarts = 0;
+    var stopped = false;
+    final s = ConnectionSupervisor(
+        states: c.stream,
+        connect: () async {
+          stopped = true; // the user taps Stop while we are retrying
+          throw StateError('down');
+        },
+        isReady: () => false,
+        restart: () async => restarts++,
+        stoppedByUser: () async => stopped,
+        delays: fast,
+        restartAfter: 3);
+    c.add(ReevConnectionState.ready);
+    await Future<void>.delayed(Duration.zero);
+    c.add(ReevConnectionState.disconnected);
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    expect(restarts, 0);
+    expect(s.stopped.value, isTrue);
+    s.dispose();
+  });
+
+  test('resume re-arms the one restart attempt spent in the background',
+      () async {
+    final c = StreamController<ReevConnectionState>.broadcast();
+    var restarts = 0;
+    final s = ConnectionSupervisor(
+        states: c.stream,
+        connect: () async => throw StateError('down'),
+        isReady: () => false,
+        restart: () async => restarts++,
+        delays: fast,
+        restartAfter: 2);
+    c.add(ReevConnectionState.ready);
+    await Future<void>.delayed(Duration.zero);
+    c.add(ReevConnectionState.disconnected);
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    expect(restarts, 1, reason: 'one attempt, as before');
+
+    // A second death before resume still cannot restart: the attempt is spent.
+    c.add(ReevConnectionState.disconnected);
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    expect(restarts, 1);
+
+    // Coming back to the foreground re-arms it, so the app can recover at all.
+    s.onResume();
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    expect(restarts, 2, reason: 'resume must re-arm the attempt');
+    s.dispose();
+  });
+
+  test('startExplicitly clears the stopped state and reconnects', () async {
+    final c = StreamController<ReevConnectionState>.broadcast();
+    var connects = 0, starts = 0;
+    var stopped = true;
+    final s = ConnectionSupervisor(
+        states: c.stream,
+        connect: () async {
+          connects++;
+          stopped = false;
+        },
+        isReady: () => false,
+        start: () async {
+          starts++;
+          stopped = false;
+        },
+        stoppedByUser: () async => stopped,
+        delays: fast);
+    c.add(ReevConnectionState.ready);
+    await Future<void>.delayed(Duration.zero);
+    c.add(ReevConnectionState.disconnected);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(s.stopped.value, isTrue);
+
+    await s.startExplicitly();
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(starts, 1);
+    expect(s.stopped.value, isFalse);
+    expect(connects, greaterThanOrEqualTo(1));
+    s.dispose();
+  });
+
 }

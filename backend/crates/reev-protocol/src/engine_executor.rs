@@ -324,7 +324,10 @@ impl EngineExecutor {
         let (Some(provider), Some(model)) = (provider, model) else {
             return Self::fail("proto.invalidPayload", "switchModelConfig needs provider and model");
         };
-        if let Err((c, m)) = self.raw_logged("setModel", json!({"sessionId": sid, "model": {"provider": provider, "modelId": model}})) {
+        // The engine reads a selection's provider under `providerId` (the protocol `modelSelection` shape, which is
+        // also what `apply_submission_state` sends); `provider` left it empty, so the model gate refused every pick
+        // with `unknown provider ""` and the pill reverted.
+        if let Err((c, m)) = self.raw_logged("setModel", json!({"sessionId": sid, "model": {"providerId": provider, "modelId": model}})) {
             return Self::fail(&c, &m);
         }
         if let Some(thought) = thought {
@@ -917,6 +920,53 @@ mod tests {
         }))
         .unwrap()
     }
+    struct CaptureSwitch(Arc<Mutex<Vec<(String, Value)>>>);
+    impl crate::services::Service for CaptureSwitch {
+        fn channel(&self) -> &'static str { "zcode-session" }
+        fn commands(&self) -> &'static [&'static str] { &["setModel", "setThoughtLevel"] }
+        fn call(&self, c: &str, p: Value) -> crate::services::SvcResult {
+            self.0.lock().unwrap_or_else(|e| e.into_inner()).push((c.to_string(), p.clone()));
+            Ok(json!({}))
+        }
+    }
+
+    fn switch_env(payload: Value) -> CommandEnvelope {
+        serde_json::from_value(json!({
+            "commandId": "c1", "clientId": "cl", "sessionId": "s1",
+            "type": "switchModelConfig", "payload": payload, "baseRevision": 1, "issuedAt": 1,
+        }))
+        .unwrap()
+    }
+
+    // The engine's model gate resolves a selection by `providerId` (`ProviderDirectory::find_selection`); a pick sent
+    // under `provider` resolved to `unknown provider ""` and every switch was refused. This pins the wire shape, and
+    // that a model with no reasoning levels still sets the model and sends no level.
+    #[test]
+    fn a_pick_sends_the_protocol_provider_id_to_the_engine() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let mut r = ServiceRegistry::new();
+        r.register(Arc::new(CaptureSwitch(seen.clone())));
+        let ex = EngineExecutor { services: r, bridge: Mutex::new(None) };
+        let res = ex.execute(&switch_env(json!({"provider": "custom-beta", "model": "m1", "thought": "high"})), &publisher());
+        assert_eq!(res.status, crate::command::AckStatus::Accepted, "{res:?}");
+        let calls = seen.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let set = calls.iter().find(|(c, _)| c == "setModel").expect("setModel was called").1.clone();
+        assert_eq!(set["sessionId"], json!("s1"));
+        assert_eq!(set["model"]["providerId"], json!("custom-beta"), "{set}");
+        assert_eq!(set["model"]["modelId"], json!("m1"), "{set}");
+        assert!(set["model"].get("provider").is_none(), "the engine has no `provider` key: {set}");
+        let thought = calls.iter().find(|(c, _)| c == "setThoughtLevel").expect("setThoughtLevel was called").1.clone();
+        assert_eq!(thought["thoughtLevel"], json!("high"));
+        // A model that declares no reasoning levels sends no level at all, and the pick still sets the model.
+        let res = ex.execute(&switch_env(json!({"provider": "custom-beta", "model": "m2"})), &publisher());
+        assert_eq!(res.status, crate::command::AckStatus::Accepted, "{res:?}");
+        let calls = seen.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        assert_eq!(calls.len(), 3, "one more setModel and no setThoughtLevel: {calls:?}");
+        assert_eq!(calls[2].0, "setModel");
+        assert_eq!(calls[2].1["model"]["providerId"], json!("custom-beta"));
+        assert_eq!(calls[2].1["model"]["modelId"], json!("m2"));
+    }
+
     // A refused pick has to leave the engine's own words in logcat, not just "the pill reverted".
     #[test]
     fn the_switch_line_carries_the_verdict_and_the_engine_message() {

@@ -4,7 +4,7 @@
 //! `handoff` directive the user's own policy issued. A subagent can never call any of this itself.
 use crate::mcp::write_text_atomic;
 use serde_json::{json, Map, Value};
-use std::{fs, path::{Path, PathBuf}};
+use std::{collections::HashMap, fs, path::{Path, PathBuf}, sync::{Mutex, OnceLock}};
 
 pub const MAX_RUNS: usize = 200;
 pub const MAX_BRIEF: usize = 20_000;
@@ -32,10 +32,48 @@ fn chain_len(runs: &[Value], run_id: &str) -> u32 {
 }
 
 fn s<'a>(v: &'a Value, k: &str) -> &'a str { v.get(k).and_then(|x| x.as_str()).unwrap_or("") }
+/// Alias so the signature builder above can call it before this point in the file.
+fn s_(v: &Value, k: &str) -> &str { s(v, k) }
 fn u(v: &Value, k: &str) -> Option<u64> { v.get(k).and_then(|x| x.as_u64()) }
 
 #[derive(Default)]
 struct Db { runs: Vec<Value>, policy: Option<Value> }
+
+/// What has to reach the disk, as opposed to what only feeds the next decision. A run's metrics move on
+/// every model step; its identity, status and directives move a handful of times in its whole life.
+const SIG_FIELDS: &[&str] = &["runId", "childSessionId", "title", "status", "lastDirective", "handoffOf"];
+const SIG_FLAGS: &[&str] = &["actionPending", "armed", "backstopArmed", "directiveOpen"];
+
+fn structural_sig(d: &Db) -> String {
+    let mut s = String::with_capacity(d.runs.len() * 96 + 64);
+    for r in &d.runs {
+        for k in SIG_FIELDS {
+            s.push_str(s_(r, k));
+            s.push('\u{1}');
+        }
+        for k in SIG_FLAGS {
+            s.push(if r[k] == true { '1' } else { '0' });
+        }
+        if let Some(t) = u(r, "thresholdOverride") {
+            s.push_str(&t.to_string());
+        }
+        s.push('\u{2}');
+    }
+    s.push('\u{3}');
+    s.push_str(&d.policy.as_ref().map(|p| p.to_string()).unwrap_or_default());
+    s
+}
+
+struct Cached { db: Db, sig: String }
+
+/// One entry per runs file, shared by every `Store` in the process: the service builds a `Store` per
+/// call, and re-reading and re-writing the whole file on every model step was the cost that mattered.
+fn cache() -> &'static Mutex<HashMap<PathBuf, Cached>> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, Cached>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn snapshot(d: &Db) -> Db { Db { runs: d.runs.clone(), policy: d.policy.clone() } }
 
 /// What a call changed, for the broadcast layer.
 #[derive(Debug, Default)]
@@ -44,16 +82,36 @@ pub struct Events { pub changed: Vec<(String, String, f64)>, pub progress: Optio
 impl Store {
     pub fn new(dir: &Path) -> Self { Store { path: dir.join("subagent-runs.json") } }
     fn load(&self) -> Db {
+        if let Some(c) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(&self.path) {
+            return snapshot(&c.db);
+        }
         let v: Value = fs::read_to_string(&self.path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}));
-        Db { runs: v.get("runs").and_then(|a| a.as_array()).cloned().unwrap_or_default(), policy: v.get("policy").cloned() }
+        let d = Db { runs: v.get("runs").and_then(|a| a.as_array()).cloned().unwrap_or_default(), policy: v.get("policy").cloned() };
+        let sig = structural_sig(&d);
+        cache().lock().unwrap_or_else(|e| e.into_inner()).insert(self.path.clone(), Cached { db: snapshot(&d), sig });
+        d
     }
     fn save(&self, d: &mut Db) -> R<()> {
         // keep running records; drop the oldest terminal ones beyond the cap
         while d.runs.len() > MAX_RUNS {
             match d.runs.iter().position(|r| TERMINAL.contains(&s(r, "status"))) { Some(i) => { d.runs.remove(i); } None => break }
         }
+        let sig = structural_sig(d);
+        // A report that only moved the numbers leaves the file alone: memory stays current, and the next
+        // change that matters (a status, a directive, a new or healed run) flushes the latest metrics too.
+        {
+            let mut c = cache().lock().unwrap_or_else(|e| e.into_inner());
+            let entry = c.entry(self.path.clone()).or_insert_with(|| Cached { db: snapshot(d), sig: sig.clone() });
+            if entry.sig == sig {
+                entry.db = snapshot(d);
+                return Ok(());
+            }
+        }
         if let Some(p) = self.path.parent() { fs::create_dir_all(p).map_err(|e| Err::Invalid(e.to_string()))?; }
-        write_text_atomic(&self.path, &serde_json::to_string_pretty(&json!({"runs": d.runs, "policy": d.policy})).unwrap()).map_err(|e| Err::Invalid(e.to_string()))
+        let text = serde_json::to_string_pretty(&json!({"runs": d.runs, "policy": d.policy})).unwrap();
+        write_text_atomic(&self.path, &text).map_err(|e| Err::Invalid(e.to_string()))?;
+        cache().lock().unwrap_or_else(|e| e.into_inner()).insert(self.path.clone(), Cached { db: snapshot(d), sig });
+        Ok(())
     }
 
     pub fn policy(&self) -> Value { self.load().policy.unwrap_or_else(default_policy) }
@@ -329,5 +387,74 @@ mod run_identity_tests {
         assert_eq!(rows[0]["childSessionId"], json!("ses_a"));
         assert_eq!(rows[0]["title"], json!("Look at the parser"));
         let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod write_throttle_tests {
+    use super::*;
+
+    fn store() -> (Store, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("reev-runs-throttle-{}-{}", std::process::id(), uniq()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        (Store::new(&dir), dir)
+    }
+
+    fn uniq() -> u128 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0) }
+
+    fn feed(st: &Store, extra: Value) {
+        let mut ev = Events::default();
+        let mut p = json!({"runId": "run-ses_a", "parentSessionId": "ses_p", "agentName": "Explore", "depth": 1,
+            "tokensUsed": 10, "contextWindow": 200000, "turns": 1, "childSessionId": "ses_a", "title": "T"});
+        for (k, v) in extra.as_object().unwrap() { p[k.as_str()] = v.clone(); }
+        st.report(&p, 1, &mut ev).unwrap();
+    }
+
+    fn file(dir: &Path) -> String { fs::read_to_string(dir.join("subagent-runs.json")).unwrap_or_default() }
+
+    /// The cost that mattered: report() ran once per model step per child, and each call re-read and
+    /// rewrote the whole file to change one row's numbers.
+    #[test]
+    fn a_metrics_only_report_does_not_rewrite_the_file() {
+        let (st, dir) = store();
+        feed(&st, json!({}));
+        let first = file(&dir);
+        assert!(first.contains("\"running\""), "the new run reached the disk");
+        feed(&st, json!({"tokensUsed": 999999, "turns": 7}));
+        assert_eq!(first, file(&dir), "a metrics-only report rewrote the file");
+        // the numbers are not lost: the next change that matters flushes them
+        let mut ev = Events::default();
+        st.run_finished("run-ses_a", "done", &mut ev).unwrap();
+        let third = file(&dir);
+        assert!(third.contains("999999"), "the flush carried the latest metrics");
+        assert!(third.contains("\"done\""), "and the status change");
+    }
+
+    #[test]
+    fn a_status_change_reaches_the_disk_immediately() {
+        let (st, dir) = store();
+        feed(&st, json!({}));
+        let mut ev = Events::default();
+        st.stop("run-ses_a", "user", &mut ev).unwrap();
+        assert!(file(&dir).contains("\"stopping\""), "a stop must be durable at once");
+    }
+
+    #[test]
+    fn a_healed_row_is_written_when_its_identity_appears() {
+        let (st, dir) = store();
+        feed(&st, json!({"childSessionId": "", "title": ""}));
+        feed(&st, json!({"childSessionId": "ses_a", "title": "Look at the parser"}));
+        let f = file(&dir);
+        assert!(f.contains("ses_a") && f.contains("Look at the parser"), "identity changes are structural");
+    }
+
+    #[test]
+    fn the_cache_serves_the_next_read() {
+        let (st, dir) = store();
+        feed(&st, json!({}));
+        // a second Store on the same path sees the run without re-reading the file
+        let st2 = Store::new(&dir);
+        assert_eq!(st2.list(None, None).len(), 1);
     }
 }

@@ -989,11 +989,18 @@ impl Engine {
             if model.is_some() {
                 m.model = model;
             }
+            let had_selection = selection.is_some();
             if selection.is_some() {
                 m.model_selection = self.complete_selection(selection);
             }
             if thought.is_some() {
                 m.thought_level = thought;
+            } else if had_selection {
+                // A selection that names its level sets the session's level too: the send path reads
+                // `thought_level` first, so the two must not disagree.
+                if let Some(l) = crate::engine::modelswitch::selection_level(&m.model_selection) {
+                    m.thought_level = Some(l);
+                }
             }
             if let Some(md) = mode {
                 m.mode = md;

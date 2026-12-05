@@ -123,6 +123,66 @@ fn a_fresh_session_on_a_model_never_opened_sends_at_the_highest_level() {
     let _ = std::fs::remove_dir_all(file.parent().unwrap());
 }
 
+/// The level picked on the pill rides the model switch as the selection's level. The turn's request reads the
+/// session's stored `thought_level` before the selection's level, and a same-model switch used to be dropped as
+/// "already active", so the pick never landed and every request kept the level the session was created with.
+#[test]
+fn a_level_picked_on_the_pill_reaches_the_wire() {
+    let (url, seen) = serve(1);
+    let (file, pid) = doc(
+        "pill",
+        &url,
+        json!({"reasoningLevels": ["low", "high", "max"], "reasoningMapping": "{\"reasoning_effort\": reasoningLevel}"}),
+    );
+    let (_e, c) = engine(Arc::new(ProviderDirectory::from_file(file.clone())));
+    let id = c
+        .request("session/create", json!({"cwd": "/w", "mode": "yolo", "modelSelection": {"providerId": pid, "modelId": "stub-levels-multi"}}))
+        .unwrap()["session"]["sessionId"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // Created at the construction default: the highest declared level.
+    let snap = c.request("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(snap["settings"]["thoughtLevel"]["current"], json!("max"), "{snap}");
+    // The user picks "low": the pick is a switch to the same model with a different level.
+    c.request("session/setModel", json!({"sessionId": id, "modelSelection": {"providerId": pid, "modelId": "stub-levels-multi", "options": {"reasoningLevel": "low"}}}))
+        .expect("the pick is accepted as a switch");
+    let snap = c.request("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(snap["settings"]["thoughtLevel"]["current"], json!("low"), "the picked level becomes the session's: {snap}");
+    c.request("session/send", json!({"sessionId": id, "text": "hi"})).expect("send accepted");
+    let body = wire_body(&c, &id, &seen);
+    assert_eq!(body["reasoning_effort"], json!("low"), "the picked level reaches the wire: {body}");
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+/// Picking the level the session already carries is a no-op, not a revert loop; picking back to the model's
+/// default keeps that level explicitly on the session (it is not cleared), so the snapshot and the wire agree.
+#[test]
+fn picking_the_default_level_again_is_a_no_op_and_going_back_keeps_it() {
+    let (file, pid) = doc("pill-default", "http://127.0.0.1:9/v1", json!({"reasoningLevels": ["low", "high", "max"]}));
+    let (_e, c) = engine(Arc::new(ProviderDirectory::from_file(file.clone())));
+    let id = c
+        .request("session/create", json!({"cwd": "/w", "mode": "yolo", "modelSelection": {"providerId": pid, "modelId": "stub-levels-multi"}}))
+        .unwrap()["session"]["sessionId"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let sel = |lvl: &str| json!({"sessionId": id, "modelSelection": {"providerId": pid, "modelId": "stub-levels-multi", "options": {"reasoningLevel": lvl}}});
+    // The session was created at the construction default, "max"; picking "max" asks for what is already active.
+    let r = c.request("session/setModel", sel("max")).unwrap();
+    assert!(r["modelSwitch"]["pending"].is_null(), "no switch is queued for a no-op pick: {r}");
+    let snap = c.request("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(snap["settings"]["thoughtLevel"]["current"], json!("max"), "{snap}");
+    // A real pick moves it, and picking the default again keeps it rather than clearing the session's level.
+    c.request("session/setModel", sel("low")).unwrap();
+    let snap = c.request("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(snap["settings"]["thoughtLevel"]["current"], json!("low"), "{snap}");
+    c.request("session/setModel", sel("max")).unwrap();
+    let snap = c.request("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(snap["settings"]["thoughtLevel"]["current"], json!("max"), "back at the default keeps the level: {snap}");
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
 #[test]
 fn a_model_with_no_declared_levels_still_sends() {
     let (url, seen) = serve(1);

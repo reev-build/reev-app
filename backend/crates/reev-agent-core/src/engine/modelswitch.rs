@@ -8,7 +8,16 @@ const SEEN_IDS: usize = 16;
 fn same(a_model: &Option<String>, a_sel: &Option<Value>, b_model: &Option<String>, b_sel: &Option<Value>) -> bool {
     let id = |m: &Option<String>, s: &Option<Value>| s.as_ref().and_then(|v| v["modelId"].as_str()).map(String::from).or_else(|| m.clone());
     let prov = |s: &Option<Value>| s.as_ref().and_then(|v| v["providerId"].as_str()).map(String::from);
-    id(a_model, a_sel) == id(b_model, b_sel) && prov(a_sel) == prov(b_sel)
+    // The reasoning level is part of the target: picking another level on the same model is a real switch,
+    // not "already active". Without this the pill's pick was dropped as a no-op and the session kept sending
+    // the level it was created with.
+    let level = |s: &Option<Value>| s.as_ref().and_then(|v| v.pointer("/options/reasoningLevel")).and_then(Value::as_str).map(String::from);
+    id(a_model, a_sel) == id(b_model, b_sel) && prov(a_sel) == prov(b_sel) && level(a_sel) == level(b_sel)
+}
+
+/// The reasoning level a selection carries, if it names one.
+pub(crate) fn selection_level(sel: &Option<Value>) -> Option<String> {
+    sel.as_ref().and_then(|v| v.pointer("/options/reasoningLevel")).and_then(Value::as_str).filter(|l| !l.is_empty()).map(String::from)
 }
 
 fn target_json(m: &Option<String>, s: &Option<Value>) -> Value {
@@ -170,6 +179,12 @@ impl Engine {
             let from = target_json(&m.model, &m.model_selection);
             m.model = p.model.clone();
             m.model_selection = p.model_selection.clone();
+            // The turn's request reads the session's `thought_level` before the selection's level, so a switch
+            // that carries a level must move the session's level with it; otherwise the level picked on the pill
+            // never reaches the wire and every turn keeps the level the session was created with.
+            if let Some(l) = selection_level(&p.model_selection) {
+                m.thought_level = Some(l);
+            }
             m.updated_at = now_ms();
             if let Some(cid) = &p.client_id {
                 m.applied_switch_client_ids.push(cid.clone());

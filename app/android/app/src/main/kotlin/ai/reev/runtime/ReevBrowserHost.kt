@@ -28,10 +28,19 @@ import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-class ReevBrowserHost(private val ctx: Context, private val reply: (String) -> Unit) {
+class ReevBrowserHost(
+    private val ctx: Context,
+    private val reply: (String) -> Unit,
+    /** Hosts that may resolve to a private address. Empty by default; a preview listener adds
+     *  exactly one entry here rather than the host hard-coding a port. */
+    private val privateAddressAllowlist: Set<String> = emptySet(),
+) {
     private val ui = Handler(Looper.getMainLooper())
     private class Tab(val web: WebView, val key: String) { val console = ArrayDeque<String>() }
     private val tabs = HashMap<String, Tab>() // workspaceKey -> single-tab backend
+    /** Resolved-address refusal (DNS rebinding). Hosts on its allowlist skip the lookup; empty
+     *  until a preview listener exists, so today every private resolution is refused. */
+    private val resolver = PrivateAddressPolicy.Resolver()
     private var viewport = 1280 to 720
     // Bridge extensions (network/blocking/console/cookies/storage/emulation/throttle). The descriptor in
     // reev-agent-tools advertises exactly these ids; every command is implemented in ReevBrowserExt.
@@ -148,13 +157,28 @@ class ReevBrowserHost(private val ctx: Context, private val reply: (String) -> U
                 safeBrowsingEnabled = true
                 domStorageEnabled = true
             }
+            // stealth: named override "ua" (registry: reev-agent-tools::browser::stealth; native
+            // half: StealthOverrides). The system WebView UA announces itself with `; wv` and
+            // `Version/4.0`. Applied here, before the first load, so the very first request
+            // already carries Chrome's own string. null = the value was not a WebView UA, leave it.
+            if (StealthOverrides.UA in StealthOverrides.enabled(null)) {
+                StealthOverrides.chromeUserAgent(web.settings.userAgentString)
+                    ?.let { web.settings.userAgentString = it }
+            }
             CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
             web.setDownloadListener { _, _, _, _, _ -> /* downloads blocked */ }
             web.webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean =
                     try { checkUrl(r.url.toString()); false } catch (e: Blocked) { true }
                 override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? =
-                    try { checkUrl(r.url.toString()); ext.intercept(key, r) } catch (e: Blocked) { WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), "".byteInputStream()) }
+                    try {
+                        checkUrl(r.url.toString())
+                        // DNS rebinding: a public hostname that resolves to 127.0.0.1 passes the
+                        // string check above. Resolve and refuse here, on Chromium's background
+                        // thread - never on the UI thread. See PrivateAddressPolicy.
+                        resolver.refuseReason(r.url.host ?: "", privateAddressAllowlist)?.let { throw Blocked("$it: ${r.url.host}") }
+                        ext.intercept(key, r)
+                    } catch (e: Blocked) { WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), "".byteInputStream()) }
                 override fun onPageStarted(v: WebView, url: String?, favicon: Bitmap?) { ext.onPageStarted(key, v) }
                 override fun onReceivedHttpError(v: WebView, r: WebResourceRequest, e: WebResourceResponse) { ext.onHttpError(key, r, e.statusCode, e.responseHeaders) }
                 override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) { ext.onNetError(key, r, e.errorCode, e.description?.toString() ?: "") }

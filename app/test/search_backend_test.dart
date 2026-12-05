@@ -55,7 +55,7 @@ void main() {
               },
             ],
           };
-    final res = await HubSearchBackend(rec.rpc).messages('payment');
+    final res = await HubSearchBackend(() => rec.rpc).messages('payment');
     expect(res.ranking, RankingMode.relevance);
     expect(res.hits.single.explain.inTitle, isTrue);
     final terms = res.hits.single.explain.terms;
@@ -83,7 +83,7 @@ void main() {
               },
             ],
           };
-    final res = await HubSearchBackend(rec.rpc).messages('hello');
+    final res = await HubSearchBackend(() => rec.rpc).messages('hello');
     expect(res.ranking, RankingMode.relevance);
     expect(res.hits.single.explain.terms, isEmpty);
     expect(res.hits.single.explain.inTitle, isFalse);

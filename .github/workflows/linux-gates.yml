@@ -480,6 +480,93 @@ jobs:
   # installs the demo APK for one screen, and uploads the screenshots. It does
   # not replace a real device: notification dialogs, all-files access, keyboard
   # behaviour and real network stay on the device sweep.
+  kotlin-overrides:
+    # The JVM-testable half of the browser host: StealthOverrides.kt and
+    # PrivateAddressPolicy.kt are deliberately Android-free so they compile and run on a plain
+    # JVM. This job is the only place that half is checked without an emulator, and it is the
+    # reason those two files must stay free of Android imports. Cheap, so it runs every time.
+    needs: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - name: kotlin compiler
+        # Pinned by version and digest: a moving "latest" would make this job's verdict depend
+        # on which day it ran. A download that does not arrive is its own outcome - the
+        # overrides were not checked - not a green and not a test failure.
+        run: |
+          set -e
+          url=https://github.com/JetBrains/kotlin/releases/download/v2.0.21/kotlin-compiler-2.0.21.zip
+          want=0352c0a45bd22f80f6b26e485cd04da8047baa5de54865281fb9f89a4a7bcf2a
+          if ! curl -fsSL -o "$RUNNER_TEMP/kc.zip" "$url"; then
+            echo "HARNESS: kotlin compiler could not be downloaded - the JVM half was NOT checked"
+            exit 3
+          fi
+          got=$(sha256sum "$RUNNER_TEMP/kc.zip" | cut -d' ' -f1)
+          if [ "$got" != "$want" ]; then
+            echo "HARNESS: kotlin compiler digest mismatch - wanted $want, got $got; nothing was checked"
+            exit 3
+          fi
+          unzip -q "$RUNNER_TEMP/kc.zip" -d "$RUNNER_TEMP/kc"
+          echo "$RUNNER_TEMP/kc/kotlinc/bin" >> "$GITHUB_PATH"
+      - name: the JVM-tested half stays Android-free
+        run: |
+          set -e
+          rc=0
+          for f in app/android/app/src/main/kotlin/ai/reev/runtime/StealthOverrides.kt \
+                   app/android/app/src/main/kotlin/ai/reev/runtime/PrivateAddressPolicy.kt; do
+            if grep -nE '^[[:space:]]*import android\.' "$f"; then
+              echo "$f imports Android, so it can no longer be tested on the JVM."
+              echo "Keep the Android call in ReevBrowserHost.kt and this file to pure Kotlin."
+              rc=1
+            fi
+          done
+          if [ "$rc" -eq 0 ]; then echo "ok: both JVM-tested files are Android-free"; fi
+          exit "$rc"
+      - name: compile and run the JVM harnesses
+        run: |
+          set -e
+          rdir=app/android/app/src/main/kotlin/ai/reev/runtime
+          tdir=app/android/scripts/browser_jvm_tests
+          runtime="$rdir/StealthOverrides.kt $rdir/PrivateAddressPolicy.kt"
+          total=0; bad=0; seen=0; expected=0
+          for t in "$tdir"/*Test.kt; do
+            expected=$((expected + 1))
+            name=$(basename "$t" .kt)
+            kotlinc $runtime "$t" -include-runtime -d "$RUNNER_TEMP/$name.jar"
+            set +e
+            java -jar "$RUNNER_TEMP/$name.jar" > "$RUNNER_TEMP/$name.log" 2>&1
+            rc=$?
+            set -e
+            cat "$RUNNER_TEMP/$name.log"
+            line=$(grep -oE '[0-9]+ checks, [0-9]+ failed' "$RUNNER_TEMP/$name.log" | tail -1 || true)
+            # No summary line means the harness died before counting anything: that is a
+            # harness outcome, not a verdict on the code under test.
+            if [ -z "$line" ]; then
+              echo "### $name DID NOT RUN: no summary line, so no check result to read"
+              continue
+            fi
+            seen=$((seen + 1))
+            checks=$(printf '%s' "$line" | grep -oE '^[0-9]+ checks' | grep -oE '^[0-9]+')
+            failed=$(printf '%s' "$line" | grep -oE '[0-9]+ failed' | grep -oE '^[0-9]+')
+            total=$((total + ${checks:-0}))
+            bad=$((bad + ${failed:-0}))
+            echo "### $name: checks=${checks:-0} failed=${failed:-0} exit=$rc"
+          done
+          # A run that executed zero checks is its own outcome, and so is a loop that printed
+          # fewer summaries than harnesses it was asked to run.
+          if [ "$seen" -ne "$expected" ]; then
+            echo "HARNESS: summaries for $seen of $expected JVM harnesses"
+            exit 3
+          fi
+          if [ "$total" -eq 0 ]; then
+            echo "HARNESS: no checks executed across $expected harnesses"
+            exit 4
+          fi
+          echo "### totals: harnesses=$expected checks=$total failed=$bad"
+          if [ "$bad" -ne 0 ]; then exit 1; fi
   emu-demo-apks:
     needs: changes
     # Off unless a dispatch asks for it. Ahmed: no build until the work is

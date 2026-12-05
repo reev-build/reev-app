@@ -328,6 +328,17 @@ impl Tool for WebFetch {
         }
         let raw = String::from_utf8_lossy(&resp.body).into_owned();
         let mut text = if ct.contains("html") || (ct.is_empty() && raw.trim_start().starts_with('<')) { html_to_text(&raw) } else { raw };
+        if text.trim().is_empty() {
+            // A page that reduces to nothing is not a success with empty content: the model cannot
+            // tell that apart from a page that really is blank, and it will retry the same thing.
+            return Ok(ToolOutput::err(format!(
+                "WebFetch got HTTP {} from {url} ({} bytes of {}) but no readable text after removing markup and scripts: the page is empty, or its content is not in the HTML. Fetching the same URL again will not change that.",
+                resp.status,
+                resp.body.len(),
+                if resp.content_type.is_empty() { "an unknown content type" } else { &resp.content_type }
+            ))
+            .with_meta(json!({"url":resp.final_url,"status":resp.status,"bytes":resp.body.len(),"empty":true})));
+        }
         let truncated = text.chars().count() > MAX_FETCH_CHARS;
         if truncated {
             text = text.chars().take(MAX_FETCH_CHARS).collect::<String>() + "\n[content truncated]";
@@ -579,6 +590,31 @@ mod tests {
         assert!(!t.contains("- https://ex.com/p21"), "past the cap is not listed:\n{t}");
         // A page with no links gets no footer at all.
         assert_eq!(html_to_text("<p>plain</p>"), "plain");
+    }
+
+    #[test]
+    fn a_page_with_no_readable_text_is_a_named_failure_not_an_empty_success() {
+        // A 200 that carries no text: markup and scripts only. (A 403 already fails with its status
+        // before we get here, which is why this case is the 200 one.)
+        struct Empty200;
+        impl HttpClient for Empty200 {
+            fn get(&self, _: &str, _: usize) -> Result<HttpResponse, String> {
+                Ok(HttpResponse {
+                    final_url: "https://news.example/hub".into(),
+                    status: 200,
+                    content_type: "text/html".into(),
+                    body: b"<html><head><title>Access Denied</title></head><body><script>block()</script></body></html>".to_vec(),
+                    redirect_location: None,
+                })
+            }
+        }
+        let mut r = crate::Registry::with_builtin();
+        r.register(Arc::new(WebFetch { http: Arc::new(Empty200), allow_private: false }));
+        let ctx = crate::ctx_for_tests(std::path::Path::new("/tmp"));
+        let o = r.execute(&ctx, "WebFetch", json!({"url":"https://news.example/hub"}));
+        assert!(o.is_error, "an empty page is not a success: {}", o.text);
+        assert!(o.text.contains("no readable text"), "{}", o.text);
+        assert!(o.text.contains("HTTP 200"), "the status must be there so the model can decide: {}", o.text);
     }
 
     #[test]

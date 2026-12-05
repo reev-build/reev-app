@@ -73,7 +73,7 @@ fn api(v: &Value, path: &str) -> R<()> {
 }
 fn provider_config(v: &Value, path: &str, scope: Scope) -> R<()> {
     let allowed: &[&str] = match scope {
-        Scope::Builtin => &["group", "logo", "access", "api", "builtinModelIds", "visibility"],
+        Scope::Builtin => &["group", "logo", "access", "api", "builtinModelIds", "visibility", "discovery"],
         Scope::Template => &["logo", "access", "api", "builtinModelIds"],
         Scope::Personal => &["group", "logo", "access", "api", "personalModelIds", "modelOrder", "visibility"],
     };
@@ -83,7 +83,14 @@ fn provider_config(v: &Value, path: &str, scope: Scope) -> R<()> {
     opt(o, "access", path, |x, p| access(x, p, scope))?;
     opt(o, "api", path, api)?;
     for k in ["builtinModelIds", "personalModelIds", "modelOrder"] { opt(o, k, path, str_array_min1)?; }
-    opt(o, "visibility", path, |x, p| enum_of(x, p, &["visible", "hidden"]))
+    opt(o, "visibility", path, |x, p| enum_of(x, p, &["visible", "hidden"]))?;
+    // `discovery`: the published outcome of a live catalog fetch on an account provider (`{state, code, message}`).
+    opt(o, "discovery", path, |x, p| {
+        let d = strict(x, p, &["state", "code", "message"])?;
+        enum_of(required(d, "state", p)?, &j(p, "state"), &["ok", "failed"])?;
+        opt(d, "code", p, str_min1)?;
+        opt(d, "message", p, str_min1)
+    })
 }
 
 /// providerRules / templateRules of a built-in release. Returns (provider ids, template ids).

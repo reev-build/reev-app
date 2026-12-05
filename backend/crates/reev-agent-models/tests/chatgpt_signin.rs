@@ -350,4 +350,39 @@ fn a_failed_catalog_fetch_lists_no_models_but_the_provider_stays_entitled() {
     let plan = rules.iter().find(|x| x["providerId"] == PLAN_PROVIDER_ID).unwrap();
     assert_eq!(plan["config"]["access"]["entitled"], json!(true));
     assert_eq!(plan["config"]["builtinModelIds"], json!([]));
+    // ...and it says why the list is empty, with a code the UI maps to its own strings.
+    assert_eq!(plan["config"]["discovery"]["state"], json!("failed"));
+    assert_eq!(plan["config"]["discovery"]["code"], json!("unknown"), "an unrecognised fetch error must not invent a code");
+}
+
+#[test]
+fn a_successful_catalog_fetch_publishes_discovery_ok() {
+    let r = rig(Target::CodexPlan);
+    r.auth.save(PROVIDER_KEY, &tok("chatgpt", &["openid"], 3600)).unwrap();
+    let src = ChatGptAccountSource::new(r.auth.clone(), &r.dir, Target::CodexPlan)
+        .with_catalog(Arc::new(|_, _| Ok(vec![json!({"id": "acct-model-a"})])));
+    use reev_agent_models::runtime::AccountSource;
+    let rules = src.snapshot().unwrap();
+    let plan = rules.iter().find(|x| x["providerId"] == PLAN_PROVIDER_ID).unwrap();
+    assert_eq!(plan["config"]["builtinModelIds"], json!(["acct-model-a"]));
+    assert_eq!(plan["config"]["discovery"], json!({"state": "ok"}), "a good fetch clears the failure, leaving no code or message");
+}
+
+#[test]
+fn every_discovery_failure_carries_a_stable_code() {
+    use reev_agent_models::chatgpt_signin::discovery_from_error;
+    for (err, code) in [
+        ("chatgpt.notSignedIn: sign in with ChatGPT first", "not_signed_in"),
+        ("chatgpt.network: could not reach ChatGPT (timed out)", "network"),
+        ("chatgpt.network: the models endpoint answered HTTP 403", "http_403"),
+        ("chatgpt.failed: the models response was not JSON (eof)", "not_json"),
+        ("chatgpt.failed: the account has no visible models (client_version may need a bump)", "empty_catalog"),
+        ("chatgpt.failed: something new", "unknown"),
+    ] {
+        let d = discovery_from_error(err);
+        assert_eq!(d["state"], json!("failed"), "{err}");
+        assert_eq!(d["code"], json!(code), "{err}");
+        let m = d["message"].as_str().unwrap_or("");
+        assert!(m.len() > 8 && !m.contains("chatgpt."), "a short human line, never the raw backend string: {m}");
+    }
 }

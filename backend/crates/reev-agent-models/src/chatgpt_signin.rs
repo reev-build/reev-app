@@ -75,6 +75,33 @@ pub fn parse_codex_models(body: &Value) -> Vec<Value> {
     rows.into_iter().map(|r| r.2).collect()
 }
 
+/// A failed model discovery, as the provider rule publishes it: `{state:"failed", code, message}`. The `code` is the
+/// contract the UI maps to its own catalog strings (`not_signed_in`, `network`, `http_<status>`, `not_json`,
+/// `empty_catalog`, and `unknown` for anything new), so the message never has to be shown raw.
+pub fn discovery_from_error(err: &str) -> Value {
+    let code = if err.contains("notSignedIn") {
+        "not_signed_in"
+    } else if err.contains("could not reach") {
+        "network"
+    } else if let Some(n) = err.split("answered HTTP ").nth(1).and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next()) {
+        return json!({"state": "failed", "code": format!("http_{n}"), "message": "ChatGPT refused to list its models."});
+    } else if err.contains("not JSON") {
+        "not_json"
+    } else if err.contains("no visible models") {
+        "empty_catalog"
+    } else {
+        "unknown"
+    };
+    let message = match code {
+        "not_signed_in" => "Sign in with ChatGPT to list its models.",
+        "network" => "Could not reach ChatGPT.",
+        "not_json" => "ChatGPT answered with something other than a model list.",
+        "empty_catalog" => "This ChatGPT account returned no models.",
+        _ => "ChatGPT could not list its models.",
+    };
+    json!({"state": "failed", "code": code, "message": message})
+}
+
 /// Live model list for the signed-in ChatGPT account (bearer + `chatgpt-account-id`, like the Codex CLI).
 pub fn fetch_codex_models(auth: &AuthManager, key: &str) -> Result<Vec<Value>, String> {
     fetch_codex_models_within(auth, key, MODELS_TIMEOUT)
@@ -115,15 +142,15 @@ impl ChatGptAccountSource {
     pub fn with_catalog(mut self, f: CatalogFn) -> Self { self.catalog = f; self }
     /// Account model ids: cached live list, refreshed after MODELS_TTL; `None` when the fetch fails (the provider then lists no
     /// models but stays entitled, so Discover still works; there are no built-in ids).
-    fn live_models(&self) -> Option<Vec<String>> {
-        if let Some((at, ids)) = &*lock(&self.models) { if at.elapsed() < MODELS_TTL { return Some(ids.clone()); } }
+    fn live_models(&self) -> Result<Vec<String>, String> {
+        if let Some((at, ids)) = &*lock(&self.models) { if at.elapsed() < MODELS_TTL { return Ok(ids.clone()); } }
         match (self.catalog)(&self.auth, self.target.token_key()) {
             Ok(list) => {
                 let ids: Vec<String> = list.iter().filter_map(|m| m["id"].as_str().map(String::from)).collect();
                 *lock(&self.models) = Some((Instant::now(), ids.clone()));
-                Some(ids)
+                Ok(ids)
             }
-            Err(e) => { eprintln!("chatgpt models: {e}"); None }
+            Err(e) => { eprintln!("chatgpt models: {e}"); Err(e) }
         }
     }
 }
@@ -149,7 +176,10 @@ impl AccountSource for ChatGptAccountSource {
                 }
                 // No hardcoded ids (they are not valid for every account): publish the account's own catalog in the
                 // backend's priority order. A failed fetch leaves the list empty and the provider entitled.
-                if let Some(ids) = self.live_models() { cfg["builtinModelIds"] = json!(ids); }
+                match self.live_models() {
+                    Ok(ids) => { cfg["builtinModelIds"] = json!(ids); cfg["discovery"] = json!({"state": "ok"}); }
+                    Err(e) => { cfg["discovery"] = discovery_from_error(&e); }
+                }
             }
         }
         Ok(rules)

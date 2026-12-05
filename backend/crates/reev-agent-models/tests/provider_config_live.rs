@@ -201,6 +201,47 @@ fn account_provider_model_levels_are_saved_and_read_by_the_engine() {
     assert!(format!("{err}").contains("not found"), "got {err}");
 }
 
+/// d270: the label and the per-model enable toggle are the two controls the settings page puts on a ChatGPT
+/// model, and both refused an account provider outright: the doc only knows personal providers, so the
+/// account-provider set has to come from the device wiring's hook, exactly like set_personal_model_config.
+/// The row then has to show what he set, or the toggle snaps back on at the next view.
+#[test]
+fn an_account_provider_model_can_be_renamed_and_turned_off() {
+    let file = tmp_doc("account-label");
+    let svc = ProviderConfigService::new(file.clone());
+    let pid = "account:chatgpt-plan";
+    svc.set_account_models(Arc::new(|| {
+        vec![json!({"providerId": "account:chatgpt-plan", "providerName": "ChatGPT plan", "models": [
+            {"modelId": "gpt-5-codex", "enabled": true, "manual": false, "config": null,
+             "discovery": {"displayName": "GPT-5-Codex", "contextWindow": 272000}}
+        ]})]
+    }));
+    svc.set_personal_model_label(pid, "gpt-5-codex", "Codex").expect("a ChatGPT model can be renamed");
+    svc.set_personal_model_enabled(pid, "gpt-5-codex", false).expect("a ChatGPT model can be turned off");
+
+    let v = svc.get_view().unwrap();
+    let p = v["providers"].as_array().unwrap().iter().find(|p| p["providerId"] == json!(pid)).unwrap();
+    let m = p["models"].as_array().unwrap().iter().find(|m| m["modelId"] == json!("gpt-5-codex")).unwrap();
+    assert_eq!(m["config"]["properties"]["displayName"], json!("Codex"), "his name, not the account's");
+    assert_eq!(m["enabled"], json!(false), "the row shows the model off, so the toggle stays where he put it");
+    assert_eq!(m["manual"], json!(true));
+
+    // At rest both land on the one personal rule, and the engine reads that same key to skip the model.
+    let doc: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    let rule = doc["config"]["modelConfigRules"]["providerModelRules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["providerId"] == json!(pid) && r["modelId"] == json!("gpt-5-codex"))
+        .expect("one personal rule for the model");
+    assert_eq!(rule["config"]["displayName"], json!("Codex"));
+    assert_eq!(rule["config"]["enabled"], json!(false));
+
+    // A provider nobody knows is still refused, so a typo cannot land a stray rule.
+    assert!(svc.set_personal_model_label("account:not-a-provider", "m", "x").is_err());
+    assert!(svc.set_personal_model_enabled("account:not-a-provider", "m", false).is_err());
+}
+
 /// d269: the settings view carries the account's own catalog entry for each model, in its own section. A model
 /// the user never edited still shows the account's name and window instead of the id and the bundled rule's
 /// numbers; a value he typed wins, and discovery stays under its own key so the two are still told apart.

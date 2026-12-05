@@ -353,7 +353,10 @@ impl ProviderConfigService {
                         let mid = m["modelId"].as_str().unwrap_or("");
                         let rule = d.manual_model_rules.iter().chain(d.provider_model_rules.iter()).find(|r| r["providerId"] == pid && r["modelId"] == mid);
                         let config = merge_account_discovery(nested_model_config(rule.map(|r| &r["config"])), &m["discovery"]);
-                        json!({"modelId": mid, "enabled": m["enabled"] != json!(false), "manual": rule.is_some(), "config": config})
+                        // The catalog lists a model as offered; his own rule can turn it off, and then the row has to
+                        // say so or the toggle snaps back on at the next view.
+                        let enabled = m["enabled"] != json!(false) && rule.is_none_or(|r| r["config"]["enabled"] != json!(false));
+                        json!({"modelId": mid, "enabled": enabled, "manual": rule.is_some(), "config": config})
                     })
                     .collect();
                 Some(json!({
@@ -730,7 +733,10 @@ impl ProviderConfigService {
     /// Display name only: the wire modelId is untouched. Empty `label` clears it.
     pub fn set_personal_model_label(&self, provider_id: &str, model_id: &str, label: &str) -> ServiceResult<Value> {
         self.update(|d| {
-            let known = d.providers.iter().any(|p| p["providerId"] == provider_id);
+            // Sign-in account providers have no row in the doc, so the device wiring's hook supplies them -
+            // the same set set_personal_model_config accepts.
+            let known = d.providers.iter().any(|p| p["providerId"] == provider_id)
+                || self.account_provider_ids().iter().any(|id| id == provider_id);
             if !known {
                 return Err(ServiceError::NotFound(format!("provider {provider_id} not found")));
             }
@@ -757,7 +763,9 @@ impl ProviderConfigService {
                     r["config"]["enabled"] = json!(enabled);
                 }
                 None => {
-                    let known = d.providers.iter().any(|p| p["providerId"] == provider_id);
+                    // Account providers live only in the device wiring, not in the doc (see set_personal_model_label).
+                    let known = d.providers.iter().any(|p| p["providerId"] == provider_id)
+                        || self.account_provider_ids().iter().any(|id| id == provider_id);
                     if !known {
                         return Err(ServiceError::NotFound(format!("provider {provider_id} not found")));
                     }

@@ -74,9 +74,13 @@ class ReevRuntimeChannel {
   Future<RuntimeStartResult> startAndWaitResult({
     Duration timeout = const Duration(seconds: 20),
     Duration poll = const Duration(milliseconds: 150),
+    void Function(String phase)? onProgress,
   }) async {
     try {
       await start();
+      // 'service-started' the moment the foreground service is up, before the
+      // engine answers: the launch splash reports the step it is actually on.
+      onProgress?.call('service-started');
       final end = DateTime.now().add(timeout);
       var tick = 0;
       while (DateTime.now().isBefore(end)) {

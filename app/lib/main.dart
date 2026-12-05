@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:reev_state/reev_ws_io.dart';
 
 import 'bootstrap.dart';
+import 'launch.dart';
 import 'shell/connection.dart';
 import 'shell/demo.dart' show kReevDemo;
 import 'shell/connection_store.dart';
@@ -32,10 +33,12 @@ const kReevFfiHub = bool.fromEnvironment('REEV_FFI_HUB', defaultValue: false);
 /// {port, token} endpoint comes over the in-process `reev/runtime` channel.
 /// The port and token are per-launch, so this connection is never persisted.
 Future<HubConnection?> startEmbeddedHub(String clientId,
-    {ReevRuntimeChannel? runtime}) async {
+    {ReevRuntimeChannel? runtime,
+    void Function(String phase)? onProgress}) async {
   if (kReevDemo || !kReevEmbedded || !Platform.isAndroid) return null;
   if (kReevFfiHub) return _startFfiHub(clientId);
-  final r = await (runtime ?? ReevRuntimeChannel()).startAndWaitResult();
+  final r = await (runtime ?? ReevRuntimeChannel())
+      .startAndWaitResult(onProgress: onProgress);
   final e = r.endpoint;
   embeddedStartError.value = e == null ? (r.error ?? 'hub start failed') : null;
   if (e != null) markEmbeddedHubBootedAt();
@@ -63,22 +66,45 @@ Future<HubConnection?> _startFfiHub(String clientId) async {
   }
 }
 
+/// Started at the first line of main(): the first-frame log measures from here,
+/// so it covers everything main() does before runApp.
+final Stopwatch launchClock = Stopwatch();
+
 Future<void> main() async {
+  launchClock.start();
   WidgetsFlutterBinding.ensureInitialized();
+  // Paint before the hub exists. Awaiting the embedded start here (it waits up
+  // to 20 s on the runtime channel) made a cold start a blank window with no
+  // splash, and a slow start showed an error screen instead of an app that at
+  // least renders. The splash now carries the real step and the elapsed time.
+  runApp(ReevLaunch(
+    startedAt: launchClock,
+    boot: bootReevApp,
+    readyBuilder: (ready) => ReevBootstrap(
+      repo: ready.repo,
+      envFactory: wsEnvFactory(ioWsConnector),
+      initialConnection: ready.connection,
+      embeddedStarter: () => startEmbeddedHub(ready.repo.clientId()),
+      embeddedReset: () => ReevRuntimeChannel().resetLocalState(),
+      tableSaver: (name, csv) async {
+        final tmp = await getTemporaryDirectory();
+        await writeCsv(Directory('${tmp.path}/tables'), name, csv);
+      },
+    ),
+  ));
+}
+
+/// Everything main() used to await before runApp, now run from the splash so
+/// the first frame does not wait for it.
+Future<LaunchReady> bootReevApp(void Function(LaunchPhase phase) onPhase) async {
+  onPhase(LaunchPhase.preparing);
   final dir = await getApplicationSupportDirectory();
   final kv = await FileKvStore.open(File('${dir.path}/reev_prefs.json'));
   final repo = ConnectionRepository(kv,
       embeddedLocal: !kReevDemo && kReevEmbedded && Platform.isAndroid);
-  final embedded = await startEmbeddedHub(repo.clientId());
-  runApp(ReevBootstrap(
-    repo: repo,
-    envFactory: wsEnvFactory(ioWsConnector),
-    initialConnection: embedded,
-    embeddedStarter: () => startEmbeddedHub(repo.clientId()),
-    embeddedReset: () => ReevRuntimeChannel().resetLocalState(),
-    tableSaver: (name, csv) async {
-      final tmp = await getTemporaryDirectory();
-      await writeCsv(Directory('${tmp.path}/tables'), name, csv);
-    },
-  ));
+  onPhase(LaunchPhase.startingServices);
+  final embedded = await startEmbeddedHub(repo.clientId(), onProgress: (phase) {
+    if (phase == 'service-started') onPhase(LaunchPhase.waiting);
+  });
+  return LaunchReady(repo: repo, connection: embedded);
 }

@@ -898,7 +898,15 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
     if (result == null || !mounted) return;
     if (modelId == null) {
       await _run(
-        _c.onModelAdd == null ? null : () => _c.onModelAdd!(sel.id, result.id),
+        _c.onModelAdd == null
+            ? null
+            : () async {
+                final err = await _c.onModelAdd!(sel.id, result.id);
+                if (err != null) return err;
+                // The editor's values are the user's own, so the full write
+                // (the same one the edit path makes) is right here.
+                return _c.onModelMetaSave?.call(sel.id, result.id, result.meta);
+              },
         () => _mutateProvider(
           sel.id,
           (p) => p.copyWithModels([...p.models, result.id]).copyWith(
@@ -1098,8 +1106,24 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
       if (m.inputModalities.isNotEmpty) {
         meta = meta.copyWith(inputModalities: m.inputModalities.toSet());
       }
+      // The hub only learns what discovery returned: a partial patch with
+      // just those keys, so inherited values the row did not carry stay.
+      // Output modalities are not stored: ProviderModelMeta has no field for
+      // them (reference discovery writes them; a separate change).
+      final patch = <String, Object?>{
+        if (m.contextWindow != null) 'contextWindow': m.contextWindow,
+        if (m.maxOutputTokens != null) 'maxOutputTokens': m.maxOutputTokens,
+        if (m.inputModalities.isNotEmpty)
+          'inputModalities': m.inputModalities.toSet().toList()..sort(),
+      };
       await _run(
-        _c.onModelAdd == null ? null : () => _c.onModelAdd!(sel.id, m.id),
+        _c.onModelAdd == null
+            ? null
+            : () async {
+                final err = await _c.onModelAdd!(sel.id, m.id);
+                if (err != null || patch.isEmpty) return err;
+                return _c.onModelConfigPatch?.call(sel.id, m.id, patch);
+              },
         () => _mutateProvider(
           sel.id,
           (p) => p.models.contains(m.id)

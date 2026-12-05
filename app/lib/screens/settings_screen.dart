@@ -243,6 +243,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     _c.onModelDelete = (p, m) => viaHub((r) => deleteModel(r, p, m));
     _c.onModelLabel = (p, m, t) => viaHub((r) => setModelLabel(r, p, m, t));
     _c.onModelMetaSave = (p, m, meta) => viaHub((r) => setModelConfig(r, p, m, meta));
+    _c.onModelConfigPatch = (p, m, patch) => viaHub((r) => patchModelConfig(r, p, m, patch));
     _c.onProviderSetEnabled = (id, v) => viaHub((r) => setProviderEnabled(r, id, v));
     _c.onProvidersRefresh = () async => ref.invalidate(providersListProvider);
     // Remote Database (2P Mode): save answers the fresh bundle; test runs

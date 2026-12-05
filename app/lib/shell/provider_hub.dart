@@ -433,6 +433,26 @@ Future<ProviderWrite> setProviderEnabled(
   }
 }
 
+/// Partial model-config write (hub `setPersonalModelConfig`): only the keys in
+/// [patch] are sent, so everything the model inherits and the patch leaves out
+/// is untouched. Used for a freshly added discovered model.
+Future<ProviderWrite> patchModelConfig(
+  HostRpc rpc,
+  String pid,
+  String model,
+  Map<String, Object?> patch,
+) async {
+  try {
+    final view =
+        _asView(await rpc('host/provider-settings/setPersonalModelConfig', {
+      'args': [pid, model, patch],
+    }));
+    return (null, view);
+  } catch (e) {
+    return (_err(e), null);
+  }
+}
+
 /// Persist one model's metadata (hub `setPersonalModelConfig`; a null patch
 /// value deletes the key so cleared fields really clear).
 Future<ProviderWrite> setModelConfig(

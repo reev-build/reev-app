@@ -1130,6 +1130,16 @@ class SettingsController extends ChangeNotifier {
   )?
       onModelMetaSave;
 
+  /// Partial model-config write: only the keys in [patch] are written, so a
+  /// freshly discovered model never overwrites inherited values its row did
+  /// not carry (onModelMetaSave overwrites all five keys).
+  Future<String?> Function(
+    String providerId,
+    String modelId,
+    Map<String, Object?> patch,
+  )?
+      onModelConfigPatch;
+
   /// Model discovery: returns the provider's model list, or null when the
   /// backend has no discovery for this provider.
   Future<List<DiscoveredModelItem>?> Function(String providerId)?

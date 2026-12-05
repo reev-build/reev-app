@@ -549,9 +549,6 @@ class _State extends ConsumerState<ReevComposerView> {
   /// banner's action) as well as by the user tapping the pill.
   final _modelMenuKey = GlobalKey<PopupMenuButtonState<String>>();
 
-  /// Last model+level auto-applied by the reconcile above (one per model).
-  String? _levelReconciled;
-
   void _pickModel(ModelCatalog catalog, ComposerDraftNotifier draftN, ModelOption m) {
     draftN.selectModel(catalog, m);
     final sid = _k.sessionId;
@@ -614,34 +611,6 @@ class _State extends ConsumerState<ReevComposerView> {
 
     final sel = resolveSelection(
         catalog, draft.modelSelection ?? currentSelectionFromSettings(settings, catalog));
-    // A model whose levels only now show up (levels saved in the model editor
-    // for an already-selected model) has no level chosen, and the engine
-    // refuses the send until there is one. Reference rule: a model with levels
-    // is used at its highest level; apply it once per model so the next send
-    // carries it, without a restart.
-    if (sel != null) {
-      final m0 = catalog
-          .modelsOf(sel.providerId)
-          .where((m) => m.id == sel.modelId)
-          .firstOrNull;
-      final top = m0 == null || m0.thoughtLevels.isEmpty
-          ? null
-          : m0.thoughtLevels.length - 1;
-      if (top != null && sel.thoughtIndex == null) {
-        final tag = '${sel.providerId}|${sel.modelId}|$top';
-        if (_levelReconciled != tag) {
-          _levelReconciled = tag;
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted) return;
-            final n = ref.read(composerDraftProvider(_k.scope).notifier);
-            n.selectThought(sel, top);
-            if (_k.sessionId != null) {
-              unawaited(commitModelConfig(ref, _k.sessionId!, m0!, thoughtIndex: top));
-            }
-          });
-        }
-      }
-    }
     final draftN = ref.read(composerDraftProvider(_k.scope).notifier);
     final usage = _k.sessionId == null
         ? null

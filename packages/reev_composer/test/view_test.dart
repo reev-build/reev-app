@@ -585,17 +585,26 @@ void main() {
     expect(h.c.read(composerDraftProvider(scope)).modelSelection?['thought'], 1);
   });
 
-  testWidgets('levels that appear for an already-selected model apply without a restart',
+  testWidgets('an already-selected model with no level holds the send and asks for one',
       (tester) async {
-    // A saved model selection with no level (levels were saved later) is
-    // exactly the state that blocked the send on the device. The highest
-    // level is applied and committed once, so the next send carries it.
+    // Reference: reasoning has no default level, and an existing selection
+    // whose level is missing keeps provider+model with the level cleared -
+    // the empty control asks for an explicit choice (modelThoughtOption.ts:
+    // 23-27, composerRecent.ts:185-196). It is NOT auto-filled; the level is
+    // applied when a model is picked, not when levels appear later.
     final h = H();
     h.c.read(composerDraftProvider(scope).notifier).update((d) => d.copyWith(
         modelSelection: {'providerId': 'zai', 'modelId': 'glm'}));
     await h.mount(tester);
     await tester.pump();
-    expect(h.c.read(composerDraftProvider(scope)).modelSelection?['thought'], 3);
+    expect(h.c.read(composerDraftProvider(scope)).modelSelection?['thought'], isNull);
+    // The refusal line is up, and the levels are one tap away in the pill.
+    expect(find.text('Choose level'), findsWidgets);
+    await tester.tap(find.bySemanticsLabel(RegExp('^Thinking')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Medium').last);
+    await tester.pumpAndSettle();
+    expect(h.c.read(composerDraftProvider(scope)).modelSelection?['thought'], 2);
   });
 
   testWidgets('the host can open the model menu (banner action) and the open hook fires',

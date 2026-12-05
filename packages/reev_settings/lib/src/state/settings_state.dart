@@ -754,6 +754,8 @@ class ProviderItem {
     this.enabled = true,
     this.modelMeta = const {},
     this.audioTranscription = false,
+    this.account,
+    this.discovery,
   });
   final String id;
   final String name;
@@ -779,6 +781,14 @@ class ProviderItem {
   /// modelId -> per-model metadata (context window, modalities, ...).
   final Map<String, ProviderModelMeta> modelMeta;
 
+  /// Subscription-account state (a host account row); null for a provider
+  /// configured with a base URL and key.
+  final ProviderAccount? account;
+
+  /// Provider-level discovery outcome (`config.discovery`); null when
+  /// discovery has not run for this provider yet.
+  final ProviderDiscovery? discovery;
+
   ProviderModelMeta metaFor(String modelId) =>
       modelMeta[modelId] ?? const ProviderModelMeta();
 
@@ -795,6 +805,8 @@ class ProviderItem {
     enabled: enabled,
     modelMeta: modelMeta,
     audioTranscription: audioTranscription,
+    account: account,
+    discovery: discovery,
   );
 
   ProviderItem copyWith({
@@ -807,6 +819,8 @@ class ProviderItem {
     bool? enabled,
     Map<String, String>? modelLabels,
     Map<String, ProviderModelMeta>? modelMeta,
+    ProviderAccount? account,
+    ProviderDiscovery? discovery,
   }) => ProviderItem(
     id: id,
     name: name ?? this.name,
@@ -820,6 +834,8 @@ class ProviderItem {
     enabled: enabled ?? this.enabled,
     modelMeta: modelMeta ?? this.modelMeta,
     audioTranscription: audioTranscription ?? this.audioTranscription,
+    account: account ?? this.account,
+    discovery: discovery ?? this.discovery,
   );
 }
 
@@ -898,6 +914,56 @@ class ShortcutItem {
   final String command;
   final String binding;
   final String scope;
+}
+
+/// One usage window of a subscription account (session or weekly).
+class ProviderUsageWindow {
+  const ProviderUsageWindow({
+    required this.remainingPercent,
+    this.resetAt,
+    this.limitReached = false,
+  });
+
+  /// 0..100 exactly as the host reports it. Never computed here.
+  final double remainingPercent;
+  final DateTime? resetAt;
+  final bool limitReached;
+}
+
+/// Subscription-account state of a provider row. [usageLoaded] is false while
+/// the host has no successful usage read: the card then says so, it never
+/// shows a zero. A null window means the payload had no such window.
+class ProviderAccount {
+  const ProviderAccount({
+    this.signedIn = false,
+    this.email = '',
+    this.planUsageGranted,
+    this.usageLoaded = false,
+    this.plan,
+    this.limitReached = false,
+    this.session,
+    this.weekly,
+  });
+  final bool signedIn;
+  final String email;
+  final bool? planUsageGranted;
+  final bool usageLoaded;
+
+  /// Plan name as the host reports it ("plus"); null when omitted.
+  final String? plan;
+  final bool limitReached;
+  final ProviderUsageWindow? session;
+  final ProviderUsageWindow? weekly;
+}
+
+/// Provider-level discovery outcome, host `config.discovery`
+/// (`{state, code, message}`). [code] is mapped to a catalog line and the
+/// host's own message is never rendered. The host clears the field once a
+/// fetch succeeds, so an absent value means discovery has not run.
+class ProviderDiscovery {
+  const ProviderDiscovery({required this.failed, this.code = ''});
+  final bool failed;
+  final String code;
 }
 
 /// Single source of truth for the settings screens. The app wires real
@@ -1122,6 +1188,10 @@ class SettingsController extends ChangeNotifier {
   Future<String?> Function(String providerId, String modelId)? onModelAdd;
   Future<String?> Function(String providerId, String modelId)? onModelDelete;
   Future<void> Function()? onProvidersRefresh;
+
+  /// Sign out of the subscription account behind a provider row. Returns an
+  /// error text, or null on success. Null hides the action.
+  Future<String?> Function()? onAccountSignOut;
   Future<String?> Function(String providerId, String modelId, String label)?
       onModelLabel;
 

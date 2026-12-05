@@ -348,6 +348,9 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
     final editable = !sel.builtIn;
     final template = _templateFor(sel);
 
+    final account = sel.account;
+    if (account != null) return _accountDetail(sel, account);
+
     return Padding(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -560,6 +563,328 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
         ],
       ),
     );
+  }
+
+  /// Detail pane for a subscription-account provider: who is signed in, the
+  /// plan and usage the host reports, and the models this account can use.
+  /// There is no base URL, key or API format to edit; those come from the
+  /// host's sign-in, not from this screen.
+  Widget _accountDetail(ProviderItem sel, ProviderAccount account) {
+    final l = widget.scope.l;
+    final c = context.colors;
+    final t = context.typography;
+
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  sel.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.lg.copyWith(
+                    color: c.foreground,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Switch(
+                value: sel.enabled,
+                onChanged: _busy
+                    ? null
+                    : (v) => _run(
+                        _c.onProviderSetEnabled == null
+                            ? null
+                            : () => _c.onProviderSetEnabled!(sel.id, v),
+                        () => _mutateProvider(
+                          sel.id,
+                          (p) => p.copyWith(enabled: v),
+                        ),
+                      ),
+              ),
+            ],
+          ),
+          if (!sel.enabled)
+            Text(
+              l.settingsModelProviderDisabledStatus,
+              style: t.sm.copyWith(color: c.foregroundSubtle),
+            ),
+          const SizedBox(height: 16),
+          _accountCard(account),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              // With no models the empty state below owns the action, so the
+              // same button is not shown twice.
+              if (_c.onModelsDiscover != null && sel.models.isNotEmpty)
+                SettingsPillButton(
+                  label: l.settingsModelProviderDiscover,
+                  icon: Icons.travel_explore,
+                  onPressed: _busy ? null : () => _discover(sel),
+                ),
+            ],
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Text(_error!, style: t.sm.copyWith(color: c.destructive)),
+          ],
+          const SizedBox(height: 16),
+          Divider(height: 1, color: c.border),
+          const SizedBox(height: 12),
+          if (sel.models.isEmpty)
+            _accountModelsEmpty(sel)
+          else
+            _modelsSection(sel),
+        ],
+      ),
+    );
+  }
+
+  /// Signed-in line, plan, the usage windows the host reports, and Sign out.
+  /// Every number comes from the host; a window it did not send renders
+  /// nothing, and no usage read yet says so instead of showing a zero.
+  Widget _accountCard(ProviderAccount a) {
+    final l = widget.scope.l;
+    final c = context.colors;
+    final t = context.typography;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color: a.signedIn ? c.success : c.foregroundSubtle,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                a.email.isEmpty
+                    ? l.settingsModelProviderAccountSignedIn
+                    : l.settingsModelProviderAccountSignedInAs(a.email),
+                key: const ValueKey('account-signed-in'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.base.copyWith(color: c.foreground),
+              ),
+            ),
+            if (a.plan != null) ...[
+              const SizedBox(width: 8),
+              SettingsBadge(a.plan!),
+            ],
+          ],
+        ),
+        if (!a.usageLoaded)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              l.settingsModelProviderAccountUsageNotLoaded,
+              key: const ValueKey('account-usage-not-loaded'),
+              style: t.sm.copyWith(color: c.foregroundSubtle),
+            ),
+          )
+        else ...[
+          if (a.limitReached)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                l.settingsModelProviderAccountUsageLimitReached,
+                key: const ValueKey('account-limit-reached'),
+                style: t.sm.copyWith(
+                  color: c.destructive,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          if (a.session != null)
+            _accountUsageLine(
+              l.settingsModelProviderAccountUsageSession,
+              l.settingsModelProviderAccountUsageSessionLimit,
+              a.session!,
+              'account-usage-session',
+            ),
+          if (a.weekly != null)
+            _accountUsageLine(
+              l.settingsModelProviderAccountUsageWeekly,
+              l.settingsModelProviderAccountUsageWeeklyLimit,
+              a.weekly!,
+              'account-usage-weekly',
+            ),
+        ],
+        if (_c.onAccountSignOut != null) ...[
+          const SizedBox(height: 12),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: SettingsPillButton(
+              label: l.settingsModelProviderAccountSignOut,
+              destructive: true,
+              onPressed: _busy ? null : _signOutAccount,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// One usage window: "<label>  ·  Resets in 2d 3h". The countdown is left
+  /// out when the host sent no reset time or it has already passed.
+  Widget _accountUsageLine(
+    String Function(String percent) label,
+    String limitLabel,
+    ProviderUsageWindow w,
+    String keyName,
+  ) {
+    final l = widget.scope.l;
+    final c = context.colors;
+    final t = context.typography;
+    final pct = w.remainingPercent == w.remainingPercent.roundToDouble()
+        ? '${w.remainingPercent.round()}'
+        : w.remainingPercent.toStringAsFixed(1);
+    final at = w.resetAt;
+    final left = at == null ? '' : _resetsIn(at.toLocal(), DateTime.now());
+    final head = w.limitReached ? limitLabel : label(pct);
+    final text = left.isEmpty
+        ? head
+        : '$head  ·  ${l.settingsModelProviderAccountResetsIn(left)}';
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Text(
+        text,
+        key: ValueKey(keyName),
+        style: t.sm.copyWith(
+          color: w.limitReached ? c.destructive : c.foregroundSubtle,
+        ),
+      ),
+    );
+  }
+
+  /// "2d 3h", "5h 10m", "12m"; empty once the time has passed.
+  static String _resetsIn(DateTime at, DateTime now) {
+    final d = at.difference(now);
+    if (d.isNegative || d == Duration.zero) return '';
+    final days = d.inDays, hours = d.inHours % 24, mins = d.inMinutes % 60;
+    if (days > 0) return '${days}d ${hours}h';
+    if (d.inHours > 0) return '${d.inHours}h ${mins}m';
+    return '${d.inMinutes < 1 ? 1 : d.inMinutes}m';
+  }
+
+  Future<void> _signOutAccount() async {
+    final hook = _c.onAccountSignOut;
+    if (hook == null) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    String? err;
+    try {
+      err = await hook();
+    } catch (e) {
+      err = '$e'.replaceFirst('Exception: ', '');
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _error = err;
+    });
+  }
+
+  /// No models on an account row. Says what actually happened instead of a
+  /// generic "no models": discovery has not run, it ran and failed, or it ran
+  /// and found none. A failure shows the catalog line for the host's code, one
+  /// line, never the host's own message; the full text is in the Discover
+  /// sheet, which shows it on a retry.
+  Widget _accountModelsEmpty(ProviderItem sel) {
+    final l = widget.scope.l;
+    final c = context.colors;
+    final t = context.typography;
+    final disc = sel.discovery;
+    final canRun = _c.onModelsDiscover != null;
+
+    final String message;
+    final bool failed;
+    if (disc == null) {
+      message = l.settingsModelProviderAccountNoModelsYet;
+      failed = false;
+    } else if (disc.failed && disc.code != 'empty_catalog') {
+      message = _discoveryFailureText(disc.code);
+      failed = true;
+    } else {
+      message = l.settingsModelProviderDiscoveryNoneFound;
+      failed = false;
+    }
+
+    return Container(
+      key: const ValueKey('account-models-empty'),
+      padding: const EdgeInsetsDirectional.all(16),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: failed ? c.destructive : c.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                failed ? Icons.error_outline : Icons.info_outline,
+                size: 16,
+                color: failed ? c.destructive : c.foregroundSubtle,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  message,
+                  key: const ValueKey('account-models-empty-text'),
+                  style: t.base.copyWith(
+                    color: failed ? c.destructive : c.foregroundSubtle,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (canRun) ...[
+            const SizedBox(height: 8),
+            SettingsPillButton(
+              key: const ValueKey('account-models-action'),
+              label: disc == null
+                  ? l.settingsModelProviderDiscover
+                  : l.settingsModelProviderRetry,
+              icon: Icons.travel_explore,
+              onPressed: _busy ? null : () => _discover(sel),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Host discovery code -> catalog line. A code we do not know falls back to
+  /// a generic line; the retry is the way to the host's own text.
+  String _discoveryFailureText(String code) {
+    final l = widget.scope.l;
+    switch (code) {
+      case 'not_signed_in':
+        return l.settingsModelProviderDiscoveryNotSignedIn;
+      case 'network':
+        return l.settingsModelProviderDiscoveryNetwork;
+      case 'not_json':
+        return l.settingsModelProviderDiscoveryNotJson;
+    }
+    if (code.startsWith('http_')) {
+      return l.settingsModelProviderDiscoveryHttp(
+        code.substring('http_'.length),
+      );
+    }
+    return l.settingsModelProviderAccountDiscoveryFailed;
   }
 
   ProviderTemplateItem? _templateFor(ProviderItem p) {
@@ -1062,8 +1387,14 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
         // result line is the same one. A failure shows the hub's own error;
         // nothing is faked and nothing is added or saved by testing.
         // Prefer the draft hook: tests what is on screen (typed key and base
-        // URL), the same values Discover just used.
-        test: _c.onModelTestDraft != null
+        // URL), the same values Discover just used. An account row has no
+        // fields on screen, so it uses the provider-only hooks; a draft there
+        // would send an empty base URL and key.
+        test: sel.account != null
+            ? (_c.onModelTest == null
+                  ? null
+                  : (modelId) => _c.onModelTest!(sel.id, modelId))
+            : _c.onModelTestDraft != null
             ? (modelId) => _c.onModelTestDraft!(
                 sel.id,
                 modelId,
@@ -1077,7 +1408,11 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
             : _c.onModelTest == null
             ? null
             : (modelId) => _c.onModelTest!(sel.id, modelId),
-        fetch: _c.onModelsDiscoverDraft != null
+        fetch: sel.account != null
+            ? (_c.onModelsDiscover == null
+                  ? null
+                  : () => _c.onModelsDiscover!(sel.id))
+            : _c.onModelsDiscoverDraft != null
             ? () => _c.onModelsDiscoverDraft!(
                 sel.id,
                 ProviderDraft(
@@ -1092,6 +1427,14 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
             : () => _c.onModelsDiscover!(sel.id),
       ),
     );
+    // The host records the discovery outcome on the provider rule
+    // (`config.discovery`), so an account row pulls the view again after the
+    // sheet closes; that is what replaces "not run yet" with the real result.
+    if (sel.account != null) {
+      final refresh = _c.onProvidersRefresh;
+      if (refresh != null) await refresh();
+      if (!mounted) return;
+    }
     if (added == null || added.isEmpty || !mounted) return;
     for (final m in added) {
       if (sel.models.contains(m.id)) continue;

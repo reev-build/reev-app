@@ -2,6 +2,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reev_settings/reev_settings.dart';
 
 import 'host_services.dart';
+import 'provider_auth.dart';
+
+/// Sign out of the subscription account behind a provider row. Returns an
+/// error text, or null on success.
+Future<String?> signOutChatGptAccount(WidgetRef ref) async {
+  try {
+    await ref.read(chatGptAuthProvider.notifier).signOut();
+    return null;
+  } catch (e) {
+    return '$e'.replaceFirst('Exception: ', '');
+  }
+}
 
 /// Live model providers (hub `provider-settings` channel). Params are the
 /// positional RPC args as `{args:[...]}`.
@@ -50,6 +62,18 @@ ProviderModelMeta _metaOf(Map m) {
 
 List<ProviderItem> providersFromView(Map<String, dynamic> v) {
   final rows = v['providers'] is List ? v['providers'] as List : const [];
+  ProviderUsageWindow? window(Object? q) {
+    if (q is! Map) return null;
+    final p = q['remainingPercent'];
+    if (p is! num) return null;
+    final at = q['resetAt'];
+    return ProviderUsageWindow(
+      remainingPercent: p.toDouble().clamp(0, 100).toDouble(),
+      resetAt: at is String ? DateTime.tryParse(at) : null,
+      limitReached: q['limitReached'] == true,
+    );
+  }
+
   return [
     for (final e in rows)
       if (e is Map)
@@ -59,21 +83,70 @@ List<ProviderItem> providersFromView(Map<String, dynamic> v) {
           final acc = cfg['access'] is Map ? cfg['access'] as Map : const {};
           final models = e['models'] is List ? e['models'] as List : const [];
           final keySet = acc['apiKeySet'] == true;
+          final ids = [
+            for (final m in models)
+              if (m is Map) '${m['modelId']}',
+          ];
+          // Subscription account (ChatGPT plan): the host publishes the row
+          // while signed in and carries the account block plus
+          // access.entitled. No row means signed out.
+          final a = e['account'] is Map ? e['account'] as Map : const {};
+          final isAccount =
+              e['account'] is Map || acc['type'] == 'chatgpt-account';
+          final usage = a['usage'] is Map ? a['usage'] as Map : null;
+          final quotas = usage != null && usage['quotas'] is Map
+              ? usage['quotas'] as Map
+              : const {};
+          final entitled =
+              acc['entitled'] == true || a['planUsageGranted'] == true;
+          // Provider-level discovery outcome (`config.discovery`). Absent means
+          // discovery has not run for this provider yet.
+          final disc = cfg['discovery'] is Map ? cfg['discovery'] as Map : null;
           return ProviderItem(
             id: '${e['providerId']}',
             name: '${e['providerName'] ?? e['templateId'] ?? e['providerId']}',
-            status: keySet
+            // An account row with no models needs attention: it is signed in
+            // and entitled, so an empty model list is a fault, not a setup
+            // step. The card carries the reason and the action.
+            status: isAccount
+                ? (ids.isEmpty
+                      ? (entitled
+                            ? ProviderStatus.error
+                            : ProviderStatus.notConfigured)
+                      : ProviderStatus.connected)
+                : keySet
                 ? ProviderStatus.connected
                 : ProviderStatus.notConfigured,
-            models: [
-              for (final m in models)
-                if (m is Map) '${m['modelId']}',
-            ],
+            models: ids,
             baseUrl: '${api['baseUrl'] ?? ''}',
             apiFormat: '${api['type'] ?? 'openai-chat-completions'}',
             audioTranscription: api['audioTranscription'] == true,
             apiKeySet: keySet,
             enabled: e['enabled'] != false,
+            account: isAccount
+                ? ProviderAccount(
+                    signedIn: a['signedIn'] == true,
+                    email: '${a['email'] ?? ''}',
+                    planUsageGranted: a['planUsageGranted'] is bool
+                        ? a['planUsageGranted'] as bool
+                        : null,
+                    usageLoaded: usage != null && usage['success'] != false,
+                    plan: usage != null &&
+                            usage['plan'] is String &&
+                            (usage['plan'] as String).isNotEmpty
+                        ? usage['plan'] as String
+                        : null,
+                    limitReached: usage != null && usage['limitReached'] == true,
+                    session: window(quotas['session']),
+                    weekly: window(quotas['weekly']),
+                  )
+                : null,
+            discovery: disc == null
+                ? null
+                : ProviderDiscovery(
+                    failed: disc['state'] == 'failed',
+                    code: '${disc['code'] ?? ''}',
+                  ),
             modelMeta: {
               for (final m in models)
                 if (m is Map) '${m['modelId']}': _metaOf(m),
@@ -90,6 +163,11 @@ List<ProviderItem> providersFromView(Map<String, dynamic> v) {
 }
 
 final providersListProvider = FutureProvider<List<ProviderItem>?>((ref) async {
+  // The hub view gains or loses the subscription-account row when the ChatGPT
+  // sign-in changes, so the list follows that state instead of going stale.
+  ref.watch(
+    chatGptAuthProvider.select((s) => (s.signedIn, s.planUsageGranted)),
+  );
   final rpc = ref.watch(hostRpcProvider);
   if (rpc == null) return null;
   return providersFromView(await _view(rpc));

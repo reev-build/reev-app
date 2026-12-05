@@ -98,6 +98,29 @@ mod tests {
     }
 
     #[test]
+    fn ref_actions_are_advertised_honestly() {
+        let d = executor::android_webview_descriptor();
+        validate::backend_descriptor(&d).unwrap();
+        let caps = d["capabilities"]["tab"].as_array().unwrap();
+        let ids: Vec<&str> = caps.iter().map(|c| c["id"].as_str().unwrap()).collect();
+        for id in ["fill", "hover", "select", "check"] {
+            assert!(ids.contains(&id), "iab descriptor missing {id}");
+        }
+        let ov = &d["apiSupportOverrides"];
+        // ref actions are implemented, so their overrides flip on
+        assert_eq!(ov["click.ref"], true);
+        assert_eq!(ov["fill.ref"], true);
+        // nothing else moved: playwright stays off, and screenshots stay viewport-only
+        assert_eq!(ov["playwright.locator"], false);
+        assert_eq!(ov["playwright.evaluate"], false);
+        let shot = caps.iter().find(|c| c["id"] == "screenshot").unwrap();
+        assert!(!shot["description"].as_str().unwrap().contains("ref"));
+        // the synthetic-event limits are stated where the model reads them, not hidden
+        let click = caps.iter().find(|c| c["id"] == "click").unwrap();
+        assert!(click["description"].as_str().unwrap().contains("PARTIAL"));
+    }
+
+    #[test]
     fn command_rejects_strict_violations_and_bounds() {
         // unknown key (strict object)
         assert!(validate::command(&json!({"method": "back", "surprise": 1})).is_err());

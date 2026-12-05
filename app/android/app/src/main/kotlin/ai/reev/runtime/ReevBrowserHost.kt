@@ -8,8 +8,10 @@
 //  * file/content access off, no universal file access, mixed content blocked, third-party cookies off,
 //    popups/downloads blocked, per-workspace isolated storage (separate data-directory suffix, wiped on close),
 //    navigation allow-list (http/https only, no loopback/private hosts, no file:/content:/intent: schemes);
-//  * the only page-script this host runs is its own fixed snippets (snapshot/waitFor/click-at/scroll); `evaluate`
-//    and playwright.evaluate/locator are capability_unsupported per the advertised descriptor.
+//  * the only page-script this host runs is its own fixed snippets (snapshot/waitFor/click-at/scroll/ref-actions);
+//    `evaluate` and playwright.evaluate/locator are capability_unsupported per the advertised descriptor;
+//  * snapshot() keeps its ref -> element map in `window.__reevRefs` (no DOM attributes are written), and every
+//    ref action resolves through that map; a ref from an older snapshot is reported as ref_not_found.
 package ai.reev.runtime
 
 import android.annotation.SuppressLint
@@ -61,6 +63,7 @@ class ReevBrowserHost(private val ctx: Context, private val reply: (String) -> U
         val id: Any = req.opt("id") ?: JSONObject.NULL
         Thread {
             val res = try { run(req.getJSONObject("command"), req.optJSONObject("context") ?: JSONObject()) }
+            catch (e: RefNotFound) { err("ref_not_found", e.message ?: "ref not found") }
             catch (e: Unsupported) { err("capability_unsupported", e.message ?: "unsupported") }
             catch (e: Blocked) { err("navigation_blocked", e.message ?: "blocked") }
             catch (e: java.util.concurrent.TimeoutException) { err("timeout", e.message ?: "timeout") }
@@ -73,6 +76,8 @@ class ReevBrowserHost(private val ctx: Context, private val reply: (String) -> U
 
     class Unsupported(m: String) : Exception(m)
     class Blocked(m: String) : Exception(m)
+    /** Message wording is the reference's (browserCommandResult.refNotFound), letter for letter. */
+    class RefNotFound(ref: String) : Exception("ref $ref not found (take a fresh snapshot() first)")
 
     private fun ok() = JSONObject().put("ok", true)
     private fun err(code: String, msg: String) =
@@ -98,10 +103,12 @@ class ReevBrowserHost(private val ctx: Context, private val reply: (String) -> U
             }
             "snapshot" -> ok().put("snapshot", evalJson(key, SNAPSHOT_JS.replace("__MAX__", cmd.optInt("maxElements", 200).toString())))
             "screenshot" -> ok().put("image", screenshot(key))
-            "click" -> { require(!cmd.has("ref")) { "click(ref) is not supported" }
-                onUi { tab(key).web.evaluateJavascript("(()=>{const e=document.elementFromPoint(${cmd.getDouble("x")},${cmd.getDouble("y")});e&&e.click()})()", null) }; ok() }
-            "type" -> { val t = JSONObject.quote(cmd.getString("text")); // quote() makes it a JS string literal
-                onUi { tab(key).web.evaluateJavascript("(()=>{const e=document.activeElement;if(e&&('value' in e)){e.value+=$t;e.dispatchEvent(new Event('input',{bubbles:true}))}})()", null) }; ok() }
+            "click" -> click(key, cmd)
+            "type" -> type(key, cmd)
+            "fill" -> fill(key, cmd)
+            "hover" -> hover(key, cmd)
+            "select" -> select(key, cmd)
+            "check" -> check(key, cmd)
             "press" -> { val k = cmd.getString("key")
                 require(k in setOf("Enter", "Backspace", "Escape", "Tab") || k.startsWith("Arrow")) { "key not supported: $k" }
                 val kk = JSONObject.quote(k)
@@ -225,6 +232,107 @@ class ReevBrowserHost(private val ctx: Context, private val reply: (String) -> U
         return JSONObject(s)
     }
 
+    // ---- ref actions (refs come from the last snapshot, resolved through window.__reevRefs) -----------
+
+    private fun refOf(cmd: JSONObject): String = cmd.optString("ref").ifEmpty {
+        throw IllegalArgumentException("this action needs `ref` from a snapshot()")
+    }
+
+    /**
+     * Run one fixed ref snippet and turn its answer into the matching failure. evalJson() returns an
+     * empty object when the page script produced nothing, so success has to be explicit: a missing
+     * `ok` is a failure, never a silent pass.
+     */
+    private fun refEval(key: String, ref: String, js: String): JSONObject {
+        val r = evalJson(key, js.replace("__REF__", JSONObject.quote(ref)))
+        when (r.optString("error")) {
+            "" -> if (!r.optBoolean("ok")) throw IllegalArgumentException("$ref: the page script returned nothing")
+            "ref_not_found" -> throw RefNotFound(ref)
+            "not_select" -> throw IllegalArgumentException("element $ref is not a <select>")
+            "not_checkable" -> throw IllegalArgumentException("element $ref is not a checkbox or radio")
+            "not_editable" -> throw IllegalArgumentException("element $ref is not an editable field")
+            "no_match" -> throw IllegalArgumentException("no option of $ref matches ${r.optString("value")}")
+            else -> throw IllegalArgumentException("$ref: ${r.optString("error")}")
+        }
+        return r
+    }
+
+    private fun click(key: String, cmd: JSONObject): JSONObject {
+        val ref = cmd.optString("ref").ifEmpty { null }
+        val x: Double
+        val y: Double
+        if (ref != null) {
+            val p = refEval(key, ref, REF_POINT_JS)
+            x = p.getDouble("x"); y = p.getDouble("y")
+        } else {
+            if (!cmd.has("x") || !cmd.has("y")) throw IllegalArgumentException("click needs `ref` or `x`,`y`")
+            x = cmd.getDouble("x"); y = cmd.getDouble("y")
+        }
+        var ctrl = false; var meta = false; var shift = false; var alt = false
+        val mods = cmd.optJSONArray("modifiers")
+        if (mods != null) for (i in 0 until mods.length()) when (mods.optString(i)) {
+            "Control", "ControlOrMeta" -> ctrl = true
+            "Meta" -> meta = true
+            "Shift" -> shift = true
+            "Alt" -> alt = true
+            else -> throw IllegalArgumentException("unknown modifier: ${mods.optString(i)}")
+        }
+        val button = when (val b = cmd.optString("button", "left")) {
+            "left" -> 0; "right" -> 2; "middle" -> 1
+            else -> throw IllegalArgumentException("unknown mouse button: $b")
+        }
+        val dbl = cmd.optBoolean("doubleClick", false)
+        // The plain path stays exactly what it always was (element.click()). Modifiers, a non-left button or a
+        // double click need a synthetic MouseEvent sequence, which pages gating on isTrusted will not see.
+        val plain = !dbl && button == 0 && !ctrl && !meta && !shift && !alt
+        val js = CLICK_JS
+            .replace("__X__", x.toString()).replace("__Y__", y.toString())
+            .replace("__MODE__", if (plain) "0" else "1")
+            .replace("__BUTTON__", button.toString())
+            .replace("__CTRL__", ctrl.toString()).replace("__META__", meta.toString())
+            .replace("__SHIFT__", shift.toString()).replace("__ALT__", alt.toString())
+            .replace("__DOUBLE__", dbl.toString())
+        val r = evalJson(key, js)
+        if (r.optString("error") == "no_element_at_point") {
+            throw IllegalArgumentException("nothing at ${x.toInt()},${y.toInt()} in the viewport")
+        }
+        if (!r.optBoolean("ok")) throw IllegalArgumentException("the click did not reach the page")
+        return ok()
+    }
+
+    private fun type(key: String, cmd: JSONObject): JSONObject {
+        val t = JSONObject.quote(cmd.getString("text")) // quote() makes it a JS string literal
+        val ref = cmd.optString("ref").ifEmpty { null }
+        if (ref != null) { refEval(key, ref, TYPE_REF_JS.replace("__TEXT__", t)); return ok() }
+        onUi { tab(key).web.evaluateJavascript("(()=>{const e=document.activeElement;if(e&&('value' in e)){e.value+=$t;e.dispatchEvent(new Event('input',{bubbles:true}))}})()", null) }
+        return ok()
+    }
+
+    private fun fill(key: String, cmd: JSONObject): JSONObject {
+        refEval(key, refOf(cmd), FILL_JS.replace("__VALUE__", JSONObject.quote(cmd.getString("value"))))
+        return ok()
+    }
+
+    private fun hover(key: String, cmd: JSONObject): JSONObject {
+        refEval(key, refOf(cmd), HOVER_JS)
+        return ok()
+    }
+
+    private fun select(key: String, cmd: JSONObject): JSONObject {
+        val values = cmd.optJSONArray("values") ?: throw IllegalArgumentException("select needs `values`")
+        if (values.length() == 0) throw IllegalArgumentException("select needs at least one value")
+        val arr = JSONArray()
+        for (i in 0 until values.length()) arr.put(values.getString(i))
+        refEval(key, refOf(cmd), SELECT_JS.replace("__VALUES__", arr.toString()))
+        return ok()
+    }
+
+    private fun check(key: String, cmd: JSONObject): JSONObject {
+        val want = if (cmd.has("checked")) cmd.getBoolean("checked") else true
+        refEval(key, refOf(cmd), CHECK_JS.replace("__CHECKED__", want.toString()))
+        return ok()
+    }
+
     private fun screenshot(key: String): JSONObject {
         val bmp = onUi { val w = tab(key).web; val b = Bitmap.createBitmap(viewport.first, viewport.second, Bitmap.Config.ARGB_8888); w.draw(android.graphics.Canvas(b)); b }
         val bo = ByteArrayOutputStream(); bmp.compress(Bitmap.CompressFormat.PNG, 100, bo)
@@ -247,6 +355,31 @@ class ReevBrowserHost(private val ctx: Context, private val reply: (String) -> U
 
     companion object {
         private const val TAG = "ReevBrowserHost"
+
+        /** Shared ref lookup: `__REF__` is a JS string literal, and `return` exits the action snippet. */
+        private const val REF_LOOKUP = "var m=window.__reevRefs;var el=m&&m.get(__REF__);if(!el||!el.isConnected)return JSON.stringify({error:'ref_not_found'});"
+
+        /** Resolve a ref to its viewport centre, scrolling it into view first (the reference does the same). */
+        private const val REF_POINT_JS = "(function(){" + REF_LOOKUP + "el.scrollIntoView({block:'center',inline:'center'});var b=el.getBoundingClientRect();return JSON.stringify({ok:true,x:b.left+b.width/2,y:b.top+b.height/2});})()"
+
+        private const val CLICK_JS = "(function(){" +
+            "var x=__X__,y=__Y__;var e=document.elementFromPoint(x,y);if(!e)return JSON.stringify({error:'no_element_at_point'});" +
+            "if(__MODE__===0){e.click();return JSON.stringify({ok:true,tag:e.tagName.toLowerCase(),plain:true});}" +
+            "var o={bubbles:true,cancelable:true,composed:true,view:window,clientX:x,clientY:y,ctrlKey:__CTRL__,metaKey:__META__,shiftKey:__SHIFT__,altKey:__ALT__,button:__BUTTON__,buttons:(__BUTTON__===0?1:(__BUTTON__===2?2:4))};" +
+            "e.dispatchEvent(new MouseEvent('mousedown',o));e.dispatchEvent(new MouseEvent('mouseup',o));e.dispatchEvent(new MouseEvent('click',o));" +
+            "if(__DOUBLE__)e.dispatchEvent(new MouseEvent('dblclick',o));" +
+            "if(__BUTTON__===2)e.dispatchEvent(new MouseEvent('contextmenu',o));" +
+            "return JSON.stringify({ok:true,tag:e.tagName.toLowerCase(),plain:false});})()"
+
+        private const val TYPE_REF_JS = "(function(){" + REF_LOOKUP + "if(!('value' in el))return JSON.stringify({error:'not_editable'});el.focus&&el.focus();el.value+=__TEXT__;el.dispatchEvent(new Event('input',{bubbles:true}));return JSON.stringify({ok:true});})()"
+
+        private const val FILL_JS = "(function(){" + REF_LOOKUP + "if(!('value' in el))return JSON.stringify({error:'not_editable'});el.focus&&el.focus();el.value=__VALUE__;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));return JSON.stringify({ok:true});})()"
+
+        private const val HOVER_JS = "(function(){" + REF_LOOKUP + "var r=el.getBoundingClientRect();var o={bubbles:true,cancelable:true,view:window,clientX:r.left+r.width/2,clientY:r.top+r.height/2};el.dispatchEvent(new MouseEvent('mouseover',o));el.dispatchEvent(new MouseEvent('mouseenter',o));el.dispatchEvent(new MouseEvent('mousemove',o));return JSON.stringify({ok:true});})()"
+
+        private const val SELECT_JS = "(function(){" + REF_LOOKUP + "if(el.tagName!=='SELECT')return JSON.stringify({error:'not_select'});var want=__VALUES__;var opts=Array.prototype.slice.call(el.options);var hit=[];for(var i=0;i<want.length;i++){var w=want[i];var o=null;for(var j=0;j<opts.length;j++){if(opts[j].value===w){o=opts[j];break}}if(!o){for(var k=0;k<opts.length;k++){if((opts[k].text||'').trim()===w){o=opts[k];break}}}if(!o)return JSON.stringify({error:'no_match',value:w});hit.push(o)}for(var q=0;q<opts.length;q++){opts[q].selected=hit.indexOf(opts[q])>=0}el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));return JSON.stringify({ok:true,count:hit.length});})()"
+
+        private const val CHECK_JS = "(function(){" + REF_LOOKUP + "var ty=(el.type||'').toLowerCase();if(!(el.tagName==='INPUT'&&(ty==='checkbox'||ty==='radio')))return JSON.stringify({error:'not_checkable'});var want=__CHECKED__;if(el.checked!==want){el.click()}return JSON.stringify({ok:true,checked:el.checked});})()"
         // Fixed snippet: aligned to shared browser-use/snapshot.ts (strict zod
         // schemas). Top level {url, title, dom?, domTruncated?, elements,
         // truncated} - no extra keys anywhere (all three schemas are .strict()).
@@ -289,6 +422,7 @@ const at2=attrs(e);if(Object.keys(at2).length)n.attributes=at2;
 out.push(n);
 const ch=e.children;for(let k=0;k<ch.length;k++)walk(ch[k],d+1)}
 if(document.body)walk(document.body,0);
+const rev=new Map();refs.forEach(function(ref,el){rev.set(ref,el)});window.__reevRefs=rev;
 const res={url:location.href,title:document.title,dom:out,elements:els,truncated:truncated};
 if(domTrunc)res.domTruncated=true;
 return JSON.stringify(res)})()"""

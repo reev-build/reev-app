@@ -57,7 +57,7 @@ impl Tool for BrowserTool {
         "Browser"
     }
     fn description(&self) -> String {
-        "Control the in-app browser (Android WebView). Input: {\"command\": {\"method\": ...}}. Supported methods: newTab, navigate {url}, back, forward, reload, getState (tab url/title/history/viewport only, no page text), snapshot {maxElements?} (reads the page text; use this for questions about page content), screenshot (saved to a PNG file, the path is returned), click {x,y}, type {text}, press {key: Enter|Backspace|Escape|Tab|Arrow*}, scroll {scrollX,scrollY}, waitFor {selector|text|textGone, timeoutMs?}, browserViewportSet {width,height}, getConsoleLogs, close, closeSession. Element refs, evaluate and playwright locators are not supported. Only http/https to public hosts.".into()
+        "Control the in-app browser (Android WebView). Input: {\"command\": {\"method\": ...}}. Supported methods: newTab, navigate {url}, back, forward, reload, getState (tab url/title/history/viewport only, no page text), snapshot {maxElements?} (reads the page text and assigns element refs e1..eN; use this for questions about page content), screenshot (saved to a PNG file, the path is returned; viewport only), click {ref | x,y, button?: left|right|middle, doubleClick?, modifiers?: Alt|Control|Meta|Shift}, fill {ref, value}, type {text, ref?}, hover {ref}, select {ref, values}, check {ref, checked?}, press {key: Enter|Backspace|Escape|Tab|Arrow*}, scroll {scrollX,scrollY}, waitFor {selector|text|textGone, timeoutMs?}, browserViewportSet {width,height}, getConsoleLogs, close, closeSession. Refs come from the last snapshot and are resolved against it: a stale ref fails with ref_not_found, so take a fresh snapshot after the page changes. Modifiers, right/middle button and doubleClick are synthetic events, and a page that requires trusted input will not react to them. evaluate and playwright locators are not supported. Only http/https to public hosts.".into()
     }
     fn input_schema(&self) -> Value {
         json!({"type": "object", "properties": {"command": {"type": "object", "description": "A BrowserCommand: an object with a `method` and that method's fields", "properties": {"method": {"type": "string"}}, "required": ["method"]}}, "required": ["command"]})
@@ -180,5 +180,42 @@ mod tests {
         assert!(matches!(tool.call(&ctx, json!({"command": {"method": "navigate", "url": "https://x.y", "bogus": 1}})), Err(ToolError::InvalidInput(_))));
         assert!(matches!(tool.call(&ctx, json!({"command": {"method": "nope"}})), Err(ToolError::InvalidInput(_))));
         assert!(matches!(tool.call(&ctx, json!({})), Err(ToolError::InvalidInput(_))));
+    }
+
+    #[test]
+    fn ref_actions_reach_the_host_unchanged() {
+        let t = tempfile::tempdir().unwrap();
+        let bridge = CallbackBridge::new();
+        let b2 = bridge.clone();
+        let seen: Arc<std::sync::Mutex<Vec<Value>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen2 = seen.clone();
+        bridge.set_request_sink(Some(Arc::new(move |line: &str| {
+            let v: Value = serde_json::from_str(line.trim().strip_prefix("REEV_BROWSER_REQ ").unwrap()).unwrap();
+            seen2.lock().unwrap().push(v["command"].clone());
+            let res = json!({"id": v["id"], "result": {"ok": true, "elapsedMs": 1}});
+            let b3 = b2.clone();
+            std::thread::spawn(move || b3.deliver_response(&format!("REEV_BROWSER_RES {res}")));
+        })));
+        let tool = BrowserTool::new(MobileBrowserExecutor::new(Arc::new(bridge), Some(3000), None), t.path());
+        let ctx = ToolCtx::new(t.path(), reev_agent_tools::perm::Permissions::new(reev_agent_tools::perm::Mode::Yolo, vec![]), Arc::new(reev_agent_tools::perm::DenyAsker));
+        // Every ref action goes to the host exactly as the model sent it: the host resolves the ref
+        // against the last snapshot, so nothing here may rewrite, drop or add a field.
+        let cmds = [
+            json!({"method": "click", "ref": "e1"}),
+            json!({"method": "click", "ref": "e1", "button": "right", "doubleClick": true, "modifiers": ["Shift"]}),
+            json!({"method": "fill", "ref": "e1", "value": "v"}),
+            json!({"method": "type", "ref": "e1", "text": "hi"}),
+            json!({"method": "hover", "ref": "e1"}),
+            json!({"method": "select", "ref": "e1", "values": ["a"]}),
+            json!({"method": "check", "ref": "e1", "checked": true}),
+        ];
+        for c in &cmds {
+            tool.call(&ctx, json!({"command": c})).unwrap();
+        }
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), cmds.len());
+        for (got, want) in seen.iter().zip(cmds.iter()) {
+            assert_eq!(got, want, "the tool forwards the command verbatim");
+        }
     }
 }

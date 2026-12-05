@@ -42,6 +42,11 @@ pub type EventSink = Arc<dyn Fn(&str, &str, Value) + Send + Sync>;
 
 pub struct Services {
     sink: Arc<std::sync::Mutex<Option<EventSink>>>,
+    /// Model catalog published by the host that owns the provider directory
+    /// (the production agent builds it). Written once at startup and only read
+    /// afterwards, so it is a one-shot cell rather than a lock. Absent, the
+    /// session snapshot carries no available models.
+    model_catalog: std::sync::OnceLock<Value>,
     pub settings: SettingService,
     pub credentials: Arc<CredentialService>,
     pub providers: ProviderConfigService,
@@ -83,6 +88,7 @@ impl Services {
             if let Some(f) = f { f("oauth", "onDidChangeSession", json!(state)); }
         }));
         Self {
+            model_catalog: std::sync::OnceLock::new(),
             sink,
             settings: SettingService::new(paths::settings_file(base)),
             providers: ProviderConfigService::new(paths::personal_provider_file(base)),
@@ -104,6 +110,17 @@ impl Services {
     /// readGenUiDocument). Without it the method answers `unavailable`.
     pub fn enable_gen_ui_documents(&mut self, output_root: std::path::PathBuf) {
         self.gen_ui_output_root = Some(output_root);
+    }
+
+    /// Publish the model catalog once, at startup. Later calls are ignored: the
+    /// catalog is a startup fact, not mutable state.
+    pub fn set_model_catalog(&self, catalog: Value) {
+        let _ = self.model_catalog.set(catalog);
+    }
+
+    /// The catalog published by the host, or None when no host published one.
+    pub fn model_catalog(&self) -> Option<&Value> {
+        self.model_catalog.get()
     }
 
     pub fn set_event_sink(&self, sink: EventSink) {

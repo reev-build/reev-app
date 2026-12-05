@@ -6,6 +6,8 @@ import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_session_pane/reev_session_pane.dart' as pane;
 import 'package:reev_settings/reev_settings.dart' show BudgetExceeded;
 import 'package:reev_state/reev_state.dart' as rs;
+import 'package:reev_timeline_rows/reev_timeline_rows.dart'
+    show expandBotGroupRows, isBotGroupBatchRow;
 
 import '../shell/access_mode.dart';
 import '../shell/workflow_permission_header.dart';
@@ -357,7 +359,11 @@ class StateSessionController implements pane.SessionPaneController {
   /// there, and it refuses any target that is not the latest real user query
   /// (guard.latestQueryEditOnly). Offering the pencil on an older row would
   /// therefore produce a refusal toast instead of an editor.
-  String? get editableUserRowId => _userRowId();
+  ///
+  /// A row that came out of a Feishu/Lark batch is never editable: the host
+  /// replaces the whole batch, so editing one message in it would rewrite
+  /// messages the user did not touch.
+  String? get editableUserRowId => editableUserRowIdIn(_raw);
 
   /// `control.lastError` is the bridge's field for a turn that ended in error.
   /// The failures this app already claims with their own banner (model config,
@@ -897,9 +903,13 @@ class StateSessionController implements pane.SessionPaneController {
     // hideActions/copyText annotations (wire maps are copied, never
     // mutated).
     final annotated = _annotateTurnTails(rows);
+    // A Feishu/Lark batch is one turn carrying several group messages; it
+    // expands to one row per message so a reader can point at a single one.
+    // A row with no bot-group source comes through untouched.
+    final expanded = expandBotGroupRows(annotated);
     _raw
       ..clear()
-      ..addEntries(annotated.map((r) => MapEntry('${r['rowId']}', r)));
+      ..addEntries(expanded.map((r) => MapEntry('${r['rowId']}', r)));
     _markFailedTurnRow(control);
     _pushUsage(snap);
     _activeWorkStartMs = staleRun ? null : workStartMs;
@@ -920,7 +930,7 @@ class StateSessionController implements pane.SessionPaneController {
       // buildPlanModel keeps `plan.items` as-is).
       tasks: _planTasks(snap),
       rows: _applyReasoningVisibility(_lastTimelineRows = [
-        ..._groupedRows(rows, live: canStop),
+        ..._groupedRows(expanded, live: canStop),
         // Live child sessions from the v4 subagent projection. The row id IS
         // the engine's childSessionId, so the tap opens the session the
         // engine mounted (never a host-side run id).
@@ -1906,6 +1916,19 @@ Map<String, dynamic> editUserQueryPayload({
       'attachments': attachments,
       'conversationQuotes': conversationQuotes,
     };
+
+/// The row the edit affordance may appear on, or null when there is none.
+///
+/// A batch row is refused here rather than at the render site, so every caller
+/// gets the same answer: the newest real user row, unless it is a bot-group
+/// batch.
+String? editableUserRowIdIn(Map<String, Map<String, dynamic>> raw) {
+  final id = newestRealUserRowId(raw);
+  if (id == null) return null;
+  final row = raw[id];
+  if (row == null || isBotGroupBatchRow(row)) return null;
+  return id;
+}
 
 /// The newest realUser userInput row id, or the newest one in [turnId].
 ///

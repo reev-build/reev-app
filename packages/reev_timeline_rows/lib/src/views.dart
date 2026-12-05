@@ -1,6 +1,10 @@
 /// Typed, tolerant views over reev_state `Row` maps (named RowMap here: `Row` collides with the Flutter widget) (wire-faithful JSON).
 /// Unknown/missing fields never throw: the protocol keeps evolving and a
 /// malformed decoration must not kill the row.
+library;
+
+import 'bot_group.dart';
+
 typedef RowMap = Map<String, dynamic>;
 
 String? _n(Object? v) => v is String ? v : null;
@@ -38,16 +42,29 @@ class UserInputView extends RowBase {
             ? (r['source'] as Map).cast<String, Object?>()
             : null,
         epilogueStart = _i(r['epilogueStart']),
+        attachmentRows = [
+          for (final a in _l(r['attachments']))
+            if (a is Map) a.cast<String, dynamic>(),
+        ],
         attachments = [
           for (final a in _l(r['attachments']))
             if (a is Map) _s(a['filename'] ?? a['name'] ?? a['displayName'], 'attachment'),
-        ];
+        ],
+        botGroupSource = botGroupSourceOf(r['source']);
   final String text;
   final String origin;
   final bool guided;
   final Map<String, Object?>? source;
   final int? epilogueStart;
   final List<String> attachments;
+
+  /// The attachments as the host sent them, so a chip can read `sourceKind`
+  /// and `messageCount` (the topic-history pill) instead of only a file name.
+  final List<Map<String, dynamic>> attachmentRows;
+
+  /// Set when this message came from a Feishu/Lark group; null for every
+  /// message typed in the app, which renders exactly as it did before.
+  final BotGroupSource? botGroupSource;
 
   /// (visible, epilogue). Epilogue is the engine-appended tail; 0 = whole text.
   (String, String) get split {

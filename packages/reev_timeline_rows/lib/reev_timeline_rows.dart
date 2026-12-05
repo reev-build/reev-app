@@ -10,3 +10,4 @@ export 'src/message_rows.dart';
 export 'src/work_rows.dart';
 export 'src/surfaces.dart';
 export 'src/row_view.dart';
+export 'src/bot_group.dart';

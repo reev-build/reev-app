@@ -4,6 +4,7 @@ import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_design/reev_design.dart';
 
 import 'strings.dart';
+import 'bot_group.dart';
 import 'views.dart';
 
 /// Message action bar (reference ConversationRowView MessageActions): ghost
@@ -178,6 +179,18 @@ class ReevTurnHeaderRow extends StatelessWidget {
   }
 }
 
+/// A topic-history attachment reads as a pill with its message count, not as
+/// a file name: it is the group's own history, not something the user attached.
+String _attachmentLabel(BuildContext context, UserInputView v, int i) {
+  final rows = v.attachmentRows;
+  final row = i < rows.length ? rows[i] : const <String, dynamic>{};
+  if (row['sourceKind'] == 'topic-history') {
+    final count = row['messageCount'] is num ? (row['messageCount'] as num).toInt() : 0;
+    return ReevL10n.of(context).chatAttachmentsTopicHistory(count);
+  }
+  return '\u2066${v.attachments[i]}\u2069';
+}
+
 /// userInput: bubble at the end edge; non-user origins get a small origin
 /// label; engine-appended epilogue folds into a disclosure; guided steer tag.
 class ReevUserInputRow extends StatefulWidget {
@@ -209,6 +222,19 @@ class _ReevUserInputRowState extends State<ReevUserInputRow> {
             padding: const EdgeInsetsDirectional.only(bottom: ReevSpacing.s1),
             child: Text([?tag, if (v.guided) t('chat.row.guided')].join(' · '), style: small),
           ),
+        if (v.botGroupSource != null)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(top: ReevSpacing.s1),
+            child: Tooltip(
+              message: v.botGroupSource!.senderId,
+              child: Text(
+                botGroupSenderLabel(v.botGroupSource!),
+                style: small.copyWith(color: colors.foregroundSubtle),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
         if (v.source?['kind'] == 'genUi')
           Padding(
             padding: const EdgeInsetsDirectional.only(top: ReevSpacing.s1),
@@ -238,7 +264,11 @@ class _ReevUserInputRowState extends State<ReevUserInputRow> {
               : null,
           text: visible,
           attachments: [
-            for (final a in v.attachments) ReevChip(kind: ReevChipKind.file, label: '\u2066$a\u2069'),
+            for (var i = 0; i < v.attachments.length; i++)
+              ReevChip(
+                kind: ReevChipKind.file,
+                label: _attachmentLabel(context, v, i),
+              ),
           ],
           actions: epilogue.isEmpty
               ? null

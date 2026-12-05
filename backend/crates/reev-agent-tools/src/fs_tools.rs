@@ -139,7 +139,15 @@ impl Tool for Read {
             }
             let bytes = fs::read(&path)?;
             return Ok(ToolOutput::ok(format!("[image {s}: {mime}, {} bytes]", bytes.len()))
-                .with_meta(json!({"type":"image","mime":mime,"base64":base64(&bytes),"filePath":s})));
+                // The contract's image variant: type, base64, mimeType, originalSize - and nothing
+                // else (additionalProperties is false). `mime`/`filePath` were our own invention and
+                // are gone; nothing in the backend read them, and the path is in the text channel.
+                .with_meta(json!({
+                    "type": "image",
+                    "base64": base64(&bytes),
+                    "mimeType": mime,
+                    "originalSize": bytes.len(),
+                })));
         }
         if BINARY_EXT.contains(&ext.as_str()) {
             return Err(ToolError::InvalidInput(format!("cannot read binary .{ext} file")));
@@ -172,7 +180,9 @@ impl Tool for Read {
         };
         crate::lock_recover(&ctx.read_files).insert(s.clone(), hash64(&text));
         if text.is_empty() {
-            return Ok(ToolOutput::ok("(the file exists but is empty)").with_meta(json!({"filePath":s,"numLines":0,"totalLines":0})));
+            return Ok(ToolOutput::ok("(the file exists but is empty)").with_meta(json!({
+                "type": "text", "filePath": s, "content": "", "numLines": 0, "startLine": 0, "totalLines": 0,
+            })));
         }
         let lines: Vec<&str> = text.split('\n').collect();
         let total = if text.ends_with('\n') { lines.len() - 1 } else { lines.len() };
@@ -191,7 +201,18 @@ impl Tool for Read {
         }
         let turn = ctx.turn.load(std::sync::atomic::Ordering::SeqCst);
         let shown = crate::lock_recover(&ctx.read_cache).filter(&s, &out, turn, offset, limit);
-        Ok(ToolOutput::ok(shown).with_meta(json!({"filePath":s,"startLine":start+1,"numLines":end-start,"totalLines":total})))
+        // The contract's text variant: `type` and `content` are required, and `content` is the same
+        // string the model gets in the text channel. That is one copy in memory, not a second
+        // payload to the model: `meta` never reaches the model (the engine builds the reply from
+        // `text`), so this satisfies the schema without paying for the file twice.
+        Ok(ToolOutput::ok(shown.clone()).with_meta(json!({
+            "type": "text",
+            "filePath": s,
+            "content": shown,
+            "startLine": start + 1,
+            "numLines": end - start,
+            "totalLines": total,
+        })))
     }
 }
 

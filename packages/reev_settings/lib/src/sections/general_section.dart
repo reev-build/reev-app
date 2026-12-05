@@ -358,7 +358,11 @@ class GeneralSection extends StatelessWidget {
             ),
           ],
         ),
-        if (c.dbProfile != null) DbProfileSection(scope: scope),
+        // The 2P database block is always here, on every platform and in
+        // every load state: no profile yet means an empty form to fill in,
+        // and a failed fetch means the form plus the failure on it. It never
+        // disappears because something underneath it failed.
+        DbProfileSection(scope: scope),
       ],
     );
   }

@@ -1132,6 +1132,13 @@ class SettingsController extends ChangeNotifier {
   /// renders only while `dbProfile.availability.visible`. Hooks return an
   /// error text or null; save returns the fresh bundle.
   DbProfileBundle? dbProfile;
+
+  /// Load state of the fetch above. Kept beside the bundle because a failed
+  /// fetch and "nothing saved yet" are different things: an error has to be
+  /// said out loud, while a successful empty bundle renders the form the
+  /// reference shows on first run. A null bundle with no error means this
+  /// platform has no profile channel at all, and the section stays out.
+  LoadState dbProfileLoad = const LoadState(LoadPhase.connecting);
   Future<({String? error, DbProfileBundle? bundle})> Function(
     DbProfileDraft draft,
   )? onDbProfileSave;
@@ -1465,6 +1472,7 @@ class SettingsController extends ChangeNotifier {
   ..subagentDefsLoad = const LoadState(LoadPhase.ready)
   ..providersListLoad = const LoadState(LoadPhase.ready)
   ..mcpServersLoad = const LoadState(LoadPhase.ready)
+  ..dbProfileLoad = const LoadState(LoadPhase.ready)
   ..mcpPendingPinsLoad = const LoadState(LoadPhase.ready)
   ..pluginsListLoad = const LoadState(LoadPhase.ready)
   ..usageLoad = const LoadState(LoadPhase.ready)

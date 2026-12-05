@@ -5,10 +5,11 @@ import '../state/settings_state.dart';
 import '../widgets/parts.dart';
 import 'common.dart';
 
-/// Client-side blocking validation (host/user/database required, port
-/// 1..65535). The reference UI (DatabaseProfileSection.tsx) sends the raw
-/// values and shows the server's schema error, so this is OFF to match it.
-/// Flip to true to block Save/Test locally.
+/// Client-side blocking validation. The reference UI
+/// (DatabaseProfileSection.tsx) sends the raw values and shows the server's
+/// schema error, so this is OFF and the local path is gone: dead code behind a
+/// false constant is a trap for the next reader. Kept as a documented flag
+/// because the section's tests assert the raw values reach the hooks.
 const bool kDbProfileClientValidation = false;
 
 /// "Remote Database (2P Mode)" (reference: DatabaseProfileSection.tsx),
@@ -31,7 +32,6 @@ class _DbProfileSectionState extends State<DbProfileSection> {
   final _db = TextEditingController();
   final _prompt = TextEditingController();
   bool _encrypt = true;
-  bool _invalid = false;
   bool _busy = false;
   String? _saveMsg;
   bool _saveOk = false;
@@ -83,13 +83,6 @@ class _DbProfileSectionState extends State<DbProfileSection> {
     return n != null && n >= 1 && n <= 65535 ? n : null;
   }
 
-  bool get _valid =>
-      !kDbProfileClientValidation ||
-      _host.text.trim().isNotEmpty &&
-      _user.text.trim().isNotEmpty &&
-      _db.text.trim().isNotEmpty &&
-      _portValue != null;
-
   DbProfileDraft _draft() => DbProfileDraft(
     host: _host.text.trim(),
     port: _portValue ?? 1433,
@@ -103,12 +96,7 @@ class _DbProfileSectionState extends State<DbProfileSection> {
   Future<void> _save() async {
     final h = _c.onDbProfileSave;
     if (h == null) return;
-    if (!_valid) {
-      setState(() => _invalid = true);
-      return;
-    }
     setState(() {
-      _invalid = false;
       _busy = true;
       _saveMsg = null;
     });
@@ -126,14 +114,7 @@ class _DbProfileSectionState extends State<DbProfileSection> {
   Future<void> _test() async {
     final h = _c.onDbProfileTest;
     if (h == null) return;
-    if (!_valid) {
-      setState(() => _invalid = true);
-      return;
-    }
-    setState(() {
-      _invalid = false;
-      _busy = true;
-    });
+    setState(() => _busy = true);
     final r = await h(_draft());
     if (!mounted) return;
     setState(() {
@@ -217,8 +198,11 @@ class _DbProfileSectionState extends State<DbProfileSection> {
   @override
   Widget build(BuildContext context) {
     final l = widget.scope.l;
-    final b = _c.dbProfile;
-    if (b == null) return const SizedBox.shrink();
+    // No bundle is the first-run state, not a reason to hide the block: the
+    // form starts empty (port 1433, TLS on) and Save/Test report whatever the
+    // host says. A failed fetch keeps the form and states the failure above
+    // it, so the feature is never invisible.
+    final b = _c.dbProfile ?? const DbProfileBundle();
     final c = context.colors;
     final t = context.typography;
     final test = _localTest;
@@ -232,6 +216,11 @@ class _DbProfileSectionState extends State<DbProfileSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (_c.dbProfileLoad.phase == LoadPhase.error)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(bottom: 8),
+            child: SettingsLoadStateBody(load: _c.dbProfileLoad),
+          ),
         Padding(
           padding: const EdgeInsetsDirectional.only(bottom: 8),
           child: Row(
@@ -306,15 +295,6 @@ class _DbProfileSectionState extends State<DbProfileSection> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (_invalid)
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(bottom: 8),
-                      child: Text(
-                        l.settingsDbValidation,
-                        key: const Key('db-validation'),
-                        style: t.sm.copyWith(color: c.destructive),
-                      ),
-                    ),
                   Wrap(
                     spacing: 8,
                     runSpacing: 0,
@@ -332,16 +312,17 @@ class _DbProfileSectionState extends State<DbProfileSection> {
                             ? _test
                             : null,
                       ),
-                      SettingsPillButton(
-                        key: const Key('db-clear'),
-                        label: l.settingsDbClear,
-                        destructive: true,
-                        onPressed: !_busy &&
-                                _c.onDbProfileClear != null &&
-                                b.profile != null
-                            ? _clear
-                            : null,
-                      ),
+                      // Reference renders Clear only when a profile exists;
+                      // a disabled Clear on first run reads as a broken action.
+                      if (b.profile != null)
+                        SettingsPillButton(
+                          key: const Key('db-clear'),
+                          label: l.settingsDbClear,
+                          destructive: true,
+                          onPressed: !_busy && _c.onDbProfileClear != null
+                              ? _clear
+                              : null,
+                        ),
                     ],
                   ),
                   if (_saveMsg != null)

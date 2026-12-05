@@ -89,7 +89,10 @@ void main() {
     expect(DbProfileBundle.fromJson(null).availability.visible, isFalse);
   });
 
-  testWidgets('hidden until a bundle loads', (t) async {
+  // Contract change (Ahmed, 22:17): the block never disappears. No bundle is
+  // the first-run state - an empty form he can type into - and it used to be
+  // hidden here, which is why 2P mode was unreachable on his device.
+  testWidgets('renders the empty form before any bundle loads', (t) async {
     final c2 = ctl(null);
     await pumpAt(
       t,
@@ -100,7 +103,14 @@ void main() {
       ),
       phone,
     );
-    expect(find.byKey(const Key('db-save')), findsNothing);
+    await t.dragUntilVisible(
+      find.byKey(const Key('db-save')),
+      find.byType(Scrollable).first,
+      const Offset(0, -300),
+    );
+    expect(find.byKey(const Key('db-save')), findsOneWidget);
+    expect(find.text('Remote Database (2P Mode)'), findsOneWidget);
+    expect(find.byKey(const Key('db-host')), findsOneWidget);
   });
 
   testWidgets('validation blocks save and test, nothing reaches the hook', (

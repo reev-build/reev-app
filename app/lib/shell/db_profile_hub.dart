@@ -9,15 +9,18 @@ import 'host_services.dart';
 /// host/CHANNEL/METHOD calls. The password only ever goes up, never back.
 final dbProfileProvider = FutureProvider<DbProfileBundle?>((ref) async {
   final rpc = ref.watch(hostRpcProvider);
+  // No hub at all: the reference's "no endpoint, no section" case
+  // (DatabaseProfileSection.tsx returns null when its fetch is unavailable).
   if (rpc == null) return null;
-  try {
-    return DbProfileBundle.fromJson(
-      await rpc('host/db-profile/get', {'args': []}),
-    );
-  } catch (_) {
-    // Hub without the channel (older build): section stays hidden, 2P hidden.
-    return null;
-  }
+  // A hub that answers with an error stays an error. This used to be
+  // `catch (_) { return null; }`, which turned every failure into "no
+  // bundle": the section then vanished with no message anywhere,
+  // indistinguishable from a platform without the feature, and 2P mode went
+  // with it. An empty reply is not this case - it parses into a bundle and
+  // renders the form the reference shows before anything is saved.
+  return DbProfileBundle.fromJson(
+    await rpc('host/db-profile/get', {'args': []}),
+  );
 });
 
 /// 2P composer mode is offered only while the hub reports it usable

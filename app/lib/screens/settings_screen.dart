@@ -110,6 +110,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     _applySkillsValue(ref.read(skillsListProvider));
     final seededDb = ref.read(dbProfileProvider).valueOrNull;
     if (seededDb != null) _c.update((s) => s.dbProfile = seededDb);
+    _c.update(
+      (s) => s.dbProfileLoad = loadStateOf(
+        ref.read(dbProfileProvider),
+        retry: () async => ref.invalidate(dbProfileProvider),
+      ),
+    );
     final seededMcp = ref.read(mcpServersProvider).valueOrNull;
     if (seededMcp != null) _c.update((s) => s.mcpServers = seededMcp);
     final seededCommands = ref.read(commandsListProvider).valueOrNull;
@@ -721,8 +727,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   Widget build(BuildContext context) {
     final r = context.r;
     ref.listen(dbProfileProvider, (_, next) {
-      final b = next.valueOrNull;
-      if (b != null) _c.update((s) => s.dbProfile = b);
+      _c.update((s) {
+        s.dbProfileLoad = loadStateOf(
+          next,
+          retry: () async => ref.invalidate(dbProfileProvider),
+        );
+        final b = next.valueOrNull;
+        if (b != null) s.dbProfile = b;
+      });
     });
     final subModels = ref.watch(subagentModelChoicesProvider);
     _c.subagentModels = subModels.valueOrNull ?? const [];

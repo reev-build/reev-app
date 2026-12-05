@@ -1092,6 +1092,9 @@ class _State extends ConsumerState<ReevComposerView> {
               return const SizedBox.shrink();
             }
             final cs = widget.cardStyle;
+            // One word table for both surfaces: the pill and the picker's row
+            // name a level the same way (reference thoughtLevelLabels.ts).
+            final levelL10n = Localizations.of<ReevL10n>(context, ReevL10n);
             return ComposerPillMenu<int?>(
               semanticLabel: l.thought,
               selected: sel.thoughtIndex,
@@ -1106,7 +1109,14 @@ class _State extends ConsumerState<ReevComposerView> {
               chevronSize: cs?.toolbarFontSize == null ? 18 : 16,
               options: [
                 for (var i = 0; i < m.thoughtLevels.length; i++)
-                  ReevOption<int?>(value: i, label: m.thoughtLevels[i]),
+                  ReevOption<int?>(
+                      value: i,
+                      label: thoughtLevelWord(
+                          levelL10n,
+                          i < m.thoughtValues.length
+                              ? m.thoughtValues[i]
+                              : m.thoughtLevels[i],
+                          m.thoughtLevels[i])),
               ],
               onSelected: (i) {
                 if (i == null) {

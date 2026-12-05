@@ -108,6 +108,13 @@ class ReviewStrings {
     'askFixNote': 'The log is sent to the agent as data, not as instructions.',
     'openPr': 'Open pull request page',
     'hunkOf': 'Hunk {i} of {n}',
+    'commentTitleHunk': 'Comment on hunk {i}',
+    'commentTitleLine': 'Comment on line {n}',
+    'commentHint': 'Tell the agent what to change',
+    'commentSend': 'Send to agent',
+    'commentCancel': 'Cancel',
+    'commentSent': 'Comment sent to the agent',
+    'commentFailed': 'The comment could not be sent.',
   };
 
   static const _ar = {
@@ -194,5 +201,12 @@ class ReviewStrings {
     'askFixNote': 'يُرسل السجل إلى الوكيل كبيانات وليس كتعليمات.',
     'openPr': 'فتح صفحة طلب الدمج',
     'hunkOf': 'المقطع {i} من {n}',
+    'commentTitleHunk': 'تعليق على كتلة {i}',
+    'commentTitleLine': 'تعليق على السطر {n}',
+    'commentHint': 'اكتب للوكيل ما يجب تغييره',
+    'commentSend': 'إرسال إلى الوكيل',
+    'commentCancel': 'إلغاء',
+    'commentSent': 'أُرسل التعليق إلى الوكيل',
+    'commentFailed': 'تعذّر إرسال التعليق.',
   };
 }

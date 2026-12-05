@@ -42,12 +42,17 @@ class ReevHunkReview extends StatefulWidget {
     required this.file,
     required this.decisions,
     required this.onDecision,
+    this.onComment,
     this.contextKeep = 3,
     this.lineHeight = 20,
   });
   final DiffFile file;
   final Map<int, HunkDecision> decisions;
   final void Function(int hunk, HunkDecision decision) onDecision;
+
+  /// Comment on a hunk (header button, [line] null) or on one line (long
+  /// press). Null hides both affordances.
+  final void Function(int hunk, DiffLine? line)? onComment;
 
   /// Context lines kept on each side of a change; longer runs collapse.
   final int contextKeep;
@@ -224,7 +229,7 @@ class _ReevHunkReviewState extends State<ReevHunkReview> {
                     case _RowKind.collapsed:
                       return _collapsedRow(context, s, r);
                     case _RowKind.line:
-                      return _line(context, r.line!, w);
+                      return _line(context, r.line!, w, r.hunk);
                   }
                 },
               );
@@ -321,6 +326,27 @@ class _ReevHunkReviewState extends State<ReevHunkReview> {
                 ],
               ),
             ),
+            if (widget.onComment != null)
+              Semantics(
+                button: true,
+                label: s.t('comment'),
+                excludeSemantics: true,
+                child: ReevFocusRing(
+                  child: InkWell(
+                    borderRadius: context.shape.fullRadius,
+                    onTap: () => widget.onComment!(h, null),
+                    child: SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: Icon(
+                        Icons.add_comment_outlined,
+                        size: 20,
+                        color: colors.foreground,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             btn('approve', HunkDecision.approved, ReevButtonVariant.secondary),
             const SizedBox(width: 6),
             btn('reject', HunkDecision.rejected, ReevButtonVariant.secondary),
@@ -367,7 +393,7 @@ class _ReevHunkReviewState extends State<ReevHunkReview> {
     );
   }
 
-  Widget _line(BuildContext context, DiffLine l, double width) {
+  Widget _line(BuildContext context, DiffLine l, double width, int hunk) {
     final colors = context.colors;
     final type = context.typography;
     final tint = switch (l.kind) {
@@ -380,7 +406,8 @@ class _ReevHunkReviewState extends State<ReevHunkReview> {
       DiffLineKind.removed => colors.diffRemoved,
       DiffLineKind.context => Colors.transparent,
     };
-    return Directionality(
+    final onComment = widget.onComment;
+    final row = Directionality(
       textDirection: TextDirection.ltr,
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
@@ -420,6 +447,12 @@ class _ReevHunkReviewState extends State<ReevHunkReview> {
           ),
         ),
       ),
+    );
+    if (onComment == null) return row;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onLongPress: () => onComment(hunk, l),
+      child: row,
     );
   }
 }

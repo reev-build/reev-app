@@ -147,3 +147,60 @@ class UntrustedText {
 }
 
 enum ReviewIssue { stale, applyFailed, loadFailed, commitFailed, prFailed }
+
+/// A review comment on a hunk or one line of it, sent back to the agent.
+class ReviewComment {
+  const ReviewComment({
+    required this.path,
+    required this.hunk,
+    required this.hunkCount,
+    required this.hunkHeader,
+    required this.text,
+    this.lineNumber,
+    this.lineKind,
+    this.lineText,
+  });
+  final String path;
+
+  /// 0-based.
+  final int hunk;
+  final int hunkCount;
+  final String hunkHeader;
+  final String text;
+
+  /// Gutter number: old number for a removed line, new number otherwise.
+  final int? lineNumber;
+
+  /// 'added', 'removed' or 'context'; null for a comment on the whole hunk.
+  final String? lineKind;
+  final String? lineText;
+
+  static const _maxLine = 400;
+  static const _maxText = 4000;
+
+  /// The user message the agent receives. The quoted line is file content, so
+  /// it sits in a code fence that is longer than any backtick run inside it.
+  String toMessage() {
+    final where = lineKind == null
+        ? ''
+        : ', line ${lineNumber ?? '?'} ($lineKind)';
+    final b = StringBuffer(
+      'Review comment on $path, hunk ${hunk + 1} of $hunkCount '
+      '($hunkHeader)$where:\n',
+    );
+    if (lineText != null) {
+      var q = lineText!;
+      if (q.length > _maxLine) q = '${q.substring(0, _maxLine)}...';
+      var run = 0, longest = 0;
+      for (final u in q.codeUnits) {
+        run = u == 0x60 ? run + 1 : 0;
+        if (run > longest) longest = run;
+      }
+      final fence = '`' * (longest < 3 ? 3 : longest + 1);
+      b.write('\n$fence\n$q\n$fence\n');
+    }
+    final t = text.length > _maxText ? text.substring(0, _maxText) : text;
+    b.write('\n$t');
+    return b.toString();
+  }
+}

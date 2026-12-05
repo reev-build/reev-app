@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_code/reev_code.dart';
 import 'package:reev_design/reev_design.dart';
 
+import 'comment_dialog.dart';
 import 'controller.dart';
 import 'models.dart';
 import 'strings.dart';
@@ -537,6 +538,10 @@ class _FilePageState extends State<_FilePage> {
         file: diff,
         decisions: c.hunksOf(f.path),
         onDecision: (h, dec) => c.decideHunk(f.path, h, dec),
+        onComment: c.onSendComment == null
+            ? null
+            : (h, line) =>
+                  showReviewCommentDialog(context, c, f.path, h, line: line),
       );
     }
     return Column(

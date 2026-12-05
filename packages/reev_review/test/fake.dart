@@ -24,6 +24,9 @@ class FakeReview implements ReviewService {
   };
   bool noGit = false;
   bool applyOk = true;
+
+  /// Patches (as passed to applyPatch) that fail to apply.
+  final failPatches = <String>{};
   List<RestoreConflict> conflicts = const [];
   List<SecretFinding> secrets = const [];
   bool token = true;
@@ -80,7 +83,9 @@ class FakeReview implements ReviewService {
     calls.add(
       'apply:${reverse ? 'R:' : ''}${patch.length > 8 ? 'file' : patch}',
     );
-    if (!applyOk) return const ApplyResult.failed('does not apply');
+    if (!applyOk || failPatches.contains(patch)) {
+      return const ApplyResult.failed('does not apply');
+    }
     disk['lib/a.dart'] = 'h-${calls.length}';
     return const ApplyResult.ok();
   }

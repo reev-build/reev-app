@@ -28059,7 +28059,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get filesAccessDescription =>
-      'يسمح لـ Reev بقراءة وتعديل الملفات في المجلدات اللي تختارها على الجهاز.';
+      'يسمح لـ Reev بقراءة وتعديل الملفات في المجلدات التي تختارها على الجهاز.';
 
   @override
   String get filesAccessGrant => 'منح الصلاحية';
@@ -28072,10 +28072,10 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get filesAccessPromptBody =>
-      'Reev محتاج صلاحية الملفات عشان يشتغل على المجلدات اللي تختارها. تقدر تغيرها من الإعدادات في أي وقت.';
+      'يحتاج Reev إلى صلاحية الملفات ليعمل على المجلدات التي تختارها. يمكنك تغييرها من الإعدادات في أي وقت.';
 
   @override
-  String get modelRemovedPickAnother => 'النموذج ده اتحذف. اختار نموذج تاني.';
+  String get modelRemovedPickAnother => 'تم حذف هذا النموذج. اختر نموذجًا آخر.';
 
   @override
   String get filesNewFile => 'ملف جديد';

@@ -280,7 +280,7 @@ class StateSessionController implements pane.SessionPaneController {
       final err = p['error'];
       if (err is! Map) return;
       final raw = '${err['message'] ?? ''}';
-      final lvl = _levelCode(raw);
+      final lvl = _levelCode(null, raw);
       if (lvl != null) {
         _setReasoningLevelBanner(lvl);
         return;

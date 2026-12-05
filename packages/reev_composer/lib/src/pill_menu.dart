@@ -380,8 +380,18 @@ class _PillEntryState<T> extends State<_PillEntry<T>> {
                   _plain(
                     title: s.label ?? '',
                     selected: _holdsSelected(s),
-                    trailing:
-                        Icon(rtl ? Icons.chevron_left : Icons.chevron_right),
+                    // The provider holding the current model is marked, not
+                    // only tinted: a model row is checked in the level below,
+                    // and the reference marks the provider the same way. The
+                    // chevron stays - it is the drill-down affordance.
+                    trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_holdsSelected(s)) const Icon(Icons.check),
+                          Icon(rtl
+                              ? Icons.chevron_left
+                              : Icons.chevron_right),
+                        ]),
                     onTap: () => setState(() => _open = i),
                   ),
               ]),

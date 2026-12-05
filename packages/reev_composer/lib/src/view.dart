@@ -943,9 +943,10 @@ class _State extends ConsumerState<ReevComposerView> {
             final label = Localizations.of<ReevL10n>(ctx, ReevL10n)
                     ?.chatToolbarModelManageModels ??
                 l.model;
+            // No Semantics label: the Text below already carries it, and a
+            // label on top made the node read "Model\nModel".
             return Semantics(
               button: true,
-              label: label,
               child: InkWell(
                 key: const ValueKey('composer.manageModels'),
                 borderRadius: ctx.shape.lgRadius,

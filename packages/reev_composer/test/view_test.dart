@@ -60,7 +60,7 @@ ComposerLabels labels(bool ar) {
 }
 
 class H {
-  H({ConversationSnapshot? snap, this.mentions = const MentionCatalog(), ModelCatalog? models, SpeechInputGateway? speech}) {
+  H({ConversationSnapshot? snap, this.mentions = const MentionCatalog(), ModelCatalog? models, SpeechInputGateway? speech, this.onManageModels}) {
     c = ProviderContainer(overrides: [
       conversationTransportProvider.overrideWithValue(t),
       composerPortProvider.overrideWithValue(port),
@@ -72,6 +72,7 @@ class H {
     this.snap = snap ?? snapshotWith();
   }
   final MentionCatalog mentions;
+  final VoidCallback? onManageModels;
   final t = FakeTransport();
   final port = FakePort();
   final clock = FakeClock();
@@ -102,6 +103,7 @@ class H {
               child: ReevComposerView(
                 composerKey: key,
                 labels: labels(dir == TextDirection.rtl),
+                onManageModels: onManageModels,
                 onModelMenuOpened: () => menuOpened++,
               ),
             ),
@@ -411,6 +413,29 @@ void main() {
     expect(find.bySemanticsLabel(RegExp('^Thinking')), findsNothing); // GPT-5 has no thought levels
   });
 
+  testWidgets('the provider holding the current model is checked, not only tinted',
+      (tester) async {
+    final h = H();
+    await h.mount(tester);
+    await tester.tap(find.text('GLM-4.6'));
+    await tester.pumpAndSettle();
+    // Provider level: Z.ai holds the selection, OpenAI does not. A model row is
+    // checked in the level below; the provider row was tinted and bold only.
+    expect(find.text('Z.ai'), findsOneWidget);
+    expect(find.text('OpenAI'), findsOneWidget);
+    expect(find.byIcon(Icons.check), findsOneWidget);
+  });
+
+  testWidgets('the manage-models row is announced once, not twice',
+      (tester) async {
+    final h = H(models: const ModelCatalog([], []), onManageModels: () {});
+    await h.mount(tester);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('composer.manageModels')), findsOneWidget);
+    // The row's own Text carries the label; a Semantics(label:) on top of it
+    // made the node read "Model\nModel" on a fresh install.
+    expect(find.bySemanticsLabel('Model'), findsOneWidget);
+  });
   testWidgets('held queue shows confirmation; Keep sends with disposition', (tester) async {
     final h = H(snap: snapshotWith(mode: 'choice', queue: ['q1']));
     await h.mount(tester);

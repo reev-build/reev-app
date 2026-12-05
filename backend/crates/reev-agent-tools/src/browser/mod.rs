@@ -11,7 +11,6 @@ pub mod broker;
 pub mod executor;
 pub mod repl_bridge;
 pub mod schemas;
-pub mod stealth;
 pub mod validate;
 
 #[cfg(test)]

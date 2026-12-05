@@ -199,7 +199,7 @@ void main() {
 
     testWidgets('shows limit and spend; blocking state offers approve and calls the hook', (t) async {
       final log = <String>[];
-      final c = ctl(const _b(5, 5.2, level: 'exceeded'), log: log);
+      final c = ctl(_b(5, 5.2, level: 'exceeded'), log: log);
       await pumpAt(t, settingsApp(section: SettingsSectionId.usage, controller: c), lg);
       expect(t.widget<Text>(find.byKey(const ValueKey('budget-limit-text'))).data, '\$5.00');
       expect(find.text('${L(t).settingsBudgetSpent}: \$5.20'), findsOneWidget);
@@ -301,7 +301,7 @@ void main() {
     });
 
     testWidgets('Arabic, 390 wide, no overflow', (t) async {
-      final c = ctl(const _b(5, 5.2, level: 'exceeded'));
+      final c = ctl(_b(5, 5.2, level: 'exceeded'));
       await pumpAt(t, settingsApp(section: SettingsSectionId.usage, controller: c, rtl: true), const Size(390, 844));
       expect(find.text(L(t).settingsBudgetTitle), findsOneWidget);
       expect(realException(t), isNull);

@@ -1,5 +1,6 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
+
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -1185,7 +1186,10 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsExecutionTestAuthenticated(
-      String host, String latency, String port) {
+    String host,
+    String latency,
+    String port,
+  ) {
     return 'SSH login succeeded to $host:$port and executed a command (${latency}ms) — authentication works';
   }
 
@@ -1909,13 +1913,19 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String manualClaimPlanClaimTicketBenefit(
-      num amount, String model, String unit) {
+    num amount,
+    String model,
+    String unit,
+  ) {
     return '$model $amount $unit';
   }
 
   @override
   String manualClaimPlanClaimTicketBenefitDaily(
-      num amount, String model, String unit) {
+    num amount,
+    String model,
+    String unit,
+  ) {
     return '$model daily $amount $unit';
   }
 
@@ -2481,8 +2491,12 @@ class ReevL10nEn extends ReevL10n {
   }
 
   @override
-  String conversationShareIssueArtifactTypeNotAllowed(String allowedFormats,
-      String artifactDisplayName, String artifactType, String turnOrdinal) {
+  String conversationShareIssueArtifactTypeNotAllowed(
+    String allowedFormats,
+    String artifactDisplayName,
+    String artifactType,
+    String turnOrdinal,
+  ) {
     return 'Turn $turnOrdinal: $artifactDisplayName ($artifactType) cannot be shared and will be skipped. Supported types: $allowedFormats.';
   }
 
@@ -2498,7 +2512,9 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String conversationShareIssueArtifactChanged(
-      String artifactDisplayName, String turnOrdinal) {
+    String artifactDisplayName,
+    String turnOrdinal,
+  ) {
     return 'Turn $turnOrdinal: $artifactDisplayName changed while it was being read. Regenerate the file and try again.';
   }
 
@@ -2508,7 +2524,9 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String conversationShareIssueArtifactReadFailed(
-      String artifactDisplayName, String turnOrdinal) {
+    String artifactDisplayName,
+    String turnOrdinal,
+  ) {
     return 'Turn $turnOrdinal: $artifactDisplayName could not be read. Check that it still exists and is accessible.';
   }
 
@@ -2589,13 +2607,18 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String conversationShareIssueArtifactSizeLimit(
-      String actual, String artifactDisplayName, num limit) {
+    String actual,
+    String artifactDisplayName,
+    num limit,
+  ) {
     return '$artifactDisplayName is $actual, above the per-file limit of $limit. Deselect the turn or regenerate a smaller file.';
   }
 
   @override
   String conversationShareIssueArtifactTotalSizeLimit(
-      String actual, num limit) {
+    String actual,
+    num limit,
+  ) {
     return 'Artifacts total $actual, above the limit of $limit. Reduce artifacts or deselect the affected turn(s).';
   }
 
@@ -2657,7 +2680,9 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String conversationShareWarningArtifactSkipped(
-      String artifactDisplayName, String turnOrdinal) {
+    String artifactDisplayName,
+    String turnOrdinal,
+  ) {
     return 'Turn $turnOrdinal: $artifactDisplayName could not be read, so it was skipped. If it should have been shared, regenerate the file and share again.';
   }
 
@@ -2668,19 +2693,27 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String conversationShareWarningInputAttachmentUnavailable(
-      String artifactDisplayName, String turnOrdinal) {
+    String artifactDisplayName,
+    String turnOrdinal,
+  ) {
     return 'Turn $turnOrdinal: $artifactDisplayName no longer exists or cannot be read and was skipped.';
   }
 
   @override
-  String conversationShareWarningArtifactTypeSkipped(String allowedFormats,
-      String artifactDisplayName, String artifactType, String turnOrdinal) {
+  String conversationShareWarningArtifactTypeSkipped(
+    String allowedFormats,
+    String artifactDisplayName,
+    String artifactType,
+    String turnOrdinal,
+  ) {
     return 'Turn $turnOrdinal: $artifactDisplayName ($artifactType) is not supported and was skipped. Supported types: $allowedFormats.';
   }
 
   @override
   String conversationShareWarningArtifactChangedSkipped(
-      String artifactDisplayName, String turnOrdinal) {
+    String artifactDisplayName,
+    String turnOrdinal,
+  ) {
     return 'Turn $turnOrdinal: $artifactDisplayName changed before sharing and was skipped.';
   }
 
@@ -2867,13 +2900,17 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String conversationShareImportFallbackRemoteWorkspace(
-      String title, String workspacePath) {
+    String title,
+    String workspacePath,
+  ) {
     return 'Imported from share: $title. The current workspace is remote, which import does not support yet, so the session was created in the local workspace $workspacePath.';
   }
 
   @override
   String conversationShareImportFallbackDefaultWorkspace(
-      String title, String workspacePath) {
+    String title,
+    String workspacePath,
+  ) {
     return 'Imported from share: $title. No target workspace was available, so the session was created in the default workspace $workspacePath.';
   }
 
@@ -2914,7 +2951,8 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String conversationShareImportIntegrityFailedWithArtifact(
-      String artifactDisplayName) {
+    String artifactDisplayName,
+  ) {
     return 'Verification failed for shared file $artifactDisplayName; import stopped. Ask the author to create a new link.';
   }
 
@@ -3225,7 +3263,10 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String taskListDeleteAllArchivedResult(
-      String deleted, String failed, String skipped) {
+    String deleted,
+    String failed,
+    String skipped,
+  ) {
     return 'Deleted $deleted, skipped $skipped, failed $failed.';
   }
 
@@ -4753,8 +4794,8 @@ class ReevL10nEn extends ReevL10n {
   String get subagentDirectoryPhaseIdle => 'Idle';
 
   @override
-  String subagentDirectoryQueued(num count) {
-    return '${count} queued';
+  String subagentDirectoryQueued(Object count) {
+    return '$count queued';
   }
 
   @override
@@ -5933,13 +5974,17 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String gitBranchSwitcherErrorTrackedOverwrite(
-      String extraPaths, String paths) {
+    String extraPaths,
+    String paths,
+  ) {
     return 'Switch blocked because tracked files would be overwritten: $paths$extraPaths.';
   }
 
   @override
   String gitBranchSwitcherErrorUntrackedOverwrite(
-      String extraPaths, String paths) {
+    String extraPaths,
+    String paths,
+  ) {
     return 'Switch blocked because untracked files would be overwritten: $paths$extraPaths.';
   }
 
@@ -8545,13 +8590,19 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String sourceServerUpdateAvailableToast(
-      String available, String current, String source) {
+    String available,
+    String current,
+    String source,
+  ) {
     return '$source has an update\nDevice $current → $available.';
   }
 
   @override
   String sourceServerUpdateRequiredToast(
-      String available, String current, String source) {
+    String available,
+    String current,
+    String source,
+  ) {
     return '$source must be updated before it can connect\nCurrent $current; required $available.';
   }
 
@@ -8572,7 +8623,10 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String sourceServerControllerUpdateAvailableToast(
-      String available, String current, String source) {
+    String available,
+    String current,
+    String source,
+  ) {
     return 'Reev has an update for $source\nDesktop $current → $available; update Reev to match this Source.';
   }
 
@@ -9873,7 +9927,10 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsMemoryViewerUpdatedDateYearMonthDay(
-      String day, String month, String year) {
+    String day,
+    String month,
+    String year,
+  ) {
     return '$year/$month/$day';
   }
 
@@ -10409,7 +10466,10 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsMigrationResultSummary(
-      String failed, String imported, String skipped) {
+    String failed,
+    String imported,
+    String skipped,
+  ) {
     return 'Imported $imported, skipped $skipped, failed $failed.';
   }
 
@@ -10725,19 +10785,30 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsBrowserImportSuccess(
-      String cookies, String entries, String origins) {
+    String cookies,
+    String entries,
+    String origins,
+  ) {
     return 'Imported $cookies cookies and $entries LocalStorage entries from $origins sites.';
   }
 
   @override
   String settingsBrowserImportSuccessWithSkipped(
-      String cookies, String entries, String origins, String skipped) {
+    String cookies,
+    String entries,
+    String origins,
+    String skipped,
+  ) {
     return 'Imported $cookies cookies and $entries LocalStorage entries from $origins sites; $skipped cookies were not imported.';
   }
 
   @override
   String settingsBrowserImportPartialCookieProtected(
-      String cookies, String entries, String origins, String skipped) {
+    String cookies,
+    String entries,
+    String origins,
+    String skipped,
+  ) {
     return 'Imported $cookies cookies and $entries LocalStorage entries from $origins sites; $skipped cookies were protected by Chrome and were not imported.';
   }
 
@@ -11044,7 +11115,9 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsPluginsRemoteSyncOptionsSummary(
-      String manual, String syncable) {
+    String manual,
+    String syncable,
+  ) {
     return 'Options: $syncable will be attempted; $manual require manual setup on remote';
   }
 
@@ -11147,26 +11220,6 @@ class ReevL10nEn extends ReevL10n {
       'The MCP server failed to connect.';
 
   @override
-  String get settingsMcpFailureRuntimeUnavailable =>
-      'The MCP runtime is unavailable. Check the plugin and local dependencies.';
-
-  @override
-  String get settingsMcpFailureProcessStartFailed =>
-      'The MCP process failed to start.';
-
-  @override
-  String get settingsMcpFailureConnectionTimeout =>
-      'The MCP server connection timed out. Try again later.';
-
-  @override
-  String get settingsMcpFailureNotAuthenticated =>
-      'You are not signed in. Sign in to Reev to use this MCP server.';
-
-  @override
-  String get settingsMcpFailureConnectionFailed =>
-      'Failed to connect to the MCP server. Try again later.';
-
-  @override
   String get settingsMcpStatusDisconnectedReason =>
       'The MCP server is not connected.';
 
@@ -11179,8 +11232,20 @@ class ReevL10nEn extends ReevL10n {
       'The MCP configuration is invalid. Check the server settings.';
 
   @override
+  String get settingsMcpFailureRuntimeUnavailable =>
+      'The MCP runtime is unavailable. Check the plugin and local dependencies.';
+
+  @override
+  String get settingsMcpFailureProcessStartFailed =>
+      'The MCP process failed to start.';
+
+  @override
   String get settingsMcpFailureNetworkUnreachable =>
       'Unable to connect to the MCP server. Check the network, proxy, and server URL.';
+
+  @override
+  String get settingsMcpFailureConnectionTimeout =>
+      'The MCP server connection timed out. Try again later.';
 
   @override
   String get settingsMcpFailureProtocolNegotiationFailed =>
@@ -11201,6 +11266,10 @@ class ReevL10nEn extends ReevL10n {
   @override
   String get settingsMcpFailureOfficialOriginUntrusted =>
       'The MCP server URL failed the security check. The connection was blocked.';
+
+  @override
+  String get settingsMcpFailureNotAuthenticated =>
+      'You are not signed in. Sign in to Reev to use this MCP server.';
 
   @override
   String get settingsMcpFailureCodingPlanRequired =>
@@ -11229,6 +11298,10 @@ class ReevL10nEn extends ReevL10n {
   @override
   String get settingsMcpFailureStatusUnavailable =>
       'Unable to retrieve MCP status. Refresh or restart the Agent.';
+
+  @override
+  String get settingsMcpFailureConnectionFailed =>
+      'Failed to connect to the MCP server. Try again later.';
 
   @override
   String get settingsMcpFailureTechnicalDetails => 'Details';
@@ -11534,7 +11607,9 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsModelProviderProviderSaveFailure(
-      String error, String provider) {
+    String error,
+    String provider,
+  ) {
     return 'Failed to save $provider: $error';
   }
 
@@ -11555,19 +11630,27 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsModelProviderModelDeleteSuccess(
-      String model, String provider) {
+    String model,
+    String provider,
+  ) {
     return '$provider / $model deleted';
   }
 
   @override
   String settingsModelProviderModelDeleteFailure(
-      String error, String model, String provider) {
+    String error,
+    String model,
+    String provider,
+  ) {
     return 'Failed to delete $provider / $model: $error';
   }
 
   @override
   String settingsModelProviderModelSaveFailure(
-      String error, String model, String provider) {
+    String error,
+    String model,
+    String provider,
+  ) {
     return 'Failed to save $provider / $model: $error';
   }
 
@@ -11747,6 +11830,9 @@ class ReevL10nEn extends ReevL10n {
   String get settingsModelProviderDiscoveryUnknown => 'Unknown';
 
   @override
+  String get settingsModelProviderDiscoveryContextUnset => 'not reported';
+
+  @override
   String get settingsModelProviderDiscoveryTest => 'Test';
 
   @override
@@ -11878,25 +11964,31 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsModelProviderStartPlanPreviewEntitlementSummaryDaily(
-      String details) {
+    String details,
+  ) {
     return 'Daily quota · $details';
   }
 
   @override
   String settingsModelProviderStartPlanPreviewEntitlementSummaryGeneric(
-      String details) {
+    String details,
+  ) {
     return 'Quota · $details';
   }
 
   @override
   String settingsModelProviderStartPlanPreviewEntitlementGroupSingle(
-      String model, String quota) {
+    String model,
+    String quota,
+  ) {
     return '$model $quota';
   }
 
   @override
   String settingsModelProviderStartPlanPreviewEntitlementGroupEach(
-      String models, String quota) {
+    String models,
+    String quota,
+  ) {
     return '$models $quota each';
   }
 
@@ -12137,8 +12229,8 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String
-      get settingsModelProviderCodingPlanPurchaseBannerStartPlanDescription =>
-          'Try platform GLM flagship model quota for free.';
+  get settingsModelProviderCodingPlanPurchaseBannerStartPlanDescription =>
+      'Try platform GLM flagship model quota for free.';
 
   @override
   String get settingsModelProviderCodingPlanPurchaseBannerPersonalTitle =>
@@ -12162,11 +12254,12 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String
-      get settingsModelProviderCodingPlanPurchaseBannerTeamStandardDescription =>
-          'For small teams that need shared quota and seat management.';
+  get settingsModelProviderCodingPlanPurchaseBannerTeamStandardDescription =>
+      'For small teams that need shared quota and seat management.';
 
   @override
-  String get settingsModelProviderCodingPlanPurchaseBannerTeamAdvancedDescription =>
+  String
+  get settingsModelProviderCodingPlanPurchaseBannerTeamAdvancedDescription =>
       'For high-throughput engineering teams that need more quota and flexible seats.';
 
   @override
@@ -12203,7 +12296,8 @@ class ReevL10nEn extends ReevL10n {
       'Please wait. Confirmation and payment use the same payment details.';
 
   @override
-  String get settingsModelProviderCodingPlanPurchasePreviewUnavailableDescription =>
+  String
+  get settingsModelProviderCodingPlanPurchasePreviewUnavailableDescription =>
       'Payment amount is unavailable. Go back and choose the billing cycle again.';
 
   @override
@@ -12222,7 +12316,8 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsModelProviderCodingPlanPurchaseChooseBillingCycle(
-      String plan) {
+    String plan,
+  ) {
     return 'Choose billing cycle for $plan';
   }
 
@@ -12254,7 +12349,9 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsModelProviderCodingPlanPurchaseDurationValue(
-      num duration, String unit) {
+    num duration,
+    String unit,
+  ) {
     return '$duration $unit';
   }
 
@@ -12269,7 +12366,9 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsModelProviderCodingPlanPurchaseRenewalPolicyCharge(
-      String price, String unit) {
+    String price,
+    String unit,
+  ) {
     return 'Your subscription renews automatically at $price$unit unless cancelled.';
   }
 
@@ -12318,7 +12417,8 @@ class ReevL10nEn extends ReevL10n {
       'Your Coding Plan payment was successful. The provider status will refresh after you close this panel.';
 
   @override
-  String get settingsModelProviderCodingPlanPurchaseSuccessRefreshingDescription =>
+  String
+  get settingsModelProviderCodingPlanPurchaseSuccessRefreshingDescription =>
       'Your payment was successful. We are refreshing plan status; you can close this panel and the provider page will continue refreshing.';
 
   @override
@@ -12338,7 +12438,8 @@ class ReevL10nEn extends ReevL10n {
       'Assign members to your team plan';
 
   @override
-  String get settingsModelProviderCodingPlanPurchaseTeamMemberNoticeDescription =>
+  String
+  get settingsModelProviderCodingPlanPurchaseTeamMemberNoticeDescription =>
       'Add yourself or other members on the BigModel team plan management page. Once assigned, the team quota will be available in Reev.';
 
   @override
@@ -12473,7 +12574,8 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsModelProviderCodingPlanProductsLoadingDescription(
-      String provider) {
+    String provider,
+  ) {
     return 'Fetching the latest plans and prices from $provider.';
   }
 
@@ -12511,7 +12613,8 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsModelProviderCodingPlanProductsEmptyDescription(
-      String provider) {
+    String provider,
+  ) {
     return '$provider did not return any purchasable Coding Plan products for this account.';
   }
 
@@ -12663,7 +12766,8 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsModelProviderCodingPlanPaymentDialogTipAutoRenew(
-      String price) {
+    String price,
+  ) {
     return 'The subscription will auto-renew at $price/month.';
   }
 
@@ -12708,11 +12812,12 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String
-      get settingsModelProviderCodingPlanEnterprisePurchaseMethodTooltipTitle =>
-          'Service method details';
+  get settingsModelProviderCodingPlanEnterprisePurchaseMethodTooltipTitle =>
+      'Service method details';
 
   @override
-  String get settingsModelProviderCodingPlanEnterprisePurchaseMethodTooltipDescription =>
+  String
+  get settingsModelProviderCodingPlanEnterprisePurchaseMethodTooltipDescription =>
       '1. Monthly one-time purchase only supports 1, 3, 6, or 12 months. 12 months gets 10% off.\n2. Continuous subscription: auto-renewal deducts in this order: gift balance > balance > Alipay.';
 
   @override
@@ -12742,7 +12847,8 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsModelProviderCodingPlanEnterpriseSeatMonthlyPrice(
-      String price) {
+    String price,
+  ) {
     return '$price / seat / month';
   }
 
@@ -12801,13 +12907,13 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String
-      get settingsModelProviderCodingPlanEnterpriseProductsLoadingDescription =>
-          'Loading team plan pricing from BigModel.';
+  get settingsModelProviderCodingPlanEnterpriseProductsLoadingDescription =>
+      'Loading team plan pricing from BigModel.';
 
   @override
   String
-      get settingsModelProviderCodingPlanEnterpriseProductsEmptyDescription =>
-          'No team plan products are currently available.';
+  get settingsModelProviderCodingPlanEnterpriseProductsEmptyDescription =>
+      'No team plan products are currently available.';
 
   @override
   String get settingsModelProviderCodingPlanEnterpriseProductsError =>
@@ -12818,7 +12924,8 @@ class ReevL10nEn extends ReevL10n {
       'Service method';
 
   @override
-  String get settingsModelProviderCodingPlanEnterprisePurchaseMethodDescription =>
+  String
+  get settingsModelProviderCodingPlanEnterprisePurchaseMethodDescription =>
       'You authorize us to enable auto-renewal for you. Select service method, seats, and one-time purchase duration before confirming payment.';
 
   @override
@@ -12867,13 +12974,15 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsModelProviderCodingPlanEnterpriseCurrentGiftBalance(
-      num amount) {
+    num amount,
+  ) {
     return 'Current gift balance $amount';
   }
 
   @override
   String settingsModelProviderCodingPlanEnterpriseCurrentCashBalance(
-      num amount) {
+    num amount,
+  ) {
     return 'Current account balance $amount';
   }
 
@@ -12926,7 +13035,8 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsModelProviderCodingPlanEnterpriseOrderDiscount(
-      String discount) {
+    String discount,
+  ) {
     return '$discount discount';
   }
 
@@ -12952,7 +13062,8 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsModelProviderCodingPlanEnterprisePaymentDialogTitle(
-      String product) {
+    String product,
+  ) {
     return '$product enterprise plan payment';
   }
 
@@ -12961,11 +13072,13 @@ class ReevL10nEn extends ReevL10n {
       'The QR amount is the calculated total for seats and purchase duration.';
 
   @override
-  String get settingsModelProviderCodingPlanEnterprisePaymentDialogTipDeduction =>
+  String
+  get settingsModelProviderCodingPlanEnterprisePaymentDialogTipDeduction =>
       'Balance and gift deductions follow the confirmed estimate on the payment confirmation page.';
 
   @override
-  String get settingsModelProviderCodingPlanEnterprisePaymentDialogTipComplete =>
+  String
+  get settingsModelProviderCodingPlanEnterprisePaymentDialogTipComplete =>
       'After payment succeeds, enterprise pricing and Coding Plan entitlement will refresh automatically.';
 
   @override
@@ -12985,7 +13098,8 @@ class ReevL10nEn extends ReevL10n {
       'Continue payment';
 
   @override
-  String get settingsModelProviderCodingPlanEnterprisePendingOrderProductMissing =>
+  String
+  get settingsModelProviderCodingPlanEnterprisePendingOrderProductMissing =>
       'The plan for this unpaid order was not found. Refresh plans and try again.';
 
   @override
@@ -12995,7 +13109,8 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsModelProviderCodingPlanOverseasPaymentDescription(
-      String price) {
+    String price,
+  ) {
     return 'Amount due: $price. Choose PayPal or continue on the official Z.ai payment page.';
   }
 
@@ -13016,8 +13131,8 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentSelectPaymentMethod =>
-          'Payment method';
+  get settingsModelProviderCodingPlanOverseasPaymentSelectPaymentMethod =>
+      'Payment method';
 
   @override
   String get settingsModelProviderCodingPlanOverseasPaymentCardPayment =>
@@ -13053,7 +13168,9 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsModelProviderCodingPlanOverseasPaymentCardExpires(
-      String month, String year) {
+    String month,
+    String year,
+  ) {
     return 'Expires $month/$year';
   }
 
@@ -13100,18 +13217,18 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentAmountOriginalAmount =>
-          'Original price';
+  get settingsModelProviderCodingPlanOverseasPaymentAmountOriginalAmount =>
+      'Original price';
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentAmountDiscountActivity =>
-          'Discount';
+  get settingsModelProviderCodingPlanOverseasPaymentAmountDiscountActivity =>
+      'Discount';
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentAmountCurrentPlanCredit =>
-          'Current plan credit';
+  get settingsModelProviderCodingPlanOverseasPaymentAmountCurrentPlanCredit =>
+      'Current plan credit';
 
   @override
   String get settingsModelProviderCodingPlanOverseasPaymentAmountPayAmount =>
@@ -13123,8 +13240,8 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentAddCardBeforeConfirm =>
-          'Add a card before confirming.';
+  get settingsModelProviderCodingPlanOverseasPaymentAddCardBeforeConfirm =>
+      'Add a card before confirming.';
 
   @override
   String get settingsModelProviderCodingPlanOverseasPaymentStripeNotReady =>
@@ -13140,13 +13257,13 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentStripePaymentMethodFailed =>
-          'Stripe payment method failed.';
+  get settingsModelProviderCodingPlanOverseasPaymentStripePaymentMethodFailed =>
+      'Stripe payment method failed.';
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentStripePublishableKeyMissing =>
-          'Stripe card entry is not configured in this build.';
+  get settingsModelProviderCodingPlanOverseasPaymentStripePublishableKeyMissing =>
+      'Stripe card entry is not configured in this build.';
 
   @override
   String get settingsModelProviderCodingPlanOverseasPaymentClose =>
@@ -13173,27 +13290,30 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentRecurringPeriodMonth =>
-          'Monthly';
+  get settingsModelProviderCodingPlanOverseasPaymentRecurringPeriodMonth =>
+      'Monthly';
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentRecurringPeriodQuarter =>
-          'Quarterly';
+  get settingsModelProviderCodingPlanOverseasPaymentRecurringPeriodQuarter =>
+      'Quarterly';
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentRecurringPeriodYear =>
-          'Yearly';
+  get settingsModelProviderCodingPlanOverseasPaymentRecurringPeriodYear =>
+      'Yearly';
 
   @override
   String settingsModelProviderCodingPlanOverseasPaymentRenewalCharge(
-      String period, String price) {
+    String period,
+    String price,
+  ) {
     return '$price will be charged automatically per $period.';
   }
 
   @override
-  String get settingsModelProviderCodingPlanOverseasPaymentRenewalChargeFallback =>
+  String
+  get settingsModelProviderCodingPlanOverseasPaymentRenewalChargeFallback =>
       'Future renewals will follow your selected subscription cycle. The actual renewal amount is subject to your renewal invoice.';
 
   @override
@@ -13206,35 +13326,38 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsModelProviderCodingPlanOverseasPaymentRenewalRecurring(
-      String period) {
+    String period,
+  ) {
     return '$period charges will continue on a recurring basis until you cancel in accordance with our Terms of Service.';
   }
 
   @override
-  String get settingsModelProviderCodingPlanOverseasPaymentRenewalCancelPrefix =>
+  String
+  get settingsModelProviderCodingPlanOverseasPaymentRenewalCancelPrefix =>
       'You may disable auto-renewal at least 1 day before the renewal date in your ';
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentSubscriptionSettingLink =>
-          'subscription setting';
+  get settingsModelProviderCodingPlanOverseasPaymentSubscriptionSettingLink =>
+      'subscription setting';
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentRenewalCancelSuffix =>
-          '.';
+  get settingsModelProviderCodingPlanOverseasPaymentRenewalCancelSuffix => '.';
 
   @override
-  String get settingsModelProviderCodingPlanOverseasPaymentAccountPolicyPrefix =>
+  String
+  get settingsModelProviderCodingPlanOverseasPaymentAccountPolicyPrefix =>
       'The GLM Coding Plan is strictly limited to use by the subscriber within ';
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentSupportedProductsLink =>
-          'officially supported products';
+  get settingsModelProviderCodingPlanOverseasPaymentSupportedProductsLink =>
+      'officially supported products';
 
   @override
-  String get settingsModelProviderCodingPlanOverseasPaymentAccountPolicyAfterSupportedProducts =>
+  String
+  get settingsModelProviderCodingPlanOverseasPaymentAccountPolicyAfterSupportedProducts =>
       '. Any sharing, resale, transfer, or third-party access is strictly prohibited. Any improper, unauthorized, or policy-violating use may result in immediate account restriction or suspension with no refunds. Please comply with our ';
 
   @override
@@ -13242,8 +13365,8 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentAccountPolicyBetween =>
-          ' and ';
+  get settingsModelProviderCodingPlanOverseasPaymentAccountPolicyBetween =>
+      ' and ';
 
   @override
   String get settingsModelProviderCodingPlanOverseasPaymentPolicyLink =>
@@ -13251,22 +13374,21 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentAccountPolicySuffix =>
-          '.';
+  get settingsModelProviderCodingPlanOverseasPaymentAccountPolicySuffix => '.';
 
   @override
-  String get settingsModelProviderCodingPlanOverseasPaymentAuthorizationPrefix =>
+  String
+  get settingsModelProviderCodingPlanOverseasPaymentAuthorizationPrefix =>
       'You agree that Z.ai will charge your card the above amount now and on a recurring basis according to your subscription plan until you cancel in accordance with our ';
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentAuthorizationTermsLink =>
-          'terms';
+  get settingsModelProviderCodingPlanOverseasPaymentAuthorizationTermsLink =>
+      'terms';
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentAuthorizationSuffix =>
-          '.';
+  get settingsModelProviderCodingPlanOverseasPaymentAuthorizationSuffix => '.';
 
   @override
   String get settingsModelProviderCodingPlanPaymentDialogAgreementPrefix =>
@@ -13282,8 +13404,8 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String
-      get settingsModelProviderCodingPlanPaymentDialogSubscriptionAgreementLink =>
-          'Subscription and auto-renewal agreement';
+  get settingsModelProviderCodingPlanPaymentDialogSubscriptionAgreementLink =>
+      'Subscription and auto-renewal agreement';
 
   @override
   String get settingsModelProviderCodingPlanPaymentDialogAgreementSuffix =>
@@ -14583,7 +14705,9 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsModelProviderTestConnectionFailed(
-      String provider, String reason) {
+    String provider,
+    String reason,
+  ) {
     return 'Connection failed for $provider: $reason';
   }
 
@@ -14608,13 +14732,17 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsModelProviderTestModelConnectingWithIdentity(
-      String model, String provider) {
+    String model,
+    String provider,
+  ) {
     return 'Testing $provider / $model';
   }
 
   @override
   String settingsModelProviderTestModelSuccessWithIdentity(
-      String model, String provider) {
+    String model,
+    String provider,
+  ) {
     return '$provider / $model connected';
   }
 
@@ -14623,7 +14751,10 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsModelProviderTestModelFailedWithIdentity(
-      String model, String provider, String reason) {
+    String model,
+    String provider,
+    String reason,
+  ) {
     return 'Failed to connect $provider / $model: $reason';
   }
 
@@ -14955,19 +15086,25 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsSkillsRemoteSyncSizeLimitSelectedContent(
-      String actualSize, String maxSize) {
+    String actualSize,
+    String maxSize,
+  ) {
     return 'Sync failed: the selected Skills contain about $actualSize of content, exceeding the $maxSize per-sync limit. Deselect some Skills and try again. Nothing was written to the remote host.';
   }
 
   @override
   String settingsSkillsRemoteSyncSizeLimitArchive(
-      String actualSize, String maxSize) {
+    String actualSize,
+    String maxSize,
+  ) {
     return 'Sync failed: the generated sync archive is about $actualSize, exceeding the $maxSize per-sync limit. Deselect some Skills and try again. Nothing was written to the remote host.';
   }
 
   @override
   String settingsSkillsRemoteSyncSizeLimitExtractedContent(
-      String actualSize, String maxSize) {
+    String actualSize,
+    String maxSize,
+  ) {
     return 'Sync failed: the extracted Skill content is about $actualSize, exceeding the $maxSize remote limit. Deselect some Skills and try again.';
   }
 
@@ -15019,7 +15156,9 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsSkillsDiagnosticsSummary(
-      String errorCount, String warningCount) {
+    String errorCount,
+    String warningCount,
+  ) {
     return 'Skill diagnostics: $errorCount error(s), $warningCount warning(s)';
   }
 
@@ -15427,7 +15566,7 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String get settingsPluginMcpEmptyInstalledDescription =>
-      'Add a server manually or import an existing configuration.';
+      'Add a server to connect its tools to Reev Agent.';
 
   @override
   String get settingsPluginMcpNewServer => 'New MCP server';
@@ -15714,7 +15853,11 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsPluginsCapability(
-      String commands, String hooks, String mcp, String skills) {
+    String commands,
+    String hooks,
+    String mcp,
+    String skills,
+  ) {
     return '$skills skills · $commands commands · $hooks hooks · $mcp MCP';
   }
 
@@ -16822,7 +16965,10 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsSyncCompleteSummary(
-      String failedCount, String skippedCount, String successCount) {
+    String failedCount,
+    String skippedCount,
+    String successCount,
+  ) {
     return 'Imported $successCount items, skipped $skippedCount, failed $failedCount.';
   }
 
@@ -17051,7 +17197,10 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String onboardingFinishSummarySessionsDetail(
-      String failed, String imported, String skipped) {
+    String failed,
+    String imported,
+    String skipped,
+  ) {
     return 'Imported $imported, skipped $skipped, failed $failed.';
   }
 
@@ -17063,7 +17212,10 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String onboardingFinishSummarySettingsDetail(
-      String failed, String imported, String skipped) {
+    String failed,
+    String imported,
+    String skipped,
+  ) {
     return 'Imported $imported, skipped $skipped, failed $failed.';
   }
 
@@ -17141,13 +17293,15 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String chatDraftSuggestedPromptPluginFlowInstallConfirmation(
-      String pluginLabel) {
+    String pluginLabel,
+  ) {
     return 'Install $pluginLabel Plugin';
   }
 
   @override
   String chatDraftSuggestedPromptPluginFlowEnableConfirmation(
-      String pluginLabel) {
+    String pluginLabel,
+  ) {
     return 'Enable $pluginLabel Plugin';
   }
 
@@ -17164,7 +17318,9 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String chatDraftSuggestedPromptPluginFlowInstallFailureToast(
-      String error, String pluginLabel) {
+    String error,
+    String pluginLabel,
+  ) {
     return 'Could not install $pluginLabel: $error';
   }
 
@@ -17429,7 +17585,10 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String chatMessageToolSnapshotNotice(
-      String fullBytes, String previewBytes, String toolCount) {
+    String fullBytes,
+    String previewBytes,
+    String toolCount,
+  ) {
     return '$toolCount tool calls ($fullBytes) total, previewing $previewBytes.';
   }
 
@@ -17943,7 +18102,11 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String chatComposerBackgroundWorksAriaLabel(
-      String bashCount, num count, String subagentCount, String workflowCount) {
+    String bashCount,
+    num count,
+    String subagentCount,
+    String workflowCount,
+  ) {
     return 'Open running background tasks: $bashCount Bash, $workflowCount workflow, $subagentCount Subagent, $count total';
   }
 
@@ -18144,7 +18307,10 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String chatModelSwitchContextWindowGuardDescription(
-      String modelName, String target, String used) {
+    String modelName,
+    String target,
+    String used,
+  ) {
     return 'This conversation has used $used tokens, which exceeds $modelName\'s available context of $target tokens after reserving maximum output.\nCompress the current conversation with the current model first. If the compressed context fits, Reev will continue switching models.';
   }
 
@@ -18386,7 +18552,10 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String chatToolCallSnapshotNotice(
-      String fields, String fullBytes, String previewBytes) {
+    String fields,
+    String fullBytes,
+    String previewBytes,
+  ) {
     return '$fields tool field(s) were truncated. Showing preview $previewBytes / $fullBytes.';
   }
 
@@ -19508,7 +19677,11 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String chatToolCallWorkflowGetRunNodesLine(
-      String done, String failed, String observed, String running) {
+    String done,
+    String failed,
+    String observed,
+    String running,
+  ) {
     return '$observed nodes · $done done · $running running · $failed failed';
   }
 
@@ -19660,7 +19833,9 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String chatToolCallWorkflowGetRunHealthConcurrency(
-      String cap, String effective) {
+    String cap,
+    String effective,
+  ) {
     return 'concurrency $effective/$cap';
   }
 
@@ -20506,7 +20681,9 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String chatToolCallWorkflowRunEventNodeWaitingBackoff(
-      String reason, num seconds) {
+    String reason,
+    num seconds,
+  ) {
     return 'Waiting for provider ($reason) · retry in ${seconds}s';
   }
 
@@ -20515,13 +20692,17 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String chatToolCallWorkflowRunEventConcurrencyChanged(
-      String next, String previous) {
+    String next,
+    String previous,
+  ) {
     return 'Concurrency $previous → $next';
   }
 
   @override
   String chatToolCallWorkflowRunEventRunCapsChanged(
-      String next, String previous) {
+    String next,
+    String previous,
+  ) {
     return 'Concurrency limit $previous → $next';
   }
 
@@ -20555,7 +20736,9 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String chatToolCallWorkflowSubagentModelWithLevel(
-      String level, String model) {
+    String level,
+    String model,
+  ) {
     return '$model · thinking $level';
   }
 
@@ -20742,19 +20925,28 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String chatAttachmentsOversizedInlineImage(
-      String filename, String maxSize, num size) {
+    String filename,
+    String maxSize,
+    num size,
+  ) {
     return 'Image attachment $filename is too large ($size). Please compress it to $maxSize or smaller and try again.';
   }
 
   @override
   String chatAttachmentsOversizedInlineVideo(
-      String filename, String maxSize, num size) {
+    String filename,
+    String maxSize,
+    num size,
+  ) {
     return 'Video attachment $filename is too large ($size). Please compress it to $maxSize or smaller and try again.';
   }
 
   @override
   String chatAttachmentsOversizedInlinePdf(
-      String filename, String maxSize, num size) {
+    String filename,
+    String maxSize,
+    num size,
+  ) {
     return 'PDF attachment $filename is too large ($size). Please compress it to $maxSize or smaller and try again.';
   }
 
@@ -20859,7 +21051,10 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String chatAttachmentsOversizedInlineFile(
-      String filename, String maxSize, num size) {
+    String filename,
+    String maxSize,
+    num size,
+  ) {
     return '“$filename” is $size — above the $maxSize inline upload limit. Ask the agent to load it from its folder instead.';
   }
 
@@ -21097,19 +21292,28 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String chatQuotaStartPlanBucketDailyLow(
-      String model, num percent, String remaining) {
+    String model,
+    num percent,
+    String remaining,
+  ) {
     return '$model has $percent of its daily quota remaining ($remaining tokens).';
   }
 
   @override
   String chatQuotaStartPlanBucketActivityLow(
-      String model, num percent, String remaining) {
+    String model,
+    num percent,
+    String remaining,
+  ) {
     return '$model has $percent of its promotional quota remaining ($remaining tokens).';
   }
 
   @override
   String chatQuotaStartPlanModelVeryLow(
-      String model, num percent, String remaining) {
+    String model,
+    num percent,
+    String remaining,
+  ) {
     return '$model has $percent of its plan quota remaining ($remaining tokens).';
   }
 
@@ -21393,7 +21597,9 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String chatInteractionOriginSubagentTitleNamed(
-      String agentType, String description) {
+    String agentType,
+    String description,
+  ) {
     return 'Request from subagent: $agentType · $description';
   }
 
@@ -22181,7 +22387,9 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String feedbackTimelineEventProgressUpdatedWithStatus(
-      String message, String status) {
+    String message,
+    String status,
+  ) {
     return 'Progress updated (status to $status): $message';
   }
 
@@ -23538,25 +23746,38 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String automationsScheduleCustomWeekly(
-      num days, String interval, String time) {
+    num days,
+    String interval,
+    String time,
+  ) {
     return 'Every $interval weeks on $days at $time';
   }
 
   @override
   String automationsScheduleCustomMonthlyDates(
-      num days, String interval, String time) {
+    num days,
+    String interval,
+    String time,
+  ) {
     return 'Every $interval months on day $days at $time';
   }
 
   @override
   String automationsScheduleCustomMonthlyWeekday(
-      String day, String interval, String time) {
+    String day,
+    String interval,
+    String time,
+  ) {
     return 'Every $interval months on the first $day at $time';
   }
 
   @override
   String automationsScheduleCustomYearly(
-      String day, String interval, String month, String time) {
+    String day,
+    String interval,
+    String month,
+    String time,
+  ) {
     return 'Every $interval year(s) on $month/$day at $time';
   }
 
@@ -25162,8 +25383,7 @@ class ReevL10nEn extends ReevL10n {
       locale: localeName,
       other:
           'The $count steps below marked running are leftovers of the exited process, not live work.',
-      one:
-          'The step below marked running is a leftover of the exited process, not live work.',
+      one: 'The step below marked running is a leftover of the exited process, not live work.',
     );
     return '$_temp0';
   }
@@ -26487,7 +26707,10 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsUsageHeatmapCumulativeCell(
-      int count, String date, num tokens) {
+    int count,
+    String date,
+    num tokens,
+  ) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
@@ -26510,7 +26733,10 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsUsageHeatmapWeeklyToolCell(
-      int count, String date, num tokens) {
+    int count,
+    String date,
+    num tokens,
+  ) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
@@ -26522,7 +26748,10 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String settingsUsageHeatmapCumulativeToolCell(
-      int count, String date, num tokens) {
+    int count,
+    String date,
+    num tokens,
+  ) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
@@ -27578,7 +27807,8 @@ class ReevL10nEn extends ReevL10n {
   String get settingsBudgetInvalid => 'Enter an amount greater than zero';
 
   @override
-  String get settingsBudgetUnavailable => 'Budget is not available on this device';
+  String get settingsBudgetUnavailable =>
+      'Budget is not available on this device';
 
   @override
   String get settingsBudgetExceededTitle => 'Budget reached';
@@ -27590,7 +27820,8 @@ class ReevL10nEn extends ReevL10n {
   String get settingsBudgetApproved => 'Overrun approved';
 
   @override
-  String get settingsBudgetApprovedNote => 'Overrun approved. Model calls are allowed past the limit.';
+  String get settingsBudgetApprovedNote =>
+      'Overrun approved. Model calls are allowed past the limit.';
 
   @override
   String get settingsBudgetExceededMessage =>
@@ -27665,8 +27896,84 @@ class ReevL10nEn extends ReevL10n {
       'Approving also lifts the daily limit: spending is allowed past it for the rest of the day, until you save the limits again.';
 
   @override
-  String get settingsBudgetDailyLifted => 'Approved. The daily limit is lifted for the rest of the day.';
+  String get settingsBudgetDailyLifted =>
+      'Approved. The daily limit is lifted for the rest of the day.';
 
   @override
-  String get settingsBudgetNoSession => 'Open a session first, then approve the overrun from there.';
+  String get settingsBudgetNoSession =>
+      'Open a session first, then approve the overrun from there.';
+
+  @override
+  String get settingsModelProviderAccountSignedIn => 'Signed in';
+
+  @override
+  String settingsModelProviderAccountSignedInAs(String email) {
+    return 'Signed in as $email';
+  }
+
+  @override
+  String get settingsModelProviderAccountUsageNotLoaded =>
+      'Usage not loaded yet';
+
+  @override
+  String get settingsModelProviderAccountUsageLimitReached =>
+      'Usage limit reached';
+
+  @override
+  String settingsModelProviderAccountUsageSession(String percent) {
+    return 'Session: $percent% left';
+  }
+
+  @override
+  String get settingsModelProviderAccountUsageSessionLimit =>
+      'Session: limit reached';
+
+  @override
+  String settingsModelProviderAccountUsageWeekly(String percent) {
+    return 'Weekly: $percent% left';
+  }
+
+  @override
+  String get settingsModelProviderAccountUsageWeeklyLimit =>
+      'Weekly: limit reached';
+
+  @override
+  String settingsModelProviderAccountResetsIn(String time) {
+    return 'Resets in $time';
+  }
+
+  @override
+  String get settingsModelProviderAccountSignOut => 'Sign out';
+
+  @override
+  String get settingsModelProviderAccountNoModelsYet =>
+      'No models yet. Discover what this account can use.';
+
+  @override
+  String get settingsModelProviderDiscoveryNoneFound =>
+      'Discovery found no models for this account.';
+
+  @override
+  String get settingsModelProviderDiscoveryNotSignedIn =>
+      'This account is not signed in, so no models could be loaded.';
+
+  @override
+  String get settingsModelProviderDiscoveryNetwork =>
+      'Could not reach the server. Check the connection and try again.';
+
+  @override
+  String get settingsModelProviderDiscoveryNotJson =>
+      'The reply from the server could not be read. Try again.';
+
+  @override
+  String settingsModelProviderDiscoveryHttp(String status) {
+    return 'The server returned $status while listing models.';
+  }
+
+  @override
+  String get settingsModelProviderAccountDiscoveryFailed =>
+      'Discovery failed. Try again.';
+
+  @override
+  String get settingsModelProviderRetry => 'Retry';
 }

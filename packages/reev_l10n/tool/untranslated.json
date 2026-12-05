@@ -1,1 +1,23 @@
-{}
+{
+  "ar": [
+    "settingsModelProviderDiscoveryContextUnset",
+    "settingsModelProviderAccountSignedIn",
+    "settingsModelProviderAccountSignedInAs",
+    "settingsModelProviderAccountUsageNotLoaded",
+    "settingsModelProviderAccountUsageLimitReached",
+    "settingsModelProviderAccountUsageSession",
+    "settingsModelProviderAccountUsageSessionLimit",
+    "settingsModelProviderAccountUsageWeekly",
+    "settingsModelProviderAccountUsageWeeklyLimit",
+    "settingsModelProviderAccountResetsIn",
+    "settingsModelProviderAccountSignOut",
+    "settingsModelProviderAccountNoModelsYet",
+    "settingsModelProviderDiscoveryNoneFound",
+    "settingsModelProviderDiscoveryNotSignedIn",
+    "settingsModelProviderDiscoveryNetwork",
+    "settingsModelProviderDiscoveryNotJson",
+    "settingsModelProviderDiscoveryHttp",
+    "settingsModelProviderAccountDiscoveryFailed",
+    "settingsModelProviderRetry"
+  ]
+}

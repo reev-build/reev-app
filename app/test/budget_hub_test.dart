@@ -56,9 +56,9 @@ void main() {
     await setBudget(rpc, 7);
     await setBudget(rpc, null);
     final n = await approveBudgetOverrun(rpc, 's9');
-    expect(n, isNull); // fake reply had no approved count
+    expect(n.count, isNull); // fake reply had no approved count
     await expectLater(approveBudgetOverrun(rpc, ''), throwsArgumentError);
-    expect(calls.length, 3); // the empty id never reached the rpc
+    expect(calls.length, 4); // approve + re-read; the empty id never reached the rpc
     expect(calls[0].$1, budgetSetMethod);
     expect(calls[0].$2, [{'daily': {'usd': 7.0}}]);
     expect(calls[1].$2, [{'daily': {'usd': null}}]);
@@ -78,5 +78,53 @@ void main() {
     ));
     expect(text, contains('Spending budget reached'));
     expect(text, isNot(contains('budget_exceeded')));
+  });
+
+  group('approve re-reads the budget; the count never reaches text', () {
+    Map<String, Object?> status(bool dailyApproved) => {
+          'budget': {},
+          'status': [
+            {'scope': 'daily', 'key': 'd', 'unit': 'usd', 'used': 6, 'limit': 5, 'ratio': 1.2, 'level': 'exceeded', 'approved': dailyApproved},
+          ],
+        };
+
+    test('count > 0: daily sentence comes from a daily row with approved true', () async {
+      final methods = <String>[];
+      Future<Object?> rpc(String m, List<Object?> a) async {
+        methods.add(m);
+        return m == budgetApproveMethod ? {'approved': 2} : status(true);
+      }
+
+      final r = await approveBudgetOverrun(rpc, 's1');
+      expect(methods, [budgetApproveMethod, budgetGetMethod]);
+      expect(r.dailyLifted, isTrue);
+    });
+
+    test('count 2 but daily NOT approved in the fresh read: not lifted (count is not the fact)', () async {
+      Future<Object?> rpc(String m, List<Object?> a) async =>
+          m == budgetApproveMethod ? {'approved': 2} : status(false);
+      expect((await approveBudgetOverrun(rpc, 's1')).dailyLifted, isFalse);
+    });
+
+    test('count 0: nothing was exceeded, no re-read', () async {
+      final methods = <String>[];
+      Future<Object?> rpc(String m, List<Object?> a) async {
+        methods.add(m);
+        return {'approved': 0};
+      }
+
+      final r = await approveBudgetOverrun(rpc, 's1');
+      expect(methods, [budgetApproveMethod]);
+      expect(r.dailyLifted, isFalse);
+    });
+
+    test('re-read fails after a good approve: unknown (null), not an error', () async {
+      Future<Object?> rpc(String m, List<Object?> a) async {
+        if (m == budgetApproveMethod) return {'approved': 1};
+        throw const rs.TransportError(rs.TransportErrorKind.other, 'x');
+      }
+
+      expect((await approveBudgetOverrun(rpc, 's1')).dailyLifted, isNull);
+    });
   });
 }

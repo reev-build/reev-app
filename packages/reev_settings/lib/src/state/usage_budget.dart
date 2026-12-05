@@ -144,17 +144,28 @@ List<Object?> budgetApproveArgs(String sessionId) {
   ];
 }
 
-/// Outcome of a budget.approve call from the Budget card. [approved] is the
-/// backend's `{"approved": <count>}`; more than one means rows beyond the
-/// session row were lifted (the daily limit).
+/// Outcome of a budget.approve call from the Budget card.
+///
+/// [dailyLifted] is read from a budget.get AFTER the approve (a row with
+/// scope "daily" and approved true), because the backend's `approved` count
+/// is the number of Exceeded rows it re-inserted, including ones already
+/// approved, and says nothing about what this call newly lifted. The count is
+/// used only to decide whether to re-read ([needsReread]); never in text.
+/// null means the re-read failed or was skipped for an unknown reason.
 class BudgetApproveResult {
-  const BudgetApproveResult({this.error, this.approved});
+  const BudgetApproveResult({this.error, this.dailyLifted});
   final String? error;
-  final int? approved;
-  bool get liftedMore => (approved ?? 0) > 1;
+  final bool? dailyLifted;
 
+  /// `{"approved": n}`; n == 0 means nothing was exceeded, nothing to re-read.
   static int? countFrom(Object? reply) =>
       reply is Map && reply['approved'] is num ? (reply['approved'] as num).toInt() : null;
+
+  static bool needsReread(int? count) => count == null || count > 0;
+
+  /// The fact the card states: a daily row is approved in the fresh budget.
+  static bool dailyApprovedIn(UsageBudget? b) =>
+      b != null && b.rows.any((r) => r.scope == 'daily' && r.approved);
 }
 
 /// `budget.get` args; sessionId is optional and adds session-scope rows.

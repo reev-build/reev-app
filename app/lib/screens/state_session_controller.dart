@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_session_pane/reev_session_pane.dart' as pane;
+import 'package:reev_settings/reev_settings.dart' show BudgetExceeded;
 import 'package:reev_state/reev_state.dart' as rs;
 
 import '../shell/access_mode.dart';
@@ -103,6 +104,7 @@ class StateSessionController implements pane.SessionPaneController {
     this.modelPickerFn,
     this.modelActionLabelFn,
     this.reasoningLevelTextFn,
+    this.budgetExceededTextFn,
     this.quotaTextFn,
     this.quotaActionLabelFn,
     this.quotaActionFn,
@@ -270,6 +272,25 @@ class StateSessionController implements pane.SessionPaneController {
     _refresh();
   }
 
+  /// The spending hard stop. Before this, neither event below handled it:
+  /// turn.failed only matched model-config / reasoning-level text and
+  /// session.updated model_error did the same, so a budget stop fell through
+  /// as a raw error. Own banner id: the fix is Settings > Usage, not a model.
+  static const _budgetBannerId = 'budget_exceeded';
+
+  void _setBudgetBanner() {
+    final text = budgetExceededTextFn?.call();
+    if (text == null || text.isEmpty) return;
+    _engineBanners[_budgetBannerId] = pane.SessionBanner(
+      _budgetBannerId,
+      text,
+      isError: true,
+      dismissible: true,
+      iconDismiss: true,
+    );
+    _refresh();
+  }
+
   void _onHubEvent(({String name, Object? payload}) e) {
     if (e.name == 'turn.failed') {
       // The same failure's second event: a turn error whose message carries
@@ -280,6 +301,10 @@ class StateSessionController implements pane.SessionPaneController {
       final err = p['error'];
       if (err is! Map) return;
       final raw = '${err['message'] ?? ''}';
+      if (BudgetExceeded.tryParse(raw) != null) {
+        _setBudgetBanner();
+        return;
+      }
       final lvl = _levelCode(null, raw);
       if (lvl != null) {
         _setReasoningLevelBanner(lvl);
@@ -300,6 +325,13 @@ class StateSessionController implements pane.SessionPaneController {
     if (detail is! Map) return;
     if (p['kind'] == 'model_error') {
       final raw = '${detail['message'] ?? ''}';
+      // detail.kind == "budget_exceeded" is the structured form of the same
+      // stop; the message phrase is the same text turn.failed carries.
+      if (detail['kind'] == 'budget_exceeded' ||
+          BudgetExceeded.tryParse(raw) != null) {
+        _setBudgetBanner();
+        return;
+      }
       // detail.kind carries the engine's code (reasoning-level-missing and
       // friends); p['kind'] is the envelope ('model_error').
       final lvl = _levelCode('${detail['kind'] ?? ''}', raw);
@@ -1569,6 +1601,10 @@ class StateSessionController implements pane.SessionPaneController {
   /// Localized banner text for a reasoning-level rejection, by code
   /// (`reasoning-level-missing` | `reasoning-level-not-supported`).
   final String? Function(String code)? reasoningLevelTextFn;
+
+  /// Localized text for the spending hard stop (budget_exceeded); amounts, if
+  /// any, come from the host's budget.get status row, never from the error.
+  final String? Function()? budgetExceededTextFn;
 
   @override
   Future<List<pane.ComposerChip>> pickAttachments() async =>

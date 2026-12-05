@@ -33,12 +33,30 @@ Future<void> setBudget(HostRpcArgs rpc, double? dailyUsd) =>
     rpc(budgetSetMethod, budgetSetPatch(dailyUsd));
 
 /// budget.approve requires a sessionId (backend: "sessionId is required").
-/// Returns the backend's approved-row count (null if the reply had none).
-/// Approves EVERY exceeded row, session and daily; see budgetApproveArgs.
-Future<int?> approveBudgetOverrun(HostRpcArgs rpc, String sessionId) async =>
-    BudgetApproveResult.countFrom(
-      await rpc(budgetApproveMethod, budgetApproveArgs(sessionId)),
+/// budget.approve approves EVERY exceeded row, session and daily (see
+/// budgetApproveArgs). Its reply count includes already-approved rows, so it
+/// only decides whether to re-read; the answer the card shows comes from a
+/// fresh budget.get (a daily row with approved true). One extra read on a
+/// user-initiated action.
+Future<({int? count, bool? dailyLifted})> approveBudgetOverrun(
+  HostRpcArgs rpc,
+  String sessionId,
+) async {
+  final count = BudgetApproveResult.countFrom(
+    await rpc(budgetApproveMethod, budgetApproveArgs(sessionId)),
+  );
+  if (!BudgetApproveResult.needsReread(count)) {
+    return (count: count, dailyLifted: false);
+  }
+  try {
+    final fresh = UsageBudget.fromJson(
+      await rpc(budgetGetMethod, budgetGetArgs(sessionId)),
     );
+    return (count: count, dailyLifted: BudgetApproveResult.dailyApprovedIn(fresh));
+  } catch (_) {
+    return (count: count, dailyLifted: null); // approve itself succeeded
+  }
+}
 
 /// A null budget is an answer (channel missing: card says "unavailable"), so
 /// a loaded null is ready; loadStateOf would keep it "connecting" forever.

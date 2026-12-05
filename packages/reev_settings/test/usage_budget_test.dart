@@ -107,8 +107,9 @@ void main() {
       expect(() => budgetApproveArgs('  '), throwsArgumentError);
       expect(BudgetApproveResult.countFrom({'approved': 2}), 2);
       expect(BudgetApproveResult.countFrom({}), isNull);
-      expect(const BudgetApproveResult(approved: 1).liftedMore, isFalse);
-      expect(const BudgetApproveResult(approved: 2).liftedMore, isTrue);
+      expect(BudgetApproveResult.needsReread(0), isFalse);
+      expect(BudgetApproveResult.needsReread(1), isTrue);
+      expect(BudgetApproveResult.needsReread(null), isTrue);
     });
     test('approveLiftsDaily: any exceeded unapproved daily row, any unit', () {
       UsageBudget mk(List<Map<String, Object?>> r) => UsageBudget.fromJson({'budget': {}, 'status': r})!;
@@ -169,7 +170,7 @@ void main() {
         UsageBudget(rows: [
           BudgetRow(scope: 'daily', unit: 'usd', used: used, limit: limit, ratio: used / limit, level: level, approved: approved),
         ]);
-    SettingsController ctl(UsageBudget? b, {List<double?>? sets, List<String>? log, int approvedCount = 1}) {
+    SettingsController ctl(UsageBudget? b, {List<double?>? sets, List<String>? log, bool? dailyLifted = false}) {
       final c = SettingsController.fixture()..budget = b;
       c.onBudgetSet = (v) async {
         sets?.add(v);
@@ -177,7 +178,7 @@ void main() {
       };
       c.onBudgetApprove = () async {
         log?.add('approve');
-        return BudgetApproveResult(approved: approvedCount);
+        return BudgetApproveResult(dailyLifted: dailyLifted);
       };
       return c;
     }
@@ -197,9 +198,9 @@ void main() {
       expect(realException(t), isNull);
     });
 
-    testWidgets('daily row exceeded: warning shown before the tap; count > 1 adds the after sentence', (t) async {
+    testWidgets('daily row exceeded: warning shown before the tap; fresh daily row adds the after sentence', (t) async {
       final log = <String>[];
-      final c = ctl(_b(5, 5.2, level: 'exceeded'), log: log, approvedCount: 2);
+      final c = ctl(_b(5, 5.2, level: 'exceeded'), log: log, dailyLifted: true);
       await pumpAt(t, settingsApp(section: SettingsSectionId.usage, controller: c), lg);
       expect(find.byKey(const ValueKey('budget-approve-warning')), findsOneWidget);
       await t.ensureVisible(find.byKey(const ValueKey('budget-approve')));
@@ -208,8 +209,8 @@ void main() {
       expect(find.text('Approved. This also lifted the daily limit for the rest of the day.'), findsOneWidget);
     });
 
-    testWidgets('count 1: plain approved text, no daily sentence', (t) async {
-      final c = ctl(_b(5, 5.2, level: 'exceeded'), approvedCount: 1);
+    testWidgets('daily not lifted: plain approved text, no daily sentence', (t) async {
+      final c = ctl(_b(5, 5.2, level: 'exceeded'), dailyLifted: false);
       await pumpAt(t, settingsApp(section: SettingsSectionId.usage, controller: c), lg);
       await t.ensureVisible(find.byKey(const ValueKey('budget-approve')));
       await t.tap(find.byKey(const ValueKey('budget-approve')));

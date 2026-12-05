@@ -1,3 +1,5 @@
+import 'package:reev_settings/reev_settings.dart' show BudgetExceeded, BudgetStrings;
+import '../shell/budget_hub.dart' show budgetProvider;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -161,6 +163,12 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           : code == 'reasoning-level-not-supported'
               ? context.r.chatModelReasoningLevelNotSupported
               : context.r.chatModelReasoningLevelMissing,
+      // The spending hard stop: localized text; amounts only if the budget
+      // was already loaded (budget.get status row), never from the error.
+      budgetExceededTextFn: () => !mounted
+          ? null
+          : BudgetStrings.of(context).exceededMessage(
+              BudgetExceeded.from(ref.read(budgetProvider).valueOrNull)),
       stopFn: () async {
         final sid = rs.resolveSessionId(
             ref.read(rs.sessionIdAliasesProvider), id);

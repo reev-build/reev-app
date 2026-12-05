@@ -323,9 +323,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         return BudgetApproveResult(error: BudgetStrings.of(context).noSession);
       }
       try {
-        final n = await approveBudgetOverrun(rpc, sid);
+        final r = await approveBudgetOverrun(rpc, sid);
         ref.invalidate(budgetProvider);
-        return BudgetApproveResult(approved: n);
+        return BudgetApproveResult(dailyLifted: r.dailyLifted);
       } catch (e) {
         return BudgetApproveResult(error: mounted ? hubErrorText(context, e) : e.toString());
       }

@@ -105,8 +105,11 @@ class _BudgetSectionState extends State<BudgetSection> {
     setState(() {
       _busy = false;
       _msgOk = r.error == null;
-      // The returned count, not local state, decides the daily sentence.
-      _msg = r.error ?? (r.liftedMore ? s.approvedLiftedDaily : s.approved);
+      // The daily sentence states a fact read after the approve (a daily row
+      // approved in a fresh budget.get). If that re-read failed (null), fall
+      // back to what the warning already told the user before the tap.
+      final daily = r.dailyLifted ?? (_c.budget?.approveLiftsDaily ?? false);
+      _msg = r.error ?? (daily ? s.approvedLiftedDaily : s.approved);
     });
   }
 

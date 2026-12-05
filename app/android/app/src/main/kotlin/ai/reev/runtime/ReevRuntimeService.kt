@@ -1,4 +1,4 @@
-// SKELETON, not compiled or run (no APK builds until 100%). Foreground service for the in-process hub (JNI).
+// Live code. Foreground service for the in-process hub (JNI).
 // Supersedes NodeRuntimeService.java; see android/runtime-delta/NOTES.md for the design reasons.
 package ai.reev.runtime
 
@@ -9,6 +9,7 @@ import android.content.pm.ServiceInfo
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
+import dev.reev.reev_app.R
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
@@ -35,17 +36,15 @@ class ReevRuntimeService : Service() {
 
     override fun onCreate() {
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CH_RUN, "Agent running", NotificationManager.IMPORTANCE_LOW))
-        nm.createNotificationChannel(NotificationChannel(CH_APPROVAL, "Approval needed", NotificationManager.IMPORTANCE_HIGH))
-        nm.createNotificationChannel(NotificationChannel(CH_DONE, "Run finished", NotificationManager.IMPORTANCE_DEFAULT))
+        ReevNotifStrings.ensureChannels(this)
     }
 
     override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
         if (i?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
         val stop = PendingIntent.getService(this, 0, Intent(this, javaClass).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
-        val n = Notification.Builder(this, CH_RUN).setContentTitle("Reev agent is running")
+        val n = Notification.Builder(this, CH_RUN).setContentTitle(ReevNotifStrings.get(this, ReevNotifStrings.RUNNING_TITLE))
             .setSmallIcon(android.R.drawable.stat_notify_sync).setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "Stop", stop).build()).build()
+            .addAction(Notification.Action.Builder(null, ReevNotifStrings.get(this, ReevNotifStrings.STOP), stop).build()).build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(1, n)
         startError.set(null)
         // Relaunch with the process (and so this service and its hub) still alive: the hub is already running and
@@ -96,8 +95,8 @@ class ReevRuntimeService : Service() {
                         val n = try { JSONObject(json) } catch (_: Exception) { return }
                         val id = (n.optString("interactionId").ifEmpty { n.optString("sessionId") }).hashCode()
                         when (n.optString("kind")) {
-                            "approvalNeeded" -> ReevNotifier.approval(applicationContext, id, "Approval needed", "Open REEV to review.")
-                            "runCompleted" -> ReevNotifier.done(applicationContext, id, "Run finished", "Open REEV to see the result.")
+                            "approvalNeeded" -> ReevNotifier.approval(applicationContext, id, ReevNotifStrings.get(applicationContext, ReevNotifStrings.APPROVAL_TITLE), ReevNotifStrings.get(applicationContext, ReevNotifStrings.APPROVAL_BODY))
+                            "runCompleted" -> ReevNotifier.done(applicationContext, id, ReevNotifStrings.get(applicationContext, ReevNotifStrings.DONE_TITLE), ReevNotifStrings.get(applicationContext, ReevNotifStrings.DONE_BODY))
                         }
                     }
                 }) }
@@ -117,8 +116,8 @@ class ReevRuntimeService : Service() {
 
 /** Called by the hub's event hook (JNI callback or a localhost subscriber) when an approval or completion occurs while backgrounded. */
 object ReevNotifier {
-    fun approval(c: Context, id: Int, text: String) = post(c, ReevRuntimeService.CH_APPROVAL, id, "Approval needed", text)
-    fun done(c: Context, id: Int, text: String) = post(c, ReevRuntimeService.CH_DONE, id, "Run finished", text)
+    fun approval(c: Context, id: Int, text: String) = post(c, ReevRuntimeService.CH_APPROVAL, id, ReevNotifStrings.get(c, ReevNotifStrings.APPROVAL_TITLE), text)
+    fun done(c: Context, id: Int, text: String) = post(c, ReevRuntimeService.CH_DONE, id, ReevNotifStrings.get(c, ReevNotifStrings.DONE_TITLE), text)
     // Localized title/text come from the app (catalog keys); never pass command text, URLs or secrets.
     fun approval(c: Context, id: Int, title: String, text: String) = post(c, ReevRuntimeService.CH_APPROVAL, id, title, text)
     fun done(c: Context, id: Int, title: String, text: String) = post(c, ReevRuntimeService.CH_DONE, id, title, text)
@@ -128,5 +127,38 @@ object ReevNotifier {
         c.getSystemService(NotificationManager::class.java).notify(id, Notification.Builder(c, ch)
             .setSmallIcon(android.R.drawable.stat_notify_sync).setContentTitle(title).setContentText(text)
             .setContentIntent(open).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build())
+    }
+}
+
+/** Localized notification text. Dart pushes its catalog strings (reev/runtime setNotificationStrings) and they are kept in
+ *  SharedPreferences, so the service can post "approval needed" / "run finished" while the Flutter engine is detached.
+ *  Fallback when Dart never sent them: Android string resources (res/values/strings.xml), never a literal in Kotlin. */
+object ReevNotifStrings {
+    const val RUNNING_TITLE = "runningTitle"; const val STOP = "stopLabel"
+    const val APPROVAL_TITLE = "approvalTitle"; const val APPROVAL_BODY = "approvalBody"
+    const val DONE_TITLE = "doneTitle"; const val DONE_BODY = "doneBody"
+    const val CH_RUN = "channelRun"; const val CH_APPROVAL = "channelApproval"; const val CH_DONE = "channelDone"
+    private val ALL = listOf(RUNNING_TITLE, STOP, APPROVAL_TITLE, APPROVAL_BODY, DONE_TITLE, DONE_BODY, CH_RUN, CH_APPROVAL, CH_DONE)
+    private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("reev_notif_strings", Context.MODE_PRIVATE)
+    private fun fallback(c: Context, key: String): String = c.getString(when (key) {
+        RUNNING_TITLE -> R.string.reev_notif_running_title; STOP -> R.string.reev_notif_stop
+        APPROVAL_TITLE -> R.string.reev_notif_approval_title; APPROVAL_BODY -> R.string.reev_notif_approval_body
+        DONE_TITLE -> R.string.reev_notif_done_title; DONE_BODY -> R.string.reev_notif_done_body
+        CH_RUN -> R.string.reev_notif_channel_run; CH_APPROVAL -> R.string.reev_notif_channel_approval
+        else -> R.string.reev_notif_channel_done })
+    fun get(c: Context, key: String): String = prefs(c).getString(key, null)?.takeIf { it.isNotBlank() } ?: fallback(c, key)
+    /** Stores any known keys present in [m] (text only, capped), then renames the channels to match. */
+    fun set(c: Context, m: Map<String, Any?>) {
+        val e = prefs(c).edit()
+        for (k in ALL) (m[k] as? String)?.takeIf { it.isNotBlank() }?.let { e.putString(k, it.take(120)) }
+        e.apply()
+        ensureChannels(c)
+    }
+    /** Create (or rename: creating an existing channel updates its name) the three channels. Importance of an existing channel is kept by the OS. */
+    fun ensureChannels(c: Context) {
+        val nm = c.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(ReevRuntimeService.CH_RUN, get(c, CH_RUN), NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(ReevRuntimeService.CH_APPROVAL, get(c, CH_APPROVAL), NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(ReevRuntimeService.CH_DONE, get(c, CH_DONE), NotificationManager.IMPORTANCE_DEFAULT))
     }
 }

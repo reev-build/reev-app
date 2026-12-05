@@ -13,6 +13,9 @@
 //   openExternal(path) -> true when the chooser started (ACTION_VIEW via FileProvider content:// URI), false when no app/activity or path unreadable
 //   startState() -> {state: starting|ready|failed|crashed, error?, detail?}: why the hub did not start (service records it) or that it died
 //   resetLocalState() -> stops the hub and deletes engine/agent state, chats and sessions; keeps reev_prefs.json, filesDir/workspace and filesDir/attachments
+//   setNotificationStrings({runningTitle, stopLabel, approvalTitle, approvalBody, doneTitle, doneBody, channelRun, channelApproval, channelDone}) -> stores the
+//     localized text the service uses for notifications it posts itself (call on start and on locale change)
+//   microphonePermission() -> true when RECORD_AUDIO is granted; requestMicrophonePermission() -> prompts, returns the grant result
 //   setSecure(bool) -> FLAG_SECURE on the activity (screens that show keys; also blanks the recents thumbnail)
 // The token only travels over this in-process channel. Never log it or put it in an Intent, prefs or a notification.
 package ai.reev.runtime
@@ -39,7 +42,16 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
     private var ctx: android.content.Context? = null
     private var binding: ActivityPluginBinding? = null
     private var pendingPerm: MethodChannel.Result? = null
+    private var pendingMic: ((String) -> Unit)? = null
     private val permListener = io.flutter.plugin.common.PluginRegistry.RequestPermissionsResultListener { code, _, res ->
+        if (code == PERM_MIC) {
+            // RECORD_AUDIO for reev/speech (same listener, second request code). Denial is reported, never swallowed.
+            val cb = pendingMic; pendingMic = null
+            val granted = res.isNotEmpty() && res[0] == PackageManager.PERMISSION_GRANTED
+            val permanent = !granted && activity?.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) == false
+            cb?.invoke(if (granted) "granted" else if (permanent) "denied_permanent" else "denied")
+            return@RequestPermissionsResultListener true
+        }
         if (code != PERM_REQ) return@RequestPermissionsResultListener false
         pendingPerm?.success(res.isNotEmpty() && res[0] == PackageManager.PERMISSION_GRANTED); pendingPerm = null
         true
@@ -81,12 +93,27 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
     override fun onAttachedToEngine(b: FlutterPlugin.FlutterPluginBinding) {
         ctx = b.applicationContext
         ch = MethodChannel(b.binaryMessenger, "reev/runtime"); ch.setMethodCallHandler(this)
+        current = this
     }
-    override fun onDetachedFromEngine(b: FlutterPlugin.FlutterPluginBinding) { ch.setMethodCallHandler(null) }
+    override fun onDetachedFromEngine(b: FlutterPlugin.FlutterPluginBinding) { ch.setMethodCallHandler(null); if (current === this) current = null }
     override fun onAttachedToActivity(b: ActivityPluginBinding) { activity = b.activity; binding = b; b.addRequestPermissionsResultListener(permListener); b.addRequestPermissionsResultListener(storageListener); b.addActivityResultListener(resultListener) }
-    override fun onDetachedFromActivity() { binding?.removeRequestPermissionsResultListener(permListener); binding?.removeRequestPermissionsResultListener(storageListener); binding?.removeActivityResultListener(resultListener); binding = null; activity = null }
+    override fun onDetachedFromActivity() { failMic(); binding?.removeRequestPermissionsResultListener(permListener); binding?.removeRequestPermissionsResultListener(storageListener); binding?.removeActivityResultListener(resultListener); binding = null; activity = null }
     override fun onReattachedToActivityForConfigChanges(b: ActivityPluginBinding) { activity = b.activity; binding = b; b.addRequestPermissionsResultListener(permListener); b.addRequestPermissionsResultListener(storageListener); b.addActivityResultListener(resultListener) }
-    override fun onDetachedFromActivityForConfigChanges() { binding?.removeRequestPermissionsResultListener(permListener); binding?.removeRequestPermissionsResultListener(storageListener); binding?.removeActivityResultListener(resultListener); binding = null; activity = null }
+    override fun onDetachedFromActivityForConfigChanges() { failMic(); binding?.removeRequestPermissionsResultListener(permListener); binding?.removeRequestPermissionsResultListener(storageListener); binding?.removeActivityResultListener(resultListener); binding = null; activity = null }
+
+    private fun failMic() { val cb = pendingMic; pendingMic = null; cb?.invoke("no_activity") }
+    private fun micGranted(): Boolean = (ctx ?: activity)!!.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    /** Result: granted | denied | denied_permanent | no_activity | busy. Always calls back exactly once, on the main thread. */
+    private fun requestMic(cb: (String) -> Unit) {
+        val a = activity
+        when {
+            (ctx ?: a) == null -> cb("no_activity")
+            micGranted() -> cb("granted")
+            a == null -> cb("no_activity")
+            pendingMic != null -> cb("busy")
+            else -> { pendingMic = cb; a.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), PERM_MIC) }
+        }
+    }
 
     override fun onMethodCall(call: MethodCall, r: MethodChannel.Result) {
         when (call.method) {
@@ -156,6 +183,18 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
                 else if (a == null || pendingPerm != null) r.success(false)
                 else { pendingPerm = r; a.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), PERM_REQ) }
             }
+            "setNotificationStrings" -> {
+                // Dart's localized catalog text for the notifications the service posts on its own. Keys: runningTitle, stopLabel,
+                // approvalTitle, approvalBody, doneTitle, doneBody, channelRun, channelApproval, channelDone (all optional strings).
+                val c = ctx ?: activity
+                if (c == null) r.error("NO_CONTEXT", "no context", null)
+                else {
+                    @Suppress("UNCHECKED_CAST") val m = (call.arguments as? Map<String, Any?>) ?: emptyMap()
+                    ReevNotifStrings.set(c, m); r.success(null)
+                }
+            }
+            "microphonePermission" -> r.success(micGranted())
+            "requestMicrophonePermission" -> requestMic { r.success(it == "granted") }
             "hasAllFilesAccess" -> r.success(allFilesGranted())
             "requestAllFilesAccess" -> {
                 val a = activity
@@ -204,7 +243,10 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
             else -> r.notImplemented()
         }
     }
-    companion object { private const val PERM_REQ = 7301; private const val PERM_STORAGE = 7302; private const val PICK_REQ = 7303
+    companion object { private const val PERM_REQ = 7301; private const val PERM_STORAGE = 7302; private const val PICK_REQ = 7303; private const val PERM_MIC = 7304
+        @Volatile private var current: ReevPlugin? = null
+        /** Used by ReevSpeechPlugin so RECORD_AUDIO goes through this plugin's one permission listener. Main thread only. */
+        fun requestRecordAudio(cb: (String) -> Unit) { val p = current; if (p == null) cb("no_activity") else p.requestMic(cb) }
         /** The only filesDir paths resetLocalState deletes (engine state and scratch; all regenerate). */
         private val RESET_DELETE = listOf(
             "agent/usage.db", "agent/route_outcomes.db", "agent/recall.sqlite", "agent/mailbox",

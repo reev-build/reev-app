@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fallback text for notifications posted while Dart is not running. Dart overrides every key with its localized
+     catalog text through reev/runtime setNotificationStrings (stored in ReevNotifStrings); add values-xx/ files to localize the fallback natively. -->
+<resources>
+    <string name="reev_notif_channel_run">Agent running</string>
+    <string name="reev_notif_channel_approval">Approval needed</string>
+    <string name="reev_notif_channel_done">Run finished</string>
+    <string name="reev_notif_running_title">Reev agent is running</string>
+    <string name="reev_notif_stop">Stop</string>
+    <string name="reev_notif_approval_title">Approval needed</string>
+    <string name="reev_notif_approval_body">Open REEV to review.</string>
+    <string name="reev_notif_done_title">Run finished</string>
+    <string name="reev_notif_done_body">Open REEV to see the result.</string>
+</resources>

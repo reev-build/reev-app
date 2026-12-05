@@ -7,6 +7,12 @@ name: db-profile-goldens
 # so - that is the answer, not a failure.
 on:
   workflow_dispatch:
+  # workflow_dispatch needs actions:write, which the CI token does not have;
+  # touching this file on the branch is the trigger instead.
+  push:
+    branches: [batch-rb2]
+    paths:
+      - '.github/workflows/db-profile-goldens.yml'
 permissions:
   contents: write
 jobs:

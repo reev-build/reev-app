@@ -338,6 +338,7 @@ void main() {
     });
   });
   markStoppedLocallyTests();
+  clearLastErrorTests();
 }
 
 void markStoppedLocallyTests() {
@@ -392,6 +393,64 @@ void markStoppedLocallyTests() {
       final r2 = make(t2, c, sink2);
       r2.markStoppedLocally();
       expect(r2.state.snapshot, isNull);
+      await r.close();
+    });
+  });
+}
+
+void clearLastErrorTests() {
+  group('clearLastError (dismissing a turn error banner)', () {
+    test('clears lastError in the local snapshot; the next snapshot wins',
+        () async {
+      final t = FakeTransport();
+      final c = FakeClock();
+      final sink = <ConversationState>[];
+      final r = make(t, c, sink);
+      await r.connect();
+      r.handleFrame(
+          ConversationFrame.snapshot(
+              snap(1, []).copyWith(rest: {
+                'control': {
+                  'phase': 'error',
+                  'canStop': false,
+                  'lastError': {'kind': 'bad_request', 'message': 'x'},
+                }
+              }),
+              toSeq: 1),
+          subscribeMode: 'initial');
+      expect((r.state.snapshot!.rest['control'] as Map)['lastError'], isNotNull);
+      r.clearLastError();
+      final ctrl = r.state.snapshot!.rest['control'] as Map;
+      expect(ctrl['lastError'], isNull);
+      // The phase is left alone: the composer reads canStop, not the phase.
+      expect(ctrl['phase'], 'error');
+      r.handleFrame(
+          ConversationFrame.snapshot(
+              snap(2, []).copyWith(rest: {
+                'control': {'phase': 'running', 'canStop': true, 'lastError': null}
+              }),
+              toSeq: 2),
+          subscribeMode: 'initial');
+      expect((r.state.snapshot!.rest['control'] as Map)['lastError'], isNull);
+      await r.close();
+    });
+
+    test('no-op without a control block or a lastError', () async {
+      final t = FakeTransport();
+      final c = FakeClock();
+      final sink = <ConversationState>[];
+      final r = make(t, c, sink);
+      await r.connect();
+      r.handleFrame(
+          ConversationFrame.snapshot(
+              snap(1, []).copyWith(rest: {
+                'control': {'phase': 'running', 'canStop': true}
+              }),
+              toSeq: 1),
+          subscribeMode: 'initial');
+      final before = r.state.snapshot;
+      r.clearLastError();
+      expect(identical(r.state.snapshot, before), isTrue);
       await r.close();
     });
   });

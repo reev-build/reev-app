@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,13 +11,18 @@ import '../screens/active_composer_base.dart';
 import 'app_state.dart';
 import 'services.dart' show draftSessionProvider;
 
-/// Android launcher quick actions (static shortcuts, app/src/main/res/xml/
-/// shortcuts.xml).
+/// Android launcher quick actions.
 ///
-/// Each shortcut launches MainActivity with the extra `reev.action`; the value
-/// is one of [ShortcutAction] below. They map onto routes and behaviour the app
-/// already has: no deep links, no second navigation system. The Kotlin side is
-/// ai.reev.runtime.ReevShortcutPlugin (MethodChannel `reev/shortcuts`).
+/// Two kinds, one channel (`reev/shortcuts`, Kotlin:
+/// ai.reev.runtime.ReevShortcutPlugin):
+///   - static shortcuts in app/src/main/res/xml/shortcuts.xml, launched with
+///     the extra `reev.action` = one of [ShortcutAction];
+///   - dynamic shortcuts for the recent tasks, pushed from here
+///     ([ReevShortcutChannel.setRecentTasks]) and launched with
+///     `reev.action=open_session` plus `reev.session=<id>`.
+///
+/// Everything maps onto routes and behaviour the app already has: no deep
+/// links, no second navigation system.
 abstract final class ShortcutAction {
   /// Home composer with a cleared draft (the header "new task" behaviour).
   static const newTask = 'new_task';
@@ -25,18 +32,48 @@ abstract final class ShortcutAction {
 
   /// Pending permission/input requests (route /notifications).
   static const approvals = 'approvals';
+
+  /// One named task, from a dynamic shortcut.
+  static const openSession = 'open_session';
 }
 
 /// kv key of the session last opened; the "last task" shortcut resumes it.
 const lastSessionKey = 'reev.shortcut.lastSession.v1';
 
-/// An action that arrived before the shell was ready to act on it.
-///
-/// A shortcut launch is usually a cold start, so the intent is read while the
-/// hub is still listing workspaces; and a runtime restart re-keys the provider
-/// scope, disposing the host that read it. Holding the action here (one slot)
-/// keeps it across both.
-String? _pendingShortcut;
+/// How many recent tasks the launcher offers. The three static shortcuts plus
+/// these fit the five a launcher shows; dynamic shortcuts rank above static, so
+/// the top of the list is the work the user was just in.
+const kRecentShortcutCount = 2;
+
+/// One launcher request: which action, and the task it names (dynamic
+/// shortcuts only).
+class ShortcutRequest {
+  const ShortcutRequest(this.action, {this.sessionId});
+
+  final String action;
+  final String? sessionId;
+
+  /// Native sends {action, session?}; a bare string is accepted too, so an
+  /// older native side cannot break the intake.
+  static ShortcutRequest? parse(Object? raw) {
+    if (raw is String) return raw.isEmpty ? null : ShortcutRequest(raw);
+    if (raw is Map) {
+      final a = raw['action'];
+      if (a is! String || a.isEmpty) return null;
+      final s = raw['session'];
+      return ShortcutRequest(a,
+          sessionId: s is String && s.isNotEmpty ? s : null);
+    }
+    return null;
+  }
+}
+
+/// A task the launcher can jump to.
+class RecentTask {
+  const RecentTask(this.id, this.title);
+  final String id;
+  final String title;
+}
 
 /// Dart side of ReevShortcutPlugin.
 class ReevShortcutChannel {
@@ -44,12 +81,13 @@ class ReevShortcutChannel {
 
   final MethodChannel ch;
 
-  /// The action this launch was started with, or null when it was an ordinary
+  /// The request this launch was started with, or null when it was an ordinary
   /// launcher tap. The native side consumes it, so this reads true once.
-  /// Missing plugin (tests, desktop) and platform errors read as "no action".
-  Future<String?> takePending() async {
+  /// Missing plugin (tests, desktop) and platform errors read as "no request".
+  Future<ShortcutRequest?> takePending() async {
     try {
-      return await ch.invokeMethod<String>('takePendingAction');
+      return ShortcutRequest.parse(
+          await ch.invokeMethod<Object?>('takePendingAction'));
     } on MissingPluginException {
       return null;
     } on PlatformException {
@@ -58,19 +96,70 @@ class ReevShortcutChannel {
   }
 
   /// Warm start: the system delivered a new intent to the live activity.
-  void listen(void Function(String action) onAction) {
+  void listen(void Function(ShortcutRequest request) onAction) {
     ch.setMethodCallHandler((call) async {
-      final a = call.arguments;
-      if (call.method == 'action' && a is String && a.isNotEmpty) onAction(a);
+      if (call.method != 'action') return null;
+      final r = ShortcutRequest.parse(call.arguments);
+      if (r != null) onAction(r);
       return null;
     });
   }
 
   void stopListening() => ch.setMethodCallHandler(null);
+
+  /// Replaces the dynamic launcher shortcuts with [tasks]. Failures are not
+  /// worth surfacing: a rate-limited push keeps the previous set.
+  Future<void> setRecentTasks(List<RecentTask> tasks) async {
+    try {
+      await ch.invokeMethod<void>('setRecentTasks', {
+        'tasks': [
+          for (final t in tasks) {'id': t.id, 'title': t.title},
+        ],
+      });
+    } on MissingPluginException {
+      // Tests and desktop: no launcher to fill.
+    } on PlatformException {
+      // Rate limited: the previous set stays.
+    }
+  }
 }
 
 final reevShortcutChannelProvider =
     Provider<ReevShortcutChannel>((_) => const ReevShortcutChannel());
+
+/// The tasks the launcher offers: the most recent sessions of the active
+/// workspace, newest activity first (the sessions index order).
+///
+/// Null means "not known yet" (no workspace, or the index is still connecting
+/// or in error): the launcher set is then left alone rather than cleared, so a
+/// cold start without a hub does not wipe the user's shortcuts.
+final recentTasksProvider = Provider<List<RecentTask>?>((ref) {
+  final base = ref.watch(activeComposerBaseProvider);
+  if (base == null) return null;
+  final idx = ref.watch(sessionsIndexProvider(base.workspace));
+  if (idx.status == SessionsIndexStatus.connecting ||
+      idx.status == SessionsIndexStatus.error) {
+    return null;
+  }
+  final out = <RecentTask>[];
+  for (final s in idx.ordered) {
+    if (s['archived'] == true) continue;
+    final id = '${s['sessionId'] ?? ''}';
+    if (id.isEmpty) continue;
+    final title = sanitizeSessionTitle('${s['title'] ?? ''}');
+    out.add(RecentTask(id, title.isEmpty ? 'Task' : title));
+    if (out.length == kRecentShortcutCount) break;
+  }
+  return out;
+});
+
+/// An action that arrived before the shell was ready to act on it.
+///
+/// A shortcut launch is usually a cold start, so the intent is read while the
+/// hub is still listing workspaces; and a runtime restart re-keys the provider
+/// scope, disposing the host that read it. Holding the request here (one slot)
+/// keeps it across both.
+ShortcutRequest? _pendingShortcut;
 
 /// Clears the home draft and re-keys the home composer, then goes home: the
 /// header "new task" behaviour (WorkspaceShell onNewTask, SessionScreen
@@ -95,10 +184,11 @@ void startNewTask(WidgetRef ref, GoRouter router) {
   router.go(Routes.home);
 }
 
-/// Applies launcher shortcut actions to [router].
+/// Applies launcher shortcut requests to [router], and keeps the dynamic
+/// shortcuts in step with the sessions index.
 ///
 /// Mounted above MaterialApp.router (it navigates the GoRouter instance
-/// directly, so it needs no BuildContext). Actions are held until the shell
+/// directly, so it needs no BuildContext). Requests are held until the shell
 /// has a composer base: every target (home draft, /session/<id>,
 /// /notifications) is built from the active workspace, and a route entered
 /// before that exists would render as a placeholder and stay there.
@@ -119,6 +209,10 @@ class _ShortcutHostState extends ConsumerState<ShortcutHost> {
   /// the kv file on every route change.
   String? _remembered;
 
+  /// Ids of the last dynamic shortcut set pushed, so an unchanged index does
+  /// not re-push (the platform rate-limits it).
+  String? _pushed;
+
   @override
   void initState() {
     super.initState();
@@ -128,8 +222,10 @@ class _ShortcutHostState extends ConsumerState<ShortcutHost> {
     // Cold launch: read the launch intent after the first frame, so the
     // router's first location is already in place.
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       _takePending();
       _flush();
+      _pushRecents(ref.read(recentTasksProvider));
     });
   }
 
@@ -141,29 +237,33 @@ class _ShortcutHostState extends ConsumerState<ShortcutHost> {
   }
 
   Future<void> _takePending() async {
-    final action = await _channel.takePending();
-    if (action != null && mounted) _hold(action);
+    final request = await _channel.takePending();
+    if (request != null && mounted) _hold(request);
   }
 
-  /// Remembers the action and applies it as soon as the shell is ready.
-  void _hold(String action) {
-    _pendingShortcut = action;
+  /// Remembers the request and applies it as soon as the shell is ready.
+  void _hold(ShortcutRequest request) {
+    _pendingShortcut = request;
     _flush();
   }
 
   /// Unknown actions (a shortcut from a newer build) are dropped: the app just
   /// opens where it was.
   void _flush() {
-    final action = _pendingShortcut;
-    if (action == null || !mounted) return;
+    final request = _pendingShortcut;
+    if (request == null || !mounted) return;
     if (ref.read(activeComposerBaseProvider) == null) return;
     _pendingShortcut = null;
+    final action = request.action;
     if (action == ShortcutAction.newTask) {
       startNewTask(ref, widget.router);
     } else if (action == ShortcutAction.lastTask) {
       _openLastTask();
     } else if (action == ShortcutAction.approvals) {
       _open(Routes.notifications);
+    } else if (action == ShortcutAction.openSession) {
+      final id = request.sessionId;
+      if (id != null) _open(Routes.session(id));
     }
   }
 
@@ -196,6 +296,16 @@ class _ShortcutHostState extends ConsumerState<ShortcutHost> {
     ref.read(kvStoreProvider)?.setItem(lastSessionKey, id);
   }
 
+  /// Keeps the launcher's recent-task shortcuts equal to [tasks]; a null list
+  /// (index not known yet) leaves whatever the launcher already has.
+  void _pushRecents(List<RecentTask>? tasks) {
+    if (tasks == null) return;
+    final key = tasks.map((t) => t.id).join(',');
+    if (key == _pushed) return;
+    _pushed = key;
+    unawaited(_channel.setRecentTasks(tasks));
+  }
+
   @override
   Widget build(BuildContext context) {
     // The workspace list arrives after the first frame (and again after a
@@ -203,6 +313,8 @@ class _ShortcutHostState extends ConsumerState<ShortcutHost> {
     ref.listen(activeComposerBaseProvider, (_, next) {
       if (next != null) _flush();
     });
+    // Recent tasks follow the sessions index (new task, new activity, archive).
+    ref.listen(recentTasksProvider, (_, next) => _pushRecents(next));
     return widget.child;
   }
 }

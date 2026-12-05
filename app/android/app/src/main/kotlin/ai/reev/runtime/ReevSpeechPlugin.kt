@@ -13,7 +13,7 @@
 // Lifecycle: the plugin watches the app's activity pause/stop itself (Dart does not). A live dictation is stopped (final text delivered)
 //   when the app leaves the foreground. A permission prompt pausing the activity does not end anything: only a live session is touched.
 // Pushed back with invokeMethod: "partial" {text}, "final" {text, onDevice}, "error" {code, message}. Exactly one of final/error ends a session
-// that was not cancelled. error codes: PERMISSION_DENIED, NO_MATCH, SPEECH_TIMEOUT, NETWORK, NETWORK_TIMEOUT, AUDIO, SERVER, BUSY, CLIENT, UNKNOWN.
+// that was not cancelled. error codes: PERMISSION_DENIED, NO_MATCH, SPEECH_TIMEOUT, NETWORK, NETWORK_TIMEOUT, AUDIO, SERVER, BUSY, CLIENT, TOO_MANY_REQUESTS, SERVER_DISCONNECTED, LANGUAGE_NOT_SUPPORTED, LANGUAGE_UNAVAILABLE, CANNOT_CHECK_SUPPORT, CANNOT_LISTEN_TO_DOWNLOAD_EVENTS, UNKNOWN (message carries the integer).
 // RECORD_AUDIO goes through ReevPlugin's permission listener (ReevPlugin.requestRecordAudio). Everything runs on the main thread, which
 // SpeechRecognizer requires. The recognizer is created lazily per session and destroyed when the session ends.
 package ai.reev.runtime
@@ -192,6 +192,13 @@ class ReevSpeechPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         SpeechRecognizer.ERROR_SERVER -> "SERVER" to "recognizer server error"
         SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "BUSY" to "recognizer busy"
         SpeechRecognizer.ERROR_CLIENT -> "CLIENT" to "client error"
+        // API 31+ codes as literals (the constants need a newer compileSdk than API 30 devices).
+        10 -> "TOO_MANY_REQUESTS" to "too many recognition requests"
+        11 -> "SERVER_DISCONNECTED" to "recognizer service disconnected"
+        12 -> "LANGUAGE_NOT_SUPPORTED" to "language not supported by the recognizer"
+        13 -> "LANGUAGE_UNAVAILABLE" to "language pack not installed for the recognizer"
+        14 -> "CANNOT_CHECK_SUPPORT" to "cannot check language support"
+        15 -> "CANNOT_LISTEN_TO_DOWNLOAD_EVENTS" to "cannot listen to language pack download events"
         else -> "UNKNOWN" to "recognizer error $code"
     }
 

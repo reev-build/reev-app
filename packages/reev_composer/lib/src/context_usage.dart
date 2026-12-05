@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
-import 'package:reev_state/reev_state.dart';
+import 'package:reev_state/reev_state.dart' hide Row;
 
 /// 12345 -> 12.3K, 200000 -> 200K, 1500000 -> 1.5M (formatCompactTokenNumber).
 String compactTokens(int n) {

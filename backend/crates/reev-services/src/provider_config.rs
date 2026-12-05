@@ -270,6 +270,12 @@ impl ProviderConfigService {
         d.validate()?;
         atomic_write(&self.file, serde_json::to_string_pretty(&d.encode())?.as_bytes(), true)
     }
+    /// Providers the device wiring knows outside the personal doc (sign-in account providers,
+    /// `account:*`). Read through the same hook the model-selection view uses.
+    fn account_provider_ids(&self) -> Vec<String> {
+        let f = self.account_models.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        f.map(|f| f().iter().filter_map(|p| p["providerId"].as_str().map(String::from)).collect()).unwrap_or_default()
+    }
     fn update<T>(&self, f: impl FnOnce(&mut Doc) -> ServiceResult<T>) -> ServiceResult<T> {
         let _g = self.queue.lock().unwrap_or_else(|e| e.into_inner());
         with_file_lock(&self.file, || {
@@ -681,8 +687,14 @@ impl ProviderConfigService {
     pub fn set_personal_model_config(&self, provider_id: &str, model_id: &str, patch: &Value) -> ServiceResult<Value> {
         let patch = patch.as_object().ok_or_else(|| ServiceError::Invalid("patch must be an object".into()))?;
         validate_model_config_keys(&Value::Object(patch.clone()))?;
+        // Reference config-service.ts savePersonalModelDraft: a model rule is a personal overlay keyed by
+        // providerId+modelId and is valid for any provider whose model exists — sign-in account providers
+        // included, which is where most models' reasoning levels are edited. The doc only knows the
+        // personal providers, so the account-provider set comes from the device wiring's hook.
         self.update(|d| {
-            if !d.providers.iter().any(|p| p["providerId"] == provider_id) {
+            let known = d.providers.iter().any(|p| p["providerId"] == provider_id)
+                || self.account_provider_ids().iter().any(|id| id == provider_id);
+            if !known {
                 return Err(ServiceError::NotFound(format!("provider {provider_id} not found")));
             }
             let rule = d.manual_model_rules.iter_mut().chain(d.provider_model_rules.iter_mut()).find(|r| r["providerId"] == provider_id && r["modelId"] == model_id);

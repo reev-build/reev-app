@@ -80,4 +80,48 @@ void main() {
     expect(noRevision, CommitOutcome.unavailable);
     expect(transport.commands, isEmpty);
   });
+
+  testWidgets('a stale ack is not a refusal: the pick is re-sent at the decided revision',
+      (tester) async {
+    late WidgetRef ref;
+    await tester.pumpWidget(ProviderScope(
+      overrides: [conversationTransportProvider.overrideWithValue(transport)],
+      child: Consumer(builder: (context, r, _) {
+        ref = r;
+        return const SizedBox.shrink();
+      }),
+    ));
+    // The engine admits switchModelConfig only on an exact revision match and
+    // the revision moves on every streaming frame, so a session that has seen
+    // activity answers 'stale' to a good switch. Re-sending at the revision
+    // the host decided at is what keeps the user's tap.
+    transport.commandAcks.add(CommandAckResult('cmd-1', 'stale', 12));
+    final committed = await commitModelConfig(ref, 's1', glm,
+        thoughtIndex: 2, baseRevision: 7);
+    expect(committed, CommitOutcome.committed);
+    expect(transport.commands, ['switchModelConfig', 'switchModelConfig']);
+    expect(transport.lastBaseRevision, 12);
+
+    // A second stale is still not a refusal: the pick stays, nothing reverts.
+    transport.commands.clear();
+    transport.commandAcks.addAll([
+      CommandAckResult('cmd-1', 'stale', 12),
+      CommandAckResult('cmd-2', 'stale', 13),
+    ]);
+    final twice =
+        await commitModelConfig(ref, 's1', glm, thoughtIndex: 2, baseRevision: 7);
+    expect(twice, CommitOutcome.unavailable);
+    expect(transport.commands, ['switchModelConfig', 'switchModelConfig']);
+
+    // A real refusal after the retry still puts the pill back.
+    transport.commands.clear();
+    transport.commandAcks.addAll([
+      CommandAckResult('cmd-1', 'stale', 12),
+      CommandAckResult('cmd-2', 'rejected', 13),
+    ]);
+    final refused =
+        await commitModelConfig(ref, 's1', glm, thoughtIndex: 2, baseRevision: 7);
+    expect(refused, CommitOutcome.rejected);
+  });
+
 }

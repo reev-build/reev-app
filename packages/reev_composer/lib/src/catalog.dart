@@ -268,6 +268,14 @@ Map<String, dynamic>? wireModelSelection(Object? sel, ModelCatalog c) {
 /// `switchModelConfig` is a CAS command, so a null revision is
 /// [CommitOutcome.unavailable] instead of the ArgumentError the transport
 /// would throw.
+///
+/// A `stale` ack is not a refusal: the host rejected the revision, not the
+/// pick. The revision moves on every streaming frame, so a session that has
+/// seen any activity answers stale to a perfectly good switch - and treating
+/// that as a rejection put the pill back and silently ate the tap. The pick is
+/// re-sent once at the revision the host decided at
+/// ([CommandAckResult.revisionAtDecision]); a real refusal, or a second stale,
+/// ends it.
 Future<CommitOutcome> commitModelConfig(WidgetRef ref, String sessionId,
     ModelOption m, {int? thoughtIndex, int? baseRevision}) async {
   final t = ref.read(conversationTransportProvider);
@@ -279,15 +287,29 @@ Future<CommitOutcome> commitModelConfig(WidgetRef ref, String sessionId,
   // CommandTransport is unrelated to ConversationTransport, so the type test
   // above does not promote t; the cast is what makes sendCommand visible.
   final ct = t as CommandTransport;
+  final payload = wireSwitchModelConfig(m, thoughtIndex);
+  Future<CommandAckResult> send(int revision) => ct.sendCommand(
+        type: 'switchModelConfig',
+        sessionId: sessionId,
+        payload: payload,
+        commandId: newCommandId(),
+        baseRevision: revision,
+      );
   try {
-    final ack = await ct.sendCommand(
-      type: 'switchModelConfig',
-      sessionId: sessionId,
-      payload: wireSwitchModelConfig(m, thoughtIndex),
-      commandId: newCommandId(),
-      baseRevision: baseRevision,
-    );
-    if (ack.isAdmitted || ack.status == 'noop') return CommitOutcome.committed;
+    final first = await send(baseRevision);
+    if (first.isAdmitted || first.status == 'noop') {
+      return CommitOutcome.committed;
+    }
+    if (first.needsRefresh) {
+      final second = await send(first.revisionAtDecision);
+      if (second.isAdmitted || second.status == 'noop') {
+        return CommitOutcome.committed;
+      }
+      // A second stale is still not a refusal: the session keeps moving.
+      return second.needsRefresh
+          ? CommitOutcome.unavailable
+          : CommitOutcome.rejected;
+    }
     return CommitOutcome.rejected;
   } catch (_) {
     // Unsettled, not refused: the host may still apply it, and the next send

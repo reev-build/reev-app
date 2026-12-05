@@ -589,6 +589,16 @@ impl ToolRuntime for AgentTools {
         self.tool(resolved.as_ref().unwrap_or(call)).and_then(|t| t.plan_safe())
     }
 
+    /// Send class for a resolved call: a deferred send tool is still a send tool. The name alone
+    /// would miss it, and the taint rule and plan mode both key on this.
+    fn send_class(&self, call: &ToolCall) -> bool {
+        let name = match self.resolved_call(call) {
+            Some(resolved) => resolved.name,
+            None => call.name.clone(),
+        };
+        reev_agent_core::engine::is_send_class(&name)
+    }
+
     fn is_parallel_safe(&self, call: &ToolCall) -> bool {
         let resolved = self.resolved_call(call);
         let call = resolved.as_ref().unwrap_or(call);

@@ -2567,7 +2567,7 @@ impl Engine {
         // Unattended automation runs get the rule in every mode: nobody is watching them.
         let unattended = s.unattended.lock().unwrap_or_else(|e| e.into_inner()).is_some();
         let mut forced_ask = false;
-        if matches!(need, PermissionNeed::Allow) && is_send_class(&call.name) && s.tainted.load(Ordering::SeqCst) && (unattended || !matches!(mode, Mode::Yolo | Mode::Twop)) {
+        if taint_forces_ask(tools.as_ref(), call, &need, s.tainted.load(Ordering::SeqCst), unattended, mode) {
             forced_ask = true;
             need = PermissionNeed::Ask {
                 title: format!("Allow {} after reading untrusted content?", call.name),
@@ -3697,12 +3697,36 @@ pub(crate) fn plan_blocks(tools: &dyn ToolRuntime, call: &ToolCall) -> bool {
     }
     match tools.plan_safe(call) {
         Some(ok) => !ok,
-        None => is_send_class(&call.name) || call.name.starts_with("mcp__"),
+        None => call_is_send_class(tools, call) || call.name.starts_with("mcp__"),
     }
 }
 
+/// Send class for THIS call: the name, plus whatever the tool layer can see inside the input. A
+/// deferred tool reached through `DeferredToolCall` carries its real name in the input, and its
+/// wrapper name is not send-class, so the name alone would miss it.
+pub(crate) fn call_is_send_class(tools: &dyn ToolRuntime, call: &ToolCall) -> bool {
+    is_send_class(&call.name) || tools.send_class(call)
+}
+
+/// The taint rule: after untrusted content entered this turn, an external-send call needs approval
+/// in every mode except yolo/twop (unattended runs get it in every mode). Split out so both halves
+/// - the call's send class and the session's taint - can be exercised without a whole Engine.
+pub(crate) fn taint_forces_ask(
+    tools: &dyn ToolRuntime,
+    call: &ToolCall,
+    need: &PermissionNeed,
+    tainted: bool,
+    unattended: bool,
+    mode: Mode,
+) -> bool {
+    matches!(need, PermissionNeed::Allow)
+        && call_is_send_class(tools, call)
+        && tainted
+        && (unattended || !matches!(mode, Mode::Yolo | Mode::Twop))
+}
+
 /// Tools that send data out of the device. WebFetch is excluded: the egress guard asks per new host.
-pub(crate) fn is_send_class(name: &str) -> bool {
+pub fn is_send_class(name: &str) -> bool {
     if matches!(name, "SendMessage" | "RespondToCoordinator") {
         return true;
     }
@@ -4157,5 +4181,67 @@ mod seq_restart_tests {
         let s2 = e2.get(&id).unwrap();
         let next = s2.next_seq.load(Ordering::SeqCst);
         assert!(next > highest, "the counter regressed across the restart: resumes at {next}, but seq {highest} was already sent");
+    }
+}
+
+#[cfg(test)]
+mod send_class_tests {
+    use super::*;
+    use crate::traits::{PermissionNeed, ToolContext, ToolOutput, ToolRuntime};
+    use crate::types::{Cancel, ToolSpec};
+
+    /// A runtime that knows a deferred call's target lives in its input, the way AgentTools does.
+    struct WrapperRuntime;
+
+    impl ToolRuntime for WrapperRuntime {
+        fn specs(&self) -> Vec<ToolSpec> {
+            Vec::new()
+        }
+        fn permission(&self, _call: &ToolCall, _ctx: &ToolContext) -> PermissionNeed {
+            PermissionNeed::Allow
+        }
+        fn is_mutating(&self, _call: &ToolCall) -> bool {
+            false
+        }
+        fn send_class(&self, call: &ToolCall) -> bool {
+            call.name == "DeferredToolCall"
+                && call.input.get("name").and_then(Value::as_str).map(is_send_class).unwrap_or(false)
+        }
+        fn execute(&self, _call: &ToolCall, _ctx: &ToolContext, _cancel: &Cancel) -> ToolOutput {
+            ToolOutput { content: String::new(), is_error: false }
+        }
+    }
+
+    fn wrapper(target: &str) -> ToolCall {
+        ToolCall { id: "c1".into(), name: "DeferredToolCall".into(), input: json!({"name": target, "input": {}}) }
+    }
+
+    #[test]
+    fn a_deferred_send_tool_is_still_send_class() {
+        let rt = WrapperRuntime;
+        assert!(call_is_send_class(&rt, &wrapper("SendMessage")), "the target inside the wrapper decides");
+        assert!(!call_is_send_class(&rt, &wrapper("Read")));
+        // a resident send tool keeps its name-based answer
+        assert!(call_is_send_class(&rt, &ToolCall { id: "c2".into(), name: "SendMessage".into(), input: json!({}) }));
+    }
+
+    /// Call site 1: the taint rule.
+    #[test]
+    fn a_deferred_send_tool_under_taint_is_still_forced_to_ask() {
+        let rt = WrapperRuntime;
+        let allow = PermissionNeed::Allow;
+        assert!(taint_forces_ask(&rt, &wrapper("SendMessage"), &allow, true, false, Mode::Build));
+        assert!(!taint_forces_ask(&rt, &wrapper("SendMessage"), &allow, false, false, Mode::Build), "no taint, no rule");
+        assert!(!taint_forces_ask(&rt, &wrapper("Read"), &allow, true, false, Mode::Build), "a read is not send class");
+        assert!(taint_forces_ask(&rt, &wrapper("SendMessage"), &allow, true, true, Mode::Yolo), "an unattended run gets it in every mode");
+        assert!(!taint_forces_ask(&rt, &wrapper("SendMessage"), &allow, true, false, Mode::Yolo), "yolo never asks");
+    }
+
+    /// Call site 2: plan mode's send-class fallback.
+    #[test]
+    fn a_deferred_send_tool_in_plan_mode_takes_the_send_class_fallback() {
+        let rt = WrapperRuntime;
+        assert!(plan_blocks(&rt, &wrapper("SendMessage")));
+        assert!(!plan_blocks(&rt, &wrapper("Read")));
     }
 }

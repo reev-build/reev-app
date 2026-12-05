@@ -59,6 +59,15 @@ impl ToolRuntime for EgressApproval {
     fn is_mutating(&self, call: &ToolCall) -> bool {
         self.inner.is_mutating(call)
     }
+    /// Forwarded, not defaulted: this wrapper sits between the engine and the tools layer on the
+    /// device, and the two hooks below carry facts only the inner runtime can resolve (a deferred
+    /// call's real target). A default here would quietly drop them on Android only.
+    fn always_ask_for(&self, call: &ToolCall) -> bool {
+        self.inner.always_ask_for(call)
+    }
+    fn send_class(&self, call: &ToolCall) -> bool {
+        self.inner.send_class(call)
+    }
     fn is_parallel_safe(&self, call: &ToolCall) -> bool {
         self.inner.is_parallel_safe(call)
     }

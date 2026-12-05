@@ -343,6 +343,18 @@ mod tests {
         assert!(out.content.contains("NoSuchTool"), "the resolver names what was asked for: {}", out.content);
     }
 
+    /// The send class belongs to the tool that will run: the taint rule and plan mode both key on
+    /// it, and a deferred send tool must not fall out of either because of its wrapper's name.
+    #[test]
+    fn send_class_resolves_the_wrapper() {
+        let rt = AgentTools::new(host_like_registry(), ToolsConfig::default());
+        let w = |n: &str| ToolCall { id: "c".into(), name: "DeferredToolCall".into(), input: json!({"name": n, "input": {}}) };
+        assert!(rt.send_class(&w("SendMessage")), "a deferred send tool is still send class");
+        assert!(!rt.send_class(&w("ListSavedWorkflows")));
+        assert!(!rt.send_class(&w("NoSuchTool")));
+        assert!(rt.send_class(&ToolCall { id: "c".into(), name: "SendMessage".into(), input: json!({}) }));
+    }
+
     /// Constraint 3: a discovery that finds nothing is an error that names the query.
     #[test]
     fn failed_discovery_names_the_query() {

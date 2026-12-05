@@ -186,6 +186,12 @@ pub trait ToolRuntime: Send + Sync {
     /// the always-ask list depend on whether a tool happened to be deferred. Defaults to the
     /// name-only answer, so a runtime that has nothing to resolve keeps its exact behaviour.
     fn always_ask_for(&self, call: &ToolCall) -> bool { self.always_ask(&call.name) }
+    /// Whether THIS call sends data out of the device (the reference's send class). The name alone
+    /// is enough for a normal tool, but not for a call whose target lives inside its input - a
+    /// deferred tool reached through `DeferredToolCall` - and the taint rule and plan mode both key
+    /// on it, so a name-only answer would let a deferred send tool skip the forced ask.
+    /// Default: nothing to add beyond the name.
+    fn send_class(&self, _call: &ToolCall) -> bool { false }
     /// Input-aware default critical list (destructive, spend/publish, scope change): `Some(reason)` forces the same
     /// user prompt as `always_ask`, in every mode. Deterministic rules, never model-judged. Default: none.
     fn critical_ask(&self, _call: &ToolCall) -> Option<String> { None }

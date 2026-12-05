@@ -26,6 +26,8 @@ import 'host_watcher.dart';
 import 'terminal_view.dart';
 import 'services.dart';
 import 'side_pane_drawer.dart';
+import 'subagent_directory_pane.dart';
+import 'subagents_hub.dart';
 import 'package:reev_screens/reev_screens.dart';
 
 import '../l10n/app_localization.dart';
@@ -37,7 +39,7 @@ import 'slots.dart';
 /// trajectory, plugin market, developer tools, web view, browser-use,
 /// bash output, subagent, selection chat, plan detail, plugin UI and
 /// workflow tabs: those open a labelled placeholder until their tracks land.
-enum PaneTabKind { files, review, terminal, diff, browser, plan, selectionChat, subagent, plugin, other }
+enum PaneTabKind { files, review, terminal, diff, browser, plan, selectionChat, subagent, subagentDirectory, plugin, other }
 
 class PaneTab {
   const PaneTab(this.id, this.kind, this.title,
@@ -303,6 +305,25 @@ class _Body extends ConsumerWidget {
       case PaneTabKind.browser:
         return BrowserPane(
             initialUrl: tab.path == null || tab.path!.isEmpty ? null : tab.path);
+      case PaneTabKind.subagentDirectory:
+        // Reference SubagentDirectorySidePane: the children of this session,
+        // live ones first and finished ones under them. A row opens the
+        // child's pane through the same tab a subagent row opens.
+        return SubagentDirectoryPane(
+          parentSessionId: tab.sessionId ?? '',
+          onOpenChild: (id) {
+            final title = ref
+                    .read(subagentRunsProvider)
+                    .runs
+                    .where((d) => d.sessionId == id)
+                    .map((d) => d.name)
+                    .firstOrNull ??
+                id;
+            ref.read(paneTabsProvider.notifier).open(PaneTab(
+                'subagent.$id', PaneTabKind.subagent, title,
+                sessionId: id));
+          },
+        );
       case PaneTabKind.plugin:
         return PluginPaneHost(
           scopeId: tab.id,
@@ -789,6 +810,16 @@ class _NewTab extends ConsumerWidget {
       if (sideChatReady)
         (Icons.chat_bubble_outline, context.r.sidePaneSelectionChat, true,
             () => _openSelectionSideChat(context, ref)),
+      // Subagent directory needs a conversation to list children for; hidden
+      // (not disabled) without one, like the side chat above.
+      if (ref.watch(activeSessionIdProvider) != null)
+        (Icons.account_tree_outlined, context.r.sidePaneSubagentDirectory, true,
+            () {
+          final sid = ref.read(activeSessionIdProvider)!;
+          n.open(PaneTab('subagentdir.$sid', PaneTabKind.subagentDirectory,
+              context.r.sidePaneSubagentDirectory,
+              sessionId: sid));
+        }),
     ];
     final colors = context.colors;
     final t = context.typography;

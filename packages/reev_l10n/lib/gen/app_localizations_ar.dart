@@ -4753,6 +4753,32 @@ class ReevL10nAr extends ReevL10n {
   String get subagentDirectoryLoadFailed => 'تعذّر تحميل الوكلاء الفرعيين.';
 
   @override
+  String get subagentDirectoryPhasePrewarming => 'جارٍ البدء';
+
+  @override
+  String get subagentDirectoryPhaseRunning => 'قيد العمل';
+
+  @override
+  String get subagentDirectoryPhaseCompletedSuccess => 'اكتمل';
+
+  @override
+  String get subagentDirectoryPhaseCompletedInterrupted => 'قُوطع';
+
+  @override
+  String get subagentDirectoryPhaseError => 'فشل';
+
+  @override
+  String get subagentDirectoryPhaseDraft => 'مسودة';
+
+  @override
+  String get subagentDirectoryPhaseIdle => 'خامل';
+
+  @override
+  String subagentDirectoryQueued(num count) {
+    return '${count} في الانتظار';
+  }
+
+  @override
   String get subagentDirectoryStatusRunning => 'قيد التشغيل';
 
   @override

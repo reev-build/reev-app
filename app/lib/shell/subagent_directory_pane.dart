@@ -1,0 +1,314 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:reev_design/reev_design.dart';
+import 'package:reev_l10n/reev_l10n.dart';
+
+import '../l10n/app_localization.dart';
+import '../sidebar/connected_sidebar.dart' show relativeTaskTime;
+import 'subagents_hub.dart';
+
+/// Port of the original SubagentDirectorySidePane
+/// (app-shell/SubagentDirectorySidePane.tsx): the children one session
+/// spawned, live ones first and finished ones under them. A row opens the
+/// child's own pane; a live row can be stopped through `subagent/cancel`.
+///
+/// Deliberate difference from the original: its Ended section pages with a
+/// "show 20 more" button. Our hub returns live and ended rows in one list and
+/// has no cursor (subagent_runs.rs:173, rpc.rs:1365), so there is nothing to
+/// page and no button is drawn rather than a button that cannot work.
+class SubagentDirectoryPane extends ConsumerWidget {
+  const SubagentDirectoryPane({
+    super.key,
+    required this.parentSessionId,
+    required this.onOpenChild,
+  });
+
+  /// The session whose children are listed. Empty lists every run the hub
+  /// knows, which is what the pane falls back to when it was opened without a
+  /// session (the reference has no such case; it always has a parent).
+  final String parentSessionId;
+
+  /// Opens a child session's pane. Rows without a childSessionId are not
+  /// tappable, so a row never opens an empty pane.
+  final ValueChanged<String> onOpenChild;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final r = context.r;
+    final colors = context.colors;
+    final t = context.typography;
+    final s = ref.watch(subagentRunsProvider);
+    // Scope to this session's children when the report says who their parent
+    // is; when it does not, the list is everything the hub returned rather
+    // than a guess about which rows belong here.
+    final scoped = s.runs.where((d) => d.parentSessionId.isNotEmpty).toList();
+    final runs = parentSessionId.isEmpty || scoped.isEmpty
+        ? s.runs
+        : scoped.where((d) => d.parentSessionId == parentSessionId).toList();
+    final running = [for (final d in runs) if (!d.isEnded) d];
+    final ended = [for (final d in runs) if (d.isEnded) d];
+
+    return ColoredBox(
+      color: colors.background,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 12),
+            decoration: BoxDecoration(
+              border: Border(
+                  bottom: BorderSide(color: colors.border, width: 1)),
+            ),
+            child: Text(
+              r.subagentDirectoryTitle,
+              style: t.base.copyWith(
+                  color: colors.foreground, fontWeight: FontWeight.w600),
+            ),
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsetsDirectional.fromSTEB(8, 12, 8, 12),
+              children: [
+                _SectionHeader(
+                    label: r.subagentDirectoryRunning, count: running.length),
+                if (running.isEmpty)
+                  Padding(
+                    padding:
+                        const EdgeInsetsDirectional.fromSTEB(12, 12, 12, 12),
+                    child: Text(
+                      r.subagentDirectoryRunningEmpty,
+                      style: t.base.copyWith(color: colors.foregroundSubtlest),
+                    ),
+                  )
+                else
+                  for (final d in running)
+                    _DirectoryRow(
+                      run: d,
+                      onOpen: onOpenChild,
+                      onStop: (id) =>
+                          ref.read(subagentRunsProvider.notifier).stopChild(id),
+                    ),
+                const SizedBox(height: 20),
+                _SectionHeader(
+                    label: r.subagentDirectoryEnded, count: ended.length),
+                for (final d in ended)
+                  _DirectoryRow(run: d, onOpen: onOpenChild),
+                if (s.view == ReevViewState.error)
+                  Padding(
+                    padding:
+                        const EdgeInsetsDirectional.fromSTEB(12, 16, 12, 0),
+                    child: Text(
+                      r.subagentDirectoryLoadFailed,
+                      style: t.sm.copyWith(color: colors.destructive),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({required this.label, required this.count});
+  final String label;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 6),
+      child: Text(
+        // Reference renders the count after the label with a middot; the
+        // count is a plain number, not a localized plural, so it stays a
+        // number in both locales.
+        '$label · $count',
+        style: context.typography.sm.copyWith(
+            color: colors.foregroundSubtlest, fontWeight: FontWeight.w500),
+      ),
+    );
+  }
+}
+
+/// How a row draws its status. `pending` is the wire's waiting child, which
+/// the design enum folds into running; `blocked` and `lost` have no wire
+/// counterpart yet and are therefore never produced here.
+enum SubagentRowStatus {
+  running,
+  waiting,
+  stopping,
+  cancelled,
+  success,
+  failed,
+  handedOff,
+}
+
+SubagentRowStatus subagentRowStatusFor(String wireStatus) =>
+    switch (wireStatus) {
+      'pending' => SubagentRowStatus.waiting,
+      'stopping' => SubagentRowStatus.stopping,
+      'stopped' => SubagentRowStatus.cancelled,
+      'done' => SubagentRowStatus.success,
+      'failed' => SubagentRowStatus.failed,
+      'handedOff' || 'handed_off' => SubagentRowStatus.handedOff,
+      _ => SubagentRowStatus.running,
+    };
+
+({String label, IconData icon}) _statusOf(SubagentRunData d, ReevL10n r) =>
+    switch (subagentRowStatusFor(d.wireStatus)) {
+      SubagentRowStatus.waiting => (
+          label: r.subagentDirectoryStatusWaiting,
+          icon: Icons.pause_circle_outline
+        ),
+      SubagentRowStatus.stopping => (
+          label: r.subagentsPageStateStopping,
+          icon: Icons.pause_circle_outline
+        ),
+      SubagentRowStatus.cancelled => (
+          label: r.subagentDirectoryStatusCancelled,
+          icon: Icons.block
+        ),
+      SubagentRowStatus.success => (
+          label: r.subagentDirectoryStatusSuccess,
+          icon: Icons.check_circle_outline
+        ),
+      SubagentRowStatus.failed => (
+          label: r.subagentDirectoryStatusFailed,
+          icon: Icons.error_outline
+        ),
+      SubagentRowStatus.handedOff => (
+          label: r.subagentsPageStateHandedOff,
+          icon: Icons.check_circle_outline
+        ),
+      SubagentRowStatus.running => (
+          label: r.subagentDirectoryStatusRunning,
+          icon: Icons.autorenew
+        ),
+    };
+
+/// The engine's phase for a live child, in the reader's language. The wire
+/// sends `prewarming | running | completedSuccess | completedInterrupted |
+/// error | draft | idle` (hub.rs:526-533); an unknown phase falls back to the
+/// wire string, which is what the reference does with the server's summary.
+String subagentPhaseLabel(String phase, ReevL10n r) => switch (phase) {
+      'prewarming' => r.subagentDirectoryPhasePrewarming,
+      'running' => r.subagentDirectoryPhaseRunning,
+      'completedSuccess' => r.subagentDirectoryPhaseCompletedSuccess,
+      'completedInterrupted' =>
+        r.subagentDirectoryPhaseCompletedInterrupted,
+      'error' => r.subagentDirectoryPhaseError,
+      'draft' => r.subagentDirectoryPhaseDraft,
+      'idle' => r.subagentDirectoryPhaseIdle,
+      _ => phase,
+    };
+
+class _DirectoryRow extends StatelessWidget {
+  const _DirectoryRow({required this.run, required this.onOpen, this.onStop});
+
+  final SubagentRunData run;
+  final ValueChanged<String> onOpen;
+
+  /// Stop for a live row, keyed by childSessionId (`subagent/cancel`).
+  final ValueChanged<String>? onStop;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = context.r;
+    final colors = context.colors;
+    final t = context.typography;
+    final status = _statusOf(run, r);
+    final canOpen = run.sessionId.isNotEmpty;
+    final canStop = onStop != null && canOpen && !run.isEnded;
+    final time = relativeTaskTime(run.atMs, context);
+    final live = !run.isEnded;
+    // The reference's summary slot: what the child is doing now, then how
+    // many messages are waiting behind it.
+    final detail = [
+      if (live && run.phase.isNotEmpty) subagentPhaseLabel(run.phase, r),
+      if (live && (run.queueLength ?? 0) > 0)
+        r.subagentDirectoryQueued(run.queueLength!),
+    ].join(' · ');
+
+    return Semantics(
+      button: canOpen,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: canOpen ? () => onOpen(run.sessionId) : null,
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 12, 10),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(top: 2),
+                  child: Icon(status.icon,
+                      size: 16, color: colors.foregroundSubtle),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              run.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.base.copyWith(
+                                  color: colors.foreground,
+                                  fontWeight: FontWeight.w500),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(status.label,
+                              style: t.sm
+                                  .copyWith(color: colors.foregroundSubtlest)),
+                        ],
+                      ),
+                      if (detail.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(top: 2),
+                          child: Text(
+                            detail,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style:
+                                t.sm.copyWith(color: colors.foregroundSubtle),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (canStop)
+                  IconButton(
+                    onPressed: () => onStop!(run.sessionId),
+                    tooltip: r.subagentsPageStop,
+                    iconSize: 18,
+                    visualDensity: VisualDensity.compact,
+                    constraints:
+                        const BoxConstraints(minWidth: 48, minHeight: 48),
+                    color: colors.foregroundSubtle,
+                    icon: const Icon(Icons.stop_circle_outlined),
+                  )
+                else if (time != null)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(top: 2),
+                    child: Text(time,
+                        style:
+                            t.sm.copyWith(color: colors.foregroundSubtlest)),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

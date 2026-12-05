@@ -33,6 +33,15 @@ class SubagentRunsState {
   final List<SubagentRunData> runs;
   final ReevSubagentPolicy policy;
   final bool offline;
+
+  /// Live children: the directory's Running section.
+  List<SubagentRunData> get running =>
+      [for (final r in runs) if (!r.isEnded) r];
+
+  /// Finished children: the directory's Ended section. The hub returns live
+  /// and ended rows in one list with no cursor, so this is the whole set; the
+  /// reference's show-more button has nothing to page and is not rendered.
+  List<SubagentRunData> get ended => [for (final r in runs) if (r.isEnded) r];
 }
 
 /// Raw run record as the hub returns it; labels are formatted in the screen
@@ -50,6 +59,11 @@ class SubagentRunData {
     required this.updatedLabel,
     this.overrideLabel,
     this.sessionId = '',
+    this.wireStatus = '',
+    this.parentSessionId = '',
+    this.phase = '',
+    this.queueLength,
+    this.atMs,
   });
   final String id;
   final String name;
@@ -66,6 +80,32 @@ class SubagentRunData {
   /// from the lifecycle push (the run report is not guaranteed to carry it).
   /// Empty means the row has no open action rather than a dead one.
   final String sessionId;
+
+  /// The run report's own status string (`running`, `pending`, `stopping`,
+  /// `stopped`, `handedOff`, `done`, `failed`). [state] is the design enum the
+  /// full page uses and folds `pending` into running; the directory keeps the
+  /// raw string so a waiting child is not shown as running.
+  final String wireStatus;
+
+  /// The session that spawned this run. Empty when the run report omits it.
+  final String parentSessionId;
+
+  /// Live per-child phase from the engine's `state/updated` for this child's
+  /// session (engine.rs:3183 builds it for every session, children included).
+  final String phase;
+
+  /// Live queued-message count for this child, same source as [phase].
+  final int? queueLength;
+
+  /// Last lifecycle/`state/updated` stamp in epoch millis, for the row's
+  /// relative time. Null when no stamp was seen.
+  final int? atMs;
+
+  /// A child whose run has finished. The directory splits its two sections on
+  /// this, client-side: the hub returns live and ended rows together and has
+  /// no cursor (subagent_runs.rs:173, rpc.rs:1365).
+  bool get isEnded => const {'stopped', 'done', 'failed', 'handedOff', 'handed_off'}
+      .contains(wireStatus);
 }
 
 ReevRunState _runState(String? s) => switch (s) {
@@ -95,12 +135,40 @@ bool isSubagentLifecycleEvent(ReevEvent e) =>
 Map<String, Object?> _asMap(Object? v) =>
     v is Map ? v.cast<String, Object?>() : const {};
 
+/// A wire stamp as epoch millis: the engine may hand a number, a numeric
+/// string, or an ISO instant. Values below 1e12 are read as seconds.
+int? _epochMs(Object? v) {
+  if (v is num) {
+    final n = v.toInt();
+    if (n <= 0) return null;
+    return n < 1000000000000 ? n * 1000 : n;
+  }
+  if (v is String && v.isNotEmpty) {
+    final n = int.tryParse(v);
+    if (n != null) return _epochMs(n);
+    return DateTime.tryParse(v)?.millisecondsSinceEpoch;
+  }
+  return null;
+}
+
 List<Object?> _asList(Object? v) => v is List ? v : const [];
 
 /// `subagent.started` on the parent's event stream: the other place the
 /// engine hands out `childSessionId`, with the run's description as its title.
 bool isSubagentStartedEvent(ReevEvent e) =>
     e.name == 'subagent.started' || isHubBroadcastEvent(e, 'subagent', 'started');
+
+/// Engine `state/updated` for one session, children included. The engine
+/// builds `{sessionId, status, phase, mode, model, pendingModel, queueLength}`
+/// and sends it through the single global notify (engine.rs:3183-3192), so
+/// there is no per-session subscription: the same host event carries every
+/// session's state and the directory keys it by childSessionId.
+bool isStateUpdatedEvent(ReevEvent e) {
+  if (e.name == 'state/updated') return true;
+  final p = e.payload;
+  if (p is! Map) return false;
+  return p['event'] == 'state/updated';
+}
 
 /// One lifecycle record, read tolerantly: the push may arrive as the event
 /// payload itself or wrapped in `notification`/`data`.
@@ -122,6 +190,17 @@ class SubagentRunsController extends Notifier<SubagentRunsState> {
   final Map<String, String> _childByRun = {};
   final Map<String, String> _titleByRun = {};
 
+  /// Per-child live state from `state/updated`, keyed by childSessionId. Kept
+  /// beside the run report so a phase change repaints the row without a
+  /// round-trip to the hub.
+  final Map<String, String> _phaseByChild = {};
+  final Map<String, int> _queueByChild = {};
+  final Map<String, int> _atByChild = {};
+
+  /// The last run report as the hub returned it, so a live `state/updated`
+  /// can rebuild the rows in place instead of re-listing.
+  List<Map<String, Object?>> _raw = const [];
+
   /// Keep what the lifecycle push tells us. Returns true when the run list can
   /// now say something it could not before (a new child id or title).
   bool _remember(ReevEvent e) {
@@ -129,6 +208,8 @@ class SubagentRunsController extends Notifier<SubagentRunsState> {
     final runId = '${m['runId'] ?? ''}';
     final child = '${m['childSessionId'] ?? ''}';
     final title = '${m['title'] ?? m['description'] ?? ''}';
+    final at = _epochMs(m['at']);
+    if (child.isNotEmpty && at != null) _atByChild[child] = at;
     var changed = false;
     if (runId.isNotEmpty) {
       if (child.isNotEmpty && _childByRun[runId] != child) {
@@ -154,20 +235,7 @@ class SubagentRunsController extends Notifier<SubagentRunsState> {
     try {
       final t = ref.watch(conversationTransportProvider);
       if (t is ReevWsConversationTransport) {
-        _sub = t.client.events.listen((e) {
-          if (isSubagentLifecycleEvent(e) || isSubagentStartedEvent(e)) {
-            // Remember the child id and title first, so the refresh below can
-            // label and open the run even when the run report omits them.
-            _remember(e);
-            unawaited(refresh());
-            return;
-          }
-          if (isHubBroadcastEvent(e, 'state', 'subagent-runs') ||
-              isHubBroadcastEvent(e, 'subagent', 'progress') ||
-              isHubBroadcastEvent(e, 'subagent', 'directive')) {
-            unawaited(refresh());
-          }
-        });
+        _sub = t.client.events.listen(handleEvent);
         ref.onDispose(() => _sub?.cancel());
       }
     } on UnimplementedError {
@@ -179,6 +247,29 @@ class SubagentRunsController extends Notifier<SubagentRunsState> {
 
   HostRpc? get _rpc => ref.read(hostRpcProvider);
 
+  /// One event off the hub socket. Public so the event mapping is testable
+  /// without a live socket.
+  void handleEvent(ReevEvent e) {
+    // A child's live state changes its row in place; it does not change which
+    // runs exist, so it never costs a list round-trip.
+    if (isStateUpdatedEvent(e) && _rememberState(e)) {
+      _rebuild();
+      return;
+    }
+    if (isSubagentLifecycleEvent(e) || isSubagentStartedEvent(e)) {
+      // Remember the child id and title first, so the refresh below can label
+      // and open the run even when the run report omits them.
+      _remember(e);
+      unawaited(refresh());
+      return;
+    }
+    if (isHubBroadcastEvent(e, 'state', 'subagent-runs') ||
+        isHubBroadcastEvent(e, 'subagent', 'progress') ||
+        isHubBroadcastEvent(e, 'subagent', 'directive')) {
+      unawaited(refresh());
+    }
+  }
+
   Future<void> refresh() async {
     final rpc = _rpc;
     if (rpc == null) return;
@@ -186,46 +277,112 @@ class SubagentRunsController extends Notifier<SubagentRunsState> {
       final listRes = _asMap(await rpc('host/subagent-runs/list', const {}));
       final polRes =
           _asMap(await rpc('host/subagent-runs/policyGet', const {}));
-      final runs = _asList(listRes['runs'] ?? listRes).map((e) {
-        final m = _asMap(e);
-        final runId = '${m['id'] ?? ''}';
-        final name = '${m['name'] ?? ''}';
-        return SubagentRunData(
-          id: runId,
-          // The run report is not guaranteed to carry a title; the lifecycle
-          // start event does, so it wins when the report is empty.
-          name: name.isNotEmpty ? name : (_titleByRun[runId] ?? runId),
-          sessionId: '${m['childSessionId'] ?? _childByRun[runId] ?? ''}',
-          state: _runState(m['state'] as String?),
-          contextPct: (m['contextPct'] as num?)?.round() ?? 0,
-          tokens: (m['tokens'] as num?)?.round() ?? 0,
-          depth: (m['depth'] as num?)?.round() ?? 1,
-          costLabel: '${m['costLabel'] ?? ''}',
-          turns: (m['turns'] as num?)?.round() ?? 0,
-          updatedLabel: '${m['updatedLabel'] ?? ''}',
-          overrideLabel: m['overrideLabel'] as String?,
-        );
-      }).toList();
+      // Live and ended rows come back together with no cursor
+      // (subagent_runs.rs:173, rpc.rs:1365): the directory splits them itself.
+      _raw = [for (final e in _asList(listRes['runs'] ?? listRes)) _asMap(e)];
       final policy = ReevSubagentPolicy(
         thresholdPct: (polRes['thresholdPct'] as num?)?.round() ?? 40,
         action: _policyAction(polRes['action'] as String?),
         maxDepth: (polRes['maxDepth'] as num?)?.round() ?? 3,
       );
-      state = SubagentRunsState(
-          view: runs.isEmpty ? ReevViewState.empty : ReevViewState.content,
-          runs: runs,
-          policy: policy);
+      state = _stateFrom(_raw, policy);
     } catch (_) {
       state = SubagentRunsState(
           view: ReevViewState.error, runs: state.runs, policy: state.policy);
     }
   }
 
+  SubagentRunsState _stateFrom(
+      List<Map<String, Object?>> raw, ReevSubagentPolicy policy) {
+    final runs = [for (final m in raw) _rowFrom(m)];
+    return SubagentRunsState(
+        view: runs.isEmpty ? ReevViewState.empty : ReevViewState.content,
+        runs: runs,
+        policy: policy);
+  }
+
+  SubagentRunData _rowFrom(Map<String, Object?> m) {
+    final runId = '${m['id'] ?? ''}';
+    final name = '${m['name'] ?? ''}';
+    final child = '${m['childSessionId'] ?? _childByRun[runId] ?? ''}';
+    final wire = '${m['state'] ?? ''}';
+    return SubagentRunData(
+      id: runId,
+      // The run report is not guaranteed to carry a title; the lifecycle
+      // start event does, so it wins when the report is empty.
+      name: name.isNotEmpty ? name : (_titleByRun[runId] ?? runId),
+      sessionId: child,
+      state: _runState(wire),
+      wireStatus: wire,
+      parentSessionId: '${m['parentSessionId'] ?? ''}',
+      phase: _phaseByChild[child] ?? '',
+      queueLength: _queueByChild[child],
+      atMs: _atByChild[child] ??
+          _epochMs(m['updatedAt'] ?? m['endedAt'] ?? m['startedAt']),
+      contextPct: (m['contextPct'] as num?)?.round() ?? 0,
+      tokens: (m['tokens'] as num?)?.round() ?? 0,
+      depth: (m['depth'] as num?)?.round() ?? 1,
+      costLabel: '${m['costLabel'] ?? ''}',
+      turns: (m['turns'] as num?)?.round() ?? 0,
+      updatedLabel: '${m['updatedLabel'] ?? ''}',
+      overrideLabel: m['overrideLabel'] as String?,
+    );
+  }
+
+  /// Repaint the rows from the report already in hand: a live `state/updated`
+  /// changes a row's phase or queue, not the set of runs.
+  void _rebuild() {
+    if (_raw.isEmpty) return;
+    state = _stateFrom(_raw, state.policy);
+  }
+
+  /// Keep one child's live phase and queue length. Returns true when a row can
+  /// now say something it could not before.
+  bool _rememberState(ReevEvent e) {
+    final m = subagentLifecyclePayload(e);
+    final sid = '${m['sessionId'] ?? m['childSessionId'] ?? ''}';
+    if (sid.isEmpty) return false;
+    var changed = false;
+    final phase = '${m['phase'] ?? ''}';
+    if (phase.isNotEmpty && _phaseByChild[sid] != phase) {
+      _phaseByChild[sid] = phase;
+      changed = true;
+    }
+    final q = (m['queueLength'] as num?)?.round();
+    if (q != null && _queueByChild[sid] != q) {
+      _queueByChild[sid] = q;
+      changed = true;
+    }
+    final at = _epochMs(m['at'] ?? m['updatedAt']);
+    if (at != null && _atByChild[sid] != at) {
+      _atByChild[sid] = at;
+      changed = true;
+    }
+    return changed;
+  }
+
   Future<void> stop(String id) async {
     final rpc = _rpc;
     if (rpc == null) return;
     try {
-      await rpc('host/subagent-runs/stop', {'id': id});
+      // The stop handler reads `runId` and rejects a missing key (rpc.rs:1367),
+      // so a payload keyed `id` never reached the store.
+      await rpc('host/subagent-runs/stop', {'runId': id});
+    } finally {
+      unawaited(refresh());
+    }
+  }
+
+  /// Stops the child behind [childSessionId] through `subagent/cancel`
+  /// (rpc.rs:286), keyed by the session the directory row displays rather
+  /// than the run. Stop is not instant: it marks the child stopping and the
+  /// child's next report ends it, so the row keeps showing the run until the
+  /// lifecycle push says otherwise.
+  Future<void> stopChild(String childSessionId) async {
+    final rpc = _rpc;
+    if (rpc == null || childSessionId.isEmpty) return;
+    try {
+      await rpc('subagent/cancel', {'childSessionId': childSessionId});
     } finally {
       unawaited(refresh());
     }

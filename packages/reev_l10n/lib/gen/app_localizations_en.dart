@@ -4732,6 +4732,32 @@ class ReevL10nEn extends ReevL10n {
   String get subagentDirectoryLoadFailed => 'Unable to load subagents.';
 
   @override
+  String get subagentDirectoryPhasePrewarming => 'Starting up';
+
+  @override
+  String get subagentDirectoryPhaseRunning => 'Working';
+
+  @override
+  String get subagentDirectoryPhaseCompletedSuccess => 'Finished';
+
+  @override
+  String get subagentDirectoryPhaseCompletedInterrupted => 'Interrupted';
+
+  @override
+  String get subagentDirectoryPhaseError => 'Failed';
+
+  @override
+  String get subagentDirectoryPhaseDraft => 'Draft';
+
+  @override
+  String get subagentDirectoryPhaseIdle => 'Idle';
+
+  @override
+  String subagentDirectoryQueued(num count) {
+    return '${count} queued';
+  }
+
+  @override
   String get subagentDirectoryStatusRunning => 'Running';
 
   @override

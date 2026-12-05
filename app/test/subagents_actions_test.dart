@@ -25,14 +25,21 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     final n = c.read(subagentRunsProvider.notifier);
     await n.stop('r1');
+    await n.stopChild('child-9');
     await n.handoff('r2');
     for (var i = 0; i < 5; i++) {
       await Future<void>.delayed(Duration.zero); // let refreshes settle
     }
     await n.setPolicy(const ReevSubagentPolicy(
         thresholdPct: 70, action: ReevContextAction.handoff, maxDepth: 5));
+    // The stop handler reads `runId` and rejects a missing key (rpc.rs:1367);
+    // the old payload was keyed `id`, so the stop never reached the store.
     expect(calls['host/subagent-runs/stop'], [
-      {'id': 'r1'}
+      {'runId': 'r1'}
+    ]);
+    // The directory's stop is the child-keyed one (rpc.rs:286).
+    expect(calls['subagent/cancel'], [
+      {'childSessionId': 'child-9'}
     ]);
     expect(calls['host/subagent-runs/handoff'], [
       {'id': 'r2'}

@@ -6166,6 +6166,38 @@
   "@subagentDirectoryLoadFailed": {
     "description": "Source key: subagentDirectory.loadFailed"
   },
+  "subagentDirectoryPhasePrewarming": "Starting up",
+  "@subagentDirectoryPhasePrewarming": {
+    "description": "Source key: subagentDirectory.phasePrewarming"
+  },
+  "subagentDirectoryPhaseRunning": "Working",
+  "@subagentDirectoryPhaseRunning": {
+    "description": "Source key: subagentDirectory.phaseRunning"
+  },
+  "subagentDirectoryPhaseCompletedSuccess": "Finished",
+  "@subagentDirectoryPhaseCompletedSuccess": {
+    "description": "Source key: subagentDirectory.phaseCompletedSuccess"
+  },
+  "subagentDirectoryPhaseCompletedInterrupted": "Interrupted",
+  "@subagentDirectoryPhaseCompletedInterrupted": {
+    "description": "Source key: subagentDirectory.phaseCompletedInterrupted"
+  },
+  "subagentDirectoryPhaseError": "Failed",
+  "@subagentDirectoryPhaseError": {
+    "description": "Source key: subagentDirectory.phaseError"
+  },
+  "subagentDirectoryPhaseDraft": "Draft",
+  "@subagentDirectoryPhaseDraft": {
+    "description": "Source key: subagentDirectory.phaseDraft"
+  },
+  "subagentDirectoryPhaseIdle": "Idle",
+  "@subagentDirectoryPhaseIdle": {
+    "description": "Source key: subagentDirectory.phaseIdle"
+  },
+  "subagentDirectoryQueued": "{count} queued",
+  "@subagentDirectoryQueued": {
+    "description": "Source key: subagentDirectory.queued"
+  },
   "subagentDirectoryStatusRunning": "Running",
   "@subagentDirectoryStatusRunning": {
     "description": "Source key: subagentDirectory.status.running"

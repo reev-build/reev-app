@@ -8281,6 +8281,54 @@ abstract class ReevL10n {
   /// **'Unable to load subagents.'**
   String get subagentDirectoryLoadFailed;
 
+  /// Source key: subagentDirectory.phasePrewarming
+  ///
+  /// In en, this message translates to:
+  /// **'Starting up'**
+  String get subagentDirectoryPhasePrewarming;
+
+  /// Source key: subagentDirectory.phaseRunning
+  ///
+  /// In en, this message translates to:
+  /// **'Working'**
+  String get subagentDirectoryPhaseRunning;
+
+  /// Source key: subagentDirectory.phaseCompletedSuccess
+  ///
+  /// In en, this message translates to:
+  /// **'Finished'**
+  String get subagentDirectoryPhaseCompletedSuccess;
+
+  /// Source key: subagentDirectory.phaseCompletedInterrupted
+  ///
+  /// In en, this message translates to:
+  /// **'Interrupted'**
+  String get subagentDirectoryPhaseCompletedInterrupted;
+
+  /// Source key: subagentDirectory.phaseError
+  ///
+  /// In en, this message translates to:
+  /// **'Failed'**
+  String get subagentDirectoryPhaseError;
+
+  /// Source key: subagentDirectory.phaseDraft
+  ///
+  /// In en, this message translates to:
+  /// **'Draft'**
+  String get subagentDirectoryPhaseDraft;
+
+  /// Source key: subagentDirectory.phaseIdle
+  ///
+  /// In en, this message translates to:
+  /// **'Idle'**
+  String get subagentDirectoryPhaseIdle;
+
+  /// Source key: subagentDirectory.queued
+  ///
+  /// In en, this message translates to:
+  /// **'{count} queued'**
+  String subagentDirectoryQueued(num count);
+
   /// Source key: subagentDirectory.status.running
   ///
   /// In en, this message translates to:

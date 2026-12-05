@@ -1502,10 +1502,15 @@ SkillItem skillItemFromRegistryRow(Map e) {
     id: str('id'),
     name: str('name').isEmpty ? str('id') : str('name'),
     description: str('description').isEmpty ? null : str('description'),
+    // Plugin identity: a plugin row's id is plugin:<pluginId>:<name> and its
+    // scope may arrive either bare ("plugin") or carrying that identity, so
+    // both are matched by prefix. An exact == here would drop plugin rows into
+    // the Installed group.
     scope: switch (str('scope')) {
+      final v when v.startsWith('plugin') => 'plugin',
       'builtin' => 'builtin',
       'workspace' => 'workspace',
-      'plugin' => 'plugin',
+      _ when str('id').startsWith('plugin:') => 'plugin',
       _ => 'user',
     },
     enabled: e['enabled'] != false,

@@ -53,7 +53,7 @@ pub struct AgentTools {
     harness_applied: Mutex<(u64, Vec<String>)>,
     history: Option<Arc<dyn crate::ports::FileHistoryPort>>,
     /// Tool-output media awaiting the engine's `output_media` pull, keyed by tool call id
-    /// (bounded; only successful `js` results with `meta.images` land here).
+    /// (bounded; any successful result carrying `meta.images` lands here, js and Browser alike).
     media: Mutex<Vec<(String, Vec<serde_json::Value>)>>,
 }
 
@@ -601,7 +601,10 @@ impl AgentTools {
         if call.name == "TodoWrite" && !o.is_error {
             *ctx.todos.lock().unwrap_or_else(|e| e.into_inner()) = sess.todos.lock().unwrap_or_else(|e| e.into_inner()).iter().map(todo_to_value).collect();
         }
-        if !o.is_error && call.name == "js" {
+        // Any successful tool may hand images back for the reply through the agreed `meta.images`
+        // contract (`[{base64, mimeType}]`): the js tool's `nodeRepl.emitImage` and the Browser
+        // tool's screenshot both ride this path. The engine validates, sniffs and caps them.
+        if !o.is_error {
             if let Some(images) = o.meta.get("images").and_then(|v| v.as_array()).filter(|a| !a.is_empty()) {
                 let mut stash = self.media.lock().unwrap_or_else(|e| e.into_inner());
                 stash.push((call.id.clone(), images.clone()));
@@ -729,6 +732,41 @@ mod tests {
         // no images -> nothing stashed
         let none = call("js", json!({"title": "t", "code": "1+1"}));
         rt.execute(&none, &ctx, &cancel);
+        assert!(rt.take_output_media("c1").is_empty());
+    }
+
+    #[test]
+    fn any_tool_images_are_stashed_like_js_images() {
+        struct FakeBrowser;
+        impl crate::Tool for FakeBrowser {
+            fn name(&self) -> &str {
+                "Browser"
+            }
+            fn description(&self) -> String {
+                "fake browser".into()
+            }
+            fn input_schema(&self) -> serde_json::Value {
+                json!({"type": "object", "properties": {}})
+            }
+            fn kind(&self) -> crate::ToolKind {
+                crate::ToolKind::Read
+            }
+            fn call(&self, _ctx: &crate::ToolCtx, _input: serde_json::Value) -> crate::ToolResult {
+                Ok(crate::ToolOutput {
+                    text: "{\"ok\":true}".into(),
+                    is_error: false,
+                    meta: json!({"images": [{"base64": "iVBORw0KGgo=", "mimeType": "image/png"}]}),
+                })
+            }
+        }
+        let mut reg = crate::Registry::new();
+        reg.register(Arc::new(FakeBrowser));
+        let rt = AgentTools::new(reg, ToolsConfig::default());
+        let ctx = tctx("s-browser-media", "/tmp");
+        let cancel = Cancel::new(AtomicBool::new(false));
+        let out = rt.execute(&call("Browser", json!({"command": {"method": "screenshot"}})), &ctx, &cancel);
+        assert!(!out.is_error, "{}", out.content);
+        assert_eq!(rt.take_output_media("c1"), vec![json!({"base64": "iVBORw0KGgo=", "mimeType": "image/png"})]);
         assert!(rt.take_output_media("c1").is_empty());
     }
 

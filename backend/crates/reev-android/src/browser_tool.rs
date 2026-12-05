@@ -1,6 +1,9 @@
 //! `Browser` tool: the agent's way into the Android WebView host. One tool, one strict `BrowserCommand` per call
 //! (spec: browser-host-bridge), relayed through `MobileBrowserExecutor` over the in-process `CallbackBridge`.
-//! Screenshots are written under `<cache>/browser-shots/` and the result carries the path, never base64.
+//! Screenshots are written under `<session cwd>/screenshots/` (inside the workspace the app's file
+//! explorer and the model both read; the app cache is only a fallback when that is not writable), the
+//! result carries that path instead of base64, and the bytes also ride in `meta.images` so the reply
+//! can show the capture.
 use reev_agent_tools::browser::executor::{MobileBrowserExecutor, MobileBrowserRequestContext};
 use reev_agent_tools::browser::validate;
 use reev_agent_tools::{Tool, ToolCtx, ToolError, ToolKind, ToolOutput, ToolResult};
@@ -10,26 +13,41 @@ use std::sync::Arc;
 
 pub struct BrowserTool {
     pub exec: Arc<MobileBrowserExecutor>,
-    pub shots_dir: PathBuf,
+    /// Fallback when the session cwd is not writable (app cache; not user-visible).
+    pub fallback_dir: PathBuf,
 }
 
 impl BrowserTool {
     pub fn new(exec: Arc<MobileBrowserExecutor>, cache_dir: &std::path::Path) -> Self {
-        Self { exec, shots_dir: cache_dir.join("browser-shots") }
+        Self { exec, fallback_dir: cache_dir.join("browser-shots") }
     }
 
-    fn save_image(&self, result: &mut Value) {
-        let Some(img) = result.get("image").cloned() else { return };
-        let (Some(b64), Some(_)) = (img["base64"].as_str(), img["mimeType"].as_str()) else { return };
+    /// Write the PNG where the app can read it back: `<cwd>/screenshots/`, i.e. inside the workspace
+    /// the file explorer lists. The app cache is the fallback only, because a file there is invisible
+    /// to the explorer (the "file does not exist, or this environment cannot access that path" case).
+    /// The bytes also go into `meta.images` so the engine can put the picture in the reply.
+    fn save_image(&self, cwd: &std::path::Path, result: &mut Value) -> Option<Value> {
+        let Some(img) = result.get("image").cloned() else { return None };
+        let (Some(b64), Some(mime)) = (img["base64"].as_str(), img["mimeType"].as_str()) else { return None };
         use base64::Engine as _;
-        let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(b64) else { return };
-        let _ = std::fs::create_dir_all(&self.shots_dir);
+        let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(b64) else { return None };
         let name = format!("shot-{}.png", reev_agent_tools::browser::uuid_v4());
-        let path = self.shots_dir.join(name);
-        if std::fs::write(&path, &bytes).is_ok() {
-            result["image"] = json!({"path": path.to_string_lossy(), "mimeType": "image/png", "bytes": bytes.len()});
+        let dir = cwd.join("screenshots");
+        let mut path = dir.join(&name);
+        let mut saved = std::fs::create_dir_all(&dir).is_ok() && std::fs::write(&path, &bytes).is_ok();
+        if !saved {
+            let _ = std::fs::create_dir_all(&self.fallback_dir);
+            path = self.fallback_dir.join(&name);
+            saved = std::fs::write(&path, &bytes).is_ok();
+        }
+        if saved {
+            result["image"] = json!({"path": path.to_string_lossy(), "mimeType": mime, "bytes": bytes.len()});
+            // The bytes go to the engine through `meta.images` (see `call`), never into the text the
+            // model reads: a screenshot's base64 would eat the context window.
+            Some(json!([{"base64": b64, "mimeType": mime}]))
         } else {
             result["image"] = json!({"omitted": "could not save screenshot"});
+            None
         }
     }
 }
@@ -53,6 +71,18 @@ impl Tool for BrowserTool {
     fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
         let command = input.get("command").cloned().ok_or_else(|| ToolError::InvalidInput("command is required".into()))?;
         validate::command(&command).map_err(|v| ToolError::InvalidInput(v.iter().take(3).map(|x| x.to_string()).collect::<Vec<_>>().join("; ")))?;
+        // The shared schema accepts these, but the Android host draws the viewport and ignores them:
+        // silently returning a viewport shot for `fullPage: true` is a wrong answer, so refuse it here
+        // with the action to take instead.
+        if command.get("method").and_then(Value::as_str) == Some("screenshot") {
+            for k in ["ref", "fullPage", "clip"] {
+                if command.get(k).is_some() {
+                    return Err(ToolError::InvalidInput(format!(
+                        "screenshot does not support `{k}` on Android: the capture is the visible viewport. Omit `{k}`, take the screenshot, scroll, and take another."
+                    )));
+                }
+            }
+        }
         let sid = crate::lock_recover(&ctx.call).session_id.clone();
         let cwd = ctx.cwd().to_string_lossy().into_owned();
         let rc = MobileBrowserRequestContext {
@@ -97,8 +127,13 @@ impl Tool for BrowserTool {
                 result.pointer("/snapshot/truncated").and_then(Value::as_bool).unwrap_or(false),
                 tags.unwrap_or_else(|| "<no-dom>".into()));
         }
-        self.save_image(&mut result);
+        let image_blocks = self.save_image(&ctx.cwd(), &mut result);
         let text = serde_json::to_string(&result).unwrap_or_default();
+        // `meta.images` is pulled by the engine's output_media hook and projected into the reply; it is
+        // added after the text is rendered so the base64 never reaches the model.
+        if let Some(blocks) = image_blocks {
+            result["images"] = blocks;
+        }
         Ok(ToolOutput { text, is_error: is_err, meta: result })
     }
 }
@@ -125,6 +160,22 @@ mod tests {
         let out = tool.call(&ctx, json!({"command": {"method": "screenshot"}})).unwrap();
         let p = out.meta["image"]["path"].as_str().unwrap();
         assert!(std::path::Path::new(p).is_file() && !out.text.contains("iVBOR"));
+        // the capture lands inside the session workspace, where the app's file explorer can read it
+        assert_eq!(std::path::Path::new(p), t.path().join("screenshots").join(std::path::Path::new(p).file_name().unwrap()));
+        // and the bytes ride in meta.images so the reply can show the picture
+        assert_eq!(out.meta["images"][0]["base64"], "iVBORw0KGgo=");
+        assert_eq!(out.meta["images"][0]["mimeType"], "image/png");
+        // fields the Android host cannot honour are refused, not silently ignored
+        for (k, v) in [
+            ("ref", json!("e1")),
+            ("fullPage", json!(true)),
+            ("clip", json!({"x": 0, "y": 0, "width": 10, "height": 10})),
+        ] {
+            let mut cmd = json!({"method": "screenshot"});
+            cmd[k] = v;
+            let e = tool.call(&ctx, json!({"command": cmd})).unwrap_err();
+            assert!(format!("{e}").contains(k), "{e}");
+        }
         // unknown keys / unknown methods are rejected before anything is sent
         assert!(matches!(tool.call(&ctx, json!({"command": {"method": "navigate", "url": "https://x.y", "bogus": 1}})), Err(ToolError::InvalidInput(_))));
         assert!(matches!(tool.call(&ctx, json!({"command": {"method": "nope"}})), Err(ToolError::InvalidInput(_))));

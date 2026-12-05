@@ -677,19 +677,50 @@ impl Registry {
             Err(e) => return ToolOutput::err(e.to_string()),
         }
         let max = tool.max_output_tokens().unwrap_or(self.default_max_tokens);
+        // A `.env`-style file is masked by filename, not by content - decided before the input is
+        // moved into the call.
+        let secret_file = name == "Read"
+            && tool.permission_target(&input).map(|p| scrub::is_secret_file(&p)).unwrap_or(false);
         match tool.call_with_adjustments(ctx, input, applied) {
             Ok(mut o) => {
-                let scrubbed = scrub::scrub(&o.text);
+                // Which scrubbing policy this result gets. File content the model has to edit
+                // against is not run through the `key=value` rule: that rule redacts by key name,
+                // and source code is full of names like `max_output_tokens`.
+                let policy: &dyn Fn(&str) -> (String, usize) = if secret_file {
+                    &scrub::mask_env_values
+                } else if matches!(name, "Read" | "Grep" | "Glob") {
+                    &scrub::scrub_file_content
+                } else {
+                    &scrub::scrub_counted
+                };
+                let (scrubbed, n_text) = policy(&o.text);
                 o.text = if name == "Bash" { reev_context::trim_command_output(&scrubbed, max) } else { trim_output(&scrubbed, max) };
-                scrub::scrub_value(&mut o.meta);
+                // Meta is scrubbed with the same policy (it can reach artifacts and the UI), but the
+                // count the model is told is the count in the text it can see: Read's meta carries a
+                // copy of the file, and reporting both would double every number.
+                let _ = scrub::scrub_value_with(&mut o.meta, policy);
                 // TS `serializeOutput`: the contract resultBudget is the final serialization stage
                 // (empty placeholder + byte budget with the reference truncation suffix).
                 if !o.is_error {
                     o.text = result_budget::apply(name, &o.text, &result_budget::Budget::for_tool(name));
                 }
+                // Say so. A redaction the model cannot see is indistinguishable from a file that
+                // really contains [REDACTED], which is how a Write puts one into source.
+                if n_text > 0 {
+                    o.text.push_str(&format!("\n[scrub: {n_text} value(s) redacted]"));
+                }
                 o
             }
-            Err(e) => ToolOutput::err(scrub::scrub(&e.to_string())),
+            Err(e) => {
+                // Errors are not file content, so the full policy applies (a failing command can
+                // echo a key it was given), and the model is told when something was taken out.
+                let (msg, n) = scrub::scrub_counted(&e.to_string());
+                let mut o = ToolOutput::err(msg);
+                if n > 0 {
+                    o.text.push_str(&format!("\n[scrub: {n} value(s) redacted]"));
+                }
+                o
+            }
         }
     }
 

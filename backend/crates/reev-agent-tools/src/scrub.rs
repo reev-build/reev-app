@@ -10,6 +10,24 @@ use std::sync::{OnceLock, RwLock};
 
 pub const MASK: &str = "[REDACTED]";
 
+/// The `key=value` rule. It is the one rule that matches a secret by the *name* of its key, and
+/// ordinary source is full of such names: `max_output_tokens: Option<usize>`, `token_count: usize`,
+/// `secret: String` all matched, so Read handed the model `max_output_tokens: [REDACTED]` for a file
+/// whose text said otherwise, and an Edit written from that text could never match the disk.
+/// File-content tools therefore skip this rule; everything else keeps it.
+fn kv_pattern() -> &'static (Regex, String) {
+    static P: OnceLock<(Regex, String)> = OnceLock::new();
+    P.get_or_init(|| {
+        (
+            Regex::new(
+                r#"(?i)(["']?[A-Za-z0-9_.\-]*(?:api[_\-]?key|secret|token|passw(?:or)?d|passwd|credential|private[_\-]?key|access[_\-]?key)[A-Za-z0-9_.\-]*["']?\s*[:=]\s*)(?:"[^"\r\n]{4,}"|'[^'\r\n]{4,}'|[^\s"',;&]{4,})"#,
+            )
+            .expect("scrub pattern"),
+            "${1}[REDACTED]".to_string(),
+        )
+    })
+}
+
 fn patterns() -> &'static Vec<(Regex, String)> {
     static P: OnceLock<Vec<(Regex, String)>> = OnceLock::new();
     P.get_or_init(|| {
@@ -29,11 +47,6 @@ fn patterns() -> &'static Vec<(Regex, String)> {
             (r"\b(AKIA|ASIA)[A-Z0-9]{16}\b", MASK),
             (r"\bAIza[0-9A-Za-z_\-]{30,}\b", MASK),
             (r"\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\b", MASK),
-            // key=value / "key": "value" with a secret-looking key
-            (
-                r#"(?i)(["']?[A-Za-z0-9_.\-]*(?:api[_\-]?key|secret|token|passw(?:or)?d|passwd|credential|private[_\-]?key|access[_\-]?key)[A-Za-z0-9_.\-]*["']?\s*[:=]\s*)(?:"[^"\r\n]{4,}"|'[^'\r\n]{4,}'|[^\s"',;&]{4,})"#,
-                "${1}[REDACTED]",
-            ),
         ];
         defs.iter().map(|(p, r)| (Regex::new(p).expect("scrub pattern"), r.to_string())).collect()
     })
@@ -62,20 +75,101 @@ pub fn clear_registered() {
     crate::write_recover(&registered()).clear();
 }
 
-/// Mask secrets in `text`. Char-boundary safe, Arabic/any UTF-8 untouched.
-pub fn scrub(text: &str) -> String {
+/// Mask secrets in `text`, and say how many values were masked. Char-boundary safe, Arabic/any
+/// UTF-8 untouched.
+pub fn scrub_counted(text: &str) -> (String, usize) {
     let mut out = text.to_string();
+    let mut n = 0usize;
     for v in crate::read_recover(&registered()).iter() {
         if out.contains(v.as_str()) {
+            n += out.matches(v.as_str()).count();
             out = out.replace(v.as_str(), MASK);
         }
     }
     for (re, rep) in patterns() {
         if re.is_match(&out) {
+            n += re.find_iter(&out).count();
             out = re.replace_all(&out, rep.as_str()).into_owned();
         }
     }
-    out
+    let (re, rep) = kv_pattern();
+    if re.is_match(&out) {
+        n += re.find_iter(&out).count();
+        out = re.replace_all(&out, rep.as_str()).into_owned();
+    }
+    (out, n)
+}
+
+/// Mask secrets in text that is *file content* the model must be able to edit against: the
+/// token-shape, PEM, URL-credential, Authorization and registered-secret rules still apply, but the
+/// `key=value` rule does not, because it redacts by key name and source code is full of key names.
+pub fn scrub_file_content(text: &str) -> (String, usize) {
+    let mut out = text.to_string();
+    let mut n = 0usize;
+    for v in crate::read_recover(&registered()).iter() {
+        if out.contains(v.as_str()) {
+            n += out.matches(v.as_str()).count();
+            out = out.replace(v.as_str(), MASK);
+        }
+    }
+    for (re, rep) in patterns() {
+        if re.is_match(&out) {
+            n += re.find_iter(&out).count();
+            out = re.replace_all(&out, rep.as_str()).into_owned();
+        }
+    }
+    (out, n)
+}
+
+/// Mask the value side of every assignment in a credential-store file (`.env` and friends). This is
+/// decided by filename, never by content: content is exactly what the key=value rule gets wrong.
+pub fn mask_env_values(text: &str) -> (String, usize) {
+    static P: OnceLock<Regex> = OnceLock::new();
+    let re = P.get_or_init(|| {
+        // `KEY=value`, `export KEY=value`, and the `   12	KEY=value` shape Read returns.
+        // Only keys that name a credential: a credential store also holds ports and hostnames,
+        // and redacting those makes the file uneditable without protecting anything.
+        Regex::new(r"(?im)^(\s*(?:\d+\t)?\s*(?:export\s+)?[A-Za-z0-9_.\-]*(?:api[_\-]?key|secret|token|passw(?:or)?d|passwd|credential|private[_\-]?key|access[_\-]?key)[A-Za-z0-9_.\-]*\s*=\s*)(\S.*)$").expect("env mask pattern")
+    });
+    let n = re.find_iter(text).count();
+    (re.replace_all(text, "${1}[REDACTED]").into_owned(), n)
+}
+
+/// Files whose whole point is to hold credentials, decided by name alone.
+pub fn is_secret_file(path: &str) -> bool {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    let lower = name.to_ascii_lowercase();
+    if lower == ".env" || lower.starts_with(".env.") || lower.ends_with(".env") {
+        return true;
+    }
+    matches!(
+        lower.as_str(),
+        ".npmrc" | ".netrc" | ".pypirc" | "id_rsa" | "id_ed25519" | "id_ecdsa" | "credentials" | ".htpasswd"
+    ) || lower.ends_with("_rsa")
+        || lower.ends_with(".pem")
+        || lower.ends_with(".key")
+        || path.contains("/.aws/credentials")
+        || path.contains("/.ssh/")
+}
+
+/// Mask secrets in `text`, keeping every rule including `key=value` (tool output that is not file
+/// content). Char-boundary safe, Arabic/any UTF-8 untouched.
+pub fn scrub(text: &str) -> String {
+    scrub_counted(text).0
+}
+
+/// Scrub structured output with a chosen policy, counting what was masked.
+pub fn scrub_value_with(v: &mut Value, f: &dyn Fn(&str) -> (String, usize)) -> usize {
+    match v {
+        Value::String(s) => {
+            let (m, n) = f(s);
+            *s = m;
+            n
+        }
+        Value::Array(a) => a.iter_mut().map(|x| scrub_value_with(x, f)).sum(),
+        Value::Object(m) => m.iter_mut().map(|(_, x)| scrub_value_with(x, f)).sum(),
+        _ => 0,
+    }
 }
 
 /// Scrub every string value (and object key values) inside structured output.
@@ -162,6 +256,65 @@ mod tests {
         scrub_value(&mut v);
         assert_eq!(v["b"]["c"], "ok");
         assert!(!v.to_string().contains("abcdefgh1234"));
+    }
+
+    /// Read must hand back the file's own text. `key=value` redaction by key name turned
+    /// `max_output_tokens: Option<usize>` into `max_output_tokens: [REDACTED]`, and an Edit written
+    /// against that text can never match the disk.
+    #[test]
+    fn read_returns_source_text_verbatim() {
+        let d = tempfile::tempdir().unwrap();
+        let body = "pub struct Limits {\n    pub max_output_tokens: Option<usize>,\n    pub token_count: usize,\n    pub secret: String,\n    pub api_key: Option<String>,\n}\n";
+        std::fs::write(d.path().join("limits.rs"), body).unwrap();
+        let ctx = crate::ctx_for_tests(d.path());
+        let r = crate::Registry::with_builtin();
+        let o = r.execute(&ctx, "Read", serde_json::json!({"file_path": d.path().join("limits.rs")}));
+        assert!(!o.is_error, "{}", o.text);
+        for want in ["max_output_tokens: Option<usize>", "token_count: usize", "secret: String", "api_key: Option<String>"] {
+            assert!(o.text.contains(want), "missing {want:?} in:\n{}", o.text);
+        }
+        assert!(!o.text.contains(MASK), "source text was redacted:\n{}", o.text);
+        assert!(!o.text.contains("[scrub:"), "nothing was redacted, so there is nothing to report:\n{}", o.text);
+    }
+
+    /// A credential store is the case the `key=value` rule exists for, and it is decided by
+    /// filename - so switching Read to the file-content policy must not lose it.
+    #[test]
+    fn read_masks_a_dotenv_by_filename() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join(".env"), "API_KEY=plainvalue12345\nDB_PASSWORD=hunter2hunter2\nPLAIN_NAME=ahmed\n").unwrap();
+        let ctx = crate::ctx_for_tests(d.path());
+        let r = crate::Registry::with_builtin();
+        let o = r.execute(&ctx, "Read", serde_json::json!({"file_path": d.path().join(".env")}));
+        assert!(!o.is_error, "{}", o.text);
+        assert!(!o.text.contains("plainvalue12345") && !o.text.contains("hunter2hunter2"), "{}", o.text);
+        assert!(o.text.contains("API_KEY") && o.text.contains("DB_PASSWORD"), "keys should stay:\n{}", o.text);
+        assert!(o.text.contains("[scrub: 2 value(s) redacted]"), "the model must be told:\n{}", o.text);
+    }
+
+    /// Whatever is redacted anywhere, the model is told how many values went missing.
+    #[test]
+    fn redaction_is_reported_in_the_output() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("cfg.rs"), "let k = \"sk-abcdefghijklmnopqrstuvwx\";\n").unwrap();
+        let ctx = crate::ctx_for_tests(d.path());
+        let r = crate::Registry::with_builtin();
+        let o = r.execute(&ctx, "Read", serde_json::json!({"file_path": d.path().join("cfg.rs")}));
+        assert!(!o.is_error, "{}", o.text);
+        assert!(!o.text.contains("sk-abcdefghijklmnopqrstuvwx"), "{}", o.text);
+        assert!(o.text.contains("[scrub: 1 value(s) redacted]"), "{}", o.text);
+    }
+
+    /// A failing command can print the key it was given; the error is scrubbed and the model is told.
+    #[test]
+    fn error_output_is_scrubbed_and_reported() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = crate::ctx_for_tests(d.path());
+        let r = crate::Registry::with_builtin();
+        let o = r.execute(&ctx, "Bash", serde_json::json!({"command":"echo sk-abcdefghijklmnopqrstuvwx >&2; exit 3"}));
+        assert!(o.is_error, "{}", o.text);
+        assert!(!o.text.contains("sk-abcdefghijklmnopqrstuvwx"), "{}", o.text);
+        assert!(o.text.contains("[scrub: 1 value(s) redacted]"), "{}", o.text);
     }
 
     #[test]

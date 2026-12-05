@@ -69,7 +69,7 @@ fn a_quoted_phrase_is_one_term() {
 #[test]
 fn the_wire_shape_carries_the_evidence_and_the_ranking_mode() {
     let d = tempfile::tempdir().unwrap();
-    let mut ix = FtsIndex::open(d.path().join("fts.db")).unwrap();
+    let mut ix = FtsIndex::open(&d.path().join("fts.db")).unwrap();
     for (id, session, seq, text) in [
         ("m1", "s1", 0, "the payment sheet hangs on retry, payment again"),
         ("m2", "s2", 0, "the payment row is fine"),
@@ -100,7 +100,7 @@ fn the_wire_shape_carries_the_evidence_and_the_ranking_mode() {
     assert_eq!(recent["ranking"]["mode"], json!("recent"));
     assert_eq!(recent["hits"][0]["messageId"], json!("m2"), "newest index entry first");
     // one serializer for both paths: the channel's hit is exactly the shared helper's output
-    let ix = FtsIndex::open(d.path().join("fts.db")).unwrap();
+    let ix = FtsIndex::open(&d.path().join("fts.db")).unwrap();
     let h = ix.search("payment", &SearchOptions::default()).unwrap();
     assert_eq!(hit_json(&h[0]), first.clone());
 }

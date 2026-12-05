@@ -158,6 +158,20 @@ impl Registry {
         }
         out
     }
+    /// MCP servers of enabled bundles whose MCP was approved, grouped by plugin id: a caller that
+    /// surfaces them must be able to tell two plugins' servers apart instead of merging them into one
+    /// map keyed by bare server name.
+    pub fn approved_mcp_by_plugin(&self) -> Vec<(String, serde_json::Map<String, Value>)> {
+        self.load()
+            .iter()
+            .filter(|p| Self::allowed(p, "mcp"))
+            .filter_map(|p| {
+                let id = p["id"].as_str()?.to_string();
+                let root = Path::new(p["installPath"].as_str()?);
+                Some((id, bundle_mcp(root)))
+            })
+            .collect()
+    }
     /// Enabled bundles' roots.
     pub fn enabled_roots(&self) -> Vec<PathBuf> {
         self.load().iter().filter(|p| p["enabled"] != false).filter_map(|p| p["installPath"].as_str().map(PathBuf::from)).collect()

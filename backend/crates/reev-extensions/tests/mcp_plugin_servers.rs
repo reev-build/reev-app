@@ -1,0 +1,101 @@
+//! Plugin-shipped MCP servers: a plugin's servers reach the session only after its MCP component was
+//! reviewed and allowed, each is qualified by the plugin that shipped it, and a server the user
+//! declared always wins over one a plugin brought.
+use reev_extensions::mcp::effective_servers;
+use serde_json::json;
+use std::fs;
+
+fn write(path: &std::path::Path, v: serde_json::Value) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, v.to_string()).unwrap();
+}
+
+/// A plugin's MCP servers are a security decision, not plumbing: they reach the session only after
+/// that plugin's MCP component was reviewed and allowed. Until then they do not appear at all.
+#[test]
+fn a_plugins_servers_reach_the_session_only_after_its_mcp_component_is_approved() {
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().join("plug/acme");
+    write(&dir.join(".mcp.json"), json!({"mcpServers": {"acme-db": {"command": "acme"}}}));
+    write(
+        &home.path().join(".zcode/plugins/installed_plugins.json"),
+        json!({"plugins": [{
+            "id": "acme@inline", "marketplace": "inline", "version": "1.0.0",
+            "installPath": dir.to_string_lossy(), "enabled": true,
+            "review": {"allow": {"hooks": false, "mcp": false, "scripts": false}, "reviewed": false}
+        }]}),
+    );
+
+    // not approved: the server is not offered to the model
+    let before = effective_servers(home.path(), None);
+    assert!(!before.iter().any(|r| r.name.contains("acme-db")), "an unapproved plugin must contribute nothing: {before:?}");
+
+    // approve the plugin's MCP component
+    let reg = reev_extensions::bundles::Registry { root: home.path().join(".zcode/plugins") };
+    reg.set_allow("acme@inline", "mcp", true).unwrap();
+    let after = effective_servers(home.path(), None);
+    let row = after
+        .iter()
+        .find(|r| r.name == "acme@inline:acme-db")
+        .unwrap_or_else(|| panic!("the approved plugin's server is missing, or is not qualified by its plugin: {after:?}"));
+    assert_eq!(row.source.as_str(), "plugin");
+    assert_eq!(row.config["command"], "acme");
+
+    // and it is read-only: a write aimed at the plugin's server is refused rather than silently
+    // landing in the user's own config file
+    let err = reev_extensions::mcp::write_servers(
+        reev_extensions::mcp::Source::Plugin,
+        home.path(),
+        None,
+        serde_json::Map::new(),
+    );
+    assert!(err.is_err(), "writing a plugin's server list must fail");
+}
+
+/// A server the user declared wins over a plugin's server of the same name.
+#[test]
+fn a_user_server_wins_over_a_plugins_server_of_the_same_name() {
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().join("plug/acme");
+    write(&dir.join(".mcp.json"), json!({"mcpServers": {"db": {"command": "plugin-db"}}}));
+    write(
+        &home.path().join(".zcode/plugins/installed_plugins.json"),
+        json!({"plugins": [{
+            "id": "acme@inline", "marketplace": "inline", "version": "1.0.0",
+            "installPath": dir.to_string_lossy(), "enabled": true,
+            "review": {"allow": {"hooks": false, "mcp": true, "scripts": false}, "reviewed": true}
+        }]}),
+    );
+    write(&home.path().join(".zcode/cli/config.json"), json!({"mcp": {"servers": {"db": {"command": "user-db"}}}}));
+    let got = effective_servers(home.path(), None);
+    let db = got.iter().find(|r| r.name == "db").unwrap();
+    assert_eq!(db.config["command"], "user-db", "the user's server wins: {db:?}");
+    assert!(
+        !got.iter().any(|r| r.name == "acme@inline:db"),
+        "and the plugin's shadowed server is not surfaced under a renamed entry either: {got:?}"
+    );
+}
+
+/// Two plugins may ship servers whose names collide - including names differing only in case. Neither
+/// may silently disappear; each is qualified by its plugin.
+#[test]
+fn two_plugins_with_colliding_server_names_both_survive() {
+    let home = tempfile::tempdir().unwrap();
+    let mut records = vec![];
+    for (name, server) in [("acme", "db"), ("other", "DB")] {
+        let dir = home.path().join("plug").join(name);
+        let mut shipped = serde_json::Map::new();
+        shipped.insert(server.to_string(), json!({"command": name}));
+        write(&dir.join(".mcp.json"), json!({"mcpServers": shipped}));
+        records.push(json!({
+            "id": format!("{name}@inline"), "marketplace": "inline", "version": "1.0.0",
+            "installPath": dir.to_string_lossy(), "enabled": true,
+            "review": {"allow": {"hooks": false, "mcp": true, "scripts": false}, "reviewed": true}
+        }));
+    }
+    write(&home.path().join(".zcode/plugins/installed_plugins.json"), json!({"plugins": records}));
+    let got = effective_servers(home.path(), None);
+    let names: Vec<&str> = got.iter().map(|r| r.name.as_str()).collect();
+    assert!(names.contains(&"acme@inline:db"), "the first plugin's server is missing: {names:?}");
+    assert!(names.contains(&"other@inline:DB"), "the second plugin's server was dropped on a case collision: {names:?}");
+}

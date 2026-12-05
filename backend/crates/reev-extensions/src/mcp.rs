@@ -9,6 +9,9 @@ use std::path::{Path, PathBuf};
 pub enum Source {
     Zcode,
     Agents,
+    /// Servers shipped by an installed plugin. Read-only here: they live in the plugin's own
+    /// `.mcp.json`, not in a config file this service writes.
+    Plugin,
 }
 
 impl Source {
@@ -16,24 +19,28 @@ impl Source {
         match self {
             Source::Zcode => "zcode",
             Source::Agents => "agents",
+            Source::Plugin => "plugin",
         }
     }
     fn dir(self) -> &'static [&'static str] {
         match self {
             Source::Zcode => &[".zcode", "cli"],
             Source::Agents => &[".agents"],
+            Source::Plugin => &[],
         }
     }
     fn ws_dir(self) -> &'static [&'static str] {
         match self {
             Source::Zcode => &[".zcode"],
             Source::Agents => &[".agents"],
+            Source::Plugin => &[],
         }
     }
     fn file(self) -> &'static str {
         match self {
             Source::Zcode => "config.json",
             Source::Agents => "mcp.json",
+            Source::Plugin => "",
         }
     }
 }
@@ -64,6 +71,7 @@ fn server_map(root: &Map<String, Value>, src: Source) -> Map<String, Value> {
     let v = match src {
         Source::Zcode => root.get("mcp").and_then(|m| m.get("servers")),
         Source::Agents => root.get("mcpServers"),
+        Source::Plugin => None,
     };
     v.and_then(|v| v.as_object()).cloned().unwrap_or_default()
 }
@@ -92,6 +100,10 @@ pub struct Record {
 }
 
 pub fn read_servers(src: Source, home: &Path, workspace: Option<&Path>) -> Vec<Record> {
+    // Plugin servers come from the plugin's own manifest, never from a config file this service owns.
+    if src == Source::Plugin {
+        return vec![];
+    }
     let path = config_path(src, home, workspace);
     let Some(root) = read_obj(&path) else {
         return vec![];
@@ -130,6 +142,36 @@ pub fn effective_servers(home: &Path, workspace: Option<&Path>) -> Vec<Record> {
                     out.push(r);
                 }
             }
+        }
+    }
+    // Servers a plugin ships run only after that plugin's MCP component was reviewed and allowed
+    // (`bundles::Registry::approved_mcp`), and only where the name is free: a server the user declared
+    // always wins over one a plugin brought. A plugin whose MCP component was not approved contributes
+    // nothing here - its servers do not appear at all, rather than appearing disabled.
+    let plugin_root = crate::plugins::plugin_storage_root(home, &crate::plugins::read_plugin_config(home));
+    let mut plugin_seen: HashSet<String> = HashSet::new();
+    for (plugin_id, servers) in (crate::bundles::Registry { root: plugin_root }).approved_mcp_by_plugin() {
+        for (name, cfg) in servers {
+            let bare = name.trim().to_lowercase();
+            // A server the user declared wins on the bare name: the plugin's is shadowed, not renamed
+            // into something the user never asked for.
+            if seen.contains(&bare) {
+                continue;
+            }
+            // Qualified by plugin id, so two plugins may ship a server of the same name - including
+            // one differing only in case - without either silently disappearing.
+            let qualified = format!("{plugin_id}:{}", name.trim());
+            if !plugin_seen.insert(qualified.to_lowercase()) {
+                continue;
+            }
+            let config = normalize_enabled(&cfg);
+            out.push(Record {
+                name: qualified,
+                enabled: is_enabled(&config),
+                config,
+                source: Source::Plugin,
+                path: PathBuf::new(),
+            });
         }
     }
     out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
@@ -172,6 +214,12 @@ pub fn write_servers(
     let path = config_path(src, home, workspace);
     let mut root = read_obj(&path).unwrap_or_default();
     match src {
+        Source::Plugin => {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "a plugin's MCP servers are read-only: edit the plugin or its marketplace source",
+            ))
+        }
         Source::Agents => {
             root.insert("mcpServers".into(), Value::Object(servers));
         }

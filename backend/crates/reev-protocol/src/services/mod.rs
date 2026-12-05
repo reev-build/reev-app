@@ -840,7 +840,7 @@ mod tests {
             .collect();
         // zcode-session + file, git, terminal, file-watcher + the
         // memory/system/media-preview/onboarding-record/feedback channels.
-        assert_eq!(methods.len(), 176);
+        assert_eq!(methods.len(), 177);
         for m in [
             "host/file/readdir",
             "host/git/getRepositorySummary",

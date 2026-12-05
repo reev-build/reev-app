@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_state/reev_state.dart';
 
+import 'network_fakes.dart';
+
 class FakeTransport implements ConversationTransport {
   void Function(String, ConversationFrame)? onFrame;
   int subs = 0;
@@ -43,4 +45,8 @@ class FakePort implements ComposerPort {
 List<Override> fakeTransportOverrides() => [
       conversationTransportProvider.overrideWithValue(FakeTransport()),
       composerPortProvider.overrideWithValue(FakePort()),
+      // Connectivity: never the real channels. Flutter's EventChannel reports
+      // a missing plugin through FlutterError, which fails the test instead of
+      // degrading, so every shell test gets the fake source by default.
+      ...networkOverrides(),
     ];

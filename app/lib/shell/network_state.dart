@@ -50,13 +50,17 @@ abstract class NetworkSource {
   Future<NetworkAvailability> read();
 
   /// Fires when the platform's link set changes. Errors end as `unknown`.
+  ///
+  /// Listen only after [read] answered: a stream nobody implements fails
+  /// loudly when it is activated (see [NetworkStateNotifier._sync]).
   Stream<NetworkAvailability> get changes;
 }
 
 /// `ConnectivityManager` (Android) / `NWPathMonitor` (iOS) through
 /// connectivity_plus: the OS pushes a callback on every link change, so there
 /// is no poll loop. A build without the plugin (tests, desktop) reads as
-/// `unknown` instead of pretending to know.
+/// `unknown` instead of pretending to know, and [NetworkStateNotifier] then
+/// never subscribes to [changes].
 class PlatformNetworkSource implements NetworkSource {
   PlatformNetworkSource([Connectivity? connectivity])
       : _c = connectivity ?? Connectivity();
@@ -101,28 +105,47 @@ final networkStateProvider =
 class NetworkStateNotifier extends Notifier<NetworkState> {
   StreamSubscription<NetworkAvailability>? _sub;
   _ResumeObserver? _observer;
+  bool _disposed = false;
 
   @override
   NetworkState build() {
-    final source = ref.watch(networkSourceProvider);
-    _sub = source.changes.listen(_apply);
+    // A recompute disposes the previous state first (onDispose sets
+    // _disposed), so a rebuild has to clear it again.
+    _disposed = false;
+    ref.watch(networkSourceProvider);
     // Android can stop delivering network callbacks while the process is in
     // the background; one read on resume re-syncs. That is a lifecycle hook,
     // not a timer.
-    _observer = _ResumeObserver(_refresh);
+    _observer = _ResumeObserver(_sync);
     WidgetsBinding.instance.addObserver(_observer!);
-    unawaited(_refresh());
+    unawaited(_sync());
     ref.onDispose(() {
+      _disposed = true;
       unawaited(_sub?.cancel());
+      _sub = null;
       final o = _observer;
       if (o != null) WidgetsBinding.instance.removeObserver(o);
     });
     return const NetworkState();
   }
 
-  Future<void> _refresh() async {
-    final a = await ref.read(networkSourceProvider).read();
+  /// Read first, and only listen if the platform answered.
+  ///
+  /// An `unknown` answer means nothing is behind the method channel: widget
+  /// tests, desktop, a build without the plugin. Subscribing anyway is what
+  /// broke seven shell tests. Flutter's EventChannel reports the
+  /// MissingPluginException raised while activating the stream through
+  /// FlutterError, not through the stream, so no try/catch on our side
+  /// contains it: the test fails. With no answer there is nothing to listen
+  /// to, so we do not listen.
+  Future<void> _sync() async {
+    final source = ref.read(networkSourceProvider);
+    final a = await source.read();
+    if (_disposed) return;
     _apply(a);
+    if (a == NetworkAvailability.unknown) return;
+    _sub ??= source.changes.listen(_apply,
+        onError: (Object _) {}, onDone: () => _sub = null);
   }
 
   void _apply(NetworkAvailability a) {

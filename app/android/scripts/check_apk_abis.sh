@@ -13,7 +13,9 @@ apk="${1:?usage: check_apk_abis.sh APK \"abi1[ abi2]\"}"
 expected="${2:?expected ABI list}"
 
 case "$apk" in
-  *-debug.apk)
+  # The emulator demo APKs are debug builds under another name (reev-demo-*.apk):
+  # same JIT, same missing libapp.so, same validation layer.
+  *-debug.apk|*-demo-*.apk)
     mode=debug
     required="libflutter.so libreev_android.so"
     allowed_extra="libdartjni.so libVkLayer_khronos_validation.so"

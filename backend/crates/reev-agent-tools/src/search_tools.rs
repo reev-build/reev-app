@@ -97,6 +97,7 @@ impl Tool for Grep {
         vec![root_of(ctx, input)]
     }
     fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
+        let started = std::time::Instant::now();
         let pat = str_arg(&input, "pattern")?;
         let multiline = bool_arg(&input, "multiline").unwrap_or(false);
         let re = RegexBuilder::new(pat)
@@ -134,6 +135,9 @@ impl Tool for Grep {
                 .collect()
         };
         let mut entries: Vec<String> = vec![];
+        // Totals for the contract-shaped meta: files with at least one match, and matches found.
+        let mut matched_files: Vec<String> = vec![];
+        let mut num_matches: usize = 0;
         let want = if head == 0 { usize::MAX } else { offset.saturating_add(head).saturating_add(1) };
         for f in files {
             if ctx.cancelled() {
@@ -168,13 +172,17 @@ impl Tool for Grep {
             match mode.as_str() {
                 "files_with_matches" => {
                     if re.is_match(&text) {
-                        entries.push(shown);
+                        entries.push(shown.clone());
+                        matched_files.push(shown.clone());
+                        num_matches += 1;
                     }
                 }
                 "count" => {
                     let n = if multiline { re.find_iter(&text).count() } else { text.lines().filter(|l| re.is_match(l)).count() };
                     if n > 0 {
                         entries.push(format!("{shown}:{n}"));
+                        matched_files.push(shown.clone());
+                        num_matches += n;
                     }
                 }
                 "content" => {
@@ -202,6 +210,8 @@ impl Tool for Grep {
                     if hits.is_empty() {
                         continue;
                     }
+                    matched_files.push(shown.clone());
+                    num_matches += hits.len();
                     if only {
                         for (ln, ms) in &hits {
                             for m in ms.iter().filter(|m| !m.is_empty()) {
@@ -258,7 +268,22 @@ impl Tool for Grep {
         if truncated {
             text.push_str(&format!("\n[results truncated at head_limit={head}; use offset={} to continue]", offset + head));
         }
-        Ok(ToolOutput::ok(text).with_meta(json!({"mode":mode,"numEntries":page.len(),"truncated":truncated})))
+        // The result shape is the contract's, field for field: required mode/durationMs/numFiles/
+        // filenames/truncated, optional numLines/numMatches/appliedLimit/appliedOffset, and
+        // nothing outside that set (the schema is additionalProperties:false). `numFiles` and
+        // `numMatches` count every match found, not just the returned page, so a truncated result
+        // still tells the caller how much it is not seeing.
+        Ok(ToolOutput::ok(text).with_meta(json!({
+            "mode": mode,
+            "durationMs": started.elapsed().as_millis() as u64,
+            "numFiles": matched_files.len(),
+            "filenames": matched_files,
+            "truncated": truncated,
+            "numLines": page.len(),
+            "numMatches": num_matches,
+            "appliedLimit": if head == 0 { 0 } else { head },
+            "appliedOffset": offset,
+        })))
     }
 }
 
@@ -520,6 +545,34 @@ mod tests {
         // missing literal file still errors as not-found
         let abs = format!("{}/src/nope.rs", d.path().display());
         assert!(r.execute(&ctx, "Glob", json!({"pattern":abs})).is_error);
+    }
+
+    #[test]
+    fn grep_meta_matches_the_contract_output_schema() {
+        let (_d, ctx, r) = setup();
+        let c = crate::contract::get("Grep").expect("Grep contract is dumped");
+        let cases = [
+            json!({"pattern":"TODO","-i":true}),
+            json!({"pattern":"TODO","-i":true,"output_mode":"content"}),
+            json!({"pattern":"TODO","-i":true,"output_mode":"count"}),
+            json!({"pattern":"TODO","-i":true,"head_limit":1}),
+            json!({"pattern":"zzzznotthere"}),
+        ];
+        for input in cases {
+            let o = r.execute(&ctx, "Grep", input.clone());
+            crate::contract::validate(&c.output_schema, &o.meta).unwrap_or_else(|v| {
+                panic!("Grep {input} returned meta {} which violates the contract output schema: {}", o.meta, crate::contract::format_violations("Grep", &v))
+            });
+        }
+        // Both TODO-bearing files are reported, and the truncated page still counts them.
+        let o = r.execute(&ctx, "Grep", json!({"pattern":"TODO","-i":true,"head_limit":1}));
+        assert_eq!(o.meta["numFiles"], json!(2), "{}", o.meta);
+        assert_eq!(o.meta["truncated"], json!(true), "{}", o.meta);
+        assert_eq!(o.meta["appliedLimit"], json!(1), "{}", o.meta);
+        assert_eq!(o.meta["filenames"].as_array().map(|a| a.len()), Some(2), "{}", o.meta);
+        let o = r.execute(&ctx, "Grep", json!({"pattern":"zzzznotthere"}));
+        assert_eq!(o.meta["numFiles"], json!(0), "{}", o.meta);
+        assert_eq!(o.meta["numMatches"], json!(0), "{}", o.meta);
     }
 
     #[test]

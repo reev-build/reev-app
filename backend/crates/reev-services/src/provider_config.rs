@@ -336,6 +336,33 @@ impl ProviderConfigService {
         }
         let mut config = config.clone();
         strip_view_markers(&mut config);
+        // Reference config-service.ts savePersonalProviderOverlay: personal providers are always the
+        // standard-personal group. The settings view round-trips the whole config, so a stray group
+        // is stripped rather than rejected (the reference throws); a crafted family group can no
+        // longer jump the family block in the directory's provider order.
+        if let Some(o) = config.as_object_mut() {
+            if o.get("group").and_then(Value::as_str).is_some_and(|g| g != "standard-personal") {
+                o.remove("group");
+            }
+        }
+        // Reference: providerName metadata is trimmed, a blank name clears the override (null), and a
+        // name change must not collide with another provider (case-insensitive). The port checks the
+        // personal providers in this doc; it has no builtin name table (reference checks those too).
+        let metadata = metadata.map(|m| {
+            let mut m = m.clone();
+            if let Some(n) = m.get("providerName").and_then(Value::as_str).map(str::trim) {
+                m["providerName"] = if n.is_empty() { Value::Null } else { json!(n) };
+            }
+            m
+        });
+        if let Some(n) = metadata.as_ref().and_then(|m| m["providerName"].as_str()) {
+            let key = n.to_lowercase();
+            let d = self.read_doc()?;
+            if d.providers.iter().any(|p| p["providerId"].as_str() != Some(provider_id) && p["providerName"].as_str().map(str::trim).map(str::to_lowercase).as_deref() == Some(key.as_str())) {
+                return inv(format!("provider name already exists: {n}"));
+            }
+        }
+        let metadata = metadata.as_ref();
         self.update(|d| {
             let existing = d.providers.iter_mut().find(|p| p["providerId"] == provider_id);
             let meta = metadata.and_then(|m| m.as_object());
@@ -584,7 +611,16 @@ impl ProviderConfigService {
 
     /// Set only the provider display name.
     pub fn set_personal_provider_name(&self, provider_id: &str, name: &str) -> ServiceResult<Value> {
+        let name = name.trim();
         nonempty("providerName", name)?;
+        // Same collision rule as save_personal_provider_overlay's providerName metadata.
+        {
+            let key = name.to_lowercase();
+            let d = self.read_doc()?;
+            if d.providers.iter().any(|p| p["providerId"].as_str() != Some(provider_id) && p["providerName"].as_str().map(str::trim).map(str::to_lowercase).as_deref() == Some(key.as_str())) {
+                return inv(format!("provider name already exists: {name}"));
+            }
+        }
         self.update(|d| {
             let p = d.providers.iter_mut().find(|p| p["providerId"] == provider_id).ok_or_else(|| ServiceError::NotFound(format!("provider {provider_id} not found")))?;
             p["providerName"] = json!(name);

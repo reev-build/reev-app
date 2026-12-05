@@ -395,6 +395,30 @@ fn provider_settings_blank_name_and_probes() {
 }
 
 #[test]
+fn provider_settings_group_strip_and_name_uniqueness() {
+    let d = tempfile::tempdir().unwrap();
+    let s = svc(&d);
+    let r = s.call("provider-settings", "createPersonalProvider", &[json!({"providerName": "Alpha", "initialConfig": {}})]).unwrap();
+    let pa = r["providerId"].as_str().unwrap().to_string();
+    let r = s.call("provider-settings", "createPersonalProvider", &[json!({"providerName": "Beta", "initialConfig": {}})]).unwrap();
+    let pb = r["providerId"].as_str().unwrap().to_string();
+    // Reference savePersonalProviderOverlay forces the standard-personal group; the port strips any
+    // other group instead of throwing (the settings view round-trips the whole config), so a crafted
+    // family group can never be stored and jump the family block in the directory order.
+    let v = s.call("provider-settings", "savePersonalProviderOverlay", &[json!(pa), json!({"group": "zai-family", "personalModelIds": ["m1"]})]).unwrap();
+    assert!(v["providers"][0]["config"].get("group").is_none(), "group stripped: {}", v["providers"][0]["config"]);
+    let v = s.call("provider-settings", "savePersonalProviderOverlay", &[json!(pa), json!({"group": "standard-personal"})]).unwrap();
+    assert_eq!(v["providers"][0]["config"]["group"], json!("standard-personal"));
+    // assertProviderLabelMutationIsUnique: case-insensitive, trimmed; blank clears the override.
+    let e = s.call("provider-settings", "savePersonalProviderOverlay", &[json!(pb), json!({}), json!({"providerName": "  alpha  "})]).unwrap_err();
+    assert!(format!("{e:?}").to_lowercase().contains("provider name already exists"), "{e:?}");
+    let v = s.call("provider-settings", "savePersonalProviderOverlay", &[json!(pb), json!({}), json!({"providerName": " Gamma "})]).unwrap();
+    assert_eq!(v["providers"][1]["providerName"], json!("Gamma"));
+    let v = s.call("provider-settings", "savePersonalProviderOverlay", &[json!(pb), json!({}), json!({"providerName": "   "})]).unwrap();
+    assert_eq!(v["providers"][1]["providerName"], serde_json::Value::Null);
+}
+
+#[test]
 fn model_selection_view_merges_entitled_account_providers_first() {
     let d = tempfile::tempdir().unwrap();
     let s = svc(&d);

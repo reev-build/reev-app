@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 
+import 'scroll_off_tests.dart';
+
 void main() {
   scrollOffTests();
   testWidgets('attention-only turn: card shows, no empty group', (t) async {

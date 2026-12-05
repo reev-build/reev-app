@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 
+import 'scroll_off_tests.dart';
+
 Future<void> _pump(WidgetTester t, WorkedForRow w, {bool answer = true}) async {
   t.view.physicalSize = const Size(360, 800);
   t.view.devicePixelRatio = 1.0;

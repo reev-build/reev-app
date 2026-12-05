@@ -311,14 +311,12 @@ pub fn build_production_agent(
         // CodexPlan = token key "chatgpt" over the Codex backend (what the Codex sign-in saves);
         // neither existing Target fits device storage (Official rewrites the base URL to
         // api.openai.com, CodexLegacy reads a "chatgpt-codex" key nothing saves).
-        let account_runtime = Arc::new(reev_agent_models::runtime::ProviderRuntime::new(
-            dir.clone(),
-            Some(Arc::new(reev_agent_models::chatgpt_signin::ChatGptAccountSource::new(
-                auth_mgr.clone(),
-                &dir,
-                reev_agent_models::chatgpt_signin::Target::CodexPlan,
-            ))),
+        let account_source = Arc::new(reev_agent_models::chatgpt_signin::ChatGptAccountSource::new(
+            auth_mgr.clone(),
+            &dir,
+            reev_agent_models::chatgpt_signin::Target::CodexPlan,
         ));
+        let account_runtime = Arc::new(reev_agent_models::runtime::ProviderRuntime::new(dir.clone(), Some(account_source.clone())));
         account_runtime.start();
         // The picker's model list (provider-settings/model-selection channels on `tokens`) reads the
         // old provider_config Doc; entitled sign-in accounts (ChatGPT plan) merge in from the directory.
@@ -331,10 +329,20 @@ pub fn build_production_agent(
         // Settings > Discover models on the ChatGPT-login provider: the account's own Codex catalog (no stored key).
         {
             let auth = auth_mgr.clone();
+            let src = account_source.clone();
+            let rt = account_runtime.clone();
             tokens.set_account_discover(std::sync::Arc::new(move |pid: &str| {
                 if pid != reev_agent_models::chatgpt_signin::PLAN_PROVIDER_ID { return None; }
                 Some(match reev_agent_models::chatgpt_signin::fetch_codex_models(&auth, reev_agent_auth::chatgpt::PROVIDER_KEY) {
-                    Ok(list) => serde_json::json!({"success": true, "models": list.iter().map(|m| serde_json::json!({"id": m["id"], "name": m["displayName"]})).collect::<Vec<_>>()}),
+                    // The fetch only means something if the runtime ends up in the state it implies: hand the list to
+                    // the source and refresh, so the picker and the settings rows get the models the page was just
+                    // shown. Returning it to the page alone leaves them on whatever the last refresh published -
+                    // nothing at all after a failed start fetch, which is when Discover gets pressed.
+                    Ok(list) => {
+                        src.prime(list.clone());
+                        rt.refresh("discover");
+                        serde_json::json!({"success": true, "models": list.iter().map(|m| serde_json::json!({"id": m["id"], "name": m["displayName"]})).collect::<Vec<_>>()})
+                    }
                     Err(e) => serde_json::json!({"success": false, "error": {"message": e}}),
                 })
             }));

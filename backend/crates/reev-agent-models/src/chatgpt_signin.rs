@@ -151,6 +151,10 @@ impl ChatGptAccountSource {
     pub fn new(auth: Arc<AuthManager>, dir: &ProviderDirectory, target: Target) -> Self { Self { auth, builtin: dir.builtin_account_rules(), target, models: Mutex::new(None), catalog: Arc::new(fetch_codex_models) } }
     /// Replace the live catalog fetch (tests; no network).
     pub fn with_catalog(mut self, f: CatalogFn) -> Self { self.catalog = f; self }
+    /// Install a catalog the caller already fetched - Settings > Discover models - so the runtime can publish it
+    /// without a second request. The list is cached exactly as a live fetch would cache it, so the refresh that
+    /// follows reads it instead of going back to the endpoint.
+    pub fn prime(&self, list: Vec<Value>) { *lock(&self.models) = Some((Instant::now(), list)); }
     /// The account's catalog entries: cached live list, refreshed after MODELS_TTL; `Err` when the fetch fails (the
     /// provider then lists no models but stays entitled, so Discover still works; there are no built-in ids).
     fn live_models(&self) -> Result<Vec<Value>, String> {

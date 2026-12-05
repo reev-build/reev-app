@@ -11,6 +11,9 @@ use std::sync::Arc;
 pub const READ_MAX_FILE_SIZE_BYTES: u64 = 256 * 1024;
 pub const READ_DEFAULT_MAX_LINES: usize = 2000;
 pub const MAX_LINE_CHARS: usize = 2000;
+/// Byte budget for one Read result: below the registry's generic trim (8000 tokens x 3.3 chars), so
+/// the trim never fires and the "[showing lines X-Y]" footer is the whole truth about what was cut.
+pub const READ_MAX_OUTPUT_CHARS: usize = 24_000;
 pub const IMAGE_MAX_BYTES: u64 = 3_750_000;
 
 const BINARY_EXT: &[&str] = &[
@@ -216,11 +219,22 @@ impl Read {
         let start = offset.saturating_sub(1).min(total); // offset is 1-based
         let n = limit.unwrap_or(READ_DEFAULT_MAX_LINES).min(READ_DEFAULT_MAX_LINES.max(limit.unwrap_or(0)));
         let end = (start + n).min(total);
+        // Read bounds itself, by whole lines, below the registry's generic trim budget (8000 tokens,
+        // 3.3 chars each = 26400). Handing the model more than that used to make trim_tool_output
+        // cut the middle out - keeping head and tail, dropping the lines between - while Read's own
+        // footer still claimed a contiguous range. A range that is true beats a budget that is full.
         let mut out = String::new();
+        let mut shown_end = start;
         for (i, l) in lines[start..end].iter().enumerate() {
             let l = l.strip_suffix('\r').unwrap_or(l);
-            out.push_str(&format!("{:>6}\t{}\n", start + i + 1, truncate_chars(l, MAX_LINE_CHARS)));
+            let line = format!("{:>6}\t{}\n", start + i + 1, truncate_chars(l, MAX_LINE_CHARS));
+            if !out.is_empty() && out.len() + line.len() > READ_MAX_OUTPUT_CHARS {
+                break;
+            }
+            out.push_str(&line);
+            shown_end = start + i + 1;
         }
+        let end = shown_end;
         if start >= total {
             out = format!("(offset {offset} is past the end of the file; it has {total} lines)\n");
         } else if end < total {
@@ -1162,6 +1176,32 @@ mod tests {
             "{\"workspace\":true}"
         );
         assert_eq!(fs::read_to_string(&live).unwrap(), "{\"live\":true}");
+    }
+
+    #[test]
+    fn read_states_the_range_it_returned_and_the_generic_trim_never_fires() {
+        // 4000 lines is well over the registry's trim budget. Read used to hand it all over, the
+        // generic trim cut the middle out, and the model got head + "N lines omitted" + tail while
+        // Read's own footer claimed a contiguous range it had not returned.
+        let d = tempfile::tempdir().unwrap();
+        let ctx = crate::ctx_for_tests(d.path());
+        let r = crate::Registry::with_builtin();
+        let p = d.path().join("big.txt");
+        let body: String = (1..=4000).map(|i| format!("line {i} of the file, some padding text\n")).collect();
+        fs::write(&p, &body).unwrap();
+        let o = r.execute(&ctx, "Read", json!({"file_path": p.to_str().unwrap()}));
+        assert!(!o.is_error, "{}", o.text);
+        assert!(!o.text.contains("lines omitted"), "the generic trim must not fire: {}", &o.text[..o.text.len().min(400)]);
+        assert!(o.text.contains("[showing lines 1-"), "the footer must name the range: {}", &o.text[o.text.len().saturating_sub(300)..]);
+        assert!(o.text.len() < 26_400, "and it must fit the budget: {} bytes", o.text.len());
+        let mut expect = 1usize;
+        for l in o.text.lines() {
+            if let Some(n) = l.split('\t').next().and_then(|n| n.trim().parse::<usize>().ok()) {
+                assert_eq!(n, expect, "lines must be contiguous");
+                expect += 1;
+            }
+        }
+        assert!(expect > 100, "the range should be more than a handful of lines");
     }
 
     #[test]

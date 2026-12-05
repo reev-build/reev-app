@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reev_state/reev_state.dart';
 
 import 'catalog.dart';
+import 'network_gate.dart';
 import 'port.dart';
 import 'session_view.dart';
 
@@ -194,6 +195,14 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
   }) async {
     _retry?.cancel();
     if (!canSend) return SubmitResult.notSent;
+    // No network: refuse before anything leaves the app. The hub runs on this
+    // device, so a send would be ACCEPTED and the turn would only fail later
+    // at the provider call, after the text had left the composer. Refusing
+    // keeps the draft, shows one line and never spins (submitting stays false).
+    if (ref.read(composerNetworkGateProvider).offline) {
+      state = state.copyWith(error: 'offline', errorDetail: null);
+      return SubmitResult.notSent;
+    }
     // Reference createComposerSubmissionConfig: a selection the model cannot
     // run (reasoning level empty or not one of its values) is not submitted.
     // The composer shows the standing "choose a thinking level" line instead

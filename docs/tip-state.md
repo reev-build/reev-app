@@ -125,6 +125,12 @@ The Revyl minutes are **Ahmed's own account**, not a shared lane budget: free pl
 
 - **Assert the harness did the thing it claims, before trusting its output.** Three instances in one night, one rule: `bash -n` on every extracted run block (a missing quote meant a step that ran zero tests); four counts per package with a distinct not-run number (a package that never built was reported as 12 failures); and a guard that a download URL starts with `https://` before it reaches curl (a ":"-split turned the scheme into a host and the compile job exited 3 on every run since it was added, so the browser host was never compiled by the gate built to compile it). A harness error must never be able to look like a verdict.
 
+## Gate verdicts, 2026-12-06 01:55 (run 47584240416 on d75a3a4)
+
+- **android-host-compile is GREEN, and it is the first real compile of the browser host in this repo.** It compiled ReevBrowserHost.kt, ReevBrowserExt.kt, ReevBlockMatch.kt, StealthOverrides.kt, PrivateAddressPolicy.kt, WorkspacePreviewServer.kt and the four cdp/*.kt files against android.jar. Before 4638e72 it never reached kotlinc at all.
+- **rust-test-compile (new) is red on exactly one target: `reev-protocol` (lib test), 2 errors** - the double unwrap at services/mod.rs:1120 and :1136. `reev-cli` and `reev-extensions` both build at this tip, which settles the claim that went back and forth all night: only reev-protocol's test target is broken.
+- dart-gates does complete: run 47582703107's job ran 18 minutes (23:29:53 to 23:47:57) and concluded failure. Its verdict at 06b855c: `app DOES NOT ANALYSE: 2 errors` (session_adapter_test.dart:212 and :213, since fixed at 7eb1954) and one load failure in the same file; 4,648 tests executed across the packages.
+
 ## Standing steps before any placement
 
 - **Symbol resolution, every time.** Before placing a patch, grep the tree for every method and symbol it names and confirm each resolves. An integration test or a Dart file that names something the tree does not have fails to compile and reads as a broken suite; the distinction between "the patch is wrong" and "the tree has a second consumer the lane did not see" is the point of the check.

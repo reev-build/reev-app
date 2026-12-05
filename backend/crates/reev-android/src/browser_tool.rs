@@ -17,10 +17,42 @@ pub struct BrowserTool {
     pub fallback_dir: PathBuf,
 }
 
+/// How many screenshots one directory keeps. A browsing run writes one per screenshot step and
+/// nothing else reclaims them, so without a bound a long session fills the user's workspace. 20 covers
+/// a long run's recent steps (the model reads a shot from the tool result it came back in, not by
+/// re-reading old files), bounds a session at ~20 viewport PNGs - a few hundred KB each, so single
+/// digit MB - and only ever touches files this tool named itself.
+const KEEP_SCREENSHOTS: usize = 20;
+
 impl BrowserTool {
     pub fn new(exec: Arc<MobileBrowserExecutor>, cache_dir: &std::path::Path) -> Self {
         Self { exec, fallback_dir: cache_dir.join("browser-shots") }
     }
+
+/// Keep the newest `KEEP_SCREENSHOTS` `shot-*.png` files in `dir` and delete the rest. Anything this
+/// tool did not name is left alone: the directory belongs to the user.
+fn prune_screenshots(dir: &std::path::Path) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let mut shots: Vec<(std::time::SystemTime, std::path::PathBuf)> = rd
+        .flatten()
+        .filter(|e| {
+            let n = e.file_name();
+            let n = n.to_string_lossy();
+            n.starts_with("shot-") && n.ends_with(".png")
+        })
+        .filter_map(|e| e.metadata().ok().and_then(|m| m.modified().ok()).map(|t| (t, e.path())))
+        .collect();
+    if shots.len() <= KEEP_SCREENSHOTS {
+        return;
+    }
+    shots.sort_by(|a, b| b.0.cmp(&a.0)); // newest first
+    let dropped = shots.len() - KEEP_SCREENSHOTS;
+    for (_, p) in shots.into_iter().skip(KEEP_SCREENSHOTS) {
+        let _ = std::fs::remove_file(p);
+    }
+    log::info!("REEV_BROWSER_SHOTS prune dir={} kept={KEEP_SCREENSHOTS} dropped={dropped}", dir.display());
+}
+
 
     /// Write the PNG where the app can read it back: `<cwd>/screenshots/`, i.e. inside the workspace
     /// the file explorer lists. The app cache is the fallback only, because a file there is invisible
@@ -39,6 +71,13 @@ impl BrowserTool {
             let _ = std::fs::create_dir_all(&self.fallback_dir);
             path = self.fallback_dir.join(&name);
             saved = std::fs::write(&path, &bytes).is_ok();
+        }
+        // Prune after the write, so the directory settles at exactly KEEP_SCREENSHOTS rather than one
+        // over: the shot just taken is the newest and is never the one dropped.
+        if saved {
+            if let Some(d) = path.parent() {
+                Self::prune_screenshots(d);
+            }
         }
         if saved {
             result["image"] = json!({"path": path.to_string_lossy(), "mimeType": mime, "bytes": bytes.len()});
@@ -217,5 +256,55 @@ mod tests {
         for (got, want) in seen.iter().zip(cmds.iter()) {
             assert_eq!(got, want, "the tool forwards the command verbatim");
         }
+    }
+
+    /// A browsing-heavy session writes one PNG per screenshot step and nothing else reclaims them.
+    /// The tool keeps the newest KEEP_SCREENSHOTS and deletes only files it named itself.
+    #[test]
+    fn screenshots_are_pruned_to_the_newest_kept() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().join("screenshots");
+        std::fs::create_dir_all(&dir).unwrap();
+        // files this tool never wrote must survive the prune
+        std::fs::write(dir.join("notes.txt"), "mine").unwrap();
+        std::fs::write(dir.join("diagram.png"), "mine").unwrap();
+        let mut written: Vec<std::path::PathBuf> = Vec::new();
+        for i in 0..(KEEP_SCREENSHOTS + 5) {
+            let p = dir.join(format!("shot-{i:04}.png"));
+            std::fs::write(&p, "png").unwrap();
+            written.push(p);
+            std::thread::sleep(std::time::Duration::from_millis(3));
+        }
+        BrowserTool::prune_screenshots(&dir);
+        let left: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with("shot-"))
+            .collect();
+        assert_eq!(left.len(), KEEP_SCREENSHOTS, "kept exactly the cap: {left:?}");
+        // the newest survive, the oldest are the ones that went
+        for p in written.iter().skip(5) {
+            assert!(p.is_file(), "newest shot dropped: {}", p.display());
+        }
+        assert!(!written[0].is_file(), "oldest shot must be the first to go");
+        assert!(dir.join("notes.txt").is_file() && dir.join("diagram.png").is_file(), "user files are untouched");
+    }
+
+    /// End to end through the real save path: 25 captures leave the cap, not 25 files.
+    #[test]
+    fn saving_many_captures_keeps_the_directory_bounded() {
+        let t = tempfile::tempdir().unwrap();
+        let cache = t.path().join("cache");
+        let tool = BrowserTool::new(MobileBrowserExecutor::new(Arc::new(CallbackBridge::new()), Some(3000), None), &cache);
+        let cwd = t.path().join("ws");
+        std::fs::create_dir_all(&cwd).unwrap();
+        for _ in 0..(KEEP_SCREENSHOTS + 5) {
+            let mut result = json!({"image": {"base64": "iVBORw0KGgo=", "mimeType": "image/png"}});
+            assert!(tool.save_image(&cwd, &mut result).is_some(), "save must succeed");
+            std::thread::sleep(std::time::Duration::from_millis(3));
+        }
+        let n = std::fs::read_dir(cwd.join("screenshots")).unwrap().flatten().count();
+        assert_eq!(n, KEEP_SCREENSHOTS, "the workspace screenshot dir must stay bounded");
     }
 }

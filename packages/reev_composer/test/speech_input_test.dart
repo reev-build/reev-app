@@ -1,0 +1,128 @@
+import 'dart:async';
+import 'dart:ui' show Locale;
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:reev_composer/reev_composer.dart';
+
+/// ChannelSpeechInputGateway contract against a mocked `reev/speech` channel:
+/// argument shapes, availability mapping, and the partial/final/error
+/// callbacks the Android side sends back.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  const channel = MethodChannel('reev/speech');
+  final log = <MethodCall>[];
+  Object? availableReply;
+
+  /// Simulates a call coming from the native side.
+  Future<void> nativeCall(String method, Object? args) =>
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(MethodCall(method, args)),
+        (_) {},
+      );
+
+  setUp(() {
+    log.clear();
+    availableReply = null;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      log.add(call);
+      return call.method == 'available' ? availableReply : null;
+    });
+  });
+
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null);
+  });
+
+  test('available maps the reply and remembers it', () async {
+    availableReply = {'available': true, 'onDevice': false};
+    final gw = ChannelSpeechInputGateway();
+    addTearDown(gw.dispose);
+
+    final a = await gw.available();
+    expect(a.available, isTrue);
+    expect(a.onDevice, isFalse);
+    expect(log.single.method, 'available');
+
+    // The composer mounts once per screen; a known answer is reused so the
+    // mic does not appear a frame late and reflow the toolbar each time.
+    await gw.available();
+    expect(log, hasLength(1));
+    await gw.available(refresh: true);
+    expect(log, hasLength(2));
+  });
+
+  test('available is false when no bridge is registered', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null);
+    final gw = ChannelSpeechInputGateway();
+    addTearDown(gw.dispose);
+    expect((await gw.available()).available, isFalse);
+  });
+
+  test('listen sends languageTag and onDeviceOnly', () async {
+    final gw = ChannelSpeechInputGateway();
+    addTearDown(gw.dispose);
+    await gw.listen(languageTag: 'ar-EG', onDeviceOnly: true);
+    expect(log.single.method, 'listen');
+    expect(log.single.arguments, {'languageTag': 'ar-EG', 'onDeviceOnly': true});
+  });
+
+  test('listen omits an empty languageTag', () async {
+    final gw = ChannelSpeechInputGateway();
+    addTearDown(gw.dispose);
+    await gw.listen();
+    expect(log.single.arguments, {'onDeviceOnly': false});
+  });
+
+  test('stop and cancel invoke their own methods', () async {
+    final gw = ChannelSpeechInputGateway();
+    addTearDown(gw.dispose);
+    await gw.stop();
+    await gw.cancel();
+    expect(log.map((c) => c.method), ['stop', 'cancel']);
+  });
+
+  test('partial, final and error callbacks become events', () async {
+    final gw = ChannelSpeechInputGateway();
+    addTearDown(gw.dispose);
+    final got = <SpeechEvent>[];
+    final sub = gw.events.listen(got.add);
+    addTearDown(sub.cancel);
+
+    await nativeCall('partial', {'text': 'سلا'});
+    await nativeCall('final', {'text': 'سلام'});
+    await nativeCall('error', {'code': 'NO_MATCH', 'message': 'no speech'});
+    // A newer native side may add callbacks: unknown ones are ignored.
+    await nativeCall('volume', {'rms': 3});
+    await Future<void>.delayed(Duration.zero);
+
+    expect(got, hasLength(3));
+    expect((got[0] as SpeechPartial).text, 'سلا');
+    expect((got[1] as SpeechFinal).text, 'سلام');
+    final f = got[2] as SpeechFailure;
+    expect(f.code, 'NO_MATCH');
+    expect(f.message, 'no speech');
+  });
+
+  test('the dictation tag follows the app locale, never a fixed language', () {
+    expect(dictationLanguageTagOf(const Locale('ar', 'EG')), 'ar-EG');
+    expect(dictationLanguageTagOf(const Locale('ar')), 'ar');
+    expect(dictationLanguageTagOf(const Locale('en', 'US')), 'en-US');
+    expect(dictationLanguageTagOf(null), isNull);
+  });
+
+  test('the noop gateway reports nothing and swallows every call', () async {
+    const gw = NoopSpeechInputGateway();
+    expect((await gw.available()).available, isFalse);
+    expect(await gw.events.isEmpty, isTrue);
+    await gw.listen(languageTag: 'ar');
+    await gw.stop();
+    await gw.cancel();
+  });
+}

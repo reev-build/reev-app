@@ -14,6 +14,7 @@ import 'flow.dart';
 import 'model_menu.dart';
 import 'pill_menu.dart';
 import 'port.dart';
+import 'speech_input.dart';
 import 'suggestions.dart';
 
 /// All user-visible strings (localized by the app).
@@ -62,6 +63,9 @@ class ComposerLabels {
     required this.contextDescription,
     required this.contextUsage,
     this.queueHint,
+    this.mic = 'Dictate',
+    this.micStop = 'Stop dictation',
+    this.speechFailed = 'Voice input failed.',
   });
 
   /// Placeholder while a turn runs (old app: "Keep typing to queue ...").
@@ -86,6 +90,11 @@ class ComposerLabels {
 
   /// Short form of [chooseThought] for the toolbar pill, which has one line.
   final String chooseLevel;
+
+  /// Mic control in the toolbar (label, label while listening) and the one
+  /// line a failed dictation shows. The l10n lane owns the real keys; these
+  /// English stand-ins keep the composer usable until they land.
+  final String mic, micStop, speechFailed;
 }
 
 /// ReevComposer wired to reev_state: draft persistence, optimistic send,
@@ -158,6 +167,22 @@ class _State extends ConsumerState<ReevComposerView> {
   late ComposerDraftNotifier _draftN;
   FocusNode? _ownedFocus;
 
+  // ---- Voice input ------------------------------------------------------
+  // The mic sits in the toolbar beside the context ring and is absent until
+  // the device reports dictation as available. Partials stream into the draft
+  // through the same path typed text takes (the draft notifier plus
+  // [_setControllerText]); a final result leaves the text committed; a failure
+  // puts the draft back exactly as it was before the mic was tapped.
+  late final SpeechInputGateway _speech;
+  StreamSubscription<SpeechEvent>? _speechSub;
+  bool _speechAvailable = false;
+  bool _listening = false;
+  bool _micStarting = false;
+
+  /// Draft text the utterance is appended to.
+  String _dictationBase = '';
+  String? _speechError;
+
   ComposerKey get _k => widget.composerKey;
 
   /// Effective field focus node: the host's when supplied, else one owned
@@ -182,6 +207,8 @@ class _State extends ConsumerState<ReevComposerView> {
     _focus.addListener(_onFocus);
     _src = _newSource();
     _bus = ref.read(composerCommandBusProvider).inserts.listen(_onInsert);
+    _speech = ref.read(speechInputGatewayProvider);
+    unawaited(_probeSpeech());
   }
 
   ComposerSuggestionSource _newSource() => ComposerSuggestionSource(
@@ -522,6 +549,9 @@ class _State extends ConsumerState<ReevComposerView> {
       _src = _newSource();
     }
     if (old.composerKey.scope != _k.scope) {
+      // The draft swaps scopes: a session still listening must not write its
+      // partials into the new one.
+      unawaited(_cancelDictation());
       _draftN.flush();
       _draftN = ref.read(composerDraftProvider(_k.scope).notifier);
       _setControllerText(ref.read(composerDraftProvider(_k.scope)).text);
@@ -538,6 +568,9 @@ class _State extends ConsumerState<ReevComposerView> {
     _focus.removeListener(_onFocus);
     _c.dispose();
     _ownedFocus?.dispose();
+    // Leaving the screen: never leave the recognizer running behind us.
+    unawaited(_speechSub?.cancel());
+    if (_listening) unawaited(_safeCancel());
     super.dispose();
   }
 
@@ -569,6 +602,156 @@ class _State extends ConsumerState<ReevComposerView> {
       n.update((d) => d.copyWith(text: i.text, mention: i.mention));
     }
     _setControllerText(ref.read(composerDraftProvider(_k.scope)).text);
+  }
+
+  // ---- Voice input --------------------------------------------------------
+
+  Future<void> _probeSpeech() async {
+    var a = SpeechAvailability.unavailable;
+    try {
+      a = await _speech.available();
+    } catch (_) {
+      // A bridge that fails is the same as no bridge: no mic.
+    }
+    if (!mounted || a.available == _speechAvailable) return;
+    setState(() => _speechAvailable = a.available);
+  }
+
+  /// BCP-47 tag of the app's own locale: Arabic builds dictate Arabic with no
+  /// extra setting, and nothing is hardcoded to English.
+  String? _dictationLanguageTag() =>
+      dictationLanguageTagOf(Localizations.maybeLocaleOf(context));
+
+  Future<void> _toggleMic() async {
+    // A tap while the engine is still starting is not a cancel: the session
+    // does not exist yet, and a cancel racing the start could leave the
+    // recognizer running with nothing listening to it.
+    if (_micStarting) return;
+    if (_listening) {
+      await _cancelDictation();
+    } else {
+      await _startDictation();
+    }
+  }
+
+  Future<void> _startDictation() async {
+    if (_micStarting || _listening) return;
+    _micStarting = true;
+    _dictationBase = _c.plainText;
+    _speechError = null;
+    try {
+      await _speechSub?.cancel();
+      _speechSub = _speech.events.listen(_onSpeechEvent);
+      if (mounted) setState(() => _listening = true);
+      await _speech.listen(languageTag: _dictationLanguageTag());
+    } catch (e) {
+      // Could not start: the draft was never touched, so only the mic goes
+      // back to idle and the error shows once.
+      _endDictation(error: _speechErrorText(e is PlatformException ? e.code : null));
+      await _safeCancel();
+    } finally {
+      _micStarting = false;
+    }
+  }
+
+  void _onSpeechEvent(SpeechEvent e) {
+    switch (e) {
+      case SpeechPartial(:final text):
+        _applyDictation(text);
+      case SpeechFinal(:final text):
+        _applyDictation(text);
+        _endDictation();
+        // The native side ends the session on `final`; the extra stop is a
+        // no-op when it already has, and guarantees the recognizer is free.
+        unawaited(_safe(_speech.stop));
+      case SpeechFailure(:final code):
+        // Back to the pre-dictation draft, error shown once.
+        _applyDictation('');
+        _endDictation(error: _speechErrorText(code));
+        unawaited(_safeCancel());
+    }
+  }
+
+  /// Same path typed text takes: the draft notifier is the source of truth and
+  /// the controller is synced from it (see [_onText] and [_onInsert]).
+  void _applyDictation(String text) {
+    if (!mounted) return;
+    final next = '$_dictationBase$text';
+    final n = ref.read(composerDraftProvider(_k.scope).notifier);
+    if (ref.read(composerDraftProvider(_k.scope)).text != next) n.setText(next);
+    _setControllerText(next);
+  }
+
+  /// Back to idle. [error] null clears a previous failure line.
+  void _endDictation({String? error}) {
+    unawaited(_speechSub?.cancel());
+    _speechSub = null;
+    if (!mounted) return;
+    setState(() {
+      _listening = false;
+      _speechError = error;
+    });
+  }
+
+  /// Stops the recognizer without touching the draft: what was transcribed so
+  /// far stays in the field, where the user can keep or clear it. Called on
+  /// the mic again, on send, and when the composer goes away or changes scope.
+  Future<void> _cancelDictation() async {
+    final was = _listening;
+    _endDictation();
+    if (was) await _safeCancel();
+  }
+
+  Future<void> _safeCancel() => _safe(_speech.cancel);
+
+  Future<void> _safe(Future<void> Function() f) async {
+    try {
+      await f();
+    } catch (_) {
+      // The recognizer is already gone or unreachable and the UI is idle:
+      // nothing left to do, and a dead bridge must not crash a send.
+    }
+  }
+
+  String _speechErrorText(String? code) {
+    final c = code?.trim();
+    return c == null || c.isEmpty
+        ? widget.labels.speechFailed
+        : '${widget.labels.speechFailed} (\u2066$c\u2069)';
+  }
+
+  /// The mic: a fixed 48dp target beside the context ring, sized and coloured
+  /// like the toolbar's other controls. Nothing is rendered when the device
+  /// cannot dictate, so no dead control ever appears.
+  Widget _buildMic(BuildContext context) {
+    if (!_speechAvailable) return const SizedBox.shrink();
+    final colors = context.colors;
+    final l = widget.labels;
+    return Semantics(
+      button: true,
+      toggled: _listening,
+      label: _listening ? l.micStop : l.mic,
+      onTap: () => unawaited(_toggleMic()),
+      excludeSemantics: true,
+      child: InkWell(
+        key: const ValueKey('composer-mic'),
+        onTap: () => unawaited(_toggleMic()),
+        borderRadius: context.shape.xlRadius,
+        child: SizedBox(
+          width: ReevSpacing.minTouchTarget,
+          height: ReevSpacing.minTouchTarget,
+          child: Center(
+            child: Icon(
+              _listening ? Icons.stop_circle_outlined : Icons.mic_none,
+              // Same glyph size as the toolbar's other action ("+"); the card
+              // style owns it, 20 otherwise, like the ring's 18.
+              size: widget.cardStyle?.plusSize ?? 20.0,
+              color: _listening ? colors.brand : colors.foregroundSubtle,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   /// Opened by the host through [composerModelMenuProvider] (the model-config
@@ -646,12 +829,21 @@ class _State extends ConsumerState<ReevComposerView> {
             ).select((r) => r.usage),
           );
     final items = <Widget>[
-      ComposerContextUsage(
-        usage: usage,
-        title: l.contextTitle,
-        description: l.contextDescription,
-        semanticLabel: l.contextUsage,
-        showEmpty: widget.cardStyle?.compactModelGlyph == true,
+      // Mic + ring travel as one fixed-size pair, right where the ring sits: the
+      // model and thought pills absorb the width around it, so the send circle
+      // keeps its place and the row never grows a second line.
+      Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ComposerContextUsage(
+            usage: usage,
+            title: l.contextTitle,
+            description: l.contextDescription,
+            semanticLabel: l.contextUsage,
+            showEmpty: widget.cardStyle?.compactModelGlyph == true,
+          ),
+          _buildMic(context),
+        ],
       ),
       if (sel != null)
         Builder(
@@ -939,21 +1131,26 @@ class _State extends ConsumerState<ReevComposerView> {
       attachLabel: l.attach,
       running: showStop,
       onSend: flow.canSend
-          ? () => unawaited(flow
-              .submit(text: serializeComposerMarkdown(_c))
-              .then((r) {
-            if (r == SubmitResult.sent) {
-              // Adopt the canonical session id when the hub promoted a
-              // draft (else the opened task keeps the draft id and
-              // stop/mailbox commands 404 engine-side).
-              final key = widget.composerKey.sessionId;
-              final resolved = ref.read(composerFlowProvider(_k)).createdSessionId ??
-                  (key == null
-                      ? null
-                      : resolveSessionId(ref.read(sessionIdAliasesProvider), key));
-              widget.onSent?.call(resolved);
+          ? () {
+              // A sent message must not leave the recognizer listening behind
+              // it; the draft is read right after, so cancel first.
+              unawaited(_cancelDictation());
+              unawaited(flow
+                  .submit(text: serializeComposerMarkdown(_c))
+                  .then((r) {
+                if (r == SubmitResult.sent) {
+                  // Adopt the canonical session id when the hub promoted a
+                  // draft (else the opened task keeps the draft id and
+                  // stop/mailbox commands 404 engine-side).
+                  final key = widget.composerKey.sessionId;
+                  final resolved = ref.read(composerFlowProvider(_k)).createdSessionId ??
+                      (key == null
+                          ? null
+                          : resolveSessionId(ref.read(sessionIdAliasesProvider), key));
+                  widget.onSent?.call(resolved);
+                }
+              }));
             }
-          }))
           : null,
       onStop: showStop ? () => unawaited(flow.stop()) : null,
       // "+" opens the ADD action menu (original ChatPromptActionMenu);
@@ -1009,6 +1206,19 @@ class _State extends ConsumerState<ReevComposerView> {
               child: Text(
                 sendErrorText(l, flowState.error, flowState.errorDetail),
                 key: const ValueKey('composer-error'),
+                style: context.typography.sm.copyWith(
+                  color: context.colors.destructive,
+                ),
+              ),
+            ),
+          // One dictation failure, shown once: the draft is untouched and the
+          // line clears on the next listen or send.
+          if (_speechError != null)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(bottom: ReevSpacing.s2),
+              child: Text(
+                _speechError!,
+                key: const ValueKey('composer-speech-error'),
                 style: context.typography.sm.copyWith(
                   color: context.colors.destructive,
                 ),

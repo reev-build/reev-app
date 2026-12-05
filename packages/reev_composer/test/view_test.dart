@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -58,13 +60,14 @@ ComposerLabels labels(bool ar) {
 }
 
 class H {
-  H({ConversationSnapshot? snap, this.mentions = const MentionCatalog(), ModelCatalog? models}) {
+  H({ConversationSnapshot? snap, this.mentions = const MentionCatalog(), ModelCatalog? models, SpeechInputGateway? speech}) {
     c = ProviderContainer(overrides: [
       conversationTransportProvider.overrideWithValue(t),
       composerPortProvider.overrideWithValue(port),
       clockProvider.overrideWithValue(clock),
       modelCatalogProvider.overrideWithValue(models ?? catalog),
       mentionCatalogProvider.overrideWithValue(mentions),
+      if (speech != null) speechInputGatewayProvider.overrideWithValue(speech),
     ]);
     this.snap = snap ?? snapshotWith();
   }
@@ -113,6 +116,29 @@ class H {
     clock.flushFrames();
     await tester.pump();
   }
+}
+
+class _FakeSpeech implements SpeechInputGateway {
+  final ctrl = StreamController<SpeechEvent>.broadcast();
+  final calls = <String>[];
+  bool canListen = true;
+
+  @override
+  Future<SpeechAvailability> available() async =>
+      SpeechAvailability(available: canListen, onDevice: true);
+
+  @override
+  Stream<SpeechEvent> get events => ctrl.stream;
+
+  @override
+  Future<void> listen({String? languageTag, bool onDeviceOnly = false}) async =>
+      calls.add('listen:${languageTag ?? ''}');
+
+  @override
+  Future<void> stop() async => calls.add('stop');
+
+  @override
+  Future<void> cancel() async => calls.add('cancel');
 }
 
 Finder btn(String label) => find.bySemanticsLabel(label);
@@ -655,5 +681,113 @@ void main() {
     await tester.tap(find.bySemanticsLabel(RegExp('^Thinking')));
     await tester.pumpAndSettle();
     expect(find.text('low'), findsWidgets);
+  });
+
+  group('voice input', () {
+    testWidgets('the mic is absent when the device cannot dictate', (tester) async {
+      final f = _FakeSpeech()..canListen = false;
+      final h = H(speech: f);
+      await h.mount(tester);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('composer-mic')), findsNothing);
+      expect(f.calls, isEmpty);
+    });
+
+    testWidgets('partial fills the draft, final commits, a second tap cancels',
+        (tester) async {
+      final f = _FakeSpeech();
+      final h = H(speech: f);
+      await h.mount(tester);
+      await tester.pump();
+      final mic = find.byKey(const ValueKey('composer-mic'));
+      expect(mic, findsOneWidget);
+      String field() => tester.widget<TextField>(find.byType(TextField)).controller!.text;
+
+      await tester.tap(mic);
+      await tester.pump();
+      expect(f.calls, hasLength(1));
+      expect(f.calls.single, startsWith('listen:'));
+
+      f.ctrl.add(const SpeechPartial('مرحبا'));
+      await tester.pump();
+      expect(field(), 'مرحبا');
+      // A newer partial replaces the previous hypothesis instead of stacking.
+      f.ctrl.add(const SpeechPartial('مرحبا بيك'));
+      await tester.pump();
+      expect(field(), 'مرحبا بيك');
+
+      f.ctrl.add(const SpeechFinal('مرحبا بيك في ريف'));
+      await tester.pump();
+      expect(field(), 'مرحبا بيك في ريف');
+      expect(f.calls, contains('stop'));
+
+      // Idle again: a new session appends to the draft that is already there.
+      await tester.tap(mic);
+      await tester.pump();
+      expect(f.calls.where((c) => c.startsWith('listen:')), hasLength(2));
+      f.ctrl.add(const SpeechPartial(' تاني'));
+      await tester.pump();
+      expect(field(), 'مرحبا بيك في ريف تاني');
+
+      // Tap again: cancel, and what was transcribed stays editable.
+      await tester.tap(mic);
+      await tester.pump();
+      expect(f.calls, contains('cancel'));
+      expect(field(), 'مرحبا بيك في ريف تاني');
+    });
+
+    testWidgets('the language tag comes from the app locale', (tester) async {
+      final f = _FakeSpeech();
+      final h = H(speech: f);
+      await h.mount(tester);
+      await tester.pump();
+      final expected = Localizations.localeOf(
+        tester.element(find.byType(ReevComposerView)),
+      ).toLanguageTag();
+      await tester.tap(find.byKey(const ValueKey('composer-mic')));
+      await tester.pump();
+      // The locale's own tag, not a fixed 'en': the Arabic case is covered by
+      // dictationLanguageTagOf in speech_input_test.
+      expect(f.calls.single, 'listen:$expected');
+    });
+
+    testWidgets('send cancels the recognizer before the text goes out', (tester) async {
+      final f = _FakeSpeech();
+      final h = H(speech: f);
+      await h.mount(tester);
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('composer-mic')));
+      await tester.pump();
+      f.ctrl.add(const SpeechPartial('ابعت'));
+      await tester.pump();
+      await tester.tap(btn('Send'));
+      await tester.pump();
+      await tester.pump();
+      expect(f.calls, contains('cancel'));
+      expect(h.port.sent.single.text, 'ابعت');
+      // Nothing is left listening, so a late partial cannot touch the draft.
+      f.ctrl.add(const SpeechPartial('متأخر'));
+      await tester.pump();
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '');
+    });
+
+    testWidgets('a failure puts the draft back and shows one line', (tester) async {
+      final f = _FakeSpeech();
+      final h = H(speech: f);
+      await h.mount(tester);
+      await tester.enterText(find.byType(TextField), 'قبل');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('composer-mic')));
+      await tester.pump();
+      f.ctrl.add(const SpeechPartial(' وبعد'));
+      await tester.pump();
+      expect(
+          tester.widget<TextField>(find.byType(TextField)).controller!.text,
+          'قبل وبعد');
+      f.ctrl.add(const SpeechFailure('NO_MATCH'));
+      await tester.pump();
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'قبل');
+      expect(find.byKey(const ValueKey('composer-speech-error')), findsOneWidget);
+    });
   });
 }

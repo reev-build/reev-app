@@ -1,7 +1,7 @@
 //! `HttpModelClient`: the concrete `ModelProvider`. Builds the wire request, applies the model's option maps,
 //! streams over the transport, decodes, and retries with backoff when nothing was delivered yet.
 use crate::anthropic::{self, AnthropicDecoder};
-use crate::auth::AuthSource;
+use crate::auth::{AuthSource, Renewal};
 use crate::decode::Decoder;
 use crate::openai::{self, ChatDecoder, ResponsesDecoder};
 use crate::retry::*;
@@ -311,10 +311,19 @@ impl ModelProvider for HttpModelClient {
                     }
                 }
             }
+            // One renewal, one more send, never a loop. What happens next depends on why the renewal failed: a
+            // refusal is a real loss of entitlement and the caller's unauthorized path is right to treat it as one,
+            // while an unreachable refresh endpoint is a network blip that must not sign anyone out - and the error
+            // has to say which of the two it was.
             if matches!(e, ModelError::Auth { .. }) && !refreshed && !emitted {
                 refreshed = true;
-                if self.auth.on_unauthorized() { continue; }
-                return Err(e);
+                match self.auth.renew() {
+                    Renewal::Renewed => continue,
+                    Renewal::Refused | Renewal::None => return Err(e),
+                    Renewal::Unreachable => {
+                        return Err(ModelError::RenewalUnreachable { message: format!("the provider refused the request ({e}) and the sign-in could not be renewed") })
+                    }
+                }
             }
             if emitted || !e.is_retryable() || quota_wall(&e) || attempt >= self.retry.max_attempts { return Err(e); }
             let delay = self.retry.delay(attempt, &e, rand01());

@@ -90,6 +90,25 @@ impl AuthManager {
         Ok(new)
     }
 
+    /// Force a renewal now, whatever the clock says: a 401/403 on a token that still looks valid locally means the
+    /// provider revoked or rotated it, and only a real refresh fixes that. Same lock and same
+    /// persist-before-hand-out order as `load_token_set`, so a rotated refresh token is stored before its access
+    /// token is used.
+    pub fn refresh_now(&self, key: &str) -> Result<TokenSet> {
+        let _g = self.refresh_lock.lock().unwrap();
+        let t = self.store.load(key)?.ok_or_else(|| AuthError::NotSignedIn(key.into()))?;
+        let r = self
+            .refreshers
+            .lock()
+            .unwrap()
+            .get(&t.provider)
+            .cloned()
+            .ok_or_else(|| AuthError::SignInExpired(format!("{} cannot refresh", t.provider)))?;
+        let new = r.refresh(&t)?;
+        self.store.save(key, &new)?;
+        Ok(new)
+    }
+
     pub fn access_token(&self, key: &str) -> Result<String> {
         Ok(self.load_token_set(key)?.access_token)
     }

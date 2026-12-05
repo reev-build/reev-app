@@ -174,6 +174,11 @@ pub enum ModelError {
     /// `reasoning-level-not-supported`). Not retryable, and not a provider failure: the health layer must not rotate.
     #[error("{message}")]
     InvalidOption { code: &'static str, message: String },
+    /// A 401/403 could not be renewed because the refresh endpoint was never reached. Not an entitlement failure:
+    /// the account is still signed in, so this must not take the unauthorized path, and the message says which of
+    /// the two happened.
+    #[error("could not renew the sign-in ({message}); the account is still signed in")]
+    RenewalUnreachable { message: String },
 }
 impl ModelError {
     pub fn is_retryable(&self) -> bool {
@@ -201,6 +206,7 @@ impl ModelError {
             Self::Cancelled => "cancelled",
             Self::Config(_) => "config",
             Self::InvalidOption { code, .. } => code,
+            Self::RenewalUnreachable { .. } => "auth_renewal",
         }
     }
 }

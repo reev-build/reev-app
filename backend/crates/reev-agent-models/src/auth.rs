@@ -5,8 +5,24 @@ use std::sync::Arc;
 
 pub trait AuthSource: Send + Sync {
     fn headers(&self, api: ApiType) -> Result<Vec<(String, String)>, ModelError>;
-    /// Called once after a 401/403. Return true if credentials were refreshed and a retry is worthwhile.
-    fn on_unauthorized(&self) -> bool { false }
+    /// Called once after a 401/403, and never more than once per turn. Says what happened, because the three
+    /// outcomes lead somewhere different: a renewal means the request is worth one more try, a refusal is a real
+    /// loss of entitlement, and an unreachable refresh endpoint is neither and must not sign anyone out.
+    fn renew(&self) -> Renewal { Renewal::None }
+}
+
+/// What came back from trying to renew a credential after a 401/403.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Renewal {
+    /// New credentials are in place: send the request once more.
+    Renewed,
+    /// The provider answered and refused. The sign-in really is gone.
+    Refused,
+    /// We never got an answer - the refresh endpoint was unreachable, or the token store failed. Not an
+    /// entitlement failure: the account stays signed in.
+    Unreachable,
+    /// There is nothing to renew (a plain API key, a credential that cannot refresh).
+    None,
 }
 
 fn nonblank(k: &str) -> Result<(), ModelError> {
@@ -40,6 +56,9 @@ impl AuthSource for StaticKey {
 pub trait TokenSource: Send + Sync {
     fn access_token(&self, provider: &str) -> Result<Option<String>, String>;
     fn refresh(&self, provider: &str) -> bool;
+    /// Renew now and say why it failed. The default cannot tell a refusal from an unreachable endpoint; a source
+    /// that can tell overrides it.
+    fn renew(&self, provider: &str) -> Renewal { if self.refresh(provider) { Renewal::Renewed } else { Renewal::Refused } }
     /// Extra identity headers for the session (e.g. `chatgpt-account-id`), if the auth backend knows them.
     fn extra_headers(&self, _provider: &str) -> Vec<(String, String)> { vec![] }
 }
@@ -48,10 +67,20 @@ impl TokenSource for reev_services::oauth::OAuthService {
         self.load_token_set(provider).map(|o| o.map(|t| t.access_token)).map_err(|e| e.to_string())
     }
     fn refresh(&self, provider: &str) -> bool { self.refresh_token(Some(provider)).is_ok() }
+    /// `ServiceError::Network` is the refresh endpoint never answering (transport, non-2xx, unparseable body); every
+    /// other error is the provider refusing the refresh token itself.
+    fn renew(&self, provider: &str) -> Renewal {
+        match self.refresh_token(Some(provider)) {
+            Ok(()) => Renewal::Renewed,
+            Err(reev_services::error::ServiceError::Network(_)) => Renewal::Unreachable,
+            Err(_) => Renewal::Refused,
+        }
+    }
 }
 impl TokenSource for reev_services::rpc::Services {
     fn access_token(&self, provider: &str) -> Result<Option<String>, String> { self.oauth.access_token(provider) }
     fn refresh(&self, provider: &str) -> bool { self.oauth.refresh(provider) }
+    fn renew(&self, provider: &str) -> Renewal { self.oauth.renew(provider) }
 }
 
 /// `access.type` = `zhipu-account`: bearer access token from the OAuth session store, refreshed on 401.
@@ -78,9 +107,7 @@ impl AuthSource for OAuthAuth {
         }
         Ok(h)
     }
-    fn on_unauthorized(&self) -> bool {
-        self.service.refresh(&self.provider)
-    }
+    fn renew(&self) -> Renewal { self.service.renew(&self.provider) }
 }
 
 /// `access.type` = `token-source`: any credential held by the host's token source under `accountType` (an OAuth
@@ -95,7 +122,7 @@ impl AuthSource for TokenSourceAuth {
         nonblank(&tok)?;
         Ok(standard(api, tok.trim(), self.bearer))
     }
-    fn on_unauthorized(&self) -> bool { self.refreshable && self.service.refresh(&self.key) }
+    fn renew(&self) -> Renewal { if self.refreshable { self.service.renew(&self.key) } else { Renewal::None } }
 }
 
 /// `chatgpt_account_id` claim of a ChatGPT OAuth access token (JWT; payload is not verified, only read).
@@ -215,6 +242,9 @@ impl RequestAuth {
     }
 }
 impl AuthSource for RequestAuth {
+    /// The request's own key never refreshes; without one, the stored credential does, as it would have without
+    /// the request auth.
+    fn renew(&self) -> Renewal { if self.key.is_some() { Renewal::None } else { self.base.renew() } }
     fn headers(&self, api: ApiType) -> Result<Vec<(String, String)>, ModelError> {
         let mut h = match &self.key { Some(k) => StaticKey(k.clone()).headers(api)?, None => self.base.headers(api)? };
         for (k, v) in &self.headers {
@@ -244,6 +274,7 @@ pub fn redact_error(e: ModelError, secrets: &[String]) -> ModelError {
         ModelError::Stream(m) => ModelError::Stream(r(m)),
         ModelError::Config(m) => ModelError::Config(r(m)),
         ModelError::InvalidOption { code, message } => ModelError::InvalidOption { code, message: r(message) },
+        ModelError::RenewalUnreachable { message } => ModelError::RenewalUnreachable { message: r(message) },
         ModelError::Cancelled => ModelError::Cancelled,
     }
 }

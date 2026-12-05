@@ -249,7 +249,7 @@ impl AuthSource for Refresh {
     fn headers(&self, api: ApiType) -> Result<Vec<(String, String)>, ModelError> {
         StaticKey(format!("tok{}", self.n.load(Ordering::SeqCst))).headers(api)
     }
-    fn on_unauthorized(&self) -> bool { self.n.fetch_add(1, Ordering::SeqCst); true }
+    fn renew(&self) -> reev_agent_models::auth::Renewal { self.n.fetch_add(1, Ordering::SeqCst); reev_agent_models::auth::Renewal::Renewed }
 }
 #[test]
 fn auth_401_refreshes_token_once_and_retries() {

@@ -4,7 +4,7 @@
 //!   registry change (hot reload). The registry is the single source of truth for those providers.
 //! * `RegistryProviderAdmin`: `reev_agent_tools::admin::ProviderAdmin` on top of the registry, so the agent's
 //!   changes go through the registry's approval rules (new endpoints / auth / headers are queued for the user).
-use crate::auth::TokenSource;
+use crate::auth::{Renewal, TokenSource};
 use crate::directory::ProviderDirectory;
 use reev_agent_auth::manage::ProviderTool;
 use reev_agent_auth::manager::AuthManager;
@@ -32,6 +32,17 @@ impl TokenSource for AuthTokenSource {
         if provider.starts_with("secret:") { return false; }
         let before = self.auth.token_set(provider).ok().flatten().map(|t| t.access_token);
         match self.auth.load_token_set(provider) { Ok(t) => Some(t.access_token) != before, Err(_) => false }
+    }
+    /// A 401/403 on a token that still looks valid locally is exactly the case `load_token_set` will not fix (it
+    /// only refreshes near expiry), so this forces the refresh. `Network` means the refresh endpoint was never
+    /// reached and the sign-in is intact; anything else is the provider refusing the refresh token.
+    fn renew(&self, provider: &str) -> Renewal {
+        if provider.starts_with("secret:") { return Renewal::None; }
+        match self.auth.refresh_now(provider) {
+            Ok(_) => Renewal::Renewed,
+            Err(AuthError::Network(_)) | Err(AuthError::Storage(_)) => Renewal::Unreachable,
+            Err(_) => Renewal::Refused,
+        }
     }
     fn extra_headers(&self, provider: &str) -> Vec<(String, String)> {
         match self.auth.token_set(provider) {

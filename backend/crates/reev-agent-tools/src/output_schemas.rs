@@ -66,6 +66,19 @@ pub fn get(name: &str) -> Option<Value> {
             "required": ["filePath", "originalFile", "content", "structuredPatch", "edits", "numEdits"],
             "additionalProperties": false
         })),
+        // LS has no contract in the dump. This is Glob's shape on purpose: both answer "what is
+        // here", and one consumer should not need two shapes to read two listings.
+        "LS" => Some(json!({
+            "type": "object",
+            "properties": {
+                "durationMs": {"type": "integer", "minimum": 0},
+                "numFiles": {"type": "integer", "minimum": 0},
+                "filenames": {"type": "array", "items": {"type": "string"}},
+                "truncated": {"type": "boolean"}
+            },
+            "required": ["durationMs", "numFiles", "filenames", "truncated"],
+            "additionalProperties": false
+        })),
         _ => None,
     }
 }

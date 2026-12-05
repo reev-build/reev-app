@@ -150,4 +150,4 @@ fn registered_tools_without_an_output_schema_are_pinned() {
 }
 
 /// Snapshot of the tools the contract dump gives no outputSchema. Update deliberately.
-const WITHOUT_SCHEMA: &[&str] = &["ApplyPatch", "CodeSearch", "LS", "RepoMap"];
+const WITHOUT_SCHEMA: &[&str] = &["ApplyPatch", "CodeSearch", "RepoMap"];

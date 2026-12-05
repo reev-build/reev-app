@@ -443,7 +443,7 @@ impl Tool for Ls {
         let ignores: Vec<String> = input.get("ignore").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
         let mut out = vec![format!("- {}/", root.display())];
         let mut count = 0usize;
-        fn walk(dir: &Path, depth: usize, ign: &[String], out: &mut Vec<String>, count: &mut usize, cancel: &dyn Fn() -> bool) {
+        fn walk(dir: &Path, depth: usize, ign: &[String], out: &mut Vec<String>, paths: &mut Vec<String>, count: &mut usize, cancel: &dyn Fn() -> bool) {
             let Ok(rd) = fs::read_dir(dir) else { return };
             let mut es: Vec<_> = rd.filter_map(Result::ok).collect();
             es.sort_by_key(|e| e.file_name());
@@ -458,16 +458,27 @@ impl Tool for Ls {
                 let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
                 *count += 1;
                 out.push(format!("{}- {}{}", "  ".repeat(depth), name, if is_dir { "/" } else { "" }));
+                paths.push(e.path().to_string_lossy().to_string());
                 if is_dir {
-                    walk(&e.path(), depth + 1, ign, out, count, cancel);
+                    walk(&e.path(), depth + 1, ign, out, paths, count, cancel);
                 }
             }
         }
-        walk(&root, 1, &ignores, &mut out, &mut count, &|| ctx.cancelled());
+        let started = std::time::Instant::now();
+        let mut paths: Vec<String> = Vec::new();
+        walk(&root, 1, &ignores, &mut out, &mut paths, &mut count, &|| ctx.cancelled());
         if count >= 1000 {
             out.push("(truncated at 1000 entries; list a subdirectory for more)".into());
         }
-        Ok(ToolOutput::ok(out.join("\n")).with_meta(json!({"numEntries":count})))
+        // Our own shape, the same one Glob returns (LS has no contract in the dump). `numEntries`
+        // alone was 19 bytes of structured result for a 14 KB listing: a caller could not name a
+        // single path it had just been shown. Same field names as Glob so one consumer handles both.
+        Ok(ToolOutput::ok(out.join("\n")).with_meta(json!({
+            "durationMs": started.elapsed().as_millis() as u64,
+            "numFiles": count,
+            "filenames": paths,
+            "truncated": count >= 1000,
+        })))
     }
 }
 

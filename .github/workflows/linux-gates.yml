@@ -49,6 +49,14 @@ jobs:
         run: |
           set -e
           for d in packages/* app; do (cd "$d" && flutter pub get); done
+      - name: i18n
+        # The l10n check has its own workflow at packages/reev_l10n/.github/
+        # workflows/i18n.yml, which GitHub never runs - it only reads the repo
+        # root's .github/workflows - so this script had never executed in any
+        # job. It reads the ARB files and the policy files directly and needs no
+        # toolchain. Exit 1 fails this step and the job; linux-gates keeps
+        # running its other jobs, so the run is red with dart-gates named.
+        run: python3 packages/reev_l10n/tool/check_i18n.py
       - name: analyze
         # Info and warning level lints are pre-existing across most packages; only
         # analyzer errors fail the gate, so the test step below always runs.

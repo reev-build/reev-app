@@ -291,6 +291,76 @@ class StateSessionController implements pane.SessionPaneController {
     _refresh();
   }
 
+  /// The turn's provider failure, for the app's ChatErrorBanner.
+  ///
+  /// A failed provider call is a banner above the transcript, never transcript
+  /// text (reference: ConversationComposer.tsx wraps ChatErrorBanner from
+  /// `snapshot.control.lastError` with phase "error", SessionPane.tsx). The
+  /// banner is fed the engine's structured kind: its one-line summary comes
+  /// from the pane's business table and the provider's own body stays behind
+  /// Details/Copy.
+  final ValueNotifier<pane.PaneUiError?> chatError =
+      ValueNotifier(null);
+
+  /// Engine `ModelError` kind -> the pane banner's business code. Kinds are
+  /// the engine's own (`crates/reev-agent-models/src/types.rs`, `code()`); the
+  /// table is `chat_error.dart` `providerBusinessErrorMessageKeys`. A kind
+  /// with no line here keeps the engine's message.
+  static const _providerErrorCodes = <String, String>{
+    'bad_request': '3001', // invalid request parameters
+    'auth': '1006', // sign in again
+    'rate_limited': '429', // too many requests
+    'unavailable': '2007', // upstream service unavailable
+  };
+
+  /// Signature of the failure on screen, and of the one the user dismissed:
+  /// the same failure does not come back on the next snapshot, a new one does.
+  String? _chatErrorSig;
+  String? _dismissedChatError;
+
+  /// `control.lastError` is the bridge's field for a turn that ended in error.
+  /// The failures this app already claims with their own banner (model config,
+  /// reasoning level, spending stop) keep that banner; everything else becomes
+  /// the turn's error banner.
+  void _mapProviderError(Object? control) {
+    if (control is! Map) return;
+    final last = control['lastError'];
+    if (last is! Map || '${control['phase'] ?? ''}' != 'error') {
+      if (chatError.value != null) chatError.value = null;
+      return;
+    }
+    final kind = '${last['kind'] ?? ''}';
+    // The user stopped the turn themselves: not a failure to report.
+    if (kind == 'cancelled') return;
+    final rawMessage = '${last['message'] ?? ''}'.trim();
+    final rawDetail = '${last['detail'] ?? ''}'.trim();
+    // The bridge may send the body only in detail: the one line then falls back
+    // to it (a mapped kind gets its business line anyway).
+    final detail = rawDetail.isNotEmpty ? rawDetail : rawMessage;
+    final message = rawMessage.isNotEmpty ? rawMessage : detail;
+    if (message.isEmpty) return;
+    if (_chooseModelMessage(message) != null ||
+        _levelCode(kind, message) != null ||
+        BudgetExceeded.tryParse(message) != null) {
+      return;
+    }
+    final traceId = '${last['turnId'] ?? ''}';
+    final sig = '$kind|$message';
+    _chatErrorSig = sig;
+    if (sig == _dismissedChatError) return;
+    chatError.value = pane.PaneUiError(
+      code: _providerErrorCodes[kind],
+      message: message,
+      detail: detail,
+      traceId: traceId.isEmpty ? null : traceId,
+    );
+  }
+
+  void dismissChatError() {
+    _dismissedChatError = _chatErrorSig;
+    chatError.value = null;
+  }
+
   void _onHubEvent(({String name, Object? payload}) e) {
     if (e.name == 'turn.failed') {
       // The same failure's second event: a turn error whose message carries
@@ -311,7 +381,10 @@ class StateSessionController implements pane.SessionPaneController {
         return;
       }
       final m = _chooseModelMessage(raw);
-      if (m != null) _setModelConfigBanner(m);
+      if (m != null) {
+        _setModelConfigBanner(m);
+        return;
+      }
       return;
     }
     if (e.name != 'session.updated') return;
@@ -340,7 +413,10 @@ class StateSessionController implements pane.SessionPaneController {
         return;
       }
       final m = _chooseModelMessage(raw);
-      if (m != null) _setModelConfigBanner(m);
+      if (m != null) {
+        _setModelConfigBanner(m);
+        return;
+      }
       return;
     }
     final banner = detail['banner'];
@@ -750,6 +826,7 @@ class StateSessionController implements pane.SessionPaneController {
             snap?.rows.window ?? const <rs.Row>[])
         .toList();
     final control = snap?.rest['control'];
+    _mapProviderError(control);
     final rawCanStop = control is Map && control['canStop'] == true;
     final workStartMs = _firstActiveWorkStart(control);
     final bootedAt = hubBootedAtFn?.call();
@@ -1664,6 +1741,7 @@ class StateSessionController implements pane.SessionPaneController {
     if (rowId == null || entityId == null || entityId!.isEmpty) return;
     await f(rowId!, entityId!, _revision);
   }
+
 
   /// Manual reconnect: re-opens the socket on demand (ensureConnected) and
   /// resubscribes with recovery from the current seq, or a fresh snapshot

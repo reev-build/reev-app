@@ -81,99 +81,87 @@ class ChatErrorBanner extends StatelessWidget {
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: colors.border),
         ),
-        child: Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 8,
-          runSpacing: 8,
+        // One row: info, the truncated message, then the actions (reference
+        // ChatErrorBanner.tsx:283-349 keeps Details, Copy and the dismiss X on
+        // the message's own line; a second action row doubled the card's
+        // height and made it the loudest thing on the screen).
+        child: Row(
           children: [
-            if (!modelConfigMissing)
-              ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 120),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      hookBlocked
-                          ? Icons.anchor_outlined
-                          : Icons.info_outline,
-                      key: Key(hookBlocked
-                          ? 'chat-error-hook-icon'
-                          : 'chat-error-info-icon'),
-                      size: 16,
-                      color: colors.foreground,
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        message,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: colors.foreground),
-                      ),
-                    ),
-                  ],
-                ),
-              )
-            else
-              const SizedBox.shrink(),
+            if (!modelConfigMissing) ...[
+              Icon(
+                hookBlocked ? Icons.anchor_outlined : Icons.info_outline,
+                key: Key(hookBlocked
+                    ? 'chat-error-hook-icon'
+                    : 'chat-error-info-icon'),
+                size: 16,
+                color: colors.foreground,
+              ),
+              const SizedBox(width: 8),
+            ],
+            // The message takes the room the actions leave (reference: flex-1
+            // min-w-0 truncate) and never wraps.
+            Expanded(
+              child: Text(
+                message,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: colors.foreground),
+              ),
+            ),
             if (modelConfigMissing && onOpenModelSettings != null)
-              MinHitTarget(
-                child: TextButton.icon(
-                  key: const Key('chat-error-set-models'),
-                  onPressed: onOpenModelSettings,
-                  icon: const Icon(Icons.settings_outlined, size: 14),
-                  label: Text(s.t('errSetModels')),
-                ),
+              _BannerAction(
+                key: const Key('chat-error-set-models'),
+                icon: Icons.settings_outlined,
+                label: s.t('errSetModels'),
+                onPressed: onOpenModelSettings,
               ),
             if (!modelConfigMissing && error.detail != null)
-              MinHitTarget(
-                child: TextButton(
-                  key: const Key('chat-error-details'),
-                  onPressed: () => _showDetails(context, message),
-                  child: Text(s.t('errExpandDetails')),
-                ),
+              _BannerAction(
+                key: const Key('chat-error-details'),
+                label: s.t('errExpandDetails'),
+                onPressed: () => _showDetails(context, message),
               ),
+            // Deliberate divergence from the reference's text-labelled
+            // actions: at 390dp three text actions left the message about
+            // fifteen characters, and a banner that cannot say what failed is
+            // decoration. Copy is icon-only and Details is one short word, so
+            // the line keeps most of the width. Do not "restore parity" here
+            // without a phone-width render to prove the message still reads.
             if (!modelConfigMissing)
-              MinHitTarget(
-                child: TextButton.icon(
-                  key: const Key('chat-error-copy'),
-                  onPressed: () => _copy(context, message),
-                  icon: const Icon(Icons.copy_outlined, size: 14),
-                  label: Text(s.t('errCopyFull')),
-                ),
+              _BannerAction(
+                key: const Key('chat-error-copy'),
+                icon: Icons.copy_outlined,
+                label: s.t('errCopyFull'),
+                iconOnly: true,
+                onPressed: () => _copy(context, message),
               ),
             if (!modelConfigMissing && onReportIssue != null)
-              MinHitTarget(
-                child: TextButton(
-                  key: const Key('chat-error-feedback'),
-                  onPressed: onReportIssue,
-                  child: Text(s.t('errFeedback')),
-                ),
+              _BannerAction(
+                key: const Key('chat-error-feedback'),
+                label: s.t('errFeedback'),
+                onPressed: onReportIssue,
               ),
             if (isRemoteConnectionFailure && onReconnect != null)
-              MinHitTarget(
-                child: TextButton(
-                  key: const Key('chat-error-reconnect'),
-                  onPressed: onReconnect,
-                  child: Text(s.t('remoteReconnect')),
-                ),
+              _BannerAction(
+                key: const Key('chat-error-reconnect'),
+                label: s.t('remoteReconnect'),
+                onPressed: onReconnect,
               )
             else if (!modelConfigMissing && onRetry != null)
-              MinHitTarget(
-                child: TextButton(
-                  key: const Key('chat-error-retry'),
-                  onPressed: retryDisabled ? null : onRetry,
-                  child: Text(s.t('errRetry')),
-                ),
+              _BannerAction(
+                key: const Key('chat-error-retry'),
+                label: s.t('errRetry'),
+                onPressed: retryDisabled ? null : onRetry,
               ),
             if (onDismiss != null)
               MinHitTarget(
                 child: IconButton(
                   key: const Key('chat-error-dismiss'),
                   tooltip: s.t('errDismiss'),
+                  visualDensity: VisualDensity.compact,
                   icon: const Icon(Icons.close, size: 16),
                   onPressed: onDismiss,
                 ),
@@ -184,6 +172,52 @@ class ChatErrorBanner extends StatelessWidget {
     );
   }
 
+  /// A text action in the banner's single row: compact height, same 44dp hit
+  /// target as every other action here.
+  static Widget _BannerAction({
+    required Key key,
+    required String label,
+    required VoidCallback? onPressed,
+    IconData? icon,
+    bool iconOnly = false,
+  }) {
+    const style = TextStyle(fontSize: 13);
+    if (iconOnly) {
+      return MinHitTarget(
+        child: IconButton(
+          key: key,
+          tooltip: label,
+          iconSize: 16,
+          visualDensity: VisualDensity.compact,
+          onPressed: onPressed,
+          icon: Icon(icon ?? Icons.more_horiz),
+        ),
+      );
+    }
+    final child = Text(label, style: style);
+    return MinHitTarget(
+      child: TextButton(
+        key: key,
+        style: TextButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            visualDensity: VisualDensity.compact,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+        onPressed: onPressed,
+        child: icon == null
+            ? child
+            : Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(icon, size: 14),
+                const SizedBox(width: 4),
+                child,
+              ]),
+      ),
+    );
+  }
+
+  /// Divergence from the reference, on purpose: ChatErrorBanner.tsx opens a
+  /// Dialog with the body in a scrollable <pre>; on a phone the pane's sheet is
+  /// this app's idiom for the same content, so the sheet stands in for it. The
+  /// body is still shown verbatim, monospace, scrollable, and only from here.
   void _showDetails(BuildContext context, String message) {
     final s = PaneStrings.of(context);
     final colors = context.colors;

@@ -616,6 +616,39 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     );
   }
 
+  /// The turn's provider failure sits directly above the input surface, in the
+  /// composer's own column and independent of it (reference:
+  /// ConversationComposer.tsx:2562-2567, a shrink-0 div above the input). It is
+  /// not a transcript row: the bridge deletes the raw assistant row, so this is
+  /// the only surface a failed turn has.
+  Widget _composerWithError(BuildContext context, ComposerSlot slot) {
+    final composer = _composer(context, slot);
+    return ValueListenableBuilder<PaneUiError?>(
+      valueListenable: _c.chatError,
+      builder: (context, err, _) {
+        if (err == null) return composer;
+        return Column(mainAxisSize: MainAxisSize.min, children: [
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(10, 0, 10, 6),
+            child: ChatErrorBanner(
+              key: const Key('turn-provider-error'),
+              error: err,
+              // Dismiss clears the control's error state, not just the widget:
+              // otherwise the next snapshot brings it straight back.
+              onDismiss: () {
+                _c.dismissChatError();
+                ref
+                    .read(rs.conversationProvider(widget.sessionId).notifier)
+                    .clearLastError();
+              },
+            ),
+          ),
+          composer,
+        ]);
+      },
+    );
+  }
+
   Widget _composer(BuildContext context, ComposerSlot slot) {
     // Read-only: no composer widget at all. A disabled one still says "you
     // could type here if only", which is the dead control we keep rejecting.
@@ -1054,7 +1087,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           ref.read(activeComposerBaseProvider)?.workspace.path ?? '',
       genUiSessionId: widget.sessionId,
       rowBuilder: _row,
-      composerBuilder: _composer,
+      composerBuilder: _composerWithError,
       statusPanelBuilder: (ctx, st) => _statusPanel(ctx, st, gitSummary),
       // A command sent but never confirmed is worse than a dead control when
       // the user does not know it exists: say so, let them dismiss. No resend

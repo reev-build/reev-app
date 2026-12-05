@@ -44,5 +44,8 @@ class ConversationController extends AutoDisposeFamilyNotifier<ConversationState
   /// Local running-state clear after a stop command timed out; see
   /// [ConversationRepository.markStoppedLocally].
   void markStoppedLocally() => repo.markStoppedLocally();
+
+  /// [ConversationRepository.clearLastError].
+  void clearLastError() => repo.clearLastError();
 }
 

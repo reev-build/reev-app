@@ -390,6 +390,30 @@ class ConversationRepository {
     )));
   }
 
+  /// Dismiss a turn's error banner. The reference clears the control's error
+  /// state on dismiss, not just the widget (ChatErrorBanner.tsx onDismiss over
+  /// snapshot.control.lastError), so the banner cannot come back on the next
+  /// render. The hub keeps `lastError` until the next turn, so this writes the
+  /// local snapshot; a later real snapshot wins, and the controller remembers
+  /// the dismissed failure for that case.
+  void clearLastError() {
+    if (_closed) return;
+    final s = _state.snapshot;
+    if (s == null) return;
+    final control = s.rest['control'];
+    if (control is! Map || control['lastError'] == null) return;
+    _set(_state.copyWith(
+        snapshot: ConversationSnapshot(
+      seq: s.seq,
+      rows: s.rows,
+      workflowRuns: s.workflowRuns,
+      rest: {
+        ...s.rest,
+        'control': {...control.cast<String, dynamic>(), 'lastError': null},
+      },
+    )));
+  }
+
   void settleCommand(String commandId) {
     _inputIds.remove(commandId);
     _acceptedTimers.remove(commandId)?.cancel();

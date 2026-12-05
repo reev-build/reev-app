@@ -219,6 +219,13 @@ impl reev_agent_models::auth::TokenSource for CombinedTokens {
     fn refresh(&self, provider: &str) -> bool {
         if self.ours(provider) { self.auth.refresh(provider) } else { self.services.refresh(provider) }
     }
+    /// Dispatch the renewal to the side that owns the credential, exactly like the three methods above. Without this
+    /// override the trait default runs, and it can only answer Renewed or Refused: an unreachable token endpoint, a
+    /// 429, a 5xx or an unreadable body all arrive as Refused, the turn's 401 stands, and the host signs the account
+    /// out mid-conversation. Both real implementations already tell the three outcomes apart.
+    fn renew(&self, provider: &str) -> reev_agent_models::auth::Renewal {
+        reev_agent_models::auth::renew_dispatch(self.ours(provider), &self.auth, &*self.services, provider)
+    }
     fn extra_headers(&self, provider: &str) -> Vec<(String, String)> {
         if self.ours(provider) { self.auth.extra_headers(provider) } else { vec![] }
     }
@@ -1188,5 +1195,5 @@ mod tests {
         let ev = a.request_hub("session/events", json!({"sessionId": sid})).unwrap().to_string();
         assert!(ev.contains("turn.failed") || ev.contains("error"), "{ev}");
     }
-}
 
+}

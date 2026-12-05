@@ -62,6 +62,13 @@ pub trait TokenSource: Send + Sync {
     /// Extra identity headers for the session (e.g. `chatgpt-account-id`), if the auth backend knows them.
     fn extra_headers(&self, _provider: &str) -> Vec<(String, String)> { vec![] }
 }
+/// The renewal dispatch for a host that owns two token sources: the side that holds the credential decides. Kept here,
+/// next to the trait, so the three-way answer can be tested without a live registry - the trait default can only say
+/// Renewed or Refused, and that is what signs an account out when a token endpoint has a bad minute.
+pub fn renew_dispatch(ours: bool, auth: &dyn TokenSource, services: &dyn TokenSource, provider: &str) -> Renewal {
+    if ours { auth.renew(provider) } else { services.renew(provider) }
+}
+
 impl TokenSource for reev_services::oauth::OAuthService {
     fn access_token(&self, provider: &str) -> Result<Option<String>, String> {
         self.load_token_set(provider).map(|o| o.map(|t| t.access_token)).map_err(|e| e.to_string())

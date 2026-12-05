@@ -318,6 +318,56 @@ class StateSessionController implements pane.SessionPaneController {
   String? _chatErrorSig;
   String? _dismissedChatError;
 
+  /// The user row of the turn whose failure is the session's current one.
+  ///
+  /// The retry lives on the message, not in the banner: the reference hands
+  /// `onRetry` to the assistant message's actions (ConversationRowView.tsx:1722
+  /// from SessionPane.tsx:5989) and its ChatErrorBanner has the same dead
+  /// `onRetry` prop it never fills. Our bridge deletes the failed assistant
+  /// row, so the row that survives the turn is the user's own query, and
+  /// marking it failed is what makes row_view's existing `retry-send-<id>`
+  /// button live. It targets the user message, which is what the host's
+  /// retryTurn resolves (engine_executor resolve_row -> ops.rs user_index:
+  /// "a user message, or an assistant message whose turn started at the
+  /// previous user message").
+  String? _failedUserRowId;
+
+  /// Mark the failed turn's user row, or clear the mark when the session has
+  /// no live failure. Runs after the raw rows are in place, because the mark
+  /// is resolved against them.
+  void _markFailedTurnRow(Object? control) {
+    _failedUserRowId = null;
+    if (control is! Map || '${control['phase'] ?? ''}' != 'error') return;
+    final last = control['lastError'];
+    if (last is! Map) return;
+    // A cancelled turn is the user's own stop, not a failure.
+    if ('${last['kind'] ?? ''}' == 'cancelled') return;
+    final turnId = '${last['turnId'] ?? ''}';
+    _failedUserRowId =
+        turnId.isEmpty ? _userRowId() : _userRowId(turnId: turnId);
+  }
+
+  /// The newest realUser row, or the newest one belonging to [turnId]. Only
+  /// rows the user typed count: the projection also carries background and
+  /// goal context as user rows, and retrying one of those would rewrite the
+  /// wrong turn.
+  String? _userRowId({String? turnId}) {
+    String? id;
+    var best = -1;
+    for (final e in _raw.entries) {
+      final r = e.value;
+      if ('${r['kind']}' != 'userInput') continue;
+      if ('${r['origin'] ?? 'realUser'}' != 'realUser') continue;
+      if (turnId != null && '${r['turnId'] ?? ''}' != turnId) continue;
+      final n = int.tryParse(e.key) ?? -1;
+      if (n > best) {
+        best = n;
+        id = e.key;
+      }
+    }
+    return id;
+  }
+
   /// `control.lastError` is the bridge's field for a turn that ended in error.
   /// The failures this app already claims with their own banner (model config,
   /// reasoning level, spending stop) keep that banner; everything else becomes
@@ -850,6 +900,7 @@ class StateSessionController implements pane.SessionPaneController {
     _raw
       ..clear()
       ..addEntries(annotated.map((r) => MapEntry('${r['rowId']}', r)));
+    _markFailedTurnRow(control);
     _pushUsage(snap);
     _activeWorkStartMs = staleRun ? null : workStartMs;
     final canStop = rawCanStop && !staleRun;
@@ -1727,7 +1778,14 @@ class StateSessionController implements pane.SessionPaneController {
 
   @override
   Future<void> retry() async {
-    // Error-banner retry: retry the most recent failed turn if one is known.
+    // Retry the turn whose failure is on screen.
+    //
+    // A row carrying its own `error` is the target when one exists. The bridge
+    // deletes the failed turn's assistant row, so the normal case is no such
+    // row at all - which is why this used to send nothing: the scan below found
+    // nothing and the action was silently dead. The failed turn's user row is
+    // the target that works (the host resolves a user row to its message and
+    // `retryTurn` rewinds to just before it: ops.rs user_index).
     final f = retryTurnFn;
     if (f == null) return;
     String? rowId;
@@ -1738,8 +1796,12 @@ class StateSessionController implements pane.SessionPaneController {
         entityId = '${v['entityId'] ?? ''}';
       }
     });
-    if (rowId == null || entityId == null || entityId!.isEmpty) return;
-    await f(rowId!, entityId!, _revision);
+    // Assigned in a closure above, so the null check needs locals of its own.
+    final targetRow = rowId ?? _failedUserRowId;
+    if (targetRow == null) return;
+    final targetEntity = entityId ?? '${_raw[targetRow]?['entityId'] ?? ''}';
+    if (targetEntity.isEmpty) return;
+    await f(targetRow, targetEntity, _revision);
   }
 
 

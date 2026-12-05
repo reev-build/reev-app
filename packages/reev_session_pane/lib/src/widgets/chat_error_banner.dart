@@ -127,9 +127,10 @@ class ChatErrorBanner extends StatelessWidget {
             // Deliberate divergence from the reference's text-labelled
             // actions: at 390dp three text actions left the message about
             // fifteen characters, and a banner that cannot say what failed is
-            // decoration. Copy is icon-only and Details is one short word, so
-            // the line keeps most of the width. Do not "restore parity" here
-            // without a phone-width render to prove the message still reads.
+            // decoration. Copy and Retry are icon-only and Details is one short
+            // word, so the line keeps most of the width. Do not "restore
+            // parity" here without a phone-width render to prove the message
+            // still reads.
             if (!modelConfigMissing)
               _BannerAction(
                 key: const Key('chat-error-copy'),
@@ -151,9 +152,15 @@ class ChatErrorBanner extends StatelessWidget {
                 onPressed: onReconnect,
               )
             else if (!modelConfigMissing && onRetry != null)
+              // Icon-only for the same reason Copy is: a second word in this
+              // row pushed the one-line summary down to "The request para...".
+              // The word stays as the tooltip and the semantics label, so it
+              // is still announced; a circular arrow is what it looks like.
               _BannerAction(
                 key: const Key('chat-error-retry'),
+                icon: Icons.refresh,
                 label: s.t('errRetry'),
+                iconOnly: true,
                 onPressed: retryDisabled ? null : onRetry,
               ),
             if (onDismiss != null)

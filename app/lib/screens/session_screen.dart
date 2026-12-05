@@ -323,11 +323,17 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               final t =
                   ref.read(rs.conversationTransportProvider)
                       as rs.ReevWsConversationTransport;
+              // The host resolves the target by NUMERIC row id
+              // (engine_executor resolve_row reads /target/rowId as u64), so a
+              // string is refused as proto.invalidPayload before the engine
+              // sees the turn. Row ids are the projection's own integers.
+              final rid = int.tryParse(rowId);
+              if (rid == null) return;
               final ack = await t.sendCommand(
                 type: 'retryTurn',
                 sessionId: id,
                 payload: {
-                  'target': {'rowId': rowId, 'entityId': entityId},
+                  'target': {'rowId': rid, 'entityId': entityId},
                 },
                 baseRevision: baseRevision,
                 commandId: rs.newCommandId(),
@@ -641,6 +647,15 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                     .read(rs.conversationProvider(widget.sessionId).notifier)
                     .clearLastError();
               },
+              // The failed turn's retry. The reference puts retry on the
+              // message rather than in this banner, but the rows this build
+              // draws come from the raw wire rows (ReevConversationRowView),
+              // which carry no failed state or retry action - the pane's own
+              // row_view has one, and the app does not render it. So until the
+              // message-level version is built, the banner is the only surface
+              // that can carry it, and it is wired only when the transport can
+              // actually send the command: no dead button on a fixture.
+              onRetry: _c.retryTurnFn == null ? null : () => _c.retry(),
             ),
           ),
           composer,

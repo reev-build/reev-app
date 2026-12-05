@@ -223,7 +223,9 @@ pub fn discover_models_with(client: std::sync::Arc<dyn HttpClient>, target: &Tar
                                 let full = m.get("name").and_then(Value::as_str)?;
                                 let id = full.strip_prefix("models/").unwrap_or(full);
                                 let name = m.get("displayName").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(id);
-                                Some(json!({"id": id, "name": name}))
+                                let mut e = json!({"id": id, "name": name});
+                                enrich(&mut e, m);
+                                Some(e)
                             })
                             .collect()
                     })
@@ -237,14 +239,53 @@ pub fn discover_models_with(client: std::sync::Arc<dyn HttpClient>, target: &Tar
                     a.iter()
                         .filter_map(|m| {
                             let id = m.get("id").and_then(Value::as_str)?;
-                            let name = m.get("display_name").and_then(Value::as_str).unwrap_or(id);
-                            Some(json!({"id": id, "name": name}))
+                            let name = m.get("display_name").and_then(Value::as_str).or_else(|| m.get("name").and_then(Value::as_str)).unwrap_or(id);
+                            let mut e = json!({"id": id, "name": name});
+                            enrich(&mut e, m);
+                            Some(e)
                         })
                         .collect()
                 })
                 .unwrap_or_default();
             json!({"success": true, "models": models})
         }
+    }
+}
+
+/// Whatever the provider actually says about a model, added to `{id, name}` and left out when the body does
+/// not carry it: the client keeps these instead of arriving empty on a real device. Names cover the OpenAI
+/// (`context_window`, `max_output_tokens`, `input_modalities`), OpenRouter (`architecture.*`) and Gemini
+/// (`inputTokenLimit`, `outputTokenLimit`, `supportedGenerationMethods`) spellings.
+fn enrich(e: &mut Value, m: &Value) {
+    let at = |path: &[&str]| path.iter().try_fold(m, |v, k| v.get(*k)).filter(|v| !v.is_null());
+    let u64_of = |paths: &[&[&str]]| paths.iter().find_map(|p| at(p).and_then(Value::as_u64));
+    let strs = |paths: &[&[&str]]| -> Option<Vec<String>> {
+        let v = paths.iter().find_map(|p| at(p))?;
+        let out: Vec<String> = match v {
+            Value::Array(a) => a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect(),
+            Value::String(s) if !s.trim().is_empty() => vec![s.trim().to_string()],
+            _ => vec![],
+        };
+        (!out.is_empty()).then_some(out)
+    };
+    let flag = |paths: &[&[&str]]| paths.iter().find_map(|p| at(p).and_then(Value::as_bool));
+    if let Some(n) = u64_of(&[&["context_window"], &["contextWindow"], &["context_length"], &["contextLength"], &["max_context_length"], &["maxContextLength"], &["inputTokenLimit"], &["input_token_limit"]]) {
+        e["contextWindow"] = json!(n);
+    }
+    if let Some(n) = u64_of(&[&["max_output_tokens"], &["maxOutputTokens"], &["max_completion_tokens"], &["maxCompletionTokens"], &["outputTokenLimit"], &["output_token_limit"]]) {
+        e["maxOutputTokens"] = json!(n);
+    }
+    if let Some(v) = strs(&[&["input_modalities"], &["inputModalities"], &["architecture", "input_modalities"]]) {
+        e["inputModalities"] = json!(v);
+    }
+    if let Some(v) = strs(&[&["output_modalities"], &["outputModalities"], &["architecture", "output_modalities"]]) {
+        e["outputModalities"] = json!(v);
+    }
+    if let Some(v) = flag(&[&["supports_tools"], &["supportsTools"], &["tool_call"], &["toolCall"], &["function_calling"], &["functionCalling"]]) {
+        e["supportsTools"] = json!(v);
+    }
+    if let Some(v) = strs(&[&["supportedGenerationMethods"], &["supported_generation_methods"]]) {
+        e["supportedGenerationMethods"] = json!(v);
     }
 }
 
@@ -366,6 +407,41 @@ mod tests {
     }
 
     #[test]
+    fn discover_keeps_the_fields_an_openai_style_body_carries() {
+        let body = r#"{"data":[{"id":"gpt-6","display_name":"GPT-6","context_window":400000,"max_output_tokens":128000,"input_modalities":["text","image"],"output_modalities":["text"],"supports_tools":true}]}"#;
+        let (f, _) = fake(Ok(HttpResponse { status: 200, body: body.into() }));
+        let v = discover_models_with(f, &openai());
+        let m = &v["models"][0];
+        assert_eq!((m["id"].clone(), m["name"].clone()), (json!("gpt-6"), json!("GPT-6")));
+        assert_eq!(m["contextWindow"], json!(400000));
+        assert_eq!(m["maxOutputTokens"], json!(128000));
+        assert_eq!(m["inputModalities"], json!(["text", "image"]));
+        assert_eq!(m["outputModalities"], json!(["text"]));
+        assert_eq!(m["supportsTools"], json!(true));
+    }
+
+    #[test]
+    fn discover_keeps_the_limits_a_gemini_live_body_carries() {
+        let body = r#"{"models":[{"name":"models/gemini-3.1-flash-live-preview","displayName":"Gemini 3.1 Flash Live","inputTokenLimit":1048576,"outputTokenLimit":65536,"supportedGenerationMethods":["bidiGenerateContent"]}]}"#;
+        let (f, _) = fake(Ok(HttpResponse { status: 200, body: body.into() }));
+        let v = discover_models_with(f, &live());
+        let m = &v["models"][0];
+        assert_eq!(m["id"], json!("gemini-3.1-flash-live-preview"));
+        assert_eq!(m["contextWindow"], json!(1048576));
+        assert_eq!(m["maxOutputTokens"], json!(65536));
+        assert_eq!(m["supportedGenerationMethods"], json!(["bidiGenerateContent"]));
+        assert!(m.get("supportsTools").is_none(), "the provider did not say: {m}");
+    }
+
+    #[test]
+    fn discover_degrades_to_id_and_name_when_the_body_omits_the_fields() {
+        let (f, _) = fake(Ok(HttpResponse { status: 200, body: r#"{"data":[{"id":"m1"},{"id":"m2","display_name":"M2"}]}"#.into() }));
+        let v = discover_models_with(f, &openai());
+        assert_eq!(v["success"], json!(true));
+        assert_eq!(v["models"], json!([{"id": "m1", "name": "m1"}, {"id": "m2", "name": "M2"}]));
+    }
+
+    #[test]
     fn target_from_config_and_draft_overlay() {
         let cfg = json!({"api": {"type": "anthropic-messages", "baseUrl": "https://api.anthropic.com"}, "access": {"apiKey": "saved"}});
         let mut t = Target::from_config(&cfg).unwrap();
@@ -446,7 +522,9 @@ mod tests {
             {"name":"models/live-c","supportedGenerationMethods":["generateContent","bidiGenerateContent"]}]}"#;
         let (c, rec) = fake(Ok(HttpResponse { status: 200, body: body.into() }));
         let v = discover_models_with(c, &live());
-        assert_eq!(v["models"], json!([{"id":"live-a","name":"Live A"},{"id":"live-c","name":"live-c"}]));
+        // The body's own fields ride along; nothing is invented for a model that omits them.
+        assert_eq!(v["models"][0], json!({"id":"live-a","name":"Live A","supportedGenerationMethods":["bidiGenerateContent"]}));
+        assert_eq!(v["models"][1]["id"], json!("live-c"), "{}", v["models"][1]);
         let (url, headers, _) = rec.lock().unwrap().clone().unwrap();
         assert_eq!(url, "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000");
         assert!(headers.iter().any(|(k, v)| k == "x-goog-api-key" && v == "gk"));

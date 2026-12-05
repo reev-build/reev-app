@@ -525,4 +525,214 @@ mod tests {
             "runtimeScope": "main", "sessionId": "s", "op": "list"});
         assert!(validate::broker_request(&req).is_err());
     }
+
+    // --- descriptor / dispatch parity (fails the build, not a warning) ---
+    //
+    // The descriptor is what the model sees; the Kotlin host is what can run a command. An
+    // advertised command dispatch cannot handle is the model being lied to - it will keep trying
+    // something that cannot work - and an implemented command nobody advertises is unreachable.
+    // KNOWN_UNIMPLEMENTED is the reviewed gap and must equal the advertised-but-unimplemented set
+    // exactly, so this fails both when the gap grows and when one of these is implemented but
+    // left in the table. The command ids come from the real schema, not from parsing it.
+
+    const KNOWN_UNIMPLEMENTED: &[&str] = &[
+        "browserViewportReset", "browserVisibilityGet", "browserVisibilitySet", "cancelRequest",
+        "claimTab", "cuaDrag", "cuaKeypress", "cuaScroll", "domCuaScroll", "drag", "elementInfo",
+        "evaluate", "finalize", "finalizeTabs", "getDialog", "handleDialog", "listUserTabs",
+        "markDeliverable", "markHandoff", "nameSession", "recordingCancel", "recordingStart",
+        "recordingStatus", "turnEnded",
+    ];
+
+    /// String literals in the Kotlin host that look like command ids but are not: mouse buttons,
+    /// key modifiers, error codes, and the two other `when` subjects in the extension layer.
+    const NON_COMMAND_LITERALS: &[&str] = &[
+        "Alt", "ControlOrMeta", "Meta", "Shift", "left", "middle", "right", "no_match",
+        "not_checkable", "not_editable", "not_select", "ref_not_found", "local", "session",
+    ];
+
+    fn app_runtime_sources() -> String {
+        let dir = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../app/android/app/src/main/kotlin/ai/reev/runtime"
+        );
+        let mut out = String::new();
+        for f in ["ReevBrowserHost.kt", "ReevBrowserExt.kt"] {
+            let p = format!("{dir}/{f}");
+            let s = std::fs::read_to_string(&p).unwrap_or_else(|e| {
+                panic!("parity check needs the Android host sources; {p} is not readable: {e}")
+            });
+            out.push_str(&s);
+            out.push('\n');
+        }
+        out
+    }
+
+    /// The labels of one dispatch arm, or None when the line's left-of-arrow text is not a
+    /// label list. Structure is checked, not characters: quoted literals separated by commas.
+    fn arm_labels(line: &str) -> Option<Vec<String>> {
+        let arrow = line.find("->")?;
+        let mut rest = &line[..arrow];
+        let mut out = Vec::new();
+        loop {
+            let Some(a) = rest.find('"') else { break };
+            if !rest[..a].chars().all(|c| c == ',' || c.is_whitespace()) { return None; }
+            let after = &rest[a + 1..];
+            let b = after.find('"')?;
+            out.push(after[..b].to_string());
+            rest = &after[b + 1..];
+        }
+        if out.is_empty() || !rest.chars().all(|c| c.is_whitespace()) { return None; }
+        Some(out)
+    }
+
+    /// Command ids the Kotlin dispatch actually has an arm for.
+    ///
+    /// Scoped to the two real dispatch `when` blocks rather than every `->` in the file, because
+    /// Kotlin uses `->` for lambdas, map literals and other `when`s too. A refactor that moves or
+    /// renames either header fails loudly here instead of silently shrinking the implemented set.
+    fn dispatch_ids(src: &str) -> std::collections::BTreeSet<String> {
+        let mut ids = std::collections::BTreeSet::new();
+        for header in ["cmd.getString(\"method\")", "return when (method)"] {
+            let at = src.find(header)
+                .unwrap_or_else(|| panic!("dispatch header not found in the Android host: {header}"));
+            let mut depth = 0i32;
+            let mut opened = false;
+            for line in src[at..].lines() {
+                if let Some(labels) = arm_labels(line) {
+                    for id in labels {
+                        if !NON_COMMAND_LITERALS.contains(&id.as_str()) && !id.is_empty() {
+                            ids.insert(id);
+                        }
+                    }
+                }
+                for ch in line.chars() {
+                    if ch == '{' { depth += 1; opened = true; }
+                    else if ch == '}' { depth -= 1; }
+                }
+                if opened && depth <= 0 { break; }
+            }
+        }
+        ids
+    }
+
+    /// Advertised method ids and the property names each variant declares.
+    fn advertised() -> std::collections::BTreeMap<String, Vec<String>> {
+        let schema = schemas::command();
+        let mut out = std::collections::BTreeMap::new();
+        for v in schema["oneOf"].as_array().expect("command schema is a oneOf") {
+            let Some(id) = v["properties"]["method"]["const"].as_str() else { continue };
+            let props = v["properties"].as_object().expect("variant properties");
+            out.insert(id.to_string(), props.keys().cloned().collect());
+        }
+        out
+    }
+
+    #[test]
+    fn descriptor_and_dispatch_agree_on_the_command_set() {
+        let adv = advertised();
+        let src = app_runtime_sources();
+        let impl_ids = dispatch_ids(&src);
+        assert!(!adv.is_empty(), "parsed no advertised commands - the schema reader is broken");
+        assert!(!impl_ids.is_empty(), "parsed no dispatch ids - the Kotlin scan is broken, not the code");
+
+        let mut unimpl: Vec<&str> = adv.keys().filter(|k| !impl_ids.contains(*k)).map(|s| s.as_str()).collect();
+        unimpl.sort_unstable();
+        let mut known: Vec<&str> = KNOWN_UNIMPLEMENTED.to_vec();
+        known.sort_unstable();
+        assert_eq!(
+            unimpl, known,
+            "advertised-but-unimplemented drifted from the reviewed table: the model is being \
+             offered a command the host cannot run, or a command was implemented and left listed"
+        );
+
+        let extra: Vec<&String> = impl_ids.iter().filter(|k| !adv.contains_key(*k)).collect();
+        assert!(extra.is_empty(), "implemented but not advertised (unreachable by the model): {extra:?}");
+    }
+
+    /// Every key the Kotlin dispatch reads off the command object must be declared by some
+    /// advertised variant. Since unknown keys are refused by the runtime, a dispatch that reads
+    /// an undeclared key is a command that fails at validation rather than doing its job.
+    #[test]
+    fn every_key_dispatch_reads_is_declared_in_the_descriptor() {
+        let adv = advertised();
+        let mut declared: std::collections::BTreeSet<String> = ["method".into(), "tabId".into()].into_iter().collect();
+        for props in adv.values() { declared.extend(props.iter().cloned()); }
+
+        let src = app_runtime_sources();
+        let mut read: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        // Only the command object is schema-validated; the context object (`c`) is not, so its
+        // keys such as workspaceKey are deliberately not part of this check.
+        for pat in ["cmd.has(\"", "cmd.getString(\"", "cmd.optString(\"", "cmd.getDouble(\"",
+                    "cmd.getInt(\"", "cmd.optInt(\"", "cmd.getBoolean(\"", "cmd.optBoolean(\"",
+                    "cmd.optJSONArray(\"", "cmd.optJSONObject(\""] {
+            let mut from = 0;
+            while let Some(i) = src[from..].find(pat) {
+                let start = from + i + pat.len();
+                if let Some(end) = src[start..].find('"') {
+                    read.insert(src[start..start + end].to_string());
+                }
+                from = start;
+            }
+        }
+        assert!(!read.is_empty(), "parsed no command keys - the Kotlin scan is broken");
+        let undeclared: Vec<&String> = read.iter().filter(|k| !declared.contains(*k)).collect();
+        assert!(undeclared.is_empty(), "dispatch reads keys no advertised schema declares, so validation will refuse them: {undeclared:?}");
+    }
+
+    // --- stealth: named overrides, individually switchable, and stock when off ---
+
+    #[test]
+    fn every_stealth_override_is_named_switchable_and_documented() {
+        use crate::browser::stealth;
+        let ids: Vec<&str> = stealth::OVERRIDES.iter().map(|o| o.id).collect();
+        let unique: std::collections::BTreeSet<&str> = ids.iter().copied().collect();
+        assert_eq!(unique.len(), ids.len(), "duplicate override id");
+        for o in stealth::OVERRIDES {
+            assert!(!o.why.trim().is_empty(), "override {} has no recorded reason", o.id);
+            assert!(!o.title.trim().is_empty(), "override {} has no title", o.id);
+        }
+        // Defaults are exactly the overrides marked default_enabled.
+        let mut defaults = stealth::default_enabled();
+        defaults.sort_unstable();
+        let mut expected: Vec<&str> = stealth::OVERRIDES.iter().filter(|o| o.default_enabled).map(|o| o.id).collect();
+        expected.sort_unstable();
+        assert_eq!(defaults, expected);
+        // Each one is switchable on its own, and nothing else comes with it.
+        for id in &ids {
+            let on = stealth::resolve(&[id.to_string()]);
+            assert_eq!(on.len(), 1, "override {id} did not resolve alone");
+            assert_eq!(on[0].id, *id);
+        }
+        // All off is a real state: nothing resolves, so the host applies nothing.
+        assert!(stealth::resolve(&[]).is_empty(), "with every override off, nothing may be applied");
+        // Unknown ids are dropped rather than fatal.
+        assert!(stealth::resolve(&["no-such-override".to_string()]).is_empty());
+        // What we deliberately do not spoof is recorded with a reason, per the no-black-box rule.
+        assert!(!stealth::NOT_SPOOFED.is_empty());
+        for (name, why) in stealth::NOT_SPOOFED {
+            assert!(!name.trim().is_empty() && why.trim().len() > 20, "unexplained non-spoof: {name}");
+        }
+    }
+
+    /// The UA override must be in place before anything can navigate. Statically that is a
+    /// structural property, not a line-number one: the only WebView the host ever creates is
+    /// constructed inside `hardened`, and inside it the UA is assigned before the client, the
+    /// layout and the return. File order is not enough - the navigate handler sits earlier in the
+    /// file - so the check is about creation order, which is what a first request actually follows.
+    #[test]
+    fn the_user_agent_override_is_applied_before_the_first_load() {
+        let src = app_runtime_sources();
+        let constructions = src.matches("WebView(ctx)").count();
+        assert_eq!(constructions, 1, "exactly one place may create the WebView, so one place configures it");
+        let create = src.find("WebView(ctx)").unwrap();
+        let guard = src.find("StealthOverrides.UA in StealthOverrides.enabled")
+            .expect("the UA override must be applied behind a membership guard");
+        let assign = src.find("settings.userAgentString =").expect("the UA override must assign the UA");
+        assert!(create < guard && guard < assign, "the UA must be assigned after the view exists and behind the guard");
+        assert!(assign - guard < 600, "the UA assignment must be the guarded action, not a later one");
+        for marker in ["webViewClient =", "layout(web)"] {
+            let at = src.find(marker).unwrap_or_else(|| panic!("{marker} missing from the host"));
+            assert!(assign < at, "{marker} must come after the UA override, or the first request leaves with the WebView UA");
+        }
+    }
 }

@@ -641,7 +641,7 @@ class _WorkedForState extends State<_WorkedFor> {
       // Reference ChatLoading (§41.23): the live work indicator sits at the
       // tail of the running turn - breathing dot grid, shimmering label and
       // the duration in tenths - not only in the collapsible header.
-      if (row.running)
+      if (row.running && !row.loadingBlocked)
         Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(9, 6, 9, 2),
           child: ReevWorkingIndicator(

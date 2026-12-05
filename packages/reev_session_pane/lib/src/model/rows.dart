@@ -137,7 +137,8 @@ class WorkedForRow extends ConversationRow {
       this.running = false,
       this.startedAt,
       this.end = WorkedTurnEnd.completed,
-      this.answered = true});
+      this.answered = true,
+      this.loadingBlocked = false});
   final int seconds;
 
   /// How the turn ended. Read only once [running] is false. The controller
@@ -150,6 +151,16 @@ class WorkedForRow extends ConversationRow {
   /// default (reference assistantHistoryDefaultOpen). Default true keeps the
   /// old behaviour of folding on completion.
   final bool answered;
+
+  /// The live "Working" indicator at the tail of a running turn is hidden.
+  /// Reference chatLoadingVisibility.ts shouldShowTurnChatLoading: it is not
+  /// the last turn, a permission prompt or AskUserQuestion is pending, a
+  /// compact or goal-verifier work is active, a tool row is awaiting approval,
+  /// or a compact / goalVerify marker is running. Those surfaces are already
+  /// the progress feedback, so a second spinner would duplicate them. The
+  /// controller evaluates the predicate (it holds pendingInteractions and
+  /// activeWorks); the default shows the indicator as before.
+  final bool loadingBlocked;
 
   /// o125 (optional): control.activeWorks[0].startedAt. While [running] the
   /// header ticks locally from it; null -> [seconds] is shown as given.

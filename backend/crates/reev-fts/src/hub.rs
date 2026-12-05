@@ -3,7 +3,7 @@
 //! File names for export/import/backup are bare names inside the configured directories: no
 //! separators, no leading dot. Nothing here writes the CLI db.
 use crate::export::{redact_secret_lines, ExportOptions, ImportMode};
-use crate::{FtsIndex, SearchOptions};
+use crate::{FeedOptions, FtsIndex, SearchOptions};
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -24,8 +24,8 @@ pub const METHODS: &[MethodSig] = &[
     MethodSig { name: "search.messages", params: "{query:string, sessionId?:string, projectId?:string, role?:string, since?:int, until?:int, limit?:int(1..100, default 20), offset?:int, prefixLast?:bool(default true), bestPerSession?:bool}", result: "{hits:[{messageId,sessionId,sessionTitle,seq,role,ts,score,snippet,highlights:[[start,end]]}]}  (highlights are UTF-16 offsets into snippet)" },
     MethodSig { name: "search.sessions", params: "{query:string, limit?:int(1..100, default 20)}", result: "{sessions:[{sessionId,title,projectId,updatedAt,score}]}" },
     MethodSig { name: "search.findInSession", params: "{sessionId:string, query:string, max?:int(1..5000, default 500)}", result: "{matches:[{messageId,seq,index,start,end}], truncated:bool}  (start/end are UTF-16 offsets into the original message text)" },
-    MethodSig { name: "search.sync", params: "{prune?:bool(default true)}", result: "{sessionsSeen,sessionsReindexed,sessionsUnchanged,sessionsPruned,messagesIndexed,partsSkippedBadJson}" },
-    MethodSig { name: "search.status", params: "{}", result: "{sessions,messages,schemaVersion,normVersion,rebuiltOnOpen,cliStoreConfigured}" },
+    MethodSig { name: "search.sync", params: "{prune?:bool(default true)}", result: "{source?:\"engine\",sessionsSeen,sessionsReindexed,sessionsUnchanged,sessionsPruned,messagesIndexed,partsSkippedBadJson,sessionsSkipped?,sessionsTruncated?,truncated?}  (source engine = fed from the engine session store, no CLI db configured)" },
+    MethodSig { name: "search.status", params: "{}", result: "{sessions,messages,schemaVersion,normVersion,rebuiltOnOpen,cliStoreConfigured,engineStoreConfigured,feedBehind,feedLastAt,feedLastError}" },
     MethodSig { name: "export.create", params: "{name:string, sessionIds?:string[], secrets?:\"block\"|\"redactLines\"|\"excludeMessages\"|\"allow\" (default \"block\")}", result: "{name,sessions,messages,bytes,sha256,redactedMessages,excludedMessages}; error secrets_found (details:[{sessionId,messageId?,kind,line}]) under block" },
     MethodSig { name: "export.import", params: "{name:string, mode?:\"merge\"|\"skipExisting\"(default merge)}", result: "{sessionsAdded,sessionsUpdated,sessionsSkipped,messagesUpserted}; error bad_export on any corrupt file (nothing is changed)" },
     MethodSig { name: "export.list", params: "{}", result: "{files:[{name,bytes}]}" },
@@ -77,13 +77,23 @@ pub struct HubConfig {
     pub export_dir: PathBuf,
     /// Directory for index backups.
     pub backup_dir: PathBuf,
+    /// Root of the engine's own session store (`<root>/<session_id>/meta.json` + `messages.jsonl`, the
+    /// `reev-agent-core` `FileStore` layout). Set on device, where there is no CLI db: the read path and
+    /// `search.sync` feed the index from here. None disables the engine feed.
+    pub engine_sessions: Option<PathBuf>,
+    /// Bounds for one engine feed pass.
+    pub feed: FeedOptions,
 }
 
 /// JSON-in, JSON-out facade over the index, sync, export and backup. Single-threaded; wrap in [`SharedHub`] to share.
 pub struct Hub {
     ix: FtsIndex,
     cfg: HubConfig,
+    last_feed: Option<std::time::Instant>,
 }
+
+/// Least time between two read-path feed passes: a burst of searches costs one store scan.
+const FEED_MIN_GAP: std::time::Duration = std::time::Duration::from_millis(1500);
 
 fn p_str(p: &Value, k: &str) -> R<Option<String>> {
     match p.get(k) {
@@ -123,11 +133,27 @@ impl Hub {
     /// Open the index at `cfg.fts_db` and keep `cfg`.
     pub fn open(cfg: HubConfig) -> R<Self> {
         let ix = FtsIndex::open(&cfg.fts_db)?;
-        Ok(Self { ix, cfg })
+        Ok(Self { ix, cfg, last_feed: None })
     }
     /// The underlying index, read-only.
     pub fn index(&self) -> &FtsIndex {
         &self.ix
+    }
+
+    /// Bring the index up to date from the engine session store, at most once per [`FEED_MIN_GAP`].
+    /// Called before reads so a session written a moment ago is searchable without waiting for a hook.
+    /// Off when a CLI db is configured (that store is synced on demand, exactly as before) and never
+    /// fatal: a feed error is recorded in the index and reported by `search.status`, not raised here.
+    pub fn refresh_feed(&mut self) {
+        if self.cfg.cli_db.is_some() {
+            return;
+        }
+        let Some(root) = self.cfg.engine_sessions.clone() else { return };
+        if self.last_feed.is_some_and(|t| t.elapsed() < FEED_MIN_GAP) {
+            return;
+        }
+        self.last_feed = Some(std::time::Instant::now());
+        let _ = self.ix.feed_from_store(&root, &self.cfg.feed, true);
     }
 
     /// Call `method` with JSON `params` (an object or null) using the current time.
@@ -142,6 +168,9 @@ impl Hub {
         let p = if p.is_null() { &empty } else { p };
         if !p.is_object() {
             return Err(HubError::new("bad_params", "params must be an object"));
+        }
+        if matches!(method, "search.messages" | "search.sessions" | "search.findInSession" | "search.status") {
+            self.refresh_feed();
         }
         match method {
             "search.messages" => {
@@ -181,16 +210,34 @@ impl Hub {
                     "messageId": x.message_id, "seq": x.seq, "index": x.index, "start": x.start, "end": x.end })).collect::<Vec<_>>()}))
             }
             "search.sync" => {
+                let prune = p_bool(p, "prune")?.unwrap_or(true);
+                // On device there is no CLI store: the engine's own session files are the source. The CLI
+                // path below is untouched when one is configured.
+                if self.cfg.cli_db.is_none() {
+                    if let Some(root) = self.cfg.engine_sessions.clone() {
+                        let r = self.ix.feed_from_store(&root, &self.cfg.feed, prune)?;
+                        self.last_feed = Some(std::time::Instant::now());
+                        return Ok(json!({"source": "engine", "sessionsSeen": r.sessions_seen, "sessionsReindexed": r.sessions_indexed,
+                                  "sessionsUnchanged": r.sessions_unchanged, "sessionsPruned": r.sessions_pruned,
+                                  "messagesIndexed": r.messages_indexed, "partsSkippedBadJson": r.messages_skipped_bad_json,
+                                  "sessionsSkipped": r.sessions_skipped, "sessionsTruncated": r.sessions_truncated, "truncated": r.truncated}));
+                    }
+                }
                 let Some(cli) = &self.cfg.cli_db else { return Err(HubError::new("no_cli_store", "no CLI store configured")) };
                 let conn = reev_data::db::open_cli_store_read_only(cli).map_err(|e| HubError::new("cli_store", e.to_string()))?;
-                let r = self.ix.sync_from_cli(&conn, p_bool(p, "prune")?.unwrap_or(true))?;
+                let r = self.ix.sync_from_cli(&conn, prune)?;
                 Ok(json!({"sessionsSeen": r.sessions_seen, "sessionsReindexed": r.sessions_reindexed, "sessionsUnchanged": r.sessions_unchanged,
                           "sessionsPruned": r.sessions_pruned, "messagesIndexed": r.messages_indexed, "partsSkippedBadJson": r.parts_skipped_bad_json}))
             }
-            "search.status" => Ok(json!({
-                "sessions": self.ix.session_count()?, "messages": self.ix.message_count()?,
-                "schemaVersion": crate::SCHEMA_VERSION, "normVersion": crate::NORM_VERSION,
-                "rebuiltOnOpen": self.ix.rebuilt_on_open(), "cliStoreConfigured": self.cfg.cli_db.is_some() })),
+            "search.status" => {
+                let feed = self.ix.feed_state()?;
+                Ok(json!({
+                    "sessions": self.ix.session_count()?, "messages": self.ix.message_count()?,
+                    "schemaVersion": crate::SCHEMA_VERSION, "normVersion": crate::NORM_VERSION,
+                    "rebuiltOnOpen": self.ix.rebuilt_on_open(), "cliStoreConfigured": self.cfg.cli_db.is_some(),
+                    "engineStoreConfigured": self.cfg.engine_sessions.is_some(),
+                    "feedBehind": feed.behind, "feedLastAt": feed.last_at, "feedLastError": feed.last_error }))
+            }
             "export.create" => self.export_create(p, now),
             "export.import" => {
                 let name = with_ext(&p_req(p, "name")?, ".reevx");

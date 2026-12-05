@@ -497,9 +497,21 @@ fn feed_locked(
     }
 }
 
-/// Derive the sessions-index summary of `sid` from its conversation projection and publish it.
-/// `read` is the engine's readSession result (workspace key, created time), `Null` when unavailable.
+/// Derive the sessions-index summary of `sid` from its conversation projection and publish it, then
+/// fire [`HubConfig::on_session_write`] (outside the hub lock) when the index actually changed. The
+/// hook is what a debounced search re-sync hangs off, and this is the per-session write path the
+/// engine events land on; it used to fire only from `publish_index`, which nothing on this path calls.
 fn index_sync(st: &Arc<Mutex<State>>, cfg: &Arc<HubConfig>, sid: &str, read: &Value) {
+    if index_sync_locked(st, cfg, sid, read) {
+        if let Some(h) = &cfg.on_session_write {
+            h();
+        }
+    }
+}
+
+/// [`index_sync`] under the hub lock; returns whether the sessions index changed.
+/// `read` is the engine's readSession result (workspace key, created time), `Null` when unavailable.
+fn index_sync_locked(st: &Arc<Mutex<State>>, cfg: &Arc<HubConfig>, sid: &str, read: &Value) -> bool {
     use reev_index::{ConversationFacts, PendingFact, PendingKind, SessionPhase, SummaryExtra, TitleSource};
     let mut g = st.lock().unwrap_or_else(|e| e.into_inner());
     let ws = match g.session_ws.get(sid) {
@@ -514,14 +526,14 @@ fn index_sync(st: &Arc<Mutex<State>>, cfg: &Arc<HubConfig>, sid: &str, read: &Va
                     g.session_ws.insert(sid.to_string(), w.clone());
                     w
                 }
-                _ => return,
+                _ => return false,
             }
         }
     };
     if g.ensure_index(cfg, &ws).is_err() {
-        return;
+        return false;
     }
-    let Some(p) = g.sessions.get(sid) else { return };
+    let Some(p) = g.sessions.get(sid) else { return false };
     let state = &p.snapshot().state;
     let phase = match state["control"]["phase"].as_str() {
         Some("prewarming") => SessionPhase::Prewarming,
@@ -553,7 +565,7 @@ fn index_sync(st: &Arc<Mutex<State>>, cfg: &Arc<HubConfig>, sid: &str, read: &Va
         if removed {
             g.flush_index(cfg);
         }
-        return;
+        return removed;
     }
     let has_bg = state["backgroundWorks"].as_array().map_or(false, |a| a.iter().any(|w| w["status"] == "running"));
     let last_text = p.rows().iter().rev().find_map(|r| {
@@ -587,7 +599,9 @@ fn index_sync(st: &Arc<Mutex<State>>, cfg: &Arc<HubConfig>, sid: &str, read: &Va
     WAKE.notify_one();
     if g.index.get_mut(&ws).unwrap().ingest_conversation(&facts, &extra) {
         g.flush_index(cfg);
+        return true;
     }
+    false
 }
 
 fn new_epoch(cfg: &HubConfig, n: u64) -> String {

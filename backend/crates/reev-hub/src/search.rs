@@ -19,6 +19,11 @@ pub struct SearchWorker {
 
 impl SearchWorker {
     pub fn start(cfg: HubConfig) -> Result<Self, Value> {
+        // On device the index starts empty and nothing else fills it: one bounded pass over the engine
+        // session store before the first query, so the first search is not blank. Never on the CLI path
+        // (that store is synced on demand) and never fatal: a feed error is recorded and reported by
+        // `search.status`, and the worker starts anyway.
+        let prime = cfg.cli_db.is_none() && cfg.engine_sessions.is_some();
         let (tx, rx) = channel::<Job>();
         let (ready_tx, ready_rx) = channel::<Result<(), Value>>();
         std::thread::Builder::new()
@@ -34,6 +39,9 @@ impl SearchWorker {
                         return;
                     }
                 };
+                if prime {
+                    let _ = hub.call("search.sync", &json!({}));
+                }
                 while let Ok((m, p, reply)) = rx.recv() {
                     let out = if m == "search.messages" { messages_adaptive(&mut hub, &p) } else { hub.call(&m, &p).map_err(|e| e.to_json()) };
                     let _ = reply.send(out);
@@ -82,6 +90,8 @@ fn bad(m: &str) -> Value {
 /// at most the cap, otherwise the newest matches, with `degraded: true`. A caller that sets `rank` or
 /// `scanCap` itself gets the Hub's own behavior (`degraded: false`).
 fn messages_adaptive(hub: &mut Hub, p: &Value) -> Result<Value, Value> {
+    // A session written a moment ago is searchable: the feed is incremental, so this costs a store scan.
+    hub.refresh_feed();
     if p.get("rank").is_some() || p.get("scanCap").is_some() {
         let mut r = hub.call("search.messages", p).map_err(|e| e.to_json())?;
         r["degraded"] = json!(false);
@@ -170,6 +180,9 @@ pub struct SearchPaths {
     pub cli_db: Option<std::path::PathBuf>,
     pub export_dir: std::path::PathBuf,
     pub backup_dir: std::path::PathBuf,
+    /// Root of the engine's own session store (`<root>/<session_id>/meta.json` + `messages.jsonl`).
+    /// Set on device, where there is no CLI db: the index is fed from here.
+    pub engine_sessions: Option<std::path::PathBuf>,
 }
 
 impl SearchPaths {
@@ -179,7 +192,14 @@ impl SearchPaths {
         if let Some(p) = self.fts_db.parent() {
             let _ = std::fs::create_dir_all(p);
         }
-        HubConfig { fts_db: self.fts_db, cli_db: self.cli_db, export_dir: self.export_dir, backup_dir: self.backup_dir }
+        HubConfig {
+            fts_db: self.fts_db,
+            cli_db: self.cli_db,
+            export_dir: self.export_dir,
+            backup_dir: self.backup_dir,
+            engine_sessions: self.engine_sessions,
+            feed: reev_fts::FeedOptions::default(),
+        }
     }
 }
 

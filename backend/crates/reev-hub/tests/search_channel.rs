@@ -6,7 +6,7 @@ use serde_json::json;
 #[test]
 fn search_channels_register_and_answer() {
     let d = tempfile::tempdir().unwrap();
-    let cfg = HubConfig { fts_db: d.path().join("fts.db"), cli_db: None, export_dir: d.path().join("exp"), backup_dir: d.path().join("bak") };
+    let cfg = HubConfig { fts_db: d.path().join("fts.db"), cli_db: None, export_dir: d.path().join("exp"), backup_dir: d.path().join("bak"), engine_sessions: None, feed: Default::default() };
     std::fs::create_dir_all(&cfg.export_dir).unwrap();
     std::fs::create_dir_all(&cfg.backup_dir).unwrap();
     let mut r = ServiceRegistry::with_defaults();
@@ -42,7 +42,7 @@ fn broad_queries_degrade_to_recent_and_set_the_flag() {
             .collect();
         ix.upsert_messages(&recs).unwrap();
     }
-    let cfg = HubConfig { fts_db, cli_db: None, export_dir: d.path().join("exp"), backup_dir: d.path().join("bak") };
+    let cfg = HubConfig { fts_db, cli_db: None, export_dir: d.path().join("exp"), backup_dir: d.path().join("bak"), engine_sessions: None, feed: Default::default() };
     let mut r = ServiceRegistry::with_defaults();
     let _w = register_search(&mut r, cfg).unwrap();
     let broad = r.dispatch("host/search/messages", json!({"query": "common", "limit": 3})).unwrap().unwrap();

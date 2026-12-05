@@ -373,6 +373,9 @@ pub(crate) fn seed_builtin_skills(data_dir: &std::path::Path) {
                 cli_db: None,
                 export_dir: data_dir.join("search").join("export"),
                 backup_dir: data_dir.join("search").join("backup"),
+                // The engine's own session files are the only record of what the user wrote on device
+                // (no CLI db): the search index is fed from here.
+                engine_sessions: Some(cfg.files_dir.join("agent").join("sessions")),
             }),
         };
         // Z.AI / BigModel OAuth adapters over a rustls (ureq) client; env overrides come from the process environment.
@@ -556,6 +559,9 @@ pub(crate) fn seed_builtin_skills(data_dir: &std::path::Path) {
                     hc.allowed_roots = roots;
                     hc.dyn_allowed_roots = Some(user_roots::source());
                     hc.index_provider = Some(Arc::new(move |ws: &str| stored_summaries(&idx_base, ws)));
+                    // Session writes now poke the search index (debounced); the read path also feeds it,
+                    // so this is the push half, not the only trigger.
+                    hc.on_session_write = Some(reev_hub::search::sync_hook());
                     // A relaunched app opens saved sessions with their history: rows are rebuilt from the engine's persisted events.
                     hc.provider = reev_hub::seed::engine_seed_provider(hc.services.clone());
                     let hc = hc.with_engine_executor();

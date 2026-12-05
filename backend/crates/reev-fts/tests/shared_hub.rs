@@ -2,7 +2,7 @@ use reev_fts::hub::*;
 use serde_json::json;
 
 fn hub(dir: &std::path::Path) -> SharedHub {
-    SharedHub::open(HubConfig { fts_db: dir.join("fts.sqlite"), cli_db: None, export_dir: dir.join("exports"), backup_dir: dir.join("backups") }).unwrap()
+    SharedHub::open(HubConfig { fts_db: dir.join("fts.sqlite"), cli_db: None, export_dir: dir.join("exports"), backup_dir: dir.join("backups"), engine_sessions: None, feed: Default::default() }).unwrap()
 }
 
 #[test]

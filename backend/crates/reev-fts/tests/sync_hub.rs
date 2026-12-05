@@ -117,7 +117,7 @@ fn sync_never_writes_the_cli_store() {
 }
 
 fn hub(dir: &Path, cli: Option<std::path::PathBuf>) -> Hub {
-    Hub::open(HubConfig { fts_db: dir.join("data/fts.sqlite"), cli_db: cli, export_dir: dir.join("exports"), backup_dir: dir.join("backups") }).unwrap()
+    Hub::open(HubConfig { fts_db: dir.join("data/fts.sqlite"), cli_db: cli, export_dir: dir.join("exports"), backup_dir: dir.join("backups"), engine_sessions: None, feed: Default::default() }).unwrap()
 }
 fn ok(h: &mut Hub, m: &str, p: Value) -> Value {
     h.call_at(m, &p, 1000).unwrap_or_else(|e| panic!("{m}: {e:?}"))

@@ -125,14 +125,18 @@ Future<FakeTransport> mountTr(WidgetTester t, {String lang = 'en', double w = 39
         reason: 'newest content stays in view when already at the bottom');
   });
 
-  // KNOWN DEFECT, not a flaky test: with the d206b capsule the panel is 34dp
-  // and the timeline's viewport shrinks by 92px when it appears. The
-  // compensation in timeline.dart:83-96 does run (offset 240 -> 332, measured)
-  // but the reading line still moves down by exactly 92px, so the hold does
-  // not happen for this panel. Before d206b the panel rendered nothing here
-  // (the old assertion looked for "Idle", which only exists expanded), so the
-  // test never exercised it. Reported to main; skipped until the anchor is
-  // fixed so the gate is not held by it.
+  // FIXED, and this test is the proof: it passes on the current tree (measured
+  // 3 executed, 3 passed, 0 failed). The history matters because an earlier
+  // version of this comment called it a known defect and said the test was
+  // skipped, and two readers took the anchor for broken.
+  // What was wrong then: a scroll compensation jumped the offset by the height
+  // delta (240 -> 332 for a 92px panel) and the reading line moved by the full
+  // delta anyway. The compensation was removed rather than tuned, because this
+  // list is reverse: true and anchored at its bottom end, so a panel appearing
+  // above it already leaves the reading line where it was - see the note in
+  // packages/reev_session_pane/lib/src/widgets/timeline.dart above the
+  // ListView.builder. Adding the delta on top of that anchoring is what moved
+  // the line.
   testWidgets('scrolled up: the status panel appearing holds the reading position',
       (t) async {
     final tr = await mountTr(t, h: 600, queue: const []);

@@ -167,6 +167,20 @@ struct Inner {
 pub struct ZCodeSessionService {
     st: Mutex<Inner>,
     backend: Option<Arc<dyn SessionBackend>>,
+    /// Model catalog handed in once at construction by the host that owns the
+    /// provider directory. Written once and never mutated, so it sits outside
+    /// the lock. `None` keeps the previous behaviour: no available models and
+    /// therefore no reasoning levels in the snapshot.
+    catalog: Option<Value>,
+}
+impl ZCodeSessionService {
+    /// Supply the model catalog once, at construction. Entries are the hub
+    /// directory's own shape (`ProviderDirectory::catalog`), so a reasoning
+    /// level has one spelling on the wire rather than two.
+    pub fn with_model_catalog(mut self, catalog: Value) -> Self {
+        self.catalog = Some(catalog);
+        self
+    }
 }
 
 /// Live runtime behind `zcode-session`: forwards a CLI protocol method (`session/create`, ...).
@@ -246,7 +260,7 @@ fn unwrap_cli_result(cmd: &str, v: Value) -> Value {
 impl ZCodeSessionService {
     /// Session service backed by the live CLI instead of the in-memory store.
     pub fn with_backend(b: Arc<dyn SessionBackend>) -> Self {
-        Self { st: Mutex::default(), backend: Some(b) }
+        Self { st: Mutex::default(), backend: Some(b), catalog: None }
     }
 }
 
@@ -413,7 +427,7 @@ fn check_mode(m: &Value) -> Result<String, (String, String)> {
 }
 
 impl ZCodeSessionService {
-    fn snapshot(s: &Sess, message_limit: Option<usize>) -> Value {
+    fn snapshot(&self, s: &Sess, message_limit: Option<usize>) -> Value {
         let info = Value::Object(s.info.clone());
         let mode = s.info["mode"].clone();
         let status = s.info["status"].clone();
@@ -423,11 +437,21 @@ impl ZCodeSessionService {
             _ => s.messages.clone(),
         };
         let mut model = Map::new();
-        model.insert("available".into(), json!([]));
+        // The catalog is the hub directory's own entries (`ProviderDirectory::catalog`):
+        // {ref, label, providerLabel, contextWindow, supportsImage, reasoning:{levels,defaultLevel}}.
+        // With no catalog the snapshot carries no available models at all, which is what
+        // every host that has none did before.
+        model.insert(
+            "available".into(),
+            self.catalog.clone().unwrap_or_else(|| json!([])),
+        );
         if let Some(m) = s.info.get("model") {
             model.insert("current".into(), m.clone());
         }
-        let mut thought = json!({"enabled": s.thought.is_some(), "available": []});
+        // No `available` key: nothing ever read it. A model's levels live on its
+        // `reasoning.levels`, and this one was written for a consumer that was
+        // never built.
+        let mut thought = json!({"enabled": s.thought.is_some()});
         if let Some(t) = &s.thought {
             thought["current"] = json!(t);
         }
@@ -612,7 +636,7 @@ impl Service for ZCodeSessionService {
                     messages: vec![],
                     events: vec![],
                 };
-                let snap = Self::snapshot(&s, None);
+                let snap = self.snapshot(&s, None);
                 st.sessions.insert(id, s);
                 Ok(snap)
             }
@@ -673,7 +697,7 @@ impl Service for ZCodeSessionService {
                             s.thought = Some(t.into());
                         }
                     }
-                    Ok(Self::snapshot(s, limit))
+                    Ok(self.snapshot(s, limit))
                 })
             }
             "listSessions" => {
@@ -756,7 +780,7 @@ impl Service for ZCodeSessionService {
                     s.info.insert("model".into(), m);
                     s.revision += 1;
                     s.info.insert("updatedAt".into(), json!(now_ms()));
-                    Ok(Self::snapshot(s, None))
+                    Ok(self.snapshot(s, None))
                 })
             }
             "setThoughtLevel" => {
@@ -768,7 +792,7 @@ impl Service for ZCodeSessionService {
                         .and_then(Value::as_str)
                         .map(String::from);
                     s.revision += 1;
-                    Ok(Self::snapshot(s, None))
+                    Ok(self.snapshot(s, None))
                 })
             }
             "setMode" => {
@@ -778,7 +802,7 @@ impl Service for ZCodeSessionService {
                     Self::cas(s, &p)?;
                     s.info.insert("mode".into(), json!(m));
                     s.revision += 1;
-                    Ok(Self::snapshot(s, None))
+                    Ok(self.snapshot(s, None))
                 })
             }
             "respondProviderRuntimeHeaders" => {
@@ -1048,6 +1072,49 @@ mod tests {
             "w"
         );
     }
+    #[test]
+    fn a_model_catalog_reaches_the_snapshot_with_its_reasoning_levels() {
+        // The composer reads `settings.model.available[].reasoning.levels`; the
+        // hub directory already publishes exactly that shape. This asserts the
+        // session snapshot stops dropping it.
+        let catalog = json!([{
+            "ref": {"providerId": "p1", "modelId": "m1"},
+            "label": "M1",
+            "providerLabel": "P1",
+            "reasoning": {
+                "levels": [
+                    {"value": "low", "label": "Low"},
+                    {"value": "medium", "label": "Medium"},
+                    {"value": "high", "label": "High"}
+                ],
+                "defaultLevel": "high"
+            }
+        }]);
+        let mut r = ServiceRegistry::new();
+        r.register(Arc::new(ZCodeSessionService::default().with_model_catalog(catalog)));
+        let snap = call(&r, "newSession", with(json!({"sessionId": "s1"})))
+            .unwrap()
+            .unwrap();
+        let levels = snap["settings"]["model"]["available"][0]["reasoning"]["levels"]
+            .as_array()
+            .expect("snapshot carries the model catalog");
+        assert_eq!(levels.len(), 3);
+        assert_eq!(levels[2]["value"], json!("high"));
+    }
+
+    #[test]
+    fn without_a_catalog_the_snapshot_carries_no_levels() {
+        let mut r = ServiceRegistry::new();
+        r.register(Arc::new(ZCodeSessionService::default()));
+        let snap = call(&r, "newSession", with(json!({"sessionId": "s1"})))
+            .unwrap()
+            .unwrap();
+        assert_eq!(snap["settings"]["model"]["available"], json!([]));
+        // The level list lives on each model's `reasoning.levels`; the old
+        // `thoughtLevel.available` was written for a consumer that never existed.
+        assert!(snap["settings"]["thoughtLevel"].get("available").is_none());
+    }
+
 }
 
 pub mod client_config;

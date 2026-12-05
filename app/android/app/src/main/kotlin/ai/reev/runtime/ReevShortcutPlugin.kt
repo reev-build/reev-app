@@ -81,7 +81,7 @@ class ReevShortcutPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCal
     override fun onMethodCall(call: MethodCall, r: MethodChannel.Result) {
         when (call.method) {
             "takePendingAction" -> r.success(takePendingAction())
-            "setRecentTasks" -> r.success(setRecentTasks(call.argument<List<*>>("tasks") ?: emptyList()))
+            "setRecentTasks" -> r.success(setRecentTasks(call.argument<List<*>>("tasks") ?: emptyList<Any?>()))
             else -> r.notImplemented()
         }
     }

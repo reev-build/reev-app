@@ -25,7 +25,9 @@ fn a_hit_explains_each_term_with_its_own_count() {
     assert_eq!(h.explain.terms.len(), 1);
     assert_eq!(h.explain.terms[0].term, "payment");
     assert_eq!(h.explain.terms[0].count, 2, "counted over the whole message, not the snippet window");
-    assert!(!h.explain.terms[0].prefix);
+    // prefix_last is on by default and this is the only, so last, term: it is applied as a prefix, because
+    // the index cannot know "payment" is a whole word. The not-a-prefix case is the first of two terms.
+    assert!(h.explain.terms[0].prefix);
     assert_eq!(h.explain.terms[0].in_title, 1);
     assert!(h.explain.in_title, "the session title matches too");
     // a session whose title does not match says so
@@ -42,6 +44,8 @@ fn every_query_term_gets_its_own_row_in_query_order() {
     let h = hits.iter().find(|h| h.message_id == "m1").unwrap();
     let terms: Vec<(&str, u32)> = h.explain.terms.iter().map(|t| (t.term.as_str(), t.count)).collect();
     assert_eq!(terms, vec![("payment", 2), ("hangs", 1)]);
+    assert!(!h.explain.terms[0].prefix, "a term that is not last is matched whole");
+    assert!(h.explain.terms[1].prefix, "the last term is the prefix term");
 }
 
 #[test]
@@ -64,6 +68,23 @@ fn a_quoted_phrase_is_one_term() {
     assert_eq!(hits[0].explain.terms.len(), 1);
     assert_eq!(hits[0].explain.terms[0].term, "payment sheet");
     assert_eq!(hits[0].explain.terms[0].count, 1, "a phrase counts as one occurrence");
+    // "Payment retry plan" carries "payment" but not the phrase: summing the phrase's words would claim a
+    // title match that is not there.
+    assert_eq!(hits[0].explain.terms[0].in_title, 0);
+    assert!(!hits[0].explain.in_title);
+}
+
+#[test]
+fn a_phrase_counts_each_run_and_matches_the_title_as_a_phrase() {
+    let mut ix = FtsIndex::open_in_memory().unwrap();
+    ix.upsert_session(&SessionRec { session_id: "s3".into(), title: "Payment sheet redesign".into(), project: None, updated_at: 5 }).unwrap();
+    ix.upsert_message(&msg("m3", "s3", 0, "the payment sheet, then the payment sheet again")).unwrap();
+    let hits = ix.search("\"payment sheet\"", &SearchOptions::default()).unwrap();
+    let h = &hits[0];
+    assert_eq!(h.explain.terms.len(), 1);
+    assert_eq!(h.explain.terms[0].count, 2, "two runs of the phrase, not the sum of its words");
+    assert_eq!(h.explain.terms[0].in_title, 1, "the title carries the phrase");
+    assert!(h.explain.in_title);
 }
 
 #[test]

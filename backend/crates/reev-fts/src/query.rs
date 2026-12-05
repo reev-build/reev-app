@@ -220,19 +220,46 @@ fn utf16_len(c: &[char]) -> u32 {
     c.iter().map(|c| c.len_utf16() as u32).sum()
 }
 
-/// The excerpt, its highlight ranges, and the occurrence count of every target word in the WHOLE text
-/// (not just the excerpt), counted over the word spans already built here for the highlights.
-fn snippet(text: &str, targets: &[(String, bool, usize)], o: &NormOptions) -> (String, Vec<(u32, u32)>, Vec<u32>) {
-    let chars: Vec<char> = text.chars().collect();
-    let spans = word_spans(&chars, o);
-    let mut counts = vec![0u32; targets.len()];
-    for (_, _, w) in &spans {
-        for (i, (t, p, _)) in targets.iter().enumerate() {
-            if w == t || (*p && w.starts_with(t.as_str())) {
-                counts[i] += 1;
-            }
+/// Whether each query term was matched as a prefix, folded up from the per-word targets.
+fn prefix_flags(targets: &[(String, bool, usize)], terms: &[Term]) -> Vec<bool> {
+    let mut prefix = vec![false; terms.len()];
+    for (_, p, ti) in targets {
+        if *ti < terms.len() {
+            prefix[*ti] |= *p;
         }
     }
+    prefix
+}
+
+/// Occurrences of one term in `spans`, counted the way the term was matched: a word once per word that
+/// matches it (or starts with it, when it is the prefix term), a phrase once per consecutive run of its
+/// words. Counting a phrase by summing its words would report three occurrences of a phrase that appears
+/// once, which is not a number a reader can check.
+fn count_term(term: &Term, spans: &[(usize, usize, String)], prefix: bool) -> u32 {
+    if term.phrase {
+        let k = term.words.len();
+        if k == 0 || spans.len() < k {
+            return 0;
+        }
+        return spans
+            .windows(k)
+            .filter(|w| w.iter().zip(&term.words).all(|((_, _, s), t)| s == t))
+            .count() as u32;
+    }
+    let t = term.words.first().map(String::as_str).unwrap_or("");
+    spans
+        .iter()
+        .filter(|(_, _, w)| w.as_str() == t || (prefix && w.starts_with(t)))
+        .count() as u32
+}
+
+/// The excerpt, its highlight ranges, and the occurrence count of every query term in the WHOLE text
+/// (not just the excerpt), counted over the word spans already built here for the highlights.
+fn snippet(text: &str, targets: &[(String, bool, usize)], terms: &[Term], o: &NormOptions) -> (String, Vec<(u32, u32)>, Vec<u32>) {
+    let chars: Vec<char> = text.chars().collect();
+    let spans = word_spans(&chars, o);
+    let prefix = prefix_flags(targets, terms);
+    let counts: Vec<u32> = terms.iter().enumerate().map(|(i, t)| count_term(t, &spans, prefix[i])).collect();
     let hit = |w: &str| targets.iter().any(|(t, p, _)| w == t || (*p && w.starts_with(t.as_str())));
     let first = spans.iter().find(|(_, _, w)| hit(w)).map(|(s, _, _)| *s);
     let (mut b, mut e) = match first {
@@ -260,27 +287,22 @@ fn snippet(text: &str, targets: &[(String, bool, usize)], o: &NormOptions) -> (S
     (out, hl, counts)
 }
 
-/// Fold the per-word counts and the title into per-term evidence. Counts are what a reader can check by
+/// Fold the per-term counts and the title into evidence. Counts are what a reader can check by
 /// eye ("this word appears three times"), which is the point: the number is the evidence, not a claim
 /// about how the index scored the row.
 fn explain(targets: &[(String, bool, usize)], counts: &[u32], terms: &[Term], title: &str, o: &NormOptions) -> Explain {
     let tchars: Vec<char> = title.chars().collect();
     let tspans = word_spans(&tchars, o);
-    let mut body = vec![0u32; terms.len()];
-    let mut head = vec![0u32; terms.len()];
-    let mut prefix = vec![false; terms.len()];
-    for (i, (t, p, ti)) in targets.iter().enumerate() {
-        if *ti >= terms.len() {
-            continue;
-        }
-        body[*ti] += counts.get(i).copied().unwrap_or(0);
-        head[*ti] += tspans.iter().filter(|(_, _, w)| w == t || (*p && w.starts_with(t.as_str()))).count() as u32;
-        prefix[*ti] |= *p;
-    }
+    let prefix = prefix_flags(targets, terms);
     let ev: Vec<TermEvidence> = terms
         .iter()
         .enumerate()
-        .map(|(i, t)| TermEvidence { term: t.words.join(" "), count: body[i], prefix: prefix[i], in_title: head[i] })
+        .map(|(i, t)| TermEvidence {
+            term: t.words.join(" "),
+            count: counts.get(i).copied().unwrap_or(0),
+            prefix: prefix[i],
+            in_title: count_term(t, &tspans, prefix[i]),
+        })
         .collect();
     Explain { in_title: ev.iter().any(|t| t.in_title > 0), terms: ev }
 }
@@ -338,7 +360,7 @@ impl FtsIndex {
             if o.best_per_session && !seen.insert(session_id.clone()) {
                 continue;
             }
-            let (snippet, highlights, counts) = snippet(&text, &targets, &self.opts);
+            let (snippet, highlights, counts) = snippet(&text, &targets, &terms, &self.opts);
             let ev = explain(&targets, &counts, &terms, &session_title, &self.opts);
             out.push(MessageHit { message_id, session_id, session_title, seq, role, ts, score: -bm, snippet, highlights, explain: ev });
             if o.best_per_session && out.len() >= o.limit {

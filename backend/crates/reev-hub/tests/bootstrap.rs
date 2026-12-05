@@ -139,3 +139,26 @@ fn db_profile_channel_is_registered_and_answers_over_the_hub() {
     let e = r.dispatch("host/not-a-channel/get", json!([])).unwrap().unwrap_err();
     assert_eq!(e.0, "fault.service.unknownChannel");
 }
+
+/// The class of bug that cost us the 2P section: a channel `reev-services` dispatches but the hub
+/// never registers is unknown-channel to the app, while every test that talks to the service
+/// directly keeps passing. This walks the dispatch table and requires the registry to match it in
+/// both directions - every dispatched method registered, and nothing registered that the service
+/// does not answer.
+#[test]
+fn every_dispatched_service_channel_is_registered_with_its_methods() {
+    let t = tempfile::tempdir().unwrap();
+    let r = boot(&t, false);
+    let all = r.methods();
+    for (ch, want) in reev_services::rpc::DISPATCH_CHANNELS {
+        let prefix = format!("host/{ch}/");
+        let registered: Vec<&str> = all.iter().filter_map(|m| m.strip_prefix(prefix.as_str())).collect();
+        assert!(!registered.is_empty(), "channel {ch} is dispatched by reev-services but not registered with the hub");
+        for m in want.iter() {
+            assert!(registered.iter().any(|x| x == m), "{prefix}{m} is dispatched but not registered");
+        }
+        for x in registered.iter() {
+            assert!(want.iter().any(|m| m == x), "{prefix}{x} is registered but the service does not dispatch it");
+        }
+    }
+}

@@ -12,6 +12,31 @@ use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::Arc;
 
+/// Every channel `dispatch` answers, with the methods it answers on each. It sits beside the match
+/// so the registry (`reev_protocol::services_settings::register_settings`) can be checked against
+/// the dispatch surface instead of drifting away from it: a channel that is dispatched here and not
+/// registered there is unknown-channel to the app, which is how the db-profile and gen-ui settings
+/// sections stayed dark. **Add a channel here when you add an arm to `dispatch`.**
+pub const DISPATCH_CHANNELS: &[(&str, &[&str])] = &[
+    ("setting", &["get", "update"]),
+    ("credential", &["load", "save", "delete"]),
+    ("provider-settings", &[
+        "getView", "refresh", "createPersonalProvider", "savePersonalProviderOverlay", "deletePersonalProvider",
+        "reorderPersonalProviders", "reorderPersonalModels", "addPersonalModel", "renamePersonalModel",
+        "deletePersonalModel", "setPersonalModelEnabled", "setPersonalModelLabel", "setPersonalModelConfig",
+        "setPersonalProviderEnabled", "discoverModels", "testModelConnectivity",
+    ]),
+    ("model-selection", &["getView", "setDefault"]),
+    ("oauth", &[
+        "getProviders", "getActiveProvider", "restoreCachedSession", "restoreCachedSessionState",
+        "startOAuth", "startOAuthWithPolling", "pollPendingOAuth", "handleCallback", "refreshToken",
+        "logout", "logoutAll", "cancelPending",
+    ]),
+    ("db-profile", &["get", "save", "clear", "test"]),
+    ("gen-ui", &["listState", "getState", "setState", "readDocument"]),
+    ("doctor", &["check"]),
+];
+
 /// Push sink: `(channel, event, data)`.
 pub type EventSink = Arc<dyn Fn(&str, &str, Value) + Send + Sync>;
 

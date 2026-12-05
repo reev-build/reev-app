@@ -670,6 +670,22 @@ fn model_config_keys_whitelist_and_new_flags() {
     s.call("provider-settings", "addPersonalModel", &[json!(pid), json!("m4"), json!({"useRecommendedConfig": true, "contextWindow": 1000})]).unwrap();
 }
 
+/// The dispatch table is what the registry parity test walks, so it has to describe the real
+/// dispatch or that test goes vacuous. Every listed method must answer something other than
+/// "unknown method"; nothing here mutates anything outside this test's temp dir.
+#[test]
+fn dispatch_channels_table_matches_the_dispatch() {
+    let d = tempfile::tempdir().unwrap();
+    let s = svc(&d);
+    for (ch, methods) in reev_services::rpc::DISPATCH_CHANNELS {
+        for m in methods.iter() {
+            let r = s.call(ch, m, &[]);
+            let unknown = matches!(&r, Err(ServiceError::UnknownMethod(msg)) if msg == &format!("{ch}.{m}"));
+            assert!(!unknown, "{ch}/{m} is in DISPATCH_CHANNELS but the service does not dispatch it");
+        }
+    }
+}
+
 #[test]
 fn an_entitled_account_with_an_empty_catalog_keeps_its_settings_row_but_stays_out_of_the_picker() {
     let d = tempfile::tempdir().unwrap();

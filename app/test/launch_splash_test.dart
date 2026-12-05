@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show FileSystemException;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,8 +9,8 @@ import 'package:reev_state/reev_state.dart' show MemoryKvStore;
 
 /// The splash exists because a cold start used to paint nothing until the
 /// embedded hub answered (the runtime channel waits up to 20 s). These tests
-/// pin the ordering - a frame first, the hub after - and that the splash says
-/// where the launch actually is.
+/// pin the ordering - a frame first, the hub after - the language it shows, and
+/// what it does when the launch fails.
 void main() {
   LaunchReady ready() =>
       LaunchReady(repo: ConnectionRepository(MemoryKvStore(), embeddedLocal: false));
@@ -19,8 +20,7 @@ void main() {
       child: Text('app ${r.connection == null}'));
 
   /// One pump is the first frame; the second lets the localizations delegate
-  /// resolve so the splash text is there. Never pumpAndSettle: the splash has
-  /// a 250 ms elapsed ticker that never stops while it is on screen.
+  /// resolve. Never pumpAndSettle: the splash has a 250 ms elapsed ticker.
   Future<void> mount(WidgetTester t, Widget w) async {
     await t.pumpWidget(w);
     await t.pump();
@@ -33,7 +33,7 @@ void main() {
     await mount(
         t,
         ReevLaunch(
-          boot: (_) {
+          boot: (_, __) {
             booted++;
             return boot.future;
           },
@@ -50,7 +50,7 @@ void main() {
     await mount(
         t,
         ReevLaunch(
-          boot: (onPhase) {
+          boot: (onPhase, __) {
             report = onPhase;
             return boot.future;
           },
@@ -63,13 +63,58 @@ void main() {
     expect(find.text('Preparing local data'), findsNothing);
   });
 
+  testWidgets('the splash shows the saved language, not the phone language',
+      (t) async {
+    // Phone is English (the test default); the app's saved language is Arabic.
+    final boot = Completer<LaunchReady>();
+    await mount(
+        t,
+        ReevLaunch(
+          initialLocale: const Locale('ar'),
+          boot: (_, __) => boot.future,
+          readyBuilder: app,
+        ));
+    expect(find.text('جارٍ تجهيز البيانات المحلية'), findsOneWidget,
+        reason: 'startupGlobalStarting in Arabic');
+    expect(find.text('Preparing local data'), findsNothing);
+  });
+
+  testWidgets(
+      'when the preference was unreadable first, the splash adopts it once',
+      (t) async {
+    final boot = Completer<LaunchReady>();
+    void Function(Locale)? reportLocale;
+    await mount(
+        t,
+        ReevLaunch(
+          // No saved language before the first frame: the platform locale wins
+          // until the boot can read the preference.
+          initialLocale: null,
+          boot: (_, onLocale) {
+            reportLocale = onLocale;
+            return boot.future;
+          },
+          readyBuilder: app,
+        ));
+    expect(find.text('Preparing local data'), findsOneWidget);
+    reportLocale!(const Locale('ar'));
+    // The locale change loads the other localization delegate: one more frame.
+    await t.pump();
+    await t.pump();
+    expect(find.text('جارٍ تجهيز البيانات المحلية'), findsOneWidget);
+    // Reporting the same language again does not rebuild into anything else.
+    reportLocale!(const Locale('ar'));
+    await t.pump();
+    expect(find.text('جارٍ تجهيز البيانات المحلية'), findsOneWidget);
+  });
+
   testWidgets('a failed start shows the reason and a retry that re-runs it',
       (t) async {
     var attempts = 0;
     await mount(
         t,
         ReevLaunch(
-          boot: (_) async {
+          boot: (_, __) async {
             attempts++;
             throw StateError('hub did not become ready within 20s');
           },
@@ -84,15 +129,79 @@ void main() {
     expect(attempts, 2, reason: 'retry re-runs the boot');
   });
 
-  testWidgets('a ready launch hands over to the app', (t) async {
-    final boot = Completer<LaunchReady>();
-    await mount(t,
-        ReevLaunch(boot: (_) => boot.future, readyBuilder: app));
-    expect(find.byType(LaunchSplash), findsOneWidget);
-    boot.complete(ready());
+  testWidgets('an unreadable support directory fails visibly, with retry',
+      (t) async {
+    await mount(
+        t,
+        ReevLaunch(
+          boot: (_, __) async => throw const FileSystemException(
+              'Cannot open file', '/data/user/0/reev/reev_prefs.json'),
+          readyBuilder: app,
+        ));
+    await t.pump();
+    expect(find.text('Startup preparation failed'), findsOneWidget);
+    expect(find.textContaining('Cannot open file'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+  });
+
+  testWidgets('retry that succeeds hands over to the app', (t) async {
+    var attempts = 0;
+    await mount(
+        t,
+        ReevLaunch(
+          boot: (_, __) async {
+            attempts++;
+            if (attempts == 1) throw StateError('first attempt failed');
+            return ready();
+          },
+          readyBuilder: app,
+        ));
+    await t.pump();
+    expect(find.text('Startup preparation failed'), findsOneWidget);
+    await t.tap(find.text('Retry'));
+    await t.pump();
     await t.pump();
     expect(find.text('app true'), findsOneWidget);
     expect(find.byType(LaunchSplash), findsNothing);
+  });
+
+  testWidgets('retry that fails twice stays failed and counted', (t) async {
+    var attempts = 0;
+    await mount(
+        t,
+        ReevLaunch(
+          boot: (_, __) async {
+            attempts++;
+            throw StateError('attempt $attempts failed');
+          },
+          readyBuilder: app,
+        ));
+    await t.pump();
+    await t.tap(find.text('Retry'));
+    await t.pump();
+    expect(attempts, 2);
+    expect(find.text('Startup preparation failed'), findsOneWidget);
+    expect(find.textContaining('attempt 2 failed'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+  });
+
+  testWidgets('a rotation during the splash reflows without an exception',
+      (t) async {
+    final boot = Completer<LaunchReady>();
+    t.view.physicalSize = const Size(1170, 2532);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    await mount(t,
+        ReevLaunch(boot: (_, __) => boot.future, readyBuilder: app));
+    expect(find.byType(LaunchSplash), findsOneWidget);
+    t.view.physicalSize = const Size(2532, 1170); // landscape
+    await t.pump();
+    expect(t.takeException(), isNull);
+    expect(find.byType(LaunchSplash), findsOneWidget);
+    boot.complete(ready());
+    await t.pump();
+    await t.pump();
+    expect(find.text('app true'), findsOneWidget);
   });
 
   testWidgets('ordering: the frame no longer waits for a slow hub', (t) async {
@@ -101,7 +210,8 @@ void main() {
     // it finished; under the new one the frame is painted at t=0.
     final boot = Completer<LaunchReady>();
     final clock = Stopwatch()..start();
-    await t.pumpWidget(ReevLaunch(boot: (_) => boot.future, readyBuilder: app));
+    await t.pumpWidget(
+        ReevLaunch(boot: (_, __) => boot.future, readyBuilder: app));
     final firstFrame = clock.elapsed;
     // Printed so the number is in the test log, not just in an assertion.
     // ignore: avoid_print
@@ -116,8 +226,6 @@ void main() {
     await t.pump();
     await t.pump();
     expect(find.text('app true'), findsOneWidget);
-    // Real elapsed time in the harness: the first frame is painted without
-    // advancing the clock at all.
     expect(firstFrame, lessThan(const Duration(milliseconds: 600)));
   });
 }

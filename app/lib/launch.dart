@@ -22,9 +22,12 @@ class LaunchReady {
   final HubConnection? connection;
 }
 
-/// Starts everything the app needs, reporting each step as it begins.
+/// Starts everything the app needs, reporting each step as it begins, and
+/// reporting the saved language the moment it can be read if it was not known
+/// before the first frame.
 typedef LaunchBoot = Future<LaunchReady> Function(
-    void Function(LaunchPhase phase) onPhase);
+    void Function(LaunchPhase phase) onPhase,
+    void Function(Locale locale) onLocale);
 
 /// Milliseconds from the top of main() to the first painted frame. Set once;
 /// read by the first-frame log and by tests.
@@ -44,9 +47,16 @@ class ReevLaunch extends StatefulWidget {
     required this.boot,
     required this.readyBuilder,
     this.startedAt,
+    this.initialLocale,
   });
 
   final LaunchBoot boot;
+
+  /// The language saved in the app's preferences, read before the first frame
+  /// so the splash is already in the user's language instead of the phone's.
+  /// Null when the preference could not be read yet: the boot then reports it
+  /// through onLocale and the splash rebuilds once.
+  final Locale? initialLocale;
 
   /// Built once the launch is ready. main() passes ReevBootstrap; a test can
   /// pass anything.
@@ -63,6 +73,7 @@ class ReevLaunch extends StatefulWidget {
 class _ReevLaunchState extends State<ReevLaunch> {
   LaunchPhase _phase = LaunchPhase.preparing;
   LaunchReady? _ready;
+  late Locale? _locale = widget.initialLocale;
   String? _error;
   Duration _elapsed = Duration.zero;
   Timer? _ticker;
@@ -107,6 +118,13 @@ class _ReevLaunchState extends State<ReevLaunch> {
       final ready = await widget.boot((phase) {
         if (!mounted || _ready != null) return;
         setState(() => _phase = phase);
+      }, (locale) {
+        // One rebuild, and only when the language actually changed: the
+        // preference arrived after the first frame, which is the fallback case.
+        if (!mounted || _ready != null || _locale?.languageCode == locale.languageCode) {
+          return;
+        }
+        setState(() => _locale = locale);
       });
       if (!mounted) return;
       setState(() {
@@ -131,6 +149,7 @@ class _ReevLaunchState extends State<ReevLaunch> {
       phase: _phase,
       elapsed: _elapsed,
       error: _error,
+      locale: _locale,
       onRetry: _phase == LaunchPhase.failed ? _boot : null,
     );
   }
@@ -145,12 +164,17 @@ class LaunchSplash extends StatelessWidget {
     required this.phase,
     this.elapsed = Duration.zero,
     this.error,
+    this.locale,
     this.onRetry,
   });
 
   final LaunchPhase phase;
   final Duration elapsed;
   final String? error;
+
+  /// The app's saved language. Null only when it could not be read before the
+  /// first frame; the platform locale resolves it then.
+  final Locale? locale;
   final VoidCallback? onRetry;
 
   @override
@@ -163,6 +187,7 @@ class LaunchSplash extends StatelessWidget {
       title: 'REEV',
       debugShowCheckedModeBanner: false,
       theme: ReevTheme.zaiDark(),
+      locale: locale,
       supportedLocales: AppL10n.supportedLocales,
       localizationsDelegates: AppL10n.delegates,
       localeResolutionCallback: (l, supported) => supported.firstWhere(

@@ -3,10 +3,12 @@ import 'dart:isolate';
 
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:reev_state/reev_state.dart' show KvStore;
 import 'package:reev_state/reev_ws_io.dart';
 
 import 'bootstrap.dart';
 import 'launch.dart';
+import 'shell/app_state.dart' show AppearanceKeys;
 import 'shell/connection.dart';
 import 'shell/demo.dart' show kReevDemo;
 import 'shell/connection_store.dart';
@@ -70,16 +72,42 @@ Future<HubConnection?> _startFfiHub(String clientId) async {
 /// so it covers everything main() does before runApp.
 final Stopwatch launchClock = Stopwatch();
 
+/// What main() reads before the first frame: the kv handle and the saved
+/// language. Both are a small file in the support directory, not the hub.
+class LaunchPrefs {
+  const LaunchPrefs({required this.kv, this.locale});
+  final KvStore kv;
+  final Locale? locale;
+}
+
+/// Reads the saved language (and the kv handle) before the first frame, so the
+/// splash does not show the phone's language to someone who set Reev to another
+/// one. Null when even that cannot be read: the splash then resolves the
+/// platform locale and the boot reports the saved one as soon as it has it.
+Future<LaunchPrefs?> readLaunchPrefs() async {
+  try {
+    final dir = await getApplicationSupportDirectory();
+    final kv = await FileKvStore.open(File('${dir.path}/reev_prefs.json'));
+    final code = kv.getItem(AppearanceKeys.locale);
+    return LaunchPrefs(
+        kv: kv, locale: code == null ? null : Locale(code));
+  } catch (e) {
+    debugPrint('REEV launch: preferences unreadable before the first frame: $e');
+    return null;
+  }
+}
+
 Future<void> main() async {
   launchClock.start();
   WidgetsFlutterBinding.ensureInitialized();
-  // Paint before the hub exists. Awaiting the embedded start here (it waits up
-  // to 20 s on the runtime channel) made a cold start a blank window with no
-  // splash, and a slow start showed an error screen instead of an app that at
-  // least renders. The splash now carries the real step and the elapsed time.
+  // One platform channel and one small file read, then the frame: the hub
+  // start is what used to block it, and that now runs behind the splash.
+  final prefs = await readLaunchPrefs();
   runApp(ReevLaunch(
     startedAt: launchClock,
-    boot: bootReevApp,
+    initialLocale: prefs?.locale,
+    boot: (onPhase, onLocale) =>
+        bootReevApp(onPhase, prefs: prefs, onLocale: onLocale),
     readyBuilder: (ready) => ReevBootstrap(
       repo: ready.repo,
       envFactory: wsEnvFactory(ioWsConnector),
@@ -95,11 +123,22 @@ Future<void> main() async {
 }
 
 /// Everything main() used to await before runApp, now run from the splash so
-/// the first frame does not wait for it.
-Future<LaunchReady> bootReevApp(void Function(LaunchPhase phase) onPhase) async {
+/// the first frame does not wait for the hub.
+Future<LaunchReady> bootReevApp(
+  void Function(LaunchPhase phase) onPhase, {
+  LaunchPrefs? prefs,
+  void Function(Locale locale)? onLocale,
+}) async {
   onPhase(LaunchPhase.preparing);
-  final dir = await getApplicationSupportDirectory();
-  final kv = await FileKvStore.open(File('${dir.path}/reev_prefs.json'));
+  var kv = prefs?.kv;
+  if (kv == null) {
+    // The fallback path: the preference was not readable before the frame, so
+    // read it now and hand it to the splash once.
+    final dir = await getApplicationSupportDirectory();
+    kv = await FileKvStore.open(File('${dir.path}/reev_prefs.json'));
+    final code = kv.getItem(AppearanceKeys.locale);
+    if (code != null && code.isNotEmpty) onLocale?.call(Locale(code));
+  }
   final repo = ConnectionRepository(kv,
       embeddedLocal: !kReevDemo && kReevEmbedded && Platform.isAndroid);
   onPhase(LaunchPhase.startingServices);

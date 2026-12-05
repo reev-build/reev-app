@@ -393,7 +393,27 @@ impl McpClient {
         let is_error = r.get("isError").and_then(Value::as_bool).unwrap_or(false);
         // TS `normalizeMcpToolResultForModel`: oversized image blocks are persisted or omitted
         // BEFORE the text is flattened (and before the resultBudget sees the result).
-        let raw: Vec<Value> = r.get("content").and_then(Value::as_array).cloned().unwrap_or_default();
+        // `content` is an array of blocks in the protocol. A server that returns a string, an object
+        // or nothing at all used to flatten to "" and the caller reported "(tool completed with no
+        // output)" - a success for a call whose data was lost. Say the shape instead.
+        let raw: Vec<Value> = match r.get("content") {
+            Some(Value::Array(a)) => a.clone(),
+            None => vec![],
+            Some(_) if r.get("structuredContent").is_some() => vec![],
+            Some(other) => {
+                return Err(format!(
+                    "MCP tool {name} returned `content` as {} instead of an array of blocks, and no structuredContent: its result cannot be shown",
+                    match other {
+                        Value::String(_) => "a string",
+                        Value::Object(_) => "an object",
+                        Value::Number(_) => "a number",
+                        Value::Bool(_) => "a boolean",
+                        Value::Null => "null",
+                        Value::Array(_) => "an array",
+                    }
+                ))
+            }
+        };
         let info = crate::messaging::call_info(ctx);
         let full = format!("mcp__{}__{}", sanitize(&self.server), sanitize(name));
         let blocks = crate::mcp_media::normalize_blocks(
@@ -404,6 +424,7 @@ impl McpClient {
         )?;
         let mut parts = vec![];
         let mut images = vec![];
+        let mut unknown = 0usize;
         for c in blocks {
             match c.get("type").and_then(Value::as_str) {
                 Some("text") => parts.push(c.get("text").and_then(Value::as_str).unwrap_or("").to_string()),
@@ -416,13 +437,26 @@ impl McpClient {
                     parts.push(res.get("text").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| format!("[resource: {}]", res.get("uri").and_then(Value::as_str).unwrap_or(""))));
                 }
                 Some("resource_link") => parts.push(format!("[resource: {}]", c.get("uri").and_then(Value::as_str).unwrap_or(""))),
-                _ => {}
+                // A block type we do not know is data the model is not getting: count it, say so.
+                _ => unknown += 1,
             }
         }
         if parts.is_empty() {
-            if let Some(s) = r.get("structuredContent") {
-                parts.push(s.to_string());
+            match (r.get("structuredContent"), is_error, unknown) {
+                (Some(s), _, _) => parts.push(s.to_string()),
+                // An error with no message is still an error, but it needs a body the model can read.
+                (None, true, _) => parts.push(format!("{name} failed with no message")),
+                // Blocks came back, we just do not know their type: that is data withheld, not a
+                // result, so say so rather than claim there was nothing.
+                (None, false, n) if n > 0 => parts.push(format!("[{n} content block(s) of an unrecognized type were dropped]")),
+                (None, false, _) => {
+                    return Err(format!(
+                        "MCP tool {name} returned no content: no text, image or resource block, and no structuredContent"
+                    ))
+                }
             }
+        } else if unknown > 0 {
+            parts.push(format!("[{unknown} content block(s) of an unrecognized type were dropped]"));
         }
         let mut meta = json!({"server":self.server,"tool":name,"images":images});
         if let Some(ui) = self.tools.iter().find(|t| t.name == name).and_then(|t| t.ui.as_ref()) {
@@ -787,6 +821,27 @@ done
         assert_eq!(ui["structuredContent"], r#"{"x":[1,2]}"#);
         assert!(ui.get("isError").is_none() && ui.get("truncated").is_none());
         assert!(reev_protocol::mcp_apps::valid_mcp_tool_display_ui(ui));
+    }
+
+    #[test]
+    fn non_array_content_is_an_error_not_a_fake_success() {
+        let ctx = crate::ctx_for_tests(std::path::Path::new("/tmp"));
+        // a string where the protocol says array, no structuredContent: the data is unreachable
+        let c = client(json!({"content":"the whole answer as one string"}), None);
+        let e = c.call_tool(&ctx, "plot", json!({}), Duration::from_secs(1)).unwrap_err();
+        assert!(e.contains("instead of an array"), "{e}");
+        // nothing at all, and not an error: a success with no content is the fake-success case
+        let c = client(json!({}), None);
+        let e = c.call_tool(&ctx, "plot", json!({}), Duration::from_secs(1)).unwrap_err();
+        assert!(e.contains("returned no content"), "{e}");
+        // an error with no message still gets a body
+        let c = client(json!({"isError":true}), None);
+        let o = c.call_tool(&ctx, "plot", json!({}), Duration::from_secs(1)).unwrap();
+        assert!(o.is_error && o.text.contains("failed with no message"), "{}", o.text);
+        // an unknown block type is reported, not silently dropped
+        let c = client(json!({"content":[{"type":"audio","data":"..."}]}), None);
+        let o = c.call_tool(&ctx, "plot", json!({}), Duration::from_secs(1)).unwrap();
+        assert!(o.text.contains("unrecognized type were dropped"), "{}", o.text);
     }
 
     #[test]

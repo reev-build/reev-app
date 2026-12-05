@@ -774,9 +774,9 @@ impl Registry {
                 let _ = scrub::scrub_value_with(&mut o.meta, policy);
                 // TS `serializeOutput`: the contract resultBudget is the final serialization stage
                 // (empty placeholder + byte budget with the reference truncation suffix).
-                if !o.is_error {
-                    o.text = result_budget::apply(name, &o.text, &result_budget::Budget::for_tool(name));
-                }
+                // Errors get the budget too: an MCP transport error or a failing command can be
+                // longer than any result, and "it failed" does not need ten thousand bytes of stack.
+                o.text = result_budget::apply(name, &o.text, &result_budget::Budget::for_tool(name));
                 // Say so. A redaction the model cannot see is indistinguishable from a file that
                 // really contains [REDACTED], which is how a Write puts one into source.
                 if n_text > 0 {
@@ -788,7 +788,7 @@ impl Registry {
                 // Errors are not file content, so the full policy applies (a failing command can
                 // echo a key it was given), and the model is told when something was taken out.
                 let (msg, n) = scrub::scrub_counted(&e.to_string());
-                let mut o = ToolOutput::err(msg);
+                let mut o = ToolOutput::err(trim_output(&msg, max));
                 if n > 0 {
                     o.text.push_str(&format!("\n[scrub: {n} value(s) redacted]"));
                 }

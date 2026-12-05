@@ -7,6 +7,8 @@ pub struct RetryPolicy {
     pub max_attempts: u32,
     pub base: Duration,
     pub cap: Duration,
+    /// Exponential growth between attempts (reference: 2.0).
+    pub factor: f64,
     /// 0.0..=1.0 fraction of the delay randomised downward.
     pub jitter: f64,
     /// Stop retrying when the waits already add up to this much (the provider is not coming back soon: report it).
@@ -14,9 +16,43 @@ pub struct RetryPolicy {
     /// Overloaded providers (HTTP 529 / 503) get longer waits: base delay is multiplied by this.
     pub overload_factor: f64,
 }
+
+/// An environment override for one retry knob, or None when it is unset or unparseable. The knob
+/// names are the reference's without its product prefix: a run that needs a longer budget than the
+/// default gets it from the environment, not from a rebuild.
+fn env_u32(name: &str) -> Option<u32> {
+    std::env::var(name).ok().and_then(|v| v.trim().parse::<u32>().ok()).filter(|n| *n > 0)
+}
+fn env_f64(name: &str) -> Option<f64> {
+    std::env::var(name).ok().and_then(|v| v.trim().parse::<f64>().ok()).filter(|f| f.is_finite() && *f > 0.0)
+}
+fn env_ms(name: &str) -> Option<Duration> {
+    std::env::var(name).ok().and_then(|v| v.trim().parse::<u64>().ok()).filter(|n| *n > 0).map(Duration::from_millis)
+}
+
 impl Default for RetryPolicy {
+    /// The reference's budget, because this agent runs long autonomous sessions and a provider
+    /// hiccup must not kill a twenty-minute run after two and a half minutes: 10 retries (11
+    /// attempts), 2s base, factor 2, 60s cap, jitter. The total-wait cap stays: a dead provider must
+    /// not hang a turn forever, so once the waits add up to 8 minutes the error is reported.
+    ///
+    /// Overridable per run without a rebuild:
+    ///   REEV_MODEL_RETRY_MAX_RETRIES   (retries, not attempts: attempts = this + 1)
+    ///   REEV_MODEL_RETRY_BASE_DELAY_MS
+    ///   REEV_MODEL_RETRY_BACKOFF_FACTOR
+    ///   REEV_MODEL_RETRY_MAX_DELAY_MS
+    ///   REEV_MODEL_RETRY_MAX_TOTAL_MS  (the dead-provider guard)
     fn default() -> Self {
-        Self { max_attempts: 5, base: Duration::from_millis(800), cap: Duration::from_secs(30), jitter: 0.25, max_total_delay: Duration::from_secs(150), overload_factor: 2.5 }
+        let retries = env_u32("REEV_MODEL_RETRY_MAX_RETRIES").unwrap_or(10);
+        Self {
+            max_attempts: retries.saturating_add(1),
+            base: env_ms("REEV_MODEL_RETRY_BASE_DELAY_MS").unwrap_or(Duration::from_millis(2000)),
+            cap: env_ms("REEV_MODEL_RETRY_MAX_DELAY_MS").unwrap_or(Duration::from_secs(60)),
+            factor: env_f64("REEV_MODEL_RETRY_BACKOFF_FACTOR").unwrap_or(2.0),
+            jitter: 0.25,
+            max_total_delay: env_ms("REEV_MODEL_RETRY_MAX_TOTAL_MS").unwrap_or(Duration::from_secs(480)),
+            overload_factor: 2.5,
+        }
     }
 }
 impl RetryPolicy {
@@ -25,7 +61,7 @@ impl RetryPolicy {
     pub fn delay(&self, attempt: u32, err: &ModelError, rand01: f64) -> Duration {
         if let Some(ra) = err.retry_after() { return ra.min(Duration::from_secs(120)); }
         let factor = match err { ModelError::Unavailable { status: 529 | 503, .. } => self.overload_factor.max(1.0), _ => 1.0 };
-        let exp = self.base.as_millis() as f64 * factor * 2f64.powi(attempt.saturating_sub(1).min(16) as i32);
+        let exp = self.base.as_millis() as f64 * factor * self.factor.max(1.0).powi(attempt.saturating_sub(1).min(16) as i32);
         let capped = exp.min(self.cap.as_millis() as f64);
         let j = 1.0 - self.jitter.clamp(0.0, 1.0) * rand01.clamp(0.0, 0.999999);
         Duration::from_millis((capped * j) as u64)
@@ -169,14 +205,38 @@ pub fn retry_after_from_headers(get: &dyn Fn(&str) -> Option<String>, now_unix: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The formula, pinned to an explicit policy: what Default happens to be is covered by
+    /// `defaults_match_reference_budget` below, so an environment override cannot flake this one.
+    fn pinned() -> RetryPolicy {
+        RetryPolicy { max_attempts: 11, base: Duration::from_millis(2000), cap: Duration::from_secs(60), factor: 2.0, jitter: 0.0, max_total_delay: Duration::from_secs(480), overload_factor: 2.5 }
+    }
     #[test]
     fn overloaded_waits_longer_and_total_cap_exists() {
-        let p = RetryPolicy { jitter: 0.0, ..Default::default() };
+        let p = pinned();
         let busy = ModelError::Unavailable { status: 529, message: "overloaded".into(), retry_after: None };
         let down = ModelError::Unavailable { status: 500, message: "x".into(), retry_after: None };
-        assert_eq!(p.delay(1, &busy, 0.0), Duration::from_millis(2000));
-        assert_eq!(p.delay(1, &down, 0.0), Duration::from_millis(800));
-        assert_eq!(p.max_total_delay, Duration::from_secs(150));
+        assert_eq!(p.delay(1, &busy, 0.0), Duration::from_millis(5000));
+        assert_eq!(p.delay(1, &down, 0.0), Duration::from_millis(2000));
+        assert_eq!(p.max_total_delay, Duration::from_secs(480));
+    }
+    /// The shipped budget: 10 retries / 11 attempts, 2s base, factor 2, 60s cap, 8-minute total
+    /// wait. Skipped when the run has set an override, because then the default is not in force.
+    #[test]
+    fn defaults_match_reference_budget() {
+        let overridden = ["REEV_MODEL_RETRY_MAX_RETRIES", "REEV_MODEL_RETRY_BASE_DELAY_MS", "REEV_MODEL_RETRY_BACKOFF_FACTOR", "REEV_MODEL_RETRY_MAX_DELAY_MS", "REEV_MODEL_RETRY_MAX_TOTAL_MS"]
+            .iter().any(|k| std::env::var(k).is_ok());
+        if overridden { return; }
+        let p = RetryPolicy::default();
+        assert_eq!(p.max_attempts, 11);
+        assert_eq!(p.base, Duration::from_millis(2000));
+        assert_eq!(p.factor, 2.0);
+        assert_eq!(p.cap, Duration::from_secs(60));
+        assert_eq!(p.max_total_delay, Duration::from_secs(480));
+        // The waits the default budget actually spends before the total cap stops it:
+        // 2+4+8+16+32+60+60+60+60+60 = 362s, under the 480s guard.
+        let e = ModelError::Network("x".into());
+        let sum: u64 = (1..=10).map(|a| p.delay(a, &e, 0.0).as_secs()).sum();
+        assert_eq!(sum, 362);
     }
     #[test]
     fn retry_after_forms() {
@@ -217,11 +277,11 @@ mod tests {
     }
     #[test]
     fn backoff_and_classify() {
-        let p = RetryPolicy { jitter: 0.0, ..Default::default() };
+        let p = pinned();
         let e = ModelError::Network("x".into());
-        assert_eq!(p.delay(1, &e, 0.5), Duration::from_millis(800));
-        assert_eq!(p.delay(3, &e, 0.5), Duration::from_millis(3200));
-        assert_eq!(p.delay(20, &e, 0.5), Duration::from_secs(30));
+        assert_eq!(p.delay(1, &e, 0.5), Duration::from_millis(2000));
+        assert_eq!(p.delay(3, &e, 0.5), Duration::from_millis(8000));
+        assert_eq!(p.delay(20, &e, 0.5), Duration::from_secs(60));
         let r = classify_http(429, r#"{"error":{"message":"slow down"}}"#, Some(Duration::from_secs(7)));
         assert_eq!(p.delay(1, &r, 0.0), Duration::from_secs(7));
         assert!(matches!(classify_http(400, r#"{"error":{"message":"prompt is too long: 300000 tokens"}}"#, None), ModelError::ContextOverflow(_)));

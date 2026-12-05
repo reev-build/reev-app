@@ -177,6 +177,41 @@ jobs:
         # to apply to crates that do not have it.
         working-directory: backend
         run: cargo test --no-fail-fast -p reev-agent-tools --lib --features quickjs
+      - name: cargo test data and safety crates
+        # Ordered by what a failure costs. reev-data first: migrations, backup
+        # roundtrip, crash migrate, downgrade, golden - data loss is the most
+        # expensive bug we can ship. Then snapshots: crash, torn writes,
+        # security_restore, summary_secrets, which is the same class plus
+        # secret leaks. 156 and 58 tests. reev-data lib target has zero tests;
+        # its tests are integration targets, so a green lib is not coverage.
+        working-directory: backend
+        run: cargo test --no-fail-fast -p reev-data -p reev-snapshots
+      - name: cargo test workflow and search crates
+        working-directory: backend
+        run: cargo test --no-fail-fast -p reev-workflow -p reev-agent-auth -p reev-highlight -p reev-index -p reev-search
+      - name: cargo test reev-context
+        # Its own step: 68 tests, about a minute on one CPU.
+        working-directory: backend
+        run: cargo test --no-fail-fast -p reev-context
+      - name: cargo test android probe and smoke
+        # One test each, last on purpose.
+        working-directory: backend
+        run: cargo test --no-fail-fast -p reev-android-probe -p reev-android-smoke
+      - name: crates with no tests
+        # A static count of #[test] per crate, printed so a green suite can
+        # never be read as coverage it does not have. reev-core and
+        # reev-agent-tools-bench have none: green there means compiles.
+        working-directory: backend
+        run: |
+          for d in crates/*/; do
+            n=$(grep -rho --include=*.rs '#\[test\]' "$d" 2>/dev/null | wc -l)
+            printf '%6s  %s\n' "$n" "$(basename "$d")"
+          done | sort -n
+          echo "--- crates with zero tests (green means compiles, not covered):"
+          for d in crates/*/; do
+            n=$(grep -rho --include=*.rs '#\[test\]' "$d" 2>/dev/null | wc -l)
+            [ "$n" -eq 0 ] && echo "  $(basename "$d")"
+          done
       - name: reev-android shipping config
         # The APK ships --no-default-features (codemagic.yaml), where
         # reev-supervisor is an optional dep behind the node feature while

@@ -112,19 +112,33 @@ pub fn read_servers(src: Source, home: &Path, workspace: Option<&Path>) -> Vec<R
         .collect()
 }
 
-/// Effective user servers: zcode wins over agents on the same (case-insensitive) name; sorted by name.
-pub fn effective_user_servers(home: &Path) -> Vec<Record> {
+/// Effective servers for a session: the project's own config wins over the user's on the same
+/// (case-insensitive) name, zcode wins over agents within a scope, and the result is sorted by name.
+/// Passing no workspace gives the user-scope list, which is what a caller with no session needs.
+pub fn effective_servers(home: &Path, workspace: Option<&Path>) -> Vec<Record> {
     let mut seen = HashSet::new();
     let mut out = vec![];
-    for src in [Source::Zcode, Source::Agents] {
-        for r in read_servers(src, home, None) {
-            if seen.insert(r.name.trim().to_lowercase()) {
-                out.push(r);
+    let mut scopes: Vec<Option<&Path>> = vec![];
+    if let Some(w) = workspace {
+        scopes.push(Some(w));
+    }
+    scopes.push(None);
+    for scope in scopes {
+        for src in [Source::Zcode, Source::Agents] {
+            for r in read_servers(src, home, scope) {
+                if seen.insert(r.name.trim().to_lowercase()) {
+                    out.push(r);
+                }
             }
         }
     }
     out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     out
+}
+
+/// User-scope servers only (no session workspace).
+pub fn effective_user_servers(home: &Path) -> Vec<Record> {
+    effective_servers(home, None)
 }
 
 pub fn write_text_atomic(path: &Path, content: &str) -> std::io::Result<()> {

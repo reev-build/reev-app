@@ -50,7 +50,9 @@ pub fn install(credentials: std::sync::Arc<reev_services::credential::Credential
 /// A missing secret skips that server (reason names only the reference); other servers still connect.
 /// Pin gating stays with the caller (`McpManager::tools_pinned`).
 pub fn build_mcp_manager(home: &std::path::Path, cwd: Option<&std::path::Path>, vault: &HubVault) -> reev_agent_tools::mcp_client::McpManager {
-    let records = reev_extensions::mcp::effective_user_servers(home);
+    // The session's workspace counts: a server declared in the project must reach the model, not only
+    // the ones in the user's own config.
+    let records = reev_extensions::mcp::effective_servers(home, cwd);
     reev_agent_tools::mcp_client::McpManager::from_records_with(&records, cwd, vault)
 }
 

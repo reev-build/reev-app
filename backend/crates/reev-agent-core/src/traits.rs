@@ -180,6 +180,12 @@ pub trait ToolRuntime: Send + Sync {
     fn specs(&self) -> Vec<ToolSpec>;
     /// alwaysAsk-style tools (e.g. cron/off-peak creation) prompt in EVERY mode, yolo/twop included, and ignore "always allow" memory.
     fn always_ask(&self, _tool: &str) -> bool { false }
+    /// `always_ask` for THIS call. The name alone is enough for a normal tool, but not for a call
+    /// whose target is inside its input (a deferred tool reached through `DeferredToolCall`): the
+    /// wrapper's name says nothing about the tool that will run, and answering on the wrapper makes
+    /// the always-ask list depend on whether a tool happened to be deferred. Defaults to the
+    /// name-only answer, so a runtime that has nothing to resolve keeps its exact behaviour.
+    fn always_ask_for(&self, call: &ToolCall) -> bool { self.always_ask(&call.name) }
     /// Input-aware default critical list (destructive, spend/publish, scope change): `Some(reason)` forces the same
     /// user prompt as `always_ask`, in every mode. Deterministic rules, never model-judged. Default: none.
     fn critical_ask(&self, _call: &ToolCall) -> Option<String> { None }

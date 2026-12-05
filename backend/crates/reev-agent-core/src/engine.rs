@@ -2581,7 +2581,7 @@ impl Engine {
         let critical = if matches!(need, PermissionNeed::Deny(_)) { None } else { tools.critical_ask(call) };
         // the tool's own alwaysAsk flag can be lifted by the reference owner rule (resolved input proves it safe); the receipt
         // the tools layer demands for alwaysAsk tools is registered here because no prompt will produce it
-        let tool_flag = !matches!(need, PermissionNeed::Deny(_)) && tools.always_ask(&call.name);
+        let tool_flag = !matches!(need, PermissionNeed::Deny(_)) && tools.always_ask_for(call);
         let exempt = tool_flag && critical.is_none() && !forced_ask && !exit_plan && tools.ask_exempt(call, ctx);
         if exempt {
             let sid = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();

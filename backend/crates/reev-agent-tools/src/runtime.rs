@@ -427,6 +427,14 @@ impl ToolRuntime for AgentTools {
     fn always_ask(&self, name: &str) -> bool {
         AgentTools::always_ask(self, name)
     }
+    /// A deferred call is judged by the tool it resolves to: otherwise the always-ask list would
+    /// depend on whether a tool happened to be deferred (the wrapper's own contract flag would
+    /// decide). An unresolved wrapper keeps the name-only answer, which fails closed.
+    #[cfg(feature = "always-ask-hooks")]
+    fn always_ask_for(&self, call: &ToolCall) -> bool {
+        let resolved = self.resolved_call(call);
+        AgentTools::always_ask(self, &resolved.as_ref().unwrap_or(call).name)
+    }
     /// Reference permission-layer exemption, read on the RESOLVED input (the run lookup happens in `resolve_input`).
     /// A resolution failure is never an exemption: the ask stays.
     #[cfg(feature = "always-ask-hooks")]

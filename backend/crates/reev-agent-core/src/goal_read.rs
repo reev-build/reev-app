@@ -34,6 +34,9 @@ impl ToolRuntime for GoalReadTools {
         v
     }
     fn always_ask(&self, t: &str) -> bool { t != GOAL_READ && self.inner.always_ask(t) }
+    fn always_ask_for(&self, call: &ToolCall) -> bool {
+        call.name != GOAL_READ && self.inner.always_ask_for(call)
+    }
     fn critical_ask(&self, c: &ToolCall) -> Option<String> { if Self::mine(c) { None } else { self.inner.critical_ask(c) } }
     fn allow_for_session(&self, s: &str, t: &str, g: Option<&str>) { self.inner.allow_for_session(s, t, g) }
     fn permission(&self, c: &ToolCall, x: &ToolContext) -> PermissionNeed {

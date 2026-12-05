@@ -188,7 +188,7 @@ mod tests {
 
     /// A registered tool that presents its contract verbatim - the surface the host's contract
     /// tools present to the model.
-    struct ContractTool(&'static str);
+    struct ContractTool(&'static str, bool);
 
     impl Tool for ContractTool {
         fn name(&self) -> &str {
@@ -206,18 +206,21 @@ mod tests {
         fn call(&self, _ctx: &ToolCtx, _input: Value) -> ToolResult {
             Ok(ToolOutput::ok(format!("{} ran", self.0)))
         }
+        fn always_ask(&self) -> bool {
+            self.1
+        }
     }
 
     /// The builtin set plus one tool per contract the host registers outside `simple::CORE`: the
     /// same registry for the before and the after measurement.
-    fn host_like_registry() -> Registry {
+    pub(super) fn host_like_registry() -> Registry {
         let mut reg = Registry::with_builtin();
         for c in crate::contract::all() {
             if simple::is_core(&c.name) || c.name == deferred::TOOL_SEARCH_NAME || c.name == deferred::DEFERRED_TOOL_CALL_NAME {
                 continue;
             }
             if reg.get(&c.name).is_none() {
-                reg.register(Arc::new(ContractTool(Box::leak(c.name.clone().into_boxed_str()))));
+                reg.register(Arc::new(ContractTool(Box::leak(c.name.clone().into_boxed_str()), c.name == "CreateWorkflow")));
             }
         }
         reg
@@ -227,7 +230,7 @@ mod tests {
         serde_json::to_string(specs).unwrap().len()
     }
 
-    fn ctx() -> reev_agent_core::traits::ToolContext {
+    pub(super) fn ctx() -> reev_agent_core::traits::ToolContext {
         reev_agent_core::traits::ToolContext {
             subagents: None,
             input: None,
@@ -334,5 +337,28 @@ mod tests {
         let out = rt.execute(&ToolCall { id: "c1".into(), name: "ToolSearch".into(), input: json!({"query": "zzzqqq"}) }, &ctx, &cancel);
         assert!(out.is_error, "an empty discovery is a failure, not an empty result");
         assert!(out.content.contains("zzzqqq"), "{}", out.content);
+    }
+}
+
+#[cfg(all(test, feature = "always-ask-hooks"))]
+mod always_ask {
+    use super::tests::*;
+    use crate::runtime::{AgentTools, ToolsConfig};
+    use reev_agent_core::traits::ToolRuntime;
+    use reev_agent_core::types::ToolCall;
+    use serde_json::json;
+
+    /// The always-ask answer belongs to the tool that will run, not to the wrapper: otherwise a
+    /// deferred tool would drop off (or onto) the always-ask list just by being deferred.
+    #[test]
+    fn always_ask_is_the_targets_answer() {
+        let rt = AgentTools::new(host_like_registry(), ToolsConfig::default());
+        let wrapper = |n: &str| ToolCall { id: "c".into(), name: "DeferredToolCall".into(), input: json!({"name": n, "input": {}}) };
+        assert!(rt.always_ask_for(&wrapper("CreateWorkflow")), "a deferred always-ask tool still always asks");
+        assert!(!rt.always_ask_for(&wrapper("ListSavedWorkflows")), "a deferred plain tool does not inherit the wrapper's flag");
+        // an unresolved wrapper keeps the name-only answer, which fails closed
+        assert!(rt.always_ask_for(&wrapper("NoSuchTool")));
+        // a resident tool is unchanged
+        assert!(!rt.always_ask_for(&ToolCall { id: "c".into(), name: "Read".into(), input: json!({}) }));
     }
 }

@@ -176,7 +176,10 @@ class ReevBrowserHost(
                         // DNS rebinding: a public hostname that resolves to 127.0.0.1 passes the
                         // string check above. Resolve and refuse here, on Chromium's background
                         // thread - never on the UI thread. See PrivateAddressPolicy.
-                        resolver.refuseReason(r.url.host ?: "", privateAddressAllowlist)?.let { throw Blocked("$it: ${r.url.host}") }
+                        val rp = r.url.port
+                        val rport = if (rp > 0) rp else if (r.url.scheme == "https") 443 else 80
+                        resolver.refuseReason(r.url.host ?: "", rport, privateAddressAllowlist)
+                            ?.let { throw Blocked("$it: ${r.url.host}") }
                         ext.intercept(key, r)
                     } catch (e: Blocked) { WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), "".byteInputStream()) }
                 override fun onPageStarted(v: WebView, url: String?, favicon: Bitmap?) { ext.onPageStarted(key, v) }
@@ -196,11 +199,20 @@ class ReevBrowserHost(
         return w!!
     }
 
-    /** http/https only; loopback, link-local and private-range hosts are refused (the hub lives on loopback). */
+    /**
+     * http/https only; loopback, link-local and private-range hosts are refused (the hub lives on
+     * loopback), with one exception: a host:port on the allowlist passes here, because that is how
+     * the per-session preview listener is reachable. The entry is port-scoped, so the exception is
+     * exactly one loopback port and never the loopback host as a whole - see PrivateAddressPolicy.
+     * This is the first gate a request meets, so it has to be port-aware or the allowlist below
+     * would never be consulted.
+     */
     fun checkUrl(u: String): String {
         val uri = Uri.parse(u)
         if (uri.scheme != "http" && uri.scheme != "https") throw Blocked("scheme not allowed: ${uri.scheme}")
         val host = (uri.host ?: throw Blocked("no host")).lowercase()
+        val port = uri.port.takeIf { it > 0 } ?: if (uri.scheme == "https") 443 else 80
+        if (PrivateAddressPolicy.allows(host, port, privateAddressAllowlist)) return u
         val bad = host == "localhost" || host.endsWith(".local") || host.endsWith(".internal") ||
             Regex("^(127\\.|10\\.|192\\.168\\.|169\\.254\\.|172\\.(1[6-9]|2\\d|3[01])\\.|0\\.0\\.0\\.0)").containsMatchIn(host) ||
             host == "[::1]" || host.startsWith("[fe80") || host.startsWith("[fc") || host.startsWith("[fd")

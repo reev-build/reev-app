@@ -528,7 +528,8 @@ jobs:
           set -e
           rc=0
           for sym in 'fun checkUrl(' 'object PrivateAddressPolicy' 'object StealthOverrides' \
-                     'class ReevBrowserHost' 'fun write_checkpoint('; do
+                     'class ReevBrowserHost' 'fun write_checkpoint(' \
+                     'class Resolver' 'fun allows('; do
             hits=$(grep -rln --include=*.kt --include=*.rs -F "$sym" . \
                    | grep -v '^\./app/android/app/src/main/kotlin/ai/reev/runtime/' \
                    | grep -v '^\./backend/crates/' || true)

@@ -1049,6 +1049,26 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
       useSafeArea: true,
       builder: (_) => _DiscoverSheet(
         l: l,
+        providerName: sel.name,
+        // Same test as the models list (hub testModelConnectivity), so the
+        // result line is the same one. A failure shows the hub's own error;
+        // nothing is faked and nothing is added or saved by testing.
+        // Prefer the draft hook: tests what is on screen (typed key and base
+        // URL), the same values Discover just used.
+        test: _c.onModelTestDraft != null
+            ? (modelId) => _c.onModelTestDraft!(
+                sel.id,
+                modelId,
+                ProviderDraft(
+                  name: _name.text.trim(),
+                  baseUrl: _url.text.trim(),
+                  apiKey: _key.text,
+                  apiFormat: _format,
+                ),
+              )
+            : _c.onModelTest == null
+            ? null
+            : (modelId) => _c.onModelTest!(sel.id, modelId),
         fetch: _c.onModelsDiscoverDraft != null
             ? () => _c.onModelsDiscoverDraft!(
                 sel.id,
@@ -1841,8 +1861,17 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
 /// models" flow). Searches the fetched list, shows each row with its input /
 /// output / context labels, and returns the selected entries.
 class _DiscoverSheet extends StatefulWidget {
-  const _DiscoverSheet({required this.l, required this.fetch});
+  const _DiscoverSheet({
+    required this.l,
+    required this.fetch,
+    this.providerName = '',
+    this.test,
+  });
   final ReevL10n l;
+  final String providerName;
+
+  /// Per-model connectivity test (null: the host has none, no button).
+  final Future<String?> Function(String modelId)? test;
   final Future<List<DiscoveredModelItem>?> Function()? fetch;
 
   @override
@@ -1855,11 +1884,35 @@ class _DiscoverSheetState extends State<_DiscoverSheet> {
   final Set<String> _selected = {};
   bool _loading = true;
   String? _failure;
+  final Set<String> _testing = {};
+
+  /// modelId -> error text, null when the test passed.
+  final Map<String, String?> _results = {};
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  Future<void> _testModel(String modelId) async {
+    final test = widget.test;
+    if (test == null || _testing.contains(modelId)) return;
+    setState(() {
+      _testing.add(modelId);
+      _results.remove(modelId);
+    });
+    String? err;
+    try {
+      err = await test(modelId);
+    } catch (e) {
+      err = '$e'.replaceFirst('Exception: ', '');
+    }
+    if (!mounted) return;
+    setState(() {
+      _testing.remove(modelId);
+      _results[modelId] = err;
+    });
   }
 
   @override
@@ -1983,7 +2036,30 @@ class _DiscoverSheetState extends State<_DiscoverSheet> {
                       itemBuilder: (ctx, i) {
                         final m = visible[i];
                         final on = _selected.contains(m.id);
+                        final tested = _results.containsKey(m.id);
+                        final testErr = _results[m.id];
                         return CheckboxListTile(
+                          secondary: widget.test == null
+                              ? null
+                              : _testing.contains(m.id)
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : IconButton(
+                                  key: ValueKey('discover.test.${m.id}'),
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: l.settingsModelProviderTestModel,
+                                  icon: Icon(
+                                    Icons.speed,
+                                    size: 18,
+                                    color: c.foregroundSubtle,
+                                  ),
+                                  onPressed: () => _testModel(m.id),
+                                ),
                           value: on,
                           onChanged: (_) => setState(() {
                             if (on) {
@@ -1999,7 +2075,10 @@ class _DiscoverSheetState extends State<_DiscoverSheet> {
                               fontFamily: 'monospace',
                             ),
                           ),
-                          subtitle: Text(
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                          Text(
                             [
                               if (m.inputLabel.isNotEmpty)
                                 '${l.settingsModelProviderDiscoveryInputLabel}: ${m.inputLabel}',
@@ -2008,6 +2087,27 @@ class _DiscoverSheetState extends State<_DiscoverSheet> {
                               '${l.settingsModelProviderDiscoveryContextLabel}: ${m.contextWindow ?? l.settingsModelProviderDiscoveryUnknown}',
                             ].join('  ·  '),
                             style: t.sm.copyWith(color: c.foregroundSubtle),
+                          ),
+                              if (tested)
+                                Text(
+                                  key: ValueKey('discover.result.${m.id}'),
+                                  testErr == null
+                                      ? l.settingsModelProviderTestModelSuccessWithIdentity(
+                                          widget.providerName,
+                                          m.id,
+                                        )
+                                      : l.settingsModelProviderTestModelFailedWithIdentity(
+                                          widget.providerName,
+                                          m.id,
+                                          testErr,
+                                        ),
+                                  style: t.sm.copyWith(
+                                    color: testErr == null
+                                        ? c.success
+                                        : c.destructive,
+                                  ),
+                                ),
+                            ],
                           ),
                         );
                       },

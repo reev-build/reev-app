@@ -1109,6 +1109,16 @@ class SettingsController extends ChangeNotifier {
   /// Without a hook the row reports the provider-unavailable message.
   Future<String?> Function(String providerId, String modelId)? onModelTest;
 
+  /// Connectivity test against the card's CURRENT (possibly unsaved) base URL,
+  /// API format and key, for the Discover sheet's per-model Test. Preferred
+  /// over [onModelTest] there when set.
+  Future<String?> Function(
+    String providerId,
+    String modelId,
+    ProviderDraft draft,
+  )?
+      onModelTestDraft;
+
   /// Persist model metadata (context window, modalities, reasoning).
   Future<String?> Function(
     String providerId,

@@ -354,11 +354,23 @@ Future<List<DiscoveredModelItem>?> discoverModels(
 Future<String?> testModelConnectivity(
   HostRpc rpc,
   String providerId,
-  String modelId,
-) async {
+  String modelId, {
+  ProviderDraft? draft,
+}) async {
   try {
     final r = await rpc('host/provider-settings/testModelConnectivity', {
-      'args': [providerId, modelId],
+      'args': [
+        providerId,
+        modelId,
+        // Same shape as discoverModels' draft, so a typed, unsaved key and
+        // base URL are tested as shown.
+        if (draft != null)
+          {
+            'baseUrl': draft.baseUrl,
+            'apiFormat': draft.apiFormat,
+            if (draft.apiKey.isNotEmpty) 'apiKey': draft.apiKey,
+          },
+      ],
     });
     if (r is Map && r['success'] == true) return null;
     final e = r is Map ? r['error'] : null;

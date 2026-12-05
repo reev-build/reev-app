@@ -319,6 +319,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       if (rpc == null) return hubErrorText(context, 'fault.service.unavailable');
       return testModelConnectivity(rpc, id, model);
     };
+    // Discover sheet: test with the card's unsaved base URL / format / key.
+    _c.onModelTestDraft = (id, model, draft) async {
+      final rpc = ref.read(hostRpcProvider);
+      if (rpc == null) return hubErrorText(context, 'fault.service.unavailable');
+      return testModelConnectivity(rpc, id, model, draft: draft);
+    };
     _c.onSkillToggle = (item, v) async {
       final ok = await setSkillEnabled(ref, item, v);
       ref.invalidate(skillsListProvider);

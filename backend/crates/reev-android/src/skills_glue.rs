@@ -125,4 +125,42 @@ mod tests {
         assert_eq!(after.len(), 1);
         assert!(!after[0].enabled, "a disabled id must come back disabled, which is what skills_live filters on");
     }
+
+    /// The Skill tool and the engine's per-turn list must agree: the Skills page writes one disabled
+    /// set and both read it, from the same roots. This is the check that the page's switch reaches the
+    /// path the model actually invokes a skill through.
+    #[test]
+    fn the_skill_tool_sees_the_same_catalog_as_the_engine() {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().join("files");
+        let ws = home.join("workspace");
+        std::fs::create_dir_all(&ws).unwrap();
+        let bundle = home.join(".zcode").join("assets").join("builtin_skills");
+        std::fs::create_dir_all(bundle.join("pdf")).unwrap();
+        std::fs::write(bundle.join("pdf").join("SKILL.md"), "---\nname: pdf\ndescription: PDFs\n---\nbody").unwrap();
+        std::fs::write(bundle.join("index.json"), r#"{"skills":[{"id":"pdf"}]}"#).unwrap();
+        let user = home.join(".zcode").join("skills").join("mine");
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::write(user.join("SKILL.md"), "---\nname: mine\ndescription: d\n---\nbody").unwrap();
+        let off = home.join(".zcode").join("skills").join("off");
+        std::fs::create_dir_all(&off).unwrap();
+        std::fs::write(off.join("SKILL.md"), "---\nname: off\ndescription: d\n---\nbody").unwrap();
+        std::fs::create_dir_all(home.join(".zcode").join("v2")).unwrap();
+        std::fs::write(home.join(".zcode").join("v2").join("skills-disabled.json"), r#"["user:off"]"#).unwrap();
+
+        let tool = crate::inproc::skill_tool_for(&home, &ws);
+        let mut from_tool: Vec<String> = tool.available().into_iter().map(|s| s.name).collect();
+        from_tool.sort();
+        let mut from_engine = skills_live(&home, ws.to_str().unwrap());
+        from_engine.sort();
+        from_engine.dedup();
+        assert_eq!(from_tool, from_engine, "the Skill tool and skills_live disagree");
+        assert!(from_tool.iter().any(|n| n == "mine"), "a user skill must be invocable: {from_tool:?}");
+        assert!(!from_tool.iter().any(|n| n == "off"), "a switched-off skill must not be invocable: {from_tool:?}");
+        // The ambient REEV_BUILTIN_SKILLS_BUNDLE would replace this home's bundle, so only assert the
+        // bundled skill when it is unset (same guard as the real-bundle test above).
+        if std::env::var("REEV_BUILTIN_SKILLS_BUNDLE").is_err() {
+            assert!(from_tool.iter().any(|n| n == "pdf"), "a bundled skill must be invocable: {from_tool:?}");
+        }
+    }
 }

@@ -56,6 +56,20 @@ impl reev_agent_core::ModelClient for NoModel {
     }
 }
 
+/// The Skill tool's view of the catalog: the same roots the Skills page, the mention catalog and
+/// slash resolution read (`Env::skill_roots`), and the same `skills-disabled.json` the page writes.
+/// One wiring point so the tool cannot drift from `skills_live` or from the page: a skill the user
+/// switched off is not invocable, and plugin and bundled skills are.
+pub(crate) fn skill_tool_for(
+    files_dir: &std::path::Path,
+    workspace: &std::path::Path,
+) -> reev_agent_tools::skill_tool::SkillTool {
+    let env = reev_extensions::rpc::Env { home: files_dir.to_path_buf() };
+    let mut tool = reev_agent_tools::skill_tool::SkillTool::new(env.skill_roots(Some(workspace)));
+    tool.disabled = env.disabled_skills();
+    tool
+}
+
 /// The on-device agent: file-backed sessions under `files_dir/agent/sessions`, the built-in local tools
 /// (sandboxed to each session's cwd plus the workspace root, `files_dir` and `cache_dir`), and the given
 /// model client. `workspace` is the default Android workspace root: sessions created without a cwd land
@@ -604,12 +618,10 @@ pub fn build_production_agent(
                 services_arc.emit_event("mcp", "pinsWithheld", serde_json::json!({"count": names.len(), "names": names}));
             }
     }
-    // Skill tool: workspace + user roots plus the seeded builtin bundle as the lowest-priority
-    // root, so the model can invoke any of the 51 shipped skills as a tool. Same roots/priority
-    // convention as the extension services; a user/workspace skill with the same name wins.
-    let mut skill_tool = reev_agent_tools::skill_tool::SkillTool::standard(files_dir, Some(workspace));
-    skill_tool.roots.push(("builtin".into(), files_dir.join(".zcode").join("assets").join("builtin_skills")));
-    reg.register(Arc::new(skill_tool));
+    // Skill tool: exactly the roots and the disabled set the rest of the app uses (see
+    // `skill_tool_for`), so the tool can neither see more than the page nor load a skill the user
+    // switched off.
+    reg.register(Arc::new(skill_tool_for(files_dir, workspace)));
     // 2P mode (spec §34): DbQueryPort backed by the db-profile service. The tools are registered
     // unconditionally (the registry is shared across sessions); the engine surfaces them only in
     // twop sessions, and the handlers re-check mode + profile with the reference's guidance text.

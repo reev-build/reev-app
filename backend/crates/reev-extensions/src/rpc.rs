@@ -74,7 +74,10 @@ impl Env {
     fn plugin_roots(&self) -> Vec<plugins::PluginRoot> {
         plugins::enabled_plugin_roots(&self.home, &plugins::read_plugin_config(&self.home))
     }
-    fn skill_roots(&self, ws: Option<&Path>) -> Vec<(String, PathBuf)> {
+    /// Every root a skill can come from, highest priority first: workspace, user, the shipped
+    /// bundle, plugin bundles, Claude-compat dirs. Shared with the Skill tool (`inproc::skill_tool_for`)
+    /// so the page, the mention catalog, slash resolution and the tool all see the same catalog.
+    pub fn skill_roots(&self, ws: Option<&Path>) -> Vec<(String, PathBuf)> {
         let mut r = vec![];
         if let Some(w) = ws {
             r.push(("workspace".to_string(), w.join(".zcode").join("skills")));
@@ -100,11 +103,13 @@ impl Env {
     fn claude_dirs(&self, ws: Option<&Path>, kind: &str) -> Vec<PathBuf> {
         compat::claude_roots(&self.home, ws)[kind].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(PathBuf::from)).collect()
     }
+    /// Ids the user switched off, in the `scope:name` form the Skills page writes and
+    /// `skills::list_skills` expects.
+    pub fn disabled_skills(&self) -> HashSet<String> {
+        self.read_set("skills-disabled.json")
+    }
     fn skills(&self, ws: Option<&Path>) -> Vec<skills::Skill> {
-        skills::list_skills(
-            &self.skill_roots(ws),
-            &self.read_set("skills-disabled.json"),
-        )
+        skills::list_skills(&self.skill_roots(ws), &self.disabled_skills())
     }
     pub fn agents(&self, ws: Option<&Path>) -> (Vec<Value>, Vec<Value>) {
         // Mention-catalog view: canonical profiles only (no runtime aliases).

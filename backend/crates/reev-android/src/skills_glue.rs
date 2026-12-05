@@ -249,6 +249,50 @@ mod tests {
         assert!(!after[0].enabled, "a disabled id must come back disabled, which is what skills_live filters on");
     }
 
+    /// Equivalence guard for the two root resolvers before the local one is deleted: `skills_live`'s
+    /// `roots_inner` and the shared `Env::skill_roots` must describe the same roots, in the same order,
+    /// with the same scopes. Two copies of one resolver quietly disagreeing is the defect we have chased
+    /// twice, so this pins the agreement first; if it fails, the difference is the defect and it should be
+    /// looked at, not erased. Plugin and Claude roots are built by the same calls on both sides, so the
+    /// fixture covers workspace, user and the shipped bundle.
+    #[test]
+    fn the_local_resolver_and_the_shared_one_describe_the_same_roots() {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().join("files");
+        let ws = home.join("workspace");
+        let bundle = home.join(".zcode").join("assets").join("builtin_skills");
+        for (dir, name) in [
+            (ws.join(".zcode").join("skills"), "review"),
+            (home.join(".zcode").join("skills"), "mine"),
+            (bundle.clone(), "pdf"),
+        ] {
+            std::fs::create_dir_all(dir.join(name)).unwrap();
+            std::fs::write(
+                dir.join(name).join("SKILL.md"),
+                format!("---\nname: {name}\ndescription: d\n---\nbody"),
+            )
+            .unwrap();
+        }
+        std::fs::write(bundle.join("index.json"), r#"{"skills":[{"id":"pdf"}]}"#).unwrap();
+        std::fs::create_dir_all(&ws).unwrap();
+
+        // Both sides go through resolve_bundle_dir, so an ambient REEV_BUILTIN_SKILLS_BUNDLE cannot make
+        // this comparison fail for the wrong reason.
+        let local = roots(&home, &ws);
+        let shared = reev_extensions::rpc::Env { home: home.clone() }.skill_roots(Some(ws.as_path()));
+        assert_eq!(local, shared, "the two resolvers disagree; the difference is the defect");
+
+        let disabled = HashSet::new();
+        let mut a: Vec<String> = skills::list_skills(&local, &disabled).into_iter().map(|s| s.id).collect();
+        let mut b: Vec<String> = skills::list_skills(&shared, &disabled).into_iter().map(|s| s.id).collect();
+        a.sort();
+        b.sort();
+        assert_eq!(a, b, "same roots must yield the same catalog");
+        if std::env::var("REEV_BUILTIN_SKILLS_BUNDLE").is_err() {
+            assert_eq!(a, vec!["builtin:pdf".to_string(), "user:mine".to_string(), "workspace:review".to_string()], "{a:?}");
+        }
+    }
+
     /// The Skill tool and the engine's per-turn list must agree: the Skills page writes one disabled
     /// set and both read it, from the same roots. This is the check that the page's switch reaches the
     /// path the model actually invokes a skill through.

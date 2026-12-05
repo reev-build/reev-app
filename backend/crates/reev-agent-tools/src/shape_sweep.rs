@@ -52,6 +52,8 @@ fn samples() -> Vec<(&'static str, Value)> {
         ("Grep", json!({"pattern": "TODO", "-i": true, "output_mode": "count"})),
         ("Grep", json!({"pattern": "zzzznotthere"})),
         ("LS", json!({"path": "."})),
+        ("ApplyPatch", json!({"patch_text": "*** Begin Patch\n*** Add File: patched.txt\n+ok\n*** End Patch"})),
+        ("ApplyPatch", json!({"patch_text": "*** Begin Patch\n*** Delete File: notes.txt\n*** End Patch"})),
         ("RepoMap", json!({"path": "."})),
         ("CodeSearch", json!({"query": "main", "mode": "keyword"})),
         ("MultiEdit", json!({"file_path": "src/a.rs", "edits": [
@@ -150,4 +152,4 @@ fn registered_tools_without_an_output_schema_are_pinned() {
 }
 
 /// Snapshot of the tools the contract dump gives no outputSchema. Update deliberately.
-const WITHOUT_SCHEMA: &[&str] = &["ApplyPatch", "CodeSearch", "RepoMap"];
+const WITHOUT_SCHEMA: &[&str] = &[];

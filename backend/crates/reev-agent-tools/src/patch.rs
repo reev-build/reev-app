@@ -288,7 +288,18 @@ impl Tool for ApplyPatch {
             crate::lock_recover(&ctx.read_cache).invalidate(&key);
         }
         ctx.history_after(&touched);
-        Ok(ToolOutput::ok(format!("Patch applied:\n{}", summary.join("\n"))).with_meta(json!({"summary":summary.join("\n"),"files":summary.len()})))
+        // `files` used to be `summary.len()`: a count under a name that promises a list, so a caller
+        // could not name a single file the patch had just touched. It is now the touched files, each
+        // with what happened to it, and the count has its own field.
+        let files: Vec<serde_json::Value> = plan
+            .iter()
+            .map(|(p, c)| json!({"path": p.to_string_lossy(), "op": if c.is_some() { "written" } else { "removed" }}))
+            .collect();
+        Ok(ToolOutput::ok(format!("Patch applied:\n{}", summary.join("\n"))).with_meta(json!({
+            "summary": summary.join("\n"),
+            "numFiles": files.len(),
+            "files": files,
+        })))
     }
 }
 

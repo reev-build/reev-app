@@ -984,7 +984,15 @@ impl Tool for CodeSearch {
         for n in notes {
             text.push_str(&format!("\n[{n}]"));
         }
-        Ok(ToolOutput::ok(text).with_meta(json!({"results":metas,"files":st.files,"chunks":st.chunks,"reindexed":st.reindexed,"mode":mode})))
+        // `files`/`chunks`/`reindexed` read like flags and like the result list; they are counts of
+        // what the index holds and of how many files this call re-indexed. Named for that.
+        Ok(ToolOutput::ok(text).with_meta(json!({
+            "results": metas,
+            "mode": mode,
+            "indexedFiles": st.files,
+            "indexedChunks": st.chunks,
+            "reindexedFiles": st.reindexed,
+        })))
     }
 }
 
@@ -1049,13 +1057,13 @@ mod tests {
         let ctx = ctx_for_tests(d.path());
         let tool = CodeSearch::new().with_index_dir(store.path());
         let o = tool.call(&ctx, json!({"query":"render widget"})).unwrap();
-        assert!(o.meta["reindexed"].as_u64().unwrap() >= 4);
+        assert!(o.meta["reindexedFiles"].as_u64().unwrap() >= 4);
         let o = tool.call(&ctx, json!({"query":"render widget"})).unwrap();
-        assert_eq!(o.meta["reindexed"], 0, "no work when nothing changed");
+        assert_eq!(o.meta["reindexedFiles"], 0, "no work when nothing changed");
         std::thread::sleep(std::time::Duration::from_millis(20));
         put(d.path(), "src/new/zebra.rs", "pub fn zebra_stripes_pattern() {}\n");
         let o = tool.call(&ctx, json!({"query":"zebra stripes"})).unwrap();
-        assert_eq!(o.meta["reindexed"], 1);
+        assert_eq!(o.meta["reindexedFiles"], 1);
         assert!(o.text.lines().nth(1).unwrap().contains("zebra.rs"), "{}", o.text);
         fs::remove_file(d.path().join("src/new/zebra.rs")).unwrap();
         let o = tool.call(&ctx, json!({"query":"zebra stripes"})).unwrap();
@@ -1063,7 +1071,7 @@ mod tests {
         // a fresh tool instance loads the persisted index: nothing to reindex
         let tool2 = CodeSearch::new().with_index_dir(store.path());
         let o = tool2.call(&ctx, json!({"query":"render widget"})).unwrap();
-        assert_eq!(o.meta["reindexed"], 0, "{}", o.text);
+        assert_eq!(o.meta["reindexedFiles"], 0, "{}", o.text);
         assert!(o.text.contains("render.rs"));
     }
 

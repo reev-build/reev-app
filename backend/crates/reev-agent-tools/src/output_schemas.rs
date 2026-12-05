@@ -79,6 +79,69 @@ pub fn get(name: &str) -> Option<Value> {
             "required": ["durationMs", "numFiles", "filenames", "truncated"],
             "additionalProperties": false
         })),
+        // ApplyPatch. It writes files, so the one thing a caller must be able to do afterwards is
+        // name what changed: `files` is the touched paths with what happened to each, not a count.
+        "ApplyPatch" => Some(json!({
+            "type": "object",
+            "properties": {
+                "summary": {"type": "string"},
+                "numFiles": {"type": "integer", "minimum": 0},
+                "files": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "path": {"type": "string"},
+                            "op": {"type": "string", "enum": ["written", "removed"]}
+                        },
+                        "required": ["path", "op"],
+                        "additionalProperties": false
+                    }
+                }
+            },
+            "required": ["summary", "numFiles", "files"],
+            "additionalProperties": false
+        })),
+        // CodeSearch. `results` is the answer; the three counters describe the index the answer came
+        // from, and each is named for what it counts rather than `files`/`chunks`/`reindexed`.
+        "CodeSearch" => Some(json!({
+            "type": "object",
+            "properties": {
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "path": {"type": "string"},
+                            "startLine": {"type": "integer", "minimum": 1},
+                            "endLine": {"type": "integer", "minimum": 1},
+                            "score": {"type": "number"},
+                            "snippet": {"type": "array", "items": {"type": "string"}}
+                        },
+                        "required": ["path", "startLine", "endLine", "score", "snippet"],
+                        "additionalProperties": false
+                    }
+                },
+                "mode": {"type": "string"},
+                "indexedFiles": {"type": "integer", "minimum": 0},
+                "indexedChunks": {"type": "integer", "minimum": 0},
+                "reindexedFiles": {"type": "integer", "minimum": 0}
+            },
+            "required": ["results", "mode", "indexedFiles", "indexedChunks", "reindexedFiles"],
+            "additionalProperties": false
+        })),
+        // RepoMap. The budget it was given is the story: how many files it showed, how many it left
+        // out to stay inside max_tokens, and how many it found.
+        "RepoMap" => Some(json!({
+            "type": "object",
+            "properties": {
+                "filesShown": {"type": "integer", "minimum": 0},
+                "filesOmitted": {"type": "integer", "minimum": 0},
+                "filesTotal": {"type": "integer", "minimum": 0}
+            },
+            "required": ["filesShown", "filesOmitted", "filesTotal"],
+            "additionalProperties": false
+        })),
         _ => None,
     }
 }

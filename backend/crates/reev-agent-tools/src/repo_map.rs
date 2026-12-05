@@ -277,10 +277,10 @@ impl Tool for RepoMap {
         let focus: Vec<String> = input.get("focus").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
         let entries = build_entries(&root, &focus);
         if entries.is_empty() {
-            return Ok(ToolOutput::ok("No source files with recognisable symbols found").with_meta(json!({"files":0})));
+            return Ok(ToolOutput::ok("No source files with recognisable symbols found").with_meta(json!({"filesShown":0,"filesOmitted":0,"filesTotal":0})));
         }
         let (text, shown, omitted) = render(&entries, max);
-        Ok(ToolOutput::ok(text).with_meta(json!({"files_shown":shown,"files_omitted":omitted,"files_total":entries.len()})))
+        Ok(ToolOutput::ok(text).with_meta(json!({"filesShown":shown,"filesOmitted":omitted,"filesTotal":entries.len()})))
     }
 }
 

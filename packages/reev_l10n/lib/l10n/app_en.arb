@@ -1436,7 +1436,7 @@
   "@settingsExecutionModeLocalDebian": {
     "description": "Source key: settings.execution.mode.localDebian"
   },
-  "settingsExecutionModeLocalDebianHint": "Debian 13 with real apt, gcc and Python, running in a container inside the app. The container is root inside itself only - the app itself has no root and cannot reach other apps' data. Slower than Local.",
+  "settingsExecutionModeLocalDebianHint": "Debian 13 with real apt, gcc and Python, running in a container inside the app. The container is root inside itself only - the app itself has no root and cannot reach other apps'' data. Slower than Local.",
   "@settingsExecutionModeLocalDebianHint": {
     "description": "Source key: settings.execution.mode.localDebianHint"
   },

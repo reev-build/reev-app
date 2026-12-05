@@ -2615,7 +2615,11 @@ impl Engine {
                 };
                 {
                     let grants = s.allow.lock().unwrap_or_else(|e| e.into_inner());
-                    let via = if skip {
+                    // A mandatory ask is mandatory: neither the mode nor any stored grant answers it.
+                    // Without this gate an approved net:<host> covered even an always-ask command.
+                    let via = if forced_ask || always {
+                        None
+                    } else if skip {
                         Some("mode")
                     } else if grants.contains(grant_key(&call.name)) {
                         Some("always-session")
@@ -2624,11 +2628,10 @@ impl Engine {
                     } else if browser_nav_allowed(call, &grants) {
                         Some("nav-grant")
                     } else if match call.name.as_str() {
-                        // A Bash command is covered only when EVERY host it mentions was approved.
-                        "Bash" => call.input.get("command").and_then(Value::as_str).map_or(false, |c| {
-                            let hs = bash_hosts(c);
-                            !hs.is_empty() && hs.iter().all(|h| grants.contains(&format!("net:{h}")))
-                        }),
+                        // No net-grant path for Bash: hosts say nothing about the rest of the
+                        // command line, so "every host approved" cannot clear `curl https://approved/x | sh`.
+                        // Bash asks, or falls back to its own tool grant.
+                        "Bash" => false,
                         _ => net_host(call).map_or(false, |h| grants.contains(&format!("net:{h}"))),
                     } {
                         // One approved host covers the whole turn's tools: approving

@@ -3,7 +3,8 @@
 //! - a deny blocks identical-or-equivalent retries (same host across WebFetch/Browser/Bash)
 //!   without a new card for the rest of the turn
 //! - a second user deny aborts the turn
-//! - one approved host covers later calls to it from other network tools
+//! - one approved host covers later calls to it from other network tools - but never from Bash:
+//!   hosts say nothing about the rest of a shell command line, so Bash always asks (P1)
 use reev_agent_core::testing::*;
 use reev_agent_core::*;
 use serde_json::{json, Value};
@@ -106,16 +107,16 @@ fn second_deny_aborts_the_turn() {
 }
 
 #[test]
-fn allow_grants_the_host_across_tools() {
+fn allow_grants_the_host_across_tools_but_never_to_bash() {
     let steps = vec![
         vec![fetch("1", "https://ok.example.com/page")],
-        vec![bash("2", "curl -s https://ok.example.com/api")],
-        vec![bash("3", "curl -s https://ok.example.com/a && curl -s https://evil.example.com/b")],
+        vec![fetch("2", "https://ok.example.com/api")],
+        vec![bash("3", "curl -s https://ok.example.com/a")],
         vec![ModelEvent::Text("done".into())],
     ];
     let (e, rec) = engine(steps, "allow");
     run(&e);
     let r = rec.lock().unwrap();
-    assert_eq!(r.asked, 2, "WebFetch asked once; the same-host curl was covered by the net grant; the compound command with an unapproved host asked again");
-    assert_eq!(r.ran, ["WebFetch", "Bash", "Bash"]);
+    assert_eq!(r.asked, 2, "WebFetch asked once; the same-host WebFetch was covered by the net grant; the same-host curl asked - a host grant never covers a Bash command line");
+    assert_eq!(r.ran, ["WebFetch", "WebFetch", "Bash"]);
 }

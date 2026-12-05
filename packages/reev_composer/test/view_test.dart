@@ -831,6 +831,29 @@ void main() {
       expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '');
     });
 
+    testWidgets('an unmapped failure shows the native message, a mapped one says what to do',
+        (tester) async {
+      final f = _FakeSpeech();
+      final h = H(speech: f);
+      await h.mount(tester);
+      await tester.pump();
+      final mic = find.byKey(const ValueKey('composer-mic'));
+      String line() => tester
+          .widget<Text>(find.byKey(const ValueKey('composer-speech-error')))
+          .data!;
+      await tester.tap(mic);
+      await tester.pump();
+      f.ctrl.add(const SpeechFailure('UNKNOWN', 'recognizer error 99'));
+      await tester.pump();
+      expect(line(), contains('recognizer error 99'));
+      expect(line(), isNot(contains('(unknown)')));
+      await tester.tap(mic);
+      await tester.pump();
+      f.ctrl.add(const SpeechFailure('LANGUAGE_UNAVAILABLE', 'language pack not installed'));
+      await tester.pump();
+      expect(line(), contains('speech pack'));
+    });
+
     testWidgets('a failure puts the draft back and shows one line', (tester) async {
       final f = _FakeSpeech();
       final h = H(speech: f);

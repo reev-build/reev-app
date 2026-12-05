@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -83,6 +84,12 @@ class ComposerLabels {
     this.mic = 'Dictate',
     this.micStop = 'Stop dictation',
     this.speechFailed = 'Voice input failed.',
+    this.speechNoMatch = "Didn't catch that. Try again.",
+    this.speechPermission = 'Allow microphone access in system settings.',
+    this.speechNetwork = 'Voice input needs a connection.',
+    this.speechLanguage =
+        "This language isn't available for voice input. Install its speech pack in system settings.",
+    this.speechBusy = 'Voice input is busy. Try again in a moment.',
     this.modelRefused = 'Model switch refused.',
   });
 
@@ -113,6 +120,10 @@ class ComposerLabels {
   /// line a failed dictation shows. The l10n lane owns the real keys; these
   /// English stand-ins keep the composer usable until they land.
   final String mic, micStop, speechFailed;
+
+  /// Actionable failure lines per native code family (English until the l10n
+  /// lane adds the catalog keys).
+  final String speechNoMatch, speechPermission, speechNetwork, speechLanguage, speechBusy;
 
   /// The line a refused model switch shows, before the host's reason. Another
   /// English stand-in like [speechFailed]: the l10n lane owns the real key.
@@ -676,7 +687,11 @@ class _State extends ConsumerState<ReevComposerView> {
     } catch (e) {
       // Could not start: the draft was never touched, so only the mic goes
       // back to idle and the error shows once.
-      _endDictation(error: _speechErrorText(e is PlatformException ? e.code : null));
+      debugPrint('reev/speech listen failed: $e');
+      _endDictation(
+          error: e is PlatformException
+              ? _speechErrorText(e.code, e.message)
+              : _speechErrorText(null, '$e'));
       await _safeCancel();
     } finally {
       _micStarting = false;
@@ -693,10 +708,11 @@ class _State extends ConsumerState<ReevComposerView> {
         // The native side ends the session on `final`; the extra stop is a
         // no-op when it already has, and guarantees the recognizer is free.
         unawaited(_safe(_speech.stop));
-      case SpeechFailure(:final code):
+      case SpeechFailure(:final code, :final message):
         // Back to the pre-dictation draft, error shown once.
+        debugPrint('reev/speech error: $code $message');
         _applyDictation('');
-        _endDictation(error: _speechErrorText(code));
+        _endDictation(error: _speechErrorText(code, message));
         unawaited(_safeCancel());
     }
   }
@@ -742,11 +758,33 @@ class _State extends ConsumerState<ReevComposerView> {
     }
   }
 
-  String _speechErrorText(String? code) {
-    final c = code?.trim();
-    return c == null || c.isEmpty
-        ? widget.labels.speechFailed
-        : '${widget.labels.speechFailed} (\u2066$c\u2069)';
+  /// Known codes get a line that says what to do; anything else shows the
+  /// native code and message (the recognizer's own integer lives in the
+  /// message), so an unmapped failure is never just "unknown".
+  String _speechErrorText(String? code, [String? message]) {
+    final l = widget.labels;
+    final c = (code ?? '').trim().toUpperCase();
+    switch (c) {
+      case 'NO_MATCH':
+      case 'SPEECH_TIMEOUT':
+        return l.speechNoMatch;
+      case 'PERMISSION_DENIED':
+        return l.speechPermission;
+      case 'NETWORK':
+      case 'NETWORK_TIMEOUT':
+        return l.speechNetwork;
+      case 'LANGUAGE_NOT_SUPPORTED':
+      case 'LANGUAGE_UNAVAILABLE':
+        return l.speechLanguage;
+      case 'BUSY':
+      case 'TOO_MANY_REQUESTS':
+        return l.speechBusy;
+    }
+    final m = message?.trim() ?? '';
+    final detail = [if (c.isNotEmpty) c, if (m.isNotEmpty) m].join(': ');
+    return detail.isEmpty
+        ? l.speechFailed
+        : '${l.speechFailed} (\u2066$detail\u2069)';
   }
 
   /// The mic: a fixed 48dp target beside the context ring, sized and coloured

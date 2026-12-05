@@ -12,8 +12,37 @@ use crate::types::Mode;
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, RwLock};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
+
+/// How long the output readers get to drain after the child has exited. A hook's output lands
+/// before the child exits; a pipe still open after this grace is held by a DESCENDANT the child
+/// left behind (a backgrounded shell job, a daemon it spawned). Killing the child does not close
+/// pipes its descendants inherited - on some platforms it never closes them at all - so this
+/// deadline IS the mechanism that keeps a turn from hanging, not a fallback for the normal case.
+/// When the OS does close the pipes, both readers finish long before it and the deadline costs
+/// nothing.
+///
+/// The cost of the grace, stated where the number is: a descendant that legitimately writes to the
+/// pipe AFTER the child exits loses that output. Accepted - the hook contract's output is what the
+/// child itself printed; anything a daemon writes later was never addressed to this turn.
+const PIPE_DRAIN_GRACE: Duration = Duration::from_secs(2);
+
+/// Stalled commands already warned about, keyed `session:command`: a hook whose descendant holds
+/// the pipe stalls on EVERY turn that runs it, and a warning that fires every turn is one people
+/// learn to ignore. One warning per command per session, no count.
+fn warn_stall_once(sid: &str, cmd: &str, pid: u32) {
+    use std::sync::OnceLock;
+    static SEEN: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    let key = format!("{sid}:{cmd}");
+    let mut seen = SEEN.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    if seen.insert(key) {
+        log::warn!(
+            "REEV_HOOK `{cmd}` (pid {pid}) exited but its output pipe stayed open past {PIPE_DRAIN_GRACE:?}: a descendant process is holding it. Returning the output read so far; the hook's own exit code still decides the outcome. Further stalls of this hook in this session are not logged."
+        );
+    }
+}
 
 type WorkspaceHooks = Arc<dyn Fn(&str) -> Vec<Value> + Send + Sync>;
 pub struct CommandHookRunner {
@@ -156,15 +185,38 @@ fn run_command(cmd: &str, args: Option<&Vec<Value>>, cwd: &str, input: &str, tim
     }
     let mut so = child.stdout.take()?;
     let mut se = child.stderr.take()?;
-    let t1 = std::thread::spawn(move || {
-        let mut b = vec![];
-        let _ = so.read_to_end(&mut b);
-        String::from_utf8_lossy(&b).into_owned()
-    });
-    let t2 = std::thread::spawn(move || {
-        let mut b = vec![];
-        let _ = se.read_to_end(&mut b);
-        String::from_utf8_lossy(&b).into_owned()
+    // Readers append as bytes arrive (not on EOF only), so a pipe a descendant never closes still
+    // yields everything the hook actually printed before the deadline. `done` fires once per closed
+    // pipe; a send that never comes is what the deadline below exists for.
+    let (done, drained) = mpsc::channel::<u8>();
+    let out_buf: Arc<Mutex<String>> = Arc::default();
+    let err_buf: Arc<Mutex<String>> = Arc::default();
+    let pump = |mut pipe: std::process::ChildStdout, buf: Arc<Mutex<String>>, done: mpsc::Sender<u8>| {
+        std::thread::spawn(move || {
+            let mut chunk = [0u8; 8192];
+            loop {
+                match pipe.read(&mut chunk) {
+                    Ok(0) => break,
+                    Ok(n) => buf.lock().unwrap_or_else(|e| e.into_inner()).push_str(&String::from_utf8_lossy(&chunk[..n])),
+                    Err(_) => break,
+                }
+            }
+            let _ = done.send(0);
+        })
+    };
+    pump(so, out_buf.clone(), done.clone());
+    let se_done = done.clone();
+    let err_buf2 = err_buf.clone();
+    std::thread::spawn(move || {
+        let mut chunk = [0u8; 8192];
+        loop {
+            match se.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => err_buf2.lock().unwrap_or_else(|e| e.into_inner()).push_str(&String::from_utf8_lossy(&chunk[..n])),
+                Err(_) => break,
+            }
+        }
+        let _ = se_done.send(0);
     });
     let end = Instant::now() + timeout;
     let code = loop {
@@ -181,7 +233,24 @@ fn run_command(cmd: &str, args: Option<&Vec<Value>>, cwd: &str, input: &str, tim
             Err(_) => return None,
         }
     };
-    Some(Run { code, stdout: t1.join().unwrap_or_default(), stderr: t2.join().unwrap_or_default() })
+    // Bounded drain: the child is gone, so its own output is already in the pipes. Wait for both
+    // readers, but never past the grace - a descendant can hold them open forever.
+    let drain_end = Instant::now() + PIPE_DRAIN_GRACE;
+    let mut closed = 0u8;
+    let mut stalled = false;
+    while closed < 2 {
+        let left = drain_end.saturating_duration_since(Instant::now());
+        if left.is_zero() || drained.recv_timeout(left).is_err() {
+            stalled = true;
+            break;
+        }
+        closed += 1;
+    }
+    let take = |b: &Arc<Mutex<String>>| b.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if stalled {
+        warn_stall_once(sid, cmd, child.id());
+    }
+    Some(Run { code, stdout: take(&out_buf), stderr: take(&err_buf) })
 }
 
 pub(crate) fn shell() -> &'static str {
@@ -312,6 +381,31 @@ mod tests {
         runner.set_hooks(vec![json!({"event": "SessionStart", "command": "echo hi"})]);
         let out = runner.run(&HookEvent::SessionStart { source: "startup".into() }, Mode::Build, true, "s1", "/tmp");
         assert_eq!(out.context.as_deref(), Some("hi"), "{out:?}");
+    }
+
+    #[test]
+    fn a_hook_whose_descendant_holds_the_pipe_does_not_hang() {
+        // The child exits at once but leaves `sleep 30` holding the stdout/stderr pipes it inherited.
+        // Killing the child never closes them, so only the drain deadline can bound the wait - this is
+        // the Android-style park: the process is gone, the pipe is not.
+        let h = r(vec![json!({"event": "UserPromptSubmit", "command": "echo started; sleep 30 &"})]);
+        let t0 = Instant::now();
+        let o = h.run(&HookEvent::UserPromptSubmit { prompt: "hi".into() }, Mode::Build, false, "s", "/tmp");
+        let took = t0.elapsed();
+        assert!(took < Duration::from_secs(10), "the drain deadline must bound the wait, took {took:?}");
+        assert_eq!(o.context.as_deref(), Some("started"), "output printed before the stall is kept: {o:?}");
+    }
+
+    #[test]
+    fn a_large_hook_output_survives_the_stall_path() {
+        // 20 KiB, well past one 8 KiB read: a per-chunk append that lost a boundary byte would show
+        // up here as a short tail. The descendant then holds the pipe so the stall path is the one
+        // under test, not the normal drain.
+        let h = r(vec![json!({"event": "UserPromptSubmit", "command": "head -c 20000 /dev/zero | tr '\\0' 'a'; sleep 30 &"})]);
+        let o = h.run(&HookEvent::UserPromptSubmit { prompt: "hi".into() }, Mode::Build, false, "big", "/tmp");
+        let c = o.context.expect("stdout becomes context");
+        assert_eq!(c.len(), 20000, "every byte before the stall is kept, got {}", c.len());
+        assert!(c.ends_with('a'), "the tail survives the chunk boundaries");
     }
 
     #[test]

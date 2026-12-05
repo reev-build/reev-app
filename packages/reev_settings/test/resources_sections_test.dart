@@ -281,16 +281,21 @@ void main() {
   });
 
   group('BrowserSection', () {
-    testWidgets('action rows are hidden without hub hooks', (t) async {
+    testWidgets('unwired actions are present but not tappable', (t) async {
       final c = SettingsController.fixture();
       await pumpAt(
         t,
         settingsApp(section: SettingsSectionId.browser, controller: c),
         phone,
       );
-      // No import / clear-cache / clear-all buttons without callbacks:
-      // nothing dead on screen.
-      expect(find.byType(ReevButton), findsNothing);
+      // Reference BrowserSettingsSection: the import row is always rendered
+      // and its action is disabled wherever the native import is missing.
+      // Clear actions with no hook are still not rendered at all.
+      final import = find.byType(ReevButton);
+      expect(import, findsOneWidget);
+      expect(t.widget<ReevButton>(import).onPressed, isNull);
+      expect(find.text('Import browser data'), findsOneWidget);
+      expect(find.text('Clear cache'), findsNothing);
       expect(realException(t), isNull);
     });
 

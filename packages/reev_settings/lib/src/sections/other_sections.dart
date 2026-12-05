@@ -207,39 +207,48 @@ class BrowserSection extends StatelessWidget {
                 },
               ),
             ),
-            if (scope.env.isDesktop && sc.onBrowserImport != null)
-              actionRow(
-                l.settingsBrowserImportTitle,
-                l.settingsBrowserImportDescription,
-                l.settingsBrowserImportAction,
-                onPressed: sc.onBrowserImport,
-              ),
-          ],
-        ),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SettingsSubheading(title: l.settingsBrowserSecuritySection),
-            const SizedBox(height: 12),
-            SettingsGroupCard(
-              children: [
-                SettingsRow(
-                  label: l.settingsEmbeddedBrowserAllowInsecureCertificates,
-                  description: l
-                      .settingsEmbeddedBrowserAllowInsecureCertificatesDescription,
-                  control: switchControl(
-                    l.settingsEmbeddedBrowserAllowInsecureCertificates,
-                    sc.allowInsecureCerts,
-                    (v) {
-                      sc.update((s) => s.allowInsecureCerts = v);
-                      sc.onAllowInsecureCertsChanged?.call(v);
-                    },
-                  ),
-                ),
-              ],
+            // Reference BrowserSettingsSection: this row is present on every
+            // platform and its action is disabled wherever the native import
+            // is unavailable (operationDisabled = !nativeActionsAvailable,
+            // which is desktop-only). Present-but-disabled, not hidden: the
+            // row explains what the feature is and cannot be tapped.
+            actionRow(
+              l.settingsBrowserImportTitle,
+              l.settingsBrowserImportDescription,
+              l.settingsBrowserImportAction,
+              onPressed: scope.env.isDesktop ? sc.onBrowserImport : null,
             ),
           ],
         ),
+        // Certificate policy is configurable only where the built-in browser
+        // is the desktop one: the reference renders this group only when
+        // isDesktop, and our Android WebView host has no SslError override at
+        // all, so a switch there would persist a value nothing reads.
+        if (scope.env.isDesktop)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SettingsSubheading(title: l.settingsBrowserSecuritySection),
+              const SizedBox(height: 12),
+              SettingsGroupCard(
+                children: [
+                  SettingsRow(
+                    label: l.settingsEmbeddedBrowserAllowInsecureCertificates,
+                    description: l
+                        .settingsEmbeddedBrowserAllowInsecureCertificatesDescription,
+                    control: switchControl(
+                      l.settingsEmbeddedBrowserAllowInsecureCertificates,
+                      sc.allowInsecureCerts,
+                      (v) {
+                        sc.update((s) => s.allowInsecureCerts = v);
+                        sc.onAllowInsecureCertsChanged?.call(v);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

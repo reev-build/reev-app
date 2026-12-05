@@ -942,7 +942,7 @@ pub const EXEC_ROOTFS_ASSET: &str = "debian-rootfs.tar.xz";
 /// listener task so no `cfg` field has to be captured piecemeal.
 #[derive(Clone)]
 struct ExecBoot {
-    boot: Arc<Bootstrap>,
+    boot: Arc<reev_supervisor::Bootstrap>,
     profile: Arc<reev_services::execution_profile::ExecutionProfileService>,
     workspace: PathBuf,
     native: PathBuf,

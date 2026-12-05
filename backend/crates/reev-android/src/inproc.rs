@@ -118,7 +118,7 @@ pub fn build_agent_allow(
     // on the channel session events already use instead of being written to stderr and dropped.
     let plugin_sink: reev_extensions::plugins_agent::NotifySink = {
         let e = eng.clone();
-        Arc::new(move |m: &str, p: serde_json::Value| e.notify_host(m, p))
+        Arc::new(move |m: &str, p: serde_json::Value| { e.host_notify(m, p); })
     };
     let pa = reev_extensions::plugins_agent::PluginsAgent::with_parts(
         files_dir,

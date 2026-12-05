@@ -347,26 +347,17 @@ class StateSessionController implements pane.SessionPaneController {
         turnId.isEmpty ? _userRowId() : _userRowId(turnId: turnId);
   }
 
-  /// The newest realUser row, or the newest one belonging to [turnId]. Only
-  /// rows the user typed count: the projection also carries background and
-  /// goal context as user rows, and retrying one of those would rewrite the
-  /// wrong turn.
-  String? _userRowId({String? turnId}) {
-    String? id;
-    var best = -1;
-    for (final e in _raw.entries) {
-      final r = e.value;
-      if ('${r['kind']}' != 'userInput') continue;
-      if ('${r['origin'] ?? 'realUser'}' != 'realUser') continue;
-      if (turnId != null && '${r['turnId'] ?? ''}' != turnId) continue;
-      final n = int.tryParse(e.key) ?? -1;
-      if (n > best) {
-        best = n;
-        id = e.key;
-      }
-    }
-    return id;
-  }
+  /// The newest realUser row, or the newest one belonging to [turnId].
+  String? _userRowId({String? turnId}) =>
+      newestRealUserRowId(_raw, turnId: turnId);
+
+  /// The only user row the edit affordance may appear on.
+  ///
+  /// The host truncates the conversation at the edited message and reruns from
+  /// there, and it refuses any target that is not the latest real user query
+  /// (guard.latestQueryEditOnly). Offering the pencil on an older row would
+  /// therefore produce a refusal toast instead of an editor.
+  String? get editableUserRowId => _userRowId();
 
   /// `control.lastError` is the bridge's field for a turn that ended in error.
   /// The failures this app already claims with their own banner (model config,
@@ -556,7 +547,9 @@ class StateSessionController implements pane.SessionPaneController {
   /// v4 `cancelBackgroundWork {workId}`. Null when the transport is not WS.
   final Future<void> Function(String workId)? cancelWorkFn;
 
-  @override
+  /// Not on [pane.SessionPaneController]: the status panel gets this as its
+  /// onCancelWork callback directly (session_screen.dart), so there is nothing
+  /// to override and the annotation that used to sit here was stale.
   Future<void> cancelBackgroundWork(String workId) async {
     final f = cancelWorkFn;
     if (f == null) return;
@@ -1913,3 +1906,28 @@ Map<String, dynamic> editUserQueryPayload({
       'attachments': attachments,
       'conversationQuotes': conversationQuotes,
     };
+
+/// The newest realUser userInput row id, or the newest one in [turnId].
+///
+/// Only rows the user typed count: the projection also carries background and
+/// goal context as user rows, and editing one of those would rewrite a turn the
+/// user never wrote.
+String? newestRealUserRowId(
+  Map<String, Map<String, dynamic>> raw, {
+  String? turnId,
+}) {
+  String? id;
+  var best = -1;
+  for (final e in raw.entries) {
+    final r = e.value;
+    if ('${r['kind']}' != 'userInput') continue;
+    if ('${r['origin'] ?? 'realUser'}' != 'realUser') continue;
+    if (turnId != null && '${r['turnId'] ?? ''}' != turnId) continue;
+    final n = int.tryParse(e.key) ?? -1;
+    if (n > best) {
+      best = n;
+      id = e.key;
+    }
+  }
+  return id;
+}

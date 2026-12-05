@@ -649,7 +649,12 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       // Render-level gate too: a reasoning row that survives the
       // controller filter still respects the setting (default off).
       showReasoning: ref.read(showReasoningProvider),
-      onEditUserInput: widget.readOnly || _c.editUserQueryFn == null
+      // The pencil is offered on the newest real user message only: the host
+      // refuses any other target (guard.latestQueryEditOnly), so anywhere else
+      // it would promise an editor and deliver a refusal toast.
+      onEditUserInput: widget.readOnly ||
+              _c.editUserQueryFn == null ||
+              '${row.id}' != _c.editableUserRowId
           ? null
           : (rowId) => _editUserMessage(context, '$rowId'),
       onForkAssistant: widget.readOnly || _c.forkAssistantFn == null

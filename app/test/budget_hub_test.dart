@@ -55,7 +55,10 @@ void main() {
 
     await setBudget(rpc, 7);
     await setBudget(rpc, null);
-    await approveBudgetOverrun(rpc, 's9');
+    final n = await approveBudgetOverrun(rpc, 's9');
+    expect(n, isNull); // fake reply had no approved count
+    await expectLater(approveBudgetOverrun(rpc, ''), throwsArgumentError);
+    expect(calls.length, 3); // the empty id never reached the rpc
     expect(calls[0].$1, budgetSetMethod);
     expect(calls[0].$2, [{'daily': {'usd': 7.0}}]);
     expect(calls[1].$2, [{'daily': {'usd': null}}]);

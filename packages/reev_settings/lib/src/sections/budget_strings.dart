@@ -41,6 +41,17 @@ class BudgetStrings {
       _t('Budget is not available on this device', 'الميزانية غير متاحة على هذا الجهاز');
   String get exceededTitle => _t('Budget reached', 'تم الوصول إلى الميزانية');
   String get approve => _t('Approve overrun', 'الموافقة على التجاوز');
+  /// Shown before the tap whenever a daily row is also exceeded.
+  String get approveLiftsDaily => _t(
+    'Approving also lifts the daily limit: spending is allowed past it for the rest of the day, until you save the limits again.',
+    'الموافقة ترفع الحد اليومي أيضًا: يُسمح بالإنفاق بعده لبقية اليوم، إلى أن تحفظ الحدود مرة أخرى.',
+  );
+
+  /// Shown after approve when the backend lifted more than the session row.
+  String get approvedLiftedDaily => _t(
+    'Approved. This also lifted the daily limit for the rest of the day.',
+    'تمت الموافقة. وهذا رفع الحد اليومي أيضًا لبقية اليوم.',
+  );
   String get approved => _t('Overrun approved', 'تمت الموافقة على التجاوز');
   String get approvedNote => _t(
     'Overrun approved. Model calls are allowed past the limit.',

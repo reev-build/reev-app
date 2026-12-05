@@ -33,8 +33,12 @@ Future<void> setBudget(HostRpcArgs rpc, double? dailyUsd) =>
     rpc(budgetSetMethod, budgetSetPatch(dailyUsd));
 
 /// budget.approve requires a sessionId (backend: "sessionId is required").
-Future<void> approveBudgetOverrun(HostRpcArgs rpc, String sessionId) =>
-    rpc(budgetApproveMethod, budgetApproveArgs(sessionId));
+/// Returns the backend's approved-row count (null if the reply had none).
+/// Approves EVERY exceeded row, session and daily; see budgetApproveArgs.
+Future<int?> approveBudgetOverrun(HostRpcArgs rpc, String sessionId) async =>
+    BudgetApproveResult.countFrom(
+      await rpc(budgetApproveMethod, budgetApproveArgs(sessionId)),
+    );
 
 /// A null budget is an answer (channel missing: card says "unavailable"), so
 /// a loaded null is ready; loadStateOf would keep it "connecting" forever.

@@ -1056,7 +1056,7 @@ class SettingsController extends ChangeNotifier {
   /// a hook the matching control is hidden. [onBudgetSet] null limit removes
   /// the limit.
   Future<String?> Function(double? limitUsd)? onBudgetSet;
-  Future<String?> Function()? onBudgetApprove;
+  Future<BudgetApproveResult> Function()? onBudgetApprove;
   List<ArchivedSession> archived;
   List<ShortcutItem> shortcuts;
   String? userName;

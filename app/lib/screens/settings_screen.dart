@@ -313,16 +313,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     };
     _c.onBudgetApprove = () async {
       final rpc = ref.read(hostRpcArgsProvider);
-      if (rpc == null) return hubErrorText(context, 'fault.service.unavailable');
+      if (rpc == null) {
+        return BudgetApproveResult(error: hubErrorText(context, 'fault.service.unavailable'));
+      }
+      // Never send an empty id: the backend accepts "" and would approve the
+      // daily rows with no session behind it.
       final sid = ref.read(activeSessionIdProvider);
-      if (sid == null) return BudgetStrings.of(context).noSession;
+      if (sid == null || sid.trim().isEmpty) {
+        return BudgetApproveResult(error: BudgetStrings.of(context).noSession);
+      }
       try {
-        await approveBudgetOverrun(rpc, sid);
+        final n = await approveBudgetOverrun(rpc, sid);
         ref.invalidate(budgetProvider);
-        return null;
+        return BudgetApproveResult(approved: n);
       } catch (e) {
-        if (!mounted) return e.toString();
-        return hubErrorText(context, e);
+        return BudgetApproveResult(error: mounted ? hubErrorText(context, e) : e.toString());
       }
     };
     _c.onSubagentSave = (editing, next) => saveSubagent(ref, editing, next);

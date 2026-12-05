@@ -95,7 +95,19 @@ class _BudgetSectionState extends State<BudgetSection> {
   Future<void> _approve() async {
     final h = _c.onBudgetApprove;
     if (h == null) return;
-    await _run(h, BudgetStrings.of(context).approved);
+    final s = BudgetStrings.of(context);
+    setState(() {
+      _busy = true;
+      _msg = null;
+    });
+    final r = await h();
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _msgOk = r.error == null;
+      // The returned count, not local state, decides the daily sentence.
+      _msg = r.error ?? (r.liftedMore ? s.approvedLiftedDaily : s.approved);
+    });
   }
 
   @override
@@ -150,6 +162,15 @@ class _BudgetSectionState extends State<BudgetSection> {
                       ),
                     ),
                     if (b.blocking && _c.onBudgetApprove != null) ...[
+                      if (b.approveLiftsDaily)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(
+                            s.approveLiftsDaily,
+                            key: const ValueKey('budget-approve-warning'),
+                            style: t.sm.copyWith(color: c.foreground, height: 1.4),
+                          ),
+                        ),
                       const SizedBox(height: 8),
                       Align(
                         alignment: AlignmentDirectional.centerStart,

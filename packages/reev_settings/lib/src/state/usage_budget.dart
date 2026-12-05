@@ -97,6 +97,12 @@ class UsageBudget {
 
   bool get blocking => blockingRow != null;
 
+  /// A daily row (any unit) is exceeded and not approved. budget.approve
+  /// approves every exceeded row, so approving now also lifts the daily
+  /// limit; the card says so before the user taps.
+  bool get approveLiftsDaily =>
+      rows.any((r) => r.scope == 'daily' && r.exceeded && !r.approved);
+
   /// Over a limit, but every such row is approved.
   bool get overrunApproved =>
       !blocking && usdRows.any((r) => r.limit != null && r.exceeded && r.approved);
@@ -125,10 +131,31 @@ List<Object?> budgetSetPatch(double? dailyUsd) => [
   },
 ];
 
-/// `budget.approve` args. The backend requires a sessionId.
-List<Object?> budgetApproveArgs(String sessionId) => [
-  {'sessionId': sessionId},
-];
+/// `budget.approve` args. The backend requires a sessionId and, once it has
+/// one, approves EVERY exceeded row (session and daily, any unit). An empty
+/// id passes its validation and would approve the daily rows with no session
+/// at all, so an empty or blank id is refused here and never sent.
+List<Object?> budgetApproveArgs(String sessionId) {
+  if (sessionId.trim().isEmpty) {
+    throw ArgumentError.value(sessionId, 'sessionId', 'must not be empty');
+  }
+  return [
+    {'sessionId': sessionId},
+  ];
+}
+
+/// Outcome of a budget.approve call from the Budget card. [approved] is the
+/// backend's `{"approved": <count>}`; more than one means rows beyond the
+/// session row were lifted (the daily limit).
+class BudgetApproveResult {
+  const BudgetApproveResult({this.error, this.approved});
+  final String? error;
+  final int? approved;
+  bool get liftedMore => (approved ?? 0) > 1;
+
+  static int? countFrom(Object? reply) =>
+      reply is Map && reply['approved'] is num ? (reply['approved'] as num).toInt() : null;
+}
 
 /// `budget.get` args; sessionId is optional and adds session-scope rows.
 List<Object?> budgetGetArgs([String? sessionId]) => [
@@ -157,6 +184,14 @@ class BudgetExceeded implements Exception {
   /// available here, so this reads the text and nothing else, and amounts
   /// come only from a budget.get status row ([BudgetExceeded.from]). No
   /// second path for structured error fields: it could never be verified.
+  ///
+  /// Where it matches: the failed turn, `turn.failed.error.message`, which
+  /// reads "model error (budget_exceeded): <scope> <unit> budget reached
+  /// (<used> of <limit>); approve to continue". A structured field also
+  /// exists (`session.updated` model_error, `detail.kind == "budget_exceeded"`)
+  /// but is not read here. The unattended-automation budget message
+  /// ("budget exceeded: N tokens", with a space) must NOT match: keep the
+  /// underscore and the "budget reached ... approve to continue" phrase.
   static BudgetExceeded? tryParse(Object? error) {
     if (error is BudgetExceeded) return error;
     return _isStop('$error') ? const BudgetExceeded() : null;

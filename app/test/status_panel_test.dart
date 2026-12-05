@@ -5,6 +5,7 @@ import 'package:reev_app/app.dart';
 import 'package:reev_app/router.dart';
 import 'package:reev_app/screens/active_composer_base.dart';
 import 'package:reev_app/shell/app_state.dart';
+import 'package:reev_app/shell/host_services.dart';
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
@@ -90,7 +91,8 @@ ConversationFrame populated() => ConversationFrame.snapshot(
       toSeq: 1,
     );
 
-Future<void> pump(WidgetTester t, ConversationFrame frame, {Size? size}) async {
+Future<void> pump(WidgetTester t, ConversationFrame frame,
+    {Size? size, HostRpc? rpc}) async {
   t.view.physicalSize = size ?? const Size(1080, 2400);
   t.view.devicePixelRatio = 3;
   addTearDown(t.view.reset);
@@ -100,6 +102,7 @@ Future<void> pump(WidgetTester t, ConversationFrame frame, {Size? size}) async {
       localeProvider.overrideWith((_) => const Locale('en')),
       conversationTransportProvider.overrideWithValue(tr),
       composerPortProvider.overrideWithValue(_Port()),
+      if (rpc != null) hostRpcProvider.overrideWith((_) => rpc),
       themeModeProvider.overrideWith((_) => ReevThemeMode.zaiDark),
       activeComposerBaseProvider.overrideWith((_) => (
             workspace: const WorkspaceKey('/w'),
@@ -125,6 +128,47 @@ Future<void> expandPanel(WidgetTester t) async {
   await t.pump(const Duration(milliseconds: 400));
 }
 
+/// host/git/refresh with two changed files, 7+5 added and 2 removed.
+Future<Object?> _gitRpc(String m, Map<String, dynamic> p) async {
+  if (m == 'host/git/refresh') {
+    return {
+      'summary': {
+        'workspacePath': '/w',
+        'isGitAvailable': true,
+        'isRepository': true,
+        'isDirty': true,
+      },
+      'unstagedChanges': [
+        {
+          'path': '/w/a.dart',
+          'repoRelativePath': 'a.dart',
+          'workspaceRelativePath': 'a.dart',
+          'kind': 'modified',
+          'section': 'unstaged',
+          'added': 7,
+          'removed': 2,
+        },
+        {
+          'path': '/w/b.dart',
+          'repoRelativePath': 'b.dart',
+          'workspaceRelativePath': 'b.dart',
+          'kind': 'added',
+          'section': 'staged',
+          'added': 5,
+          'removed': 0,
+        },
+      ],
+      'stagedChanges': [],
+    };
+  }
+  return null;
+}
+
+Future<Object?> _gitRpcDown(String m, Map<String, dynamic> p) async {
+  if (m == 'host/git/refresh') throw StateError('git unavailable');
+  return null;
+}
+
 void main() {
   setUpAll(loadReevTestFonts);
 
@@ -138,7 +182,7 @@ void main() {
     expect(capsule, findsOneWidget);
     expect(t.getRect(capsule).height, lessThanOrEqualTo(40),
         reason: 'the capsule is a chip, not the card');
-    expect(find.text('Background work (2)'), findsNothing);
+    expect(find.text('Background work (1)'), findsNothing);
     // The capsule names what the session is doing: no plan here, so the goal.
     expect(
         t.widget<Text>(find.byKey(const Key('status-capsule-text'))).data,
@@ -152,14 +196,18 @@ void main() {
     expect(find.textContaining('Iteration 2'), findsOneWidget);
     expect(find.text('\u2066+2\u2069'), findsOneWidget);
 
-    // Works: header counts the two running works, not the completed one.
-    expect(find.text('Background work (2)'), findsOneWidget);
-    // Joined row: title comes from the backgroundWork, steps from the run.
+    // Terminals: the header counts running terminal works only; a workflow
+    // run belongs to the Workflows section (d238), so it is not counted here.
+    expect(find.text('Background work (1)'), findsOneWidget);
+    expect(find.text('pnpm test --filter settings'), findsOneWidget);
+    // Workflows: joined row, title from the backgroundWork and steps from the
+    // run, then the ended-run count.
+    expect(find.byKey(const Key('status-panel-workflows-header')), findsOneWidget);
+    expect(find.text('Workflows'), findsOneWidget);
     expect(find.text('Migrate settings to the new schema'), findsOneWidget);
     expect(find.text('\u20663/5\u2069'), findsOneWidget);
-    // Skew row: a running work with no run row still shows.
-    expect(find.text('pnpm test --filter settings'), findsOneWidget);
-    // A finished run is not in the works section.
+    expect(find.byKey(const Key('status-panel-ended-workflows')), findsOneWidget);
+    // A finished run is not in the live list.
     expect(find.text('Finished run'), findsNothing);
   });
 
@@ -177,11 +225,11 @@ void main() {
   testWidgets('the expanded card collapses back to the capsule', (t) async {
     await pump(t, populated(), size: const Size(1170, 2532));
     await expandPanel(t);
-    expect(find.text('Background work (2)'), findsOneWidget);
+    expect(find.text('Background work (1)'), findsOneWidget);
     await t.tap(find.byKey(const Key('status-collapse')));
     await t.pump();
     await t.pump(const Duration(milliseconds: 400));
-    expect(find.text('Background work (2)'), findsNothing);
+    expect(find.text('Background work (1)'), findsNothing);
     expect(find.byKey(const Key('status-capsule')), findsOneWidget);
     expect(t.takeException(), isNull);
   });
@@ -192,8 +240,28 @@ void main() {
     await pump(t, populated(), size: const Size(1170, 2532));
     expect(find.byType(ReevStatusPanel), findsOneWidget);
     await expandPanel(t);
-    expect(find.text('Background work (2)'), findsOneWidget);
+    expect(find.text('Background work (1)'), findsOneWidget);
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('the card shows the worktree line totals, summed per file',
+      (t) async {
+    await pump(t, populated(), rpc: _gitRpc);
+    await expandPanel(t);
+    // Two files, 12 added and 2 removed: the repository summary carries no
+    // totals, so they are summed from the per-file rows.
+    expect(find.text('2 files'), findsOneWidget);
+    expect(find.text('\u2066+12\u2069'), findsOneWidget);
+    expect(find.text('\u2066-2\u2069'), findsOneWidget);
+  });
+
+  testWidgets('an unreadable repo shows no Git line at all', (t) async {
+    await pump(t, populated(), rpc: _gitRpcDown);
+    await expandPanel(t);
+    // "0 changes" and "could not read the repo" are different claims: a
+    // failed refresh draws nothing rather than zeros.
+    expect(find.text('2 files'), findsNothing);
+    expect(find.text('\u2066+12\u2069'), findsNothing);
   });
 
   testWidgets('status panel is absent when the session has no live content',

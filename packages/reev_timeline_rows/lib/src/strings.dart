@@ -67,6 +67,25 @@ const _en = <String, String>{
   'chat.statusPanel.todoWaitingFold': '{count} waiting',
   'chat.summaryPanel.showPanel': 'Expand status',
   'chat.summaryPanel.showMini': 'Collapse to capsule',
+  'chat.summaryPanel.displayMode': 'Status panel display mode',
+  'chat.summaryPanel.displayModeAuto': 'Auto expand',
+  // Was missing from this table while the capsule used it, so a session with
+  // file changes drew the raw key on the capsule (fixed in d238).
+  'chat.statusPanel.changes': 'Changes',
+  'chat.statusPanel.planFallback': 'Plan',
+  'chat.statusPanel.endedWorkflows': 'Ended workflows',
+  'chat.summaryPanel.runningBackgroundTasksMiniValue': '{count} background',
+  'chat.statusPanel.runningAgentsValue': '{count} running',
+  // Workflows / Agents sections of the status card (d238).
+  'chat.statusPanel.workflows': 'Workflows',
+  'chat.statusPanel.workflowsLive': '{count} live',
+  'chat.statusPanel.agents': 'Agents',
+  'chat.statusPanel.endedAgents': 'Ended agents',
+  // Run state words: the app's existing catalog text, same keys, so the two
+  // surfaces cannot drift.
+  'chat.toolCall.workflow.fallbackName': 'Workflow script',
+  'chat.toolCall.workflow.run.status.pending': 'Pending',
+  'chat.toolCall.workflow.run.status.running': 'Running',
   'chat.reasoning.thinking': 'Thinking',
   'chat.reasoning.thought': 'Thought',
   // Message action bar (reference ConversationRowView MessageActions).
@@ -175,6 +194,20 @@ const _ar = <String, String>{
   'chat.statusPanel.todoWaitingFold': '{count} منتظرة',
   'chat.summaryPanel.showPanel': 'توسيع الحالة',
   'chat.summaryPanel.showMini': 'الطيّ إلى كبسولة',
+  'chat.summaryPanel.displayMode': 'وضع عرض لوحة الحالة',
+  'chat.summaryPanel.displayModeAuto': 'توسيع تلقائي',
+  'chat.statusPanel.changes': 'التغييرات',
+  'chat.statusPanel.planFallback': 'خطة',
+  'chat.statusPanel.endedWorkflows': 'مسارات العمل المنتهية',
+  'chat.summaryPanel.runningBackgroundTasksMiniValue': '{count} في الخلفية',
+  'chat.statusPanel.runningAgentsValue': '{count} قيد التشغيل',
+  'chat.statusPanel.workflows': 'مسارات العمل',
+  'chat.statusPanel.workflowsLive': '{count} قيد التشغيل',
+  'chat.statusPanel.agents': 'الوكلاء',
+  'chat.statusPanel.endedAgents': 'الوكلاء المنتهون',
+  'chat.toolCall.workflow.fallbackName': 'سكربت مسار العمل',
+  'chat.toolCall.workflow.run.status.pending': 'معلّق',
+  'chat.toolCall.workflow.run.status.running': 'قيد التشغيل',
   'chat.reasoning.thinking': 'يفكّر',
   'chat.reasoning.thought': 'فكّر',
   // Arabic values machine drafted: add to the native review list.

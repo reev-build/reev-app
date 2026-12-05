@@ -64,12 +64,13 @@ void main() {
     ])));
     await expandPanel(t);
     // The reference hides Stop when no cancel handler is wired, and we have no
-    // cancelBackgroundWork at all. The panel's own collapse control (d206b) is
-    // the one tappable thing in the card, and it lives in the header, not on a
-    // work row.
+    // cancelBackgroundWork at all. The card's own chrome is the only tappable
+    // thing: the display-mode menu (d238) and the collapse control (d206b),
+    // both in the header, never on a work row.
     expect(find.byType(ButtonStyleButton), findsNothing);
-    expect(find.byType(InkWell), findsOneWidget);
+    expect(find.byType(InkWell), findsNWidgets(2));
     expect(find.byKey(const Key('status-collapse')), findsOneWidget);
+    expect(find.byKey(const Key('status-display-menu')), findsOneWidget);
     final onWorksRow = find.descendant(
       of: find.byKey(const Key('status-panel-works-header')),
       matching: find.byType(InkWell),

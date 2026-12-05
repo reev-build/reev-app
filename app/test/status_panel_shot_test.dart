@@ -1,17 +1,18 @@
 import 'dart:io';
 import 'dart:ui' as ui;
+
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Row;
 import 'package:reev_app/app.dart';
 import 'package:reev_app/router.dart';
-import 'package:reev_app/shell/app_state.dart';
 import 'package:reev_app/screens/active_composer_base.dart';
+import 'package:reev_app/shell/app_state.dart';
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
-import 'package:reev_session_pane/reev_session_pane.dart' show TimelineView;
 import 'package:reev_state/reev_state.dart';
 import 'package:reev_timeline_rows/reev_timeline_rows.dart';
 
@@ -52,98 +53,76 @@ class _Port implements ComposerPort {
 
 List<Row> rows() => [
       {'rowId': 1, 'kind': 'turnHeader', 'turnId': 't1'},
-      {'rowId': 2, 'kind': 'userInput', 'origin': 'realUser', 'text': 'شغّل الفحص ده', 'turnId': 't1'},
-      {'rowId': 3, 'kind': 'reasoning', 'text': 'Running the settings lane checks first.', 'turnId': 't1', 'durationMs': 4000},
-      {'rowId': 4, 'kind': 'toolCall', 'toolCallId': 'tc1', 'toolName': 'Bash', 'status': 'running',
-       'input': {'command': 'flutter test test/settings'}, 'turnId': 't1'},
-      {'rowId': 5, 'kind': 'assistantText', 'text': 'الفحص شغال، هرجعلك بالنتيجة.', 'turnId': 't1'},
+      {'rowId': 2, 'kind': 'userInput', 'origin': 'realUser', 'text': 'Ship the status panel', 'turnId': 't1'},
+      {'rowId': 3, 'kind': 'assistantText', 'text': 'On it.', 'turnId': 't1'},
     ];
 
-const _runs = {
-  'runs': [
-    {'runId': 'run-7', 'status': 'running', 'nodesSettled': 3, 'nodesTotal': 5},
-    {'runId': 'run-9', 'status': 'pending'},
-  ]
-};
-
-const _works = [
-  {'workId': 'run-7', 'kind': 'workflow', 'title': 'Migrate settings to the new schema', 'status': 'running'},
-  {'workId': 'work-bash', 'kind': 'bash', 'title': 'pnpm test --filter settings', 'status': 'running'},
-  {'workId': 'run-9', 'kind': 'workflow', 'title': 'Nightly API contract sweep', 'status': 'running'},
-];
-
-Map<String, dynamic> control({bool running = true}) => {
-      'canStop': running,
-      'activeWorks': [
-        {'startedAt': DateTime.now().millisecondsSinceEpoch - 42000}
-      ]
-    };
-
-ConversationFrame frame({
-  bool queue = false,
-  bool pausedQueue = false,
-  bool quota = false,
-  bool status = true,
-  bool running = true,
-}) =>
-    ConversationFrame.snapshot(
+/// One snapshot with something in every section the panel can show tonight:
+/// a live turn, a goal, queued inputs, one workflow run joined to its work,
+/// and one running work with no run row (the older-CLI skew case).
+ConversationFrame populated() => ConversationFrame.snapshot(
       ConversationSnapshot(
         seq: 1,
-        rows: RowsWindow(window: rows(), totalCount: 5, firstRowId: 1),
-        workflowRuns: status ? _runs : null,
+        rows: RowsWindow(window: rows(), totalCount: 3, firstRowId: 1),
+        workflowRuns: {
+          'runs': [
+            {'runId': 'run-7', 'status': 'running', 'nodesSettled': 3, 'nodesTotal': 5},
+            {'runId': 'run-done', 'status': 'completed'},
+          ]
+        },
         rest: {
-          'control': control(running: running),
-          if (status) 'goal': {'objective': 'Green the settings lane and ship the panel', 'iteration': 2, 'status': 'active'},
-          if (status) 'backgroundWorks': _works,
-          if (status)
-            'plan': {
-              'items': [
-                {'id': 'p1', 'content': 'Read the reference status panel', 'status': 'completed'},
-                {'id': 'p2', 'content': 'Move the panel to the top of the pane', 'status': 'completed'},
-                {'id': 'p3', 'content': 'Cut the collapse behaviour as d206b', 'status': 'inProgress'},
-                {'id': 'p4', 'content': 'Render it on the phone', 'status': 'pending'},
-              ],
-            },
-          'queue': {
-            'autoDrain': !pausedQueue,
-            'items': queue || pausedQueue
-                ? [
-                    {'queueItemId': 'q1', 'text': 'then the works list'},
-                    {'queueItemId': 'q2', 'text': 'and the panes'},
-                  ]
-                : <Map<String, dynamic>>[],
+          'control': {
+            'canStop': true,
+            'activeWorks': [
+              {'startedAt': DateTime.now().millisecondsSinceEpoch - 5000}
+            ]
           },
-          if (quota)
-            'quotaBanner': {
-              'kind': 'provider-limited',
-              'providerLimitedMessage': 'Provider rate limit reached, retrying in 30s',
-              'dismissKey': 'k1',
-              'dismissible': true,
-            },
+          'goal': {'objective': 'Green the settings lane', 'iteration': 2, 'status': 'active'},
+          'backgroundWorks': [
+            {'workId': 'run-7', 'kind': 'workflow', 'title': 'Migrate settings to the new schema', 'status': 'running'},
+            {'workId': 'work-bash', 'kind': 'bash', 'title': 'pnpm test --filter settings', 'status': 'running'},
+            {'workId': 'run-done', 'kind': 'workflow', 'title': 'Finished run', 'status': 'completed'},
+          ],
+          'plan': {
+            'items': [
+              {'id': 'p1', 'content': 'Map the settings lane', 'status': 'completed'},
+              {'id': 'p2', 'content': 'Port the status panel', 'status': 'in_progress'},
+              {'id': 'p3', 'content': 'Cut the patch', 'status': 'pending'},
+            ],
+          },
+          'subagents': {
+            'revision': 2,
+            'childSessionIds': ['c1', 'c2', 'c3'],
+            'running': [
+              {'childSessionId': 'c1', 'title': 'Map the settings lane', 'subagentType': 'Explore', 'startedAt': DateTime.now().millisecondsSinceEpoch - 84000, 'controlWorkId': 'w-c1', 'cancellable': true},
+              {'childSessionId': 'c2', 'title': 'Check the composer goldens', 'subagentType': 'Explore', 'startedAt': DateTime.now().millisecondsSinceEpoch - 320000},
+            ],
+          },
+          'queue': {
+            'autoDrain': true,
+            'items': [
+              {'queueItemId': 'q1', 'text': 'then the works list'},
+              {'queueItemId': 'q2', 'text': 'and the panes'},
+            ],
+          },
         },
       ),
       toSeq: 1,
     );
 
-Future<void> shot(WidgetTester t,
-    {required Size physical,
-    required double dpr,
-    required ConversationFrame f,
-    required String out,
-    double textScale = 1,
-    bool expand = false}) async {
-  t.view.physicalSize = physical;
-  t.view.devicePixelRatio = dpr;
-  if (textScale != 1) t.platformDispatcher.textScaleFactorTestValue = textScale;
-  addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+Future<void> pump(WidgetTester t, ConversationFrame frame,
+    {Size? size, String theme = 'dark', String locale = 'en'}) async {
+  t.view.physicalSize = size ?? const Size(1080, 2400);
+  t.view.devicePixelRatio = 3;
   addTearDown(t.view.reset);
   final tr = _Transport();
   await t.pumpWidget(ProviderScope(
     overrides: [
-      localeProvider.overrideWith((_) => const Locale('en')),
+      localeProvider.overrideWith((_) => Locale(locale)),
       conversationTransportProvider.overrideWithValue(tr),
       composerPortProvider.overrideWithValue(_Port()),
-      themeModeProvider.overrideWith((_) => ReevThemeMode.zaiDark),
+      themeModeProvider.overrideWith(
+          (_) => theme == 'light' ? ReevThemeMode.zaiLight : ReevThemeMode.zaiDark),
       activeComposerBaseProvider.overrideWith((_) => (
             workspace: const WorkspaceKey('/w'),
             scope: const ComposerScope('mobile', 'host', null),
@@ -154,95 +133,77 @@ Future<void> shot(WidgetTester t,
         child: ReevApp(router: buildRouter(initialLocation: Routes.session('s1')))),
   ));
   await t.pump(const Duration(milliseconds: 400));
-  tr.onFrame!('sub1', f);
-  for (var i = 0; i < 10; i++) {
+  tr.onFrame!('sub1', frame);
+  for (var i = 0; i < 8; i++) {
     await t.pump(const Duration(milliseconds: 150));
   }
-  if (expand) {
-    await t.tap(find.byKey(const Key('status-capsule')));
-    await t.pump();
-    for (var i = 0; i < 4; i++) {
-      await t.pump(const Duration(milliseconds: 150));
-    }
-  }
-  final panels = find.byType(ReevStatusPanel);
-  final timeline = t.getRect(find.byType(TimelineView));
-  final composer = t.getRect(find.byType(ReevComposerView));
-  final panelText = panels.evaluate().isEmpty
-      ? 'absent'
-      : '${t.getRect(panels).height.toStringAsFixed(1)}dp';
-  debugPrint('MEASURE $out panel=$panelText '
-      'timelineH=${timeline.height.toStringAsFixed(1)} '
-      'composerTop=${composer.top.toStringAsFixed(1)} '
-      'viewportH=${physical.height / dpr}');
+}
+
+/// d206b: the panel ships collapsed as a capsule (reference
+/// ConversationStatusPanel `variant === "mini"`); tapping it expands the card.
+Future<void> expandPanel(WidgetTester t) async {
+  final capsule = find.byKey(const Key('status-capsule'));
+  expect(capsule, findsOneWidget);
+  await t.tap(capsule);
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 400));
+}
+
+
+/// Renders the status panel exactly as the app mounts it: dark and light, en
+/// and ar, capsule and card, plus one card with the quota banner above the
+/// composer. Not a golden: the PNGs are written to /tmp/shot and never
+/// compared, so this harness reproduces every render attached to the patch.
+Future<void> shot(WidgetTester t, String name) async {
   await t.runAsync(() async {
     final b = t.renderObject<RenderRepaintBoundary>(find.byKey(const Key('shot')));
-    final img = await b.toImage(pixelRatio: dpr);
+    final img = await b.toImage(pixelRatio: 1);
     final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
     Directory('/tmp/shot').createSync(recursive: true);
-    File(out).writeAsBytesSync(bytes!.buffer.asUint8List());
+    File('/tmp/shot/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
   });
-  debugPrint('EXC ${t.takeException()}');
 }
 
 void main() {
   setUpAll(loadReevTestFonts);
 
-  testWidgets('390 common case: panel visible, no banners', (t) async {
-    await shot(t,
-        physical: const Size(1170, 2532),
-        dpr: 3,
-        f: frame(),
-        out: '/tmp/shot/status_panel_390_common.png');
-  });
+  for (final theme in ['dark', 'light']) {
+    for (final locale in ['en', 'ar']) {
+      testWidgets('status panel shots $theme $locale', (t) async {
+        await pump(t, populated(), theme: theme, locale: locale);
+        // Collapsed: the capsule at the pane's top edge, over the timeline.
+        await shot(t, 'status_capsule_${theme}_$locale');
+        await expandPanel(t);
+        await shot(t, 'status_card_${theme}_$locale');
+        // A platform channel the test host does not implement (connectivity)
+        // is a harness gap, not a render failure; anything else fails the shot.
+        final ex = t.takeException();
+        expect(ex == null || ex is MissingPluginException, isTrue,
+            reason: '$ex');
+      });
+    }
+  }
 
-  testWidgets('390 baseline: same session, panel suppressed (timeline room)', (t) async {
-    await shot(t,
-        physical: const Size(1170, 2532),
-        dpr: 3,
-        f: frame(status: false, running: false),
-        out: '/tmp/shot/status_panel_390_baseline.png');
-  });
-
-  testWidgets('390 banner case: panel gone, banners where they were', (t) async {
-    await shot(t,
-        physical: const Size(1170, 2532),
-        dpr: 3,
-        f: frame(queue: true, pausedQueue: true, quota: true),
-        out: '/tmp/shot/status_panel_390_banner.png');
-  });
-
-  testWidgets('390 d206b: collapsed capsule naming the current step', (t) async {
-    await shot(t,
-        physical: const Size(1170, 2532),
-        dpr: 3,
-        f: frame(),
-        out: '/tmp/shot/status_capsule_390.png');
-  });
-
-  testWidgets('390 d206b: the same panel tapped open', (t) async {
-    await shot(t,
-        physical: const Size(1170, 2532),
-        dpr: 3,
-        f: frame(),
-        out: '/tmp/shot/status_expanded_390.png',
-        expand: true);
-  });
-
-  testWidgets('320 d206b: capsule at 2x text scale', (t) async {
-    await shot(t,
-        physical: const Size(640, 1280),
-        dpr: 2,
-        f: frame(),
-        out: '/tmp/shot/status_capsule_320_2x.png',
-        textScale: 2);
-  });
-
-  testWidgets('wide: panel visible, no banners', (t) async {
-    await shot(t,
-        physical: const Size(1100, 900),
-        dpr: 1,
-        f: frame(),
-        out: '/tmp/shot/status_panel_wide.png');
+  testWidgets('status card with the quota banner', (t) async {
+    final base = populated();
+    await pump(
+        t,
+        ConversationFrame.snapshot(
+            ConversationSnapshot(
+                seq: 1,
+                rows: base.snapshot!.rows,
+                workflowRuns: base.snapshot!.workflowRuns,
+                rest: {
+                  ...base.snapshot!.rest,
+                  'quotaBanner': {
+                    'kind': 'provider-limited',
+                    'providerLimitedMessage': 'Provider rate limit reached',
+                    'dismissKey': 'k1',
+                  },
+                }),
+            toSeq: 1));
+    await expandPanel(t);
+    await shot(t, 'status_card_quota_dark_en');
+    expect(t.takeException(), isNull);
   });
 }

@@ -224,16 +224,9 @@ class _BodyState extends State<_Body> {
                   padding: const EdgeInsetsDirectional.fromSTEB(10, 0, 10, 4),
                   child: notice,
                 ),
-              // Reference SessionPane.tsx:5871: the status panel is the FIRST
-              // child of the conversation column, above the timeline, not a
-              // block above the composer. That is where the todo list lives
-              // ("Progress"), and it is what the user sees at the top of the
-              // screen when the agent writes a plan.
-              if (statusPanel != null)
-                Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(10, 2, 10, 4),
-                  child: statusPanel,
-                ),
+              // The status panel floats (below), not here: it used to be the
+              // first child of this column, which pushed the whole timeline
+              // down and made a 34dp capsule own a full row of the screen.
               Expanded(
                 child: st.subscriptionError != null
                     // Reference SessionSubscriptionErrorPanel: a subscription
@@ -302,6 +295,21 @@ class _BodyState extends State<_Body> {
                     sortKey: const OrdinalSortKey(0),
                     child: PaneHeader(
                         title: st.title, host: host, busy: st.connecting, style: widget.headerStyle)),
+              ),
+            // Reference ConversationStatusPanel.tsx:1975-2003: the panel is
+            // absolutely positioned at the conversation's top edge, right
+            // aligned, over the timeline (`pointer-events-none absolute top-0
+            // z-20 pt-4` + `inset-x-0 flex justify-end px-4`). In a
+            // single-column phone layout it must stay clear of the floating
+            // header, so it starts just under it.
+            if (statusPanel != null)
+              PositionedDirectional(
+                top: headerH + 4,
+                end: 10,
+                child: Semantics(
+                    container: true,
+                    sortKey: const OrdinalSortKey(0.75),
+                    child: statusPanel),
               ),
           ]),
         ),

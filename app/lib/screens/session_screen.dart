@@ -23,6 +23,7 @@ import '../shell/app_state.dart';
 import '../shell/followup_sync.dart';
 import '../shell/hub_error_text.dart';
 import '../shell/gen_ui_host.dart';
+import '../shell/git_summary.dart';
 import '../shell/host_services.dart';
 import '../shell/model_switch.dart';
 import '../shell/retry_stronger.dart';
@@ -916,7 +917,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   /// File changes are absent: their source is the workspace git state, which
   /// this route does not carry (the reference reads gitWorktreeChangeSummary,
   /// not the conversation snapshot), and a guessed summary is worse than none.
-  Widget? _statusPanel(BuildContext context, SessionPaneState st) {
+  Widget? _statusPanel(
+      BuildContext context, SessionPaneState st, GitWorktreeSummary? git) {
     // A banner does not hide the panel: the rate-limit and paused-queue
     // banners sit above the composer, the panel sits at the top of the pane,
     // so the two no longer compete for the same space (d236).
@@ -926,7 +928,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         st.goalObjective != null ||
         st.queued > 0 ||
         st.tasks.isNotEmpty ||
-        st.backgroundWorks.isNotEmpty;
+        st.backgroundWorks.isNotEmpty ||
+        git != null;
     if (!hasContent) return null;
     return ReevStatusPanel(
       // Only offer Stop when the transport can actually send the command;
@@ -951,18 +954,68 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
             },
           ),
       ],
+      // Read-only Git line, and absent when the repo could not be read:
+      // "0 changes" and "could not read the repo" are different claims.
+      files: git?.files,
+      additions: git?.added,
+      deletions: git?.removed,
+      // Terminals only: the Workflows section owns the workflow runs, so a
+      // run is not counted twice in one card.
       works: [
         for (final w in st.backgroundWorks)
-          ReevBackgroundWorkItem(
-            workId: w.workId,
-            title: w.title,
-            kind: w.kind,
+          if (w.kind != 'workflow')
+            ReevBackgroundWorkItem(
+              workId: w.workId,
+              title: w.title,
+              kind: w.kind,
+              settled: w.settled,
+              total: w.total,
+              cancellable: w.cancellable,
+            ),
+      ],
+      goalStatus: st.goalStatus,
+      runningBash: st.runningBash,
+      runningSubagent: st.runningSubagent,
+      sessionPlanTitle: st.sessionPlanTitle,
+      workflowRuns: [
+        for (final w in st.workflowRuns)
+          ReevWorkflowRunItem(
+            w.workId,
+            w.title,
             settled: w.settled,
             total: w.total,
+            workId: w.cancellable ? w.workId : null,
             cancellable: w.cancellable,
           ),
       ],
+      runningAgents: [
+        for (final a in st.runningAgents)
+          ReevRunningAgentItem(
+            a.id,
+            a.title,
+            startedAt: a.startedAt,
+            workId: a.workId,
+            cancellable: a.cancellable,
+          ),
+      ],
+      endedAgents: st.endedAgents,
+      endedWorkflows: _endedWorkflowCount(st),
     );
+  }
+
+  /// Workflow runs that have finished: the card's ended-run count. The capsule
+  /// keeps its entry visible after a run ends, so the count has to come from
+  /// the run projection, not from the live works list.
+  int _endedWorkflowCount(SessionPaneState st) {
+    final runs = _c.lastSnapshot?.workflowRuns?['runs'];
+    if (runs is! List) return 0;
+    var n = 0;
+    for (final r in runs) {
+      if (r is! Map) continue;
+      final status = '${r['status'] ?? ''}';
+      if (status.isNotEmpty && status != 'running' && status != 'pending') n++;
+    }
+    return n;
   }
 
   /// Start of the running turn, for the live working duration: the running
@@ -987,6 +1040,13 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   Widget _paneBody(
       BuildContext context, ChromeNotifier chrome, SessionPaneState st) {
     ref.watch(retryStrongerVerifiedRowProvider(widget.sessionId));
+    // Status card Git line. Watched here, in build, and handed to the panel
+    // builder: the builder runs during another widget's build, where watch is
+    // not allowed.
+    final wsPath = ref.read(activeComposerBaseProvider)?.workspace.path ?? '';
+    final gitSummary = wsPath.isEmpty
+        ? null
+        : ref.watch(gitWorktreeSummaryProvider(wsPath)).valueOrNull;
     return SessionPane(
       controller: _c,
       genUiHost: _genUiHost(),
@@ -995,7 +1055,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       genUiSessionId: widget.sessionId,
       rowBuilder: _row,
       composerBuilder: _composer,
-      statusPanelBuilder: _statusPanel,
+      statusPanelBuilder: (ctx, st) => _statusPanel(ctx, st, gitSummary),
       // A command sent but never confirmed is worse than a dead control when
       // the user does not know it exists: say so, let them dismiss. No resend
       // until the payload is persisted (see the morning list). The pane puts

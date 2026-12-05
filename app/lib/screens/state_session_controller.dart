@@ -727,6 +727,10 @@ class StateSessionController implements pane.SessionPaneController {
   /// The original wire row behind a pane row id.
   rs.Row? rawRow(String id) => _raw[id];
 
+  /// The last conversation snapshot, for host-side reads the pane state does
+  /// not carry (the status card's ended-run count).
+  rs.ConversationSnapshot? get lastSnapshot => _lastConv?.snapshot;
+
   /// Called on every conversation state change.
   rs.ConversationState? _lastConv;
 
@@ -825,6 +829,24 @@ class StateSessionController implements pane.SessionPaneController {
       goalIteration: _goalIteration(snap),
       queued: snap?.queueItems.length ?? 0,
       backgroundWorks: _backgroundWorkItems(snap),
+      goalStatus: _goalStatus(snap),
+      runningBash: _runningBashCount(snap),
+      runningSubagent: _runningSubagentCount(snap),
+      // No source yet: the reference reads the session's plan tool-call rows
+      // (conversationStatusPanelModel.ts:212-243, `ExitPlanMode` rows) and
+      // extracts a title from their markdown; this app's plan rows carry no
+      // title field, so the card's saved-plan line stays absent rather than
+      // showing a guessed name.
+      sessionPlanTitle: null,
+      workflowRuns: [
+        for (final w in _backgroundWorkItems(snap))
+          if (w.kind == 'workflow') w,
+      ],
+      runningAgents: [
+        for (final a in _subagentRows(snap))
+          if (!a.ended) a,
+      ],
+      endedAgents: _endedSubagentCount(snap),
     );
   }
 
@@ -845,7 +867,16 @@ class StateSessionController implements pane.SessionPaneController {
       final title = '${a['title'] ?? a['subagentType'] ?? ''}';
       final label = title.isEmpty ? id : title;
       _childTitles[id] = label;
-      out.add(pane.SubagentRow(id, title: label));
+      out.add(pane.SubagentRow(
+        id,
+        title: label,
+        startedAt: _startedAt(a),
+        // The reference cancels a child through its background work id
+        // (ConversationStatusPanel.tsx:1508 `subagent.controlWorkId`). Read
+        // both spellings the projection might use; absent means no Stop.
+        workId: _workIdOf(a),
+        cancellable: a['cancellable'] != false,
+      ));
     }
     // Ended children: ids the engine has mounted that are not running now.
     // Capped so a long session cannot bury the conversation in stale rows.
@@ -864,6 +895,62 @@ class StateSessionController implements pane.SessionPaneController {
       out.add(pane.SubagentRow(id, title: title, ended: true));
     }
     return out;
+  }
+
+  /// `startedAt` on a running child, when the projection carries one. Accepts
+  /// epoch milliseconds or an ISO-8601 string; anything else is null, so the
+  /// card shows no elapsed time rather than a wrong one.
+  static DateTime? _startedAt(Map<String, dynamic> a) {
+    final v = a['startedAt'] ?? a['started_at'];
+    if (v is int) {
+      return DateTime.fromMillisecondsSinceEpoch(v, isUtc: true).toLocal();
+    }
+    if (v is String && v.isNotEmpty) return DateTime.tryParse(v)?.toLocal();
+    return null;
+  }
+
+  static String? _workIdOf(Map<String, dynamic> a) {
+    for (final k in const ['controlWorkId', 'workId']) {
+      final v = a[k];
+      if (v is String && v.isNotEmpty) return v;
+    }
+    return null;
+  }
+
+  /// `snapshot.goal.status` (v4 GoalState). Absent hides the status word; the
+  /// capsule reads a null status as an open goal, like the reference.
+  static String? _goalStatus(rs.ConversationSnapshot? snap) {
+    final g = snap?.rest['goal'];
+    if (g is! Map) return null;
+    final st = g['status'];
+    return st is String && st.trim().isNotEmpty ? st.trim() : null;
+  }
+
+  /// Running terminal works. The capsule's fallback count needs the same
+  /// truth the Terminals section shows, so both read one builder.
+  static int _runningBashCount(rs.ConversationSnapshot? snap) =>
+      _backgroundWorkItems(snap).where((w) => w.kind != 'workflow').length;
+
+  /// Live child sessions, de-duplicated by childSessionId (the projection can
+  /// repeat one across pushes).
+  static int _runningSubagentCount(rs.ConversationSnapshot? snap) {
+    if (snap == null) return 0;
+    final ids = <String>{};
+    for (final a in snap.runningSubagents) {
+      final id = '${a['childSessionId'] ?? ''}';
+      if (id.isNotEmpty) ids.add(id);
+    }
+    return ids.length;
+  }
+
+  /// Children the engine has mounted that are not running now.
+  static int _endedSubagentCount(rs.ConversationSnapshot? snap) {
+    if (snap == null) return 0;
+    final running = <String>{
+      for (final a in snap.runningSubagents)
+        if ('${a['childSessionId'] ?? ''}'.isNotEmpty) '${a['childSessionId']}',
+    };
+    return snap.subagentChildSessionIds.where((id) => !running.contains(id)).length;
   }
 
   /// `snapshot.goal.objective` (v4 GoalState). Empty/absent hides the line.

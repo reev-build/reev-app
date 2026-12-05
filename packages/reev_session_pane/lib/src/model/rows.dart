@@ -83,8 +83,21 @@ class ToolCallRow extends ConversationRow {
 }
 
 class SubagentRow extends ConversationRow {
-  const SubagentRow(super.id, {required this.title, this.ended = false});
+  const SubagentRow(super.id,
+      {required this.title,
+      this.ended = false,
+      this.startedAt,
+      this.workId,
+      this.cancellable = false});
   final String title;
+
+  /// When the child started (status card elapsed label). Null hides it.
+  final DateTime? startedAt;
+
+  /// The child's background work, for a Stop that has a real command behind
+  /// it. Null when the projection carries no work id.
+  final String? workId;
+  final bool cancellable;
 
   /// The child session has finished. The row stays so the child is still
   /// reachable (reference: the agent summary row persists); it renders as

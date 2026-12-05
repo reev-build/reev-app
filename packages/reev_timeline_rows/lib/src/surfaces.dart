@@ -416,6 +416,57 @@ class ReevBackgroundWorkItem {
   final int? total;
 }
 
+/// One running workflow run (reference `ConversationStatusPanelWorkflowRun`).
+/// A row exists for every live run the projection carries, joined or not; the
+/// Stop control appears only when the run is backed by a cancellable work.
+class ReevWorkflowRunItem {
+  const ReevWorkflowRunItem(
+    this.runId,
+    this.title, {
+    this.status,
+    this.settled,
+    this.total,
+    this.workId,
+    this.cancellable = false,
+  });
+  final String runId;
+
+  /// Display name. Equal to [runId] means the run has no name of its own; the
+  /// section then shows the translated fallback instead of an engine id.
+  final String title;
+
+  /// `pending` | `running` when a run backs the row. Null on a degraded row
+  /// (a workflow work with no run), which says nothing about its state.
+  final String? status;
+  final int? settled;
+  final int? total;
+
+  /// Cancel handle: the work's id, present only while that work is running.
+  final String? workId;
+  final bool cancellable;
+}
+
+/// One live child session (reference `ConversationStatusPanelRunningSubagent`).
+class ReevRunningAgentItem {
+  const ReevRunningAgentItem(
+    this.childSessionId,
+    this.title, {
+    this.startedAt,
+    this.workId,
+    this.cancellable = false,
+  });
+  final String childSessionId;
+  final String title;
+
+  /// When the child started, for the elapsed label. Null hides the label
+  /// rather than showing a zero it cannot vouch for.
+  final DateTime? startedAt;
+
+  /// Cancel handle for the child's background work, when the wire carries one.
+  final String? workId;
+  final bool cancellable;
+}
+
 /// One plan/todo step (reference `PlanState.items`). The engine's own status
 /// words are mapped by the host; nothing here infers progress.
 enum ReevPlanStatus { pending, inProgress, completed }
@@ -657,6 +708,273 @@ class _ReevStatusPlanSectionState extends State<ReevStatusPlanSection> {
   }
 }
 
+/// Reference ChatViewSummaryPanelVariant. Only `auto` exists today: under
+/// `auto` the panel is a capsule below 1280cqw and a card above it, which on a
+/// phone means it starts collapsed (ConversationStatusPanel.tsx:1992-2005).
+enum ReevStatusDisplayMode { auto }
+
+/// The capsule's one line, in the reference's priority order
+/// (ConversationStatusPanel.tsx:1786-1830): the live workflow, the step being
+/// worked on, an active goal, git changes, a verified goal, the last finished
+/// step, the done/total count, the latest saved plan, a running count, and
+/// finally ended workflows.
+///
+/// Null when nothing is worth saying, and then nothing is drawn at all: the
+/// reference's `if (!summaryMetric) return null`.
+Widget? buildReevStatusMetric(
+  BuildContext context, {
+  String? goalObjective,
+  String? goalStatus,
+  int? additions,
+  int? deletions,
+  List<ReevPlanItem> plan = const <ReevPlanItem>[],
+  List<ReevBackgroundWorkItem> works = const <ReevBackgroundWorkItem>[],
+  int runningBash = 0,
+  int runningSubagent = 0,
+  String? sessionPlanTitle,
+  int endedWorkflows = 0,
+}) {
+  final colors = context.colors;
+  final t = ReevRowStrings.of(context);
+  final sm = context.typography.base;
+
+  Widget metric(
+    IconData icon,
+    Color color,
+    String text, {
+    List<Widget> trailing = const <Widget>[],
+    Key? textKey = const Key('status-capsule-text'),
+  }) =>
+      Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16, color: color),
+          const SizedBox(width: ReevSpacing.s2),
+          Flexible(
+            child: Text(
+              text,
+              key: textKey,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: sm.copyWith(color: colors.foreground),
+            ),
+          ),
+          ...trailing,
+        ],
+      );
+
+  Widget count(String value, {Color? color}) => Padding(
+        padding: const EdgeInsetsDirectional.only(start: ReevSpacing.s2),
+        child: Text('\u2066$value\u2069',
+            style: sm.copyWith(color: color ?? colors.foregroundSubtle)),
+      );
+
+  // 1. A live workflow run outranks everything: while it runs, it is what the
+  // session is doing, and the main agent's own turn is usually long over.
+  final liveWorkflows = [
+    for (final w in works)
+      if (w.kind == 'workflow') w
+  ];
+  if (liveWorkflows.isNotEmpty) {
+    final first = liveWorkflows.first;
+    return metric(Icons.account_tree_outlined, colors.foreground, first.title,
+        trailing: [
+          if (first.settled != null && first.total != null)
+            count('${first.settled}/${first.total}')
+          else if (liveWorkflows.length > 1)
+            count('+${liveWorkflows.length - 1}'),
+        ]);
+  }
+
+  // 2. The step being worked on, else the first one still to do.
+  ReevPlanItem? current;
+  for (final i in plan) {
+    if (i.status == ReevPlanStatus.inProgress) {
+      current = i;
+      break;
+    }
+  }
+  current ??= plan.isEmpty
+      ? null
+      : plan.firstWhere((i) => i.status == ReevPlanStatus.pending,
+          orElse: () => const ReevPlanItem('', '', ReevPlanStatus.pending));
+  if (current != null && current.id.isEmpty) current = null;
+  if (current != null) {
+    return metric(Icons.arrow_right_alt, colors.foreground, current.title);
+  }
+
+  final title = goalObjective;
+  // A goal the verifier has not accepted is still open (reference
+  // `isActiveGoal`: active | notSatisfied | paused | verifying). An unknown
+  // status is treated as open, which is what the panel did before it could
+  // read one.
+  final activeGoal = goalStatus == null ||
+      const {'active', 'notSatisfied', 'paused', 'verifying'}
+          .contains(goalStatus);
+
+  // 3. An open goal.
+  if (title != null && activeGoal) {
+    return metric(Icons.flag_outlined, colors.foreground, title);
+  }
+
+  // 4. Git changes, with the diff colours the reference uses for each side.
+  final added = additions ?? 0;
+  final removed = deletions ?? 0;
+  if (added + removed > 0) {
+    return metric(Icons.difference_outlined, colors.foreground,
+        t.call('chat.statusPanel.changes'),
+        trailing: [
+          if (added > 0) count('+$added', color: colors.diffAddedForeground),
+          if (removed > 0)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: ReevSpacing.s1),
+              child: Text('\u2066-$removed\u2069',
+                  style: sm.copyWith(color: colors.diffRemovedForeground)),
+            ),
+        ]);
+  }
+
+  // 5. A goal the verifier accepted.
+  if (title != null && goalStatus == 'verified') {
+    return metric(Icons.flag_outlined, colors.foreground, title);
+  }
+
+  // 6. The last step that finished.
+  final done = [
+    for (final i in plan)
+      if (i.status == ReevPlanStatus.completed) i
+  ];
+  if (done.isNotEmpty) {
+    return metric(Icons.check_circle, colors.success, done.last.title);
+  }
+
+  // 7. Plain progress.
+  if (plan.isNotEmpty) {
+    final n = plan.where((i) => i.status == ReevPlanStatus.completed).length;
+    return metric(Icons.checklist, colors.foregroundSubtle,
+        t.call('chat.statusPanel.todo'),
+        trailing: [count('$n/${plan.length}')]);
+  }
+
+  // 8. The latest saved plan for the session.
+  if (sessionPlanTitle != null && sessionPlanTitle.trim().isNotEmpty) {
+    return metric(Icons.checklist, colors.foreground, sessionPlanTitle.trim());
+  }
+
+  // 9. A running count, as a fallback: the reference is explicit that live
+  // counts must not compete with a goal, plan or git state above them.
+  final runningCount = runningBash + runningSubagent;
+  // Without explicit counts, the works list itself is the count: that is what
+  // the panel showed before it could read live terminal and agent counts.
+  if (runningCount == 0 && works.isNotEmpty) {
+    return metric(Icons.terminal, colors.foreground,
+        t.call('chat.backgroundWorks.header', {'count': works.length}));
+  }
+  if (runningCount > 0) {
+    final mixed = runningBash > 0 && runningSubagent > 0;
+    return metric(
+      mixed
+          ? Icons.bolt
+          : runningSubagent > 0
+              ? Icons.smart_toy_outlined
+              : Icons.terminal,
+      colors.foreground,
+      runningSubagent > 0
+          ? t.call('chat.statusPanel.runningAgentsValue', {
+              'count': '$runningCount',
+            })
+          : t.call('chat.summaryPanel.runningBackgroundTasksMiniValue', {
+              'count': '$runningCount',
+            }),
+    );
+  }
+
+  // 10. Ended workflows keep the shell alive after a restart, when nothing is
+  // live but the run directory is still worth opening.
+  if (endedWorkflows > 0) {
+    return metric(Icons.account_tree_outlined, colors.foregroundSubtle,
+        t.call('chat.statusPanel.endedWorkflows'),
+        trailing: [count('$endedWorkflows')]);
+  }
+  return null;
+}
+
+/// The collapsed panel: one line inside a rounded shell
+/// (ConversationStatusPanel.tsx:1992-2005, `max-h-8.5 w-max`).
+class ReevStatusCapsule extends StatelessWidget {
+  const ReevStatusCapsule({
+    super.key,
+    required this.onExpand,
+    this.goalObjective,
+    this.goalStatus,
+    this.additions,
+    this.deletions,
+    this.plan = const <ReevPlanItem>[],
+    this.works = const <ReevBackgroundWorkItem>[],
+    this.runningBash = 0,
+    this.runningSubagent = 0,
+    this.sessionPlanTitle,
+    this.endedWorkflows = 0,
+  });
+
+  final VoidCallback onExpand;
+  final String? goalObjective;
+  final String? goalStatus;
+  final int? additions;
+  final int? deletions;
+  final List<ReevPlanItem> plan;
+  final List<ReevBackgroundWorkItem> works;
+  final int runningBash;
+  final int runningSubagent;
+  final String? sessionPlanTitle;
+  final int endedWorkflows;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final t = ReevRowStrings.of(context);
+    final metric = buildReevStatusMetric(
+      context,
+      goalObjective: goalObjective,
+      goalStatus: goalStatus,
+      additions: additions,
+      deletions: deletions,
+      plan: plan,
+      works: works,
+      runningBash: runningBash,
+      runningSubagent: runningSubagent,
+      sessionPlanTitle: sessionPlanTitle,
+      endedWorkflows: endedWorkflows,
+    );
+    if (metric == null) return const SizedBox.shrink();
+    return Semantics(
+      button: true,
+      label: t.call('chat.summaryPanel.showPanel'),
+      child: InkWell(
+        key: const Key('status-capsule'),
+        borderRadius: context.shape.xlRadius,
+        onTap: onExpand,
+        child: AnimatedContainer(
+          duration: context.motion.effective(const Duration(milliseconds: 300)),
+          curve: Curves.easeInOut,
+          padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: ReevSpacing.s2, vertical: 0),
+          constraints: const BoxConstraints(minHeight: 34, maxWidth: 320),
+          decoration: BoxDecoration(
+            color: colors.card,
+            borderRadius: context.shape.xlRadius,
+            border: Border.all(color: colors.cardBorder),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [Flexible(child: metric)],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Status panel: control phase, goal iteration and the turn's file changes
 /// (+additions / -deletions, diffAdded/diffRemoved tokens), plus the session's
 /// running background works (read-only rows).
@@ -666,6 +984,7 @@ class ReevStatusPanel extends StatefulWidget {
     required this.running,
     this.goalObjective,
     this.goalIteration,
+    this.goalStatus,
     this.additions,
     this.deletions,
     this.files,
@@ -674,6 +993,13 @@ class ReevStatusPanel extends StatefulWidget {
     this.onCancelWork,
     this.workingSince,
     this.plan = const <ReevPlanItem>[],
+    this.runningBash = 0,
+    this.runningSubagent = 0,
+    this.sessionPlanTitle,
+    this.endedWorkflows = 0,
+    this.workflowRuns = const <ReevWorkflowRunItem>[],
+    this.runningAgents = const <ReevRunningAgentItem>[],
+    this.endedAgents = 0,
   });
   final bool running;
 
@@ -682,6 +1008,10 @@ class ReevStatusPanel extends StatefulWidget {
   final DateTime? workingSince;
   final String? goalObjective;
   final int? goalIteration;
+
+  /// The goal's own status (`active`, `paused`, `verifying`, `notSatisfied`,
+  /// `verified`). Null when the projection carries none, which reads as open.
+  final String? goalStatus;
   final int? additions;
   final int? deletions;
   final int? files;
@@ -691,6 +1021,30 @@ class ReevStatusPanel extends StatefulWidget {
   /// host. Empty hides the section entirely (reference: `works.length === 0
   /// → return null`).
   final List<ReevBackgroundWorkItem> works;
+
+  /// Live counts for the capsule's running-count fallback: terminal works and
+  /// subagent children, which the works list does not always carry.
+  final int runningBash;
+  final int runningSubagent;
+
+  /// Title of the session's latest saved plan, when the projection has one.
+  final String? sessionPlanTitle;
+
+  /// Finished workflow runs. Keeps the capsule (and the run directory behind
+  /// it) reachable in a session whose only history is finished work.
+  final int endedWorkflows;
+
+  /// Live workflow runs (reference WorkflowStatusSection). Empty hides the
+  /// section unless [endedWorkflows] is non-zero.
+  final List<ReevWorkflowRunItem> workflowRuns;
+
+  /// Live child sessions (reference SubagentStatusSection). Empty hides the
+  /// section unless [endedAgents] is non-zero.
+  final List<ReevRunningAgentItem> runningAgents;
+
+  /// Child sessions that have finished. There is no agent directory tab to
+  /// open from here yet, so the section states the count and offers no row.
+  final int endedAgents;
 
   /// The session's plan/todo steps (snapshot `plan`). Empty hides the
   /// section, like the reference (`if (!plan) return null`).
@@ -712,75 +1066,14 @@ class ReevStatusPanel extends StatefulWidget {
 class _ReevStatusPanelState extends State<ReevStatusPanel> {
   bool _expanded = false;
 
-  /// Capsule summary, in the reference's priority order
-  /// (ConversationStatusPanel.tsx:1786-1830): the step being worked on, then
-  /// the goal, then file changes, then the last finished step, then the plain
-  /// Progress count, then how much background work is running.
-  Widget? _capsuleMetric(BuildContext context) {
-    final colors = context.colors;
-    final t = ReevRowStrings.of(context);
-    final plan = widget.plan;
-    ReevPlanItem? current;
-    for (final i in plan) {
-      if (i.status == ReevPlanStatus.inProgress) {
-        current = i;
-        break;
-      }
-    }
-    current ??= plan.isEmpty ? null : plan.firstWhere(
-        (i) => i.status == ReevPlanStatus.pending,
-        orElse: () => const ReevPlanItem('', '', ReevPlanStatus.pending));
-    if (current != null && current.id.isEmpty) current = null;
-    final done = plan.where((i) => i.status == ReevPlanStatus.completed).toList();
-    final lastDone = done.isEmpty ? null : done.last;
-    final added = widget.additions ?? 0;
-    final removed = widget.deletions ?? 0;
-    Widget metric(IconData icon, Color color, String text, {String? trailing}) => Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 16, color: color),
-            const SizedBox(width: ReevSpacing.s2),
-            Flexible(
-              child: Text(
-                text,
-                key: const Key('status-capsule-text'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: context.typography.base.copyWith(color: colors.foreground),
-              ),
-            ),
-            if (trailing != null) ...[
-              const SizedBox(width: ReevSpacing.s2),
-              Text('\u2066$trailing\u2069',
-                  style: context.typography.base
-                      .copyWith(color: colors.foregroundSubtle)),
-            ],
-          ],
-        );
-    if (current != null) {
-      return metric(Icons.arrow_right_alt, colors.foreground, current.title);
-    }
-    if (widget.goalObjective != null) {
-      return metric(Icons.flag_outlined, colors.foreground, widget.goalObjective!);
-    }
-    if (added + removed > 0) {
-      return metric(Icons.difference_outlined, colors.foreground,
-          t.call('chat.statusPanel.changes'), trailing: '+$added -$removed');
-    }
-    if (lastDone != null) {
-      return metric(Icons.check_circle, colors.success, lastDone.title);
-    }
-    if (plan.isNotEmpty) {
-      final n = plan.where((i) => i.status == ReevPlanStatus.completed).length;
-      return metric(Icons.checklist, colors.foregroundSubtle,
-          t.call('chat.statusPanel.todo'), trailing: '$n/${plan.length}');
-    }
-    if (widget.works.isNotEmpty) {
-      return metric(Icons.terminal, colors.foreground,
-          t.call('chat.backgroundWorks.header', {'count': widget.works.length}));
-    }
-    return null;
-  }
+  /// Only `auto` exists in the reference, so this is display state, not a
+  /// persisted preference.
+  ReevStatusDisplayMode _displayMode = ReevStatusDisplayMode.auto;
+
+  /// Section open state (reference: workflows open while runs exist, agents
+  /// collapsed). Local to the card, like the display mode.
+  bool _workflowsOpen = true;
+  bool _agentsOpen = false;
 
   @override
   Widget build(BuildContext context) {
@@ -799,245 +1092,543 @@ class _ReevStatusPanelState extends State<ReevStatusPanel> {
     final workingSince = widget.workingSince;
     final motion = context.motion.effective(const Duration(milliseconds: 300));
     if (!_expanded) {
-      // Collapsed: the capsule. 32dp row inside the same rounded shell, so the
-      // expand/collapse reads as one surface changing shape
-      // (reference aside: `transition-[border-radius,padding,...] 300ms`).
-      final metric = _capsuleMetric(context);
-      if (metric == null) return const SizedBox.shrink();
-      return Semantics(
-        button: true,
-        label: t.call('chat.summaryPanel.showPanel'),
-        child: InkWell(
-          key: const Key('status-capsule'),
-          borderRadius: context.shape.xlRadius,
-          onTap: () => setState(() => _expanded = true),
-          child: AnimatedContainer(
-            duration: motion,
-            curve: Curves.easeInOut,
-            padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: ReevSpacing.s2, vertical: 0),
-            constraints: const BoxConstraints(minHeight: 34, maxWidth: 320),
-            decoration: BoxDecoration(
-              color: colors.card,
-              borderRadius: context.shape.xlRadius,
-              border: Border.all(color: colors.cardBorder),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [Flexible(child: metric)],
-            ),
-          ),
-        ),
+      return ReevStatusCapsule(
+        onExpand: () => setState(() => _expanded = true),
+        goalObjective: goalObjective,
+        goalStatus: widget.goalStatus,
+        additions: additions,
+        deletions: deletions,
+        plan: plan,
+        works: works,
+        runningBash: widget.runningBash,
+        runningSubagent: widget.runningSubagent,
+        sessionPlanTitle: widget.sessionPlanTitle,
+        endedWorkflows: widget.endedWorkflows,
       );
     }
-    return AnimatedContainer(
-      duration: motion,
-      curve: Curves.easeInOut,
-      padding: const EdgeInsetsDirectional.all(ReevSpacing.s3),
-      decoration: BoxDecoration(
-        color: colors.card,
-        borderRadius: context.shape.xlRadius,
-        border: Border.all(color: colors.cardBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: running
-                    // Reference live indicator: 3x3 breathing dots, shimmering
-                    // label and the duration ticking in tenths.
-                    ? ReevWorkingIndicator(
-                        label: t('chat.row.status.running'),
-                        since: workingSince,
-                      )
-                    : Text(
-                        t('chat.row.status.idle'),
-                        style: context.typography.base.copyWith(
-                          color: colors.foreground,
-                          fontWeight: FontWeight.w600,
+    // The card: 320 wide, capped at 64% of the viewport or 512 tall, body
+    // scrolls (reference `w-80 max-h-[min(64dvh,32rem)]` + overflow-y-auto).
+    final maxHeight = (MediaQuery.sizeOf(context).height * 0.64).clamp(160.0, 512.0);
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: 320, maxHeight: maxHeight),
+      child: AnimatedContainer(
+        duration: motion,
+        curve: Curves.easeInOut,
+        padding: const EdgeInsetsDirectional.all(ReevSpacing.s3),
+        decoration: BoxDecoration(
+          color: colors.card,
+          borderRadius: context.shape.xlRadius,
+          border: Border.all(color: colors.cardBorder),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: running
+                      // Reference live indicator: 3x3 breathing dots,
+                      // shimmering label and the duration ticking in tenths.
+                      ? ReevWorkingIndicator(
+                          label: t('chat.row.status.running'),
+                          since: workingSince,
+                        )
+                      : Text(
+                          t('chat.row.status.idle'),
+                          style: context.typography.base.copyWith(
+                            color: colors.foreground,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
-              ),
-              if (queued > 0)
-                Text(
-                  '\u2066+$queued\u2069',
-                  style: sm.copyWith(color: colors.foregroundSubtle),
                 ),
-              // Reference: the panel's own minimize control
-              // (`chat.summaryPanel.showMini` -> `handleCollapseToMini`).
-              Semantics(
-                button: true,
-                label: t.call('chat.summaryPanel.showMini'),
-                child: InkWell(
-                  key: const Key('status-collapse'),
-                  borderRadius: context.shape.fullRadius,
-                  onTap: () => setState(() => _expanded = false),
+                if (queued > 0)
+                  Text(
+                    '\u2066+$queued\u2069',
+                    style: sm.copyWith(color: colors.foregroundSubtle),
+                  ),
+                // Reference chrome (:2029-2083): the display-mode menu, then
+                // the minimize control, both 24dp icon buttons.
+                PopupMenuButton<ReevStatusDisplayMode>(
+                  key: const Key('status-display-menu'),
+                  tooltip: t('chat.summaryPanel.displayMode'),
+                  padding: EdgeInsets.zero,
+                  initialValue: _displayMode,
+                  onSelected: (m) => setState(() => _displayMode = m),
+                  itemBuilder: (_) => [
+                    CheckedPopupMenuItem<ReevStatusDisplayMode>(
+                      value: ReevStatusDisplayMode.auto,
+                      checked: _displayMode == ReevStatusDisplayMode.auto,
+                      child: Text(
+                        t('chat.summaryPanel.displayModeAuto'),
+                        key: const Key('status-display-mode-auto'),
+                        style: sm,
+                      ),
+                    ),
+                  ],
                   child: SizedBox(
                     width: 32,
                     height: 32,
-                    child: Icon(Icons.close_fullscreen,
-                        size: 14, color: colors.foregroundSubtle),
+                    child: Icon(Icons.more_horiz,
+                        size: 16, color: colors.foregroundSubtle),
                   ),
                 ),
-              ),
-            ],
-          ),
-          if (goalObjective != null) ...[
-            const SizedBox(height: ReevSpacing.s1),
-            Text(
-              '${t('chat.goalBanner.label')}: $goalObjective'
-              '${goalIteration != null ? ' · ${t('chat.summaryPanel.goalIterationValue', {'count': goalIteration!})}' : ''}',
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-              style: sm.copyWith(color: colors.foregroundSubtle),
-            ),
-          ],
-          if (plan.isNotEmpty) ...[
-            const SizedBox(height: ReevSpacing.s2),
-            Divider(height: 1, color: colors.cardBorder),
-            const SizedBox(height: ReevSpacing.s1),
-            ReevStatusPlanSection(items: plan),
-          ],
-          if (files != null) ...[
-            const SizedBox(height: ReevSpacing.s1),
-            Wrap(
-              spacing: ReevSpacing.s2,
-              children: [
-                Text(
-                  t('chat.row.status.files', {'files': files}),
-                  style: sm.copyWith(color: colors.foregroundSubtle),
+                Semantics(
+                  button: true,
+                  label: t.call('chat.summaryPanel.showMini'),
+                  child: InkWell(
+                    key: const Key('status-collapse'),
+                    borderRadius: context.shape.fullRadius,
+                    onTap: () => setState(() => _expanded = false),
+                    child: SizedBox(
+                      width: 32,
+                      height: 32,
+                      child: Icon(Icons.close_fullscreen,
+                          size: 14, color: colors.foregroundSubtle),
+                    ),
+                  ),
                 ),
-                if (additions != null)
-                  Text(
-                    '\u2066+$additions\u2069',
-                    style: sm.copyWith(
-                      color: colors.diffAddedForeground,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                if (deletions != null)
-                  Text(
-                    '\u2066-$deletions\u2069',
-                    style: sm.copyWith(
-                      color: colors.diffRemovedForeground,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
               ],
             ),
-          ],
-          if (works.isNotEmpty) ...[
-            const SizedBox(height: ReevSpacing.s2),
-            Divider(height: 1, color: colors.cardBorder),
-            const SizedBox(height: ReevSpacing.s2),
-            Semantics(
-              container: true,
-              header: true,
-              child: Text(
-                t('chat.backgroundWorks.header', {'count': works.length}),
-                key: const Key('status-panel-works-header'),
-                style: context.typography.base.copyWith(
-                  color: colors.foreground,
-                  fontWeight: FontWeight.w600,
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (goalObjective != null) ...[
+                      const SizedBox(height: ReevSpacing.s1),
+                      Text(
+                        '${t('chat.goalBanner.label')}: $goalObjective'
+                        '${goalIteration != null ? ' · ${t('chat.summaryPanel.goalIterationValue', {'count': goalIteration})}' : ''}',
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: sm.copyWith(color: colors.foregroundSubtle),
+                      ),
+                    ],
+                    if (plan.isNotEmpty) ...[
+                      const SizedBox(height: ReevSpacing.s2),
+                      Divider(height: 1, color: colors.cardBorder),
+                      const SizedBox(height: ReevSpacing.s1),
+                      ReevStatusPlanSection(items: plan),
+                    ],
+                    if (files != null) ...[
+                      const SizedBox(height: ReevSpacing.s1),
+                      Wrap(
+                        spacing: ReevSpacing.s2,
+                        children: [
+                          Text(
+                            t('chat.row.status.files', {'files': files}),
+                            style: sm.copyWith(color: colors.foregroundSubtle),
+                          ),
+                          if (additions != null)
+                            Text(
+                              '\u2066+$additions\u2069',
+                              style: sm.copyWith(
+                                color: colors.diffAddedForeground,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          if (deletions != null)
+                            Text(
+                              '\u2066-$deletions\u2069',
+                              style: sm.copyWith(
+                                color: colors.diffRemovedForeground,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                    if (works.isNotEmpty) ...[
+                      const SizedBox(height: ReevSpacing.s2),
+                      Divider(height: 1, color: colors.cardBorder),
+                      const SizedBox(height: ReevSpacing.s2),
+                      Semantics(
+                        container: true,
+                        header: true,
+                        child: Text(
+                          t('chat.backgroundWorks.header',
+                              {'count': works.length}),
+                          key: const Key('status-panel-works-header'),
+                          style: context.typography.base.copyWith(
+                            color: colors.foreground,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      for (final w in works)
+                        // Every work row is the same height, whether or not it
+                        // carries Stop: the trailing slot is always 44x44 and
+                        // only its contents change. Otherwise a row shrinks the
+                        // moment its job stops being cancellable and the list
+                        // reflows under the user's eyes.
+                        ConstrainedBox(
+                          key: Key('status-panel-work-${w.workId}'),
+                          constraints: const BoxConstraints(minHeight: 44),
+                          child: Padding(
+                            padding: const EdgeInsetsDirectional.only(
+                              top: ReevSpacing.s1,
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsetsDirectional.only(
+                                    top: 2,
+                                    end: ReevSpacing.s2,
+                                  ),
+                                  child: Icon(
+                                    w.kind == 'bash'
+                                        ? Icons.terminal
+                                        : Icons.account_tree_outlined,
+                                    size: 16,
+                                    color: colors.foregroundSubtle,
+                                  ),
+                                ),
+                                Expanded(
+                                  child: Text(
+                                    w.title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: sm.copyWith(
+                                        color: colors.foreground),
+                                  ),
+                                ),
+                                if (w.settled != null && w.total != null)
+                                  Padding(
+                                    padding: const EdgeInsetsDirectional.only(
+                                      start: ReevSpacing.s2,
+                                    ),
+                                    child: Text(
+                                      '\u2066${w.settled}/${w.total}\u2069',
+                                      style: sm.copyWith(
+                                          color: colors.foregroundSubtle),
+                                    ),
+                                  ),
+                                // The slot is reserved on every row; it only
+                                // has contents when this work can be cancelled.
+                                SizedBox(
+                                  width: 44,
+                                  height: 44,
+                                  child: !(w.cancellable &&
+                                          widget.onCancelWork != null)
+                                      ? null
+                                      : Padding(
+                                          padding:
+                                              const EdgeInsetsDirectional.only(
+                                            start: ReevSpacing.s1,
+                                          ),
+                                          // Visual stays the reference's
+                                          // 24dp-tall text button; the box gives
+                                          // the thumb a real 44x44 hit area.
+                                          child: SizedBox(
+                                            width: 44,
+                                            height: 44,
+                                            child: TextButton(
+                                              key: Key(
+                                                'status-panel-work-stop-${w.workId}',
+                                              ),
+                                              style: TextButton.styleFrom(
+                                                minimumSize:
+                                                    const Size(44, 24),
+                                                tapTargetSize:
+                                                    MaterialTapTargetSize
+                                                        .shrinkWrap,
+                                                padding: EdgeInsets.zero,
+                                                alignment: Alignment.center,
+                                                visualDensity:
+                                                    VisualDensity.compact,
+                                              ),
+                                              onPressed: () =>
+                                                  widget.onCancelWork!(w.workId),
+                                              child: Text(
+                                                t('chat.statusPanel.runningStop'),
+                                                style: sm,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                    ..._workflowSection(context, t, sm, colors),
+                    ..._agentSection(context, t, sm, colors),
+                  ],
                 ),
               ),
             ),
-            for (final w in works)
-              // Every work row is the same height, whether or not it carries
-              // Stop: the trailing slot is always 44x44 and only its contents
-              // change. Otherwise a row shrinks the moment its job stops being
-              // cancellable and the list reflows under the user's eyes.
-              ConstrainedBox(
-                key: Key('status-panel-work-${w.workId}'),
-                constraints: const BoxConstraints(minHeight: 44),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.only(
-                    top: ReevSpacing.s1,
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Reference WorkflowStatusSection: live runs, then the ended-run count.
+  /// Both the rows and the footer are read-only: this app has no workflow run
+  /// detail route and no run directory tab, so a row that opened something
+  /// would be a dead control. Stop stays, because it has a real command.
+  List<Widget> _workflowSection(BuildContext context, ReevRowStrings t,
+      TextStyle sm, ReevColors colors) {
+    final runs = widget.workflowRuns;
+    final ended = widget.endedWorkflows;
+    if (runs.isEmpty && ended <= 0) return const [];
+    return [
+      const SizedBox(height: ReevSpacing.s2),
+      Divider(height: 1, color: colors.cardBorder),
+      const SizedBox(height: ReevSpacing.s1),
+      _sectionHeader(
+        context,
+        t,
+        colors,
+        key: const Key('status-panel-workflows-header'),
+        title: t('chat.statusPanel.workflows'),
+        trailing: runs.isEmpty
+            ? null
+            : t('chat.statusPanel.workflowsLive', {'count': runs.length}),
+        open: _workflowsOpen,
+        onToggle: () => setState(() => _workflowsOpen = !_workflowsOpen),
+      ),
+      if (_workflowsOpen)
+        for (final r in runs)
+          ConstrainedBox(
+            key: Key('status-panel-workflow-${r.runId}'),
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(top: ReevSpacing.s1),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(
+                        top: 2, end: ReevSpacing.s2),
+                    child: Icon(Icons.account_tree_outlined,
+                        size: 16, color: colors.foregroundSubtle),
                   ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(
-                          top: 2,
-                          end: ReevSpacing.s2,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          // `title == runId` is how the projection says "no
+                          // name of its own" (core falls back to the task id);
+                          // an engine id is never shown to a reader.
+                          r.title.isEmpty || r.title == r.runId
+                              ? t('chat.toolCall.workflow.fallbackName')
+                              : r.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: sm.copyWith(
+                            color: r.title.isEmpty || r.title == r.runId
+                                ? colors.foregroundSubtle
+                                : colors.foreground,
+                          ),
                         ),
-                        child: Icon(
-                          w.kind == 'bash'
-                              ? Icons.terminal
-                              : Icons.account_tree_outlined,
-                          size: 16,
-                          color: colors.foregroundSubtle,
+                        Text(
+                          r.settled != null && r.total != null
+                              ? '\u2066${r.settled}/${r.total}\u2069'
+                              : r.status == 'pending'
+                                  ? t('chat.toolCall.workflow.run.status.pending')
+                                  : r.status == 'running'
+                                      ? t('chat.toolCall.workflow.run.status.running')
+                                      : '',
+                          style: sm.copyWith(color: colors.foregroundSubtle),
                         ),
-                      ),
-                      Expanded(
-                        child: Text(
-                          w.title,
+                      ],
+                    ),
+                  ),
+                  _stopSlot(t, sm, r.workId, r.cancellable, r.runId,
+                      'status-panel-workflow-stop'),
+                ],
+              ),
+            ),
+          ),
+      if (ended > 0)
+        Padding(
+          padding: const EdgeInsetsDirectional.only(top: ReevSpacing.s1),
+          child: Text(
+            '${t('chat.statusPanel.endedWorkflows')} · \u2066$ended\u2069',
+            key: const Key('status-panel-ended-workflows'),
+            style: sm.copyWith(color: colors.foregroundSubtle),
+          ),
+        ),
+    ];
+  }
+
+  /// Reference SubagentStatusSection: live children with their elapsed time,
+  /// then the ended count. Collapsed by default, like the reference.
+  List<Widget> _agentSection(BuildContext context, ReevRowStrings t,
+      TextStyle sm, ReevColors colors) {
+    final agents = widget.runningAgents;
+    final ended = widget.endedAgents;
+    if (agents.isEmpty && ended <= 0) return const [];
+    final now = DateTime.now();
+    return [
+      const SizedBox(height: ReevSpacing.s2),
+      Divider(height: 1, color: colors.cardBorder),
+      const SizedBox(height: ReevSpacing.s1),
+      _sectionHeader(
+        context,
+        t,
+        colors,
+        key: const Key('status-panel-agents-header'),
+        title: t('chat.statusPanel.agents'),
+        trailing: agents.isEmpty
+            ? null
+            : t('chat.statusPanel.runningAgentsValue', {'count': agents.length}),
+        open: _agentsOpen,
+        onToggle: () => setState(() => _agentsOpen = !_agentsOpen),
+      ),
+      if (_agentsOpen)
+        for (final a in agents)
+          ConstrainedBox(
+            key: Key('status-panel-agent-${a.childSessionId}'),
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(top: ReevSpacing.s1),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(
+                        top: 2, end: ReevSpacing.s2),
+                    child: Icon(Icons.smart_toy_outlined,
+                        size: 16, color: colors.foregroundSubtle),
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          a.title.isEmpty ? a.childSessionId : a.title,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: sm.copyWith(color: colors.foreground),
                         ),
-                      ),
-                      if (w.settled != null && w.total != null)
-                        Padding(
-                          padding: const EdgeInsetsDirectional.only(
-                            start: ReevSpacing.s2,
+                        if (a.startedAt != null)
+                          Text(
+                            _elapsed(now.difference(a.startedAt!)),
+                            style: sm.copyWith(
+                                color: colors.foregroundSubtle),
                           ),
-                          child: Text(
-                            '\u2066${w.settled}/${w.total}\u2069',
-                            style: sm.copyWith(color: colors.foregroundSubtle),
-                          ),
-                        ),
-                      // The slot is reserved on every row; it only has contents
-                      // when this work can actually be cancelled.
-                      SizedBox(
-                        width: 44,
-                        height: 44,
-                        child: !(w.cancellable && widget.onCancelWork != null)
-                            ? null
-                            : Padding(
-                                padding: const EdgeInsetsDirectional.only(
-                                  start: ReevSpacing.s1,
-                                ),
-                                // Visual stays the reference's 24dp-tall text button; the
-                                // box gives the thumb a real 44x44 hit area. A 24-tall
-                                // target in a dense row is a coin flip, and a Stop you
-                                // cannot hit leaves the job running.
-                                child: SizedBox(
-                                  width: 44,
-                                  height: 44,
-                                  child: TextButton(
-                                    key: Key(
-                                      'status-panel-work-stop-${w.workId}',
-                                    ),
-                                    style: TextButton.styleFrom(
-                                      minimumSize: const Size(44, 24),
-                                      tapTargetSize:
-                                          MaterialTapTargetSize.shrinkWrap,
-                                      padding: EdgeInsets.zero,
-                                      alignment: Alignment.center,
-                                      visualDensity: VisualDensity.compact,
-                                    ),
-                                    onPressed: () => widget.onCancelWork!(w.workId),
-                                    child: Text(
-                                      t('chat.statusPanel.runningStop'),
-                                      style: sm,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                      ),
-                    ],
+                      ],
+                    ),
+                  ),
+                  _stopSlot(t, sm, a.workId, a.cancellable, a.childSessionId,
+                      'status-panel-agent-stop'),
+                ],
+              ),
+            ),
+          ),
+      if (ended > 0)
+        Padding(
+          padding: const EdgeInsetsDirectional.only(top: ReevSpacing.s1),
+          child: Text(
+            '${t('chat.statusPanel.endedAgents')} · \u2066$ended\u2069',
+            key: const Key('status-panel-ended-agents'),
+            style: sm.copyWith(color: colors.foregroundSubtle),
+          ),
+        ),
+    ];
+  }
+
+  /// A section header that opens and closes its rows (reference StatusSection:
+  /// title, trailing count, chevron).
+  Widget _sectionHeader(
+    BuildContext context,
+    ReevRowStrings t,
+    ReevColors colors, {
+    required Key key,
+    required String title,
+    required String? trailing,
+    required bool open,
+    required VoidCallback onToggle,
+  }) {
+    return Semantics(
+      button: true,
+      expanded: open,
+      child: InkWell(
+        key: key,
+        borderRadius: context.shape.smRadius,
+        onTap: onToggle,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 36),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: context.typography.base.copyWith(
+                    color: colors.foreground,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
-          ],
-        ],
+              if (trailing != null)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(
+                      start: ReevSpacing.s2),
+                  child: Text(trailing,
+                      style: context.typography.sm
+                          .copyWith(color: colors.foregroundSubtle)),
+                ),
+              Icon(
+                open ? Icons.expand_less : Icons.expand_more,
+                size: 16,
+                color: colors.foregroundSubtle,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
+
+  /// The Stop slot: always reserved at the same size so a row does not reflow
+  /// when a work stops being cancellable. Empty when there is no handler or
+  /// no work id, which is the same rule as the works section.
+  Widget _stopSlot(ReevRowStrings t, TextStyle sm, String? workId,
+      bool cancellable, String id, String keyPrefix) {
+    final onCancel = widget.onCancelWork;
+    return SizedBox(
+      width: 44,
+      height: 44,
+      child: workId == null || !cancellable || onCancel == null
+          ? null
+          : TextButton(
+              key: Key('$keyPrefix-$id'),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(44, 24),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                padding: EdgeInsets.zero,
+                alignment: Alignment.center,
+                visualDensity: VisualDensity.compact,
+              ),
+              onPressed: () => onCancel(workId),
+              child: Text(t('chat.statusPanel.runningStop'), style: sm),
+            ),
+    );
+  }
+}
+
+/// Compact elapsed label for a running child: `12s`, `3m 5s`, `2h 4m`.
+/// Numbers stay Western digits in both directions, like the reference's
+/// tabular duration.
+String _elapsed(Duration d) {
+  final s = d.inSeconds;
+  if (s < 60) return '${s}s';
+  if (s < 3600) {
+    final m = s ~/ 60;
+    final rest = s % 60;
+    return rest == 0 ? '${m}m' : '${m}m ${rest}s';
+  }
+  final h = s ~/ 3600;
+  final m = (s % 3600) ~/ 60;
+  return m == 0 ? '${h}h' : '${h}h ${m}m';
 }
 
 String _compact(int n) {

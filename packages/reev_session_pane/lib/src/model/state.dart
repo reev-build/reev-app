@@ -241,6 +241,13 @@ class SessionPaneState {
     this.goalIteration,
     this.queued = 0,
     this.backgroundWorks = const [],
+    this.goalStatus,
+    this.runningBash = 0,
+    this.runningSubagent = 0,
+    this.sessionPlanTitle,
+    this.workflowRuns = const [],
+    this.runningAgents = const [],
+    this.endedAgents = 0,
   });
   final ConnectionStatus connection;
   final ApiRetryInfo? apiRetry;
@@ -301,6 +308,26 @@ class SessionPaneState {
 
   /// Running background works for the status panel. Empty hides the section.
   final List<BackgroundWorkItem> backgroundWorks;
+
+  /// `snapshot.goal.status` (`active`, `paused`, `verifying`, `notSatisfied`,
+  /// `verified`). Null when the projection carries none.
+  final String? goalStatus;
+
+  /// Live counts for the status capsule's running-count fallback.
+  final int runningBash;
+  final int runningSubagent;
+
+  /// Latest saved plan title, when the projection has one.
+  final String? sessionPlanTitle;
+
+  /// Running workflow runs (status card Workflows section).
+  final List<BackgroundWorkItem> workflowRuns;
+
+  /// Live child sessions (status card Agents section).
+  final List<SubagentRow> runningAgents;
+
+  /// Child sessions that have finished: the Agents section's ended count.
+  final int endedAgents;
 }
 
 /// A chip attached to the composer (file, mention, image). Rendered in a strip

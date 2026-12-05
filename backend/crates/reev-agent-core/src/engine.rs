@@ -403,6 +403,9 @@ pub struct Session {
     idle_cv: Condvar,
     /// held for a whole turn incl. its tail, so the next turn never overlaps the previous one's finish
     turn_lock: Mutex<()>,
+    /// Set by delete_session: the turn thread removes the session directory when it exits, so a
+    /// late tail write never lands after the purge.
+    purge: AtomicBool,
     pub status: Mutex<Status>,
     pub phase: Mutex<TurnPhase>,
     cancel: Mutex<Cancel>,
@@ -876,6 +879,26 @@ impl Engine {
         Ok(json!({"sessionId": id, "status": "closed"}))
     }
 
+    /// Delete a session for real: the full close teardown, then removal of the on-disk
+    /// directory. A turn still unwinding keeps its Arc<Session> and its tail keeps writing,
+    /// so the purge is deferred to the turn thread's exit (the purge flag) - a delete must
+    /// never race the writers it is deleting out from under. session/close stays
+    /// close-without-delete.
+    pub fn delete_session(&self, id: &str) -> Result<Value, RpcError> {
+        let s = self.get(id)?;
+        s.purge.store(true, Ordering::SeqCst);
+        self.close_session(id)?;
+        if let Some(_idle) = Self::idle_turn_lock(&s) {
+            // no turn running, and a Closed session starts none: safe to purge now
+            self.0
+                .cfg
+                .store
+                .delete(id)
+                .map_err(|e| RpcError::new(RpcError::INTERNAL, format!("session delete failed: {e}")))?;
+        }
+        Ok(json!({"sessionId": id, "status": "deleted"}))
+    }
+
     pub(crate) fn snapshot(&self, s: &Arc<Session>) -> Value {
         let meta = s.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
@@ -1172,6 +1195,10 @@ impl Engine {
                     }
                     eng.emit(&sess, "turn.error", json!({"turnId": tid, "error": format!("internal error: {msg}"), "usage": Usage::default(), "steps": 0}));
                     sess.idle_cv.notify_all();
+                }
+                // a purged session's directory goes only after this turn's writers have stopped
+                if sess.purge.load(Ordering::SeqCst) {
+                    let _ = eng.0.cfg.store.delete(&sid);
                 }
             })
             .map_err(|e| {
@@ -3514,6 +3541,7 @@ impl Session {
             queue: Mutex::default(),
             idle_cv: Condvar::new(),
             turn_lock: Mutex::new(()),
+            purge: AtomicBool::new(false),
             status: Mutex::new(Status::Idle),
             phase: Mutex::new(TurnPhase::Idle),
             cancel: Mutex::new(Arc::new(AtomicBool::new(false))),

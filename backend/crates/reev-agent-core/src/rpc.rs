@@ -35,6 +35,7 @@ pub const METHODS: &[&str] = &[
     "subagent/setLimits",
     "subagent/stopAll",
     "session/close",
+    "session/delete",
     "session/fork",
     "session/setModel",
     "session/setThoughtLevel",
@@ -320,6 +321,7 @@ impl Engine {
             "subagent/stopAll" => self.stop_all_subagents(sid(&p)?),
             "session/stop" => self.stop(sid(&p)?, p.get("clearQueue").and_then(Value::as_bool).unwrap_or(false)),
             "session/close" => self.close_session(sid(&p)?),
+            "session/delete" => self.delete_session(sid(&p)?),
             "session/fork" => {
                 // v4 shape: {sessionId, target?: {kind: latestCheckpoint|message|checkpoint, ...}, expectedRevision?}
                 // (shared/src/zcode-protocol/index.ts zcodeSessionForkParamsSchema). Legacy atMessageId/messageId alias kept.

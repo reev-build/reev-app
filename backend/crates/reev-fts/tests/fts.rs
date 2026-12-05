@@ -134,8 +134,9 @@ fn snippets_and_highlights_use_utf16_in_the_snippet() {
 #[test]
 fn session_title_search() {
     let ix = sample();
+    // the title is "إصلاح مشكلة الدفع"; ta marbuta is folded by default, so the heh spelling finds it
     let h = ix.search_sessions("مشكله", 5).unwrap();
-    assert!(h.is_empty(), "ta marbuta / heh are not folded by default");
+    assert_eq!(h[0].session_id, "s1", "ta marbuta / heh folded by default");
     let h = ix.search_sessions("اصلاح", 5).unwrap();
     assert_eq!(h[0].session_id, "s1");
     assert_eq!(ix.search_sessions("refac", 5).unwrap()[0].session_id, "s2");

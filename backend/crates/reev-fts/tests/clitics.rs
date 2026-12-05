@@ -86,9 +86,10 @@ fn switching_options_rebuilds_the_index() {
 
 #[test]
 fn norm_key_tracks_options() {
-    assert_eq!(norm_key(&NormOptions::default()), reev_fts::NORM_VERSION.to_string());
+    // ta marbuta folding is on by default, so the shipped key carries +tm and turning it off changes it
+    assert_eq!(norm_key(&NormOptions::default()), format!("{}+tm", reev_fts::NORM_VERSION));
+    assert_ne!(norm_key(&NormOptions { fold_ta_marbuta: false, ..Default::default() }), norm_key(&NormOptions::default()));
     assert_ne!(norm_key(&CL), norm_key(&NormOptions::default()));
-    assert_ne!(norm_key(&NormOptions { fold_ta_marbuta: true, ..Default::default() }), norm_key(&NormOptions::default()));
 }
 
 #[test]

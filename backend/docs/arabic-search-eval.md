@@ -2,13 +2,25 @@
 
 Evaluation of `reev-fts` Arabic normalization against a stock SQLite FTS5
 baseline (unicode61 tokenizer, no custom normalization) on a small labelled
-corpus. Five systems: the baseline, reev-fts with default options, and
-reev-fts with the opt-in folds: `fold_ta_marbuta` (+tm), `fold_hamza_seats`
-(+hz), and the full combo (+full = tm + hz + `strip_clitics`). Reproduce with:
+corpus. Five systems: the baseline, reev-fts with ta marbuta folding off
+(`tm off`, the behaviour before it became the default), reev-fts as shipped
+(`default`, which is `fold_ta_marbuta` on), and the remaining opt-in folds:
+`fold_hamza_seats` (+hz) and the full combo (+full = tm + hz + `strip_clitics`).
+Reproduce with:
 
 ```
 REEV_EVAL_OUT=/tmp/eval.md cargo test -p reev-fts --test arabic_eval -- --nocapture
 ```
+
+## The default: ta marbuta folding is on
+
+`fold_ta_marbuta` used to be opt-in and is now the default. It is the one fold
+with no measured precision cost: macro recall 0.71 -> 0.84, F1 0.81 -> 0.89,
+precision flat at 0.94, and the Egyptian -h spelling set goes 0.50 -> 1.00
+recall. Hamza-seat folding and clitic stripping stay off, because both trade
+precision for recall (measured below). The change alters the normalizer key, so
+an existing index rebuilds itself once on open. The column labelled `tm-off` is
+the pre-change default, kept so the numbers before and after are both visible.
 
 ## Results
 
@@ -32,11 +44,11 @@ Corpus: 106 documents, 76 queries (36 of them Egyptian-dialect spellings + hamza
 | ya / alef maqsura | 4 | 1.00 | 0.50 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
 | **all (macro)** | 76 | 0.92 | 0.52 | 0.95 | 0.94 | 0.71 | 0.81 | 0.96 | 0.94 | 0.84 | 0.91 | 0.78 | 0.90 | 1.00 | 0.94 |
 
-F1 (all): baseline 0.66; default 0.81; +full 0.94
+F1 (all): baseline 0.66; tm off 0.81; default 0.89; +full 0.94
 
-Per query: relevant docs found by default / +tm / +hz / +full / baseline, then misses and false positives of the default config:
+Per query: relevant docs found by tm off / default / +hz / +full / baseline, then misses and false positives of the tm-off config:
 
-| category | query | relevant | found (dflt/tm/hz/full/base) | missed (dflt) | false positives (dflt) |
+| category | query | relevant | found (tm-off/dflt/hz/full/base) | missed (tm-off) | false positives (tm-off) |
 |---|---|---|---|---|---|---|
 | alef variants | `احمد` | 4 | 4/4/4/4/1 | 0 | 0 |
 | alef variants | `أحمد` | 4 | 4/4/4/4/2 | 0 | 0 |
@@ -122,11 +134,12 @@ pronominal suffix (ه, ها, ك, نا, ...) per token, on both the indexed text 
 the query, with a 3-character stem floor and a protected-word list, so forms
 match symmetrically. The option is part of the stored normalizer key: opening
 an existing index with different options rebuilds it in place. The same holds
-for `fold_ta_marbuta` and `fold_hamza_seats` (all default-off).
+for `fold_ta_marbuta` (on by default) and `fold_hamza_seats` (off).
 
-On this corpus the full opt-in combo lifts macro recall 0.69 -> 1.00 and F1
-0.79 -> 0.94 at roughly unchanged macro precision (0.92 -> 0.90, the loss is
-the hamza-seat traps below): the clitics/suffixes category goes 0.33 -> 1.00
+On this corpus the full opt-in combo lifts macro recall from the shipped
+default's 0.84 to 1.00 and F1 0.89 -> 0.94, at a macro precision cost of
+0.94 -> 0.90 that is entirely the hamza-seat traps below: the
+clitics/suffixes category goes 0.33 -> 1.00
 recall, the السلام/سلام article miss in tashkeel disappears, and the dialect
 spelling categories close fully. Over-stripping is the known cost of clitic
 stripping (a word that truly begins with a clitic letter loses it, e.g.
@@ -141,15 +154,14 @@ assertions in the test.
   for this round. It is small and not independent, so these numbers are
   indicative, not a benchmark of record. Suitable for the paper only with this
   label.
-- **Default options do no stemming and no clitic stripping.** Without the
-  opt-in, prefixes/suffixes (ال definite article, conjunctions, pronominal
-  suffixes) are not removed. This caps default recall on the clitics category
-  (0.33) and causes the one default tashkeel miss: السَّلامُ vs سلام differ by
-  the definite article.
-- **Ta marbuta (ة) is not folded to heh (ه) by default**, so مدرسة/مدرسه and
-  the dialect -h spellings (عايزه/عايزة, حاجه/حاجة, قعده/قعدة) miss each other
-  (default recall 0.50 on those categories). The opt-in `fold_ta_marbuta`
-  recovers them: 0.50 -> 1.00 on the dialect tm set.
+- **The shipped default does no clitic stripping.** Prefixes/suffixes (ال
+  definite article, conjunctions, pronominal suffixes) are not removed, which
+  caps recall on the clitics category at 0.33 and causes the one default
+  tashkeel miss: السَّلامُ vs سلام differ by the definite article.
+- **Ta marbuta (ة) is folded to heh (ه) by default** (it was opt-in before
+  this change), so مدرسة/مدرسه and the dialect -h spellings (عايزه/عايزة,
+  حاجه/حاجة, قعده/قعدة) match each other: 0.50 -> 1.00 recall on the dialect
+  tm set. The `tm-off` column keeps the pre-change numbers.
 - **Hamza seats are not folded by default**: مسؤول vs مسئول miss each other
   (recall 0.50). The opt-in `fold_hamza_seats` folds BOTH seats to waw -
   folding each hamza to its own carrier (ؤ->و, ئ->ي) would leave مسؤول/مسئول
@@ -162,7 +174,7 @@ assertions in the test.
   سئم/سوم bored/bid, لؤلؤ/لولو pearl/girl's name) precision drops 1.00 ->
   0.50: every query returns both meanings. Recall on the traps stays 1.00.
   This is the honest price of the fold; on ordinary (non-trap) categories
-  precision is unchanged (macro P: default 0.92, +hz 0.89, +full 0.90).
+  precision is unchanged (macro P: default 0.94, +hz 0.91, +full 0.90).
   Recommendation: enable +hz for Egyptian-chat-heavy data where the recall
   win dominates; leave it off (the default) when مسؤول/مسئول-style variants
   are rare and ذئب/ذوب-style collisions would matter.
@@ -172,6 +184,6 @@ assertions in the test.
 - What normalization folds with recall 1.00 on this corpus: alef variants
   (أ إ آ ا), tashkeel/diacritics, tatweel, ya vs alef maqsura, Persian/Urdu
   letters (ک ی گ پ چ ژ and Arabic-Indic vs Extended Arabic-Indic digits),
-  ASCII vs Arabic digits, and case-insensitive Latin.
+  ASCII vs Arabic digits, ta marbuta vs heh, and case-insensitive Latin.
 - Multi-word queries are handled as AND of normalized tokens; stock FTS5
   tokenizes unnormalized text, so baseline multi-word recall collapses (0.33).

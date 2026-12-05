@@ -52,8 +52,9 @@ fn sync_indexes_text_parts_only_and_is_incremental() {
     assert_eq!(ix.message_count().unwrap(), 3, "message with only a tool part is not indexed");
     let o = SearchOptions::default();
     assert!(ix.search("hidden", &o).unwrap().is_empty(), "tool output is not indexed");
+    // ta marbuta is folded by default, so either spelling finds the message carrying the other
     let h = ix.search("اضافيه", &o).unwrap();
-    assert!(h.is_empty(), "ta marbuta not folded by default");
+    assert_eq!(h[0].message_id, "m1", "ta marbuta folded by default");
     let h = ix.search("اضافية", &o).unwrap();
     assert_eq!(h[0].message_id, "m1");
     assert_eq!(h[0].role, "user");

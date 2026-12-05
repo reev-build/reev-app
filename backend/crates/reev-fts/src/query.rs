@@ -1,4 +1,4 @@
-use crate::norm::{fold_stream, is_word_char, normalize, strip_clitics, tokens_with, NormOptions};
+use crate::norm::{fold_stream, is_word_char, normalize, normalize_with, strip_clitics, tokens_with, NormOptions};
 use crate::{FtsIndex, Result};
 use rusqlite::types::Value;
 
@@ -203,7 +203,7 @@ fn word_spans(chars: &[char], o: &NormOptions) -> Vec<(usize, usize, String)> {
             while i < chars.len() && is_word_char(chars[i]) {
                 i += 1;
             }
-            let n = normalize(&chars[s..i].iter().collect::<String>());
+            let n = normalize_with(&chars[s..i].iter().collect::<String>(), o);
             if !n.is_empty() {
                 let n = if o.strip_clitics { strip_clitics(&n).to_string() } else { n };
                 if !n.is_empty() {

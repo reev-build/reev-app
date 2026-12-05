@@ -4,7 +4,9 @@
 //! Folds: Arabic diacritics (harakat, shadda, sukun, dagger alef, Quranic marks) and tatweel are
 //! dropped; alef with hamza/madda/wasla -> bare alef; alef maqsura and Persian yeh -> yeh; Persian
 //! keheh -> kaf; Arabic-Indic and Persian digits -> ASCII; zero-width and bidi controls dropped;
-//! everything lowercased. Optionally ta marbuta -> heh, and hamza on either seat (waw or ya) -> waw.
+//! everything lowercased. Ta marbuta -> heh is on by default: it is the one fold that costs no
+//! measured precision (docs/arabic-search-eval.md). Hamza on either seat (waw or ya) -> waw, and
+//! clitic stripping, stay opt-in.
 //! Latin diacritics are left to the FTS5
 //! `unicode61 remove_diacritics 2` tokenizer (index/query side) and are NOT folded by `fold_stream`
 //! (find-in-conversation), see its docs.
@@ -14,9 +16,11 @@ pub const NORM_VERSION: u32 = 1;
 
 /// Options for [`normalize_with`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[derive(Default)]
 pub struct NormOptions {
-    /// Fold ta marbuta to heh. Off by default.
+    /// Fold ta marbuta to heh. On by default: it is the one fold with no measured precision cost
+    /// (docs/arabic-search-eval.md: macro recall 0.71 -> 0.84, F1 0.81 -> 0.89, precision flat at
+    /// 0.94), and without it the dialect -h spellings (عايزه/عايزة, مدرسه/مدرسة) miss each other.
+    /// Turning it off still works and changes the normalizer key, so the index rebuilds.
     pub fold_ta_marbuta: bool,
     /// Fold hamza on either seat (waw or ya) to waw. Off by default. Folding both seats to one
     /// letter is what unifies the two legal spellings of a word like مسؤول/مسئول (folding each hamza
@@ -30,6 +34,12 @@ pub struct NormOptions {
     /// can over-strip (a false prefix or suffix comes off a word that happens to start or end with one),
     /// which costs precision. See docs/arabic-search-eval.md.
     pub strip_clitics: bool,
+}
+
+impl Default for NormOptions {
+    fn default() -> Self {
+        Self { fold_ta_marbuta: true, fold_hamza_seats: false, strip_clitics: false }
+    }
 }
 
 /// Leading clitics, longest first. Applied after char folding, so alef variants are already bare alef.

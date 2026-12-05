@@ -278,15 +278,19 @@ fn arabic_search_quality_report() {
         }
         ix
     };
-    let tm = NormOptions { fold_ta_marbuta: true, ..Default::default() };
+    // Column order: tm off (the behaviour before ta marbuta folding became the default), the shipped
+    // default, +hz, +full. The tm-off numbers are what this report used to call "default"; the shipped
+    // default column is what it used to call "+tm".
+    let tm_off = NormOptions { fold_ta_marbuta: false, ..Default::default() };
+    let shipped = NormOptions::default();
     let hz = NormOptions { fold_hamza_seats: true, ..Default::default() };
     let full = NormOptions { fold_ta_marbuta: true, fold_hamza_seats: true, strip_clitics: true };
-    let ixs = [build(NormOptions::default()), build(tm), build(hz), build(full)];
+    let ixs = [build(tm_off), build(shipped), build(hz), build(full)];
     let search = |ix: &FtsIndex, q: &str| {
         ix.search(q, &SearchOptions { limit: 100, ..Default::default() }).unwrap().into_iter().map(|h| h.message_id[1..].parse().unwrap()).collect::<Vec<usize>>()
     };
     let base = baseline();
-    // scores: (baseline, default, +tm, +hz, +full)
+    // scores: (baseline, tm off, default, +hz, +full)
     let mut per: BTreeMap<&str, (Score, Score, Score, Score, Score)> = BTreeMap::new();
     let mut all = (Score::default(), Score::default(), Score::default(), Score::default(), Score::default());
     let mut detail = String::new();
@@ -319,12 +323,12 @@ fn arabic_search_quality_report() {
     }
     let mut md = String::new();
     md.push_str(&format!("Corpus: {} documents, {} queries ({} of them Egyptian-dialect spellings + hamza-seat precision traps). Author-written and author-labelled; small; not independent.\n\n", DOCS.len(), QUERIES.len(), QUERIES.iter().filter(|q| q.0.starts_with("egyptian") || q.0 == "hamza precision traps").count()));
-    md.push_str("| category | queries | baseline P | baseline R | baseline MRR | default P | default R | default F1 | default MRR | +tm P | +tm R | +hz P | +hz R | +full P | +full R | +full F1 |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
+    md.push_str("| category | queries | baseline P | baseline R | baseline MRR | tm-off P | tm-off R | tm-off F1 | tm-off MRR | default P | default R | +hz P | +hz R | +full P | +full R | +full F1 |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
     for (cat, (b, d, t, h, f)) in &per {
         md.push_str(&format!("| {cat} | {} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} |\n", d.n, b.p(), b.r(), b.mrr(), d.p(), d.r(), d.f1(), d.mrr(), t.p(), t.r(), h.p(), h.r(), f.p(), f.r(), f.f1()));
     }
     md.push_str(&format!("| **all (macro)** | {} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} |\n", all.1.n, all.0.p(), all.0.r(), all.0.mrr(), all.1.p(), all.1.r(), all.1.f1(), all.1.mrr(), all.2.p(), all.2.r(), all.3.p(), all.3.r(), all.4.p(), all.4.r(), all.4.f1()));
-    md.push_str(&format!("\nF1 (all): baseline {:.2}; default {:.2}; +full {:.2}\n\nPer query: relevant docs found by default / +tm / +hz / +full / baseline, then misses and false positives of the default config:\n\n| category | query | relevant | found (dflt/tm/hz/full/base) | missed (dflt) | false positives (dflt) |\n|---|---|---|---|---|---|---|\n{detail}", all.0.f1(), all.1.f1(), all.4.f1()));
+    md.push_str(&format!("\nF1 (all): baseline {:.2}; tm off {:.2}; default {:.2}; +full {:.2}\n\nPer query: relevant docs found by tm off / default / +hz / +full / baseline, then misses and false positives of the tm-off config:\n\n| category | query | relevant | found (tm-off/dflt/hz/full/base) | missed (tm-off) | false positives (tm-off) |\n|---|---|---|---|---|---|---|\n{detail}", all.0.f1(), all.1.f1(), all.2.f1(), all.4.f1()));
     println!("{md}");
     if let Ok(p) = std::env::var("REEV_EVAL_OUT") {
         std::fs::write(p, &md).unwrap();

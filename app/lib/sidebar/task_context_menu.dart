@@ -8,8 +8,10 @@ import '../shell/markdown_context.dart' show notifyToast;
 /// Mobile task context menu (original TaskListItemContextMenu is a right-click
 /// menu; on phones it is a long-press bottom sheet). Only actions with a real
 /// backend or local path are listed: rename (renameSession command), copy
-/// session ID, delete (deleteSession command). Pin/archive/unread wait for
-/// hub support.
+/// session ID, delete (deleteSession command), pin (setSessionPinned) and
+/// archive (setSessionArchived). Mark as unread is not listed: the hub has no
+/// unread command yet (reference: setTaskUnread / mark-read with
+/// expectedUnreadAt); the sidebar dot already follows the summary's `unreadAt`.
 Future<void> showTaskActionsSheet({
   required BuildContext context,
   required String taskId,

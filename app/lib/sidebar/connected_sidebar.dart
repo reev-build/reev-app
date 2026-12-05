@@ -295,6 +295,8 @@ SidebarTask taskOf(Map<String, dynamic> s, BuildContext context,
     // A deleted session is hidden the same way an archived one is; the list
     // is the only reader of this flag.
     archived: s['archived'] == true || s['deleted'] == true,
+    // The index summary carries `unreadAt` once the backend sets a marker.
+    unread: s['unreadAt'] != null,
     time: relativeTaskTime(
         (s['lastActivityAt'] as num?)?.toInt(), context,
         nowMs: nowMs),

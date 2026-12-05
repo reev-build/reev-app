@@ -129,6 +129,31 @@ git diff | with_decl app/missing.txt > "$work/missing.patch"
 rm -f app/missing.txt
 if python3 "$guard" "$work/missing.patch" >/dev/null 2>&1; then bad "accepted a patch for a missing file"; else ok "rejects a patch that does not apply"; fi
 
+
+# 8. a patch that adds a catalog key the real app_en.arb already has
+cd "$repo" || exit 1
+mkdir -p packages/reev_l10n/lib/l10n packages/reev_l10n/lib/gen
+printf '{\n  "settingsExistingKey": "Failed"\n}\n' > packages/reev_l10n/lib/l10n/app_en.arb
+printf 'class A {\n  String get settingsExistingKey => "Failed";\n}\n' > packages/reev_l10n/lib/gen/app_localizations_en.dart
+git add -A && git commit -qm arb
+printf '{\n  "settingsExistingKey": "Failed",\n  "settingsExistingKey": "Something else."\n}\n' > packages/reev_l10n/lib/l10n/app_en.arb
+git diff | with_decl packages/reev_l10n/lib/l10n/app_en.arb > "$work/dupkey.patch"
+git checkout -q -- .
+if python3 "$guard" "$work/dupkey.patch" >"$work/dupkey.out" 2>&1; then
+  bad "accepted a patch that duplicates an existing catalog key"
+else
+  ok "rejects a patch that duplicates an existing catalog key"
+fi
+grep -q 'already in packages/reev_l10n/lib/l10n/app_en.arb' "$work/dupkey.out" && ok "the duplicate-key refusal names the key's home" || bad "the duplicate-key refusal did not name the file"
+printf '{\n  "settingsExistingKey": "Failed",\n  "settingsBrandNewKey": "New"\n}\n' > packages/reev_l10n/lib/l10n/app_en.arb
+git diff | with_decl packages/reev_l10n/lib/l10n/app_en.arb > "$work/newkey.patch"
+git checkout -q -- .
+if python3 "$guard" "$work/newkey.patch" >"$work/newkey.out" 2>&1; then
+  ok "accepts a patch that adds a new catalog key"
+else
+  bad "rejected a patch that adds a new catalog key ($(cat "$work/newkey.out"))"
+fi
+
 if [ "$fails" -ne 0 ]; then
   echo "patch-guard self-test: $fails failed"
   exit 1

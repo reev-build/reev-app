@@ -27,6 +27,7 @@ Usage: verify_patch.py PATCH [PATCH...]
 Exit: 0 every patch passed, 1 any patch failed.
 """
 
+import json
 import os
 import re
 import subprocess
@@ -100,8 +101,10 @@ def base_commit(path, lines):
         with open(sidecar, "r", encoding="utf-8", errors="replace") as f:
             for line in f:
                 v = line.strip()
-                if v and not v.startswith("#"):
-                    return v
+                if not v or v.startswith("#"):
+                    continue
+                m = BASE.match(v)
+                return m.group(1) if m else v
     return None
 
 
@@ -211,6 +214,172 @@ def check_pre_image(patch_file, block, old_start, root_extra):
     return ("absent", old_start, matched)
 
 
+def triage(path):
+    """Classify every hunk of a patch against the current tree.
+
+    applies        - its pre-image is in the file (and where it sits)
+    already        - its post-image is already in the file: the work has landed
+    absent         - neither: the patch was cut against a different tree
+    """
+    name = os.path.basename(path)
+    lines = read_lines(path)
+    per_file = hunks_by_file(lines)
+    base = base_commit(path, lines)
+
+    def evaluate(root_extra):
+        rows = []
+        for patch_file, file_hunks in per_file.items():
+            for line_no, old_start, block, is_new in file_hunks:
+                if is_new and not block:
+                    target = target_path(patch_file, root_extra)
+                    rows.append((patch_file, line_no, "new-exists" if os.path.isfile(target) else "applies", 0, 0, 0))
+                    continue
+                where, at, matched = check_pre_image(patch_file, block, old_start, root_extra)
+                rows.append((patch_file, line_no, where, at, matched, len(block)))
+        return rows
+
+    scored = [(sum(1 for r in evaluate(e) if r[2] in ("absent", "missing-file")), label, e)
+              for label, e in ROOTS]
+    scored.sort(key=lambda t: t[0])
+    _, label, root_extra = scored[0]
+    print(f"TRIAGE {name} (declared base {base or 'none'}, head {head_sha()[:7]}, root {label})")
+    for patch_file, line_no, where, at, matched, total in evaluate(root_extra):
+        if where in ("exact", "drift"):
+            shift = "" if where == "exact" else f" (shifted: sits at {at}, patch says {line_no and at})"
+            print(f"  {patch_file} hunk@patch-line {line_no}: applies{shift}")
+            continue
+        if where == "new-exists":
+            print(f"  {patch_file}: new file, already exists at the head - inspect by hand")
+            continue
+        if where == "applies" and total == 0:
+            print(f"  {patch_file}: new file, absent at the head - applies")
+            continue
+        target = target_path(patch_file, root_extra)
+        if os.path.isfile(target):
+            have = read_lines(target)
+            added = added_lines(lines, line_no)
+            if added:
+                for i in range(len(have) - len(added) + 1):
+                    if have[i:i + len(added)] == added:
+                        print(f"  {patch_file} hunk@patch-line {line_no}: ALREADY PRESENT, "
+                              f"its added lines sit at {i + 1}-{i + len(added)}")
+                        break
+                else:
+                    print(f"  {patch_file} hunk@patch-line {line_no}: DOES NOT APPLY "
+                          f"({matched} of {total} pre-image lines match at {at})")
+                continue
+        print(f"  {patch_file} hunk@patch-line {line_no}: DOES NOT APPLY "
+              f"({matched} of {total} pre-image lines match at {at})")
+
+
+def added_lines(lines, hunk_line_no):
+    """The added lines ('+') of the hunk starting at hunk_line_no."""
+    out = []
+    started = False
+    for n, line in enumerate(lines, 1):
+        if n == hunk_line_no:
+            started = True
+            continue
+        if not started:
+            continue
+        if line.startswith(("diff --git", "@@")):
+            break
+        if line.startswith("+"):
+            out.append(line[1:])
+    return out
+
+
+ARB_TEMPLATE = "packages/reev_l10n/lib/l10n/app_en.arb"
+GEN_EN = "packages/reev_l10n/lib/gen/app_localizations_en.dart"
+
+
+def repo_root():
+    try:
+        return subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True,
+                              text=True, check=True).stdout.strip()
+    except Exception:
+        return os.getcwd()
+
+
+def arb_keys(path):
+    """Every key in an ARB file, and any key that appears in it twice."""
+    keys, dups, seen = set(), [], set()
+    if not os.path.isfile(path):
+        return keys, dups
+
+    def hook(pairs):
+        for k, _v in pairs:
+            if k in seen:
+                dups.append(k)
+            seen.add(k)
+        return dict(pairs)
+
+    try:
+        json.load(open(path, encoding="utf-8"), object_pairs_hook=hook)
+    except Exception as exc:
+        print(f"WARN cannot parse {path}: {exc}")
+    return seen, dups
+
+
+def gen_getters(path):
+    if not os.path.isfile(path):
+        return set()
+    return set(re.findall(r"String get (\w+)", open(path, encoding="utf-8").read()))
+
+
+def catalog_key_check(lines):
+    """A patch may not add a catalog key that is already in the ARB.
+
+    Two entries under one key in a single JSON object is silent: the last one
+    wins, so the patch rewrites a string that already landed and someone else
+    may depend on. Checked against the real app_en.arb and the generated
+    localizations, because a sandbox copy of the ARB is not the ARB.
+
+    A key whose line is rewritten in place (the usual comma added when a key is
+    appended) is an edit, not an addition: the key only counts as added when it
+    gains a value the patch does not also remove.
+    """
+    root = repo_root()
+    gained = {}          # (file, key) -> set of values the patch adds
+    lost = {}            # (file, key) -> set of values the patch removes
+    cur = None
+    for line in lines:
+        if line.startswith("diff --git "):
+            cur = line.split(" b/")[-1].strip()
+            continue
+        if not cur or not cur.endswith(".arb") or line.startswith(("+++", "---")):
+            continue
+        m = re.match(r'([-+])\s*"([^"]+)"\s*:\s*(.*)$', line)
+        if not m:
+            continue
+        sign, key, value = m.group(1), m.group(2), m.group(3).rstrip().rstrip(",")
+        bucket = gained if sign == "+" else lost
+        bucket.setdefault((cur, key), set()).add(value)
+
+    problems = []
+    en_keys, en_dups = arb_keys(os.path.join(root, ARB_TEMPLATE))
+    if en_dups:
+        problems.append(f"{ARB_TEMPLATE} already carries duplicate key(s): "
+                        f"{', '.join(sorted(set(en_dups)))}")
+    gen = gen_getters(os.path.join(root, GEN_EN))
+    for (f, k), values in gained.items():
+        fresh = values - lost.get((f, k), set())
+        if not fresh:
+            continue
+        if k.startswith("@"):
+            if k[1:] in en_keys:
+                problems.append(f"{f}: the metadata entry {k} is already in {ARB_TEMPLATE}")
+            continue
+        if k in en_keys:
+            problems.append(
+                f"{f}: catalog key {k} is already in {ARB_TEMPLATE}. Adding it again is a "
+                "duplicate JSON key inside one object - last-wins, silent, and it rewrites "
+                "the string that is already there. Use a new key.")
+        elif k in gen:
+            problems.append(f"{f}: catalog key {k} is already generated in {GEN_EN}")
+    return problems
+
+
 def verify(path, allow_stale_base=False):
     name = os.path.basename(path)
     if not os.path.isfile(path):
@@ -279,6 +448,12 @@ def verify(path, allow_stale_base=False):
         print(f"FAIL {name}: touches {', '.join(undeclared)} without declaring it")
         return False
 
+    dup = catalog_key_check(lines)
+    if dup:
+        for problem in dup:
+            print(f"FAIL {name}: {problem}")
+        return False
+
     # Which root do this patch's own context lines actually live under? Check the
     # pre-image first: it names the hunk that is wrong, where `git apply` only
     # says the patch does not apply.
@@ -335,6 +510,10 @@ def main(argv):
         print("usage: verify_patch.py PATCH [PATCH...]", file=sys.stderr)
         return 2
     args = argv[1:]
+    if "--triage" in args:
+        for a in [x for x in args if x != "--triage"]:
+            triage(a)
+        return 0
     allow = "--allow-stale-base" in args
     args = [a for a in args if a != "--allow-stale-base"]
     results = [verify(p, allow) for p in args]

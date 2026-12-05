@@ -90,6 +90,9 @@ pub fn discovery_from_error(err: &str) -> Value {
     } else if err.contains("no visible models") {
         "empty_catalog"
     } else {
+        // Unreachable from the fetch below by design: every error it builds has one of the codes above. This is
+        // the safety net for a failure shape added later - an unrecognised error still says something true
+        // instead of showing a raw string - so it is not dead code to delete.
         "unknown"
     };
     let message = match code {
@@ -113,6 +116,14 @@ pub const MODELS_PRESTEP_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// `fetch_codex_models` with an explicit whole-call budget.
 pub fn fetch_codex_models_within(auth: &AuthManager, key: &str, timeout: Duration) -> Result<Vec<Value>, String> {
+    fetch_codex_models_at(&format!("{CODEX_MODELS_URL}?client_version={CODEX_CLIENT_VERSION}"), auth, key, timeout)
+}
+
+/// The catalog fetch against an explicit URL. Production only ever passes `CODEX_MODELS_URL`; the simulation in
+/// `discovery_sim` points it at a loopback server that answers like the Codex backend, so the account headers, the
+/// status handling and the catalog parse run for real, with no network and no real sign-in. Crate-private on purpose:
+/// a function that attaches the user's ChatGPT bearer to an arbitrary URL is not something another crate should reach.
+pub(crate) fn fetch_codex_models_at(url: &str, auth: &AuthManager, key: &str, timeout: Duration) -> Result<Vec<Value>, String> {
     let t = auth.load_token_set(key).map_err(|_| "chatgpt.notSignedIn: sign in with ChatGPT first".to_string())?;
     let mut headers: Vec<(String, String)> = vec![
         ("Authorization".into(), format!("Bearer {}", t.access_token)),
@@ -120,7 +131,7 @@ pub fn fetch_codex_models_within(auth: &AuthManager, key: &str, timeout: Duratio
         ("originator".into(), "codex_cli_rs".into()),
     ];
     if let Some(id) = t.account.account_id { headers.push(("chatgpt-account-id".into(), id)); }
-    let url = format!("{CODEX_MODELS_URL}?client_version={CODEX_CLIENT_VERSION}");
+    let url = url.to_string();
     let http = Http::new("reev/reev-agent-auth");
     let resp = run_with_timeout(timeout, move || {
         http.request("GET", &url, &headers.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect::<Vec<_>>(), reev_agent_auth::http::Body::None)
@@ -695,4 +706,301 @@ mod codex_models_tests {
         assert_eq!((l[0]["displayName"].clone(), l[0]["contextWindow"].clone(), l[0]["defaultReasoningLevel"].clone()), (json!("GPT-5.5"), json!(272000), json!("medium")));
         assert!(parse_codex_models(&json!({"models":[]})).is_empty() && parse_codex_models(&json!({"error":"x"})).is_empty());
     }
+}
+
+#[cfg(test)]
+mod discovery_sim {
+    //! The plan's model catalog discovered end to end: a simulated sign-in and a loopback models endpoint.
+    //!
+    //! The session is injected where the real one arrives - a token set saved in `AuthManager` under the `chatgpt`
+    //! key, exactly what `ChatGptSignIn` writes after a successful sign-in - and the endpoint is a loopback TCP
+    //! server answering like `GET https://chatgpt.com/backend-api/codex/models` with the Codex catalog shape, reached
+    //! through `fetch_codex_models_at`, so the real fetch runs. Nothing here ships: there is no runtime flag, no
+    //! environment switch and no build feature that can make the app pretend to be signed in.
+    use super::*;
+    use crate::auth::StaticKey;
+    use crate::client::HttpModelClient;
+    use crate::transport::UreqTransport;
+    use crate::types::{ApiType, ModelEndpoint, TurnRequest};
+    use reev_agent_auth::token::{AccountInfo, MemoryTokenStore, TokenSet};
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::{Arc, Mutex};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+// ---------------------------------------------------------------- the simulated session
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()
+}
+
+/// What a successful sign-in leaves behind: a token set with the account id the models endpoint keys on.
+fn signed_in_session() -> TokenSet {
+    TokenSet {
+        provider: "chatgpt".into(),
+        client_id: Some("client-1".into()),
+        access_token: "at-secret".into(),
+        refresh_token: Some("rt-secret".into()),
+        id_token: None,
+        expires_at: now() + 3600,
+        scopes: ["openid", "email"].iter().map(|s| s.to_string()).collect(),
+        account: AccountInfo { email: Some("a@b.c".into()), subject: None, account_id: Some("acct-1".into()) },
+        extra: Default::default(),
+    }
+}
+
+// ---------------------------------------------------------------- the simulated endpoint
+
+/// One recorded request head.
+#[derive(Clone, Debug)]
+struct Seen {
+    line: String,
+    headers: Vec<(String, String)>,
+}
+
+impl Seen {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+    }
+}
+
+/// A loopback server standing in for the Codex models endpoint: answers every request with `status` and `body`, and
+/// records what the client sent, so a test can assert the request the real fetch made.
+fn models_endpoint(status: u16, body: &'static str) -> (String, Arc<Mutex<Vec<Seen>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/backend-api/codex/models", listener.local_addr().unwrap());
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().take(4) {
+            let Ok(mut c) = stream else { continue };
+            let mut buf = Vec::new();
+            let mut tmp = [0u8; 4096];
+            while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                match c.read(&mut tmp) {
+                    Ok(0) | Err(_) => break,
+                    Ok(k) => buf.extend_from_slice(&tmp[..k]),
+                }
+            }
+            let head = String::from_utf8_lossy(&buf).to_string();
+            let mut lines = head.split("\r\n");
+            let line = lines.next().unwrap_or_default().to_string();
+            let headers = lines
+                .filter_map(|l| l.split_once(':'))
+                .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string()))
+                .collect();
+            log.lock().unwrap().push(Seen { line, headers });
+            let resp = format!(
+                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = c.write_all(resp.as_bytes());
+        }
+    });
+    (url, seen)
+}
+
+/// A port nothing listens on: the fetch cannot connect, which is the `network` state.
+fn refused_endpoint() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/backend-api/codex/models", listener.local_addr().unwrap());
+    drop(listener);
+    url
+}
+
+// ---------------------------------------------------------------- the rig
+
+struct Rig {
+    dir: Arc<ProviderDirectory>,
+    rt: Arc<ProviderRuntime>,
+    auth: Arc<AuthManager>,
+}
+
+fn rig(catalog: CatalogFn) -> Rig {
+    let d = std::env::temp_dir().join(format!("cgs-disc-{}-{}", std::process::id(), now()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let dir = Arc::new(ProviderDirectory::from_file(d.join("p.json")));
+    let auth = Arc::new(AuthManager::new(Arc::new(MemoryTokenStore::default())));
+    let src = Arc::new(ChatGptAccountSource::new(auth.clone(), &dir, Target::CodexPlan).with_catalog(catalog));
+    let rt = Arc::new(ProviderRuntime::new(dir.clone(), Some(src)));
+    rt.start();
+    Rig { dir, rt, auth }
+}
+
+/// The catalog fetch as production wires it - same query value, same timeout shape - against a loopback endpoint.
+fn catalog_from(url: &str) -> CatalogFn {
+    let url = format!("{url}?client_version={CODEX_CLIENT_VERSION}");
+    Arc::new(move |a: &AuthManager, k: &str| fetch_codex_models_at(&url, a, k, Duration::from_secs(5)))
+}
+
+/// Signed in, with the account's catalog fetched from `url` by the real fetch path.
+fn signed_in_at(url: String) -> Rig {
+    let r = rig(catalog_from(&url));
+    r.auth.save(PROVIDER_KEY, &signed_in_session()).unwrap();
+    r.rt.refresh("test");
+    r
+}
+
+fn discovery_of(r: &Rig) -> Value {
+    r.dir.find_raw(PLAN_PROVIDER_ID).unwrap()["config"]["discovery"].clone()
+}
+
+fn published_ids(r: &Rig) -> Vec<String> {
+    let rule = r.dir.find_raw(PLAN_PROVIDER_ID).unwrap();
+    rule["config"]["builtinModelIds"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+        .unwrap_or_default()
+}
+
+fn entitled(r: &Rig) -> Value {
+    r.dir.find_raw(PLAN_PROVIDER_ID).unwrap()["config"]["access"]["entitled"].clone()
+}
+
+// ---------------------------------------------------------------- the catalog the endpoint answers with
+
+/// A Codex catalog: several models, priorities out of order, one hidden entry, one API-hidden entry, one duplicate
+/// slug and one blank slug. Exactly what the endpoint sends the Codex CLI identity.
+const CATALOG: &str = r#"{"models":[
+ {"slug":"gpt-5-codex","display_name":"GPT-5-Codex","priority":0,"visibility":"list","context_window":272000,"default_reasoning_level":"medium"},
+ {"slug":"gpt-5.1-codex-max","display_name":"GPT-5.1-Codex-Max","priority":1,"visibility":"list","context_window":400000,"default_reasoning_level":"high"},
+ {"slug":"gpt-5.1-codex","display_name":"GPT-5.1-Codex","priority":2,"visibility":"list","context_window":272000,"default_reasoning_level":"medium"},
+ {"slug":"gpt-5.1","display_name":"GPT-5.1","priority":3,"visibility":"list","context_window":272000,"default_reasoning_level":"low"},
+ {"slug":"codex-mini-latest","display_name":"Codex Mini","priority":4,"visibility":"list","context_window":192000},
+ {"slug":"internal-canary","display_name":"Internal","priority":0,"visibility":"hidden"},
+ {"slug":"gpt-5.1","display_name":"duplicate slug","priority":9},
+ {"slug":"","display_name":"blank slug","priority":0},
+ {"slug":"o5-preview","display_name":"O5","priority":5,"supported_in_api":false}
+]}"#;
+
+const DISCOVERED: [&str; 5] = ["gpt-5-codex", "gpt-5.1-codex-max", "gpt-5.1-codex", "gpt-5.1", "codex-mini-latest"];
+
+#[test]
+fn a_simulated_sign_in_discovers_the_account_catalog_and_publishes_it() {
+    let (url, seen) = models_endpoint(200, CATALOG);
+    let r = signed_in_at(url);
+
+    // the request the real fetch made, with the session's own credentials
+    let requests = seen.lock().unwrap().clone();
+    assert!(!requests.is_empty(), "the catalog endpoint was never called");
+    for req in &requests {
+        assert_eq!(req.line, "GET /backend-api/codex/models?client_version=0.142.5 HTTP/1.1");
+        assert_eq!(req.header("authorization"), Some("Bearer at-secret"), "the signed-in session's bearer");
+        assert_eq!(req.header("chatgpt-account-id"), Some("acct-1"), "the account id the endpoint keys on");
+        assert_eq!(req.header("originator"), Some("codex_cli_rs"), "the Codex CLI identity");
+        assert_eq!(req.header("accept"), Some("application/json"));
+    }
+
+    // the provider is published entitled, carrying the account's own catalog in the backend's priority order
+    assert_eq!(entitled(&r), json!(true));
+    assert_eq!(published_ids(&r), DISCOVERED.to_vec(), "priority order, hidden/duplicate/blank/API-hidden entries dropped");
+    assert_eq!(discovery_of(&r), json!({"state": "ok"}));
+
+    // the list a model picker reads is the discovered one, in the same order
+    let listed: Vec<String> = r
+        .dir
+        .catalog(&r.dir.rules())
+        .iter()
+        .filter(|e| e["ref"]["providerId"] == PLAN_PROVIDER_ID)
+        .filter_map(|e| e["ref"]["modelId"].as_str().map(String::from))
+        .collect();
+    assert_eq!(listed, DISCOVERED.to_vec());
+    assert!(!listed.contains(&"internal-canary".to_string()) && !listed.contains(&"o5-preview".to_string()));
+}
+
+#[test]
+fn any_discovered_model_can_be_selected_and_is_the_model_the_request_sends() {
+    let (url, _seen) = models_endpoint(200, CATALOG);
+    let r = signed_in_at(url);
+
+    for id in DISCOVERED {
+        let found = r.dir.find_selection(&json!({"providerId": PLAN_PROVIDER_ID, "modelId": id})).unwrap();
+        assert_eq!(found.model_id, id, "the picker's choice resolves to itself");
+        let cfg = &found.rule["config"];
+        let ep = ModelEndpoint {
+            api_type: ApiType::parse(cfg["api"]["type"].as_str().unwrap()).unwrap(),
+            base_url: cfg["api"]["baseUrl"].as_str().unwrap().into(),
+            model_id: found.model_id.clone(),
+            headers: vec![],
+        };
+        let client = HttpModelClient::new(ep, Arc::new(StaticKey("at-secret".into())), Arc::new(UreqTransport::new()), &r.dir.rules()).unwrap();
+        // the level the picker would pre-select for this model, exactly as the composer sends it
+        let entry = r.dir.catalog(&r.dir.rules()).into_iter().find(|e| e["ref"]["modelId"] == json!(id)).expect("the model is in the picker");
+        let level = entry["reasoning"]["defaultLevel"].as_str().unwrap_or_default().to_string();
+        assert!(!level.is_empty(), "{id} offers no reasoning level to the picker");
+        let mut req = TurnRequest::new("be brief", vec![json!({"role": "user", "content": "hi"})]);
+        req.reasoning_level = level.clone();
+        let body = client.build_body(&req).unwrap();
+        assert_eq!(body["model"], json!(id), "the selected model is the one on the wire, not a fixed id");
+        assert_eq!(body["store"], json!(false), "the Codex backend requirements still apply");
+        assert_eq!(body["include"], json!(["reasoning.encrypted_content"]));
+    }
+
+    // a model the account does not list is refused, never silently swapped for another
+    let e = r.dir.find_selection(&json!({"providerId": PLAN_PROVIDER_ID, "modelId": "gpt-4o"})).unwrap_err();
+    assert!(format!("{e}").contains("not available"), "a model outside the catalog stops the send: {e}");
+}
+
+#[test]
+fn every_reachable_discovery_failure_publishes_its_own_state() {
+    // (server status, body, expected discovery, what the state means)
+    let cases: [(u16, &'static str, Value); 6] = [
+        (403, r#"{"detail":"forbidden"}"#, json!({"state": "failed", "code": "http_403", "message": "ChatGPT refused to list its models."})),
+        (404, r#"{"detail":"not found"}"#, json!({"state": "failed", "code": "http_404", "message": "ChatGPT refused to list its models."})),
+        (500, r#"{"detail":"boom"}"#, json!({"state": "failed", "code": "http_500", "message": "ChatGPT refused to list its models."})),
+        (200, "<html>gateway</html>", json!({"state": "failed", "code": "not_json", "message": "ChatGPT answered with something other than a model list."})),
+        (200, r#"{"models":[]}"#, json!({"state": "failed", "code": "empty_catalog", "message": "This ChatGPT account returned no models."})),
+        (200, r#"{"models":[{"slug":"internal","visibility":"hidden"},{"slug":"x","supported_in_api":false}]}"#, json!({"state": "failed", "code": "empty_catalog", "message": "This ChatGPT account returned no models."})),
+    ];
+    for (status, body, want) in cases {
+        let (url, _seen) = models_endpoint(status, body);
+        let r = signed_in_at(url);
+        assert_eq!(discovery_of(&r), want, "HTTP {status} {body}");
+        assert_eq!(entitled(&r), json!(true), "a failed discovery keeps the provider entitled so Discover still works");
+        assert!(published_ids(&r).is_empty(), "a failed discovery publishes no models");
+        let listed: Vec<Value> = r.dir.catalog(&r.dir.rules()).into_iter().filter(|e| e["ref"]["providerId"] == PLAN_PROVIDER_ID).collect();
+        assert!(listed.is_empty(), "a failed discovery offers nothing to pick");
+    }
+
+    // the transport never connected: its own state, not an HTTP one
+    let r = signed_in_at(refused_endpoint());
+    assert_eq!(discovery_of(&r), json!({"state": "failed", "code": "network", "message": "Could not reach ChatGPT."}));
+    assert_eq!(entitled(&r), json!(true));
+    assert!(published_ids(&r).is_empty());
+}
+
+#[test]
+fn a_signed_out_session_never_reaches_the_endpoint_and_is_not_entitled() {
+    let (url, seen) = models_endpoint(200, CATALOG);
+    // the same source and endpoint, but no token set: the app's state before a sign-in
+    let r = rig(catalog_from(&url));
+    r.rt.refresh("test");
+
+    assert!(seen.lock().unwrap().is_empty(), "signed out, the catalog endpoint is never called");
+    assert_eq!(entitled(&r), json!(false), "fail closed");
+    assert_eq!(discovery_of(&r), Value::Null, "an unentitled provider publishes no discovery: the sign-in state is what the shell shows");
+    assert!(published_ids(&r).is_empty());
+
+    // the fetch itself names the state the shell maps when something does call it
+    let e = fetch_codex_models_at(&url, &r.auth, PROVIDER_KEY, Duration::from_secs(1)).unwrap_err();
+    assert!(e.contains("notSignedIn"), "{e}");
+    assert_eq!(discovery_from_error(&e), json!({"state": "failed", "code": "not_signed_in", "message": "Sign in with ChatGPT to list its models."}));
+}
+
+#[test]
+fn an_unrecognised_fetch_error_keeps_the_generic_line() {
+    // No server can produce this: every error the fetch builds has a known code. `unknown` exists for the next
+    // failure shape someone adds, so it is driven through the same publication path with an error the mapping has
+    // never seen, and it must keep the generic message rather than inventing one.
+    let r = rig(Arc::new(|_: &AuthManager, _: &str| Err("chatgpt.failed: the account is in a region we have not seen".into())));
+    r.auth.save(PROVIDER_KEY, &signed_in_session()).unwrap();
+    r.rt.refresh("test");
+    assert_eq!(
+        discovery_of(&r),
+        json!({"state": "failed", "code": "unknown", "message": "ChatGPT could not list its models."})
+    );
+    assert_eq!(entitled(&r), json!(true));
+    assert!(published_ids(&r).is_empty());
+}
 }

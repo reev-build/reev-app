@@ -1,4 +1,6 @@
 import 'package:flutter/foundation.dart';
+import 'usage_budget.dart';
+export 'usage_budget.dart';
 import 'db_profile.dart';
 export 'db_profile.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -856,6 +858,9 @@ class UsageSnapshot {
     required this.longestStreak,
     required this.cacheHitRate,
     required this.daily,
+    this.costUsd,
+    this.costEstimated = false,
+    this.unpricedCalls = 0,
   });
   final int totalTokens;
   final int peakTokens;
@@ -865,6 +870,16 @@ class UsageSnapshot {
 
   /// daily token counts, oldest first
   final List<int> daily;
+
+  /// All-time cost in USD (sum of the day rows' costUsd). null when the
+  /// store sent no cost field at all; never a guessed 0.
+  final double? costUsd;
+
+  /// The store marked the cost as an estimate (price table, not a bill).
+  final bool costEstimated;
+
+  /// Calls the store could not price; the cost excludes them.
+  final int unpricedCalls;
 }
 
 class ArchivedSession {
@@ -1032,6 +1047,16 @@ class SettingsController extends ChangeNotifier {
   List<ProviderItem> providers;
   List<MemoryFileItem> memoryFiles;
   UsageSnapshot? usage;
+
+  /// Spending budget (budget.get). null = not loaded or channel missing.
+  UsageBudget? budget;
+  LoadState budgetLoad = const LoadState(LoadPhase.connecting);
+
+  /// Budget hooks (app layer). Each returns an error text or null. Without
+  /// a hook the matching control is hidden. [onBudgetSet] null limit removes
+  /// the limit.
+  Future<String?> Function(double? limitUsd)? onBudgetSet;
+  Future<String?> Function()? onBudgetApprove;
   List<ArchivedSession> archived;
   List<ShortcutItem> shortcuts;
   String? userName;
@@ -1373,6 +1398,7 @@ class SettingsController extends ChangeNotifier {
   ..mcpPendingPinsLoad = const LoadState(LoadPhase.ready)
   ..pluginsListLoad = const LoadState(LoadPhase.ready)
   ..usageLoad = const LoadState(LoadPhase.ready)
+  ..budgetLoad = const LoadState(LoadPhase.ready)
   ..storePluginsListLoad = const LoadState(LoadPhase.ready)
   ..pluginMarketplacesLoad = const LoadState(LoadPhase.ready)
   ..commandsLoad = const LoadState(LoadPhase.ready)

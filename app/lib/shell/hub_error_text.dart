@@ -1,10 +1,19 @@
 import 'package:flutter/widgets.dart';
 import 'package:reev_screens/reev_screens.dart';
+import 'package:reev_settings/reev_settings.dart';
 
 /// Resolves a hub wire error to localized text: `reev.error.<CODE>` (or a
 /// legacy bare code) goes through reev_screens' hubErrorMessage; anything
 /// unmapped falls back to the hub's own message (never swallowed).
-String hubErrorText(BuildContext context, Object error, {String? fallback}) {
+String hubErrorText(BuildContext context, Object error,
+    {String? fallback, UsageBudget? budget}) {
+  // The spending hard stop is a typed, user-facing state, not a raw string.
+  final stop = BudgetExceeded.tryParse(error);
+  // The error carries no amounts; they come from a budget.get row if given.
+  if (stop != null) {
+    return BudgetStrings.of(context)
+        .exceededMessage(budget == null ? stop : BudgetExceeded.from(budget));
+  }
   final raw = error.toString();
   final code = _extractCode(raw);
   if (code != null) {

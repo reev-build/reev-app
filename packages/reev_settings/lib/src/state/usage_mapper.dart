@@ -15,6 +15,10 @@ import 'settings_state.dart';
 /// - Day keys are UTC days (the store's tzOffsetMinutes is never set by the
 ///   app), so the series, peak and streaks are UTC days.
 /// - groupBy "day" has no zero-fill: gaps are filled here with 0.
+/// - Cost: `costUsd` is summed over the same merged day rows (a rollup row
+///   carries costUsd too). null when no row has the field. `costEstimated`
+///   and `unpricedCalls` come from `total`; unpriced calls are excluded from
+///   the cost, so the UI marks the figure approximate when either is set.
 /// - Rollup rows (`rollup: true`, reduced field set, no totalTokens) may
 ///   duplicate a raw row's key. Merge by key: a raw row wins, a rollup
 ///   row's tokens are the sum of its token parts.
@@ -48,7 +52,8 @@ UsageSnapshot? usageSnapshotFromSummary(
             _int(g['outputTokens']) +
             _int(g['cacheReadTokens']) +
             _int(g['cacheCreationTokens']);
-    final next = _Day(tokens, _int(g['calls']), rollup);
+    final cost = g['costUsd'] is num ? (g['costUsd'] as num).toDouble() : null;
+    final next = _Day(tokens, _int(g['calls']), rollup, cost);
     final prev = days[day];
     if (prev == null || (prev.rollup && !next.rollup)) days[day] = next;
   }
@@ -84,8 +89,10 @@ UsageSnapshot? usageSnapshotFromSummary(
   }
 
   var sumTokens = 0;
+  double? sumCost;
   for (final d in days.values) {
     sumTokens += d.tokens;
+    if (d.cost != null) sumCost = (sumCost ?? 0) + d.cost!;
   }
   var peak = 0;
   for (final v in daily) {
@@ -103,11 +110,15 @@ UsageSnapshot? usageSnapshotFromSummary(
     longestStreak: longest,
     cacheHitRate: total['cacheHitRate'] is num ? (total['cacheHitRate'] as num).toDouble() : 0.0,
     daily: daily,
+    costUsd: sumCost,
+    costEstimated: total['costEstimated'] == true,
+    unpricedCalls: _int(total['unpricedCalls']),
   );
 }
 
 class _Day {
-  const _Day(this.tokens, this.calls, this.rollup);
+  const _Day(this.tokens, this.calls, this.rollup, this.cost);
+  final double? cost;
   final int tokens;
   final int calls;
   final bool rollup;

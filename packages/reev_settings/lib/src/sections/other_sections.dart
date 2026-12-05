@@ -6,6 +6,8 @@ import 'package:reev_l10n/reev_l10n.dart';
 
 import '../state/settings_state.dart';
 import '../widgets/parts.dart';
+import 'budget_section.dart';
+import 'budget_strings.dart';
 import 'common.dart';
 
 export 'model_provider_section.dart';
@@ -597,7 +599,8 @@ class UsageSection extends StatelessWidget {
     final c = context.colors;
     final t = context.typography;
     String fmt(int n) => formatCount(n);
-    Widget stat(String label, String value) => Expanded(
+    final bs = BudgetStrings.of(context);
+    Widget stat(String label, String value, {String? note, Key? valueKey}) => Expanded(
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
@@ -612,11 +615,17 @@ class UsageSection extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               value,
+              key: valueKey,
               style: t.xl.copyWith(
                 color: c.foreground,
                 fontWeight: FontWeight.w600,
               ),
             ),
+            if (note != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(note, style: t.sm.copyWith(color: c.foregroundSubtle)),
+              ),
           ],
         ),
       ),
@@ -644,6 +653,18 @@ class UsageSection extends StatelessWidget {
                   l.settingsUsageCacheHitRate,
                   '${(u.cacheHitRate * 100).round()}%',
                 ),
+                // Cost is approximate when the store flagged it estimated or
+                // could not price some calls; no cost field shows a dash.
+                () {
+                  final approx = u.costEstimated || u.unpricedCalls > 0;
+                  final v = u.costUsd;
+                  return stat(
+                    approx ? bs.costEstimatedLabel : bs.costLabel,
+                    v == null ? '-' : '${approx ? '~' : ''}${formatUsd(v)}',
+                    valueKey: const ValueKey('usage-cost'),
+                    note: u.unpricedCalls > 0 ? bs.costUnpriced(u.unpricedCalls) : null,
+                  );
+                }(),
               ];
               if (box.maxWidth >= 600) {
                 return Column(
@@ -659,12 +680,10 @@ class UsageSection extends StatelessWidget {
                     const SizedBox(height: 12),
                     Row(
                       children: [
-                        for (var i = 3; i < 5; i++) ...[
+                        for (var i = 3; i < 6; i++) ...[
                           if (i > 3) const SizedBox(width: 12),
                           cards[i],
                         ],
-                        const SizedBox(width: 12),
-                        const Spacer(),
                       ],
                     ),
                   ],
@@ -742,6 +761,8 @@ class UsageSection extends StatelessWidget {
             ],
           ),
         ],
+        if (scope.c.onBudgetSet != null || scope.c.budget != null)
+          BudgetSection(scope: scope),
       ],
     );
   }

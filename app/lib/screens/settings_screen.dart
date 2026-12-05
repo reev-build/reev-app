@@ -14,6 +14,7 @@ import '../sidebar/connected_sidebar.dart' show archivedSessionsProvider, Archiv
 import '../router.dart';
 import '../shell/app_state.dart';
 import 'active_composer_base.dart';
+import 'session_screen.dart' show activeSessionIdProvider;
 import '../shell/followup_sync.dart';
 import '../shell/host_services.dart';
 import '../shell/hub_error_text.dart';
@@ -29,6 +30,7 @@ import '../shell/skills_hub.dart';
 import '../shell/subagent_defs_hub.dart';
 import '../shell/settings_prefs.dart';
 import '../shell/subagent_limits.dart';
+import '../shell/budget_hub.dart';
 import '../shell/usage_hub.dart';
 
 /// Settings env for the platform the app is actually running on. Pure, so the
@@ -174,6 +176,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         retry: () async => ref.invalidate(usageSummaryProvider),
       );
       s.usage = usageNow.valueOrNull?.snapshot;
+      final budgetNow = ref.read(budgetProvider);
+      s.budgetLoad = budgetLoadState(
+        budgetNow,
+        retry: () async => ref.invalidate(budgetProvider),
+      );
+      s.budget = budgetNow.valueOrNull;
     });
     final seededPins = ref.read(mcpPendingPinsProvider).valueOrNull;
     if (seededPins != null && seededPins.isNotEmpty) {
@@ -283,6 +291,34 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       try {
         await clearDbProfile(rpc);
         ref.invalidate(dbProfileProvider);
+        return null;
+      } catch (e) {
+        if (!mounted) return e.toString();
+        return hubErrorText(context, e);
+      }
+    };
+    // Spending budget: set (null limit removes it) and approve an overrun.
+    // Both re-read the budget so the card shows the hub's answer.
+    _c.onBudgetSet = (limit) async {
+      final rpc = ref.read(hostRpcArgsProvider);
+      if (rpc == null) return hubErrorText(context, 'fault.service.unavailable');
+      try {
+        await setBudget(rpc, limit);
+        ref.invalidate(budgetProvider);
+        return null;
+      } catch (e) {
+        if (!mounted) return e.toString();
+        return hubErrorText(context, e);
+      }
+    };
+    _c.onBudgetApprove = () async {
+      final rpc = ref.read(hostRpcArgsProvider);
+      if (rpc == null) return hubErrorText(context, 'fault.service.unavailable');
+      final sid = ref.read(activeSessionIdProvider);
+      if (sid == null) return BudgetStrings.of(context).noSession;
+      try {
+        await approveBudgetOverrun(rpc, sid);
+        ref.invalidate(budgetProvider);
         return null;
       } catch (e) {
         if (!mounted) return e.toString();
@@ -755,6 +791,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         );
         final v = next.valueOrNull;
         if (v != null) s.usage = v.snapshot;
+      });
+    });
+    ref.listen(budgetProvider, (_, next) {
+      _c.update((s) {
+        s.budgetLoad = budgetLoadState(
+          next,
+          retry: () async => ref.invalidate(budgetProvider),
+        );
+        s.budget = next.valueOrNull;
       });
     });
     ref.listen(hookTrustProvider, (_, next) {

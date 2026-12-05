@@ -73,6 +73,7 @@ The range starts at `b25d246` (webfetch links, itself placed tonight and superse
 | 59 | `f9b8674` | fix(tools): the runtime reads each tool's own input_schema before the handler runs |  |
 | 60 | `83ddb62` | chore(android): delete the other four skeletons, each had a live counterpart | all four had a live counterpart in app/android, so all four were deleted |
 | 61 | `21233bb` | ci(gates): the shadow guard covers the resolver and the allowlist method | class Resolver and fun allows( each resolve once in the tree |
+| 62 | `71636ea` | fix(fts): the recovery existed and the failure that needed it could not reach it | the lane's mutation check is the lane's, not re-run here |
 
 ## Open, so a wake does not have to rediscover it
 

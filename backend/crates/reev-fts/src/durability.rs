@@ -8,6 +8,7 @@
 //!   newest backup that passes the check -> else start empty and ask the caller to re-sync.
 use rusqlite::OptionalExtension;
 use crate::{FtsError, FtsIndex, Result};
+use reev_data::rust_migrations::MigrationError;
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};
 
@@ -167,13 +168,13 @@ impl FtsIndex {
                         }
                         Err(e) => reason = Some(e.to_string()),
                     },
-                    Err(FtsError::Sql(e)) if is_damage(&e) => reason = Some(e.to_string()),
+                    Err(e) if is_damage(&e) => reason = Some(e.to_string()),
                     Err(e) => return Err(e),
                 },
             }
         } else {
             match Self::open(path) {
-                Err(FtsError::Sql(e)) if is_damage(&e) => reason = Some(e.to_string()),
+                Err(e) if is_damage(&e) => reason = Some(e.to_string()),
                 Err(e) => return Err(e),
                 Ok(mut ix) => {
                     let due = last_check(&ix).map(|t| now_secs().saturating_sub(t) > FULL_CHECK_INTERVAL_SECS).unwrap_or(true);
@@ -248,7 +249,20 @@ fn stamp_last_check(ix: &FtsIndex) {
     );
 }
 
-fn is_damage(e: &rusqlite::Error) -> bool {
+fn is_damage(e: &FtsError) -> bool {
+    // A torn file is usually first touched by the migration's own queries, which wrap the SQLite error, so a
+    // classification that only looked at `FtsError::Sql` treated corruption as an ordinary failure: the
+    // recovering open returned it instead of moving the file aside, and the caller lost the whole store for
+    // the life of the process.
+    match e {
+        FtsError::Sql(e) => is_damage_sql(e),
+        FtsError::Migration(MigrationError::Sql(e)) => is_damage_sql(e),
+        FtsError::Migration(MigrationError::Failed { source, .. }) => is_damage_sql(source),
+        _ => false,
+    }
+}
+
+fn is_damage_sql(e: &rusqlite::Error) -> bool {
     use rusqlite::ffi::ErrorCode::{DatabaseCorrupt, NotADatabase};
     matches!(e, rusqlite::Error::SqliteFailure(f, _) if f.code == DatabaseCorrupt || f.code == NotADatabase)
 }

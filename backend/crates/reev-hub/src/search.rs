@@ -29,19 +29,56 @@ impl SearchWorker {
         std::thread::Builder::new()
             .name("reev-search".into())
             .spawn(move || {
-                let mut hub = match Hub::open(cfg) {
-                    Ok(h) => {
-                        let _ = ready_tx.send(Ok(()));
-                        h
-                    }
+                // `start` returns only once the index is usable: opened, and filled if it had to be.
+                // One writer: this worker owns every write to the index. The app's history-context provider opens
+                // the same file with the same recovering open, but it only issues SELECTs
+                // (`build_history_context`), so whichever of the two opens first repairs a torn file and the other
+                // then sees a healthy one - the recovery decision is made in one place, `open_recovering`.
+                let (mut hub, recovery) = match Hub::open_recovering(cfg.clone()) {
+                    Ok(h) => h,
                     Err(e) => {
+                        eprintln!("REEV_SEARCH_RECOVERY store=fts note=boot open failed: {}", e.message);
                         let _ = ready_tx.send(Err(e.to_json()));
                         return;
                     }
                 };
-                if prime {
-                    let _ = hub.call("search.sync", &json!({}));
+                // The index is derived data. A damaged file is restored from backup or recreated at open, and
+                // that must be followed by a full pass now: waiting for the next process start leaves the user
+                // searching an empty index that answers as if they had never written anything. `prime` covers
+                // the device case where the index simply starts empty.
+                if needs_initial_sync(prime, hub.index().rebuilt_on_open(), recovery.needs_resync()) {
+                    if recovery.needs_resync() {
+                        eprintln!("REEV_SEARCH_RECOVERY store=fts action={} note=index refilled from the session store", recovery_name(&recovery));
+                    }
+                    match hub.call("search.sync", &json!({})) {
+                        Ok(_) => {}
+                        // The open's integrity check is skipped for a file that was clean at the last shutdown
+                        // (once per FULL_CHECK_INTERVAL_SECS), so damage can surface here instead. Recover on the
+                        // spot: a channel that answers every query with "database disk image is malformed" for the
+                        // life of the process is the failure this boot path exists to prevent.
+                        Err(e) if looks_damaged(&e.message) => {
+                            eprintln!("REEV_SEARCH_RECOVERY store=fts note=index damaged during the initial sync: {}", e.message);
+                            match Hub::open_recovering(cfg.clone()) {
+                                Ok((h, rec)) => {
+                                    hub = h;
+                                    eprintln!("REEV_SEARCH_RECOVERY store=fts action={} note=index refilled after damage found at sync", recovery_name(&rec));
+                                    if let Err(e) = hub.call("search.sync", &json!({})) {
+                                        eprintln!("REEV_SEARCH_RECOVERY store=fts note=refill after recovery failed: {}", e.message);
+                                    }
+                                }
+                                Err(e) => {
+                                    eprintln!("REEV_SEARCH_RECOVERY store=fts note=recovery after damage failed: {}", e.message);
+                                    let _ = ready_tx.send(Err(e.to_json()));
+                                    return;
+                                }
+                            }
+                        }
+                        // Never report a rebuilt index that was not rebuilt: the failure stays visible in the
+                        // log and in `search.status.feedLastError`, and queries answer from what is there.
+                        Err(e) => eprintln!("REEV_SEARCH_RECOVERY store=fts note=initial sync failed: {}", e.message),
+                    }
                 }
+                let _ = ready_tx.send(Ok(()));
                 while let Ok((m, p, reply)) = rx.recv() {
                     let out = if m == "search.messages" { messages_adaptive(&mut hub, &p) } else { hub.call(&m, &p).map_err(|e| e.to_json()) };
                     let _ = reply.send(out);
@@ -198,6 +235,42 @@ impl SearchPaths {
             engine_sessions: self.engine_sessions,
             feed: reev_fts::FeedOptions::default(),
         }
+    }
+}
+
+/// SQLite's words for a file it cannot use. Matched here because the damage can appear after the open, at the
+/// first real read or write, and the open's own check is periodic.
+fn looks_damaged(message: &str) -> bool {
+    let m = message.to_ascii_lowercase();
+    m.contains("malformed") || m.contains("not a database") || m.contains("disk image") || m.contains("corrupt")
+}
+
+/// Name of what a recovering open did, for the device log.
+fn recovery_name(rec: &reev_fts::durability::Recovery) -> &'static str {
+    match rec.action {
+        reev_fts::durability::RecoveryAction::None => "none",
+        reev_fts::durability::RecoveryAction::RestoredBackup(_) => "restoredBackup",
+        reev_fts::durability::RecoveryAction::Recreated => "recreated",
+    }
+}
+
+/// Whether the index must be filled before it answers: it starts empty on device (`prime`), its schema was
+/// rebuilt at open, or the open had to restore or recreate it. Each of those means the file on disk is not the
+/// user's history yet, and answering from it would say they have written nothing.
+fn needs_initial_sync(prime: bool, rebuilt_on_open: bool, recovery_acted: bool) -> bool {
+    prime || rebuilt_on_open || recovery_acted
+}
+
+#[cfg(test)]
+mod tests {
+    use super::needs_initial_sync;
+
+    #[test]
+    fn an_empty_or_repaired_index_is_refilled_before_it_answers() {
+        assert!(needs_initial_sync(true, false, false), "device start on an empty index");
+        assert!(needs_initial_sync(false, true, false), "schema rebuilt at open");
+        assert!(needs_initial_sync(false, false, true), "restored from backup, or recreated");
+        assert!(!needs_initial_sync(false, false, false), "a healthy index is not refilled at every start");
     }
 }
 

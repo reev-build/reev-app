@@ -3,6 +3,7 @@
 //! File names for export/import/backup are bare names inside the configured directories: no
 //! separators, no leading dot. Nothing here writes the CLI db.
 use crate::export::{redact_secret_lines, ExportOptions, ImportMode};
+use crate::durability::Recovery;
 use crate::{FeedOptions, FtsIndex, MessageHit, SearchOptions};
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;
@@ -83,6 +84,7 @@ pub fn hit_json(h: &MessageHit) -> Value {
 }
 
 /// Paths and settings for a [`Hub`].
+#[derive(Debug, Clone)]
 pub struct HubConfig {
     /// Path of the FTS index database.
     pub fts_db: PathBuf,
@@ -149,6 +151,15 @@ impl Hub {
     pub fn open(cfg: HubConfig) -> R<Self> {
         let ix = FtsIndex::open(&cfg.fts_db)?;
         Ok(Self { ix, cfg, last_feed: None })
+    }
+
+    /// Boot-time open: a torn index is restored from the newest verified backup, or recreated empty, instead of
+    /// failing the whole search channel for the life of the process. The returned [`Recovery`] says what was
+    /// done; when `needs_resync` is true the index is derived data that must be refilled before its answers
+    /// can be trusted, and a caller that skips that is serving an empty index as if it were the truth.
+    pub fn open_recovering(cfg: HubConfig) -> R<(Self, Recovery)> {
+        let (ix, rec) = FtsIndex::open_recovering(&cfg.fts_db)?;
+        Ok((Self { ix, cfg, last_feed: None }, rec))
     }
     /// The underlying index, read-only.
     pub fn index(&self) -> &FtsIndex {

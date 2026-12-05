@@ -82,6 +82,9 @@ The range starts at `b25d246` (webfetch links, itself placed tonight and superse
 | 68 | `15d2c8b` | fix(store): the derived logs roll on the compaction that already runs | reachability verified at spill.rs:109, edit.rs:327, ops.rs:336; numbers are the lane's |
 | 69 | `1a2ad5d` | fix(tools): the approval path is tested, and bash stops reporting success on failure | audit's 9-tool isError count is really 6 reachable, 5 fixed; SendMessage and EvalWorkflowSnippet are not ours yet |
 | 70 | `a11f6fa` | test(composer): the draft survives a rotation, asserted as behaviour and not as identity | measured green on 26a25e0; guards the user, not the current implementation |
+| 71 | `971f393` | fix(protocol): the row spill is bounded, and the page floor tells the truth about it | a live session accumulated every evicted row for its whole life; first_row_id floor added so paging cannot lie |
+| 72 | `0d8a2a8` | fix(store): the derived-log roll charges the newlines, superseding 15d2c8b | v1 charged line bytes but not the newline, 8,235 against an 8,192 bound; tree after revert+v2 equals the lane's tested tree |
+| 73 | `6fb9566` | test(browser): the command descriptor is 24 commands ahead of the host, and the list is a ratchet | lane's first count of 38 was a line-per-label scan missing multi-label arms |
 
 ## Open, so a wake does not have to rediscover it
 
@@ -106,6 +109,8 @@ The Revyl minutes are **Ahmed's own account**, not a shared lane budget: free pl
 
 - **A design constraint belongs on the function it constrains**, not in a document nobody opens. `bump_epoch` in `backend/crates/reev-protocol/src/hub.rs` carries its own review gate: the facts that make today's behaviour correct, and the condition under which calling it in place would erase a live run from the projection.
 - **A signal that looks like success because the failure had nowhere to go.** Four of these in one night: a harness that compiled the wrong files, a cap with no caller, an echo that ran zero tests, and a checkpoint write whose failure was discarded. When a result cannot be distinguished from a success, it is a defect even when the code happens to be right.
+
+- **Test the bound, not the feature.** Twice tonight a lane caught its own bug by asserting the bound itself rather than the behaviour around it: the derived-log roll charging line bytes but not newlines, and the feed charging file bytes so a huge result still evicted everything. A bound is a number, and a test that checks the number is the only one that notices when the number is wrong.
 
 ## Lane self-corrections, worth more than the thing corrected
 

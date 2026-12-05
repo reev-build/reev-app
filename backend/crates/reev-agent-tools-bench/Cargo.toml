@@ -1,0 +1,17 @@
+[package]
+name = "reev-agent-tools-bench"
+edition.workspace = true
+version.workspace = true
+publish = false
+description = "Measurement harness for the agent tools: per-tool microseconds and attributable memory. Nothing ships from here."
+
+# Deliberately NOT `[lints] workspace = true`: this crate exists to own a counting global
+# allocator, and a GlobalAlloc is an unsafe impl by definition. reev-agent-tools sets
+# `unsafe_code = "forbid"` and that lint is load-bearing for the crate that touches the filesystem,
+# so the allocator lives here instead of weakening it there. Keep this the only crate that opts out,
+# and keep it to measurement: nothing in it is linked into the app.
+
+[dependencies]
+reev-agent-tools = { path = "../reev-agent-tools", features = ["quickjs"] }
+serde_json = "1"
+tempfile = "3"

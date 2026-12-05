@@ -425,18 +425,12 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
           const SizedBox(height: 12),
           _fieldLabel(l.settingsModelProviderApiFormat),
           _FormatPicker(
-            l: l,
             value: _format,
-            // Unsupported stored type: shown as selected and locked, so a
-            // save cannot silently change how the provider talks to its host.
+            // Unsupported stored type: shown and locked, so a save cannot
+            // silently change how the provider talks to its host.
             onChanged: editable && _formats.containsKey(_format)
                 ? (v) => setState(() => _format = v)
                 : null,
-          ),
-          const SizedBox(height: 4),
-          Text(
-            l.settingsModelProviderEndpointPath(_formats[_format] ?? _format),
-            style: t.sm.copyWith(color: c.foregroundSubtle),
           ),
           if (_format == 'google-liveapi') ...[
             const SizedBox(height: 12),
@@ -1815,27 +1809,52 @@ class _ReorderColumnState extends State<_ReorderColumn> {
   }
 }
 
+/// API format for a provider. Reference ProviderApiFormatSelect: one
+/// full-width select under its label, one row per format, each row labelled
+/// "<title> (<path>)".
 class _FormatPicker extends StatelessWidget {
-  const _FormatPicker({required this.l, required this.value, this.onChanged});
-  final ReevL10n l;
+  const _FormatPicker({required this.value, this.onChanged});
   final String value;
   final ValueChanged<String>? onChanged;
 
+  /// REST path each format speaks, shown in the option label.
+  /// google-liveapi has none: the engine talks to it over a WebSocket and
+  /// only Discover and test use the REST models resource. It stays
+  /// selectable here because our engine speaks it (the backend maps the
+  /// format to its GoogleLive client); the reference makes its Live format
+  /// display-only, which would hide a working transport.
+  static const _paths = <String, String>{
+    'openai-chat-completions': '/chat/completions',
+    'openai-responses': '/responses',
+    'anthropic-messages': '/v1/messages',
+  };
+
   @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: 8,
-    runSpacing: 8,
-    children: [
-      if (!_formats.containsKey(value))
-        _FormatChip(label: value, selected: true, onTap: null),
-      for (final e in _formats.entries)
-        _FormatChip(
-          label: e.value,
-          selected: e.key == value,
-          onTap: onChanged == null ? null : () => onChanged!(e.key),
-        ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    // A stored format we do not know is shown as it is and cannot be
+    // changed, so a save cannot silently rewrite how the provider talks to
+    // its host.
+    if (!_formats.containsKey(value)) {
+      return SettingsSelect<String>(
+        value: value,
+        options: [(value: value, label: value)],
+        onChanged: null,
+      );
+    }
+    return SettingsSelect<String>(
+      value: value,
+      options: [
+        for (final e in _formats.entries)
+          (value: e.key, label: _labelFor(e.key, e.value)),
+      ],
+      onChanged: onChanged,
+    );
+  }
+
+  static String _labelFor(String key, String title) {
+    final path = _paths[key];
+    return path == null ? title : '$title ($path)';
+  }
 }
 
 class _FormatChip extends StatelessWidget {

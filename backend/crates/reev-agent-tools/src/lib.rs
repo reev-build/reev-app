@@ -381,6 +381,17 @@ impl ToolCtx {
             Some(to) => Ok(ResolvedPath { path: to, requested: Some(n) }),
         }
     }
+    /// The same rule as the file tools, for the tools that search or patch: refuse an absolute path
+    /// the workspace remap would have moved, and hand back the line that says so when it moved a
+    /// relative one. A model that meets the refusal in Read and then silently gets a different file
+    /// from Grep is worse off than with either behaviour on its own.
+    pub fn resolve_or_refuse(&self, p: &str) -> Result<(PathBuf, Option<String>), String> {
+        let r = self.resolve_reported(p).map_err(|e| e.to_string())?;
+        let note = r
+            .requested
+            .map(|req| format!("(requested {}, resolved {})", req.display(), r.path.display()));
+        Ok((r.path, note))
+    }
     /// Where the workspace remap would send `n`, or `None` when the path is used as given.
     fn remap_target(&self, n: &Path) -> Option<PathBuf> {
         let pair = crate::lock_recover(&self.root_remap).clone();

@@ -26,6 +26,22 @@ fn clip_line(line: &str) -> String {
     format!("{head}… [line truncated, {n} chars total]")
 }
 
+/// The search root, refusing an absolute path the workspace remap would have moved and reporting a
+/// moved relative one. `root_of` stays for the permission check, which only needs a path.
+fn root_reported(ctx: &ToolCtx, input: &Value) -> Result<(PathBuf, String), ToolError> {
+    let raw = input
+        .get("path")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty() && *s != "undefined" && *s != "null");
+    match raw {
+        Some(p) => {
+            let (root, note) = ctx.resolve_or_refuse(p).map_err(ToolError::InvalidInput)?;
+            Ok((root, note.unwrap_or_default()))
+        }
+        None => Ok((root_of(ctx, input), String::new())),
+    }
+}
+
 fn root_of(ctx: &ToolCtx, input: &Value) -> PathBuf {
     match input.get("path").and_then(Value::as_str).filter(|s| !s.is_empty() && *s != "undefined" && *s != "null") {
         Some(p) => ctx.resolve(p),
@@ -120,7 +136,7 @@ impl Tool for Grep {
             Some(t) => Some(type_globs(t).ok_or_else(|| ToolError::InvalidInput(format!("unknown file type: {t}")))?),
             None => None,
         };
-        let root = root_of(ctx, &input);
+        let (root, note) = root_reported(ctx, &input)?;
         if !root.exists() {
             return Err(ToolError::NotFound(format!("Path does not exist: {}", root.display())));
         }
@@ -276,6 +292,7 @@ impl Tool for Grep {
         // nothing outside that set (the schema is additionalProperties:false). `numFiles` and
         // `numMatches` count every match found, not just the returned page, so a truncated result
         // still tells the caller how much it is not seeing.
+        text.push_str(&note);
         Ok(ToolOutput::ok(text).with_meta(json!({
             "mode": mode,
             "durationMs": started.elapsed().as_millis() as u64,
@@ -349,7 +366,7 @@ impl Tool for Glob {
     fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
         let started = std::time::Instant::now();
         let mut pat = str_arg(&input, "pattern")?.to_string();
-        let mut root = root_of(ctx, &input);
+        let (mut root, note) = root_reported(ctx, &input)?;
         let mut anchored = false;
         let mut literal = false;
         if Path::new(&pat).is_absolute() {
@@ -416,6 +433,7 @@ impl Tool for Glob {
         if truncated {
             text.push_str("\n(Results are truncated. Consider using a more specific path or pattern.)");
         }
+        text.push_str(&note);
         Ok(ToolOutput::ok(text).with_meta(json!({"durationMs":started.elapsed().as_millis() as u64,"numFiles":names.len(),"filenames":names,"truncated":truncated})))
     }
 }
@@ -452,7 +470,7 @@ impl Tool for Ls {
         vec![root_of(ctx, input)]
     }
     fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
-        let root = ctx.resolve(str_arg(&input, "path")?);
+        let (root, note) = root_reported(ctx, &input)?;
         if !root.is_dir() {
             return Err(ToolError::NotFound(format!("Not a directory: {}", root.display())));
         }
@@ -502,6 +520,7 @@ impl Tool for Ls {
         // answer and it names every path, so the array was 95 KB of meta nobody reads.
         // `numEntries`, not `numFiles`: this counts entries, directories included, which is what a
         // listing is. Glob's numFiles is accurate for Glob and stays as it is.
+        text.push_str(&note);
         Ok(ToolOutput::ok(text).with_meta(json!({
             "durationMs": started.elapsed().as_millis() as u64,
             "numEntries": count,
@@ -526,6 +545,28 @@ mod tests {
         fs::write(d.path().join("bin.dat"), b"TODO\0\0").unwrap();
         let ctx = ctx_for_tests(d.path());
         (d, ctx, Registry::with_builtin())
+    }
+
+    #[test]
+    fn search_root_outside_workspace_is_refused() {
+        // The same rule as Read: a refusal the model can act on beats a silent redirect to a
+        // same-named file in the workspace.
+        let d = tempfile::tempdir().unwrap();
+        let files = d.path().join("files");
+        let ws = files.join("workspace");
+        fs::create_dir_all(&ws).unwrap();
+        fs::create_dir_all(files.join("agent")).unwrap();
+        fs::write(files.join("agent").join("h.json"), "{\"live\":true}").unwrap();
+        let ctx = ctx_for_tests(&files);
+        ctx.set_root_remap(files.clone(), ws.clone());
+        let r = Registry::with_builtin();
+        let live = files.join("agent").join("h.json");
+        let g = r.execute(&ctx, "Grep", json!({"pattern":"live","path": live.to_str().unwrap()}));
+        assert!(g.is_error, "{}", g.text);
+        assert!(g.text.contains("outside the workspace"), "{}", g.text);
+        let gl = r.execute(&ctx, "Glob", json!({"pattern":"*.json","path": live.to_str().unwrap()}));
+        assert!(gl.is_error, "{}", gl.text);
+        assert!(gl.text.contains("outside the workspace"), "{}", gl.text);
     }
 
     #[test]

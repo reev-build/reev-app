@@ -188,6 +188,9 @@ impl Tool for ApplyPatch {
     }
     fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
         let ops = parse(str_arg(&input, "patch_text")?)?;
+        // Same rule as the file tools: an absolute path the workspace remap would have moved is
+        // refused, and a moved relative path is reported in the result.
+        let mut notes: Vec<String> = vec![];
         // plan: path -> Some(new content) | None (delete)
         let mut plan: BTreeMap<PathBuf, Option<String>> = BTreeMap::new();
         let mut summary = vec![];
@@ -195,7 +198,8 @@ impl Tool for ApplyPatch {
         for op in &ops {
             match op {
                 Op::Add { path, content } => {
-                    let p = ctx.resolve(path);
+                    let (p, note) = ctx.resolve_or_refuse(path).map_err(ToolError::InvalidInput)?;
+                    notes.extend(note);
                     if p.exists() && get(&plan, &p).is_none() {
                         return Err(ToolError::InvalidInput(format!("Add File: {path} already exists")));
                     }
@@ -203,7 +207,8 @@ impl Tool for ApplyPatch {
                     summary.push(format!("A {path}"));
                 }
                 Op::Delete { path } => {
-                    let p = ctx.resolve(path);
+                    let (p, note) = ctx.resolve_or_refuse(path).map_err(ToolError::InvalidInput)?;
+                    notes.extend(note);
                     if !p.exists() && get(&plan, &p).is_none() {
                         return Err(ToolError::NotFound(format!("Delete File: {path} does not exist")));
                     }
@@ -211,7 +216,8 @@ impl Tool for ApplyPatch {
                     summary.push(format!("D {path}"));
                 }
                 Op::Update { path, to, hunks } => {
-                    let p = ctx.resolve(path);
+                    let (p, note) = ctx.resolve_or_refuse(path).map_err(ToolError::InvalidInput)?;
+                    notes.extend(note);
                     let cur = match get(&plan, &p) {
                         Some(Some(c)) => c,
                         Some(None) => return Err(ToolError::NotFound(format!("{path} was deleted earlier in this patch"))),
@@ -221,7 +227,9 @@ impl Tool for ApplyPatch {
                     match to {
                         Some(t) => {
                             plan.insert(p, None);
-                            plan.insert(ctx.resolve(t), Some(new));
+                            let (tp, tnote) = ctx.resolve_or_refuse(t).map_err(ToolError::InvalidInput)?;
+                            notes.extend(tnote);
+                            plan.insert(tp, Some(new));
                             summary.push(format!("R {path} -> {t}"));
                         }
                         None => {
@@ -308,6 +316,28 @@ mod tests {
     use super::*;
     use crate::{ctx_for_tests, Registry};
     use std::fs;
+
+    #[test]
+    fn absolute_patch_path_outside_workspace_is_refused() {
+        // <files>/agent/h.json is live app data; the remap used to send this patch to the
+        // workspace's same-named file instead, without a word.
+        let d = tempfile::tempdir().unwrap();
+        let files = d.path().join("files");
+        let ws = files.join("workspace");
+        fs::create_dir_all(&ws).unwrap();
+        fs::create_dir_all(files.join("agent")).unwrap();
+        fs::create_dir_all(ws.join("agent")).unwrap();
+        fs::write(ws.join("agent").join("h.json"), "{}").unwrap();
+        let ctx = ctx_for_tests(&files);
+        ctx.set_root_remap(files.clone(), ws.clone());
+        let r = Registry::with_builtin();
+        let live = files.join("agent").join("h.json");
+        let text = format!("*** Begin Patch\n*** Add File: {}\n+x\n*** End Patch", live.to_str().unwrap());
+        let o = r.execute(&ctx, "ApplyPatch", json!({"patch_text": text}));
+        assert!(o.is_error, "{}", o.text);
+        assert!(o.text.contains("outside the workspace"), "{}", o.text);
+        assert_eq!(fs::read_to_string(ws.join("agent").join("h.json")).unwrap(), "{}");
+    }
 
     #[test]
     fn add_update_move_delete() {

@@ -13593,6 +13593,10 @@ class ReevL10nEn extends ReevL10n {
       'Reasoning parameter mapping';
 
   @override
+  String get settingsModelProviderReasoningLevelMappingHint =>
+      'Example: {\"reasoning_effort\": reasoningLevel}';
+
+  @override
   String get settingsModelProviderReasoningLevelDelete =>
       'Delete reasoning level';
 

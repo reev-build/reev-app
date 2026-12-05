@@ -20,9 +20,13 @@ const _p = ProviderItem(
 /// Opens the model editor sheet and expands the reasoning-levels section.
 /// Returns the strings the section renders, so the test never hard-codes a
 /// translation.
-Future<ReevL10n> _openLevels(WidgetTester t, {bool rtl = false}) async {
+Future<ReevL10n> _openLevels(
+  WidgetTester t, {
+  bool rtl = false,
+  SettingsController? controller,
+}) async {
   final l = await ReevL10n.delegate.load(Locale(rtl ? 'ar' : 'en'));
-  final c = SettingsController.fixture();
+  final c = controller ?? SettingsController.fixture();
   c.providers = const [_p];
   await pumpAt(
     t,
@@ -116,6 +120,53 @@ void main() {
 
       expect(find.text('medium'), findsOneWidget);
       expect(_input, findsNothing);
+      expect(realException(t), isNull);
+    });
+
+    testWidgets('$lang: save is refused while the mapping is blank', (t) async {
+      final c = SettingsController.fixture();
+      ProviderModelMeta? saved;
+      c.onModelMetaSave = (p, m, meta) async {
+        saved = meta;
+        return null;
+      };
+      final l = await _openLevels(t, rtl: rtl, controller: c);
+
+      // Levels exist (low, high) but the mapping field is empty.
+      await t.tap(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text(l.settingsModelProviderSave),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(saved, isNull);
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text(
+            l.settingsModelProviderModelMetadataInvalidReasoningLevelMap,
+          ),
+        ),
+        findsOneWidget,
+      );
+
+      // Filling the mapping lets the same save through.
+      final fields = find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.byType(EditableText),
+      );
+      await t.enterText(fields.last, '{"reasoning_effort":"low"}');
+      await t.tap(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text(l.settingsModelProviderSave),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(saved?.reasoningMapping, '{"reasoning_effort":"low"}');
       expect(realException(t), isNull);
     });
   }

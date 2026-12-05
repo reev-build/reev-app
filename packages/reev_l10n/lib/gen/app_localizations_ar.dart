@@ -13580,6 +13580,10 @@ class ReevL10nAr extends ReevL10n {
       'ربط معاملات الاستدلال';
 
   @override
+  String get settingsModelProviderReasoningLevelMappingHint =>
+      'مثال: {\"reasoning_effort\": reasoningLevel}';
+
+  @override
   String get settingsModelProviderReasoningLevelDelete => 'حذف مستوى الاستدلال';
 
   @override

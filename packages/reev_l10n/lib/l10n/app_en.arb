@@ -17625,6 +17625,10 @@
   "@settingsModelProviderReasoningLevelMapping": {
     "description": "Source key: settings.modelProvider.reasoningLevelMapping"
   },
+  "settingsModelProviderReasoningLevelMappingHint": "Example: '{\"reasoning_effort\": reasoningLevel}'",
+  "@settingsModelProviderReasoningLevelMappingHint": {
+    "description": "Source key: settings.modelProvider.reasoningLevelMappingHint"
+  },
   "settingsModelProviderReasoningLevelDelete": "Delete reasoning level",
   "@settingsModelProviderReasoningLevelDelete": {
     "description": "Source key: settings.modelProvider.reasoningLevelDelete"

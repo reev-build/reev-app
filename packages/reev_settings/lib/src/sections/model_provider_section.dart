@@ -1588,6 +1588,16 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
       );
       return;
     }
+    // Reference (ProviderModelMetadata.resolveProviderModelDraftCommit): a
+    // level list may not be saved unless its map covers it, so an empty map is
+    // refused here instead of persisting levels that can never reach a request.
+    if (_levels.isNotEmpty && _mapping.text.trim().isEmpty) {
+      setState(
+        () => _error =
+            l.settingsModelProviderModelMetadataInvalidReasoningLevelMap,
+      );
+      return;
+    }
     Navigator.of(context).pop(
       _ModelDraft(
         id: id,
@@ -1782,7 +1792,11 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
                   ),
                 ),
               const SizedBox(height: 12),
-              field(l.settingsModelProviderReasoningLevelMapping, _mapping),
+              field(
+                l.settingsModelProviderReasoningLevelMapping,
+                _mapping,
+                hint: l.settingsModelProviderReasoningLevelMappingHint,
+              ),
             ],
             if (_error != null) ...[
               const SizedBox(height: 8),

@@ -23235,6 +23235,12 @@ abstract class ReevL10n {
   /// **'Reasoning parameter mapping'**
   String get settingsModelProviderReasoningLevelMapping;
 
+  /// Source key: settings.modelProvider.reasoningLevelMappingHint
+  ///
+  /// In en, this message translates to:
+  /// **'Example: \'{\"reasoning_effort\": reasoningLevel}\''**
+  String get settingsModelProviderReasoningLevelMappingHint;
+
   /// Source key: settings.modelProvider.reasoningLevelDelete
   ///
   /// In en, this message translates to:

@@ -3973,6 +3973,7 @@
   "settingsModelProviderReasoningLevelsOrdered": "مستويات التفكير",
   "settingsModelProviderReasoningLevelAdd": "إضافة مستوى استدلال",
   "settingsModelProviderReasoningLevelMapping": "ربط معاملات الاستدلال",
+  "settingsModelProviderReasoningLevelMappingHint": "مثال: '{\"reasoning_effort\": reasoningLevel}'",
   "settingsModelProviderReasoningLevelDelete": "حذف مستوى الاستدلال",
   "settingsModelProviderModelMetadataInvalidReasoningLevelValues": "لا يجوز أن تكون مستويات الاستدلال فارغة أو مكررة",
   "settingsModelProviderModelMetadataInvalidReasoningLevelMap": "ربط معاملات الاستدلال غير صالح",

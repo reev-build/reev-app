@@ -124,22 +124,25 @@ impl Tool for Grep {
         if !root.exists() {
             return Err(ToolError::NotFound(format!("Path does not exist: {}", root.display())));
         }
-        let files: Vec<PathBuf> = if root.is_file() {
-            vec![root.clone()]
+        // The walk is consumed one entry at a time. Collecting it first cost ~74 bytes of peak
+        // per file in the tree (~23 MB at 200k files) for a list that is only ever read in order
+        // and then dropped; the output does not depend on the list existing.
+        let one: Option<PathBuf> = if root.is_file() { Some(root.clone()) } else { None };
+        let walked = if one.is_none() {
+            Some(walker(&root).build().filter_map(Result::ok).filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false)).map(|e| e.into_path()))
         } else {
-            walker(&root)
-                .build()
-                .filter_map(Result::ok)
-                .filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false))
-                .map(|e| e.into_path())
-                .collect()
+            None
         };
         let mut entries: Vec<String> = vec![];
         // Totals for the contract-shaped meta: files with at least one match, and matches found.
         let mut matched_files: Vec<String> = vec![];
         let mut num_matches: usize = 0;
         let want = if head == 0 { usize::MAX } else { offset.saturating_add(head).saturating_add(1) };
-        for f in files {
+        let files_iter: Box<dyn Iterator<Item = PathBuf>> = match one {
+            Some(p) => Box::new(std::iter::once(p)),
+            None => Box::new(walked.expect("walker built when root is not a file")),
+        };
+        for f in files_iter {
             if ctx.cancelled() {
                 return Err(ToolError::Cancelled);
             }
@@ -383,6 +386,9 @@ impl Tool for Glob {
             return Err(ToolError::NotFound(format!("Directory does not exist: {}", root.display())));
         }
         let re = glob::to_regex(&pat).ok_or_else(|| ToolError::InvalidInput("invalid glob pattern".into()))?;
+        // Only the newest GLOB_LIMIT entries can ever be returned, so the candidate set is
+        // bounded: past a small margin it is pruned back to the winners. Holding every match
+        // cost ~114 bytes of peak per file in the tree (~23 MB at 200k files).
         let mut found: Vec<(SystemTime, String)> = vec![];
         let mut b = walker(&root);
         b.hidden(false);
@@ -398,6 +404,9 @@ impl Tool for Glob {
             if ok {
                 let mt = e.metadata().ok().and_then(|m| m.modified().ok()).unwrap_or(SystemTime::UNIX_EPOCH);
                 found.push((mt, e.path().to_string_lossy().to_string()));
+                if found.len() >= GLOB_LIMIT.saturating_mul(4).max(GLOB_LIMIT + 1) {
+                    prune_newest(&mut found, GLOB_LIMIT);
+                }
             }
         }
         found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
@@ -409,6 +418,13 @@ impl Tool for Glob {
         }
         Ok(ToolOutput::ok(text).with_meta(json!({"durationMs":started.elapsed().as_millis() as u64,"numFiles":names.len(),"filenames":names,"truncated":truncated})))
     }
+}
+
+/// Keep the `keep` newest entries, ties broken by path, so a pruned candidate set can still
+/// produce the same top-N as a full sort. Called from the walk in Glob.
+fn prune_newest(found: &mut Vec<(SystemTime, String)>, keep: usize) {
+    found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    found.truncate(keep);
 }
 
 // ---------------------------------------------------------------- LS

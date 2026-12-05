@@ -115,7 +115,20 @@ impl Decoder for AnthropicDecoder {
             "content_block_delta" => {
                 let i = v["index"].as_u64().unwrap_or(0);
                 let d = &v["delta"];
-                let Some(k) = self.idx(i) else { return Ok(false) };
+                // A delta with no start block used to be dropped (return Ok(false)): the text vanished and the turn
+                // looked empty. Gateways do ship the first delta without a start, so open the block lazily instead.
+                let k = match self.idx(i) {
+                    Some(k) => k,
+                    None => {
+                        match d["type"].as_str().unwrap_or("") {
+                            "text_delta" => self.a.blocks.push(Block::Text(String::new())),
+                            "thinking_delta" => self.a.blocks.push(Block::Thinking { text: String::new(), signature: String::new() }),
+                            _ => return Ok(false),
+                        }
+                        self.map.push((i, self.a.blocks.len() - 1));
+                        self.a.blocks.len() - 1
+                    }
+                };
                 match d["type"].as_str().unwrap_or("") {
                     "text_delta" => {
                         let t = d["text"].as_str().unwrap_or("");

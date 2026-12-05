@@ -87,6 +87,11 @@ impl TokenSource for SignIn {
 }
 
 fn client(url: &str, sign_in: Arc<SignIn>, hook: Arc<AtomicUsize>) -> CoreModelClient {
+    client_with(url, sign_in, hook)
+}
+
+/// Same client over any token source, so a test can drive the real `AuthTokenSource` end to end.
+fn client_with(url: &str, sign_in: Arc<dyn TokenSource>, hook: Arc<AtomicUsize>) -> CoreModelClient {
     // The ChatGPT plan provider, as the directory publishes it for a signed-in account.
     let rule = json!({"providerId":"account:chatgpt-plan","providerName":"ChatGPT plan","config":{
         "builtinModelIds":["gpt-5-codex"],
@@ -223,4 +228,61 @@ fn a_valid_looking_token_is_still_forced_to_renew_and_the_outcomes_stay_apart() 
 
     let (src, _) = source(Ok(next));
     assert_eq!(src.renew("secret:openai-key"), Renewal::None, "a vault secret has nothing to renew");
+}
+
+/// A token endpoint that answers 5xx, or throttles us with 429, is not the account losing its sign-in.
+/// `classify_refresh_failure` (chatgpt.rs) hands both over as `Http{status}` so credentials are never erased; the
+/// classification here has to read them as "try again later" and keep the turn's error out of the unauthorized path.
+#[test]
+fn a_broken_refresh_endpoint_is_not_a_lost_sign_in() {
+    let (url, seen) = serve(vec![err(401, r#"{"error":{"message":"expired"}}"#)]);
+    let (src, auth) = source(Err(AuthError::Http { status: 503, body: "upstream".into() }));
+    let hook = Arc::new(AtomicUsize::new(0));
+    let cm = client_with(&url, Arc::new(src), hook.clone());
+
+    let e = send(&cm).unwrap_err();
+    assert_eq!(e.kind, "auth_renewal", "a 503 is not an entitlement failure");
+    assert!(e.message.contains("still signed in"), "{}", e.message);
+    assert_eq!(seen.lock().unwrap().len(), 1, "nothing to retry with");
+    assert_eq!(hook.load(Ordering::SeqCst), 0, "a bad minute at the token endpoint must not sign him out");
+    assert_eq!(auth.access_token("chatgpt").unwrap(), "at-old", "the stored sign-in is untouched");
+}
+
+#[test]
+fn a_throttled_refresh_endpoint_is_not_a_lost_sign_in() {
+    let (url, _seen) = serve(vec![err(401, r#"{"error":{"message":"expired"}}"#)]);
+    let (src, _auth) = source(Err(AuthError::Http { status: 429, body: "slow down".into() }));
+    let hook = Arc::new(AtomicUsize::new(0));
+    let cm = client_with(&url, Arc::new(src), hook.clone());
+
+    let e = send(&cm).unwrap_err();
+    assert_eq!(e.kind, "auth_renewal", "throttled says nothing about the account");
+    assert_eq!(hook.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_rejected_client_is_a_refusal_and_ends_as_unauthorized() {
+    let (url, _seen) = serve(vec![err(401, r#"{"error":{"message":"expired"}}"#)]);
+    let (src, _auth) = source(Err(AuthError::Http { status: 400, body: r#"{"error":"invalid_client"}"#.into() }));
+    let hook = Arc::new(AtomicUsize::new(0));
+    let cm = client_with(&url, Arc::new(src), hook.clone());
+
+    let e = send(&cm).unwrap_err();
+    assert_eq!(e.kind, "auth", "invalid_client is the provider refusing: the unauthorized path is right");
+    assert_eq!(hook.load(Ordering::SeqCst), 1);
+}
+
+/// A 200 from the token endpoint with nothing usable in it: the answer arrived, so this is not an entitlement
+/// failure either - it is the same mistake as the 503, one layer further in.
+#[test]
+fn a_200_with_no_access_token_is_not_a_lost_sign_in() {
+    let (url, _seen) = serve(vec![err(401, r#"{"error":{"message":"expired"}}"#)]);
+    let (src, _auth) = source(Err(AuthError::Protocol("no access_token".into())));
+    let hook = Arc::new(AtomicUsize::new(0));
+    let cm = client_with(&url, Arc::new(src), hook.clone());
+
+    let e = send(&cm).unwrap_err();
+    assert_eq!(e.kind, "auth_renewal", "an unreadable 200 is not a refusal");
+    assert!(e.message.contains("still signed in"), "{}", e.message);
+    assert_eq!(hook.load(Ordering::SeqCst), 0);
 }

@@ -34,13 +34,23 @@ impl TokenSource for AuthTokenSource {
         match self.auth.load_token_set(provider) { Ok(t) => Some(t.access_token) != before, Err(_) => false }
     }
     /// A 401/403 on a token that still looks valid locally is exactly the case `load_token_set` will not fix (it
-    /// only refreshes near expiry), so this forces the refresh. `Network` means the refresh endpoint was never
-    /// reached and the sign-in is intact; anything else is the provider refusing the refresh token.
+    /// only refreshes near expiry), so this forces the refresh. Unreachable means the attempt said nothing about the
+    /// account: the endpoint was never reached, it answered 5xx, it throttled us (429), or the store could not be
+    /// written. A refusal is the provider rejecting the sign-in itself.
     fn renew(&self, provider: &str) -> Renewal {
         if provider.starts_with("secret:") { return Renewal::None; }
         match self.auth.refresh_now(provider) {
             Ok(_) => Renewal::Renewed,
             Err(AuthError::Network(_)) | Err(AuthError::Storage(_)) => Renewal::Unreachable,
+            // `classify_refresh_failure` keeps a 5xx and a 429 as `Http{status}` on purpose (it must not erase
+            // credentials), so they arrive here and used to be read as a refusal - which signed the account out
+            // because the token endpoint had a bad minute.
+            Err(AuthError::Http { status, .. }) if status == 429 || (500..=599).contains(&status) => Renewal::Unreachable,
+            // A 200 that carries no access token is the same class one layer further in: the endpoint answered, we
+            // could not read it. Nothing there says the account lost its entitlement.
+            Err(AuthError::Protocol(_)) => Renewal::Unreachable,
+            // Everything else is the provider saying no: a dead refresh token (`SignInExpired`) or a rejected
+            // client (`invalid_client`), which no retry can fix.
             Err(_) => Renewal::Refused,
         }
     }

@@ -28236,4 +28236,13 @@ class ReevL10nAr extends ReevL10n {
   String shareIntakeFileTooLarge(String name) {
     return 'تعذّر إضافة ⁨$name⁩: الملفات المشتركة تتجاوز 64 ميجابايت إجمالًا.';
   }
+
+  @override
+  String get composerMic => 'إملاء صوتي';
+
+  @override
+  String get composerMicStop => 'إيقاف الإملاء';
+
+  @override
+  String get composerSpeechFailed => 'تعذّر الإدخال الصوتي.';
 }

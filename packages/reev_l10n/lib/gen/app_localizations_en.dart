@@ -27626,4 +27626,13 @@ class ReevL10nEn extends ReevL10n {
   String shareIntakeFileTooLarge(String name) {
     return 'Couldn\'t add $name: the shared files together are over 64 MB.';
   }
+
+  @override
+  String get composerMic => 'Dictate';
+
+  @override
+  String get composerMicStop => 'Stop dictation';
+
+  @override
+  String get composerSpeechFailed => 'Voice input failed.';
 }

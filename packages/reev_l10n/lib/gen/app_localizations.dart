@@ -45490,6 +45490,24 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Couldn\'\'t add {name}: the shared files together are over 64 MB.'**
   String shareIntakeFileTooLarge(String name);
+
+  /// No description provided for @composerMic.
+  ///
+  /// In en, this message translates to:
+  /// **'Dictate'**
+  String get composerMic;
+
+  /// No description provided for @composerMicStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop dictation'**
+  String get composerMicStop;
+
+  /// No description provided for @composerSpeechFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Voice input failed.'**
+  String get composerSpeechFailed;
 }
 
 class _ReevL10nDelegate extends LocalizationsDelegate<ReevL10n> {

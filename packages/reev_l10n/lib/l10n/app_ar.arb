@@ -7553,5 +7553,8 @@
   "shareIntakeFileRevoked": "تعذّر إضافة ⁨{name}⁩: التطبيق الذي شاركه لم يعد يسمح بالوصول.",
   "@shareIntakeFileRevoked": {"placeholders": {"name": {"type": "String"}}},
   "shareIntakeFileTooLarge": "تعذّر إضافة ⁨{name}⁩: الملفات المشتركة تتجاوز 64 ميجابايت إجمالًا.",
-  "@shareIntakeFileTooLarge": {"placeholders": {"name": {"type": "String"}}}
+  "@shareIntakeFileTooLarge": {"placeholders": {"name": {"type": "String"}}},
+  "composerMic": "إملاء صوتي",
+  "composerMicStop": "إيقاف الإملاء",
+  "composerSpeechFailed": "تعذّر الإدخال الصوتي."
 }

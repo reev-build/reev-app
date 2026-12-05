@@ -34,7 +34,27 @@ void main() {
   test('save writes audioTranscription true for Live', () async {
     Object? sent;
     await saveProvider((m, p) async {
-      if (m.endsWith('getView')) return {'providers': []};
+      // d228: save reads the stored row first (the overlay replaces the whole
+      // config), so the view has to carry the provider being edited.
+      if (m.endsWith('getView')) {
+        return {
+          'providers': [
+            {
+              'providerId': 'g1',
+              'providerName': 'G',
+              'config': {
+                'api': {
+                  'type': 'google-liveapi',
+                  'baseUrl': 'https://generativelanguage.googleapis.com',
+                  'audioTranscription': false,
+                },
+                'access': {'apiKeySet': true},
+              },
+              'models': [],
+            },
+          ],
+        };
+      }
       sent = p;
       return null;
     }, 'g1', const ProviderDraft(

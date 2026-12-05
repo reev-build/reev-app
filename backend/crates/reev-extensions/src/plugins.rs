@@ -324,6 +324,15 @@ pub struct PluginRoot {
 /// enabled = config.enabledPlugins[id] ?? (defaultEnabled || DEFAULT_ENABLED contains id).
 /// `config.enabled == false` disables the whole plugin surface.
 pub fn enabled_plugin_roots(home: &Path, config: &PluginConfig) -> Vec<PluginRoot> {
+    plugin_roots_with_enabled(home, config).into_iter().filter(|(_, on)| *on).map(|(r, _)| r).collect()
+}
+
+/// Every resolvable plugin root with its enablement, disabled ones included.
+///
+/// This is the single resolver behind both the roots the engine loads and the catalog the page and the
+/// model's plugin reference surface read: if the two ever disagreed, a plugin could be listed as on
+/// while the engine never saw it, which is the exact class of defect the skills switch had.
+pub fn plugin_roots_with_enabled(home: &Path, config: &PluginConfig) -> Vec<(PluginRoot, bool)> {
     if !config.enabled {
         return vec![];
     }
@@ -341,9 +350,7 @@ pub fn enabled_plugin_roots(home: &Path, config: &PluginConfig) -> Vec<PluginRoo
         }
         let enabled = config.enabled_plugin(&id)
             .unwrap_or(cand.default_enabled || DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS.contains(&id.as_str()));
-        if enabled {
-            out.push(PluginRoot { plugin_id: id, name, marketplace: cand.marketplace, root: cand.root });
-        }
+        out.push((PluginRoot { plugin_id: id, name, marketplace: cand.marketplace, root: cand.root }, enabled));
     }
     out
 }

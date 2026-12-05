@@ -113,8 +113,18 @@ pub fn build_agent_allow(
     );
     runner.spawn(30);
     std::mem::forget(runner); // lives as long as the process; the timer holds only a weak ref otherwise
-    // Marketplace: `plugins/*` agent methods (the Node CLI used to answer these).
-    let pa = reev_extensions::plugins_agent::PluginsAgent::new(files_dir);
+    // Marketplace: `plugins/*` agent methods (the Node CLI used to answer these). The sink is the
+    // engine's own host push (`Engine::notify_host`), so a plugin operation's progress reaches the app
+    // on the channel session events already use instead of being written to stderr and dropped.
+    let plugin_sink: reev_extensions::plugins_agent::NotifySink = {
+        let e = eng.clone();
+        Arc::new(move |m: &str, p: serde_json::Value| e.notify_host(m, p))
+    };
+    let pa = reev_extensions::plugins_agent::PluginsAgent::with_parts(
+        files_dir,
+        Arc::new(reev_extensions::plugin_install::http_get_ureq),
+        Some(plugin_sink),
+    );
     eng.add_extension(Arc::new(move |m, p| {
         pa.handle(m, p).map(|r| r.map_err(|(code, msg)| {
             let n = code.rsplit('.').next().and_then(|c| c.parse::<i64>().ok()).unwrap_or(reev_agent_core::RpcError::INTERNAL);

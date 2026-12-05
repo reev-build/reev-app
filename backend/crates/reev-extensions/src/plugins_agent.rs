@@ -37,6 +37,20 @@ fn now() -> String {
     let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
     format!("{y:04}-{m:02}-{day:02}T{:02}:{:02}:{:02}.000Z", rem / 3600, rem % 3600 / 60, rem % 60)
 }
+/// Official marketplace, either spelling: plugin ids carry `zcode-plugins-official`, the built-in
+/// marketplace record is `zcode-official`, and the Claude directory is `claude-plugins-official`.
+fn is_official_marketplace(id: &str) -> bool {
+    id == crate::plugins::OFFICIAL_MARKETPLACE || OFFICIAL_IDS.contains(&id)
+}
+/// The marketplace record a plugin id's marketplace is cached under.
+fn official_record_id(id: &str) -> Option<&str> {
+    match id {
+        "zcode-plugins-official" | "zcode-official" => Some("zcode-official"),
+        "claude-plugins-official" => Some("claude-plugins-official"),
+        _ => None,
+    }
+}
+
 fn valid_name(n: &str) -> bool {
     !n.is_empty() && n.len() <= 128 && n.chars().next().is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
         && n.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-'))
@@ -108,16 +122,31 @@ impl Tmp {
 }
 impl Drop for Tmp { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
 
+/// Server-to-client push (the reference's `plugins/operationProgress`). The host installs one; with none
+/// installed the agent stays silent rather than buffering progress nobody will ever read.
+pub type NotifySink = Arc<dyn Fn(&str, Value) + Send + Sync>;
+
 pub struct PluginsAgent {
     home: PathBuf,
     http: Arc<HttpGet>,
     cancelled: Mutex<HashSet<String>>,
+    notify: Option<NotifySink>,
 }
 
 impl PluginsAgent {
     pub fn new(home: &Path) -> Arc<Self> { Self::with_http(home, Arc::new(http_get_ureq)) }
-    pub fn with_http(home: &Path, http: Arc<HttpGet>) -> Arc<Self> {
-        Arc::new(Self { home: home.to_path_buf(), http, cancelled: Mutex::new(HashSet::new()) })
+    pub fn with_http(home: &Path, http: Arc<HttpGet>) -> Arc<Self> { Self::with_parts(home, http, None) }
+    pub fn with_parts(home: &Path, http: Arc<HttpGet>, notify: Option<NotifySink>) -> Arc<Self> {
+        Arc::new(Self { home: home.to_path_buf(), http, cancelled: Mutex::new(HashSet::new()), notify })
+    }
+    /// One `plugins/operationProgress` notification, when a host sink is installed.
+    fn progress(&self, operation_id: Option<&str>, state: &str) {
+        if let (Some(n), Some(op)) = (&self.notify, operation_id) {
+            n("plugins/operationProgress", json!({"operationId": op, "state": state}));
+        }
+    }
+    fn take_cancelled(&self, operation_id: Option<&str>) -> bool {
+        operation_id.is_some_and(|o| self.cancelled.lock().unwrap_or_else(|e| e.into_inner()).remove(o))
     }
     fn root(&self) -> PathBuf { self.home.join(".zcode").join("plugins") }
     fn reg(&self) -> Registry { Registry { root: self.root() } }
@@ -361,6 +390,206 @@ impl PluginsAgent {
         o
     }
 
+    /// The marketplace entry for a plugin id (`name@marketplace`) in that marketplace's cached manifest.
+    fn marketplace_entry(&self, id: &str) -> Option<Value> {
+        let (name, mk) = id.split_once('@')?;
+        let find = |mk: &str| -> Option<Value> {
+            self.manifest(mk)?.get("plugins")?.as_array()?.iter().find(|e| e["name"] == name).cloned()
+        };
+        // The official marketplace is known by two ids: the catalog id plugins are installed under
+        // (`zcode-plugins-official`) and the built-in marketplace record the manifest is cached under
+        // (`zcode-official`). A plugin id may name either, so both are tried.
+        find(mk).or_else(|| official_record_id(mk).and_then(find))
+    }
+
+    /// Store-listing projection of a plugin's marketplace entry (icon, display name, i18n strings).
+    fn listing_for(&self, id: &str) -> Option<Value> {
+        self.marketplace_entry(id).and_then(|e| e.as_object().and_then(listing))
+    }
+
+    /// `plugins/referenceCatalog`: every resolvable plugin, enabled or not, with the capabilities it
+    /// declares. The page's picker and the model's plugin reference surface both read this, so it is
+    /// built from the same resolver the engine loads roots from (`plugins::plugin_roots_with_enabled`).
+    fn reference_catalog(&self, include_category: bool, p: &Value) -> Result<Value, PErr> {
+        // A caller holding a session must get that session's catalog. This agent keeps no resident
+        // sessions, so answering with the workspace catalog would silently widen what the model is
+        // offered inside a running session. Fail closed, as the reference does.
+        if let Some(sid) = s(p, "sessionId") {
+            return Err(fail(format!("unknown session: {sid}")));
+        }
+        let config = crate::plugins::read_plugin_config(&self.home);
+        let resolved = crate::plugins::plugin_roots_with_enabled(&self.home, &config);
+        // V1 conflict rule: two enabled plugins sharing a manifest name make each other unusable, and
+        // the picker has to say so instead of letting the runtime skip one silently.
+        let mut enabled_by_name: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+        for (r, on) in &resolved {
+            if *on {
+                enabled_by_name.entry(r.name.clone()).or_default().push(r.plugin_id.clone());
+            }
+        }
+        let mut plugins = vec![];
+        for (root, enabled) in &resolved {
+            let mut skills: Vec<String> = vec![];
+            for sr in root.skill_roots() {
+                for path in crate::skills::walk_skill_paths(&sr) {
+                    if let Ok(text) = fs::read_to_string(&path) {
+                        let name = crate::skills::parse_skill(&text, &path, "plugin").name.trim().to_string();
+                        if !name.is_empty() {
+                            skills.push(format!("{}:{name}", root.name));
+                        }
+                    }
+                }
+            }
+            skills.sort();
+            skills.dedup();
+            let mut subagents: Vec<String> = vec![];
+            for ar in root.agent_roots() {
+                for e in fs::read_dir(&ar).into_iter().flatten().flatten() {
+                    let path = e.path();
+                    if path.extension().is_some_and(|x| x == "md") {
+                        let stem = path.file_stem().map(|x| x.to_string_lossy().trim().to_string()).unwrap_or_default();
+                        if !stem.is_empty() {
+                            subagents.push(format!("{}:{stem}", root.name));
+                        }
+                    }
+                }
+            }
+            subagents.sort();
+            subagents.dedup();
+            // Runtime MCP names exist only for an enabled plugin; a disabled one contributes no server,
+            // so its list is empty rather than a list of names the model will never see.
+            let mut mcp: Vec<String> = if *enabled {
+                crate::bundles::bundle_mcp(&root.root).keys().map(|k| format!("plugin:{}:{}", root.name, k)).collect()
+            } else {
+                vec![]
+            };
+            mcp.sort();
+            let mut conflicting: Vec<String> = if *enabled {
+                enabled_by_name.get(&root.name).cloned().unwrap_or_default().into_iter().filter(|i| i != &root.plugin_id).collect()
+            } else {
+                vec![]
+            };
+            conflicting.sort();
+            let display = self.listing_for(&root.plugin_id);
+            let mut e = json!({
+                "pluginId": root.plugin_id.clone(), "name": root.name.clone(), "marketplace": root.marketplace.clone(),
+                "enabled": *enabled, "conflictingPluginIds": conflicting,
+                "skillQualifiedNames": skills, "mcpServerNames": mcp, "subagentNames": subagents,
+                "rootPath": root.root.to_string_lossy().to_string(),
+            });
+            if include_category {
+                e["category"] = json!(display.as_ref().and_then(|d| d.get("category")).and_then(|c| c.as_str()).unwrap_or("other"));
+            }
+            if let Some(d) = &display {
+                for k in ["icon", "displayName", "displayNameI18n", "descriptionI18n"] {
+                    if let Some(v) = d.get(k) {
+                        e[k] = v.clone();
+                    }
+                }
+            }
+            if let Some(desc) = self.marketplace_entry(&root.plugin_id).and_then(|m| m["description"].as_str().map(String::from)) {
+                e["description"] = json!(desc);
+            }
+            plugins.push(e);
+        }
+        Ok(json!({"authority": "workspace", "plugins": plugins}))
+    }
+
+    /// One catalog entry by plugin id, reusing the catalog builder so the two can never disagree.
+    fn catalog_entry(&self, id: &str) -> Option<Value> {
+        self.reference_catalog(false, &json!({})).ok()?.get("plugins")?.as_array()?.iter().find(|e| e["pluginId"] == id).cloned()
+    }
+
+    /// `plugins/resolveSuggestedReference`: a plugin the model suggested, resolved against the official
+    /// marketplace only. Anything from another marketplace is untrusted and never auto-installed.
+    fn resolve_suggested_reference(&self, p: &Value) -> Result<Value, PErr> {
+        let stable = s(p, "stableId").ok_or_else(|| bad("stableId"))?.to_string();
+        let op = s(p, "operationId");
+        let unavailable = |code: &str, msg: &str| {
+            json!({"stableId": stable.clone(), "status": "unavailable",
+                   "diagnostics": [{"code": code, "message": msg, "severity": "error", "pluginId": stable.clone()}]})
+        };
+        let (name, mk) = match stable.split_once('@') {
+            Some((n, m)) if valid_name(n) && valid_name(m) => (n.to_string(), m.to_string()),
+            _ => (String::new(), String::new()),
+        };
+        if name.is_empty() || !is_official_marketplace(&mk) {
+            return Ok(unavailable("plugin_suggested_reference_untrusted_source", "the suggested plugin is not from the trusted official marketplace"));
+        }
+        let to_result = |entry: &Value| {
+            let conflicting = entry["conflictingPluginIds"].as_array().map(|a| !a.is_empty()).unwrap_or(false);
+            let status = if conflicting { "conflict" } else if entry["enabled"] == json!(true) { "ready" } else { "disabled" };
+            let mut o = json!({"stableId": stable.clone(), "status": status, "marketplace": mk.clone(), "pluginName": name.clone(), "sourceTrust": "official", "diagnostics": []});
+            if conflicting {
+                o["diagnostics"] = json!([{"code": "plugin_suggested_reference_conflict", "severity": "error", "pluginId": stable.clone(),
+                    "message": "another enabled plugin shares this plugin's name, so it cannot be referenced or installed automatically"}]);
+            }
+            if let Some(icon) = self.listing_for(&stable).and_then(|l| l.get("icon").cloned()) {
+                o["icon"] = icon;
+            }
+            o
+        };
+        if let Some(entry) = self.catalog_entry(&stable) {
+            return Ok(to_result(&entry));
+        }
+        // Not resolvable yet: refresh the official marketplace, saying so first so the picker can show
+        // why it is waiting.
+        self.progress(op, "refreshing");
+        if self.take_cancelled(op) {
+            return Ok(unavailable("plugin_operation_cancelled", "the plugin operation was cancelled"));
+        }
+        let known_id = official_record_id(&mk).unwrap_or(&mk);
+        let rec = self.ensure_defaults().into_iter().find(|r| r["id"] == known_id);
+        let Some(rec) = rec else {
+            return Ok(unavailable("marketplace_refresh_failed", "the official marketplace is not configured"));
+        };
+        if let Err((_, m)) = self.add_marketplace(rec["source"].clone(), Some(known_id)) {
+            return Ok(unavailable("marketplace_refresh_failed", &m));
+        }
+        if self.take_cancelled(op) {
+            return Ok(unavailable("plugin_operation_cancelled", "the plugin operation was cancelled"));
+        }
+        if let Some(entry) = self.catalog_entry(&stable) {
+            return Ok(to_result(&entry));
+        }
+        if let Some(entry) = self.marketplace_entry(&stable) {
+            let mut o = json!({"stableId": stable.clone(), "status": "missing", "marketplace": mk.clone(), "pluginName": name.clone(),
+                               "sourceTrust": "official", "diagnostics": []});
+            if let Some(desc) = entry["description"].as_str() {
+                o["description"] = json!(desc);
+            }
+            if let Some(l) = entry.as_object().and_then(listing) {
+                if let Some(i) = l.get("icon") {
+                    o["icon"] = i.clone();
+                }
+                o["listing"] = l;
+            }
+            return Ok(o);
+        }
+        Ok(unavailable("plugin_suggested_reference_not_listed", "the plugin is not in the official catalog after a refresh"))
+    }
+
+    /// `plugins/restoreBuiltin`: undo a built-in plugin's suppression in the user's CLI config. The
+    /// resolver skips suppressed official plugins (`plugins::enabled_plugin_roots`), so clearing the
+    /// entry is what brings the plugin back.
+    fn restore_builtin(&self, p: &Value) -> Result<Value, PErr> {
+        let id = s(p, "pluginId").ok_or_else(|| bad("pluginId"))?.to_string();
+        let file = self.home.join(".zcode").join("cli").join("config.json");
+        let mut root: Value = fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).filter(Value::is_object).unwrap_or(json!({}));
+        {
+            let obj = root.as_object_mut().unwrap();
+            let plugins = obj.entry("plugins").or_insert(json!({}));
+            if !plugins.is_object() {
+                *plugins = json!({});
+            }
+            if let Some(list) = plugins.get_mut("suppressedBuiltins").and_then(|v| v.as_array_mut()) {
+                list.retain(|v| v.as_str() != Some(id.as_str()));
+            }
+        }
+        crate::mcp::write_text_atomic(&file, &serde_json::to_string_pretty(&root).unwrap()).map_err(|e| fail(e.to_string()))?;
+        Ok(json!({"pluginId": id, "diagnostics": []}))
+    }
+
     pub fn handle(&self, method: &str, p: &Value) -> Option<Result<Value, PErr>> {
         if !method.starts_with("plugins/") { return None }
         Some(self.dispatch(method, p))
@@ -374,7 +603,9 @@ impl PluginsAgent {
                 Ok(json!({"plugins": reg.list().iter().map(|r| self.plugin_info(r)).collect::<Vec<_>>(), "diagnostics": []}))
             }
             "plugins/overview" => Ok(self.overview()),
-            "plugins/referenceCatalog" => Ok(json!({"plugins": []})),
+            "plugins/referenceCatalog" => self.reference_catalog(false, p),
+            "plugins/referenceCatalogWithCategory" => self.reference_catalog(true, p),
+            "plugins/resolveSuggestedReference" => self.resolve_suggested_reference(p),
             "plugins/listUiSurfaces" => Ok(json!({"surfaces": []})),
             "plugins/marketplace/add" => {
                 let src = parse_source(s(p, "source").ok_or_else(|| bad("source"))?).map_err(bad)?;
@@ -464,7 +695,7 @@ impl PluginsAgent {
                 let diags = match read_manifest(&root) { Ok(_) => vec![], Err(e) => vec![json!({"code": "plugin.manifestInvalid", "message": e, "severity": "error", "pluginId": id})] };
                 Ok(json!({"components": crate::bundles::components(&root), "diagnostics": diags}))
             }
-            "plugins/restoreBuiltin" => Err(fail("no builtin plugins are bundled in this build")),
+            "plugins/restoreBuiltin" => self.restore_builtin(p),
             other => Err(("fault.agent.-32601".into(), format!("method not found: {other}"))),
         }
     }

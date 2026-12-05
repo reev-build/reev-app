@@ -1294,6 +1294,16 @@ impl Hub {
     }
 
     /// New projection and epoch for a session (server restart / rehydrate).
+    ///
+    /// REVIEW GATE, read before giving this a production caller: it replaces a session's live projection
+    /// with a fresh seed while the hub keeps running. Today nothing can do that - one `RUNTIME` per process
+    /// (reev-android ffi), `start_json` refusing a second start, and `stop_all` dropping the whole
+    /// `HubRuntime`, so an engine restart always takes the hub's `sessions` map with it and the seed path
+    /// only ever runs after a real restart, where `seed_from_messages` normalizing "running" to idle is
+    /// correct. Call this in place and that stops being true: a live run would be erased from the
+    /// projection while the engine is still executing it, and the hub would need to ask the engine whether
+    /// the session has a run in flight (`runLiveness`) instead of inferring it from a log with no end
+    /// event. That is the condition on adding a caller here - not a patch to carry in advance.
     pub fn bump_epoch(&self, sid: &str) {
         let mut st = self.st.lock().unwrap_or_else(|e| e.into_inner());
         st.epoch_n += 1;

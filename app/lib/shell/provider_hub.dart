@@ -323,6 +323,15 @@ Future<List<DiscoveredModelItem>?> discoverModels(
   final rows = r['models'] is List ? r['models'] as List : const [];
   int? asInt(Object? v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}');
   String labels(Object? v) => v is List ? v.join(', ') : '${v ?? ''}';
+  // Canonical modality tokens for the editor; "document" is the providers'
+  // spelling of pdf (reference: ProviderModelDiscoveryDialog.tsx:147-150).
+  List<String> modalities(Object? v) => v is List
+      ? [
+          for (final m in v)
+            if ('$m'.trim().isNotEmpty)
+              '$m'.trim() == 'document' ? 'pdf' : '$m'.trim(),
+        ]
+      : const [];
   return [
     for (final m in rows)
       if (m is String && m.isNotEmpty)
@@ -331,6 +340,9 @@ Future<List<DiscoveredModelItem>?> discoverModels(
         DiscoveredModelItem(
           id: '${m['id'] ?? m['modelId']}',
           contextWindow: asInt(m['contextWindow'] ?? m['context_length']),
+          maxOutputTokens:
+              asInt(m['maxOutputTokens'] ?? m['max_output_tokens']),
+          inputModalities: modalities(m['input'] ?? m['inputModalities']),
           inputLabel: labels(m['input'] ?? m['inputModalities']),
           outputLabel: labels(m['output'] ?? m['outputModalities']),
         ),

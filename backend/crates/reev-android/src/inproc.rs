@@ -245,6 +245,21 @@ pub fn build_production_agent(
     };
     use reev_agent_tools::{runtime::{AgentTools, ToolsConfig}, web::{WebFetch, WebSearch}, Registry};
     let dir = Arc::new(ProviderDirectory::from_file(reev_services::paths::personal_provider_file(data_dir)));
+    // Live ruleset feed (rules_feed): the client-configs release carries `config.modelConfigRules`, our ruleset
+    // shape, so the directory can read the provider server's own model metadata instead of only the bundled
+    // snapshot. Same endpoint and env as the coding-plan snapshot (zcode_origin + ZCODE_VERSION + platform_key).
+    // Hourly, with backoff; the bundled rules stay the fallback and a failed or malformed fetch changes nothing.
+    {
+        let env: std::collections::HashMap<String, String> = std::env::vars().collect();
+        let origin = reev_services::oauth_providers::zcode_origin(&env).unwrap_or_else(|_| "https://zcode.z.ai".to_string());
+        reev_agent_models::rules_feed::start_hourly(
+            dir.clone(),
+            Arc::new(reev_agent_models::builtin_release::UreqRelease),
+            origin,
+            reev_services::oauth_providers::ZCODE_VERSION.to_string(),
+            reev_services::coding_plan::platform_key(),
+        );
+    }
     // SSRF decision: provider base URLs come from user/remote config, so the model stack resolves
     // through the net_guard block list; a provider whose configured baseUrl is intentionally local
     // (private/loopback literal or localhost/.lan/.local/.internal) is opted in via allow_local.
@@ -330,6 +345,27 @@ pub fn build_production_agent(
             Arc::new(reev_agent_auth::http::Http::new("reev/reev-agent-auth")),
             Some(account_runtime),
         ));
+        // Settings card for the signed-in account: provider-settings/getView lists account:chatgpt-plan with
+        // its state and its last cached usage, so the card renders without an API key. The view never
+        // fetches: the usage endpoint is called here, off the view path, and provider.auth.chatgpt.quota
+        // {force:true} stays the live read.
+        {
+            let st = signin.clone();
+            tokens.set_account_state(std::sync::Arc::new(move || {
+                let s = st.status();
+                if s["signedIn"] != serde_json::json!(true) {
+                    return Vec::new();
+                }
+                let usage = st.cached_quota().filter(|q| q["success"] == serde_json::json!(true)).unwrap_or(serde_json::Value::Null);
+                vec![serde_json::json!({
+                    "providerId": reev_agent_models::chatgpt_signin::PLAN_PROVIDER_ID,
+                    "access": {"type": "chatgpt-account", "accountType": "chatgpt"},
+                    "account": {"signedIn": true, "email": s["email"], "planUsageGranted": s["planUsageGranted"], "usage": usage}
+                })]
+            }));
+            let warm = signin.clone();
+            std::thread::spawn(move || { let _ = warm.quota(&serde_json::json!({})); });
+        }
         reev_hub::set_chatgpt_handler(Arc::new(move |m, a| signin.call(m, a)));
     }
     let services_arc = tokens.clone();

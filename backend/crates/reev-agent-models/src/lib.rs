@@ -9,6 +9,7 @@ pub mod optmap;
 pub mod auth;
 pub mod retry;
 pub mod rules;
+pub mod rules_feed;
 pub mod transport;
 pub mod client;
 pub mod directory;

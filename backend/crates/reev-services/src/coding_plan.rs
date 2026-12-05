@@ -640,7 +640,8 @@ impl CodingPlanSubscriptionService {
     }
 }
 
-fn platform_key() -> String {
+/// `{os}-{arch}` for the client-configs query; also used by the live ruleset feed in the app.
+pub fn platform_key() -> String {
     let arch = match std::env::consts::ARCH { "x86_64" => "x64", "aarch64" => "arm64", "x86" => "ia32", o => o };
     format!("{}-{arch}", std::env::consts::OS)
 }

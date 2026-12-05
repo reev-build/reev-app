@@ -34,6 +34,9 @@ impl Engine {
         if model.is_none() && selection.is_none() {
             return Err(RpcError::invalid("model required"));
         }
+        // A client picking a model builds the selection here, so this is construction, not execution:
+        // the highest declared reasoning level goes on (reference completeNewModelSelection).
+        let selection = self.complete_selection(selection);
         // sessions that reach here with a bare selection take the id from it
         let model = model.or_else(|| selection.as_ref().and_then(|v| v["modelId"].as_str()).map(String::from));
         if let Some(cid) = &client_id {

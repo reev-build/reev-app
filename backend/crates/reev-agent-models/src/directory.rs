@@ -42,6 +42,12 @@ struct Dynamic {
     managed: Vec<Value>,
     /// Remote catalog cache: `provider-catalog-cache.json`.
     remote_providers: Vec<Value>,
+    /// Ruleset from the live client-configs release (`rules_feed`), merged over the bundled rules. Kept apart
+    /// from `remote_rules` so a catalog refresh cannot drop it.
+    release_rules: Option<crate::rules::ModelRules>,
+    /// Revision of that release and when it landed (`rules_feed`); 0 / 0 until a feed is installed.
+    release_revision: i64,
+    rules_fetched_at_ms: u64,
     remote_templates: Vec<Value>,
     remote_rules: Option<crate::rules::ModelRules>,
     /// User capability overrides, already translated to site-rule JSON (see `capabilities`).
@@ -280,8 +286,30 @@ impl ProviderDirectory {
     pub fn rules(&self) -> crate::rules::ModelRules {
         let mut r = crate::rules::ModelRules::builtin();
         let dy = self.dynamic.read().unwrap_or_else(|e| e.into_inner());
+        if let Some(x) = &dy.release_rules { r.extend(x); }
         if let Some(x) = &dy.remote_rules { r.extend(x); }
         if dy.cap_overrides.is_empty() { r } else { r.with_overrides(dy.cap_overrides.clone()) }
+    }
+    /// Install a fetched client-configs ruleset as the active rules (see `rules_feed`). A revision that is not
+    /// newer than the one in force is ignored, so a stale answer can never roll the rules back. Returns the
+    /// revision in force after the call.
+    pub fn install_release_rules(&self, revision: i64, rules: crate::rules::ModelRules) -> i64 {
+        let mut dy = self.dynamic.write().unwrap_or_else(|e| e.into_inner());
+        if revision != 0 && revision <= dy.release_revision {
+            return dy.release_revision;
+        }
+        dy.release_rules = Some(rules);
+        dy.release_revision = revision;
+        dy.rules_fetched_at_ms = now_ms();
+        let rev = dy.release_revision;
+        drop(dy);
+        self.notify(ChangeEvent::CatalogRefreshed { providers: 0, rules: true });
+        rev
+    }
+    /// `{revision, fetchedAtMs}` of the ruleset in force: 0 / 0 while only the bundled snapshot is in use.
+    pub fn release_rules_info(&self) -> Value {
+        let dy = self.dynamic.read().unwrap_or_else(|e| e.into_inner());
+        serde_json::json!({"revision": dy.release_revision, "fetchedAtMs": dy.rules_fetched_at_ms})
     }
     /// Install the user's capability overrides (site-rule JSON, applied last so they win). Live: bumps the generation.
     pub fn set_capability_overrides(&self, rules: Vec<Value>) {
@@ -468,7 +496,9 @@ impl ProviderDirectory {
                     if let Some(i) = c["supportsImage"].as_bool() { e["supportsImage"] = serde_json::json!(i); }
                 }
                 if !lv.is_empty() {
-                    let def = ["enabled", "high"].iter().find(|d| lv.iter().any(|x| x == *d)).map(|s| s.to_string()).unwrap_or_else(|| lv[0].clone());
+                    // Reference completeNewModelSelection takes the highest declared value (`values.at(-1)`):
+                    // ["low","high","max"] resolves to "max", ["disabled","enabled"] to "enabled".
+                    let def = lv[lv.len() - 1].clone();
                     e["reasoning"] = serde_json::json!({"levels": lv.iter().map(|v| serde_json::json!({"value":v,"label":v})).collect::<Vec<_>>(), "defaultLevel": def});
                 }
                 out.push(e);

@@ -235,12 +235,17 @@ pub struct ProviderConfigService {
     /// Live model discovery for sign-in account providers (`account:*`, no stored key): `Some(result)` when the
     /// hook owns the provider id, in the `discoverModels` result shape.
     account_discover: Mutex<Option<AccountDiscover>>,
+    /// State of the sign-in accounts behind those providers (`signedIn`, `email`, `planUsageGranted`, usage),
+    /// one entry per providerId. Read by the settings view so an account row can render without an API key.
+    account_state: Mutex<Option<AccountState>>,
 }
 pub type AccountDiscover = Arc<dyn Fn(&str) -> Option<Value> + Send + Sync>;
+/// Per-account settings state: `[{providerId, access{type,accountType}, account{signedIn,email,planUsageGranted,usage?}}]`.
+pub type AccountState = Arc<dyn Fn() -> Vec<Value> + Send + Sync>;
 
 impl ProviderConfigService {
     pub fn new(file: PathBuf) -> Self {
-        Self { file, queue: Mutex::new(()), account_models: Mutex::new(None), account_discover: Mutex::new(None) }
+        Self { file, queue: Mutex::new(()), account_models: Mutex::new(None), account_discover: Mutex::new(None), account_state: Mutex::new(None) }
     }
 
     /// Device wiring: entitled account providers to merge into the model-selection view.
@@ -249,6 +254,10 @@ impl ProviderConfigService {
     }
     pub fn set_account_discover(&self, f: AccountDiscover) {
         *self.account_discover.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+    /// Device wiring: sign-in account state for the settings view (the same providers `set_account_models` lists).
+    pub fn set_account_state(&self, f: AccountState) {
+        *self.account_state.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
     }
     fn read_doc(&self) -> ServiceResult<Doc> {
         let raw = match std::fs::read_to_string(&self.file) {
@@ -290,7 +299,64 @@ impl ProviderConfigService {
     pub fn get_view(&self) -> ServiceResult<Value> {
         let _g = self.queue.lock().unwrap_or_else(|e| e.into_inner());
         let d = self.read_doc()?;
-        Ok(view(&d))
+        Ok(self.view_with_accounts(&d))
+    }
+
+    /// The settings view with the entitled sign-in account providers in front: they have no row in the
+    /// personal doc, and their card must show the account (signed in, email, usage) instead of an API key.
+    fn view_with_accounts(&self, d: &Doc) -> Value {
+        let mut v = view(d);
+        let accounts = self.account_view_entries(d);
+        if accounts.is_empty() {
+            return v;
+        }
+        let mut all = accounts;
+        if let Some(list) = v["providers"].as_array() {
+            all.extend(list.iter().cloned());
+        }
+        v["providers"] = Value::Array(all);
+        v
+    }
+
+    /// One settings row per entitled sign-in account provider. Models come from the account catalog the
+    /// model-selection view already lists; a model's config is the personal overlay keyed by
+    /// providerId+modelId (`setPersonalModelConfig` accepts account providers, so the model editor's
+    /// reasoning levels land here). No row while the account is not entitled: the same fail-closed rule
+    /// as the picker.
+    fn account_view_entries(&self, d: &Doc) -> Vec<Value> {
+        let models = self.account_models.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let Some(models) = models else { return vec![] };
+        let state = self.account_state.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let states: Vec<Value> = state.map(|f| f()).unwrap_or_default();
+        models()
+            .into_iter()
+            .filter_map(|p| {
+                let pid = p["providerId"].as_str()?.to_string();
+                let st = states.iter().find(|s| s["providerId"].as_str() == Some(pid.as_str())).cloned().unwrap_or(Value::Null);
+                let account = if st.is_null() { Value::Null } else { st["account"].clone() };
+                let access = if st["access"].is_object() { st["access"].clone() } else { json!({"type": "account"}) };
+                let rows: Vec<Value> = p["models"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|m| {
+                        let mid = m["modelId"].as_str().unwrap_or("");
+                        let rule = d.manual_model_rules.iter().chain(d.provider_model_rules.iter()).find(|r| r["providerId"] == pid && r["modelId"] == mid);
+                        json!({"modelId": mid, "enabled": m["enabled"] != json!(false), "manual": rule.is_some(), "config": nested_model_config(rule.map(|r| &r["config"]))})
+                    })
+                    .collect();
+                Some(json!({
+                    "providerId": pid,
+                    "templateId": Value::Null,
+                    "providerName": p["providerName"],
+                    "enabled": true,
+                    "account": account,
+                    "config": {"access": access},
+                    "models": rows,
+                }))
+            })
+            .collect()
     }
 
     pub fn create_personal_provider(&self, input: &Value) -> ServiceResult<Value> {

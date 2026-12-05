@@ -540,6 +540,42 @@ fn db_profile_clear_and_test_connection_failure() {
 }
 
 #[test]
+fn a_signed_in_account_gets_a_settings_row_with_state_and_usage() {
+    let d = tempfile::tempdir().unwrap();
+    let s = svc(&d);
+    // Signed out: the device hook lists no entitled account, so the settings view has no account row.
+    assert!(s.call("provider-settings", "getView", &[]).unwrap()["providers"].as_array().unwrap().is_empty());
+    s.set_account_models(std::sync::Arc::new(|| vec![json!({
+        "providerId": "account:chatgpt-plan", "providerName": "ChatGPT plan",
+        "models": [{"modelId": "gpt-5.5", "enabled": true, "manual": false, "config": null}]
+    })]));
+    s.set_account_state(std::sync::Arc::new(|| vec![json!({
+        "providerId": "account:chatgpt-plan",
+        "access": {"type": "chatgpt-account", "accountType": "chatgpt"},
+        "account": {"signedIn": true, "email": "a@b.c", "planUsageGranted": true,
+                    "usage": {"success": true, "plan": "plus", "quotas": {"session": {"usedPercent": 40.0, "remainingPercent": 60.0, "resetAt": "2026-12-05T12:00:00Z"}}}}
+    })]));
+    // A personal provider so ordering is visible: account rows come first.
+    s.call("provider-settings", "createPersonalProvider", &[json!({"providerName": "Mine", "initialConfig": {}})]).unwrap();
+    // The model editor's per-model config for an account model lands on the account row.
+    s.call("provider-settings", "setPersonalModelConfig", &[json!("account:chatgpt-plan"), json!("gpt-5.5"), json!({"reasoningLevels": ["low", "high"]})]).unwrap();
+    let v = s.call("provider-settings", "getView", &[]).unwrap();
+    let rows = v["providers"].as_array().unwrap();
+    assert_eq!(rows[0]["providerId"], json!("account:chatgpt-plan"), "account row first: {v}");
+    assert_eq!(rows[0]["config"]["access"]["type"], json!("chatgpt-account"), "the card can tell it is an account, not an API key");
+    assert_eq!(rows[0]["account"]["email"], json!("a@b.c"));
+    assert_eq!(rows[0]["account"]["usage"]["quotas"]["session"]["remainingPercent"], json!(60.0), "cached usage rides the row");
+    assert_eq!(rows[0]["models"][0]["modelId"], json!("gpt-5.5"));
+    assert_eq!(rows[0]["models"][0]["config"]["optionSpecs"]["reasoningLevel"]["values"], json!(["low", "high"]), "model editor config reaches the account row");
+    assert_eq!(rows[1]["providerName"], json!("Mine"), "personal providers keep their place after the account");
+    // Signed out: no account row, personal providers untouched.
+    s.set_account_models(std::sync::Arc::new(Vec::new));
+    s.set_account_state(std::sync::Arc::new(Vec::new));
+    let v = s.call("provider-settings", "getView", &[]).unwrap();
+    assert_eq!(v["providers"].as_array().unwrap().len(), 1, "{v}");
+}
+
+#[test]
 fn account_provider_discover_uses_the_device_hook() {
     let d = tempfile::tempdir().unwrap();
     let s = svc(&d);

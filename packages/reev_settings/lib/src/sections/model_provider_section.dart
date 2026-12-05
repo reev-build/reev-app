@@ -1067,6 +1067,17 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
     if (added == null || added.isEmpty || !mounted) return;
     for (final m in added) {
       if (sel.models.contains(m.id)) continue;
+      // Store the metadata the hub was handed, and only that: a field the
+      // provider did not return keeps ProviderModelMeta's own default rather
+      // than a value we invent (reference: ProviderModelDiscoveryDialog.tsx:
+      // 151-174, conditional spreads).
+      var meta = ProviderModelMeta(
+        contextWindow: m.contextWindow,
+        maxOutputTokens: m.maxOutputTokens,
+      );
+      if (m.inputModalities.isNotEmpty) {
+        meta = meta.copyWith(inputModalities: m.inputModalities.toSet());
+      }
       await _run(
         _c.onModelAdd == null ? null : () => _c.onModelAdd!(sel.id, m.id),
         () => _mutateProvider(
@@ -1074,10 +1085,7 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
           (p) => p.models.contains(m.id)
               ? p
               : p.copyWithModels([...p.models, m.id]).copyWith(
-                  modelMeta: {
-                    ...p.modelMeta,
-                    m.id: ProviderModelMeta(contextWindow: m.contextWindow),
-                  },
+                  modelMeta: {...p.modelMeta, m.id: meta},
                 ),
         ),
       );

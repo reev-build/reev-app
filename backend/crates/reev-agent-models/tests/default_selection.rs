@@ -19,9 +19,12 @@ fn a_provider_with_a_key_becomes_the_default_with_its_default_reasoning_level() 
     let d = ProviderDirectory::fixed(vec![rule("nokey", json!({"type":"api-key","apiKey":""}), &["deepseek-v4-flash"]), rule("p2", json!({"type":"api-key","apiKey":"sk-1"}), &["deepseek-v4-flash"])], None);
     let sel = d.default_selection(&d.rules()).unwrap();
     assert_eq!((sel["providerId"].as_str(), sel["modelId"].as_str()), (Some("p2"), Some("deepseek-v4-flash")));
-    assert_eq!(sel["options"]["reasoningLevel"], "high");
+    // The default level is the model's highest declared value (reference completeNewModelSelection,
+    // model-selection-config.ts:58-73 `values.at(-1)`); deepseek-v4-flash declares
+    // ["disabled","low","high","max"], so a fresh selection carries "max".
+    assert_eq!(sel["options"]["reasoningLevel"], "max");
     let f = d.find(None).unwrap();
-    assert_eq!((f.rule["providerId"].as_str(), f.model_id.as_str(), f.reasoning_level.as_deref()), (Some("p2"), "deepseek-v4-flash", Some("high")));
+    assert_eq!((f.rule["providerId"].as_str(), f.model_id.as_str(), f.reasoning_level.as_deref()), (Some("p2"), "deepseek-v4-flash", Some("max")));
     assert!(d.find(Some("")).is_ok(), "an empty model string is the same as none");
 }
 

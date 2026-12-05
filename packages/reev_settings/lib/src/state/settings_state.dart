@@ -719,11 +719,18 @@ class DiscoveredModelItem {
   const DiscoveredModelItem({
     required this.id,
     this.contextWindow,
+    this.maxOutputTokens,
+    this.inputModalities = const [],
     this.inputLabel = '',
     this.outputLabel = '',
   });
   final String id;
   final int? contextWindow;
+  final int? maxOutputTokens;
+
+  /// Canonical input modality tokens (text/image/video/audio/pdf) exactly as
+  /// the provider declared them; empty when it declared none.
+  final List<String> inputModalities;
   final String inputLabel;
   final String outputLabel;
 }

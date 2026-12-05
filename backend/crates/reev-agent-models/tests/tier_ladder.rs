@@ -63,3 +63,17 @@ fn reasoning_level_steps_up_first_then_the_next_model() {
     let b: Vec<_> = path.iter().filter(|p| p.0 == "b").map(|p| p.1.as_str()).collect();
     assert_eq!(b, ["high", "max"], "b is entered at its default level, then steps to its top");
 }
+
+#[test]
+fn a_rung_is_entered_one_level_below_its_top_and_can_step_up() {
+    let l = TierLadder::new(dir());
+    let rung = &l.ladder()[0];
+    // deepseek-v4-flash declares disabled/low/high/max. The catalog default is now "max" (parity), so the
+    // ladder keeps its own entry level, one below the top: a press still steps up inside the model.
+    assert_eq!(rung["options"]["reasoningLevel"], json!("high"), "{rung}");
+    let n = l.next_stronger(rung).unwrap();
+    assert_eq!((n["providerId"].as_str(), n["options"]["reasoningLevel"].as_str()), (Some("a"), Some("max")), "{n}");
+    // a selection with no level counts as the entry level, so the first press is still a level step
+    let n = l.next_stronger(&json!({"providerId":"a","modelId":"deepseek-v4-flash"})).unwrap();
+    assert_eq!(n["options"]["reasoningLevel"], json!("max"), "{n}");
+}

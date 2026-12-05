@@ -130,6 +130,10 @@ impl Services {
     pub fn set_account_discover(&self, f: crate::provider_config::AccountDiscover) {
         self.providers.set_account_discover(f);
     }
+    /// Device wiring: sign-in account state merged into the provider-settings view.
+    pub fn set_account_state(&self, f: crate::provider_config::AccountState) {
+        self.providers.set_account_state(f);
+    }
 
     fn dispatch(&self, channel: &str, method: &str, a: &[Value]) -> ServiceResult<Value> {
         match channel {

@@ -6,9 +6,13 @@
 //!    ascending when a price is known. Models without a price go after priced ones, in catalog order (strength unknown,
 //!    never guessed).
 //! Rung order for one press: same model with the next higher reasoning level first, then (at the model's top level)
-//! the next model rung at its default level. A current model that is not on the ladder
+//! the next model rung at the ladder's own entry level. A current model that is not on the ladder
 //! gets `None` (the host disables the button) rather than a guess. Returns a protocol `modelSelection`:
-//! `{providerId, modelId, options:{reasoningLevel}?}` with the target's default reasoning level.
+//! `{providerId, modelId, options:{reasoningLevel}?}` with the target's entry level.
+//!
+//! The entry level is one below the model's highest declared level (`ladder_entry_level`), not the catalog's
+//! `defaultLevel`: the catalog default is the highest declared value (reference `completeNewModelSelection`,
+//! `values.at(-1)`), and entering a rung there would leave nothing to step up to inside that model.
 use crate::directory::ProviderDirectory;
 use crate::routing::RoutePolicy;
 use crate::usage::UsageStore;
@@ -30,7 +34,7 @@ impl TierLadder {
         let sel_of = |pid: &str, mid: &str| -> Option<Value> {
             let e = catalog.iter().find(|e| e["ref"]["providerId"] == pid && e["ref"]["modelId"] == mid)?;
             let mut s = json!({"providerId": pid, "modelId": mid});
-            if let Some(l) = e["reasoning"]["defaultLevel"].as_str() { s["options"] = json!({"reasoningLevel": l}); }
+            if let Some(l) = ladder_entry_level(e) { s["options"] = json!({"reasoningLevel": l}); }
             Some(s)
         };
         if let Some(p) = &self.policy {
@@ -57,16 +61,17 @@ impl TierLadder {
     }
     /// Next stronger selection for `current` (`{providerId, modelId, options:{reasoningLevel}?}`):
     /// 1. same model, next higher reasoning level (cheapest upgrade: same prompt cache, same provider);
-    /// 2. when the model is at its top level, the next model rung at that model's default level;
+    /// 2. when the model is at its top level, the next model rung at that model's entry level;
     /// 3. `None` at the top of the ladder, or for a model that is not usable / not on the ladder (no guess).
-    /// A missing current level counts as the model's default level.
+    /// A missing current level counts as the model's entry level.
     pub fn next_stronger(&self, current: &Value) -> Option<Value> {
         let rules = self.dir.rules();
         let catalog = self.dir.usable_catalog(&rules);
         let e = catalog.iter().find(|e| e["ref"]["providerId"] == current["providerId"] && e["ref"]["modelId"] == current["modelId"])?;
         let levels = ordered_levels(e);
         if !levels.is_empty() {
-            let cur = current["options"]["reasoningLevel"].as_str().or(e["reasoning"]["defaultLevel"].as_str()).unwrap_or("");
+            let cur = current["options"]["reasoningLevel"].as_str().map(String::from).or_else(|| ladder_entry_level(e)).unwrap_or_default();
+            let cur = cur.as_str();
             if let Some(i) = levels.iter().position(|l| l == cur) {
                 if let Some(next) = levels.get(i + 1) {
                     return Some(json!({"providerId": current["providerId"], "modelId": current["modelId"], "options": {"reasoningLevel": next}}));
@@ -81,9 +86,34 @@ impl TierLadder {
     pub fn into_fn(self) -> TierLadderFn { let me = Arc::new(self); Arc::new(move |cur| me.next_stronger(cur)) }
 }
 
+/// The level the ladder enters a model at: one below its highest declared level when it declares more than one,
+/// so a press can step up inside the model (which is the ladder's point). A single declared level is the entry;
+/// a model that declares none gets no level.
+fn ladder_entry_level(entry: &Value) -> Option<String> {
+    let levels = ordered_levels(entry);
+    match levels.len() {
+        0 => None,
+        1 => levels.into_iter().next(),
+        n => levels.into_iter().nth(n - 2),
+    }
+}
+
 /// Reasoning levels weakest -> strongest. Known names are ranked; if any name is unknown the declared order is kept.
 fn ordered_levels(entry: &Value) -> Vec<String> {
     let declared: Vec<String> = entry["reasoning"]["levels"].as_array().map(|a| a.iter().filter_map(|x| x["value"].as_str().map(String::from)).collect()).unwrap_or_default();
     let rank = |l: &str| ["disabled", "none", "off", "minimal", "low", "enabled", "medium", "high", "xhigh", "max"].iter().position(|k| *k == l);
     if declared.iter().all(|l| rank(l).is_some()) { let mut v = declared; v.sort_by_key(|l| rank(l)); v } else { declared }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn entry_level_is_one_below_the_top() {
+        let e = |levels: Value| json!({"reasoning": {"levels": levels}});
+        assert_eq!(ladder_entry_level(&e(json!([{"value":"low"},{"value":"high"},{"value":"max"}]))), Some("high".into()));
+        assert_eq!(ladder_entry_level(&e(json!([{"value":"disabled"},{"value":"enabled"}]))), Some("disabled".into()), "disabled/enabled enters at disabled");
+        assert_eq!(ladder_entry_level(&e(json!([{"value":"only"}]))), Some("only".into()), "a single level is the entry");
+        assert_eq!(ladder_entry_level(&e(json!([]))), None);
+    }
 }

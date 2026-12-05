@@ -744,7 +744,7 @@ impl Engine {
             title: title.clone().unwrap_or_default(),
             cwd: cwd.to_string(),
             model: model.or_else(|| self.0.cfg.default_model.clone()),
-            model_selection: selection,
+            model_selection: self.complete_selection(selection),
             workspace,
             thought_level: thought,
             mode: mode.unwrap_or(Mode::Build),
@@ -990,7 +990,7 @@ impl Engine {
                 m.model = model;
             }
             if selection.is_some() {
-                m.model_selection = selection;
+                m.model_selection = self.complete_selection(selection);
             }
             if thought.is_some() {
                 m.thought_level = thought;
@@ -1008,6 +1008,42 @@ impl Engine {
         self.emit(&s, "config.changed", json!({"model": meta.model, "thoughtLevel": meta.thought_level, "mode": meta.mode}));
         self.emit_state(&s);
         Ok(json!({"session": crate::rpc::info(&meta, *s.status.lock().unwrap_or_else(|e| e.into_inner()))}))
+    }
+
+    /// Reference `completeNewModelSelection` (provider/src/model-selection-config.ts:58-73): a selection
+    /// built when a client picks a model, or on a fresh session, carries the model's highest declared
+    /// reasoning level (`values.at(-1)`). Construction only: execution never fills one, so a stored
+    /// selection that still lacks a level fails validation at send time (registry.ts:129-150).
+    /// A model whose level list is empty keeps the selection as it is.
+    fn complete_selection(&self, selection: Option<Value>) -> Option<Value> {
+        let mut sel = selection?;
+        if !sel.is_object() {
+            return Some(sel);
+        }
+        if sel.pointer("/options/reasoningLevel").and_then(Value::as_str).is_some_and(|l| !l.is_empty()) {
+            return Some(sel);
+        }
+        let (Some(pid), Some(mid)) = (sel["providerId"].as_str(), sel["modelId"].as_str()) else {
+            return Some(sel);
+        };
+        let level = self
+            .0
+            .cfg
+            .catalog_now()
+            .iter()
+            .find(|c| {
+                c.pointer("/ref/providerId").and_then(Value::as_str) == Some(pid)
+                    && c.pointer("/ref/modelId").and_then(Value::as_str) == Some(mid)
+            })
+            .and_then(|c| c.pointer("/reasoning/levels").and_then(Value::as_array))
+            .and_then(|l| l.iter().filter_map(|x| x["value"].as_str()).next_back().map(String::from));
+        if let Some(l) = level {
+            if !sel["options"].is_object() {
+                sel["options"] = json!({});
+            }
+            sel["options"]["reasoningLevel"] = json!(l);
+        }
+        Some(sel)
     }
 
     // ---------- send / interrupt ----------

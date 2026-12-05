@@ -256,6 +256,12 @@ impl ChatGptSignIn {
         v
     }
 
+    /// The last successful quota read, with no network call: the settings view serves this so it never
+    /// blocks on the usage endpoint. `None` until some fetch succeeded; `quota {force:true}` is the live read.
+    pub fn cached_quota(&self) -> Option<Value> {
+        lock(&self.p.quota_cache).as_ref().map(|(_, v)| v.clone())
+    }
+
     fn fetch_quota(&self) -> Value {
         let t = match self.p.auth.load_token_set(PROVIDER_KEY) {
             Ok(t) => t,

@@ -22,6 +22,7 @@
 //!
 //! Synchronous by design (no async runtime, no Node): the agent core calls
 //! `Registry::execute` from a worker thread / `spawn_blocking`.
+pub mod output_schemas;
 pub mod admin;
 pub mod agent;
 pub mod approval;

@@ -832,7 +832,31 @@ impl Tool for MultiEdit {
         }
         commit(ctx, &path, &key, &cur)?;
         let diff = reev_context::edit_result(&key, &content, &cur, 3);
-        Ok(ToolOutput::ok(format!("Applied {} edits to {key}.\n{diff}", edits.len())).with_meta(json!({"filePath":key,"numEdits":edits.len()})))
+        // Our own shape (the reference has no MultiEdit): the before, the after, the patch between
+        // them, and one entry per requested edit so a caller can pair an edit with its outcome
+        // instead of reading a count. The batch is atomic, so `applied` is true for every edit on
+        // success - it stays in the shape so a caller can rely on it if partial application is ever
+        // added, and so the pairing does not have to be re-derived from the input.
+        let applied: Vec<Value> = edits
+            .iter()
+            .map(|e| {
+                json!({
+                    "oldString": e.get("old_string").and_then(Value::as_str).unwrap_or_default(),
+                    "newString": e.get("new_string").and_then(Value::as_str).unwrap_or_default(),
+                    "replaceAll": e.get("replace_all").and_then(Value::as_bool).unwrap_or(false),
+                    "applied": true,
+                })
+            })
+            .collect();
+        Ok(ToolOutput::ok(format!("Applied {} edits to {key}.\n{diff}", edits.len())).with_meta(json!({
+            "filePath": key,
+            "originalFile": content,
+            "content": cur,
+            "structuredPatch": structured_patch(&content, &cur, 3),
+            "edits": applied,
+            "numEdits": edits.len(),
+            "userModified": false,
+        })))
     }
 }
 
@@ -864,6 +888,43 @@ impl Tool for MultiEdit {
         assert_eq!(hunk["oldStart"], serde_json::json!(1));
         // Arabic in the untouched context must survive byte-for-byte.
         assert!(lines.iter().any(|l| l.contains("أصلح هذا")), "context lines keep the Arabic: {lines:?}");
+    }
+
+    #[test]
+    fn multiedit_returns_the_harness_shape_and_names_the_edit_that_fails() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("a.rs"), "fn main() {}\nlet x = 1;\n").unwrap();
+        let ctx = crate::ctx_for_tests(d.path());
+        let r = crate::Registry::with_builtin();
+        let _ = r.execute(&ctx, "Read", serde_json::json!({"file_path":"a.rs"}));
+        let schema = crate::output_schemas::get("MultiEdit").expect("harness schema");
+
+        let ok = r.execute(&ctx, "MultiEdit", serde_json::json!({"file_path":"a.rs","edits":[
+            {"old_string":"fn main","new_string":"fn main2"},
+            {"old_string":"let x = 1;","new_string":"let x = 2;"}
+        ]}));
+        assert!(!ok.is_error, "{}", ok.text);
+        crate::contract::validate(&schema, &ok.meta).unwrap_or_else(|v| {
+            panic!("MultiEdit meta {} violates the harness schema: {}", ok.meta, crate::contract::format_violations("MultiEdit", &v))
+        });
+        assert_eq!(ok.meta["numEdits"], serde_json::json!(2));
+        assert_eq!(ok.meta["edits"].as_array().map(|a| a.len()), Some(2));
+        assert!(ok.meta["edits"][1]["applied"].as_bool().unwrap());
+        assert_eq!(ok.meta["content"], serde_json::json!("fn main2() {}\nlet x = 2;\n"));
+        assert!(ok.meta["originalFile"].as_str().unwrap().contains("let x = 1;"));
+        assert!(!ok.meta["structuredPatch"].as_array().unwrap().is_empty());
+
+        // The branch that matters: a batch where one edit does not match. The batch is atomic, so
+        // nothing is applied and the error has to name which edit failed - otherwise the caller is
+        // left with a file that did not change and no idea why.
+        let bad = r.execute(&ctx, "MultiEdit", serde_json::json!({"file_path":"a.rs","edits":[
+            {"old_string":"fn main2","new_string":"fn main3"},
+            {"old_string":"this text is not in the file","new_string":"x"}
+        ]}));
+        assert!(bad.is_error, "the batch must not silently apply the first edit: {}", bad.text);
+        assert!(bad.text.contains("edit #2"), "the error must name the failing edit: {}", bad.text);
+        let after = std::fs::read_to_string(d.path().join("a.rs")).unwrap();
+        assert_eq!(after, "fn main2() {}\nlet x = 2;\n", "atomic: the file must be untouched by the failed batch");
     }
 mod tests {
     use super::*;

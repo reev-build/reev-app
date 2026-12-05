@@ -300,6 +300,28 @@ impl ProviderDirectory {
         r["config"] = cfg;
         r
     }
+    /// The built-in rule a personal entry overlays, if any: the built-in provider table (or the ChatGPT
+    /// plan), with the runtime's account rule for the same id merged over it (that copy carries
+    /// entitlement and the live model list), template applied. `None` when the provider exists only in
+    /// the personal doc, which is the ordinary case for a Custom endpoint provider.
+    fn builtin_base(&self, provider_id: &str, accounts: &[Value], remote_templates: &[Value]) -> Option<Value> {
+        let chatgpt: Value = serde_json::from_str(CHATGPT_PLAN).unwrap();
+        let base = self.builtin["providerRules"].as_array().into_iter().flatten().chain(std::iter::once(&chatgpt)).find(|p| p["providerId"].as_str() == Some(provider_id)).cloned();
+        let account = accounts.iter().find(|p| p["providerId"].as_str() == Some(provider_id)).cloned();
+        let rule = match (base, account) {
+            (None, None) => return None,
+            (Some(mut b), Some(a)) => {
+                let mut cfg = b["config"].clone();
+                deep_merge(&mut cfg, &a["config"]);
+                b["config"] = cfg;
+                if b["providerName"].is_null() { b["providerName"] = a["providerName"].clone(); }
+                b
+            }
+            (Some(b), None) => b,
+            (None, Some(a)) => a,
+        };
+        Some(self.with_template(&rule, remote_templates))
+    }
     fn load(&self) -> (Vec<Value>, Option<Value>) {
         if let Some(f) = &self.fixed {
             let dy = self.dynamic.read().unwrap_or_else(|e| e.into_inner());
@@ -321,7 +343,20 @@ impl ProviderDirectory {
                         // Reference resolver.ts: account providers ignore a stale `enabled:false`
                         // (accounts have no global disable; other eligibility checks still apply).
                         if p["enabled"] == false && !crate::runtime::is_account_rule(&p) { continue; }
-                        rules.push(self.with_template(&p, &dy.remote_templates));
+                        let mut r = self.with_template(&p, &dy.remote_templates);
+                        // Reference resolver.ts: `effectiveBuiltinProviders.overlay(personal)`. A personal entry
+                        // for a built-in/account provider merges over the built-in rule, so the built-in api,
+                        // access and model list survive an overlay that only carries a model list, and the
+                        // built-in group (family blocks, ordering) wins over the standard-personal group the
+                        // settings save writes - the reference drops it the same way (`withoutGroup()`).
+                        if let Some(b) = self.builtin_base(p["providerId"].as_str().unwrap_or(""), &dy.accounts, &dy.remote_templates) {
+                            let mut cfg = b["config"].clone();
+                            let mut personal = r["config"].clone();
+                            if let Some(o) = personal.as_object_mut() { o.remove("group"); }
+                            deep_merge(&mut cfg, &personal);
+                            r["config"] = cfg;
+                        }
+                        rules.push(r);
                     }
                     sel = doc.default_model_selection;
                 }

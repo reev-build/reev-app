@@ -340,6 +340,14 @@ impl ProviderConfigService {
         if !config.is_object() {
             return inv("config must be an object");
         }
+        // A blank `api.baseUrl` can never send: the engine resolves it per request (reev-agent-models
+        // auth.rs) and fails with "provider has no api.baseUrl" while the settings page keeps showing its
+        // own value, so the edit looks saved and every send fails. The reference rejects it when the config
+        // is parsed; here the settings save is the boundary. Creating a provider without a URL stays
+        // allowed: an incomplete provider is simply not executable.
+        if config["api"].get("baseUrl").is_some() && config["api"]["baseUrl"].as_str().map(str::trim).unwrap_or("").is_empty() {
+            return inv("api.baseUrl must be an http(s) URL");
+        }
         let mut config = config.clone();
         strip_view_markers(&mut config);
         // Reference config-service.ts savePersonalProviderOverlay: personal providers are always the

@@ -200,3 +200,50 @@ fn account_provider_model_levels_are_saved_and_read_by_the_engine() {
     let err = svc.set_personal_model_config("account:not-a-provider", "m", &json!({"reasoningLevels": ["low"]})).unwrap_err();
     assert!(format!("{err}").contains("not found"), "got {err}");
 }
+
+/// d236: a personal overlay for an account provider must merge over the built-in rule, not replace it.
+/// Reference resolver.ts overlays the personal layer on `effectiveBuiltinProviders`, so an overlay that
+/// only carries a model list keeps the built-in endpoint, access and model list (and its group).
+#[test]
+fn personal_overlay_for_an_account_provider_keeps_the_builtin_endpoint() {
+    let file = tmp_doc("overlay-account");
+    let svc = ProviderConfigService::new(file.clone());
+    // The settings save for an account provider: no api, no access (services refuses access for account ids).
+    svc.save_personal_provider_overlay(
+        "account:zai-individual-coding-plan",
+        &json!({"group": "standard-personal", "personalModelIds": ["GLM-5.3"]}),
+        None,
+    )
+    .unwrap();
+
+    let dir = ProviderDirectory::from_file(file);
+    let found = dir.find_selection(&json!({"providerId": "account:zai-individual-coding-plan", "modelId": "GLM-5.3"})).unwrap();
+    assert_eq!(found.rule["config"]["api"]["baseUrl"], json!("https://api.z.ai/api/anthropic"), "built-in endpoint survives the overlay");
+    assert_eq!(found.rule["config"]["api"]["type"], json!("anthropic-messages"));
+    assert_eq!(found.rule["config"]["access"]["type"], json!("zhipu-account"), "built-in access survives the overlay");
+    assert_eq!(found.rule["config"]["group"], json!("zai-family"), "built-in group wins, so family ordering is unchanged");
+    assert_eq!(found.rule["config"]["builtinModelIds"], json!(["GLM-5.3", "GLM-5.3-Flash"]), "built-in model list survives the overlay");
+    // The picker sees the model.
+    let cat = dir.catalog(&dir.rules());
+    assert!(cat.iter().any(|m| m["ref"]["providerId"] == json!("account:zai-individual-coding-plan") && m["ref"]["modelId"] == json!("GLM-5.3")));
+}
+
+/// d236: a settings save that blanks `api.baseUrl` is refused at the boundary instead of stored.
+#[test]
+fn blank_base_url_is_refused_at_the_settings_save() {
+    let file = tmp_doc("blank");
+    let svc = ProviderConfigService::new(file.clone());
+    let created = svc.create_personal_provider(&provider("http://127.0.0.1:1/v1", "tunnel-model")).unwrap();
+    let pid = created["providerId"].as_str().unwrap().to_string();
+    let err = svc
+        .save_personal_provider_overlay(
+            &pid,
+            &json!({"api": {"type": "openai-chat-completions", "baseUrl": "   "}, "access": {"type": "api-key", "apiKeySet": true}, "personalModelIds": ["tunnel-model"]}),
+            None,
+        )
+        .unwrap_err();
+    assert!(format!("{err}").contains("api.baseUrl must be an http(s) URL"), "got {err}");
+    // Nothing was written: the stored provider still has its URL.
+    let view = svc.get_view().unwrap();
+    assert_eq!(view["providers"][0]["config"]["api"]["baseUrl"], json!("http://127.0.0.1:1/v1"));
+}

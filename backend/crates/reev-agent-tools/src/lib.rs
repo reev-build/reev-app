@@ -786,6 +786,9 @@ pub fn ctx_for_tests(root: &Path) -> ToolCtx {
 }
 
 #[cfg(test)]
+mod shape_sweep;
+
+#[cfg(test)]
 mod surface_tests {
     use super::*;
 

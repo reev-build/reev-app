@@ -480,6 +480,66 @@ jobs:
   # installs the demo APK for one screen, and uploads the screenshots. It does
   # not replace a real device: notification dialogs, all-files access, keyboard
   # behaviour and real network stay on the device sweep.
+  android-host-compile:
+    # The Android half of the browser host (ReevBrowserHost.kt and the two files it delegates
+    # to) is not touched by any other job: the Rust gates are Rust, and the APK jobs are off
+    # while "no build until we finish" stands. That left the host's call sites compiling
+    # nowhere. This job typechecks them against a real android.jar with kotlinc, which is
+    # enough to catch a wrong argument or a missing method - it is not a device test and it
+    # proves nothing about runtime behaviour.
+    needs: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - name: kotlin compiler and android.jar
+        # Both pinned by version and digest. A download that does not arrive is its own
+        # outcome - nothing was compiled - not a green and not a compile failure.
+        run: |
+          set -e
+          kurl=https://github.com/JetBrains/kotlin/releases/download/v2.0.21/kotlin-compiler-2.0.21.zip
+          ksum=0352c0a45bd22f80f6b26e485cd04da8047baa5de54865281fb9f89a4a7bcf2a
+          aurl=https://dl.google.com/android/repository/platform-35_r02.zip
+          asum=0988cacad01b38a18a47bac14a0695f246bc76c1b06c0eeb8eb0dc825ab0c8e0
+          for pair in "kotlin:$kurl:$ksum:kc" "android:$aurl:$asum:p35"; do
+            name=${pair%%:*}; rest=${pair#*:}
+            url=${rest%%:*}; rest=${rest#*:}
+            want=${rest%%:*}; dir=${rest#*:}
+            if ! curl -fsSL -o "$RUNNER_TEMP/$name.zip" "$url"; then
+              echo "HARNESS: $name could not be downloaded - the host was NOT compiled"
+              exit 3
+            fi
+            got=$(sha256sum "$RUNNER_TEMP/$name.zip" | cut -d' ' -f1)
+            if [ "$got" != "$want" ]; then
+              echo "HARNESS: $name digest mismatch - wanted $want, got $got; nothing was compiled"
+              exit 3
+            fi
+            unzip -q "$RUNNER_TEMP/$name.zip" -d "$RUNNER_TEMP/$dir"
+          done
+          echo "$RUNNER_TEMP/kc/kotlinc/bin" >> "$GITHUB_PATH"
+      - name: typecheck the browser host against android.jar
+        run: |
+          set -e
+          d=app/android/app/src/main/kotlin/ai/reev/runtime
+          jar=$RUNNER_TEMP/p35/android-35/android.jar
+          # The three files that make up the host. A missing one is a harness problem, not a
+          # pass: the file set changed and this job needs updating.
+          for f in ReevBrowserHost.kt ReevBrowserExt.kt ReevBlockMatch.kt; do
+            if [ ! -f "$d/$f" ]; then
+              echo "HARNESS: $f is missing - the host file set changed, update this job"
+              exit 3
+            fi
+          done
+          extra=""
+          for f in StealthOverrides.kt PrivateAddressPolicy.kt; do
+            if [ -f "$d/$f" ]; then extra="$extra $d/$f"; fi
+          done
+          echo "compiling: ReevBrowserHost.kt ReevBrowserExt.kt ReevBlockMatch.kt$extra"
+          kotlinc -classpath "$jar" "$d/ReevBrowserHost.kt" "$d/ReevBrowserExt.kt" \
+            "$d/ReevBlockMatch.kt" $extra -d "$RUNNER_TEMP/host"
+          echo "### the browser host typechecks against android.jar"
   kotlin-overrides:
     # The JVM-testable half of the browser host: StealthOverrides.kt and
     # PrivateAddressPolicy.kt are deliberately Android-free so they compile and run on a plain
@@ -515,24 +575,40 @@ jobs:
         run: |
           set -e
           rc=0
+          found=0
           for f in app/android/app/src/main/kotlin/ai/reev/runtime/StealthOverrides.kt \
                    app/android/app/src/main/kotlin/ai/reev/runtime/PrivateAddressPolicy.kt; do
+            [ -f "$f" ] || continue
+            found=$((found + 1))
             if grep -nE '^[[:space:]]*import android\.' "$f"; then
               echo "$f imports Android, so it can no longer be tested on the JVM."
               echo "Keep the Android call in ReevBrowserHost.kt and this file to pure Kotlin."
               rc=1
             fi
           done
-          if [ "$rc" -eq 0 ]; then echo "ok: both JVM-tested files are Android-free"; fi
+          if [ "$found" -eq 0 ]; then
+            echo "HARNESS: neither JVM-tested file exists - this job is guarding nothing"
+            exit 3
+          fi
+          if [ "$rc" -eq 0 ]; then echo "ok: all $found JVM-tested files are Android-free"; fi
           exit "$rc"
       - name: compile and run the JVM harnesses
         run: |
           set -e
           rdir=app/android/app/src/main/kotlin/ai/reev/runtime
-          tdir=app/android/scripts/browser_jvm_tests
-          runtime="$rdir/StealthOverrides.kt $rdir/PrivateAddressPolicy.kt"
+          # Found rather than listed: the harnesses have moved once already, and a job that
+          # silently stops finding them is worse than one that says it found none.
+          tests=$(find app/android/scripts -name '*Test.kt' | sort)
+          if [ -z "$tests" ]; then
+            echo "HARNESS: no JVM harness found under app/android/scripts"
+            exit 3
+          fi
+          runtime=""
+          for f in StealthOverrides.kt PrivateAddressPolicy.kt; do
+            if [ -f "$rdir/$f" ]; then runtime="$runtime $rdir/$f"; fi
+          done
           total=0; bad=0; seen=0; expected=0
-          for t in "$tdir"/*Test.kt; do
+          for t in $tests; do
             expected=$((expected + 1))
             name=$(basename "$t" .kt)
             kotlinc $runtime "$t" -include-runtime -d "$RUNNER_TEMP/$name.jar"

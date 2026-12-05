@@ -11,6 +11,8 @@ impl ModelClient for Capped {
         e(ModelEvent::Text("partial".into()));
         Ok(self.0)
     }
+    /// What the model would accept, as the real client resolves it from the catalog.
+    fn output_limit(&self, _m: Option<&str>, _s: Option<&serde_json::Value>) -> Option<u64> { Some(8192) }
 }
 
 fn run(stop: StopReason) -> serde_json::Value {
@@ -58,6 +60,10 @@ fn a_cut_off_or_refused_turn_ends_with_a_banner_the_app_renders() {
     assert!(b["text"]["ar"].as_str().unwrap().contains("اتقطع"), "{b}");
     assert!(b["text"]["en"].as_str().unwrap().contains("output limit"), "{b}");
     assert_eq!(cut["payload"]["detail"]["stopReason"], json!("maxTokens"));
+    // the limit the model accepts, so the banner can say what it was cut off at
+    assert_eq!(b["params"]["limit"], json!(8192), "{b}");
+    assert!(b["text"]["ar"].as_str().unwrap().contains("8192"), "{b}");
+    assert!(b["text"]["en"].as_str().unwrap().contains("8192 tokens"), "{b}");
 
     let refused = notice(StopReason::Refusal).expect("a refusal turn ends with a turn_notice");
     assert_eq!(refused["payload"]["detail"]["banner"]["code"], json!("refusal"));

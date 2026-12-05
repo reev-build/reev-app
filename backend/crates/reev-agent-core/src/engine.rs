@@ -3363,7 +3363,13 @@ impl Engine {
     /// the failed-turn banner would mark the user's own row as failed and offer a retry it cannot honour.
     fn turn_notice(&self, s: &Arc<Session>, turn_id: &str, stop: StopReason) {
         let banner = match stop {
-            StopReason::MaxTokens => crate::banner::max_tokens(turn_id),
+            StopReason::MaxTokens => {
+                let (model, selection) = {
+                    let m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+                    (m.model.clone(), m.model_selection.clone())
+                };
+                crate::banner::max_tokens(turn_id, self.0.cfg.model.output_limit(model.as_deref(), selection.as_ref()))
+            }
             StopReason::Refusal => crate::banner::refusal(turn_id),
             _ => return,
         };

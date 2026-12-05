@@ -32,14 +32,22 @@ pub fn context_cleared(turn_id: &str, cleared: u64, tokens_removed: u64, reason:
 
 /// The answer hit the model's output limit and was cut off (`turn.notice`, code `max_tokens`).
 /// An explanation, not an error: the turn ended normally, the reply is just incomplete.
-pub fn max_tokens(turn_id: &str) -> Value {
+pub fn max_tokens(turn_id: &str, limit: Option<u64>) -> Value {
+    // The number is what makes the banner actionable: "cut off" without "at what" leaves the user stuck.
+    let (ar, en) = match limit {
+        Some(n) => (
+            format!("الرد اتقطع لأنه وصل لأقصى طول للرد ({n} توكن). لو طلبت حاجة أقصر، أو رفعت الحد، هتقدر تكمّل الباقي."),
+            format!("The answer was cut off because it reached the output limit ({n} tokens). A shorter request, or a higher limit, will get you the rest."),
+        ),
+        None => (
+            "الرد اتقطع لأنه وصل لأقصى طول للرد. لو طلبت حاجة أقصر، أو رفعت الحد، هتقدر تكمّل الباقي.".to_string(),
+            "The answer was cut off because it reached the output limit. A shorter request, or a higher limit, will get you the rest.".to_string(),
+        ),
+    };
     json!({
         "id": format!("turn.maxTokens:{turn_id}"), "level": "warning", "code": "max_tokens", "dismissible": true,
-        "text": {
-            "ar": "الرد اتقطع لأنه وصل لأقصى طول للرد. لو طلبت حاجة أقصر، أو رفعت الحد، هتقدر تكمّل الباقي.",
-            "en": "The answer was cut off because it reached the output limit. A shorter request, or a higher limit, will get you the rest.",
-        },
-        "params": {},
+        "text": {"ar": ar, "en": en},
+        "params": {"limit": limit},
     })
 }
 

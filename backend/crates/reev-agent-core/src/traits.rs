@@ -73,6 +73,10 @@ pub trait ModelClient: Send + Sync {
     ) -> Result<StopReason, ModelError>;
     /// `(connect_ms, ttfb_ms)` of the most recent real call, when the client measures it (feeds the usage recorder).
     fn last_call_timings(&self) -> Option<(u64, u64)> { None }
+    /// Output-token cap (tokens) the model a request with this model/selection would use accepts, resolved
+    /// live like `context_window`. None = unknown. Read by the turn notice so a cut-off answer can say at
+    /// what limit it was cut off.
+    fn output_limit(&self, model: Option<&str>, selection: Option<&Value>) -> Option<u64> { let _ = (model, selection); None }
     /// Context window (tokens) of the model a request with this model/selection would use, resolved
     /// live so a mid-session switch reports the new model's window. None = unknown; the engine falls
     /// back to `EngineConfig.context_window`. Wrappers must delegate so the window survives the stack.

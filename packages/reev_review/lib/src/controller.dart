@@ -151,10 +151,58 @@ class ReviewController extends ChangeNotifier {
     if (!_busy.add(path)) return;
     try {
       if (!await _fresh(path)) return;
+      if (decisionOf(path) == FileDecision.rejected && !await _restore(path)) {
+        return;
+      }
       _fileDecision[path] = FileDecision.accepted;
       notifyListeners();
     } finally {
       _busy.remove(path);
+    }
+  }
+
+  /// Accepting a rejected file means the agent's change must be back on disk.
+  /// Re-applies the rejected hunks one by one, or the whole patch when no hunk
+  /// was decided. Returns false, with an issue set and the decision unchanged,
+  /// when it cannot (no git, or the apply fails). Caller holds the busy lock.
+  Future<bool> _restore(String path) async {
+    if (summary?.noGit ?? false) {
+      _fail(ReviewIssue.applyFailed, path: path);
+      return false;
+    }
+    try {
+      final h = hunksOf(path);
+      final rejectedHunks = [
+        for (final e in h.entries)
+          if (e.value == HunkDecision.rejected) e.key,
+      ]..sort();
+      if (rejectedHunks.isEmpty) {
+        final patch = _rawDiff[path] ?? await service.fileDiff(turnId, path);
+        _rawDiff[path] = patch;
+        final r = await service.applyPatch(patch);
+        if (!r.ok) {
+          _fail(ReviewIssue.applyFailed, path: path, detail: r.message);
+          return false;
+        }
+        await _rehash(path);
+      } else {
+        for (final i in rejectedHunks) {
+          final patch = await service.hunkPatch(turnId, path, i);
+          final r = await service.applyPatch(patch);
+          if (!r.ok) {
+            _fail(ReviewIssue.applyFailed, path: path, detail: r.message);
+            return false;
+          }
+          await _rehash(path);
+          h[i] = HunkDecision.approved;
+        }
+      }
+      // Their reverts are gone; undoing them again would apply twice.
+      _undo.removeWhere((u) => u.path == path);
+      return true;
+    } catch (e) {
+      _fail(ReviewIssue.applyFailed, path: path, detail: '$e');
+      return false;
     }
   }
 

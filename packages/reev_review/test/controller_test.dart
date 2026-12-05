@@ -88,6 +88,53 @@ void main() {
     },
   );
 
+  test('accept after reject re-applies the change', () async {
+    final f = FakeReview();
+    final c = await make(f);
+    await c.reject('lib/a.dart');
+    await c.accept('lib/a.dart');
+    expect(f.calls.last, 'apply:file');
+    expect(c.decisionOf('lib/a.dart'), FileDecision.accepted);
+    expect(c.canUndo, isFalse);
+    expect(c.issue, isNull);
+  });
+
+  test('accept after hunk rejects re-applies those hunks', () async {
+    final f = FakeReview();
+    final c = await make(f);
+    await c.loadDiff(c.summary!.files[0]);
+    await c.decideHunk('lib/a.dart', 0, HunkDecision.rejected);
+    await c.decideHunk('lib/a.dart', 1, HunkDecision.rejected);
+    await c.accept('lib/a.dart');
+    expect(f.calls.where((e) => e.startsWith('apply')).toList(), [
+      'apply:R:hunk0',
+      'apply:R:hunk1',
+      'apply:hunk0',
+      'apply:hunk1',
+    ]);
+    expect(c.decisionOf('lib/a.dart'), FileDecision.accepted);
+    expect(c.canUndo, isFalse);
+  });
+
+  test('accept after reject fails cleanly when the apply fails', () async {
+    final f = FakeReview();
+    final c = await make(f);
+    await c.reject('lib/a.dart');
+    f.applyOk = false;
+    await c.accept('lib/a.dart');
+    expect(c.issue, ReviewIssue.applyFailed);
+    expect(c.decisionOf('lib/a.dart'), FileDecision.rejected);
+  });
+
+  test('no git: accept after reject cannot restore, stays rejected', () async {
+    final f = FakeReview()..noGit = true;
+    final c = await make(f);
+    await c.reject('lib/b.dart');
+    await c.accept('lib/b.dart');
+    expect(c.issue, ReviewIssue.applyFailed);
+    expect(c.decisionOf('lib/b.dart'), FileDecision.rejected);
+  });
+
   test('rewind: dry-run conflicts, skip vs overwrite', () async {
     final f = FakeReview()
       ..conflicts = const [

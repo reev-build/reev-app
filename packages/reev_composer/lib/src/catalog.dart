@@ -276,8 +276,11 @@ Future<CommitOutcome> commitModelConfig(WidgetRef ref, String sessionId,
   // [CommandTransport]; anything else has no session to write to.
   if (t is! CommandTransport) return CommitOutcome.unavailable;
   if (baseRevision == null) return CommitOutcome.unavailable;
+  // CommandTransport is unrelated to ConversationTransport, so the type test
+  // above does not promote t; the cast is what makes sendCommand visible.
+  final ct = t as CommandTransport;
   try {
-    final ack = await t.sendCommand(
+    final ack = await ct.sendCommand(
       type: 'switchModelConfig',
       sessionId: sessionId,
       payload: wireSwitchModelConfig(m, thoughtIndex),

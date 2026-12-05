@@ -345,3 +345,43 @@ fn a_user_choice_survives_the_first_materialisation() {
     assert!(disabled.contains(&"builtin:docx".to_string()), "the shipped-off skill is materialised: {disabled:?}");
     assert!(!disabled.contains(&"builtin:pdf".to_string()), "the user's on-choice is not materialised as off: {disabled:?}");
 }
+
+/// Plugin skills use the SKILL.md format, so the registry's skill.json scanner never saw them: the
+/// page could not show a plugin's skills at all. They must arrive with the plugin they came from, and
+/// with an id that cannot collide with another plugin shipping the same skill name.
+#[test]
+fn plugin_skills_reach_the_page_with_their_plugin() {
+    let home = tempfile::tempdir().unwrap();
+    fs::create_dir_all(home.path().join(".zcode/cli")).unwrap();
+    fs::write(
+        home.path().join(".zcode/cli/config.json"),
+        json!({"plugins": {"dirs": ["~/acme"]}}).to_string(),
+    )
+    .unwrap();
+    let plugin = home.path().join("acme");
+    fs::create_dir_all(plugin.join(".zcode-plugin")).unwrap();
+    fs::write(plugin.join(".zcode-plugin/plugin.json"), json!({"name": "acme", "skills": ["skills"]}).to_string()).unwrap();
+    fs::create_dir_all(plugin.join("skills/pdf")).unwrap();
+    fs::write(plugin.join("skills/pdf/SKILL.md"), "---\nname: pdf\ndescription: from the plugin\n---\nbody").unwrap();
+
+    let mut r = ServiceRegistry::with_defaults();
+    register_all(&mut r, home.path().to_path_buf());
+    let l = call(&r, "host/skill-registry/listSkills", json!({}));
+    let rows = l["skills"].as_array().unwrap();
+    let row = rows.iter().find(|s| s["name"] == "pdf").unwrap_or_else(|| panic!("the plugin's skill is missing: {rows:#?}")).clone();
+    assert_eq!(row["scope"], "plugin");
+    assert_eq!(row["pluginName"], "acme");
+    let pid = row["pluginId"].as_str().expect("pluginId").to_string();
+    assert!(pid.starts_with("acme@"), "pluginId carries the marketplace: {pid}");
+    assert_eq!(row["id"], format!("{pid}:pdf"));
+
+    // and the switch reaches the model's file under the same id the model builds
+    let res = call(&r, "host/skill-registry/setSkillEnabled", json!({"skillId": row["id"], "enabled": false}));
+    assert_eq!(res["success"], true, "{res}");
+    let disabled: Vec<String> = fs::read_to_string(home.path().join(".zcode/v2/skills-disabled.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    assert_eq!(disabled, vec![format!("plugin:{pid}:pdf")], "{disabled:?}");
+    assert!(!plugin.join("skills/pdf/state.json").exists(), "a toggle must not write into the plugin's own directory");
+}

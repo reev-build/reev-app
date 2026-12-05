@@ -94,7 +94,11 @@ impl Env {
             r.push(("builtin".into(), bundle));
         }
         for p in self.plugin_roots() {
-            r.extend(p.skill_roots().into_iter().map(|root| ("plugin".to_string(), root)));
+            // The scope carries the plugin id: two plugins may ship a skill of the same name, and a
+            // bare "plugin" scope would give both the id `plugin:<name>` - one switch would then move
+            // both, and the tool could not tell them apart. `plugin:<pluginId>:<name>` keeps them apart.
+            let scope = format!("plugin:{}", p.plugin_id);
+            r.extend(p.skill_roots().into_iter().map(|root| (scope.clone(), root)));
         }
         r.extend(self.claude_dirs(ws, "skills").into_iter().map(|d| ("claude".to_string(), d)));
         r

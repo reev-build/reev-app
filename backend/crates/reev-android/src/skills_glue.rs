@@ -27,7 +27,9 @@ fn roots_inner(home: &Path, ws: &Path, bundle: Option<PathBuf>) -> Vec<(String, 
         r.push(("builtin".to_string(), bundle));
     }
     for p in plugins::enabled_plugin_roots(home, &plugins::read_plugin_config(home)) {
-        r.extend(p.skill_roots().into_iter().map(|root| ("plugin".to_string(), root)));
+        // `plugin:<pluginId>` so two plugins shipping one skill name do not share an id.
+        let scope = format!("plugin:{}", p.plugin_id);
+        r.extend(p.skill_roots().into_iter().map(|root| (scope.clone(), root)));
     }
     let claude = compat::claude_roots(home, Some(ws));
     r.extend(claude["skills"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(|d| ("claude".to_string(), PathBuf::from(d)))));

@@ -149,7 +149,7 @@ pub fn list_skills(roots: &[(String, PathBuf)], disabled_ids: &HashSet<String>) 
 
 /// Delete is only allowed under `.zcode/skills` or `.agents/skills`, never plugin scope.
 pub fn delete_skill(skill: &Skill, allowed_roots: &[PathBuf]) -> Result<(), String> {
-    if skill.scope == "plugin" {
+    if skill.scope.starts_with("plugin") {
         return Err("plugin skills cannot be deleted".into());
     }
     let dir = skill.path.parent().ok_or("bad path")?;
@@ -228,11 +228,14 @@ pub fn save_mode(state_dir: &Path, mode: Value) -> Result<(), String> {
 /// app, which beats what a plugin brought. Used instead of discovery order so the winner cannot
 /// depend on which root happened to be scanned first.
 pub fn scope_rank(scope: &str) -> u8 {
+    // Plugin scopes carry the plugin id (`plugin:<pluginId>`), so match on the prefix.
+    if scope.starts_with("plugin") {
+        return 3;
+    }
     match scope {
         "workspace" => 0,
         "user" => 1,
         "builtin" => 2,
-        "plugin" => 3,
         "claude" => 4,
         _ => 5,
     }

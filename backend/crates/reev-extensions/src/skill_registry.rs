@@ -181,6 +181,8 @@ struct RegistryOptions {
     builtin_skills_dir: PathBuf,
     /// App-assets builtin-skills bundle (`index.json` + one dir per skill), if present.
     bundle_dir: Option<PathBuf>,
+    /// `<home>`: the root the plugin surface is discovered from.
+    home: PathBuf,
     /// `<home>/.zcode/v2`: where `skills-disabled.json` lives, the file the model's readers
     /// (`skills_live`, `Env::skills`) and the Skill tool take their enabled state from.
     state_dir: PathBuf,
@@ -267,6 +269,7 @@ impl Registry {
                 builtin_skills_dir: home.join(".zcode").join("builtin-skills"),
                 bundle_dir: resolve_bundle_dir(home),
                 state_dir: home.join(".zcode").join("v2"),
+                home: home.to_path_buf(),
             },
             cache: HashMap::new(),
             initialized: false,
@@ -288,6 +291,7 @@ impl Registry {
         let skills_dir = self.options.skills_dir.clone();
         self.discover(&user_dir, "user");
         self.discover(&skills_dir, "workspace");
+        self.discover_plugin_skills();
         self.apply_model_enabled();
         self.initialized = true;
     }
@@ -366,6 +370,46 @@ impl Registry {
             .unwrap_or_default(),
         );
     }
+    /// Plugin-scope skills: `SKILL.md` directories under each enabled plugin's skill roots. They use
+    /// the SKILL.md format, not the registry's `skill.json` manifest, so `discover` never sees them;
+    /// each row carries the plugin it came from so the page can group by plugin.
+    fn discover_plugin_skills(&mut self) {
+        let config = crate::plugins::read_plugin_config(&self.options.home);
+        for root in crate::plugins::enabled_plugin_roots(&self.options.home, &config) {
+            for dir in root.skill_roots() {
+                for path in crate::skills::walk_skill_paths(&dir) {
+                    let Ok(text) = fs::read_to_string(&path) else { continue };
+                    let sk = crate::skills::parse_skill(&text, &path, "plugin");
+                    if sk.name.trim().is_empty() {
+                        continue;
+                    }
+                    let id = format!("{}:{}", root.plugin_id, sk.name.trim().to_lowercase());
+                    let install = path.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| dir.clone());
+                    let mut row = installed(
+                        &json!({
+                            "id": id,
+                            "name": sk.name,
+                            "version": "1.0.0",
+                            "description": sk.description,
+                            "author": root.name,
+                            "entry": {"main": "SKILL.md"},
+                            "tools": [],
+                            "permissions": {"fs": "read", "git": "none", "network": "none"},
+                            "triggers": {"manual": true},
+                            "minReevVersion": "1.0.0"
+                        }),
+                        &install, "plugin", false, json!({}),
+                    );
+                    row["pluginId"] = json!(root.plugin_id);
+                    row["pluginName"] = json!(root.name);
+                    row["skillClass"] = json!("a");
+                    row["installState"] = json!("ready");
+                    row["enabled"] = json!(true);
+                    self.cache.insert(id, row);
+                }
+            }
+        }
+    }
     fn discover(&mut self, dir: &Path, scope: &str) {
         let Ok(rd) = fs::read_dir(dir) else { return };
         for e in rd.flatten() {
@@ -412,6 +456,12 @@ impl Registry {
     fn effective_id(row: &Value) -> String {
         let scope = row.get("scope").and_then(|v| v.as_str()).unwrap_or("user");
         let name = row.get("name").and_then(|v| v.as_str()).unwrap_or("").trim().to_lowercase();
+        if scope.starts_with("plugin") {
+            if let Some(pid) = row.get("pluginId").and_then(|v| v.as_str()) {
+                // Same id form the model's readers build from a `plugin:<pluginId>` scope.
+                return format!("plugin:{pid}:{name}");
+            }
+        }
         format!("{scope}:{name}")
     }
     fn disabled_path(&self) -> PathBuf {
@@ -499,7 +549,10 @@ impl Registry {
         // switch that lies. Same id form the model's readers use.
         self.mirror_enabled(&Self::effective_id(&s), enabled);
         let is_builtin = s.get("builtin") == Some(&json!(true));
-        if is_builtin {
+        if s.get("scope").and_then(|v| v.as_str()).map(|x| x.starts_with("plugin")).unwrap_or(false) {
+            // Never write into a plugin's own directory; the v2 file is the record.
+            self.cache.insert(id.to_string(), s);
+        } else if is_builtin {
             self.cache.insert(id.to_string(), s);
             self.write_builtin_state(id);
         } else {

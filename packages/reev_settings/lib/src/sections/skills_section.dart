@@ -54,7 +54,7 @@ class _SkillsSectionState extends State<SkillsSection> {
     final l = widget.scope.l;
     return switch (item.scope) {
       'workspace' => l.settingsScopeWorkspace,
-      'plugin' =>
+      _ when item.scope.startsWith('plugin') =>
         item.pluginName.isNotEmpty ? item.pluginName : l.settingsSkillsScopePlugin,
       'builtin' => l.settingsPluginSkillsInstalled,
       _ => l.settingsSkillsScopePersonal,
@@ -123,10 +123,10 @@ class _SkillsSectionState extends State<SkillsSection> {
             i.name.toLowerCase().contains(query) ||
             (i.description ?? '').toLowerCase().contains(query);
         final local =
-            all.where((i) => i.scope != 'plugin').where(matches).toList();
+            all.where((i) => !i.scope.startsWith('plugin')).where(matches).toList();
         final plugin =
-            all.where((i) => i.scope == 'plugin').where(matches).toList();
-        final directCount = all.where((i) => i.scope != 'plugin').length;
+            all.where((i) => i.scope.startsWith('plugin')).where(matches).toList();
+        final directCount = all.where((i) => !i.scope.startsWith('plugin')).length;
         final hasRows = all.isNotEmpty;
         final showLoadBody =
             load.phase != LoadPhase.ready && (load.phase == LoadPhase.error || loading);
@@ -316,7 +316,7 @@ class _SkillsSectionState extends State<SkillsSection> {
   Widget _row(SkillItem item) {
     final l = widget.scope.l;
     final c = context.colors;
-    final isPlugin = item.scope == 'plugin';
+    final isPlugin = item.scope.startsWith('plugin');
     return SettingsResourceRow(
       title: item.name,
       subtitle: (item.description == null || item.description!.isEmpty)

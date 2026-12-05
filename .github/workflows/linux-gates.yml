@@ -88,7 +88,13 @@ jobs:
           rc=0
           for d in packages/* app; do
             echo "=== test $d"
-            (cd "$d" && flutter test --no-pub) || rc=1
+            # Per-package ceiling: one hanging package must not hold the whole
+            # job. 25 minutes for the job, 5 for any single package; a package
+            # that hits this is named in the log rather than silently killing
+            # the run. Suspected shape: a widget test that exercises startup
+            # without a hub, polling for 20s a test (shell/runtime_channel.dart
+            # startAndWaitResult). If that is it, the fix is an injected hub.
+            (cd "$d" && timeout 300 flutter test --no-pub) || { echo "::warning::test step exceeded 300s or failed in $d"; rc=1; }
           done
           exit $rc
       - name: upload golden failure images

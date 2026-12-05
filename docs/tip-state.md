@@ -1,0 +1,83 @@
+# REEV tip state
+
+A ledger, not documentation. Updated in the same commit as any placement that changes what it says.
+
+Tip: **334d18d** on `batch-rb2`, pushed to both remotes, clean tree (only my three untracked match*.py helpers, never added).
+
+Frozen Rust base: tag **rust-base-2026-12-06** on **379dc5f**. Tarball https://github.com/reev-build/reev-app/releases/download/rust-base-2026-12-06/reev-app-rust-base-2026-12-06.tar.gz , 87,862,156 bytes, sha256 36a3491f6435373e9f4f00a341cf626edb43a68e59eba32f34533d02c2ec8723, re-downloaded tokenless and digest-verified. A Rust patch is cut against that tag, not against a branch head.
+
+## The 44 commits on the tip, oldest first
+
+The range starts at `b25d246` (webfetch links, itself placed tonight and superseded by `e949516`), which is the parent of the first row.
+
+| # | commit | what it is | note |
+|---|---|---|---|
+| 1 | `7b8dd08` | test(tools): a stale assertion, not a pre-existing defect | 04-preexisting-test-fixes, simple.rs half only |
+| 2 | `cfd5962` | feat(composer): the model picker names each effort level | composer effort stack 1/5 |
+| 3 | `fbf8aec` | refactor(composer): one word per effort level, shared by both surfaces | composer effort stack 2/5 |
+| 4 | `92621af` | test(composer): golden for the effort pill | composer effort stack 3/5 |
+| 5 | `a6fd656` | feat(composer): toolbar collapses in a ladder as width runs out | composer effort stack 4/5 |
+| 6 | `6cdf1cd` | feat(composer): brain glyph on the effort pill | composer effort stack 5/5 (brain glyph) |
+| 7 | `bd978fc` | composer: hide reev_state's Row typedef so context_usage.dart compiles | composer-row-hide: Row typedef hidden so context_usage.dart compiles |
+| 8 | `d038d6a` | fix(webfetch): a page with no readable text is a named failure, not an empty success | webfetch-empty-page |
+| 9 | `cb62950` | feat(session-pane): unread dot summary (pane lane, cut at 26a25e0) | pane lane, cut at 26a25e0 |
+| 10 | `627f32f` | feat(session-pane): tool order and turn group state (pane lane, cut at 26a25e0) | pane lane, cut at 26a25e0 |
+| 11 | `d347a5d` | test(session-pane): shared scroll-off helper (pane lane, cut at 26a25e0) | pane lane, cut at 26a25e0 |
+| 12 | `03e9abf` | feat(tools): deferred tool loading, re-cut placed whole over the earlier cut | 01 re-cut, placed whole after reverting 94fff04 |
+| 13 | `5803117` | feat(tools): ToolSearch catalog schema | 02 tool-search schema |
+| 14 | `8da4fda` | fix(security): a deferred SendMessage still counts as a send | 03 send-class taint, android egress_approval forwarding included |
+| 15 | `e949516` | fix(webfetch): the link footer is bounded, and says so | webfetch link footer, delta against b25d246 (which it supersedes) |
+| 16 | `047c26f` | fix(engine): repair orphan tool calls left by a crash mid-call | P2 orphan repair |
+| 17 | `5c084bc` | fix(models): the model catalog is wired on device | model catalog wiring - RED (E0599 with_model_catalog); companion 02e455d placed after |
+| 18 | `644573f` | feat(engine): a turn error carries a code and whether a retry could help | p6 turn-error code, placed by 3-way |
+| 19 | `17ac4b4` | ci(goldens): render the db_profile pair on the runner, commit only what differs | GATE: new db-profile-goldens job |
+| 20 | `f470290` | ci(goldens): let a push to this file trigger the db_profile render | GATE: push trigger for the goldens render |
+| 21 | `5557149` | ci(gates): close the quote the three-number echo never closed | GATE: the three-number echo had an unterminated quote |
+| 22 | `268e1ff` | perf(pane): the diff list and the mention panel build only what they lay out | LV lazy lists |
+| 23 | `97245a0` | fix(supervisor): reap the orphan, verify before swapping the rootfs, bind locally | wave4 supervisor |
+| 24 | `5803973` | ci(gates): a run that executed zero tests is its own outcome | GATE: bash -n pre-step, exit 3/4, totals |
+| 25 | `bad8e88` | ci(goldens): the db_profile render comes back as an artifact | GATE: goldens render returns as an artifact |
+| 26 | `fbb23da` | docs(pane): the 60% cap on the lazy viewport is a choice, not a measurement | LV 60% comment delta |
+| 27 | `d2ac3a4` | test(app): the conversation_find fixture was (4,10), not the query's range | conversation-find fixture test-only |
+| 28 | `48c0c2d` | ci(gates): a package that did not run says so, apart from one whose tests failed | GATE: DID NOT RUN line, apart from a real failure |
+| 29 | `7ab35d5` | test(goldens): the db_profile pair, recorded on the gating runner | db_profile goldens recorded on the gating runner (en 87494 / ar 97080 bytes) |
+| 30 | `7d89082` | fix(pane): the thought row gives ground at x3.0 text scale | thought row at x3.0 text scale |
+| 31 | `6056fcb` | perf(pane): the subagent runs page builds the cards it shows | SA subagent-runs-lazy |
+| 32 | `f51b8ed` | fix(pane): a find hit lands at the reading line, not the bottom edge | reveal lands at the reading line |
+| 33 | `02e455d` | feat(protocol): ZCodeSessionService carries a model catalog | model catalog companion - pair with 5c084bc |
+| 34 | `591f935` | fix(rewind): the boot path opens the snapshot store recovering | rewind boot recovery |
+| 35 | `379dc5f` | fix(offpeak): every wait_ready site has a deadline | offpeak deadline - FROZEN BASE, tag rust-base-2026-12-06 |
+| 36 | `968d417` | docs(test): the panel-anchor note carries the measured state, not the old numbers | panel-anchor comment |
+| 37 | `a5f6881` | fix(protocol): a materialized attachment survives a blob miss | attachment materialized fallback, applied clean |
+| 38 | `a4e12e5` | feat(browser): the UA override, derived from the device rather than written down | stealth UA override - typechecks, 17 JVM checks green |
+| 39 | `4fab741` | Revert "feat(browser): the UA override, derived from the device rather than written down" | revert of a4e12e5 (superseded 12 minutes later by the wave) |
+| 40 | `94c1945` | feat(browser): refuse a request on its resolved address, not its host string | browser wave (UA + private-address) - DID NOT COMPILE at ReevBrowserHost.kt:173 |
+| 41 | `2fba1c9` | ci(gates): run the JVM half of the browser host instead of trusting a lane | GATE: kotlin-overrides job, runs the JVM harnesses |
+| 42 | `5fc1dfa` | revert(browser): the private-address wave does not compile at its call site | revert of the wave; UA half restored, tree == a4e12e5 for app/backend |
+| 43 | `b1f1c2e` | ci(gates): compile the Android browser host, so a call site cannot land unchecked | GATE: android-host-compile job (typechecks the Android host against android.jar) |
+| 44 | `334d18d` | fix(engine): an unanswered permission prompt denies with "no answer" instead of pinning the turn | permission/elicitation timeout v2 - the settings read is reused, not re-parsed |
+
+## Open, so a wake does not have to rediscover it
+
+- **The browser wave needs a re-cut.** `94c1945` does not compile: `ReevBrowserHost.kt:173` calls `resolver.refuseReason(r.url.host ?: "")` and the function needs `(host, allowlist, now)`. With `emptySet()` it compiles clean, so it is one argument. Reverted at `5fc1dfa`; the UA half is kept.
+- **Decided, do not re-litigate: the allowlist is a parameter threaded from host configuration with an empty default**, not a host field and not a literal at the call site, because the preview listener has to add exactly one entry without editing the host. The re-cut must pass it at the call site.
+- **overlay126 is next for the engine lane, on 379dc5f.** The base must not move under it. Nothing of mine is queued in front of it.
+- **tools-bench-crate** is still unplaced and undecided (0b6a61e5 preferred, 189 lines).
+- **No APK builds** until the work is finished, then one build carrying everything.
+- **Goldens**: the baseline is whatever the gating environment renders (`7ab35d5`). A local re-cut is never the baseline.
+
+## Gate, as it stands
+
+`linux-gates.yml` jobs: `changes`, `dart-gates`, `rust-gates`, `android-aarch64`, `patch-guard`, `android-host-compile`, `kotlin-overrides`, `emu-demo-apks` (dispatch-only), `emu-screens` (dispatch-only).
+
+`android-host-compile` and `kotlin-overrides` are new tonight and exist because the browser host's Android call sites were compiling nowhere. Both are digest-pinned downloads and both treat an unavailable toolchain as its own outcome (`exit 3`), a harness that printed nothing as `DID NOT RUN`, and zero checks as `exit 4`.
+
+## Revyl, so nobody spends his minutes by accident
+
+The Revyl minutes are **Ahmed's own account**, not a shared lane budget: free plan, 1,200 minutes a month, the minutes sitting on **ahmedelmohands058@gmail.com**, and he asked for them to be rationed and spent mainly on frontend performance and edge-to-edge/visual checks. Not for a smoke test. And a device run needs an APK, which is blocked by the build rule above.
+
+## Where the evidence lives
+
+- `/downloads/placement-log.tsv` - every placement, one line each.
+- `/downloads/placement-ledger.tsv` - 420 patch files with content-matched verdicts.
+- `/downloads/reconciliation-252.tsv` - the 252 names only main held.

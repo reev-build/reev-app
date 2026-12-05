@@ -59,7 +59,24 @@ const rowTargetingCommands = {
   'setHighspeedMetrics',
 };
 
-class ReevWsConversationTransport implements ConversationTransport, SignalingTransport {
+/// Capability: a transport that can send command envelopes on a session.
+///
+/// [ConversationTransport] carries subscriptions only. Commands - and the CAS
+/// `baseRevision` some of them need - are this capability, so a caller that has
+/// to commit something checks for this interface instead of for the concrete WS
+/// class, and any transport that can send commands works (the test fake does).
+abstract class CommandTransport {
+  Future<CommandAckResult> sendCommand({
+    required String type,
+    required String? sessionId,
+    required Map<String, dynamic> payload,
+    String? commandId,
+    int? baseRevision,
+  });
+}
+
+class ReevWsConversationTransport
+    implements ConversationTransport, SignalingTransport, CommandTransport {
   ReevWsConversationTransport(this.client, {this.clock = const SystemClock()}) {
     _evSub = client.events.listen(_onEvent);
     _lostSub = client.connectionLost.listen(_onLost);

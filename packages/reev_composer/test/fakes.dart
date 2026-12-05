@@ -3,8 +3,16 @@ import 'dart:async';
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_state/reev_state.dart';
 
-class FakeTransport implements ConversationTransport {
+class FakeTransport implements ConversationTransport, CommandTransport {
   void Function(String, ConversationFrame)? onFrame;
+
+  /// Commands this fake was asked to send, in order.
+  final commands = <String>[];
+
+  /// Acks to hand back, in order. Empty means "accepted". A test that needs a
+  /// rejection pushes one here instead of loosening the composer.
+  final commandAcks = <CommandAckResult>[];
+  int? lastBaseRevision;
   @override
   Future<SubscribeAck> subscribe(String sessionId,
       {int? sinceSeq, bool forceSnapshot = false, required void Function(String, ConversationFrame) onFrame}) async {
@@ -18,6 +26,22 @@ class FakeTransport implements ConversationTransport {
   Future<void> recover(String id, {required int fromSeq}) async {}
   @override
   Future<List<Row>> rowsRange(String sessionId, {required int beforeRowId, required int limit}) async => [];
+
+  @override
+  Future<CommandAckResult> sendCommand({
+    required String type,
+    required String? sessionId,
+    required Map<String, dynamic> payload,
+    String? commandId,
+    int? baseRevision,
+  }) async {
+    commands.add(type);
+    lastBaseRevision = baseRevision;
+    if (commandAcks.isEmpty) {
+      return CommandAckResult(commandId ?? 'cmd', 'accepted', 0);
+    }
+    return commandAcks.removeAt(0);
+  }
 }
 
 class FakePort implements ComposerPort {

@@ -759,17 +759,23 @@ class _State extends ConsumerState<ReevComposerView> {
   final _modelMenuKey = GlobalKey<PopupMenuButtonState<String>>();
 
   void _pickModel(ModelCatalog catalog, ComposerDraftNotifier draftN, ModelOption m) {
+    // What the draft held before this pick: a rejected switch goes back to
+    // exactly that, never to a selection the session does not have.
+    final before = draftN.state.modelSelection;
     draftN.selectModel(catalog, m);
     final sid = _k.sessionId;
     if (sid == null) return;
     final t = ref.read(composerDraftProvider(_k.scope)).modelSelection?['thought'];
     // A rejected model switch used to leave the pill on a model the session is not on. Put the
-    // pick back on the session's own selection, same treatment as the level pill: no toast.
-    unawaited(commitModelConfig(ref, sid, m, thoughtIndex: t is int ? t : null)
-        .then((ok) {
-      if (!ok && mounted) {
-        draftN.revertToSession(catalog,
-            ref.read(conversationProvider(sid)).snapshot?.rest['settings']);
+    // pick back on what the draft held, same treatment as the level pill: no toast.
+    // switchModelConfig is a CAS command: the revision is the one this build
+    // rendered against, read from the snapshot the composer already has.
+    final rev = ref.read(conversationProvider(sid)).snapshot?.revision;
+    final pending = commitModelConfig(ref, sid, m,
+        thoughtIndex: t is int ? t : null, baseRevision: rev);
+    unawaited(pending.then((outcome) {
+      if (outcome == CommitOutcome.rejected && mounted) {
+        draftN.revertToSession(catalog, before);
       }
     }));
   }
@@ -1003,13 +1009,23 @@ class _State extends ConsumerState<ReevComposerView> {
                 if (i == null) {
                   return;
                 }
+                // What the draft held before this tap: a rejected write goes
+                // back to exactly that, never to an invented level.
+                final before = draftN.state.modelSelection;
                 draftN.selectThought(sel, i);
-                if (_k.sessionId != null) {
+                final sid = _k.sessionId;
+                if (sid != null) {
                   // A rejected level write used to be invisible: the pill kept showing a level the
-                  // session did not have. Revert to the session's own level instead of nagging.
-                  unawaited(commitModelConfig(ref, _k.sessionId!, m, thoughtIndex: i)
-                      .then((ok) {
-                    if (!ok) draftN.revertToSession(catalog, settings);
+                  // session did not have. Only a real rejection puts the draft back, and the CAS
+                  // revision is the one this build rendered against.
+                  final snap = ref.read(conversationProvider(sid)).snapshot;
+                  final rev = snap?.revision;
+                  final pending = commitModelConfig(ref, sid, m,
+                      thoughtIndex: i, baseRevision: rev);
+                  unawaited(pending.then((outcome) {
+                    if (outcome == CommitOutcome.rejected) {
+                      draftN.revertToSession(catalog, before);
+                    }
                   }));
                 }
               },

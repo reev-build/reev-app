@@ -262,20 +262,34 @@ Map<String, dynamic>? wireModelSelection(Object? sel, ModelCatalog c) {
 
 /// Commits a pick on a session: command `switchModelConfig`
 /// {provider, model, thought}; thought is the level value, or "" to keep.
-Future<bool> commitModelConfig(WidgetRef ref, String sessionId, ModelOption m,
-    {int? thoughtIndex}) async {
+///
+/// [baseRevision] is the projection revision the composer rendered against
+/// (the snapshot it already read), never a fresh read at commit time.
+/// `switchModelConfig` is a CAS command, so a null revision is
+/// [CommitOutcome.unavailable] instead of the ArgumentError the transport
+/// would throw.
+Future<CommitOutcome> commitModelConfig(WidgetRef ref, String sessionId,
+    ModelOption m, {int? thoughtIndex, int? baseRevision}) async {
   final t = ref.read(conversationTransportProvider);
-  if (t is! ReevWsConversationTransport) return false;
+  // Capability, not concrete class: any transport that can send commands
+  // commits a pick. The WS transport and the test fake both declare
+  // [CommandTransport]; anything else has no session to write to.
+  if (t is! CommandTransport) return CommitOutcome.unavailable;
+  if (baseRevision == null) return CommitOutcome.unavailable;
   try {
     final ack = await t.sendCommand(
       type: 'switchModelConfig',
       sessionId: sessionId,
       payload: wireSwitchModelConfig(m, thoughtIndex),
       commandId: newCommandId(),
+      baseRevision: baseRevision,
     );
-    return ack.isAdmitted || ack.status == 'noop';
+    if (ack.isAdmitted || ack.status == 'noop') return CommitOutcome.committed;
+    return CommitOutcome.rejected;
   } catch (_) {
-    return false;
+    // Unsettled, not refused: the host may still apply it, and the next send
+    // carries the draft's selection anyway.
+    return CommitOutcome.unavailable;
   }
 }
 
@@ -316,18 +330,43 @@ ToolbarSelection? resolveSelection(ModelCatalog c, Map<String, dynamic>? saved) 
   return ToolbarSelection(pid, m.id, level);
 }
 
-/// Put the draft back on the session's own model and level. Used when a pick could not be
-/// committed: the pill must show what the session actually has, not the level the user just
-/// tapped. Silence plus a truthful pill beats an error toast per failed tap.
+/// What a pick's `switchModelConfig` did on the host.
+///
+/// Three outcomes, not two: [unavailable] is not a failure. Before the first
+/// snapshot arrives there is no revision to send, so the commit cannot go out
+/// yet - and a transport failure leaves the command unsettled, not refused. In
+/// both cases the user's tap was never rejected, so the optimistic pick stays
+/// in the draft. Only [rejected] puts the pill back, because only then does the
+/// session really hold something else.
+enum CommitOutcome {
+  /// Admitted, or a no-op the host already had.
+  committed,
+  /// The host refused it: the draft goes back to what it held.
+  rejected,
+  /// Nothing to commit against yet. The pick stays.
+  unavailable,
+}
+
+/// Put the draft back exactly as it was before a pick that could not be
+/// committed: the pill must show what the draft held, not the level the user
+/// just tapped. Silence plus a truthful pill beats an error toast per failed
+/// tap.
+///
+/// [before] is the draft's `modelSelection` captured before the optimistic
+/// write. When the draft had none, the model stays and the level is cleared: an
+/// existing selection never invents a level (modelThoughtOption.ts:24-28), so
+/// the empty control asks for one instead of jumping to the highest.
 extension ComposerSelectionRevert on ComposerDraftNotifier {
-  void revertToSession(ModelCatalog c, Object? settings) {
-    final s = resolveSelection(c, currentSelectionFromSettings(settings, c));
+  void revertToSession(ModelCatalog c, Map<String, dynamic>? before) {
+    if (before != null) {
+      final restore = Map<String, dynamic>.of(before);
+      update((d) => d.copyWith(modelSelection: restore));
+      return;
+    }
+    final s = resolveSelection(c, null);
     if (s == null) return;
-    update((d) => d.copyWith(modelSelection: {
-          'providerId': s.providerId,
-          'modelId': s.modelId,
-          if (s.thoughtIndex != null) 'thought': s.thoughtIndex,
-        }));
+    update((d) => d.copyWith(
+        modelSelection: {'providerId': s.providerId, 'modelId': s.modelId}));
   }
 }
 

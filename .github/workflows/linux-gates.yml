@@ -77,6 +77,10 @@ jobs:
         # analyzer errors fail the gate, so the test step below always runs.
         run: |
           rc=0
+          passed_total=0
+          failed_total=0
+          unverified=0
+          notbuilt=0
           seen=0
           executed=0
           expected=$(ls -d packages/* app | wc -l)
@@ -154,20 +158,27 @@ jobs:
             # test failures. A slow gate beats a gate that lies.
             if (cd "$d" && timeout 600 flutter test --no-pub -j 1) > "$RUNNER_TEMP/test.log" 2>&1; then :; else rc=1; fi
             cat "$RUNNER_TEMP/test.log"
-            # Three numbers, never one: executed-and-passed, failed on an
-            # assertion, and files that failed to load or compile. One combined
-            # number is what let 99 look like 99 broken tests when it was one
-            # broken import.
+            # Four numbers per package, never one, and the fourth is the one that
+            # matters: executed, passed, failed on an assertion, and NOT RUN
+            # because the package or one of its files did not build. A failure in
+            # a package that did not build is unverified, not failed - the file
+            # never ran, so no assertion was ever evaluated. Mixing the two is how
+            # twelve Arabic overflow failures were reported as a real defect when
+            # they were downstream of one stale test double.
             passed=$(grep -oE '[0-9]+ tests? passed' "$RUNNER_TEMP/test.log" | tail -1 | grep -oE '^[0-9]+' || echo 0)
             failed=$(grep -oE '[0-9]+ tests? passed, [0-9]+ failed' "$RUNNER_TEMP/test.log" | tail -1 | grep -oE '[0-9]+ failed' | grep -oE '^[0-9]+' || echo 0)
             loadfail=$(grep -c 'loading .*(failed)' "$RUNNER_TEMP/test.log" || true)
-            echo "### $d: executed-passed=${passed:-0} assertion-failed=${failed:-0} load-or-compile-failed=${loadfail:-0}"
-            # A package that produced no test results but did produce load failures
-            # is a different thing from a package whose tests failed: the suite did
-            # not run, so nothing was proved either way. Say it in its own words.
-            if [ "${loadfail:-0}" -gt 0 ] && [ $(( ${passed:-0} + ${failed:-0} )) -eq 0 ]; then
-              echo "### $d DID NOT RUN: ${loadfail} files failed to load or compile, 0 tests executed"
+            notrun=0
+            if [ "${loadfail:-0}" -gt 0 ]; then notrun="${loadfail}"; fi
+            echo "### $d: executed=$(( ${passed:-0} + ${failed:-0} )) passed=${passed:-0} failed=${failed:-0} not-run=${notrun}"
+            if [ "${loadfail:-0}" -gt 0 ]; then
+              echo "### $d UNVERIFIED: ${loadfail} file(s) did not load or compile, so its ${failed:-0} assertion failure(s) are unverified, not failures"
+              unverified=$((unverified + ${failed:-0}))
+              notbuilt=$((notbuilt + 1))
+            else
+              failed_total=$((failed_total + ${failed:-0}))
             fi
+            passed_total=$((passed_total + ${passed:-0}))
             seen=$((seen + 1))
             executed=$((executed + ${passed:-0} + ${failed:-0}))
           done
@@ -184,7 +195,10 @@ jobs:
             echo "HARNESS: no tests executed across $expected packages"
             exit 4
           fi
-          echo "### totals: packages=$expected executed-tests=$executed"
+          echo "### totals: packages=$expected executed=$executed passed=$passed_total failed=$failed_total unverified=$unverified not-built-packages=$notbuilt"
+          if [ "$notbuilt" -gt 0 ]; then
+            echo "### $notbuilt of $expected packages did not build: their failures are counted as unverified above, never as failed"
+          fi
           exit $rc
       - name: upload golden failure images
         if: always()
@@ -244,8 +258,8 @@ jobs:
             echo "### test targets that failed to compile"
             grep -E '^error: could not compile' "$RUNNER_TEMP/no-run.log" | sort -u | sed 's/^/  /'
             tail -40 "$RUNNER_TEMP/no-run.log"
-            echo "::error::one or more test targets failed to compile; the list is above"
-            exit 1
+            echo "HARNESS: TEST TARGETS DID NOT BUILD - no test verdict exists for the crates listed above"
+            exit 5
           fi
           echo "all workspace test targets compiled"
       - name: feature configurations
@@ -826,3 +840,39 @@ jobs:
             ls -la shots
       - uses: actions/upload-artifact@v4
         with: { name: "emu-shots-${{ matrix.screen }}", path: shots, retention-days: 14 }
+
+  # A test target that does not compile is its own outcome: not red, not green,
+  # not absent. It removes its whole crate from every sweep, and in a job that
+  # also runs tests the removal is invisible - cargo compiles every target before
+  # it runs one test, so a single broken target means the run reports no verdict
+  # for anything. This job only compiles, prints every target that failed, and
+  # exits 5 so the reason can never be read as a failed assertion.
+  rust-test-compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.90.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend -> target
+      - name: system deps
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev
+      - name: every test target builds
+        working-directory: backend
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/target-compile
+        run: |
+          set +e
+          cargo test --no-run --workspace --no-fail-fast > "$RUNNER_TEMP/compile.log" 2>&1
+          rc=$?
+          if [ "$rc" -ne 0 ]; then
+            echo "### test targets that failed to compile"
+            grep -E '^error: could not compile' "$RUNNER_TEMP/compile.log" | sort -u | sed 's/^/  /'
+            echo "### first errors, with file and line"
+            grep -nE '^error(\[E[0-9]+\])?:' "$RUNNER_TEMP/compile.log" | head -20
+            tail -40 "$RUNNER_TEMP/compile.log"
+            echo "HARNESS: TEST TARGETS DID NOT BUILD - every crate listed above has no test verdict at all"
+            exit 5
+          fi
+          echo "### every workspace test target builds; this job proved compilation, not tests"

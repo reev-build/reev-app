@@ -64,6 +64,8 @@ The range starts at `b25d246` (webfetch links, itself placed tonight and superse
 | 50 | `76accb0` | ci(gates): the JVM jobs find the cdp client too | host typecheck 9 files, android-free 6, 59 checks across 3 harnesses |
 | 51 | `2996d19` | fix(protocol): a checkpoint that cannot be written is no longer indistinguishable from one that was | two diagnostic marker blocks in the same patch were NOT placed |
 | 52 | `0c72e92` | docs(protocol): the gate on bump_epoch sits on bump_epoch | comment only; review gate on the change that would create the defect |
+| 53 | `b527849` | feat(browser): a per-session workspace preview listener, as a component | port not threaded into the policy, and checkUrl blocks 127.* anyway |
+| 54 | `b0b6fa9` | ci(gates): the preview listener joins the files the JVM jobs compile | runtime lists stay named; auto-detecting Android-free failed on ReevTzOffset.kt |
 
 ## Open, so a wake does not have to rediscover it
 

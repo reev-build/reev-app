@@ -532,11 +532,13 @@ jobs:
               exit 3
             fi
           done
+          # The browser host's closure, named rather than globbed. Files that need the Flutter
+          # embedding (ReevPlugin.kt and the service files) are deliberately not here: this job
+          # proves the host's own call sites typecheck, not that the whole app compiles.
           extra=""
-          for f in StealthOverrides.kt PrivateAddressPolicy.kt; do
+          for f in StealthOverrides.kt PrivateAddressPolicy.kt WorkspacePreviewServer.kt; do
             if [ -f "$d/$f" ]; then extra="$extra $d/$f"; fi
           done
-          # Android-side code the host will drive: it typechecks here, not first on a device.
           for f in "$d"/cdp/*.kt; do
             if [ -f "$f" ]; then extra="$extra $f"; fi
           done
@@ -582,6 +584,7 @@ jobs:
           found=0
           for f in app/android/app/src/main/kotlin/ai/reev/runtime/StealthOverrides.kt \
                    app/android/app/src/main/kotlin/ai/reev/runtime/PrivateAddressPolicy.kt \
+                   app/android/app/src/main/kotlin/ai/reev/runtime/WorkspacePreviewServer.kt \
                    app/android/app/src/main/kotlin/ai/reev/runtime/cdp/*.kt; do
             [ -f "$f" ] || continue
             found=$((found + 1))
@@ -609,10 +612,14 @@ jobs:
             exit 3
           fi
           runtime=""
-          for f in StealthOverrides.kt PrivateAddressPolicy.kt; do
+          for f in StealthOverrides.kt PrivateAddressPolicy.kt WorkspacePreviewServer.kt; do
             if [ -f "$rdir/$f" ]; then runtime="$runtime $rdir/$f"; fi
           done
-          # The cdp client is Android-free by design (java.* only), so its harness runs here too.
+          # Named, not globbed. "Android-free" cannot be detected by grepping for imports:
+          # ReevTzOffset.kt uses android.content.IntentFilter fully qualified and would slip in and
+          # fail the compile for a reason that has nothing to do with the harness. A harness whose
+          # runtime file is missing from this list fails loudly on an unresolved reference, which is
+          # the guard against the list going stale.
           for f in "$rdir"/cdp/*.kt; do
             if [ -f "$f" ]; then runtime="$runtime $f"; fi
           done

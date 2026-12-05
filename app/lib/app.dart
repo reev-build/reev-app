@@ -12,6 +12,7 @@ import 'shell/mermaid_wiring.dart';
 import 'shell/network_state.dart';
 import 'shell/settings_watcher.dart';
 import 'shell/slots.dart';
+import 'shell/shortcut_intake.dart';
 
 /// User ruling: every page transition is a horizontal slide, mirrored in RTL
 /// (Arabic). Theme-level pages (Navigator pushes, MaterialPageRoute) use the
@@ -106,9 +107,14 @@ class _ReevAppState extends ConsumerState<ReevApp> {
           orElse: () => AppL10n.defaultLocale,
         ),
         routerConfig: _router,
-        builder: (c, child) => ReevConnectionHost(
-            child: ReevBackgroundHost(
-                child: ReevMermaidHost(child: child ?? const SizedBox.shrink()))),
+        // Launcher quick actions (res/xml/shortcuts.xml) land here: they
+        // navigate _router onto routes the app already has.
+        builder: (c, child) => ShortcutHost(
+            router: _router,
+            child: ReevConnectionHost(
+                child: ReevBackgroundHost(
+                    child: ReevMermaidHost(
+                        child: child ?? const SizedBox.shrink())))),
       ),
     );
   }

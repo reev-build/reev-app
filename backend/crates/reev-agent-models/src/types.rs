@@ -104,6 +104,14 @@ impl Usage {
         self.cache_read_tokens = self.cache_read_tokens.max(o.cache_read_tokens);
         self.cache_creation_tokens = self.cache_creation_tokens.max(o.cache_creation_tokens);
     }
+    /// Sum of two requests that together produced one logical turn (a truncated call plus its
+    /// continuation). merge_max is for one request's cumulative reports; this is across requests.
+    pub(crate) fn add_assign(&mut self, o: &Usage) {
+        self.input_tokens = self.input_tokens.saturating_add(o.input_tokens);
+        self.output_tokens = self.output_tokens.saturating_add(o.output_tokens);
+        self.cache_read_tokens = self.cache_read_tokens.saturating_add(o.cache_read_tokens);
+        self.cache_creation_tokens = self.cache_creation_tokens.saturating_add(o.cache_creation_tokens);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

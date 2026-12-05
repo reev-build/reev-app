@@ -58,9 +58,11 @@ pub struct AnthropicDecoder {
     /// Anthropic block index -> assembler block index.
     map: Vec<(u64, usize)>,
     done: bool,
+    /// Open tool call at a max_tokens stop, snapshotted in finish() before the assembler is taken.
+    trunc: Option<(String, String, String)>,
 }
 impl AnthropicDecoder {
-    pub fn new() -> Self { Self { a: Assembler::default(), map: vec![], done: false } }
+    pub fn new() -> Self { Self { a: Assembler::default(), map: vec![], done: false, trunc: None } }
     fn idx(&self, i: u64) -> Option<usize> { self.map.iter().find(|(k, _)| *k == i).map(|x| x.1) }
 }
 impl Default for AnthropicDecoder { fn default() -> Self { Self::new() } }
@@ -164,10 +166,14 @@ impl Decoder for AnthropicDecoder {
     }
     fn finish(&mut self, sink: &mut dyn FnMut(StreamEvent)) -> Result<TurnResult, ModelError> {
         if !self.done && self.a.stop.is_none() { return Err(ModelError::Stream("stream ended before message_stop".into())); }
-        self.a.finish_open_tools(sink);
+        // stop = max_tokens with a call still open: the buffer is INCOMPLETE, not malformed (see
+        // ChatDecoder::finish); the client reports the truncation, parse_args never sees it.
+        if self.a.stop != Some(StopReason::MaxTokens) { self.a.finish_open_tools(sink); }
+        self.trunc = if self.a.stop == Some(StopReason::MaxTokens) { self.a.open_tool() } else { None };
         Ok(std::mem::take(&mut self.a).into_result())
     }
     fn emitted(&self) -> bool { self.a.emitted }
+    fn truncated_tool(&self) -> Option<(String, String, String)> { self.trunc.clone() }
 }
 
 #[cfg(test)]

@@ -297,85 +297,9 @@ impl HttpModelClient {
         }
     }
 
-    fn attempt(&self, body: &[u8], cancel: &CancelToken, sink: &mut dyn FnMut(StreamEvent)) -> (Result<TurnResult, ModelError>, bool) {
-        if self.endpoint.api_type == ApiType::GoogleLive { return self.attempt_live(body, cancel, sink); }
-        let mut headers = match self.headers() { Ok(h) => h, Err(e) => return (Err(e), false) };
-        let gz;
-        let body: &[u8] = match self.gzip_min.filter(|m| body.len() >= *m).and_then(|_| gzip(body)) {
-            Some(z) => { headers.push(("content-encoding".into(), "gzip".into())); gz = z; &gz }
-            None => body,
-        };
-        let url = self.url();
-        let mut dec = self.decoder();
-        let mut sse = SseParser::new();
-        let mut err: Option<ModelError> = None;
-        let mut complete = false;
-        let sent = std::time::Instant::now();
-        let mut ttfb: Option<u64> = None;
-        let res = self.transport.post_stream(&HttpRequest { url: &url, headers: &headers, body }, &mut |chunk| {
-            if ttfb.is_none() { ttfb = Some(sent.elapsed().as_millis() as u64); }
-            if cancel.is_cancelled() { err = Some(ModelError::Cancelled); return false; }
-            for ev in sse.feed(chunk) {
-                if complete { continue; } // terminal event already seen: anything after it (duplicate [DONE], junk) is ignored
-                match dec.feed(&ev, sink) {
-                    Ok(done) => if done { complete = true; },
-                    Err(e) => { err = Some(e); return false; }
-                }
-            }
-            // Always keep draining the response body, whether or not the terminal
-            // event arrived: a truncated SSE stream still counts as received, and
-            // the partial result is finalized by dec.finish() after the stream ends.
-            true
-        });
-        self.last.lock().unwrap_or_else(|e| e.into_inner()).ttfb_ms = ttfb.unwrap_or(0);
-        let emitted = dec.emitted();
-        if let Some(e) = err { return (Err(e), emitted); }
-        match res {
-            Err(TransportError::Status { status, retry_after, body }) => {
-                if let Some(g) = crate::gate::classify(status, &body) {
-                    let detail = format!("{status} {}", extract_message(&body));
-                    return (Err(ModelError::Gate { code: g.code().into(), message: crate::gate::tag(g, &detail) }), false);
-                }
-                return (Err(classify_http(status, &body, retry_after)), false);
-            }
-            Err(TransportError::Io(m)) => return (Err(ModelError::Network(m)), emitted),
-            Ok(()) => {}
-        }
-        if cancel.is_cancelled() { return (Err(ModelError::Cancelled), emitted); }
-        for ev in sse.finish() {
-            if complete { break; }
-            if let Err(e) = dec.feed(&ev, sink) { return (Err(e), dec.emitted()); }
-        }
-        (dec.finish(sink), dec.emitted())
-    }
-}
-
-/// Gzip with the pure-Rust backend. None on failure (the plain body is sent instead).
-pub fn gzip(data: &[u8]) -> Option<Vec<u8>> {
-    use std::io::Write;
-    let mut e = flate2::write::GzEncoder::new(Vec::with_capacity(data.len() / 4 + 32), flate2::Compression::new(6));
-    e.write_all(data).ok()?;
-    e.finish().ok()
-}
-
-/// A rate-limit error that will not clear within a retry budget: plan window used up, no balance, or a reset hours away.
-/// Retrying only burns time; the error goes up so the quota banner can show it.
-fn quota_wall(e: &ModelError) -> bool {
-    let ModelError::RateLimited { message, .. } = e else { return false };
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
-    crate::quota::classify("", "rate_limited", message, now).is_some()
-}
-
-fn rand01() -> f64 {
-    let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(1) as u64;
-    let mut x = n.wrapping_mul(0x9E3779B97F4A7C15) | 1;
-    x ^= x >> 12; x ^= x << 25; x ^= x >> 27;
-    ((x.wrapping_mul(0x2545F4914F6CDD1D) >> 11) as f64) / ((1u64 << 53) as f64)
-}
-
-impl ModelProvider for HttpModelClient {
-    fn stream_turn(&self, req: &TurnRequest, cancel: &CancelToken, sink: &mut dyn FnMut(StreamEvent)) -> Result<TurnResult, ModelError> {
-        let mut body = serde_json::to_vec(&self.build_body(req)?).map_err(|e| ModelError::Config(e.to_string()))?;
+    /// One logical request with its retry/strip/renewal handling. Returns the turn result plus how
+    /// the stream ended, so `stream_turn` can continue a length-truncated tool call.
+    fn stream_once(&self, mut body: Vec<u8>, cancel: &CancelToken, sink: &mut dyn FnMut(StreamEvent), seed: Option<&TruncatedCall>) -> (Result<TurnResult, ModelError>, Tail) {
         let mut attempt = 0u32;
         let mut refreshed = false;
         let mut strips = 0u32;
@@ -385,10 +309,10 @@ impl ModelProvider for HttpModelClient {
         *self.last.lock().unwrap_or_else(|e| e.into_inner()) = crate::timing::Timings { connect_ms: self.connect_ms, ..Default::default() };
         loop {
             attempt += 1;
-            let (r, emitted) = self.attempt(&body, cancel, sink);
+            let (r, emitted, tail) = self.attempt(&body, cancel, sink, seed);
             { let mut l = self.last.lock().unwrap_or_else(|e| e.into_inner()); l.attempts = attempt; l.total_ms = started.elapsed().as_millis() as u64; }
-            let e = match r { Ok(t) => return Ok(t), Err(e) => e };
-            if matches!(e, ModelError::Cancelled) { return Err(e); }
+            let e = match r { Ok(t) => return (Ok(t), tail), Err(e) => e };
+            if matches!(e, ModelError::Cancelled) { return (Err(e), Tail::Clean); }
             // A server that names a param we injected: drop that one and send once more, up to MAX_STRIP_RETRIES times
             // (a server that complains one field at a time needs one attempt per field). Only for
             // openai-chat-completions, only before anything streamed, and only a rejection that names a param the body
@@ -424,21 +348,206 @@ impl ModelProvider for HttpModelClient {
                 refreshed = true;
                 match self.auth.renew() {
                     Renewal::Renewed => continue,
-                    Renewal::Refused | Renewal::None => return Err(e),
+                    Renewal::Refused | Renewal::None => return (Err(e), Tail::Clean),
                     Renewal::Unreachable => {
-                        return Err(ModelError::RenewalUnreachable { message: format!("the provider refused the request ({e}) and the sign-in could not be renewed") })
+                        return (Err(ModelError::RenewalUnreachable { message: format!("the provider refused the request ({e}) and the sign-in could not be renewed") }), Tail::Clean)
                     }
                 }
             }
-            if emitted || !e.is_retryable() || quota_wall(&e) || attempt >= self.retry.max_attempts { return Err(e); }
+            if emitted || !e.is_retryable() || quota_wall(&e) || attempt >= self.retry.max_attempts { return (Err(e), Tail::Clean); }
             let delay = self.retry.delay(attempt, &e, rand01());
-            if waited + delay > self.retry.max_total_delay { return Err(e); }
+            if waited + delay > self.retry.max_total_delay { return (Err(e), Tail::Clean); }
             waited += delay;
             if let Some(f) = &self.on_retry { f(attempt, delay, &e.to_string()); }
             sink(StreamEvent::Retrying { attempt, delay, reason: e.to_string() });
-            if !self.sleeper.sleep(delay, cancel) { return Err(ModelError::Cancelled); }
+            if !self.sleeper.sleep(delay, cancel) { return (Err(ModelError::Cancelled), Tail::Clean); }
         }
     }
+
+    fn attempt(&self, body: &[u8], cancel: &CancelToken, sink: &mut dyn FnMut(StreamEvent), seed: Option<&TruncatedCall>) -> (Result<TurnResult, ModelError>, bool, Tail) {
+        if self.endpoint.api_type == ApiType::GoogleLive { let (r, e) = self.attempt_live(body, cancel, sink); return (r, e, Tail::Clean); }
+        let mut headers = match self.headers() { Ok(h) => h, Err(e) => return (Err(e), false, Tail::Clean) };
+        let gz;
+        let body: &[u8] = match self.gzip_min.filter(|m| body.len() >= *m).and_then(|_| gzip(body)) {
+            Some(z) => { headers.push(("content-encoding".into(), "gzip".into())); gz = z; &gz }
+            None => body,
+        };
+        let url = self.url();
+        let mut dec: Box<dyn Decoder> = match (self.endpoint.api_type, seed) {
+            (ApiType::OpenAiChat, Some(s)) => Box::new(ChatDecoder::with_seed(&s.id, &s.name, &s.partial_args)),
+            _ => self.decoder(),
+        };
+        let mut sse = SseParser::new();
+        let mut err: Option<ModelError> = None;
+        let mut complete = false;
+        let sent = std::time::Instant::now();
+        let mut ttfb: Option<u64> = None;
+        let res = self.transport.post_stream(&HttpRequest { url: &url, headers: &headers, body }, &mut |chunk| {
+            if ttfb.is_none() { ttfb = Some(sent.elapsed().as_millis() as u64); }
+            if cancel.is_cancelled() { err = Some(ModelError::Cancelled); return false; }
+            for ev in sse.feed(chunk) {
+                if complete { continue; } // terminal event already seen: anything after it (duplicate [DONE], junk) is ignored
+                match dec.feed(&ev, sink) {
+                    Ok(done) => if done { complete = true; },
+                    Err(e) => { err = Some(e); return false; }
+                }
+            }
+            // Always keep draining the response body, whether or not the terminal
+            // event arrived: a truncated SSE stream still counts as received, and
+            // the partial result is finalized by dec.finish() after the stream ends.
+            true
+        });
+        self.last.lock().unwrap_or_else(|e| e.into_inner()).ttfb_ms = ttfb.unwrap_or(0);
+        let emitted = dec.emitted();
+        if let Some(e) = err { return (Err(e), emitted, Tail::Clean); }
+        match res {
+            Err(TransportError::Status { status, retry_after, body }) => {
+                if let Some(g) = crate::gate::classify(status, &body) {
+                    let detail = format!("{status} {}", extract_message(&body));
+                    return (Err(ModelError::Gate { code: g.code().into(), message: crate::gate::tag(g, &detail) }), false, Tail::Clean);
+                }
+                return (Err(classify_http(status, &body, retry_after)), false, Tail::Clean);
+            }
+            Err(TransportError::Io(m)) => return (Err(ModelError::Network(m)), emitted, Tail::Clean),
+            Ok(()) => {}
+        }
+        if cancel.is_cancelled() { return (Err(ModelError::Cancelled), emitted, Tail::Clean); }
+        for ev in sse.finish() {
+            if complete { break; }
+            if let Err(e) = dec.feed(&ev, sink) { return (Err(e), dec.emitted(), Tail::Clean); }
+        }
+        let out = dec.finish(sink);
+        let emitted = dec.emitted();
+        let tail = if dec.continuation_mismatch() {
+            Tail::Mismatch
+        } else if matches!(&out, Ok(t) if t.stop_reason == StopReason::MaxTokens) {
+            match dec.truncated_tool() {
+                Some((id, name, partial_args)) => Tail::Truncated(TruncatedCall { id, name, partial_args }),
+                None => Tail::Clean,
+            }
+        } else {
+            Tail::Clean
+        };
+        (out, emitted, tail)
+    }
+}
+
+/// Gzip with the pure-Rust backend. None on failure (the plain body is sent instead).
+pub fn gzip(data: &[u8]) -> Option<Vec<u8>> {
+    use std::io::Write;
+    let mut e = flate2::write::GzEncoder::new(Vec::with_capacity(data.len() / 4 + 32), flate2::Compression::new(6));
+    e.write_all(data).ok()?;
+    e.finish().ok()
+}
+
+/// A rate-limit error that will not clear within a retry budget: plan window used up, no balance, or a reset hours away.
+/// Retrying only burns time; the error goes up so the quota banner can show it.
+fn quota_wall(e: &ModelError) -> bool {
+    let ModelError::RateLimited { message, .. } = e else { return false };
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+    crate::quota::classify("", "rate_limited", message, now).is_some()
+}
+
+fn rand01() -> f64 {
+    let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(1) as u64;
+    let mut x = n.wrapping_mul(0x9E3779B97F4A7C15) | 1;
+    x ^= x >> 12; x ^= x << 25; x ^= x >> 27;
+    ((x.wrapping_mul(0x2545F4914F6CDD1D) >> 11) as f64) / ((1u64 << 53) as f64)
+}
+
+/// A tool call the output cap cut mid-argument: identity plus the partial arguments streamed so
+/// far. The continuation request carries them verbatim and the seeded decoder appends the rest.
+pub(crate) struct TruncatedCall {
+    id: String,
+    name: String,
+    partial_args: String,
+}
+
+/// How a streamed attempt ended, for the continuation loop in `stream_turn`.
+pub(crate) enum Tail {
+    /// Nothing to continue (includes every error path).
+    Clean,
+    /// stop = max_tokens with a tool call still open.
+    Truncated(TruncatedCall),
+    /// A seeded continuation answered with a different or additional tool call.
+    Mismatch,
+}
+
+/// The continuation request for a length-truncated chat call: the same body plus the partial call
+/// as the trailing assistant message, arguments verbatim (they are a raw JSON prefix, not a value).
+fn continue_chat_body(body: &[u8], tc: &TruncatedCall) -> Option<Vec<u8>> {
+    let mut v: Value = serde_json::from_slice(body).ok()?;
+    v["messages"].as_array_mut()?.push(serde_json::json!({"role": "assistant", "content": null, "tool_calls": [{"id": tc.id, "type": "function", "function": {"name": tc.name, "arguments": tc.partial_args}}]}));
+    serde_json::to_vec(&v).ok()
+}
+
+/// Content blocks after a continuation: the truncated call's error block leaves, the
+/// continuation's blocks (its completed call first) arrive.
+fn merge_continued(first: &mut Vec<Value>, second: Vec<Value>) {
+    first.retain(|b| !(b["type"] == "tool_use" && b["input"].get(crate::decode::ARGS_ERROR_KEY).is_some()));
+    first.extend(second);
+}
+
+/// Turn an unfinishable call into a ToolCallDone the engine routes back to the model as an error
+/// tool result (engine.rs's `_arguments_error` arm). Every variant names what actually happened;
+/// none of them asks the model to re-send the same call blind.
+fn fail_call(sink: &mut dyn FnMut(StreamEvent), id: &str, name: &str, raw_args: &str, msg: String) {
+    sink(StreamEvent::ToolCallDone { id: id.into(), name: name.into(), input: serde_json::json!({crate::decode::ARGS_ERROR_KEY: msg, "_raw_arguments": raw_args}) });
+}
+
+impl ModelProvider for HttpModelClient {
+    fn stream_turn(&self, req: &TurnRequest, cancel: &CancelToken, sink: &mut dyn FnMut(StreamEvent)) -> Result<TurnResult, ModelError> {
+        let body = serde_json::to_vec(&self.build_body(req)?).map_err(|e| ModelError::Config(e.to_string()))?;
+        let (r, tail) = self.stream_once(body, cancel, sink, None);
+        let mut t = r?;
+        let Tail::Truncated(tc) = tail else { return Ok(t) };
+        // The output cap cut a tool call mid-argument. The cap is shared by reasoning, visible text
+        // and arguments, so a reasoning-heavy turn can leave almost nothing for the call and the
+        // cut lands at an arbitrary column of the JSON - no argument-buffer limit can fix that, the
+        // call has to be CONTINUED. Exactly one continuation, never a loop: a second truncation
+        // means the content is too big for the budget, not that we need another turn.
+        const MAX_ARG_CONTINUATIONS: u32 = 1;
+        if self.endpoint.api_type != ApiType::OpenAiChat {
+            fail_call(sink, &tc.id, &tc.name, &tc.partial_args, format!("the model stopped mid-call at the per-request output cap of {} tokens and this provider transport cannot continue an interrupted tool call. The call was not executed - split the content into smaller calls and re-issue it.", req.max_output_tokens));
+            t.stop_reason = StopReason::ToolUse;
+            return Ok(t);
+        }
+        let Some(cont_body) = continue_chat_body(&serde_json::to_vec(&self.build_body(req)?).map_err(|e| ModelError::Config(e.to_string()))?, &tc) else {
+            fail_call(sink, &tc.id, &tc.name, &tc.partial_args, "the continuation request could not be built; the call was not executed - re-issue it.".into());
+            t.stop_reason = StopReason::ToolUse;
+            return Ok(t);
+        };
+        let continuations = 1u32; // this is the one continuation MAX_ARG_CONTINUATIONS allows
+        let _ = continuations;
+        let (r2, tail2) = self.stream_once(cont_body, cancel, sink, Some(&tc));
+        let t2 = match r2 {
+            Ok(t2) => t2,
+            Err(e) => {
+                fail_call(sink, &tc.id, &tc.name, &tc.partial_args, format!("the provider rejected the continuation request needed to finish this tool call ({e}). This is a provider limitation, not a size limit. The call was not executed - re-issue it, or split the content into smaller calls."));
+                t.stop_reason = StopReason::ToolUse;
+                return Ok(t);
+            }
+        };
+        t.usage.add_assign(&t2.usage);
+        match tail2 {
+            Tail::Clean => {
+                merge_continued(&mut t.content, t2.content);
+                t.stop_reason = t2.stop_reason;
+            }
+            Tail::Truncated(tc2) => {
+                debug_assert_eq!(continuations, MAX_ARG_CONTINUATIONS);
+                let c = req.max_output_tokens;
+                fail_call(sink, &tc2.id, &tc2.name, &tc2.partial_args, format!("tool arguments are still incomplete after one continuation: the call needs more than {} tokens of output with a per-request cap of {}. The content is too large for a single call - split it into smaller pieces and make several calls. Re-sending the same call unchanged will fail the same way.", c.saturating_mul(2), c));
+                t.stop_reason = StopReason::ToolUse;
+            }
+            Tail::Mismatch => {
+                fail_call(sink, &tc.id, &tc.name, &tc.partial_args, "the provider did not continue the interrupted tool call (it answered with something other than the rest of the arguments). This is a provider limitation, not a size limit. The call was not executed - re-issue it with smaller content.".into());
+                t.stop_reason = StopReason::ToolUse;
+            }
+        }
+        Ok(t)
+    }
+
     fn model_info(&self) -> ModelInfo { self.resolved.info.clone() }
 }
 

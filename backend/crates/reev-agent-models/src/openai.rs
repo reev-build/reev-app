@@ -227,9 +227,29 @@ pub struct ChatDecoder {
     text_open: bool,
     finished: bool,
     done_marker: bool,
+    /// Continuation seed: (id, name, byte length of the partial arguments) of the call this stream
+    /// resumes. The seeded block sits at blocks[0]; the one tool_call the stream may emit appends
+    /// to it under the seeded id instead of starting a new call.
+    seed: Option<(String, String, usize)>,
+    /// The continued stream answered with a different or additional tool call instead of the rest
+    /// of the seeded one: the provider did not continue, and the partial call must fail honestly.
+    mismatch: bool,
+    /// Open tool call at a max_tokens stop, snapshotted in finish() before the assembler is taken
+    /// (truncated_tool() is queried by the client AFTER finish returns).
+    trunc: Option<(String, String, String)>,
 }
 impl ChatDecoder {
-    pub fn new() -> Self { Self { a: Assembler::default(), tools: vec![], text_open: false, finished: false, done_marker: false } }
+    pub fn new() -> Self { Self { a: Assembler::default(), tools: vec![], text_open: false, finished: false, done_marker: false, seed: None, mismatch: false, trunc: None } }
+    /// A decoder that resumes a length-truncated call: the partial arguments are preloaded (not
+    /// re-emitted), and `emitted` stays false so the client's retry and renewal paths still see a
+    /// fresh attempt until this stream actually delivers something.
+    pub fn with_seed(id: &str, name: &str, partial_args: &str) -> Self {
+        let mut d = Self::new();
+        d.a.blocks.push(Block::Tool { id: id.into(), name: name.into(), args: partial_args.into(), done: false });
+        d.seed = Some((id.into(), name.into(), partial_args.len()));
+        d.trunc = None;
+        d
+    }
 }
 impl Default for ChatDecoder { fn default() -> Self { Self::new() } }
 
@@ -260,10 +280,24 @@ impl Decoder for ChatDecoder {
                 let k = match self.tools.iter().find(|(x, _)| *x == i) {
                     Some((_, k)) => *k,
                     None => {
-                        let id = tc["id"].as_str().map(String::from).unwrap_or_else(|| format!("call_{i}"));
-                        let k = self.a.tool_start(&id, tc["function"]["name"].as_str().unwrap_or(""), sink);
-                        self.tools.push((i, k));
-                        k
+                        if let Some((_, sname, _)) = self.seed.clone() {
+                            // Seeded continuation: exactly one tool_call, the rest of the seeded
+                            // one. Anything else (a different name, a second call) is the provider
+                            // not continuing - stop reading and let the client fail the call
+                            // honestly rather than execute something unintended.
+                            let n = tc["function"]["name"].as_str().unwrap_or("");
+                            if !self.tools.is_empty() || (!n.is_empty() && n != sname) {
+                                self.mismatch = true;
+                                return Ok(true);
+                            }
+                            self.tools.push((i, 0));
+                            0
+                        } else {
+                            let id = tc["id"].as_str().map(String::from).unwrap_or_else(|| format!("call_{i}"));
+                            let k = self.a.tool_start(&id, tc["function"]["name"].as_str().unwrap_or(""), sink);
+                            self.tools.push((i, k));
+                            k
+                        }
                     }
                 };
                 if let (Some(sig), Some(Block::Tool { id, .. })) = (tc["extra_content"]["google"]["thought_signature"].as_str(), self.a.blocks.get(k)) {
@@ -289,11 +323,34 @@ impl Decoder for ChatDecoder {
         Ok(false)
     }
     fn finish(&mut self, sink: &mut dyn FnMut(StreamEvent)) -> Result<TurnResult, ModelError> {
+        if self.mismatch {
+            // Nothing usable was produced for the seeded call; leave the partial buffer unflushed -
+            // the client reports the provider's refusal to continue, parse_args never sees it.
+            return Ok(std::mem::take(&mut self.a).into_result());
+        }
         if !self.finished && !self.done_marker { return Err(ModelError::Stream("stream ended without finish_reason".into())); }
-        self.a.finish_open_tools(sink);
+        // A seeded buffer that does not parse as a whole may hold a RESTARTED call: the model
+        // re-sent the full arguments instead of continuing. The continuation-only tail is the call
+        // then; adopt it when it parses on its own. The byte split is safe: the partial streamed in
+        // as whole string fragments.
+        if let Some((_, _, split)) = self.seed {
+            if let Some(Block::Tool { args, .. }) = self.a.blocks.get_mut(0) {
+                if crate::decode::args_error(&crate::decode::parse_args(args)).is_some() && split <= args.len() {
+                    let tail = &args[split..];
+                    if crate::decode::args_error(&crate::decode::parse_args(tail)).is_none() { *args = tail.to_string(); }
+                }
+            }
+        }
+        // stop = max_tokens with a call still open: the buffer is INCOMPLETE, not malformed - do not
+        // condemn it through parse_args. The client either continues it (seeded) or reports the
+        // truncation itself; malformed JSON at any other stop still fails safe below.
+        if self.a.stop != Some(StopReason::MaxTokens) { self.a.finish_open_tools(sink); }
+        self.trunc = if self.a.stop == Some(StopReason::MaxTokens) { self.a.open_tool() } else { None };
         Ok(std::mem::take(&mut self.a).into_result())
     }
     fn emitted(&self) -> bool { self.a.emitted }
+    fn truncated_tool(&self) -> Option<(String, String, String)> { self.trunc.clone() }
+    fn continuation_mismatch(&self) -> bool { self.mismatch }
 }
 
 pub struct ResponsesDecoder {
@@ -301,9 +358,11 @@ pub struct ResponsesDecoder {
     items: Vec<(String, usize)>,
     done: bool,
     saw_tool: bool,
+    /// Open tool call at a max_tokens stop, snapshotted in finish() before the assembler is taken.
+    trunc: Option<(String, String, String)>,
 }
 impl ResponsesDecoder {
-    pub fn new() -> Self { Self { a: Assembler::default(), items: vec![], done: false, saw_tool: false } }
+    pub fn new() -> Self { Self { a: Assembler::default(), items: vec![], done: false, saw_tool: false, trunc: None } }
 }
 impl Default for ResponsesDecoder { fn default() -> Self { Self::new() } }
 
@@ -356,10 +415,14 @@ impl Decoder for ResponsesDecoder {
     }
     fn finish(&mut self, sink: &mut dyn FnMut(StreamEvent)) -> Result<TurnResult, ModelError> {
         if !self.done { return Err(ModelError::Stream("stream ended before response.completed".into())); }
-        self.a.finish_open_tools(sink);
+        // stop = max_tokens with a call still open: the buffer is INCOMPLETE, not malformed (see
+        // ChatDecoder::finish); the client reports the truncation, parse_args never sees it.
+        if self.a.stop != Some(StopReason::MaxTokens) { self.a.finish_open_tools(sink); }
+        self.trunc = if self.a.stop == Some(StopReason::MaxTokens) { self.a.open_tool() } else { None };
         Ok(std::mem::take(&mut self.a).into_result())
     }
     fn emitted(&self) -> bool { self.a.emitted }
+    fn truncated_tool(&self) -> Option<(String, String, String)> { self.trunc.clone() }
 }
 
 #[cfg(test)]

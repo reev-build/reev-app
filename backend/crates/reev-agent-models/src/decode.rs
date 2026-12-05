@@ -10,6 +10,14 @@ pub trait Decoder: Send {
     fn finish(&mut self, sink: &mut dyn FnMut(StreamEvent)) -> Result<TurnResult, ModelError>;
     /// True once any content event was delivered to the sink (retry would duplicate output).
     fn emitted(&self) -> bool;
+    /// The first tool call still open at end of stream: (id, name, arguments so far). Some only
+    /// when the stream stopped mid-call (stop = max_tokens): the buffer is INCOMPLETE, not
+    /// malformed, so it never reaches parse_args - the client continuation path resumes it or
+    /// reports the truncation itself.
+    fn truncated_tool(&self) -> Option<(String, String, String)> { None }
+    /// A seeded continuation stream answered with a different or additional tool call instead of
+    /// the rest of the seeded one: the provider did not continue.
+    fn continuation_mismatch(&self) -> bool { false }
 }
 
 #[derive(Debug, Clone)]
@@ -67,6 +75,13 @@ impl Assembler {
     }
     pub fn finish_open_tools(&mut self, sink: &mut dyn FnMut(StreamEvent)) {
         for i in 0..self.blocks.len() { self.tool_done(i, sink); }
+    }
+    /// The first tool call still open: (id, name, arguments so far).
+    pub fn open_tool(&self) -> Option<(String, String, String)> {
+        self.blocks.iter().find_map(|b| match b {
+            Block::Tool { id, name, args, done } if !done => Some((id.clone(), name.clone(), args.clone())),
+            _ => None,
+        })
     }
     pub fn into_result(self) -> TurnResult {
         let mut has_tool = false;

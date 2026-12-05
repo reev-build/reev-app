@@ -74,6 +74,31 @@ fn prefix_and_multi_word_and_phrase() {
 }
 
 #[test]
+fn a_quoted_single_word_is_exact_and_never_a_prefix() {
+    let mut ix = FtsIndex::open_in_memory().unwrap();
+    ix.upsert_session(&sess("s1", "Payments", None, 10)).unwrap();
+    ix.upsert_messages(&[
+        msg("p1", "s1", 0, "user", 10, "the payment sheet hangs"),
+        msg("p2", "s1", 1, "user", 11, "two payments went through"),
+    ])
+    .unwrap();
+    let o = SearchOptions::default(); // prefix_last is on by default
+    let both: Vec<String> = ix.search("payment", &o).unwrap().into_iter().map(|x| x.message_id).collect();
+    assert!(both.contains(&"p1".to_string()) && both.contains(&"p2".to_string()),
+        "unquoted, the last word is a prefix and reaches payments too: {both:?}");
+
+    let hits = ix.search("\"payment\"", &o).unwrap();
+    let exact: Vec<String> = hits.iter().map(|x| x.message_id.clone()).collect();
+    assert_eq!(exact, vec!["p1".to_string()], "a quoted word does not match payments");
+    assert_eq!(hits[0].explain.terms.len(), 1);
+    assert!(!hits[0].explain.terms[0].prefix, "a quoted term is exact, so it is never the prefix term");
+    assert_eq!(hits[0].explain.terms[0].count, 1);
+
+    assert!(ix.search("\"paym\"", &o).unwrap().is_empty(), "a quoted prefix matches nothing");
+    assert_eq!(ix.search("\"payment sheet\"", &o).unwrap().len(), 1, "longer phrases still work");
+}
+
+#[test]
 fn hostile_and_empty_queries_are_safe() {
     let ix = sample();
     let o = SearchOptions::default();

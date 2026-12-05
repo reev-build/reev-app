@@ -138,10 +138,12 @@ fn parse(q: &str, o: &NormOptions) -> Vec<Term> {
             match after.find('"') {
                 Some(close) => {
                     let w = tokens_with(&after[..close], o);
-                    if w.len() > 1 {
+                    // A quoted run is exact at any length. One word in quotes is still a phrase, so it is
+                    // matched whole and can never be the prefix term: quoting a word to force an exact
+                    // match is what people expect from a search box, and a quoted term that also matched
+                    // "payments" would be the one case where quoting changed nothing at all.
+                    if !w.is_empty() {
                         out.push(Term { words: w, phrase: true });
-                    } else if let Some(x) = w.into_iter().next() {
-                        out.push(Term { words: vec![x], phrase: false });
                     }
                     rest = &after[close + 1..];
                 }

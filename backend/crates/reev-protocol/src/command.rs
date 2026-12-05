@@ -54,6 +54,22 @@ impl CommandType {
                 | ResumeGoal
         )
     }
+    /// Session-level preference commands: CAS commands whose payload carries no row, queue item or
+    /// turn reference, so an exact revision match protects nothing - and the revision moves on every
+    /// streaming frame while a turn runs, which makes the match stale on nearly every call. The
+    /// publisher rebases these instead of rejecting them (see `CommandInbox::admit`).
+    pub fn is_session_level_preference(&self) -> bool {
+        use CommandType::*;
+        matches!(
+            self,
+            SwitchModelConfig
+                | SwitchCollaborationMode
+                | SetFollowupMode
+                | PauseGoal
+                | ResumeGoal
+                | SetAutoDrain
+        )
+    }
     /// Row-targeting commands: need `baseLogEpoch` and `payload.target {rowId, entityId}`.
     pub fn is_row_targeting(&self) -> bool {
         use CommandType::*;
@@ -216,6 +232,43 @@ pub fn parse_command_envelope(v: &Value) -> Result<CommandEnvelope, CommandError
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn session_level_preferences_stay_cas_commands() {
+        // the predicate only narrows the guard in the publisher: it never widens the CAS set, and it must
+        // never catch a row-targeting command, whose epoch and target checks run separately.
+        for k in CommandType::ALL {
+            if k.is_session_level_preference() {
+                assert!(
+                    k.requires_base_revision(),
+                    "{} is exempt but not a CAS command",
+                    k.as_str()
+                );
+                assert!(
+                    !k.is_row_targeting(),
+                    "{} is exempt but row-targeting",
+                    k.as_str()
+                );
+            }
+        }
+        let mut exempt: Vec<&str> = CommandType::ALL
+            .iter()
+            .filter(|k| k.is_session_level_preference())
+            .map(|k| k.as_str())
+            .collect();
+        exempt.sort_unstable();
+        assert_eq!(
+            exempt,
+            [
+                "pauseGoal",
+                "resumeGoal",
+                "setAutoDrain",
+                "setFollowupMode",
+                "switchCollaborationMode",
+                "switchModelConfig"
+            ]
+        );
+    }
 
     fn env_with_payload(payload: Value) -> Value {
         json!({

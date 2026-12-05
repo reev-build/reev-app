@@ -1323,13 +1323,15 @@ impl CommandInbox {
                     None,
                 ));
             }
-            // setFollowupMode is the composer's session-level preference, not a row edit: nothing in its
-            // payload can conflict with a row, and the revision moves on every streaming frame while a turn
-            // runs, so an exact-match CAS is stale on nearly every call. The shell drops a stale ack and does
-            // not retry, which leaves the session on the engine default (guide) - where a follow-up queued as
-            // the turn ends is cleared with no row and no reply. Rebase it; every other CAS command keeps the
-            // guard. The reference CAS set is unchanged (requires_base_revision still lists it).
-            if env.base_revision != Some(rev) && env.kind != CommandType::SetFollowupMode {
+            // Session-level preferences (switchModelConfig, switchCollaborationMode, setFollowupMode,
+            // pauseGoal, resumeGoal, setAutoDrain) are not row edits: nothing in their payload can
+            // conflict with a row, and the revision moves on every streaming frame while a turn runs, so
+            // an exact-match CAS is stale on nearly every call. The shell drops a stale ack and does not
+            // retry, which leaves the session on the previous value - a follow-up queued as the turn ends
+            // is cleared with no row and no reply, a model switch is lost with no error anyone sees.
+            // Rebase them; every other CAS command keeps the guard. The reference CAS set is unchanged
+            // (requires_base_revision still lists all fifteen, and the envelope still has to carry it).
+            if env.base_revision != Some(rev) && !env.kind.is_session_level_preference() {
                 return Decision::Ack(reject(
                     &env.command_id,
                     AckStatus::Stale,
@@ -1714,23 +1716,41 @@ mod tests {
     }
 
     #[test]
-    fn set_followup_mode_rebases_instead_of_going_stale() {
+    fn session_level_preferences_rebase_instead_of_going_stale() {
         let mut p = p();
         let mut inbox = CommandInbox::default();
-        // A stale revision must not eat the mode: the shell drops a stale ack and the session stays on
-        // the engine default, which is guide.
-        let raw = env("setFollowupMode", "m1", json!({"baseRevision": 9, "payload": {"mode": "queue"}}));
-        match inbox.admit(&raw, Some(&p)) {
-            Decision::Execute(e, a) => {
-                assert_eq!(e.kind, CommandType::SetFollowupMode);
-                assert_eq!(a.status, AckStatus::Accepted);
-                assert_eq!(a.revision_at_decision, p.revision());
+        // A stale revision must not eat a session-level preference: the shell drops a stale ack and does
+        // not retry, so the session silently stays on the previous value (guide for setFollowupMode, the
+        // old model config for switchModelConfig) and nobody sees an error.
+        for kind in [
+            "switchModelConfig",
+            "switchCollaborationMode",
+            "setFollowupMode",
+            "pauseGoal",
+            "resumeGoal",
+            "setAutoDrain",
+        ] {
+            let raw = env(kind, &format!("pref-{kind}"), json!({"baseRevision": 9, "payload": {}}));
+            match inbox.admit(&raw, Some(&p)) {
+                Decision::Execute(_, a) => {
+                    assert_eq!(a.status, AckStatus::Accepted, "{kind}");
+                    assert_eq!(a.revision_at_decision, p.revision(), "{kind}");
+                }
+                Decision::Ack(a) => panic!("{kind}: expected execute, got {a:?}"),
             }
-            Decision::Ack(a) => panic!("expected execute, got {a:?}"),
         }
-        // every other CAS command keeps the guard
+        // the queue-shaped CAS commands keep the exact-match guard (row-targeting ones are checked
+        // against the log epoch first, which is a different refusal)
+        for kind in ["deleteQueueItem", "editQueueItem", "sendQueuedNow"] {
+            let raw = env(kind, &format!("guarded-{kind}"), json!({"baseRevision": 9, "payload": {}}));
+            assert!(
+                matches!(inbox.admit(&raw, Some(&p)), Decision::Ack(a) if a.status == AckStatus::Stale && a.reason_code.as_deref() == Some("proto.staleRevision")),
+                "{kind} must stay guarded"
+            );
+        }
+        // exempt or not, a CAS command still has to carry baseRevision
         assert!(
-            matches!(inbox.admit(&env("pauseGoal", "c2", json!({"baseRevision": 9})), Some(&p)), Decision::Ack(a) if a.status == AckStatus::Stale && a.reason_code.as_deref() == Some("proto.staleRevision"))
+            matches!(inbox.admit(&env("switchModelConfig", "norev", json!({})), Some(&p)), Decision::Ack(a) if a.status == AckStatus::Rejected && a.reason_code.as_deref() == Some("proto.invalidPayload"))
         );
     }
 
@@ -1755,7 +1775,7 @@ mod tests {
         );
         // stale revision
         assert!(
-            matches!(inbox.admit(&env("pauseGoal", "c", json!({"baseRevision": 9})), Some(&p)), Decision::Ack(a) if a.status == AckStatus::Stale && a.reason_code.as_deref() == Some("proto.staleRevision"))
+            matches!(inbox.admit(&env("deleteQueueItem", "c", json!({"baseRevision": 9})), Some(&p)), Decision::Ack(a) if a.status == AckStatus::Stale && a.reason_code.as_deref() == Some("proto.staleRevision"))
         );
         // row-targeting: epoch is checked first
         let t = json!({"baseRevision": 1, "baseLogEpoch": "other", "payload": {"target": {"rowId": 1, "entityId": "e1"}}});

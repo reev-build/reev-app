@@ -326,7 +326,7 @@ async fn command_accept_duplicate_stale_and_query() {
             "v4/command",
             envelope(
                 "cmd-2",
-                "pauseGoal",
+                "deleteQueueItem",
                 json!({}),
                 json!({"baseRevision": 999}),
             ),

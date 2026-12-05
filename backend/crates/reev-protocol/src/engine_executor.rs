@@ -287,13 +287,16 @@ impl EngineExecutor {
         self.call("setMode", json!({"sessionId": sid, "mode": mode}))
     }
     fn switch_model(&self, sid: &str, env: &CommandEnvelope) -> ExecResult {
-        let (Some(provider), Some(model), Some(thought)) = (Self::str_of(env, "provider"), Self::str_of(env, "model"), env.payload.get("thought").and_then(Value::as_str)) else {
-            return Self::fail("proto.invalidPayload", "switchModelConfig needs provider, model, thought");
+        // `thought` is optional. A model that declares no reasoning levels has no level to send, and
+        // requiring one failed the whole command before the model was set, so picking such a model
+        // in the composer did nothing at all and said nothing.
+        let (Some(provider), Some(model)) = (Self::str_of(env, "provider"), Self::str_of(env, "model")) else {
+            return Self::fail("proto.invalidPayload", "switchModelConfig needs provider and model");
         };
         if let Err((c, m)) = self.raw("setModel", json!({"sessionId": sid, "model": {"provider": provider, "modelId": model}})) {
             return Self::fail(&c, &m);
         }
-        if !thought.is_empty() {
+        if let Some(thought) = env.payload.get("thought").and_then(Value::as_str).filter(|t| !t.is_empty()) {
             if let Err((c, m)) = self.raw("setThoughtLevel", json!({"sessionId": sid, "thoughtLevel": thought})) {
                 return Self::fail(&c, &m);
             }

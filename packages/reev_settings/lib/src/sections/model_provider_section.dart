@@ -2456,7 +2456,7 @@ class _DiscoverSheetState extends State<_DiscoverSheet> {
                                 '${l.settingsModelProviderDiscoveryInputLabel}: ${m.inputLabel}',
                               if (m.outputLabel.isNotEmpty)
                                 '${l.settingsModelProviderDiscoveryOutputLabel}: ${m.outputLabel}',
-                              '${l.settingsModelProviderDiscoveryContextLabel}: ${m.contextWindow ?? l.settingsModelProviderDiscoveryUnknown}',
+                              '${l.settingsModelProviderDiscoveryContextLabel}: ${m.contextWindow ?? l.settingsModelProviderDiscoveryContextUnset}',
                             ].join('  ·  '),
                             style: t.sm.copyWith(color: c.foregroundSubtle),
                           ),

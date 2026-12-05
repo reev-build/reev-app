@@ -15505,6 +15505,10 @@
   "@settingsModelProviderDiscoveryUnknown": {
     "description": "Source key: settings.modelProvider.discoveryUnknown"
   },
+  "settingsModelProviderDiscoveryContextUnset": "not reported",
+  "@settingsModelProviderDiscoveryContextUnset": {
+    "description": "Source key: settings.modelProvider.discoveryContextUnset"
+  },
   "settingsModelProviderDiscoveryTest": "Test",
   "@settingsModelProviderDiscoveryTest": {
     "description": "Source key: settings.modelProvider.discoveryTest"

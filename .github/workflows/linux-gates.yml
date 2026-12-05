@@ -106,7 +106,20 @@ jobs:
             # the run. Suspected shape: a widget test that exercises startup
             # without a hub, polling for 20s a test (shell/runtime_channel.dart
             # startAndWaitResult). If that is it, the fix is an injected hub.
-            (cd "$d" && timeout 300 flutter test --no-pub) || { echo "::warning::test step exceeded 300s or failed in $d"; rc=1; }
+            # -j 1: the Dart compiler crashes under parallel compile in this
+            # repo (Bad state: Cannot add event while adding stream; null check
+            # in test_compiler.dart), and those crashes were being reported as
+            # test failures. A slow gate beats a gate that lies.
+            if (cd "$d" && timeout 600 flutter test --no-pub -j 1) > "$RUNNER_TEMP/test.log" 2>&1; then :; else rc=1; fi
+            cat "$RUNNER_TEMP/test.log"
+            # Three numbers, never one: executed-and-passed, failed on an
+            # assertion, and files that failed to load or compile. One combined
+            # number is what let 99 look like 99 broken tests when it was one
+            # broken import.
+            passed=$(grep -oE '[0-9]+ tests? passed' "$RUNNER_TEMP/test.log" | tail -1 | grep -oE '^[0-9]+' || echo 0)
+            failed=$(grep -oE '[0-9]+ tests? passed, [0-9]+ failed' "$RUNNER_TEMP/test.log" | tail -1 | grep -oE '[0-9]+ failed' | grep -oE '^[0-9]+' || echo 0)
+            loadfail=$(grep -c 'loading .*(failed)' "$RUNNER_TEMP/test.log" || true)
+            echo "### $d: executed-passed=${passed:-0} assertion-failed=${failed:-0} load-or-compile-failed=${loadfail:-0}
           done
           exit $rc
       - name: upload golden failure images

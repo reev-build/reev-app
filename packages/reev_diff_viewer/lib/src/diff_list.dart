@@ -93,6 +93,10 @@ class _DiffListViewState extends State<DiffListView> {
 
   /// Height given to the lazy viewport: the smaller of the height the parent
   /// offers and 60% of the screen.
+  ///
+  /// The 60% is a design choice, not a measurement: it keeps a long diff from
+  /// swallowing the sheet it sits in. Changing it is this one line, and
+  /// [_lazyHeight] is the only place that decides the bound.
   double _lazyHeight(BuildContext ctx, BoxConstraints c) {
     final screen = MediaQuery.maybeOf(ctx)?.size.height ?? 800;
     final cap = screen * 0.6;

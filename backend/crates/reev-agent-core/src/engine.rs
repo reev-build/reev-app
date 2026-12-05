@@ -164,6 +164,10 @@ pub(crate) struct QItem {
     /// client can settle its optimistic row from the queue instead of waiting on its accepted-input watchdog.
     /// None for inputs no client admitted.
     pub command: Option<String>,
+    /// A `session/continue` item: the turn runs the conversation as it stands instead of adding a user row.
+    /// The partial answer the cut-off turn already appended is what the model is asked to go on from, so a
+    /// user message here would put words in the user's mouth and change what is being continued.
+    pub continue_turn: bool,
 }
 
 /// Queue item as the client sees it: id, text, and the admitted delivery and command id when there were any.
@@ -245,7 +249,7 @@ mod steer_front_tests {
     use std::collections::VecDeque;
 
     fn item(id: &str, delivery: Option<&str>) -> QItem {
-        QItem { id: id.into(), text: id.into(), forced: false, intent: None, exec: None, delivery: delivery.map(str::to_string), command: None }
+        QItem { id: id.into(), text: id.into(), forced: false, intent: None, exec: None, delivery: delivery.map(str::to_string), command: None, continue_turn: false }
     }
 
     fn cmd_item(id: &str, text: &str, command: Option<&str>) -> QItem {
@@ -410,6 +414,10 @@ pub struct Session {
     /// Set by delete_session: the turn thread removes the session directory when it exits, so a
     /// late tail write never lands after the purge.
     purge: AtomicBool,
+    /// The turn about to start is a `session/continue`: it runs from the history as it stands, so it has no
+    /// user row. `turn.started` says so, and the wire must not sit on a pending turn waiting for a user
+    /// message that will never come. Set by continue_turn, read and cleared by run_turn.
+    continue_next: AtomicBool,
     pub status: Mutex<Status>,
     pub phase: Mutex<TurnPhase>,
     cancel: Mutex<Cancel>,
@@ -1156,7 +1164,7 @@ impl Engine {
             log::info!("REEV_GUIDE fallback reason=guide.attachments"); // logcat marker
             delivery = Some("queue".to_string());
         }
-        let mut item = QItem { id: new_id("q"), text: text.to_string(), forced: false, intent, exec, delivery, command };
+        let mut item = QItem { id: new_id("q"), text: text.to_string(), forced: false, intent, exec, delivery, command, continue_turn: false };
         let mut q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
         if q.running {
             // A turn already being stopped cannot take a steer: the guide falls back to the queue.
@@ -1290,7 +1298,9 @@ impl Engine {
         let sid = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
         let cancel = s.cancel.lock().unwrap_or_else(|e| e.into_inner()).clone();
         *s.status.lock().unwrap_or_else(|e| e.into_inner()) = Status::Running;
-        self.emit(s, "turn.started", json!({"turnId": turn_id}));
+        // A continue turn has no user row; it says so, so nothing downstream waits for one.
+        let continuing = s.continue_next.swap(false, Ordering::SeqCst);
+        self.emit(s, "turn.started", if continuing { json!({"turnId": turn_id, "continue": true}) } else { json!({"turnId": turn_id}) });
         self.live_probes(s, turn_id);
         self.set_phase(s, TurnPhase::ProcessingInput);
         let mut turn_usage = Usage::default();
@@ -1331,6 +1341,17 @@ impl Engine {
                 self.emit_queue(s);
             }
             for item in drained {
+                if item.continue_turn {
+                    // `session/continue`: the user asked for the rest of an answer that was cut off. The
+                    // history already holds the partial reply, so this turn runs from the history exactly as
+                    // it stands - no user row, no rewind, and nothing the user already saw is rewritten.
+                    // Only Engine::continue_turn ever queues one of these, and it queues exactly one, so no
+                    // second continue can start itself from here.
+                    if steps == 0 {
+                        *s.turn_exec.lock().unwrap_or_else(|e| e.into_inner()) = item.exec.clone();
+                    }
+                    continue;
+                }
                 let t = item.text.clone();
                 let mode = s.meta.lock().unwrap_or_else(|e| e.into_inner()).mode;
                 let h = self.hook(s, &HookEvent::UserPromptSubmit { prompt: t.clone() }, mode);
@@ -3617,6 +3638,7 @@ impl Session {
             idle_cv: Condvar::new(),
             turn_lock: Mutex::new(()),
             purge: AtomicBool::new(false),
+            continue_next: AtomicBool::new(false),
             status: Mutex::new(Status::Idle),
             phase: Mutex::new(TurnPhase::Idle),
             cancel: Mutex::new(Arc::new(AtomicBool::new(false))),

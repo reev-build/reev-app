@@ -175,6 +175,48 @@ impl Engine {
         Ok(json!({"queueItemId": item, "delivery": if guide { "guide" } else { "queue" }}))
     }
 
+    // ---------- continue a cut-off answer ----------
+
+    /// `session/continue`: run the turn again from the conversation exactly as it stands, keeping the
+    /// partial assistant message the cut-off turn already appended.
+    ///
+    /// This is what the `max_tokens` banner's action calls, and it is neither a rewind nor a resend: the
+    /// text the user already saw is in the history, stays there, and is what the model is asked to go on
+    /// from. Nothing in the engine starts one of these by itself - not an event, a notice, a hook or the
+    /// queue - so a continued turn that is cut off again ends with the button again instead of continuing
+    /// on its own.
+    ///
+    /// A continue that produces nothing (the request fails before any text) leaves the history untouched:
+    /// the turn appends a message only when the model actually streamed one, so the partial answer cannot
+    /// be lost in exchange for the offer of more.
+    pub fn continue_turn(&self, id: &str) -> Result<Value, RpcError> {
+        let s = self.get(id)?;
+        if *s.status.lock().unwrap_or_else(|e| e.into_inner()) == Status::Closed {
+            return Err(RpcError::new(RpcError::BUSY, "session is closed"));
+        }
+        // Nothing to continue unless the conversation ends on an answer: a continue after a question would
+        // be a silent resend of that question, which is the one thing this must never become.
+        let ends_on_answer = {
+            let msgs = s.messages.lock().unwrap_or_else(|e| e.into_inner());
+            msgs.last().map_or(false, |m| m.role == Role::Assistant && !m.text().trim().is_empty())
+        };
+        if !ends_on_answer {
+            return Err(RpcError::invalid("nothing to continue"));
+        }
+        let mut q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
+        if q.running {
+            // The turn in flight has not been cut off yet, so a continue queued behind it would run against
+            // whatever it leaves. Refuse; the banner is still there when it ends.
+            return Err(RpcError::new(RpcError::BUSY, "a turn is already running"));
+        }
+        q.running = true;
+        q.items.push_back(QItem { id: new_id("q"), text: String::new(), forced: false, intent: None, exec: None, delivery: None, command: None, continue_turn: true });
+        drop(q);
+        s.continue_next.store(true, Ordering::SeqCst);
+        let turn_id = self.spawn_turn(&s)?;
+        Ok(json!({"sessionId": id, "turnId": turn_id, "continued": true}))
+    }
+
     // ---------- retry / edit a user turn ----------
 
     /// Index of the user message a row target refers to (a user message, or an assistant message whose
@@ -484,6 +526,7 @@ impl Engine {
                     exec: None,
                     delivery: None,
                     command: None,
+                    continue_turn: false,
                 });
             }
         }

@@ -47,7 +47,18 @@ pub fn max_tokens(turn_id: &str, limit: Option<u64>) -> Value {
     json!({
         "id": format!("turn.maxTokens:{turn_id}"), "level": "warning", "code": "max_tokens", "dismissible": true,
         "text": {"ar": ar, "en": en},
-        "params": {"limit": limit},
+        "params": {
+            "limit": limit,
+            // The way out of a cut-off, as a descriptor rather than a sentence: the app renders a button
+            // for it and calls the engine method it names. User-initiated by construction - the engine
+            // never fires this method itself, so nothing can continue a turn the user did not ask to
+            // continue.
+            "action": {
+                "id": "continue",
+                "label": {"ar": "كمّل الرد", "en": "Continue"},
+                "method": "session/continue",
+            },
+        },
     })
 }
 

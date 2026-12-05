@@ -514,7 +514,10 @@ impl WireConv {
                 self.requests = 0;
                 self.turn_text.clear();
                 self.step_text.clear();
-                self.pending_turn = Some(ev.clone());
+                // A continue turn adds no user row, so there is no `message.added` to materialise it from.
+                // Holding it as pending would attach the NEXT user send to this turn instead - a row with
+                // the right text under the wrong turn.
+                self.pending_turn = if ev.data["continue"] == true { None } else { Some(ev.clone()) };
             }
             "message.added" => {
                 if let Some(t) = self.pending_turn.take() {

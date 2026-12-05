@@ -18,7 +18,7 @@ command_types! {
     CreateSession => "createSession", CreateSelectionSideSession => "createSelectionSideSession",
     SendText => "sendText", SendGoalCommand => "sendGoalCommand", Stop => "stop", Compact => "compact",
     ForkAssistant => "forkAssistant", ApplyFileRewind => "applyFileRewind", EditUserQuery => "editUserQuery",
-    RetryTurn => "retryTurn", SetAssistantFeedback => "setAssistantFeedback", SetHighspeedMetrics => "setHighspeedMetrics",
+    RetryTurn => "retryTurn", ContinueTurn => "continueTurn", SetAssistantFeedback => "setAssistantFeedback", SetHighspeedMetrics => "setHighspeedMetrics",
     SendQueuedNow => "sendQueuedNow", EditQueueItem => "editQueueItem", ReorderQueueItem => "reorderQueueItem",
     DeleteQueueItem => "deleteQueueItem", SetAutoDrain => "setAutoDrain", ResolveInteraction => "resolveInteraction",
     RespondWorkspaceHookReview => "respondWorkspaceHookReview", ToggleWorkspaceHookReviewItem => "toggleWorkspaceHookReviewItem",

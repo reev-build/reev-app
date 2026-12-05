@@ -730,6 +730,9 @@ impl CommandExecutor for EngineExecutor {
                 Ok(p) => self.call_res("retryTurn", p),
                 Err(r) => r,
             },
+            // The max_tokens banner's action. No row, no target, no rewind: the engine runs the turn again
+            // from the conversation as it stands, which is what keeps the partial answer the user saw.
+            CommandType::ContinueTurn => self.call_res("continueTurn", Self::with(env, &sid, &[])),
             CommandType::EditUserQuery => {
                 // Effective input is checked before any destructive step (rewind, branch cut).
                 // `attachments` / `conversationQuotes` omitted means "keep the target's", which only the

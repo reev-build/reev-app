@@ -599,7 +599,9 @@ fn env(t: &str, extra: Value) -> Value {
 
 #[test]
 fn command_catalog_and_cas_sets() {
-    assert_eq!(CommandType::ALL.len(), 37); // 35 reference commands + setSessionPinned/setSessionArchived (REEV extension)
+    // 35 reference commands + setSessionPinned/setSessionArchived (REEV extension) + continueTurn
+    // (the max_tokens banner's continue action).
+    assert_eq!(CommandType::ALL.len(), 38);
     assert_eq!(
         CommandType::ALL
             .iter()

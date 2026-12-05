@@ -21,6 +21,7 @@ pub const METHODS: &[&str] = &[
     "session/event",
     "session/subscribe",
     "session/send",
+    "session/continue",
     "session/stop",
     "subagent/cancel",
     "subagent/steer",
@@ -305,6 +306,9 @@ impl Engine {
                     None => self.send_item_delivered(sid(&p)?, t, None, None, delivery, command),
                 }
             }
+            // The max_tokens banner's action: run the turn again from the history as it stands, so the
+            // partial answer stays and the model goes on from it instead of starting over.
+            "session/continue" => self.continue_turn(sid(&p)?),
             "memory/propose" => self.memory_propose(sid(&p)?, s(&p, &["topic"]).unwrap_or("general"), s(&p, &["text", "content"]).ok_or_else(|| RpcError::invalid("text required"))?),
             "memory/approve" => self.memory_approve(s(&p, &["proposalId"]).ok_or_else(|| RpcError::invalid("proposalId required"))?, s(&p, &["text"])),
             "memory/reject" => self.memory_reject(s(&p, &["proposalId"]).ok_or_else(|| RpcError::invalid("proposalId required"))?),

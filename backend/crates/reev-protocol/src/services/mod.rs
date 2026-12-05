@@ -231,6 +231,7 @@ pub fn cli_method_for(cmd: &str) -> Option<&'static str> {
         "setAutoDrain" => "session/setAutoDrain",
         "setFollowupMode" => "session/setFollowupMode",
         "retryTurn" => "session/retryTurn",
+        "continueTurn" => "session/continue",
         "editUserQuery" => "session/editUserQuery",
         "sendGoalCommand" => "session/sendGoalCommand",
         "pauseGoal" => "session/pauseGoal",
@@ -528,6 +529,7 @@ impl Service for ZCodeSessionService {
             "setAutoDrain",
             "setFollowupMode",
             "retryTurn",
+            "continueTurn",
             "editUserQuery",
             "sendGoalCommand",
             "pauseGoal",
@@ -849,10 +851,9 @@ mod tests {
             .collect();
         // zcode-session + file, git, terminal, file-watcher + the
         // memory/system/media-preview/onboarding-record/feedback channels.
-        // 178 is 177 plus zcode-session deleteSession, the command the delete
-        // purge added: the arm and the registry entry were missing, which is
-        // why DeleteSession routed to closeSession and the directory stayed.
-        assert_eq!(methods.len(), 178);
+        // 179 is 178 plus zcode-session continueTurn, the command the max_tokens
+        // banner's continue action dispatches to (session/continue).
+        assert_eq!(methods.len(), 179);
         for m in [
             "host/file/readdir",
             "host/git/getRepositorySummary",

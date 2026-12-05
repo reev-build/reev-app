@@ -164,7 +164,7 @@ class TurnNavigatorJump {
     if (ctx != null && ctx.mounted) {
       await Scrollable.ensureVisible(
         ctx,
-        alignment: 0.05,
+        alignment: 0.95,
         duration: const Duration(milliseconds: 220),
         curve: Curves.easeOut,
       );

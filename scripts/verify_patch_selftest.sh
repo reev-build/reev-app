@@ -121,13 +121,56 @@ fi
 # the refusal must not quote the line it found, only locate it
 if printf '%s' "$out" | grep -q '(unseen 4321)'; then bad "the refusal quoted the placeholder line"; else ok "the refusal locates the line without quoting it"; fi
 
-# 7. a patch for a path this tree does not have
+# 7. a patch that modifies a path this tree does not have
 cd "$repo" || exit 1
-printf 'nope\n' > app/missing.txt
-git add -N app/missing.txt
-git diff | with_decl app/missing.txt > "$work/missing.patch"
-rm -f app/missing.txt
-if python3 "$guard" "$work/missing.patch" >/dev/null 2>&1; then bad "accepted a patch for a missing file"; else ok "rejects a patch that does not apply"; fi
+{
+  echo "Declared-Files:"; echo "app/missing.txt"; echo
+  cat <<'PATCH'
+--- a/app/missing.txt
++++ b/app/missing.txt
+@@ -1,2 +1,2 @@
+-one
++ONE
+ two
+PATCH
+} > "$work/missing.patch"
+if python3 "$guard" "$work/missing.patch" >/dev/null 2>&1; then bad "accepted a patch for a missing file"; else ok "rejects a patch that modifies a file the tree does not have"; fi
+
+# 7b. a patch that only creates a new file is placed by the directory the file
+#     goes into, not refused for fitting both roots: a creation hunk has no
+#     pre-image, so its context matches anywhere.
+{
+  echo "Declared-Files:"; echo "app/created.txt"; echo "Base-Commit: $(git rev-parse HEAD)"; echo
+  cat <<'PATCH'
+--- /dev/null
++++ b/app/created.txt
+@@ -0,0 +1,2 @@
++hello
++world
+PATCH
+} > "$work/create.patch"
+out="$(python3 "$guard" "$work/create.patch" 2>&1)"
+if [ $? -eq 0 ] && printf '%s' "$out" | grep -q 'applies at the repo root prefix'; then
+  ok "accepts a creation-only patch at the root whose directory it lands in"
+else
+  bad "refused a creation-only patch (output: $out)"
+fi
+mkdir -p backend/crates/x
+{
+  echo "Declared-Files:"; echo "backend/crates/x/new.rs"; echo "Base-Commit: $(git rev-parse HEAD)"; echo
+  cat <<'PATCH'
+--- /dev/null
++++ b/crates/x/new.rs
+@@ -0,0 +1,1 @@
++fn x() {}
+PATCH
+} > "$work/create-backend.patch"
+out="$(python3 "$guard" "$work/create-backend.patch" 2>&1)"
+if [ $? -eq 0 ] && printf '%s' "$out" | grep -q 'applies at the backend/ prefix'; then
+  ok "accepts a creation-only patch under backend/ when that is where the directory is"
+else
+  bad "refused a backend creation-only patch (output: $out)"
+fi
 
 
 # 8. a patch that adds a catalog key the real app_en.arb already has

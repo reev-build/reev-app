@@ -650,9 +650,23 @@ def verify(path, allow_stale_base=False):
                   "was cut against a different tree; re-cut it from verbatim regions.")
         return False
     if len(workable) > 1:
-        print(f"FAIL {name}: the patch's context fits more than one path root "
-              f"({', '.join(l for l, _ in workable)}); say which root it was cut against.")
-        return False
+        # A patch whose hunks create files has no pre-image to place, so both
+        # roots "work" and the context cannot choose between them. Choose the
+        # root whose tree actually has the directory each file goes into.
+        placed = []
+        for label, v in workable:
+            extra = v[0]
+            dirs_ok = all(
+                os.path.isdir(os.path.dirname(target_path(f, extra)) or ".")
+                for f in files)
+            if dirs_ok:
+                placed.append((label, v))
+        if len(placed) == 1:
+            workable = placed
+        else:
+            print(f"FAIL {name}: the patch's context fits more than one path root "
+                  f"({', '.join(l for l, _ in workable)}); say which root it was cut against.")
+            return False
     label, (root_extra, _bad, drifts) = workable[0]
 
     for line_no, patch_file, old_start, block in added_tail_hunks(lines):

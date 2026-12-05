@@ -238,6 +238,35 @@ else
   bad "rejected a hunk that ends on an added line at end of file"
 fi
 
+# 9e. a base that is not a commit in this tree: refused by default, and the
+#     flag that exists to allow it must actually allow it. Lanes cut against
+#     synthetic trees built from regions, so their base is never a real commit.
+{
+  echo "Declared-Files:"; echo "app/x.txt"; echo "Base-Commit: deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"; echo
+  cat <<'PATCH'
+--- a/app/x.txt
++++ b/app/x.txt
+@@ -2,3 +2,4 @@
+ two
+-three
++THREE
++added
+ four
+PATCH
+} > "$work/unknown-base.patch"
+out="$(python3 "$guard" "$work/unknown-base.patch" 2>&1)"
+if [ $? -ne 0 ] && printf '%s' "$out" | grep -q 'is not a commit in this tree'; then
+  ok "rejects a base that is not a commit in this tree"
+else
+  bad "accepted an unknown base without the flag (output: $out)"
+fi
+out="$(python3 "$guard" --allow-stale-base "$work/unknown-base.patch" 2>&1)"
+if [ $? -eq 0 ] && printf '%s' "$out" | grep -q 'is not a commit in this tree - allowed'; then
+  ok "--allow-stale-base allows an unknown base and still checks the hunks"
+else
+  bad "--allow-stale-base did not allow an unknown base (output: $out)"
+fi
+
 if [ "$fails" -ne 0 ]; then
   echo "patch-guard self-test: $fails failed"
   exit 1

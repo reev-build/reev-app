@@ -565,10 +565,14 @@ def verify(path, allow_stale_base=False):
         return False
     resolved = resolve_commit(base)
     if resolved is None:
-        print(f"FAIL {name}: declares base {base}, which is not a commit in this tree")
-        return False
+        if not allow_stale_base:
+            print(f"FAIL {name}: declares base {base}, which is not a commit in this tree")
+            return False
+        print(f"WARN {name}: declares base {base}, which is not a commit in this tree - "
+              "allowed for this landing, the hunks are still checked below")
+        resolved = None
     head = head_sha()
-    if resolved != head:
+    if resolved is not None and resolved != head:
         if allow_stale_base:
             print(f"WARN {name}: cut against {resolved[:7]}, head is {head[:7]} - allowed "
                   "for this landing, the hunks are still checked below")

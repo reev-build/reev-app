@@ -23,6 +23,12 @@ class SearchStrings {
     required this.retry,
     required this.loadMore,
     required this.loadMoreFailed,
+    required this.findPlaceholder,
+    required this.findPrevious,
+    required this.findNext,
+    required this.findClose,
+    required this.findNoResults,
+    required this.findNotInPlace,
     required this.evidenceTitle,
   });
 
@@ -46,6 +52,18 @@ class SearchStrings {
   /// The next page failed; the rows already on screen are untouched.
   final String loadMoreFailed;
 
+  /// Find inside one conversation.
+  final String findPlaceholder;
+  final String findPrevious;
+  final String findNext;
+  final String findClose;
+  final String findNoResults;
+
+  /// Said whenever a match is found but cannot be highlighted in place: the
+  /// row is marked as a whole instead. One sentence for every reason (markdown,
+  /// a multi-part message, a folded spelling), so there is one thing to read.
+  final String findNotInPlace;
+
   /// Label on a hit whose session title also matches the query.
   final String evidenceTitle;
 
@@ -66,6 +84,12 @@ class SearchStrings {
     retry: 'Retry',
     loadMore: 'Load more',
     loadMoreFailed: 'Could not load more. Tap to retry.',
+    findPlaceholder: 'Find in this conversation',
+    findPrevious: 'Previous',
+    findNext: 'Next',
+    findClose: 'Close',
+    findNoResults: 'No match in this conversation.',
+    findNotInPlace: 'Found, but not highlighted in place.',
     evidenceTitle: 'title',
   );
 
@@ -85,6 +109,12 @@ class SearchStrings {
     retry: 'إعادة المحاولة',
     loadMore: 'تحميل المزيد',
     loadMoreFailed: 'تعذّر تحميل المزيد. اضغط للمحاولة.',
+    findPlaceholder: 'ابحث في هذه المحادثة',
+    findPrevious: 'السابق',
+    findNext: 'التالي',
+    findClose: 'إغلاق',
+    findNoResults: 'لا يوجد تطابق في هذه المحادثة.',
+    findNotInPlace: 'تم العثور عليه، لكن دون تظليل في مكانه.',
     evidenceTitle: 'العنوان',
   );
 

@@ -228,6 +228,46 @@ class MessageSearchResult {
       MessageSearchResult(hits: <MessageHit>[], degraded: false);
 }
 
+/// One substring match inside one message, from `search.findInSession`.
+class FindMatch {
+  const FindMatch({
+    required this.messageId,
+    required this.seq,
+    required this.start,
+    required this.end,
+  });
+
+  final String messageId;
+  final int seq;
+
+  /// UTF-16 range into the original message text.
+  final int start;
+  final int end;
+
+  /// Null when the range is empty or inverted: a zero-width match is not a
+  /// match, and a row marked on it would be a lie.
+  static FindMatch? fromJson(Map<String, dynamic> j) {
+    final id = _str(j['messageId']);
+    if (id.isEmpty) return null;
+    final start = _int(j['start']);
+    final end = _int(j['end']);
+    if (start < 0 || end <= start) return null;
+    return FindMatch(messageId: id, seq: _int(j['seq']), start: start, end: end);
+  }
+}
+
+/// `search.findInSession` result: matches in message order, and whether the
+/// channel stopped at its `max` (so there are more behind it).
+class SessionFindResult {
+  const SessionFindResult({required this.matches, required this.truncated});
+
+  final List<FindMatch> matches;
+  final bool truncated;
+
+  static const SessionFindResult empty =
+      SessionFindResult(matches: <FindMatch>[], truncated: false);
+}
+
 /// Why search cannot answer. Each reason has its own honest UI text; none of
 /// them means "no results".
 enum SearchUnavailableReason {
@@ -272,6 +312,11 @@ abstract class SearchBackend {
   Future<MessageSearchResult> messages(String query, {int offset = 0});
 
   Future<List<SessionHit>> sessions(String query);
+
+  /// Every substring match inside one session, in message order. One call, no
+  /// cursor: the channel takes [max] and reports [SessionFindResult.truncated].
+  Future<SessionFindResult> findInSession(String sessionId, String query,
+      {int max = 500});
 }
 
 /// Hub-backed implementation. [rpc] is read on every call because the WS
@@ -284,6 +329,7 @@ class HubSearchBackend implements SearchBackend {
   static const String messagesMethod = 'host/search/messages';
   static const String sessionsMethod = 'host/search/sessions';
   static const String statusMethod = 'host/search/status';
+  static const String findMethod = 'host/search/findInSession';
 
   /// The channel clamps 1..100 and defaults to 20. 20 per group is what the
   /// sheet shows before scrolling; the UI stays cheap because the parse and
@@ -334,6 +380,25 @@ class HubSearchBackend implements SearchBackend {
       if (hit != null) hits.add(hit);
     }
     return hits;
+  }
+
+  @override
+  Future<SessionFindResult> findInSession(String sessionId, String query,
+      {int max = 500}) async {
+    final res = _map(await _call(findMethod, <String, dynamic>{
+      'sessionId': sessionId,
+      'query': query,
+      'max': max,
+    }));
+    final matches = <FindMatch>[];
+    for (final j in _maps(res['matches'])) {
+      final m = FindMatch.fromJson(j);
+      if (m != null) matches.add(m);
+    }
+    return SessionFindResult(
+      matches: matches,
+      truncated: res['truncated'] == true,
+    );
   }
 
   Future<Object?> _call(String method, Map<String, dynamic> params) async {

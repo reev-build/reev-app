@@ -33,6 +33,8 @@ import '../shell/speech_output_controller.dart';
 import '../shell/markdown_context.dart';
 import '../shell/mermaid_wiring.dart';
 import '../shell/conversation_composer_style.dart';
+import '../sidebar/conversation_find.dart';
+import '../sidebar/conversation_find_bar.dart';
 import '../sidebar/sidebar.dart' show sanitizeSessionTitle;
 import 'active_composer_base.dart';
 import '../shell/no_model_banner.dart';
@@ -541,6 +543,92 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     ref.read(chromeProvider.notifier).openSidePane();
   }
 
+  ConversationFindController? _find;
+  final ValueNotifier<String?> _revealRow = ValueNotifier<String?>(null);
+  Map<String, List<(int, int)>> _findMarks = const <String, List<(int, int)>>{};
+  String? _findActiveRowId;
+
+  /// Opens find on this conversation. Idempotent: the header button can be
+  /// tapped again while the bar is already open.
+  void _openFind() {
+    if (_find != null) return;
+    final created = ConversationFindController(
+      backend: () {
+        final rpc = ref.read(hostRpcProvider);
+        return rpc == null ? null : HubSearchBackend(() => rpc);
+      },
+      sessionId: widget.sessionId,
+    )..addListener(_onFindChanged);
+    setState(() => _find = created);
+  }
+
+  void _closeFind() {
+    final c = _find;
+    if (c == null) return;
+    c.removeListener(_onFindChanged);
+    c.dispose();
+    _revealRow.value = null;
+    setState(() => _find = null);
+  }
+
+  void _onFindChanged() {
+    if (!mounted) return;
+    setState(() {});
+    final c = _find;
+    final m = c?.activeMatch;
+    if (c == null || m == null) {
+      _revealRow.value = null;
+      return;
+    }
+    final id = _findMarks.entries
+        .where((e) => e.value.any((r) => r.$1 == m.start && r.$2 == m.end))
+        .map((e) => e.key)
+        .firstOrNull;
+    if (id != null) _revealRow.value = id;
+  }
+
+  /// Row id -> the text the row renders, for the exact text pairing.
+  Map<String, String> _rowTextById() {
+    final out = <String, String>{};
+    for (final row in _c.state.value.rows) {
+      final raw = _c.rawRow(row.id);
+      final text = raw?['text'];
+      if (text is String && text.isNotEmpty) out[row.id] = text;
+    }
+    return out;
+  }
+
+  /// Recomputes the marks for the current matches. Called once per build, so
+  /// the row builder does a map lookup instead of a scan.
+  void _recomputeFind() {
+    final c = _find;
+    if (c == null || c.matches.isEmpty) {
+      _findMarks = const <String, List<(int, int)>>{};
+      _findActiveRowId = null;
+      return;
+    }
+    _findMarks = pairMatchesToRows(
+      matches: c.matches,
+      textByRowId: _rowTextById(),
+      query: c.query,
+    );
+    final m = c.activeMatch;
+    _findActiveRowId = m == null
+        ? null
+        : _findMarks.entries
+            .where((e) => e.value.any((r) => r.$1 == m.start && r.$2 == m.end))
+            .map((e) => e.key)
+            .firstOrNull;
+  }
+
+  /// The tint behind a matched row: stronger for the match being shown.
+  Color? _markTint(String rowId) => findRowTint(
+        marks: _findMarks,
+        activeRowId: _findActiveRowId,
+        rowId: rowId,
+        brand: context.colors.brand,
+      );
+
   Widget? _row(BuildContext context, ConversationRow row, Widget def) {
     final raw = _c.rawRow(row.id);
     if (raw == null) return null;
@@ -854,6 +942,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   Widget build(BuildContext context) {
     final chrome = ref.read(chromeProvider.notifier);
     ref.watch(speakingReplyProvider);
+    _recomputeFind();
     _c.headerTitle = _headerTitle();
     if (!widget.embedded) {
       final real = ref.watch(rs.sessionIdAliasesProvider
@@ -868,7 +957,14 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     // a cancel affordance until model.switchApplied lands.
     final ms = ref.watch(modelSwitchProvider(widget.sessionId));
     final pane = _pane(context, chrome);
-    if (ms.pending == null) return pane;
+    final find = _find;
+    final body = find == null
+        ? pane
+        : Column(children: [
+            ConversationFindBar(controller: find, onClose: _closeFind),
+            Expanded(child: pane),
+          ]);
+    if (ms.pending == null) return body;
     return Column(children: [
       ReevBanner(
         kind: ReevBannerKind.info,
@@ -881,7 +977,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           child: Text(context.r.screensCancel),
         ),
       ),
-      Expanded(child: pane),
+      Expanded(child: body),
     ]);
   }
 
@@ -1101,7 +1197,13 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       genUiWorkspacePath:
           ref.read(activeComposerBaseProvider)?.workspace.path ?? '',
       genUiSessionId: widget.sessionId,
-      rowBuilder: _row,
+      rowBuilder: (ctx, row, def) {
+        final view = _row(ctx, row, def);
+        if (view == null) return null;
+        final tint = _markTint(row.id);
+        return tint == null ? view : ColoredBox(color: tint, child: view);
+      },
+      revealRow: _revealRow,
       composerBuilder: _composerWithError,
       statusPanelBuilder: (ctx, st) => _statusPanel(ctx, st, gitSummary),
       // A command sent but never confirmed is worse than a dead control when
@@ -1121,6 +1223,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           ? const SessionPaneHost()
           : SessionPaneHost(
               onToggleSidebar: chrome.toggleSidebar,
+              onFind: _openFind,
               // A subagent row's id is the engine's childSessionId; open that
               // child session in a side tab (reference
               // SubagentSessionSidePane -> SessionPane(childSessionId)).

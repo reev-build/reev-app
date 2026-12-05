@@ -179,6 +179,7 @@ class SessionPaneHost {
     this.onOpenSubagent,
     this.onOpenArtifact,
     this.onToggleSidebar,
+    this.onFind,
     this.onNewTask,
     this.onToggleTerminal,
     this.onToggleSidePane,
@@ -200,6 +201,9 @@ class SessionPaneHost {
   final void Function(String rowId)? onRetryStronger;
   final String? retryStrongerRowId;
   final VoidCallback? onToggleSidebar;
+
+  /// Opens find inside the conversation. Null hides the header action.
+  final VoidCallback? onFind;
   final VoidCallback? onNewTask;
   final VoidCallback? onToggleTerminal;
   final VoidCallback? onToggleSidePane;

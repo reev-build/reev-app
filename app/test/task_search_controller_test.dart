@@ -115,6 +115,11 @@ class _FakeBackend implements SearchBackend {
   void failMessages(String query, Object error) =>
       messageCalls[query]!.completeError(error);
 
+  @override
+  Future<SessionFindResult> findInSession(String sessionId, String query,
+          {int max = 500}) async =>
+      SessionFindResult.empty;
+
   void completeMore(int offset, List<MessageHit> hits, {bool degraded = false}) =>
       pageCalls[offset]!.complete(MessageSearchResult(hits: hits, degraded: degraded));
 

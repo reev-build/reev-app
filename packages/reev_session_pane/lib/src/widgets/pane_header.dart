@@ -76,6 +76,8 @@ class PaneHeader extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8),
           child: Row(children: [
+            if (host.onFind != null)
+              _Round(const Key('hdr-find'), PaneGlyph.search, 'Find', host.onFind!, circle, pitch, gs: gs, gc: gc, flat: flat),
             if (host.onToggleSidebar != null)
               _Round(const Key('hdr-sidebar'), PaneGlyph.sidebar, s.t('sidebar'), host.onToggleSidebar!, circle, pitch, gs: gs, gc: gc, flat: flat),
             if (host.onNewTask != null)
@@ -175,7 +177,7 @@ class _Round extends StatelessWidget {
   }
 }
 
-enum PaneGlyph { sidebar, newChat, folder, terminal, panel, plus, hand }
+enum PaneGlyph { sidebar, newChat, folder, terminal, panel, plus, hand, search }
 
 /// Thin (1.5px) outline glyphs on a 24 grid, same shapes as the original.
 class PaneGlyphPainter extends CustomPainter {
@@ -226,6 +228,10 @@ class PaneGlyphPainter extends CustomPainter {
       case PaneGlyph.plus:
         path.moveTo(5, 12); path.lineTo(19, 12);
         path.moveTo(12, 5); path.lineTo(12, 19);
+      case PaneGlyph.search:
+        path.addOval(Rect.fromCircle(center: const Offset(10.5, 10.5), radius: 6.5));
+        path.moveTo(15.5, 15.5); path.lineTo(20, 20);
+        break;
       case PaneGlyph.hand:
         const r = Radius.circular(2);
         path.moveTo(18, 11); path.lineTo(18, 6);

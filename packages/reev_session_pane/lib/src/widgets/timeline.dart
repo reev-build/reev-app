@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
@@ -17,7 +19,12 @@ class TimelineView extends StatefulWidget {
     this.onLoadOlder,
     this.emptyLabel,
     this.padding = EdgeInsets.zero,
+    this.revealRow,
   });
+
+  /// Ask the list to scroll a row into view. Find sets this to the active
+  /// match's row; the request is read once per change, never polled.
+  final ValueListenable<String?>? revealRow;
   final EdgeInsets padding;
   final List<ConversationRow> rows;
   final bool hasOlder;
@@ -47,8 +54,8 @@ class _TimelineViewState extends State<TimelineView> {
   static const _step = 150;
   int _window = _step;
 
-  // Turn navigator (query map): keys per real user query, the query at the
-  // reading position, and a memoised item list.
+  // Turn navigator (query map): keys per mounted row, the query at the reading
+  // position, and a memoised item list.
   final _rowKeys = <String, GlobalKey>{};
   final _viewportKey = GlobalKey();
   int _active = 0;
@@ -59,6 +66,7 @@ class _TimelineViewState extends State<TimelineView> {
   @override
   void initState() {
     super.initState();
+    widget.revealRow?.addListener(_onRevealRequest);
     _scroll.addListener(_scheduleActive);
     _scroll.addListener(_maybeAutoLoadOlder);
     _scroll.addListener(() {
@@ -159,6 +167,34 @@ class _TimelineViewState extends State<TimelineView> {
     _recomputeActive();
   }
 
+  void _onRevealRequest() {
+    final id = widget.revealRow?.value;
+    if (id != null) unawaited(_reveal(id));
+  }
+
+  /// Reveals any row, not just a turn: grows the mounted window until the row
+  /// exists, then uses the same jump the turn rail uses. A row older than the
+  /// loaded window is not reachable until "older" has been loaded, so this
+  /// returns quietly instead of guessing an offset.
+  Future<void> _reveal(String rowId) async {
+    final idx = _indexById(rowId);
+    if (idx == null) return;
+    final needed = _rows.length - idx + 8;
+    if (needed > _window) {
+      setState(() {
+        _window = needed;
+        _frozenLastId = null;
+      });
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+    }
+    await TurnNavigatorJump(
+      controller: _scroll,
+      keysByRowId: _rowKeys,
+      rowIds: [for (final r in _rows) r.id],
+    ).jumpTo(rowId);
+  }
+
   void _showTurnPreview(TurnNavigatorItem item, BuildContext railContext) {
     final colors = railContext.colors;
     showDialog<void>(
@@ -209,6 +245,7 @@ class _TimelineViewState extends State<TimelineView> {
 
   @override
   void dispose() {
+    widget.revealRow?.removeListener(_onRevealRequest);
     _scroll.dispose();
     super.dispose();
   }
@@ -352,20 +389,17 @@ class _TimelineViewState extends State<TimelineView> {
                 );
               }
               final row = _rows[total - 1 - i];
-              final view = RowView(row);
-              if (row is UserInputRow && row.isRealUser) {
-                return RepaintBoundary(
-                  key: ValueKey<String>(row.id),
-                  child: KeyedSubtree(
-                    key: _rowKeys.putIfAbsent(
-                        row.id, () => GlobalKey(debugLabel: 'turn-${row.id}')),
-                    child: view,
-                  ),
-                );
-              }
+              // Every row gets a rail key, not just user queries: a find match
+              // is usually assistant text, and a reveal can only scroll to a
+              // row that has a context. The rail looks keys up by its own item
+              // ids, so the extra entries are never read there.
               return RepaintBoundary(
                 key: ValueKey<String>(row.id),
-                child: view,
+                child: KeyedSubtree(
+                  key: _rowKeys.putIfAbsent(
+                      row.id, () => GlobalKey(debugLabel: 'turn-${row.id}')),
+                  child: RowView(row),
+                ),
               );
             },
           ),

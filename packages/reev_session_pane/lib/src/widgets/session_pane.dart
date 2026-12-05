@@ -33,6 +33,7 @@ class SessionPane extends StatelessWidget {
     this.slashSource,
     this.onWhiteboardMentionSelected,
     this.rowBuilder,
+    this.revealRow,
     this.composerBuilder,
     this.statusPanelBuilder,
     this.topNoticeBuilder,
@@ -44,6 +45,9 @@ class SessionPane extends StatelessWidget {
     this.genUiSessionId,
   });
   final RowBuilder? rowBuilder;
+
+  /// Find's scroll request: the row id to bring into view, read once per change.
+  final ValueListenable<String?>? revealRow;
   final ComposerBuilder? composerBuilder;
 
   /// Session status card above the composer dock (reference
@@ -114,7 +118,8 @@ class SessionPane extends StatelessWidget {
             onWhiteboardMentionSelected: onWhiteboardMentionSelected,
             embedded: embedded,
             headerStyle: headerStyle,
-            topNoticeBuilder: topNoticeBuilder),
+            topNoticeBuilder: topNoticeBuilder,
+            revealRow: revealRow),
       ),
     );
   }
@@ -133,7 +138,8 @@ class _Body extends StatefulWidget {
       this.topNoticeBuilder,
       this.mentionSource,
       this.slashSource,
-      this.onWhiteboardMentionSelected});
+      this.onWhiteboardMentionSelected,
+      this.revealRow});
   final bool showTaskList;
   final bool embedded;
   final PaneHeaderStyle? headerStyle;
@@ -143,6 +149,7 @@ class _Body extends StatefulWidget {
   final ComposerMentionSource? mentionSource;
   final ComposerSlashSource? slashSource;
   final void Function(String boardId)? onWhiteboardMentionSelected;
+  final ValueListenable<String?>? revealRow;
   final SessionPaneController controller;
   final SessionPaneState st;
   final ChipSource? chipSource;
@@ -241,6 +248,7 @@ class _BodyState extends State<_Body> {
                     : TimelineView(
                         // Rows as they will be read: engine system-reminder
                         // blocks hidden, a row that was only a block dropped.
+                        revealRow: widget.revealRow,
                         rows: sanitizeRows(st.rows),
                         hasOlder: st.hasOlder,
                         onLoadOlder: c.loadOlder,

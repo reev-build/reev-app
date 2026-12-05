@@ -253,7 +253,7 @@ impl Engine {
                 let out: Vec<Value> = v.iter().map(|m| {
                     let ls = live.get(&m.session_id);
                     let st = ls.map(|x| *x.status.lock().unwrap_or_else(|e| e.into_inner())).unwrap_or(Status::Idle);
-                    info_live(m, st, ls.map(|x| x.as_ref()))
+                    info_live(m, st, ls)
                 }).collect();
                 Ok(json!({"sessions": out}))
             }

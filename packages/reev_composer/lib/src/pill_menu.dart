@@ -22,6 +22,8 @@ class ComposerPillMenu<T> extends StatelessWidget {
     this.chevronSize = 18,
     this.collapsed = false,
     this.collapsedColor,
+    this.compact = false,
+    this.compactIcon,
     this.menuKey,
     this.onOpened,
     this.drillDown = false,
@@ -38,6 +40,15 @@ class ComposerPillMenu<T> extends StatelessWidget {
   /// Focused home composer: the trigger shrinks to a cube icon plus a green
   /// bar (old app). Still opens the same menu.
   final bool collapsed;
+
+  /// Icon-only form: the row has no room for the trigger's word
+  /// (reference useComposerToolbarFit collapses the effort control to an
+  /// icon before a model name is ever cut).
+  final bool compact;
+
+  /// Drawn in [compact]; defaults to the brain glyph the reference uses for
+  /// the thought control.
+  final Widget? compactIcon;
   final Color? collapsedColor;
   /// Dimmer text after the label (the model switcher's thought level, "On").
   final String? triggerSuffix;
@@ -148,8 +159,18 @@ class ComposerPillMenu<T> extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: ReevPill.hitHeight, minWidth: ReevPill.hitHeight),
           child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(horizontal: ReevSpacing.s2),
-            child: collapsed
+            padding: compact
+                ? EdgeInsets.zero
+                : const EdgeInsetsDirectional.symmetric(horizontal: ReevSpacing.s2),
+            child: compact
+                ? Center(
+                    widthFactor: 1,
+                    heightFactor: 1,
+                    child: compactIcon ??
+                        Icon(Icons.psychology_outlined,
+                            size: 20, color: colors.foregroundSubtle),
+                  )
+                : collapsed
                 ? Row(mainAxisSize: MainAxisSize.min, children: [
                     CustomPaint(
                         size: const Size.square(16),
@@ -485,4 +506,20 @@ class _CubePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CubePainter o) => o.color != color;
+}
+
+/// Natural width of a pill trigger showing [label], without laying the pill
+/// out: the horizontal padding, the text at the pill's own style, and the
+/// chevron. A caller that has to decide whether a row still has room for the
+/// word measures with this instead of guessing at a threshold.
+double pillTriggerWidth(BuildContext context, String label,
+    {double chevronSize = 18, TextStyle? labelStyle}) {
+  final style = labelStyle ??
+      context.typography.base.copyWith(fontWeight: FontWeight.w500);
+  final tp = TextPainter(
+    text: TextSpan(text: label, style: style),
+    maxLines: 1,
+    textDirection: Directionality.of(context),
+  )..layout();
+  return ReevSpacing.s2 * 2 + tp.width + chevronSize;
 }

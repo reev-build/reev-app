@@ -27,6 +27,7 @@ impl Engine {
     /// The session's system prompt: the configured prompt plus the project instructions block, frozen at first use.
     pub(crate) fn system_for(&self, s: &Arc<Session>) -> Option<String> {
         let base = self.system_base(s);
+        let base = self.with_twop_section(s, base);
         let base = match s.meta.lock().unwrap_or_else(|e| e.into_inner()).system_suffix.clone().filter(|x| !x.trim().is_empty()) {
             Some(sfx) => Some(match base {
                 Some(b) => format!("{b}\n\n{sfx}"),
@@ -40,6 +41,25 @@ impl Engine {
         Some(match base {
             Some(b) => format!("{b}\n\n{}", crate::text::REPLY_LANGUAGE_RULE),
             None => crate::text::REPLY_LANGUAGE_RULE.to_string(),
+        })
+    }
+
+    /// 2P mode: append the "Database Analysis Mode (2P)" section after the base prompt and project instructions, only
+    /// for a twop session that is not a workflow actor and has no session-level system override (the reference builds
+    /// the section inside the default-system-prompt path, so a custom prompt skips it). Any other mode: unchanged.
+    fn with_twop_section(&self, s: &Arc<Session>, base: Option<String>) -> Option<String> {
+        let Some(src) = self.0.cfg.twop_context.clone() else { return base };
+        let (twop, actor, overridden) = {
+            let m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+            (m.mode == Mode::Twop, m.kind() == SessionKind::WorkflowActor, m.system_override.as_deref().is_some_and(|x| !x.trim().is_empty()))
+        };
+        if !twop || actor || overridden {
+            return base;
+        }
+        let Some(section) = src().and_then(|c| crate::twop::build_section(&c)) else { return base };
+        Some(match base {
+            Some(b) if !b.is_empty() => format!("{b}\n\n{section}"),
+            _ => section,
         })
     }
 

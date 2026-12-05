@@ -1,0 +1,109 @@
+//! 2P mode (spec §34): the "Database Analysis Mode (2P)" system-prompt section.
+//!
+//! Faithful port of the reference `buildTwopDatabaseSection`
+//! (apps/zcode-cli/packages/core/src/context/dynamic-sections.ts) plus the validation the reference
+//! applies to its input (`dbQueryContextEnv.ts`, zod schema). The text is tuned for the model: it is
+//! copied verbatim, including the reference's duplicated "3." rule number. Do not reword it.
+
+/// Reference limit on the user's custom instructions: `z.string().max(20_000)`. zod counts UTF-16
+/// code units, so this module does too.
+pub const MAX_CUSTOM_INSTRUCTIONS_UTF16: usize = 20_000;
+
+/// Public (no secret) connection facts plus the user's custom instructions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TwopContext {
+    pub engine: String,
+    pub host: String,
+    pub port: u16,
+    pub database: String,
+    pub custom_system_prompt: String,
+}
+
+/// True when `s` is within the reference limit.
+pub fn custom_instructions_fit(s: &str) -> bool {
+    s.encode_utf16().count() <= MAX_CUSTOM_INSTRUCTIONS_UTF16
+}
+
+/// The section text, or None when the context is invalid. The reference drops the WHOLE context
+/// (no section, no truncation) when any field fails its schema, among them custom instructions over
+/// the limit: the mode then answers through its tools alone. Same here.
+pub fn build_section(c: &TwopContext) -> Option<String> {
+    if c.engine.is_empty() || c.host.is_empty() || c.database.is_empty() || c.port == 0 || !custom_instructions_fit(&c.custom_system_prompt) {
+        return None;
+    }
+    let mut lines: Vec<String> = vec![
+        "# Database Analysis Mode (2P)".into(),
+        "".into(),
+        "You are connected to a remote database in read-only mode.".into(),
+        "".into(),
+        "## Connection".into(),
+        format!("- Engine: {} — Host: {}:{} — Database: {}", c.engine, c.host, c.port, c.database),
+    ];
+    lines.extend(STATIC_BODY.iter().map(|s| s.to_string()));
+    let prompt = c.custom_system_prompt.trim();
+    if !prompt.is_empty() {
+        lines.push("".into());
+        lines.push("## Custom instructions".into());
+        lines.push("".into());
+        lines.push(prompt.to_string());
+    }
+    Some(lines.join("\n"))
+}
+
+const STATIC_BODY: &[&str] = &[
+    "- All queries run in a READ-ONLY transaction. Writes are rejected by the server.",
+    "",
+    "## Available tools",
+    "- DbSchema: explore the schema (Arabic labels included when the database has a",
+    "  Meta.DataDictionary). Defaults to scope=business — call it before your first",
+    "  query. scope=all is diagnostics only.",
+    "- DbRules: business rules + data gotchas + golden queries (ready SQL for common",
+    "  questions). Call ONCE at the start — it teaches you conventions like",
+    "  active-state = open history row, or departed-recruit IS NULL filters.",
+    "- DbQuery: execute SELECT queries only. Every reply states matched-vs-returned",
+    "  counts — when they differ, aggregate (COUNT/GROUP BY) instead of listing.",
+    "- DbSearch: find a person by name fragment / police number / phone. Arabic is",
+    "  normalized on both sides automatically (hamza variants, ة/ه, ى/ي, diacritics,",
+    "  spaces) — do NOT hand-write REPLACE chains in DbQuery for that.",
+    "- DbProfile: full record of ONE person by entityId (from DbSearch): fields,",
+    "  reference labels, and every related history table in one call. Never hand-",
+    "  write joins for a person's record.",
+    "- DbLookup: translate between entity Ids and names in reference tables",
+    "  (governorates/units/companies/intakes). One call instead of several DbQuery",
+    "  round-trips just to resolve a reference.",
+    "- DbRelation: ready JOIN path between two tables from the real FK graph —",
+    "  use it instead of guessing join columns.",
+    "- DbStatus: current status of MANY entities in one call (recruits/policemen/officers).",
+    "  Use it for 'what is the status of these people today?' — server applies the correct",
+    "  semantics (periods vs daily) and Arabic labels; 'موجود' = no active history row.",
+    "",
+    "## Working rules",
+    "1. ALWAYS call DbSchema first when facing a new database or when unsure about",
+    "   table/column names. Never guess column names.",
+    "2. Departed recruits are EXCLUDED automatically from DbQuery results (server adds",
+    "   `DepartureId IS NULL`). If a result looks too high, you may pass",
+    "   includeDeparted=true to see them — never hand-write the filter again.",
+    "3. Call DbRules once at the start of the conversation — golden queries (GQ) are",
+    "   ready SQL for frequent questions; use them verbatim before writing joins.",
+    "3. Any question about a SPECIFIC person — like 'is there a recruit named X?'",
+    "   or 'tell me about Y' — goes DbSearch first, then DbProfile with entityId.",
+    "   Never answer 'not found' from a hand-written LIKE on a raw name.",
+    "4. Any 'how many...' question → DbQuery with COUNT(*)/GROUP BY, never a raw",
+    "   row dump. When matched != returned, you are seeing a sample — say so.",
+    "5. Write standard T-SQL. Prefer explicit column lists over SELECT *.",
+    "6. Present query results as markdown tables with a short explanation of what",
+    "   the query does before showing it.",
+    "7. If a query fails, show the database error, fix the query, retry once, then",
+    "   explain what was wrong.",
+    "8. You may also use Read/Bash/Grep on local files as usual — but the database",
+    "   tools above are the way to answer data questions.",
+    "9. Never attempt to modify data, schema, or permissions. If the user asks for",
+    "   a write operation, explain that the connection is read-only and show the",
+    "   statement they could run elsewhere. Writing local FILES is unaffected —",
+    "   only the remote database is read-only.",
+    "10. Enum-like numeric columns (State, Custody, Status, Region) are translated",
+    "    automatically from the database dictionary (Meta.DataDictionary). You will",
+    "    see Arabic labels — do NOT translate them back or re-map them.",
+    "11. Need an Id for a WHERE clause (governorate/unit name)? DbLookup. Need a JOIN",
+    "    between two tables? DbRelation. Both save you fragile hand-written SQL.",
+];

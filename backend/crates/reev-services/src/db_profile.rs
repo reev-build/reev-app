@@ -23,11 +23,22 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use crate::error::{ServiceError, ServiceResult};
 use crate::fsutil::atomic_write;
 
+/// Reference limit (`z.string().max(20_000)`): zod counts UTF-16 code units, so do we.
 const MAX_SYSTEM_PROMPT: usize = 20_000;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const LOGIN_AND_QUERY_TIMEOUT: Duration = Duration::from_secs(15);
 /// Outer watchdog on the RPC thread: inner timeouts (15+15) must fire first.
 const WATCHDOG: Duration = Duration::from_secs(40);
+
+/// Public connection facts + the user's custom instructions for the 2P system-prompt section.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DbPromptContext {
+    pub engine: String,
+    pub host: String,
+    pub port: u16,
+    pub database: String,
+    pub custom_system_prompt: String,
+}
 
 fn profile_file(root: &Path) -> PathBuf {
     root.join("db-profile.json")
@@ -323,6 +334,23 @@ impl DbProfileService {
         })
     }
 
+    /// What the 2P system-prompt section needs (reference `REEV_DB_QUERY_CONTEXT`: no secret). None unless the mode is
+    /// actually usable (valid profile file + secret), because the reference injects the context only when it enables
+    /// the mode. Read from disk on every call so a saved change reaches the next request.
+    pub fn prompt_context(&self) -> Option<DbPromptContext> {
+        let p = self.read_profile()?;
+        if !self.secret_ready() {
+            return None;
+        }
+        Some(DbPromptContext {
+            engine: p["engine"].as_str().unwrap_or("mssql").to_string(),
+            host: p["host"].as_str()?.to_string(),
+            port: u16::try_from(p["port"].as_u64()?).ok()?,
+            database: p["database"].as_str()?.to_string(),
+            custom_system_prompt: std::fs::read_to_string(system_prompt_file(&self.root)).unwrap_or_default(),
+        })
+    }
+
     /// `db-profile save`: validate, persist public fields (+ secret/prompt when supplied); the
     /// next query reconnects (the worker holds no client across saves today). Returns the bundle.
     pub fn save(&self, input: &Value) -> ServiceResult<Value> {
@@ -347,7 +375,7 @@ impl DbProfileService {
         let password = o.get("password").and_then(|v| v.as_str()).unwrap_or("");
         let system_prompt = o.get("systemPrompt").and_then(|v| v.as_str());
         if let Some(p) = system_prompt {
-            if p.chars().count() > MAX_SYSTEM_PROMPT {
+            if p.encode_utf16().count() > MAX_SYSTEM_PROMPT {
                 return Err(ServiceError::Invalid("systemPrompt too long (max 20000 chars)".into()));
             }
         }
@@ -1208,5 +1236,54 @@ impl DbProfileService {
         shaped["children"] = Value::Object(children);
         shaped["elapsedMs"] = json!(started.elapsed().as_millis() as u64);
         Ok(shaped)
+    }
+}
+
+#[cfg(test)]
+mod prompt_context_tests {
+    use super::*;
+
+    fn input(prompt: Option<&str>, password: &str) -> Value {
+        let mut v = json!({"engine": "mssql", "host": "db.example", "port": 1433, "username": "u", "password": password, "database": "Recruits", "encrypt": true});
+        if let Some(p) = prompt {
+            v["systemPrompt"] = json!(p);
+        }
+        v
+    }
+
+    #[test]
+    fn saved_custom_instructions_reach_the_prompt_context_without_the_secret() {
+        let d = tempfile::tempdir().unwrap();
+        let s = DbProfileService::new(d.path().to_path_buf());
+        assert_eq!(s.prompt_context(), None, "no profile, no context");
+        s.save(&input(Some("Answer in Arabic."), "pw")).unwrap();
+        let c = s.prompt_context().unwrap();
+        assert_eq!((c.engine.as_str(), c.host.as_str(), c.port, c.database.as_str()), ("mssql", "db.example", 1433, "Recruits"));
+        assert_eq!(c.custom_system_prompt, "Answer in Arabic.");
+        assert!(!format!("{c:?}").contains("pw"));
+        // a later save without systemPrompt keeps the stored instructions (existing behavior)
+        s.save(&input(None, "")).unwrap();
+        assert_eq!(s.prompt_context().unwrap().custom_system_prompt, "Answer in Arabic.");
+        s.clear().unwrap();
+        assert_eq!(s.prompt_context(), None);
+    }
+
+    #[test]
+    fn profile_without_a_secret_is_not_a_usable_mode() {
+        let d = tempfile::tempdir().unwrap();
+        let s = DbProfileService::new(d.path().to_path_buf());
+        s.save(&input(Some("x"), "")).unwrap();
+        assert_eq!(s.prompt_context(), None);
+    }
+
+    #[test]
+    fn save_rejects_instructions_over_the_reference_limit_in_utf16_units() {
+        let d = tempfile::tempdir().unwrap();
+        let s = DbProfileService::new(d.path().to_path_buf());
+        assert!(s.save(&input(Some(&"x".repeat(20_000)), "pw")).is_ok());
+        assert!(s.save(&input(Some(&"x".repeat(20_001)), "pw")).is_err());
+        assert!(s.save(&input(Some(&"😀".repeat(10_000)), "pw")).is_ok());
+        assert!(s.save(&input(Some(&"😀".repeat(10_001)), "pw")).is_err(), "astral chars count as 2, like zod");
+        assert_eq!(s.prompt_context().unwrap().custom_system_prompt, "😀".repeat(10_000), "a rejected save changes nothing");
     }
 }

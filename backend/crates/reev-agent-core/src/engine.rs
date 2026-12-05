@@ -131,13 +131,17 @@ pub struct EngineConfig {
     /// Append `text::REPLY_LANGUAGE_RULE` to the system prompt: answer in the user's language, keep code, identifiers
     /// and paths in English and left-to-right. Frozen with the prompt, so it never moves the cache prefix. Default off.
     pub reply_language_rule: bool,
+    /// 2P mode (spec §34): live source of the connection facts + custom instructions for the "Database Analysis Mode (2P)"
+    /// system-prompt section (`twop::build_section`). Read on every request, used only by `twop` sessions (not workflow
+    /// actors, not sessions with a system override); None / Some(None) = no section.
+    pub twop_context: Option<Arc<dyn Fn() -> Option<crate::twop::TwopContext> + Send + Sync>>,
     pub memory_extractor: Option<Arc<dyn Fn(&str, &str, &[Message]) + Send + Sync>>,
     pub artifact_reader: Option<Arc<dyn Fn(&str) -> Option<String> + Send + Sync>>,
 }
 
 impl EngineConfig {
     pub fn new(store: Arc<dyn SessionStore>, model: Arc<dyn ModelClient>, tools: Arc<dyn ToolRuntime>) -> Self {
-        Self { store, model, tools, default_model: None, system_prompt: None, default_cwd: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 100, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], catalog_fn: None, generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, agent_listing: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, mention_reader: None, breaker: None, memory_extract: None, tier_ladder: None, session_reference_reminder: true, memory_store: None, memory_approval: true, subagent_limits: subwatch::SubagentLimits::default(), sanitize_untrusted_output: true, untrusted_output_cap_chars: 60_000, gen_ui: None, normalize_user_input: false, reply_language_rule: false }
+        Self { store, model, tools, default_model: None, system_prompt: None, default_cwd: None, max_steps: 200, permission_timeout: None, context_window: None, compact_threshold_pct: 100, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], catalog_fn: None, generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, agent_listing: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, mention_reader: None, breaker: None, memory_extract: None, tier_ladder: None, session_reference_reminder: true, memory_store: None, memory_approval: true, subagent_limits: subwatch::SubagentLimits::default(), sanitize_untrusted_output: true, untrusted_output_cap_chars: 60_000, gen_ui: None, normalize_user_input: false, reply_language_rule: false, twop_context: None }
     }
 }
 

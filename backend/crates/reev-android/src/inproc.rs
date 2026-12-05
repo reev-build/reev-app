@@ -756,6 +756,19 @@ pub fn build_production_agent(
     // Arabic-first (ar UX doc): normalized model copy of user input, reply-language rule; stored text is untouched
     ecfg.normalize_user_input = true;
     ecfg.reply_language_rule = true;
+    // 2P mode (spec §34): the "Database Analysis Mode (2P)" system-prompt section reads the saved profile + custom instructions.
+    {
+        let sa = services_arc.clone();
+        ecfg.twop_context = Some(Arc::new(move || {
+            sa.db_profile.prompt_context().map(|c| reev_agent_core::twop::TwopContext {
+                engine: c.engine,
+                host: c.host,
+                port: c.port,
+                database: c.database,
+                custom_system_prompt: c.custom_system_prompt,
+            })
+        }));
+    }
     // Subagent-run policy (context thresholds, compact/handoff/stop directives) over the shared store.
     {
         let sa = services_arc.clone();

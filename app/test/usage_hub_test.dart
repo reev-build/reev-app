@@ -7,11 +7,13 @@ import 'package:reev_state/reev_state.dart' as rs;
 void main() {
   test('usage summary is called with an argument ARRAY holding one object', () async {
     String? method;
-    Object? sent;
+    // Two calls now, one per grouping: the store groups by a single dimension
+    // per call, so the page asks for the day series and then the model shares.
+    final sentCalls = <Object?>[];
     final c = ProviderContainer(overrides: [
       hostRpcArgsProvider.overrideWith((_) => (m, args) async {
             method = m;
-            sent = args;
+            sentCalls.add(args);
             return {
               'total': {'calls': 0},
               'groups': [],
@@ -21,9 +23,17 @@ void main() {
     addTearDown(c.dispose);
     final v = await c.read(usageSummaryProvider.future);
     expect(method, 'host/usage/summary');
-    expect(sent, isA<List>());
-    expect(sent, [
+    expect(sentCalls, hasLength(2));
+    for (final sent in sentCalls) {
+      expect(sent, isA<List>());
+      expect(sent, hasLength(1));
+      expect((sent as List).single, isA<Map>());
+    }
+    expect(sentCalls[0], [
       {'range': 'all', 'groupBy': 'day'},
+    ]);
+    expect(sentCalls[1], [
+      {'range': 'all', 'groupBy': 'model'},
     ]);
     expect(v!.snapshot, isNull); // empty store: ready, no snapshot
   });

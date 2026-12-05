@@ -89,6 +89,39 @@ class _TimelineViewState extends State<TimelineView> {
 
   /// Id of the newest row shown while the user reads history; newer rows wait
   /// until they return to the bottom (or send a message).
+  /// Window size and list viewport height at the last frame. A window resize
+  /// (rotation) changes the viewport height, and because this list is
+  /// `reverse: true` the offset is measured from the bottom end: everything
+  /// moves up by the delta and the row being read walks off the top of the
+  /// screen. A panel taking height above the list changes the viewport height
+  /// too, and must NOT be compensated - the anchoring already holds the line
+  /// there (see the note above the ListView.builder) - which is why the
+  /// trigger is the window size and not the viewport. Content-extent changes
+  /// never move the window, so they never compensate.
+  Size? _lastWindow;
+  double? _lastViewportH;
+
+  /// Holds the reading position across a window resize: Ahmed's ruling on
+  /// rotation is that the row the user is reading keeps its place relative to
+  /// the top of the viewport, in both directions. Pinned at the newest row
+  /// (offset 0) the anchoring is already right and scrolling here would drag
+  /// the reader off the bottom end, so that case returns early.
+  void _compensateWindowResize(Size window) {
+    if (!mounted || !_scroll.hasClients) return;
+    final p = _scroll.position;
+    final h = p.viewportDimension;
+    final lastWindow = _lastWindow;
+    final lastH = _lastViewportH;
+    _lastWindow = window;
+    _lastViewportH = h;
+    if (lastWindow == null || lastH == null || lastWindow == window) return;
+    if (p.pixels <= 0.5) return;
+    final delta = lastH - h;
+    if (delta.abs() < 0.5) return;
+    final target = (p.pixels + delta).clamp(0.0, p.maxScrollExtent);
+    if ((target - p.pixels).abs() > 0.5) _scroll.jumpTo(target);
+  }
+
   String? _frozenLastId;
   List<ConversationRow>? _viewFor;
   String? _viewId;
@@ -326,8 +359,10 @@ class _TimelineViewState extends State<TimelineView> {
     final base = total - n; // rows[base..total) are mounted
     final hidden = base > 0;
     final extra = (hidden || widget.hasOlder) ? 1 : 0;
+    final window = MediaQuery.sizeOf(context);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scroll.hasClients) return;
+      _compensateWindowResize(window);
       final over = _scroll.position.maxScrollExtent > 0.5;
       if (over == _fits) setState(() => _fits = !over);
     });

@@ -75,6 +75,7 @@ The range starts at `b25d246` (webfetch links, itself placed tonight and superse
 | 61 | `21233bb` | ci(gates): the shadow guard covers the resolver and the allowlist method | class Resolver and fun allows( each resolve once in the tree |
 | 62 | `71636ea` | fix(fts): the recovery existed and the failure that needed it could not reach it | the lane's mutation check is the lane's, not re-run here |
 | 63 | `982149c` | fix(fts): the per-session bound stops deleting the coverage it was meant to bound | measured on the lane's box, not re-run here |
+| 64 | `99abe20` | fix(pane): a rotation keeps the reading row, keyed on the window and not the viewport | case 3 of 4; composer draft and caret across a rebuild, an open sheet re-measuring, landscape with the keyboard open, a non-rotation window resize and non-English locales are all uncovered |
 
 ## Open, so a wake does not have to rediscover it
 

@@ -13,9 +13,13 @@ apk="${1:?usage: check_apk_abis.sh APK \"abi1[ abi2]\"}"
 expected="${2:?expected ABI list}"
 
 case "$apk" in
-  # The emulator demo APKs are debug builds under another name (reev-demo-*.apk):
-  # same JIT, same missing libapp.so, same validation layer.
-  *-debug.apk|*-demo-*.apk)
+  # The emulator demo APKs are debug builds under another name. The pattern is
+  # the fixture name itself, reev-demo-<screen>.apk, with a leading * so it also
+  # matches when the guard is handed a path rather than a bare name. A bare
+  # `*-demo-*.apk` matched a release demo too (reev-x64-demo-release.apk) and
+  # gave it the debug allowlist, so its own libapp.so came back as an unknown
+  # library: emu-debug-apks run 47538281169, job apk-x64 (x64-demo).
+  *-debug.apk|*reev-demo-*.apk)
     mode=debug
     required="libflutter.so libreev_android.so"
     allowed_extra="libdartjni.so libVkLayer_khronos_validation.so"

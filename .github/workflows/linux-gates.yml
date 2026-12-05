@@ -134,6 +134,13 @@ jobs:
       CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v4
+      - name: abi guard selftest
+        # The guard picks debug or release from the APK's file name, and a wrong
+        # choice is silent. This selftest builds throwaway APKs and asserts the
+        # verdict for each shape, so a pattern change cannot quietly misclassify
+        # a release build again. Runs here because this job already gates on
+        # android file changes.
+        run: bash app/android/scripts/check_apk_abis_selftest.sh
       - uses: dtolnay/rust-toolchain@1.90.0
         with:
           targets: aarch64-linux-android

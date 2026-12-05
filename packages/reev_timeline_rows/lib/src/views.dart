@@ -13,6 +13,21 @@ int? _i(Object? v) => v is num ? v.toInt() : null;
 List<dynamic> _l(Object? v) => v is List ? v : const [];
 double? _d(Object? v) => v is num ? v.toDouble() : null;
 
+/// The display name of a row attachment.
+///
+/// Reference rows carry `fileName`; older payloads carry `filename`, `name` or
+/// `displayName`. All four are accepted, canonical first: reading only the
+/// lower-case spellings is what made a real attachment render as the literal
+/// word "attachment".
+String _attachmentName(Object? a) {
+  if (a is! Map) return 'attachment';
+  for (final k in const ['fileName', 'filename', 'name', 'displayName']) {
+    final v = a[k];
+    if (v is String && v.isNotEmpty) return v;
+  }
+  return 'attachment';
+}
+
 class RowBase {
   RowBase(RowMap r)
       : rowId = _i(r['rowId']) ?? 0,
@@ -47,8 +62,7 @@ class UserInputView extends RowBase {
             if (a is Map) a.cast<String, dynamic>(),
         ],
         attachments = [
-          for (final a in _l(r['attachments']))
-            if (a is Map) _s(a['filename'] ?? a['name'] ?? a['displayName'], 'attachment'),
+          for (final a in _l(r['attachments'])) _attachmentName(a),
         ],
         botGroupSource = botGroupSourceOf(r['source']);
   final String text;

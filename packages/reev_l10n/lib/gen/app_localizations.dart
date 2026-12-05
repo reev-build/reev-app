@@ -77,8 +77,7 @@ abstract class ReevL10n {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -86,9 +85,7 @@ abstract class ReevL10n {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
     delegate,
-    GlobalMaterialLocalizations.delegate,
-    GlobalCupertinoLocalizations.delegate,
-    GlobalWidgetsLocalizations.delegate,
+    ...GlobalMaterialLocalizations.delegates,
   ];
 
   /// A list of this localizations delegate's supported locales.
@@ -20172,8 +20169,16 @@ abstract class ReevL10n {
   /// **'Google Live API'**
   String get settingsModelProviderApiFormatTitleGoogleLiveApi;
 
+  /// Toggle label for api.audioTranscription on a google-liveapi provider
+  ///
+  /// In en, this message translates to:
+  /// **'Audio transcription'**
   String get settingsModelProviderAudioTranscription;
 
+  /// Hint under the audio transcription toggle
+  ///
+  /// In en, this message translates to:
+  /// **'Transcribe spoken input to text. Off by default. Only used by Google Live API providers.'**
   String get settingsModelProviderAudioTranscriptionHint;
 
   /// Source key: settings.modelProvider.anthropicEndpoint
@@ -23203,8 +23208,20 @@ abstract class ReevL10n {
   /// Source key: settings.modelProvider.reasoningLevelsOrdered
   ///
   /// In en, this message translates to:
-  /// **'Reasoning levels (low to high)'**
+  /// **'Reasoning levels'**
   String get settingsModelProviderReasoningLevelsOrdered;
+
+  /// Banner when the engine rejects a send because the model does not offer the selected reasoning level (reasoning-level-missing).
+  ///
+  /// In en, this message translates to:
+  /// **'This model cannot run the selected reasoning level. Choose a level or another model.'**
+  String get chatModelReasoningLevelMissing;
+
+  /// Banner when the engine rejects a send because the model has no reasoning levels (reasoning-level-not-supported).
+  ///
+  /// In en, this message translates to:
+  /// **'This model does not support reasoning levels. Choose another model.'**
+  String get chatModelReasoningLevelNotSupported;
 
   /// Source key: settings.modelProvider.reasoningLevelAdd
   ///
@@ -23421,8 +23438,6 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Built from local app session history.'**
   String get settingsUsageSectionDescription;
-
-
 
   /// Source key: settings.usage.sectionDescriptionRemote
   ///
@@ -24828,6 +24843,43 @@ abstract class ReevL10n {
   /// **'Delete provider'**
   String get settingsModelProviderDeleteConfirmAction;
 
+  /// Source key: settings.modelProvider.removeKey
+  ///
+  /// In en, this message translates to:
+  /// **'Remove key'**
+  String get settingsModelProviderRemoveKey;
+
+  /// Source key: settings.modelProvider.testConnection
+  ///
+  /// In en, this message translates to:
+  /// **'Test connection'**
+  String get settingsModelProviderTestConnection;
+
+  /// Source key: settings.modelProvider.testConnection.running
+  ///
+  /// In en, this message translates to:
+  /// **'Testing connection…'**
+  String get settingsModelProviderTestConnectionRunning;
+
+  /// Source key: settings.modelProvider.testConnection.success
+  ///
+  /// In en, this message translates to:
+  /// **'Connected to {provider}'**
+  String settingsModelProviderTestConnectionSuccess(String provider);
+
+  /// Source key: settings.modelProvider.testConnection.failed
+  ///
+  /// In en, this message translates to:
+  /// **'Connection failed for {provider}: {reason}'**
+  String settingsModelProviderTestConnectionFailed(
+      String provider, String reason);
+
+  /// Source key: settings.modelProvider.baseUrlInvalid
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a full URL, like https://api.example.com/v1'**
+  String get settingsModelProviderBaseUrlInvalid;
+
   /// Source key: settings.modelProvider.testModel
   ///
   /// In en, this message translates to:
@@ -24878,43 +24930,6 @@ abstract class ReevL10n {
   /// **'Failed to connect {provider} / {model}: {reason}'**
   String settingsModelProviderTestModelFailedWithIdentity(
       String model, String provider, String reason);
-
-  /// Source key: settings.modelProvider.removeKey
-  ///
-  /// In en, this message translates to:
-  /// **'Remove key'**
-  String get settingsModelProviderRemoveKey;
-
-  /// Source key: settings.modelProvider.testConnection
-  ///
-  /// In en, this message translates to:
-  /// **'Test connection'**
-  String get settingsModelProviderTestConnection;
-
-  /// Source key: settings.modelProvider.testConnection.running
-  ///
-  /// In en, this message translates to:
-  /// **'Testing connection…'**
-  String get settingsModelProviderTestConnectionRunning;
-
-  /// Source key: settings.modelProvider.testConnection.success
-  ///
-  /// In en, this message translates to:
-  /// **'Connected to {provider}'**
-  String settingsModelProviderTestConnectionSuccess(String provider);
-
-  /// Source key: settings.modelProvider.testConnection.failed
-  ///
-  /// In en, this message translates to:
-  /// **'Connection failed for {provider}: {reason}'**
-  String settingsModelProviderTestConnectionFailed(
-      String provider, String reason);
-
-  /// Source key: settings.modelProvider.baseUrlInvalid
-  ///
-  /// In en, this message translates to:
-  /// **'Enter a full URL, like https://api.example.com/v1'**
-  String get settingsModelProviderBaseUrlInvalid;
 
   /// Source key: settings.modelProvider.testModel.localWorkspaceUnavailable
   ///
@@ -30988,14 +31003,6 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Choose model'**
   String get chatToolbarModelLabel;
-
-  /// In en, this message translates to:
-  /// **'This model cannot run the selected reasoning level. Choose a level or another model.'**
-  String get chatModelReasoningLevelMissing;
-
-  /// In en, this message translates to:
-  /// **'This model does not support reasoning levels. Choose another model.'**
-  String get chatModelReasoningLevelNotSupported;
 
   /// Source key: chat.toolbar.draftConfigWriteFailed
   ///
@@ -42640,9 +42647,15 @@ abstract class ReevL10n {
   String get composerBlocked;
 
   /// Composer: the selected model has thinking levels and none is chosen yet
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a thinking level'**
   String get composerChooseThought;
 
   /// Composer toolbar pill: short form of composerChooseThought
+  ///
+  /// In en, this message translates to:
+  /// **'Choose level'**
   String get composerChooseLevel;
 
   /// Source key: composer.connectionLost

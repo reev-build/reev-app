@@ -13575,8 +13575,15 @@ class ReevL10nEn extends ReevL10n {
       'Reasoning level option spec JSON';
 
   @override
-  String get settingsModelProviderReasoningLevelsOrdered =>
-      'Reasoning levels (low to high)';
+  String get settingsModelProviderReasoningLevelsOrdered => 'Reasoning levels';
+
+  @override
+  String get chatModelReasoningLevelMissing =>
+      'This model cannot run the selected reasoning level. Choose a level or another model.';
+
+  @override
+  String get chatModelReasoningLevelNotSupported =>
+      'This model does not support reasoning levels. Choose another model.';
 
   @override
   String get settingsModelProviderReasoningLevelAdd => 'Add reasoning level';
@@ -13700,8 +13707,6 @@ class ReevL10nEn extends ReevL10n {
   @override
   String get settingsUsageSectionDescription =>
       'Built from local app session history.';
-
-
 
   @override
   String get settingsUsageSectionDescriptionRemote =>
@@ -14517,6 +14522,31 @@ class ReevL10nEn extends ReevL10n {
   String get settingsModelProviderDeleteConfirmAction => 'Delete provider';
 
   @override
+  String get settingsModelProviderRemoveKey => 'Remove key';
+
+  @override
+  String get settingsModelProviderTestConnection => 'Test connection';
+
+  @override
+  String get settingsModelProviderTestConnectionRunning =>
+      'Testing connection…';
+
+  @override
+  String settingsModelProviderTestConnectionSuccess(String provider) {
+    return 'Connected to $provider';
+  }
+
+  @override
+  String settingsModelProviderTestConnectionFailed(
+      String provider, String reason) {
+    return 'Connection failed for $provider: $reason';
+  }
+
+  @override
+  String get settingsModelProviderBaseUrlInvalid =>
+      'Enter a full URL, like https://api.example.com/v1';
+
+  @override
   String get settingsModelProviderTestModel => 'Test model';
 
   @override
@@ -14551,31 +14581,6 @@ class ReevL10nEn extends ReevL10n {
       String model, String provider, String reason) {
     return 'Failed to connect $provider / $model: $reason';
   }
-
-  @override
-  String get settingsModelProviderRemoveKey => 'Remove key';
-
-  @override
-  String get settingsModelProviderTestConnection => 'Test connection';
-
-  @override
-  String get settingsModelProviderTestConnectionRunning =>
-      'Testing connection…';
-
-  @override
-  String settingsModelProviderTestConnectionSuccess(String provider) {
-    return 'Connected to $provider';
-  }
-
-  @override
-  String settingsModelProviderTestConnectionFailed(
-      String provider, String reason) {
-    return 'Connection failed for $provider: $reason';
-  }
-
-  @override
-  String get settingsModelProviderBaseUrlInvalid =>
-      'Enter a full URL, like https://api.example.com/v1';
 
   @override
   String get settingsModelProviderTestModelLocalWorkspaceUnavailable =>
@@ -18002,14 +18007,6 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String get chatToolbarModelLabel => 'Choose model';
-
-  @override
-  String get chatModelReasoningLevelMissing =>
-      'This model cannot run the selected reasoning level. Choose a level or another model.';
-
-  @override
-  String get chatModelReasoningLevelNotSupported =>
-      'This model does not support reasoning levels. Choose another model.';
 
   @override
   String get chatToolbarDraftConfigWriteFailed =>
@@ -24783,11 +24780,9 @@ class ReevL10nEn extends ReevL10n {
   @override
   String get composerBlocked => 'Not allowed right now.';
 
-  /// Composer: the selected model has thinking levels and none is chosen yet
   @override
   String get composerChooseThought => 'Choose a thinking level';
 
-  /// Composer toolbar pill: short form of composerChooseThought
   @override
   String get composerChooseLevel => 'Choose level';
 

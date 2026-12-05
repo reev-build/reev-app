@@ -13562,8 +13562,15 @@ class ReevL10nAr extends ReevL10n {
       'مواصفات خيار مستوى الاستدلال بصيغة JSON';
 
   @override
-  String get settingsModelProviderReasoningLevelsOrdered =>
-      'مستويات الاستدلال (من الأدنى إلى الأعلى)';
+  String get settingsModelProviderReasoningLevelsOrdered => 'مستويات التفكير';
+
+  @override
+  String get chatModelReasoningLevelMissing =>
+      'هذا الموديل لا يدعم مستوى التفكير المختار. اختر مستوى آخر أو موديلاً آخر.';
+
+  @override
+  String get chatModelReasoningLevelNotSupported =>
+      'هذا الموديل لا يدعم مستويات التفكير. اختر موديلاً آخر.';
 
   @override
   String get settingsModelProviderReasoningLevelAdd => 'إضافة مستوى استدلال';
@@ -13685,8 +13692,6 @@ class ReevL10nAr extends ReevL10n {
   @override
   String get settingsUsageSectionDescription =>
       'مبنية على سجل جلسات التطبيق المحلي.';
-
-
 
   @override
   String get settingsUsageSectionDescriptionRemote =>
@@ -14506,6 +14511,31 @@ class ReevL10nAr extends ReevL10n {
   String get settingsModelProviderDeleteConfirmAction => 'حذف المزوّد';
 
   @override
+  String get settingsModelProviderRemoveKey => 'إزالة المفتاح';
+
+  @override
+  String get settingsModelProviderTestConnection => 'اختبار الاتصال';
+
+  @override
+  String get settingsModelProviderTestConnectionRunning =>
+      'جارٍ اختبار الاتصال…';
+
+  @override
+  String settingsModelProviderTestConnectionSuccess(String provider) {
+    return 'تم الاتصال بـ ⁨$provider⁩';
+  }
+
+  @override
+  String settingsModelProviderTestConnectionFailed(
+      String provider, String reason) {
+    return 'فشل الاتصال بـ ⁨$provider⁩: ⁨$reason⁩';
+  }
+
+  @override
+  String get settingsModelProviderBaseUrlInvalid =>
+      'أدخل رابطًا كاملًا، مثل https://api.example.com/v1';
+
+  @override
   String get settingsModelProviderTestModel => 'اختبار النموذج';
 
   @override
@@ -14540,31 +14570,6 @@ class ReevL10nAr extends ReevL10n {
       String model, String provider, String reason) {
     return 'فشل الاتصال بـ ⁨$provider⁩ / ⁨$model⁩: ⁨$reason⁩';
   }
-
-  @override
-  String get settingsModelProviderRemoveKey => 'إزالة المفتاح';
-
-  @override
-  String get settingsModelProviderTestConnection => 'اختبار الاتصال';
-
-  @override
-  String get settingsModelProviderTestConnectionRunning =>
-      'جارٍ اختبار الاتصال…';
-
-  @override
-  String settingsModelProviderTestConnectionSuccess(String provider) {
-    return 'تم الاتصال بـ ⁨$provider⁩';
-  }
-
-  @override
-  String settingsModelProviderTestConnectionFailed(
-      String provider, String reason) {
-    return 'فشل الاتصال بـ ⁨$provider⁩: ⁨$reason⁩';
-  }
-
-  @override
-  String get settingsModelProviderBaseUrlInvalid =>
-      'أدخل رابطًا كاملًا، مثل https://api.example.com/v1';
 
   @override
   String get settingsModelProviderTestModelLocalWorkspaceUnavailable =>
@@ -17979,14 +17984,6 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get chatToolbarModelLabel => 'اختيار النموذج';
-
-  @override
-  String get chatModelReasoningLevelMissing =>
-      'هذا الموديل لا يدعم مستوى التفكير المختار. اختر مستوى آخر أو موديلاً آخر.';
-
-  @override
-  String get chatModelReasoningLevelNotSupported =>
-      'هذا الموديل لا يدعم مستويات التفكير. اختر موديلاً آخر.';
 
   @override
   String get chatToolbarDraftConfigWriteFailed =>
@@ -24726,11 +24723,9 @@ class ReevL10nAr extends ReevL10n {
   @override
   String get composerBlocked => 'غير مسموح حاليًا.';
 
-  /// Composer: the selected model has thinking levels and none is chosen yet
   @override
   String get composerChooseThought => 'اختر مستوى التفكير';
 
-  /// Composer toolbar pill: short form of composerChooseThought
   @override
   String get composerChooseLevel => 'اختر المستوى';
 

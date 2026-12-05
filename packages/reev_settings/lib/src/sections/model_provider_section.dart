@@ -1952,20 +1952,162 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
   );
   late final Set<String> _inputs = {...widget.initialMeta.inputModalities};
   late final List<String> _levels = [...widget.initialMeta.reasoningLevels];
-  final _newLevel = TextEditingController();
-  bool _addingLevel = false;
 
-  /// Reference (ProviderModelReasoningLevelEditor): one add control that turns
-  /// into an inline field; Enter or blur commits, empty or duplicate does
-  /// nothing.
-  void _commitLevel() {
-    final v = _newLevel.text.trim();
+  /// Reference (ProviderModelReasoningLevelEditor): a level edits in place.
+  /// The index is into [_levels]; `_levels.length` means the add field at the
+  /// end of the row is open.
+  final _levelEdit = TextEditingController();
+  int? _editingLevel;
+
+  void _beginLevelEdit(int index) {
+    final value = index < _levels.length ? _levels[index] : '';
     setState(() {
-      if (v.isNotEmpty && !_levels.contains(v)) _levels.add(v);
-      _newLevel.clear();
-      _addingLevel = false;
+      _editingLevel = index;
+      _levelEdit.value = TextEditingValue(
+        text: value,
+        selection: TextSelection.collapsed(offset: value.length),
+      );
     });
   }
+
+  void _cancelLevelEdit() {
+    setState(() {
+      _editingLevel = null;
+      _levelEdit.clear();
+    });
+  }
+
+  /// Reference commitEdit: empty and duplicate commits change nothing, and
+  /// committing a level unchanged is not an edit at all - opening a level to
+  /// look at it must not rewrite the list.
+  void _commitLevelEdit() {
+    final index = _editingLevel;
+    if (index == null) return;
+    final value = _levelEdit.text.trim();
+    final duplicate = _levels
+        .asMap()
+        .entries
+        .any((entry) => entry.key != index && entry.value == value);
+    if (value.isEmpty || duplicate) {
+      _cancelLevelEdit();
+      return;
+    }
+    if (index < _levels.length && _levels[index] == value) {
+      _cancelLevelEdit();
+      return;
+    }
+    setState(() {
+      if (index >= _levels.length) {
+        _levels.add(value);
+      } else {
+        _levels[index] = value;
+      }
+      _editingLevel = null;
+      _levelEdit.clear();
+    });
+  }
+
+  /// Reference move(from, to): the dragged level takes the target's index.
+  void _moveLevel(int from, int to) {
+    if (from == to ||
+        from < 0 ||
+        to < 0 ||
+        from >= _levels.length ||
+        to >= _levels.length) {
+      return;
+    }
+    setState(() {
+      final value = _levels.removeAt(from);
+      _levels.insert(to, value);
+    });
+  }
+
+  /// Reference: the delete control is disabled at one level, because a model
+  /// with no levels left has no reasoning control at all.
+  void _deleteLevel(int index) {
+    if (_levels.length <= 1) return;
+    setState(() {
+      _levels.removeAt(index);
+      _editingLevel = null;
+      _levelEdit.clear();
+    });
+  }
+
+  /// The inline field for a level, shared by the rename path and the add path.
+  Widget _levelField() => SizedBox(
+        width: 132,
+        child: Focus(
+          onFocusChange: (hasFocus) {
+            if (!hasFocus && _editingLevel != null) _commitLevelEdit();
+          },
+          child: ReevTextField(
+            key: const ValueKey('reasoning-level-input'),
+            controller: _levelEdit,
+            autofocus: true,
+            mobileInputSafe: false,
+            onSubmitted: (_) => _commitLevelEdit(),
+          ),
+        ),
+      );
+
+  Widget _levelChip(int index, ReevL10n l) {
+    if (_editingLevel == index) return _levelField();
+    return DragTarget<int>(
+      onWillAcceptWithDetails: (details) => details.data != index,
+      onAcceptWithDetails: (details) => _moveLevel(details.data, index),
+      builder: (context, candidate, rejected) {
+        final chip = _levelChipBox(index, l, highlighted: candidate.isNotEmpty);
+        return LongPressDraggable<int>(
+          data: index,
+          feedback: Material(type: MaterialType.transparency, child: chip),
+          childWhenDragging: Opacity(opacity: 0.4, child: chip),
+          child: chip,
+        );
+      },
+    );
+  }
+
+  Widget _levelChipBox(int index, ReevL10n l, {required bool highlighted}) {
+    final c = context.colors;
+    final t = context.typography;
+    return Container(
+      constraints: const BoxConstraints(minHeight: 32),
+      padding: EdgeInsetsDirectional.only(
+        start: 12,
+        end: _levels.length > 1 ? 4 : 12,
+      ),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: highlighted ? c.foregroundSubtle : c.border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _beginLevelEdit(index),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Text(
+                _levels[index],
+                style: t.sm.copyWith(color: c.foreground),
+              ),
+            ),
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            tooltip: l.settingsModelProviderReasoningLevelDelete,
+            icon: Icon(Icons.close, size: 16, color: c.foregroundSubtle),
+            onPressed: _levels.length <= 1 ? null : () => _deleteLevel(index),
+          ),
+        ],
+      ),
+    );
+  }
+
   bool _advanced = false;
   String? _error;
 
@@ -1976,7 +2118,7 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
     _context.dispose();
     _maxOutput.dispose();
     _mapping.dispose();
-    _newLevel.dispose();
+    _levelEdit.dispose();
     super.dispose();
   }
 
@@ -2181,52 +2323,22 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
               ),
             ),
             if (_advanced) ...[
-              for (var i = 0; i < _levels.length; i++)
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        _levels[i],
-                        style: t.base.copyWith(
-                          color: c.foreground,
-                          fontFamily: 'monospace',
-                        ),
-                      ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  for (var i = 0; i < _levels.length; i++) _levelChip(i, l),
+                  if (_editingLevel == _levels.length)
+                    _levelField()
+                  else
+                    SettingsPillButton(
+                      label: l.settingsModelProviderReasoningLevelAdd,
+                      icon: Icons.add,
+                      onPressed: () => _beginLevelEdit(_levels.length),
                     ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      tooltip: l.settingsModelProviderReasoningLevelDelete,
-                      icon: Icon(
-                        Icons.close,
-                        size: 16,
-                        color: c.foregroundSubtle,
-                      ),
-                      onPressed: () => setState(() => _levels.removeAt(i)),
-                    ),
-                  ],
-                ),
-              if (_addingLevel)
-                Focus(
-                  onFocusChange: (has) {
-                    if (!has && _addingLevel) _commitLevel();
-                  },
-                  child: ReevTextField(
-                    key: const ValueKey('reasoning-level-input'),
-                    controller: _newLevel,
-                    autofocus: true,
-                    mobileInputSafe: false,
-                    onSubmitted: (_) => _commitLevel(),
-                  ),
-                )
-              else
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: SettingsPillButton(
-                    label: l.settingsModelProviderReasoningLevelAdd,
-                    icon: Icons.add,
-                    onPressed: () => setState(() => _addingLevel = true),
-                  ),
-                ),
+                ],
+              ),
               const SizedBox(height: 12),
               field(
                 l.settingsModelProviderReasoningLevelMapping,

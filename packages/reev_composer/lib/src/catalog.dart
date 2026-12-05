@@ -316,6 +316,21 @@ ToolbarSelection? resolveSelection(ModelCatalog c, Map<String, dynamic>? saved) 
   return ToolbarSelection(pid, m.id, level);
 }
 
+/// Put the draft back on the session's own model and level. Used when a pick could not be
+/// committed: the pill must show what the session actually has, not the level the user just
+/// tapped. Silence plus a truthful pill beats an error toast per failed tap.
+extension ComposerSelectionRevert on ComposerDraftNotifier {
+  void revertToSession(ModelCatalog c, Object? settings) {
+    final s = resolveSelection(c, currentSelectionFromSettings(settings, c));
+    if (s == null) return;
+    update((d) => d.copyWith(modelSelection: {
+          'providerId': s.providerId,
+          'modelId': s.modelId,
+          if (s.thoughtIndex != null) 'thought': s.thoughtIndex,
+        }));
+  }
+}
+
 extension ComposerSelectionWrite on ComposerDraftNotifier {
   void selectProvider(ModelCatalog c, String providerId) {
     final models = c.modelsOf(providerId);

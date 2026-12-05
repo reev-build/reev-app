@@ -996,7 +996,12 @@ class _State extends ConsumerState<ReevComposerView> {
                 }
                 draftN.selectThought(sel, i);
                 if (_k.sessionId != null) {
-                  unawaited(commitModelConfig(ref, _k.sessionId!, m, thoughtIndex: i));
+                  // A rejected level write used to be invisible: the pill kept showing a level the
+                  // session did not have. Revert to the session's own level instead of nagging.
+                  unawaited(commitModelConfig(ref, _k.sessionId!, m, thoughtIndex: i)
+                      .then((ok) {
+                    if (!ok) draftN.revertToSession(catalog, settings);
+                  }));
                 }
               },
             );

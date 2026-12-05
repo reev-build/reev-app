@@ -247,6 +247,13 @@ jobs:
           set -e
           for screen in session settings models; do
             echo "building $screen"
+            # Gradle's incremental zip writer edits an existing APK in place: a
+            # later, smaller build leaves the previous build's tail in the file
+            # with a clean central directory (d4edd0a, pipeline #28). Three demo
+            # builds share one output path, so wipe it before each one. Without
+            # this the settings and models APKs carried ~45 MB of dead bytes each
+            # and check_apk_abis.sh's dead-gap guard rejected them.
+            rm -rf build/app/outputs/flutter-apk
             flutter build apk --debug --target-platform android-x64 \
               --dart-define=REEV_DEMO=true --dart-define=REEV_DEMO_ROUTE="$screen"
             cp build/app/outputs/flutter-apk/app-debug.apk "../reev-demo-$screen.apk"

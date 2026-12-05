@@ -58,7 +58,7 @@ The range starts at `b25d246` (webfetch links, itself placed tonight and superse
 | 44 | `334d18d` | fix(engine): an unanswered permission prompt denies with "no answer" instead of pinning the turn | permission/elicitation timeout v2 - the settings read is reused, not re-parsed |
 | 45 | `5d1fa64` | test(protocol): a reattaching client is served the live session, not a rebuilt seed | asserts the seed provider is asked exactly once across two clients; first execution is the gate |
 | 46 | `6e0eaec` | Revert "feat(browser): the UA override, derived from the device rather than written down" | the re-cut carries that half byte-identically, so the tip gives it back for the whole to land - not a workaround |
-| 47 | *(this commit)* | feat(browser): refuse a request on its resolved address, and derive the UA from the device | browser-wave1-recuts, sha256 50d64e15; tree byte-identical to the lane (127313a7) |
+| 47 | `b753d60` | feat(browser): refuse a request on its resolved address, and derive the UA from the device | browser-wave1-recuts, sha256 50d64e15; tree byte-identical to the lane (127313a7) |
 
 ## Open, so a wake does not have to rediscover it
 

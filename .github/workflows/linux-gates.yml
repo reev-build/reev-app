@@ -77,6 +77,9 @@ jobs:
         # analyzer errors fail the gate, so the test step below always runs.
         run: |
           rc=0
+          seen=0
+          executed=0
+          expected=$(ls -d packages/* app | wc -l)
           for d in packages/* app; do
             echo "=== analyze $d"
             # Errors are printed as their own line before any test count, because
@@ -94,6 +97,45 @@ jobs:
             fi
           done
           exit $rc
+      - name: shell syntax check on every run block in this workflow
+        # A step whose script does not parse never runs, and a red step that ran
+        # nothing reads exactly like tests failing. This extracts every `run: |`
+        # block from this file and bash -n's it before anything executes.
+        run: |
+          python3 - <<'PYCHECK'
+          import re, subprocess, sys
+          path = '.github/workflows/linux-gates.yml'
+          lines = open(path).read().split('\n')
+          blocks, i = [], 0
+          while i < len(lines):
+              if re.match(r'^\s*run: \|\s*$', lines[i]):
+                  indent = len(lines[i]) - len(lines[i].lstrip())
+                  body = []
+                  j = i + 1
+                  while j < len(lines):
+                      ln = lines[j]
+                      if ln.strip() == '':
+                          body.append('')
+                          j += 1
+                          continue
+                      if len(ln) - len(ln.lstrip()) <= indent:
+                          break
+                      body.append(ln[indent + 2:] if len(ln) > indent + 2 else '')
+                      j += 1
+                  blocks.append((i + 1, '\n'.join(body)))
+                  i = j
+              else:
+                  i += 1
+          bad = 0
+          for lineno, body in blocks:
+              r = subprocess.run(['bash', '-n'], input=body, text=True, capture_output=True)
+              if r.returncode != 0:
+                  bad += 1
+                  print(f'::error file=.github/workflows/linux-gates.yml,line={lineno}::run block at line {lineno} does not parse: {r.stderr.strip()}')
+          print(f'checked {len(blocks)} run blocks, {bad} broken')
+          sys.exit(1 if bad else 0)
+          PYCHECK
+
       - name: test
         if: always()
         run: |
@@ -120,7 +162,23 @@ jobs:
             failed=$(grep -oE '[0-9]+ tests? passed, [0-9]+ failed' "$RUNNER_TEMP/test.log" | tail -1 | grep -oE '[0-9]+ failed' | grep -oE '^[0-9]+' || echo 0)
             loadfail=$(grep -c 'loading .*(failed)' "$RUNNER_TEMP/test.log" || true)
             echo "### $d: executed-passed=${passed:-0} assertion-failed=${failed:-0} load-or-compile-failed=${loadfail:-0}"
+            seen=$((seen + 1))
+            executed=$((executed + ${passed:-0} + ${failed:-0}))
           done
+          # A run that executed zero tests is its own outcome: not green, not
+          # "test failed", not "0 failures". Same for a loop that printed fewer
+          # result lines than packages it was asked to run - that is how a parse
+          # error or a wrong working directory would otherwise hide behind a red
+          # that looks like a test result.
+          if [ "$seen" -ne "$expected" ]; then
+            echo "HARNESS: result lines for $seen of $expected packages - the loop did not finish"
+            exit 3
+          fi
+          if [ "$executed" -eq 0 ]; then
+            echo "HARNESS: no tests executed across $expected packages"
+            exit 4
+          fi
+          echo "### totals: packages=$expected executed-tests=$executed"
           exit $rc
       - name: upload golden failure images
         if: always()

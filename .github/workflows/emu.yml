@@ -77,6 +77,16 @@ jobs:
       - name: Flutter deps
         working-directory: app
         run: flutter pub get
+      # The Dart jobs run `flutter pub get` inside every package, and that is
+      # what regenerates packages/reev_l10n/lib/gen from the ARB (generate: true
+      # plus l10n.yaml output-dir). This job only ran pub get in app/, so it
+      # compiled the committed gen, which drifts from the ARB: d231's header
+      # rename reached the goldens but never the APK. Regenerate here too.
+      - name: regenerate l10n from the ARB
+        working-directory: packages/reev_l10n
+        run: |
+          flutter pub get
+          flutter gen-l10n
       - name: debug APK
         working-directory: app
         run: flutter build apk --debug --target-platform ${{ matrix.platform }} ${{ matrix.defines }}
@@ -115,6 +125,16 @@ jobs:
       - name: Flutter deps
         working-directory: app
         run: flutter pub get
+      # The Dart jobs run `flutter pub get` inside every package, and that is
+      # what regenerates packages/reev_l10n/lib/gen from the ARB (generate: true
+      # plus l10n.yaml output-dir). This job only ran pub get in app/, so it
+      # compiled the committed gen, which drifts from the ARB: d231's header
+      # rename reached the goldens but never the APK. Regenerate here too.
+      - name: regenerate l10n from the ARB
+        working-directory: packages/reev_l10n
+        run: |
+          flutter pub get
+          flutter gen-l10n
       - name: debug APK
         working-directory: app
         run: flutter build apk --debug --target-platform ${{ matrix.platform }} ${{ matrix.defines }}
@@ -150,6 +170,16 @@ jobs:
       - name: Flutter deps
         working-directory: app
         run: flutter pub get
+      # The Dart jobs run `flutter pub get` inside every package, and that is
+      # what regenerates packages/reev_l10n/lib/gen from the ARB (generate: true
+      # plus l10n.yaml output-dir). This job only ran pub get in app/, so it
+      # compiled the committed gen, which drifts from the ARB: d231's header
+      # rename reached the goldens but never the APK. Regenerate here too.
+      - name: regenerate l10n from the ARB
+        working-directory: packages/reev_l10n
+        run: |
+          flutter pub get
+          flutter gen-l10n
       # No --target-platform: gradle pins the APK to exactly the supported ABIs
       # (arm64-v8a + x86_64); foreign dartjni ABIs are packaging-excluded.
       - name: debug APK

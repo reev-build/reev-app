@@ -5,24 +5,28 @@ import '../state/settings_state.dart';
 import '../widgets/parts.dart';
 import 'common.dart';
 
-/// Skills page, redesigned to the z.ai reference (packages/ui/src/settings/
-/// SkillsSection.tsx, adapted to mobile): description + refresh / import /
-/// new-skill header actions, search, then grouped lists (reference: an
-/// installed group plus one group per source) whose rows carry the wand
-/// icon, name, description, enable switch and delete action. Tapping a row
-/// opens the reference's detail view (description, scope, status, version,
-/// slug, owner, file path; empty fields hidden, per SkillDetailField).
+/// Skills page, ported from the z.ai reference (ui/src/settings/
+/// SkillsSection.tsx), adapted to mobile. Structure, as the reference
+/// renders it:
+/// - search, then an "Installed" group whose header carries the refresh /
+///   import / new-skill actions and holds every non-plugin skill (builtin,
+///   user, workspace together); then one group per plugin (key pluginId,
+///   title pluginName);
+/// - a row is avatar (plugin initial, else the wand tile), name,
+///   description, and for non-plugin skills an enable switch and delete;
+///   plugin-managed skills have neither;
+/// - tapping a row opens the detail as a dialog: description, then scope,
+///   status, version, slug, published at, owner id, path (empty fields
+///   hidden, per SkillDetailField);
+/// - load state: spinner while connecting/loading, an error banner above the
+///   rows (rows stay), "No skills installed" with New/Import only when the
+///   registry answered empty (SettingsController.skillsLoad).
 ///
-/// The page renders the live catalog from host/skill-registry/listSkills
-/// (the 51-skill builtin bundle plus user/workspace skills); the app layer
-/// feeds it through SettingsController.skills. Until the hub answers the
-/// list is honestly empty - no placeholder rows. Connecting, loading and
-/// error are distinct states (SettingsController.skillsLoad.phase) so a dead
-/// route never reads as "no skills installed".
-///
-/// Reference flows with no REEV backend are cut and flagged: the "open path"
-/// file-manager action (paths render as mono text), and the import scan.
-/// Both hide behind optional controller hooks.
+/// Not built, deliberately: diagnostics banner (the hub sends none), remote
+/// sync, external-agent import dialog, open-in-file-manager (paths render as
+/// mono text), and a Delete action on builtin bundle skills (the backend
+/// rejects it).
+
 class SkillsSection extends StatefulWidget {
   const SkillsSection({super.key, required this.scope});
   final SectionScope scope;
@@ -32,7 +36,6 @@ class SkillsSection extends StatefulWidget {
 
 class _SkillsSectionState extends State<SkillsSection> {
   final _q = TextEditingController();
-  SkillItem? _detail;
   bool _busy = false;
   String? _error;
 
@@ -44,13 +47,17 @@ class _SkillsSectionState extends State<SkillsSection> {
 
   SettingsController get _c => widget.scope.c;
 
-  String _scopeLabel(String scope) {
+  /// Reference renderScopeLabel: workspace shows the workspace name (not
+  /// known here, so the generic label), plugin shows the plugin name, user
+  /// is "personal". The builtin bundle keeps its "Installed" label.
+  String _scopeLabel(SkillItem item) {
     final l = widget.scope.l;
-    return switch (scope) {
+    return switch (item.scope) {
       'workspace' => l.settingsScopeWorkspace,
-      'plugin' => l.settingsSkillsScopePlugin,
+      'plugin' =>
+        item.pluginName.isNotEmpty ? item.pluginName : l.settingsSkillsScopePlugin,
       'builtin' => l.settingsPluginSkillsInstalled,
-      _ => l.settingsScopeUser,
+      _ => l.settingsSkillsScopePersonal,
     };
   }
 
@@ -60,7 +67,6 @@ class _SkillsSectionState extends State<SkillsSection> {
         for (final k in s.skills) k == item ? k.copyWith(enabled: v) : k,
       ],
     );
-    if (_detail == item) setState(() => _detail = item.copyWith(enabled: v));
     _c.onSkillToggle?.call(item, v);
   }
 
@@ -87,7 +93,6 @@ class _SkillsSectionState extends State<SkillsSection> {
     final hook = _c.onSkillDelete;
     if (hook == null) {
       _c.update((s) => s.skills = [for (final k in s.skills) if (k != item) k]);
-      setState(() => _detail = null);
       return;
     }
     setState(() {
@@ -99,17 +104,15 @@ class _SkillsSectionState extends State<SkillsSection> {
     setState(() {
       _busy = false;
       _error = err;
-      if (err == null) _detail = null;
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final l = widget.scope.l;
-    final detail = _detail;
-    if (detail != null) return _detailView(detail);
-
     final all = _c.skills;
+    final load = _c.skillsLoad;
+    final loading = load.phase != LoadPhase.ready && load.phase != LoadPhase.error;
 
     return ListenableBuilder(
       listenable: _q,
@@ -119,152 +122,201 @@ class _SkillsSectionState extends State<SkillsSection> {
             query.isEmpty ||
             i.name.toLowerCase().contains(query) ||
             (i.description ?? '').toLowerCase().contains(query);
-        final installed =
-            all.where((i) => i.scope == 'builtin').where(matches).toList();
-        final local = all
-            .where((i) => i.scope == 'user' || i.scope == 'workspace')
-            .where(matches)
-            .toList();
+        final local =
+            all.where((i) => i.scope != 'plugin').where(matches).toList();
         final plugin =
             all.where((i) => i.scope == 'plugin').where(matches).toList();
+        final directCount = all.where((i) => i.scope != 'plugin').length;
+        final hasRows = all.isNotEmpty;
+        final showLoadBody =
+            load.phase != LoadPhase.ready && (load.phase == LoadPhase.error || loading);
+
+        Widget body;
+        if (!hasRows && load.phase != LoadPhase.ready) {
+          // Nothing to show yet: the load state IS the page body.
+          body = SettingsLoadStateBody(load: load);
+        } else if (query.isNotEmpty && local.isEmpty && plugin.isEmpty) {
+          body = SettingsEmpty(
+            icon: Icons.search_off,
+            title: l.settingsPluginSkillsSearchEmpty,
+          );
+        } else {
+          final hideInstalled = query.isNotEmpty && local.isEmpty;
+          body = SectionStack(
+            gap: 24,
+            children: [
+              if (!hideInstalled) _installedGroup(local, directCount, query),
+              for (final g in _pluginGroups(plugin))
+                SettingsResourceGroup(
+                  title: g.name.isEmpty ? l.settingsSkillsGroupPlugin : g.name,
+                  count: g.items.length,
+                  children: [for (final i in g.items) _row(i)],
+                ),
+            ],
+          );
+        }
+
         return SectionStack(
-        gap: 16,
-        children: [
-          ResourceSectionHeader(
-            description: l.settingsSkillsDescription,
-            actions: SettingsResourceHeaderActions(
-              onRefresh: _c.onSkillsRefresh == null || _busy
-                  ? null
-                  : () async {
-                      setState(() => _busy = true);
-                      await _c.onSkillsRefresh!();
-                      if (mounted) setState(() => _busy = false);
-                    },
-              refreshing: _busy,
-              refreshLabel: l.settingsSkillsRefresh,
-              onImport: _c.onSkillImport,
-              onNew: _c.onSkillCreate,
-              newLabel: l.settingsSkillsCreateOpen,
+          gap: 16,
+          children: [
+            SettingsSearchField(
+              controller: _q,
+              hint: l.settingsSkillsSearchPlaceholder,
+              clearLabel: l.settingsSearchClear,
             ),
-          ),
-          SettingsSearchField(
-            controller: _q,
-            hint: l.settingsSkillsSearchPlaceholder,
-            clearLabel: l.settingsSearchClear,
-          ),
-          if (_error != null)
-            Text(
-              _error!,
-              style: context.typography.sm.copyWith(
-                color: context.colors.destructive,
-              ),
-            ),
-          // A failed load keeps whatever list is already shown (stale rows
-          // beat a blank page) and puts the error above it with a retry.
-          if (_c.skillsLoad.phase == LoadPhase.error && all.isNotEmpty)
-            _errorBanner(),
-          if (all.isEmpty && _c.skillsLoad.phase == LoadPhase.error)
-            SettingsEmpty(
-              icon: Icons.error_outline,
-              title: l.rewardsLoadFailed,
-              body: _c.skillsLoad.error,
-              action: _retryButton(),
-            )
-          else if (all.isEmpty &&
-              (_c.skillsLoad.phase == LoadPhase.connecting ||
-                  _c.skillsLoad.phase == LoadPhase.loading))
-            _loading()
-          else if (all.isEmpty)
-            SettingsEmpty(
-              icon: Icons.auto_fix_high_outlined,
-              title: l.settingsPluginSkillsEmptyInstalledTitle,
-              body: l.settingsPluginSkillsEmptyInstalledDescription,
-            )
-          else if (installed.isEmpty && local.isEmpty && plugin.isEmpty)
-            SettingsEmpty(
-              icon: Icons.search_off,
-              title: l.settingsPluginSkillsSearchEmpty,
-            )
-          else ...[
-            if (installed.isNotEmpty)
-              SettingsResourceGroup(
-                title: l.settingsPluginSkillsInstalled,
-                count: installed.length,
-                children: [for (final i in installed) _row(i)],
-              ),
-            if (local.isNotEmpty)
-              SettingsResourceGroup(
-                title: l.settingsSkillsGroupLocal,
-                count: local.length,
-                children: [for (final i in local) _row(i)],
-              ),
-            if (plugin.isNotEmpty)
-              SettingsResourceGroup(
-                title: l.settingsSkillsGroupPlugin,
-                count: plugin.length,
-                children: [for (final i in plugin) _row(i)],
-              ),
+            if (_error != null) _errorBox(_error!),
+            // Rows already on screen stay: a failed or slow refresh shows a
+            // banner / thin bar above them instead of blanking the page.
+            if (hasRows && showLoadBody)
+              SettingsLoadStateBody(load: load, hasStaleContent: true),
+            body,
           ],
-        ],
         );
       },
     );
   }
 
-  Widget _retryButton() {
-    final retry = _c.skillsLoad.retry;
-    return SettingsPillButton(
-      label: widget.scope.l.commonRetry,
-      icon: Icons.refresh,
-      onPressed: retry == null ? null : () => retry(),
+  Widget _errorBox(String message) {
+    final c = context.colors;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: c.destructive.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: c.destructive.withValues(alpha: 0.3)),
+      ),
+      child: Text(
+        message,
+        style: context.typography.sm.copyWith(color: c.destructive),
+      ),
     );
   }
 
-  Widget _errorBanner() {
+  /// Plugin skills grouped by pluginId (unique across marketplaces); rows
+  /// with no plugin identity share one fallback group.
+  List<({String name, List<SkillItem> items})> _pluginGroups(
+    List<SkillItem> plugin,
+  ) {
+    final byKey = <String, List<SkillItem>>{};
+    for (final i in plugin) {
+      byKey.putIfAbsent(i.pluginId, () => []).add(i);
+    }
+    return [
+      for (final e in byKey.entries)
+        (name: e.value.first.pluginName, items: e.value),
+    ];
+  }
+
+  /// The "Installed" group. Its header carries the refresh / import / new
+  /// actions (reference: SettingsResourceGroupHeader actions). With no
+  /// direct skills at all and no search it shows the empty state with
+  /// New / Import buttons.
+  Widget _installedGroup(List<SkillItem> local, int directCount, String query) {
+    final l = widget.scope.l;
     final c = context.colors;
-    return Row(
+    final t = context.typography;
+    final registryEmpty = directCount == 0 &&
+        query.isEmpty &&
+        _c.skills.isEmpty &&
+        _c.skillsLoad.phase == LoadPhase.ready;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Icon(Icons.error_outline, size: 18, color: c.destructive),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            _c.skillsLoad.error ?? widget.scope.l.rewardsLoadFailed,
-            style: context.typography.sm.copyWith(color: c.destructive),
+        Padding(
+          padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    l.settingsPluginSkillsInstalled,
+                    style: t.base.copyWith(
+                      color: c.foreground,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    l.settingsResourceGroupItem(local.length),
+                    style: t.base.copyWith(color: c.foregroundSubtlest),
+                  ),
+                ],
+              ),
+              SettingsResourceHeaderActions(
+                onRefresh: _c.onSkillsRefresh == null || _busy
+                    ? null
+                    : () async {
+                        setState(() => _busy = true);
+                        await _c.onSkillsRefresh!();
+                        if (mounted) setState(() => _busy = false);
+                      },
+                refreshing: _busy,
+                refreshLabel: l.settingsSkillsRefresh,
+                onImport: _c.onSkillImport,
+                onNew: _c.onSkillCreate,
+                newLabel: l.settingsSkillsCreateOpen,
+              ),
+            ],
           ),
         ),
-        _retryButton(),
-      ],
-    );
-  }
-
-  Widget _loading() {
-    final l = widget.scope.l;
-    final connecting = _c.skillsLoad.phase == LoadPhase.connecting;
-    return Padding(
-      key: const ValueKey('skills-loading'),
-      padding: const EdgeInsetsDirectional.symmetric(vertical: 32),
-      child: Column(
-        children: [
-          const SizedBox(
-            width: 20,
-            height: 20,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            connecting ? l.settingsMcpPluginConnecting : l.commonLoading,
-            style: context.typography.sm.copyWith(
-              color: context.colors.foregroundSubtle,
+        const SizedBox(height: 8),
+        if (local.isNotEmpty)
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: ColoredBox(
+              color: c.surface,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < local.length; i++) ...[
+                    if (i > 0) Divider(height: 1, thickness: 1, color: c.border),
+                    _row(local[i]),
+                  ],
+                ],
+              ),
             ),
+          )
+        else if (registryEmpty)
+          SettingsEmpty(
+            icon: Icons.auto_fix_high_outlined,
+            title: l.settingsPluginSkillsEmptyInstalledTitle,
+            body: l.settingsPluginSkillsEmptyInstalledDescription,
+            action: (_c.onSkillCreate == null && _c.onSkillImport == null)
+                ? null
+                : Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      if (_c.onSkillCreate != null)
+                        SettingsPillButton(
+                          label: l.settingsPluginSkillsNewSkill,
+                          icon: Icons.add,
+                          primary: true,
+                          onPressed: _c.onSkillCreate,
+                        ),
+                      if (_c.onSkillImport != null)
+                        SettingsPillButton(
+                          label: l.settingsSkillsImportAction,
+                          icon: Icons.login,
+                          onPressed: _c.onSkillImport,
+                        ),
+                    ],
+                  ),
           ),
-        ],
-      ),
+      ],
     );
   }
 
   Widget _row(SkillItem item) {
     final l = widget.scope.l;
     final c = context.colors;
+    final isPlugin = item.scope == 'plugin';
     return SettingsResourceRow(
       title: item.name,
       subtitle: (item.description == null || item.description!.isEmpty)
@@ -273,160 +325,151 @@ class _SkillsSectionState extends State<SkillsSection> {
       leading: Container(
         width: 36,
         height: 36,
+        alignment: Alignment.center,
         decoration: BoxDecoration(
           color: c.surface,
           borderRadius: BorderRadius.circular(10),
         ),
-        child: Icon(Icons.auto_fix_high, size: 16, color: c.foregroundSubtle),
-      ),
-      badges: [
-        if (item.scope == 'workspace' || item.scope == 'user')
-          SettingsScopeBadge(
-            scope: item.scope == 'workspace'
-                ? SettingsScope.workspace
-                : SettingsScope.user,
-            label: _scopeLabel(item.scope),
-          ),
-      ],
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Plugin-managed skills are toggled by their plugin, not here.
-          if (item.scope != 'plugin')
-            SettingsSwitch(
-              value: item.enabled,
-              label: item.name,
-              onChanged: (v) => _toggle(item, v),
-            ),
-          if (!item.builtIn && item.scope != 'plugin')
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              tooltip: l.settingsSkillsDeleteTitle,
-              icon: Icon(
-                Icons.delete_outline,
-                size: 18,
-                color: c.foregroundSubtle,
-              ),
-              onPressed: _busy ? null : () => _delete(item),
-            ),
-        ],
-      ),
-      onTap: () => setState(() => _detail = item),
-    );
-  }
-
-  /// Reference: the skill detail view. Fields render only when non-empty
-  /// (SkillDetailField returns null for missing values).
-  Widget _detailView(SkillItem item) {
-    final l = widget.scope.l;
-    final c = context.colors;
-    final t = context.typography;
-
-    Widget field(String label, String? value, {bool mono = false}) {
-      if (value == null || value.isEmpty) return const SizedBox.shrink();
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              label,
-              style: t.base.copyWith(
-                color: c.foreground,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              value,
-              style: t.base.copyWith(
-                color: c.foregroundSubtle,
-                fontFamily: mono ? 'monospace' : null,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return SectionStack(
-      gap: 16,
-      children: [
-        Row(
-          children: [
-            IconButton(
-              tooltip: l.commonBack,
-              icon: Icon(Icons.arrow_back, size: 20, color: c.foreground),
-              onPressed: () => setState(() => _detail = null),
-            ),
-            Expanded(
-              child: Text(
-                item.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: t.lg.copyWith(
+        child: isPlugin && item.pluginName.isNotEmpty
+            ? Text(
+                item.pluginName.characters.first.toUpperCase(),
+                style: context.typography.sm.copyWith(
                   color: c.foreground,
                   fontWeight: FontWeight.w600,
                 ),
-              ),
-            ),
-            if (item.scope != 'plugin')
-              SettingsSwitch(
-                value: item.enabled,
-                label: item.name,
-                onChanged: (v) => _toggle(item, v),
-              ),
-          ],
-        ),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: c.card,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: c.border),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              field(
-                l.settingsSkillsDetailDescription,
-                (item.description == null || item.description!.isEmpty)
-                    ? l.settingsSkillsNoDescription
-                    : item.description,
-              ),
-              field(l.settingsSkillsDetailScope, _scopeLabel(item.scope)),
-              field(
-                l.settingsSkillsDetailStatus,
-                item.enabled
-                    ? l.settingsSkillsDetailEnabled
-                    : l.settingsSkillsDetailDisabled,
-              ),
-              field(l.settingsSkillsDetailVersion, item.version, mono: true),
-              // No Slug field: the registry payload carries no slug, and the
-              // hub id is not one (showing it here was wrong data).
-              field(l.settingsSkillsDetailOwnerId, item.author),
-              field(l.settingsSkillsDetailPath, item.installPath, mono: true),
-              if (_error != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    _error!,
-                    style: t.sm.copyWith(color: c.destructive),
-                  ),
+              )
+            : Icon(Icons.auto_fix_high, size: 16, color: c.foregroundSubtle),
+      ),
+      // Plugin-managed skills are toggled and removed by their plugin.
+      trailing: isPlugin
+          ? null
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SettingsSwitch(
+                  value: item.enabled,
+                  label: item.name,
+                  onChanged: (v) => _toggle(item, v),
                 ),
-              if (!item.builtIn && item.scope != 'plugin')
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: SettingsPillButton(
-                    label: l.settingsSkillsDeleteTitle,
-                    icon: Icons.delete_outline,
+                if (!item.builtIn)
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: l.settingsSkillsDeleteTitle,
+                    icon: Icon(
+                      Icons.delete_outline,
+                      size: 18,
+                      color: c.foregroundSubtle,
+                    ),
                     onPressed: _busy ? null : () => _delete(item),
                   ),
+              ],
+            ),
+      onTap: () => _openDetail(item),
+    );
+  }
+
+  /// Reference: the detail is a dialog (title, divider, scrolling body).
+  /// Fields render only when non-empty (SkillDetailField). The reference
+  /// detail has no switch or delete; both live on the row.
+  void _openDetail(SkillItem item) {
+    final l = widget.scope.l;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        final c = ctx.colors;
+        final t = ctx.typography;
+        Widget field(String label, String? value, {bool mono = false}) {
+          if (value == null || value.isEmpty) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  label,
+                  style: t.base.copyWith(
+                    color: c.foreground,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
-            ],
+                const SizedBox(height: 4),
+                Text(
+                  value,
+                  style: t.base.copyWith(
+                    color: c.foregroundSubtle,
+                    fontFamily: mono ? 'monospace' : null,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        return Dialog(
+          backgroundColor: c.card,
+          insetPadding: const EdgeInsets.all(16),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560, maxHeight: 640),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 8, 12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          item.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.lg.copyWith(
+                            color: c.foreground,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: l.commonClose,
+                        icon: Icon(Icons.close, size: 18, color: c.foregroundSubtle),
+                        onPressed: () => Navigator.of(ctx).pop(),
+                      ),
+                    ],
+                  ),
+                ),
+                Divider(height: 1, thickness: 1, color: c.border),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        field(
+                          l.settingsSkillsDetailDescription,
+                          (item.description == null || item.description!.isEmpty)
+                              ? l.settingsSkillsNoDescription
+                              : item.description,
+                        ),
+                        field(l.settingsSkillsDetailScope, _scopeLabel(item)),
+                        field(
+                          l.settingsSkillsDetailStatus,
+                          item.enabled
+                              ? l.settingsSkillsDetailEnabled
+                              : l.settingsSkillsDetailDisabled,
+                        ),
+                        field(l.settingsSkillsDetailVersion, item.version, mono: true),
+                        // No Slug / Published at: the registry sends neither.
+                        field(l.settingsSkillsDetailOwnerId, item.author, mono: true),
+                        field(l.settingsSkillsDetailPath, item.installPath, mono: true),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-      ],
+        );
+      },
     );
   }
 }

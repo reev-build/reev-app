@@ -1,5 +1,5 @@
 import 'package:flutter/widgets.dart';
-import 'package:material_ui/material_ui.dart' show Icons, MaterialApp;
+import 'package:material_ui/material_ui.dart' show Icons, MaterialApp, Dialog;
 import 'package:reev_design/reev_design.dart' show ReevSwitch;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_settings/reev_settings.dart';
@@ -56,7 +56,11 @@ void main() {
     expect(find.text('unslop-anything'), findsOneWidget);
     expect(find.text('review'), findsOneWidget);
     expect(find.text('computer-use'), findsOneWidget);
-    expect(find.text('Workspace and personal skills'), findsOneWidget);
+    // Reference: ONE "Installed" group holds builtin + workspace skills
+    // (3 here); plugin skills get their own group.
+    expect(find.text('Installed'), findsOneWidget);
+    expect(find.text('3 items'), findsOneWidget);
+    expect(find.text('Workspace and personal skills'), findsNothing);
     expect(find.text('Plugin skills'), findsOneWidget);
     expect(realException(t), isNull);
   });
@@ -77,8 +81,10 @@ void main() {
       'review',
     );
     await t.pumpAndSettle();
-    // Only the workspace 'review' row survives; builtin and plugin groups go.
-    expect(find.text('Workspace and personal skills'), findsOneWidget);
+    // Only the 'review' row survives; the plugin group goes.
+    expect(find.text('Installed'), findsOneWidget);
+    expect(find.text('1 item'), findsOneWidget);
+    expect(find.text('Plugin skills'), findsNothing);
     expect(find.text('pdf'), findsNothing);
     expect(find.text('unslop-anything'), findsNothing);
     expect(find.text('computer-use'), findsNothing);
@@ -104,16 +110,25 @@ void main() {
       settingsApp(section: SettingsSectionId.skill, controller: c),
       phone,
     );
-    await t.tap(find.text('pdf').first);
-    await t.pumpAndSettle();
-    expect(find.text('Slug'), findsNothing); // registry has no slug
-    expect(find.text('/data/.zcode/assets/builtin_skills/pdf'), findsOneWidget);
-    expect(find.text('Enabled'), findsOneWidget);
-    // Detail switch toggles through the same hook.
-    await t.tap(find.byType(ReevSwitch));
+    // Row switch toggles through the hook.
+    await t.tap(find.byType(ReevSwitch).first);
     await t.pumpAndSettle();
     expect(toggled, ['pdf/false']);
     expect(c.skills.first.enabled, isFalse);
+    // Row tap opens the detail DIALOG (reference): fields, no switch/delete.
+    await t.tap(find.text('pdf').first);
+    await t.pumpAndSettle();
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.text('Slug'), findsNothing); // registry has no slug
+    expect(find.text('/data/.zcode/assets/builtin_skills/pdf'), findsOneWidget);
+    expect(find.text('Disabled'), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(Dialog), matching: find.byType(ReevSwitch)),
+      findsNothing,
+    );
+    await t.tap(find.byIcon(Icons.close));
+    await t.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
     expect(realException(t), isNull);
   });
 
@@ -133,22 +148,18 @@ void main() {
     c.skills = _catalog();
   });
 
-  testWidgets('connecting and loading show a spinner, not the empty state',
+  testWidgets('connecting and loading show a loading line, not the empty state',
       (t) async {
     for (final st in [LoadPhase.connecting, LoadPhase.loading]) {
       final c = SettingsController.fixture()
         ..skills = const []
         ..skillsLoad = LoadState(st);
-      // The spinner animates forever, so pumpAt's pumpAndSettle would time
-      // out: pump a fixed frame instead.
-      t.view.physicalSize = phone;
-      t.view.devicePixelRatio = 1;
-      addTearDown(t.view.reset);
-      await t.pumpWidget(
+      await pumpAt(
+        t,
         settingsApp(section: SettingsSectionId.skill, controller: c),
+        phone,
       );
-      await t.pump(const Duration(milliseconds: 100));
-      expect(find.byKey(const ValueKey('skills-loading')), findsOneWidget);
+      expect(find.text('Loading...'), findsOneWidget);
       expect(find.text('No skills installed'), findsNothing);
     }
   });
@@ -187,6 +198,80 @@ void main() {
     );
     expect(find.text('rpc failed'), findsOneWidget);
     expect(find.text('review'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+  });
+
+  testWidgets('Installed header carries the actions; empty state has New/Import',
+      (t) async {
+    var created = 0;
+    final c = SettingsController.fixture()
+      ..skills = const []
+      ..skillsLoad = const LoadState(LoadPhase.ready)
+      ..onSkillCreate = () { created++; }
+      ..onSkillsRefresh = () async {};
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.skill, controller: c),
+      phone,
+    );
+    expect(find.text('Refresh'), findsOneWidget);
+    expect(find.text('No skills installed'), findsOneWidget);
+    // header "New skill" + empty-state "New skill"
+    expect(find.text('New skill'), findsNWidgets(2));
+    await t.tap(find.text('New skill').last);
+    expect(created, 1);
+  });
+
+  testWidgets('plugin skills group by pluginId, labelled by pluginName',
+      (t) async {
+    final c = SettingsController.fixture()
+      ..skills = const [
+        SkillItem(name: 'a1', scope: 'plugin', pluginId: 'foo@m1', pluginName: 'foo'),
+        SkillItem(name: 'a2', scope: 'plugin', pluginId: 'foo@m1', pluginName: 'foo'),
+        SkillItem(name: 'b1', scope: 'plugin', pluginId: 'foo@m2', pluginName: 'foo'),
+        SkillItem(name: 'x1', scope: 'plugin'),
+      ];
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.skill, controller: c),
+      phone,
+    );
+    // Same name in two marketplaces is two groups; a row with no plugin
+    // identity keeps the flat fallback group.
+    expect(find.text('foo'), findsNWidgets(2));
+    expect(find.text('Plugin skills'), findsOneWidget);
+    expect(find.text('a1'), findsOneWidget);
+    expect(find.text('x1'), findsOneWidget);
+  });
+
+  testWidgets('search hides Installed when only plugin skills match',
+      (t) async {
+    final c = SettingsController.fixture()
+      ..skills = const [
+        SkillItem(name: 'review', scope: 'workspace'),
+        SkillItem(
+          name: 'deploy-helper',
+          scope: 'plugin',
+          pluginId: 'ops@m1',
+          pluginName: 'ops',
+        ),
+      ];
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.skill, controller: c),
+      phone,
+    );
+    await t.enterText(
+      find.descendant(
+        of: find.byType(SettingsSearchField),
+        matching: find.byType(EditableText),
+      ),
+      'deploy',
+    );
+    await t.pumpAndSettle();
+    expect(find.text('Installed'), findsNothing);
+    expect(find.text('ops'), findsWidgets);
+    expect(find.text('deploy-helper'), findsOneWidget);
   });
 
   testWidgets('ready and empty is the only state that says no skills',
@@ -199,7 +284,7 @@ void main() {
       settingsApp(section: SettingsSectionId.skill, controller: c),
       phone,
     );
-    expect(find.byKey(const ValueKey('skills-loading')), findsNothing);
+    expect(find.text('Loading...'), findsNothing);
     expect(find.text('Retry'), findsNothing);
   });
 

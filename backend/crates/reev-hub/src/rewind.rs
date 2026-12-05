@@ -11,6 +11,37 @@ pub struct SnapshotRewinder {
     pub store: Mutex<SnapshotStore>,
 }
 
+/// What opening the snapshot store had to do to it, flattened so callers outside this crate (the
+/// Android boot path) can report it without depending on `reev-snapshots` themselves.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RewindRecovery {
+    /// "none" | "restoredBackup" | "recreated".
+    pub action: &'static str,
+    /// File entries whose object was missing and that were marked lost.
+    pub entries_lost: usize,
+    /// Why the index was judged damaged, for the one line the app shows and for logcat.
+    pub reason: Option<String>,
+}
+
+impl RewindRecovery {
+    pub fn from_store_recovery(rec: &reev_snapshots::durability::StoreRecovery) -> Self {
+        use reev_snapshots::durability::StoreRecoveryAction as A;
+        Self {
+            action: match rec.action {
+                A::None => "none",
+                A::RestoredBackup(_) => "restoredBackup",
+                A::Recreated => "recreated",
+            },
+            entries_lost: rec.entries_marked_lost,
+            reason: rec.reason.clone(),
+        }
+    }
+    /// True when rewind history was repaired or lost, i.e. when the user should be told once.
+    pub fn is_notable(&self) -> bool {
+        self.action != "none" || self.entries_lost > 0
+    }
+}
+
 impl SnapshotRewinder {
     pub fn new(store: SnapshotStore) -> Self {
         Self { store: Mutex::new(store) }
@@ -94,7 +125,17 @@ impl reev_agent_core::TurnObserver for SnapshotRewinder {
 impl SnapshotRewinder {
     /// Opens (creating) the snapshot store under `dir` with the default retention caps.
     pub fn open_default(dir: &std::path::Path) -> Result<Self, String> {
+        Self::open_default_recovering(dir).map(|(r, _)| r)
+    }
+
+    /// Same, but on the corruption-recovering path: a torn `index.sqlite` - a kill mid-write, which is
+    /// ordinary on a phone - is restored from the newest verified backup (or recreated) instead of
+    /// disabling rewind and the review windows for the life of the install. The caller gets the action
+    /// so the app can say once that history was repaired or lost; silence is what makes a feature the
+    /// user used yesterday look like it never existed.
+    pub fn open_default_recovering(dir: &std::path::Path) -> Result<(Self, RewindRecovery), String> {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        SnapshotStore::open(dir, reev_snapshots::Config::default()).map(Self::new).map_err(|e| e.to_string())
+        let (store, rec) = SnapshotStore::open_recovering(dir, reev_snapshots::Config::default()).map_err(|e| e.to_string())?;
+        Ok((Self::new(store), RewindRecovery::from_store_recovery(&rec)))
     }
 }

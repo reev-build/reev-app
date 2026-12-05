@@ -855,8 +855,25 @@ pub fn build_production_agent(
     // sessions, off until the index exists. The block is request-only (never stored, never cached).
     let fts_path = data_dir.join("search").join("fts.db");
     if fts_path.is_file() {
-        match reev_fts::FtsIndex::open(&fts_path) {
-            Ok(fts) => {
+        // A kill mid-write can tear the index; the recovering open restores the newest verified backup
+        // instead of leaving earlier-history retrieval off for the life of the install.
+        match reev_fts::FtsIndex::open_recovering(&fts_path) {
+            Ok((fts, rec)) => {
+                if matches!(rec.action, reev_fts::durability::RecoveryAction::Recreated) {
+                    // The index is derived data and nothing on this path rebuilds it, so say that retrieval
+                    // is empty rather than let it look like the user has no earlier history.
+                    log::warn!("REEV_HISTORY_RECOVERY store=fts note=index recreated empty; earlier-history retrieval returns nothing until it is synced again");
+                }
+                crate::history_recovery::record(crate::history_recovery::Note {
+                    store: "fts",
+                    action: match rec.action {
+                        reev_fts::durability::RecoveryAction::None => "none",
+                        reev_fts::durability::RecoveryAction::RestoredBackup(_) => "restoredBackup",
+                        reev_fts::durability::RecoveryAction::Recreated => "recreated",
+                    },
+                    entries_lost: 0,
+                    reason: rec.reason.clone(),
+                });
                 struct FtsHistory {
                     fts: std::sync::Mutex<reev_fts::FtsIndex>,
                 }
@@ -917,13 +934,22 @@ pub fn build_production_agent(
     sub_port.set_engine(eng.clone());
     { let e2 = eng.clone(); warm_hook.set_on_ping(Arc::new(move |k| e2.note_cache_touch_head(k))); }
     // Rewind + review windows: one snapshot store per app (best effort; a failed open only disables rewind).
-    match reev_hub::rewind::SnapshotRewinder::open_default(&files_dir.join("snapshots")) {
-        Ok(r) => {
+    match reev_hub::rewind::SnapshotRewinder::open_default_recovering(&files_dir.join("snapshots")) {
+        Ok((r, rec)) => {
+            crate::history_recovery::record(crate::history_recovery::Note {
+                store: "snapshots",
+                action: rec.action,
+                entries_lost: rec.entries_lost,
+                reason: rec.reason.clone(),
+            });
             let r = Arc::new(r);
             eng.set_file_rewinder(r.clone());
             eng.set_turn_observer(r);
         }
-        Err(e) => eprintln!("reev: snapshot store unavailable, rewind disabled: {e}"),
+        Err(e) => {
+            log::error!("REEV_HISTORY_RECOVERY store=snapshots action=unavailable err={e}");
+            eprintln!("reev: snapshot store unavailable, rewind disabled: {e}");
+        }
     }
     let agent = InProcAgent::new(Arc::new(reev_agent_core::InProcessClient::new(eng.clone())));
     Ok((agent, eng))

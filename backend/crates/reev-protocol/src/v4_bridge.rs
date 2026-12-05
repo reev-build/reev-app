@@ -414,9 +414,18 @@ impl V4Bridge {
             "usage" => {
                 // o125: the engine's per-step usage event carries the context-window fill the composer
                 // ring reads (snapshot.usage.contextWindow). state.updated replaces the whole `usage`
-                // key, so write the full object: window plus the session cumulative.
+                // key, so write the full object: window plus the session cumulative. The breakdown and
+                // cache rows ride the same patch when the engine reported them; a usage event without
+                // them stays without them (no zero rows, no placeholder - absent renders nothing).
                 if let Some(cw) = d.get("contextWindow").filter(|v| v.is_object()) {
-                    out.push(patch("usage", json!({"contextWindow": cw, "cumulative": d.get("cumulative").cloned().unwrap_or_else(|| json!({}))})));
+                    let mut u = json!({"contextWindow": cw, "cumulative": d.get("cumulative").cloned().unwrap_or_else(|| json!({}))});
+                    if let Some(b) = d.get("breakdown") {
+                        u["breakdown"] = b.clone();
+                    }
+                    if let Some(c) = d.get("cache") {
+                        u["cache"] = c.clone();
+                    }
+                    out.push(patch("usage", u));
                 }
             }
             _ => {}
@@ -835,6 +844,24 @@ mod source_tests {
         let u = usage_patch(&d).expect("usage patch after switch");
         assert_eq!(u["contextWindow"]["maxTokens"], 8000);
         assert_eq!(u["contextWindow"]["usedTokens"], 900);
+    }
+    #[test]
+    fn usage_breakdown_and_cache_ride_the_same_patch() {
+        let b = V4Bridge::new();
+        let breakdown = json!([{"source": "messages", "tokens": 120}, {"source": "system_prompt", "tokens": 40}]);
+        let d = run1(&b, ev("usage", 1, json!({"turnId": "t1", "messageId": "m1", "usage": {"inputTokens": 5000},
+            "contextWindow": {"usedTokens": 7500, "maxTokens": 200000, "autoCompactThresholdTokens": null},
+            "cumulative": {"inputTokens": 5000, "outputTokens": 12, "cacheReadTokens": 2000, "cacheWriteTokens": 500},
+            "breakdown": breakdown, "cache": {"hitRate": 0.25}})));
+        let u = usage_patch(&d).expect("usage patch");
+        assert_eq!(u["breakdown"], breakdown, "breakdown verbatim in the same usage patch");
+        assert_eq!(u["cache"]["hitRate"], json!(0.25));
+        // a usage event without them stays without them: absent renders nothing, no zero rows
+        let d = run1(&b, ev("usage", 2, json!({"turnId": "t2", "messageId": "m2", "usage": {"inputTokens": 900},
+            "contextWindow": {"usedTokens": 900, "maxTokens": 8000, "autoCompactThresholdTokens": null},
+            "cumulative": {"inputTokens": 5900, "outputTokens": 12, "cacheReadTokens": 2000, "cacheWriteTokens": 500}})));
+        let u = usage_patch(&d).expect("usage patch");
+        assert!(u.get("breakdown").is_none() && u.get("cache").is_none(), "{u}");
     }
     #[test]
     fn usage_event_without_window_is_ignored() {

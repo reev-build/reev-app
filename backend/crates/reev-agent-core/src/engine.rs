@@ -1500,7 +1500,18 @@ impl Engine {
                                 c.add(&turn_usage);
                                 c
                             };
+                            // Session-aggregate cache hit rate (nullable: no billable input yet
+                            // means no rate, not a zero) and the context-menu breakdown. Both
+                            // computed before the emit; no lock is held across it.
+                            let cache_denom = cum.input_tokens + cum.cache_read_tokens;
+                            let hit_rate = if cache_denom > 0 {
+                                json!(cum.cache_read_tokens as f64 / cache_denom as f64)
+                            } else {
+                                Value::Null
+                            };
+                            let breakdown = self.usage_breakdown(s);
                             self.emit(s, "usage", json!({"turnId": turn_id, "messageId": step_msg_id, "usage": u,
+                                "breakdown": breakdown, "cache": {"hitRate": hit_rate},
                                 "contextWindow": {"usedTokens": used, "maxTokens": win.unwrap_or(0), "autoCompactThresholdTokens": null},
                                 "cumulative": {"inputTokens": cum.input_tokens, "outputTokens": cum.output_tokens, "cacheReadTokens": cum.cache_read_tokens, "cacheWriteTokens": cum.cache_creation}}));
                         }
@@ -2982,6 +2993,52 @@ impl Engine {
             "countedInEstimate": ["summary", "memoryInstructions", "messages"],
             "outsideEstimate": ["system", "tools"], "messageCount": view.len(),
         }))
+    }
+
+    /// The context-menu breakdown riding the per-step `usage` event. Fixed source order
+    /// (the shell sorts by its BREAKDOWN_SOURCE_ORDER, not by size); sources with no
+    /// tokens are omitted rather than emitted as zero rows. `messages` and `skills` use
+    /// the same per-message estimate as the compaction trigger; prompts and schemas use
+    /// the chars/3 approximation, same as `session/contextBreakdown`. This engine has no
+    /// separate meta-user-context or tool-prompt block, so those sources never appear.
+    fn usage_breakdown(&self, s: &Arc<Session>) -> Vec<Value> {
+        let view = self.view_arc(s);
+        let (mut msgs, mut skills) = (0usize, 0usize);
+        for m in view.iter() {
+            let n = estimate_tokens(std::slice::from_ref(m));
+            if m.kind.as_deref() == Some("skillsLive") {
+                skills += n;
+            } else {
+                msgs += n;
+            }
+        }
+        let system = self.system_for(s).map(|x| x.chars().count() / 3).unwrap_or(0);
+        let tools = s.tool_snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
+        let schema_tokens = |t: &crate::types::ToolSpec| {
+            serde_json::to_string(&json!({"name": t.name, "description": t.description, "input_schema": t.input_schema}))
+                .map(|x| x.chars().count() / 3)
+                .unwrap_or(0)
+        };
+        let (mut sys_tools, mut mcp_tools) = (0usize, 0usize);
+        for t in &tools {
+            if t.name.starts_with("mcp__") {
+                mcp_tools += schema_tokens(t);
+            } else {
+                sys_tools += schema_tokens(t);
+            }
+        }
+        let mut out = Vec::new();
+        let mut push = |source: &str, tokens: usize| {
+            if tokens > 0 {
+                out.push(json!({"source": source, "tokens": tokens}));
+            }
+        };
+        push("messages", msgs);
+        push("system_prompt", system);
+        push("skills", skills);
+        push("system_tool_schemas", sys_tools);
+        push("mcp_tool_schemas", mcp_tools);
+        out
     }
 
     /// "Summarize from here": fold everything before the chosen user message into a summary and keep that

@@ -420,10 +420,25 @@ impl V4Bridge {
                 let code = d["errorKind"].as_str().unwrap_or("failed").to_string();
                 let retryable = d["errorRetryable"].as_bool().unwrap_or(false);
                 let permanent = d["errorPermanent"].as_bool().unwrap_or(true);
-                let message = if err_msg.is_empty() { Value::Null } else { json!(err_msg.clone()) };
                 let (phase, err) = match kind {
                     "turn.interrupted" => ("completedInterrupted", Value::Null),
-                    "turn.error" => ("error", json!({"kind": code, "message": message, "detail": err_msg, "retryable": retryable, "permanent": permanent})),
+                    // o126: the banner reads lastError as PaneUiError{code, message, detail, traceId}: one
+                    // truncated line plus Details/Copy. message = the first line; detail = the full body only
+                    // when it has more than one line (Details stays hidden for one-liners, as designed).
+                    // turnId lets the pane mark the failed turn's user row and show a trace id.
+                    "turn.error" => ("error", {
+                        let mut e = json!({"kind": code, "retryable": retryable, "permanent": permanent, "turnId": tid});
+                        if err_msg.is_empty() {
+                            e["message"] = Value::Null;
+                        } else {
+                            let first = err_msg.lines().next().unwrap_or("");
+                            e["message"] = json!(first);
+                            if err_msg.lines().count() > 1 {
+                                e["detail"] = json!(err_msg);
+                            }
+                        }
+                        e
+                    }),
                     _ => ("completedSuccess", Value::Null),
                 };
                 st.works = vec![];
@@ -966,4 +981,5 @@ mod source_tests {
         let r = user_input_row(&d).expect("userInput row");
         assert!(r.get("attachments").is_none() && r.get("conversationQuotes").is_none(), "plain sends stay byte-identical: {r}");
     }
+
 }

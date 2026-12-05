@@ -642,7 +642,16 @@ impl WireConv {
                 let u: Usage = serde_json::from_value(ev.data["usage"].clone()).unwrap_or_default();
                 let steps = ev.data["steps"].as_u64().unwrap_or(self.requests);
                 if ev.kind == "turn.error" {
-                    self.push(ev.ts, "turn.failed", json!({"error": {"type": "execution_error", "message": ev.data["error"].as_str().unwrap_or("turn failed"), "retryable": false}, "turnPhase": "awaiting_model_response"}), &mut fresh);
+                    // Forward the error-code siblings the engine emits with turn.error: the v4 bridge
+                    // words the app's error banner from them (kind/retryable/permanent). Dropping them
+                    // here left the banner on its "failed" fallback for every real turn failure.
+                    self.push(ev.ts, "turn.failed", json!({
+                        "error": {"type": "execution_error", "message": ev.data["error"].as_str().unwrap_or("turn failed"), "retryable": false},
+                        "errorKind": ev.data["errorKind"].as_str().unwrap_or("failed"),
+                        "errorRetryable": ev.data["errorRetryable"].as_bool().unwrap_or(false),
+                        "errorPermanent": ev.data["errorPermanent"].as_bool().unwrap_or(true),
+                        "turnPhase": "awaiting_model_response"
+                    }), &mut fresh);
                 } else {
                     let result = if ev.kind == "turn.interrupted" { "cancelled" } else { "success" };
                     let response = self.turn_text.clone();

@@ -356,7 +356,11 @@ mod tests {
         h.join().unwrap();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0]["id"], "iab-android-webview");
-        assert_eq!(list[0]["apiSupportOverrides"]["click.ref"], false);
+        // The host implements click-by-ref (ReevBrowserHost.kt `click()`: a `ref` is resolved through
+        // window.__reevRefs and clicked at its point), so the descriptor declares it supported and the
+        // facade advertises it. This assertion used to say false; it was the last copy of the state
+        // before ref actions landed, and `ref_actions_are_advertised_honestly` below already says true.
+        assert_eq!(list[0]["apiSupportOverrides"]["click.ref"], true);
         // the descriptor itself must satisfy the backend descriptor schema
         cvalidate(schemas::backend_descriptor(), &list[0]).unwrap();
     }

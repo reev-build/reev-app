@@ -329,6 +329,8 @@ fn account_view_entries_list_only_entitled_plan_models() {
 /// d269: the settings view row for a model carries that model's `discovery` section, so the page can show the
 /// account's own name and window without asking discovery again. A catalog entry that reports nothing but an id
 /// publishes no section at all, and the row says so with a null.
+/// d283: the row's own `config` is no longer a null - it is the nested shape the composer and the picker read
+/// (`properties` / `optionSpecs`), folded from the same discovery section and, for the levels, from the bundled rule.
 #[test]
 fn account_view_entries_carry_the_model_discovery_section() {
     let cat: CatalogFn = Arc::new(|_, _| {
@@ -344,7 +346,9 @@ fn account_view_entries_carry_the_model_discovery_section() {
     let models = v[0]["models"].as_array().unwrap();
     let full = models.iter().find(|m| m["modelId"] == json!("gpt-5-codex")).unwrap();
     assert_eq!(full["discovery"], json!({"displayName": "GPT-5-Codex", "contextWindow": 272000, "defaultReasoningLevel": "medium"}));
-    assert_eq!(full["config"], json!(null), "the row still carries no personal config of its own");
+    assert_eq!(full["config"]["properties"]["displayName"], json!("GPT-5-Codex"), "the row carries the account's name where the picker reads it");
+    assert_eq!(full["config"]["properties"]["contextWindow"], json!(272000), "and the window the composer shows");
+    assert_eq!(full["config"]["optionSpecs"]["reasoningLevel"]["values"], json!(["low", "medium", "high"]), "a known id keeps the bundled rule's levels, so the reasoning pill has its list");
     let bare = models.iter().find(|m| m["modelId"] == json!("gpt-5")).unwrap();
     assert_eq!(bare["discovery"], json!(null), "an id-only entry has nothing to show");
 }

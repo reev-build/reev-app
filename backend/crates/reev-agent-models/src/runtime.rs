@@ -26,11 +26,17 @@ pub fn account_provider_view_entries(dir: &ProviderDirectory) -> Vec<Value> {
                     ms.iter()
                         .filter_map(|m| m.as_str())
                         .map(|m| {
-                            let discovery = api
-                                .and_then(|a| rules.resolve(m, a, base).ok())
-                                .and_then(|r| r.config.get("discovery").cloned())
-                                .unwrap_or(Value::Null);
-                            json!({"modelId": m, "enabled": true, "manual": false, "config": Value::Null, "discovery": discovery})
+                            let resolved = api.and_then(|a| rules.resolve(m, a, base).ok());
+                            let discovery = resolved.as_ref().and_then(|r| r.config.get("discovery").cloned()).unwrap_or(Value::Null);
+                            // Only a rule that names this model may supply its levels. The provider's catch-all answers
+                            // for any id, and a level the provider rejects turns a working send into
+                            // `reasoning-level-not-supported`, so an id nothing names gets no list rather than that one.
+                            let known = api.is_some_and(|a| rules.has_specific_rule(m, a));
+                            let rule_levels = match (known, resolved.as_ref()) {
+                                (true, Some(r)) => r.info.reasoning_levels.clone(),
+                                _ => vec![],
+                            };
+                            json!({"modelId": m, "enabled": true, "manual": false, "config": discovery_config(&discovery, &rule_levels), "discovery": discovery})
                         })
                         .collect()
                 })
@@ -41,6 +47,39 @@ pub fn account_provider_view_entries(dir: &ProviderDirectory) -> Vec<Value> {
             json!({"providerId": p["providerId"], "providerName": p["providerName"], "models": models, "discovery": p["config"].get("discovery").cloned().unwrap_or(Value::Null)})
         })
         .collect()
+}
+
+/// The picker row's `config`: the nested shape the rest of the app reads (`properties` / `optionSpecs`), built from
+/// what the account's own catalog says about the model and, where it says nothing, from the bundled rule for that id.
+/// This row is where the composer gets its reasoning levels: the reference's model catalog port reads
+/// `model.config.optionSpecs.reasoningLevel.values` off every model row of the registry view
+/// (apps/zcode-cli/packages/bootstrap/src/app/model-catalog-port.ts:44-52), and the composer's reasoning pill is hidden
+/// when that list is empty (packages/ui/src/lib/modelThoughtOption.ts). `properties` carries `displayName` and
+/// `contextWindow` for the same reason: the port reads the window from there, and the picker labels a model by its id
+/// only when no name reaches it.
+/// Rules: the catalog's own levels when it has them, else the bundled rule's list, else none - an id nobody knows gets
+/// no levels rather than invented ones. `displayName` is published only when the catalog names the model; the UI falls
+/// back to the id, which is better than a name made up from it.
+/// The catalog's own levels arrive as `config.discovery.reasoningLevels`: `parse_codex_models` keeps the body's
+/// `supported_reasoning_levels` array and `discovered_model_rules` publishes it. No captured Codex `/models` body
+/// exists in this tree, so the field is read the way `reev-agent-auth`'s own Codex catalog parser reads it; a body
+/// without it publishes no list and the bundled rule supplies one.
+pub fn discovery_config(discovery: &Value, rule_levels: &[String]) -> Value {
+    let d = discovery.as_object().filter(|d| !d.is_empty());
+    let mut props = serde_json::Map::new();
+    for k in ["displayName", "contextWindow"] {
+        if let Some(v) = d.and_then(|d| d.get(k)).filter(|v| !v.is_null()) { props.insert(k.into(), v.clone()); }
+    }
+    let discovered = d
+        .and_then(|d| d.get("reasoningLevels"))
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect::<Vec<String>>())
+        .filter(|l| !l.is_empty());
+    let levels = discovered.unwrap_or_else(|| rule_levels.to_vec());
+    let mut cfg = serde_json::Map::new();
+    if !props.is_empty() { cfg.insert("properties".into(), Value::Object(props)); }
+    if !levels.is_empty() { cfg.insert("optionSpecs".into(), json!({"reasoningLevel": {"values": levels}})); }
+    Value::Object(cfg)
 }
 
 pub fn is_account_rule(rule: &Value) -> bool {
@@ -128,5 +167,28 @@ impl ProviderRuntime {
             "provider.runtime.refresh" => { self.refresh(args["reason"].as_str().filter(|r| !r.is_empty()).unwrap_or("rpc")); Ok(self.status()) }
             _ => Err(format!("unknown method {method}")),
         }
+    }
+}
+
+#[cfg(test)]
+mod row_config_tests {
+    use super::*;
+
+    #[test]
+    fn discovery_levels_reach_the_row_the_composer_reads() {
+        let d = json!({"displayName": "GPT-5.1-Codex-Max", "contextWindow": 400000, "reasoningLevels": ["low", "medium", "high"]});
+        let c = discovery_config(&d, &[]);
+        assert_eq!(c["optionSpecs"]["reasoningLevel"]["values"], json!(["low", "medium", "high"]), "the composer's list comes from here");
+        assert_eq!(c["properties"]["displayName"], json!("GPT-5.1-Codex-Max"));
+        assert_eq!(c["properties"]["contextWindow"], json!(400000));
+    }
+
+    #[test]
+    fn a_known_id_falls_back_to_the_bundled_rule_and_an_unknown_one_stays_empty() {
+        let known = discovery_config(&json!({"displayName": "GPT-5"}), &["low".to_string(), "high".to_string()]);
+        assert_eq!(known["optionSpecs"]["reasoningLevel"]["values"], json!(["low", "high"]), "a rule we know supplies the list");
+        let unknown = discovery_config(&json!({}), &[]);
+        assert!(unknown["optionSpecs"]["reasoningLevel"].is_null(), "no invented levels for an id nobody knows");
+        assert!(unknown["properties"]["displayName"].is_null(), "no synthesised name: the UI falls back to the id");
     }
 }

@@ -69,6 +69,15 @@ pub fn parse_codex_models(body: &Value) -> Vec<Value> {
         let mut v = json!({"id": id, "displayName": m["display_name"].as_str().filter(|d| !d.is_empty()).unwrap_or(id)});
         if let Some(c) = m["context_window"].as_u64().or(m["max_context_window"].as_u64()) { v["contextWindow"] = json!(c); }
         if let Some(l) = m["default_reasoning_level"].as_str() { v["defaultReasoningLevel"] = json!(l); }
+        // The allowed-levels array: `supported_reasoning_levels`, an array of objects carrying `effort` - the same
+        // field and shape this tree already reads from this body in `reev-agent-auth`'s Codex catalog parser
+        // (`chatgpt.rs`, `ModelInfo.reasoning_efforts`). Plain strings are accepted too. `discovered_model_rules`
+        // publishes the result as `config.discovery.reasoningLevels`, which is where the picker row's
+        // `optionSpecs.reasoningLevel.values` comes from.
+        if let Some(a) = m["supported_reasoning_levels"].as_array() {
+            let levels: Vec<&str> = a.iter().filter_map(|x| x.as_str().or_else(|| x.get("effort").and_then(|e| e.as_str()))).collect();
+            if !levels.is_empty() { v["reasoningLevels"] = json!(levels); }
+        }
         rows.push((m["priority"].as_i64().unwrap_or(i64::MAX), i, v));
     }
     rows.sort_by_key(|r| (r.0, r.1));
@@ -1141,4 +1150,27 @@ fn the_body_hint_is_capped_at_300_chars_and_kept_to_one_line() {
     assert_eq!(h.len(), "; body starts: ".len() + 300, "capped at 300 chars");
     assert!(body_hint("").is_empty() && body_hint(" \n\t ").is_empty());
 }
+}
+
+#[cfg(test)]
+mod parse_levels_tests {
+    use super::*;
+
+    /// No captured `/models` body exists in this tree, so this pins the reader on the shape the tree's own Codex
+    /// catalog parser already expects from that body (`supported_reasoning_levels`, objects with `effort`). What the
+    /// test protects is that the array reaches the discovery section instead of being dropped, which is what starved
+    /// the picker row of its levels.
+    #[test]
+    fn an_allowed_levels_array_survives_the_parse() {
+        let body = json!({"models": [{"slug": "gpt-5-codex", "display_name": "GPT-5-Codex", "context_window": 272000,
+            "default_reasoning_level": "medium",
+            "supported_reasoning_levels": [{"effort": "low"}, {"effort": "medium"}, {"effort": "high"}]}]});
+        let m = &parse_codex_models(&body)[0];
+        assert_eq!(m["reasoningLevels"], json!(["low", "medium", "high"]));
+        // plain strings read the same way, and a body without the field publishes no list, so the rule supplies it
+        let plain = json!({"models": [{"slug": "gpt-5-codex", "supported_reasoning_levels": ["low", "high"]}]});
+        assert_eq!(parse_codex_models(&plain)[0]["reasoningLevels"], json!(["low", "high"]));
+        let bare = json!({"models": [{"slug": "gpt-5-codex"}]});
+        assert!(parse_codex_models(&bare)[0].get("reasoningLevels").is_none());
+    }
 }

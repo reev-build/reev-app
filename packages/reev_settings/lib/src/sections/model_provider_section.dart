@@ -1831,9 +1831,9 @@ class _FormatPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // A stored format we do not know is shown as it is and cannot be
-    // changed, so a save cannot silently rewrite how the provider talks to
-    // its host.
+    // Deliberate choice, not a fallback: a stored format we do not know is
+    // shown as it is and cannot be changed, so a save cannot silently rewrite
+    // how the provider talks to its host.
     if (!_formats.containsKey(value)) {
       return SettingsSelect<String>(
         value: value,

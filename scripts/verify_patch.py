@@ -120,13 +120,23 @@ def resolve_commit(sha):
 
 
 def diff_files(lines):
-    """The paths in the patch's diff headers, without the a/ b/ prefixes."""
+    """The paths in the patch's diff headers, without the a/ b/ prefixes.
+
+    Most lane patches are cut by hand and carry no `diff --git` line at all -
+    they open with `--- a/path` and `+++ b/path`. Both shapes have to be read,
+    or the guard simply says "no diff headers" and checks nothing.
+    """
     out = []
     for line in lines:
         if line.startswith("diff --git "):
             parts = line.split()
             if len(parts) == 4:
                 out.append(parts[3][2:])
+    if out:
+        return out
+    for line in lines:
+        if line.startswith("+++ b/"):
+            out.append(line[len("+++ b/"):].strip())
     return out
 
 
@@ -155,6 +165,18 @@ def hunks_by_file(lines):
         if line.strip() == "--- /dev/null":
             is_new = True
             continue
+        if line.startswith("--- a/"):
+            # A hand-cut patch has no `diff --git`: this line opens the file.
+            if cur and cur_file:
+                out.setdefault(cur_file, []).append(cur)
+            cur = None
+            cur_file = line[len("--- a/"):].strip()
+            is_new = False
+            continue
+        if line.startswith("+++ b/"):
+            if not cur_file:
+                cur_file = line[len("+++ b/"):].strip()
+            continue
         m = HUNK.match(line)
         if m:
             if cur and cur_file:
@@ -173,6 +195,130 @@ def hunks_by_file(lines):
     if cur and cur_file:
         out.setdefault(cur_file, []).append(cur)
     return out
+
+
+def hunk_counts(lines):
+    """Hunks whose declared counts do not match the lines they emit.
+
+    A wrong count makes the applier read past the end of the hunk - into the
+    next file's header, or the end of the patch - and then search every file for
+    a block that was never in one. Both `git apply` and `patch` then say only
+    "does not apply", pointing at a file whose context is perfectly fine.
+
+    Returns [(patch_line_no, path, old_declared, old_emitted, new_declared,
+    new_emitted)].
+    """
+    out = []
+    cur_file = None
+    cur = None
+
+    def close():
+        if cur is None:
+            return
+        line_no, od, nd, oseen, nseen = cur
+        if (od, nd) != (oseen, nseen):
+            out.append((line_no, cur_file, od, oseen, nd, nseen))
+
+    for n, line in enumerate(lines, 1):
+        if line.startswith("diff --git "):
+            close()
+            cur = None
+            parts = line.split()
+            cur_file = parts[3][2:] if len(parts) == 4 else None
+            continue
+        if line.startswith("--- a/"):
+            close()
+            cur = None
+            cur_file = line[len("--- a/"):].strip()
+            continue
+        if line.startswith("+++ b/"):
+            if not cur_file:
+                cur_file = line[len("+++ b/"):].strip()
+            continue
+        m = HUNK.match(line)
+        if m:
+            close()
+            od = int(m.group(2)) if m.group(2) is not None else 1
+            nd = int(m.group(4)) if m.group(4) is not None else 1
+            cur = [n, od, nd, 0, 0]
+            continue
+        if cur is None:
+            continue
+        c = line[:1]
+        if c == " ":
+            cur[3] += 1
+            cur[4] += 1
+        elif c == "-":
+            cur[3] += 1
+        elif c == "+":
+            cur[4] += 1
+        elif line.startswith("\\"):
+            continue
+        else:
+            close()
+            cur = None
+    close()
+    return out
+
+
+def added_tail_hunks(lines):
+    """The last hunk of each file, when it ends on an added line.
+
+    git apply cannot anchor the end of a hunk that finishes on a `+` line: it
+    refuses the patch even though every pre-image line is in the tree verbatim,
+    and the same hunk applies the moment one real line is appended as trailing
+    context. GNU patch refuses some of these too. Measured on three lane patches
+    tonight and on the two controls in the self-test, so it is checked here
+    rather than left to the applier's error message.
+
+    Returns [(patch_line_no, path, old_start, pre_image_lines)].
+    """
+    per_file = {}
+    cur_file = None
+    cur = None
+    for n, line in enumerate(lines, 1):
+        if line.startswith("diff --git "):
+            if cur and cur_file:
+                per_file[cur_file] = cur
+            parts = line.split()
+            cur_file = parts[3][2:] if len(parts) == 4 else None
+            cur = None
+            continue
+        if line.startswith("--- a/"):
+            if cur and cur_file:
+                per_file[cur_file] = cur
+            cur = None
+            cur_file = line[len("--- a/"):].strip()
+            continue
+        if line.startswith("+++ b/"):
+            if not cur_file:
+                cur_file = line[len("+++ b/"):].strip()
+            continue
+        m = HUNK.match(line)
+        if m:
+            cur = {"line_no": n, "old_start": int(m.group(1)), "pre": [], "last": ""}
+            continue
+        if cur is None:
+            continue
+        c = line[:1]
+        if c == " ":
+            cur["pre"].append(line[1:])
+            cur["last"] = " "
+        elif c == "-":
+            cur["pre"].append(line[1:])
+            cur["last"] = "-"
+        elif c == "+":
+            cur["last"] = "+"
+        elif line.startswith("\\"):
+            continue
+        else:
+            if cur_file:
+                per_file[cur_file] = cur
+            cur = None
+    if cur and cur_file:
+        per_file[cur_file] = cur
+    return [(v["line_no"], f, v["old_start"], v["pre"])
+            for f, v in per_file.items() if v["last"] == "+" and v["pre"]]
 
 
 def applies(path, extra):
@@ -400,6 +546,16 @@ def verify(path, allow_stale_base=False):
               "regions.")
         return False
 
+    counts = hunk_counts(lines)
+    if counts:
+        for line_no, path, od, oseen, nd, nseen in counts:
+            print(f"FAIL {name}: hunk at patch line {line_no} ({path}) declares -{od} +{nd} "
+                  f"but emits {oseen} old-side and {nseen} new-side lines. The count is what "
+                  "tells an applier where the hunk ends; with a wrong one it reads past the "
+                  "hunk and then searches every file for a block that is in none of them. "
+                  "Re-cut the hunk with its real counts.")
+        return False
+
     base = base_commit(path, lines)
     if base is None:
         print(f"FAIL {name}: the patch does not declare the commit it was cut against. Add a "
@@ -494,6 +650,24 @@ def verify(path, allow_stale_base=False):
               f"({', '.join(l for l, _ in workable)}); say which root it was cut against.")
         return False
     label, (root_extra, _bad, drifts) = workable[0]
+
+    for line_no, patch_file, old_start, block in added_tail_hunks(lines):
+        target = target_path(patch_file, root_extra)
+        if not os.path.isfile(target):
+            continue
+        have = read_lines(target)
+        where, at, _matched = check_pre_image(patch_file, block, old_start, root_extra)
+        if where not in ("exact", "drift"):
+            continue
+        if at - 1 + len(block) < len(have):
+            print(f"FAIL {name}: {patch_file} hunk at patch line {line_no} ends on an added "
+                  f"line while the file goes on past it (its pre-image sits at "
+                  f"{at}-{at + len(block) - 1} of {len(have)} lines). git apply cannot anchor "
+                  "the end of a hunk that finishes on a `+` line, so it refuses the whole "
+                  "patch even though every context line is in the tree; GNU patch refuses "
+                  "some of them too. Append the next real line of the file as a context "
+                  "line and re-cut - nothing else needs to move.")
+            return False
 
     ok_apply, detail = applies(path, root_extra)
     if not ok_apply:

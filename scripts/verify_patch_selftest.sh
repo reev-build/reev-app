@@ -154,6 +154,90 @@ else
   bad "rejected a patch that adds a new catalog key ($(cat "$work/newkey.out"))"
 fi
 
+# 9. a hunk that ends on an added line while the file goes on past it.
+#    git apply cannot anchor the end of such a hunk and refuses the whole patch
+#    even though every context line is in the tree, which is what a lane patch
+#    did twice tonight. The guard has to say so itself.
+cd "$repo" || exit 1
+base="$(git rev-parse HEAD)"
+{
+  echo "Declared-Files:"; echo "app/x.txt"; echo "Base-Commit: $base"; echo
+  cat <<'PATCH'
+--- a/app/x.txt
++++ b/app/x.txt
+@@ -2,2 +2,3 @@
+ two
+-three
++THREE
++added
+PATCH
+} > "$work/tail-added.patch"
+out="$(python3 "$guard" "$work/tail-added.patch" 2>&1)"
+if [ $? -ne 0 ] && printf '%s' "$out" | grep -q 'ends on an added line while the file goes on'; then
+  ok "rejects a hunk that ends on an added line with the file continuing"
+else
+  bad "accepted a hunk that ends on an added line (output: $out)"
+fi
+
+# 9b. the same change with one real line appended as context applies, so the
+#     refusal above is about the hunk's shape and not about the edit
+{
+  echo "Declared-Files:"; echo "app/x.txt"; echo "Base-Commit: $base"; echo
+  cat <<'PATCH'
+--- a/app/x.txt
++++ b/app/x.txt
+@@ -2,3 +2,4 @@
+ two
+-three
++THREE
++added
+ four
+PATCH
+} > "$work/tail-context.patch"
+if python3 "$guard" "$work/tail-context.patch" >/dev/null 2>&1; then
+  ok "accepts the same hunk once it ends on a context line"
+else
+  bad "rejected a hunk that ends on a context line"
+fi
+
+# 9c. a hunk whose declared counts do not match the lines it emits
+{
+  echo "Declared-Files:"; echo "app/x.txt"; echo "Base-Commit: $base"; echo
+  cat <<'PATCH'
+--- a/app/x.txt
++++ b/app/x.txt
+@@ -2,3 +2,3 @@
+ two
+-three
++THREE
+PATCH
+} > "$work/bad-counts.patch"
+out="$(python3 "$guard" "$work/bad-counts.patch" 2>&1)"
+if [ $? -ne 0 ] && printf '%s' "$out" | grep -q 'declares -3 +3'; then
+  ok "rejects a hunk whose declared counts do not match its lines"
+else
+  bad "accepted a hunk with wrong counts (output: $out)"
+fi
+
+# 9d. a hunk ending on an added line at end of file is fine: there is nothing
+#     after it for an applier to misread
+{
+  echo "Declared-Files:"; echo "app/x.txt"; echo "Base-Commit: $base"; echo
+  cat <<'PATCH'
+--- a/app/x.txt
++++ b/app/x.txt
+@@ -4,2 +4,3 @@
+ four
+ five
++six
+PATCH
+} > "$work/tail-eof.patch"
+if python3 "$guard" "$work/tail-eof.patch" >/dev/null 2>&1; then
+  ok "accepts a hunk that ends on an added line at end of file"
+else
+  bad "rejected a hunk that ends on an added line at end of file"
+fi
+
 if [ "$fails" -ne 0 ]; then
   echo "patch-guard self-test: $fails failed"
   exit 1

@@ -1064,6 +1064,31 @@ impl Engine {
         self.send_item(id, text, None, None)
     }
 
+    /// Message a subagent from outside its own turn loop: the sidebar's message action. The text joins the
+    /// child's queue the same way a user follow-up joins a root session's, so it is delivered at the child's
+    /// next turn boundary (queue mode) or as a steer (guide mode).
+    ///
+    /// Only a live child takes one. A root session is not a subagent, and a child that has finished its turn
+    /// sits idle with nothing waiting on it: queueing there would start an orphan turn whose result nobody
+    /// reads, so it is refused instead of quietly spending tokens.
+    pub fn steer(&self, id: &str, text: &str) -> Result<Value, RpcError> {
+        if text.trim().is_empty() {
+            return Err(RpcError::invalid("empty input"));
+        }
+        let s = self.get(id)?;
+        let parent = s.meta.lock().unwrap_or_else(|e| e.into_inner()).parent_session_id.clone();
+        let Some(parent) = parent else {
+            return Err(RpcError::invalid("not a subagent session"));
+        };
+        let status = *s.status.lock().unwrap_or_else(|e| e.into_inner());
+        let queued = s.queue.lock().unwrap_or_else(|e| e.into_inner()).items.len();
+        if status == Status::Closed || (status == Status::Idle && queued == 0) {
+            return Err(RpcError::new(RpcError::BUSY, "subagent is no longer running"));
+        }
+        let send = self.send_item(id, text, None, None)?;
+        Ok(json!({"sessionId": id, "parentSessionId": parent, "status": "queued", "send": send}))
+    }
+
     pub(crate) fn send_item(&self, id: &str, text: &str, intent: Option<Value>, exec: Option<Arc<ExecCfg>>) -> Result<Value, RpcError> {
         self.send_item_delivered(id, text, intent, exec, None, None)
     }
@@ -3663,6 +3688,89 @@ mod grant_key_tests {
         // Bash and everything else stay per-tool
         assert_eq!(super::grant_key("Bash"), "Bash");
         assert_eq!(super::grant_key("WebSearch"), "WebSearch");
+    }
+}
+
+#[cfg(test)]
+mod steer_tests {
+    use crate::testing::{FakeTools, ScriptedModel};
+    use crate::{Engine, EngineConfig, MemStore, Status};
+    use serde_json::json;
+    use std::sync::Arc;
+
+    fn engine() -> Engine {
+        Engine::new(EngineConfig::new(Arc::new(MemStore::new()), Arc::new(ScriptedModel::new(vec![])), Arc::new(FakeTools)))
+    }
+
+    fn parent(e: &Engine) -> String {
+        e.handle("session/create", json!({"cwd": "/tmp"})).unwrap()["sessionId"].as_str().unwrap().to_string()
+    }
+
+    fn child(e: &Engine, parent: &str) -> String {
+        let v = e.create_session_ex("/tmp", None, None, None, None, None, Some("Look at the parser".into()), None, Some(parent.to_string())).unwrap();
+        v["sessionId"].as_str().or_else(|| v.pointer("/session/sessionId").and_then(|x| x.as_str())).unwrap().to_string()
+    }
+
+    fn set_running(e: &Engine, id: &str) {
+        let s = e.get(id).unwrap();
+        *s.status.lock().unwrap_or_else(|e| e.into_inner()) = Status::Running;
+    }
+
+    fn queue_len(e: &Engine, id: &str) -> usize {
+        e.get(id).unwrap().queue.lock().unwrap_or_else(|e| e.into_inner()).items.len()
+    }
+
+    /// The sidebar's message action: the text lands on the child that is running, through the same queue a
+    /// user follow-up uses.
+    #[test]
+    fn a_message_reaches_a_running_child() {
+        let e = engine();
+        let p = parent(&e);
+        let c = child(&e, &p);
+        set_running(&e, &c);
+        let out = e.steer(&c, "also check the parser tests").unwrap();
+        assert_eq!(out["sessionId"], json!(c));
+        assert_eq!(out["parentSessionId"], json!(p));
+        assert_eq!(out["status"], json!("queued"));
+        assert_eq!(queue_len(&e, &c), 1, "the message joined the child's queue");
+    }
+
+    /// A child whose turn has finished is idle with an empty queue. Steering it would start an orphan turn
+    /// nobody reads, so it is refused rather than spending tokens.
+    #[test]
+    fn an_idle_child_with_nothing_queued_is_refused() {
+        let e = engine();
+        let p = parent(&e);
+        let c = child(&e, &p);
+        let err = e.steer(&c, "one more thing").unwrap_err();
+        assert!(format!("{err:?}").contains("no longer running"), "unexpected error: {err:?}");
+        assert_eq!(queue_len(&e, &c), 0, "nothing was queued");
+    }
+
+    #[test]
+    fn a_root_session_is_not_a_subagent() {
+        let e = engine();
+        let p = parent(&e);
+        let err = e.steer(&p, "hello").unwrap_err();
+        assert!(format!("{err:?}").contains("not a subagent"), "unexpected error: {err:?}");
+        assert_eq!(queue_len(&e, &p), 0);
+    }
+
+    #[test]
+    fn an_unknown_child_is_not_found() {
+        let e = engine();
+        assert!(e.steer("ses_does_not_exist", "hello").is_err());
+    }
+
+    #[test]
+    fn empty_text_is_refused_before_anything_is_queued() {
+        let e = engine();
+        let p = parent(&e);
+        let c = child(&e, &p);
+        set_running(&e, &c);
+        let err = e.steer(&c, "   ").unwrap_err();
+        assert!(format!("{err:?}").contains("empty input"), "unexpected error: {err:?}");
+        assert_eq!(queue_len(&e, &c), 0);
     }
 }
 

@@ -23,6 +23,7 @@ pub const METHODS: &[&str] = &[
     "session/send",
     "session/stop",
     "subagent/cancel",
+    "subagent/steer",
     "breaker/signoff",
     "breaker/state",
     "memory/propose",
@@ -284,6 +285,9 @@ impl Engine {
             "breaker/signoff" => self.breaker_signoff(sid(&p)?),
             "breaker/state" => self.breaker_state(sid(&p)?),
             "subagent/cancel" => self.cancel_subagent(s(&p, &["childSessionId"]).ok_or_else(|| RpcError::invalid("childSessionId required"))?),
+            // Message a running child from the sidebar. Keyed on the child's session id, the same key
+            // subagent/cancel takes, and validated by Engine::steer (subagent, live, non-empty text).
+            "subagent/steer" => self.steer(sid(&p)?, s(&p, &["text", "content", "message"]).ok_or_else(|| RpcError::invalid("text required"))?),
             "subagent/limits" => self.subagent_limits_rpc(None),
             "subagent/setLimits" => self.subagent_limits_rpc(Some(&p)),
             "subagent/stopAll" => self.stop_all_subagents(sid(&p)?),

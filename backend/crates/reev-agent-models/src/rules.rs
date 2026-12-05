@@ -274,23 +274,14 @@ mod tests {
         assert_eq!(b["max_completion_tokens"].as_u64().or(b["max_tokens"].as_u64()), Some(100));
     }
     #[test]
-    fn an_unknown_openai_compatible_model_gets_the_reference_effort_fields() {
-        // The reference's catch-all (zcode-builtin.json modelApiRules[2]) maps the declared disabled/enabled pair onto
-        // real fields, so a user-added endpoint's effort control changes the request. A server that refuses one of
-        // those fields is handled by the named-parameter strip (openai.rs strip_rejected_param).
+    fn unknown_openai_compatible_model_gets_no_reasoning_params() {
         let r = ModelRules::builtin();
         let m = r.resolve("meta/llama-3.1-70b-instruct", ApiType::OpenAiChat, "https://integrate.api.nvidia.com/v1").unwrap();
-        let on = m.maps.apply(&json!({"model":"x"}), Some("enabled"), 100).unwrap();
-        assert_eq!(on["thinking"], json!({"type": "enabled"}), "{on}");
-        assert_eq!(on["enable_thinking"], json!(true));
-        assert_eq!(on["reasoning_effort"], json!("high"));
-        assert_eq!(on["reasoning"], json!({"effort": "high"}));
-        assert_eq!(on["max_completion_tokens"], json!(100));
-        assert!(on.get("max_tokens").is_none(), "one token field only, so a rename-and-retry cannot double it");
-        let off = m.maps.apply(&json!({"model":"x"}), Some("disabled"), 100).unwrap();
-        assert_eq!(off["thinking"], json!({"type": "disabled"}));
-        assert_eq!(off["enable_thinking"], json!(false));
-        assert_eq!(off["reasoning_effort"], json!("none"));
+        for lvl in ["enabled", "disabled", "high"] {
+            let b = m.maps.apply(&json!({"model":"x"}), Some(lvl), 100).unwrap();
+            for k in ["thinking", "enable_thinking", "reasoning_effort", "reasoning", "max_completion_tokens"] { assert!(b.get(k).is_none(), "{k} leaked: {b}"); }
+            assert_eq!(b["max_tokens"], 100);
+        }
         // models that declare reasoning still get it
         let q = r.resolve("qwen3.6-plus", ApiType::OpenAiChat, "https://x.example/v1").unwrap();
         assert_eq!(q.maps.apply(&json!({}), Some("enabled"), 10).unwrap()["enable_thinking"], true);

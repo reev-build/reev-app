@@ -3918,6 +3918,9 @@ mod steer_tests {
     fn set_running(e: &Engine, id: &str) {
         let s = e.get(id).unwrap();
         *s.status.lock().unwrap_or_else(|e| e.into_inner()) = Status::Running;
+        // A running child has a turn in flight (`queue.running`). Without it `send_item` starts a real turn
+        // thread that pops the item while the test counts the queue - a race, not a code bug.
+        s.queue.lock().unwrap_or_else(|e| e.into_inner()).running = true;
     }
 
     fn queue_len(e: &Engine, id: &str) -> usize {

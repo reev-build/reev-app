@@ -369,6 +369,15 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               }
             }
           : null,
+      commandErrorFn: (e) {
+        if (!mounted) return;
+        ReevToaster.show(
+          context,
+          message: hubErrorText(context, e,
+              fallback: context.r.cmdNotSupportedYet),
+          kind: ReevToastKind.warning,
+        );
+      },
       setAutoDrainFn:
           ref.read(rs.conversationTransportProvider)
               is rs.ReevWsConversationTransport

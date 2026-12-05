@@ -102,6 +102,7 @@ class StateSessionController implements pane.SessionPaneController {
     this.retryTurnFn,
     this.forkAssistantFn,
     this.setAutoDrainFn,
+    this.commandErrorFn,
     this.reconnectFn,
     this.modelPickerFn,
     this.modelActionLabelFn,
@@ -595,6 +596,11 @@ class StateSessionController implements pane.SessionPaneController {
   /// Sends setAutoDrain (CAS: baseRevision). Payload {autoDrain}.
   final Future<void> Function(bool autoDrain, int? baseRevision)?
       setAutoDrainFn;
+
+  /// A command the user started failed and nothing else will say so. The
+  /// screen turns this into the same warning toast every other recovery
+  /// action uses; a controller has no context of its own.
+  final void Function(Object error)? commandErrorFn;
 
   /// Quota banner (original ConversationQuotaBanner). The hub publishes an
   /// optional snapshot key `quotaBanner` {kind, dismissKey?, dismissible?,
@@ -1834,7 +1840,14 @@ class StateSessionController implements pane.SessionPaneController {
   Future<void> resumeQueue() async {
     final f = setAutoDrainFn;
     if (f == null) return;
-    await f(true, _revision);
+    try {
+      await f(true, _revision);
+    } catch (e) {
+      // A rejected resume used to escape as an unhandled async error: the
+      // queue stayed paused and the user was told nothing. Report it through
+      // the same warning toast the rest of the recovery actions use.
+      commandErrorFn?.call(e);
+    }
   }
 
   /// Protocol-capable retryTurn. Not surfaced in the UI (the original

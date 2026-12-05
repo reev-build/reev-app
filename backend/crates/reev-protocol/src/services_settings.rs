@@ -1,4 +1,5 @@
-//! Host channels backed by `reev-services`: setting, credential, provider-settings, model-selection, oauth.
+//! Host channels backed by `reev-services`: setting, credential, provider-settings, model-selection, oauth,
+//! db-profile.
 //! Params: the original positional RPC arguments, as a JSON array (or `{"args":[...]}`; null = no args).
 use crate::services::{svc_err, EventSink, Service, ServiceRegistry, SvcResult};
 use reev_services::cipher::Cipher;
@@ -69,6 +70,8 @@ const PROVIDER_SETTINGS: &[&str] = &[
     "setPersonalProviderEnabled", "discoverModels", "testModelConnectivity",
 ];
 const MODEL_SELECTION: &[&str] = &["getView", "setDefault"];
+/// `DbProfileService::dispatch` answers exactly these four (`reev-services/src/db_profile.rs`).
+const DB_PROFILE: &[&str] = &["get", "save", "clear", "test"];
 const OAUTH: &[&str] = &[
     "getProviders", "getActiveProvider", "restoreCachedSession", "startOAuth", "handleCallback",
     "refreshToken", "logout", "logoutAll", "cancelPending", "startOAuthWithPolling", "pollPendingOAuth",
@@ -76,7 +79,7 @@ const OAUTH: &[&str] = &[
 ];
 
 impl ServiceRegistry {
-    /// Register the five settings-family channels over one `Services` instance.
+    /// Register the six settings-family channels over one `Services` instance.
     pub fn register_settings(&mut self, svc: Arc<Services>) {
         for (name, commands) in [
             ("setting", SETTING),
@@ -84,6 +87,7 @@ impl ServiceRegistry {
             ("provider-settings", PROVIDER_SETTINGS),
             ("model-selection", MODEL_SELECTION),
             ("oauth", OAUTH),
+            ("db-profile", DB_PROFILE),
         ] {
             self.register(Arc::new(Channel { name, commands, svc: svc.clone() }));
         }

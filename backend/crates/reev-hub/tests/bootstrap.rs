@@ -42,7 +42,7 @@ fn all_channels_registered() {
     let c = channels(&r);
     for want in [
         "zcode-session", "file", "git", "terminal", "file-watcher", "setting", "credential",
-        "provider-settings", "model-selection", "oauth", "project", "skills", "subagents", "commands",
+        "provider-settings", "model-selection", "oauth", "db-profile", "project", "skills", "subagents", "commands",
         "hooks", "output-style", "mcp-sync", "plugins", "mention-catalog", "runtime",
     ] {
         assert!(c.iter().any(|x| x == want), "missing channel {want}: {c:?}");
@@ -114,4 +114,28 @@ fn lazy_cli_agent_spawn_failure_is_a_fault() {
     use reev_extensions::plugin_management::AgentClient;
     let a = reev_hub::LazyCliAgent::new(("/nonexistent/node".into(), vec![], "/tmp".into(), vec![]));
     assert_eq!(a.request("x", json!({})).unwrap_err().0, "fault.agent.spawn");
+}
+
+/// A channel that exists in `reev-services` but is missing from the registry is invisible to every
+/// test that talks to the service directly. `host/db-profile/get` answered unknown-channel for
+/// exactly that reason and the 2P settings section never rendered, so this asserts the registry
+/// the app actually talks to, method by method, not the service behind it.
+#[test]
+fn db_profile_channel_is_registered_and_answers_over_the_hub() {
+    let t = tempfile::tempdir().unwrap();
+    let r = boot(&t, false);
+    let methods = r.methods();
+    for want in ["host/db-profile/get", "host/db-profile/save", "host/db-profile/clear", "host/db-profile/test"] {
+        assert!(methods.iter().any(|m| m == want), "{want} missing from the hub registry");
+    }
+    let v: Value = r
+        .dispatch("host/db-profile/get", json!([]))
+        .expect("db-profile must resolve through the settings registry")
+        .expect("db-profile get answers");
+    assert!(v.get("profile").is_some(), "bundle shape: {v}");
+    assert!(v["availability"].get("visible").is_some(), "availability shape: {v}");
+    // The code the app used to get for a channel that is not registered, kept here so the
+    // difference between "registered" and "missing" stays explicit.
+    let e = r.dispatch("host/not-a-channel/get", json!([])).unwrap().unwrap_err();
+    assert_eq!(e.0, "fault.service.unknownChannel");
 }

@@ -32,8 +32,6 @@ fn chain_len(runs: &[Value], run_id: &str) -> u32 {
 }
 
 fn s<'a>(v: &'a Value, k: &str) -> &'a str { v.get(k).and_then(|x| x.as_str()).unwrap_or("") }
-/// Alias so the signature builder above can call it before this point in the file.
-fn s_(v: &Value, k: &str) -> &str { s(v, k) }
 fn u(v: &Value, k: &str) -> Option<u64> { v.get(k).and_then(|x| x.as_u64()) }
 
 #[derive(Default)]
@@ -45,23 +43,23 @@ const SIG_FIELDS: &[&str] = &["runId", "childSessionId", "title", "status", "las
 const SIG_FLAGS: &[&str] = &["actionPending", "armed", "backstopArmed", "directiveOpen"];
 
 fn structural_sig(d: &Db) -> String {
-    let mut s = String::with_capacity(d.runs.len() * 96 + 64);
+    let mut sig = String::with_capacity(d.runs.len() * 96 + 64);
     for r in &d.runs {
         for k in SIG_FIELDS {
-            s.push_str(s_(r, k));
-            s.push('\u{1}');
+            sig.push_str(s(r, k));
+            sig.push('\u{1}');
         }
         for k in SIG_FLAGS {
-            s.push(if r[k] == true { '1' } else { '0' });
+            sig.push(if r[k] == true { '1' } else { '0' });
         }
         if let Some(t) = u(r, "thresholdOverride") {
-            s.push_str(&t.to_string());
+            sig.push_str(&t.to_string());
         }
-        s.push('\u{2}');
+        sig.push('\u{2}');
     }
-    s.push('\u{3}');
-    s.push_str(&d.policy.as_ref().map(|p| p.to_string()).unwrap_or_default());
-    s
+    sig.push('\u{3}');
+    sig.push_str(&d.policy.as_ref().map(|p| p.to_string()).unwrap_or_default());
+    sig
 }
 
 struct Cached { db: Db, sig: String }

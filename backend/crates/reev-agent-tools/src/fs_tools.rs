@@ -627,11 +627,26 @@ impl Tool for Write {
             check_fresh(ctx, &key, &old)?;
             commit(ctx, &path, &key, content)?;
             let diff = reev_context::edit_result(&key, &old, content, 3);
-            Ok(ToolOutput::ok(format!("The file {key} has been updated.\n{diff}")).with_meta(json!({"type":"update","filePath":key})))
+            // The contract's Write shape: what was written, what was there before, and a patch.
+            Ok(ToolOutput::ok(format!("The file {key} has been updated.\n{diff}")).with_meta(json!({
+                "type": "update",
+                "filePath": key,
+                "content": content,
+                "originalFile": old,
+                "structuredPatch": structured_patch(&old, content, 3),
+                "userModified": false,
+            })))
         } else {
             commit(ctx, &path, &key, content)?;
             Ok(ToolOutput::ok(format!("File created successfully at: {key} ({} lines)", content.lines().count()))
-                .with_meta(json!({"type":"create","filePath":key})))
+                .with_meta(json!({
+                    "type": "create",
+                    "filePath": key,
+                    "content": content,
+                    "originalFile": "",
+                    "structuredPatch": structured_patch("", content, 3),
+                    "userModified": false,
+                })))
         }
     }
 }

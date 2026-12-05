@@ -2318,6 +2318,11 @@ class _DiscoverSheetState extends State<_DiscoverSheet> {
     });
   }
 
+  /// Discovery ids arrive as `models/<name>`. The row shows the model name
+  /// and keeps the full id for selection, test calls and keys.
+  static String _displayId(String id) =>
+      id.startsWith('models/') ? id.substring('models/'.length) : id;
+
   @override
   Widget build(BuildContext context) {
     final l = widget.l;
@@ -2436,7 +2441,7 @@ class _DiscoverSheetState extends State<_DiscoverSheet> {
                             }
                           }),
                           title: Text(
-                            m.id,
+                            _displayId(m.id),
                             style: t.base.copyWith(
                               color: c.foreground,
                               fontFamily: 'monospace',

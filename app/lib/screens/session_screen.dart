@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart' hide Row;
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart'
-    show ReevToaster, ReevToastKind, ReevBanner, ReevBannerKind;
+    show ReevToaster, ReevToastKind, ReevBanner, ReevBannerKind, ReevContext;
 import 'package:reev_markdown/reev_markdown.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 import 'package:reev_state/reev_state.dart' as rs;
@@ -35,6 +35,7 @@ import '../shell/mermaid_wiring.dart';
 import '../shell/conversation_composer_style.dart';
 import '../sidebar/conversation_find.dart';
 import '../sidebar/conversation_find_bar.dart';
+import '../sidebar/search_backend.dart' show HubSearchBackend;
 import '../sidebar/sidebar.dart' show sanitizeSessionTitle;
 import 'active_composer_base.dart';
 import '../shell/no_model_banner.dart';

@@ -131,8 +131,8 @@ fn install_record(home: &std::path::Path, id: &str, dir: &std::path::Path) {
 fn plugin_dir(home: &std::path::Path, name: &str) -> std::path::PathBuf {
     let dir = home.join("plug").join(name);
     put_json(&dir.join(".claude-plugin/plugin.json"), json!({"name": name, "version": "1.0.0", "description": format!("{name} tools")}));
-    put(dir.join("skills/hello/SKILL.md"), "---\nname: hello\ndescription: hi\n---\nbody");
-    put(dir.join("agents/reviewer.md"), "---\nname: reviewer\n---\nbody");
+    put(&dir.join("skills/hello/SKILL.md"), "---\nname: hello\ndescription: hi\n---\nbody");
+    put(&dir.join("agents/reviewer.md"), "---\nname: reviewer\n---\nbody");
     put_json(&dir.join(".mcp.json"), json!({"mcpServers": {"db": {"command": name}}}));
     dir
 }

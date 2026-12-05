@@ -129,7 +129,7 @@ jobs:
         # rather than added to the multi-package line above, where it would have
         # to apply to crates that do not have it.
         working-directory: backend
-        run: cargo test --no-fail-fast -p reev-agent-tools --lib --features quickjs
+        run: cargo test --no-fail-fast -p reev-agent-tools --lib --features quickjs -- --test-threads=1
   android-aarch64:
     needs: changes
     if: needs.changes.outputs.android == 'true'

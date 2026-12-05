@@ -68,11 +68,12 @@ fn model_obj(m: &SessionMeta, with_options: bool) -> Value {
     v
 }
 
-fn levels(e: &Engine, m: &SessionMeta) -> Vec<Value> {
-    // The session can name its model two ways: the protocol `modelSelection` (session/setModel,
-    // session/create {modelSelection}, a queued send) or a bare `model` string. The selection wins,
-    // like `model_obj` does; a selection-only session used to match no catalog entry and fell back to
-    // the catch-all pair, so a level saved in the model editor never reached the composer.
+/// The catalog entry for the session's current model: its level rows and its default level.
+/// The session can name its model two ways: the protocol `modelSelection` (session/setModel,
+/// session/create {modelSelection}, a queued send) or a bare `model` string. The selection wins, like
+/// `model_obj` does; a selection-only session used to match no catalog entry and fell back to the
+/// catch-all pair, so a level saved in the model editor never reached the composer.
+fn level_entry(e: &Engine, m: &SessionMeta) -> (Vec<Value>, Option<String>) {
     let model = m
         .model_selection
         .as_ref()
@@ -85,11 +86,15 @@ fn levels(e: &Engine, m: &SessionMeta) -> Vec<Value> {
     for c in &e.0.cfg.catalog_now() {
         if c.pointer("/ref/modelId").and_then(Value::as_str) == Some(model.as_str()) {
             if let Some(l) = c.pointer("/reasoning/levels").and_then(Value::as_array) {
-                return l.clone();
+                return (l.clone(), c.pointer("/reasoning/defaultLevel").and_then(Value::as_str).map(String::from));
             }
         }
     }
-    vec![json!({"value": "disabled", "label": "disabled"}), json!({"value": "enabled", "label": "enabled"})]
+    (vec![json!({"value": "disabled", "label": "disabled"}), json!({"value": "enabled", "label": "enabled"})], None)
+}
+
+fn levels(e: &Engine, m: &SessionMeta) -> Vec<Value> {
+    level_entry(e, m).0
 }
 
 pub fn level_allowed(e: &Engine, m: &SessionMeta, level: &str) -> bool {
@@ -338,7 +343,7 @@ pub fn snapshot(e: &Engine, s: &Arc<Session>) -> Value {
     if let Some(t) = cur_turn {
         projection["currentTurnId"] = json!(t);
     }
-    let lv = levels(e, &meta);
+    let (lv, default_level) = level_entry(e, &meta);
     let cur_level = meta.thought_level.clone();
     let model = model_obj(&meta, cur_level.is_some());
     let mut avail: Vec<Value> = e.0.cfg.catalog_now();
@@ -366,7 +371,7 @@ pub fn snapshot(e: &Engine, s: &Arc<Session>) -> Value {
             "mode": {"current": meta.mode.as_str(), "planEnabled": meta.plan_enabled},
             "model": {"available": avail, "current": model.clone(), "lastUsed": model_obj(&meta, false)},
             "permission": {"mode": meta.mode.as_str()},
-            "thoughtLevel": {"available": lv, "enabled": cur_level.as_deref().map_or(true, |l| l != "disabled"), "current": cur_level.clone().unwrap_or_else(|| "enabled".into())},
+            "thoughtLevel": {"available": lv, "enabled": cur_level.as_deref().map_or(true, |l| l != "disabled"), "current": cur_level.clone().or(default_level).unwrap_or_else(|| "enabled".into())},
         },
         "slashCommands": [
             {"name": "compact", "description": "Compact the current conversation with optional instructions.", "inputHint": "/compact [instructions]", "source": "builtin"},

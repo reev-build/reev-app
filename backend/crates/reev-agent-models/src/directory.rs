@@ -315,7 +315,11 @@ impl ProviderDirectory {
         if let Some(file) = &self.file {
             if let Ok(raw) = std::fs::read_to_string(file) {
                 if let Some(doc) = serde_json::from_str::<Value>(&raw).ok().and_then(|v| reev_services::provider_config::Doc::decode(&v).ok()) {
-                    for p in doc.providers {
+                    let mut providers = doc.providers;
+                    if let Some(order) = &doc.provider_order {
+                        providers.sort_by_key(|p| order.iter().position(|o| o.as_str() == p["providerId"].as_str().unwrap_or("")).unwrap_or(usize::MAX));
+                    }
+                    for p in providers {
                         if p["enabled"] == false { continue; }
                         rules.push(self.with_template(&p, &dy.remote_templates));
                     }
@@ -366,10 +370,16 @@ impl ProviderDirectory {
             let cfg = &p["config"];
             let strs = |k: &str| -> Vec<String> { cfg[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() };
             let personal_ids = strs("personalModelIds");
-            let mut ids = strs("builtinModelIds");
-            for m in &personal_ids { if !ids.contains(m) { ids.push(m.clone()); } }
+            // Reference owned-order.ts resolveOwnedOrder: unsorted builtin models stay BEFORE the user's
+            // order, unsorted personal stay AFTER — a remote-added builtin model must not land at the end.
+            let builtin = strs("builtinModelIds");
+            let personal: Vec<String> = personal_ids.into_iter().filter(|m| !builtin.contains(m)).collect();
             let order = strs("modelOrder");
-            ids.sort_by_key(|m| order.iter().position(|o| o == m).unwrap_or(usize::MAX));
+            let mut ids: Vec<String> = builtin.iter().filter(|m| !order.contains(m)).cloned().collect();
+            for o in &order {
+                if (builtin.contains(o) || personal.contains(o)) && !ids.contains(o) { ids.push(o.clone()); }
+            }
+            for m in &personal { if !order.contains(m) && !ids.contains(m) { ids.push(m.clone()); } }
             let Some(api) = cfg["api"]["type"].as_str().and_then(crate::types::ApiType::parse) else { continue };
             if cfg["access"]["entitled"] == false { continue; }
             let base = cfg["api"]["baseUrl"].as_str().unwrap_or("");
@@ -552,6 +562,46 @@ mod tests {
         svc.delete_personal_model(&pid, "m1").unwrap();
         assert!(find(&d.catalog(&rules), "m1").is_none());
         assert!(svc.get_view().unwrap()["defaultModelSelection"].is_null(), "deleting the default model clears the default");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn catalog_model_order_keeps_unsorted_builtin_before_user_order() {
+        // Reference owned-order.ts: unsorted builtin models stay before the user's modelOrder,
+        // unsorted personal after. Here modelOrder covers only personal models [p2, p1].
+        use reev_services::provider_config::ProviderConfigService;
+        let dir = std::env::temp_dir().join(format!("reev-oo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("provider_config.json");
+        let _ = std::fs::remove_file(&file);
+        let svc = ProviderConfigService::new(file.clone());
+        svc.create_personal_provider(&json!({"providerName":"My","templateId":"zai-api","initialConfig":{"access":{"type":"api-key","apiKey":"k"}}})).unwrap();
+        let pid = svc.get_view().unwrap()["providers"][0]["providerId"].as_str().unwrap().to_string();
+        svc.add_personal_model(&pid, "p1", &json!({})).unwrap();
+        svc.add_personal_model(&pid, "p2", &json!({})).unwrap();
+        svc.reorder_personal_models(&pid, &["p2".to_string(), "p1".to_string()]).unwrap();
+        let d = ProviderDirectory::from_file(file);
+        let c = d.catalog(&crate::rules::ModelRules::builtin());
+        let got: Vec<&str> = c.iter().filter(|e| e["ref"]["providerId"] == pid.as_str()).map(|e| e["ref"]["modelId"].as_str().unwrap()).collect();
+        assert_eq!(got, ["GLM-5.3", "GLM-5.3-Flash", "p2", "p1"], "unsorted builtin (template) first, then the user's order");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn catalog_provider_order_follows_provider_order_doc_field() {
+        use reev_services::provider_config::ProviderConfigService;
+        let dir = std::env::temp_dir().join(format!("reev-po-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("provider_config.json");
+        let _ = std::fs::remove_file(&file);
+        let svc = ProviderConfigService::new(file.clone());
+        svc.create_personal_provider(&json!({"providerName":"A","initialConfig":{"api":{"type":"openai-chat-completions","baseUrl":"https://x"},"access":{"type":"api-key","apiKey":"k"},"personalModelIds":["m1"]}})).unwrap();
+        svc.create_personal_provider(&json!({"providerName":"B","initialConfig":{"api":{"type":"openai-chat-completions","baseUrl":"https://x"},"access":{"type":"api-key","apiKey":"k"},"personalModelIds":["m2"]}})).unwrap();
+        let v = svc.get_view().unwrap();
+        let (pa, pb) = (v["providers"][0]["providerId"].as_str().unwrap().to_string(), v["providers"][1]["providerId"].as_str().unwrap().to_string());
+        svc.reorder_personal_providers(&[pb.clone(), pa.clone()]).unwrap();
+        let d = ProviderDirectory::from_file(file);
+        let c = d.catalog(&crate::rules::ModelRules::builtin());
+        let got: Vec<&str> = c.iter().filter_map(|e| e["ref"]["modelId"].as_str()).filter(|m| m.starts_with('m')).collect();
+        assert_eq!(got, ["m2", "m1"], "provider B (reordered first) lists its model before provider A");
         let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]

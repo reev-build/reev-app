@@ -45,6 +45,8 @@ jobs:
             if echo "$files" | grep -qE '^(android/|\.github/|backend/Cargo\.(toml|lock)$|backend/rust-toolchain)'; then
               rust=true; dart=true; android=true
             fi
+            # Kotlin/gradle under app/android: the NDK job is the nearest check in this workflow
+            echo "$files" | grep -qE '^app/android/' && android=true
             # the NDK cross-check covers reev-agent-models
             echo "$files" | grep -qE '^backend/crates/reev-agent-models/Cargo\.toml$' && android=true
           fi

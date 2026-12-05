@@ -91,6 +91,45 @@ fn req() -> TurnRequest {
     r
 }
 
+fn chat_stream(text: &str) -> String {
+    sse(&[
+        ("", json!({"choices":[{"delta":{"content":text},"finish_reason":null}]})),
+        ("", json!({"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":1}})),
+        ("", json!("[DONE]")),
+    ])
+}
+
+#[test]
+fn a_named_parameter_rejection_is_retried_once_without_it() {
+    let (url, seen) = serve(vec![
+        err(400, r#"{"error":{"message":"Unrecognized request argument supplied: enable_thinking"}}"#, vec![("Content-Type", "application/json")]),
+        ok(chat_stream("hi")),
+    ]);
+    let c = client(&url, ApiType::OpenAiChat, "gpt-5.4", Arc::new(StaticKey("sk-test".into())))
+        .with_reasoning_mapping(Some(r#"{"enable_thinking": true}"#.into()))
+        .unwrap();
+    let mut evs = vec![];
+    let r = c.stream_turn(&req(), &CancelToken::new(), &mut |e| evs.push(e)).unwrap();
+    assert_eq!(r.text(), "hi");
+    let s = seen.lock().unwrap();
+    assert_eq!(s.len(), 2, "one retry, not a loop");
+    assert_eq!(s[0].1["enable_thinking"], json!(true), "the first body carried it");
+    assert!(s[1].1.get("enable_thinking").is_none(), "the retry dropped exactly that param");
+    assert_eq!(s[1].1["model"], s[0].1["model"], "nothing else about the request changed");
+    assert!(evs.iter().any(|e| matches!(e, StreamEvent::Retrying { .. })), "the retry is visible to the caller");
+}
+
+#[test]
+fn a_rejection_that_names_no_parameter_surfaces_unchanged() {
+    let (url, seen) = serve(vec![err(400, r#"{"error":{"message":"invalid model for this account"}}"#, vec![("Content-Type", "application/json")])]);
+    let c = client(&url, ApiType::OpenAiChat, "gpt-5.4", Arc::new(StaticKey("sk-test".into())))
+        .with_reasoning_mapping(Some(r#"{"enable_thinking": true}"#.into()))
+        .unwrap();
+    let e = c.stream_turn(&req(), &CancelToken::new(), &mut |_| {}).unwrap_err();
+    assert!(matches!(e, ModelError::BadRequest { status: 400, .. }), "the server's own error, not a retry: {e:?}");
+    assert_eq!(seen.lock().unwrap().len(), 1, "no second request");
+}
+
 #[test]
 fn anthropic_stream_end_to_end_over_real_http() {
     let (url, seen) = serve(vec![ok(anthropic_stream())]);

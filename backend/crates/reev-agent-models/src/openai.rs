@@ -84,6 +84,23 @@ fn system_text(sys: &Value) -> String {
 }
 fn tool_args_string(input: &Value) -> String { if input.is_null() { "{}".into() } else { input.to_string() } }
 
+/// Params this crate injects into an OpenAI-chat-completions body that some servers refuse, and the one rename the
+/// reference does instead of a delete (apps/zcode-cli/packages/adapters/src/model/adaptive-invalid-param-fetch.ts:20-26).
+pub const REMOVABLE_PARAMS: [&str; 5] = ["enable_thinking", "thinking", "reasoning_effort", "reasoning", "max_completion_tokens"];
+
+/// The body to send once more after a server rejects one of [`REMOVABLE_PARAMS`] by name, or `None` when this is not
+/// that case. Only a 4xx whose message names the param, and only a param the body actually carries: a rejection that
+/// names nothing we sent is not ours to fix. `max_completion_tokens` is renamed to `max_tokens` (the reference keeps the
+/// value rather than dropping it); every other param is removed.
+pub fn strip_rejected_param(body: &[u8], status: u16, message: &str) -> Option<Vec<u8>> {
+    if !(400..500).contains(&status) { return None; }
+    let mut v: Value = serde_json::from_slice(body).ok()?;
+    let named = REMOVABLE_PARAMS.iter().filter(|p| message.contains(**p)).max_by_key(|p| p.len())?;
+    let removed = v.as_object_mut()?.remove(*named)?;
+    if *named == "max_completion_tokens" { v["max_tokens"] = removed; }
+    serde_json::to_vec(&v).ok()
+}
+
 /// Anthropic-shaped internal request -> Chat Completions body (before option maps).
 pub fn build_chat_body(model: &str, req: &TurnRequest) -> Value {
     let mut base = crate::base_request(req, false);
@@ -339,6 +356,40 @@ impl Decoder for ResponsesDecoder {
         Ok(std::mem::take(&mut self.a).into_result())
     }
     fn emitted(&self) -> bool { self.a.emitted }
+}
+
+#[cfg(test)]
+mod strip_tests {
+    use super::*;
+    fn b(v: Value) -> Vec<u8> { serde_json::to_vec(&v).unwrap() }
+
+    #[test]
+    fn only_the_param_the_server_names_is_removed() {
+        let body = b(json!({"model":"m","messages":[],"enable_thinking":true,"thinking":{"type":"enabled"},"reasoning_effort":"high"}));
+        let out = strip_rejected_param(&body, 400, "Unrecognized request argument supplied: enable_thinking").unwrap();
+        let v: Value = serde_json::from_slice(&out).unwrap();
+        assert!(v.get("enable_thinking").is_none(), "the named param goes");
+        assert!(v.get("thinking").is_some(), "its neighbours stay");
+        assert_eq!(v["reasoning_effort"], "high");
+        assert_eq!(v["model"], "m");
+    }
+
+    #[test]
+    fn a_rejection_that_names_nothing_we_sent_is_not_retried() {
+        let body = b(json!({"model":"m","messages":[]}));
+        assert!(strip_rejected_param(&body, 400, "bad request").is_none(), "no name, no retry");
+        assert!(strip_rejected_param(&body, 400, "unknown field reasoning_effort").is_none(), "named but not carried");
+        assert!(strip_rejected_param(&body, 500, "enable_thinking").is_none(), "not a 4xx");
+        assert!(strip_rejected_param(&body, 422, "enable_thinking").is_none(), "named but not carried (422)");
+    }
+
+    #[test]
+    fn max_completion_tokens_is_renamed_not_dropped() {
+        let body = b(json!({"model":"m","max_completion_tokens":512}));
+        let v: Value = serde_json::from_slice(&strip_rejected_param(&body, 400, "max_completion_tokens is not supported").unwrap()).unwrap();
+        assert_eq!(v["max_tokens"], 512, "the value survives under the name some servers accept");
+        assert!(v.get("max_completion_tokens").is_none());
+    }
 }
 
 #[cfg(test)]

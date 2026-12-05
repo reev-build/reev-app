@@ -270,9 +270,10 @@ fn rand01() -> f64 {
 
 impl ModelProvider for HttpModelClient {
     fn stream_turn(&self, req: &TurnRequest, cancel: &CancelToken, sink: &mut dyn FnMut(StreamEvent)) -> Result<TurnResult, ModelError> {
-        let body = serde_json::to_vec(&self.build_body(req)?).map_err(|e| ModelError::Config(e.to_string()))?;
+        let mut body = serde_json::to_vec(&self.build_body(req)?).map_err(|e| ModelError::Config(e.to_string()))?;
         let mut attempt = 0u32;
         let mut refreshed = false;
+        let mut stripped = false;
         let mut moved = false;
         let mut waited = std::time::Duration::ZERO;
         let started = std::time::Instant::now();
@@ -283,6 +284,21 @@ impl ModelProvider for HttpModelClient {
             { let mut l = self.last.lock().unwrap_or_else(|e| e.into_inner()); l.attempts = attempt; l.total_ms = started.elapsed().as_millis() as u64; }
             let e = match r { Ok(t) => return Ok(t), Err(e) => e };
             if matches!(e, ModelError::Cancelled) { return Err(e); }
+            // A server that names a param we injected: drop that one and send once more. Once per turn, only for
+            // openai-chat-completions, only before anything streamed, and only a rejection that names the param - a
+            // blind strip on every 400 would turn one clear error into two requests and a vaguer one.
+            if !emitted && !stripped {
+                if let ModelError::BadRequest { status, message } = &e {
+                    if self.endpoint.api_type == ApiType::OpenAiChat {
+                        if let Some(next) = openai::strip_rejected_param(&body, *status, message) {
+                            stripped = true;
+                            body = next;
+                            sink(StreamEvent::Retrying { attempt, delay: std::time::Duration::ZERO, reason: format!("removed a parameter the server refused: {message}") });
+                            continue;
+                        }
+                    }
+                }
+            }
             // A vendor whose base URL moved (documented alternate): one retry on the new base. Never a change of client identity.
             if !emitted && !moved {
                 let refused = matches!(&e, ModelError::Gate { code, .. } if code == "free-tier") || matches!(&e, ModelError::BadRequest { status, .. } if *status == 404 || *status == 410);

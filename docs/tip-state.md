@@ -66,6 +66,13 @@ The range starts at `b25d246` (webfetch links, itself placed tonight and superse
 | 52 | `0c72e92` | docs(protocol): the gate on bump_epoch sits on bump_epoch | comment only; review gate on the change that would create the defect |
 | 53 | `b527849` | feat(browser): a per-session workspace preview listener, as a component | port not threaded into the policy, and checkUrl blocks 127.* anyway |
 | 54 | `b0b6fa9` | ci(gates): the preview listener joins the files the JVM jobs compile | runtime lists stay named; auto-detecting Android-free failed on ReevTzOffset.kt |
+| 55 | `17044a5` | chore(android): delete the second copy of the browser host | the live host in app/android is the only copy; backend skeleton deleted |
+| 56 | `4209ff8` | fix(browser): the allowlist is scoped to a host and a port, and checkUrl consults it | 127.* is still refused by checkUrl regardless of the allowlist |
+| 57 | `20b1ce7` | ci(gates): a second definition of a security-relevant symbol fails the gate | symbol list widened again at row 61 |
+| 58 | `0264c03` | docs: the disk growth measurement, as the audit lane wrote it | verbatim from the audit lane, not re-measured here |
+| 59 | `f9b8674` | fix(tools): the runtime reads each tool's own input_schema before the handler runs |  |
+| 60 | `83ddb62` | chore(android): delete the other four skeletons, each had a live counterpart | all four had a live counterpart in app/android, so all four were deleted |
+| 61 | `21233bb` | ci(gates): the shadow guard covers the resolver and the allowlist method | class Resolver and fun allows( each resolve once in the tree |
 
 ## Open, so a wake does not have to rediscover it
 
@@ -94,6 +101,10 @@ The Revyl minutes are **Ahmed's own account**, not a shared lane budget: free pl
 ## Lane self-corrections, worth more than the thing corrected
 
 - The cdp lane's design note claimed `LocalSocketAddress.Namespace.ABSTRACT` needed API 26 and a raw-socket shim. It has existed since API 1 - the one-argument `LocalSocketAddress(String)` constructor defaults to ABSTRACT - so there is no shim and the socket layer is six lines, not JNI. The minSdk-26 caveat was wrong.
+
+## Pre-existing base red, not ours
+
+- `clitics::hamza_seat_fold_is_opt_in_and_unifies_both_seats` fails on the untouched base `tree-26a25e0`, verified in a separate pristine copy with its own target dir. Recorded here so the next lane does not spend an hour proving it did not cause it.
 
 ## Standing steps before any placement
 

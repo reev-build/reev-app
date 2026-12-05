@@ -519,6 +519,27 @@ jobs:
             unzip -q "$RUNNER_TEMP/$name.zip" -d "$RUNNER_TEMP/$dir"
           done
           echo "$RUNNER_TEMP/kc/kotlinc/bin" >> "$GITHUB_PATH"
+      - name: one definition of each security-relevant symbol
+        # A policy that looks enforced because a copy of the check exists elsewhere in the tree is
+        # how the browser fixes of one night ended up beside a stale 224-line second copy of the
+        # host. This job names its files, so a copy outside that list is invisible to the compile
+        # above; this step is the part that can see one.
+        run: |
+          set -e
+          rc=0
+          for sym in 'fun checkUrl(' 'object PrivateAddressPolicy' 'object StealthOverrides' \
+                     'class ReevBrowserHost' 'fun write_checkpoint('; do
+            hits=$(grep -rln --include=*.kt --include=*.rs -F "$sym" . \
+                   | grep -v '^\./app/android/app/src/main/kotlin/ai/reev/runtime/' \
+                   | grep -v '^\./backend/crates/' || true)
+            if [ -n "$hits" ]; then
+              echo "SECOND DEFINITION of '$sym' outside the live location:"
+              echo "$hits"
+              rc=1
+            fi
+          done
+          if [ "$rc" -eq 0 ]; then echo "ok: no second definition of the guarded symbols"; fi
+          exit "$rc"
       - name: typecheck the browser host against android.jar
         run: |
           set -e

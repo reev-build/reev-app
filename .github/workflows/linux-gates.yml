@@ -79,7 +79,19 @@ jobs:
           rc=0
           for d in packages/* app; do
             echo "=== analyze $d"
-            (cd "$d" && flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings) || rc=1
+            # Errors are printed as their own line before any test count, because
+            # a package that does not analyse explains most of its test failures
+            # and the reader should never meet 99 red tests before the two errors
+            # that caused them.
+            if (cd "$d" && flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings) > "$RUNNER_TEMP/analyze.log" 2>&1; then
+              cat "$RUNNER_TEMP/analyze.log"
+            else
+              n=$(grep -c 'error •' "$RUNNER_TEMP/analyze.log" || true)
+              if [ "${n:-0}" -gt 0 ]; then echo "### $d DOES NOT ANALYSE: $n errors"; else echo "### $d: analyze failed without errors (infos or warnings treated as fatal)"; fi
+              grep 'error •' "$RUNNER_TEMP/analyze.log" | head -20
+              cat "$RUNNER_TEMP/analyze.log"
+              rc=1
+            fi
           done
           exit $rc
       - name: test

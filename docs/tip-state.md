@@ -59,7 +59,11 @@ The range starts at `b25d246` (webfetch links, itself placed tonight and superse
 | 45 | `5d1fa64` | test(protocol): a reattaching client is served the live session, not a rebuilt seed | asserts the seed provider is asked exactly once across two clients; first execution is the gate |
 | 46 | `6e0eaec` | Revert "feat(browser): the UA override, derived from the device rather than written down" | the re-cut carries that half byte-identically, so the tip gives it back for the whole to land - not a workaround |
 | 47 | `b753d60` | feat(browser): refuse a request on its resolved address, and derive the UA from the device | browser-wave1-recuts, sha256 50d64e15; tree byte-identical to the lane (127313a7) |
-| 48 | *(this commit)* | fix(app): a session is live once the hub acks, not because a clock says so | client-side staleness rule deleted; three lines rebased by hand in main.dart, proven equivalent |
+| 48 | `9e6bc83` | fix(app): a session is live once the hub acks, not because a clock says so | client-side staleness rule deleted; three lines rebased by hand in main.dart, proven equivalent |
+| 49 | `d1cfbe6` | feat(browser): the CDP client, transport-independent half | 18 checks vs a fake server; found a wrong mask bit and CdpMalformed-instead-of-CdpClosed |
+| 50 | `76accb0` | ci(gates): the JVM jobs find the cdp client too | host typecheck 9 files, android-free 6, 59 checks across 3 harnesses |
+| 51 | `2996d19` | fix(protocol): a checkpoint that cannot be written is no longer indistinguishable from one that was | two diagnostic marker blocks in the same patch were NOT placed |
+| 52 | `0c72e92` | docs(protocol): the gate on bump_epoch sits on bump_epoch | comment only; review gate on the change that would create the defect |
 
 ## Open, so a wake does not have to rediscover it
 
@@ -79,6 +83,15 @@ The range starts at `b25d246` (webfetch links, itself placed tonight and superse
 ## Revyl, so nobody spends his minutes by accident
 
 The Revyl minutes are **Ahmed's own account**, not a shared lane budget: free plan, 1,200 minutes a month, the minutes sitting on **ahmedelmohands058@gmail.com**, and he asked for them to be rationed and spent mainly on frontend performance and edge-to-edge/visual checks. Not for a smoke test. And a device run needs an APK, which is blocked by the build rule above.
+
+## Patterns worth keeping
+
+- **A design constraint belongs on the function it constrains**, not in a document nobody opens. `bump_epoch` in `backend/crates/reev-protocol/src/hub.rs` carries its own review gate: the facts that make today's behaviour correct, and the condition under which calling it in place would erase a live run from the projection.
+- **A signal that looks like success because the failure had nowhere to go.** Four of these in one night: a harness that compiled the wrong files, a cap with no caller, an echo that ran zero tests, and a checkpoint write whose failure was discarded. When a result cannot be distinguished from a success, it is a defect even when the code happens to be right.
+
+## Lane self-corrections, worth more than the thing corrected
+
+- The cdp lane's design note claimed `LocalSocketAddress.Namespace.ABSTRACT` needed API 26 and a raw-socket shim. It has existed since API 1 - the one-argument `LocalSocketAddress(String)` constructor defaults to ABSTRACT - so there is no shim and the socket layer is six lines, not JNI. The minSdk-26 caveat was wrong.
 
 ## Standing steps before any placement
 

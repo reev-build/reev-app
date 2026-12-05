@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 pub const READ_MAX_FILE_SIZE_BYTES: u64 = 256 * 1024;
@@ -37,12 +38,18 @@ fn resolve_reported(ctx: &ToolCtx, raw: &str) -> Result<(PathBuf, String), ToolE
     Ok((r.path, note))
 }
 
+/// Distinguishes the temp files of concurrent writes inside one process. A per-process name
+/// (`.name.reev-tmp-PID`) is shared by every call, so two writes to one file - two sessions, or two
+/// tools - collide on the same temp path and one of them renames the other's half-written file.
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
 pub(crate) fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let tmp = path.with_file_name(format!(".{name}.reev-tmp-{}", std::process::id()));
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_file_name(format!(".{name}.reev-tmp-{}-{seq}", std::process::id()));
     {
         let mut f = fs::File::create(&tmp)?;
         f.write_all(content.as_bytes())?;
@@ -1155,6 +1162,32 @@ mod tests {
             "{\"workspace\":true}"
         );
         assert_eq!(fs::read_to_string(&live).unwrap(), "{\"live\":true}");
+    }
+
+    #[test]
+    fn concurrent_writes_to_one_file_do_not_collide() {
+        // Two sessions writing one file in the same process used to share `.name.reev-tmp-PID`, so
+        // one write renamed the other's temp file and the loser failed with ENOENT - or worse,
+        // published a half-written file.
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("shared.txt");
+        let body = |i: usize| format!("writer {i}\n").repeat(64);
+        std::thread::scope(|s| {
+            let mut hs = vec![];
+            for i in 0..8 {
+                let p = p.clone();
+                let b = body(i);
+                hs.push(s.spawn(move || super::write_atomic(&p, &b)));
+            }
+            for h in hs {
+                h.join().unwrap().expect("every write must succeed");
+            }
+        });
+        let got = fs::read_to_string(&p).unwrap();
+        assert!(
+            (0..8).any(|i| got == body(i)),
+            "the file must hold one writer's whole content, not a mix"
+        );
     }
 
     #[test]

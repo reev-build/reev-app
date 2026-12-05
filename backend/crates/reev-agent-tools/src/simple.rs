@@ -1157,13 +1157,17 @@ mod tests {
         // `js` is a deliberate CORE addition, not a list entry that drifted. Do not delete this
         // assertion to make a different test pass: `js` is our own widening (the reference has no
         // JS tool) and the only JS execution surface we ship, so it must stay advertised.
-        assert!(names.contains(&"js".to_string()), "js must stay advertised to the model: {names:?}");
+        // ...when the runtime that provides it is built in: the `js` tool is registered only with
+        // the embedded QuickJS feature, so without it `js` is absent, not hidden.
+        assert_eq!(names.contains(&"js".to_string()), cfg!(feature = "quickjs"), "js must stay advertised to the model when the quickjs runtime is built in: {names:?}");
         {
             use crate::deferred::{resolve_tool_search_catalog, ExposureRow, ToolSearchCapability, ToolSearchMode};
             let rows: Vec<ExposureRow> = names.iter().map(|n| ExposureRow { name: n.clone(), ..Default::default() }).collect();
             let caps = ToolSearchCapability { protocol_supported: true, default_enabled: true, supports_tool_call: true };
             let res = resolve_tool_search_catalog(caps, ToolSearchMode::Auto, &rows, &std::collections::HashSet::new());
-            assert!(res.catalog.iter().any(|c| c.name == "js"), "js must also be reachable through ToolSearch, not only through CORE");
+            if cfg!(feature = "quickjs") {
+                assert!(res.catalog.iter().any(|c| c.name == "js"), "js must also be reachable through ToolSearch, not only through CORE");
+            }
         }
         let grep = reg.model_definitions().into_iter().find(|d| d["name"] == "Grep").unwrap();
         assert!(grep["input_schema"]["properties"].get("ignore_case").is_some());

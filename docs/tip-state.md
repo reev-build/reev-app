@@ -122,6 +122,8 @@ The Revyl minutes are **Ahmed's own account**, not a shared lane budget: free pl
 - The `reev-protocol` test-side mistake at `services/mod.rs:1120` and `:1136` is a **second `.unwrap()` on a value that is already unwrapped** - `call` returns `Result<serde_json::Value, (String, String)>`, so the fix is deleting one `.unwrap()` in the test, not changing `call`'s signature. Nothing lost a `Result` there.
 - `clitics::hamza_seat_fold_is_opt_in_and_unifies_both_seats` fails on the untouched base `tree-26a25e0`, verified in a separate pristine copy with its own target dir. Recorded here so the next lane does not spend an hour proving it did not cause it.
 
+- **Assert the harness did the thing it claims, before trusting its output.** Three instances in one night, one rule: `bash -n` on every extracted run block (a missing quote meant a step that ran zero tests); four counts per package with a distinct not-run number (a package that never built was reported as 12 failures); and a guard that a download URL starts with `https://` before it reaches curl (a ":"-split turned the scheme into a host and the compile job exited 3 on every run since it was added, so the browser host was never compiled by the gate built to compile it). A harness error must never be able to look like a verdict.
+
 ## Standing steps before any placement
 
 - **Symbol resolution, every time.** Before placing a patch, grep the tree for every method and symbol it names and confirm each resolves. An integration test or a Dart file that names something the tree does not have fails to compile and reads as a broken suite; the distinction between "the patch is wrong" and "the tree has a second consumer the lane did not see" is the point of the check.

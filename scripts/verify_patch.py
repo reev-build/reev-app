@@ -549,12 +549,23 @@ SKIP_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".ttf", ".otf", ".
             ".keystore", ".jks", ".mp3", ".mp4", ".wav", ".lock"}
 
 
-def declaration_name(line, top_level_only=True):
-    """The name a line declares, or None. Types first, then top-level functions."""
+def declaration_name(line, path=""):
+    """The name a line declares, or None.
+
+    Types are recognised in any file: class, mixin, enum, extension and typedef
+    are declaration keywords wherever they appear. Top-level functions are only
+    read in .dart files and only when the line is a signature (it ends on one of
+    { ; => , ), because in other languages a top-level call looks exactly like a
+    declaration and would make the check useless.
+    """
     m = DECL.match(line)
     if m:
         return m.group(2)
-    if top_level_only and (line[:1].isspace() or not line.strip()):
+    if not path.endswith(".dart"):
+        return None
+    if line[:1].isspace() or not line.strip():
+        return None
+    if not line.rstrip().endswith(("{", ";", "=>", ",")):
         return None
     m = FUNC_DECL.match(line)
     if m and m.group(1) not in KEYWORDS:
@@ -591,15 +602,21 @@ def strip_noise(line):
 def gone_declarations(lines):
     """Names a patch removes outright, and names whose declaration line it changes."""
     removed, added = {}, {}
+    current = ""
     for line in lines:
+        if line.startswith("diff --git"):
+            current = line.split(" b/")[-1].strip()
+            continue
         if line.startswith("---") or line.startswith("+++"):
+            if line.startswith("+++ b/"):
+                current = line[6:].strip()
             continue
         if line.startswith("-"):
-            name = declaration_name(line[1:])
+            name = declaration_name(line[1:], current)
             if name:
                 removed.setdefault(name, line[1:])
         elif line.startswith("+"):
-            name = declaration_name(line[1:])
+            name = declaration_name(line[1:], current)
             if name:
                 added.setdefault(name, line[1:])
     gone = [n for n in removed if n not in added]

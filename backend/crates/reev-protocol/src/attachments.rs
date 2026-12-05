@@ -80,8 +80,13 @@ fn key_hash(session: &str, upload_id: &str) -> String {
 }
 fn write_atomic(path: &std::path::Path, data: &[u8]) {
     let tmp = path.with_extension("tmp");
-    if std::fs::write(&tmp, data).is_ok() {
-        let _ = std::fs::rename(&tmp, path);
+    if let Err(e) = std::fs::write(&tmp, data) {
+        log::warn!("REEV_ATTACHMENT_WRITE path={} stage=write err={e}", path.display());
+        return;
+    }
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        log::warn!("REEV_ATTACHMENT_WRITE path={} stage=rename err={e}", path.display());
+        let _ = std::fs::remove_file(&tmp);
     }
 }
 
@@ -142,9 +147,23 @@ impl UploadStore {
                 if path.extension().and_then(|x| x.to_str()) != Some("json") {
                     continue;
                 }
-                let Some(m) = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { continue };
-                let (Some(r), Some(bytes)) = (m["ref"].as_str(), std::fs::read(path.with_extension("bin")).ok()) else { continue };
+                let Some(m) = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else {
+                    // An unreadable sidecar is an attachment the transcript still names and the store will not
+                    // hold. Dropping it silently is how that becomes "the app lost my file" with no trace.
+                    log::warn!("REEV_ATTACHMENT_LOAD path={} reason=unreadable-meta", path.display());
+                    continue;
+                };
+                let r = m["ref"].as_str().unwrap_or("").to_string();
+                let Some(bytes) = std::fs::read(path.with_extension("bin")).ok() else {
+                    log::warn!("REEV_ATTACHMENT_LOAD ref={r} path={} reason=missing-bin", path.display());
+                    continue;
+                };
                 if m["size"].as_u64() != Some(bytes.len() as u64) {
+                    log::warn!("REEV_ATTACHMENT_LOAD ref={r} declared={:?} actual={} reason=size-mismatch", m["size"].as_u64(), bytes.len());
+                    continue;
+                }
+                if r.is_empty() {
+                    log::warn!("REEV_ATTACHMENT_LOAD path={} reason=empty-ref", path.display());
                     continue;
                 }
                 if let Some(n) = r.rsplit('_').next().and_then(|x| x.parse::<u64>().ok()) {
@@ -238,7 +257,13 @@ impl UploadStore {
     /// Write a committed blob to `<dir>/files/<sha8>/<file name>` and return the absolute path (the
     /// model's Read tool can open it). Idempotent for the same ref. `None` for an unknown/expired ref.
     pub fn materialize(&self, r: &str, dir: &std::path::Path) -> Option<std::path::PathBuf> {
-        let b = self.blobs.get(r)?;
+        let Some(b) = self.blobs.get(r) else {
+            // The in-memory blob is gone (expired, or dropped at load because its .bin was unreadable), but
+            // the copy an earlier turn wrote to files/<tag>/ is still on disk and is the same bytes. Handing
+            // back that copy keeps a transcript's attachment openable instead of offering a file it cannot
+            // read - the tag is derived from the ref alone, so the directory is findable without the blob.
+            return self.materialized_copy(r, dir);
+        };
         let tag: String = Sha256::digest(r.as_bytes()).iter().take(4).map(|x| format!("{x:02x}")).collect();
         let name: String = b.file_name.chars().map(|c| if c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') { c } else { '_' }).collect();
         let name = name.trim_matches(|c| c == '.' || c == ' ');
@@ -250,6 +275,33 @@ impl UploadStore {
             std::fs::write(&path, &b.bytes).ok()?;
         }
         Some(path)
+    }
+
+    /// The copy a previous `materialize` wrote for `r`, if it is still on disk. The directory tag is
+    /// `Sha256(ref)[..4]`, which needs nothing but the ref, so this works after the blob itself is gone.
+    fn materialized_copy(&self, r: &str, dir: &std::path::Path) -> Option<std::path::PathBuf> {
+        let tag: String = Sha256::digest(r.as_bytes()).iter().take(4).map(|x| format!("{x:02x}")).collect();
+        let d = dir.join("files").join(&tag);
+        let mut found: Vec<std::path::PathBuf> = std::fs::read_dir(&d)
+            .ok()?
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_file() && p.extension().and_then(|x| x.to_str()) != Some("tmp"))
+            .collect();
+        found.sort();
+        match found.len() {
+            0 => None,
+            1 => {
+                log::info!("REEV_ATTACHMENT_FALLBACK ref={r} path={} reason=blob-gone-copy-on-disk", found[0].display());
+                Some(found.remove(0))
+            }
+            // More than one file under one tag means the name sanitizer collapsed two names; picking one
+            // would be a guess, so say so and let the caller report the ref as unresolved.
+            n => {
+                log::warn!("REEV_ATTACHMENT_FALLBACK ref={r} dir={} reason=ambiguous-copy count={n}", d.display());
+                None
+            }
+        }
     }
 
     /// Drop uploads idle longer than the TTL.
@@ -876,6 +928,45 @@ mod tests {
         s.begin(5, bp("v", b"xyz", 1), t).unwrap();
         s.chunk(5, "v", "s1", 0, &base64_encode(b"xyz"), t).unwrap();
         assert_ne!(s.commit(5, "v", "s1", t).unwrap()["ref"].as_str().unwrap(), rf);
+    }
+
+    fn store_with_blob(dir: &std::path::Path, r: &str, bytes: &[u8]) -> UploadStore {
+        let mut s = UploadStore::with_dir(dir.to_path_buf(), DEFAULT_BLOB_TTL_MS);
+        s.blobs.insert(
+            r.to_string(),
+            Committed { session_id: "s1".into(), file_name: "a.txt".into(), mime: "text/plain".into(), bytes: bytes.to_vec() },
+        );
+        s
+    }
+
+    #[test]
+    fn a_materialized_copy_still_opens_after_the_blob_is_gone() {
+        let dir = tmpdir("fallback-copy");
+        let mut s = store_with_blob(&dir, "att_fallback", b"the bytes the user attached");
+        let first = s.materialize("att_fallback", &dir).expect("first materialize writes the copy");
+        assert!(first.is_file());
+
+        // the blob expires out of memory (TTL, or a restart that could not read its .bin) - the copy stays
+        s.blobs.remove("att_fallback");
+        let again = s.materialize("att_fallback", &dir).expect("the copy on disk is still readable");
+        assert_eq!(again, first);
+        assert_eq!(std::fs::read(&again).unwrap(), b"the bytes the user attached");
+    }
+
+    #[test]
+    fn no_blob_and_no_copy_is_still_a_miss_rather_than_a_guess() {
+        let dir = tmpdir("fallback-miss");
+        let mut s = store_with_blob(&dir, "att_gone", b"x");
+        s.blobs.remove("att_gone");
+        assert!(s.materialize("att_gone", &dir).is_none(), "nothing on disk and nothing in memory is a real miss");
+
+        // and a ref whose copy directory holds two files is ambiguous, not a coin flip
+        let tag: String = Sha256::digest(b"att_two").iter().take(4).map(|x| format!("{x:02x}")).collect();
+        let d = dir.join("files").join(&tag);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("a.txt"), b"1").unwrap();
+        std::fs::write(d.join("b.txt"), b"2").unwrap();
+        assert!(s.materialize("att_two", &dir).is_none(), "two copies under one tag must not be guessed between");
     }
 
     #[test]

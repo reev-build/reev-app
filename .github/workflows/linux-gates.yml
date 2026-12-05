@@ -247,16 +247,24 @@ jobs:
           set -e
           for screen in session settings models; do
             echo "building $screen"
-            # Gradle's incremental zip writer edits an existing APK in place: a
-            # later, smaller build leaves the previous build's tail in the file
-            # with a clean central directory (d4edd0a, pipeline #28). Three demo
-            # builds share one output path, so wipe it before each one. Without
-            # this the settings and models APKs carried ~45 MB of dead bytes each
-            # and check_apk_abis.sh's dead-gap guard rejected them.
-            rm -rf build/app/outputs/flutter-apk
+            # Gradle's incremental zip writer edits an existing APK in place: the
+            # new build's entries land in the central directory and the previous
+            # build's bytes stay behind in the file (d4edd0a, pipeline #28).
+            # Three demo builds share one output path, so the whole outputs tree
+            # goes before each one - not just the flutter-apk copy. Wiping only
+            # build/app/outputs/flutter-apk left the file Gradle actually rewrites
+            # (build/app/outputs/apk/debug/app-debug.apk) in place, and the
+            # settings demo APK still came out with 45,258,517 bytes outside its
+            # zip entries on run 47530605207. The copied APK goes too, so nothing
+            # can be served from a previous screen's build.
+            rm -rf build/app/outputs "../reev-demo-$screen.apk"
             flutter build apk --debug --target-platform android-x64 \
               --dart-define=REEV_DEMO=true --dart-define=REEV_DEMO_ROUTE="$screen"
             cp build/app/outputs/flutter-apk/app-debug.apk "../reev-demo-$screen.apk"
+            # Report the gap between the file and its zip entries for each screen,
+            # so the next run's log says where dead bytes appear, not just that
+            # the guard rejected the last one.
+            python3 -c 'import os,sys,zipfile; a=sys.argv[1]; z=zipfile.ZipFile(a); c=sum(i.compress_size for i in z.infolist()); s=os.path.getsize(a); print(f"{a}: file {s} bytes, zip entries {c} bytes, outside entries {s-c}")' "../reev-demo-$screen.apk"
           done
           ls -la ../reev-demo-*.apk
       - name: signing and ABI guards

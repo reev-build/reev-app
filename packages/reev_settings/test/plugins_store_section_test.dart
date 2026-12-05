@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:material_ui/material_ui.dart' show MaterialApp, TextField;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reev_design/reev_design.dart';
 import 'package:reev_settings/reev_settings.dart';
 
 import 'harness.dart';
@@ -9,6 +10,16 @@ import 'harness.dart';
 /// available summary:252, marketplace summary:176) through the shipping
 /// mappers the app glue calls. Names are deliberately distinct from the
 /// old placeholder fixtures.
+/// The count on one titled group's header, scoped so the other groups' counts on
+/// the same page cannot satisfy the finder.
+Finder _groupCount(String title, String count) => find.descendant(
+  of: find.ancestor(
+    of: find.text(title),
+    matching: find.byType(SettingsResourceGroup),
+  ),
+  matching: find.text(count),
+);
+
 SettingsController _ctl() {
   final c = SettingsController.fixture();
   c.update((s) {
@@ -225,5 +236,89 @@ void main() {
       find.byType(MaterialApp).first,
       matchesGoldenFile('goldens/plugins_store_detail_en_dark_390.png'),
     );
+  });
+  testWidgets('review section shows what a plugin ships and allows it',
+      (t) async {
+    final c = _ctl();
+    c.update((s) {
+      s.pluginReviewPending = [
+        pluginReviewItemFromPending({
+          'id': 'acme@inline',
+          'executable': {
+            'hooks': false,
+            'mcpServers': ['db', 'cache'],
+            'scripts': [],
+          },
+        }),
+      ];
+      s.pluginReviewAllowed = {
+        'old@inline': {'hooks'},
+      };
+    });
+    final calls = <String>[];
+    var refreshed = 0;
+    c.onPluginReviewRefresh = () async {
+      refreshed++;
+    };
+    c.onPluginAllow = (id, kind, allow) async {
+      calls.add('$id/$kind/$allow');
+      return null;
+    };
+    await _openStore(t, c);
+    expect(find.text('Awaiting review'), findsOneWidget);
+    expect(
+      find.textContaining(
+          'This plugin ships 2 MCP servers (db, cache), awaiting your review'),
+      findsOneWidget,
+    );
+    expect(find.text('Approved'), findsWidgets);
+    expect(refreshed, 1, reason: 'the page asks the host once, on open');
+    // This plugin ships MCP servers only, so it offers exactly one decision.
+    expect(find.byType(ReevSwitch), findsOneWidget);
+    expect(_groupCount('Awaiting review', '1 item'), findsOneWidget,
+        reason: 'the header counts the rows under it, and there is one');
+    await t.tap(find.byType(ReevSwitch));
+    await t.pumpAndSettle();
+    expect(calls, ['acme@inline/mcp/true']);
+  });
+
+  testWidgets('review section is absent when the host did not wire it',
+      (t) async {
+    final c = _ctl();
+    await _openStore(t, c);
+    expect(find.text('Awaiting review'), findsNothing);
+    expect(find.text('Approved'), findsNothing);
+    expect(find.byType(ReevSwitch), findsNothing);
+  });
+
+  testWidgets('review header counts the rows it shows, not the plugins',
+      (t) async {
+    final c = _ctl();
+    c.update((s) {
+      s.pluginReviewPending = [
+        pluginReviewItemFromPending({
+          'id': 'acme@inline',
+          'executable': {
+            'hooks': true,
+            'mcpServers': ['db'],
+            'scripts': [],
+          },
+        }),
+        pluginReviewItemFromPending({
+          'id': 'beta@inline',
+          'executable': {
+            'hooks': false,
+            'mcpServers': [],
+            'scripts': ['build.sh'],
+          },
+        }),
+      ];
+    });
+    await _openStore(t, c);
+    // Two plugins, three component kinds between them: three rows, and a header
+    // that agrees with what is on screen instead of counting plugins.
+    expect(find.byType(ReevSwitch), findsNWidgets(3));
+    expect(_groupCount('Awaiting review', '3 items'), findsOneWidget);
+    expect(_groupCount('Awaiting review', '2 items'), findsNothing);
   });
 }

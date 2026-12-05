@@ -460,6 +460,56 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       ref.invalidate(pluginsOverviewProvider);
       return err;
     };
+    // Plugin review: a plugin's hooks, MCP servers and scripts stay off until the
+    // user allows each kind. The two reads are paired so a toggle cannot leave the
+    // page showing an approval the backend did not record.
+    _c.onPluginReviewRefresh = () async {
+      final rpc = ref.read(hostRpcProvider);
+      if (rpc == null) return;
+      try {
+        final pend = (await rpc('host/plugin-review/pending', <String, dynamic>{})) as Map?;
+        final appr = (await rpc('host/plugin-review/approved', <String, dynamic>{})) as Map?;
+        final pending = [
+          for (final p in (pend?['plugins'] as List? ?? const []))
+            if (p is Map) pluginReviewItemFromPending(p),
+        ];
+        final allowed = <String, Set<String>>{};
+        for (final p in (appr?['plugins'] as List? ?? const [])) {
+          if (p is! Map) continue;
+          final id = '${p['id'] ?? ''}';
+          if (id.isEmpty) continue;
+          final allowRaw = p['allow'];
+          final allow = allowRaw is Map ? allowRaw : const <String, dynamic>{};
+          final kinds = <String>{
+            for (final k in const ['hooks', 'mcp', 'scripts'])
+              if (allow[k] == true) k,
+          };
+          if (kinds.isNotEmpty) allowed[id] = kinds;
+        }
+        _c.update((s) {
+          s.pluginReviewPending = pending;
+          s.pluginReviewAllowed = allowed;
+        });
+      } catch (_) {
+        // The review lists are additive to the store page: a host that cannot
+        // answer leaves the page as it was rather than blocking the store.
+      }
+    };
+    _c.onPluginAllow = (id, kind, allow) async {
+      final rpc = ref.read(hostRpcProvider);
+      if (rpc == null) return 'host unavailable';
+      try {
+        await rpc('host/plugin-review/allow', <String, dynamic>{
+          'id': id,
+          'kind': kind,
+          'allow': allow,
+        });
+      } catch (e) {
+        return '$e';
+      }
+      await _c.onPluginReviewRefresh?.call();
+      return null;
+    };
     _c.onMarketplaceAdd = (source) async {
       final err = await addPluginMarketplace(ref, source);
       ref.invalidate(pluginsOverviewProvider);

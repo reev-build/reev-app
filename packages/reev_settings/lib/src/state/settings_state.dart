@@ -450,6 +450,44 @@ StorePluginItem storePluginItemFromOverview(Map e) {
   );
 }
 
+/// One plugin awaiting executable review, from host/plugin-review/pending
+/// (rpc.rs PluginReviewSvc: {id, executable: {hooks, mcpServers, scripts}}).
+/// A plugin's hooks, MCP servers and scripts stay off until the user allows
+/// that kind, so this is what the review surface lists before anything runs.
+class PluginReviewItem {
+  const PluginReviewItem({
+    required this.id,
+    this.hooks = false,
+    this.mcpServers = const [],
+    this.scripts = const [],
+  });
+  final String id;
+  final bool hooks;
+  final List<String> mcpServers;
+  final List<String> scripts;
+
+  String get name => id.split('@').first;
+
+  /// The kinds this plugin ships, in the order the review surface shows them.
+  List<String> get kinds => [
+    if (hooks) 'hooks',
+    if (mcpServers.isNotEmpty) 'mcp',
+    if (scripts.isNotEmpty) 'scripts',
+  ];
+}
+
+/// Shared mapping (app glue screens/settings_screen.dart calls this).
+PluginReviewItem pluginReviewItemFromPending(Map e) {
+  final exec = e['executable'] is Map ? e['executable'] as Map : const {};
+  List<String> strs(String k) => [for (final v in (exec[k] as List? ?? const [])) '$v'];
+  return PluginReviewItem(
+    id: '${e['id'] ?? ''}',
+    hooks: exec['hooks'] == true,
+    mcpServers: strs('mcpServers'),
+    scripts: strs('scripts'),
+  );
+}
+
 /// One marketplace source from plugins/overview marketplaces
 /// (plugins_agent.rs summary: {id, name, source, pluginCount, description?,
 ///  lastUpdated?, isOfficial?, featured?, refreshFailure?}).
@@ -1330,6 +1368,14 @@ class SettingsController extends ChangeNotifier {
   Future<String?> Function(PluginItem item)? onPluginUninstall;
   Future<String?> Function(PluginItem item)? onPluginUpdate;
   Future<void> Function()? onPluginsRefresh;
+
+  /// Plugin review (host/plugin-review/pending|allow|approved): the executable
+  /// components a plugin ships stay off until each kind is allowed. Pending is
+  /// what still needs a decision; allowed maps plugin id to the kinds already on.
+  List<PluginReviewItem> pluginReviewPending = const [];
+  Map<String, Set<String>> pluginReviewAllowed = const {};
+  Future<String?> Function(String pluginId, String kind, bool allow)? onPluginAllow;
+  Future<void> Function()? onPluginReviewRefresh;
 
   /// Commands (app layer, hub commands channel: listAll / writeCommandFile
   /// / updateCommandFile / deleteCommandFile / setCommandEnabled). Save

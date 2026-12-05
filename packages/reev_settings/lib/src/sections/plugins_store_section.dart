@@ -48,8 +48,23 @@ class _PluginsStoreSectionState extends State<PluginsStoreSection> {
   bool _busy = false;
   StorePluginItem? _detail;
   String? _error;
+  String? _reviewError;
 
   SettingsController get _c => widget.scope.c;
+
+  @override
+  void initState() {
+    super.initState();
+    // The review lists come from the host, once, when the page opens: a plugin
+    // whose components are waiting has to be visible without the user knowing to
+    // refresh, and there is nothing on this page that changes them silently.
+    final refresh = _c.onPluginReviewRefresh;
+    if (refresh != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) refresh();
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -307,6 +322,7 @@ class _PluginsStoreSectionState extends State<PluginsStoreSection> {
                   ),
               ],
             ),
+            ..._review(),
             SettingsSearchField(
               controller: _q,
               hint: l.settingsPluginsStoreSearchPlaceholder,
@@ -338,6 +354,77 @@ class _PluginsStoreSectionState extends State<PluginsStoreSection> {
         );
       },
     );
+  }
+
+  Future<void> _allow(PluginReviewItem item, String kind, bool allow) async {
+    final hook = _c.onPluginAllow;
+    if (hook == null) return;
+    setState(() => _reviewError = null);
+    final err = await hook(item.id, kind, allow);
+    if (!mounted) return;
+    setState(() => _reviewError = err);
+  }
+
+  /// Plugin review: a plugin's hooks, MCP servers and scripts stay off until the
+  /// user allows each kind (backend gate: host/plugin-review/*). Rendered only
+  /// when the host wired the hooks, so an unwired build shows the store exactly
+  /// as it did before this section existed.
+  List<Widget> _review() {
+    final c = context.colors;
+    final t = context.typography;
+    final pending = _c.pluginReviewPending;
+    final allowed = _c.pluginReviewAllowed;
+    final approvedIds = [
+      for (final e in allowed.entries)
+        if (e.value.isNotEmpty) e.key,
+    ]..sort();
+    if (pending.isEmpty && approvedIds.isEmpty && _reviewError == null) {
+      return const [];
+    }
+    return [
+      if (pending.isNotEmpty)
+        SettingsResourceGroup(
+          title: _ReviewCopy.awaiting,
+          // Counts the rows, not the plugins: a plugin that ships hooks and MCP
+          // gets two rows, and a header saying "2" above three rows is a count
+          // the reader can see is wrong.
+          count: [for (final p in pending) ...p.kinds].length,
+          children: [
+            for (final p in pending)
+              for (final kind in p.kinds)
+                SettingsResourceRow(
+                  title: p.name,
+                  subtitle: _ReviewCopy.pendingLine(p, kind),
+                  badges: [SettingsBadge(_ReviewCopy.kindLabel(kind))],
+                  trailing: switchControl(
+                    _ReviewCopy.kindLabel(kind),
+                    false,
+                    (v) => _allow(p, kind, v),
+                  ),
+                ),
+          ],
+        ),
+      if (approvedIds.isNotEmpty)
+        SettingsResourceGroup(
+          title: _ReviewCopy.approved,
+          count: approvedIds.length,
+          children: [
+            for (final id in approvedIds)
+              SettingsResourceRow(
+                title: id.split('@').first,
+                subtitle: _ReviewCopy.allowedKinds(allowed[id] ?? const {}),
+                badges: [
+                  SettingsStatusBadge(
+                    tone: SettingsTone.muted,
+                    label: _ReviewCopy.approved,
+                  ),
+                ],
+              ),
+          ],
+        ),
+      if (_reviewError != null)
+        Text(_reviewError!, style: t.sm.copyWith(color: c.destructive)),
+    ];
   }
 
   Widget _row(StorePluginItem item) {
@@ -479,5 +566,46 @@ class _PluginsStoreSectionState extends State<PluginsStoreSection> {
         ),
       ],
     );
+  }
+}
+
+/// Copy for the plugin review surface. English literals on purpose: the l10n
+/// catalogue is generated from ARB in another lane, so these five strings need
+/// keys there (`settingsPluginsReviewAwaiting`, `settingsPluginsReviewApproved`,
+/// `settingsPluginsReviewHooks`, `settingsPluginsReviewMcp`, `settingsPluginsReviewScripts`
+/// plus the two counted lines) before Arabic can land. Keeping them in one class
+/// means the swap is one edit here.
+class _ReviewCopy {
+  const _ReviewCopy._();
+  static const awaiting = 'Awaiting review';
+  static const approved = 'Approved';
+  static const hooks = 'Hooks';
+  static const mcp = 'MCP servers';
+  static const scripts = 'Scripts';
+
+  static String kindLabel(String kind) => switch (kind) {
+    'hooks' => hooks,
+    'mcp' => mcp,
+    _ => scripts,
+  };
+
+  /// The line that makes the surface necessary: what this plugin would run, and
+  /// that it is waiting on the user rather than running.
+  static String pendingLine(PluginReviewItem p, String kind) {
+    final names = switch (kind) {
+      'hooks' => 'This plugin runs hooks, awaiting your review',
+      'mcp' => p.mcpServers.length == 1
+          ? 'This plugin ships 1 MCP server (${p.mcpServers.first}), awaiting your review'
+          : 'This plugin ships ${p.mcpServers.length} MCP servers (${p.mcpServers.join(', ')}), awaiting your review',
+      _ => p.scripts.length == 1
+          ? 'This plugin ships 1 script (${p.scripts.first}), awaiting your review'
+          : 'This plugin ships ${p.scripts.length} scripts, awaiting your review',
+    };
+    return '${p.id} · $names';
+  }
+
+  static String allowedKinds(Set<String> kinds) {
+    final labels = [for (final k in ['hooks', 'mcp', 'scripts']) if (kinds.contains(k)) kindLabel(k)];
+    return labels.isEmpty ? '' : 'Allowed: ${labels.join(', ')}';
   }
 }

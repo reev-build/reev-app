@@ -232,3 +232,116 @@ fn seeded_home_lists_every_builtin_skill() {
         assert!(dir.join(id).join("SKILL.md").is_file(), "{id} has no SKILL.md on disk");
     }
 }
+
+/// The page must show one row per skill, not a user copy and a bundled copy with two switches. The
+/// winner is the user's, and the row names the scope it shadows so the page can say so.
+#[test]
+fn one_row_per_name_and_the_shadowed_scope_is_named() {
+    let home = tempfile::tempdir().unwrap();
+    let bundle = home.path().join(".zcode/assets/builtin_skills");
+    fs::create_dir_all(bundle.join("pdf")).unwrap();
+    fs::write(bundle.join("pdf/SKILL.md"), "---\nname: pdf\ndescription: d\n---\nbody").unwrap();
+    fs::write(
+        bundle.join("index.json"),
+        json!({"skills":[{"id":"pdf","name":"pdf","description":"bundled","defaultEnabled":true,"skillClass":"a"}]}).to_string(),
+    )
+    .unwrap();
+    // The user's own pdf, under a different id so both rows exist before the collapse.
+    let user = home.path().join(".zcode/skills/pdf-mine");
+    fs::create_dir_all(&user).unwrap();
+    fs::write(
+        user.join("skill.json"),
+        json!({"id":"pdf-mine","name":"pdf","version":"1.0.0","description":"mine",
+            "entry":{"main":"m.js"},"tools":[],"permissions":{"fs":"read"},
+            "triggers":{"manual":true}}).to_string(),
+    )
+    .unwrap();
+    fs::write(user.join("m.js"), "// js").unwrap();
+
+    let mut r = ServiceRegistry::with_defaults();
+    register_all(&mut r, home.path().to_path_buf());
+    let l = call(&r, "host/skill-registry/listSkills", json!({}));
+    let rows = l["skills"].as_array().unwrap();
+    let pdf: Vec<&Value> = rows.iter().filter(|s| s["name"].as_str().unwrap_or("").eq_ignore_ascii_case("pdf")).collect();
+    assert_eq!(pdf.len(), 1, "one row per name: {rows:#?}");
+    assert_eq!(pdf[0]["scope"], "user", "the user's copy wins: {:#?}", pdf[0]);
+    assert_eq!(pdf[0]["shadowedScopes"], json!(["builtin"]));
+}
+
+/// The page's switch and the model's view must be one switch. `host/skill-registry/setSkillEnabled`
+/// has to land in `v2/skills-disabled.json`, which is what `skills_live`, `Env::skills` and the Skill
+/// tool read - not only in the registry's own state.json.
+#[test]
+fn toggling_a_skill_reaches_the_file_the_model_reads() {
+    let home = tempfile::tempdir().unwrap();
+    let bundle = home.path().join(".zcode/assets/builtin_skills");
+    fs::create_dir_all(bundle.join("pdf")).unwrap();
+    fs::write(bundle.join("pdf/SKILL.md"), "---\nname: pdf\ndescription: d\n---\nbody").unwrap();
+    fs::write(
+        bundle.join("index.json"),
+        json!({"skills":[{"id":"pdf","name":"pdf","description":"bundled","defaultEnabled":true,"skillClass":"a"}]}).to_string(),
+    )
+    .unwrap();
+    let mut r = ServiceRegistry::with_defaults();
+    register_all(&mut r, home.path().to_path_buf());
+    let disabled = home.path().join(".zcode/v2/skills-disabled.json");
+    let read = || -> Vec<String> {
+        fs::read_to_string(&disabled)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Vec<String>>(&t).ok())
+            .unwrap_or_default()
+    };
+    assert!(!read().contains(&"builtin:pdf".to_string()), "an enabled skill is not in the disabled set");
+    let res = call(&r, "host/skill-registry/setSkillEnabled", json!({"skillId": "pdf", "enabled": false}));
+    assert_eq!(res["success"], true, "{res}");
+    assert!(read().contains(&"builtin:pdf".to_string()), "the model's file must record the switch: {:?}", read());
+    // and a fresh registry reads the same truth back
+    let mut r2 = ServiceRegistry::with_defaults();
+    register_all(&mut r2, home.path().to_path_buf());
+    let l = call(&r2, "host/skill-registry/listSkills", json!({}));
+    let row = l["skills"].as_array().unwrap().iter().find(|s| s["id"] == "pdf").cloned().expect("pdf row");
+    assert_eq!(row["enabled"], false, "the page must show what the model sees: {row:#?}");
+    // switching it back on clears it again
+    call(&r2, "host/skill-registry/setSkillEnabled", json!({"skillId": "pdf", "enabled": true}));
+    assert!(!read().contains(&"builtin:pdf".to_string()));
+}
+
+/// The migration case that can lose a real decision: the bundle ships a skill off, but the user has
+/// already turned it on through the page (state.json records that). Materialising the shipped-off
+/// rows into the disabled file must not overwrite the user's choice.
+#[test]
+fn a_user_choice_survives_the_first_materialisation() {
+    let home = tempfile::tempdir().unwrap();
+    let bundle = home.path().join(".zcode/assets/builtin_skills");
+    for id in ["pdf", "docx"] {
+        fs::create_dir_all(bundle.join(id)).unwrap();
+        fs::write(bundle.join(id).join("SKILL.md"), format!("---\nname: {id}\ndescription: d\n---\nbody")).unwrap();
+    }
+    // both ship off; the user turned pdf on through the page before this change
+    fs::write(
+        bundle.join("index.json"),
+        json!({"skills":[
+            {"id":"pdf","name":"pdf","description":"d","defaultEnabled":false,"skillClass":"a"},
+            {"id":"docx","name":"docx","description":"d","defaultEnabled":false,"skillClass":"a"}
+        ]}).to_string(),
+    )
+    .unwrap();
+    let state = home.path().join(".zcode/builtin-skills/pdf");
+    fs::create_dir_all(&state).unwrap();
+    fs::write(state.join("state.json"), json!({"enabled": true, "userSettings": {}}).to_string()).unwrap();
+
+    let mut r = ServiceRegistry::with_defaults();
+    register_all(&mut r, home.path().to_path_buf());
+    let l = call(&r, "host/skill-registry/listSkills", json!({}));
+    let rows = l["skills"].as_array().unwrap();
+    let pdf = rows.iter().find(|s| s["id"] == "pdf").expect("pdf");
+    let docx = rows.iter().find(|s| s["id"] == "docx").expect("docx");
+    assert_eq!(pdf["enabled"], true, "the user turned pdf on; the migration must not turn it back off: {pdf:#?}");
+    assert_eq!(docx["enabled"], false, "a shipped-off skill with no user choice stays off");
+    let disabled: Vec<String> = fs::read_to_string(home.path().join(".zcode/v2/skills-disabled.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    assert!(disabled.contains(&"builtin:docx".to_string()), "the shipped-off skill is materialised: {disabled:?}");
+    assert!(!disabled.contains(&"builtin:pdf".to_string()), "the user's on-choice is not materialised as off: {disabled:?}");
+}

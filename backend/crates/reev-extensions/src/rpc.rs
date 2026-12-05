@@ -109,7 +109,10 @@ impl Env {
         self.read_set("skills-disabled.json")
     }
     fn skills(&self, ws: Option<&Path>) -> Vec<skills::Skill> {
-        skills::list_skills(&self.skill_roots(ws), &self.disabled_skills())
+        // One row per name: the same skill can exist in more than one scope (a user copy of a bundled
+        // skill, two plugins shipping one name). The winner is chosen by scope precedence and carries
+        // the scopes it shadows, so the page and the mention popup agree on what one row is.
+        skills::collapse_by_name(skills::list_skills(&self.skill_roots(ws), &self.disabled_skills()))
     }
     pub fn agents(&self, ws: Option<&Path>) -> (Vec<Value>, Vec<Value>) {
         // Mention-catalog view: canonical profiles only (no runtime aliases).

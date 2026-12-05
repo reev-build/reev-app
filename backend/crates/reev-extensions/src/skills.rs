@@ -1,7 +1,7 @@
 //! Skill discovery (SKILL.md walk) and parsing. Mirrors skillDiscoveryWalk.ts + skill-scan-policy.ts.
 use crate::frontmatter;
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -86,12 +86,16 @@ pub struct Skill {
     pub scope: String,
     pub body: String,
     pub enabled: bool,
+    /// Scopes of same-name skills this one shadows, filled by [`collapse_by_name`]. Empty for a skill
+    /// nothing competes with.
+    pub shadowed: Vec<String>,
 }
 
 impl Skill {
     pub fn to_json(&self) -> Value {
         json!({"id": self.id, "name": self.name, "description": self.description,
-               "path": self.path.to_string_lossy(), "scope": self.scope, "enabled": self.enabled})
+               "path": self.path.to_string_lossy(), "scope": self.scope, "enabled": self.enabled,
+               "shadowedScopes": self.shadowed})
     }
 }
 
@@ -115,6 +119,7 @@ pub fn parse_skill(content: &str, path: &Path, scope: &str) -> Skill {
         path: path.to_path_buf(),
         scope: scope.to_string(),
         body: body.trim().to_string(),
+        shadowed: Vec::new(),
         enabled: true,
     }
 }
@@ -217,4 +222,107 @@ pub fn save_mode(state_dir: &Path, mode: Value) -> Result<(), String> {
     all.sort_by(|a, b| b["pinned"].as_bool().cmp(&a["pinned"].as_bool()).then(a["name"].as_str().cmp(&b["name"].as_str())));
     fs::create_dir_all(state_dir).map_err(|e| e.to_string())?;
     fs::write(state_dir.join("modes.json"), serde_json::to_vec_pretty(&all).unwrap()).map_err(|e| e.to_string())
+}
+
+/// Scope precedence for same-name skills: what the user set explicitly beats what shipped with the
+/// app, which beats what a plugin brought. Used instead of discovery order so the winner cannot
+/// depend on which root happened to be scanned first.
+pub fn scope_rank(scope: &str) -> u8 {
+    match scope {
+        "workspace" => 0,
+        "user" => 1,
+        "builtin" => 2,
+        "plugin" => 3,
+        "claude" => 4,
+        _ => 5,
+    }
+}
+
+/// One skill per name, case-insensitive. The winner is the highest-precedence scope (ties keep the
+/// first seen) and carries the scopes it shadows in `shadowed`, so a caller can show
+/// "builtin (overridden)" as a fact instead of rendering a second row whose switch would do nothing.
+/// Callers that want the full set keep using [`list_skills`].
+pub fn collapse_by_name(list: Vec<Skill>) -> Vec<Skill> {
+    let mut out: Vec<Skill> = Vec::with_capacity(list.len());
+    let mut at: HashMap<String, usize> = HashMap::new();
+    for s in list {
+        let key = s.name.trim().to_lowercase();
+        match at.get(&key) {
+            Some(&i) => {
+                if scope_rank(&s.scope) < scope_rank(&out[i].scope) {
+                    let mut shadowed = vec![out[i].scope.clone()];
+                    shadowed.extend(out[i].shadowed.iter().cloned());
+                    let mut winner = s;
+                    winner.shadowed = shadowed;
+                    out[i] = winner;
+                } else {
+                    out[i].shadowed.push(s.scope.clone());
+                }
+            }
+            None => {
+                at.insert(key, out.len());
+                out.push(s);
+            }
+        }
+    }
+    for s in out.iter_mut() {
+        s.shadowed.sort();
+        s.shadowed.dedup();
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn skill(name: &str, scope: &str) -> Skill {
+        Skill {
+            id: format!("{}:{}", scope, name.to_lowercase()),
+            name: name.to_string(),
+            description: String::new(),
+            path: PathBuf::from(format!("/x/{scope}/{name}")),
+            scope: scope.to_string(),
+            body: String::new(),
+            enabled: true,
+            shadowed: Vec::new(),
+        }
+    }
+
+    /// The case that catches an order-dependent implementation: the lower-precedence copy is
+    /// discovered first, and the winner still has to be the user's.
+    #[test]
+    fn collapse_picks_by_scope_not_by_discovery_order() {
+        let out = collapse_by_name(vec![skill("pdf", "builtin"), skill("PDF", "user")]);
+        assert_eq!(out.len(), 1, "one row per name, case-insensitive");
+        assert_eq!(out[0].scope, "user");
+        assert_eq!(out[0].shadowed, vec!["builtin".to_string()]);
+    }
+
+    /// Same shape the other way round: the result must not depend on the input order at all.
+    #[test]
+    fn collapse_is_order_independent() {
+        let a = collapse_by_name(vec![skill("pdf", "builtin"), skill("pdf", "user")]);
+        let b = collapse_by_name(vec![skill("pdf", "user"), skill("pdf", "builtin")]);
+        assert_eq!(a.len(), 1);
+        assert_eq!(b.len(), 1);
+        assert_eq!((a[0].scope.as_str(), b[0].scope.as_str()), ("user", "user"));
+        assert_eq!(a[0].shadowed, b[0].shadowed);
+    }
+
+    /// Three copies of one name collapse to one row that names both losers.
+    #[test]
+    fn collapse_records_every_shadowed_scope() {
+        let out = collapse_by_name(vec![skill("pdf", "plugin"), skill("pdf", "builtin"), skill("pdf", "workspace")]);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].scope, "workspace");
+        assert_eq!(out[0].shadowed, vec!["builtin".to_string(), "plugin".to_string()]);
+    }
+
+    #[test]
+    fn distinct_names_are_untouched() {
+        let out = collapse_by_name(vec![skill("pdf", "builtin"), skill("docx", "builtin")]);
+        assert_eq!(out.len(), 2);
+        assert!(out.iter().all(|s| s.shadowed.is_empty()));
+    }
 }

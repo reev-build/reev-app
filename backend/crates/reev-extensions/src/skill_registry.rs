@@ -4,7 +4,7 @@
 //! aggregation. Note: the original keeps the cache in memory; initialize()/refresh()
 //! (re)populate it, other commands operate on the current cache.
 use serde_json::{json, Map, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -168,6 +168,11 @@ pub const GLOBAL_SKILL_PREAMBLE: &str =
     "[Skills] If a skill you want to use requires a tool that is not installed, do not install it \
      yourself; tell the user the skill needs setup and name the missing tool(s).";
 
+/// Whether the bundle's own `defaultEnabled` decides what ships on. `true` = the reference index is
+/// the authority (13 of 51 on). `false` = every bundled skill ships on and the user turns off what he
+/// does not want. This constant is the whole difference between the two shapes.
+const SHIP_BUNDLE_DEFAULTS: bool = true;
+
 #[derive(Clone)]
 struct RegistryOptions {
     workspace_path: PathBuf,
@@ -176,6 +181,9 @@ struct RegistryOptions {
     builtin_skills_dir: PathBuf,
     /// App-assets builtin-skills bundle (`index.json` + one dir per skill), if present.
     bundle_dir: Option<PathBuf>,
+    /// `<home>/.zcode/v2`: where `skills-disabled.json` lives, the file the model's readers
+    /// (`skills_live`, `Env::skills`) and the Skill tool take their enabled state from.
+    state_dir: PathBuf,
 }
 
 /// `REEV_BUILTIN_SKILLS_BUNDLE` overrides; else `<home>/.zcode/assets/builtin_skills` when the
@@ -195,6 +203,55 @@ pub fn resolve_bundle_dir(home: &Path) -> Option<PathBuf> {
     if p.join("index.json").is_file() { Some(p) } else { None }
 }
 
+/// Scope precedence for same-name rows: what the user set explicitly beats what shipped with the app.
+fn row_scope_rank(s: &Value) -> u8 {
+    match s.get("scope").and_then(|v| v.as_str()).unwrap_or("") {
+        "workspace" => 0,
+        "user" => 1,
+        "builtin" => 2,
+        "plugin" => 3,
+        "claude" => 4,
+        _ => 5,
+    }
+}
+
+/// One row per name (case-insensitive), the winner chosen by scope precedence rather than by the
+/// order the roots were scanned. The winner carries `shadowedScopes`, so the page can show
+/// "builtin (overridden)" as a fact instead of a second row whose switch would do nothing.
+fn collapse_rows(list: Vec<Value>) -> Vec<Value> {
+    let mut out: Vec<Value> = Vec::with_capacity(list.len());
+    let mut at: HashMap<String, usize> = HashMap::new();
+    for s in list {
+        let key = s.get("name").and_then(|n| n.as_str()).unwrap_or("").trim().to_lowercase();
+        match at.get(&key) {
+            Some(&i) => {
+                if row_scope_rank(&s) < row_scope_rank(&out[i]) {
+                    let mut shadowed = vec![out[i].get("scope").cloned().unwrap_or(Value::Null)];
+                    shadowed.extend(out[i].get("shadowedScopes").and_then(|v| v.as_array()).cloned().unwrap_or_default());
+                    let mut winner = s;
+                    winner["shadowedScopes"] = Value::Array(shadowed);
+                    out[i] = winner;
+                } else {
+                    let mut shadowed = out[i].get("shadowedScopes").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+                    shadowed.push(s.get("scope").cloned().unwrap_or(Value::Null));
+                    out[i]["shadowedScopes"] = Value::Array(shadowed);
+                }
+            }
+            None => {
+                at.insert(key, out.len());
+                out.push(s);
+            }
+        }
+    }
+    for r in out.iter_mut() {
+        if let Some(a) = r.get_mut("shadowedScopes").and_then(|v| v.as_array_mut()) {
+            a.sort_by(|x, y| x.as_str().unwrap_or("").cmp(y.as_str().unwrap_or("")));
+            a.dedup();
+        }
+    }
+    out
+}
+
 pub struct Registry {
     options: RegistryOptions,
     cache: HashMap<String, Value>,
@@ -209,6 +266,7 @@ impl Registry {
                 user_skills_dir: user_skills_dir.map(|p| p.to_path_buf()).unwrap_or_else(|| home.join(".zcode").join("skills")),
                 builtin_skills_dir: home.join(".zcode").join("builtin-skills"),
                 bundle_dir: resolve_bundle_dir(home),
+                state_dir: home.join(".zcode").join("v2"),
             },
             cache: HashMap::new(),
             initialized: false,
@@ -230,6 +288,7 @@ impl Registry {
         let skills_dir = self.options.skills_dir.clone();
         self.discover(&user_dir, "user");
         self.discover(&skills_dir, "workspace");
+        self.apply_model_enabled();
         self.initialized = true;
     }
     /// App-assets builtin-skills bundle: index.json entries become builtin skills. Class b
@@ -255,7 +314,7 @@ impl Registry {
                 if class == "b" && has_reqs { "needs-install".to_string() } else { "ready".to_string() }
             });
             let enabled = state.get("enabled").and_then(|e| e.as_bool())
-                .unwrap_or_else(|| entry.get("defaultEnabled").and_then(|d| d.as_bool()).unwrap_or(false));
+                .unwrap_or_else(|| SHIP_BUNDLE_DEFAULTS && entry.get("defaultEnabled").and_then(|d| d.as_bool()).unwrap_or(false));
             let mut skill = installed(
                 &json!({
                     "id": id,
@@ -348,6 +407,70 @@ impl Registry {
         )
     }
 
+    /// The id the model's readers use for a row: `scope:name`, lowercased - the key of
+    /// `v2/skills-disabled.json` (see `skills::list_skills`).
+    fn effective_id(row: &Value) -> String {
+        let scope = row.get("scope").and_then(|v| v.as_str()).unwrap_or("user");
+        let name = row.get("name").and_then(|v| v.as_str()).unwrap_or("").trim().to_lowercase();
+        format!("{scope}:{name}")
+    }
+    fn disabled_path(&self) -> PathBuf {
+        self.options.state_dir.join("skills-disabled.json")
+    }
+    fn read_disabled(&self) -> HashSet<String> {
+        fs::read_to_string(self.disabled_path())
+            .ok()
+            .and_then(|t| serde_json::from_str::<Vec<String>>(&t).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .collect()
+    }
+    fn write_disabled(&self, set: &HashSet<String>) {
+        let mut v: Vec<&String> = set.iter().collect();
+        v.sort();
+        if let Some(d) = self.disabled_path().parent() {
+            let _ = fs::create_dir_all(d);
+        }
+        if let Ok(t) = serde_json::to_string_pretty(&v) {
+            let _ = fs::write(self.disabled_path(), t);
+        }
+    }
+    /// Push one toggle into the file the model reads, so the page's switch and the model's view are
+    /// the same switch instead of two files nobody crosses.
+    fn mirror_enabled(&self, id: &str, enabled: bool) {
+        let mut d = self.read_disabled();
+        if enabled {
+            d.remove(id);
+        } else {
+            d.insert(id.to_string());
+        }
+        self.write_disabled(&d);
+    }
+    /// One truth for "is this skill on": `v2/skills-disabled.json`. Rows that ship off, and rows whose
+    /// `state.json` already records a user choice, are reconciled into that file once, then every row
+    /// takes its state from it - so the page cannot show 13 on while the model is offered 51.
+    fn apply_model_enabled(&mut self) {
+        let mut disabled = self.read_disabled();
+        let mut changed = false;
+        for row in self.cache.values_mut() {
+            let id = Self::effective_id(row);
+            let install = row.get("installPath").and_then(|p| p.as_str()).unwrap_or("");
+            let chosen = Path::new(install).join("state.json").is_file();
+            let on = row.get("enabled") == Some(&json!(true));
+            let ships_off = SHIP_BUNDLE_DEFAULTS && row.get("builtin") == Some(&json!(true)) && !on;
+            if chosen || ships_off {
+                if on {
+                    changed |= disabled.remove(&id);
+                } else {
+                    changed |= disabled.insert(id.clone());
+                }
+            }
+            row["enabled"] = json!(!disabled.contains(&id));
+        }
+        if changed {
+            self.write_disabled(&disabled);
+        }
+    }
     pub fn get_skill(&self, id: &str) -> Option<Value> { self.cache.get(id).cloned() }
     pub fn all(&self) -> Vec<Value> { self.cache.values().cloned().collect() }
     pub fn list(&self, scope: &str, enabled_only: bool) -> Vec<Value> {
@@ -367,11 +490,14 @@ impl Registry {
             .cloned()
             .collect();
         out.sort_by(|a, b| a.get("id").and_then(|x| x.as_str()).cmp(&b.get("id").and_then(|x| x.as_str())));
-        out
+        collapse_rows(out)
     }
     pub fn set_enabled(&mut self, id: &str, enabled: bool) -> bool {
         let Some(mut s) = self.cache.get(id).cloned() else { return false };
         s["enabled"] = json!(enabled);
+        // The model reads `v2/skills-disabled.json`, not this registry: a toggle that stops here is a
+        // switch that lies. Same id form the model's readers use.
+        self.mirror_enabled(&Self::effective_id(&s), enabled);
         let is_builtin = s.get("builtin") == Some(&json!(true));
         if is_builtin {
             self.cache.insert(id.to_string(), s);

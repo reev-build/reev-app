@@ -184,15 +184,18 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: wide ? 200 : 56,
-                    decoration: BoxDecoration(
-                      border: BorderDirectional(
-                        end: BorderSide(color: c.border),
+                  // No providers: the rail would be an empty 56pt column, and its end
+                  // border draws a stray short line beside the empty state.
+                  if (providers.isNotEmpty)
+                    Container(
+                      width: wide ? 200 : 56,
+                      decoration: BoxDecoration(
+                        border: BorderDirectional(
+                          end: BorderSide(color: c.border),
+                        ),
                       ),
+                      child: _navRail(providers, sel, wide),
                     ),
-                    child: _navRail(providers, sel, wide),
-                  ),
                   Expanded(
                     child: _picker
                         ? _templatePicker()

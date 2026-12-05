@@ -343,10 +343,11 @@ void main() {
     // Reference install-empty copy, and the one real action: no dead Import.
     expect(find.text('No MCP servers installed'), findsOneWidget);
     expect(
-      find.text('Add a server manually or import an existing configuration.'),
+      find.text('Add a server to connect its tools to Reev Agent.'),
       findsOneWidget,
     );
-    expect(find.text('New MCP server'), findsWidgets);
+    expect(find.text('Add MCP server'), findsWidgets);
+    expect(find.text('New MCP server'), findsNothing);
     expect(find.text('Import'), findsNothing);
   });
 

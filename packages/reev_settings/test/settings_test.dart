@@ -362,8 +362,8 @@ void main() {
       final c = SettingsController.fixture();
       await pumpAt(t, settingsApp(section: SettingsSectionId.mcp, controller: c), phone);
       final before = c.mcpServers.length;
-      // Empty-state action (reference: the empty Installed group offers New).
-      await t.tap(find.text('New MCP server'));
+      // Empty-state action, carrying the header's label: one name, one action.
+      await t.tap(find.widgetWithText(ReevButton, 'Add MCP server'));
       await t.pumpAndSettle();
       expect(find.byType(McpServerForm), findsOneWidget);
       await t.enterText(find.byType(EditableText).at(0), 'demo');

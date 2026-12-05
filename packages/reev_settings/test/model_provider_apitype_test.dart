@@ -27,10 +27,17 @@ void main() {
       settingsApp(section: SettingsSectionId.modelProvider, controller: c),
       const Size(1200, 1600),
     );
-    // Shown as the stored type, and the supported chips cannot change it.
+    // Shown as the stored type, and the select is locked to it: opening it
+    // offers that one entry and none of the supported formats.
     expect(find.text('acme-future-api'), findsWidgets);
-    await t.tap(find.text('Chat'));
-    await t.pump();
+    await t.tap(find.text('acme-future-api').first);
+    await t.pumpAndSettle();
+    expect(find.text('Chat (/chat/completions)'), findsNothing);
+    expect(find.text('Responses (/responses)'), findsNothing);
+    expect(find.text('Anthropic (/v1/messages)'), findsNothing);
+    expect(find.text('Google Live'), findsNothing);
+    await t.tapAt(const Offset(4, 4));
+    await t.pumpAndSettle();
     await t.tap(find.text('Save'));
     await t.pumpAndSettle();
     expect(saved?.apiFormat, 'acme-future-api');
@@ -57,8 +64,12 @@ void main() {
       settingsApp(section: SettingsSectionId.modelProvider, controller: c),
       const Size(1200, 1600),
     );
-    await t.tap(find.text('Anthropic'));
-    await t.pump();
+    // The select shows its current value; the option carries the REST path.
+    await t.tap(find.text('Chat (/chat/completions)'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Anthropic (/v1/messages)'));
+    await t.pumpAndSettle();
+    expect(find.text('Anthropic (/v1/messages)'), findsOneWidget);
     await t.tap(find.text('Save'));
     await t.pumpAndSettle();
     expect(saved?.apiFormat, 'anthropic-messages');

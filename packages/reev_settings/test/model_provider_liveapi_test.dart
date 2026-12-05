@@ -47,8 +47,12 @@ void main() {
       const Size(1200, 1600),
     );
     expect(find.byKey(const ValueKey('audio-transcription')), findsNothing);
+    await t.tap(find.text('Chat (/chat/completions)'));
+    await t.pumpAndSettle();
+    // google-liveapi has no REST path, so its option keeps the bare title.
     await t.tap(find.text('Google Live'));
-    await t.pump();
+    await t.pumpAndSettle();
+    expect(find.text('Google Live'), findsOneWidget);
     await t.tap(find.text('Save'));
     await t.pumpAndSettle();
     expect(saved?.apiFormat, 'google-liveapi');

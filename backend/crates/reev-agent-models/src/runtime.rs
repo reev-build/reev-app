@@ -38,6 +38,9 @@ pub fn fail_closed_account_rules(rules: &[Value]) -> Vec<Value> {
 pub trait AccountSource: Send + Sync {
     fn snapshot(&self) -> Result<Vec<Value>, String>;
     fn refresh(&self, _reason: &str) -> Result<Vec<Value>, String> { self.snapshot() }
+    /// Per-model rules the source's own catalog describes (display name, context window, level default), in each
+    /// model rule's `discovery` section so a refresh never writes over a field the user edited. `None` = nothing.
+    fn model_rules(&self) -> Option<crate::rules::ModelRules> { None }
 }
 
 /// No account sign-in: the built-in account providers, all fail-closed.
@@ -89,6 +92,7 @@ impl ProviderRuntime {
         let entitled = rules.iter().filter(|r| r["config"]["access"]["entitled"] != false).count();
         let accounts = rules.len();
         self.directory.set_external_accounts(rules);
+        self.directory.set_account_model_rules(src.model_rules());
         let info = RefreshInfo { reason: reason.into(), at_ms: now_ms(), accounts, entitled, error };
         *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(info.clone());
         info

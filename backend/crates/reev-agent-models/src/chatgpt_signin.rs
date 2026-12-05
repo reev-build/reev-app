@@ -146,26 +146,58 @@ pub(crate) fn fetch_codex_models_at(url: &str, auth: &AuthManager, key: &str, ti
 
 /// Source of the account's model catalog: `(auth, token key) -> catalog entries`. Default `fetch_codex_models`; tests inject a stub.
 pub type CatalogFn = Arc<dyn Fn(&AuthManager, &str) -> Result<Vec<Value>, String> + Send + Sync>;
-pub struct ChatGptAccountSource { auth: Arc<AuthManager>, builtin: Vec<Value>, target: Target, models: Mutex<Option<(Instant, Vec<String>)>>, catalog: CatalogFn }
+pub struct ChatGptAccountSource { auth: Arc<AuthManager>, builtin: Vec<Value>, target: Target, models: Mutex<Option<(Instant, Vec<Value>)>>, catalog: CatalogFn }
 impl ChatGptAccountSource {
     pub fn new(auth: Arc<AuthManager>, dir: &ProviderDirectory, target: Target) -> Self { Self { auth, builtin: dir.builtin_account_rules(), target, models: Mutex::new(None), catalog: Arc::new(fetch_codex_models) } }
     /// Replace the live catalog fetch (tests; no network).
     pub fn with_catalog(mut self, f: CatalogFn) -> Self { self.catalog = f; self }
-    /// Account model ids: cached live list, refreshed after MODELS_TTL; `None` when the fetch fails (the provider then lists no
-    /// models but stays entitled, so Discover still works; there are no built-in ids).
-    fn live_models(&self) -> Result<Vec<String>, String> {
-        if let Some((at, ids)) = &*lock(&self.models) { if at.elapsed() < MODELS_TTL { return Ok(ids.clone()); } }
+    /// The account's catalog entries: cached live list, refreshed after MODELS_TTL; `Err` when the fetch fails (the
+    /// provider then lists no models but stays entitled, so Discover still works; there are no built-in ids).
+    fn live_models(&self) -> Result<Vec<Value>, String> {
+        if let Some((at, list)) = &*lock(&self.models) { if at.elapsed() < MODELS_TTL { return Ok(list.clone()); } }
         match (self.catalog)(&self.auth, self.target.token_key()) {
             Ok(list) => {
-                let ids: Vec<String> = list.iter().filter_map(|m| m["id"].as_str().map(String::from)).collect();
-                *lock(&self.models) = Some((Instant::now(), ids.clone()));
-                Ok(ids)
+                *lock(&self.models) = Some((Instant::now(), list.clone()));
+                Ok(list)
             }
             Err(e) => { eprintln!("chatgpt models: {e}"); Err(e) }
         }
     }
+    /// What the account's catalog says about each model, as a model rule per discovered id: the display name, the
+    /// context window and the default reasoning level the endpoint reports. It goes in the rule's own `discovery`
+    /// section, so a refresh can never overwrite a field the user edited, and it is read only from the cache this
+    /// source just filled - `model_rules` never triggers a fetch of its own.
+    fn discovered_model_rules(&self) -> Option<crate::rules::ModelRules> {
+        let entries = lock(&self.models).as_ref().map(|(_, l)| l.clone())?;
+        if entries.is_empty() { return None; }
+        let rules: Vec<Value> = entries
+            .iter()
+            .filter_map(|m| {
+                let id = m["id"].as_str().filter(|i| !i.is_empty())?;
+                let mut d = Map::new();
+                if let Some(n) = m["displayName"].as_str().filter(|n| !n.trim().is_empty()) { d.insert("displayName".into(), json!(n)); }
+                if let Some(c) = m["contextWindow"].as_u64() { d.insert("contextWindow".into(), json!(c)); }
+                if let Some(l) = m["defaultReasoningLevel"].as_str() { d.insert("defaultReasoningLevel".into(), json!(l)); }
+                if let Some(lv) = m["reasoningLevels"].as_array().filter(|a| !a.is_empty()) { d.insert("reasoningLevels".into(), json!(lv)); }
+                if d.is_empty() { return None; }
+                Some(json!({"modelMatch": format!("^{}$", regex_escape(id)), "config": {"discovery": Value::Object(d)}}))
+            })
+            .collect();
+        crate::rules::ModelRules::from_json(&json!({"modelRules": rules})).ok()
+    }
+}
+
+/// A model id as a literal regex (the rule patterns are anchored full-string matches).
+fn regex_escape(id: &str) -> String {
+    let mut out = String::with_capacity(id.len());
+    for c in id.chars() {
+        if "\\^$.|?*+()[]{}".contains(c) { out.push('\\'); }
+        out.push(c);
+    }
+    out
 }
 impl AccountSource for ChatGptAccountSource {
+    fn model_rules(&self) -> Option<crate::rules::ModelRules> { self.discovered_model_rules() }
     fn snapshot(&self) -> Result<Vec<Value>, String> {
         let mut rules = fail_closed_account_rules(&self.builtin);
         if entitled_for(&self.auth, self.target) {
@@ -188,10 +220,18 @@ impl AccountSource for ChatGptAccountSource {
                 // No hardcoded ids (they are not valid for every account): publish the account's own catalog in the
                 // backend's priority order. A failed fetch leaves the list empty and the provider entitled.
                 match self.live_models() {
-                    Ok(ids) => { cfg["builtinModelIds"] = json!(ids); cfg["discovery"] = json!({"state": "ok"}); }
+                    Ok(list) => {
+                        let ids: Vec<String> = list.iter().filter_map(|m| m["id"].as_str().map(String::from)).collect();
+                        cfg["builtinModelIds"] = json!(ids);
+                        cfg["discovery"] = json!({"state": "ok"});
+                    }
                     Err(e) => { cfg["discovery"] = discovery_from_error(&e); }
                 }
             }
+        } else if let Some(r) = rules.iter_mut().find(|r| r["providerId"] == PLAN_PROVIDER_ID) {
+            // Signed out: say so, instead of publishing an absence. The provider stays fail-closed either way; this is
+            // what the shell has to show a user who has not signed in yet.
+            r["config"]["discovery"] = discovery_from_error("chatgpt.notSignedIn: sign in with ChatGPT first");
         }
         Ok(rules)
     }
@@ -717,6 +757,11 @@ mod discovery_sim {
     //! server answering like `GET https://chatgpt.com/backend-api/codex/models` with the Codex catalog shape, reached
     //! through `fetch_codex_models_at`, so the real fetch runs. Nothing here ships: there is no runtime flag, no
     //! environment switch and no build feature that can make the app pretend to be signed in.
+    //!
+    //! These tests are `cfg(feature = "auth")`, and nothing in this crate turns that feature on: they run because
+    //! another crate in the same cargo invocation (`reev-android`) depends on this one with `features = ["auth"]`, and
+    //! feature unification enables it for this test target too. If that dependency or that feature ever goes, these
+    //! tests stop running and nothing fails - keep the coupling in mind when the feature set changes.
     use super::*;
     use crate::auth::StaticKey;
     use crate::client::HttpModelClient;
@@ -979,7 +1024,11 @@ fn a_signed_out_session_never_reaches_the_endpoint_and_is_not_entitled() {
 
     assert!(seen.lock().unwrap().is_empty(), "signed out, the catalog endpoint is never called");
     assert_eq!(entitled(&r), json!(false), "fail closed");
-    assert_eq!(discovery_of(&r), Value::Null, "an unentitled provider publishes no discovery: the sign-in state is what the shell shows");
+    assert_eq!(
+        discovery_of(&r),
+        json!({"state": "failed", "code": "not_signed_in", "message": "Sign in with ChatGPT to list its models."}),
+        "signed out, the provider says so instead of publishing an absence"
+    );
     assert!(published_ids(&r).is_empty());
 
     // the fetch itself names the state the shell maps when something does call it
@@ -1003,4 +1052,52 @@ fn an_unrecognised_fetch_error_keeps_the_generic_line() {
     assert_eq!(entitled(&r), json!(true));
     assert!(published_ids(&r).is_empty());
 }
+
+    /// A catalog entry the endpoint describes with nothing but a slug.
+    const BARE: &str = r#"{"models":[{"slug":"gpt-5.1-codex","priority":1,"visibility":"list"}]}"#;
+
+    #[test]
+    fn the_account_catalog_names_and_measures_its_own_models() {
+        let (url, _seen) = models_endpoint(200, CATALOG);
+        let r = signed_in_at(url);
+        let cat = r.dir.catalog(&r.dir.rules());
+        let entry = |id: &str| {
+            cat.iter()
+                .find(|e| e["ref"]["providerId"] == PLAN_PROVIDER_ID && e["ref"]["modelId"] == json!(id))
+                .unwrap_or_else(|| panic!("{id} is not in the picker"))
+                .clone()
+        };
+
+        // the name the endpoint gave, not the id
+        assert_eq!(entry("gpt-5.1-codex")["label"], json!("GPT-5.1-Codex"));
+        assert_eq!(entry("gpt-5.1-codex-max")["label"], json!("GPT-5.1-Codex-Max"));
+        // the window the endpoint gave, where the bundled rule says 272000 for every Codex model
+        assert_eq!(entry("gpt-5.1-codex-max")["contextWindow"], json!(400000));
+        assert_eq!(entry("codex-mini-latest")["contextWindow"], json!(192000));
+        // the default level the endpoint gave (the rule would pick the highest declared, "high")
+        assert_eq!(entry("gpt-5-codex")["reasoning"]["defaultLevel"], json!("medium"));
+        // the allowed list is still the rules': the endpoint sends a default level but no list
+        let codex = entry("gpt-5-codex");
+        let levels: Vec<&str> = codex["reasoning"]["levels"].as_array().unwrap().iter().filter_map(|l| l["value"].as_str()).collect();
+        assert_eq!(levels, ["low", "medium", "high"]);
+
+        // and it is carried in the model rule config, in its own section
+        let rule = r.dir.rules().resolve("gpt-5.1-codex-max", ApiType::OpenAiResponses, "https://chatgpt.com/backend-api/codex").unwrap();
+        assert_eq!(rule.config["discovery"]["displayName"], json!("GPT-5.1-Codex-Max"));
+        assert_eq!(rule.config["discovery"]["contextWindow"], json!(400000));
+        assert_eq!(rule.config["discovery"]["defaultReasoningLevel"], json!("high"));
+        // nothing discovery wrote touched a field the user edits
+        assert_eq!(rule.config["properties"]["contextWindow"], json!(272000), "the rule's own window is untouched");
+        assert!(rule.config.get("displayName").is_none(), "no top-level name: the editable name lives in the user's model config");
+    }
+
+    #[test]
+    fn a_catalog_entry_with_nothing_falls_back_to_the_rules() {
+        let (url, _seen) = models_endpoint(200, BARE);
+        let r = signed_in_at(url);
+        let e = r.dir.catalog(&r.dir.rules()).into_iter().find(|e| e["ref"]["providerId"] == PLAN_PROVIDER_ID).expect("the model is listed");
+        assert_eq!(e["label"], json!("gpt-5.1-codex"), "no name from the endpoint: the id");
+        assert_eq!(e["contextWindow"], json!(272000), "no window from the endpoint: the rule's");
+        assert_eq!(e["reasoning"]["defaultLevel"], json!("high"), "no default from the endpoint: the rule's highest declared");
+    }
 }

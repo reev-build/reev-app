@@ -50,6 +50,8 @@ struct Dynamic {
     rules_fetched_at_ms: u64,
     remote_templates: Vec<Value>,
     remote_rules: Option<crate::rules::ModelRules>,
+    /// Per-model rules from the account source's live catalog (see `set_account_model_rules`).
+    account_rules: Option<crate::rules::ModelRules>,
     /// User capability overrides, already translated to site-rule JSON (see `capabilities`).
     cap_overrides: Vec<Value>,
     etag: Option<String>,
@@ -187,6 +189,13 @@ impl ProviderDirectory {
         self.notify(ChangeEvent::ExternalSynced { providers: n });
         n
     }
+    /// Install the per-model rules an account source publishes from its live catalog. Each rule carries a
+    /// `discovery` section (display name, context window, level default); nothing in it overwrites a field the user
+    /// edits, and the user's own model config still wins in `catalog`.
+    pub fn set_account_model_rules(&self, rules: Option<crate::rules::ModelRules>) {
+        self.dynamic.write().unwrap_or_else(|e| e.into_inner()).account_rules = rules;
+        self.notify(ChangeEvent::CatalogRefreshed { providers: 0, rules: true });
+    }
     /// Built-in account provider rules (`account:*`), unmodified. Source for the fail-closed snapshot.
     pub fn builtin_account_rules(&self) -> Vec<Value> {
         let chatgpt: Value = serde_json::from_str(CHATGPT_PLAN).unwrap();
@@ -288,6 +297,9 @@ impl ProviderDirectory {
         let dy = self.dynamic.read().unwrap_or_else(|e| e.into_inner());
         if let Some(x) = &dy.release_rules { r.extend(x); }
         if let Some(x) = &dy.remote_rules { r.extend(x); }
+        // The account's own catalog describes its models better than any bundled rule does, so it goes on top of
+        // the static layers; the user's capability overrides still win over both.
+        if let Some(x) = &dy.account_rules { r.extend(x); }
         if dy.cap_overrides.is_empty() { r } else { r.with_overrides(dy.cap_overrides.clone()) }
     }
     /// Install a fetched client-configs ruleset as the active rules (see `rules_feed`). A revision that is not
@@ -473,9 +485,25 @@ impl ProviderDirectory {
                 // levels from the model editor first, then the resolved rule/provider levels. The send path
                 // (core_adapter) applies the same order via model_level_override.
                 let configured = ov.and_then(|c| configured_reasoning_levels(c));
-                let lv = configured.as_ref().unwrap_or(&r.info.reasoning_levels);
-                let mut e = serde_json::json!({"ref":{"providerId":pid,"modelId":m},"label":m,"providerLabel":label,
-                    "contextWindow":r.info.context_window,"supportsImage":r.info.supports_image});
+                // The account's own catalog for this model, when discovery published one. It is a separate
+                // section of the model rule config, so it can never be confused with a field the user edited;
+                // the order below is his edit, then discovery, then the bundled rule, then the raw id.
+                let disc = r.config["discovery"].as_object();
+                let d_str = |k: &str| disc.and_then(|d| d.get(k)).and_then(Value::as_str).map(String::from).filter(|v| !v.trim().is_empty());
+                let d_cw = disc.and_then(|d| d.get("contextWindow")).and_then(Value::as_u64);
+                let d_levels: Option<Vec<String>> = disc
+                    .and_then(|d| d.get("reasoningLevels"))
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                    .filter(|l: &Vec<String>| !l.is_empty());
+                let lv: &Vec<String> = match (&configured, &d_levels) {
+                    (Some(c), _) => c,
+                    (None, Some(d)) => d,
+                    (None, None) => &r.info.reasoning_levels,
+                };
+                let mut e = serde_json::json!({"ref":{"providerId":pid,"modelId":m},
+                    "label": d_str("displayName").unwrap_or_else(|| m.clone()), "providerLabel":label,
+                    "contextWindow": d_cw.unwrap_or(r.info.context_window),"supportsImage":r.info.supports_image});
                 // `inheritedConfig` = the builtin resolution for this provider identity, with no
                 // personal layer. The settings page diffs a personal draft against it, so it must
                 // never include the personal overlay (that would diff a draft against itself).
@@ -498,7 +526,10 @@ impl ProviderDirectory {
                 if !lv.is_empty() {
                     // Reference completeNewModelSelection takes the highest declared value (`values.at(-1)`):
                     // ["low","high","max"] resolves to "max", ["disabled","enabled"] to "enabled".
-                    let def = lv[lv.len() - 1].clone();
+                    // The catalog's own default when it names a level the model offers (the endpoint sends
+                    // `default_reasoning_level` but no allowed-levels array, so the list itself still comes from the
+                    // rules); otherwise the highest declared value.
+                    let def = d_str("defaultReasoningLevel").filter(|x| lv.iter().any(|v| v == x)).unwrap_or_else(|| lv[lv.len() - 1].clone());
                     e["reasoning"] = serde_json::json!({"levels": lv.iter().map(|v| serde_json::json!({"value":v,"label":v})).collect::<Vec<_>>(), "defaultLevel": def});
                 }
                 out.push(e);

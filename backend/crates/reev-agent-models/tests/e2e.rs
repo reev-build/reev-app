@@ -758,6 +758,68 @@ fn warming_client_pings_before_ttl_with_tiny_cap_and_same_prefix() {
     assert!(s[1].1["max_tokens"].as_u64().unwrap() <= 16);
 }
 
+// Finding 4: a blank assistant turn. A gateway that ignores stream:true answers with whole `message` objects, and some
+// send content as an array of parts. Neither produced a block, so the reply came back empty and the engine saw an
+// assistant turn with nothing in it.
+#[test]
+fn a_stream_that_carries_whole_messages_instead_of_deltas_is_read() {
+    let body = sse(&[
+        ("", json!({"choices":[{"message":{"role":"assistant","content":"مرحبا يا أحمد"},"finish_reason":null}]})),
+        ("", json!({"choices":[{"message":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":1}})),
+        ("", json!("[DONE]")),
+    ]);
+    let (url, _seen) = serve(vec![ok(body)]);
+    let c = client(&url, ApiType::OpenAiChat, "gpt-5.4", Arc::new(StaticKey("sk-test".into())));
+    let mut evs = vec![];
+    let r = c.stream_turn(&req(), &CancelToken::new(), &mut |e| evs.push(e)).unwrap();
+    assert_eq!(r.text(), "مرحبا يا أحمد", "the message body was read, not dropped");
+    assert_eq!(r.stop_reason, StopReason::EndTurn);
+}
+
+#[test]
+fn content_as_an_array_of_parts_is_read_as_text() {
+    let body = sse(&[
+        ("", json!({"choices":[{"delta":{"content":[{"type":"text","text":"جزء أول "},{"type":"text","text":"وجزء ثان"}]},"finish_reason":null}]})),
+        ("", json!({"choices":[{"delta":{},"finish_reason":"stop"}]})),
+        ("", json!("[DONE]")),
+    ]);
+    let (url, _seen) = serve(vec![ok(body)]);
+    let c = client(&url, ApiType::OpenAiChat, "gpt-5.4", Arc::new(StaticKey("sk-test".into())));
+    let r = c.stream_turn(&req(), &CancelToken::new(), &mut |_| {}).unwrap();
+    assert_eq!(r.text(), "جزء أول وجزء ثان");
+}
+
+// The guard that keeps the fallback from becoming a duplicator: once deltas have streamed, a message in the same chunk
+// is the same text again and must be ignored.
+#[test]
+fn a_message_alongside_deltas_does_not_duplicate_the_text() {
+    let body = sse(&[
+        ("", json!({"choices":[{"delta":{"content":"مرحبا"},"message":{"role":"assistant","content":"مرحبا"},"finish_reason":null}]})),
+        ("", json!({"choices":[{"delta":{"content":" يا أحمد"},"message":{"content":"مرحبا يا أحمد"},"finish_reason":"stop"}]})),
+        ("", json!("[DONE]")),
+    ]);
+    let (url, _seen) = serve(vec![ok(body)]);
+    let c = client(&url, ApiType::OpenAiChat, "gpt-5.4", Arc::new(StaticKey("sk-test".into())));
+    let r = c.stream_turn(&req(), &CancelToken::new(), &mut |_| {}).unwrap();
+    assert_eq!(r.text(), "مرحبا يا أحمد", "once, not twice");
+}
+
+// A whole-message chunk that carries tool calls, with no deltas at all: the calls must arrive too, not just the text.
+#[test]
+fn a_whole_message_with_tool_calls_is_read_as_calls() {
+    let body = sse(&[
+        ("", json!({"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_a","type":"function","function":{"name":"read","arguments":"{\"path\":\"ملف.txt\"}"}}]},"finish_reason":"tool_calls"}]})),
+        ("", json!("[DONE]")),
+    ]);
+    let (url, _seen) = serve(vec![ok(body)]);
+    let c = client(&url, ApiType::OpenAiChat, "gpt-5.4", Arc::new(StaticKey("sk-test".into())));
+    let r = c.stream_turn(&req(), &CancelToken::new(), &mut |_| {}).unwrap();
+    let calls = r.tool_calls();
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0]["id"], "call_a");
+    assert_eq!(calls[0]["input"]["path"], "ملف.txt");
+    assert_eq!(r.stop_reason, StopReason::ToolUse);
+}
 // Finding 3: a 200 whose body is not an event stream used to be retried like a flake and then reported as "stream ended
 // without a terminal event", which says nothing about what the server actually sent. It is the server's answer: fail
 // once and name it, and never silently fall back to reading it as a non-streamed reply.

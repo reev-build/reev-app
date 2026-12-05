@@ -277,7 +277,34 @@ impl Decoder for ChatDecoder {
             for k in ["reasoning_content", "reasoning"] {
                 if let Some(t) = delta[k].as_str() { if !t.is_empty() { self.text_open = false; self.a.thinking(t, sink); break; } }
             }
-            if let Some(t) = delta["content"].as_str() { if !t.is_empty() { self.a.text(t, sink); self.text_open = true; } }
+            // content may be a string or an array of parts; only the string form was read, so the array form left the
+            // turn blank.
+            match &delta["content"] {
+                Value::String(t) => if !t.is_empty() { self.a.text(t, sink); self.text_open = true; },
+                Value::Array(parts) => for p in parts {
+                    if let Some(t) = p["text"].as_str().filter(|t| !t.is_empty()) { self.a.text(t, sink); self.text_open = true; }
+                },
+                _ => {}
+            }
+            // Finding 4: a gateway that ignores `stream: true` answers each chunk with a whole `choices[].message`
+            // instead of a `delta`. Nothing above reads that, so the turn came out with no blocks and no thinking - a
+            // blank assistant reply. Read it only while nothing has been streamed yet, so a stream that carries both
+            // cannot duplicate its own text.
+            let msg = &ch["message"];
+            if !self.a.emitted && msg.is_object() {
+                match &msg["content"] {
+                    Value::String(t) => self.a.text(t, sink),
+                    Value::Array(parts) => for p in parts {
+                        if let Some(t) = p["text"].as_str() { self.a.text(t, sink); }
+                    },
+                    _ => {}
+                }
+                for tc in msg["tool_calls"].as_array().into_iter().flatten() {
+                    let k = self.a.tool_start(tc["id"].as_str().unwrap_or(""), tc["function"]["name"].as_str().unwrap_or(""), sink);
+                    self.a.tool_args(k, tc["function"]["arguments"].as_str().unwrap_or("{}"), sink);
+                    self.a.tool_done(k, sink);
+                }
+            }
             for tc in delta["tool_calls"].as_array().into_iter().flatten() {
                 let i = tc["index"].as_u64().unwrap_or(0);
                 // The wire does not guarantee an index per call: Gemini's OpenAI endpoint sends none at all (the chunk

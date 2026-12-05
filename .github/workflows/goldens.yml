@@ -83,6 +83,34 @@ jobs:
           cp /tmp/keep/sidebar_ar.png /tmp/keep/sidebar_en.png app/test/goldens/
           cp /tmp/keep/session_queue_dark_ltr_390x844.png /tmp/keep/session_queue_dark_rtl_390x844.png app/test/goldens/
 
+      # d2b0bb6, approved from the images: the failed-turn banner in the pane
+      # cards, the suggestion chip row, the API-format select that replaced the
+      # chips and the endpoint-path line, and the MCP empty state's label and
+      # copy. This step runs last, so each restore has to put back every
+      # earlier step's files as well as its own: `git checkout` on a goldens
+      # directory discards everything this job has written into it.
+      - name: re-cut the twenty d2b0bb6 goldens (approved)
+        continue-on-error: true
+        run: |
+          mkdir -p /tmp/keep
+          pane="pane_cards_en_390x844 pane_cards_en_412x915 pane_cards_en_430x932 pane_cards_ar_390x844 pane_cards_ar_412x915 pane_cards_ar_430x932"
+          (cd packages/reev_session_pane && flutter test --update-goldens test/pane_cards_golden_test.dart) || echo "NOTE: other session-pane tests failed"
+          for f in $pane; do cp packages/reev_session_pane/test/goldens/$f.png /tmp/keep/; done
+          git checkout -- packages/reev_session_pane/test/goldens
+          for f in $pane; do cp /tmp/keep/$f.png packages/reev_session_pane/test/goldens/; done
+          (cd app && flutter test --update-goldens test/home_layout_test.dart) || echo "NOTE: other home tests failed"
+          cp app/test/goldens/home_empty_en.png app/test/goldens/home_empty_ar.png /tmp/keep/
+          git checkout -- app/test/goldens
+          cp /tmp/keep/home_empty_en.png /tmp/keep/home_empty_ar.png app/test/goldens/
+          cp /tmp/keep/sidebar_ar.png /tmp/keep/sidebar_en.png app/test/goldens/
+          cp /tmp/keep/session_queue_dark_ltr_390x844.png /tmp/keep/session_queue_dark_rtl_390x844.png app/test/goldens/
+          settings="modelProvider_en_light_lg modelProvider_ar_dark_lg modelProvider_ar_dark_390 mcp_ar_dark_lg mcp_en_light_lg mcp_ar_dark_phone mcp_ar_dark_390_2x model_provider_en_dark_390 model_provider_ar_dark_390 model_provider_model_editor_en_dark_390 model_provider_discover_en_dark_390 mcp_empty_en_dark_390"
+          (cd packages/reev_settings && flutter test --update-goldens test/settings_test.dart test/model_provider_golden_test.dart test/mcp_section_test.dart) || echo "NOTE: other settings tests failed"
+          for f in $settings; do cp packages/reev_settings/test/goldens/$f.png /tmp/keep/; done
+          git checkout -- packages/reev_settings/test/goldens
+          for f in $settings; do cp /tmp/keep/$f.png packages/reev_settings/test/goldens/; done
+          for f in skills_catalog_bundle_en_dark_390 skills_catalog_bundle_full_en_dark usage_firstday_en_dark_390 usage_ar_dark_lg usage_en_light_lg; do cp /tmp/keep/$f.png packages/reev_settings/test/goldens/; done
+
       - name: show the lockfile diff
         run: |
           git diff --stat -- app/pubspec.lock
@@ -94,7 +122,7 @@ jobs:
           set -e
           git config user.name "Ahmed Elmohands"
           git config user.email "ahmedabdo29cc@gmail.com"
-          git add -A -- app/test/goldens packages/reev_review/test/goldens packages/reev_settings/test/goldens packages/reev_code/test/goldens packages/reev_timeline_rows/test/goldens app/pubspec.lock
+          git add -A -- app/test/goldens packages/reev_review/test/goldens packages/reev_settings/test/goldens packages/reev_code/test/goldens packages/reev_timeline_rows/test/goldens packages/reev_session_pane/test/goldens app/pubspec.lock
           if git diff --cached --quiet; then
             echo "no golden changes"
             exit 0
@@ -109,5 +137,11 @@ jobs:
           hunks_rtl, surface_statusPanelExpanded_ltr/_rtl,
           session_queue_dark_ltr/_rtl_390x844. app/pubspec.lock is the set
           resolved on this runner.
+
+          Twenty approved at d2b0bb6: pane_cards en/ar at 390x844, 412x915 and
+          430x932; home_empty en/ar; modelProvider en_light_lg, ar_dark_lg and
+          ar_dark_390; mcp ar_dark_lg, en_light_lg, ar_dark_phone and
+          ar_dark_390_2x; model_provider en/ar dark 390, model_editor and
+          discover; mcp_empty_en_dark_390.
           MSG
           git push "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" HEAD:wip-stack

@@ -198,6 +198,10 @@ impl CoreModelClient {
             r2.model_selection = Some(json!({"providerId":"mock","modelId":found.model_id}));
             return c::ModelClient::stream(&crate::mock::MockModelClient::new(&root), &r2, cancel, emit);
         }
+        // User-configured reasoning levels (Settings model editor) win over the resolved rule/provider
+        // levels — same precedence as the catalog (directory.rs), so a level the composer offered validates.
+        let level_override = self.directory.model_level_override(found.rule["providerId"].as_str().unwrap_or(""), &found.model_id);
+        let mapping_override = self.directory.model_mapping_override(found.rule["providerId"].as_str().unwrap_or(""), &found.model_id);
         let (endpoint, mut auth) = auth::from_provider_rule(&found.rule, &found.model_id, self.oauth.clone()).map_err(map_err)?;
         let mut secrets: Vec<String> = vec![];
         if let Some(spec) = &request_auth {
@@ -211,11 +215,16 @@ impl CoreModelClient {
             .and_then(|h| h.into_iter().find(|(k, _)| k.eq_ignore_ascii_case("authorization")).map(|(_, v)| v));
         let connect_ms = if self.probe_enabled.load(Ordering::SeqCst) { self.connect_probe.probe_connect(&endpoint.base_url) } else { 0 };
         let client = HttpModelClient::new(endpoint, auth, self.transport.clone(), &self.directory.rules()).map_err(map_err)?.with_retry(self.retry.clone()).with_connect_ms(connect_ms)
+            .with_reasoning_levels(level_override.clone())
             .with_cache_policy(lock_policy(&self.cache_policy), req.messages.first().map(|m| m.id.clone()));
         let mut client = client;
+        if let Some(m) = mapping_override { client = client.with_reasoning_mapping(Some(m)).map_err(map_err)?; }
         if let Some(m) = *self.gzip_min.lock().unwrap_or_else(|e| e.into_inner()) { client = client.with_gzip(m); }
         if let Some(f) = self.retry_listener.lock().unwrap_or_else(|e| e.into_inner()).clone() { client = client.on_retry(move |a, d, r| f(a, d, r)); }
-        let info = t::ModelProvider::model_info(&client);
+        let mut info = t::ModelProvider::model_info(&client);
+        // Same precedence as the catalog (directory.rs): user-configured levels from the Settings model
+        // editor win over the resolved rule/provider levels, so a level the composer offered validates here.
+        if let Some(lv) = level_override { info.reasoning_levels = lv; }
         // Reference parity (validateModelSelectionOptions): no silent substitution of the reasoning level. A model
         // that declares levels requires the selection's level to be one of them; a model with no levels needs none.
         // Legacy rename recovery (reference legacy-reasoning-level.ts): a level saved before the values were

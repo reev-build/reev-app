@@ -339,6 +339,60 @@ fn unsupported_reasoning_level_is_a_coded_error_and_nothing_is_sent() {
 }
 
 #[test]
+fn user_configured_reasoning_mapping_changes_the_wire_payload() {
+    // Same precedence as levels: the editor's flat `reasoningMapping` recompiles over the rule map,
+    // so the wire body carries what the user typed, not the rule spec's mapping.
+    let (url, seen) = serve(vec![ok(anthropic_stream())]);
+    let dirpath = std::env::temp_dir().join(format!("reev-e2e-um-{}", std::process::id()));
+    std::fs::create_dir_all(&dirpath).unwrap();
+    let file = dirpath.join("provider_config.json");
+    std::fs::write(&file, serde_json::to_string(&json!({
+        "schemaVersion": 1,
+        "config": {
+            "providerConfigRules": {"providerRules": [
+                {"providerId":"p1","config":{"api":{"type":"anthropic-messages","baseUrl":url},"access":{"type":"api-key","apiKey":"sk"},"personalModelIds":["m1"]}}
+            ]},
+            "modelConfigRules": {"providerModelRules": [
+                {"providerId":"p1","modelId":"m1","config":{"reasoningLevels":["low","high"],"reasoningMapping":"{\"thinking\": {\"type\": \"enabled\", \"budget_tokens\": 32000}}"}}
+            ], "manualProviderModelRules": []}
+        }
+    })).unwrap()).unwrap();
+    let cm = CoreModelClient::new(Arc::new(ProviderDirectory::from_file(file.clone())), None, Arc::new(UreqTransport::new()));
+    let mr = ModelRequest { session_id: None, model: None, model_selection: Some(json!({"providerId":"p1","modelId":"m1","options":{"reasoningLevel":"low"}})), thought_level: None, system: Some("s".into()), messages: vec![Message::user("hi", None)].into(), tools: vec![] };
+    cm.stream(&mr, &Arc::new(AtomicBool::new(false)), &mut |_| {}).expect("user mapping compiles, turn runs");
+    let (_h, b) = seen.lock().unwrap()[0].clone();
+    assert_eq!(b["thinking"]["budget_tokens"], 32000, "user mapping reached the wire: {b}");
+    let _ = std::fs::remove_dir_all(&dirpath);
+}
+
+#[test]
+fn user_configured_reasoning_levels_validate_at_send_time() {
+    // The Settings model editor stores flat `reasoningLevels` (provider-settings.setPersonalModelConfig).
+    // The send path must validate against them (same precedence as the catalog): level "low" is user-typed
+    // and no rule spec declares it for this model.
+    let (url, seen) = serve(vec![ok(anthropic_stream())]);
+    let dirpath = std::env::temp_dir().join(format!("reev-e2e-ul-{}", std::process::id()));
+    std::fs::create_dir_all(&dirpath).unwrap();
+    let file = dirpath.join("provider_config.json");
+    std::fs::write(&file, serde_json::to_string(&json!({
+        "schemaVersion": 1,
+        "config": {
+            "providerConfigRules": {"providerRules": [
+                {"providerId":"p1","config":{"api":{"type":"anthropic-messages","baseUrl":url},"access":{"type":"api-key","apiKey":"sk"},"personalModelIds":["m1"]}}
+            ]},
+            "modelConfigRules": {"providerModelRules": [
+                {"providerId":"p1","modelId":"m1","config":{"reasoningLevels":["low","high"]}}
+            ], "manualProviderModelRules": []}
+        }
+    })).unwrap()).unwrap();
+    let cm = CoreModelClient::new(Arc::new(ProviderDirectory::from_file(file.clone())), None, Arc::new(UreqTransport::new()));
+    let mr = ModelRequest { session_id: None, model: None, model_selection: Some(json!({"providerId":"p1","modelId":"m1","options":{"reasoningLevel":"low"}})), thought_level: None, system: Some("s".into()), messages: vec![Message::user("hi", None)].into(), tools: vec![] };
+    cm.stream(&mr, &Arc::new(AtomicBool::new(false)), &mut |_| {}).expect("user-configured level validates, turn runs");
+    assert_eq!(seen.lock().unwrap().len(), 1, "exactly one request went out");
+    let _ = std::fs::remove_dir_all(&dirpath);
+}
+
+#[test]
 fn legacy_reasoning_level_off_normalizes_to_disabled_and_the_turn_runs() {
     // Reference legacy-reasoning-level.ts: a selection saved before the rename ("off"/"nothink") must not brick;
     // it normalizes to "disabled" when the model historically offered it and still offers "disabled".

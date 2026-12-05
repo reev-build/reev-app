@@ -55,6 +55,20 @@ impl HttpModelClient {
     pub fn last_timings(&self) -> crate::timing::Timings { *self.last.lock().unwrap_or_else(|e| e.into_inner()) }
     pub fn with_live_transport(mut self, t: Arc<dyn crate::live_ws::LiveTransport>) -> Self { self.live = t; self }
     pub fn with_sleeper(mut self, s: Arc<dyn Sleeper>) -> Self { self.sleeper = s; self }
+    /// Effective reasoning levels decided by the caller: user-configured levels (Settings model editor)
+    /// win over the resolved rule spec, so build_body validates and maps against what the composer offered.
+    pub fn with_reasoning_levels(mut self, levels: Option<Vec<String>>) -> Self {
+        if let Some(l) = levels { self.resolved.info.reasoning_levels = l; }
+        self
+    }
+    /// User-configured reasoning map (Settings model editor) recompiled over the resolved one; the
+    /// max-output map is kept. Same precedence as with_reasoning_levels.
+    pub fn with_reasoning_mapping(mut self, map: Option<String>) -> Result<Self, ModelError> {
+        if let Some(m) = map {
+            self.resolved.maps = self.resolved.maps.with_reasoning_map(&m).map_err(|e| ModelError::Config(format!("option map for {}: {e}", self.endpoint.model_id)))?;
+        }
+        Ok(self)
+    }
 
     /// Full request body for a turn (public for tests / debugging / token accounting).
     pub fn build_body(&self, req: &TurnRequest) -> Result<Value, ModelError> {

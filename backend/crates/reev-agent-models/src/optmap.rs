@@ -428,6 +428,10 @@ impl CompiledOptionMaps {
             max_output: OptionMap::compile(max_output_map, "maxOutputTokens")?,
         })
     }
+    /// Recompile keeping the max-output map but swapping the reasoning map (user editor override).
+    pub fn with_reasoning_map(&self, reasoning_map: &str) -> Result<Self, OptMapError> {
+        Self::compile(reasoning_map, &self.max_output.source)
+    }
     /// Apply reasoning patch then max-output patch to `body`; overlapping written paths are an error.
     pub fn apply(&self, body: &Value, reasoning_level: &str, max_output_tokens: u64) -> Result<Value, OptMapError> {
         let p1 = self.reasoning.evaluate(&Value::String(reasoning_level.into()))?;

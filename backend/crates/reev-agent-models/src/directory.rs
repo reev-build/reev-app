@@ -343,6 +343,20 @@ impl ProviderDirectory {
         let Some(doc) = serde_json::from_str::<Value>(&raw).ok().and_then(|v| reev_services::provider_config::Doc::decode(&v).ok()) else { return vec![] };
         doc.provider_model_rules.into_iter().chain(doc.manual_model_rules).collect()
     }
+    /// User-configured reasoning levels for a provider model (Settings model editor, flat
+    /// `reasoningLevels` key). Same lookup order the catalog uses (manual rules win). The send path
+    /// (core_adapter) validates against these when present, so a level the composer offered is accepted.
+    pub fn model_level_override(&self, provider_id: &str, model_id: &str) -> Option<Vec<String>> {
+        let ov = self.model_overrides();
+        ov.iter().rev().find(|o| o["providerId"] == provider_id && o["modelId"] == model_id).and_then(|o| configured_reasoning_levels(&o["config"]))
+    }
+    /// User-configured reasoning map expression for a provider model (flat `reasoningMapping` key),
+    /// same lookup order as model_level_override. Empty/blank counts as absent.
+    pub fn model_mapping_override(&self, provider_id: &str, model_id: &str) -> Option<String> {
+        let ov = self.model_overrides();
+        ov.iter().rev().find(|o| o["providerId"] == provider_id && o["modelId"] == model_id)
+            .and_then(|o| o["config"]["reasoningMapping"].as_str().map(str::trim).filter(|m| !m.is_empty()).map(String::from))
+    }
     pub fn catalog(&self, rules: &crate::rules::ModelRules) -> Vec<Value> {
         let (providers, _) = self.load();
         let overrides = self.model_overrides();
@@ -364,7 +378,11 @@ impl ProviderDirectory {
                 let Ok(r) = rules.resolve(&m, api, base) else { continue };
                 let ov = overrides.iter().rev().find(|o| o["providerId"] == pid && o["modelId"] == m).map(|o| &o["config"]);
                 if r.config["enabled"] == false || ov.is_some_and(|c| c["enabled"] == false) { continue; }
-                let lv = &r.info.reasoning_levels;
+                // Precedence (reference resolver: manual model config overlays the rule spec): user-configured
+                // levels from the model editor first, then the resolved rule/provider levels. The send path
+                // (core_adapter) applies the same order via model_level_override.
+                let configured = ov.and_then(|c| configured_reasoning_levels(c));
+                let lv = configured.as_ref().unwrap_or(&r.info.reasoning_levels);
                 let mut e = serde_json::json!({"ref":{"providerId":pid,"modelId":m},"label":m,"providerLabel":label,
                     "contextWindow":r.info.context_window,"supportsImage":r.info.supports_image});
                 // `inheritedConfig` = the builtin resolution for this provider identity, with no
@@ -537,6 +555,49 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
+    fn catalog_publishes_provider_declared_levels_for_a_personal_model() {
+        // A personal-provider model with no stored editor config still publishes the levels the
+        // provider/rule declares (catch-all minimum: disabled/enabled), so the composer can offer the pill.
+        use reev_services::provider_config::ProviderConfigService;
+        let dir = std::env::temp_dir().join(format!("reev-cl-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("provider_config.json");
+        let _ = std::fs::remove_file(&file);
+        let svc = ProviderConfigService::new(file.clone());
+        svc.create_personal_provider(&json!({"providerName":"My","initialConfig":{"api":{"type":"openai-chat-completions","baseUrl":"https://x"},"access":{"type":"api-key","apiKey":"k"}}})).unwrap();
+        let pid = svc.get_view().unwrap()["providers"][0]["providerId"].as_str().unwrap().to_string();
+        svc.add_personal_model(&pid, "stub-levels-multi", &json!({})).unwrap();
+        let d = ProviderDirectory::from_file(file);
+        let c = d.catalog(&crate::rules::ModelRules::builtin());
+        let e = c.iter().find(|e| e["ref"]["modelId"] == "stub-levels-multi").expect("model listed");
+        let levels: Vec<&str> = e["reasoning"]["levels"].as_array().expect("levels published").iter().filter_map(|l| l["value"].as_str()).collect();
+        assert_eq!(levels, ["disabled", "enabled"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn catalog_user_configured_levels_win_over_rule_levels() {
+        // Reference resolver: the manual model config overlays the rule spec, so levels typed in the
+        // model editor (flat `reasoningLevels` via setPersonalModelConfig) are what the catalog publishes.
+        use reev_services::provider_config::ProviderConfigService;
+        let dir = std::env::temp_dir().join(format!("reev-ul-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("provider_config.json");
+        let _ = std::fs::remove_file(&file);
+        let svc = ProviderConfigService::new(file.clone());
+        svc.create_personal_provider(&json!({"providerName":"My","initialConfig":{"api":{"type":"openai-chat-completions","baseUrl":"https://x"},"access":{"type":"api-key","apiKey":"k"}}})).unwrap();
+        let pid = svc.get_view().unwrap()["providers"][0]["providerId"].as_str().unwrap().to_string();
+        svc.add_personal_model(&pid, "m1", &json!({})).unwrap();
+        svc.set_personal_model_config(&pid, "m1", &json!({"reasoningLevels":["low","high"]})).unwrap();
+        let d = ProviderDirectory::from_file(file);
+        let c = d.catalog(&crate::rules::ModelRules::builtin());
+        let e = c.iter().find(|e| e["ref"]["modelId"] == "m1").expect("model listed");
+        let levels: Vec<&str> = e["reasoning"]["levels"].as_array().expect("levels published").iter().filter_map(|l| l["value"].as_str()).collect();
+        assert_eq!(levels, ["low", "high"]);
+        assert_eq!(e["reasoning"]["defaultLevel"], "high");
+        assert_eq!(d.model_level_override(&pid, "m1"), Some(vec!["low".to_string(), "high".to_string()]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
     fn catalog_rows_carry_inherited_config_and_recommended_flag() {
         use reev_services::provider_config::ProviderConfigService;
         let dir = std::env::temp_dir().join(format!("reev-inh-{}", std::process::id()));
@@ -593,6 +654,12 @@ mod tests {
         let f = d.find(Some("account:zai-individual-coding-plan/GLM-5.3")).unwrap();
         assert_eq!(f.rule["config"]["access"]["type"], "zhipu-account");
     }
+}
+
+/// Flat `reasoningLevels` array from a stored model-rule config (Settings model editor), non-empty or None.
+fn configured_reasoning_levels(cfg: &Value) -> Option<Vec<String>> {
+    let v: Vec<String> = cfg["reasoningLevels"].as_array()?.iter().filter_map(|x| x.as_str().map(String::from)).collect();
+    if v.is_empty() { None } else { Some(v) }
 }
 
 /// 0 = entitled sign-in account, 1 = saved API key, 2 = keyless/token-source; `None` = cannot answer now.

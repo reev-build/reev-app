@@ -26,6 +26,17 @@ fn path_of(ctx: &ToolCtx, input: &Value) -> Option<PathBuf> {
     input.get("file_path").and_then(Value::as_str).map(|p| ctx.resolve(p))
 }
 
+/// Resolve a caller's path, and return the line that says so when the workspace remap moved it.
+/// A tool may do what was asked or refuse and say why; it may not quietly do something else.
+fn resolve_reported(ctx: &ToolCtx, raw: &str) -> Result<(PathBuf, String), ToolError> {
+    let r = ctx.resolve_reported(raw).map_err(|e| ToolError::InvalidInput(e.to_string()))?;
+    let note = match r.requested {
+        Some(req) => format!("\n(requested {}, resolved {})", req.display(), r.path.display()),
+        None => String::new(),
+    };
+    Ok((r.path, note))
+}
+
 pub(crate) fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -118,9 +129,18 @@ impl Tool for Read {
     }
     fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
         let fp = str_arg(&input, "file_path")?;
-        let path = ctx.resolve(fp);
-        let offset = num_arg(&input, "offset").unwrap_or(0).max(0) as usize;
-        let limit = num_arg(&input, "limit").map(|l| l.max(1) as usize);
+        let (path, note) = resolve_reported(ctx, fp)?;
+        let mut o = self.call_at(ctx, &input, path)?;
+        o.text.push_str(&note);
+        Ok(o)
+    }
+}
+
+impl Read {
+    /// `call` with the path resolved and reported: the body below never resolves a path itself.
+    fn call_at(&self, ctx: &ToolCtx, input: &Value, path: PathBuf) -> ToolResult {
+        let offset = num_arg(input, "offset").unwrap_or(0).max(0) as usize;
+        let limit = num_arg(input, "limit").map(|l| l.max(1) as usize);
         let s = path.to_string_lossy().to_string();
         let meta = fs::metadata(&path).map_err(|e| match e.kind() {
             std::io::ErrorKind::NotFound => ToolError::NotFound(format!("File does not exist: {s}")),
@@ -634,12 +654,21 @@ impl Tool for Write {
     }
     fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
         let raw = str_arg(&input, "file_path")?;
-        let path = ctx.resolve(raw);
-        let content = str_arg(&input, "content")?;
-        let key = path.to_string_lossy().to_string();
+        let (path, note) = resolve_reported(ctx, raw)?;
         // Device-debug marker: shows the real write target (post-remap) against the session cwd,
         // so an empty Files panel can be told apart from a write outside the workspace.
         log::info!(target: "REEV", "REEV_WRITE resolved={} cwd={} input={raw:?}", crate::canon_existing(&path).display(), ctx.cwd().display());
+        let mut o = self.call_at(ctx, &input, path)?;
+        o.text.push_str(&note);
+        Ok(o)
+    }
+}
+
+impl Write {
+    /// `call` with the path resolved and reported: the body below never resolves a path itself.
+    fn call_at(&self, ctx: &ToolCtx, input: &Value, path: PathBuf) -> ToolResult {
+        let content = str_arg(input, "content")?;
+        let key = path.to_string_lossy().to_string();
         if path.is_dir() {
             return Err(ToolError::InvalidInput(format!("{key} is a directory")));
         }
@@ -741,10 +770,19 @@ impl Tool for Edit {
         path_of(ctx, input).into_iter().collect()
     }
     fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
-        let path = ctx.resolve(str_arg(&input, "file_path")?);
-        let old = str_arg(&input, "old_string")?;
-        let new = str_arg(&input, "new_string")?;
-        let all = bool_arg(&input, "replace_all").unwrap_or(false);
+        let (path, note) = resolve_reported(ctx, str_arg(&input, "file_path")?)?;
+        let mut o = self.call_at(ctx, &input, path)?;
+        o.text.push_str(&note);
+        Ok(o)
+    }
+}
+
+impl Edit {
+    /// `call` with the path resolved and reported: the body below never resolves a path itself.
+    fn call_at(&self, ctx: &ToolCtx, input: &Value, path: PathBuf) -> ToolResult {
+        let old = str_arg(input, "old_string")?;
+        let new = str_arg(input, "new_string")?;
+        let all = bool_arg(input, "replace_all").unwrap_or(false);
         let key = path.to_string_lossy().to_string();
         if !path.exists() {
             if old.is_empty() {
@@ -815,7 +853,16 @@ impl Tool for MultiEdit {
         path_of(ctx, input).into_iter().collect()
     }
     fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
-        let path = ctx.resolve(str_arg(&input, "file_path")?);
+        let (path, note) = resolve_reported(ctx, str_arg(&input, "file_path")?)?;
+        let mut o = self.call_at(ctx, &input, path)?;
+        o.text.push_str(&note);
+        Ok(o)
+    }
+}
+
+impl MultiEdit {
+    /// `call` with the path resolved and reported: the body below never resolves a path itself.
+    fn call_at(&self, ctx: &ToolCtx, input: &Value, path: PathBuf) -> ToolResult {
         let edits = input.get("edits").and_then(Value::as_array).ok_or_else(|| ToolError::InvalidInput("`edits` (array) is required".into()))?;
         if edits.is_empty() {
             return Err(ToolError::InvalidInput("`edits` must not be empty".into()));
@@ -944,32 +991,124 @@ mod tests {
         // relative path under the old cwd lands in the workspace
         let w = r.execute(&ctx, "Write", json!({"file_path":"a.txt","content":"hi"}));
         assert!(!w.is_error, "{}", w.text);
-        assert!(ws.join("a.txt").is_file(), "relative write should land in workspace");
+        assert!(
+            ws.join("a.txt").is_file(),
+            "relative write should land in workspace"
+        );
         assert!(!files.join("a.txt").exists());
-        // absolute path under the files dir but outside the workspace is remapped too
+        assert!(
+            w.text.contains("requested") && w.text.contains("resolved"),
+            "a remapped relative path must say what it did: {}",
+            w.text
+        );
+        // an absolute path under the files dir but outside the workspace is refused: the model
+        // named one file, and the remap would have read or written a different one
         let abs = files.join("docs").join("b.txt");
-        let w2 = r.execute(&ctx, "Write", json!({"file_path":abs.to_str().unwrap(),"content":"yo"}));
-        assert!(!w2.is_error, "{}", w2.text);
-        assert!(ws.join("docs").join("b.txt").is_file(), "absolute write should land in workspace");
+        let w2 = r.execute(
+            &ctx,
+            "Write",
+            json!({"file_path":abs.to_str().unwrap(),"content":"yo"}),
+        );
+        assert!(w2.is_error, "{}", w2.text);
+        assert!(w2.text.contains("outside the workspace"), "{}", w2.text);
+        assert!(
+            w2.text
+                .contains(&ws.join("docs").join("b.txt").to_string_lossy().to_string()),
+            "the refusal must name the path it would have used: {}",
+            w2.text
+        );
+        assert!(
+            !ws.join("docs").join("b.txt").exists() && !abs.exists(),
+            "a refused path must not be written on either side"
+        );
         // gen-ui widget output is the exception: the directive path must stay where the model wrote it
         let g = files.join("gen-ui").join("widgets").join("w.html");
-        let w5 = r.execute(&ctx, "Write", json!({"file_path":g.to_str().unwrap(),"content":"<p/>"}));
+        let w5 = r.execute(
+            &ctx,
+            "Write",
+            json!({"file_path":g.to_str().unwrap(),"content":"<p/>"}),
+        );
         assert!(!w5.is_error, "{}", w5.text);
-        assert!(g.is_file(), "gen-ui widget must land at the path it was written to");
-        assert!(!ws.join("gen-ui").exists(), "and must not be duplicated into the workspace");
+        assert!(
+            g.is_file(),
+            "gen-ui widget must land at the path it was written to"
+        );
+        assert!(
+            !ws.join("gen-ui").exists(),
+            "and must not be duplicated into the workspace"
+        );
         // Read resolves through the same remap
         let rd = r.execute(&ctx, "Read", json!({"file_path":"a.txt"}));
         assert!(rd.text.contains("hi"), "{}", rd.text);
         // paths already inside the workspace stay put
         let c = ws.join("c.txt");
-        let w3 = r.execute(&ctx, "Write", json!({"file_path":c.to_str().unwrap(),"content":"z"}));
+        let w3 = r.execute(
+            &ctx,
+            "Write",
+            json!({"file_path":c.to_str().unwrap(),"content":"z"}),
+        );
         assert!(!w3.is_error, "{}", w3.text);
         assert!(c.is_file());
         // a path outside the files dir is untouched by the remap (the sandbox still refuses it)
         let other = d.path().join("other.txt");
-        let w4 = r.execute(&ctx, "Write", json!({"file_path":other.to_str().unwrap(),"content":"q"}));
-        assert!(w4.is_error && w4.text.contains("outside the workspace sandbox"), "{}", w4.text);
+        let w4 = r.execute(
+            &ctx,
+            "Write",
+            json!({"file_path":other.to_str().unwrap(),"content":"q"}),
+        );
+        assert!(
+            w4.is_error && w4.text.contains("outside the workspace sandbox"),
+            "{}",
+            w4.text
+        );
         assert!(!other.exists() && !ws.join("..").join("other.txt").exists());
+    }
+
+#[test]
+    fn absolute_path_never_hits_a_same_named_workspace_file() {
+        // The dangerous shape: <files>/agent/harness.json is live app data, and <workspace>/agent/
+        // harness.json may exist with unrelated content. The old remap silently swapped them.
+        let d = tempfile::tempdir().unwrap();
+        let files = d.path().join("files");
+        let ws = files.join("workspace");
+        fs::create_dir_all(ws.join("agent")).unwrap();
+        fs::create_dir_all(files.join("agent")).unwrap();
+        fs::write(
+            ws.join("agent").join("harness.json"),
+            "{\"workspace\":true}",
+        )
+        .unwrap();
+        fs::write(files.join("agent").join("harness.json"), "{\"live\":true}").unwrap();
+        let ctx = ctx_for_tests(&files);
+        ctx.set_root_remap(files.clone(), ws.clone());
+        let r = Registry::with_builtin();
+        let live = files.join("agent").join("harness.json");
+        let rd = r.execute(&ctx, "Read", json!({"file_path": live.to_str().unwrap()}));
+        assert!(
+            rd.is_error,
+            "the wrong file must never be read silently: {}",
+            rd.text
+        );
+        assert!(!rd.text.contains("workspace\":true"), "{}", rd.text);
+        let wr = r.execute(
+            &ctx,
+            "Write",
+            json!({"file_path": live.to_str().unwrap(), "content":"{}"}),
+        );
+        assert!(wr.is_error, "{}", wr.text);
+        let ed = r.execute(
+            &ctx,
+            "Edit",
+            json!({"file_path": live.to_str().unwrap(), "old_string":"true", "new_string":"false"}),
+        );
+        assert!(ed.is_error, "{}", ed.text);
+        let me = r.execute(&ctx, "MultiEdit", json!({"file_path": live.to_str().unwrap(), "edits":[{"old_string":"true","new_string":"false"}]}));
+        assert!(me.is_error, "{}", me.text);
+        assert_eq!(
+            fs::read_to_string(ws.join("agent").join("harness.json")).unwrap(),
+            "{\"workspace\":true}"
+        );
+        assert_eq!(fs::read_to_string(&live).unwrap(), "{\"live\":true}");
     }
 
     #[test]

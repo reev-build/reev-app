@@ -361,22 +361,72 @@ impl ToolCtx {
         let joined = if pb.is_absolute() { pb.to_path_buf() } else { self.cwd().join(pb) };
         self.remap_into_workspace(perm::normalize(&joined))
     }
-    fn remap_into_workspace(&self, n: PathBuf) -> PathBuf {
+    /// As `resolve`, but the caller learns what happened to the path it asked for.
+    ///
+    /// An absolute path that would have been rewritten into the workspace is refused instead. The app
+    /// files dir holds live data - the session store, `agent/harness.json`, the scheduler, the
+    /// extension home - so a rewrite does not catch a stale path to a user document, it catches a real
+    /// agent-owned file and lands on a same-named file in the workspace: absent, or someone else's
+    /// content. A refusal is recoverable; a wrong-file write is not. A relative path is still remapped
+    /// (that is the pre-workspace-resume case the remap exists for) and reports both paths, so the
+    /// result can say what it did.
+    pub fn resolve_reported(&self, p: &str) -> Result<ResolvedPath, RefusedPath> {
+        let pb = Path::new(p);
+        let absolute = pb.is_absolute();
+        let joined = if absolute { pb.to_path_buf() } else { self.cwd().join(pb) };
+        let n = perm::normalize(&joined);
+        match self.remap_target(&n) {
+            None => Ok(ResolvedPath { path: n, requested: None }),
+            Some(to) if absolute => Err(RefusedPath { requested: n, would_be: to }),
+            Some(to) => Ok(ResolvedPath { path: to, requested: Some(n) }),
+        }
+    }
+    /// Where the workspace remap would send `n`, or `None` when the path is used as given.
+    fn remap_target(&self, n: &Path) -> Option<PathBuf> {
         let pair = crate::lock_recover(&self.root_remap).clone();
-        let Some((from, to)) = pair else { return n };
-        let c = canon_existing(&n);
+        let (from, to) = pair?;
+        let c = canon_existing(n);
         // <files>/gen-ui is the widget output root the prompt names ("Write widget files under <files>/gen-ui/widgets/")
         // and the one place the visualize directive resolves from. Remapped into the workspace the file was written
         // where nothing reads it. It stays a sandbox root (files_dir is one), so no new access is granted.
         if c.starts_with(from.join("gen-ui")) {
-            return n;
+            return None;
         }
         if c.starts_with(&from) && !c.starts_with(&to) {
             if let Ok(rel) = c.strip_prefix(&from) {
-                return to.join(rel);
+                return Some(to.join(rel));
             }
         }
-        n
+        None
+    }
+    fn remap_into_workspace(&self, n: PathBuf) -> PathBuf {
+        self.remap_target(&n).unwrap_or(n)
+    }
+}
+
+/// A path as the caller asked for it and as the sandbox will use it.
+#[derive(Debug, Clone)]
+pub struct ResolvedPath {
+    pub path: PathBuf,
+    /// The path the caller asked for, set only when the workspace remap moved it.
+    pub requested: Option<PathBuf>,
+}
+
+/// An absolute path the workspace remap would have redirected: refused rather than followed.
+#[derive(Debug, Clone)]
+pub struct RefusedPath {
+    pub requested: PathBuf,
+    pub would_be: PathBuf,
+}
+
+impl std::fmt::Display for RefusedPath {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} is outside the workspace; the same file inside the workspace is {}. Re-run with that path if it is the one you meant.",
+            self.requested.display(),
+            self.would_be.display()
+        )
     }
 }
 

@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
-import 'package:material_ui/material_ui.dart' show MaterialApp;
-import 'package:reev_design/reev_design.dart' show ReevSwitch;
+import 'package:material_ui/material_ui.dart'
+    show AlertDialog, FilledButton, Icons, MaterialApp, SelectableText, Theme;
+import 'package:reev_design/reev_design.dart' show ReevColors, ReevSwitch;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_settings/reev_settings.dart';
 
@@ -125,21 +126,127 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('http · http://127.0.0.1:1/mcp'), findsOneWidget);
-    // Failure presentation: localized reasons for both failed servers.
-    expect(find.text('Could not reach the server'), findsNothing); // guard
+    // Failure presentation: the localized reasons, not the raw errors.
+    expect(
+      find.text('Failed to connect to the MCP server. Try again later.'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('You are not signed in. Sign in to Reev to use this MCP server.'),
+      findsOneWidget,
+    );
+    expect(find.text('connection refused'), findsNothing);
+    // The status reason rides the dot (reference ControlHintTooltip), not a
+    // zero-size child inside the name row.
+    expect(
+      find.byTooltip('Failed to connect to the MCP server. Try again later.'),
+      findsOneWidget,
+    );
   });
 
-  testWidgets('failure block expands the technical details', (t) async {
+  testWidgets('tile and status dot sit on the background, reference sizes',
+      (t) async {
     final c = SettingsController.fixture()..mcpServers = _liveServers();
     await pumpAt(
       t,
       settingsApp(section: SettingsSectionId.mcp, controller: c),
       phone,
     );
+    final colors = Theme.of(t.element(find.byType(SettingsPage)))
+        .extension<ReevColors>()!;
+    final tile = t.widget<Container>(
+      find
+          .ancestor(
+            of: find.byIcon(Icons.cable).first,
+            matching: find.byType(Container),
+          )
+          .first,
+    );
+    final deco = tile.decoration! as BoxDecoration;
+    // bg-background on a bg-surface row: the tile has to read as a tile.
+    expect(deco.color, colors.background);
+    expect(deco.color, isNot(colors.surface));
+    expect(tile.constraints!.maxWidth, 36); // size-9
+    expect(deco.borderRadius, BorderRadius.circular(12)); // rounded-xl
+  });
+
+  testWidgets('failure: subtle reason, info button opens the raw error',
+      (t) async {
+    final c = SettingsController.fixture()..mcpServers = _liveServers();
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.mcp, controller: c),
+      phone,
+    );
+    final colors = Theme.of(t.element(find.byType(SettingsPage)))
+        .extension<ReevColors>()!;
+    final reason = t.widget<Text>(
+      find.text('Failed to connect to the MCP server. Try again later.'),
+    );
+    // Reference: the reason is ordinary subtle text; red is the dot's alone.
+    expect(reason.style?.color, colors.foregroundSubtle);
+    expect(reason.style?.color, isNot(colors.destructive));
+    // Reference: the raw error sits behind the info button, selectable.
     expect(find.text('connection refused'), findsNothing);
-    await t.tap(find.text('Details').first);
+    await t.tap(find.byIcon(Icons.info_outline).first);
     await t.pumpAndSettle();
+    expect(find.byType(SelectableText), findsOneWidget);
     expect(find.text('connection refused'), findsOneWidget);
+    expect(find.text('Details'), findsOneWidget);
+  });
+
+  testWidgets('not-ready load state never reads as an empty page', (t) async {
+    final c = SettingsController.fixture()
+      ..mcpServers = const []
+      ..mcpServersLoad = const LoadState(LoadPhase.loading);
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.mcp, controller: c),
+      phone,
+    );
+    expect(find.text('Loading...'), findsOneWidget);
+    expect(find.text('No MCP servers installed'), findsNothing);
+    expect(find.text('No MCP servers yet'), findsNothing);
+  });
+
+  testWidgets('failed load shows the error and retry, not an empty page',
+      (t) async {
+    var retried = 0;
+    final c = SettingsController.fixture()
+      ..mcpServers = const []
+      ..mcpServersLoad = LoadState(
+        LoadPhase.error,
+        error: 'hub offline',
+        retry: () async => retried++,
+      );
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.mcp, controller: c),
+      phone,
+    );
+    expect(find.text('hub offline'), findsOneWidget);
+    expect(find.text('No MCP servers installed'), findsNothing);
+    await t.tap(find.text('Retry'));
+    await t.pumpAndSettle();
+    expect(retried, 1);
+  });
+
+  testWidgets('a refresh keeps the rows instead of blanking the page',
+      (t) async {
+    final c = SettingsController.fixture()
+      ..mcpServers = _liveServers()
+      ..mcpServersLoad = const LoadState(LoadPhase.loading);
+    // Not pumpAt: the stale-content indicator animates, so the tree never
+    // settles. Two frames are enough to lay the page out.
+    t.view.physicalSize = phone;
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(
+      settingsApp(section: SettingsSectionId.mcp, controller: c),
+    );
+    await t.pump(const Duration(milliseconds: 32));
+    expect(find.byType(ReevSwitch), findsNWidgets(4));
+    expect(find.text('Loading...'), findsNothing);
   });
 
   testWidgets('search filters the list and shows the search empty state',
@@ -233,8 +340,52 @@ void main() {
       phone,
     );
     expect(find.byType(ReevSwitch), findsNothing);
-    expect(find.text('No MCP servers yet'), findsOneWidget);
+    // Reference install-empty copy, and the one real action: no dead Import.
+    expect(find.text('No MCP servers installed'), findsOneWidget);
+    expect(
+      find.text('Add a server manually or import an existing configuration.'),
+      findsOneWidget,
+    );
     expect(find.text('New MCP server'), findsWidgets);
+    expect(find.text('Import'), findsNothing);
+  });
+
+  testWidgets('delete confirm is destructive', (t) async {
+    final c = SettingsController.fixture()..mcpServers = _liveServers();
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.mcp, controller: c),
+      phone,
+    );
+    await t.tap(find.text('github'));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.widgetWithText(SettingsPillButton, 'Delete'));
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(SettingsPillButton, 'Delete'));
+    await t.pumpAndSettle();
+    final colors = Theme.of(t.element(find.byType(AlertDialog)))
+        .extension<ReevColors>()!;
+    final confirm = t.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Delete server'),
+    );
+    expect(confirm.style?.backgroundColor?.resolve(<WidgetState>{}),
+        colors.destructive);
+  });
+
+  testWidgets('JSON mode carries the reference paste hint', (t) async {
+    final c = SettingsController.fixture()..mcpServers = _liveServers();
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.mcp, controller: c),
+      phone,
+    );
+    await t.tap(find.text('Add MCP server'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('JSON'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('You can paste'), findsOneWidget);
+    expect(find.textContaining('{"server-name": {...}}'), findsOneWidget);
+    expect(find.textContaining('{"mcpServers"'), findsOneWidget);
   });
 
   testWidgets('golden: mcp page, live merge (en dark)', (t) async {

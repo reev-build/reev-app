@@ -225,7 +225,7 @@ void main() {
       expect(find.text('Browser Use'), findsOneWidget);
       await t.tap(find.text('MCP Servers').first);
       await t.pumpAndSettle();
-      expect(find.text('No MCP servers yet'), findsOneWidget);
+      expect(find.text('No MCP servers installed'), findsOneWidget);
       await t.tap(find.byIcon(Icons.arrow_back));
       await t.pumpAndSettle();
       expect(find.byType(SettingsResourceRow), findsNothing);
@@ -235,7 +235,7 @@ void main() {
       await pumpAt(t, settingsApp(section: SettingsSectionId.general, hub: true), phone);
       await t.tap(find.text('MCP Servers').first);
       await t.pumpAndSettle();
-      expect(find.text('No MCP servers yet'), findsOneWidget);
+      expect(find.text('No MCP servers installed'), findsOneWidget);
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
     });

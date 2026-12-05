@@ -16,13 +16,16 @@ import 'forms.dart';
 ///
 /// - Installed group (title + count) with header actions
 ///   refresh / new (import: backend exists, dialog deferred - flagged).
-/// - Rows: cable icon in a size-9 rounded tile with the status dot on the
-///   corner, name + tool-count chip + scope badge, description
-///   `type - command args` / `type - url`, enable Switch, failure
-///   presentation (localized reason + expandable technical details).
+/// - Rows: cable icon in a size-9 bg-background tile with a size-4 status
+///   dot on the corner that carries the status reason tooltip, name +
+///   scope badge + tool-count chip, description `type - command args` /
+///   `type - url`, enable Switch, and the failure presentation (reason in
+///   subtle text + info button opening the raw error).
 /// - Row tap opens the form only for editable (zcode-source) servers;
 ///   the form carries the reference delete action when editing.
-/// - Empty state with a New server action.
+/// - Load state from mcpServersLoad: a loading or failed list never reads
+///   as "no servers yet", and rows already on screen survive a refresh.
+/// - Empty state (reference install-empty keys) with a New server action.
 ///
 /// Cuts vs the reference (flagged to parent): workspace trust flow (the
 /// load path lists user-directory servers only), OAuth "open
@@ -33,13 +36,22 @@ class McpSection extends StatefulWidget {
   final SectionScope scope;
 
   /// Localized reason for a failed server (mcp/list failureKind).
+  ///
+  /// The reference resolves `settings.mcp.failure.<kind>` for all 19 kinds
+  /// (MCP_SERVER_FAILURE_KINDS, shared/src/zcode-protocol) and falls back
+  /// to connection_failed. The hub can only emit the five wire strings
+  /// below today (reev-android mcp_status.rs map_failure, by substring), so
+  /// the other fourteen stay unmapped until the hub can emit them: a
+  /// guessed snake_case string would show a confident, wrong reason.
+  /// Unknown and missing kinds fall back to connection_failed, as the
+  /// reference does (pluginManagedResourceGroups.ts).
   static String failureText(ReevL10n l, String? kind) => switch (kind) {
     'runtime_unavailable' => l.settingsMcpFailureRuntimeUnavailable,
     'process_start_failed' => l.settingsMcpFailureProcessStartFailed,
     'connection_timeout' => l.settingsMcpFailureConnectionTimeout,
     'not_authenticated' => l.settingsMcpFailureNotAuthenticated,
     'connection_failed' => l.settingsMcpFailureConnectionFailed,
-    _ => l.settingsMcpStatusErrorReason,
+    _ => l.settingsMcpFailureConnectionFailed,
   };
 
   @override
@@ -110,20 +122,28 @@ class _McpSectionState extends State<McpSection> {
     final l = widget.scope.l;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l.settingsMcpDeleteConfirmTitle(item.name)),
-        content: Text(l.settingsMcpDeleteConfirmDescription),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l.commonCancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l.settingsMcpDeleteConfirmAction),
-          ),
-        ],
-      ),
+      builder: (ctx) {
+        final c = ctx.colors;
+        return AlertDialog(
+          title: Text(l.settingsMcpDeleteConfirmTitle(item.name)),
+          content: Text(l.settingsMcpDeleteConfirmDescription),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(l.commonCancel),
+            ),
+            // Reference: a destructive confirm, not a neutral one.
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: c.destructive,
+                foregroundColor: c.destructiveForeground,
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(l.settingsMcpDeleteConfirmAction),
+            ),
+          ],
+        );
+      },
     );
     if (ok != true) return;
     final hook = _c.onMcpDelete;
@@ -231,11 +251,23 @@ class _McpSectionState extends State<McpSection> {
                 color: context.colors.destructive,
               ),
             ),
-          if (all.isEmpty)
+          // Load state before empty: an unloaded or failed fetch must never
+          // read as "no servers yet" (the false-empty class). Rows already
+          // on screen stay during a refresh, with a quiet progress line.
+          if (all.isNotEmpty && _c.mcpServersLoad.phase != LoadPhase.ready)
+            SettingsLoadStateBody(
+              load: _c.mcpServersLoad,
+              hasStaleContent: true,
+            ),
+          if (all.isEmpty && _c.mcpServersLoad.phase != LoadPhase.ready)
+            SettingsLoadStateBody(load: _c.mcpServersLoad)
+          else if (all.isEmpty)
             SettingsEmpty(
               icon: Icons.cable_outlined,
-              title: l.settingsMcpEmptyTitle,
-              body: l.settingsMcpEmptyDescription,
+              title: l.settingsPluginMcpEmptyInstalledTitle,
+              body: l.settingsPluginMcpEmptyInstalledDescription,
+              // Import stays out until the import channel exists (no dead
+              // button); New server is the one real action here.
               action: ReevButton(
                 label: l.settingsPluginMcpNewServer,
                 onPressed: () => _openForm(null),
@@ -279,9 +311,11 @@ class _McpRow extends StatelessWidget {
       McpStatus.disabled => (c.foregroundSubtlest, l.settingsMcpStatusDisconnectedReason),
     };
 
-    // Reference description: user scope shows `type - command args` /
-    // `type - url`; workspace scope shows only the type (credentials in
-    // args/URL must not leak into the list).
+    // Our deviation from the reference, kept on purpose (parent decision
+    // 2026-12-05): the TSX prints `type · url` / `type · command args` for
+    // every scope. Workspace rows here show the type alone, because a
+    // workspace URL or arg list can carry a token and this list lives on a
+    // phone.
     final description = item.scopeIsWorkspace
         ? item.type
         : item.url.isNotEmpty
@@ -301,8 +335,10 @@ class _McpRow extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Cable tile with the status dot on the corner (reference:
-            // data-mcp-status-dot-placement="icon-corner").
+            // Cable tile with the status dot on the corner (reference
+            // data-mcp-status-dot-placement="icon-corner": size-9 tile on
+            // bg-background, size-4 dot backing, dot size-2.5, spinner
+            // size-3).
             SizedBox(
               width: 40,
               height: 40,
@@ -313,8 +349,8 @@ class _McpRow extends StatelessWidget {
                     width: 36,
                     height: 36,
                     decoration: BoxDecoration(
-                      color: c.surface,
-                      borderRadius: BorderRadius.circular(10),
+                      color: c.background,
+                      borderRadius: BorderRadius.circular(12),
                     ),
                     child: Icon(
                       Icons.cable,
@@ -325,31 +361,34 @@ class _McpRow extends StatelessWidget {
                   PositionedDirectional(
                     end: 0,
                     bottom: 0,
-                    child: Container(
-                      width: 14,
-                      height: 14,
-                      decoration: BoxDecoration(
-                        color: c.surface,
-                        shape: BoxShape.circle,
+                    child: Tooltip(
+                      message: reason,
+                      child: Container(
+                        width: 16,
+                        height: 16,
+                        decoration: BoxDecoration(
+                          color: c.background,
+                          shape: BoxShape.circle,
+                        ),
+                        alignment: Alignment.center,
+                        child: item.status == McpStatus.connecting
+                            ? SizedBox(
+                                width: 12,
+                                height: 12,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 1.5,
+                                  color: dotColor,
+                                ),
+                              )
+                            : Container(
+                                width: 10,
+                                height: 10,
+                                decoration: BoxDecoration(
+                                  color: dotColor,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
                       ),
-                      alignment: Alignment.center,
-                      child: item.status == McpStatus.connecting
-                          ? SizedBox(
-                              width: 9,
-                              height: 9,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 1.5,
-                                color: dotColor,
-                              ),
-                            )
-                          : Container(
-                              width: 8,
-                              height: 8,
-                              decoration: BoxDecoration(
-                                color: dotColor,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
                     ),
                   ),
                 ],
@@ -384,7 +423,6 @@ class _McpRow extends StatelessWidget {
                       SettingsBadge(
                         '\u2066${l.settingsMcpStatusToolCount(item.toolCount)}\u2069',
                       ),
-                      Tooltip(message: reason, child: const SizedBox.shrink()),
                     ],
                   ),
                   Padding(
@@ -414,70 +452,110 @@ class _McpRow extends StatelessWidget {
   }
 }
 
-/// Reference McpFailurePresentation: the localized reason plus a
-/// "technical details" disclosure carrying the raw host error.
-class _FailureBlock extends StatefulWidget {
+/// Reference McpFailurePresentation: the localized reason in ordinary
+/// subtle text (red belongs to the status dot alone) plus a small info
+/// button that opens the raw host error as selectable mono text.
+class _FailureBlock extends StatelessWidget {
   const _FailureBlock({required this.item, required this.reason});
   final McpServerItem item;
   final String reason;
-
-  @override
-  State<_FailureBlock> createState() => _FailureBlockState();
-}
-
-class _FailureBlockState extends State<_FailureBlock> {
-  bool _open = false;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.typography;
     final l = ReevL10n.of(context);
+    final error = item.error ?? '';
     return Padding(
       padding: const EdgeInsetsDirectional.only(top: 4),
-      child: Column(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(widget.reason, style: t.sm.copyWith(color: c.destructive)),
-          if (widget.item.error != null && widget.item.error!.isNotEmpty) ...[
-            InkWell(
-              onTap: () => setState(() => _open = !_open),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.only(top: 2),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      _open
-                          ? Icons.keyboard_arrow_down
-                          : Icons.keyboard_arrow_right,
-                      size: 14,
-                      color: c.foregroundSubtlest,
-                    ),
-                    Text(
-                      l.settingsMcpFailureTechnicalDetails,
-                      style: t.sm.copyWith(color: c.foregroundSubtlest),
-                    ),
-                  ],
-                ),
-              ),
+          Flexible(
+            child: Text(
+              reason,
+              style: t.base.copyWith(color: c.foregroundSubtle),
             ),
-            if (_open)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(top: 2),
-                child: Text(
-                  widget.item.error!,
-                  maxLines: 4,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.sm.copyWith(
-                    color: c.foregroundSubtle,
-                    fontFamily: 'monospace',
+          ),
+          if (error.isNotEmpty) ...[
+            const SizedBox(width: 4),
+            // Own tap target: opening the details must not open the form.
+            InkResponse(
+              onTap: () => _showDetails(context, error, l),
+              radius: 16,
+              child: Semantics(
+                button: true,
+                label: l.settingsMcpFailureTechnicalDetails,
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Icon(
+                    Icons.info_outline,
+                    size: 14,
+                    color: c.foregroundSubtlest,
                   ),
                 ),
               ),
+            ),
           ],
         ],
       ),
+    );
+  }
+
+  /// Reference: a popover anchored to the info button (w-80, capped to the
+  /// viewport minus a gutter) holding the title and the raw error in mono,
+  /// selectable, scrolling past 160. On a phone that is a compact dialog at
+  /// the same width, so the text keeps a readable measure.
+  void _showDetails(BuildContext context, String error, ReevL10n l) {
+    final maxWidth = MediaQuery.sizeOf(context).width - 16;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        final c = ctx.colors;
+        final t = ctx.typography;
+        return Dialog(
+          insetPadding: const EdgeInsets.all(8),
+          backgroundColor: c.card,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: c.border),
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: maxWidth < 320 ? maxWidth : 320,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    l.settingsMcpFailureTechnicalDetails,
+                    style: t.sm.copyWith(
+                      color: c.foreground,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 160),
+                    child: SingleChildScrollView(
+                      child: SelectableText(
+                        error,
+                        style: t.xs.copyWith(
+                          color: c.foregroundSubtle,
+                          fontFamily: 'monospace',
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

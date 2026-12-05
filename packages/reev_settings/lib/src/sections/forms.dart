@@ -548,6 +548,35 @@ class _McpServerFormState extends State<McpServerForm> {
     builder: (context, _) => _buildForm(context),
   );
 
+  /// Reference paste hint under the JSON textarea
+  /// (settings.mcp.form.pasteHintPrefix {name:{...}} pasteHintMiddle
+  /// {"mcpServers":{...}} pasteHintSuffix), the two sample shapes in mono.
+  /// The samples carry LTR isolates so they read the same in Arabic.
+  Widget _pasteHint() {
+    final l = widget.scope.l;
+    final c = context.colors;
+    final t = context.typography;
+    final mono = t.sm.copyWith(color: c.foreground, fontFamily: 'monospace');
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(top: 8),
+      child: Text.rich(
+        TextSpan(
+          style: t.sm.copyWith(color: c.foregroundSubtle),
+          children: [
+            TextSpan(text: '${l.settingsMcpFormPasteHintPrefix} '),
+            TextSpan(text: '\u2066{"server-name": {...}}\u2069', style: mono),
+            TextSpan(text: ' ${l.settingsMcpFormPasteHintMiddle} '),
+            TextSpan(
+              text: '\u2066{"mcpServers": {"server-name": {...}}}\u2069',
+              style: mono,
+            ),
+            TextSpan(text: l.settingsMcpFormPasteHintSuffix),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildForm(BuildContext context) {
     final l = widget.scope.l;
     final editing = widget.initial != null;
@@ -595,15 +624,16 @@ class _McpServerFormState extends State<McpServerForm> {
           v.workspace,
           editing ? null : (w) => setState(() => v.workspace = w),
         ),
-        if (_jsonMode)
+        if (_jsonMode) ...[
           SettingsFormField(
             label: l.settingsMcpFormFullConfig,
             controller: _json,
             mono: true,
             lines: 10,
             error: _jsonError,
-          )
-        else ...[
+          ),
+          _pasteHint(),
+        ] else ...[
           SettingsFormField(
             label: l.settingsMcpFormName,
             controller: _name,

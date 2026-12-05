@@ -3,6 +3,7 @@ import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_state/reev_state.dart';
 
 import 'network_fakes.dart';
+import 'support/test_sessions_index.dart';
 
 class FakeTransport implements ConversationTransport {
   void Function(String, ConversationFrame)? onFrame;
@@ -49,4 +50,8 @@ List<Override> fakeTransportOverrides() => [
       // a missing plugin through FlutterError, which fails the test instead of
       // degrading, so every shell test gets the fake source by default.
       ...networkOverrides(),
+      // The launcher's recent-tasks work reaches the sessions index, which
+      // throws unless something overrides it. Tests that fake the transport
+      // get a fake index with it, in this one place.
+      demoSessionsIndexOverride,
     ];

@@ -124,6 +124,10 @@ class UnknownRow extends ConversationRow {
   final String kind;
 }
 
+/// How a finished turn ended (reference turnHeader.state once it is not
+/// 'running'): completedSuccess, completedInterrupted, failed.
+enum WorkedTurnEnd { completed, interrupted, failed }
+
 /// Collapsed "Worked for N s" group: the intermediate tool/reasoning rows of
 /// one turn, hidden until expanded (original app behavior).
 class WorkedForRow extends ConversationRow {
@@ -131,8 +135,21 @@ class WorkedForRow extends ConversationRow {
       {required this.seconds,
       this.items = const [],
       this.running = false,
-      this.startedAt});
+      this.startedAt,
+      this.end = WorkedTurnEnd.completed,
+      this.answered = true});
   final int seconds;
+
+  /// How the turn ended. Read only once [running] is false. The controller
+  /// copies it from the turn's turnHeader row; the default keeps the old
+  /// behaviour (a finished turn reads "Worked for").
+  final WorkedTurnEnd end;
+
+  /// True when the turn's final assistant text renders outside this group.
+  /// False means the group is all the user has of the turn, so it opens by
+  /// default (reference assistantHistoryDefaultOpen). Default true keeps the
+  /// old behaviour of folding on completion.
+  final bool answered;
 
   /// o125 (optional): control.activeWorks[0].startedAt. While [running] the
   /// header ticks locally from it; null -> [seconds] is shown as given.

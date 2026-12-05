@@ -491,10 +491,18 @@ class _WorkedForState extends State<_WorkedFor> {
   /// components/ai-elements/reasoning.tsx: `userInteracted` guard).
   bool _userTouched = false;
 
+  /// Reference assistantHistoryDefaultOpen: the group opens by default while
+  /// the turn runs, when it ended interrupted or failed (the partial work is
+  /// the context the user needs), or when no final answer renders outside it.
+  static bool _defaultOpen(WorkedForRow r) =>
+      r.running ||
+      r.end != WorkedTurnEnd.completed ||
+      (!r.answered && r.items.isNotEmpty);
+
   @override
   void initState() {
     super.initState();
-    _open = widget.row.running;
+    _open = _defaultOpen(widget.row);
     _sync();
   }
 
@@ -502,9 +510,18 @@ class _WorkedForState extends State<_WorkedFor> {
   void didUpdateWidget(_WorkedFor old) {
     super.didUpdateWidget(old);
     _sync();
-    // Exactly one transition: the turn finished. Nothing re-opens the group
-    // on its own, so a stray running flip can never fold and re-expand it.
-    if (old.row.running && !widget.row.running && !_userTouched) {
+    final was = _defaultOpen(old.row);
+    final now = _defaultOpen(widget.row);
+    if (was == now) return;
+    if (now) {
+      // The default turned to open (turn went abnormal, or the answer went
+      // away): the reference re-syncs the group to its default, so the user's
+      // earlier choice does not keep it shut.
+      _open = true;
+      _userTouched = false;
+    } else if (!_userTouched) {
+      // Exactly one transition: the turn finished. Nothing re-opens the group
+      // on its own, so a stray running flip can never fold and re-expand it.
       _open = false;
     }
   }
@@ -593,9 +610,16 @@ class _WorkedForState extends State<_WorkedFor> {
           // finishing collapses the group once, in didUpdateWidget.
           // Key('worked-for'): a11y tests target the group toggle by key.
           child: tc.TurnGroupHeader(
-            state: row.running ? tc.TurnState.working : tc.TurnState.worked,
+            // Reference AssistantHistoryStatus: interrupted reads "Stopped"
+            // (no duration), running "Working for", else "Worked for".
+            // A failed turn keeps "Worked for" and only forces the group open.
+            state: row.running
+                ? tc.TurnState.working
+                : row.end == WorkedTurnEnd.interrupted
+                    ? tc.TurnState.stopped
+                    : tc.TurnState.worked,
             duration: _seconds > 0 ? Duration(seconds: _seconds) : null,
-            defaultOpen: row.running,
+            defaultOpen: _defaultOpen(row),
             open: _open,
             onOpenChanged: (open) => setState(() {
               _open = open;

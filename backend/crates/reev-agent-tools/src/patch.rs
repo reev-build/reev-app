@@ -237,10 +237,11 @@ impl Tool for ApplyPatch {
         // Everything above is planned in memory, so a bad patch never reaches the tree. This loop is the one
         // place that can fail with the tree half-written - ENOSPC, a read-only file, a rename across a mount -
         // so it keeps what every path held and puts it all back on the first error.
-        let mut undo: Vec<(PathBuf, Option<String>)> = vec![];
+        let mut undo: Vec<(PathBuf, Option<String>, Option<u64>)> = vec![];
         for (p, c) in &plan {
             let key = p.to_string_lossy().to_string();
             let prior = std::fs::read_to_string(p).ok();
+            let prior_hash = crate::lock_recover(&ctx.read_files).get(&key).copied();
             let step: std::io::Result<()> = match c {
                 Some(content) => write_atomic(p, content).map(|_| {
                     let _ = crate::lock_recover(&ctx.read_files).insert(key.clone(), crate::hash64(content));
@@ -257,7 +258,7 @@ impl Tool for ApplyPatch {
                 }
             };
             if let Err(e) = step {
-                for (u, orig) in undo.iter().rev() {
+                for (u, orig, orig_hash) in undo.iter().rev() {
                     match orig {
                         Some(text) => {
                             write_atomic(u, text).ok();
@@ -266,13 +267,24 @@ impl Tool for ApplyPatch {
                             std::fs::remove_file(u).ok();
                         }
                     }
+                    // Bytes are not enough: the read tracker holds the hash of what the model last saw, and
+                    // leaving the new hash there makes the next Edit fail as "modified since it was read".
+                    let ukey = u.to_string_lossy().to_string();
+                    match orig_hash {
+                        Some(h) => {
+                            crate::lock_recover(&ctx.read_files).insert(ukey, *h);
+                        }
+                        None => {
+                            crate::lock_recover(&ctx.read_files).remove(&ukey);
+                        }
+                    }
                 }
                 // The journal must not keep a before-state for a patch that did not apply: record the restored
                 // tree as the after-state, so a rewind lands where the user actually is.
                 ctx.history_after(&touched);
                 return Err(ToolError::Io(format!("{e} (nothing was applied: the tree was restored)")));
             }
-            undo.push((p.clone(), prior));
+            undo.push((p.clone(), prior, prior_hash));
             crate::lock_recover(&ctx.read_cache).invalidate(&key);
         }
         ctx.history_after(&touched);
@@ -326,6 +338,25 @@ mod tests {
         assert!(o.is_error, "{}", o.text);
         assert!(o.text.contains("restored"), "{}", o.text);
         assert_eq!(fs::read_to_string(d.path().join("a.txt")).unwrap(), "one\n", "the first write must be undone");
+    }
+
+    #[test]
+    fn io_failure_undo_restores_the_tracking_state_too() {
+        let d = tempfile::tempdir().unwrap();
+        let a = d.path().join("a.txt");
+        fs::write(&a, "one\n").unwrap();
+        let ctx = ctx_for_tests(d.path());
+        let key = a.to_string_lossy().into_owned();
+        // As if the model had read the file: the tracker holds the hash of what is on disk.
+        crate::lock_recover(&ctx.read_files).insert(key.clone(), crate::hash64("one\n"));
+        let r = Registry::with_builtin();
+        let patch = "*** Begin Patch\n*** Update File: a.txt\n@@\n-one\n+ONE\n*** Add File: a.txt/nested.txt\n+x\n*** End Patch";
+        let o = r.execute(&ctx, "ApplyPatch", json!({"patch_text":patch}));
+        assert!(o.is_error, "{}", o.text);
+        assert_eq!(fs::read_to_string(&a).unwrap(), "one\n");
+        // The tracker must describe the file that is actually there, or the next Edit is refused as
+        // "modified since it was read" for a change that never happened.
+        assert_eq!(crate::lock_recover(&ctx.read_files).get(&key).copied(), Some(crate::hash64("one\n")));
     }
 
     #[test]

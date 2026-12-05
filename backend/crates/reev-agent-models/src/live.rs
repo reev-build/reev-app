@@ -52,6 +52,7 @@ pub fn build_body(model: &str, req: &TurnRequest, force_transcribe: bool) -> Val
         if !decls.is_empty() { setup["tools"] = json!([{"functionDeclarations": decls}]); }
     }
     let mut turns = contents(&req.messages);
+    sign_uncaptured_calls(&mut turns, model);
     if !req.dynamic_state.trim().is_empty() {
         let part = json!({"text": req.dynamic_state});
         match turns.last_mut().filter(|t| t["role"] == "user") {
@@ -162,6 +163,52 @@ pub fn clean_chat_tools(body: &mut Value) {
     }
 }
 
+/// Gemini 3 and later enforce a `thoughtSignature` on replayed functionCall parts
+/// (ai.google.dev/gemini-api/docs/thought-signatures): the part must go back exactly as the model returned it, or
+/// the next turn fails 400 "Function call is missing a thought_signature in functionCall parts". The signature is
+/// opaque, arrives per tool call on the `toolCall` frame (and on `modelTurn` parts that carry a functionCall), and
+/// is scoped to the conversation, so the decoder stores it here keyed by the tool-call id it assigns and `contents`
+/// echoes it on the history part. In-memory only: a call this process never captured (history from an older build,
+/// a fork, a resumed session) has nothing stored, and only that case uses the documented skip value below.
+const SKIP_THOUGHT_SIG: &str = "skip_thought_signature_validator";
+const THOUGHT_SIG_CAP: usize = 512;
+static THOUGHT_SIGS: std::sync::OnceLock<std::sync::Mutex<(std::collections::HashMap<String, String>, std::collections::VecDeque<String>)>> = std::sync::OnceLock::new();
+fn thought_sigs() -> &'static std::sync::Mutex<(std::collections::HashMap<String, String>, std::collections::VecDeque<String>)> { THOUGHT_SIGS.get_or_init(Default::default) }
+fn thought_sig_put(id: &str, sig: &str) {
+    let mut g = thought_sigs().lock().unwrap_or_else(|e| e.into_inner());
+    if g.0.insert(id.to_string(), sig.to_string()).is_none() {
+        g.1.push_back(id.to_string());
+        while g.1.len() > THOUGHT_SIG_CAP { if let Some(o) = g.1.pop_front() { g.0.remove(&o); } }
+    }
+}
+fn thought_sig_get(id: &str) -> Option<String> { thought_sigs().lock().unwrap_or_else(|e| e.into_inner()).0.get(id).cloned() }
+
+/// Thought-signature enforcement is documented as "always-on on Gemini 3 and later models": the major version in
+/// the model id decides, so `gemini-2.5-flash-native-audio-latest` is out and `gemini-3.1-flash-live-preview` is in.
+fn enforces_thought_signature(model: &str) -> bool {
+    let m = model.trim().strip_prefix("models/").unwrap_or(model.trim());
+    let Some(rest) = m.strip_prefix("gemini-") else { return false };
+    let major: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    major.parse::<u32>().is_ok_and(|v| v >= 3)
+}
+
+/// Last-resort signature for replayed calls this process never captured (the docs' escape hatch for history that
+/// has none). Only the enforcing models get it, only on a step whose no functionCall part carries a real signature -
+/// a parallel group is signed on its first call only - and every use is logged: a skip on a call we did capture
+/// means the registry lost it, which is a bug to see, not to paper over quietly.
+fn sign_uncaptured_calls(turns: &mut [Value], model: &str) {
+    if !enforces_thought_signature(model) { return; }
+    for t in turns.iter_mut().filter(|t| t["role"] == "model") {
+        let Some(parts) = t["parts"].as_array_mut() else { continue };
+        if parts.iter().any(|p| p.get("functionCall").is_some() && p.get("thoughtSignature").is_some()) { continue; }
+        if let Some(p) = parts.iter_mut().find(|p| p.get("functionCall").is_some()) {
+            let id = p["functionCall"]["id"].as_str().unwrap_or("?").to_string();
+            p.as_object_mut().unwrap().insert("thoughtSignature".into(), json!(SKIP_THOUGHT_SIG));
+            log::warn!(target: "REEV", "REEV_LIVE no thought_signature captured for tool call {id} (history predates capture or a resumed session); sending {SKIP_THOUGHT_SIG}");
+        }
+    }
+}
+
 /// Anthropic-shaped history -> Gemini `Content[]` (`user` / `model`). Thinking blocks are dropped; `tool_use` becomes a
 /// `functionCall`, `tool_result` a `functionResponse` (name looked up by id). Consecutive same-role turns are merged.
 pub fn contents(messages: &[Value]) -> Vec<Value> {
@@ -187,7 +234,10 @@ pub fn contents(messages: &[Value]) -> Vec<Value> {
                     "tool_use" => {
                         let mut fc = json!({"name": b["name"], "args": if b["input"].is_object() { b["input"].clone() } else { json!({}) }});
                         if let Some(id) = b["id"].as_str() { fc["id"] = json!(id); }
-                        parts.push(json!({"functionCall": fc}));
+                        let mut part = json!({"functionCall": fc});
+                        // The signature rides the part, sibling of the functionCall, exactly as the model returned it.
+                        if let Some(sig) = b["id"].as_str().and_then(thought_sig_get) { part["thoughtSignature"] = json!(sig); }
+                        parts.push(part);
                     }
                     "tool_result" => {
                         let id = b["tool_use_id"].as_str().unwrap_or("");
@@ -252,6 +302,10 @@ impl LiveDecoder {
         if let Some(sc) = v.get("serverContent") {
             if let Some(parts) = sc["modelTurn"]["parts"].as_array() {
                 for p in parts {
+                    // A part carrying the functionCall may carry its signature as a sibling field; key it by call id.
+                    if let (Some(sig), Some(fid)) = (p["thoughtSignature"].as_str().filter(|x| !x.is_empty()), p["functionCall"]["id"].as_str().filter(|x| !x.is_empty())) {
+                        thought_sig_put(fid, sig);
+                    }
                     let Some(t) = p["text"].as_str() else { continue }; // inlineData (audio) is dropped
                     if p["thought"] == true { self.a.thinking(t, sink); } else if !self.transcribe { self.a.text(t, sink); }
                 }
@@ -272,6 +326,10 @@ impl LiveDecoder {
                 self.calls += 1;
                 let mut id = c["id"].as_str().filter(|s| !s.is_empty()).map(String::from).unwrap_or_else(|| format!("live_call_{}", self.calls));
                 if !self.seen_ids.insert(id.clone()) { id = format!("{id}_{}", self.calls); self.seen_ids.insert(id.clone()); }
+                // The signature is camelCase on the Live wire; accept the snake_case variant some proxies emit.
+                if let Some(sig) = c["thoughtSignature"].as_str().or_else(|| c["thought_signature"].as_str()).filter(|x| !x.is_empty()) {
+                    thought_sig_put(&id, sig);
+                }
                 let idx = self.a.tool_start(&id, name, sink);
                 let args = if c["args"].is_null() { "{}".to_string() } else { c["args"].to_string() };
                 self.a.tool_args(idx, &args, sink);
@@ -610,6 +668,84 @@ mod tests {
         d.feed(r#"{"serverContent":{"modelTurn":{"parts":[{"text":"x"}]}}}"#, &mut s).unwrap();
         assert!(!d.tick(), "a frame resets the quiet counter");
         assert!(d.tick());
+    }
+    #[test]
+    fn the_thought_signature_gate_is_gemini_3_and_later() {
+        assert!(enforces_thought_signature("gemini-3.1-flash-live-preview"));
+        assert!(enforces_thought_signature("gemini-4-live"));
+        assert!(enforces_thought_signature("models/gemini-3.8-live"));
+        assert!(!enforces_thought_signature("gemini-2.5-flash-native-audio-latest"));
+        assert!(!enforces_thought_signature("gpt-5-codex"));
+        assert!(!enforces_thought_signature("gemini-live-x"), "no major version, no enforcement assumed");
+    }
+    #[test]
+    fn tool_call_thought_signature_is_captured_and_replayed_on_the_history_part() {
+        let mut d = LiveDecoder::new(false);
+        let mut ev = vec![];
+        let mut s = |e| ev.push(e);
+        d.feed(r#"{"toolCall":{"functionCalls":[{"id":"sig-fc-1","name":"Read","args":{"path":"a"},"thoughtSignature":"sig-aaa"},{"id":"sig-fc-2","name":"Ls","args":{}}]}}"#, &mut s).unwrap();
+        let r = d.finish(&mut s);
+        let m = vec![
+            json!({"role":"user","content":"hi"}),
+            r.as_message(),
+            json!({"role":"user","content":[{"type":"tool_result","tool_use_id":"sig-fc-1","content":"x"},{"type":"tool_result","tool_use_id":"sig-fc-2","content":"y"}]}),
+        ];
+        let turns = contents(&m);
+        let parts = turns[1]["parts"].as_array().unwrap();
+        assert_eq!(parts[0]["functionCall"]["id"], json!("sig-fc-1"));
+        assert_eq!(parts[0]["thoughtSignature"], json!("sig-aaa"), "echoed on the part, sibling of the functionCall");
+        assert!(parts[1].get("thoughtSignature").is_none(), "a parallel group is signed on its first call only");
+    }
+    #[test]
+    fn a_captured_signature_is_replayed_instead_of_the_skip() {
+        let mut d = LiveDecoder::new(false);
+        let mut s = |_e| {};
+        d.feed(r#"{"toolCall":{"functionCalls":[{"id":"sig-fc-9","name":"Read","args":{},"thoughtSignature":"sig-real"}]}}"#, &mut s).unwrap();
+        let r0 = d.finish(&mut s);
+        let req = TurnRequest::new("", vec![
+            json!({"role":"user","content":"hi"}),
+            r0.as_message(),
+            json!({"role":"user","content":[{"type":"tool_result","tool_use_id":"sig-fc-9","content":"x"}]}),
+        ]);
+        let b = build_body("gemini-4-live", &req, false);
+        assert_eq!(b["clientContent"]["turns"][1]["parts"][0]["thoughtSignature"], json!("sig-real"), "exactly as returned, never the skip value");
+    }
+    #[test]
+    fn a_model_turn_functionCall_part_signature_is_captured_too() {
+        let mut d = LiveDecoder::new(false);
+        let mut s = |_e| {};
+        d.feed(r#"{"serverContent":{"modelTurn":{"parts":[{"functionCall":{"id":"sig-fc-7","name":"Read","args":{}},"thoughtSignature":"sig-mt"}]}}}"#, &mut s).unwrap();
+        d.feed(r#"{"toolCall":{"functionCalls":[{"id":"sig-fc-7","name":"Read","args":{}}]}}"#, &mut s).unwrap();
+        let r = d.finish(&mut s);
+        let m = vec![json!({"role":"user","content":"hi"}), r.as_message(), json!({"role":"user","content":[{"type":"tool_result","tool_use_id":"sig-fc-7","content":"x"}]})];
+        assert_eq!(contents(&m)[1]["parts"][0]["thoughtSignature"], json!("sig-mt"));
+    }
+    #[test]
+    fn uncaptured_history_gets_the_skip_only_when_the_model_enforces_it() {
+        let msgs = || vec![
+            json!({"role":"user","content":"hi"}),
+            json!({"role":"assistant","content":[{"type":"tool_use","id":"old-fc-1","name":"Read","input":{}}]}),
+            json!({"role":"user","content":[{"type":"tool_result","tool_use_id":"old-fc-1","content":"x"}]}),
+        ];
+        let b = build_body("gemini-3.1-flash-live-preview", &TurnRequest::new("", msgs()), false);
+        assert_eq!(b["clientContent"]["turns"][1]["parts"][0]["thoughtSignature"], json!(SKIP_THOUGHT_SIG), "nothing captured: the documented escape hatch");
+        let b = build_body("gemini-2.5-flash-native-audio-latest", &TurnRequest::new("", msgs()), false);
+        assert!(b["clientContent"]["turns"][1]["parts"][0].get("thoughtSignature").is_none(), "pre-Gemini-3 models do not enforce it: nothing added");
+    }
+    #[test]
+    fn each_uncaptured_step_gets_the_skip_on_its_first_call() {
+        let msgs = vec![
+            json!({"role":"user","content":"hi"}),
+            json!({"role":"assistant","content":[{"type":"tool_use","id":"old-a","name":"Read","input":{}},{"type":"tool_use","id":"old-a2","name":"Ls","input":{}}]}),
+            json!({"role":"user","content":[{"type":"tool_result","tool_use_id":"old-a","content":"x"},{"type":"tool_result","tool_use_id":"old-a2","content":"x2"}]}),
+            json!({"role":"assistant","content":[{"type":"tool_use","id":"old-b","name":"Read","input":{}}]}),
+            json!({"role":"user","content":[{"type":"tool_result","tool_use_id":"old-b","content":"y"}]}),
+        ];
+        let b = build_body("gemini-3.1-flash-live-preview", &TurnRequest::new("", msgs), false);
+        let turns = b["clientContent"]["turns"].as_array().unwrap();
+        assert_eq!(turns[1]["parts"][0]["thoughtSignature"], json!(SKIP_THOUGHT_SIG), "first call of the step");
+        assert!(turns[1]["parts"][1].get("thoughtSignature").is_none(), "not the rest of the parallel group");
+        assert_eq!(turns[3]["parts"][0]["thoughtSignature"], json!(SKIP_THOUGHT_SIG), "validation is per step of the turn");
     }
     #[test]
     fn models_list_filters_bidi() {

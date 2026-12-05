@@ -178,3 +178,35 @@ fn dispose_all_unblocks_waiters_and_clears() {
     assert!(!x.has("t"));
     assert!(logs(&d).is_empty());
 }
+
+/// The defect this pins: a run registered and then never admitted used to park the event path and the
+/// ticket path forever - no error, no log, no progress, which reads as work in progress. Both paths must
+/// fail with a named fault inside the deadline, and a later `admitted()` must not resurrect the run.
+#[test]
+fn a_registered_but_never_admitted_run_fails_instead_of_parking() {
+    let d = Arc::new(D::default());
+    let r = R::new(vec![]);
+    let x = OffPeakResidentExecutions::new(d.clone()).with_admission_timeout(Duration::from_millis(50));
+    let h = x.register(RegisterInput {
+        off_peak_task_id: "t".into(),
+        execution_id: "e".into(),
+        session_id: "s".into(),
+        ticket_id: "T0".into(),
+        reg: r.clone(),
+    })
+    .unwrap();
+    // never admitted: the event path gives up with a named fault rather than waiting forever
+    let t0 = std::time::Instant::now();
+    let e = x.handle(ev(Lifecycle::TicketNeeded { renewal_id: 1 })).unwrap_err();
+    assert!(e.starts_with("fault.offpeak.admissionTimeout:"), "{e}");
+    assert!(e.contains("event"), "the fault names the path it happened on: {e}");
+    assert!(t0.elapsed() < Duration::from_secs(5), "it must return, not park: {:?}", t0.elapsed());
+    // the run is abandoned, so the ticket path does not wait on it again and a late admit cannot revive it
+    assert!(!x.has("t"), "an abandoned run leaves the map");
+    let t0 = std::time::Instant::now();
+    assert!(x.deliver_ticket("t", "T1", &json!({})).unwrap().is_none(), "the run is gone, so nothing to deliver");
+    assert!(t0.elapsed() < Duration::from_secs(5));
+    h.admitted();
+    assert!(x.handle(ev(Lifecycle::TicketNeeded { renewal_id: 2 })).is_ok(), "a later event for the abandoned run is a no-op, not a panic");
+    assert!(!d.log.lock().unwrap().iter().any(|l| l.starts_with("renew:")), "an abandoned run must not renew: {:?}", d.log.lock().unwrap());
+}

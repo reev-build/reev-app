@@ -89,11 +89,23 @@ impl Run {
         *self.ready.lock().unwrap_or_else(|e| e.into_inner()) = true;
         self.cv.notify_all();
     }
-    fn wait_ready(&self) {
+    /// Wait until the run is admitted (or disposed). Returns false when the deadline passes first.
+    ///
+    /// A run that is registered and then never admitted parks this thread forever, and a parked thread on
+    /// the event path is silent: the task never progresses, nothing errors, nothing is logged. So the wait
+    /// is bounded and the caller turns a timeout into a named failure - the same shape as any other
+    /// "asked and got no answer" fault, rather than an infinite wait that looks like work in progress.
+    fn wait_ready(&self, timeout: std::time::Duration) -> bool {
+        let deadline = std::time::Instant::now() + timeout;
         let mut g = self.ready.lock().unwrap_or_else(|e| e.into_inner());
         while !*g {
-            g = self.cv.wait(g).unwrap_or_else(|e| e.into_inner());
+            let now = std::time::Instant::now();
+            if now >= deadline {
+                return false;
+            }
+            g = self.cv.wait_timeout(g, deadline - now).unwrap_or_else(|e| e.into_inner()).0;
         }
+        true
     }
     fn st(&self) -> std::sync::MutexGuard<'_, St> {
         self.st.lock().unwrap_or_else(|e| e.into_inner())
@@ -121,15 +133,43 @@ impl Handle {
     }
 }
 
+/// How long a caller on the event or ticket path waits for a run to be admitted before it gives up.
+/// Admission happens when the session for the run is ready, which is seconds; anything near this bound is
+/// a run that will never be admitted, and waiting longer only hides that.
+pub const ADMISSION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
 #[derive(Clone)]
 pub struct OffPeakResidentExecutions {
     runs: Arc<Mutex<HashMap<String, Arc<Run>>>>,
     deps: Arc<dyn Deps>,
+    admission_timeout: std::time::Duration,
 }
 
 impl OffPeakResidentExecutions {
     pub fn new(deps: Arc<dyn Deps>) -> Self {
-        Self { runs: Arc::default(), deps }
+        Self { runs: Arc::default(), deps, admission_timeout: ADMISSION_TIMEOUT }
+    }
+    /// Test seam: the same code path with a deadline short enough to exercise.
+    pub fn with_admission_timeout(mut self, d: std::time::Duration) -> Self {
+        self.admission_timeout = d;
+        self
+    }
+    /// Give up on a run that was never admitted: mark it discarded, drop it from the map so a later
+    /// `admitted()` cannot resurrect it, and return the named failure for the caller.
+    fn abandon(&self, run: &Arc<Run>, path: &str) -> String {
+        run.st().discarded = true;
+        run.admit();
+        {
+            let mut m = self.runs.lock().unwrap_or_else(|e| e.into_inner());
+            if m.get(&run.task_id).map(|r| Arc::ptr_eq(r, run)).unwrap_or(false) {
+                m.remove(&run.task_id);
+            }
+        }
+        format!(
+            "fault.offpeak.admissionTimeout: no admission within {}ms on the {path} path; run {} was registered but never admitted or disposed, so it was abandoned",
+            self.admission_timeout.as_millis(),
+            run.task_id
+        )
     }
     fn get(&self, id: &str) -> Option<Arc<Run>> {
         self.runs.lock().unwrap_or_else(|e| e.into_inner()).get(id).cloned()
@@ -213,7 +253,9 @@ impl OffPeakResidentExecutions {
                 _ => {}
             }
         }
-        run.wait_ready();
+        if !run.wait_ready(self.admission_timeout) {
+            return Err(self.abandon(&run, "event"));
+        }
         if run.discarded() {
             return Ok(());
         }
@@ -248,7 +290,9 @@ impl OffPeakResidentExecutions {
         if run.discarded() {
             return Ok(None);
         }
-        run.wait_ready();
+        if !run.wait_ready(self.admission_timeout) {
+            return Err(self.abandon(&run, "ticket"));
+        }
         if run.discarded() {
             return Ok(None);
         }
@@ -375,7 +419,9 @@ impl OffPeakResidentExecutions {
             s.user_owned = true;
         }
         // registered before first admission: an early control would be rejected and the cancel lost
-        run.wait_ready();
+        if !run.wait_ready(self.admission_timeout) {
+            return Err(self.abandon(&run, "cancel"));
+        }
         if run.discarded() {
             return Ok(true);
         }

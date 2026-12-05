@@ -6,6 +6,7 @@ import 'package:reev_state/reev_state.dart' as rs;
 
 import '../l10n/app_localization.dart';
 import 'background_notifier.dart' show runtimeRestartProvider;
+import 'network_state.dart';
 
 /// Keeps the hub socket alive after a good start. The WS client never
 /// reconnects by itself, so after the first ready connection this watches the
@@ -134,19 +135,22 @@ class _ConnHostState extends ConsumerState<ReevConnectionHost>
   @override
   Widget build(BuildContext context) {
     final sup = _sup;
-    if (sup == null) return widget.child;
     return Stack(children: [
       Positioned.fill(child: widget.child),
       PositionedDirectional(
         start: 0,
         end: 0,
         top: 0,
-        child: ValueListenableBuilder<bool>(
-          valueListenable: sup.lost,
-          builder: (context, lost, _) => lost
-              ? const _LostStrip()
-              : const SizedBox.shrink(),
-        ),
+        // Two different strips, one slot: hub-link loss wins when both are
+        // true (it is the one the user cannot fix from the device settings),
+        // and the internet strip shows on its own even with no WS supervisor.
+        child: sup == null
+            ? const OfflineStrip()
+            : ValueListenableBuilder<bool>(
+                valueListenable: sup.lost,
+                builder: (context, lost, _) =>
+                    lost ? const _LostStrip() : const OfflineStrip(),
+              ),
       ),
     ]);
   }

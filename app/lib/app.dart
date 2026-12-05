@@ -9,6 +9,7 @@ import 'shell/app_state.dart';
 import 'shell/background_notifier.dart';
 import 'shell/connection_supervisor.dart';
 import 'shell/mermaid_wiring.dart';
+import 'shell/network_state.dart';
 import 'shell/settings_watcher.dart';
 import 'shell/slots.dart';
 
@@ -75,6 +76,9 @@ class _ReevAppState extends ConsumerState<ReevApp> {
     final locale = ref.watch(localeProvider);
     // Hub provider-settings / model-selection onDidChange -> live refreshes.
     ref.watch(settingsViewWatcherProvider);
+    // Connectivity source of truth: mounted once here so it is live for the
+    // whole session (composer gate, offline strip, network-only actions).
+    ref.watch(networkWatchProvider);
     final platform = MediaQuery.platformBrightnessOf(context);
     // Fonts come from ReevTheme (package-prefixed bundled Noto). No font
     // redeclaration here and no system fonts.

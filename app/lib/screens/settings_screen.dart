@@ -20,6 +20,7 @@ import '../shell/hub_error_text.dart';
 import '../shell/mcp_hub.dart';
 import '../shell/all_files_access.dart';
 import '../shell/model_registry_hub.dart';
+import '../shell/network_state.dart';
 import '../shell/db_profile_hub.dart';
 import '../shell/provider_hub.dart';
 import '../shell/plugins_settings_hub.dart';
@@ -302,12 +303,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     _c.onSubagentModelOverride = (item, sel) => setSubagentModelOverride(ref, item, sel);
     // Discover + connectivity test run in the hub (it holds the stored key).
     _c.onModelsDiscover = (id) async {
+      if (ref.read(networkStateProvider).isOffline) {
+        throw Exception(context.r.settingsModelProviderTestModelErrorNetwork);
+      }
       final rpc = ref.read(hostRpcProvider);
       if (rpc == null) throw Exception(hubErrorText(context, 'fault.service.unavailable'));
       return discoverModels(rpc, id);
     };
     // Unsaved card values (base URL, format, key) go to the hub with the id.
     _c.onModelsDiscoverDraft = (id, draft) async {
+      if (ref.read(networkStateProvider).isOffline) {
+        throw Exception(context.r.settingsModelProviderTestModelErrorNetwork);
+      }
       final rpc = ref.read(hostRpcProvider);
       if (rpc == null) throw Exception(hubErrorText(context, 'fault.service.unavailable'));
       return discoverModels(rpc, id, draft: draft);
@@ -316,6 +323,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     _c.onModelSetEnabled = (p, m, v) => viaHub((r) => setModelEnabled(r, p, m, v));
     _c.onModelReorder = (p, ids) => viaHub((r) => reorderModels(r, p, ids));
     _c.onModelTest = (id, model) async {
+      // The hub dials the provider for this one: with no network there is
+      // nothing to dial, so answer here instead of waiting out a hub timeout.
+      if (ref.read(networkStateProvider).isOffline) {
+        return context.r.settingsModelProviderTestModelErrorNetwork;
+      }
       final rpc = ref.read(hostRpcProvider);
       if (rpc == null) return hubErrorText(context, 'fault.service.unavailable');
       return testModelConnectivity(rpc, id, model);

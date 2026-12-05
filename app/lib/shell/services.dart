@@ -6,6 +6,7 @@ import 'package:reev_state/reev_state.dart';
 import '../screens/active_composer_base.dart';
 import 'host_services.dart';
 import 'mention_hub.dart';
+import 'network_state.dart';
 
 /// Picked-file registry. The composer port only passes (id, name); the app
 /// registers bytes under the upload id at file-pick time and the WS upload
@@ -120,6 +121,11 @@ List<Override> reevTransportOverrides({
         () => ref.read(hostRpcProvider),
         () => ref.read(activeComposerBaseProvider)?.workspace.identity)),
     composerCommandsProvider.overrideWithValue(cmds),
+    // Offline gate: the composer refuses a send while the phone has no network
+    // instead of letting the local hub start a turn that can only die at the
+    // provider call. Reads the app's one connectivity source.
+    composerNetworkGateProvider.overrideWith((ref) =>
+        ComposerNetworkGate(offline: ref.watch(networkStateProvider).isOffline)),
     attachmentRegistryProvider.overrideWithValue(attachments),
     if (catalog != null) modelCatalogProvider.overrideWithValue(catalog),
   ];

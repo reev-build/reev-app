@@ -310,6 +310,64 @@ else
   bad "--allow-stale-base did not allow an unknown base (output: $out)"
 fi
 
+# 11. a patch that deletes a declaration two call sites still use, in another
+#     part of the same file. This is the _FormatChip shape: the lane's region
+#     window showed only the picker's use of the class.
+cd "$repo" || exit 1
+printf 'class _Chip {\n  const _Chip();\n}\nvoid a() {\n  const _Chip();\n}\nvoid b() {\n  const _Chip();\n}\n' > app/chips.dart
+git add -A && git commit -qm chips
+{
+  echo "Declared-Files:"; echo "app/chips.dart"; echo "Base-Commit: $(git rev-parse HEAD)"; echo
+  cat <<'PATCH'
+--- a/app/chips.dart
++++ b/app/chips.dart
+@@ -1,4 +1,2 @@
+-class _Chip {
+-  const _Chip();
+-}
++// gone
+ void a() {
+PATCH
+} > "$work/ghost.patch"
+out="$(python3 "$guard" "$work/ghost.patch" 2>&1)"
+if [ $? -ne 0 ] && printf '%s' "$out" | grep -q 'removes `_Chip`, and 2 reference(s) survive'; then
+  ok "refuses a deleted class that two call sites still use"
+else
+  bad "accepted a patch that deletes a class still in use (output: $out)"
+fi
+if printf '%s' "$out" | grep -q 'app/chips.dart (2)'; then
+  ok "the refusal names the files and the reference count"
+else
+  bad "the refusal did not name the file and count (output: $out)"
+fi
+out="$(python3 "$guard" --allow-live-references "$work/ghost.patch" 2>&1)"
+if [ $? -eq 0 ] && printf '%s' "$out" | grep -q 'allowed for this landing'; then
+  ok "--allow-live-references lets a checked patch through with the references named"
+else
+  bad "--allow-live-references did not allow a checked patch (output: $out)"
+fi
+# a name only mentioned in a comment is not a reference
+printf 'class _Chip {\n  const _Chip();\n}\n// _Chip is gone, see notes\nvoid a() {}\n' > app/chips.dart
+git add -A && git commit -qm chips2
+{
+  echo "Declared-Files:"; echo "app/chips.dart"; echo "Base-Commit: $(git rev-parse HEAD)"; echo
+  cat <<'PATCH'
+--- a/app/chips.dart
++++ b/app/chips.dart
+@@ -1,4 +1,2 @@
+-class _Chip {
+-  const _Chip();
+-}
++// gone
+ // _Chip is gone, see notes
+PATCH
+} > "$work/ghost-comment.patch"
+if python3 "$guard" "$work/ghost-comment.patch" >/dev/null 2>&1; then
+  ok "a mention in a comment is not a surviving reference"
+else
+  bad "counted a comment as a reference"
+fi
+
 if [ "$fails" -ne 0 ]; then
   echo "patch-guard self-test: $fails failed"
   exit 1

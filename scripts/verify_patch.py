@@ -531,7 +531,157 @@ def catalog_key_check(lines):
     return problems
 
 
-def verify(path, allow_stale_base=False):
+
+DECL = re.compile(
+    r"^\s*(?:(?:abstract|base|final|sealed|interface|mixin)\s+)*"
+    r"(class|mixin|enum|extension|typedef)\s+([A-Za-z_]\w*)")
+FUNC_DECL = re.compile(
+    r"^(?:[A-Za-z_][\w<>?,\[\]\. ]*?\s+)?([a-z_]\w*)\s*(?:<[^>]*>)?\s*\(")
+KEYWORDS = {
+    "if", "for", "while", "switch", "return", "catch", "assert", "await", "new",
+    "super", "this", "else", "try", "do", "throw", "case", "when", "with", "extends",
+    "implements", "on", "is", "as", "in", "yield", "final", "const", "var", "late",
+}
+SKIP_DIRS = {".git", "build", ".dart_tool", "node_modules", "target", ".gradle",
+             ".idea", ".vscode", "Pods", ".pub-cache", ".symlinks"}
+SKIP_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".ttf", ".otf", ".woff",
+            ".woff2", ".so", ".a", ".jar", ".zip", ".gz", ".pdf", ".bin", ".apk",
+            ".keystore", ".jks", ".mp3", ".mp4", ".wav", ".lock"}
+
+
+def declaration_name(line, top_level_only=True):
+    """The name a line declares, or None. Types first, then top-level functions."""
+    m = DECL.match(line)
+    if m:
+        return m.group(2)
+    if top_level_only and (line[:1].isspace() or not line.strip()):
+        return None
+    m = FUNC_DECL.match(line)
+    if m and m.group(1) not in KEYWORDS:
+        return m.group(1)
+    return None
+
+
+def strip_noise(line):
+    """Drop // comments and string literals so a name in prose is not a reference."""
+    out = []
+    i = 0
+    quote = None
+    while i < len(line):
+        ch = line[i]
+        if quote:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            i += 1
+            continue
+        if line.startswith("//", i):
+            break
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def gone_declarations(lines):
+    """Names a patch removes outright, and names whose declaration line it changes."""
+    removed, added = {}, {}
+    for line in lines:
+        if line.startswith("---") or line.startswith("+++"):
+            continue
+        if line.startswith("-"):
+            name = declaration_name(line[1:])
+            if name:
+                removed.setdefault(name, line[1:])
+        elif line.startswith("+"):
+            name = declaration_name(line[1:])
+            if name:
+                added.setdefault(name, line[1:])
+    gone = [n for n in removed if n not in added]
+    changed = [n for n in removed if n in added and removed[n].strip() != added[n].strip()]
+    return gone, changed
+
+
+def tree_references(symbol, skip_lines):
+    """Files (and counts) that still name `symbol`, outside skip_lines[file] ranges.
+
+    A plain word-boundary search with comments and string literals removed. It is
+    deliberately not scope-aware: a false positive costs a lane one grep.
+    """
+    pattern = re.compile(r"\b" + re.escape(symbol) + r"\b")
+    root = repo_root()
+    hits = {}
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+        for fn in filenames:
+            if os.path.splitext(fn)[1].lower() in SKIP_EXT:
+                continue
+            full = os.path.join(dirpath, fn)
+            rel = os.path.relpath(full, root).replace(os.sep, "/")
+            ranges = skip_lines.get(rel)
+            if ranges is None:
+                ranges = []
+            try:
+                with open(full, "r", encoding="utf-8", errors="ignore") as fh:
+                    body = fh.read().split("\n")
+            except OSError:
+                continue
+            count = 0
+            for n, text in enumerate(body, 1):
+                if not pattern.search(text):
+                    continue
+                if not pattern.search(strip_noise(text)):
+                    continue
+                if any(lo <= n <= hi for lo, hi in ranges):
+                    continue
+                count += 1
+            if count:
+                hits[rel] = count
+    return hits
+
+
+def live_reference_check(name, lines, touched, allow):
+    """Refuse a patch that deletes or reshapes a declaration something still uses."""
+    gone, changed = gone_declarations(lines)
+    if not gone and not changed:
+        return True
+    per_file = hunks_by_file(lines)
+    skip_lines = {}
+    for patch_file, file_hunks in per_file.items():
+        key = patch_file[2:] if patch_file.startswith(("a/", "b/")) else patch_file
+        ranges = skip_lines.setdefault(key, [])
+        for _line_no, old_start, block, _is_new in file_hunks:
+            if block:
+                ranges.append((old_start, old_start + len(block) - 1))
+        alt = "backend/" + key
+        if os.path.isfile(os.path.join(repo_root(), alt)):
+            skip_lines[alt] = ranges
+    ok = True
+    for symbol in gone + changed:
+        hits = tree_references(symbol, skip_lines)
+        if not hits:
+            continue
+        where = ", ".join(f"{f} ({c})" for f, c in sorted(hits.items())[:6])
+        total = sum(hits.values())
+        what = ("removes" if symbol in gone else "changes the signature of")
+        print(f"FAIL {name}: {what} `{symbol}`, and {total} reference(s) survive "
+              f"outside the lines the patch touches: {where}. A declaration that is gone "
+              "but still named does not compile, and a changed signature can compile and "
+              "still change what a caller does. Carry those call sites in the patch, or "
+              "pass --allow-live-references once you have checked them.")
+        ok = False
+    if not ok and allow:
+        print("WARN the surviving references above are allowed for this landing")
+        return True
+    return ok
+
+
+def verify(path, allow_stale_base=False, allow_live_refs=False):
     name = os.path.basename(path)
     if not os.path.isfile(path):
         print(f"FAIL {name}: not a file")
@@ -611,6 +761,9 @@ def verify(path, allow_stale_base=False):
         return False
     if undeclared:
         print(f"FAIL {name}: touches {', '.join(undeclared)} without declaring it")
+        return False
+
+    if not live_reference_check(name, lines, touched, allow_live_refs):
         return False
 
     dup = catalog_key_check(lines)
@@ -713,7 +866,9 @@ def main(argv):
         return 0
     allow = "--allow-stale-base" in args
     args = [a for a in args if a != "--allow-stale-base"]
-    results = [verify(p, allow) for p in args]
+    allow_refs = "--allow-live-references" in args
+    args = [a for a in args if a != "--allow-live-references"]
+    results = [verify(p, allow, allow_refs) for p in args]
     return 0 if all(results) else 1
 
 

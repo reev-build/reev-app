@@ -10,10 +10,6 @@ use crate::remote_projects::{RemoteCredentialStore, RemoteProjectMembershipStore
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-fn db_err(e: reev_data::error::DataError) -> ServiceError {
-    ServiceError::Db(e.to_string())
-}
-
 // ---------- RemoteProjectMembershipStore over the SQLite remote-projects directory ----------
 
 /// The hub's remote-projects directory (`RemoteProjectsService::open(db_path, controller)`)
@@ -48,30 +44,167 @@ impl RemoteCredentialStore for CredentialService {
     }
 }
 
-// ---------- GenUiStateStore over reev-data ----------
+// ---------- GenUiStateStore over the engine's own gen-ui state files ----------
 
-/// `GenUiStateStore` backed by `reev_data::gen_ui::GenUiStore` (one SQLite row per
-/// (scope key, widget path)). Wire: `services.enable_gen_ui(Arc::new(ReevDataGenUiStore::open(path)?))`.
-pub struct ReevDataGenUiStore {
-    inner: reev_data::gen_ui::GenUiStore,
+/// Widget state where the engine already reads it: `<root>/<session_id>/<widget>.json`, each file
+/// `{"path": <widget path>, "state": {"modelContent", "privateContent"}, "updatedAt": <ms>}`.
+///
+/// The engine's reader (`inproc.rs` `FileGenUiState` -> `GenUiStateProvider::entries`) reads `path`
+/// and `state` out of every `*.json` in the session directory and ignores other keys, so the
+/// channel and the engine share one file set: what `setState` writes is what the next turn's
+/// `<untrusted_gen_ui_state>` block carries, and a file written by hand in that layout is what
+/// `getState` answers. One writer, one reader, no second store and no sync between stores.
+///
+/// `scope_key` is `build_gen_ui_scope_key`'s JSON array `[workspace head, sessionId]`; only the
+/// session id matters here and it is required to be a single path segment.
+pub struct EngineGenUiStateStore {
+    root: std::path::PathBuf,
 }
-impl ReevDataGenUiStore {
-    pub fn open(path: &std::path::Path) -> Result<Self, reev_data::error::DataError> {
-        Ok(Self { inner: reev_data::gen_ui::GenUiStore::open(path)? })
+
+impl EngineGenUiStateStore {
+    /// `root` is `<data_dir>/gen-ui/state` — the directory `GenUiCfg.state` points the engine at.
+    pub fn open(root: impl Into<std::path::PathBuf>) -> Self {
+        Self { root: root.into() }
+    }
+
+    fn session_dir(&self, scope_key: &str) -> ServiceResult<std::path::PathBuf> {
+        let v: Value = serde_json::from_str(scope_key).map_err(|_| ServiceError::Invalid("gen-ui scope key".into()))?;
+        let session = v.get(1).and_then(Value::as_str).ok_or_else(|| ServiceError::Invalid("gen-ui scope key".into()))?;
+        if session.is_empty()
+            || session == "."
+            || session == ".."
+            || session.contains('/')
+            || session.contains('\\')
+            || session.contains('\0')
+        {
+            return Err(ServiceError::Invalid("gen-ui session id is not a path segment".into()));
+        }
+        Ok(self.root.join(session))
+    }
+
+    /// The file already holding `path`, whoever wrote it: the engine's reader takes the widget path
+    /// from the file's content, so a file the app layer wrote by hand (`chart.json`) and one we wrote
+    /// (`chart.html-1a2b3c4d5e.json`) are the same widget. Finding it first is what keeps one widget
+    /// to one file — a second file for the same path would show up twice in the engine's walk.
+    fn existing_file_for(&self, dir: &std::path::Path, path: &str) -> Option<std::path::PathBuf> {
+        for entry in std::fs::read_dir(dir).ok()?.flatten() {
+            let p = entry.path();
+            if p.extension().and_then(|x| x.to_str()) != Some("json") {
+                continue;
+            }
+            if record_from_file(&p).and_then(|r| r.get("path").and_then(Value::as_str).map(str::to_string)).as_deref() == Some(path) {
+                return Some(p);
+            }
+        }
+        None
+    }
+
+    fn file_for(&self, scope_key: &str, path: &str) -> ServiceResult<std::path::PathBuf> {
+        let dir = self.session_dir(scope_key)?;
+        Ok(self.existing_file_for(&dir, path).unwrap_or_else(|| dir.join(record_file_name(path))))
     }
 }
-impl GenUiStateStore for ReevDataGenUiStore {
+
+/// `<stem>-<sha256(path)[..10]>.json`: one stable file per widget path. The name is ours alone —
+/// the engine takes the widget path from the file's `path` field, so two files for one widget would
+/// be the only way to end up with two records, and a hash of the full path rules that out.
+fn record_file_name(path: &str) -> String {
+    let stem: String = path
+        .rsplit('/')
+        .next()
+        .unwrap_or(path)
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' { c.to_ascii_lowercase() } else { '-' })
+        .take(60)
+        .collect();
+    let stem = stem.trim_matches('-');
+    let stem = if stem.is_empty() { "widget" } else { stem };
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(path.as_bytes());
+    let hex: String = digest.iter().take(5).map(|b| format!("{b:02x}")).collect();
+    format!("{stem}-{hex}.json")
+}
+
+/// One record out of a state file, or `None` when the file is not one of ours.
+fn record_from_file(path: &std::path::Path) -> Option<Value> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let v: Value = serde_json::from_str(&text).ok()?;
+    let widget_path = v.get("path").and_then(Value::as_str)?.to_string();
+    let updated_at = v.get("updatedAt").and_then(Value::as_f64).unwrap_or_else(|| {
+        std::fs::metadata(path)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as f64)
+            .unwrap_or(0.0)
+    });
+    Some(json!({"path": widget_path, "state": v.get("state").cloned().unwrap_or(Value::Null), "updatedAt": updated_at}))
+}
+
+impl GenUiStateStore for EngineGenUiStateStore {
     fn list_records(&self, scope_key: &str) -> ServiceResult<Vec<Value>> {
-        self.inner.list_records(scope_key).map_err(db_err)
+        let dir = self.session_dir(scope_key)?;
+        let rd = match std::fs::read_dir(&dir) {
+            Ok(rd) => rd,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+            Err(e) => return Err(ServiceError::Io(e)),
+        };
+        let mut out = vec![];
+        for entry in rd.flatten() {
+            let p = entry.path();
+            if p.extension().and_then(|x| x.to_str()) != Some("json") {
+                continue;
+            }
+            // A file we cannot parse is left alone: it is not ours to delete and not a record.
+            if let Some(rec) = record_from_file(&p) {
+                out.push(rec);
+            }
+        }
+        Ok(out)
     }
+
     fn read_record(&self, scope_key: &str, path: &str) -> ServiceResult<Option<Value>> {
-        self.inner.read_record(scope_key, path).map_err(db_err)
+        let file = self.file_for(scope_key, path)?;
+        match record_from_file(&file) {
+            // The hash makes a name collision between two paths impossible in practice; check anyway.
+            Some(rec) if rec.get("path").and_then(Value::as_str) == Some(path) => Ok(Some(rec)),
+            _ => Ok(None),
+        }
     }
+
     fn write_record(&self, scope_key: &str, target: &Value, state: &Value, updated_at: f64) -> ServiceResult<()> {
-        self.inner.write_record(scope_key, target, state, updated_at).map_err(db_err)
+        let path = target.get("path").and_then(Value::as_str).unwrap_or_default();
+        let file = self.file_for(scope_key, path)?;
+        let dir = file.parent().ok_or_else(|| ServiceError::Invalid("gen-ui state file has no parent".into()))?;
+        std::fs::create_dir_all(dir)?;
+        let body = json!({"path": path, "state": state, "updatedAt": updated_at});
+        // Same-directory temp + rename: the engine's reader never sees a half-written file.
+        let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("state.json").to_string();
+        let tmp = dir.join(format!(".{name}.tmp"));
+        std::fs::write(&tmp, serde_json::to_vec(&body)?)?;
+        std::fs::rename(&tmp, &file)?;
+        Ok(())
     }
+
     fn retain_records(&self, scope_key: &str, keep_paths: &[String]) -> ServiceResult<()> {
-        self.inner.retain_records(scope_key, keep_paths).map_err(db_err)
+        let dir = self.session_dir(scope_key)?;
+        let rd = match std::fs::read_dir(&dir) {
+            Ok(rd) => rd,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(ServiceError::Io(e)),
+        };
+        for entry in rd.flatten() {
+            let p = entry.path();
+            if p.extension().and_then(|x| x.to_str()) != Some("json") {
+                continue;
+            }
+            let Some(rec) = record_from_file(&p) else { continue };
+            let keep = rec.get("path").and_then(Value::as_str).map(|p| keep_paths.iter().any(|k| k == p)).unwrap_or(false);
+            if !keep {
+                std::fs::remove_file(&p)?;
+            }
+        }
+        Ok(())
     }
 }
 

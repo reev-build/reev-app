@@ -3,7 +3,7 @@
 //! call completes without panic (individual calls may legitimately error). Run with
 //! --nocapture to see the report.
 use reev_services::cipher::Cipher;
-use reev_services::host_stores::ReevDataGenUiStore;
+use reev_services::host_stores::EngineGenUiStateStore;
 use reev_services::project::ProjectService;
 use reev_services::remote_projects::RemoteProjectsService;
 use reev_services::rpc::Services;
@@ -16,7 +16,7 @@ use std::time::Instant;
 fn concurrent_rpc_load_500_calls() {
     let t = tempfile::tempdir().unwrap();
     let mut svcs = Services::open(&t.path().join("hub-state"), Cipher::from_secret("load secret"), vec![]);
-    svcs.enable_gen_ui(Arc::new(ReevDataGenUiStore::open(&t.path().join("gen-ui.sqlite")).unwrap()));
+    svcs.enable_gen_ui(Arc::new(EngineGenUiStateStore::open(t.path().join("gen-ui"))));
     let svcs = Arc::new(svcs);
     let proj = Arc::new(ProjectService::open(&t.path().join("project.sqlite"), t.path().join("workspace"), None).unwrap());
     let rp = Arc::new(RemoteProjectsService::open(&t.path().join("remote.sqlite"), true).unwrap());

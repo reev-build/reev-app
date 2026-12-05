@@ -1,11 +1,11 @@
 //! Host-side trait implementations (host_stores.rs) tests.
 use reev_services::cipher::Cipher;
 use reev_services::credential::CredentialService;
-use reev_services::host_stores::{OfficialMcpCredentialResolver, ReevDataGenUiStore};
+use reev_services::host_stores::{EngineGenUiStateStore, OfficialMcpCredentialResolver};
 use reev_services::mcp_quota::{McpCredentialOutcome, OfficialMcpCredentialSource, OfficialMcpPlanScope};
 use reev_services::remote_projects::{RemoteCredentialStore, RemoteProjectMembershipStore, RemoteProjectsService};
 use reev_services::rpc::Services;
-use serde_json::json;
+use serde_json::{json, Value};
 use std::sync::Arc;
 
 fn dirs() -> tempfile::TempDir {
@@ -50,9 +50,10 @@ fn remote_credential_store_is_the_encrypted_store() {
 }
 
 #[test]
-fn gen_ui_state_store_over_reev_data() {
+fn gen_ui_state_store_over_the_engines_state_files() {
     let t = dirs();
-    let store = Arc::new(ReevDataGenUiStore::open(&t.path().join("gen-ui.sqlite")).unwrap());
+    let root = t.path().join("gen-ui");
+    let store = Arc::new(EngineGenUiStateStore::open(root.clone()));
     let mut svcs = Services::open(&t.path().join("hub-state"), Cipher::from_secret("test secret"), vec![]);
     svcs.enable_gen_ui(store);
     let target = json!({"workspacePath": "/ws/demo", "sessionId": "s1", "path": "/ws/demo/.zcode/gen-ui/counter.html"});
@@ -61,8 +62,18 @@ fn gen_ui_state_store_over_reev_data() {
     assert_eq!(state["modelContent"]["count"], 1);
     let list = svcs.call("gen-ui", "listState", &[json!({"workspacePath": "/ws/demo", "sessionId": "s1"})]).unwrap();
     assert_eq!(list.as_array().unwrap().len(), 1);
-    // persistence: a second store over the same file sees the record
-    let store2 = ReevDataGenUiStore::open(&t.path().join("gen-ui.sqlite")).unwrap();
+
+    // The file lands where the engine's reader walks (`<root>/<session>/*.json`, {path, state})...
+    let dir = root.join("s1");
+    let files: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).collect();
+    assert_eq!(files.len(), 1, "{files:?}");
+    let on_disk: Value = serde_json::from_str(&std::fs::read_to_string(&files[0]).unwrap()).unwrap();
+    assert_eq!(on_disk["path"], "/ws/demo/.zcode/gen-ui/counter.html");
+    assert_eq!(on_disk["state"]["modelContent"]["count"], 1);
+    assert!(on_disk["updatedAt"].as_f64().is_some());
+
+    // ...and a second store over the same root sees the record, so there is nothing in memory only.
+    let store2 = EngineGenUiStateStore::open(root.clone());
     let rec = reev_services::gen_ui::GenUiStateStore::read_record(
         &store2,
         &reev_services::gen_ui::build_gen_ui_scope_key(&json!({"workspacePath": "/ws/demo", "sessionId": "s1"})).unwrap(),

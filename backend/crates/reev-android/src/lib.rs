@@ -382,7 +382,16 @@ pub(crate) fn seed_builtin_skills(data_dir: &std::path::Path) {
         let env_map: std::collections::HashMap<String, String> = std::env::vars().collect();
         let http: Arc<dyn reev_services::oauth_providers::HttpClient> = Arc::new(reev_services::http_ureq::UreqClient::new());
         let adapters = reev_services::oauth_providers::default_adapters(&env_map, http.clone()).unwrap_or_default();
-        let services = Arc::new(reev_services::rpc::Services::open(&data_dir, Cipher::from_secret(&secret), adapters));
+        let mut services = reev_services::rpc::Services::open(&data_dir, Cipher::from_secret(&secret), adapters);
+        // gen-ui: widget state is the engine's own files, `<data>/gen-ui/state/<session>/<widget>.json`
+        // (`inproc.rs` GenUiCfg.state -> FileGenUiState), and generated documents live in
+        // `<data>/gen-ui/widgets`. The channel writes the same file set the engine reads, so there is
+        // one writer and one reader and nothing to keep in sync. Without this the registered `gen-ui`
+        // channel answers GEN_UI_STORE_NOT_CONFIGURED / GEN_UI_DOC_ROOT_NOT_CONFIGURED on device.
+        let gen_ui_root = data_dir.join("gen-ui");
+        services.enable_gen_ui(std::sync::Arc::new(reev_services::host_stores::EngineGenUiStateStore::open(gen_ui_root.join("state"))));
+        services.enable_gen_ui_documents(gen_ui_root.join("widgets"));
+        let services = Arc::new(services);
         services.oauth.set_env(env_map.clone());
         services.oauth.set_provider_logout(std::sync::Arc::new(|provider, _id| {
             log::info!(target: "REEV", "oauth: provider logout requested: {provider}");

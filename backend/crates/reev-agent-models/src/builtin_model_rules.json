@@ -2582,13 +2582,44 @@
       "config": {
         "optionSpecs": {
           "reasoningLevel": {
-            "values": [
-              "disabled",
-              "enabled"
-            ],
+            "values": [],
             "map": "{}"
           },
           "maxOutputTokens": {
+            "map": "{}"
+          }
+        }
+      }
+    },
+    {
+      "modelMatch": ".*gemini-4(?:[.-][0-9]+)?-live.*",
+      "apiTypeMatch": "google-liveapi",
+      "config": {
+        "optionSpecs": {
+          "reasoningLevel": {
+            "values": [
+              "minimal",
+              "low",
+              "medium",
+              "high"
+            ],
+            "map": "{}"
+          }
+        }
+      }
+    },
+    {
+      "modelMatch": ".*gemini-3\\.1-flash-live.*",
+      "apiTypeMatch": "google-liveapi",
+      "config": {
+        "optionSpecs": {
+          "reasoningLevel": {
+            "values": [
+              "minimal",
+              "low",
+              "medium",
+              "high"
+            ],
             "map": "{}"
           }
         }

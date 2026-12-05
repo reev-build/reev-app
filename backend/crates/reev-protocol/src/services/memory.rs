@@ -46,7 +46,91 @@ fn project_memories_root() -> Result<PathBuf, String> {
 }
 
 fn user_memory_dir() -> Result<PathBuf, String> {
-    Ok(home_dir()?.join(".claude").join("memory"))
+    // `data_base_dir`, not `$HOME`: on Android HOME is not the app sandbox, and the boot code points
+    // ZCODE_DATA_BASE_DIR at it (reev-android/src/lib.rs). Desktop keeps HOME because the env var is
+    // unset there. Same rule as `files.rs`; without it the user-memory half of this channel answers
+    // "Home directory is unavailable" on device, or writes outside the sandbox.
+    Ok(data_base_dir()?.join(".claude").join("memory"))
+}
+
+/// Where the phone agent's own memory lives: `FileMemoryStore` over `<data>/agent/memory/<ws>-<hash>/<topic>.md`
+/// (reev-android/src/instr_glue.rs). This is what the agent actually remembers; `user_memory_dir` above
+/// is the Claude-layout store and `project_memories_root` the desktop CLI's, neither of which anything
+/// on device writes.
+fn agent_memory_root() -> Result<PathBuf, String> {
+    Ok(data_base_dir()?.join("agent").join("memory"))
+}
+
+/// Caps for `listAgentMemory`: enough for a real memory tree, small enough to answer on a phone.
+const AGENT_MEMORY_MAX_FILES: usize = 500;
+const AGENT_MEMORY_MAX_FILE_BYTES: u64 = 256 * 1024;
+const AGENT_MEMORY_MAX_TOTAL_BYTES: u64 = 8 * 1024 * 1024;
+
+/// Files under `agent_memory_root`, newest first, each `{path, updatedAt, body}` — the shape
+/// `MemoryFileItem` in the settings package takes. `path` is relative to the root with `/`
+/// separators, so the screen shows `notes-<hash>/topic.md` and not a sandbox path. A body over the
+/// per-file cap is cut and the entry says `truncated: true` rather than pretending it is whole;
+/// the same for the overall cap at the top level.
+fn list_agent_memory() -> Result<Value, String> {
+    let root = agent_memory_root()?;
+    let mut files: Vec<Value> = vec![];
+    let mut total: u64 = 0;
+    let mut truncated = false;
+    let mut stack = vec![root.clone()];
+    while let Some(dir) = stack.pop() {
+        let entries = match fs::read_dir(&dir) {
+            Ok(e) => e,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e.to_string()),
+        };
+        for entry in entries {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let path = entry.path();
+            // Symlinks are skipped, not followed: a link could point out of the memory tree.
+            let Ok(meta) = fs::symlink_metadata(&path) else { continue };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            if meta.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            if path.extension().and_then(|x| x.to_str()) != Some("md") {
+                continue;
+            }
+            if files.len() >= AGENT_MEMORY_MAX_FILES || total >= AGENT_MEMORY_MAX_TOTAL_BYTES {
+                truncated = true;
+                continue;
+            }
+            let rel = path.strip_prefix(&root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+            let updated_at = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as f64)
+                .unwrap_or(0.0);
+            let cap = AGENT_MEMORY_MAX_FILE_BYTES.min(AGENT_MEMORY_MAX_TOTAL_BYTES - total);
+            let (body, cut) = match fs::read(&path) {
+                Ok(bytes) => {
+                    let cut = bytes.len() as u64 > cap;
+                    let take = if cut { cap as usize } else { bytes.len() };
+                    (String::from_utf8_lossy(&bytes[..take]).into_owned(), cut)
+                }
+                Err(_) => continue,
+            };
+            total += body.len() as u64;
+            let mut item = json!({"path": rel, "updatedAt": updated_at, "body": body});
+            if cut {
+                item["truncated"] = json!(true);
+                truncated = true;
+            }
+            files.push(item);
+        }
+    }
+    files.sort_by(|a, b| {
+        b["updatedAt"].as_f64().unwrap_or(0.0).partial_cmp(&a["updatedAt"].as_f64().unwrap_or(0.0)).unwrap_or(std::cmp::Ordering::Equal)
+    });
+    Ok(json!({"files": files, "truncated": truncated, "root": "agent/memory"}))
 }
 
 fn is_valid_path_segment(v: &str) -> bool {
@@ -302,6 +386,7 @@ impl Service for MemoryService {
             "getUserMemoryDirectory",
             "listProjectMemories",
             "readProjectMemoryFile",
+            "listAgentMemory",
         ]
     }
 
@@ -345,6 +430,7 @@ impl Service for MemoryService {
             })()
             .map_err(merr),
             "listProjectMemories" => self.list_project_memories().map_err(merr),
+            "listAgentMemory" => list_agent_memory().map_err(merr),
             "readProjectMemoryFile" => {
                 let inner = || -> Result<(String, f64), (String, String)> {
                     let o = p.as_object().ok_or_else(|| merr("params".into()))?;

@@ -539,6 +539,28 @@ fn memory_user_round_trip_and_project_catalog() {
     )
     .unwrap_err();
     assert!(err.1.contains("Invalid Project Memory path"));
+
+    // The user-memory half follows ZCODE_DATA_BASE_DIR (the app sandbox on Android), not $HOME:
+    // HOME here is a different temp dir, so a path under `data` is the fix and a path under `home`
+    // is the bug this pins.
+    let d = ok(&r, "host/memory/getUserMemoryDirectory", json!({}));
+    let user_dir = d["path"].as_str().unwrap();
+    assert!(user_dir.starts_with(&*data.path().to_string_lossy()), "user memory must live under the data dir: {user_dir}");
+    assert!(user_dir.ends_with(".claude/memory"));
+
+    // The agent's own memory (FileMemoryStore layout) is what the viewer shows: markdown only,
+    // relative paths, and it says when it had to cut something.
+    let agent = data.path().join("agent/memory/proj-9f8e7d6c5b");
+    fs::create_dir_all(&agent).unwrap();
+    fs::write(agent.join("notes.md"), "the agent remembers this").unwrap();
+    fs::write(agent.join("skip.txt"), "not markdown").unwrap();
+    let v = ok(&r, "host/memory/listAgentMemory", json!({}));
+    let files = v["files"].as_array().unwrap();
+    assert_eq!(files.len(), 1, "listAgentMemory: {v}");
+    assert_eq!(files[0]["path"], json!("proj-9f8e7d6c5b/notes.md"));
+    assert_eq!(files[0]["body"], json!("the agent remembers this"));
+    assert!(files[0]["updatedAt"].as_f64().unwrap() > 0.0);
+    assert_eq!(v["truncated"], json!(false));
 }
 
 #[test]

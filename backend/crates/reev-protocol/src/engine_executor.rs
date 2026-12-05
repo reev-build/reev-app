@@ -162,6 +162,12 @@ impl EngineExecutor {
         let pl = &env.payload;
         if let Some(sel) = pl.get("modelSelection").filter(|v| v.is_object()) {
             self.raw("setModel", json!({"sessionId": sid, "modelSelection": sel})).map_err(|(c, m)| Self::fail(&c, &m))?;
+            // The level a message was sent with is the session's level from here on. setModel carries
+            // it only inside the selection, and the request path reads the session's own level first,
+            // so without this the pick died with the message it came with.
+            if let Some(l) = pl.pointer("/modelSelection/options/reasoningLevel").and_then(Value::as_str).filter(|l| !l.is_empty()) {
+                self.raw("setThoughtLevel", json!({"sessionId": sid, "thoughtLevel": l})).map_err(|(c, m)| Self::fail(&c, &m))?;
+            }
         }
         if let Some(m) = pl.get("mode").and_then(Value::as_str) {
             self.raw("setMode", json!({"sessionId": sid, "mode": m})).map_err(|(c, m)| Self::fail(&c, &m))?;

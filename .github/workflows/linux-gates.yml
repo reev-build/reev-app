@@ -85,7 +85,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev
       - name: cargo test
         working-directory: backend
-        run: cargo test --no-fail-fast -p reev-protocol -p reev-hub -p reev-extensions -p reev-agent-models -p reev-supervisor -p reev-agent-core -p reev-android
+        run: cargo test --no-fail-fast -p reev-protocol -p reev-hub -p reev-extensions -p reev-agent-models -p reev-services -p reev-supervisor -p reev-agent-core -p reev-android
   android-aarch64:
     # Cross-check that the model stack still builds for the NDK. reev-agent-models
     # took direct tungstenite + rustls(ring) + webpki-roots deps for Gemini Live,

@@ -209,8 +209,13 @@ void main() {
       sessionId: 's1',
       loadOlderFn: () async {},
       stopFn: () async {},
-      editUserQueryFn: (rowId, entityId, newText, rev) async =>
-          sent.add(('editUserQuery', rowId, entityId, newText)),
+      editUserQueryFn: (rowId, entityId, newText, rev,
+          {required workspaceMode,
+          required attachments,
+          required conversationQuotes}) async {
+        sent.add(('editUserQuery', rowId, entityId, newText));
+        return null;
+      },
       retryTurnFn: (rowId, entityId, rev) async =>
           sent.add(('retryTurn', rowId, entityId, null)),
     );

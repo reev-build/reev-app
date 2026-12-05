@@ -132,8 +132,22 @@ fn decode_entities(s: &str) -> String {
 }
 
 /// Small HTML -> markdown-ish text: drops script/style/head, keeps headings, list items, links, paragraphs.
+/// How many distinct link destinations the footer lists. Every link in the body is rendered as its
+/// text alone: inlining `[text](href)` costs the caller a full URL per link, and a link-heavy article
+/// (Wikipedia: ~1,300 citations) grew to 184k chars, past the fetch cap, so the model paid for a
+/// truncated page. The footer keeps the destinations at a bounded, predictable cost.
+pub const LINK_FOOTER_MAX: usize = 20;
+
 pub fn html_to_text(html: &str) -> String {
+    html_to_text_opts(html, LINK_FOOTER_MAX)
+}
+
+fn html_to_text_opts(html: &str, footer_max: usize) -> String {
     let mut out = String::new();
+    // Destinations in first-appearance order, de-duplicated on a normalised key (fragment and a
+    // trailing slash dropped) because the same citation URL repeating is the common case.
+    let mut links: Vec<String> = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     let cs: Vec<char> = html.chars().collect();
     let mut i = 0;
     let mut skip: Option<String> = None;
@@ -192,12 +206,16 @@ pub fn html_to_text(html: &str) -> String {
                         }
                     });
                     href_stack.push(href);
-                    out.push('[');
                 }
                 ("a", true) => {
-                    out.push(']');
                     if let Some(Some(h)) = href_stack.pop() {
-                        out.push_str(&format!("({})", decode_entities(&h)));
+                        let h = decode_entities(&h);
+                        if footer_max > 0 && (h.starts_with("http://") || h.starts_with("https://")) {
+                            let key = link_key(&h);
+                            if seen.insert(key) {
+                                links.push(h);
+                            }
+                        }
                     }
                 }
                 _ => {}
@@ -225,7 +243,35 @@ pub fn html_to_text(html: &str) -> String {
         }
         lines.push(l);
     }
-    lines.join("\n").trim().to_string()
+    let mut text = lines.join("\n").trim().to_string();
+    if footer_max > 0 && !links.is_empty() {
+        text.push_str(&format!(
+            "\n\nLinks ({} of {}):",
+            links.len().min(footer_max),
+            links.len()
+        ));
+        for l in links.iter().take(footer_max) {
+            text.push_str(&format!("\n- {l}"));
+        }
+    }
+    text
+}
+
+/// Key used to tell two link destinations apart. Fragment dropped, one trailing slash dropped, and
+/// the scheme/host lowercased; the path keeps its case because paths are case-sensitive.
+fn link_key(href: &str) -> String {
+    let no_frag = href.split('#').next().unwrap_or(href);
+    let no_slash = no_frag.strip_suffix('/').unwrap_or(no_frag);
+    match no_slash.split_once("://") {
+        Some((scheme, rest)) => {
+            let (host, path) = match rest.split_once('/') {
+                Some((h, p)) => (h, format!("/{p}")),
+                None => (rest, String::new()),
+            };
+            format!("{}://{}{}", scheme.to_lowercase(), host.to_lowercase(), path)
+        }
+        None => no_slash.to_string(),
+    }
 }
 
 pub struct WebFetch {
@@ -238,7 +284,7 @@ impl Tool for WebFetch {
         "WebFetch"
     }
     fn description(&self) -> String {
-        "Fetches a URL and returns its content as readable text (HTML is converted to markdown-like text, up to 100k chars). `prompt` describes what to look for. Private/loopback addresses are blocked. If the URL redirects to another host the redirect URL is returned instead; call again with it.".into()
+        "Fetches a URL and returns its content as readable text (HTML is converted to markdown-like text, up to 100k chars). Link text is kept; the first 20 distinct destinations are listed at the end. `prompt` describes what to look for. Private/loopback addresses are blocked. If the URL redirects to another host the redirect URL is returned instead; call again with it.".into()
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{
@@ -503,7 +549,36 @@ mod tests {
     #[test]
     fn html_conversion() {
         let t = html_to_text("<html><head><title>x</title></head><body><script>var a=1;</script><h1>عنوان &amp; more</h1><p>Hello <a href=\"https://a.b/c?d=1&amp;e=2\">link</a></p><ul><li>one</li><li>two</li></ul><!-- c --><style>p{}</style></body></html>");
-        assert_eq!(t, "# عنوان & more\n\nHello [link](https://a.b/c?d=1&e=2)\n\n- one\n- two");
+        // The link is its text plus a footer entry, not an inline URL. This assertion changed on
+        // purpose: inlining the href was the behaviour that cost 91k chars on one article.
+        assert_eq!(
+            t,
+            "# عنوان & more\n\nHello link\n\n- one\n- two\n\nLinks (1 of 1):\n- https://a.b/c?d=1&e=2"
+        );
+    }
+
+    #[test]
+    fn links_are_text_with_a_bounded_first_appearance_footer() {
+        // 25 distinct destinations, plus a fragment variant and a case/trailing-slash variant of the
+        // first one. Before this change each link was inlined as `[text](url)`, so the body carried
+        // every URL and a link-heavy page blew the fetch cap.
+        let mut html = String::from("<p>");
+        for i in 1..=25 {
+            html.push_str(&format!("<a href=\"https://ex.com/p{i}\">item {i}</a> "));
+        }
+        html.push_str("<a href=\"https://ex.com/p1#frag\">again</a> <a href=\"https://EX.com/p1/\">again</a></p>");
+        let t = html_to_text(&html);
+        assert!(!t.contains("](http"), "link urls must not be inlined:\n{t}");
+        assert!(t.contains("item 1") && t.contains("item 25"), "link text stays:\n{t}");
+        assert!(
+            t.contains("Links (20 of 25):"),
+            "the footer must be bounded and honest about the total:\n{}",
+            &t[t.len().saturating_sub(300)..]
+        );
+        assert!(t.contains("\n- https://ex.com/p1\n"), "first appearance comes first:\n{t}");
+        assert!(!t.contains("- https://ex.com/p21"), "past the cap is not listed:\n{t}");
+        // A page with no links gets no footer at all.
+        assert_eq!(html_to_text("<p>plain</p>"), "plain");
     }
 
     #[test]

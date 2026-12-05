@@ -27538,4 +27538,10 @@ class ReevL10nEn extends ReevL10n {
   @override
   String get settingsDbValidation =>
       'Host, port (1-65535), username and database are required.';
+
+  @override
+  String get composerOffline => 'You\'re offline. Your text is kept.';
+
+  @override
+  String get appOfflineStrip => 'Offline. Sending needs a network.';
 }

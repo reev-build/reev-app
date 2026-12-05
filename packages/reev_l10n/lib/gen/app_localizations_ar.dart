@@ -28144,4 +28144,10 @@ class ReevL10nAr extends ReevL10n {
   @override
   String get settingsDbValidation =>
       'المضيف والمنفذ (١–٦٥٥٣٥) واسم المستخدم وقاعدة البيانات حقول مطلوبة.';
+
+  @override
+  String get composerOffline => 'أنت غير متصل. نصّك محفوظ.';
+
+  @override
+  String get appOfflineStrip => 'غير متصل. الإرسال يحتاج شبكة.';
 }

@@ -7525,5 +7525,7 @@
   "settingsMcpPinsDismiss": "إخفاء",
   "settingsDbStatusReady": "وضع 2P جاهز",
   "settingsDbStatusUnavailable": "وضع 2P غير متاح",
-  "settingsDbValidation": "المضيف والمنفذ (١–٦٥٥٣٥) واسم المستخدم وقاعدة البيانات حقول مطلوبة."
+  "settingsDbValidation": "المضيف والمنفذ (١–٦٥٥٣٥) واسم المستخدم وقاعدة البيانات حقول مطلوبة.",
+  "composerOffline": "أنت غير متصل. نصّك محفوظ.",
+  "appOfflineStrip": "غير متصل. الإرسال يحتاج شبكة."
 }

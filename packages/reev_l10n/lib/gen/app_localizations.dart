@@ -45346,6 +45346,18 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Host, port (1-65535), username and database are required.'**
   String get settingsDbValidation;
+
+  /// No description provided for @composerOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'You\'\'re offline. Your text is kept.'**
+  String get composerOffline;
+
+  /// No description provided for @appOfflineStrip.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline. Sending needs a network.'**
+  String get appOfflineStrip;
 }
 
 class _ReevL10nDelegate extends LocalizationsDelegate<ReevL10n> {

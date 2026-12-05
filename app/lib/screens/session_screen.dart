@@ -1,5 +1,6 @@
 import 'package:reev_settings/reev_settings.dart' show BudgetExceeded, budgetExceededText;
 import '../shell/budget_hub.dart' show budgetProvider;
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -812,13 +813,16 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     if (base == null) return const SizedBox.shrink();
     return Column(mainAxisSize: MainAxisSize.min, children: [
       const NoModelBanner(),
-      _composerBody(context, slot, base),
+      // Flexible so the block can be squeezed into the slot the pane hands
+      // down (a ceiling, not a fixed height). Loose: a composer that fits
+      // keeps its natural height exactly.
+      Flexible(child: _composerBody(context, slot, base)),
     ]);
   }
 
   Widget _composerBody(BuildContext context, ComposerSlot slot,
       dynamic base) {
-    return Padding(
+    return _ComposerFit(
       // Old-app geometry (spec): box margin 7.5 left, 21.7 right. Bottom:
       // the box floats 26.4pt above the screen edge (video: box bottom at
       // 822px of 850, x 0.9424).
@@ -1251,5 +1255,91 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               retryStrongerRowId: _retryStrongerRowId(st),
             ),
     );
+  }
+}
+
+/// Lays the composer block out once at its natural height, then decides what
+/// it can have of the slot the pane handed down.
+///
+/// The block sits in a Column, which gives it unbounded height, so it cannot
+/// see its slot through ordinary constraints. Two things follow when the
+/// keyboard leaves little room (measured on 915x412 with a 300 keyboard: slot
+/// 112, natural block 143): the 4 + 26.4 bottom padding is float the box does
+/// not need when it is already against the keyboard, and the composer cannot
+/// shrink below its one-line height. So: keep the padding when the block fits
+/// (portrait stays at 588.6, the regression guard), drop it when it does not,
+/// and when even the padding-free height is not enough, lay the composer out at
+/// its natural height and let it overlap upward rather than collapse into
+/// something that cannot be typed into.
+///
+/// The fit test reads the natural height from this same pass rather than from a
+/// constant, because that height follows the text scale (113 at scale 1.0 here).
+class _ComposerFit extends SingleChildRenderObjectWidget {
+  const _ComposerFit({required this.padding, super.child});
+
+  final EdgeInsetsGeometry padding;
+
+  @override
+  _RenderComposerFit createRenderObject(BuildContext context) =>
+      _RenderComposerFit(padding: padding.resolve(Directionality.of(context)));
+
+  @override
+  void updateRenderObject(
+          BuildContext context, _RenderComposerFit renderObject) =>
+      renderObject.padding = padding.resolve(Directionality.of(context));
+}
+
+class _RenderComposerFit extends RenderBox
+    with RenderObjectWithChildMixin<RenderBox> {
+  _RenderComposerFit({required EdgeInsets padding}) : _padding = padding;
+
+  EdgeInsets _padding;
+  set padding(EdgeInsets value) {
+    if (value == _padding) return;
+    _padding = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! BoxParentData) child.parentData = BoxParentData();
+  }
+
+  @override
+  void performLayout() {
+    final child = this.child!;
+    final maxH = constraints.hasBoundedHeight ? constraints.maxHeight : null;
+
+    // Pass one: what the block wants, at whatever text scale it is drawn at.
+    child.layout(BoxConstraints(maxWidth: constraints.maxWidth - _padding.horizontal),
+        parentUsesSize: true);
+    final natural = child.size.height;
+    final fits = maxH == null || natural + _padding.vertical <= maxH;
+    final pad = fits ? _padding : _padding.copyWith(bottom: 0);
+    final available = maxH == null ? double.infinity : maxH - pad.vertical;
+
+    if (!fits) {
+      // Pass two: clamp to the slot, floored at the natural height so the
+      // composer never collapses below one line.
+      child.layout(
+          BoxConstraints(
+              maxWidth: constraints.maxWidth - pad.horizontal,
+              maxHeight: natural > available ? natural : available),
+          parentUsesSize: true);
+    }
+    final h = child.size.height;
+    final overlay = h > available;
+    final top = overlay ? maxH! - pad.bottom - h : pad.top;
+    (child.parentData as BoxParentData).offset = Offset(pad.left, top);
+    size = constraints.constrain(
+        Size(constraints.maxWidth, top + h + (overlay ? 0 : pad.bottom)));
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final child = this.child;
+    if (child == null) return;
+    context.paintChild(
+        child, offset + (child.parentData as BoxParentData).offset);
   }
 }

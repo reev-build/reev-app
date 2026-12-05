@@ -213,7 +213,17 @@ class _BodyState extends State<_Body> {
     return Scaffold(
       backgroundColor: context.colors.background,
       resizeToAvoidBottomInset: true,
-      body: Column(children: [
+      // The composer slot needs a CEILING, not a fixed height. This Column
+      // gives every child unbounded main-axis height, so the composer block
+      // cannot see the slot it is in: with the keyboard open in landscape the
+      // body is 112 tall, the block still laid itself out at 143 and
+      // overflowed by 31. Flexible is the wrong instrument here - it splits
+      // the free space with the Expanded timeline (measured 56/56, overflow
+      // 87) - so the ceiling comes from this Scaffold's body height, which
+      // already has the keyboard inset taken out of it.
+      body: LayoutBuilder(builder: (context, bodyCons) {
+        final slotMax = bodyCons.maxHeight;
+        return Column(children: [
         Expanded(
           child: Stack(children: [
             Semantics(container: true, sortKey: const OrdinalSortKey(1), child: Column(children: [
@@ -537,7 +547,9 @@ class _BodyState extends State<_Body> {
             onAnswer: (a) => c.answerQuestion(st.question!.id, a),
           )
         else if (widget.composerBuilder != null)
-          widget.composerBuilder!(
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: slotMax),
+            child: widget.composerBuilder!(
               context,
               ComposerSlot(
                   state: st,
@@ -546,7 +558,7 @@ class _BodyState extends State<_Body> {
                   mentionSource: widget.mentionSource,
                   slashSource: widget.slashSource,
                   onWhiteboardMentionSelected:
-                      widget.onWhiteboardMentionSelected))
+                      widget.onWhiteboardMentionSelected)))
         else
           Composer(
             enabled: st.capabilities.canSend,
@@ -564,7 +576,8 @@ class _BodyState extends State<_Body> {
             onStop: c.stop,
             onModeChanged: c.setMode,
           ),
-      ]),
+      ]);
+      }),
     );
   }
 }

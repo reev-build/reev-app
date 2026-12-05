@@ -3097,18 +3097,33 @@ impl Engine {
     // ---------- plumbing ----------
 
     fn append_message(&self, s: &Arc<Session>, m: Message) {
-        let id = {
+        let (id, user_extra) = {
             let mut meta = s.meta.lock().unwrap_or_else(|e| e.into_inner());
             meta.message_count += 1;
             meta.updated_at = now_ms();
-            meta.session_id.clone()
+            // o127: surface the send intent's attachments/conversationQuotes on message.added so the
+            // userInput row can round-trip an edit. Copied here, inside the lock; emit happens after.
+            let user_extra = if m.role == Role::User {
+                meta.intents.get(&m.id).map(|i| {
+                    let mut e = serde_json::Map::new();
+                    for k in ["attachments", "conversationQuotes"] {
+                        if let Some(v) = i.get(k) { e.insert(k.into(), v.clone()); }
+                    }
+                    e
+                })
+            } else { None };
+            (meta.session_id.clone(), user_extra)
         };
         if self.0.cfg.store.append_message(&id, &m).is_err() {
             s.no_spill.store(true, Ordering::SeqCst);
             self.note_persist_error(s, "append_message");
         }
         if m.role == Role::User {
-            self.emit(s, "message.added", json!({"messageId": m.id, "role": "user", "text": crate::genui::strip_model_context(&m.text())}));
+            let mut p = json!({"messageId": m.id, "role": "user", "text": crate::genui::strip_model_context(&m.text())});
+            if let Some(e) = user_extra {
+                for (k, v) in e { p[k] = v; }
+            }
+            self.emit(s, "message.added", p);
         }
         if m.kind.as_deref() == Some("compactSummary") {
             s.tools_reset.store(true, Ordering::SeqCst);

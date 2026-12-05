@@ -525,7 +525,13 @@ impl WireConv {
                         self.push(t.ts, "session.titleUpdated", json!({"previousTitle": "", "source": "first_input", "title": first}), &mut fresh);
                     }
                     let q = format!("query_{}", uuid_from(&format!("{}:q{n}", self.sid)));
-                    self.push(t.ts, "turn.started", json!({"executionStartedAt": t.ts as f64, "turnNumber": n, "input": input, "messageId": ev.data["messageId"], "foregroundExecutionId": format!("runtime_command_{}", n + 1), "queryId": q}), &mut fresh);
+                    let mut p = json!({"executionStartedAt": t.ts as f64, "turnNumber": n, "input": input, "messageId": ev.data["messageId"], "foregroundExecutionId": format!("runtime_command_{}", n + 1), "queryId": q});
+                    // o127: round-trip the send intent's refs onto turn.started so the userInput row
+                    // can carry them; absent entirely when the send had none (plain sends unchanged).
+                    for k in ["attachments", "conversationQuotes"] {
+                        if let Some(v) = ev.data.get(k) { p[k] = v.clone(); }
+                    }
+                    self.push(t.ts, "turn.started", p, &mut fresh);
                 }
             }
             "text.delta" | "reasoning.delta" => {

@@ -237,6 +237,11 @@ impl V4Bridge {
                     let rid = st.next;
                     st.next += 1;
                     let mut extra = json!({"kind": "userInput", "origin": "realUser", "text": text});
+                    // o127: attachments/conversationQuotes ride turn.started (engine o127); the app
+                    // round-trips them into editUserQuery. Keys absent when the send had none.
+                    for k in ["attachments", "conversationQuotes"] {
+                        if let Some(v) = d.get(k) { extra[k] = v.clone(); }
+                    }
                     if let Some(i) = st.pending_sources.iter().position(|(t, _)| *t == text) {
                         let (_, src) = st.pending_sources.remove(i);
                         extra["source"] = src;
@@ -836,5 +841,28 @@ mod source_tests {
         let b = V4Bridge::new();
         let d = run1(&b, ev("usage", 1, json!({"turnId": "t1", "usage": {"inputTokens": 5}})));
         assert!(usage_patch(&d).is_none());
+    }
+    fn user_input_row(d: &[Delta]) -> Option<Value> {
+        d.iter().find_map(|x| match x {
+            Delta::RowAppended { row } if row.kind == crate::frame::RowKind::UserInput => Some(Value::Object(row.rest.clone())),
+            _ => None,
+        })
+    }
+    #[test]
+    fn user_input_row_carries_attachments_and_quotes_together() {
+        let b = V4Bridge::new();
+        let atts = json!([{"ref": "art-1", "fileName": "a.png", "mime": "image/png", "bytes": 10}]);
+        let quotes = json!([{"kind": "message", "text": "quoted"}]);
+        let d = run1(&b, ev("turn.started", 1, json!({"input": "look", "attachments": atts, "conversationQuotes": quotes})));
+        let r = user_input_row(&d).expect("userInput row");
+        assert_eq!(r["attachments"], atts);
+        assert_eq!(r["conversationQuotes"], quotes);
+    }
+    #[test]
+    fn user_input_row_omits_refs_keys_when_the_send_had_none() {
+        let b = V4Bridge::new();
+        let d = run1(&b, ev("turn.started", 1, json!({"input": "plain"})));
+        let r = user_input_row(&d).expect("userInput row");
+        assert!(r.get("attachments").is_none() && r.get("conversationQuotes").is_none(), "plain sends stay byte-identical: {r}");
     }
 }

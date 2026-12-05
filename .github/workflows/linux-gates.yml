@@ -194,7 +194,7 @@ jobs:
         # rather than added to the multi-package line above, where it would have
         # to apply to crates that do not have it.
         working-directory: backend
-        run: cargo test --no-fail-fast -p reev-agent-tools --lib --features quickjs
+        run: cargo test --no-fail-fast -p reev-agent-tools --lib --tests --features quickjs,auth
       - name: cargo test data and safety crates
         # Ordered by what a failure costs. reev-data first: migrations, backup
         # roundtrip, crash migrate, downgrade, golden - data loss is the most
@@ -230,6 +230,13 @@ jobs:
             n=$(grep -rho --include=*.rs '#\[test\]' "$d" 2>/dev/null | wc -l)
             [ "$n" -eq 0 ] && echo "  $(basename "$d")"
           done
+          echo "--- #[ignore] tests, by design and NOT a skipped gate (timing runs, no regression assertion):"
+          echo "  reev-agent-tools: search_bench, tools_latency"
+          echo "  reev-snapshots: dedupe_bench, restore_bench"
+          echo "  A count that jumps to zero is the failure mode this guards: total #[test] in the workspace below."
+          total=$(grep -rho --include=*.rs '#\[test\]' crates/ 2>/dev/null | wc -l)
+          echo "  workspace total #[test]: $total"
+          if [ "$total" -lt 400 ]; then echo "::error::workspace #[test] total is $total, below the 400 floor - a run that executes nothing must not look green"; exit 1; fi
       - name: reev-android shipping config
         # The APK ships --no-default-features (codemagic.yaml), where
         # reev-supervisor is an optional dep behind the node feature while

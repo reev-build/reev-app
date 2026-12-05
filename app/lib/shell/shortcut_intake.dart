@@ -8,6 +8,7 @@ import 'package:reev_state/reev_state.dart';
 
 import '../router.dart';
 import '../screens/active_composer_base.dart';
+import '../sidebar/sidebar.dart' show sanitizeSessionTitle;
 import 'app_state.dart';
 import 'services.dart' show draftSessionProvider;
 

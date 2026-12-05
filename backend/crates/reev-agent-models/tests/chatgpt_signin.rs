@@ -96,13 +96,13 @@ fn begin_returns_an_authorize_url_and_complete_rejects_bad_callbacks_without_sav
     assert_eq!(out["status"], "error", "{out}");
     assert_eq!(out["code"], "chatgpt.denied", "{out}");
     assert_eq!(r.si.status()["signedIn"], false);
-    let b = r.si.call("provider.auth.chatgpt.begin", &json!({"redirectUri": "http://127.0.0.1:49152/auth/callback"})).unwrap();
+    let b = r.si.call("provider.auth.chatgpt.begin", &json!({"redirectUri": "http://127.0.0.1:0/auth/callback"})).unwrap();
     let url = b["authorizeUrl"].as_str().unwrap();
     let state = b["state"].as_str().unwrap().to_string();
     assert!(url.starts_with("https://auth.openai.com/") && url.contains("code_challenge_method=S256") && url.contains(&state), "{url}");
     assert!(!url.contains("code_verifier") && !b.to_string().contains("verifier"), "the PKCE verifier never leaves the hub");
     assert_eq!(r.si.status()["pending"], 1);
-    // explicit redirect on a free port: the engine binds it too
+    // explicit redirect on port 0: the engine binds an ephemeral port (a fixed port flakes on a busy runner)
     assert_eq!(b["loopback"], true);
     // unknown state
     assert!(r.si.complete(&json!({"state": "nope", "callback": "code=x&state=nope"})).unwrap_err().contains("unknown"));
@@ -112,7 +112,7 @@ fn begin_returns_an_authorize_url_and_complete_rejects_bad_callbacks_without_sav
     // pending is single use even after a failure
     assert!(r.si.complete(&json!({"state": state, "callback": format!("code=x&state={state}")})).unwrap_err().contains("unknown"));
     // state mismatch inside the callback
-    let b2 = r.si.begin(&json!({"redirectUri": "http://127.0.0.1:49152/auth/callback"})).unwrap();
+    let b2 = r.si.begin(&json!({"redirectUri": "http://127.0.0.1:0/auth/callback"})).unwrap();
     let s2 = b2["state"].as_str().unwrap();
     let e = r.si.complete(&json!({"state": s2, "callback": "code=x&state=other"})).unwrap_err();
     assert!(e.to_lowercase().contains("state"), "{e}");
@@ -138,8 +138,8 @@ fn status_and_sign_out_never_expose_tokens() {
 #[test]
 fn too_many_open_sign_ins_are_refused() {
     let r = rig(Target::Official);
-    for _ in 0..8 { r.si.begin(&json!({"redirectUri": "http://127.0.0.1:49152/auth/callback"})).unwrap(); }
-    assert!(r.si.begin(&json!({"redirectUri": "http://127.0.0.1:49152/auth/callback"})).unwrap_err().contains("too many"));
+    for _ in 0..8 { r.si.begin(&json!({"redirectUri": "http://127.0.0.1:0/auth/callback"})).unwrap(); }
+    assert!(r.si.begin(&json!({"redirectUri": "http://127.0.0.1:0/auth/callback"})).unwrap_err().contains("too many"));
 }
 
 fn rig_codex() -> Rig {
@@ -323,6 +323,7 @@ fn account_view_entries_list_only_entitled_plan_models() {
     assert_eq!(v[0]["providerId"], json!(PLAN_PROVIDER_ID));
     let ids: Vec<&str> = v[0]["models"].as_array().unwrap().iter().filter_map(|m| m["modelId"].as_str()).collect();
     assert_eq!(ids, ["gpt-5-codex", "gpt-5"], "the stub catalog's ids, in its order");
+    assert_eq!(v[0]["discovery"], json!({"state": "ok"}), "a fetched catalog publishes its state on the entry");
 }
 
 /// d269: the settings view row for a model carries that model's `discovery` section, so the page can show the
@@ -365,7 +366,13 @@ fn a_failed_catalog_fetch_lists_no_models_but_the_provider_stays_entitled() {
     r.auth.save(PROVIDER_KEY, &tok("chatgpt", &["openid"], 3600)).unwrap();
     r.rt.refresh("t");
     assert!(listed(&r).is_empty(), "no hardcoded fallback: nothing to list");
-    assert!(reev_agent_models::runtime::account_provider_view_entries(&r.dir).is_empty());
+    // The entitled account keeps its entry with an empty model list and the reason the fetch failed, so the
+    // settings row exists and can say why instead of vanishing into the card's empty state.
+    let v = reev_agent_models::runtime::account_provider_view_entries(&r.dir);
+    assert_eq!(v.len(), 1, "an entitled provider keeps its entry even with an empty catalog");
+    assert_eq!(v[0]["providerId"], json!(PLAN_PROVIDER_ID));
+    assert_eq!(v[0]["models"], json!([]));
+    assert_eq!(v[0]["discovery"], json!({"state": "failed", "code": "http_403", "message": "ChatGPT refused to list its models."}));
     // The provider itself is still entitled with an empty list, so Discover models can fill it later.
     let src = ChatGptAccountSource::new(r.auth.clone(), &r.dir, Target::CodexPlan).with_catalog(Arc::new(|_, _| Err("x".into())));
     use reev_agent_models::runtime::AccountSource;

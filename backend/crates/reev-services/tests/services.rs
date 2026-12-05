@@ -669,3 +669,22 @@ fn model_config_keys_whitelist_and_new_flags() {
     s.call("provider-settings", "addPersonalModel", &[json!(pid), json!("m3"), json!({})]).unwrap();
     s.call("provider-settings", "addPersonalModel", &[json!(pid), json!("m4"), json!({"useRecommendedConfig": true, "contextWindow": 1000})]).unwrap();
 }
+
+#[test]
+fn an_entitled_account_with_an_empty_catalog_keeps_its_settings_row_but_stays_out_of_the_picker() {
+    let d = tempfile::tempdir().unwrap();
+    let s = svc(&d);
+    s.set_account_models(std::sync::Arc::new(|| {
+        vec![json!({"providerId": "account:chatgpt-plan", "providerName": "ChatGPT plan", "models": [],
+                    "discovery": {"state": "failed", "code": "http_403", "message": "ChatGPT refused to list its models."}})]
+    }));
+    // the settings row exists and says why the list is empty
+    let v = s.call("provider-settings", "getView", &[]).unwrap();
+    let row = v["providers"].as_array().unwrap().iter().find(|p| p["providerId"] == "account:chatgpt-plan").expect("the account keeps its row");
+    assert_eq!(row["models"], json!([]));
+    assert_eq!(row["config"]["discovery"]["code"], json!("http_403"), "provider-level discovery next to access, mirroring the rule");
+    assert_eq!(row["config"]["access"]["type"], json!("account"));
+    // the picker stays honest: nothing to pick, no entry
+    let v = s.call("model-selection", "getView", &[]).unwrap();
+    assert!(v["providers"].as_array().unwrap().iter().all(|p| p["providerId"] != "account:chatgpt-plan"), "an empty catalog is not pickable");
+}

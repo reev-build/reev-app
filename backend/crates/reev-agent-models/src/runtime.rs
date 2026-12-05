@@ -35,9 +35,11 @@ pub fn account_provider_view_entries(dir: &ProviderDirectory) -> Vec<Value> {
                         .collect()
                 })
                 .unwrap_or_default();
-            json!({"providerId": p["providerId"], "providerName": p["providerName"], "models": models})
+            // Provider-level discovery (ok / failed with code and message / signed out) rides the entry, so an
+            // entitled account whose catalog is empty keeps its entry and can say why. The picker skips empty
+            // entries on its own (model_selection_view).
+            json!({"providerId": p["providerId"], "providerName": p["providerName"], "models": models, "discovery": p["config"].get("discovery").cloned().unwrap_or(Value::Null)})
         })
-        .filter(|p| !p["models"].as_array().is_some_and(|m| m.is_empty()))
         .collect()
 }
 

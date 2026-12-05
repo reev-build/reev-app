@@ -331,7 +331,8 @@ impl ProviderConfigService {
     /// model-selection view already lists; a model's config is the personal overlay keyed by
     /// providerId+modelId (`setPersonalModelConfig` accepts account providers, so the model editor's
     /// reasoning levels land here). No row while the account is not entitled: the same fail-closed rule
-    /// as the picker.
+    /// as the picker. An entitled account whose catalog is empty keeps its row: the provider-level discovery
+    /// (state, code, message) sits in `config.discovery`, mirroring the account rule, so the card can say why.
     fn account_view_entries(&self, d: &Doc) -> Vec<Value> {
         let models = self.account_models.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let Some(models) = models else { return vec![] };
@@ -365,7 +366,7 @@ impl ProviderConfigService {
                     "providerName": p["providerName"],
                     "enabled": true,
                     "account": account,
-                    "config": {"access": access},
+                    "config": {"access": access, "discovery": p.get("discovery").cloned().unwrap_or(Value::Null)},
                     "models": rows,
                 }))
             })
@@ -838,7 +839,12 @@ impl ProviderConfigService {
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
             .map(|f| f())
-            .unwrap_or_default();
+            .unwrap_or_default()
+            .into_iter()
+            // An entitled account whose catalog is empty (or failed) keeps its settings row with the reason,
+            // but there is nothing to pick: the picker skips it, the same rule personal providers follow below.
+            .filter(|p| !p["models"].as_array().is_some_and(|m| m.is_empty()))
+            .collect();
         let v = view(&d);
         let doc_providers: Vec<Value> = v["providers"]
             .as_array()

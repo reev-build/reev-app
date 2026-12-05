@@ -246,16 +246,27 @@ class _SuggestionChips extends ConsumerWidget {
           () => onOpenAutomations!(),
         ),
     ];
-    return SingleChildScrollView(
-      key: const ValueKey('home.suggestions'),
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          for (final (icon, label, onTap) in items) ...[
-            _SuggestionChip(icon: icon, label: label, onTap: onTap),
-            if (icon != items.last.$1) const SizedBox(width: 16.7),
-          ],
-        ],
+    return LayoutBuilder(
+      builder: (context, cons) => SingleChildScrollView(
+        key: const ValueKey('home.suggestions'),
+        scrollDirection: Axis.horizontal,
+        child: ConstrainedBox(
+          // Reference ConversationDraftSuggestedPrompts: `mx-auto w-max`, so
+          // the group is centred while it fits and scrolls from the left
+          // edge when it does not.
+          constraints: BoxConstraints(minWidth: cons.maxWidth),
+          child: Center(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (icon, label, onTap) in items) ...[
+                  _SuggestionChip(icon: icon, label: label, onTap: onTap),
+                  if (icon != items.last.$1) const SizedBox(width: 16),
+                ],
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -288,9 +299,9 @@ class _SuggestionChip extends StatelessWidget {
           child: Center(
             child: Container(
               height: 32,
-              padding: const EdgeInsetsDirectional.only(start: 14.7, end: 14.7),
+              padding: const EdgeInsetsDirectional.only(start: 12, end: 12),
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(6.2),
+                borderRadius: BorderRadius.circular(8),
                 border: Border.all(
                     color: dark ? const Color(0xFF1F1F1F) : colors.border),
               ),
@@ -298,18 +309,22 @@ class _SuggestionChip extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(icon,
-                      size: 14,
-                      color: dark
-                          ? const Color(0xFFB2B2B2)
-                          : colors.foregroundSubtle),
-                  const SizedBox(width: 8.7),
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.typography.sm.copyWith(
-                      fontSize: 13.3,
-                      color: dark ? const Color(0xFFB2B2B2) : colors.foreground,
+                      size: 16,
+                      color: (dark
+                              ? const Color(0xFFB2B2B2)
+                              : colors.foregroundSubtle)
+                          .withValues(alpha: 0.7)),
+                  const SizedBox(width: 6),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 256),
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.typography.sm.copyWith(
+                        fontSize: 13.3,
+                        color: dark ? const Color(0xFFB2B2B2) : colors.foreground,
+                      ),
                     ),
                   ),
                 ],

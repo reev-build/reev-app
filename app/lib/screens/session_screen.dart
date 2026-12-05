@@ -15,6 +15,7 @@ import '../l10n/app_localization.dart';
 import 'quota_text.dart';
 import '../router.dart';
 import '../shell/hub_boot.dart';
+import '../shell/model_registry_hub.dart';
 import '../shell/db_profile_hub.dart';
 import '../shell/app_state.dart';
 import '../shell/followup_sync.dart';
@@ -134,8 +135,23 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       // Model-config error banner: its action opens the same picker sheet the
       // composer's model chip uses (client action, so the sheet is built the
       // one way for both).
-      modelPickerFn: () =>
-          handleClientAction({'type': 'openModelPicker', 'sessionId': id}),
+      // The banner's action opens the composer's model menu (the model pill
+      // menu, where the reasoning levels sit), falling back to the picker
+      // sheet when no composer is mounted for this session.
+      modelPickerFn: () {
+        final b = ref.read(activeComposerBaseProvider);
+        final open = b == null
+            ? null
+            : ref
+                .read(composerModelMenuProvider(
+                    ComposerKey(b.workspace, b.scope, id)))
+                .open;
+        if (open != null) {
+          open();
+          return;
+        }
+        handleClientAction({'type': 'openModelPicker', 'sessionId': id});
+      },
       modelActionLabelFn: () => mounted ? context.r.chatToolbarModelLabel : null,
       // A reasoning-level rejection is the model's own limitation: say it in
       // the user's language and offer the model editor, never echo the
@@ -635,6 +651,10 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
             ComposerKey(base.workspace, base.scope, widget.sessionId)),
         onClientAction: (a) => handleClientAction(a),
         onManageModels: () => openModelSetup(context),
+        // Levels saved in the model editor land in the live registry catalog;
+        // re-read it when the menu opens so no restart is needed.
+        onModelMenuOpened: () =>
+            ref.invalidate(registryModelCatalogProvider),
         accessControl: AccessModeDropdown(
           key: const Key('access-mode'),
           current: slot.state.mode,

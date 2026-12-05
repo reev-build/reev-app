@@ -355,9 +355,14 @@ void main() {
       name: 'session.updated',
       payload: {
         'kind': 'model_error',
+        // The real shape: the code rides in detail.kind, the message is plain
+        // English and carries no code (engine.rs:1486 -> wire.rs:623-625).
         'detail': {
+          'kind': 'reasoning-level-missing',
           'message':
-              "reasoning-level-missing: reasoning level 'enabled' is not available; allowed: disabled, enabled",
+              "stub-levels-multi requires a reasoning level (allowed: low, medium, high); pick one in the model settings",
+          'retryable': false,
+          'permanent': true,
         },
       }
     ));
@@ -378,15 +383,22 @@ void main() {
       name: 'session.updated',
       payload: {
         'kind': 'model_error',
-        'detail': {'message': 'reasoning-level-missing: no such level'},
+        'detail': {
+          'kind': 'reasoning-level-missing',
+          'message':
+              "stub-levels-multi requires a reasoning level (allowed: low, medium, high); pick one in the model settings",
+        },
       }
     ));
     await Future<void>.delayed(Duration.zero);
     events.add((
       name: 'turn.failed',
+      // wire.rs:613 rebuilds turn.failed without a code: the message is the
+      // only place the code can appear on that path.
       payload: {
         'error': {
-          'message': 'model error (reasoning-level-missing: no such level)',
+          'message': 'model error (reasoning-level-missing): '
+              'stub-levels-multi requires a reasoning level',
         },
       }
     ));
@@ -406,7 +418,8 @@ void main() {
       name: 'turn.failed',
       payload: {
         'error': {
-          'message': 'model error (reasoning-level-not-supported: no levels)',
+          'message': 'model error (reasoning-level-not-supported): '
+              'stub-levels-multi takes no reasoning level',
         },
       }
     ));

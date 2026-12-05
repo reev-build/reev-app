@@ -29,7 +29,35 @@ Future<ModelCatalog?> _fetch(HostRpc rpc) async {
       // provider-settings getView.
       final cfg = m['config'] is Map ? m['config'] as Map : const {};
       final label = '${cfg['displayName'] ?? ''}';
-      models.add(ModelOption(pid, mid, label.isEmpty ? mid : label));
+      // Reasoning levels live at config.optionSpecs.reasoningLevel.values
+      // (plain wire ids, no labels). This view is the live one: the session
+      // snapshot's settings only carry levels after the session is rebuilt,
+      // which is why a level saved in the model editor used to need a restart
+      // before the composer offered it (device, 48bd2be).
+      final specs = cfg['optionSpecs'];
+      final rl = specs is Map ? specs['reasoningLevel'] : null;
+      final rawVals = rl is Map && rl['values'] is List
+          ? rl['values'] as List
+          : const [];
+      final vals = [
+        for (final v in rawVals)
+          if (v is String && v.isNotEmpty) v,
+      ];
+      // Optional sibling `map`: "low=minimal,..." (wire value -> display).
+      final rawMap = rl is Map ? rl['map'] : null;
+      final shown = <String, String>{};
+      if (rawMap is String) {
+        for (final part in rawMap.split(RegExp(r'[,;\n]'))) {
+          final i = part.indexOf('=');
+          if (i > 0) {
+            final k = part.substring(0, i).trim(), v = part.substring(i + 1).trim();
+            if (k.isNotEmpty && v.isNotEmpty) shown[k] = v;
+          }
+        }
+      }
+      models.add(ModelOption(pid, mid, label.isEmpty ? mid : label,
+          thoughtValues: vals,
+          thoughtLevels: [for (final v in vals) shown[v] ?? v]));
     }
   }
   if (providers.isEmpty) return null;

@@ -178,7 +178,14 @@ class StateSessionController implements pane.SessionPaneController {
     'reasoning-level-not-supported',
   ];
 
-  static String? _levelCode(String raw) {
+  /// The engine puts the code in `detail.kind`, never in the message
+  /// (engine.rs:1486 -> wire.rs:623-625). Matching the message was the reason
+  /// the banner never fired on a real payload: only the fixtures carried the
+  /// code there. turn.failed is rebuilt without a kind, so the message stays
+  /// as a fallback for that path.
+  static String? _levelCode(String? kind, String raw) {
+    final k = (kind ?? '').trim();
+    if (_levelCodes.contains(k)) return k;
     for (final c in _levelCodes) {
       if (raw.contains(c)) return c;
     }
@@ -293,7 +300,9 @@ class StateSessionController implements pane.SessionPaneController {
     if (detail is! Map) return;
     if (p['kind'] == 'model_error') {
       final raw = '${detail['message'] ?? ''}';
-      final lvl = _levelCode(raw);
+      // detail.kind carries the engine's code (reasoning-level-missing and
+      // friends); p['kind'] is the envelope ('model_error').
+      final lvl = _levelCode('${detail['kind'] ?? ''}', raw);
       if (lvl != null) {
         _setReasoningLevelBanner(lvl);
         return;

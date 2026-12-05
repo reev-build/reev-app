@@ -11,6 +11,7 @@ import 'package:reev_state/reev_state.dart' hide Row;
 import 'catalog.dart';
 import 'context_usage.dart';
 import 'flow.dart';
+import 'model_menu.dart';
 import 'pill_menu.dart';
 import 'port.dart';
 import 'suggestions.dart';
@@ -103,7 +104,13 @@ class ReevComposerView extends ConsumerStatefulWidget {
     this.onClientAction,
     this.onSent,
     this.onManageModels,
+    this.onModelMenuOpened,
   });
+
+  /// Fired when the model menu opens. The app refreshes its live model
+  /// catalog here, so reasoning levels saved in the model editor appear in
+  /// this session instead of after a force-stop.
+  final VoidCallback? onModelMenuOpened;
   final ComposerKey composerKey;
 
   /// Opens model/provider settings. Shown as a "Manage models" entry in the
@@ -538,6 +545,13 @@ class _State extends ConsumerState<ReevComposerView> {
     _setControllerText(ref.read(composerDraftProvider(_k.scope)).text);
   }
 
+  /// Opened by the host through [composerModelMenuProvider] (the model-config
+  /// banner's action) as well as by the user tapping the pill.
+  final _modelMenuKey = GlobalKey<PopupMenuButtonState<String>>();
+
+  /// Last model+level auto-applied by the reconcile above (one per model).
+  String? _levelReconciled;
+
   void _pickModel(ModelCatalog catalog, ComposerDraftNotifier draftN, ModelOption m) {
     draftN.selectModel(catalog, m);
     final sid = _k.sessionId;
@@ -600,6 +614,34 @@ class _State extends ConsumerState<ReevComposerView> {
 
     final sel = resolveSelection(
         catalog, draft.modelSelection ?? currentSelectionFromSettings(settings, catalog));
+    // A model whose levels only now show up (levels saved in the model editor
+    // for an already-selected model) has no level chosen, and the engine
+    // refuses the send until there is one. Reference rule: a model with levels
+    // is used at its highest level; apply it once per model so the next send
+    // carries it, without a restart.
+    if (sel != null) {
+      final m0 = catalog
+          .modelsOf(sel.providerId)
+          .where((m) => m.id == sel.modelId)
+          .firstOrNull;
+      final top = m0 == null || m0.thoughtLevels.isEmpty
+          ? null
+          : m0.thoughtLevels.length - 1;
+      if (top != null && sel.thoughtIndex == null) {
+        final tag = '${sel.providerId}|${sel.modelId}|$top';
+        if (_levelReconciled != tag) {
+          _levelReconciled = tag;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            final n = ref.read(composerDraftProvider(_k.scope).notifier);
+            n.selectThought(sel, top);
+            if (_k.sessionId != null) {
+              unawaited(commitModelConfig(ref, _k.sessionId!, m0!, thoughtIndex: top));
+            }
+          });
+        }
+      }
+    }
     final draftN = ref.read(composerDraftProvider(_k.scope).notifier);
     final usage = _k.sessionId == null
         ? null
@@ -636,7 +678,22 @@ class _State extends ConsumerState<ReevComposerView> {
             final fold = widget.cardStyle != null && cur.thoughtLevels.length >= 2;
             final st = widget.cardStyle;
             final ti = sel.thoughtIndex;
+            // The banner's action opens this menu, so the host needs a handle.
+            ref.read(composerModelMenuProvider(_k)).open = () {
+              final st = _modelMenuKey.currentState;
+              if (st != null) st.showButtonMenu();
+            };
             return ComposerPillMenu<String>(
+              menuKey: _modelMenuKey,
+              onOpened: () {
+                widget.onModelMenuOpened?.call();
+                // Re-register: the menu may have opened from the host while
+                // the pill was rebuilt.
+                ref.read(composerModelMenuProvider(_k)).open = () {
+                  final st = _modelMenuKey.currentState;
+                  if (st != null) st.showButtonMenu();
+                };
+              },
               semanticLabel: l.model,
               selected: '${sel.providerId}|${sel.modelId}',
               triggerLabel: cur.label,

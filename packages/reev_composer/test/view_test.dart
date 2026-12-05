@@ -74,6 +74,7 @@ class H {
   final clock = FakeClock();
   late final ProviderContainer c;
   late final ConversationSnapshot snap;
+  int menuOpened = 0;
 
   Future<void> mount(WidgetTester tester,
       {bool dark = true, TextDirection dir = TextDirection.ltr, double scale = 1, double width = 390, double height = 700, bool usage = false}) async {
@@ -95,7 +96,11 @@ class H {
             alignment: Alignment.bottomCenter,
             child: Padding(
               padding: const EdgeInsets.all(12),
-              child: ReevComposerView(composerKey: key, labels: labels(dir == TextDirection.rtl)),
+              child: ReevComposerView(
+                composerKey: key,
+                labels: labels(dir == TextDirection.rtl),
+                onModelMenuOpened: () => menuOpened++,
+              ),
             ),
           ),
         ),
@@ -562,5 +567,47 @@ void main() {
     await h.mount(tester, dir: TextDirection.rtl);
     expect(tester.takeException(), isNull);
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/composer_running_rtl.png'));
+  });
+
+  testWidgets('a model with levels offers them beside the model, current one marked',
+      (tester) async {
+    // Device 48bd2be: levels configured, composer offered none. With levels
+    // visible the model is usable: the highest is active by default and the
+    // pill changes it.
+    final h = H();
+    await h.mount(tester);
+    expect(find.bySemanticsLabel(RegExp('^Thinking')), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel(RegExp('^Thinking')));
+    await tester.pumpAndSettle();
+    expect(find.text('High'), findsWidgets);
+    await tester.tap(find.text('Low').last);
+    await tester.pumpAndSettle();
+    expect(h.c.read(composerDraftProvider(scope)).modelSelection?['thought'], 1);
+  });
+
+  testWidgets('levels that appear for an already-selected model apply without a restart',
+      (tester) async {
+    // A saved model selection with no level (levels were saved later) is
+    // exactly the state that blocked the send on the device. The highest
+    // level is applied and committed once, so the next send carries it.
+    final h = H();
+    h.c.read(composerDraftProvider(scope).notifier).update((d) => d.copyWith(
+        modelSelection: {'providerId': 'zai', 'modelId': 'glm'}));
+    await h.mount(tester);
+    await tester.pump();
+    expect(h.c.read(composerDraftProvider(scope)).modelSelection?['thought'], 3);
+  });
+
+  testWidgets('the host can open the model menu (banner action) and the open hook fires',
+      (tester) async {
+    final h = H();
+    await h.mount(tester);
+    final handle = h.c.read(composerModelMenuProvider(key));
+    expect(handle.open, isNotNull);
+    handle.open!();
+    await tester.pumpAndSettle();
+    // The menu is up: the manage entry is part of it.
+    expect(find.text('GLM-4.6'), findsWidgets);
+    expect(h.menuOpened, greaterThan(0));
   });
 }

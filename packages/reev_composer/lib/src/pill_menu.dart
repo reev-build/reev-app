@@ -18,7 +18,17 @@ class ComposerPillMenu<T> extends StatelessWidget {
     this.chevronSize = 18,
     this.collapsed = false,
     this.collapsedColor,
+    this.menuKey,
+    this.onOpened,
   });
+
+  /// Lets the host open this menu from elsewhere (the model-config banner's
+  /// action opens the model menu, so the level rows are one tap away).
+  final GlobalKey<PopupMenuButtonState<T>>? menuKey;
+
+  /// Fired when the menu opens: the host refreshes its model catalog there, so
+  /// a level saved in the model editor shows up without an app restart.
+  final VoidCallback? onOpened;
   /// Focused home composer: the trigger shrinks to a cube icon plus a green
   /// bar (old app). Still opens the same menu.
   final bool collapsed;
@@ -40,7 +50,9 @@ class ComposerPillMenu<T> extends StatelessWidget {
     final type = context.typography;
     final current = options.firstWhere((o) => o.value == selected, orElse: () => options.first);
     return PopupMenuButton<T>(
+      key: menuKey,
       tooltip: semanticLabel,
+      onOpened: onOpened,
       onSelected: onSelected,
       color: const Color(0x00000000),
       elevation: 0,

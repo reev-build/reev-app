@@ -1532,7 +1532,11 @@ impl Engine {
                     start_ms: rec_t0,
                     end_ms: now_ms(),
                     model: req.model_selection.as_ref().and_then(|sel| sel["modelId"].as_str()).map(str::to_string).or_else(|| req.model.clone()).unwrap_or_default(),
-                    effort: req.thought_level.clone().unwrap_or_default(),
+                    // The level that actually went out: the session's own level, else the one the
+                    // selection carried. Recording req.thought_level alone wrote "" for every session
+                    // whose level came from the selection, so effort diagnostics read empty while a
+                    // level was being sent.
+                    effort: req.thought_level.clone().or_else(|| req.model_selection.as_ref().and_then(|s| s.pointer("/options/reasoningLevel")).and_then(Value::as_str).map(String::from)).unwrap_or_default(),
                     input_tokens: step_usage.input_tokens,
                     cache_read_tokens: step_usage.cache_read_tokens,
                     cache_creation_tokens: step_usage.cache_creation,

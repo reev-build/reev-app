@@ -64,8 +64,23 @@ jobs:
           - { name: x64-demo, platform: android-x64, defines: "--dart-define=REEV_DEMO=true" }
           - { name: x64, platform: android-x64, defines: "" }
           - { name: x64-review, platform: android-x64, defines: "--dart-define=REEV_DEMO=true --dart-define=REEV_DEMO_ROUTE=review" }
+    # One fixed signing key for every APK: see app/android/app/build.gradle.kts.
+    env:
+      REEV_KEYSTORE_PASSWORD: ${{ secrets.REEV_KEYSTORE_PASSWORD }}
+      REEV_KEY_ALIAS: ${{ secrets.REEV_KEY_ALIAS }}
+      REEV_KEY_PASSWORD: ${{ secrets.REEV_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
+      - name: release signing keystore
+        env:
+          REEV_KEYSTORE_B64: ${{ secrets.REEV_KEYSTORE_B64 }}
+        run: |
+          set -e
+          if [ -z "$REEV_KEYSTORE_B64" ]; then echo "FAIL: REEV_KEYSTORE_B64 secret is missing"; exit 1; fi
+          mkdir -p "$RUNNER_TEMP/ks"
+          printf '%s' "$REEV_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/ks/reev-release.p12"
+          test -s "$RUNNER_TEMP/ks/reev-release.p12"
+          echo "REEV_KEYSTORE_PATH=$RUNNER_TEMP/ks/reev-release.p12" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
       - uses: subosito/flutter-action@v2
@@ -97,6 +112,10 @@ jobs:
         working-directory: app
         run: flutter build apk --release --target-platform ${{ matrix.platform }} ${{ matrix.defines }}
       - run: cp app/build/app/outputs/flutter-apk/app-release.apk reev-${{ matrix.name }}-release.apk && ls -la reev-*-release.apk
+      - name: signing guard
+        run: |
+          app/android/scripts/check_apk_signing.sh reev-${{ matrix.name }}-debug.apk
+          app/android/scripts/check_apk_signing.sh reev-${{ matrix.name }}-release.apk
       - name: ABI guard
         run: |
           app/android/scripts/check_apk_abis.sh reev-${{ matrix.name }}-debug.apk "x86_64"
@@ -112,8 +131,23 @@ jobs:
       matrix:
         include:
           - { name: arm64, platform: android-arm64, defines: "" }
+    # One fixed signing key for every APK: see app/android/app/build.gradle.kts.
+    env:
+      REEV_KEYSTORE_PASSWORD: ${{ secrets.REEV_KEYSTORE_PASSWORD }}
+      REEV_KEY_ALIAS: ${{ secrets.REEV_KEY_ALIAS }}
+      REEV_KEY_PASSWORD: ${{ secrets.REEV_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
+      - name: release signing keystore
+        env:
+          REEV_KEYSTORE_B64: ${{ secrets.REEV_KEYSTORE_B64 }}
+        run: |
+          set -e
+          if [ -z "$REEV_KEYSTORE_B64" ]; then echo "FAIL: REEV_KEYSTORE_B64 secret is missing"; exit 1; fi
+          mkdir -p "$RUNNER_TEMP/ks"
+          printf '%s' "$REEV_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/ks/reev-release.p12"
+          test -s "$RUNNER_TEMP/ks/reev-release.p12"
+          echo "REEV_KEYSTORE_PATH=$RUNNER_TEMP/ks/reev-release.p12" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
       - uses: subosito/flutter-action@v2
@@ -145,9 +179,43 @@ jobs:
         working-directory: app
         run: flutter build apk --release --target-platform ${{ matrix.platform }} ${{ matrix.defines }}
       - run: cp app/build/app/outputs/flutter-apk/app-release.apk reev-${{ matrix.name }}-release.apk && ls -la reev-*-release.apk
+      - name: signing guard
+        run: |
+          app/android/scripts/check_apk_signing.sh reev-${{ matrix.name }}-debug.apk
+          app/android/scripts/check_apk_signing.sh reev-${{ matrix.name }}-release.apk
       - name: ABI guard
         run: |
           app/android/scripts/check_apk_abis.sh reev-${{ matrix.name }}-debug.apk "arm64-v8a"
           app/android/scripts/check_apk_abis.sh reev-${{ matrix.name }}-release.apk "arm64-v8a"
       - uses: actions/upload-artifact@v4
         with: { name: "reev-${{ matrix.name }}-release", path: "reev-${{ matrix.name }}-release.apk", retention-days: 7 }
+  # The publish gate. Every published APK must carry ONE certificate, and it
+  # must not be the Android debug key: a build that fails here must never reach
+  # a phone, whatever its artifacts look like. This is what makes "installs over
+  # the previous build" true instead of a claim in a release note.
+  publish-guard:
+    needs: [apk-x64, apk-arm64]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: "reev-*"
+          path: guard
+          merge-multiple: true
+      - name: all four published APKs share one non-debug certificate
+        run: |
+          set -e
+          ls -l guard
+          ref=""
+          for f in guard/reev-x64-release.apk guard/reev-x64-debug.apk guard/reev-arm64-release.apk guard/reev-arm64-debug.apk; do
+            [ -f "$f" ] || { echo "FAIL: missing $f"; exit 1; }
+            got="$(app/android/scripts/check_apk_signing.sh "$f" | sed -n 's/^CERT_SHA256=//p')"
+            if [ -z "$ref" ]; then ref="$got"; echo "reference certificate: $ref"; fi
+            [ "$got" = "$ref" ] || { echo "FAIL: $f certificate $got != $ref"; exit 1; }
+          done
+          echo "OK: all four APKs carry certificate $ref"
+          {
+            echo "## publish guard"
+            echo "All four APKs carry certificate \`$ref\` (not the Android debug key)."
+          } >> "$GITHUB_STEP_SUMMARY"

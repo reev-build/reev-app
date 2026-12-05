@@ -15,8 +15,24 @@ jobs:
   apk-universal-debug:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # Same fixed signing key as the published builds: a debug APK has to install
+    # over an earlier copy too. See app/android/app/build.gradle.kts.
+    env:
+      REEV_KEYSTORE_PASSWORD: ${{ secrets.REEV_KEYSTORE_PASSWORD }}
+      REEV_KEY_ALIAS: ${{ secrets.REEV_KEY_ALIAS }}
+      REEV_KEY_PASSWORD: ${{ secrets.REEV_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
+      - name: release signing keystore
+        env:
+          REEV_KEYSTORE_B64: ${{ secrets.REEV_KEYSTORE_B64 }}
+        run: |
+          set -e
+          if [ -z "$REEV_KEYSTORE_B64" ]; then echo "FAIL: REEV_KEYSTORE_B64 secret is missing"; exit 1; fi
+          mkdir -p "$RUNNER_TEMP/ks"
+          printf '%s' "$REEV_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/ks/reev-release.p12"
+          test -s "$RUNNER_TEMP/ks/reev-release.p12"
+          echo "REEV_KEYSTORE_PATH=$RUNNER_TEMP/ks/reev-release.p12" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@1.90.0
         with: { targets: "aarch64-linux-android,x86_64-linux-android" }
       - uses: nttld/setup-ndk@v1
@@ -71,6 +87,7 @@ jobs:
         run: |
           cp app/build/app/outputs/flutter-apk/app-debug.apk reev-universal-debug.apk
           app/android/scripts/check_apk_abis.sh reev-universal-debug.apk "arm64-v8a x86_64"
+          app/android/scripts/check_apk_signing.sh reev-universal-debug.apk
           sha256sum reev-universal-debug.apk
       - uses: actions/upload-artifact@v4
         with: { name: "reev-universal-debug", path: "reev-universal-debug.apk", retention-days: 14 }

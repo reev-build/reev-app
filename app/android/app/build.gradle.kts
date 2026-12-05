@@ -66,11 +66,41 @@ android {
         }
     }
 
+    // One fixed REEV signing identity. CI decodes the keystore from the
+    // REEV_KEYSTORE_B64 secret into REEV_KEYSTORE_PATH and exports the other
+    // three variables; every APK this repo builds - release AND debug - is
+    // signed with that key, so a new build installs over the previous one
+    // instead of demanding an uninstall. Before this, each CI run generated a
+    // throwaway ~/.android debug key: eight published builds, eight different
+    // certificates, and an uninstall required every single time.
+    //
+    // A local build with no keystore in the environment still falls back to the
+    // machine's debug key so `flutter run` keeps working. CI never builds an APK
+    // without the secret, and app/android/scripts/check_apk_signing.sh fails any
+    // artifact that comes out with the Android debug certificate.
+    val reevKsPath = System.getenv("REEV_KEYSTORE_PATH")
+    val reevKsPass = System.getenv("REEV_KEYSTORE_PASSWORD")
+    val reevKsAlias = System.getenv("REEV_KEY_ALIAS")
+    val reevKsKeyPass = System.getenv("REEV_KEY_PASSWORD")
+    val reevFixedSigning = reevKsPath != null && reevKsPass != null && reevKsAlias != null && reevKsKeyPass != null
+
+    signingConfigs {
+        if (reevFixedSigning) {
+            create("reev") {
+                storeFile = file(reevKsPath!!)
+                storePassword = reevKsPass
+                keyAlias = reevKsAlias
+                keyPassword = reevKsKeyPass
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // The fixed key when CI provided it, otherwise this machine's debug
+            // key (a debug-signed artifact must never reach a user; see
+            // check_apk_signing.sh).
+            signingConfig = if (reevFixedSigning) signingConfigs.getByName("reev") else signingConfigs.getByName("debug")
             // No R8/resource shrinking: Rust calls back into Kotlin by JNI name (ReevNative), no keep rules exist yet.
             isMinifyEnabled = false
             isShrinkResources = false
@@ -83,6 +113,12 @@ android {
                     useLegacyPackaging = true
                 }
             }
+        }
+        debug {
+            // Same identity as release: a debug build has to install over an
+            // earlier copy too, and CI must produce the same certificate on
+            // every runner, not a fresh throwaway key per run.
+            signingConfig = if (reevFixedSigning) signingConfigs.getByName("reev") else signingConfigs.getByName("debug")
         }
     }
 }

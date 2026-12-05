@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'lucide_brain.dart';
 import 'package:reev_design/reev_design.dart';
 
 /// Provider / model menu: current label + chevron trigger; the popup lists
@@ -167,8 +168,8 @@ class ComposerPillMenu<T> extends StatelessWidget {
                     widthFactor: 1,
                     heightFactor: 1,
                     child: compactIcon ??
-                        Icon(Icons.psychology_outlined,
-                            size: 20, color: colors.foregroundSubtle),
+                        LucideBrainIcon(
+                            size: 16, color: colors.foregroundSubtle),
                   )
                 : collapsed
                 ? Row(mainAxisSize: MainAxisSize.min, children: [

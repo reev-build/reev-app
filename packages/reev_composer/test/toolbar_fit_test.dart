@@ -12,7 +12,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Row;
 import 'package:reev_composer/reev_composer.dart';
-import 'package:reev_design/reev_design.dart';
+import 'package:reev_composer/src/lucide_brain.dart';
 import 'package:reev_design/testing.dart';
 import 'package:reev_l10n/reev_l10n.dart';
 
@@ -59,7 +59,7 @@ void main() {
     await _mount(t, width: 430);
     expect(find.text('deepseek-v3.2'), findsOneWidget);
     expect(find.text('High'), findsWidgets);
-    expect(find.byIcon(Icons.psychology_outlined), findsNothing);
+    expect(find.byType(LucideBrainIcon), findsNothing);
     expect(_cut(t, 'deepseek-v3.2'), isFalse);
   });
 
@@ -68,7 +68,7 @@ void main() {
     await _mount(t, width: 320);
     // The word is gone, replaced by the control's glyph.
     expect(find.text('High'), findsNothing);
-    expect(find.byIcon(Icons.psychology_outlined), findsOneWidget);
+    expect(find.byType(LucideBrainIcon), findsOneWidget);
     // The name is whole - this is the case the old rule got wrong, where the
     // effort pill kept its word and the name was cut to "deeps...".
     expect(find.text('deepseek-v3.2'), findsOneWidget);
@@ -79,7 +79,7 @@ void main() {
       (t) async {
     await _mount(t, width: 320, catalog: _longCatalog);
     // Effort still gave up its word first.
-    expect(find.byIcon(Icons.psychology_outlined), findsOneWidget);
+    expect(find.byType(LucideBrainIcon), findsOneWidget);
     // And only then the name, rather than overflowing the row.
     expect(_cut(t, 'deepseek-reasoner-preview-2026-01'), isTrue);
     expect(t.takeException(), isNull);

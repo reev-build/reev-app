@@ -818,14 +818,17 @@ fn install_timers(ctx: &Ctx<'_>, timers: &Rc<RefCell<Timers>>) {
     }
 }
 
-/// require/importModule: no Node modules under the no-Node ruling — clear error instead.
+/// require/importModule: no modules under the no-Node ruling — clear error that says what to use
+/// instead. The opening is unchanged ("<kind> is not available in the embedded REPL") so a line
+/// the model has already seen still matches, and one text names both stubs because the model may
+/// try either.
 fn install_module_stubs(ctx: &Ctx<'_>) {
     {
         let _ = ctx.eval::<(), _>(
             r#"
 (function () {
   const unavailable = (kind) => () => {
-    throw new Error(kind + " is not available in the embedded REPL: this build runs on QuickJS without Node.js modules (no npm packages, no node: builtins)");
+    throw new Error(kind + " is not available in the embedded REPL: this build runs QuickJS with no package registry and no builtin modules, so neither require nor importModule exists. Use the Read/Write/Edit tools for files, Bash for shell commands, WebFetch for HTTP; this REPL is for plain JavaScript.");
   };
   globalThis.require = unavailable("require");
   globalThis.importModule = unavailable("importModule");
@@ -1056,16 +1059,16 @@ mod tests {
         let mut s = session();
         let r = run(&mut s, "require('fs')");
         let e = r.error.expect("error");
-        assert!(
-            e.message.starts_with(
-                "require is not available in the embedded REPL: this build runs on QuickJS without Node.js modules"
-            ),
-            "{}",
-            e.message
-        );
+        // The opening is unchanged, so a line the model has already seen still matches.
+        assert!(e.message.starts_with("require is not available in the embedded REPL"), "{}", e.message);
+        // And it says what to do instead, naming both stubs in one text.
+        assert!(e.message.contains("importModule"), "{}", e.message);
+        assert!(e.message.contains("Read/Write/Edit") && e.message.contains("Bash"), "{}", e.message);
+        assert!(!e.message.to_lowercase().contains("node"), "{}", e.message);
         let r = run(&mut s, "importModule('x')");
         let e = r.error.expect("error");
-        assert!(e.message.starts_with("importModule is not available in the embedded REPL"));
+        assert!(e.message.starts_with("importModule is not available in the embedded REPL"), "{}", e.message);
+        assert!(e.message.contains("require"), "{}", e.message);
     }
 
     #[test]

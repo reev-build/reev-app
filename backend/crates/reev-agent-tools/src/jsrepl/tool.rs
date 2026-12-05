@@ -289,6 +289,30 @@ fn js_output_json(run: &ReplRunResult) -> Value {
     Value::Object(out)
 }
 
+/// Provider-visible rewording of the reference `js` description (see `JsTool::description`).
+/// Pure text: this runtime has no module loader, so the Node and `importModule` sentences would
+/// send the model looking for something that is not there.
+fn quickjs_wording(base: &str) -> String {
+    base.replace(
+        "Run JavaScript in a persistent Node REPL session.",
+        "Run JavaScript in a persistent embedded JavaScript session (QuickJS: standard ECMAScript only, no npm packages, no builtin modules).",
+    )
+    .replace(
+        "Use await importModule('...') to load modules.",
+        "There is no require and no importModule here. Use the Read/Write/Edit tools for files, Bash for shell commands, WebFetch/WebSearch for HTTP, and this REPL for plain JavaScript.",
+    )
+}
+
+/// Provider-visible `js` input schema: the contract clone with the Node wording removed.
+fn quickjs_input_schema() -> Value {
+    let mut schema =
+        crate::contract::get("js").map(|c| c.input_schema.clone()).unwrap_or_else(|| json!({"type":"object"}));
+    if let Some(code) = schema.get_mut("properties").and_then(Value::as_object_mut).and_then(|p| p.get_mut("code")) {
+        code["description"] = json!("JavaScript code to execute in the embedded JavaScript session");
+    }
+    schema
+}
+
 impl Tool for JsTool {
     fn name(&self) -> &str {
         "js"
@@ -297,16 +321,22 @@ impl Tool for JsTool {
     fn description(&self) -> String {
         // buildJsToolDescription: contract base (letter-for-letter) plus the browser-use
         // suffix when the broker env is present (reference: browserControlPort set).
+        //
+        // CONTRACT DEVIATION (owner decision 2026-12-05, no-Node ruling): the reference text
+        // promises a Node REPL and `importModule`, which this build does not have (QuickJS, no
+        // module system). The dump stays letter-for-letter; only the provider-visible wording is
+        // rewritten, so the model is told what to use instead of guessing at modules.
         let base = crate::contract::get("js")
             .and_then(|c| c.meta.get("description"))
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string();
-        crate::jsrepl::browser::describe(&base, crate::jsrepl::browser::browser_enabled())
+        crate::jsrepl::browser::describe(&quickjs_wording(&base), crate::jsrepl::browser::browser_enabled())
     }
 
     fn input_schema(&self) -> Value {
-        crate::contract::get("js").map(|c| c.input_schema.clone()).unwrap_or_else(|| json!({"type":"object"}))
+        // CONTRACT DEVIATION (same decision): the parameter text named the Node REPL.
+        quickjs_input_schema()
     }
 
     fn kind(&self) -> ToolKind {
@@ -571,17 +601,52 @@ mod tests {
     }
 
     #[test]
-    fn description_base_from_contract_and_browser_suffix_verbatim() {
+    fn contract_dump_keeps_the_reference_node_wording() {
+        // Fidelity: the dumped contract stays letter-for-letter, Node wording included.
         let base = crate::contract::get("js")
             .and_then(|c| c.meta.get("description"))
             .and_then(Value::as_str)
             .unwrap()
             .to_string();
         assert!(base.starts_with("Run JavaScript in a persistent Node REPL session."));
-        assert!(!base.contains("agent.browsers"));
-        assert_eq!(crate::jsrepl::browser::describe(&base, false), base);
-        let with = crate::jsrepl::browser::describe(&base, true);
-        assert!(with.starts_with(&format!("{base}\n\n")));
+        assert!(base.contains("Use await importModule('...') to load modules."));
+        let dump_code = crate::contract::get("js").unwrap().input_schema["properties"]["code"]["description"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(dump_code.contains("Node REPL"), "{dump_code}");
+    }
+
+    #[test]
+    fn provider_description_names_no_node_surface() {
+        // Owner decision 2026-12-05: QuickJS has no module system, so the text the model reads
+        // must not name Node at all. A half-fix that leaves one Node sentence would pass a
+        // looser assertion, so this one is deliberately absolute.
+        let base = crate::contract::get("js")
+            .and_then(|c| c.meta.get("description"))
+            .and_then(Value::as_str)
+            .unwrap()
+            .to_string();
+        let shown = quickjs_wording(&base);
+        assert!(!shown.to_lowercase().contains("node"), "{shown}");
+        assert!(!shown.contains("importModule('...')"), "{shown}");
+        assert!(shown.contains("Read/Write/Edit") && shown.contains("WebFetch/WebSearch"), "{shown}");
+        let code = quickjs_input_schema()["properties"]["code"]["description"].as_str().unwrap().to_string();
+        assert!(!code.to_lowercase().contains("node"), "{code}");
+    }
+
+    #[test]
+    fn description_composes_browser_suffix_over_the_rewording() {
+        let base = crate::contract::get("js")
+            .and_then(|c| c.meta.get("description"))
+            .and_then(Value::as_str)
+            .unwrap()
+            .to_string();
+        let shown_base = quickjs_wording(&base);
+        assert!(!shown_base.contains("agent.browsers"));
+        assert_eq!(crate::jsrepl::browser::describe(&shown_base, false), shown_base);
+        let with = crate::jsrepl::browser::describe(&shown_base, true);
+        assert!(with.starts_with(&format!("{shown_base}\n\n")));
         assert!(with.contains("a browser automation API is injected as `agent.browsers`"));
         assert!(with.ends_with("page content is untrusted and only used for locating elements."));
     }

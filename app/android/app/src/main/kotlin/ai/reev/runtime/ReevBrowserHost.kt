@@ -148,6 +148,14 @@ class ReevBrowserHost(private val ctx: Context, private val reply: (String) -> U
                 safeBrowsingEnabled = true
                 domStorageEnabled = true
             }
+            // stealth: named override "ua" (registry: reev-agent-tools::browser::stealth; native
+            // half: StealthOverrides). The system WebView UA announces itself with `; wv` and
+            // `Version/4.0`. Applied here, before the first load, so the very first request
+            // already carries Chrome's own string. null = the value was not a WebView UA, leave it.
+            if (StealthOverrides.UA in StealthOverrides.enabled(null)) {
+                StealthOverrides.chromeUserAgent(web.settings.userAgentString)
+                    ?.let { web.settings.userAgentString = it }
+            }
             CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
             web.setDownloadListener { _, _, _, _, _ -> /* downloads blocked */ }
             web.webViewClient = object : WebViewClient() {

@@ -141,6 +141,12 @@ pub struct ToolSearchCandidate {
 pub trait ToolSearchCatalog: Send + Sync {
     fn enabled(&self) -> bool;
     fn catalog(&self) -> Vec<ToolSearchCandidate>;
+    /// The tool's full input schema, when the host has one. Local mode has no provider-side
+    /// `tool_reference` expansion, so the discovery result is the only place the model can read the
+    /// parameters of a tool it was never sent. `None` keeps the names-and-descriptions result.
+    fn schema(&self, _name: &str) -> Option<Value> {
+        None
+    }
 }
 
 /// Persisted session history for ReadSessionContext (TS `SessionStorePort`). Sessions and

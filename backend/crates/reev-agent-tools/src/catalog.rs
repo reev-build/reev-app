@@ -58,7 +58,19 @@ impl Tool for ToolSearch {
                  Ask for an exact name with \"select:<tool>\", or search by what the tool does."
             )));
         }
-        Ok(ToolOutput::ok(matches.join("\n")).with_meta(output))
+        // Local mode has no provider-side `tool_reference` expansion: the discovery result is the
+        // only place the model can read the parameters of a tool it was never sent, so a `select:`
+        // answer carries the target's canonical input schema (the adapter accepts that shape
+        // unchanged). A free-text search stays names and descriptions.
+        let mut text = matches.join("\n");
+        if query.trim().to_ascii_lowercase().starts_with("select:") {
+            for name in &matches {
+                if let Some(schema) = self.catalog.schema(name) {
+                    text.push_str(&format!("\n\n{name} input schema:\n{}", serde_json::to_string(&schema).unwrap_or_default()));
+                }
+            }
+        }
+        Ok(ToolOutput::ok(text).with_meta(output))
     }
 }
 

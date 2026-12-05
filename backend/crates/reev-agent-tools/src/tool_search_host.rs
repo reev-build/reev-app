@@ -28,6 +28,7 @@ use crate::deferred::{self, ExposureRow, ResolvedMode, ToolSearchCapability, Too
 use crate::ports::{ToolSearchCandidate, ToolSearchCatalog};
 use crate::{simple, Registry};
 use std::collections::HashSet;
+use serde_json::Value;
 use std::sync::{Arc, RwLock};
 
 /// What a host decides once, when it builds the tool layer.
@@ -103,11 +104,15 @@ pub struct RegistryCatalog {
     caps: ToolSearchCapability,
     mode: ResolvedMode,
     rows: RwLock<Vec<ToolSearchCandidate>>,
+    /// Canonical input schema per tool, refreshed with the rows. Local mode hands the model the
+    /// schema in the discovery result: it has no provider-side `tool_reference` expansion, so this
+    /// is the only place a tool it was never sent can describe its parameters.
+    schemas: RwLock<std::collections::HashMap<String, Value>>,
 }
 
 impl RegistryCatalog {
     pub fn new(caps: ToolSearchCapability) -> Self {
-        Self { caps, mode: ResolvedMode::Local, rows: RwLock::new(Vec::new()) }
+        Self { caps, mode: ResolvedMode::Local, rows: RwLock::new(Vec::new()), schemas: RwLock::new(std::collections::HashMap::new()) }
     }
 
     /// Recompute the rows from the registry and return the names the tool block must not
@@ -117,6 +122,13 @@ impl RegistryCatalog {
         let rows = exposure_rows(reg);
         let res = deferred::resolve_tool_search_catalog(self.caps, ToolSearchMode::Local, &rows, &HashSet::new());
         let deferred: HashSet<String> = res.deferred.iter().cloned().collect();
+        let mut schemas = std::collections::HashMap::new();
+        for name in reg.names() {
+            if let Some(t) = reg.get(&name) {
+                schemas.insert(name, t.input_schema());
+            }
+        }
+        *self.schemas.write().unwrap_or_else(|e| e.into_inner()) = schemas;
         let mut slot = self.rows.write().unwrap_or_else(|e| e.into_inner());
         *slot = res.catalog;
         deferred
@@ -142,6 +154,9 @@ impl ToolSearchCatalog for RegistryCatalog {
     }
     fn catalog(&self) -> Vec<ToolSearchCandidate> {
         self.candidates()
+    }
+    fn schema(&self, name: &str) -> Option<Value> {
+        self.schemas.read().unwrap_or_else(|e| e.into_inner()).get(name).cloned()
     }
 }
 
@@ -337,6 +352,53 @@ mod tests {
         let out = rt.execute(&ToolCall { id: "c1".into(), name: "ToolSearch".into(), input: json!({"query": "zzzqqq"}) }, &ctx, &cancel);
         assert!(out.is_error, "an empty discovery is a failure, not an empty result");
         assert!(out.content.contains("zzzqqq"), "{}", out.content);
+    }
+}
+
+#[cfg(test)]
+mod schema_cost {
+    use super::tests::*;
+    use super::*;
+    use crate::runtime::{AgentTools, ToolsConfig};
+    use reev_agent_core::traits::ToolRuntime;
+    use reev_agent_core::types::{Cancel, ToolCall};
+    use serde_json::json;
+    use std::sync::atomic::AtomicBool;
+
+    /// What the schema in the discovery result costs, and what it buys: the same name answered as a
+    /// free-text match (names only) and as a `select:` (names + schema), plus the corrective error a
+    /// call built without the schema comes back with.
+    #[test]
+    fn discovery_schema_cost_and_what_it_saves() {
+        let rt = AgentTools::new(host_like_registry(), ToolsConfig::default());
+        let ctx = ctx();
+        let cancel = Cancel::new(AtomicBool::new(false));
+        let search = |q: &str| {
+            rt.execute(&ToolCall { id: "c".into(), name: "ToolSearch".into(), input: json!({"query": q}) }, &ctx, &cancel)
+        };
+        let names_only = search("ListSavedWorkflows");
+        let with_schema = search("select:ListSavedWorkflows");
+        assert!(!with_schema.is_error, "{}", with_schema.content);
+        assert!(with_schema.content.contains("input schema"), "{}", with_schema.content);
+        assert!(with_schema.content.contains("\"type\""), "{}", with_schema.content);
+
+        // A tool whose input is not obvious: what a guessed call costs when the model has no schema.
+        let guessed = rt.execute(
+            &ToolCall { id: "c".into(), name: "DeferredToolCall".into(), input: json!({"name": "CreateWorkflow", "input": {}}) },
+            &ctx,
+            &cancel,
+        );
+        assert!(guessed.is_error);
+        let cf_schema = search("select:CreateWorkflow");
+        println!(
+            "MEASURE discovery names-only: {} bytes | with schema: {} bytes (+{}) | guessed-call error: {} bytes",
+            names_only.content.len(),
+            with_schema.content.len(),
+            with_schema.content.len().saturating_sub(names_only.content.len()),
+            guessed.content.len()
+        );
+        println!("MEASURE CreateWorkflow select answer: {} bytes", cf_schema.content.len());
+        assert!(cf_schema.content.contains("required") || cf_schema.content.contains("script"), "{}", cf_schema.content);
     }
 }
 

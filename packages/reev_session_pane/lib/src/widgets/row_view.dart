@@ -352,7 +352,10 @@ class RowView extends StatelessWidget {
           ],
         ),
       QueuedInputRow r => _QueuedCard(r),
-      WorkedForRow r => _WorkedFor(r),
+      // Keyed by the row id: the id is stable per turn ('worked:<turn>'), so
+      // a rebuild cannot hand this group's open state to another turn, and a
+      // different turn gets its own state from its own default.
+      WorkedForRow r => _WorkedFor(r, key: ValueKey(r.id)),
       AssistantTextRow r => GestureDetector(
           onLongPress: () => _showRowActions(context, [
             _RowAction('copy', Icons.content_copy, s.t('copy'),
@@ -474,7 +477,7 @@ class GenericToolCard extends StatelessWidget {
 /// "Worked for N s / Working for N s" header; non-tool items (rare) render
 /// below via RowView.
 class _WorkedFor extends StatefulWidget {
-  const _WorkedFor(this.row);
+  const _WorkedFor(this.row, {super.key});
   final WorkedForRow row;
   @override
   State<_WorkedFor> createState() => _WorkedForState();
@@ -526,13 +529,25 @@ class _WorkedForState extends State<_WorkedFor> {
     _sync();
     final was = _defaultOpen(old.row);
     final now = _defaultOpen(widget.row);
-    if (was == now) return;
-    if (now) {
-      // The default turned to open (turn went abnormal, or the answer went
-      // away): the reference re-syncs the group to its default, so the user's
-      // earlier choice does not keep it shut.
+    // The turn reaching a terminal abnormal state is its own reason to open,
+    // separate from the running flag: the group is open while the turn runs,
+    // so a close during the run is already made against an open default and
+    // the boolean alone cannot see the turn end. Reference
+    // ConversationTurnGroup re-syncs to the default when the turn's status
+    // turns interrupted or failed, and the user needs the partial work.
+    final wentAbnormal = !widget.row.running &&
+        widget.row.end != WorkedTurnEnd.completed &&
+        old.row.end != widget.row.end;
+    if (was == now && !wentAbnormal) return;
+    if (wentAbnormal) {
       _open = true;
       _userTouched = false;
+      _remember();
+    } else if (now) {
+      // The default turned to open and the user has not closed it: follow it.
+      // Once they have, only the abnormal end above overrides them.
+      if (_userTouched) return;
+      _open = true;
       _remember();
     } else if (!_userTouched) {
       // Exactly one transition: the turn finished. Nothing re-opens the group

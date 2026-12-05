@@ -1419,6 +1419,15 @@ class StateSessionController implements pane.SessionPaneController {
               // panel's Working indicator with nothing to tick from, so the
               // timer froze at the snapshot's own seconds.
               startedAt: r.startedAt,
+              // The turn's terminal state and whether an answer renders
+              // outside the group are what the group's open rule reads. This
+              // rebuild exists only to strip reasoning rows; dropping these
+              // two here silently reset every turn to "completed, answered",
+              // so a failed turn folded like a clean one and a tools-only
+              // turn folded to a bare line.
+              end: r.end,
+              answered: r.answered,
+              loadingBlocked: r.loadingBlocked,
               items: [
                 for (final i in r.items)
                   if (i is! pane.ReasoningRow) i
@@ -1474,6 +1483,21 @@ class StateSessionController implements pane.SessionPaneController {
     // share state and keys in the lazy list, so the Nth group of a turn gets a
     // numbered id; the first keeps the plain one, so existing ids do not move.
     final groupIds = <String, int>{};
+    // How each turn ended, read from its header row. The header itself is not
+    // drawn (it is only a hairline marker), but it is the row that carries the
+    // turn's terminal state, and the group's open rule needs it: a turn that
+    // failed or was interrupted opens so the partial work is visible instead
+    // of folding away like a clean one.
+    final endByTurn = <String, pane.WorkedTurnEnd>{};
+    for (final r in rows) {
+      if ('${r['kind']}' != 'turnHeader') continue;
+      final state = '${r['state'] ?? ''}';
+      endByTurn['${r['turnId']}'] = state == 'failed'
+          ? pane.WorkedTurnEnd.failed
+          : state == 'completedInterrupted'
+              ? pane.WorkedTurnEnd.interrupted
+              : pane.WorkedTurnEnd.completed;
+    }
     var i = 0;
     while (i < rows.length) {
       final r = rows[i];
@@ -1528,12 +1552,23 @@ class StateSessionController implements pane.SessionPaneController {
       final aw = _activeWorkStartMs;
       if (running && aw != null) _turnStartMs[turn] = aw;
       final nth = groupIds[turn] = (groupIds[turn] ?? 0) + 1;
+      // The scan above stops at the turn's final answer and leaves it outside
+      // the group. When it stopped for any other reason - the turn changed, the
+      // list ended, a user row or a marker came next - the group is all the
+      // user has of that turn, and a turn with nothing else to show must not
+      // fold to a bare "Worked for" line.
+      final answered = j < rows.length &&
+          '${rows[j]['kind']}' == 'assistantText' &&
+          '${rows[j]['turnId']}' == turn &&
+          rows[j]['state'] != 'streaming';
       out.add(pane.WorkedForRow(nth == 1 ? 'worked:$turn' : 'worked:$turn#$nth',
           seconds: _turnSeconds(turn, running),
           running: running,
           startedAt: running && aw != null
               ? DateTime.fromMillisecondsSinceEpoch(aw)
               : null,
+          end: endByTurn[turn] ?? pane.WorkedTurnEnd.completed,
+          answered: answered,
           items: items));
       i = j;
     }

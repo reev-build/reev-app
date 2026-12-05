@@ -540,6 +540,51 @@ fn db_profile_clear_and_test_connection_failure() {
 }
 
 #[test]
+fn a_typed_draft_is_what_the_test_button_probes() {
+    let d = tempfile::tempdir().unwrap();
+    let s = svc(&d);
+    let created = s.call("provider-settings", "createPersonalProvider", &[json!({"providerName": "P", "initialConfig": {"api": {"type": "openai-chat-completions", "baseUrl": "http://127.0.0.1:1/v1"}, "access": {"apiKey": "sk-stored"}}})]).unwrap();
+    let pid = created["providerId"].as_str().unwrap_or_else(|| panic!("no provider id in {created}")).to_string();
+    // No draft: the stored copy is probed (and fails on the dead port, not on "not found").
+    let v = s.call("provider-settings", "testModelConnectivity", &[json!(pid), json!("m-1")]).unwrap();
+    assert_eq!(v["success"], json!(false));
+    let stored = v["error"]["message"].as_str().unwrap().to_string();
+    assert!(stored.contains("127.0.0.1:1") && !stored.contains("not found"), "{stored}");
+    // A draft is what is on screen: its baseUrl/key are probed instead of the stored ones.
+    let v = s.call("provider-settings", "testModelConnectivity", &[json!(pid), json!("m-1"), json!({"baseUrl": "http://127.0.0.1:2/v1", "apiFormat": "openai-chat-completions", "apiKey": "sk-typed"})]).unwrap();
+    assert_eq!(v["success"], json!(false));
+    let drafted = v["error"]["message"].as_str().unwrap().to_string();
+    assert!(drafted.contains("127.0.0.1:2"), "the draft's baseUrl was probed, not the stored one: {drafted}");
+    // An unsaved provider with a draft is testable; without one it is the old "not found" answer.
+    let v = s.call("provider-settings", "testModelConnectivity", &[json!("custom-x"), json!("m-1"), json!({"baseUrl": "http://127.0.0.1:3/v1", "apiFormat": "openai-chat-completions", "apiKey": "sk-typed"})]).unwrap();
+    assert_eq!(v["success"], json!(false));
+    let unsaved = v["error"]["message"].as_str().unwrap().to_string();
+    assert!(unsaved.contains("127.0.0.1:3") && !unsaved.contains("not found"), "an unsaved provider is testable through its draft: {unsaved}");
+    let v = s.call("provider-settings", "testModelConnectivity", &[json!("custom-x"), json!("m-1")]).unwrap();
+    assert!(v["error"]["message"].as_str().unwrap().contains("not found and no draft baseUrl"), "{v}");
+}
+
+#[test]
+fn the_test_button_answers_for_a_signed_in_account() {
+    let d = tempfile::tempdir().unwrap();
+    let s = svc(&d);
+    // No hook: an account provider has no personal row, so the old answer is "not found".
+    let v = s.call("provider-settings", "testModelConnectivity", &[json!("account:chatgpt-plan"), json!("gpt-5.5")]).unwrap();
+    assert!(v["error"]["message"].as_str().unwrap().contains("not found"), "{v}");
+    // With the device hook the account answers: listed -> success, unlisted -> a real reason.
+    s.set_account_test(std::sync::Arc::new(|pid: &str, mid: &str| {
+        (pid == "account:chatgpt-plan").then(|| {
+            if mid == "gpt-5.5" { json!({"success": true}) } else { json!({"success": false, "error": {"message": format!("chatgpt: the account does not offer {mid}")}}) }
+        })
+    }));
+    let v = s.call("provider-settings", "testModelConnectivity", &[json!("account:chatgpt-plan"), json!("gpt-5.5")]).unwrap();
+    assert_eq!(v["success"], json!(true), "{v}");
+    let v = s.call("provider-settings", "testModelConnectivity", &[json!("account:chatgpt-plan"), json!("nope")]).unwrap();
+    assert_eq!(v["success"], json!(false));
+    assert!(v["error"]["message"].as_str().unwrap().contains("does not offer nope"), "{v}");
+}
+
+#[test]
 fn a_signed_in_account_gets_a_settings_row_with_state_and_usage() {
     let d = tempfile::tempdir().unwrap();
     let s = svc(&d);

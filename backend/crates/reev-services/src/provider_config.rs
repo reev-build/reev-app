@@ -238,14 +238,19 @@ pub struct ProviderConfigService {
     /// State of the sign-in accounts behind those providers (`signedIn`, `email`, `planUsageGranted`, usage),
     /// one entry per providerId. Read by the settings view so an account row can render without an API key.
     account_state: Mutex<Option<AccountState>>,
+    /// Connectivity probe for those account providers: they have no personal row and no stored key, so the
+    /// device hook (which owns the token) answers, in the `testModelConnectivity` result shape.
+    account_test: Mutex<Option<AccountTest>>,
 }
 pub type AccountDiscover = Arc<dyn Fn(&str) -> Option<Value> + Send + Sync>;
 /// Per-account settings state: `[{providerId, access{type,accountType}, account{signedIn,email,planUsageGranted,usage?}}]`.
 pub type AccountState = Arc<dyn Fn() -> Vec<Value> + Send + Sync>;
+/// `(providerId, modelId) -> Some({success, error?})` when the hook owns the provider id.
+pub type AccountTest = Arc<dyn Fn(&str, &str) -> Option<Value> + Send + Sync>;
 
 impl ProviderConfigService {
     pub fn new(file: PathBuf) -> Self {
-        Self { file, queue: Mutex::new(()), account_models: Mutex::new(None), account_discover: Mutex::new(None), account_state: Mutex::new(None) }
+        Self { file, queue: Mutex::new(()), account_models: Mutex::new(None), account_discover: Mutex::new(None), account_state: Mutex::new(None), account_test: Mutex::new(None) }
     }
 
     /// Device wiring: entitled account providers to merge into the model-selection view.
@@ -258,6 +263,10 @@ impl ProviderConfigService {
     /// Device wiring: sign-in account state for the settings view (the same providers `set_account_models` lists).
     pub fn set_account_state(&self, f: AccountState) {
         *self.account_state.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+    /// Device wiring: connectivity probe for sign-in account providers (`account:*`).
+    pub fn set_account_test(&self, f: AccountTest) {
+        *self.account_test.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
     }
     fn read_doc(&self) -> ServiceResult<Doc> {
         let raw = match std::fs::read_to_string(&self.file) {
@@ -484,9 +493,17 @@ impl ProviderConfigService {
 
     /// `provider-settings.testModelConnectivity(providerId, modelId)`: one tiny completion through
     /// the reference facade's result shape (`{success, error?.message}`).
-    pub fn test_model_connectivity(&self, provider_id: &str, model_id: &str) -> ServiceResult<Value> {
+    pub fn test_model_connectivity(&self, provider_id: &str, model_id: &str, draft: Option<&Value>) -> ServiceResult<Value> {
         nonempty("modelId", model_id)?;
-        let target = self.probe_target(provider_id, None)?;
+        // Sign-in account providers (`account:*`) have no personal row and no stored key: the device hook,
+        // which owns the token, answers for them.
+        let hook = self.account_test.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(r) = hook.and_then(|h| h(provider_id, model_id)) {
+            return Ok(r);
+        }
+        // The draft is what is on screen: an unsaved provider or a typed key tests as typed, exactly like
+        // discoverModels. No draft keeps the saved copy.
+        let target = self.probe_target(provider_id, draft)?;
         let client = self.probe_client();
         let pid = provider_id.to_string();
         let mid = model_id.to_string();

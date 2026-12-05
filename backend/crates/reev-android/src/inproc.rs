@@ -339,6 +339,20 @@ pub fn build_production_agent(
                 })
             }));
         }
+        // Settings > Discover models > Test on a ChatGPT account row: the account has no personal doc row and
+        // no stored key, so the probe is the account answering for itself - a models fetch proves the token
+        // works and the model is offered. A model the account does not list is refused with that reason.
+        {
+            let auth = auth_mgr.clone();
+            tokens.set_account_test(std::sync::Arc::new(move |pid: &str, mid: &str| {
+                if pid != reev_agent_models::chatgpt_signin::PLAN_PROVIDER_ID { return None; }
+                Some(match reev_agent_models::chatgpt_signin::fetch_codex_models(&auth, reev_agent_auth::chatgpt::PROVIDER_KEY) {
+                    Ok(list) if list.iter().any(|m| m["id"].as_str() == Some(mid)) => serde_json::json!({"success": true}),
+                    Ok(_) => serde_json::json!({"success": false, "error": {"message": format!("chatgpt: the account does not offer {mid}")}}),
+                    Err(e) => serde_json::json!({"success": false, "error": {"message": e}}),
+                })
+            }));
+        }
         let signin = Arc::new(reev_agent_models::chatgpt_signin::ChatGptSignIn::new_codex(
             auth_mgr.clone(),
             Arc::new(reev_agent_auth::codex_legacy::CodexLegacy::default()),

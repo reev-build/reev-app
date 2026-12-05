@@ -134,6 +134,10 @@ impl Services {
     pub fn set_account_state(&self, f: crate::provider_config::AccountState) {
         self.providers.set_account_state(f);
     }
+    /// Device wiring: connectivity probe for sign-in account providers.
+    pub fn set_account_test(&self, f: crate::provider_config::AccountTest) {
+        self.providers.set_account_test(f);
+    }
 
     fn dispatch(&self, channel: &str, method: &str, a: &[Value]) -> ServiceResult<Value> {
         match channel {
@@ -250,7 +254,7 @@ impl Services {
             "setPersonalModelConfig" => p.set_personal_model_config(s(a, 0)?, s(a, 1)?, arg(a, 2)?),
             "setPersonalProviderEnabled" => p.save_personal_provider_overlay_meta_enabled(s(a, 0)?, arg(a, 1)?.as_bool().ok_or_else(|| ServiceError::Invalid("enabled must be boolean".into()))?),
             "discoverModels" => p.discover_models(s(a, 0)?, a.get(1).filter(|v| !v.is_null())),
-            "testModelConnectivity" => p.test_model_connectivity(s(a, 0)?, s(a, 1)?),
+            "testModelConnectivity" => p.test_model_connectivity(s(a, 0)?, s(a, 1)?, a.get(2).filter(|v| !v.is_null())),
             "setPersonalModelEnabled" => p.set_personal_model_enabled(s(a, 0)?, s(a, 1)?, arg(a, 2)?.as_bool().ok_or_else(|| ServiceError::Invalid("enabled must be boolean".into()))?),
             m => Err(ServiceError::UnknownMethod(format!("provider-settings.{m}"))),
         }

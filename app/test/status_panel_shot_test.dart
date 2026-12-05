@@ -15,6 +15,7 @@ import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
 import 'package:reev_state/reev_state.dart';
 import 'package:reev_timeline_rows/reev_timeline_rows.dart';
+import 'support/test_sessions_index.dart';
 
 class _Transport implements ConversationTransport {
   void Function(String, ConversationFrame)? onFrame;
@@ -118,6 +119,7 @@ Future<void> pump(WidgetTester t, ConversationFrame frame,
   final tr = _Transport();
   await t.pumpWidget(ProviderScope(
     overrides: [
+      demoSessionsIndexOverride,
       localeProvider.overrideWith((_) => Locale(locale)),
       conversationTransportProvider.overrideWithValue(tr),
       composerPortProvider.overrideWithValue(_Port()),

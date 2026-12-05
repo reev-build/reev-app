@@ -19,6 +19,7 @@ import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
 import 'package:reev_state/reev_state.dart';
+import 'support/test_sessions_index.dart';
 
 class _T extends ReevWsConversationTransport {
   _T()
@@ -105,6 +106,7 @@ Future<(dynamic, dynamic)> _boot(WidgetTester t) async {
   final router = buildRouter(initialLocation: Routes.session('a'));
   await t.pumpWidget(ProviderScope(
     overrides: [
+      demoSessionsIndexOverride,
       conversationTransportProvider.overrideWithValue(tr),
       composerPortProvider.overrideWithValue(_Port()),
       activeComposerBaseProvider.overrideWith((_) => (

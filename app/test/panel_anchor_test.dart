@@ -13,6 +13,7 @@ import 'package:reev_design/testing.dart';
 import 'package:reev_state/reev_state.dart';
 
 import 'support.dart';
+import 'support/test_sessions_index.dart';
 
 const _md = '''## Summary
 
@@ -67,6 +68,7 @@ Future<FakeTransport> mountTr(WidgetTester t, {String lang = 'en', double w = 39
     final tr = FakeTransport();
     await t.pumpWidget(ProviderScope(
       overrides: [
+      demoSessionsIndexOverride,
         localeProvider.overrideWith((_) => Locale(lang)),
         themeModeProvider.overrideWith((_) => ReevThemeMode.zaiDark),
         conversationTransportProvider.overrideWithValue(tr),

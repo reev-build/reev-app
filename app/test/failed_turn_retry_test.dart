@@ -24,6 +24,7 @@ import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
 import 'package:reev_state/reev_state.dart';
+import 'support/test_sessions_index.dart';
 
 /// Records the commands the screen sends without ever connecting.
 class _RecordingTransport extends ReevWsConversationTransport {
@@ -115,6 +116,7 @@ Future<_RecordingTransport> _mount(WidgetTester t, {required bool failed}) async
   final tr = _RecordingTransport();
   await t.pumpWidget(ProviderScope(
     overrides: [
+      demoSessionsIndexOverride,
       localeProvider.overrideWith((_) => const Locale('en')),
       conversationTransportProvider.overrideWithValue(tr),
       composerPortProvider.overrideWithValue(_Port()),

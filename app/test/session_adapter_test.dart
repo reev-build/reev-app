@@ -16,6 +16,7 @@ import 'package:reev_markdown/reev_markdown.dart';
 import 'package:reev_state/reev_state.dart';
 
 import 'support.dart';
+import 'support/test_sessions_index.dart';
 
 const _md = '''## Summary
 
@@ -60,6 +61,7 @@ void main() {
     final tr = FakeTransport();
     await t.pumpWidget(ProviderScope(
       overrides: [
+      demoSessionsIndexOverride,
         localeProvider.overrideWith((_) => Locale(lang)),
         themeModeProvider.overrideWith((_) => ReevThemeMode.zaiDark),
         conversationTransportProvider.overrideWithValue(tr),

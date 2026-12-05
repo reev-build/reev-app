@@ -15,12 +15,14 @@ import 'package:reev_app/router.dart';
 import 'package:reev_app/shell/app_state.dart';
 import 'package:reev_app/shell/slots.dart';
 import 'package:reev_design/testing.dart';
+import 'support/test_sessions_index.dart';
 
 Future<(GoRouter, ProviderContainer)> pump(WidgetTester t,
     {String loc = Routes.home, String lang = 'ar', ReevSlots slots = const ReevSlots()}) async {
   final r = buildRouter(initialLocation: loc);
   final c = ProviderContainer(
-      overrides: [localeProvider.overrideWith((_) => Locale(lang)), ...fakeTransportOverrides()]);
+      overrides: [
+      demoSessionsIndexOverride,localeProvider.overrideWith((_) => Locale(lang)), ...fakeTransportOverrides()]);
   addTearDown(c.dispose);
   await t.pumpWidget(UncontrolledProviderScope(
       container: c, child: ReevApp(router: r, slots: slots)));

@@ -4012,85 +4012,24 @@
   "settingsUsageSectionTitle": "إحصاءات الاستخدام",
   "settingsUsageSectionDescription": "مبنية على سجل جلسات التطبيق المحلي.",
   "settingsUsageSectionDescriptionRemote": "مزامنة من واجهة مراقبة المزوّد المحدد للحصول على استخدام الرموز والأدوات الفعلي.",
-  "settingsUsageRemoteTokenHint": "من واجهة استخدام نماذج المزوّد المحدد",
   "settingsUsageCalls": "الاستدعاءات",
-  "settingsUsageToolCallsTotal": "استدعاءات الأدوات",
-  "settingsUsageToolCallsEmpty": "لا استدعاءات أدوات في هذه الفترة",
-  "settingsUsageToolCallsUnit": "استدعاءات",
-  "settingsUsageToolChartTitle": "تفصيل استخدام الأدوات",
-  "settingsUsageToolChartDescription": "من واجهة استخدام الأدوات للمزوّد المحدد: أعداد استدعاءات Network Search / Web Reader / Zread.",
-  "settingsUsageSourceProvider": "المصدر: ⁨{provider}⁩",
-  "settingsUsageBillingBannerTitle": "⁨{provider}⁩ Coding Plan",
-  "settingsUsageBillingBannerDescription": "اربط حسابك في ⁨{provider}⁩ للاستعلام عن استحقاق Coding Plan، ثم واصل البرمجة في Reev بعد الشراء أو الإعداد.",
-  "settingsUsageBillingBannerCompactDescription": "اربط حسابك في ⁨{provider}⁩ لمزامنة الاستخدام.",
-  "settingsUsageBillingBannerBuy": "شراء Coding Plan",
-  "settingsUsageBillingBannerApiKeys": "مفاتيح API",
-  "settingsUsageBillingBannerUsageDetails": "تفاصيل الاستخدام",
-  "settingsUsageEntitlementTitle": "استحقاق Coding Plan",
-  "settingsUsageEntitlementDescription": "زامن مستوى الخطة الدقيق وحصة 5 ساعات من التعليمات والحصة الأسبوعية وحصة الأدوات الشهرية من حساب Coding Plan المرتبط.",
-  "settingsUsageEntitlementError": "تعذّر تحميل استحقاق Coding Plan. حاول لاحقًا أو تحقق من إعداد المزوّد.",
-  "settingsUsageEntitlementRemaining": "استخدام الأدوات",
-  "settingsUsageEntitlementRealtime": "مزامنة من واجهة حصة المزوّد",
-  "settingsUsageEntitlementHidden": "أخفى المزوّد هذا الرصيد",
-  "settingsUsageEntitlementPlan": "الخطة الفعّالة",
-  "settingsUsageEntitlementPlanLevel": "مستوى الخطة",
-  "settingsUsageEntitlementNoPlan": "لا توجد Coding Plan فعّالة",
-  "settingsUsageEntitlementExpires": "تنتهي ⁨{date}⁩",
-  "settingsUsageEntitlementResetTime": "إعادة الضبط التالية",
-  "settingsUsageEntitlementTokenUsage": "المستخدم من حصة 5 ساعات للتعليمات {percent}",
-  "settingsUsageQuotaTitle": "الحصة المتبقية",
   "settingsUsageTrendsTitle": "اتجاهات الاستخدام",
-  "settingsUsageEntitlementFiveHourUsage": "المتبقي من 5 ساعات",
-  "settingsUsageEntitlementWeeklyUsage": "المتبقي الأسبوعي",
-  "settingsUsageEntitlementMonthlyMcpUsage": "استدعاءات الأدوات",
-  "settingsUsageEntitlementServerMcpUsage": "Reev MCP",
-  "settingsUsageEntitlementResetAt": "تُعاد الضبط ⁨{time}⁩",
-  "settingsUsageEntitlementUsageDetails": "تفاصيل استخدام الأدوات",
-  "settingsUsageEntitlementPromptCap": "حصة تعليمات 5 ساعات",
-  "settingsUsageEntitlementPromptCapValue": "⁨{value}⁩ تعليمة",
-  "settingsUsageEntitlementToolCap": "حصة MCP/الأدوات الشهرية",
-  "settingsUsageEntitlementToolCapValue": "⁨{value}⁩/شهر",
-  "settingsUsageEntitlementConcurrency": "أولوية التزامن",
-  "settingsUsageEntitlementConcurrencyValue": "⁨{value}⁩",
-  "settingsUsageEntitlementPolicyHint": "تتبع قيم الحصة دليل الاستخدام الحالي وقد تتغير بتغيّر سياسة المنصة.",
-  "settingsUsageEntitlementLoginRequired": "تسجيل الدخول مطلوب",
-  "settingsUsageEntitlementNotConfigured": "لا يتوفر حساب Coding Plan مرتبط من Z.ai أو BigModel للاستعلام عن الحصة. اربط حساب Coding Plan أولًا.",
-  "settingsUsageEntitlementStatusActive": "فعّالة",
-  "settingsUsageEntitlementStatusError": "خطأ",
-  "settingsUsageEntitlementStatusLoading": "جارٍ التحميل",
-  "settingsUsageEntitlementStatusLoginRequired": "تسجيل الدخول مطلوب",
-  "settingsUsageEntitlementStatusNoPlan": "غير مشترك",
-  "settingsUsageEntitlementStatusNotConfigured": "غير مهيأ",
   "settingsUsageRangeAll": "كل الأوقات",
   "settingsUsageRange7d": "آخر 7 أيام",
   "settingsUsageRange30d": "آخر 30 يومًا",
   "settingsUsageAppUsageRangeTitle": "النطاق الزمني",
-  "settingsUsageCodingPlanRangeToday": "اليوم",
-  "settingsUsageCodingPlanRange7d": "7 أيام",
-  "settingsUsageCodingPlanRange30d": "30 يومًا",
-  "settingsUsageCodingPlanRangeCustom": "مخصص",
-  "settingsUsageCodingPlanMetricCredits": "الأرصدة",
-  "settingsUsageCodingPlanMetricUsage": "الاستخدام",
-  "settingsUsageCodingPlanSubjectModel": "النماذج",
-  "settingsUsageCodingPlanSubjectTool": "الأدوات",
-  "settingsUsageCodingPlanLegendTotal": "الإجمالي",
   "settingsUsageHealthTitle": "صحة النظام",
   "settingsUsageHealthRange7d": "آخر 7 أيام",
-  "settingsUsageHealthProMaxDecode": "متوسط سرعة فك الترميز وقت الذروة لـ Max وPro",
-  "settingsUsageHealthLiteDecode": "متوسط سرعة فك الترميز وقت الذروة لـ Lite",
   "settingsUsageRefresh": "تحديث",
   "settingsUsageLoadingTitle": "جارٍ حساب الاستخدام",
   "settingsUsageAppUsageLoadingDescription": "جارٍ قراءة سجل جلسات التطبيق المحلي، وقد يستغرق ذلك لحظة.",
-  "settingsUsageCodingPlanLoadingDescription": "جارٍ قراءة واجهة مراقبة المزوّد المحدد، وقد يستغرق ذلك لحظة.",
   "settingsUsageLastRefreshTime": "آخر تحديث: ⁨{time}⁩",
   "settingsUsageError": "تعذّر تحميل إحصاءات الاستخدام. حاول لاحقًا أو تحقق من الشبكة وإعداد المزوّد.",
-  "settingsUsageCheckApiKey": "فحص الحساب",
   "settingsUsageEmptyTitle": "لا بيانات استخدام بعد",
   "settingsUsageEmptyDescription": "لم يتم تسجيل أي استدعاء للنموذج على هذا الجهاز بعد.",
   "settingsUsageEstimationHint": "تقدير من سجل الجلسات المحلي",
   "settingsUsageTotalTokens": "استخدام الرموز",
   "settingsUsageTokenUnit": "رمز",
-  "settingsUsageCreditUnit": "رصيد",
   "settingsUsageSessions": "الجلسات",
   "settingsUsageMessages": "الرسائل",
   "settingsUsageActiveDays": "أيام النشاط",
@@ -4104,8 +4043,6 @@
   "settingsUsageCurrentStreak": "السلسلة الحالية",
   "settingsUsageLongestStreak": "أطول سلسلة",
   "settingsUsageCacheHitRate": "معدل إصابة الذاكرة المؤقتة",
-  "settingsUsageCreditsTotal": "إجمالي الأرصدة",
-  "settingsUsageAverageDailyCredits": "متوسط الأرصدة اليومي",
   "settingsUsagePeakHour": "ساعة الذروة",
   "settingsUsagePeakHourTokens": "{tokens} رمز",
   "settingsUsageUnknownModel": "نموذج غير معروف",
@@ -4129,13 +4066,8 @@
   "settingsUsageDailyChartMax": "الأقصى",
   "settingsUsageModelChartTitle": "استخدام النماذج",
   "settingsUsageModelUsageTitle": "استخدام النماذج",
-  "settingsUsageToolUsageTitle": "استخدام الأدوات",
   "settingsUsageTokenTotal": "إجمالي استخدام الرموز",
   "settingsUsageTimesUnit": " مرات",
-  "settingsUsageCodingPlanNotConfiguredTitle": "Coding Plan غير مرتبطة",
-  "settingsUsageCodingPlanNotConfiguredDescription": "اربط مزوّد Coding Plan من Z.ai أو BigModel في إعدادات النموذج لعرض حصة الخطة واستخدام النماذج والأدوات.",
-  "settingsUsageCodingPlanCurrentConnectionTitle": "الاتصال الحالي لا يستخدم Coding Plan",
-  "settingsUsageCodingPlanCurrentConnectionDescription": "بدّل اتصال نموذج مساحة العمل إلى الخطة الفردية أو خطة الفريق لعرض حصتها واستخدامها هنا.",
   "settingsUsageModelChartDescription": "⁨{model}⁩ لديه حاليًا أعلى حصة بنحو ⁨{share}⁩.",
   "settingsUsageModelChartOther": "نماذج أخرى",
   "settingsUsageModelChartInput": "داخل",
@@ -7522,7 +7454,13 @@
   "homeSuggestionPptPrompt": "أنشئ عرض PowerPoint نظيفًا من الموضوع والنقاط الرئيسية المطلوبة.",
   "homeSuggestionIdleTaskLabel": "مهمة وقت الخمول",
   "settingsMcpPinsPendingTitle": "{count, plural, zero{لا أدوات بانتظار الموافقة} one{أداة واحدة بانتظار الموافقة} two{أداتان بانتظار الموافقة} few{{count} أدوات بانتظار الموافقة} many{{count} أداة بانتظار الموافقة} other{{count} أداة بانتظار الموافقة}}",
-  "@settingsMcpPinsPendingTitle": {"placeholders": {"count": {"type": "int"}}},
+  "@settingsMcpPinsPendingTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "settingsMcpPinsPendingDescription": "خادم MCP متصل يعرض أدوات لم توافق عليها بعد. لن يعمل أي منها قبل الموافقة.",
   "settingsMcpPinsStatusNew": "جديدة",
   "settingsMcpPinsStatusChanged": "تغيّرت",
@@ -7550,20 +7488,53 @@
   "settingsBudgetApprovedNote": "تمت الموافقة على التجاوز. يمكن إرسال طلبات النموذج بعد بلوغ الحد.",
   "settingsBudgetExceededMessage": "تم الوصول إلى ميزانية الإنفاق، فتوقف طلب النموذج. وافق على التجاوز من الإعدادات، قسم إحصاءات الاستخدام للمتابعة.",
   "settingsBudgetExceededMessageWithAmounts": "تم الوصول إلى ميزانية الإنفاق (⁨{spent}⁩ من ⁨{limit}⁩)، فتوقف طلب النموذج. وافق على التجاوز من الإعدادات، قسم إحصاءات الاستخدام للمتابعة.",
-  "@settingsBudgetExceededMessageWithAmounts": {"placeholders": {"spent": {"type": "String"}, "limit": {"type": "String"}}},
+  "@settingsBudgetExceededMessageWithAmounts": {
+    "placeholders": {
+      "spent": {
+        "type": "String"
+      },
+      "limit": {
+        "type": "String"
+      }
+    }
+  },
   "settingsBudgetCostLabel": "إجمالي التكلفة",
   "settingsBudgetCostEstimatedLabel": "التكلفة التقديرية",
   "settingsBudgetCostUnpriced": "{count, plural, zero{لا طلبات بدون سعر} one{طلب واحد بدون سعر} two{طلبان بدون سعر} few{{count} طلبات بدون سعر} many{{count} طلبًا بدون سعر} other{{count} طلب بدون سعر}}",
-  "@settingsBudgetCostUnpriced": {"placeholders": {"count": {"type": "int"}}},
+  "@settingsBudgetCostUnpriced": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "shareIntakeFileRevoked": "تعذّر إضافة ⁨{name}⁩: التطبيق الذي شاركه لم يعد يسمح بالوصول.",
-  "@shareIntakeFileRevoked": {"placeholders": {"name": {"type": "String"}}},
+  "@shareIntakeFileRevoked": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "shareIntakeFileTooLarge": "تعذّر إضافة ⁨{name}⁩: الملفات المشتركة تتجاوز 64 ميجابايت إجمالًا.",
-  "@shareIntakeFileTooLarge": {"placeholders": {"name": {"type": "String"}}},
+  "@shareIntakeFileTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "composerMic": "إملاء صوتي",
   "composerMicStop": "إيقاف الإملاء",
   "composerSpeechFailed": "تعذّر الإدخال الصوتي.",
   "reviewCommentTitleLine": "تعليق على السطر ⁨{line}⁩",
-  "@reviewCommentTitleLine": {"placeholders": {"line": {"type": "String"}}},
+  "@reviewCommentTitleLine": {
+    "placeholders": {
+      "line": {
+        "type": "String"
+      }
+    }
+  },
   "reviewCommentHint": "اكتب للوكيل ما يجب تغييره",
   "reviewCommentSend": "إرسال إلى الوكيل",
   "reviewCommentCancel": "إلغاء",

@@ -1,5 +1,6 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
+
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -1180,7 +1181,10 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsExecutionTestAuthenticated(
-      String host, String latency, String port) {
+    String host,
+    String latency,
+    String port,
+  ) {
     return 'نجح تسجيل دخول SSH إلى ⁨$host⁩:⁨$port⁩ ونُفّذ أمر (⁨$latency⁩ مللي ثانية): المصادقة تعمل';
   }
 
@@ -1900,13 +1904,19 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String manualClaimPlanClaimTicketBenefit(
-      num amount, String model, String unit) {
+    num amount,
+    String model,
+    String unit,
+  ) {
     return '⁨$model⁩ $amount ⁨$unit⁩';
   }
 
   @override
   String manualClaimPlanClaimTicketBenefitDaily(
-      num amount, String model, String unit) {
+    num amount,
+    String model,
+    String unit,
+  ) {
     return '⁨$model⁩ يوميًا $amount ⁨$unit⁩';
   }
 
@@ -2486,16 +2496,19 @@ class ReevL10nAr extends ReevL10n {
       few:
           'فشلت المشاركة: تم العثور على $count مشكلات. راجع لوحة المشاركة للتفاصيل.',
       two: 'فشلت المشاركة: تم العثور على مشكلتين. راجع لوحة المشاركة للتفاصيل.',
-      one:
-          'فشلت المشاركة: تم العثور على مشكلة واحدة. راجع لوحة المشاركة للتفاصيل.',
+      one: 'فشلت المشاركة: تم العثور على مشكلة واحدة. راجع لوحة المشاركة للتفاصيل.',
       zero: 'فشلت المشاركة: لم يتم العثور على مشكلات. راجع لوحة المشاركة.',
     );
     return '$_temp0';
   }
 
   @override
-  String conversationShareIssueArtifactTypeNotAllowed(String allowedFormats,
-      String artifactDisplayName, String artifactType, String turnOrdinal) {
+  String conversationShareIssueArtifactTypeNotAllowed(
+    String allowedFormats,
+    String artifactDisplayName,
+    String artifactType,
+    String turnOrdinal,
+  ) {
     return 'الدورة ⁨$turnOrdinal⁩: لا يمكن مشاركة ⁨$artifactDisplayName⁩ (⁨$artifactType⁩) وسيتم تخطيه. الأنواع المدعومة: ⁨$allowedFormats⁩.';
   }
 
@@ -2511,7 +2524,9 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String conversationShareIssueArtifactChanged(
-      String artifactDisplayName, String turnOrdinal) {
+    String artifactDisplayName,
+    String turnOrdinal,
+  ) {
     return 'الدورة ⁨$turnOrdinal⁩: تغيّر ⁨$artifactDisplayName⁩ أثناء قراءته. أعد إنشاء الملف وحاول مرة أخرى.';
   }
 
@@ -2521,7 +2536,9 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String conversationShareIssueArtifactReadFailed(
-      String artifactDisplayName, String turnOrdinal) {
+    String artifactDisplayName,
+    String turnOrdinal,
+  ) {
     return 'الدورة ⁨$turnOrdinal⁩: تعذّرت قراءة ⁨$artifactDisplayName⁩. تحقق من أنه لا يزال موجودًا ويمكن الوصول إليه.';
   }
 
@@ -2602,13 +2619,18 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String conversationShareIssueArtifactSizeLimit(
-      String actual, String artifactDisplayName, num limit) {
+    String actual,
+    String artifactDisplayName,
+    num limit,
+  ) {
     return 'حجم ⁨$artifactDisplayName⁩ هو ⁨$actual⁩، وهو أعلى من حد الملف $limit. ألغِ تحديد الدورة أو أعد إنشاء ملف أصغر.';
   }
 
   @override
   String conversationShareIssueArtifactTotalSizeLimit(
-      String actual, num limit) {
+    String actual,
+    num limit,
+  ) {
     return 'مجموع النواتج ⁨$actual⁩، وهو أعلى من الحد $limit. قلّل النواتج أو ألغِ تحديد الدورات المتأثرة.';
   }
 
@@ -2680,7 +2702,9 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String conversationShareWarningArtifactSkipped(
-      String artifactDisplayName, String turnOrdinal) {
+    String artifactDisplayName,
+    String turnOrdinal,
+  ) {
     return 'الدورة ⁨$turnOrdinal⁩: تعذّرت قراءة ⁨$artifactDisplayName⁩ فتم تخطيه. إذا كان ينبغي مشاركته، فأعد إنشاء الملف وشارك مرة أخرى.';
   }
 
@@ -2691,19 +2715,27 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String conversationShareWarningInputAttachmentUnavailable(
-      String artifactDisplayName, String turnOrdinal) {
+    String artifactDisplayName,
+    String turnOrdinal,
+  ) {
     return 'الدورة ⁨$turnOrdinal⁩: لم يعد ⁨$artifactDisplayName⁩ موجودًا أو تتعذّر قراءته فتم تخطيه.';
   }
 
   @override
-  String conversationShareWarningArtifactTypeSkipped(String allowedFormats,
-      String artifactDisplayName, String artifactType, String turnOrdinal) {
+  String conversationShareWarningArtifactTypeSkipped(
+    String allowedFormats,
+    String artifactDisplayName,
+    String artifactType,
+    String turnOrdinal,
+  ) {
     return 'الدورة ⁨$turnOrdinal⁩: ⁨$artifactDisplayName⁩ (⁨$artifactType⁩) غير مدعوم فتم تخطيه. الأنواع المدعومة: ⁨$allowedFormats⁩.';
   }
 
   @override
   String conversationShareWarningArtifactChangedSkipped(
-      String artifactDisplayName, String turnOrdinal) {
+    String artifactDisplayName,
+    String turnOrdinal,
+  ) {
     return 'الدورة ⁨$turnOrdinal⁩: تغيّر ⁨$artifactDisplayName⁩ قبل المشاركة فتم تخطيه.';
   }
 
@@ -2883,13 +2915,17 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String conversationShareImportFallbackRemoteWorkspace(
-      String title, String workspacePath) {
+    String title,
+    String workspacePath,
+  ) {
     return 'مستورد من مشاركة: ⁨$title⁩. مساحة العمل الحالية بعيدة ولا يدعم الاستيراد ذلك بعد، لذا أُنشئت الجلسة في مساحة العمل المحلية ⁨$workspacePath⁩.';
   }
 
   @override
   String conversationShareImportFallbackDefaultWorkspace(
-      String title, String workspacePath) {
+    String title,
+    String workspacePath,
+  ) {
     return 'مستورد من مشاركة: ⁨$title⁩. لم تتوفر مساحة عمل مستهدفة، لذا أُنشئت الجلسة في مساحة العمل الافتراضية ⁨$workspacePath⁩.';
   }
 
@@ -2931,7 +2967,8 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String conversationShareImportIntegrityFailedWithArtifact(
-      String artifactDisplayName) {
+    String artifactDisplayName,
+  ) {
     return 'فشل التحقق من الملف المشارَك ⁨$artifactDisplayName⁩؛ توقف الاستيراد. اطلب من صاحبها إنشاء رابط جديد.';
   }
 
@@ -3242,7 +3279,10 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String taskListDeleteAllArchivedResult(
-      String deleted, String failed, String skipped) {
+    String deleted,
+    String failed,
+    String skipped,
+  ) {
     return 'تم حذف ⁨$deleted⁩، وتخطي ⁨$skipped⁩، وفشل ⁨$failed⁩.';
   }
 
@@ -5938,13 +5978,17 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String gitBranchSwitcherErrorTrackedOverwrite(
-      String extraPaths, String paths) {
+    String extraPaths,
+    String paths,
+  ) {
     return 'حُجب التبديل لأن ملفات متتبَّعة ستُستبدل: ⁨$paths⁩⁨$extraPaths⁩.';
   }
 
   @override
   String gitBranchSwitcherErrorUntrackedOverwrite(
-      String extraPaths, String paths) {
+    String extraPaths,
+    String paths,
+  ) {
     return 'حُجب التبديل لأن ملفات غير متتبَّعة ستُستبدل: ⁨$paths⁩⁨$extraPaths⁩.';
   }
 
@@ -8523,13 +8567,19 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String sourceServerUpdateAvailableToast(
-      String available, String current, String source) {
+    String available,
+    String current,
+    String source,
+  ) {
     return 'يتوفر تحديث لـ ⁨$source⁩\nالجهاز ⁨$current⁩ إلى ⁨$available⁩.';
   }
 
   @override
   String sourceServerUpdateRequiredToast(
-      String available, String current, String source) {
+    String available,
+    String current,
+    String source,
+  ) {
     return 'يجب تحديث ⁨$source⁩ قبل أن يتمكن من الاتصال\nالحالي ⁨$current⁩؛ المطلوب ⁨$available⁩.';
   }
 
@@ -8550,7 +8600,10 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String sourceServerControllerUpdateAvailableToast(
-      String available, String current, String source) {
+    String available,
+    String current,
+    String source,
+  ) {
     return 'يتوفر تحديث لـ Reev لأجل ⁨$source⁩\nسطح المكتب ⁨$current⁩ إلى ⁨$available⁩؛ حدّث Reev ليطابق هذا المصدر.';
   }
 
@@ -9518,7 +9571,8 @@ class ReevL10nAr extends ReevL10n {
   String get settingsShortcutsColumnHeaderScope => 'النطاق';
 
   @override
-  String get settingsShortcutsEmpty => 'لا يحتوي هذا الإصدار على اختصارات لوحة مفاتيح.';
+  String get settingsShortcutsEmpty =>
+      'لا يحتوي هذا الإصدار على اختصارات لوحة مفاتيح.';
 
   @override
   String get settingsShortcutsNotSet => 'غير مُسنَد';
@@ -9851,7 +9905,10 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsMemoryViewerUpdatedDateYearMonthDay(
-      String day, String month, String year) {
+    String day,
+    String month,
+    String year,
+  ) {
     return '⁨$day⁩/⁨$month⁩/⁨$year⁩';
   }
 
@@ -10387,7 +10444,10 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsMigrationResultSummary(
-      String failed, String imported, String skipped) {
+    String failed,
+    String imported,
+    String skipped,
+  ) {
     return 'استُورد ⁨$imported⁩، وتُخطي ⁨$skipped⁩، وفشل ⁨$failed⁩.';
   }
 
@@ -10418,16 +10478,23 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get settingsUsageTitle => 'إحصاءات الاستخدام';
+
   @override
   String get settingsUsageTopSessionsTitle => 'الجلسات الأعلى كلفة';
+
   @override
-  String get settingsUsageWhyLowCacheHit => 'معدل إصابة منخفض في الذاكرة المؤقتة';
+  String get settingsUsageWhyLowCacheHit =>
+      'معدل إصابة منخفض في الذاكرة المؤقتة';
+
   @override
   String get settingsUsageWhyRetryLoops => 'حلقات إعادة محاولة أو أخطاء';
+
   @override
   String get settingsUsageWhyLargePrompts => 'مطالبات كبيرة جدًا';
+
   @override
-  String get settingsUsageRetentionNote => 'تُحفظ السجلات الخام لمدة 90 يومًا، وتحتفظ الأيام الأقدم بإجمالي الرموز والكلفة فقط.';
+  String get settingsUsageRetentionNote =>
+      'تُحفظ السجلات الخام لمدة 90 يومًا، وتحتفظ الأيام الأقدم بإجمالي الرموز والكلفة فقط.';
 
   @override
   String get settingsUsageDescription =>
@@ -10713,19 +10780,30 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsBrowserImportSuccess(
-      String cookies, String entries, String origins) {
+    String cookies,
+    String entries,
+    String origins,
+  ) {
     return 'استُوردت ⁨$cookies⁩ من ملفات تعريف الارتباط و⁨$entries⁩ من مدخلات LocalStorage من ⁨$origins⁩ موقعًا.';
   }
 
   @override
   String settingsBrowserImportSuccessWithSkipped(
-      String cookies, String entries, String origins, String skipped) {
+    String cookies,
+    String entries,
+    String origins,
+    String skipped,
+  ) {
     return 'استُوردت ⁨$cookies⁩ من ملفات تعريف الارتباط و⁨$entries⁩ من مدخلات LocalStorage من ⁨$origins⁩ موقعًا؛ ولم تُستورد ⁨$skipped⁩ من ملفات تعريف الارتباط.';
   }
 
   @override
   String settingsBrowserImportPartialCookieProtected(
-      String cookies, String entries, String origins, String skipped) {
+    String cookies,
+    String entries,
+    String origins,
+    String skipped,
+  ) {
     return 'استُوردت ⁨$cookies⁩ من ملفات تعريف الارتباط و⁨$entries⁩ من مدخلات LocalStorage من ⁨$origins⁩ موقعًا؛ و⁨$skipped⁩ من ملفات تعريف الارتباط كانت محمية من Chrome ولم تُستورد.';
   }
 
@@ -11034,7 +11112,9 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsPluginsRemoteSyncOptionsSummary(
-      String manual, String syncable) {
+    String manual,
+    String syncable,
+  ) {
     return 'الخيارات: ستُجرَّب مزامنة ⁨$syncable⁩؛ ويتطلب ⁨$manual⁩ إعدادًا يدويًا على الجهاز البعيد';
   }
 
@@ -11518,7 +11598,9 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsModelProviderProviderSaveFailure(
-      String error, String provider) {
+    String error,
+    String provider,
+  ) {
     return 'فشل حفظ ⁨$provider⁩: ⁨$error⁩';
   }
 
@@ -11539,19 +11621,27 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsModelProviderModelDeleteSuccess(
-      String model, String provider) {
+    String model,
+    String provider,
+  ) {
     return 'تم حذف ⁨$provider⁩ / ⁨$model⁩';
   }
 
   @override
   String settingsModelProviderModelDeleteFailure(
-      String error, String model, String provider) {
+    String error,
+    String model,
+    String provider,
+  ) {
     return 'فشل حذف ⁨$provider⁩ / ⁨$model⁩: ⁨$error⁩';
   }
 
   @override
   String settingsModelProviderModelSaveFailure(
-      String error, String model, String provider) {
+    String error,
+    String model,
+    String provider,
+  ) {
     return 'فشل حفظ ⁨$provider⁩ / ⁨$model⁩: ⁨$error⁩';
   }
 
@@ -11868,25 +11958,31 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsModelProviderStartPlanPreviewEntitlementSummaryDaily(
-      String details) {
+    String details,
+  ) {
     return 'حصة يومية · ⁨$details⁩';
   }
 
   @override
   String settingsModelProviderStartPlanPreviewEntitlementSummaryGeneric(
-      String details) {
+    String details,
+  ) {
     return 'حصة · ⁨$details⁩';
   }
 
   @override
   String settingsModelProviderStartPlanPreviewEntitlementGroupSingle(
-      String model, String quota) {
+    String model,
+    String quota,
+  ) {
     return '⁨$model⁩ ⁨$quota⁩';
   }
 
   @override
   String settingsModelProviderStartPlanPreviewEntitlementGroupEach(
-      String models, String quota) {
+    String models,
+    String quota,
+  ) {
     return '⁨$models⁩ ⁨$quota⁩ لكل منها';
   }
 
@@ -12127,8 +12223,8 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String
-      get settingsModelProviderCodingPlanPurchaseBannerStartPlanDescription =>
-          'جرّب مجانًا حصة نماذج GLM الرائدة في المنصة.';
+  get settingsModelProviderCodingPlanPurchaseBannerStartPlanDescription =>
+      'جرّب مجانًا حصة نماذج GLM الرائدة في المنصة.';
 
   @override
   String get settingsModelProviderCodingPlanPurchaseBannerPersonalTitle =>
@@ -12151,13 +12247,13 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String
-      get settingsModelProviderCodingPlanPurchaseBannerTeamStandardDescription =>
-          'للفرق الصغيرة التي تحتاج حصة مشتركة وإدارة مقاعد.';
+  get settingsModelProviderCodingPlanPurchaseBannerTeamStandardDescription =>
+      'للفرق الصغيرة التي تحتاج حصة مشتركة وإدارة مقاعد.';
 
   @override
   String
-      get settingsModelProviderCodingPlanPurchaseBannerTeamAdvancedDescription =>
-          'لفرق الهندسة عالية الإنتاجية التي تحتاج حصة أكبر ومقاعد مرنة.';
+  get settingsModelProviderCodingPlanPurchaseBannerTeamAdvancedDescription =>
+      'لفرق الهندسة عالية الإنتاجية التي تحتاج حصة أكبر ومقاعد مرنة.';
 
   @override
   String get settingsModelProviderCodingPlanPurchaseChoosePlan => 'اختر خطة';
@@ -12193,8 +12289,8 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String
-      get settingsModelProviderCodingPlanPurchasePreviewUnavailableDescription =>
-          'مبلغ الدفع غير متاح. ارجع واختر دورة الفوترة مرة أخرى.';
+  get settingsModelProviderCodingPlanPurchasePreviewUnavailableDescription =>
+      'مبلغ الدفع غير متاح. ارجع واختر دورة الفوترة مرة أخرى.';
 
   @override
   String get settingsModelProviderCodingPlanPurchaseTeamTitle => 'خطط الفرق';
@@ -12212,7 +12308,8 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsModelProviderCodingPlanPurchaseChooseBillingCycle(
-      String plan) {
+    String plan,
+  ) {
     return 'اختر دورة الفوترة لـ ⁨$plan⁩';
   }
 
@@ -12244,7 +12341,9 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsModelProviderCodingPlanPurchaseDurationValue(
-      num duration, String unit) {
+    num duration,
+    String unit,
+  ) {
     return '$duration ⁨$unit⁩';
   }
 
@@ -12259,7 +12358,9 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsModelProviderCodingPlanPurchaseRenewalPolicyCharge(
-      String price, String unit) {
+    String price,
+    String unit,
+  ) {
     return 'يتجدد اشتراكك تلقائيًا بسعر ⁨$price⁩⁨$unit⁩ ما لم يُلغَ.';
   }
 
@@ -12308,7 +12409,8 @@ class ReevL10nAr extends ReevL10n {
       'تم دفع Coding Plan بنجاح. ستتحدث حالة المزوّد بعد إغلاق هذه اللوحة.';
 
   @override
-  String get settingsModelProviderCodingPlanPurchaseSuccessRefreshingDescription =>
+  String
+  get settingsModelProviderCodingPlanPurchaseSuccessRefreshingDescription =>
       'تم الدفع بنجاح. نحدّث حالة الخطة؛ يمكنك إغلاق هذه اللوحة وستستمر صفحة المزوّد في التحديث.';
 
   @override
@@ -12329,7 +12431,8 @@ class ReevL10nAr extends ReevL10n {
       'عيّن أعضاء لخطة فريقك';
 
   @override
-  String get settingsModelProviderCodingPlanPurchaseTeamMemberNoticeDescription =>
+  String
+  get settingsModelProviderCodingPlanPurchaseTeamMemberNoticeDescription =>
       'أضف نفسك أو أعضاء آخرين في صفحة إدارة خطة فريق BigModel. بعد التعيين ستتوفر حصة الفريق في Reev.';
 
   @override
@@ -12465,7 +12568,8 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsModelProviderCodingPlanProductsLoadingDescription(
-      String provider) {
+    String provider,
+  ) {
     return 'جارٍ جلب أحدث الخطط والأسعار من ⁨$provider⁩.';
   }
 
@@ -12504,7 +12608,8 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsModelProviderCodingPlanProductsEmptyDescription(
-      String provider) {
+    String provider,
+  ) {
     return 'لم يُعد ⁨$provider⁩ أي منتجات Coding Plan قابلة للشراء لهذا الحساب.';
   }
 
@@ -12655,7 +12760,8 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsModelProviderCodingPlanPaymentDialogTipAutoRenew(
-      String price) {
+    String price,
+  ) {
     return 'سيتجدد الاشتراك تلقائيًا بسعر ⁨$price⁩/شهر.';
   }
 
@@ -12700,11 +12806,12 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String
-      get settingsModelProviderCodingPlanEnterprisePurchaseMethodTooltipTitle =>
-          'تفاصيل طريقة الخدمة';
+  get settingsModelProviderCodingPlanEnterprisePurchaseMethodTooltipTitle =>
+      'تفاصيل طريقة الخدمة';
 
   @override
-  String get settingsModelProviderCodingPlanEnterprisePurchaseMethodTooltipDescription =>
+  String
+  get settingsModelProviderCodingPlanEnterprisePurchaseMethodTooltipDescription =>
       '1. الشراء الشهري لمرة واحدة يدعم 1 أو 3 أو 6 أو 12 شهرًا فقط. وتحصل مدة 12 شهرًا على خصم 10%.\n2. الاشتراك المستمر: يخصم التجديد التلقائي بهذا الترتيب: رصيد الهدايا > الرصيد > Alipay.';
 
   @override
@@ -12734,7 +12841,8 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsModelProviderCodingPlanEnterpriseSeatMonthlyPrice(
-      String price) {
+    String price,
+  ) {
     return '⁨$price⁩ / مقعد / شهر';
   }
 
@@ -12794,13 +12902,13 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String
-      get settingsModelProviderCodingPlanEnterpriseProductsLoadingDescription =>
-          'جارٍ تحميل أسعار خطة الفريق من BigModel.';
+  get settingsModelProviderCodingPlanEnterpriseProductsLoadingDescription =>
+      'جارٍ تحميل أسعار خطة الفريق من BigModel.';
 
   @override
   String
-      get settingsModelProviderCodingPlanEnterpriseProductsEmptyDescription =>
-          'لا توجد منتجات خطط فرق متاحة حاليًا.';
+  get settingsModelProviderCodingPlanEnterpriseProductsEmptyDescription =>
+      'لا توجد منتجات خطط فرق متاحة حاليًا.';
 
   @override
   String get settingsModelProviderCodingPlanEnterpriseProductsError =>
@@ -12811,7 +12919,8 @@ class ReevL10nAr extends ReevL10n {
       'طريقة الخدمة';
 
   @override
-  String get settingsModelProviderCodingPlanEnterprisePurchaseMethodDescription =>
+  String
+  get settingsModelProviderCodingPlanEnterprisePurchaseMethodDescription =>
       'تفوّضنا بتفعيل التجديد التلقائي لك. اختر طريقة الخدمة والمقاعد ومدة الشراء لمرة واحدة قبل تأكيد الدفع.';
 
   @override
@@ -12860,13 +12969,15 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsModelProviderCodingPlanEnterpriseCurrentGiftBalance(
-      num amount) {
+    num amount,
+  ) {
     return 'رصيد الهدايا الحالي $amount';
   }
 
   @override
   String settingsModelProviderCodingPlanEnterpriseCurrentCashBalance(
-      num amount) {
+    num amount,
+  ) {
     return 'رصيد الحساب الحالي $amount';
   }
 
@@ -12919,7 +13030,8 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsModelProviderCodingPlanEnterpriseOrderDiscount(
-      String discount) {
+    String discount,
+  ) {
     return 'خصم ⁨$discount⁩';
   }
 
@@ -12945,7 +13057,8 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsModelProviderCodingPlanEnterprisePaymentDialogTitle(
-      String product) {
+    String product,
+  ) {
     return 'دفع خطة المؤسسات ⁨$product⁩';
   }
 
@@ -12955,13 +13068,13 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String
-      get settingsModelProviderCodingPlanEnterprisePaymentDialogTipDeduction =>
-          'تتبع خصومات الرصيد والهدايا التقدير المؤكد في صفحة تأكيد الدفع.';
+  get settingsModelProviderCodingPlanEnterprisePaymentDialogTipDeduction =>
+      'تتبع خصومات الرصيد والهدايا التقدير المؤكد في صفحة تأكيد الدفع.';
 
   @override
   String
-      get settingsModelProviderCodingPlanEnterprisePaymentDialogTipComplete =>
-          'بعد نجاح الدفع تتحدث أسعار المؤسسات واستحقاق Coding Plan تلقائيًا.';
+  get settingsModelProviderCodingPlanEnterprisePaymentDialogTipComplete =>
+      'بعد نجاح الدفع تتحدث أسعار المؤسسات واستحقاق Coding Plan تلقائيًا.';
 
   @override
   String get settingsModelProviderCodingPlanEnterprisePendingOrderTitle =>
@@ -12981,8 +13094,8 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String
-      get settingsModelProviderCodingPlanEnterprisePendingOrderProductMissing =>
-          'لم يُعثر على خطة هذا الطلب غير المدفوع. حدّث الخطط وحاول مرة أخرى.';
+  get settingsModelProviderCodingPlanEnterprisePendingOrderProductMissing =>
+      'لم يُعثر على خطة هذا الطلب غير المدفوع. حدّث الخطط وحاول مرة أخرى.';
 
   @override
   String settingsModelProviderCodingPlanOverseasPaymentTitle(String product) {
@@ -12991,7 +13104,8 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsModelProviderCodingPlanOverseasPaymentDescription(
-      String price) {
+    String price,
+  ) {
     return 'المبلغ المستحق: ⁨$price⁩. اختر PayPal أو تابع في صفحة الدفع الرسمية لـ Z.ai.';
   }
 
@@ -13012,8 +13126,8 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentSelectPaymentMethod =>
-          'طريقة الدفع';
+  get settingsModelProviderCodingPlanOverseasPaymentSelectPaymentMethod =>
+      'طريقة الدفع';
 
   @override
   String get settingsModelProviderCodingPlanOverseasPaymentCardPayment =>
@@ -13049,7 +13163,9 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsModelProviderCodingPlanOverseasPaymentCardExpires(
-      String month, String year) {
+    String month,
+    String year,
+  ) {
     return 'تنتهي ⁨$month⁩/⁨$year⁩';
   }
 
@@ -13096,18 +13212,18 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentAmountOriginalAmount =>
-          'السعر الأصلي';
+  get settingsModelProviderCodingPlanOverseasPaymentAmountOriginalAmount =>
+      'السعر الأصلي';
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentAmountDiscountActivity =>
-          'الخصم';
+  get settingsModelProviderCodingPlanOverseasPaymentAmountDiscountActivity =>
+      'الخصم';
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentAmountCurrentPlanCredit =>
-          'رصيد الخطة الحالية';
+  get settingsModelProviderCodingPlanOverseasPaymentAmountCurrentPlanCredit =>
+      'رصيد الخطة الحالية';
 
   @override
   String get settingsModelProviderCodingPlanOverseasPaymentAmountPayAmount =>
@@ -13119,8 +13235,8 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentAddCardBeforeConfirm =>
-          'أضف بطاقة قبل التأكيد.';
+  get settingsModelProviderCodingPlanOverseasPaymentAddCardBeforeConfirm =>
+      'أضف بطاقة قبل التأكيد.';
 
   @override
   String get settingsModelProviderCodingPlanOverseasPaymentStripeNotReady =>
@@ -13136,13 +13252,13 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentStripePaymentMethodFailed =>
-          'فشلت طريقة الدفع عبر Stripe.';
+  get settingsModelProviderCodingPlanOverseasPaymentStripePaymentMethodFailed =>
+      'فشلت طريقة الدفع عبر Stripe.';
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentStripePublishableKeyMissing =>
-          'إدخال بطاقة Stripe غير مهيأ في هذا الإصدار.';
+  get settingsModelProviderCodingPlanOverseasPaymentStripePublishableKeyMissing =>
+      'إدخال بطاقة Stripe غير مهيأ في هذا الإصدار.';
 
   @override
   String get settingsModelProviderCodingPlanOverseasPaymentClose =>
@@ -13168,27 +13284,30 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentRecurringPeriodMonth =>
-          'شهريًا';
+  get settingsModelProviderCodingPlanOverseasPaymentRecurringPeriodMonth =>
+      'شهريًا';
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentRecurringPeriodQuarter =>
-          'ربع سنوي';
+  get settingsModelProviderCodingPlanOverseasPaymentRecurringPeriodQuarter =>
+      'ربع سنوي';
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentRecurringPeriodYear =>
-          'سنويًا';
+  get settingsModelProviderCodingPlanOverseasPaymentRecurringPeriodYear =>
+      'سنويًا';
 
   @override
   String settingsModelProviderCodingPlanOverseasPaymentRenewalCharge(
-      String period, String price) {
+    String period,
+    String price,
+  ) {
     return 'سيُخصم ⁨$price⁩ تلقائيًا كل ⁨$period⁩.';
   }
 
   @override
-  String get settingsModelProviderCodingPlanOverseasPaymentRenewalChargeFallback =>
+  String
+  get settingsModelProviderCodingPlanOverseasPaymentRenewalChargeFallback =>
       'ستتبع التجديدات المستقبلية دورة اشتراكك المحددة. يخضع مبلغ التجديد الفعلي لفاتورة التجديد.';
 
   @override
@@ -13201,36 +13320,38 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsModelProviderCodingPlanOverseasPaymentRenewalRecurring(
-      String period) {
+    String period,
+  ) {
     return 'ستستمر رسوم ⁨$period⁩ بشكل متكرر حتى تلغيها وفق شروط الخدمة لدينا.';
   }
 
   @override
-  String get settingsModelProviderCodingPlanOverseasPaymentRenewalCancelPrefix =>
+  String
+  get settingsModelProviderCodingPlanOverseasPaymentRenewalCancelPrefix =>
       'يمكنك إيقاف التجديد التلقائي قبل موعد التجديد بيوم واحد على الأقل في ';
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentSubscriptionSettingLink =>
-          'إعدادات الاشتراك';
+  get settingsModelProviderCodingPlanOverseasPaymentSubscriptionSettingLink =>
+      'إعدادات الاشتراك';
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentRenewalCancelSuffix =>
-          '.';
+  get settingsModelProviderCodingPlanOverseasPaymentRenewalCancelSuffix => '.';
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentAccountPolicyPrefix =>
-          'استخدام GLM Coding Plan مقصور بدقة على المشترك ضمن ';
+  get settingsModelProviderCodingPlanOverseasPaymentAccountPolicyPrefix =>
+      'استخدام GLM Coding Plan مقصور بدقة على المشترك ضمن ';
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentSupportedProductsLink =>
-          'المنتجات المدعومة رسميًا';
+  get settingsModelProviderCodingPlanOverseasPaymentSupportedProductsLink =>
+      'المنتجات المدعومة رسميًا';
 
   @override
-  String get settingsModelProviderCodingPlanOverseasPaymentAccountPolicyAfterSupportedProducts =>
+  String
+  get settingsModelProviderCodingPlanOverseasPaymentAccountPolicyAfterSupportedProducts =>
       '. يُحظر تمامًا أي مشاركة أو إعادة بيع أو نقل أو وصول لأطراف ثالثة. وقد يؤدي أي استخدام غير سليم أو غير مصرح به أو مخالف للسياسة إلى تقييد الحساب أو تعليقه فورًا دون استرداد. يرجى الالتزام بـ ';
 
   @override
@@ -13239,8 +13360,8 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentAccountPolicyBetween =>
-          ' و';
+  get settingsModelProviderCodingPlanOverseasPaymentAccountPolicyBetween =>
+      ' و';
 
   @override
   String get settingsModelProviderCodingPlanOverseasPaymentPolicyLink =>
@@ -13248,22 +13369,21 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentAccountPolicySuffix =>
-          '.';
+  get settingsModelProviderCodingPlanOverseasPaymentAccountPolicySuffix => '.';
 
   @override
-  String get settingsModelProviderCodingPlanOverseasPaymentAuthorizationPrefix =>
+  String
+  get settingsModelProviderCodingPlanOverseasPaymentAuthorizationPrefix =>
       'توافق على أن Z.ai ستخصم من بطاقتك المبلغ أعلاه الآن وبشكل متكرر وفق خطة اشتراكك حتى تلغيه وفق ';
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentAuthorizationTermsLink =>
-          'الشروط';
+  get settingsModelProviderCodingPlanOverseasPaymentAuthorizationTermsLink =>
+      'الشروط';
 
   @override
   String
-      get settingsModelProviderCodingPlanOverseasPaymentAuthorizationSuffix =>
-          '.';
+  get settingsModelProviderCodingPlanOverseasPaymentAuthorizationSuffix => '.';
 
   @override
   String get settingsModelProviderCodingPlanPaymentDialogAgreementPrefix =>
@@ -13279,8 +13399,8 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String
-      get settingsModelProviderCodingPlanPaymentDialogSubscriptionAgreementLink =>
-          'اتفاقية الاشتراك والتجديد التلقائي';
+  get settingsModelProviderCodingPlanPaymentDialogSubscriptionAgreementLink =>
+      'اتفاقية الاشتراك والتجديد التلقائي';
 
   @override
   String get settingsModelProviderCodingPlanPaymentDialogAgreementSuffix =>
@@ -13751,67 +13871,7 @@ class ReevL10nAr extends ReevL10n {
       'مزامنة من واجهة مراقبة المزوّد المحدد للحصول على استخدام الرموز والأدوات الفعلي.';
 
   @override
-  String get settingsUsageRemoteTokenHint =>
-      'من واجهة استخدام نماذج المزوّد المحدد';
-
-  @override
   String get settingsUsageCalls => 'الاستدعاءات';
-
-  @override
-  String get settingsUsageToolCallsTotal => 'استدعاءات الأدوات';
-
-  @override
-  String get settingsUsageToolCallsEmpty => 'لا استدعاءات أدوات في هذه الفترة';
-
-  @override
-  String get settingsUsageToolCallsUnit => 'استدعاءات';
-
-  @override
-  String get settingsUsageToolChartTitle => 'تفصيل استخدام الأدوات';
-
-  @override
-  String get settingsUsageToolChartDescription =>
-      'من واجهة استخدام الأدوات للمزوّد المحدد: أعداد استدعاءات Network Search / Web Reader / Zread.';
-
-  @override
-  String settingsUsageSourceProvider(String provider) {
-    return 'المصدر: ⁨$provider⁩';
-  }
-
-  @override
-  String settingsUsageBillingBannerTitle(String provider) {
-    return '⁨$provider⁩ Coding Plan';
-  }
-
-  @override
-  String settingsUsageBillingBannerDescription(String provider) {
-    return 'اربط حسابك في ⁨$provider⁩ للاستعلام عن استحقاق Coding Plan، ثم واصل البرمجة في Reev بعد الشراء أو الإعداد.';
-  }
-
-  @override
-  String settingsUsageBillingBannerCompactDescription(String provider) {
-    return 'اربط حسابك في ⁨$provider⁩ لمزامنة الاستخدام.';
-  }
-
-  @override
-  String get settingsUsageBillingBannerBuy => 'شراء Coding Plan';
-
-  @override
-  String get settingsUsageBillingBannerApiKeys => 'مفاتيح API';
-
-  @override
-  String get settingsUsageBillingBannerUsageDetails => 'تفاصيل الاستخدام';
-
-  @override
-  String get settingsUsageEntitlementTitle => 'استحقاق Coding Plan';
-
-  @override
-  String get settingsUsageEntitlementDescription =>
-      'زامن مستوى الخطة الدقيق وحصة 5 ساعات من التعليمات والحصة الأسبوعية وحصة الأدوات الشهرية من حساب Coding Plan المرتبط.';
-
-  @override
-  String get settingsUsageEntitlementError =>
-      'تعذّر تحميل استحقاق Coding Plan. حاول لاحقًا أو تحقق من إعداد المزوّد.';
 
   @override
   String get usageErrorEntitlementCredential =>
@@ -13820,40 +13880,6 @@ class ReevL10nAr extends ReevL10n {
   @override
   String get usageErrorEntitlementGeneric =>
       'تعذّر تحميل استحقاق Coding Plan. حاول لاحقًا أو تحقق من إعداد المزوّد.';
-
-  @override
-  String get settingsUsageEntitlementRemaining => 'استخدام الأدوات';
-
-  @override
-  String get settingsUsageEntitlementRealtime => 'مزامنة من واجهة حصة المزوّد';
-
-  @override
-  String get settingsUsageEntitlementHidden => 'أخفى المزوّد هذا الرصيد';
-
-  @override
-  String get settingsUsageEntitlementPlan => 'الخطة الفعّالة';
-
-  @override
-  String get settingsUsageEntitlementPlanLevel => 'مستوى الخطة';
-
-  @override
-  String get settingsUsageEntitlementNoPlan => 'لا توجد Coding Plan فعّالة';
-
-  @override
-  String settingsUsageEntitlementExpires(String date) {
-    return 'تنتهي ⁨$date⁩';
-  }
-
-  @override
-  String get settingsUsageEntitlementResetTime => 'إعادة الضبط التالية';
-
-  @override
-  String settingsUsageEntitlementTokenUsage(num percent) {
-    return 'المستخدم من حصة 5 ساعات للتعليمات $percent';
-  }
-
-  @override
-  String get settingsUsageQuotaTitle => 'الحصة المتبقية';
 
   @override
   String codingPlanQuotaResetCountdownDaysHours(num days, String hours) {
@@ -13973,80 +13999,6 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get settingsUsageTrendsTitle => 'اتجاهات الاستخدام';
-
-  @override
-  String get settingsUsageEntitlementFiveHourUsage => 'المتبقي من 5 ساعات';
-
-  @override
-  String get settingsUsageEntitlementWeeklyUsage => 'المتبقي الأسبوعي';
-
-  @override
-  String get settingsUsageEntitlementMonthlyMcpUsage => 'استدعاءات الأدوات';
-
-  @override
-  String get settingsUsageEntitlementServerMcpUsage => 'Reev MCP';
-
-  @override
-  String settingsUsageEntitlementResetAt(String time) {
-    return 'تُعاد الضبط ⁨$time⁩';
-  }
-
-  @override
-  String get settingsUsageEntitlementUsageDetails => 'تفاصيل استخدام الأدوات';
-
-  @override
-  String get settingsUsageEntitlementPromptCap => 'حصة تعليمات 5 ساعات';
-
-  @override
-  String settingsUsageEntitlementPromptCapValue(String value) {
-    return '⁨$value⁩ تعليمة';
-  }
-
-  @override
-  String get settingsUsageEntitlementToolCap => 'حصة MCP/الأدوات الشهرية';
-
-  @override
-  String settingsUsageEntitlementToolCapValue(String value) {
-    return '⁨$value⁩/شهر';
-  }
-
-  @override
-  String get settingsUsageEntitlementConcurrency => 'أولوية التزامن';
-
-  @override
-  String settingsUsageEntitlementConcurrencyValue(String value) {
-    return '⁨$value⁩';
-  }
-
-  @override
-  String get settingsUsageEntitlementPolicyHint =>
-      'تتبع قيم الحصة دليل الاستخدام الحالي وقد تتغير بتغيّر سياسة المنصة.';
-
-  @override
-  String get settingsUsageEntitlementLoginRequired => 'تسجيل الدخول مطلوب';
-
-  @override
-  String get settingsUsageEntitlementNotConfigured =>
-      'لا يتوفر حساب Coding Plan مرتبط من Z.ai أو BigModel للاستعلام عن الحصة. اربط حساب Coding Plan أولًا.';
-
-  @override
-  String get settingsUsageEntitlementStatusActive => 'فعّالة';
-
-  @override
-  String get settingsUsageEntitlementStatusError => 'خطأ';
-
-  @override
-  String get settingsUsageEntitlementStatusLoading => 'جارٍ التحميل';
-
-  @override
-  String get settingsUsageEntitlementStatusLoginRequired =>
-      'تسجيل الدخول مطلوب';
-
-  @override
-  String get settingsUsageEntitlementStatusNoPlan => 'غير مشترك';
-
-  @override
-  String get settingsUsageEntitlementStatusNotConfigured => 'غير مهيأ';
 
   @override
   String get sidebarUsageSummaryTitle => 'آخر 30 يومًا';
@@ -14261,45 +14213,10 @@ class ReevL10nAr extends ReevL10n {
   String get settingsUsageAppUsageRangeTitle => 'النطاق الزمني';
 
   @override
-  String get settingsUsageCodingPlanRangeToday => 'اليوم';
-
-  @override
-  String get settingsUsageCodingPlanRange7d => '7 أيام';
-
-  @override
-  String get settingsUsageCodingPlanRange30d => '30 يومًا';
-
-  @override
-  String get settingsUsageCodingPlanRangeCustom => 'مخصص';
-
-  @override
-  String get settingsUsageCodingPlanMetricCredits => 'الأرصدة';
-
-  @override
-  String get settingsUsageCodingPlanMetricUsage => 'الاستخدام';
-
-  @override
-  String get settingsUsageCodingPlanSubjectModel => 'النماذج';
-
-  @override
-  String get settingsUsageCodingPlanSubjectTool => 'الأدوات';
-
-  @override
-  String get settingsUsageCodingPlanLegendTotal => 'الإجمالي';
-
-  @override
   String get settingsUsageHealthTitle => 'صحة النظام';
 
   @override
   String get settingsUsageHealthRange7d => 'آخر 7 أيام';
-
-  @override
-  String get settingsUsageHealthProMaxDecode =>
-      'متوسط سرعة فك الترميز وقت الذروة لـ Max وPro';
-
-  @override
-  String get settingsUsageHealthLiteDecode =>
-      'متوسط سرعة فك الترميز وقت الذروة لـ Lite';
 
   @override
   String get settingsUsageRefresh => 'تحديث';
@@ -14312,10 +14229,6 @@ class ReevL10nAr extends ReevL10n {
       'جارٍ قراءة سجل جلسات التطبيق المحلي، وقد يستغرق ذلك لحظة.';
 
   @override
-  String get settingsUsageCodingPlanLoadingDescription =>
-      'جارٍ قراءة واجهة مراقبة المزوّد المحدد، وقد يستغرق ذلك لحظة.';
-
-  @override
   String settingsUsageLastRefreshTime(String time) {
     return 'آخر تحديث: ⁨$time⁩';
   }
@@ -14323,9 +14236,6 @@ class ReevL10nAr extends ReevL10n {
   @override
   String get settingsUsageError =>
       'تعذّر تحميل إحصاءات الاستخدام. حاول لاحقًا أو تحقق من الشبكة وإعداد المزوّد.';
-
-  @override
-  String get settingsUsageCheckApiKey => 'فحص الحساب';
 
   @override
   String get usageErrorStatsCredential =>
@@ -14350,9 +14260,6 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get settingsUsageTokenUnit => 'رمز';
-
-  @override
-  String get settingsUsageCreditUnit => 'رصيد';
 
   @override
   String get settingsUsageSessions => 'الجلسات';
@@ -14394,12 +14301,6 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get settingsUsageCacheHitRate => 'معدل إصابة الذاكرة المؤقتة';
-
-  @override
-  String get settingsUsageCreditsTotal => 'إجمالي الأرصدة';
-
-  @override
-  String get settingsUsageAverageDailyCredits => 'متوسط الأرصدة اليومي';
 
   @override
   String get settingsUsagePeakHour => 'ساعة الذروة';
@@ -14454,29 +14355,10 @@ class ReevL10nAr extends ReevL10n {
   String get settingsUsageModelUsageTitle => 'استخدام النماذج';
 
   @override
-  String get settingsUsageToolUsageTitle => 'استخدام الأدوات';
-
-  @override
   String get settingsUsageTokenTotal => 'إجمالي استخدام الرموز';
 
   @override
   String get settingsUsageTimesUnit => ' مرات';
-
-  @override
-  String get settingsUsageCodingPlanNotConfiguredTitle =>
-      'Coding Plan غير مرتبطة';
-
-  @override
-  String get settingsUsageCodingPlanNotConfiguredDescription =>
-      'اربط مزوّد Coding Plan من Z.ai أو BigModel في إعدادات النموذج لعرض حصة الخطة واستخدام النماذج والأدوات.';
-
-  @override
-  String get settingsUsageCodingPlanCurrentConnectionTitle =>
-      'الاتصال الحالي لا يستخدم Coding Plan';
-
-  @override
-  String get settingsUsageCodingPlanCurrentConnectionDescription =>
-      'بدّل اتصال نموذج مساحة العمل إلى الخطة الفردية أو خطة الفريق لعرض حصتها واستخدامها هنا.';
 
   @override
   String settingsUsageModelChartDescription(String model, String share) {
@@ -14580,7 +14462,9 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsModelProviderTestConnectionFailed(
-      String provider, String reason) {
+    String provider,
+    String reason,
+  ) {
     return 'فشل الاتصال بـ ⁨$provider⁩: ⁨$reason⁩';
   }
 
@@ -14605,13 +14489,17 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsModelProviderTestModelConnectingWithIdentity(
-      String model, String provider) {
+    String model,
+    String provider,
+  ) {
     return 'جارٍ اختبار ⁨$provider⁩ / ⁨$model⁩';
   }
 
   @override
   String settingsModelProviderTestModelSuccessWithIdentity(
-      String model, String provider) {
+    String model,
+    String provider,
+  ) {
     return 'تم الاتصال بـ ⁨$provider⁩ / ⁨$model⁩';
   }
 
@@ -14620,7 +14508,10 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsModelProviderTestModelFailedWithIdentity(
-      String model, String provider, String reason) {
+    String model,
+    String provider,
+    String reason,
+  ) {
     return 'فشل الاتصال بـ ⁨$provider⁩ / ⁨$model⁩: ⁨$reason⁩';
   }
 
@@ -14957,19 +14848,25 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsSkillsRemoteSyncSizeLimitSelectedContent(
-      String actualSize, String maxSize) {
+    String actualSize,
+    String maxSize,
+  ) {
     return 'فشلت المزامنة: تحتوي المهارات المحددة على نحو ⁨$actualSize⁩ من المحتوى، متجاوزة حد ⁨$maxSize⁩ لكل مزامنة. ألغِ تحديد بعض المهارات وحاول مرة أخرى. لم يُكتب شيء على المضيف البعيد.';
   }
 
   @override
   String settingsSkillsRemoteSyncSizeLimitArchive(
-      String actualSize, String maxSize) {
+    String actualSize,
+    String maxSize,
+  ) {
     return 'فشلت المزامنة: أرشيف المزامنة المُنشأ نحو ⁨$actualSize⁩، متجاوزًا حد ⁨$maxSize⁩ لكل مزامنة. ألغِ تحديد بعض المهارات وحاول مرة أخرى. لم يُكتب شيء على المضيف البعيد.';
   }
 
   @override
   String settingsSkillsRemoteSyncSizeLimitExtractedContent(
-      String actualSize, String maxSize) {
+    String actualSize,
+    String maxSize,
+  ) {
     return 'فشلت المزامنة: محتوى المهارة المستخرج نحو ⁨$actualSize⁩، متجاوزًا الحد البعيد ⁨$maxSize⁩. ألغِ تحديد بعض المهارات وحاول مرة أخرى.';
   }
 
@@ -15021,7 +14918,9 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsSkillsDiagnosticsSummary(
-      String errorCount, String warningCount) {
+    String errorCount,
+    String warningCount,
+  ) {
     return 'تشخيصات المهارة: ⁨$errorCount⁩ أخطاء، ⁨$warningCount⁩ تحذيرات';
   }
 
@@ -15712,7 +15611,11 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsPluginsCapability(
-      String commands, String hooks, String mcp, String skills) {
+    String commands,
+    String hooks,
+    String mcp,
+    String skills,
+  ) {
     return '⁨$skills⁩ مهارات · ⁨$commands⁩ أوامر · ⁨$hooks⁩ خطافات · ⁨$mcp⁩ MCP';
   }
 
@@ -16818,7 +16721,10 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsSyncCompleteSummary(
-      String failedCount, String skippedCount, String successCount) {
+    String failedCount,
+    String skippedCount,
+    String successCount,
+  ) {
     return 'تم استيراد ⁨$successCount⁩ عناصر، وتخطي ⁨$skippedCount⁩، وفشل ⁨$failedCount⁩.';
   }
 
@@ -17046,7 +16952,10 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String onboardingFinishSummarySessionsDetail(
-      String failed, String imported, String skipped) {
+    String failed,
+    String imported,
+    String skipped,
+  ) {
     return 'تم استيراد ⁨$imported⁩، وتخطي ⁨$skipped⁩، وفشل ⁨$failed⁩.';
   }
 
@@ -17058,7 +16967,10 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String onboardingFinishSummarySettingsDetail(
-      String failed, String imported, String skipped) {
+    String failed,
+    String imported,
+    String skipped,
+  ) {
     return 'تم استيراد ⁨$imported⁩، وتخطي ⁨$skipped⁩، وفشل ⁨$failed⁩.';
   }
 
@@ -17134,13 +17046,15 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String chatDraftSuggestedPromptPluginFlowInstallConfirmation(
-      String pluginLabel) {
+    String pluginLabel,
+  ) {
     return 'تثبيت إضافة ⁨$pluginLabel⁩';
   }
 
   @override
   String chatDraftSuggestedPromptPluginFlowEnableConfirmation(
-      String pluginLabel) {
+    String pluginLabel,
+  ) {
     return 'تفعيل إضافة ⁨$pluginLabel⁩';
   }
 
@@ -17157,7 +17071,9 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String chatDraftSuggestedPromptPluginFlowInstallFailureToast(
-      String error, String pluginLabel) {
+    String error,
+    String pluginLabel,
+  ) {
     return 'تعذّر تثبيت ⁨$pluginLabel⁩: ⁨$error⁩';
   }
 
@@ -17419,7 +17335,10 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String chatMessageToolSnapshotNotice(
-      String fullBytes, String previewBytes, String toolCount) {
+    String fullBytes,
+    String previewBytes,
+    String toolCount,
+  ) {
     return '⁨$toolCount⁩ استدعاء أداة (⁨$fullBytes⁩) في المجموع، المعروض معاينة ⁨$previewBytes⁩.';
   }
 
@@ -17928,7 +17847,11 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String chatComposerBackgroundWorksAriaLabel(
-      String bashCount, num count, String subagentCount, String workflowCount) {
+    String bashCount,
+    num count,
+    String subagentCount,
+    String workflowCount,
+  ) {
     return 'فتح المهام الخلفية قيد التشغيل: ⁨$bashCount⁩ ⁨Bash⁩، ⁨$workflowCount⁩ مسار عمل، ⁨$subagentCount⁩ وكيل فرعي، $count في المجموع';
   }
 
@@ -18129,7 +18052,10 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String chatModelSwitchContextWindowGuardDescription(
-      String modelName, String target, String used) {
+    String modelName,
+    String target,
+    String used,
+  ) {
     return 'استخدمت هذه المحادثة ⁨$used⁩ رمزًا، وهو يتجاوز سياق ⁨$modelName⁩ المتاح البالغ ⁨$target⁩ رمزًا بعد حجز أقصى مخرجات.\nاضغط المحادثة الحالية بالنموذج الحالي أولًا. إذا اتسع السياق المضغوط، فسيواصل Reev تبديل النموذج.';
   }
 
@@ -18371,7 +18297,10 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String chatToolCallSnapshotNotice(
-      String fields, String fullBytes, String previewBytes) {
+    String fields,
+    String fullBytes,
+    String previewBytes,
+  ) {
     return 'تم اقتطاع ⁨$fields⁩ من حقول الأداة. يُعرض المعاينة ⁨$previewBytes⁩ / ⁨$fullBytes⁩.';
   }
 
@@ -19480,7 +19409,11 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String chatToolCallWorkflowGetRunNodesLine(
-      String done, String failed, String observed, String running) {
+    String done,
+    String failed,
+    String observed,
+    String running,
+  ) {
     return '⁨$observed⁩ عقد · ⁨$done⁩ منتهية · ⁨$running⁩ قيد التشغيل · ⁨$failed⁩ فاشلة';
   }
 
@@ -19632,7 +19565,9 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String chatToolCallWorkflowGetRunHealthConcurrency(
-      String cap, String effective) {
+    String cap,
+    String effective,
+  ) {
     return 'التزامن ⁨$effective⁩/⁨$cap⁩';
   }
 
@@ -20479,7 +20414,9 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String chatToolCallWorkflowRunEventNodeWaitingBackoff(
-      String reason, num seconds) {
+    String reason,
+    num seconds,
+  ) {
     return 'بانتظار المزوّد (⁨$reason⁩) · إعادة المحاولة خلال $seconds ث';
   }
 
@@ -20488,13 +20425,17 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String chatToolCallWorkflowRunEventConcurrencyChanged(
-      String next, String previous) {
+    String next,
+    String previous,
+  ) {
     return 'التزامن ⁨$previous⁩ إلى ⁨$next⁩';
   }
 
   @override
   String chatToolCallWorkflowRunEventRunCapsChanged(
-      String next, String previous) {
+    String next,
+    String previous,
+  ) {
     return 'حد التزامن ⁨$previous⁩ إلى ⁨$next⁩';
   }
 
@@ -20529,7 +20470,9 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String chatToolCallWorkflowSubagentModelWithLevel(
-      String level, String model) {
+    String level,
+    String model,
+  ) {
     return '⁨$model⁩ · التفكير ⁨$level⁩';
   }
 
@@ -20716,19 +20659,28 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String chatAttachmentsOversizedInlineImage(
-      String filename, String maxSize, num size) {
+    String filename,
+    String maxSize,
+    num size,
+  ) {
     return 'الصورة المرفقة ⁨$filename⁩ كبيرة جدًا ($size). اضغطها إلى ⁨$maxSize⁩ أو أقل وحاول مرة أخرى.';
   }
 
   @override
   String chatAttachmentsOversizedInlineVideo(
-      String filename, String maxSize, num size) {
+    String filename,
+    String maxSize,
+    num size,
+  ) {
     return 'الفيديو المرفق ⁨$filename⁩ كبير جدًا ($size). اضغطه إلى ⁨$maxSize⁩ أو أقل وحاول مرة أخرى.';
   }
 
   @override
   String chatAttachmentsOversizedInlinePdf(
-      String filename, String maxSize, num size) {
+    String filename,
+    String maxSize,
+    num size,
+  ) {
     return 'ملف PDF المرفق ⁨$filename⁩ كبير جدًا ($size). اضغطه إلى ⁨$maxSize⁩ أو أقل وحاول مرة أخرى.';
   }
 
@@ -20833,7 +20785,10 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String chatAttachmentsOversizedInlineFile(
-      String filename, String maxSize, num size) {
+    String filename,
+    String maxSize,
+    num size,
+  ) {
     return '«⁨$filename⁩» حجمه $size، أكبر من حد الرفع المضمّن ⁨$maxSize⁩. اطلب من الوكيل تحميله من مجلده.';
   }
 
@@ -21068,19 +21023,28 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String chatQuotaStartPlanBucketDailyLow(
-      String model, num percent, String remaining) {
+    String model,
+    num percent,
+    String remaining,
+  ) {
     return 'بقي لدى ⁨$model⁩ $percent من حصته اليومية (⁨$remaining⁩ رمز).';
   }
 
   @override
   String chatQuotaStartPlanBucketActivityLow(
-      String model, num percent, String remaining) {
+    String model,
+    num percent,
+    String remaining,
+  ) {
     return 'بقي لدى ⁨$model⁩ $percent من حصته الترويجية (⁨$remaining⁩ رمز).';
   }
 
   @override
   String chatQuotaStartPlanModelVeryLow(
-      String model, num percent, String remaining) {
+    String model,
+    num percent,
+    String remaining,
+  ) {
     return 'بقي لدى ⁨$model⁩ $percent من حصة الخطة (⁨$remaining⁩ رمز).';
   }
 
@@ -21365,7 +21329,9 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String chatInteractionOriginSubagentTitleNamed(
-      String agentType, String description) {
+    String agentType,
+    String description,
+  ) {
     return 'طلب من وكيل فرعي: ⁨$agentType⁩ · ⁨$description⁩';
   }
 
@@ -22145,7 +22111,9 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String feedbackTimelineEventProgressUpdatedWithStatus(
-      String message, String status) {
+    String message,
+    String status,
+  ) {
     return 'حُدّث التقدم (الحالة إلى ⁨$status⁩): ⁨$message⁩';
   }
 
@@ -23496,25 +23464,38 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String automationsScheduleCustomWeekly(
-      num days, String interval, String time) {
+    num days,
+    String interval,
+    String time,
+  ) {
     return 'كل ⁨$interval⁩ أسبوع أيام $days في ⁨$time⁩';
   }
 
   @override
   String automationsScheduleCustomMonthlyDates(
-      num days, String interval, String time) {
+    num days,
+    String interval,
+    String time,
+  ) {
     return 'كل ⁨$interval⁩ شهر في اليوم $days في ⁨$time⁩';
   }
 
   @override
   String automationsScheduleCustomMonthlyWeekday(
-      String day, String interval, String time) {
+    String day,
+    String interval,
+    String time,
+  ) {
     return 'كل ⁨$interval⁩ شهر في أول ⁨$day⁩ في ⁨$time⁩';
   }
 
   @override
   String automationsScheduleCustomYearly(
-      String day, String interval, String month, String time) {
+    String day,
+    String interval,
+    String month,
+    String time,
+  ) {
     return 'كل ⁨$interval⁩ سنة في ⁨$day⁩/⁨$month⁩ في ⁨$time⁩';
   }
 
@@ -25228,10 +25209,8 @@ class ReevL10nAr extends ReevL10n {
           'الخطوات الـ$count أدناه المعلَّمة بأنها قيد التشغيل بقايا من العملية التي انتهت، وليست عملًا نشطًا.',
       few:
           'الخطوات الـ$count أدناه المعلَّمة بأنها قيد التشغيل بقايا من العملية التي انتهت، وليست عملًا نشطًا.',
-      two:
-          'الخطوتان أدناه المعلَّمتان بأنهما قيد التشغيل بقايا من العملية التي انتهت، وليستا عملًا نشطًا.',
-      one:
-          'الخطوة أدناه المعلَّمة بأنها قيد التشغيل بقايا من العملية التي انتهت، وليست عملًا نشطًا.',
+      two: 'الخطوتان أدناه المعلَّمتان بأنهما قيد التشغيل بقايا من العملية التي انتهت، وليستا عملًا نشطًا.',
+      one: 'الخطوة أدناه المعلَّمة بأنها قيد التشغيل بقايا من العملية التي انتهت، وليست عملًا نشطًا.',
       zero: 'لا خطوات متبقية معلَّمة بأنها قيد التشغيل.',
     );
     return '$_temp0';
@@ -26392,10 +26371,8 @@ class ReevL10nAr extends ReevL10n {
           'أنت على وشك إرسال رسالة. هل تريد مسح $count رسالة موجودة في الطابور سابقًا؟',
       few:
           'أنت على وشك إرسال رسالة. هل تريد مسح $count رسائل موجودة في الطابور سابقًا؟',
-      two:
-          'أنت على وشك إرسال رسالة. هل تريد مسح الرسالتين الموجودتين في الطابور سابقًا؟',
-      one:
-          'أنت على وشك إرسال رسالة. هل تريد مسح الرسالة الموجودة في الطابور سابقًا؟',
+      two: 'أنت على وشك إرسال رسالة. هل تريد مسح الرسالتين الموجودتين في الطابور سابقًا؟',
+      one: 'أنت على وشك إرسال رسالة. هل تريد مسح الرسالة الموجودة في الطابور سابقًا؟',
       zero:
           'أنت على وشك إرسال رسالة. هل تريد مسح $count رسالة موجودة في الطابور سابقًا؟',
     );
@@ -26908,10 +26885,8 @@ class ReevL10nAr extends ReevL10n {
           'يمكنك الاحتفاظ بما يصل إلى $count مهمة مجدولة، بما فيها المهام المتوقفة مؤقتًا والمكتملة والفاشلة. احذف إحداها قبل إنشاء أخرى.',
       few:
           'يمكنك الاحتفاظ بما يصل إلى $count مهام مجدولة، بما فيها المهام المتوقفة مؤقتًا والمكتملة والفاشلة. احذف إحداها قبل إنشاء أخرى.',
-      two:
-          'يمكنك الاحتفاظ بما يصل إلى مهمتين مجدولتين، بما فيها المهام المتوقفة مؤقتًا والمكتملة والفاشلة. احذف إحداها قبل إنشاء أخرى.',
-      one:
-          'يمكنك الاحتفاظ بما يصل إلى مهمة مجدولة واحدة، بما فيها المهام المتوقفة مؤقتًا والمكتملة والفاشلة. احذف إحداها قبل إنشاء أخرى.',
+      two: 'يمكنك الاحتفاظ بما يصل إلى مهمتين مجدولتين، بما فيها المهام المتوقفة مؤقتًا والمكتملة والفاشلة. احذف إحداها قبل إنشاء أخرى.',
+      one: 'يمكنك الاحتفاظ بما يصل إلى مهمة مجدولة واحدة، بما فيها المهام المتوقفة مؤقتًا والمكتملة والفاشلة. احذف إحداها قبل إنشاء أخرى.',
       zero:
           'يمكنك الاحتفاظ بما يصل إلى $count مهمة مجدولة، بما فيها المهام المتوقفة مؤقتًا والمكتملة والفاشلة. احذف إحداها قبل إنشاء أخرى.',
     );
@@ -27040,7 +27015,10 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsUsageHeatmapCumulativeCell(
-      int count, String date, num tokens) {
+    int count,
+    String date,
+    num tokens,
+  ) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
@@ -27071,7 +27049,10 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsUsageHeatmapWeeklyToolCell(
-      int count, String date, num tokens) {
+    int count,
+    String date,
+    num tokens,
+  ) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
@@ -27087,7 +27068,10 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsUsageHeatmapCumulativeToolCell(
-      int count, String date, num tokens) {
+    int count,
+    String date,
+    num tokens,
+  ) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,

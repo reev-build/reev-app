@@ -63,7 +63,7 @@ import 'app_localizations_en.dart';
 /// property.
 abstract class ReevL10n {
   ReevL10n(String locale)
-      : localeName = intl.Intl.canonicalizedLocale(locale.toString());
+    : localeName = intl.Intl.canonicalizedLocale(locale.toString());
 
   final String localeName;
 
@@ -77,21 +77,24 @@ abstract class ReevL10n {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegates.
+  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
+  /// and GlobalWidgetsLocalizations.delegate.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
   /// of delegates is preferred or required.
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
-    delegate,
-    ...GlobalMaterialLocalizations.delegates,
-  ];
+        delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+      ];
 
   /// A list of this localizations delegate's supported locales.
   static const List<Locale> supportedLocales = <Locale>[
     Locale('ar'),
-    Locale('en')
+    Locale('en'),
   ];
 
   /// Source key: fileViewer.truncated.chip
@@ -2228,7 +2231,10 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'SSH login succeeded to {host}:{port} and executed a command ({latency}ms) — authentication works'**
   String settingsExecutionTestAuthenticated(
-      String host, String latency, String port);
+    String host,
+    String latency,
+    String port,
+  );
 
   /// Source key: settings.execution.testAuthFailed
   ///
@@ -3464,14 +3470,20 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'{model} {amount} {unit}'**
   String manualClaimPlanClaimTicketBenefit(
-      num amount, String model, String unit);
+    num amount,
+    String model,
+    String unit,
+  );
 
   /// Source key: manualClaimPlan.claim.ticket.benefit.daily
   ///
   /// In en, this message translates to:
   /// **'{model} daily {amount} {unit}'**
   String manualClaimPlanClaimTicketBenefitDaily(
-      num amount, String model, String unit);
+    num amount,
+    String model,
+    String unit,
+  );
 
   /// Source key: manualClaimPlan.banner.period.daily
   ///
@@ -4437,8 +4449,12 @@ abstract class ReevL10n {
   ///
   /// In en, this message translates to:
   /// **'Turn {turnOrdinal}: {artifactDisplayName} ({artifactType}) cannot be shared and will be skipped. Supported types: {allowedFormats}.'**
-  String conversationShareIssueArtifactTypeNotAllowed(String allowedFormats,
-      String artifactDisplayName, String artifactType, String turnOrdinal);
+  String conversationShareIssueArtifactTypeNotAllowed(
+    String allowedFormats,
+    String artifactDisplayName,
+    String artifactType,
+    String turnOrdinal,
+  );
 
   /// Source key: conversationShare.issue.artifactExtensionMissing
   ///
@@ -4457,7 +4473,9 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Turn {turnOrdinal}: {artifactDisplayName} changed while it was being read. Regenerate the file and try again.'**
   String conversationShareIssueArtifactChanged(
-      String artifactDisplayName, String turnOrdinal);
+    String artifactDisplayName,
+    String turnOrdinal,
+  );
 
   /// Source key: conversationShare.issue.contentUnavailable
   ///
@@ -4470,7 +4488,9 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Turn {turnOrdinal}: {artifactDisplayName} could not be read. Check that it still exists and is accessible.'**
   String conversationShareIssueArtifactReadFailed(
-      String artifactDisplayName, String turnOrdinal);
+    String artifactDisplayName,
+    String turnOrdinal,
+  );
 
   /// Source key: conversationShare.issue.inputAttachment
   ///
@@ -4573,7 +4593,10 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'{artifactDisplayName} is {actual}, above the per-file limit of {limit}. Deselect the turn or regenerate a smaller file.'**
   String conversationShareIssueArtifactSizeLimit(
-      String actual, String artifactDisplayName, num limit);
+    String actual,
+    String artifactDisplayName,
+    num limit,
+  );
 
   /// Source key: conversationShare.issue.artifactTotalSizeLimit
   ///
@@ -4670,7 +4693,9 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Turn {turnOrdinal}: {artifactDisplayName} could not be read, so it was skipped. If it should have been shared, regenerate the file and share again.'**
   String conversationShareWarningArtifactSkipped(
-      String artifactDisplayName, String turnOrdinal);
+    String artifactDisplayName,
+    String turnOrdinal,
+  );
 
   /// Source key: conversationShare.warning.inputAttachmentSkipped
   ///
@@ -4683,21 +4708,29 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Turn {turnOrdinal}: {artifactDisplayName} no longer exists or cannot be read and was skipped.'**
   String conversationShareWarningInputAttachmentUnavailable(
-      String artifactDisplayName, String turnOrdinal);
+    String artifactDisplayName,
+    String turnOrdinal,
+  );
 
   /// Source key: conversationShare.warning.artifactTypeSkipped
   ///
   /// In en, this message translates to:
   /// **'Turn {turnOrdinal}: {artifactDisplayName} ({artifactType}) is not supported and was skipped. Supported types: {allowedFormats}.'**
-  String conversationShareWarningArtifactTypeSkipped(String allowedFormats,
-      String artifactDisplayName, String artifactType, String turnOrdinal);
+  String conversationShareWarningArtifactTypeSkipped(
+    String allowedFormats,
+    String artifactDisplayName,
+    String artifactType,
+    String turnOrdinal,
+  );
 
   /// Source key: conversationShare.warning.artifactChangedSkipped
   ///
   /// In en, this message translates to:
   /// **'Turn {turnOrdinal}: {artifactDisplayName} changed before sharing and was skipped.'**
   String conversationShareWarningArtifactChangedSkipped(
-      String artifactDisplayName, String turnOrdinal);
+    String artifactDisplayName,
+    String turnOrdinal,
+  );
 
   /// Source key: conversationShare.partial.panelLabel
   ///
@@ -4998,14 +5031,18 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Imported from share: {title}. The current workspace is remote, which import does not support yet, so the session was created in the local workspace {workspacePath}.'**
   String conversationShareImportFallbackRemoteWorkspace(
-      String title, String workspacePath);
+    String title,
+    String workspacePath,
+  );
 
   /// Source key: conversationShare.import.fallbackDefaultWorkspace
   ///
   /// In en, this message translates to:
   /// **'Imported from share: {title}. No target workspace was available, so the session was created in the default workspace {workspacePath}.'**
   String conversationShareImportFallbackDefaultWorkspace(
-      String title, String workspacePath);
+    String title,
+    String workspacePath,
+  );
 
   /// Source key: conversationShare.import.downloading
   ///
@@ -5066,7 +5103,8 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Verification failed for shared file {artifactDisplayName}; import stopped. Ask the author to create a new link.'**
   String conversationShareImportIntegrityFailedWithArtifact(
-      String artifactDisplayName);
+    String artifactDisplayName,
+  );
 
   /// Source key: conversationShare.import.failedWithArtifact
   ///
@@ -5655,7 +5693,10 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Deleted {deleted}, skipped {skipped}, failed {failed}.'**
   String taskListDeleteAllArchivedResult(
-      String deleted, String failed, String skipped);
+    String deleted,
+    String failed,
+    String skipped,
+  );
 
   /// Source key: taskList.deleteAllArchivedError
   ///
@@ -10396,14 +10437,18 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Switch blocked because tracked files would be overwritten: {paths}{extraPaths}.'**
   String gitBranchSwitcherErrorTrackedOverwrite(
-      String extraPaths, String paths);
+    String extraPaths,
+    String paths,
+  );
 
   /// Source key: git.branchSwitcher.error.untrackedOverwrite
   ///
   /// In en, this message translates to:
   /// **'Switch blocked because untracked files would be overwritten: {paths}{extraPaths}.'**
   String gitBranchSwitcherErrorUntrackedOverwrite(
-      String extraPaths, String paths);
+    String extraPaths,
+    String paths,
+  );
 
   /// Source key: git.branchSwitcher.error.conflictsPresent
   ///
@@ -14934,14 +14979,20 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'{source} has an update\nDevice {current} → {available}.'**
   String sourceServerUpdateAvailableToast(
-      String available, String current, String source);
+    String available,
+    String current,
+    String source,
+  );
 
   /// Source key: sourceServer.updateRequiredToast
   ///
   /// In en, this message translates to:
   /// **'{source} must be updated before it can connect\nCurrent {current}; required {available}.'**
   String sourceServerUpdateRequiredToast(
-      String available, String current, String source);
+    String available,
+    String current,
+    String source,
+  );
 
   /// Source key: sourceServer.updateStartedToast
   ///
@@ -14966,7 +15017,10 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Reev has an update for {source}\nDesktop {current} → {available}; update Reev to match this Source.'**
   String sourceServerControllerUpdateAvailableToast(
-      String available, String current, String source);
+    String available,
+    String current,
+    String source,
+  );
 
   /// Source key: settings.source.forceUpdate
   ///
@@ -16684,12 +16738,16 @@ abstract class ReevL10n {
   /// **'Scope'**
   String get settingsShortcutsColumnHeaderScope;
 
+  /// Source key: settings.shortcuts.empty
+  ///
+  /// In en, this message translates to:
+  /// **'This build has no keyboard shortcuts.'**
+  String get settingsShortcutsEmpty;
+
   /// Source key: settings.shortcuts.notSet
   ///
   /// In en, this message translates to:
   /// **'Unassigned'**
-  String get settingsShortcutsEmpty;
-
   String get settingsShortcutsNotSet;
 
   /// Source key: settings.shortcuts.desktopOnly
@@ -17243,7 +17301,10 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'{year}/{month}/{day}'**
   String settingsMemoryViewerUpdatedDateYearMonthDay(
-      String day, String month, String year);
+    String day,
+    String month,
+    String year,
+  );
 
   /// Source key: settings.memory.viewer.tree
   ///
@@ -18168,7 +18229,10 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Imported {imported}, skipped {skipped}, failed {failed}.'**
   String settingsMigrationResultSummary(
-      String failed, String imported, String skipped);
+    String failed,
+    String imported,
+    String skipped,
+  );
 
   /// Source key: settings.migration.emptyTitle
   ///
@@ -18217,10 +18281,35 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Usage stats'**
   String get settingsUsageTitle;
+
+  /// Source key: none - added for the host usage store
+  ///
+  /// In en, this message translates to:
+  /// **'Most expensive sessions'**
   String get settingsUsageTopSessionsTitle;
+
+  /// Source key: none - usage store reason
+  ///
+  /// In en, this message translates to:
+  /// **'Low cache hit rate'**
   String get settingsUsageWhyLowCacheHit;
+
+  /// Source key: none - usage store reason
+  ///
+  /// In en, this message translates to:
+  /// **'Retry or error loops'**
   String get settingsUsageWhyRetryLoops;
+
+  /// Source key: none - usage store reason
+  ///
+  /// In en, this message translates to:
+  /// **'Very large prompts'**
   String get settingsUsageWhyLargePrompts;
+
+  /// Source key: none - added for the host usage store
+  ///
+  /// In en, this message translates to:
+  /// **'Raw records are kept for 90 days. Older days keep token and cost totals only.'**
   String get settingsUsageRetentionNote;
 
   /// Source key: settings.usageDescription
@@ -18678,21 +18767,32 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Imported {cookies} cookies and {entries} LocalStorage entries from {origins} sites.'**
   String settingsBrowserImportSuccess(
-      String cookies, String entries, String origins);
+    String cookies,
+    String entries,
+    String origins,
+  );
 
   /// Source key: settings.browser.import.successWithSkipped
   ///
   /// In en, this message translates to:
   /// **'Imported {cookies} cookies and {entries} LocalStorage entries from {origins} sites; {skipped} cookies were not imported.'**
   String settingsBrowserImportSuccessWithSkipped(
-      String cookies, String entries, String origins, String skipped);
+    String cookies,
+    String entries,
+    String origins,
+    String skipped,
+  );
 
   /// Source key: settings.browser.import.partialCookieProtected
   ///
   /// In en, this message translates to:
   /// **'Imported {cookies} cookies and {entries} LocalStorage entries from {origins} sites; {skipped} cookies were protected by Chrome and were not imported.'**
   String settingsBrowserImportPartialCookieProtected(
-      String cookies, String entries, String origins, String skipped);
+    String cookies,
+    String entries,
+    String origins,
+    String skipped,
+  );
 
   /// Source key: settings.browser.import.partialAppBound
   ///
@@ -19215,7 +19315,9 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Options: {syncable} will be attempted; {manual} require manual setup on remote'**
   String settingsPluginsRemoteSyncOptionsSummary(
-      String manual, String syncable);
+    String manual,
+    String syncable,
+  );
 
   /// Source key: settings.plugins.remoteSync.resultEmpty
   ///
@@ -20020,7 +20122,9 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Failed to save {provider}: {error}'**
   String settingsModelProviderProviderSaveFailure(
-      String error, String provider);
+    String error,
+    String provider,
+  );
 
   /// Source key: settings.modelProvider.modelSaving
   ///
@@ -20051,14 +20155,20 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Failed to delete {provider} / {model}: {error}'**
   String settingsModelProviderModelDeleteFailure(
-      String error, String model, String provider);
+    String error,
+    String model,
+    String provider,
+  );
 
   /// Source key: settings.modelProvider.modelSaveFailure
   ///
   /// In en, this message translates to:
   /// **'Failed to save {provider} / {model}: {error}'**
   String settingsModelProviderModelSaveFailure(
-      String error, String model, String provider);
+    String error,
+    String model,
+    String provider,
+  );
 
   /// Source key: settings.modelProvider.cancel
   ///
@@ -20605,28 +20715,34 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Daily quota · {details}'**
   String settingsModelProviderStartPlanPreviewEntitlementSummaryDaily(
-      String details);
+    String details,
+  );
 
   /// Source key: settings.modelProvider.startPlan.preview.entitlementSummary.generic
   ///
   /// In en, this message translates to:
   /// **'Quota · {details}'**
   String settingsModelProviderStartPlanPreviewEntitlementSummaryGeneric(
-      String details);
+    String details,
+  );
 
   /// Source key: settings.modelProvider.startPlan.preview.entitlementGroup.single
   ///
   /// In en, this message translates to:
   /// **'{model} {quota}'**
   String settingsModelProviderStartPlanPreviewEntitlementGroupSingle(
-      String model, String quota);
+    String model,
+    String quota,
+  );
 
   /// Source key: settings.modelProvider.startPlan.preview.entitlementGroup.each
   ///
   /// In en, this message translates to:
   /// **'{models} {quota} each'**
   String settingsModelProviderStartPlanPreviewEntitlementGroupEach(
-      String models, String quota);
+    String models,
+    String quota,
+  );
 
   /// Source key: settings.modelProvider.startPlan.balance.title
   ///
@@ -21047,14 +21163,14 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'For small teams that need shared quota and seat management.'**
   String
-      get settingsModelProviderCodingPlanPurchaseBannerTeamStandardDescription;
+  get settingsModelProviderCodingPlanPurchaseBannerTeamStandardDescription;
 
   /// Source key: settings.modelProvider.codingPlan.purchaseBanner.teamAdvancedDescription
   ///
   /// In en, this message translates to:
   /// **'For high-throughput engineering teams that need more quota and flexible seats.'**
   String
-      get settingsModelProviderCodingPlanPurchaseBannerTeamAdvancedDescription;
+  get settingsModelProviderCodingPlanPurchaseBannerTeamAdvancedDescription;
 
   /// Source key: settings.modelProvider.codingPlan.purchase.choosePlan
   ///
@@ -21115,7 +21231,7 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Payment amount is unavailable. Go back and choose the billing cycle again.'**
   String
-      get settingsModelProviderCodingPlanPurchasePreviewUnavailableDescription;
+  get settingsModelProviderCodingPlanPurchasePreviewUnavailableDescription;
 
   /// Source key: settings.modelProvider.codingPlan.purchase.teamTitle
   ///
@@ -21194,7 +21310,9 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'{duration} {unit}'**
   String settingsModelProviderCodingPlanPurchaseDurationValue(
-      num duration, String unit);
+    num duration,
+    String unit,
+  );
 
   /// Source key: settings.modelProvider.codingPlan.purchase.autoRenewPeriod
   ///
@@ -21213,7 +21331,9 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Your subscription renews automatically at {price}{unit} unless cancelled.'**
   String settingsModelProviderCodingPlanPurchaseRenewalPolicyCharge(
-      String price, String unit);
+    String price,
+    String unit,
+  );
 
   /// Source key: settings.modelProvider.codingPlan.purchase.renewalPolicyPreview
   ///
@@ -21286,7 +21406,7 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Your payment was successful. We are refreshing plan status; you can close this panel and the provider page will continue refreshing.'**
   String
-      get settingsModelProviderCodingPlanPurchaseSuccessRefreshingDescription;
+  get settingsModelProviderCodingPlanPurchaseSuccessRefreshingDescription;
 
   /// Source key: settings.modelProvider.codingPlan.purchase.statusSyncing
   ///
@@ -21551,7 +21671,8 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Fetching the latest plans and prices from {provider}.'**
   String settingsModelProviderCodingPlanProductsLoadingDescription(
-      String provider);
+    String provider,
+  );
 
   /// Source key: settings.modelProvider.codingPlan.purchase.authStateError
   ///
@@ -21606,7 +21727,8 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'{provider} did not return any purchasable Coding Plan products for this account.'**
   String settingsModelProviderCodingPlanProductsEmptyDescription(
-      String provider);
+    String provider,
+  );
 
   /// Source key: settings.modelProvider.codingPlan.dynamicUnsupportedTitle
   ///
@@ -21901,14 +22023,14 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Service method details'**
   String
-      get settingsModelProviderCodingPlanEnterprisePurchaseMethodTooltipTitle;
+  get settingsModelProviderCodingPlanEnterprisePurchaseMethodTooltipTitle;
 
   /// Source key: settings.modelProvider.codingPlan.enterprise.purchaseMethodTooltipDescription
   ///
   /// In en, this message translates to:
   /// **'1. Monthly one-time purchase only supports 1, 3, 6, or 12 months. 12 months gets 10% off.\n2. Continuous subscription: auto-renewal deducts in this order: gift balance > balance > Alipay.'**
   String
-      get settingsModelProviderCodingPlanEnterprisePurchaseMethodTooltipDescription;
+  get settingsModelProviderCodingPlanEnterprisePurchaseMethodTooltipDescription;
 
   /// Source key: settings.modelProvider.codingPlan.enterprise.tier.lite
   ///
@@ -21957,7 +22079,8 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'{price} / seat / month'**
   String settingsModelProviderCodingPlanEnterpriseSeatMonthlyPrice(
-      String price);
+    String price,
+  );
 
   /// Source key: settings.modelProvider.codingPlan.enterprise.refresh
   ///
@@ -22054,7 +22177,7 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Loading team plan pricing from BigModel.'**
   String
-      get settingsModelProviderCodingPlanEnterpriseProductsLoadingDescription;
+  get settingsModelProviderCodingPlanEnterpriseProductsLoadingDescription;
 
   /// Source key: settings.modelProvider.codingPlan.enterprise.productsEmptyDescription
   ///
@@ -22151,14 +22274,16 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Current gift balance {amount}'**
   String settingsModelProviderCodingPlanEnterpriseCurrentGiftBalance(
-      num amount);
+    num amount,
+  );
 
   /// Source key: settings.modelProvider.codingPlan.enterprise.currentCashBalance
   ///
   /// In en, this message translates to:
   /// **'Current account balance {amount}'**
   String settingsModelProviderCodingPlanEnterpriseCurrentCashBalance(
-      num amount);
+    num amount,
+  );
 
   /// Source key: settings.modelProvider.codingPlan.enterprise.recharge
   ///
@@ -22237,7 +22362,8 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'{discount} discount'**
   String settingsModelProviderCodingPlanEnterpriseOrderDiscount(
-      String discount);
+    String discount,
+  );
 
   /// Source key: settings.modelProvider.codingPlan.enterprise.teamAgreementPrefix
   ///
@@ -22274,7 +22400,8 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'{product} enterprise plan payment'**
   String settingsModelProviderCodingPlanEnterprisePaymentDialogTitle(
-      String product);
+    String product,
+  );
 
   /// Source key: settings.modelProvider.codingPlan.enterprise.paymentDialog.tipTotal
   ///
@@ -22323,7 +22450,7 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'The plan for this unpaid order was not found. Refresh plans and try again.'**
   String
-      get settingsModelProviderCodingPlanEnterprisePendingOrderProductMissing;
+  get settingsModelProviderCodingPlanEnterprisePendingOrderProductMissing;
 
   /// Source key: settings.modelProvider.codingPlan.overseasPayment.title
   ///
@@ -22336,7 +22463,8 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Amount due: {price}. Choose PayPal or continue on the official Z.ai payment page.'**
   String settingsModelProviderCodingPlanOverseasPaymentDescription(
-      String price);
+    String price,
+  );
 
   /// Source key: settings.modelProvider.codingPlan.overseasPayment.paypal
   ///
@@ -22421,7 +22549,9 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Expires {month}/{year}'**
   String settingsModelProviderCodingPlanOverseasPaymentCardExpires(
-      String month, String year);
+    String month,
+    String year,
+  );
 
   /// Source key: settings.modelProvider.codingPlan.overseasPayment.cardInformation
   ///
@@ -22500,14 +22630,14 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Discount'**
   String
-      get settingsModelProviderCodingPlanOverseasPaymentAmountDiscountActivity;
+  get settingsModelProviderCodingPlanOverseasPaymentAmountDiscountActivity;
 
   /// Source key: settings.modelProvider.codingPlan.overseasPayment.amount.currentPlanCredit
   ///
   /// In en, this message translates to:
   /// **'Current plan credit'**
   String
-      get settingsModelProviderCodingPlanOverseasPaymentAmountCurrentPlanCredit;
+  get settingsModelProviderCodingPlanOverseasPaymentAmountCurrentPlanCredit;
 
   /// Source key: settings.modelProvider.codingPlan.overseasPayment.amount.payAmount
   ///
@@ -22550,14 +22680,14 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Stripe payment method failed.'**
   String
-      get settingsModelProviderCodingPlanOverseasPaymentStripePaymentMethodFailed;
+  get settingsModelProviderCodingPlanOverseasPaymentStripePaymentMethodFailed;
 
   /// Source key: settings.modelProvider.codingPlan.overseasPayment.stripePublishableKeyMissing
   ///
   /// In en, this message translates to:
   /// **'Stripe card entry is not configured in this build.'**
   String
-      get settingsModelProviderCodingPlanOverseasPaymentStripePublishableKeyMissing;
+  get settingsModelProviderCodingPlanOverseasPaymentStripePublishableKeyMissing;
 
   /// Source key: settings.modelProvider.codingPlan.overseasPayment.close
   ///
@@ -22606,7 +22736,7 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Quarterly'**
   String
-      get settingsModelProviderCodingPlanOverseasPaymentRecurringPeriodQuarter;
+  get settingsModelProviderCodingPlanOverseasPaymentRecurringPeriodQuarter;
 
   /// Source key: settings.modelProvider.codingPlan.overseasPayment.recurringPeriod.year
   ///
@@ -22619,14 +22749,16 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'{price} will be charged automatically per {period}.'**
   String settingsModelProviderCodingPlanOverseasPaymentRenewalCharge(
-      String period, String price);
+    String period,
+    String price,
+  );
 
   /// Source key: settings.modelProvider.codingPlan.overseasPayment.renewalChargeFallback
   ///
   /// In en, this message translates to:
   /// **'Future renewals will follow your selected subscription cycle. The actual renewal amount is subject to your renewal invoice.'**
   String
-      get settingsModelProviderCodingPlanOverseasPaymentRenewalChargeFallback;
+  get settingsModelProviderCodingPlanOverseasPaymentRenewalChargeFallback;
 
   /// Source key: settings.modelProvider.codingPlan.overseasPayment.renewalDeduction
   ///
@@ -22645,7 +22777,8 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'{period} charges will continue on a recurring basis until you cancel in accordance with our Terms of Service.'**
   String settingsModelProviderCodingPlanOverseasPaymentRenewalRecurring(
-      String period);
+    String period,
+  );
 
   /// Source key: settings.modelProvider.codingPlan.overseasPayment.renewalCancelPrefix
   ///
@@ -22658,7 +22791,7 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'subscription setting'**
   String
-      get settingsModelProviderCodingPlanOverseasPaymentSubscriptionSettingLink;
+  get settingsModelProviderCodingPlanOverseasPaymentSubscriptionSettingLink;
 
   /// Source key: settings.modelProvider.codingPlan.overseasPayment.renewalCancelSuffix
   ///
@@ -22677,14 +22810,14 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'officially supported products'**
   String
-      get settingsModelProviderCodingPlanOverseasPaymentSupportedProductsLink;
+  get settingsModelProviderCodingPlanOverseasPaymentSupportedProductsLink;
 
   /// Source key: settings.modelProvider.codingPlan.overseasPayment.accountPolicyAfterSupportedProducts
   ///
   /// In en, this message translates to:
   /// **'. Any sharing, resale, transfer, or third-party access is strictly prohibited. Any improper, unauthorized, or policy-violating use may result in immediate account restriction or suspension with no refunds. Please comply with our '**
   String
-      get settingsModelProviderCodingPlanOverseasPaymentAccountPolicyAfterSupportedProducts;
+  get settingsModelProviderCodingPlanOverseasPaymentAccountPolicyAfterSupportedProducts;
 
   /// Source key: settings.modelProvider.codingPlan.overseasPayment.termsLink
   ///
@@ -22721,7 +22854,7 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'terms'**
   String
-      get settingsModelProviderCodingPlanOverseasPaymentAuthorizationTermsLink;
+  get settingsModelProviderCodingPlanOverseasPaymentAuthorizationTermsLink;
 
   /// Source key: settings.modelProvider.codingPlan.overseasPayment.authorizationSuffix
   ///
@@ -22752,7 +22885,7 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Subscription and auto-renewal agreement'**
   String
-      get settingsModelProviderCodingPlanPaymentDialogSubscriptionAgreementLink;
+  get settingsModelProviderCodingPlanPaymentDialogSubscriptionAgreementLink;
 
   /// Source key: settings.modelProvider.codingPlan.paymentDialog.agreementSuffix
   ///
@@ -23540,107 +23673,11 @@ abstract class ReevL10n {
   /// **'Synced from the selected provider monitor API for real token and tool usage.'**
   String get settingsUsageSectionDescriptionRemote;
 
-  /// Source key: settings.usage.remoteTokenHint
-  ///
-  /// In en, this message translates to:
-  /// **'From the selected provider model-usage API'**
-  String get settingsUsageRemoteTokenHint;
-
   /// Source key: settings.usage.calls
   ///
   /// In en, this message translates to:
   /// **'Calls'**
   String get settingsUsageCalls;
-
-  /// Source key: settings.usage.toolCallsTotal
-  ///
-  /// In en, this message translates to:
-  /// **'Tool calls'**
-  String get settingsUsageToolCallsTotal;
-
-  /// Source key: settings.usage.toolCallsEmpty
-  ///
-  /// In en, this message translates to:
-  /// **'No tool calls in this window'**
-  String get settingsUsageToolCallsEmpty;
-
-  /// Source key: settings.usage.toolCallsUnit
-  ///
-  /// In en, this message translates to:
-  /// **'calls'**
-  String get settingsUsageToolCallsUnit;
-
-  /// Source key: settings.usage.toolChartTitle
-  ///
-  /// In en, this message translates to:
-  /// **'Tool usage breakdown'**
-  String get settingsUsageToolChartTitle;
-
-  /// Source key: settings.usage.toolChartDescription
-  ///
-  /// In en, this message translates to:
-  /// **'From the selected provider tool-usage API: Network Search / Web Reader / Zread call counts.'**
-  String get settingsUsageToolChartDescription;
-
-  /// Source key: settings.usage.sourceProvider
-  ///
-  /// In en, this message translates to:
-  /// **'Source: {provider}'**
-  String settingsUsageSourceProvider(String provider);
-
-  /// Source key: settings.usage.billingBanner.title
-  ///
-  /// In en, this message translates to:
-  /// **'{provider} Coding Plan'**
-  String settingsUsageBillingBannerTitle(String provider);
-
-  /// Source key: settings.usage.billingBanner.description
-  ///
-  /// In en, this message translates to:
-  /// **'Connect your {provider} account to query Coding Plan entitlement, then keep coding in Reev after purchase or setup.'**
-  String settingsUsageBillingBannerDescription(String provider);
-
-  /// Source key: settings.usage.billingBanner.compactDescription
-  ///
-  /// In en, this message translates to:
-  /// **'Connect your {provider} account to sync usage.'**
-  String settingsUsageBillingBannerCompactDescription(String provider);
-
-  /// Source key: settings.usage.billingBanner.buy
-  ///
-  /// In en, this message translates to:
-  /// **'Buy Coding Plan'**
-  String get settingsUsageBillingBannerBuy;
-
-  /// Source key: settings.usage.billingBanner.apiKeys
-  ///
-  /// In en, this message translates to:
-  /// **'API keys'**
-  String get settingsUsageBillingBannerApiKeys;
-
-  /// Source key: settings.usage.billingBanner.usageDetails
-  ///
-  /// In en, this message translates to:
-  /// **'Usage details'**
-  String get settingsUsageBillingBannerUsageDetails;
-
-  /// Source key: settings.usage.entitlementTitle
-  ///
-  /// In en, this message translates to:
-  /// **'Coding Plan entitlement'**
-  String get settingsUsageEntitlementTitle;
-
-  /// Source key: settings.usage.entitlementDescription
-  ///
-  /// In en, this message translates to:
-  /// **'Sync exact plan level, 5-hour prompt pool, weekly quota, and monthly tool quota from the connected Coding Plan account.'**
-  String get settingsUsageEntitlementDescription;
-
-  /// Source key: settings.usage.entitlementError
-  ///
-  /// In en, this message translates to:
-  /// **'Unable to load Coding Plan entitlement. Try again later or check the provider configuration.'**
-  String get settingsUsageEntitlementError;
 
   /// Source key: usage.error.entitlement.credential
   ///
@@ -23653,66 +23690,6 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Unable to load Coding Plan entitlement. Try again later or check the provider configuration.'**
   String get usageErrorEntitlementGeneric;
-
-  /// Source key: settings.usage.entitlementRemaining
-  ///
-  /// In en, this message translates to:
-  /// **'Tool usage'**
-  String get settingsUsageEntitlementRemaining;
-
-  /// Source key: settings.usage.entitlementRealtime
-  ///
-  /// In en, this message translates to:
-  /// **'Synced from the provider quota api'**
-  String get settingsUsageEntitlementRealtime;
-
-  /// Source key: settings.usage.entitlementHidden
-  ///
-  /// In en, this message translates to:
-  /// **'Provider marked this balance as hidden'**
-  String get settingsUsageEntitlementHidden;
-
-  /// Source key: settings.usage.entitlementPlan
-  ///
-  /// In en, this message translates to:
-  /// **'Active plan'**
-  String get settingsUsageEntitlementPlan;
-
-  /// Source key: settings.usage.entitlementPlanLevel
-  ///
-  /// In en, this message translates to:
-  /// **'Plan level'**
-  String get settingsUsageEntitlementPlanLevel;
-
-  /// Source key: settings.usage.entitlementNoPlan
-  ///
-  /// In en, this message translates to:
-  /// **'No active Coding Plan'**
-  String get settingsUsageEntitlementNoPlan;
-
-  /// Source key: settings.usage.entitlementExpires
-  ///
-  /// In en, this message translates to:
-  /// **'Expires {date}'**
-  String settingsUsageEntitlementExpires(String date);
-
-  /// Source key: settings.usage.entitlementResetTime
-  ///
-  /// In en, this message translates to:
-  /// **'Next reset'**
-  String get settingsUsageEntitlementResetTime;
-
-  /// Source key: settings.usage.entitlementTokenUsage
-  ///
-  /// In en, this message translates to:
-  /// **'5-hour prompt pool used {percent}'**
-  String settingsUsageEntitlementTokenUsage(num percent);
-
-  /// Source key: settings.usage.quotaTitle
-  ///
-  /// In en, this message translates to:
-  /// **'Quota remaining'**
-  String get settingsUsageQuotaTitle;
 
   /// Source key: codingPlan.quotaReset.countdown.daysHours
   ///
@@ -23893,132 +23870,6 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Usage trends'**
   String get settingsUsageTrendsTitle;
-
-  /// Source key: settings.usage.entitlementFiveHourUsage
-  ///
-  /// In en, this message translates to:
-  /// **'5-hour remaining'**
-  String get settingsUsageEntitlementFiveHourUsage;
-
-  /// Source key: settings.usage.entitlementWeeklyUsage
-  ///
-  /// In en, this message translates to:
-  /// **'Weekly remaining'**
-  String get settingsUsageEntitlementWeeklyUsage;
-
-  /// Source key: settings.usage.entitlementMonthlyMcpUsage
-  ///
-  /// In en, this message translates to:
-  /// **'Tool calls'**
-  String get settingsUsageEntitlementMonthlyMcpUsage;
-
-  /// Source key: settings.usage.entitlementServerMcpUsage
-  ///
-  /// In en, this message translates to:
-  /// **'Reev MCP'**
-  String get settingsUsageEntitlementServerMcpUsage;
-
-  /// Source key: settings.usage.entitlementResetAt
-  ///
-  /// In en, this message translates to:
-  /// **'Resets {time}'**
-  String settingsUsageEntitlementResetAt(String time);
-
-  /// Source key: settings.usage.entitlementUsageDetails
-  ///
-  /// In en, this message translates to:
-  /// **'Tool usage detail'**
-  String get settingsUsageEntitlementUsageDetails;
-
-  /// Source key: settings.usage.entitlementPromptCap
-  ///
-  /// In en, this message translates to:
-  /// **'5-hour prompt pool'**
-  String get settingsUsageEntitlementPromptCap;
-
-  /// Source key: settings.usage.entitlementPromptCapValue
-  ///
-  /// In en, this message translates to:
-  /// **'{value} prompts'**
-  String settingsUsageEntitlementPromptCapValue(String value);
-
-  /// Source key: settings.usage.entitlementToolCap
-  ///
-  /// In en, this message translates to:
-  /// **'Monthly MCP/tool quota'**
-  String get settingsUsageEntitlementToolCap;
-
-  /// Source key: settings.usage.entitlementToolCapValue
-  ///
-  /// In en, this message translates to:
-  /// **'{value}/month'**
-  String settingsUsageEntitlementToolCapValue(String value);
-
-  /// Source key: settings.usage.entitlementConcurrency
-  ///
-  /// In en, this message translates to:
-  /// **'Concurrency priority'**
-  String get settingsUsageEntitlementConcurrency;
-
-  /// Source key: settings.usage.entitlementConcurrencyValue
-  ///
-  /// In en, this message translates to:
-  /// **'{value}'**
-  String settingsUsageEntitlementConcurrencyValue(String value);
-
-  /// Source key: settings.usage.entitlementPolicyHint
-  ///
-  /// In en, this message translates to:
-  /// **'Quota values follow the current usage guide and may change with platform policy.'**
-  String get settingsUsageEntitlementPolicyHint;
-
-  /// Source key: settings.usage.entitlementLoginRequired
-  ///
-  /// In en, this message translates to:
-  /// **'Login required'**
-  String get settingsUsageEntitlementLoginRequired;
-
-  /// Source key: settings.usage.entitlementNotConfigured
-  ///
-  /// In en, this message translates to:
-  /// **'No connected Z.ai or BigModel Coding Plan account is available for quota lookup. Connect a Coding Plan account first.'**
-  String get settingsUsageEntitlementNotConfigured;
-
-  /// Source key: settings.usage.entitlementStatusActive
-  ///
-  /// In en, this message translates to:
-  /// **'Active'**
-  String get settingsUsageEntitlementStatusActive;
-
-  /// Source key: settings.usage.entitlementStatusError
-  ///
-  /// In en, this message translates to:
-  /// **'Error'**
-  String get settingsUsageEntitlementStatusError;
-
-  /// Source key: settings.usage.entitlementStatusLoading
-  ///
-  /// In en, this message translates to:
-  /// **'Loading'**
-  String get settingsUsageEntitlementStatusLoading;
-
-  /// Source key: settings.usage.entitlementStatusLoginRequired
-  ///
-  /// In en, this message translates to:
-  /// **'Login required'**
-  String get settingsUsageEntitlementStatusLoginRequired;
-
-  /// Source key: settings.usage.entitlementStatusNoPlan
-  ///
-  /// In en, this message translates to:
-  /// **'Not subscribed'**
-  String get settingsUsageEntitlementStatusNoPlan;
-
-  /// Source key: settings.usage.entitlementStatusNotConfigured
-  ///
-  /// In en, this message translates to:
-  /// **'Not configured'**
-  String get settingsUsageEntitlementStatusNotConfigured;
 
   /// Source key: sidebar.usage.summaryTitle
   ///
@@ -24392,60 +24243,6 @@ abstract class ReevL10n {
   /// **'Time range'**
   String get settingsUsageAppUsageRangeTitle;
 
-  /// Source key: settings.usage.codingPlanRange.today
-  ///
-  /// In en, this message translates to:
-  /// **'Today'**
-  String get settingsUsageCodingPlanRangeToday;
-
-  /// Source key: settings.usage.codingPlanRange.7d
-  ///
-  /// In en, this message translates to:
-  /// **'7 days'**
-  String get settingsUsageCodingPlanRange7d;
-
-  /// Source key: settings.usage.codingPlanRange.30d
-  ///
-  /// In en, this message translates to:
-  /// **'30 days'**
-  String get settingsUsageCodingPlanRange30d;
-
-  /// Source key: settings.usage.codingPlanRange.custom
-  ///
-  /// In en, this message translates to:
-  /// **'Custom'**
-  String get settingsUsageCodingPlanRangeCustom;
-
-  /// Source key: settings.usage.codingPlanMetric.credits
-  ///
-  /// In en, this message translates to:
-  /// **'Credits'**
-  String get settingsUsageCodingPlanMetricCredits;
-
-  /// Source key: settings.usage.codingPlanMetric.usage
-  ///
-  /// In en, this message translates to:
-  /// **'Usage'**
-  String get settingsUsageCodingPlanMetricUsage;
-
-  /// Source key: settings.usage.codingPlanSubject.model
-  ///
-  /// In en, this message translates to:
-  /// **'Models'**
-  String get settingsUsageCodingPlanSubjectModel;
-
-  /// Source key: settings.usage.codingPlanSubject.tool
-  ///
-  /// In en, this message translates to:
-  /// **'Tools'**
-  String get settingsUsageCodingPlanSubjectTool;
-
-  /// Source key: settings.usage.codingPlanLegendTotal
-  ///
-  /// In en, this message translates to:
-  /// **'Total'**
-  String get settingsUsageCodingPlanLegendTotal;
-
   /// Source key: settings.usage.healthTitle
   ///
   /// In en, this message translates to:
@@ -24457,18 +24254,6 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Last 7 days'**
   String get settingsUsageHealthRange7d;
-
-  /// Source key: settings.usage.healthProMaxDecode
-  ///
-  /// In en, this message translates to:
-  /// **'Max&Pro peak average decode speed'**
-  String get settingsUsageHealthProMaxDecode;
-
-  /// Source key: settings.usage.healthLiteDecode
-  ///
-  /// In en, this message translates to:
-  /// **'Lite peak average decode speed'**
-  String get settingsUsageHealthLiteDecode;
 
   /// Source key: settings.usage.refresh
   ///
@@ -24488,12 +24273,6 @@ abstract class ReevL10n {
   /// **'Reading local app session history, so it can take a moment.'**
   String get settingsUsageAppUsageLoadingDescription;
 
-  /// Source key: settings.usage.codingPlanLoadingDescription
-  ///
-  /// In en, this message translates to:
-  /// **'Reading the selected provider monitor API, so it can take a moment.'**
-  String get settingsUsageCodingPlanLoadingDescription;
-
   /// Source key: settings.usage.lastRefreshTime
   ///
   /// In en, this message translates to:
@@ -24505,12 +24284,6 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Unable to load usage stats. Try again later or check the network and provider configuration.'**
   String get settingsUsageError;
-
-  /// Source key: settings.usage.checkApiKey
-  ///
-  /// In en, this message translates to:
-  /// **'Check account'**
-  String get settingsUsageCheckApiKey;
 
   /// Source key: usage.error.stats.credential
   ///
@@ -24553,12 +24326,6 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'tokens'**
   String get settingsUsageTokenUnit;
-
-  /// Source key: settings.usage.creditUnit
-  ///
-  /// In en, this message translates to:
-  /// **'credits'**
-  String get settingsUsageCreditUnit;
 
   /// Source key: settings.usage.sessions
   ///
@@ -24637,18 +24404,6 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Cache hit rate'**
   String get settingsUsageCacheHitRate;
-
-  /// Source key: settings.usage.creditsTotal
-  ///
-  /// In en, this message translates to:
-  /// **'Credits total'**
-  String get settingsUsageCreditsTotal;
-
-  /// Source key: settings.usage.averageDailyCredits
-  ///
-  /// In en, this message translates to:
-  /// **'Average daily credits'**
-  String get settingsUsageAverageDailyCredits;
 
   /// Source key: settings.usage.peakHour
   ///
@@ -24746,12 +24501,6 @@ abstract class ReevL10n {
   /// **'Model usage'**
   String get settingsUsageModelUsageTitle;
 
-  /// Source key: settings.usage.toolUsageTitle
-  ///
-  /// In en, this message translates to:
-  /// **'Tool usage'**
-  String get settingsUsageToolUsageTitle;
-
   /// Source key: settings.usage.tokenTotal
   ///
   /// In en, this message translates to:
@@ -24763,30 +24512,6 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **' times'**
   String get settingsUsageTimesUnit;
-
-  /// Source key: settings.usage.codingPlanNotConfiguredTitle
-  ///
-  /// In en, this message translates to:
-  /// **'Coding Plan is not connected'**
-  String get settingsUsageCodingPlanNotConfiguredTitle;
-
-  /// Source key: settings.usage.codingPlanNotConfiguredDescription
-  ///
-  /// In en, this message translates to:
-  /// **'Connect a Z.ai or BigModel Coding Plan provider in Model Settings to view plan quota, model usage, and tool usage.'**
-  String get settingsUsageCodingPlanNotConfiguredDescription;
-
-  /// Source key: settings.usage.codingPlanCurrentConnectionTitle
-  ///
-  /// In en, this message translates to:
-  /// **'Current connection is not using Coding Plan'**
-  String get settingsUsageCodingPlanCurrentConnectionTitle;
-
-  /// Source key: settings.usage.codingPlanCurrentConnectionDescription
-  ///
-  /// In en, this message translates to:
-  /// **'Switch the workspace model connection to an Individual Plan or Team Plan to view its quota and usage here.'**
-  String get settingsUsageCodingPlanCurrentConnectionDescription;
 
   /// Source key: settings.usage.modelChartDescription
   ///
@@ -24967,7 +24692,9 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Connection failed for {provider}: {reason}'**
   String settingsModelProviderTestConnectionFailed(
-      String provider, String reason);
+    String provider,
+    String reason,
+  );
 
   /// Source key: settings.modelProvider.baseUrlInvalid
   ///
@@ -25004,14 +24731,18 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Testing {provider} / {model}'**
   String settingsModelProviderTestModelConnectingWithIdentity(
-      String model, String provider);
+    String model,
+    String provider,
+  );
 
   /// Source key: settings.modelProvider.testModel.successWithIdentity
   ///
   /// In en, this message translates to:
   /// **'{provider} / {model} connected'**
   String settingsModelProviderTestModelSuccessWithIdentity(
-      String model, String provider);
+    String model,
+    String provider,
+  );
 
   /// Source key: settings.modelProvider.testModel.failed
   ///
@@ -25024,7 +24755,10 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Failed to connect {provider} / {model}: {reason}'**
   String settingsModelProviderTestModelFailedWithIdentity(
-      String model, String provider, String reason);
+    String model,
+    String provider,
+    String reason,
+  );
 
   /// Source key: settings.modelProvider.testModel.localWorkspaceUnavailable
   ///
@@ -25625,21 +25359,27 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Sync failed: the selected Skills contain about {actualSize} of content, exceeding the {maxSize} per-sync limit. Deselect some Skills and try again. Nothing was written to the remote host.'**
   String settingsSkillsRemoteSyncSizeLimitSelectedContent(
-      String actualSize, String maxSize);
+    String actualSize,
+    String maxSize,
+  );
 
   /// Source key: settings.skills.remoteSync.sizeLimit.archive
   ///
   /// In en, this message translates to:
   /// **'Sync failed: the generated sync archive is about {actualSize}, exceeding the {maxSize} per-sync limit. Deselect some Skills and try again. Nothing was written to the remote host.'**
   String settingsSkillsRemoteSyncSizeLimitArchive(
-      String actualSize, String maxSize);
+    String actualSize,
+    String maxSize,
+  );
 
   /// Source key: settings.skills.remoteSync.sizeLimit.extractedContent
   ///
   /// In en, this message translates to:
   /// **'Sync failed: the extracted Skill content is about {actualSize}, exceeding the {maxSize} remote limit. Deselect some Skills and try again.'**
   String settingsSkillsRemoteSyncSizeLimitExtractedContent(
-      String actualSize, String maxSize);
+    String actualSize,
+    String maxSize,
+  );
 
   /// Source key: settings.skills.userScopeDesktopOnly
   ///
@@ -25736,7 +25476,9 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Skill diagnostics: {errorCount} error(s), {warningCount} warning(s)'**
   String settingsSkillsDiagnosticsSummary(
-      String errorCount, String warningCount);
+    String errorCount,
+    String warningCount,
+  );
 
   /// Source key: settings.skills.diagnostics.expand
   ///
@@ -26985,7 +26727,11 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'{skills} skills · {commands} commands · {hooks} hooks · {mcp} MCP'**
   String settingsPluginsCapability(
-      String commands, String hooks, String mcp, String skills);
+    String commands,
+    String hooks,
+    String mcp,
+    String skills,
+  );
 
   /// Source key: settings.plugins.tab.installed
   ///
@@ -28972,7 +28718,10 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Imported {successCount} items, skipped {skippedCount}, failed {failedCount}.'**
   String settingsSyncCompleteSummary(
-      String failedCount, String skippedCount, String successCount);
+    String failedCount,
+    String skippedCount,
+    String successCount,
+  );
 
   /// Source key: settingsSync.complete.finished
   ///
@@ -29357,7 +29106,10 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Imported {imported}, skipped {skipped}, failed {failed}.'**
   String onboardingFinishSummarySessionsDetail(
-      String failed, String imported, String skipped);
+    String failed,
+    String imported,
+    String skipped,
+  );
 
   /// Source key: onboarding.finish.summary.settings
   ///
@@ -29376,7 +29128,10 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Imported {imported}, skipped {skipped}, failed {failed}.'**
   String onboardingFinishSummarySettingsDetail(
-      String failed, String imported, String skipped);
+    String failed,
+    String imported,
+    String skipped,
+  );
 
   /// Source key: chat.empty.title
   ///
@@ -29503,14 +29258,16 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Install {pluginLabel} Plugin'**
   String chatDraftSuggestedPromptPluginFlowInstallConfirmation(
-      String pluginLabel);
+    String pluginLabel,
+  );
 
   /// Source key: chat.draft.suggestedPrompt.pluginFlow.enableConfirmation
   ///
   /// In en, this message translates to:
   /// **'Enable {pluginLabel} Plugin'**
   String chatDraftSuggestedPromptPluginFlowEnableConfirmation(
-      String pluginLabel);
+    String pluginLabel,
+  );
 
   /// Source key: chat.draft.suggestedPrompt.pluginFlow.confirm
   ///
@@ -29535,7 +29292,9 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Could not install {pluginLabel}: {error}'**
   String chatDraftSuggestedPromptPluginFlowInstallFailureToast(
-      String error, String pluginLabel);
+    String error,
+    String pluginLabel,
+  );
 
   /// Source key: chat.draft.suggestedPrompt.pluginFlow.installTimedOut
   ///
@@ -30004,7 +29763,10 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'{toolCount} tool calls ({fullBytes}) total, previewing {previewBytes}.'**
   String chatMessageToolSnapshotNotice(
-      String fullBytes, String previewBytes, String toolCount);
+    String fullBytes,
+    String previewBytes,
+    String toolCount,
+  );
 
   /// Source key: chat.message.toolSnapshot.loadAll
   ///
@@ -30923,7 +30685,11 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Open running background tasks: {bashCount} Bash, {workflowCount} workflow, {subagentCount} Subagent, {count} total'**
   String chatComposerBackgroundWorksAriaLabel(
-      String bashCount, num count, String subagentCount, String workflowCount);
+    String bashCount,
+    num count,
+    String subagentCount,
+    String workflowCount,
+  );
 
   /// Source key: chat.summaryPanel.goalIterationValue
   ///
@@ -31248,7 +31014,10 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'This conversation has used {used} tokens, which exceeds {modelName}\'\'s available context of {target} tokens after reserving maximum output.\nCompress the current conversation with the current model first. If the compressed context fits, Reev will continue switching models.'**
   String chatModelSwitchContextWindowGuardDescription(
-      String modelName, String target, String used);
+    String modelName,
+    String target,
+    String used,
+  );
 
   /// Source key: chat.modelSwitch.contextWindowGuard.compress
   ///
@@ -31699,7 +31468,10 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'{fields} tool field(s) were truncated. Showing preview {previewBytes} / {fullBytes}.'**
   String chatToolCallSnapshotNotice(
-      String fields, String fullBytes, String previewBytes);
+    String fields,
+    String fullBytes,
+    String previewBytes,
+  );
 
   /// Source key: chat.toolCall.snapshot.loadFull
   ///
@@ -33620,7 +33392,11 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'{observed} nodes · {done} done · {running} running · {failed} failed'**
   String chatToolCallWorkflowGetRunNodesLine(
-      String done, String failed, String observed, String running);
+    String done,
+    String failed,
+    String observed,
+    String running,
+  );
 
   /// Source key: chat.toolCall.workflow.getRun.section.actors
   ///
@@ -33849,7 +33625,9 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'concurrency {effective}/{cap}'**
   String chatToolCallWorkflowGetRunHealthConcurrency(
-      String cap, String effective);
+    String cap,
+    String effective,
+  );
 
   /// Source key: chat.toolCall.workflow.getRun.health.concurrencySince
   ///
@@ -35260,7 +35038,9 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Waiting for provider ({reason}) · retry in {seconds}s'**
   String chatToolCallWorkflowRunEventNodeWaitingBackoff(
-      String reason, num seconds);
+    String reason,
+    num seconds,
+  );
 
   /// Source key: chat.toolCall.workflow.run.event.nodeExecuting
   ///
@@ -35273,14 +35053,18 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Concurrency {previous} → {next}'**
   String chatToolCallWorkflowRunEventConcurrencyChanged(
-      String next, String previous);
+    String next,
+    String previous,
+  );
 
   /// Source key: chat.toolCall.workflow.run.event.runCapsChanged
   ///
   /// In en, this message translates to:
   /// **'Concurrency limit {previous} → {next}'**
   String chatToolCallWorkflowRunEventRunCapsChanged(
-      String next, String previous);
+    String next,
+    String previous,
+  );
 
   /// Source key: chat.toolCall.workflow.run.throttle.reason.rateLimited
   ///
@@ -35647,21 +35431,30 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Image attachment {filename} is too large ({size}). Please compress it to {maxSize} or smaller and try again.'**
   String chatAttachmentsOversizedInlineImage(
-      String filename, String maxSize, num size);
+    String filename,
+    String maxSize,
+    num size,
+  );
 
   /// Source key: chat.attachments.oversizedInlineVideo
   ///
   /// In en, this message translates to:
   /// **'Video attachment {filename} is too large ({size}). Please compress it to {maxSize} or smaller and try again.'**
   String chatAttachmentsOversizedInlineVideo(
-      String filename, String maxSize, num size);
+    String filename,
+    String maxSize,
+    num size,
+  );
 
   /// Source key: chat.attachments.oversizedInlinePdf
   ///
   /// In en, this message translates to:
   /// **'PDF attachment {filename} is too large ({size}). Please compress it to {maxSize} or smaller and try again.'**
   String chatAttachmentsOversizedInlinePdf(
-      String filename, String maxSize, num size);
+    String filename,
+    String maxSize,
+    num size,
+  );
 
   /// Source key: chat.attachments.restoreDropped
   ///
@@ -35842,7 +35635,10 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'“{filename}” is {size} — above the {maxSize} inline upload limit. Ask the agent to load it from its folder instead.'**
   String chatAttachmentsOversizedInlineFile(
-      String filename, String maxSize, num size);
+    String filename,
+    String maxSize,
+    num size,
+  );
 
   /// Source key: chat.attachments.upload.runtimeRestarted
   ///
@@ -36269,21 +36065,30 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'{model} has {percent} of its daily quota remaining ({remaining} tokens).'**
   String chatQuotaStartPlanBucketDailyLow(
-      String model, num percent, String remaining);
+    String model,
+    num percent,
+    String remaining,
+  );
 
   /// Source key: chat.quota.startPlan.bucketActivityLow
   ///
   /// In en, this message translates to:
   /// **'{model} has {percent} of its promotional quota remaining ({remaining} tokens).'**
   String chatQuotaStartPlanBucketActivityLow(
-      String model, num percent, String remaining);
+    String model,
+    num percent,
+    String remaining,
+  );
 
   /// Source key: chat.quota.startPlan.modelVeryLow
   ///
   /// In en, this message translates to:
   /// **'{model} has {percent} of its plan quota remaining ({remaining} tokens).'**
   String chatQuotaStartPlanModelVeryLow(
-      String model, num percent, String remaining);
+    String model,
+    num percent,
+    String remaining,
+  );
 
   /// Source key: chat.quota.startPlan.modelExhausted
   ///
@@ -36764,7 +36569,9 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Request from subagent: {agentType} · {description}'**
   String chatInteractionOriginSubagentTitleNamed(
-      String agentType, String description);
+    String agentType,
+    String description,
+  );
 
   /// Source key: chat.cuaPermission.openAccessibility
   ///
@@ -38157,7 +37964,9 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Progress updated (status to {status}): {message}'**
   String feedbackTimelineEventProgressUpdatedWithStatus(
-      String message, String status);
+    String message,
+    String status,
+  );
 
   /// Source key: feedback.timeline.event.progressUpdatedWithMessage
   ///
@@ -40468,28 +40277,41 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Every {interval} weeks on {days} at {time}'**
   String automationsScheduleCustomWeekly(
-      num days, String interval, String time);
+    num days,
+    String interval,
+    String time,
+  );
 
   /// Source key: automations.schedule.customMonthlyDates
   ///
   /// In en, this message translates to:
   /// **'Every {interval} months on day {days} at {time}'**
   String automationsScheduleCustomMonthlyDates(
-      num days, String interval, String time);
+    num days,
+    String interval,
+    String time,
+  );
 
   /// Source key: automations.schedule.customMonthlyWeekday
   ///
   /// In en, this message translates to:
   /// **'Every {interval} months on the first {day} at {time}'**
   String automationsScheduleCustomMonthlyWeekday(
-      String day, String interval, String time);
+    String day,
+    String interval,
+    String time,
+  );
 
   /// Source key: automations.schedule.customYearly
   ///
   /// In en, this message translates to:
   /// **'Every {interval} year(s) on {month}/{day} at {time}'**
   String automationsScheduleCustomYearly(
-      String day, String interval, String month, String time);
+    String day,
+    String interval,
+    String month,
+    String time,
+  );
 
   /// Source key: automations.schedule.once
   ///
@@ -43730,7 +43552,10 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'{count, plural, one{Through {date} week cumulative\n{tokens} tokens · {count} tool} other{Through {date} week cumulative\n{tokens} tokens · {count} tools}}'**
   String settingsUsageHeatmapCumulativeToolCell(
-      int count, String date, num tokens);
+    int count,
+    String date,
+    num tokens,
+  );
 
   /// Source key: chat.toolCall.workflow.run.usage.value
   ///
@@ -45727,8 +45552,9 @@ ReevL10n lookupReevL10n(Locale locale) {
   }
 
   throw FlutterError(
-      'ReevL10n.delegate failed to load unsupported locale "$locale". This is likely '
-      'an issue with the localizations generation tool. Please file an issue '
-      'on GitHub with a reproducible sample app and the gen-l10n configuration '
-      'that was used.');
+    'ReevL10n.delegate failed to load unsupported locale "$locale". This is likely '
+    'an issue with the localizations generation tool. Please file an issue '
+    'on GitHub with a reproducible sample app and the gen-l10n configuration '
+    'that was used.',
+  );
 }

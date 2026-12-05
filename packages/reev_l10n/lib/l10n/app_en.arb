@@ -17836,93 +17836,9 @@
   "@settingsUsageSectionDescriptionRemote": {
     "description": "Source key: settings.usage.sectionDescriptionRemote"
   },
-  "settingsUsageRemoteTokenHint": "From the selected provider model-usage API",
-  "@settingsUsageRemoteTokenHint": {
-    "description": "Source key: settings.usage.remoteTokenHint"
-  },
   "settingsUsageCalls": "Calls",
   "@settingsUsageCalls": {
     "description": "Source key: settings.usage.calls"
-  },
-  "settingsUsageToolCallsTotal": "Tool calls",
-  "@settingsUsageToolCallsTotal": {
-    "description": "Source key: settings.usage.toolCallsTotal"
-  },
-  "settingsUsageToolCallsEmpty": "No tool calls in this window",
-  "@settingsUsageToolCallsEmpty": {
-    "description": "Source key: settings.usage.toolCallsEmpty"
-  },
-  "settingsUsageToolCallsUnit": "calls",
-  "@settingsUsageToolCallsUnit": {
-    "description": "Source key: settings.usage.toolCallsUnit"
-  },
-  "settingsUsageToolChartTitle": "Tool usage breakdown",
-  "@settingsUsageToolChartTitle": {
-    "description": "Source key: settings.usage.toolChartTitle"
-  },
-  "settingsUsageToolChartDescription": "From the selected provider tool-usage API: Network Search / Web Reader / Zread call counts.",
-  "@settingsUsageToolChartDescription": {
-    "description": "Source key: settings.usage.toolChartDescription"
-  },
-  "settingsUsageSourceProvider": "Source: {provider}",
-  "@settingsUsageSourceProvider": {
-    "description": "Source key: settings.usage.sourceProvider",
-    "placeholders": {
-      "provider": {
-        "type": "String"
-      }
-    }
-  },
-  "settingsUsageBillingBannerTitle": "{provider} Coding Plan",
-  "@settingsUsageBillingBannerTitle": {
-    "description": "Source key: settings.usage.billingBanner.title",
-    "placeholders": {
-      "provider": {
-        "type": "String"
-      }
-    }
-  },
-  "settingsUsageBillingBannerDescription": "Connect your {provider} account to query Coding Plan entitlement, then keep coding in Reev after purchase or setup.",
-  "@settingsUsageBillingBannerDescription": {
-    "description": "Source key: settings.usage.billingBanner.description",
-    "placeholders": {
-      "provider": {
-        "type": "String"
-      }
-    }
-  },
-  "settingsUsageBillingBannerCompactDescription": "Connect your {provider} account to sync usage.",
-  "@settingsUsageBillingBannerCompactDescription": {
-    "description": "Source key: settings.usage.billingBanner.compactDescription",
-    "placeholders": {
-      "provider": {
-        "type": "String"
-      }
-    }
-  },
-  "settingsUsageBillingBannerBuy": "Buy Coding Plan",
-  "@settingsUsageBillingBannerBuy": {
-    "description": "Source key: settings.usage.billingBanner.buy"
-  },
-  "settingsUsageBillingBannerApiKeys": "API keys",
-  "@settingsUsageBillingBannerApiKeys": {
-    "description": "Source key: settings.usage.billingBanner.apiKeys"
-  },
-  "settingsUsageBillingBannerUsageDetails": "Usage details",
-  "@settingsUsageBillingBannerUsageDetails": {
-    "description": "Source key: settings.usage.billingBanner.usageDetails"
-  },
-  "settingsUsageEntitlementTitle": "Coding Plan entitlement",
-  "@settingsUsageEntitlementTitle": {
-    "description": "Source key: settings.usage.entitlementTitle"
-  },
-  "settingsUsageEntitlementDescription": "Sync exact plan level, 5-hour prompt pool, weekly quota, and monthly tool quota from the connected Coding Plan account.",
-  "@settingsUsageEntitlementDescription": {
-    "description": "Source key: settings.usage.entitlementDescription"
-  },
-  "settingsUsageEntitlementError": "Unable to load Coding Plan entitlement. Try again later or check the provider configuration.",
-  "@settingsUsageEntitlementError": {
-    "description": "Source key: settings.usage.entitlementError"
   },
   "usageErrorEntitlementCredential": "No Coding Plan entitlement was found. Reconnect the Coding Plan account or confirm that the account has an active plan.",
   "@usageErrorEntitlementCredential": {
@@ -17931,56 +17847,6 @@
   "usageErrorEntitlementGeneric": "Unable to load Coding Plan entitlement. Try again later or check the provider configuration.",
   "@usageErrorEntitlementGeneric": {
     "description": "Source key: usage.error.entitlement.generic"
-  },
-  "settingsUsageEntitlementRemaining": "Tool usage",
-  "@settingsUsageEntitlementRemaining": {
-    "description": "Source key: settings.usage.entitlementRemaining"
-  },
-  "settingsUsageEntitlementRealtime": "Synced from the provider quota api",
-  "@settingsUsageEntitlementRealtime": {
-    "description": "Source key: settings.usage.entitlementRealtime"
-  },
-  "settingsUsageEntitlementHidden": "Provider marked this balance as hidden",
-  "@settingsUsageEntitlementHidden": {
-    "description": "Source key: settings.usage.entitlementHidden"
-  },
-  "settingsUsageEntitlementPlan": "Active plan",
-  "@settingsUsageEntitlementPlan": {
-    "description": "Source key: settings.usage.entitlementPlan"
-  },
-  "settingsUsageEntitlementPlanLevel": "Plan level",
-  "@settingsUsageEntitlementPlanLevel": {
-    "description": "Source key: settings.usage.entitlementPlanLevel"
-  },
-  "settingsUsageEntitlementNoPlan": "No active Coding Plan",
-  "@settingsUsageEntitlementNoPlan": {
-    "description": "Source key: settings.usage.entitlementNoPlan"
-  },
-  "settingsUsageEntitlementExpires": "Expires {date}",
-  "@settingsUsageEntitlementExpires": {
-    "description": "Source key: settings.usage.entitlementExpires",
-    "placeholders": {
-      "date": {
-        "type": "String"
-      }
-    }
-  },
-  "settingsUsageEntitlementResetTime": "Next reset",
-  "@settingsUsageEntitlementResetTime": {
-    "description": "Source key: settings.usage.entitlementResetTime"
-  },
-  "settingsUsageEntitlementTokenUsage": "5-hour prompt pool used {percent}",
-  "@settingsUsageEntitlementTokenUsage": {
-    "description": "Source key: settings.usage.entitlementTokenUsage",
-    "placeholders": {
-      "percent": {
-        "type": "num"
-      }
-    }
-  },
-  "settingsUsageQuotaTitle": "Quota remaining",
-  "@settingsUsageQuotaTitle": {
-    "description": "Source key: settings.usage.quotaTitle"
   },
   "codingPlanQuotaResetCountdownDaysHours": "{days}d {hours}h",
   "@codingPlanQuotaResetCountdownDaysHours": {
@@ -18170,110 +18036,6 @@
   "settingsUsageTrendsTitle": "Usage trends",
   "@settingsUsageTrendsTitle": {
     "description": "Source key: settings.usage.trendsTitle"
-  },
-  "settingsUsageEntitlementFiveHourUsage": "5-hour remaining",
-  "@settingsUsageEntitlementFiveHourUsage": {
-    "description": "Source key: settings.usage.entitlementFiveHourUsage"
-  },
-  "settingsUsageEntitlementWeeklyUsage": "Weekly remaining",
-  "@settingsUsageEntitlementWeeklyUsage": {
-    "description": "Source key: settings.usage.entitlementWeeklyUsage"
-  },
-  "settingsUsageEntitlementMonthlyMcpUsage": "Tool calls",
-  "@settingsUsageEntitlementMonthlyMcpUsage": {
-    "description": "Source key: settings.usage.entitlementMonthlyMcpUsage"
-  },
-  "settingsUsageEntitlementServerMcpUsage": "Reev MCP",
-  "@settingsUsageEntitlementServerMcpUsage": {
-    "description": "Source key: settings.usage.entitlementServerMcpUsage"
-  },
-  "settingsUsageEntitlementResetAt": "Resets {time}",
-  "@settingsUsageEntitlementResetAt": {
-    "description": "Source key: settings.usage.entitlementResetAt",
-    "placeholders": {
-      "time": {
-        "type": "String"
-      }
-    }
-  },
-  "settingsUsageEntitlementUsageDetails": "Tool usage detail",
-  "@settingsUsageEntitlementUsageDetails": {
-    "description": "Source key: settings.usage.entitlementUsageDetails"
-  },
-  "settingsUsageEntitlementPromptCap": "5-hour prompt pool",
-  "@settingsUsageEntitlementPromptCap": {
-    "description": "Source key: settings.usage.entitlementPromptCap"
-  },
-  "settingsUsageEntitlementPromptCapValue": "{value} prompts",
-  "@settingsUsageEntitlementPromptCapValue": {
-    "description": "Source key: settings.usage.entitlementPromptCapValue",
-    "placeholders": {
-      "value": {
-        "type": "String"
-      }
-    }
-  },
-  "settingsUsageEntitlementToolCap": "Monthly MCP/tool quota",
-  "@settingsUsageEntitlementToolCap": {
-    "description": "Source key: settings.usage.entitlementToolCap"
-  },
-  "settingsUsageEntitlementToolCapValue": "{value}/month",
-  "@settingsUsageEntitlementToolCapValue": {
-    "description": "Source key: settings.usage.entitlementToolCapValue",
-    "placeholders": {
-      "value": {
-        "type": "String"
-      }
-    }
-  },
-  "settingsUsageEntitlementConcurrency": "Concurrency priority",
-  "@settingsUsageEntitlementConcurrency": {
-    "description": "Source key: settings.usage.entitlementConcurrency"
-  },
-  "settingsUsageEntitlementConcurrencyValue": "{value}",
-  "@settingsUsageEntitlementConcurrencyValue": {
-    "description": "Source key: settings.usage.entitlementConcurrencyValue",
-    "placeholders": {
-      "value": {
-        "type": "String"
-      }
-    }
-  },
-  "settingsUsageEntitlementPolicyHint": "Quota values follow the current usage guide and may change with platform policy.",
-  "@settingsUsageEntitlementPolicyHint": {
-    "description": "Source key: settings.usage.entitlementPolicyHint"
-  },
-  "settingsUsageEntitlementLoginRequired": "Login required",
-  "@settingsUsageEntitlementLoginRequired": {
-    "description": "Source key: settings.usage.entitlementLoginRequired"
-  },
-  "settingsUsageEntitlementNotConfigured": "No connected Z.ai or BigModel Coding Plan account is available for quota lookup. Connect a Coding Plan account first.",
-  "@settingsUsageEntitlementNotConfigured": {
-    "description": "Source key: settings.usage.entitlementNotConfigured"
-  },
-  "settingsUsageEntitlementStatusActive": "Active",
-  "@settingsUsageEntitlementStatusActive": {
-    "description": "Source key: settings.usage.entitlementStatusActive"
-  },
-  "settingsUsageEntitlementStatusError": "Error",
-  "@settingsUsageEntitlementStatusError": {
-    "description": "Source key: settings.usage.entitlementStatusError"
-  },
-  "settingsUsageEntitlementStatusLoading": "Loading",
-  "@settingsUsageEntitlementStatusLoading": {
-    "description": "Source key: settings.usage.entitlementStatusLoading"
-  },
-  "settingsUsageEntitlementStatusLoginRequired": "Login required",
-  "@settingsUsageEntitlementStatusLoginRequired": {
-    "description": "Source key: settings.usage.entitlementStatusLoginRequired"
-  },
-  "settingsUsageEntitlementStatusNoPlan": "Not subscribed",
-  "@settingsUsageEntitlementStatusNoPlan": {
-    "description": "Source key: settings.usage.entitlementStatusNoPlan"
-  },
-  "settingsUsageEntitlementStatusNotConfigured": "Not configured",
-  "@settingsUsageEntitlementStatusNotConfigured": {
-    "description": "Source key: settings.usage.entitlementStatusNotConfigured"
   },
   "sidebarUsageSummaryTitle": "Last 30 days",
   "@sidebarUsageSummaryTitle": {
@@ -18588,42 +18350,6 @@
   "@settingsUsageAppUsageRangeTitle": {
     "description": "Source key: settings.usage.appUsageRangeTitle"
   },
-  "settingsUsageCodingPlanRangeToday": "Today",
-  "@settingsUsageCodingPlanRangeToday": {
-    "description": "Source key: settings.usage.codingPlanRange.today"
-  },
-  "settingsUsageCodingPlanRange7d": "7 days",
-  "@settingsUsageCodingPlanRange7d": {
-    "description": "Source key: settings.usage.codingPlanRange.7d"
-  },
-  "settingsUsageCodingPlanRange30d": "30 days",
-  "@settingsUsageCodingPlanRange30d": {
-    "description": "Source key: settings.usage.codingPlanRange.30d"
-  },
-  "settingsUsageCodingPlanRangeCustom": "Custom",
-  "@settingsUsageCodingPlanRangeCustom": {
-    "description": "Source key: settings.usage.codingPlanRange.custom"
-  },
-  "settingsUsageCodingPlanMetricCredits": "Credits",
-  "@settingsUsageCodingPlanMetricCredits": {
-    "description": "Source key: settings.usage.codingPlanMetric.credits"
-  },
-  "settingsUsageCodingPlanMetricUsage": "Usage",
-  "@settingsUsageCodingPlanMetricUsage": {
-    "description": "Source key: settings.usage.codingPlanMetric.usage"
-  },
-  "settingsUsageCodingPlanSubjectModel": "Models",
-  "@settingsUsageCodingPlanSubjectModel": {
-    "description": "Source key: settings.usage.codingPlanSubject.model"
-  },
-  "settingsUsageCodingPlanSubjectTool": "Tools",
-  "@settingsUsageCodingPlanSubjectTool": {
-    "description": "Source key: settings.usage.codingPlanSubject.tool"
-  },
-  "settingsUsageCodingPlanLegendTotal": "Total",
-  "@settingsUsageCodingPlanLegendTotal": {
-    "description": "Source key: settings.usage.codingPlanLegendTotal"
-  },
   "settingsUsageHealthTitle": "System health",
   "@settingsUsageHealthTitle": {
     "description": "Source key: settings.usage.healthTitle"
@@ -18631,14 +18357,6 @@
   "settingsUsageHealthRange7d": "Last 7 days",
   "@settingsUsageHealthRange7d": {
     "description": "Source key: settings.usage.healthRange.7d"
-  },
-  "settingsUsageHealthProMaxDecode": "Max&Pro peak average decode speed",
-  "@settingsUsageHealthProMaxDecode": {
-    "description": "Source key: settings.usage.healthProMaxDecode"
-  },
-  "settingsUsageHealthLiteDecode": "Lite peak average decode speed",
-  "@settingsUsageHealthLiteDecode": {
-    "description": "Source key: settings.usage.healthLiteDecode"
   },
   "settingsUsageRefresh": "Refresh",
   "@settingsUsageRefresh": {
@@ -18652,10 +18370,6 @@
   "@settingsUsageAppUsageLoadingDescription": {
     "description": "Source key: settings.usage.appUsageLoadingDescription"
   },
-  "settingsUsageCodingPlanLoadingDescription": "Reading the selected provider monitor API, so it can take a moment.",
-  "@settingsUsageCodingPlanLoadingDescription": {
-    "description": "Source key: settings.usage.codingPlanLoadingDescription"
-  },
   "settingsUsageLastRefreshTime": "Last refreshed: {time}",
   "@settingsUsageLastRefreshTime": {
     "description": "Source key: settings.usage.lastRefreshTime",
@@ -18668,10 +18382,6 @@
   "settingsUsageError": "Unable to load usage stats. Try again later or check the network and provider configuration.",
   "@settingsUsageError": {
     "description": "Source key: settings.usage.error"
-  },
-  "settingsUsageCheckApiKey": "Check account",
-  "@settingsUsageCheckApiKey": {
-    "description": "Source key: settings.usage.checkApiKey"
   },
   "usageErrorStatsCredential": "Unable to load usage stats. Reconnect the Coding Plan account or confirm that the account has an active plan.",
   "@usageErrorStatsCredential": {
@@ -18700,10 +18410,6 @@
   "settingsUsageTokenUnit": "tokens",
   "@settingsUsageTokenUnit": {
     "description": "Source key: settings.usage.tokenUnit"
-  },
-  "settingsUsageCreditUnit": "credits",
-  "@settingsUsageCreditUnit": {
-    "description": "Source key: settings.usage.creditUnit"
   },
   "settingsUsageSessions": "Sessions",
   "@settingsUsageSessions": {
@@ -18761,14 +18467,6 @@
   "settingsUsageCacheHitRate": "Cache hit rate",
   "@settingsUsageCacheHitRate": {
     "description": "Source key: settings.usage.cacheHitRate"
-  },
-  "settingsUsageCreditsTotal": "Credits total",
-  "@settingsUsageCreditsTotal": {
-    "description": "Source key: settings.usage.creditsTotal"
-  },
-  "settingsUsageAverageDailyCredits": "Average daily credits",
-  "@settingsUsageAverageDailyCredits": {
-    "description": "Source key: settings.usage.averageDailyCredits"
   },
   "settingsUsagePeakHour": "Peak hour",
   "@settingsUsagePeakHour": {
@@ -18847,10 +18545,6 @@
   "@settingsUsageModelUsageTitle": {
     "description": "Source key: settings.usage.modelUsageTitle"
   },
-  "settingsUsageToolUsageTitle": "Tool usage",
-  "@settingsUsageToolUsageTitle": {
-    "description": "Source key: settings.usage.toolUsageTitle"
-  },
   "settingsUsageTokenTotal": "Total token usage",
   "@settingsUsageTokenTotal": {
     "description": "Source key: settings.usage.tokenTotal"
@@ -18858,22 +18552,6 @@
   "settingsUsageTimesUnit": " times",
   "@settingsUsageTimesUnit": {
     "description": "Source key: settings.usage.timesUnit"
-  },
-  "settingsUsageCodingPlanNotConfiguredTitle": "Coding Plan is not connected",
-  "@settingsUsageCodingPlanNotConfiguredTitle": {
-    "description": "Source key: settings.usage.codingPlanNotConfiguredTitle"
-  },
-  "settingsUsageCodingPlanNotConfiguredDescription": "Connect a Z.ai or BigModel Coding Plan provider in Model Settings to view plan quota, model usage, and tool usage.",
-  "@settingsUsageCodingPlanNotConfiguredDescription": {
-    "description": "Source key: settings.usage.codingPlanNotConfiguredDescription"
-  },
-  "settingsUsageCodingPlanCurrentConnectionTitle": "Current connection is not using Coding Plan",
-  "@settingsUsageCodingPlanCurrentConnectionTitle": {
-    "description": "Source key: settings.usage.codingPlanCurrentConnectionTitle"
-  },
-  "settingsUsageCodingPlanCurrentConnectionDescription": "Switch the workspace model connection to an Individual Plan or Team Plan to view its quota and usage here.",
-  "@settingsUsageCodingPlanCurrentConnectionDescription": {
-    "description": "Source key: settings.usage.codingPlanCurrentConnectionDescription"
   },
   "settingsUsageModelChartDescription": "{model} currently has the highest share at about {share}.",
   "@settingsUsageModelChartDescription": {
@@ -35113,22 +34791,38 @@
     }
   },
   "filesAccessTitle": "All files access",
-  "@filesAccessTitle": {"description": "Files access / model removal (approved 2026-12-02)"},
+  "@filesAccessTitle": {
+    "description": "Files access / model removal (approved 2026-12-02)"
+  },
   "filesAccessDescription": "Lets Reev read and edit files in folders you choose on this device.",
-  "@filesAccessDescription": {"description": "Files access / model removal (approved 2026-12-02)"},
+  "@filesAccessDescription": {
+    "description": "Files access / model removal (approved 2026-12-02)"
+  },
   "filesAccessGrant": "Grant access",
-  "@filesAccessGrant": {"description": "Files access / model removal (approved 2026-12-02)"},
+  "@filesAccessGrant": {
+    "description": "Files access / model removal (approved 2026-12-02)"
+  },
   "filesAccessGranted": "Access granted",
-  "@filesAccessGranted": {"description": "Files access / model removal (approved 2026-12-02)"},
+  "@filesAccessGranted": {
+    "description": "Files access / model removal (approved 2026-12-02)"
+  },
   "filesAccessPromptTitle": "Allow access to your files?",
-  "@filesAccessPromptTitle": {"description": "Files access / model removal (approved 2026-12-02)"},
+  "@filesAccessPromptTitle": {
+    "description": "Files access / model removal (approved 2026-12-02)"
+  },
   "filesAccessPromptBody": "Reev needs all files access to work with the folders you pick. You can change this in Settings anytime.",
-  "@filesAccessPromptBody": {"description": "Files access / model removal (approved 2026-12-02)"},
+  "@filesAccessPromptBody": {
+    "description": "Files access / model removal (approved 2026-12-02)"
+  },
   "modelRemovedPickAnother": "This model was removed. Pick another.",
-  "@modelRemovedPickAnother": {"description": "Files access / model removal (approved 2026-12-02)"},
+  "@modelRemovedPickAnother": {
+    "description": "Files access / model removal (approved 2026-12-02)"
+  },
   "filesNewFile": "New file",
-  "@filesNewFile": {"description": "Files panel (approved 2026-12-02)"},
-"homeSuggestionWeeklySummaryLabel": "Weekly Summary",
+  "@filesNewFile": {
+    "description": "Files panel (approved 2026-12-02)"
+  },
+  "homeSuggestionWeeklySummaryLabel": "Weekly Summary",
   "homeSuggestionWeeklySummaryPrompt": "Summarize this week''s changes, completed work, risks, and next steps.",
   "homeSuggestionErrorFixLabel": "Error Fix",
   "homeSuggestionErrorFixPrompt": "Find the reported errors, identify their root causes, and apply focused fixes.",
@@ -35136,7 +34830,13 @@
   "homeSuggestionPptPrompt": "Create a clean PowerPoint presentation from the requested topic and key points.",
   "homeSuggestionIdleTaskLabel": "Idle-time task",
   "settingsMcpPinsPendingTitle": "{count, plural, one{{count} tool waiting for approval} other{{count} tools waiting for approval}}",
-  "@settingsMcpPinsPendingTitle": {"placeholders": {"count": {"type": "int"}}},
+  "@settingsMcpPinsPendingTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "settingsMcpPinsPendingDescription": "A connected MCP server offers tools you have not approved yet. Nothing runs until you approve it.",
   "settingsMcpPinsStatusNew": "New",
   "settingsMcpPinsStatusChanged": "Changed",
@@ -35173,20 +34873,53 @@
   "settingsBudgetApprovedNote": "Overrun approved. Model calls are allowed past the limit.",
   "settingsBudgetExceededMessage": "Spending budget reached, so the model call was stopped. Approve an overrun in Settings > Usage stats to continue.",
   "settingsBudgetExceededMessageWithAmounts": "Spending budget reached ({spent} of {limit}), so the model call was stopped. Approve an overrun in Settings > Usage stats to continue.",
-  "@settingsBudgetExceededMessageWithAmounts": {"placeholders": {"spent": {"type": "String"}, "limit": {"type": "String"}}},
+  "@settingsBudgetExceededMessageWithAmounts": {
+    "placeholders": {
+      "spent": {
+        "type": "String"
+      },
+      "limit": {
+        "type": "String"
+      }
+    }
+  },
   "settingsBudgetCostLabel": "Total cost",
   "settingsBudgetCostEstimatedLabel": "Estimated cost",
   "settingsBudgetCostUnpriced": "{count, plural, one{{count} call has no price} other{{count} calls have no price}}",
-  "@settingsBudgetCostUnpriced": {"placeholders": {"count": {"type": "int"}}},
+  "@settingsBudgetCostUnpriced": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "shareIntakeFileRevoked": "Couldn''t add {name}: the app that shared it no longer allows access.",
-  "@shareIntakeFileRevoked": {"placeholders": {"name": {"type": "String"}}},
+  "@shareIntakeFileRevoked": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "shareIntakeFileTooLarge": "Couldn''t add {name}: the shared files together are over 64 MB.",
-  "@shareIntakeFileTooLarge": {"placeholders": {"name": {"type": "String"}}},
+  "@shareIntakeFileTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "composerMic": "Dictate",
   "composerMicStop": "Stop dictation",
   "composerSpeechFailed": "Voice input failed.",
   "reviewCommentTitleLine": "Comment on line {line}",
-  "@reviewCommentTitleLine": {"placeholders": {"line": {"type": "String"}}},
+  "@reviewCommentTitleLine": {
+    "placeholders": {
+      "line": {
+        "type": "String"
+      }
+    }
+  },
   "reviewCommentHint": "Tell the agent what to change",
   "reviewCommentSend": "Send to agent",
   "reviewCommentCancel": "Cancel",
@@ -35198,17 +34931,41 @@
   "settingsBudgetNoSession": "Open a session first, then approve the overrun from there.",
   "settingsModelProviderAccountSignedIn": "Signed in",
   "settingsModelProviderAccountSignedInAs": "Signed in as {email}",
-  "@settingsModelProviderAccountSignedInAs": {"placeholders": {"email": {"type": "String"}}},
+  "@settingsModelProviderAccountSignedInAs": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
   "settingsModelProviderAccountUsageNotLoaded": "Usage not loaded yet",
   "settingsModelProviderAccountUsageLimitReached": "Usage limit reached",
   "settingsModelProviderAccountUsageSession": "Session: {percent}% left",
-  "@settingsModelProviderAccountUsageSession": {"placeholders": {"percent": {"type": "String"}}},
+  "@settingsModelProviderAccountUsageSession": {
+    "placeholders": {
+      "percent": {
+        "type": "String"
+      }
+    }
+  },
   "settingsModelProviderAccountUsageSessionLimit": "Session: limit reached",
   "settingsModelProviderAccountUsageWeekly": "Weekly: {percent}% left",
-  "@settingsModelProviderAccountUsageWeekly": {"placeholders": {"percent": {"type": "String"}}},
+  "@settingsModelProviderAccountUsageWeekly": {
+    "placeholders": {
+      "percent": {
+        "type": "String"
+      }
+    }
+  },
   "settingsModelProviderAccountUsageWeeklyLimit": "Weekly: limit reached",
   "settingsModelProviderAccountResetsIn": "Resets in {time}",
-  "@settingsModelProviderAccountResetsIn": {"placeholders": {"time": {"type": "String"}}},
+  "@settingsModelProviderAccountResetsIn": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "settingsModelProviderAccountSignOut": "Sign out",
   "settingsModelProviderAccountNoModelsYet": "No models yet. Discover what this account can use.",
   "settingsModelProviderDiscoveryNoneFound": "Discovery found no models for this account.",
@@ -35216,7 +34973,13 @@
   "settingsModelProviderDiscoveryNetwork": "Could not reach the server. Check the connection and try again.",
   "settingsModelProviderDiscoveryNotJson": "The reply from the server could not be read. Try again.",
   "settingsModelProviderDiscoveryHttp": "The server returned {status} while listing models.",
-  "@settingsModelProviderDiscoveryHttp": {"placeholders": {"status": {"type": "String"}}},
+  "@settingsModelProviderDiscoveryHttp": {
+    "placeholders": {
+      "status": {
+        "type": "String"
+      }
+    }
+  },
   "settingsModelProviderAccountDiscoveryFailed": "Discovery failed. Try again.",
   "settingsModelProviderRetry": "Retry"
 }

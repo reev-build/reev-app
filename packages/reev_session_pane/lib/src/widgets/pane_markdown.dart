@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:reev_design/reev_design.dart' hide firstStrongDirection;
+import 'package:reev_design/reev_design.dart';
 
 import 'package:flutter_math_fork/flutter_math.dart';
 

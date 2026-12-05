@@ -1,18 +1,6 @@
 import 'package:flutter/widgets.dart';
-
-/// First-strong direction of model/user text (RTL audit A1). Null when the
-/// string has no strong character (then the app direction applies).
-TextDirection? firstStrongDirection(String s) {
-  for (final r in s.runes) {
-    if ((r >= 0x41 && r <= 0x5A) || (r >= 0x61 && r <= 0x7A) || (r >= 0xC0 && r <= 0x24F)) {
-      return TextDirection.ltr;
-    }
-    if ((r >= 0x590 && r <= 0x8FF) || (r >= 0xFB1D && r <= 0xFDFF) || (r >= 0xFE70 && r <= 0xFEFF)) {
-      return TextDirection.rtl;
-    }
-  }
-  return null;
-}
+// One implementation, in reev_design (skips weak Arabic digits and marks).
+import 'package:reev_design/reev_design.dart' show firstStrongDirection;
 
 /// Removes bidi control characters (for Semantics labels and copied text).
 String stripBidi(String s) =>

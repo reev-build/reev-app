@@ -537,6 +537,12 @@ mod tests {
         assert!(c.apply(&base, Some("x"), 1).is_err());
     }
     #[test]
+    fn no_level_writes_no_reasoning_field() {
+        let maps = CompiledOptionMaps::compile(r#"{"thinking":{"type":"enabled"}}"#, "{'max_tokens': maxOutputTokens}").unwrap();
+        let out = maps.apply(&json!({"model":"m"}), None, 1000).unwrap();
+        assert_eq!(out, json!({"model":"m","max_tokens":1000}), "None must not evaluate the reasoning map at all");
+    }
+    #[test]
     fn arabic_string_literal() {
         assert_eq!(ev("{'t': reasoningLevel == 'عالي' ? 'ok' : 'no'}", json!("عالي")).unwrap(), json!({"t":"ok"}));
     }

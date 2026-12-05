@@ -456,7 +456,27 @@ void draftPromotionTests() {
       expect(e.c.read(composerFlowProvider(e.key)).createdSessionId, 'real-9');
     });
 
-    test('same id or no id in the ACK records no alias', () async {
+    test('the level picked for one send is still the level of the next send', () async {
+    // Device report: effort does not change for any model. A send cleared the
+    // whole draft, modelSelection included, so from the second message on the
+    // level came from the session fallback instead of the pick.
+    final e = Env(snap: levelled(thought: 'high'));
+    await e.live();
+    e.draftN.update((d) => d.copyWith(modelSelection: {
+          'providerId': 'zai',
+          'modelId': 'glm',
+          'thought': 0,
+        }));
+    e.draftN.setText('first');
+    expect(await e.flow.submit(), SubmitResult.sent);
+    expect(e.port.sent.single.modelSelection!['options'], {'reasoningLevel': 'low'});
+    e.draftN.setText('second');
+    expect(await e.flow.submit(), SubmitResult.sent);
+    expect(e.port.sent.last.modelSelection!['options'], {'reasoningLevel': 'low'},
+        reason: 'the pick must outlive the send that used it');
+  });
+
+  test('same id or no id in the ACK records no alias', () async {
       final e = Env(session: 's1');
       await e.live();
       e.draftN.setText('hello');

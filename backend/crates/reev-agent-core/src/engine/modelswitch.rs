@@ -258,3 +258,17 @@ impl Engine {
         Ok(st)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_level_only_change_is_not_the_same_selection() {
+        let high = Some(json!({"providerId": "p", "modelId": "m", "options": {"reasoningLevel": "high"}}));
+        let low = Some(json!({"providerId": "p", "modelId": "m", "options": {"reasoningLevel": "low"}}));
+        assert!(!same(&None, &high, &None, &low), "a level-only change must be applied, not reverted as already active");
+        assert!(same(&None, &high, &None, &high));
+        assert!(!same(&None, &high, &None, &None), "dropping the level is a change too");
+    }
+}

@@ -174,3 +174,38 @@ fn default_cap_is_2000_and_unlimited_when_zero() {
     assert_eq!(p.wire_snapshot(Some(500)).rows.window.len(), 50);
     assert_eq!(p.spilled_rows(), 0);
 }
+
+/// The question the bound answers: can a session that still exists ever release its rows? It could not - the
+/// spill was pruned only when the session was gone, so a live session kept every row it had ever evicted. Now
+/// the spill rolls at its bound and the floor moves with it, so paging stops at the new floor instead of paging
+/// into rows the file no longer holds.
+#[test]
+fn a_live_session_releases_its_oldest_rows_when_the_spill_passes_its_bound() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut o = opts(dir.path(), 4);
+    o.spill_max_bytes = 8 * 1024; // small enough to roll inside the test
+    let mut p = ConversationPublisher::new(SessionSeed::empty("s-roll"), "ep1".into(), o);
+    ingest_rows(&mut p, 1, 400);
+    assert!(p.spilled_rows() > 0, "rows past the resident cap must be on disk");
+    let spill = dir.path().join(reev_protocol::publisher::spill_dir_name("s-roll")).join("rows-spill.jsonl");
+    let size = std::fs::metadata(&spill).unwrap().len();
+    assert!(size <= 8 * 1024, "the spill must stay under its bound, got {size} bytes");
+    // The oldest rows are gone from the file, and the publisher says so: paging walks down and stops at the
+    // new floor instead of paging into rows the file no longer holds.
+    let mut before: Option<u64> = None;
+    let mut floor = vec![];
+    for _ in 0..200 {
+        let page = p.rows_range(before, 10);
+        let ids = range_ids(&page);
+        if ids.is_empty() {
+            break;
+        }
+        floor = ids.clone();
+        if page["hasMore"] == serde_json::json!(false) {
+            break;
+        }
+        before = Some(ids[0]);
+    }
+    assert!(!floor.is_empty());
+    assert!(floor[0] > 1, "rows 1.. were released by a live session; paging stopped at {}", floor[0]);
+}

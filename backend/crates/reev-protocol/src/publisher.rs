@@ -181,6 +181,9 @@ pub struct PublisherOptions {
     /// Directory for per-session spill files (`<dir>/<sanitized-session-id>-<hash>/rows-spill.jsonl`,
     /// see `spill_dir_name`).
     pub spill_dir: Option<std::path::PathBuf>,
+    /// Bytes one session's spill may hold before its oldest rows are dropped
+    /// ([`ROW_SPILL_MAX_BYTES`]). The floor moves with them, so paging stops where the file does.
+    pub spill_max_bytes: u64,
 }
 impl Default for PublisherOptions {
     fn default() -> Self {
@@ -191,6 +194,7 @@ impl Default for PublisherOptions {
             tail_window_rows: SNAPSHOT_TAIL_WINDOW_ROWS,
             resident_row_cap: RESIDENT_ROW_CAP,
             spill_dir: None,
+            spill_max_bytes: ROW_SPILL_MAX_BYTES,
         }
     }
 }
@@ -213,6 +217,12 @@ pub fn spill_dir_name(session_id: &str) -> String {
     readable.push_str(&tail);
     readable
 }
+
+/// Bound on one session's row spill. A session that keeps existing used to keep every row it ever evicted:
+/// the spill was pruned only when the session was gone, so nothing inside a live session released it. Past this
+/// size the oldest rows are dropped and `first_row_id` moves up with them, so a page request below the floor
+/// reports `has_more: false` instead of paging into a gap the file no longer has.
+pub const ROW_SPILL_MAX_BYTES: u64 = 32 * 1024 * 1024;
 
 /// Append-only JSONL spill for rows trimmed past the resident cap. Rows are written in
 /// arrival order, so `row_id` is non-decreasing down the file. Reopening counts rows and
@@ -272,7 +282,7 @@ impl RowSpill {
         }))
     }
 
-    fn append(&mut self, rows: &[Row]) -> std::io::Result<()> {
+    fn append(&mut self, rows: &[Row], max_bytes: u64) -> std::io::Result<()> {
         if rows.is_empty() {
             return Ok(());
         }
@@ -287,6 +297,77 @@ impl RowSpill {
             self.first_row_id = Some(rows[0].row_id);
         }
         self.count += rows.len() as u64;
+        self.roll(max_bytes)
+    }
+
+    /// Keep the newest rows that fit `max_bytes`. Offsets first, so memory is bounded by the row count and not
+    /// by the file size; then a temp write and a rename, so a kill mid-roll leaves the old file or the new one.
+    /// `count` and `first_row_id` follow the file, which is what keeps paging honest at the new floor.
+    fn roll(&mut self, max_bytes: u64) -> std::io::Result<()> {
+        let Ok(meta) = std::fs::metadata(&self.path) else { return Ok(()) };
+        if meta.len() <= max_bytes {
+            return Ok(());
+        }
+        let mut lines: Vec<(u64, u64)> = Vec::new();
+        {
+            use std::io::BufRead;
+            let f = std::fs::File::open(&self.path)?;
+            let mut r = std::io::BufReader::new(f);
+            let mut buf = Vec::new();
+            let mut pos = 0u64;
+            loop {
+                buf.clear();
+                let n = r.read_until(b'\n', &mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                let l = if buf.last() == Some(&b'\n') { n as u64 - 1 } else { n as u64 };
+                if l > 0 {
+                    lines.push((pos, l));
+                }
+                pos += n as u64;
+            }
+        }
+        let mut first = lines.len();
+        let mut used = 0u64;
+        while first > 0 {
+            // One byte for the newline: the span that gets copied includes it, so a budget that ignored it
+            // would let the rolled file sit slightly over the bound it claims.
+            let l = lines[first - 1].1 + 1;
+            if used > 0 && used + l > max_bytes {
+                break;
+            }
+            used += l;
+            first -= 1;
+        }
+        if first == 0 {
+            return Ok(());
+        }
+        let start = lines[first].0;
+        let last = lines[lines.len() - 1];
+        let span = (last.0 + last.1 - start) as usize;
+        let bytes = {
+            use std::io::{Read, Seek, SeekFrom};
+            let mut f = std::fs::File::open(&self.path)?;
+            f.seek(SeekFrom::Start(start))?;
+            let mut b = vec![0u8; span];
+            f.read_exact(&mut b)?;
+            b
+        };
+        let tmp = self.path.with_extension("jsonl.tmp");
+        {
+            use std::io::Write;
+            let mut f = std::fs::File::create(&tmp)?;
+            f.write_all(&bytes)?;
+            f.sync_all()?;
+        }
+        std::fs::rename(&tmp, &self.path)?;
+        // The file now starts at `first`: recount and re-read the floor so paging stops where the file does.
+        self.count = (lines.len() - first) as u64;
+        self.first_row_id = serde_json::from_slice::<Row>(&bytes[..lines[first].1 as usize])
+            .ok()
+            .map(|r| r.row_id)
+            .or(self.first_row_id);
         Ok(())
     }
 
@@ -1099,7 +1180,7 @@ impl ConversationPublisher {
         let Some(spill) = &mut self.spill else {
             return;
         };
-        if spill.append(&drained).is_err() {
+        if spill.append(&drained, self.opts.spill_max_bytes).is_err() {
             self.spill_broken = true;
             self.snap.rows.window.splice(..0, drained);
         }

@@ -472,6 +472,9 @@ pub struct Session {
     pub unattended: Mutex<Option<crate::automation::UnattendedRun>>,
     /// Outcome of the last finished turn (written before the session goes idle); read by `run_actor_turn`.
     pub(crate) last_turn: Mutex<Option<actor::LastTurn>>,
+    /// True while the model-written title call is in flight (it runs off the turn thread, see
+    /// `title_schedule`); the once-per-session guard and `wait_title` both look at it.
+    pub(crate) title_gen: AtomicBool,
 }
 
 pub(crate) struct Inner {
@@ -1185,6 +1188,22 @@ impl Engine {
         }
     }
 
+    /// Wait for the off-thread model title to finish. `wait_idle` does not cover it on purpose: the
+    /// title call runs after the turn is idle, so call this after `wait_idle` when the title matters.
+    pub fn wait_title(&self, id: &str, timeout: Duration) -> bool {
+        let Ok(s) = self.get(id) else { return true };
+        let end = std::time::Instant::now() + timeout;
+        loop {
+            if !s.title_gen.load(Ordering::SeqCst) {
+                return true;
+            }
+            if std::time::Instant::now() >= end {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
     // ---------- the agent loop ----------
 
     fn set_phase(&self, s: &Arc<Session>, next: TurnPhase) {
@@ -1762,9 +1781,6 @@ impl Engine {
                 self.memx_schedule(s);
             }
         }
-        if ev == "turn.completed" && self.0.cfg.generate_titles {
-            self.generate_title(s);
-        }
         self.apply_pending_switch(s, "turnEnd");
         self.set_phase_loose(s, TurnPhase::Idle);
         let mut st = s.status.lock().unwrap_or_else(|e| e.into_inner());
@@ -1773,6 +1789,11 @@ impl Engine {
         }
         drop(st);
         self.emit_state(s);
+        // Model-written title: after the session is idle and off the turn thread, so a slow or
+        // failing title call never holds this turn (or the next queued one) open.
+        if ev == "turn.completed" && self.0.cfg.generate_titles {
+            self.title_schedule(s);
+        }
         if chain {
             let _ = self.spawn_turn(s);
         }
@@ -3074,20 +3095,78 @@ impl Engine {
         }
     }
 
+    /// Start the model-written title after the first completed turn. The call runs on its own
+    /// thread: the turn is finished and the session idle by then, so a slow title costs the user
+    /// nothing, and the title lands later through the normal `title.updated` event.
+    fn title_schedule(&self, s: &Arc<Session>) {
+        {
+            let (auto, turns) = {
+                let m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+                (m.title_is_auto, m.turn_count)
+            };
+            if !auto || turns != 1 {
+                return;
+            }
+            if s.title_gen.swap(true, Ordering::SeqCst) {
+                return; // already running (or already ran)
+            }
+        }
+        let (eng, sess) = (self.clone(), s.clone());
+        std::thread::spawn(move || {
+            eng.title_run(&sess);
+            sess.title_gen.store(false, Ordering::SeqCst);
+        });
+    }
+
     /// Model-written title (same language as the user, so Arabic prompts get Arabic titles).
-    /// Runs once, after the first completed turn; failures keep the first-input title.
-    fn generate_title(&self, s: &Arc<Session>) {
+    /// Runs once, off the turn thread, after the first completed turn: a rename that lands while
+    /// the call is in flight wins, and a failed call keeps the first-input title.
+    fn title_run(&self, s: &Arc<Session>) {
         let (first_user, first_reply, meta) = {
             let m = s.messages.lock().unwrap_or_else(|e| e.into_inner());
             let u = m.iter().find(|x| x.role == Role::User && x.kind.is_none()).map(|x| x.text());
             let a = m.iter().find(|x| x.role == Role::Assistant).map(|x| x.text());
             (u, a, s.meta.lock().unwrap_or_else(|e| e.into_inner()).clone())
         };
-        if !meta.title_is_auto || meta.turn_count != 1 {
+        if !meta.title_is_auto {
             return;
         }
         let Some(u) = first_user else { return };
-        let prompt = format!("Write a title of at most 6 words for this conversation, in the same language as the user (Arabic stays Arabic). Output only the title, no quotes.\n\nUser: {}\nAssistant: {}", text::make_title(&u, 400), text::make_title(&first_reply.unwrap_or_default(), 400));
+        // No usable answer (call failed, empty, or a JSON blob) reads as "" and falls through to the
+        // fallback below: the session must never be left untitled.
+        let t = self.title_ask(s, &meta, &u, first_reply.as_deref().unwrap_or_default()).unwrap_or_default();
+        // One lock for the check and the write: a rename that landed while the call was in flight
+        // must never be overwritten, and there is no window between "still auto?" and the write.
+        let (prev, source, title) = {
+            let mut m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+            if !m.title_is_auto {
+                return; // the user renamed: their title wins
+            }
+            if !t.is_empty() {
+                let prev = std::mem::replace(&mut m.title, t.clone());
+                (prev, "model", t)
+            } else if m.title.is_empty() {
+                // Nothing published yet (a machine-payload first input leaves the title empty on
+                // purpose): keep the truncation rather than an untitled session.
+                let fallback = text::make_title(&u, 60);
+                if fallback.is_empty() {
+                    return;
+                }
+                m.title = fallback.clone();
+                (String::new(), "first_input", fallback)
+            } else {
+                return; // the call failed or said nothing: keep the truncated title
+            }
+        };
+        self.persist_meta(s);
+        self.emit(s, "title.updated", json!({"previousTitle": prev, "source": source, "title": title}));
+    }
+
+    /// One cheap side request: ask the model for a title from the first exchange. `None` when the
+    /// call fails or answers nothing usable (empty, or a tool-call-shaped JSON document, which the
+    /// device once showed as the session title).
+    fn title_ask(&self, s: &Arc<Session>, meta: &SessionMeta, u: &str, reply: &str) -> Option<String> {
+        let prompt = format!("Write a title of at most 6 words for this conversation, in the same language as the user (Arabic stays Arabic). Output only the title, no quotes.\n\nUser: {}\nAssistant: {}", text::make_title(u, 400), text::make_title(reply, 400));
         let req = ModelRequest { session_id: Some(meta.session_id.clone()), model: meta.model.clone(), model_selection: meta.model_selection.clone(), thought_level: None, system: None, messages: vec![Message::user(&prompt, None)].into(), tools: vec![] };
         let mut out = String::new();
         let mut usage = Usage::default();
@@ -3099,33 +3178,17 @@ impl Engine {
                 ModelEvent::Usage(u) => usage.add(&u),
                 _ => {}
             };
-            if self.0.cfg.model.stream(&req, &cancel, &mut emit).is_err() {
-                return;
-            }
+            self.0.cfg.model.stream(&req, &cancel, &mut emit).ok()?;
         }
         let side_t = self.0.cfg.model.last_call_timings();
         self.with_recorder(s, |rec| {
             rec.request(&RequestRec { connect_ms: side_t.map(|t| t.0).unwrap_or(0), ttfb_ms: side_t.map(|t| t.1).unwrap_or(0), start_ms: t0, end_ms: now_ms(), model: req.model.clone().unwrap_or_default(), effort: String::new(), input_tokens: usage.input_tokens, cache_read_tokens: usage.cache_read_tokens, cache_creation_tokens: 0, output_tokens: usage.output_tokens, message_count: req.messages.len() as u32, tool_count: 0, tools_hash: 0, system_hash: 0, side_request: true });
         });
         let t = out.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").trim_matches(|c: char| matches!(c, '"' | '\'' | '«' | '»' | '*' | '#' | '`')).trim().to_string();
-        if t.is_empty() {
-            return;
+        if t.is_empty() || ((t.starts_with('{') || t.starts_with('[')) && serde_json::from_str::<Value>(&t).is_ok()) {
+            return None;
         }
-        // Never title from a machine payload: a model that answers the title prompt with a
-        // tool-call-shaped JSON document (observed on device: the sidebar showed the raw
-        // {"tool": ...} blob) must not replace the first-input title.
-        if (t.starts_with('{') || t.starts_with('[')) && serde_json::from_str::<Value>(&t).is_ok() {
-            return;
-        }
-        let t = text::make_title(&t, 60);
-        let prev = {
-            let mut m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
-            let p = m.title.clone();
-            m.title = t.clone();
-            p
-        };
-        self.persist_meta(s);
-        self.emit(s, "title.updated", json!({"previousTitle": prev, "source": "model", "title": t}));
+        Some(text::make_title(&t, 60))
     }
 
     fn persist_meta(&self, s: &Arc<Session>) {
@@ -3363,6 +3426,7 @@ impl Session {
             turn_exec: Mutex::new(None),
             unattended: Mutex::new(None),
             last_turn: Mutex::new(None),
+            title_gen: AtomicBool::new(false),
         }
     }
 }

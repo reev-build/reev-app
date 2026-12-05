@@ -558,6 +558,8 @@ fn model_title_replaces_first_input_title_in_arabic() {
     let id = new_session(&e);
     e.handle("session/send", json!({"sessionId": id, "text": "ازيك يا باشا عامل ايه النهاردة"})).unwrap();
     assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    // the title call runs off the turn thread now: wait for it, or this asserts the truncation
+    assert!(e.wait_title(&id, Duration::from_secs(5)));
     let s = e.handle_wire("session/read", json!({"sessionId": id})).unwrap();
     assert_eq!(s["session"]["title"], "ترحيب بالباشا");
     let ev = e.handle_wire("session/events", json!({"sessionId": id})).unwrap();
@@ -671,17 +673,95 @@ fn model_title_that_is_json_is_rejected() {
         vec![ModelEvent::Text("{\"tool\": \"Bash\", \"shell\": \"sleep 60\", \"args\": {}}".into())],
     ];
     let m = Arc::new(ScriptedModel::new(steps));
-    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m, Arc::new(FakeTools));
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m.clone(), Arc::new(FakeTools));
     cfg.generate_titles = true;
     let e = Engine::new(cfg);
     let id = new_session(&e);
     e.handle("session/send", json!({"sessionId": id, "text": "run sleep 60"})).unwrap();
     assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    assert!(e.wait_title(&id, Duration::from_secs(5)));
+    assert_eq!(m.requests.lock().unwrap().len(), 2, "the title request ran, so this is not a vacuous pass");
     let s = e.handle_wire("session/read", json!({"sessionId": id})).unwrap();
     assert_eq!(s["session"]["title"], "run sleep 60");
     let ev = e.handle_wire("session/events", json!({"sessionId": id})).unwrap();
     let t: Vec<&Value> = ev["events"].as_array().unwrap().iter().filter(|x| x["type"] == "session.titleUpdated").collect();
     assert!(t.iter().all(|x| x["payload"]["source"] != "model"), "no model title from a JSON blob: {t:?}");
+}
+
+#[test]
+fn title_lands_after_the_turn_is_idle_and_does_not_block_it() {
+    // The title is a second model request. It must run after the turn is finished and idle, so a
+    // slow title call never holds the turn open (the device showed the spinner past the answer).
+    let mut m = ScriptedModel::new(vec![vec![ModelEvent::Text("تمام".into())], vec![ModelEvent::Text("عنوان جديد".into())]]);
+    m.delay_ms = 400;
+    let m = Arc::new(m);
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m.clone(), Arc::new(FakeTools));
+    cfg.generate_titles = true;
+    let e = Engine::new(cfg);
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "ازيك يا باشا"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    // idle already, and the first-input title is what is published: the title call is still out
+    let s = e.handle_wire("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(s["session"]["title"], "ازيك يا باشا");
+    assert!(e.wait_title(&id, Duration::from_secs(5)));
+    let s = e.handle_wire("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(s["session"]["title"], "عنوان جديد");
+    let ev = e.handle_wire("session/events", json!({"sessionId": id})).unwrap();
+    assert!(ev["events"].as_array().unwrap().iter().any(|x| x["type"] == "session.titleUpdated" && x["payload"]["source"] == "model"));
+}
+
+#[test]
+fn rename_during_the_title_call_wins() {
+    let mut m = ScriptedModel::new(vec![vec![ModelEvent::Text("تمام".into())], vec![ModelEvent::Text("عنوان من الموديل".into())]]);
+    m.delay_ms = 400;
+    let m = Arc::new(m);
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m.clone(), Arc::new(FakeTools));
+    cfg.generate_titles = true;
+    let e = Engine::new(cfg);
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "ازيك يا باشا"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    // the title call is in flight: the user renames now, before the answer lands
+    e.handle("session/rename", json!({"sessionId": id, "title": "مشروع الباشا"})).unwrap();
+    assert!(e.wait_title(&id, Duration::from_secs(5)));
+    let s = e.handle_wire("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(s["session"]["title"], "مشروع الباشا");
+    let ev = e.handle_wire("session/events", json!({"sessionId": id})).unwrap();
+    assert!(ev["events"].as_array().unwrap().iter().all(|x| x["payload"]["source"] != "model"), "a rename must never be overwritten: {ev}");
+}
+
+#[test]
+fn title_call_failure_keeps_the_truncated_title() {
+    // No step is left for the title request: the call fails and the truncation stays.
+    let m = Arc::new(ScriptedModel::new(vec![vec![ModelEvent::Text("تمام".into())]]));
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m.clone(), Arc::new(FakeTools));
+    cfg.generate_titles = true;
+    let e = Engine::new(cfg);
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "ازيك يا باشا عامل ايه"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    assert!(e.wait_title(&id, Duration::from_secs(5)));
+    assert_eq!(m.requests.lock().unwrap().len(), 2, "the title request was attempted and failed");
+    let s = e.handle_wire("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(s["session"]["title"], "ازيك يا باشا عامل ايه");
+}
+
+#[test]
+fn a_machine_payload_first_input_still_ends_up_titled() {
+    // A tool-shaped JSON first input is never titled from its raw text; if the model title then
+    // fails the session used to stay untitled. It keeps the truncation instead.
+    let payload = "{\"tool\": \"Bash\", \"shell\": \"sleep 60\"}";
+    let m = Arc::new(ScriptedModel::new(vec![vec![ModelEvent::Text("done".into())]]));
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m.clone(), Arc::new(FakeTools));
+    cfg.generate_titles = true;
+    let e = Engine::new(cfg);
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": payload})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    assert!(e.wait_title(&id, Duration::from_secs(5)));
+    let s = e.handle_wire("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(s["session"]["title"], payload);
 }
 
 #[test]

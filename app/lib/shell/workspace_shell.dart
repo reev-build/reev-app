@@ -19,6 +19,7 @@ import 'slots.dart';
 import 'client_actions.dart';
 import 'notifications_center.dart';
 import 'share_hub.dart';
+import 'share_intake.dart';
 import 'share_sheet.dart';
 import '../screens/active_composer_base.dart';
 
@@ -245,7 +246,9 @@ class WorkspaceShell extends ConsumerWidget {
       paneWidth: paneW,
       onOpen: n.toggleSidePane,
       onClose: n.toggleSidePane,
-      child: guarded,
+      // Share-sheet intake: takes a share that launched the app before the
+      // runtime exists, and lands a live share in the current composer.
+      child: ShareIntakeHost(path: path, child: guarded),
     );
   }
 }

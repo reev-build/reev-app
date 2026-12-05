@@ -169,5 +169,20 @@ void main() {
       expect(saved?.reasoningMapping, '{"reasoning_effort":"low"}');
       expect(realException(t), isNull);
     });
+
+  testWidgets('a tap outside the editor does not discard the edit', (t) async {
+    final c = SettingsController.fixture();
+    ProviderModelMeta? saved;
+    c.onModelMetaSave = (p, m, meta) async {
+      saved = meta;
+      return null;
+    };
+    await _openLevels(t, controller: c);
+    await t.tapAt(const Offset(10, 10));
+    await t.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(saved, isNull);
+    expect(realException(t), isNull);
+  });
   }
 }

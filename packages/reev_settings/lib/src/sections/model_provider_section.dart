@@ -882,6 +882,10 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
+      // A stray tap on the barrier used to close the sheet with a null result:
+      // no write, no message, indistinguishable from a save. The editor now
+      // closes only through Cancel, a successful Save, or a drag down.
+      isDismissible: false,
       builder: (_) => _ModelEditorSheet(
         l: l,
         existing: modelId,

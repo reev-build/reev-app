@@ -763,7 +763,15 @@ class _State extends ConsumerState<ReevComposerView> {
     final sid = _k.sessionId;
     if (sid == null) return;
     final t = ref.read(composerDraftProvider(_k.scope)).modelSelection?['thought'];
-    unawaited(commitModelConfig(ref, sid, m, thoughtIndex: t is int ? t : null));
+    // A rejected model switch used to leave the pill on a model the session is not on. Put the
+    // pick back on the session's own selection, same treatment as the level pill: no toast.
+    unawaited(commitModelConfig(ref, sid, m, thoughtIndex: t is int ? t : null)
+        .then((ok) {
+      if (!ok && mounted) {
+        draftN.revertToSession(catalog,
+            ref.read(conversationProvider(sid)).snapshot?.rest['settings']);
+      }
+    }));
   }
 
   @override

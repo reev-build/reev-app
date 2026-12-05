@@ -197,9 +197,18 @@ class _ThoughtRowState extends State<ThoughtRow> {
                 style: TextStyle(
                     color: sub, fontSize: 14, fontWeight: FontWeight.w600)),
             const SizedBox(width: 8),
-            Text('·  ${_duration(s)}',
-                maxLines: 1,
-                style: TextStyle(color: sub, fontSize: 14)),
+            // The duration must give way, not push the row past its box: at
+            // x3.0 the english label ("Thought · 12 seconds") is wider than the
+            // pane, and a bare Text there overflows the header Row by 122px.
+            // The localized string length is what decides it, so the arabic
+            // label fit while the english one did not - same layout, different
+            // label width, which is why this only showed up in ltr.
+            Flexible(
+              child: Text('·  ${_duration(s)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: sub, fontSize: 14)),
+            ),
           ]);
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

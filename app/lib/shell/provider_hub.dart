@@ -184,6 +184,12 @@ Future<ProviderWrite> removeProviderKey(
       (p) => '${p['providerId']}' == id,
       orElse: () => const {},
     );
+    if (cur['config'] is! Map) {
+      // The overlay REPLACES the stored config object, so writing without the
+      // current one would drop every field this draft does not carry. Refuse
+      // instead of sending a truncated config.
+      return ('This provider is no longer in the hub view; reopen Settings.', null);
+    }
     final prev = cur['config'] is Map ? cur['config'] as Map : const {};
     final cfg = _config(d, prev);
     final access = Map<String, dynamic>.from(
@@ -215,6 +221,12 @@ Future<ProviderWrite> saveProvider(HostRpc rpc, String id, ProviderDraft d) asyn
       (p) => '${p['providerId']}' == id,
       orElse: () => const {},
     );
+    if (cur['config'] is! Map) {
+      // The overlay REPLACES the stored config object, so writing without the
+      // current one would drop every field this draft does not carry. Refuse
+      // instead of sending a truncated config.
+      return ('This provider is no longer in the hub view; reopen Settings.', null);
+    }
     final prev = cur['config'] is Map ? cur['config'] as Map : const {};
     // The hub keeps the stored key when `apiKey` is absent.
     final view = _asView(

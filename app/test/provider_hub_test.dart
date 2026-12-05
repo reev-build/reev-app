@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reev_settings/reev_settings.dart' show ProviderDraft;
+import 'package:reev_settings/reev_settings.dart'
+    show ProviderDraft, ProviderModelMeta;
 import 'package:reev_app/shell/provider_hub.dart';
 
 void main() {
@@ -94,5 +95,166 @@ void main() {
     // The rest of the connection survives the clear.
     expect((cfg['api'] as Map)['baseUrl'], 'https://x');
     expect((cfg['api'] as Map)['type'], 'openai-chat-completions');
+  });
+
+  // --- Overlay audit (host REPLACES the config object) ----------------------
+  //
+  // savePersonalProviderOverlay replaces the stored config, so every caller
+  // must send the complete object it wants stored. These tests pin that for
+  // each path that can reach the overlay, and pin that the remaining mutation
+  // paths never touch it.
+
+  Map<String, dynamic> richView() => {
+        'revision': 3,
+        'providers': [
+          {
+            'providerId': 'nv',
+            'providerName': 'NVIDIA',
+            'config': {
+              'api': {'type': 'openai-chat-completions', 'baseUrl': 'https://x'},
+              'access': {'type': 'api-key', 'apiKeySet': true},
+              'enabled': true,
+              'headers': {'x-tenant': 'acme'},
+              'customFutureField': 42,
+            },
+            'models': [
+              {'modelId': 'nemotron', 'config': {'displayName': 'Nemotron 3'}},
+            ],
+          },
+        ],
+      };
+
+  test('saveProvider sends the complete stored config, not just the draft',
+      () async {
+    Map<String, dynamic>? sent;
+    Future<Object?> rpc(String m, Map<String, dynamic> p) async {
+      if (m == 'host/provider-settings/getView') return richView();
+      if (m == 'host/provider-settings/savePersonalProviderOverlay') {
+        sent = p;
+        return richView();
+      }
+      return null;
+    }
+
+    final (err, _) = await saveProvider(
+        rpc,
+        'nv',
+        const ProviderDraft(
+            name: 'NVIDIA', baseUrl: 'https://y', apiFormat: 'anthropic-messages'));
+    expect(err, isNull);
+    final cfg = (sent!['args'] as List)[1] as Map;
+    expect((cfg['api'] as Map)['baseUrl'], 'https://y'); // edited field
+    expect((cfg['api'] as Map)['type'], 'anthropic-messages');
+    // Fields the draft does not own survive the replace.
+    expect(cfg['enabled'], true);
+    expect(cfg['headers'], {'x-tenant': 'acme'});
+    expect(cfg['customFutureField'], 42);
+    // The key is untouched: absent, so the host keeps what it has.
+    expect((cfg['access'] as Map).containsKey('apiKey'), isFalse);
+    expect((cfg['access'] as Map)['type'], 'api-key');
+    expect(cfg.containsKey('apiKeySet'), isFalse);
+  });
+
+  test('removeProviderKey sends the complete config plus the clear signal',
+      () async {
+    Map<String, dynamic>? sent;
+    Future<Object?> rpc(String m, Map<String, dynamic> p) async {
+      if (m == 'host/provider-settings/getView') return richView();
+      if (m == 'host/provider-settings/savePersonalProviderOverlay') {
+        sent = p;
+        return richView();
+      }
+      return null;
+    }
+
+    final (err, _) = await removeProviderKey(
+        rpc, 'nv', const ProviderDraft(name: 'NVIDIA', baseUrl: 'https://x'));
+    expect(err, isNull);
+    final cfg = (sent!['args'] as List)[1] as Map;
+    expect((cfg['access'] as Map)['apiKey'], '');
+    expect((cfg['access'] as Map)['type'], 'api-key');
+    expect(cfg['enabled'], true);
+    expect(cfg['headers'], {'x-tenant': 'acme'});
+    expect(cfg['customFutureField'], 42);
+  });
+
+  test('createProvider overlay carries the initial config and the new key',
+      () async {
+    Map<String, dynamic>? overlay;
+    Future<Object?> rpc(String m, Map<String, dynamic> p) async {
+      if (m == 'host/provider-settings/createPersonalProvider') {
+        return {'providerId': 'nv'};
+      }
+      if (m == 'host/provider-settings/savePersonalProviderOverlay') {
+        overlay = p;
+        return richView();
+      }
+      return null;
+    }
+
+    final (err, _) = await createProvider(
+        rpc,
+        const ProviderDraft(
+            name: 'NVIDIA', baseUrl: 'https://x', apiKey: 'k-123'));
+    expect(err, isNull);
+    final cfg = (overlay!['args'] as List)[1] as Map;
+    expect((cfg['api'] as Map)['baseUrl'], 'https://x');
+    expect((cfg['access'] as Map)['apiKey'], 'k-123');
+    expect((overlay!['args'] as List)[2], {'providerName': 'NVIDIA'});
+  });
+
+  test('an overlay path with no stored config refuses instead of truncating',
+      () async {
+    var overlays = 0;
+    Future<Object?> rpc(String m, Map<String, dynamic> p) async {
+      if (m == 'host/provider-settings/getView') {
+        return {'providers': []}; // the provider is gone
+      }
+      if (m == 'host/provider-settings/savePersonalProviderOverlay') {
+        overlays++;
+        return null;
+      }
+      return null;
+    }
+
+    final (saveErr, saveView) = await saveProvider(
+        rpc, 'nv', const ProviderDraft(name: 'NVIDIA', baseUrl: 'https://x'));
+    final (keyErr, keyView) = await removeProviderKey(
+        rpc, 'nv', const ProviderDraft(name: 'NVIDIA', baseUrl: 'https://x'));
+    expect(saveErr, contains('no longer in the hub view'));
+    expect(keyErr, contains('no longer in the hub view'));
+    expect(saveView, isNull);
+    expect(keyView, isNull);
+    expect(overlays, 0);
+  });
+
+  test('every other mutation path uses its own RPC and never the overlay',
+      () async {
+    final calls = <String>[];
+    Future<Object?> rpc(String m, Map<String, dynamic> p) async {
+      calls.add(m);
+      return richView();
+    }
+
+    await setProviderEnabled(rpc, 'nv', false);
+    await setModelEnabled(rpc, 'nv', 'nemotron', false);
+    await reorderModels(rpc, 'nv', ['nemotron']);
+    await setModelConfig(rpc, 'nv', 'nemotron', const ProviderModelMeta());
+    await addModel(rpc, 'nv', 'extra');
+    await deleteModel(rpc, 'nv', 'extra');
+    await setModelLabel(rpc, 'nv', 'nemotron', 'Nemotron');
+    await deleteProvider(rpc, 'nv');
+
+    expect(calls, [
+      'host/provider-settings/setPersonalProviderEnabled',
+      'host/provider-settings/setPersonalModelEnabled',
+      'host/provider-settings/reorderPersonalModels',
+      'host/provider-settings/setPersonalModelConfig',
+      'host/provider-settings/addPersonalModel',
+      'host/provider-settings/deletePersonalModel',
+      'host/provider-settings/setPersonalModelLabel',
+      'host/provider-settings/deletePersonalProvider',
+    ]);
+    expect(calls.contains('host/provider-settings/savePersonalProviderOverlay'), isFalse);
   });
 }

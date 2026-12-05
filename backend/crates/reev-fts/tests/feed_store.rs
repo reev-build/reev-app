@@ -121,6 +121,10 @@ fn one_unreadable_session_does_not_hide_the_rest() {
     let r = ix.feed_from_store(d.path(), &FeedOptions::default(), true).unwrap();
     assert_eq!((r.sessions_seen, r.sessions_indexed, r.sessions_skipped), (3, 2, 1));
     assert_eq!(ix.session_count().unwrap(), 2);
+    // the pass completed: one bad session is a skip, not a failed feed
+    let st = ix.feed_state().unwrap();
+    assert!(st.last_error.is_none(), "a corrupt session must not fail the pass: {:?}", st.last_error);
+    assert!(!st.behind);
 }
 
 #[test]

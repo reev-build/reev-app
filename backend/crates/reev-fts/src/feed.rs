@@ -165,7 +165,16 @@ impl FtsIndex {
                 rep.sessions_unchanged += 1;
                 continue;
             }
-            let (title, updated_at, msgs, bad, cut) = read_session(&dir, &id, opts.max_session_bytes)?;
+            // One unreadable session must not hide the rest: a corrupt meta.json or an unreadable
+            // messages.jsonl drops that session from this pass (no fingerprint is written, so the next
+            // pass retries it) and the feed carries on. Index-level failures still propagate.
+            let (title, updated_at, msgs, bad, cut) = match read_session(&dir, &id, opts.max_session_bytes) {
+                Ok(v) => v,
+                Err(_) => {
+                    rep.sessions_skipped += 1;
+                    continue;
+                }
+            };
             budget = budget.saturating_sub(msgs_len.min(opts.max_session_bytes));
             let norm = self.opts;
             let tx = self.db.transaction()?;

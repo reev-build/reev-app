@@ -492,21 +492,32 @@ pub fn compact(
 
 // ---------- 4. tools schema ----------
 
-fn slim_value(v: &Value) -> Value {
+fn slim_value(v: &Value) -> Value { slim_node(v, false) }
+
+/// `in_properties` is true when this object *is* a `properties` map, i.e. its keys are property
+/// names, not schema keywords. The distinction matters: `title` and `examples` are annotations we
+/// strip to save tokens, but they are also perfectly ordinary argument names. Stripping them inside
+/// `properties` left `required: ["title"]` pointing at a property that was no longer declared, and
+/// every provider rejects a schema like that (Gemini 400s on it). A key named `title` or `examples`
+/// directly inside `properties` is a property and survives; anywhere else in a schema node it is an
+/// annotation and goes.
+fn slim_node(v: &Value, in_properties: bool) -> Value {
     match v {
         Value::Object(o) => {
             let mut keys: Vec<&String> = o.keys().collect();
             keys.sort();
             let mut m = Map::new();
             for k in keys {
-                if matches!(k.as_str(), "examples" | "$schema" | "additionalProperties" | "title") {
+                if !in_properties && matches!(k.as_str(), "examples" | "$schema" | "additionalProperties" | "title") {
                     continue;
                 }
-                m.insert(k.clone(), slim_value(&o[k]));
+                // Only a schema node's own `properties` key opens a property map; a property that
+                // happens to be called `properties` is a schema node like any other.
+                m.insert(k.clone(), slim_node(&o[k], !in_properties && k == "properties"));
             }
             Value::Object(m)
         }
-        Value::Array(a) => Value::Array(a.iter().map(slim_value).collect()),
+        Value::Array(a) => Value::Array(a.iter().map(|x| slim_node(x, false)).collect()),
         x => x.clone(),
     }
 }
@@ -747,6 +758,33 @@ mod tests {
         let o = trim_command_output(&ar, 200);
         assert!(o.contains("خطأ في الملف"));
         assert!(o.contains("lines omitted"));
+    }
+
+    #[test]
+    fn slim_tools_keeps_properties_named_title_and_examples() {
+        let parameters = json!({
+            "type": "object",
+            "title": "CronCreate",                                   // annotation: goes
+            "examples": [{"title": "standup", "schedule": "0 9 * * 1"}], // annotation: goes
+            "properties": {
+                "title": {"type": "string", "description": "what to call it", "title": "Title"}, // property: stays
+                "examples": {"type": "array", "items": {"type": "string"}},                      // property: stays
+                "schedule": {"type": "string", "description": "cron expression"}
+            },
+            "required": ["title", "schedule"],
+            "additionalProperties": false
+        });
+        let out = slim_tools(&[json!({"name": "CronCreate", "description": "create a cron job", "parameters": parameters})], 220);
+        let p = &out[0]["parameters"];
+        // The properties survive, so `required` still points at declared properties.
+        assert_eq!(p["properties"]["title"]["description"], json!("what to call it"), "{p}");
+        assert_eq!(p["properties"]["examples"]["type"], json!("array"), "{p}");
+        assert_eq!(p["required"], json!(["title", "schedule"]));
+        // Annotations still go, including the one nested inside a property's own schema.
+        assert!(p.get("title").is_none(), "annotation title must be stripped: {p}");
+        assert!(p.get("examples").is_none(), "annotation examples must be stripped: {p}");
+        assert!(p.get("additionalProperties").is_none(), "{p}");
+        assert!(p["properties"]["title"].get("title").is_none(), "annotation inside a property schema: {p}");
     }
 
     #[test]

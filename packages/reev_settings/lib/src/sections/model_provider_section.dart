@@ -131,9 +131,17 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
     final l = widget.scope.l;
     final c = context.colors;
     final providers = _c.providers;
-    final sel =
-        providers.where((p) => p.id == _selected).firstOrNull ??
-        providers.firstOrNull;
+    // A selection that names a provider no longer in the list must not turn
+    // into another provider's page: every write from a page goes to the
+    // provider it shows, so showing the first one under a stale selection
+    // sends the user's edits to a provider they did not pick. No selection at
+    // all is the legitimate default (the first provider).
+    final selectedMissing =
+        _selected != null && !providers.any((p) => p.id == _selected);
+    final sel = selectedMissing
+        ? null
+        : providers.where((p) => p.id == _selected).firstOrNull ??
+              providers.firstOrNull;
     if (sel != null && !_picker) _load(sel);
 
     return SectionStack(
@@ -200,10 +208,15 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
                     child: _picker
                         ? _templatePicker()
                         : sel == null
-                        ? SettingsEmpty(
-                            icon: Icons.inventory_2_outlined,
-                            title: l.settingsModelProviderEmptyState,
-                          )
+                        ? (providers.isEmpty
+                              ? SettingsEmpty(
+                                  icon: Icons.inventory_2_outlined,
+                                  title: l.settingsModelProviderEmptyState,
+                                )
+                              // Providers exist but the selected one is gone:
+                              // an empty pane until the user picks from the
+                              // rail, never a different provider's models.
+                              : const SizedBox.shrink())
                         : _detail(sel),
                   ),
                 ],

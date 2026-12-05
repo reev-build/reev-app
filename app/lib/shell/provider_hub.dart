@@ -232,7 +232,10 @@ Future<ProviderWrite> createProvider(HostRpc rpc, ProviderDraft d) async {
     });
     final id = r is Map ? '${r['providerId'] ?? ''}' : '';
     if (id.isEmpty) return ('no provider id returned', null);
-    var view = _asView(r);
+    // The create reply is {providerId, view}: the view is nested, so reading
+    // it from the reply itself returned null and left the settings list
+    // without the provider it had just created.
+    var view = _asView(r) ?? (r is Map ? _asView(r['view']) : null);
     // The API key goes through the overlay save too (create keeps the config
     // as given; the overlay is the documented key path).
     if (d.apiKey.isNotEmpty) {

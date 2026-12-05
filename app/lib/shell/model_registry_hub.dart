@@ -64,6 +64,25 @@ Future<ModelCatalog?> _fetch(HostRpc rpc) async {
   return ModelCatalog(providers, models);
 }
 
+/// Last registry catalog that actually carried providers.
+final _lastGoodModelCatalogProvider =
+    StateProvider<ModelCatalog>((ref) => const ModelCatalog([], []));
+
+/// The registry catalog, holding its last non-empty value when the live one is
+/// missing: a fetch in flight, a failed fetch or a hub that is not up yet must
+/// not blank the composer's model pill.
+final lastGoodModelCatalogProvider = Provider<ModelCatalog>((ref) {
+  ref.listen(registryModelCatalogProvider, (_, next) {
+    final catalog = next.valueOrNull;
+    if (catalog != null && catalog.providers.isNotEmpty) {
+      ref.read(_lastGoodModelCatalogProvider.notifier).state = catalog;
+    }
+  });
+  final live = ref.watch(registryModelCatalogProvider).valueOrNull;
+  if (live != null && live.providers.isNotEmpty) return live;
+  return ref.watch(_lastGoodModelCatalogProvider);
+});
+
 /// Live registry catalog; null until the hub answers (or on failure, where
 /// the session-settings catalog remains the fallback).
 final registryModelCatalogProvider = FutureProvider<ModelCatalog?>((ref) async {

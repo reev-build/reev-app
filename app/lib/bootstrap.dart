@@ -219,9 +219,10 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
         if (!kReevDemo) mentionCatalogProvider.overrideWith((ref) => ref.watch(sessionMentionCatalogProvider)),
         // Composer model picker lists the provider registry (custom
         // providers included), not only the session's settings catalog.
-        modelCatalogProvider.overrideWith((ref) =>
-            ref.watch(registryModelCatalogProvider).valueOrNull ??
-            const ModelCatalog([], [])),
+        // The last good catalog is held, so a failed or in-flight fetch
+        // cannot blank the picker.
+        modelCatalogProvider.overrideWith(
+            (ref) => ref.watch(lastGoodModelCatalogProvider)),
         // Composer reads the same orphaned-turn verdict as the session pane:
         // once a turn is settled, Stop, the queue hint and routing go idle.
         runSettledProvider.overrideWith((ref) => (snap) =>

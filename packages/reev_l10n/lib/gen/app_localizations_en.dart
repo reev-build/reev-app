@@ -27616,4 +27616,14 @@ class ReevL10nEn extends ReevL10n {
     );
     return '$_temp0';
   }
+
+  @override
+  String shareIntakeFileRevoked(String name) {
+    return 'Couldn\'t add $name: the app that shared it no longer allows access.';
+  }
+
+  @override
+  String shareIntakeFileTooLarge(String name) {
+    return 'Couldn\'t add $name: the shared files together are over 64 MB.';
+  }
 }

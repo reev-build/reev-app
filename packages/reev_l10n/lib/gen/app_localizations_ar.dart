@@ -28226,4 +28226,14 @@ class ReevL10nAr extends ReevL10n {
     );
     return '$_temp0';
   }
+
+  @override
+  String shareIntakeFileRevoked(String name) {
+    return 'تعذّر إضافة ⁨$name⁩: التطبيق الذي شاركه لم يعد يسمح بالوصول.';
+  }
+
+  @override
+  String shareIntakeFileTooLarge(String name) {
+    return 'تعذّر إضافة ⁨$name⁩: الملفات المشتركة تتجاوز 64 ميجابايت إجمالًا.';
+  }
 }

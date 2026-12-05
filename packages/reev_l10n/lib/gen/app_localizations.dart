@@ -45478,6 +45478,18 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'{count, plural, one{{count} call has no price} other{{count} calls have no price}}'**
   String settingsBudgetCostUnpriced(int count);
+
+  /// No description provided for @shareIntakeFileRevoked.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'\'t add {name}: the app that shared it no longer allows access.'**
+  String shareIntakeFileRevoked(String name);
+
+  /// No description provided for @shareIntakeFileTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'\'t add {name}: the shared files together are over 64 MB.'**
+  String shareIntakeFileTooLarge(String name);
 }
 
 class _ReevL10nDelegate extends LocalizationsDelegate<ReevL10n> {

@@ -7549,5 +7549,9 @@
   "settingsBudgetCostLabel": "إجمالي التكلفة",
   "settingsBudgetCostEstimatedLabel": "التكلفة التقديرية",
   "settingsBudgetCostUnpriced": "{count, plural, zero{لا طلبات بدون سعر} one{طلب واحد بدون سعر} two{طلبان بدون سعر} few{{count} طلبات بدون سعر} many{{count} طلبًا بدون سعر} other{{count} طلب بدون سعر}}",
-  "@settingsBudgetCostUnpriced": {"placeholders": {"count": {"type": "int"}}}
+  "@settingsBudgetCostUnpriced": {"placeholders": {"count": {"type": "int"}}},
+  "shareIntakeFileRevoked": "تعذّر إضافة ⁨{name}⁩: التطبيق الذي شاركه لم يعد يسمح بالوصول.",
+  "@shareIntakeFileRevoked": {"placeholders": {"name": {"type": "String"}}},
+  "shareIntakeFileTooLarge": "تعذّر إضافة ⁨{name}⁩: الملفات المشتركة تتجاوز 64 ميجابايت إجمالًا.",
+  "@shareIntakeFileTooLarge": {"placeholders": {"name": {"type": "String"}}}
 }

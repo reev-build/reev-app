@@ -35166,5 +35166,9 @@
   "settingsBudgetCostLabel": "Total cost",
   "settingsBudgetCostEstimatedLabel": "Estimated cost",
   "settingsBudgetCostUnpriced": "{count, plural, one{{count} call has no price} other{{count} calls have no price}}",
-  "@settingsBudgetCostUnpriced": {"placeholders": {"count": {"type": "int"}}}
+  "@settingsBudgetCostUnpriced": {"placeholders": {"count": {"type": "int"}}},
+  "shareIntakeFileRevoked": "Couldn''t add {name}: the app that shared it no longer allows access.",
+  "@shareIntakeFileRevoked": {"placeholders": {"name": {"type": "String"}}},
+  "shareIntakeFileTooLarge": "Couldn''t add {name}: the shared files together are over 64 MB.",
+  "@shareIntakeFileTooLarge": {"placeholders": {"name": {"type": "String"}}}
 }

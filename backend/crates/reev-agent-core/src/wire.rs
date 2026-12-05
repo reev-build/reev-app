@@ -69,7 +69,19 @@ fn model_obj(m: &SessionMeta, with_options: bool) -> Value {
 }
 
 fn levels(e: &Engine, m: &SessionMeta) -> Vec<Value> {
-    let model = m.model.clone().unwrap_or_default();
+    // The session can name its model two ways: the protocol `modelSelection` (session/setModel,
+    // session/create {modelSelection}, a queued send) or a bare `model` string. The selection wins,
+    // like `model_obj` does; a selection-only session used to match no catalog entry and fell back to
+    // the catch-all pair, so a level saved in the model editor never reached the composer.
+    let model = m
+        .model_selection
+        .as_ref()
+        .and_then(|s| s.get("modelId"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .or_else(|| m.model.clone())
+        .unwrap_or_default();
     for c in &e.0.cfg.catalog_now() {
         if c.pointer("/ref/modelId").and_then(Value::as_str) == Some(model.as_str()) {
             if let Some(l) = c.pointer("/reasoning/levels").and_then(Value::as_array) {

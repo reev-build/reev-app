@@ -1,5 +1,5 @@
 //! JSON-RPC method surface (names and param spellings follow the CLI's `app-server` protocol).
-use crate::engine::{Engine, ForkTarget};
+use crate::engine::{Engine, ForkTarget, Session};
 use crate::types::*;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -116,6 +116,29 @@ pub fn info(m: &SessionMeta, st: Status) -> Value {
     v
 }
 
+/// `info` plus what a live subagent child adds. The session record alone cannot tell a subagent child
+/// from a fork: `fork_session` sets the same `parent_session_id` (engine.rs:943), and `info` reports both
+/// as "fork". A live run is the honest marker until `SessionMeta` carries one.
+///
+/// Limit, deliberately stated: a child with no run record (the runs port is not installed) still reports
+/// as "fork". `contextPct` is not here either, because it lives in the run store, not the session;
+/// `subagent-runs/list` is its source.
+pub fn info_live(m: &SessionMeta, st: Status, live: Option<&Arc<Session>>) -> Value {
+    let mut v = info(m, st);
+    if m.parent_session_id.is_none() {
+        return v;
+    }
+    let Some(s) = live else { return v };
+    let run = s.sub_run.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let Some(run) = run else { return v };
+    v["sessionKind"] = json!("subagent");
+    v["agentType"] = json!(run.agent);
+    v["runId"] = json!(run.run_id);
+    v["depth"] = json!(run.depth);
+    v["startedAt"] = json!(m.created_at);
+    v
+}
+
 fn s<'a>(p: &'a Value, keys: &[&str]) -> Option<&'a str> {
     keys.iter().find_map(|k| p.get(*k).and_then(Value::as_str))
 }
@@ -227,7 +250,11 @@ impl Engine {
                 v.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then(a.session_id.cmp(&b.session_id)));
                 v.truncate(u(&p, "limit", 200) as usize);
                 let live = self.0.sessions.lock().unwrap_or_else(|e| e.into_inner());
-                let out: Vec<Value> = v.iter().map(|m| info(m, live.get(&m.session_id).map(|x| *x.status.lock().unwrap_or_else(|e| e.into_inner())).unwrap_or(Status::Idle))).collect();
+                let out: Vec<Value> = v.iter().map(|m| {
+                    let ls = live.get(&m.session_id);
+                    let st = ls.map(|x| *x.status.lock().unwrap_or_else(|e| e.into_inner())).unwrap_or(Status::Idle);
+                    info_live(m, st, ls.map(|x| x.as_ref()))
+                }).collect();
                 Ok(json!({"sessions": out}))
             }
             "session/messages" => {
@@ -445,5 +472,60 @@ impl Engine {
                 Err(RpcError::new(RpcError::METHOD_NOT_FOUND, format!("method not found: {other}")))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod row_identity_tests {
+    use super::*;
+    use crate::engine::subruns::SubRun;
+    use crate::testing::{FakeTools, ScriptedModel};
+    use crate::{EngineConfig, MemStore};
+
+    fn engine() -> Engine {
+        Engine::new(EngineConfig::new(Arc::new(MemStore::new()), Arc::new(ScriptedModel::new(vec![])), Arc::new(FakeTools)))
+    }
+
+    fn child(e: &Engine, parent: &str) -> String {
+        let v = e.create_session_ex("/tmp", None, None, None, None, None, Some("Look at the parser".into()), None, Some(parent.to_string())).unwrap();
+        v["sessionId"].as_str().or_else(|| v.pointer("/session/sessionId").and_then(|x| x.as_str())).unwrap().to_string()
+    }
+
+    fn row(e: &Engine, id: &str) -> Value {
+        let l = e.handle("session/list", json!({"cwd": "/tmp"})).unwrap();
+        l["sessions"].as_array().unwrap().iter().find(|r| r["sessionId"] == json!(id)).cloned().unwrap()
+    }
+
+    /// A running subagent used to arrive at the sidebar labelled "fork", which is a row with nothing to
+    /// open. With a live run it is a subagent, and it says which agent it is and which run it belongs to.
+    #[test]
+    fn a_running_child_is_a_subagent_with_its_agent_and_run() {
+        let e = engine();
+        let p = e.handle("session/create", json!({"cwd": "/tmp"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+        let c = child(&e, &p);
+        let cs = e.get(&c).unwrap();
+        *cs.sub_run.lock().unwrap_or_else(|e| e.into_inner()) = Some(SubRun { run_id: "run-1".into(), agent: "Explore".into(), depth: 1, ..Default::default() });
+        let r = row(&e, &c);
+        assert_eq!(r["sessionKind"], json!("subagent"));
+        assert_eq!(r["agentType"], json!("Explore"));
+        assert_eq!(r["runId"], json!("run-1"));
+        assert_eq!(r["depth"], json!(1));
+        assert_eq!(r["parentSessionId"], json!(p));
+        assert!(r["startedAt"].is_number());
+        // the root stays a normal session
+        assert_eq!(row(&e, &p)["sessionKind"], json!("interactive"));
+    }
+
+    /// The known limit, pinned so nobody reads more into the row than it carries: without a run record the
+    /// child is still indistinguishable from a fork.
+    #[test]
+    fn a_child_without_a_run_still_reports_as_a_fork() {
+        let e = engine();
+        let p = e.handle("session/create", json!({"cwd": "/tmp"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+        let c = child(&e, &p);
+        let r = row(&e, &c);
+        assert_eq!(r["sessionKind"], json!("fork"));
+        assert!(r.get("runId").is_none());
+        assert!(r.get("agentType").is_none());
     }
 }

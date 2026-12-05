@@ -23,7 +23,7 @@ export GIT_COMMITTER_NAME=patch-guard GIT_COMMITTER_EMAIL=patch-guard@invalid
 fails=0
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fails=$((fails + 1)); }
-with_decl() { { echo "Declared-Files:"; for f in "$@"; do echo "$f"; done; echo; cat; } ; }
+with_decl() { { echo "Declared-Files:"; for f in "$@"; do echo "$f"; done; echo "Base-Commit: $(git rev-parse HEAD)"; echo; cat; } ; }
 
 # --- a repo shaped like ours: app/ at the root, crates/ under backend/ -------
 repo="$work/repo"
@@ -53,6 +53,24 @@ printf 'fn a() {}\nfn b() {}\nfn c() {}\n' > backend/crates/thing/src/lib.rs
 git diff | with_decl app/x.txt crates/thing/src/lib.rs > "$work/two-files.patch"
 git checkout -q -- .
 if python3 "$guard" "$work/two-files.patch" >/dev/null; then ok "accepts a two-file patch, each file checked against itself"; else bad "rejected a valid two-file patch"; fi
+
+# 2c. a patch cut against a base that is not the head is refused
+git commit -q --allow-empty -m second
+old_base="$(git rev-parse HEAD~1)"
+printf 'one\ntwo\nthree\nfour\nfive\nsix\n' > app/x.txt
+git diff | with_decl app/x.txt | sed "s/^Base-Commit: .*/Base-Commit: $old_base/" > "$work/stale-base.patch"
+git checkout -q -- .
+out="$(python3 "$guard" "$work/stale-base.patch" 2>&1)"
+if [ $? -ne 0 ] && printf '%s' "$out" | grep -q 'Re-cut it against the head'; then
+  ok "rejects a patch cut against a base that is not the head"
+else
+  bad "accepted a patch with a stale base (output: $out)"
+fi
+if python3 "$guard" --allow-stale-base "$work/stale-base.patch" >/dev/null 2>&1; then
+  ok "allows a stale base only when asked, and still checks the hunks"
+else
+  bad "refused a stale-base patch even with --allow-stale-base"
+fi
 
 # 3. same good patch, no declaration
 printf 'one\ntwo\nthree\nfour\nfive\nsix\n' > app/x.txt

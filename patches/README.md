@@ -8,6 +8,13 @@ self-testing the checker itself.
 
 What it enforces, in order:
 
+0. **A declared base, and it has to be the head.** The patch says which commit it
+   was cut against, in a `Base-Commit:` line in its preamble or a `<patch>.base`
+   sidecar. If that commit is not the current head, the patch is refused: a patch
+   cut against a stale base can pass its own hunks and still revert work that
+   landed after the base. `--allow-stale-base` is for a patch already in flight,
+   and it warns instead of refusing while still checking every hunk.
+
 1. **No skeleton placeholders.** A patch cut against a skeleton tree carries the
    skeleton's stand-in lines (for example `// (unseen 1234)`) inside hunk
    context. Those lines pass on the skeleton and fail on the real tree, so the
@@ -20,6 +27,7 @@ What it enforces, in order:
    ```
    Declared-Files:
    crates/reev-agent-models/src/live.rs
+   Base-Commit: 54e1db7
 
    diff --git a/crates/reev-agent-models/src/live.rs ...
    ```

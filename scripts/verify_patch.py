@@ -35,6 +35,7 @@ import sys
 PLACEHOLDER = re.compile(r"\(\s*unseen\b", re.IGNORECASE)
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 DECLARED = re.compile(r"^Declared-Files:\s*(.*)$", re.IGNORECASE)
+BASE = re.compile(r"^Base-Commit:\s*([0-9a-f]{7,40})\s*$", re.IGNORECASE)
 ROOTS = [("repo root", []), ("backend/", ["-p1", "--directory=backend"])]
 
 
@@ -73,6 +74,10 @@ def declared_files(path, lines):
             if not line.strip():
                 collecting = False
                 continue
+            if re.match(r"^[A-Za-z][A-Za-z0-9-]*:", line.strip()):
+                # Another preamble header (Base-Commit: and friends) ends the block.
+                collecting = False
+                continue
             names.append(line.strip())
     sidecar = path + ".files"
     if os.path.isfile(sidecar):
@@ -80,6 +85,35 @@ def declared_files(path, lines):
             names += [l.strip() for l in f if l.strip() and not l.startswith("#")]
     names = [n for n in names if n]
     return names or None
+
+
+def base_commit(path, lines):
+    """The commit the patch says it was cut against, or None when it says nothing."""
+    for line in lines:
+        if line.startswith("diff --git"):
+            break
+        m = BASE.match(line.strip())
+        if m:
+            return m.group(1)
+    sidecar = path + ".base"
+    if os.path.isfile(sidecar):
+        with open(sidecar, "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                v = line.strip()
+                if v and not v.startswith("#"):
+                    return v
+    return None
+
+
+def head_sha():
+    r = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def resolve_commit(sha):
+    r = subprocess.run(["git", "rev-parse", "--verify", "--quiet", sha + "^{commit}"],
+                       capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else None
 
 
 def diff_files(lines):
@@ -177,7 +211,7 @@ def check_pre_image(patch_file, block, old_start, root_extra):
     return ("absent", old_start, matched)
 
 
-def verify(path):
+def verify(path, allow_stale_base=False):
     name = os.path.basename(path)
     if not os.path.isfile(path):
         print(f"FAIL {name}: not a file")
@@ -191,6 +225,28 @@ def verify(path):
               "against a skeleton, not the real tree: re-cut it from verbatim "
               "regions.")
         return False
+
+    base = base_commit(path, lines)
+    if base is None:
+        print(f"FAIL {name}: the patch does not declare the commit it was cut against. Add a "
+              "'Base-Commit: <sha>' line to the patch preamble, or a "
+              f"'{name}.base' sidecar. A patch cut against a stale base can carry a revert "
+              "of work that already landed.")
+        return False
+    resolved = resolve_commit(base)
+    if resolved is None:
+        print(f"FAIL {name}: declares base {base}, which is not a commit in this tree")
+        return False
+    head = head_sha()
+    if resolved != head:
+        if allow_stale_base:
+            print(f"WARN {name}: cut against {resolved[:7]}, head is {head[:7]} - allowed "
+                  "for this landing, the hunks are still checked below")
+        else:
+            print(f"FAIL {name}: cut against {resolved[:7]}, but the head is {head[:7]}. "
+                  "Re-cut it against the head: a patch from a stale base can pass its own "
+                  "hunks and still revert work that landed after it.")
+            return False
 
     files = diff_files(lines)
     if not files:
@@ -278,7 +334,10 @@ def main(argv):
     if len(argv) < 2:
         print("usage: verify_patch.py PATCH [PATCH...]", file=sys.stderr)
         return 2
-    results = [verify(p) for p in argv[1:]]
+    args = argv[1:]
+    allow = "--allow-stale-base" in args
+    args = [a for a in args if a != "--allow-stale-base"]
+    results = [verify(p, allow) for p in args]
     return 0 if all(results) else 1
 
 

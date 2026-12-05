@@ -382,10 +382,16 @@ impl HttpModelClient {
         let mut complete = false;
         let sent = std::time::Instant::now();
         let mut ttfb: Option<u64> = None;
+        // First bytes of the body and the count of SSE events, kept only to tell "200 with a JSON body" apart from a
+        // stream that started and then died - the two need different answers (see wrong_shape).
+        let mut events = 0usize;
+        let mut head: Vec<u8> = Vec::new();
         let res = self.transport.post_stream(&HttpRequest { url: &url, headers: &headers, body }, &mut |chunk| {
             if ttfb.is_none() { ttfb = Some(sent.elapsed().as_millis() as u64); }
+            if head.len() < 4096 { let n = (4096 - head.len()).min(chunk.len()); head.extend_from_slice(&chunk[..n]); }
             if cancel.is_cancelled() { err = Some(ModelError::Cancelled); return false; }
             for ev in sse.feed(chunk) {
+                events += 1;
                 if complete { continue; } // terminal event already seen: anything after it (duplicate [DONE], junk) is ignored
                 match dec.feed(&ev, sink) {
                     Ok(done) => if done { complete = true; },
@@ -412,6 +418,14 @@ impl HttpModelClient {
             Ok(()) => {}
         }
         if cancel.is_cancelled() { return (Err(ModelError::Cancelled), emitted, Tail::Clean); }
+        // A 200 that never produced a single event and whose body is a JSON object: the endpoint did not stream. That is
+        // the server's answer, not a flake - the same request returns the same body - so it must fail once, saying what
+        // came back, instead of burning every retry and then reporting "stream ended without a terminal event".
+        if events == 0 && !complete {
+            if let Some(message) = wrong_shape(&head) {
+                return (Err(ModelError::BadRequest { status: 200, message }), emitted, Tail::Clean);
+            }
+        }
         for ev in sse.finish() {
             if complete { break; }
             if let Err(e) = dec.feed(&ev, sink) { return (Err(e), dec.emitted(), Tail::Clean); }
@@ -430,6 +444,32 @@ impl HttpModelClient {
         };
         (out, emitted, tail)
     }
+}
+
+/// A 200 whose body is a JSON object rather than an event stream. Returns the message for the error, naming what came
+/// back, or None when the body is not JSON (then it is a genuinely broken stream and the decoder's error is the right one).
+fn wrong_shape(raw: &[u8]) -> Option<String> {
+    let start = raw.iter().position(|b| !b.is_ascii_whitespace())?;
+    if raw[start] != b'{' { return None; }
+    let v: Option<Value> = serde_json::from_slice(&raw[start..]).ok();
+    let what = match &v {
+        Some(v) if v["error"].is_object() || v["error"].is_string() => {
+            let m = v["error"]["message"].as_str().or_else(|| v["error"].as_str()).unwrap_or("");
+            if m.is_empty() { "an error object".to_string() } else { format!("an error object: {m}") }
+        }
+        Some(v) if v["choices"].is_array() => "a non-streaming chat completion (choices[].message)".to_string(),
+        Some(v) if v["candidates"].is_array() => "a non-streaming Google response (candidates[])".to_string(),
+        Some(v) if v["content"].is_array() => "a non-streaming Anthropic message (content[])".to_string(),
+        Some(v) => match v.as_object() {
+            Some(o) => format!("a JSON object with keys: {}", o.keys().cloned().collect::<Vec<_>>().join(", ")),
+            None => "a JSON body".to_string(),
+        },
+        None => "a JSON object".to_string(),
+    };
+    Some(format!(
+        "the endpoint answered 200 with {what} instead of an event stream (the request asked for stream: true); \
+         this client does not replay a non-streamed answer, so nothing was read from it"
+    ))
 }
 
 /// Gzip with the pure-Rust backend. None on failure (the plain body is sent instead).

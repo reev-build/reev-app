@@ -757,3 +757,47 @@ fn warming_client_pings_before_ttl_with_tiny_cap_and_same_prefix() {
     assert_eq!(s[0].1["messages"], s[1].1["messages"]);
     assert!(s[1].1["max_tokens"].as_u64().unwrap() <= 16);
 }
+
+// Finding 3: a 200 whose body is not an event stream used to be retried like a flake and then reported as "stream ended
+// without a terminal event", which says nothing about what the server actually sent. It is the server's answer: fail
+// once and name it, and never silently fall back to reading it as a non-streamed reply.
+#[test]
+fn a_200_with_a_json_error_body_fails_once_and_names_it() {
+    let body = r#"{"error":{"message":"model glm-9 is not available for this key"}}"#;
+    let (url, seen) = serve((0..5).map(|_| err(200, body, vec![("Content-Type", "application/json")])).collect());
+    let c = client(&url, ApiType::OpenAiChat, "gpt-5.4", Arc::new(StaticKey("sk-test".into())));
+    let e = c.stream_turn(&req(), &CancelToken::new(), &mut |_| {}).unwrap_err();
+    assert!(matches!(e, ModelError::BadRequest { status: 200, .. }), "the answer itself, not a retry budget: {e:?}");
+    let m = e.to_string();
+    assert!(m.contains("answered 200 with an error object"), "{m}");
+    assert!(m.contains("model glm-9 is not available for this key"), "the server's own words: {m}");
+    assert!(m.contains("instead of an event stream"), "{m}");
+    assert_eq!(seen.lock().unwrap().len(), 1, "one request: the same body would come back five times");
+}
+
+#[test]
+fn a_200_that_is_a_whole_non_streamed_reply_is_named_and_not_replayed() {
+    let body = r#"{"choices":[{"message":{"role":"assistant","content":"مرحبا"},"finish_reason":"stop"}]}"#;
+    let (url, seen) = serve((0..5).map(|_| err(200, body, vec![("Content-Type", "application/json")])).collect());
+    let c = client(&url, ApiType::OpenAiChat, "gpt-5.4", Arc::new(StaticKey("sk-test".into())));
+    let mut evs = vec![];
+    let e = c.stream_turn(&req(), &CancelToken::new(), &mut |e| evs.push(e)).unwrap_err();
+    let m = e.to_string();
+    assert!(m.contains("a non-streaming chat completion"), "{m}");
+    assert!(m.contains("does not replay"), "{m}");
+    assert!(evs.is_empty(), "no text was invented from the body: {evs:?}");
+    assert_eq!(seen.lock().unwrap().len(), 1);
+}
+
+// The other side of the same coin: a stream that opened and then ended with nothing in it is a retryable stream error,
+// not a wrong-shaped 200 - the body is not JSON, so the guard leaves it alone.
+#[test]
+fn a_stream_that_opened_and_ended_empty_is_still_a_retryable_stream_error() {
+    let (url, seen) = serve(vec![ok(": keep-alive\n\n".to_string()), ok(chat_stream("hi again"))]);
+    let c = client(&url, ApiType::OpenAiChat, "gpt-5.4", Arc::new(StaticKey("sk-test".into())))
+        .with_retry(RetryPolicy::default())
+        .with_sleeper(Arc::new(NoSleep(Mutex::new(vec![]))));
+    let r = c.stream_turn(&req(), &CancelToken::new(), &mut |_| {}).unwrap();
+    assert_eq!(r.text(), "hi again");
+    assert_eq!(seen.lock().unwrap().len(), 2, "the broken stream was retried, not reported as a wrong-shaped 200");
+}

@@ -637,6 +637,51 @@ impl Tool for Write {
 }
 
 // ---------------------------------------------------------------- Edit
+/// The contract's `structuredPatch`: hunks a caller can render or undo from.
+///
+/// One hunk spanning the first to the last change, with `ctx` lines of context on each side. It is
+/// deliberately not a minimal diff - the model already wrote the new text, and splitting into
+/// several hunks buys nothing a reader of one hunk cannot see - but every hunk carries real
+/// old/new start lines and line counts, which is what the schema requires and what the text diff
+/// (`reev_context::edit_result`) cannot express because it separates hunks with a bare `@@`.
+fn structured_patch(old: &str, new: &str, ctx: usize) -> Value {
+    let a: Vec<&str> = old.lines().collect();
+    let b: Vec<&str> = new.lines().collect();
+    if a == b {
+        return json!([]);
+    }
+    let mut h = 0;
+    while h < a.len() && h < b.len() && a[h] == b[h] {
+        h += 1;
+    }
+    let mut t = 0;
+    while t < a.len() - h && t < b.len() - h && a[a.len() - 1 - t] == b[b.len() - 1 - t] {
+        t += 1;
+    }
+    let pre = h.saturating_sub(ctx);
+    let post = ctx.min(t);
+    let mut lines: Vec<String> = Vec::new();
+    for l in &a[pre..h] {
+        lines.push(format!(" {l}"));
+    }
+    for l in &a[h..a.len() - t] {
+        lines.push(format!("-{l}"));
+    }
+    for l in &b[h..b.len() - t] {
+        lines.push(format!("+{l}"));
+    }
+    for l in &a[a.len() - t..a.len() - t + post] {
+        lines.push(format!(" {l}"));
+    }
+    json!([{
+        "oldStart": pre + 1,
+        "oldLines": (h - pre) + (a.len() - t - h) + post,
+        "newStart": pre + 1,
+        "newLines": (h - pre) + (b.len() - t - h) + post,
+        "lines": lines,
+    }])
+}
+
 pub struct Edit;
 impl Tool for Edit {
     fn name(&self) -> &str {
@@ -668,7 +713,16 @@ impl Tool for Edit {
         if !path.exists() {
             if old.is_empty() {
                 commit(ctx, &path, &key, new)?;
-                return Ok(ToolOutput::ok(format!("File created successfully at: {key}")).with_meta(json!({"filePath":key,"created":true})));
+                return Ok(ToolOutput::ok(format!("File created successfully at: {key}")).with_meta(json!({
+                    "filePath": key,
+                    "oldString": old,
+                    "newString": new,
+                    "originalFile": "",
+                    "structuredPatch": structured_patch("", new, 3),
+                    "userModified": false,
+                    "replaceAll": all,
+                    "matchStrategy": "created",
+                })));
             }
             return Err(ToolError::NotFound(format!("File does not exist: {key}")));
         }
@@ -684,8 +738,20 @@ impl Tool for Edit {
         let a = apply_edit(&content, old, new, all)?;
         commit(ctx, &path, &key, &a.content)?;
         let diff = reev_context::edit_result(&key, &content, &a.content, 3);
+        // The contract's Edit shape: the strings it replaced, the file before the edit, and a
+        // structured patch. `numReplacements` is gone on purpose - the schema does not allow it,
+        // and the count is already in the text.
         Ok(ToolOutput::ok(format!("The file {key} has been updated ({} replacement{}).\n{diff}", a.count, if a.count == 1 { "" } else { "s" }))
-            .with_meta(json!({"filePath":key,"replaceAll":all,"numReplacements":a.count,"matchStrategy":a.strategy})))
+            .with_meta(json!({
+                "filePath": key,
+                "oldString": old,
+                "newString": new,
+                "originalFile": content,
+                "structuredPatch": structured_patch(&content, &a.content, 3),
+                "userModified": false,
+                "replaceAll": all,
+                "matchStrategy": a.strategy,
+            })))
     }
 }
 
@@ -735,6 +801,34 @@ impl Tool for MultiEdit {
 }
 
 #[cfg(test)]
+
+    #[test]
+    fn edit_returns_the_contract_shape_with_a_real_patch() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("a.rs"), "fn main() {}\n// TODO: أصلح هذا\nlet x = 1;\n").unwrap();
+        let ctx = crate::ctx_for_tests(d.path());
+        let r = crate::Registry::with_builtin();
+        // Edit refuses a file that has not been read in this session, so read it first - the same
+        // order a real turn takes.
+        let read = r.execute(&ctx, "Read", serde_json::json!({"file_path":"a.rs"}));
+        assert!(!read.is_error, "{}", read.text);
+        let o = r.execute(&ctx, "Edit", serde_json::json!({"file_path":"a.rs","old_string":"fn main","new_string":"fn main2"}));
+        assert!(!o.is_error, "{}", o.text);
+        let c = crate::contract::get("Edit").expect("Edit contract");
+        crate::contract::validate(&c.output_schema, &o.meta).unwrap_or_else(|v| {
+            panic!("Edit meta {} violates the contract: {}", o.meta, crate::contract::format_violations("Edit", &v))
+        });
+        assert_eq!(o.meta["oldString"], serde_json::json!("fn main"));
+        assert_eq!(o.meta["newString"], serde_json::json!("fn main2"));
+        assert!(o.meta["originalFile"].as_str().unwrap().contains("fn main() {}"), "the pre-edit file must come back: {}", o.meta);
+        let hunk = &o.meta["structuredPatch"][0];
+        let lines: Vec<&str> = hunk["lines"].as_array().unwrap().iter().map(|l| l.as_str().unwrap()).collect();
+        assert!(lines.contains(&"-fn main() {}"), "the removed line must be in the hunk: {lines:?}");
+        assert!(lines.contains(&"+fn main2() {}"), "the added line must be in the hunk: {lines:?}");
+        assert_eq!(hunk["oldStart"], serde_json::json!(1));
+        // Arabic in the untouched context must survive byte-for-byte.
+        assert!(lines.iter().any(|l| l.contains("أصلح هذا")), "context lines keep the Arabic: {lines:?}");
+    }
 mod tests {
     use super::*;
     use crate::{ctx_for_tests, Registry};

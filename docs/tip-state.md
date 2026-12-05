@@ -137,6 +137,8 @@ The Revyl minutes are **Ahmed's own account**, not a shared lane budget: free pl
 - **rust-test-compile (new) is red on exactly one target: `reev-protocol` (lib test), 2 errors** - the double unwrap at services/mod.rs:1120 and :1136. `reev-cli` and `reev-extensions` both build at this tip, which settles the claim that went back and forth all night: only reev-protocol's test target is broken.
 - dart-gates does complete: run 47582703107's job ran 18 minutes (23:29:53 to 23:47:57) and concluded failure. Its verdict at 06b855c: `app DOES NOT ANALYSE: 2 errors` (session_adapter_test.dart:212 and :213, since fixed at 7eb1954) and one load failure in the same file; 4,648 tests executed across the packages.
 
+- **After any command that inserts, matches or selects, print the artefact it was supposed to produce.** Three invisible failures in one night: a `git add` that matched no files (so the next `git add -A` swept the change into an unrelated commit), a row insert whose anchor did not exist (the commit went through with no rows), and a `--check` path that named the wrong package directory. An exit code of 0 says the command ran, not that it did anything.
+
 ## Standing steps before any placement
 
 - **Symbol resolution, every time.** Before placing a patch, grep the tree for every method and symbol it names and confirm each resolves. An integration test or a Dart file that names something the tree does not have fails to compile and reads as a broken suite; the distinction between "the patch is wrong" and "the tree has a second consumer the lane did not see" is the point of the check.
